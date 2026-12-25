@@ -6,14 +6,14 @@ Rules consulted: 00-universal, development-loop, security, testing, architecture
 
 Program: `docs/plans/2026-09-30-rust-engine-program.md`, Phase C, C8 ("`when` predicates without a whole-table pandas fallback, and expressible through `PipelineConfig`"). Audit row R017 (`docs/records/2026-09-30-rust-coverage-evidence-audit.md:40`).
 
-Owner decision (Cam, 2026-10-06): a public `when:` accepts ONLY a closed subset, validated at config time, with no method calls, reductions or eval surface. The raw-dict `run_pipeline` path keeps today's pandas-eval `when` until a later cleanup.
+Decision (decided 2026-10-06): a public `when:` accepts ONLY a closed subset, validated at config time, with no method calls, reductions or eval surface. The raw-dict `run_pipeline` path keeps today's pandas-eval `when` until a later cleanup.
 
-Staging (rev 2, narrowed after Codex round 1):
+Staging (rev 2, narrowed after review):
 - **C8-i (this plan):**
   - the public field and its closed grammar;
   - native `when` on the CHUNKED route only, for hash, redact, truncate and deterministic categorical over string sources. The row mask comes from the oracle's own predicate function, so any grammar-valid predicate qualifies.
 - **C8-ii:** the unified full-frame route. This needs its own reconstruction design, because `_unified_slice_evidence.py:178` rebuilds every masked column from a Python list, which does not reproduce the oracle's subset `.loc` write-back.
-- **C8-iii:** more operators (text_redact, date_shift, bucket_perturb, deterministic Faker), auto-chunk relaxation for numeric predicate columns, docs close-out, and moving the raw-dict path onto the closed grammar (its own owner decision).
+- **C8-iii:** more operators (text_redact, date_shift, bucket_perturb, deterministic Faker), auto-chunk relaxation for numeric predicate columns, docs close-out, and moving the raw-dict path onto the closed grammar (its own decision).
 
 Branch `feat/c8-i-when-native` off engine main `5095bb3d`. This slice touches `native/_chunk_masking.py`, `native/_operator_step.py` and `native/_chunked_schema_rule.py`, which C5b-ii (building now) also changes. C8-i is built AFTER C5b-ii merges, on a rebase. Risk R2.
 
@@ -29,7 +29,7 @@ Today any `when:` column sends its whole table to pandas:
 C8-i:
 1. Adds `ColumnConfig.when: str | None`, validated at config time against a closed `when` grammar (3a, 3b).
 2. Runs admitted `when` columns natively on the chunked route: per chunk, the row mask comes from the oracle's own `_eval_predicate` applied to the oracle's own conversion of the referenced columns, the native kernel runs, and only selected rows take the masked value (3c to 3f). This applies to the four value-keyed operators over string sources.
-3. Lets the auto-chunk planner chunk a table whose `when` columns are ALL natively admitted under 3d (3g). Every other `when` column keeps today's planner rejection, including the operator configs that would decline natively (Codex round 1 HIGH 2).
+3. Lets the auto-chunk planner chunk a table whose `when` columns are ALL natively admitted under 3d (3g). Every other `when` column keeps today's planner rejection, including the operator configs that would decline natively.
 
 Out of scope:
 - The unified route (C8-ii). It keeps declining `when`.
@@ -61,7 +61,7 @@ Out of scope:
 - `when_column_refs(ast)`.
 
 Allowed:
-- column refs: identifiers matching `[A-Za-z_][A-Za-z0-9_]*`, no dunders, and NOT in the reserved set (Codex rounds 1 and 2). The reserved set is:
+- column refs: identifiers matching `[A-Za-z_][A-Za-z0-9_]*`, no dunders, and NOT in the reserved set (second reviewer rounds 1 and 2). The reserved set is:
   - numexpr's function names (`numexpr.expressions.functions`, 48 names including `sin`, `log`, `where`);
   - pandas eval's default resolver names, which shadow a column even with empty local and global dicts (`inf`, `Inf`, `nan`, `NaN`, `True`, `False` and whatever else the audit finds in pandas' `DEFAULT_GLOBALS` and the resolvers);
   - Python and pandas-eval keywords.
@@ -80,22 +80,22 @@ Everything else fails with `ValidationError(code="when_outside_closed_grammar")`
 
 Every accepted string must evaluate under the oracle's `pdf.eval(engine="numexpr", local_dict={}, global_dict={})` without error when each referenced column's type is compatible with the literals it is compared to (a string column against string literals, a numeric column against numeric literals). A grammar-valid predicate over incompatible types (for example `x < 1` on a string column) is valid config, and fails at run time with the oracle's own error on both legs. Test 1b enforces the compatible-type claim with generated identifiers and literal spellings.
 
-**3b. Public config.** `ColumnConfig.when: str | None = None`, with a field validator: strip the value; blank becomes None; otherwise `parse_when`. The plan compiler is unchanged and stores the raw string. Raw dicts are not re-validated (owner decision).
+**3b. Public config.** `ColumnConfig.when: str | None = None`, with a field validator: strip the value; blank becomes None; otherwise `parse_when`. The plan compiler is unchanged and stores the raw string. Raw dicts are not re-validated (decision).
 
-Error contract (Codex round 3): the validator translates every `parse_when` failure into `pydantic_core.PydanticCustomError("when_outside_closed_grammar", <message>)`, so it surfaces inside pydantic's `ValidationError` with location `tables.<i>.columns.<j>.when`. The engine's own `ValidationError` inherits `Exception`, not `ValueError` (`errors.py:54`), so raising it from a field validator would escape pydantic and bypass the platform's structured handler (`decoy-platform api/pipelines/v2_validation.py:260-264`).
+Error contract: the validator translates every `parse_when` failure into `pydantic_core.PydanticCustomError("when_outside_closed_grammar", <message>)`, so it surfaces inside pydantic's `ValidationError` with location `tables.<i>.columns.<j>.when`. The engine's own `ValidationError` inherits `Exception`, not `ValueError` (`errors.py:54`), so raising it from a field validator would escape pydantic and bypass the platform's structured handler (`decoy-platform api/pipelines/v2_validation.py:260-264`).
 
-Audit required by Codex round 1 LOW: list and test every consumer of `ColumnConfig`:
+Audit required by review LOW: list and test every consumer of `ColumnConfig`:
 - model serialization, JSON-schema export (if any), and manifest serialization (`plan/_serialize.py:138-139,475`, round-trip test);
-- CLI and platform config schemas that mirror it. Grep `/home/cam/vscode/decoy` and `/home/cam/vscode/decoy-platform` and record which consumers need a follow-up (no edits outside the engine in this slice).
+- CLI and platform config schemas that mirror it. Grep `decoy` and `decoy-platform` and record which consumers need a follow-up (no edits outside the engine in this slice).
 
 **3c. The mask is the oracle's mask** (`native/_when_mask.py`). There is no second predicate evaluator. For each chunk, `when_mask(expr, chunk, protected) -> pa.BooleanArray`:
 - converts ONLY the predicate's referenced columns of that raw chunk (before any null-type casts) with the oracle's own `to_pandas_fk_safe`, using the same protected-column set the adapter would use for this table (`_pandas_adapter.py:211-218`);
 - calls the oracle's own `execution/_when_gate._eval_predicate` (same engine, same empty scopes, same error codes) on that frame;
 - converts the boolean Series to Arrow with the oracle's selection rule. The builder characterizes how `df.loc[mask]` treats a nullable `NA` in baseline test 2 and reproduces exactly that (excluded, or the oracle's error).
 
-This removes rev 2's parity gaps (Codex rounds 1 and 2): nullable vs object dtypes, int64 widening, representation drift between chunks, and pandas-global collisions such as `inf`. Each chunk's mask is computed exactly as the chunked oracle leg computes it for that chunk, so native chunked == oracle chunked by construction, for any column type. An oracle error (for example `when_expression_not_boolean` from a name collision) is raised identically.
+This removes rev 2's parity gaps (second reviewer rounds 1 and 2): nullable vs object dtypes, int64 widening, representation drift between chunks, and pandas-global collisions such as `inf`. Each chunk's mask is computed exactly as the chunked oracle leg computes it for that chunk, so native chunked == oracle chunked by construction, for any column type. An oracle error (for example `when_expression_not_boolean` from a name collision) is raised identically.
 
-Conversion errors (Codex round 3): converting a referenced column can fail, for example a `time64[ns]` passthrough value that pandas cannot represent. The chunked oracle catches that at `_chunked_oracle.py:343` and diagnoses it through `CarryPlan.diagnose_adapter` (`_chunked_carry.py:121-158`), producing the public coded error (for example `chunked_passthrough_value_unrepresentable`). The native mask conversion runs inside the SAME diagnosis wrapper, with the same table and chunk attribution and exception chaining, and raises before the chunk is emitted, so errors are identical on both legs.
+Conversion errors: converting a referenced column can fail, for example a `time64[ns]` passthrough value that pandas cannot represent. The chunked oracle catches that at `_chunked_oracle.py:343` and diagnoses it through `CarryPlan.diagnose_adapter` (`_chunked_carry.py:121-158`), producing the public coded error (for example `chunked_passthrough_value_unrepresentable`). The native mask conversion runs inside the SAME diagnosis wrapper, with the same table and chunk attribution and exception chaining, and raises before the chunk is emitted, so errors are identical on both legs.
 
 Cost: one pandas conversion of the referenced columns plus one numexpr evaluation per chunk. Both are vectorized and small next to a full-chunk conversion. Timings are recorded in the build.
 
@@ -105,21 +105,21 @@ Cost: one pandas conversion of the referenced columns plus one numexpr evaluatio
 3. The predicate parses under 3a. A raw-dict predicate outside the grammar gives `when_predicate_outside_native_subset:<col>`.
 4. Every referenced column is the target itself or a column that NO work node earlier in the oracle's order writes. Otherwise it declines with `when_predicate_reads_masked_column:<col>:<ref>`.
    - The order is the adapter's actual work-node order (the lexicographic topological order), not config-list order.
-   - A node's writes are its OWN affected columns (its target column(s)) PLUS its declared extra writes (`handler_written_columns` / access `writes`), per Codex round 2 HIGH 2. The helper alone omits a scalar node's own target.
+   - A node's writes are its OWN affected columns (its target column(s)) PLUS its declared extra writes (`handler_written_columns` / access `writes`), per review HIGH 2. The helper alone omits a scalar node's own target.
    - A node whose writes are unknown (`writes_unknown`, `_column_access.py:43-54`, or an unclassifiable handler) is treated as writing every column, so any `when` after it declines. Declining after a node with unknown READS too is conservative policy, not a parity requirement, and is labelled as such in the code.
    - A genuine passthrough or unconfigured reference stays admissible.
 
 Referenced columns may be of any type: 3c computes the mask exactly as the oracle does. A declined column takes the existing downgrade to the chunked-oracle leg with its code, never a hard error.
 
 **3e. Masked execution.** In the shared step layer, `run_kernel_step_masked(params, source, mask, ...)`:
-- **Zero matches:** return `source` unchanged with no kernel call, and report it as SKIPPED (Codex round 2 MEDIUM 4). The chunked adapter must not count a kernel call or credit the compiled backend for a skipped chunk: it adds the column to `kernel_idle` and leaves `counted=False`, like an idle zero-row positional chunk (`_chunk_masking.py:153`, `_chunked_evidence.py:114`). `StepResult.ran=False` carries this.
+- **Zero matches:** return `source` unchanged with no kernel call, and report it as SKIPPED. The chunked adapter must not count a kernel call or credit the compiled backend for a skipped chunk: it adds the column to `kernel_idle` and leaves `counted=False`, like an idle zero-row positional chunk (`_chunk_masking.py:153`, `_chunked_evidence.py:114`). `StepResult.ran=False` carries this.
 - **Otherwise:** `run_kernel_step` on the full chunk, then `pc.if_else(mask, out, source)`. For the four value-keyed operators over string sources, this equals the oracle's subset run plus write-back row by row, because both the output and the source are strings. Unmatched nulls stay null.
 
 The chunked adapter calls it per chunk with the chunk's mask. The grammar is row-local, so per-chunk evaluation equals whole-frame.
 
 **3f. Output types (chunked).** An admitted `when` column is pinned to `string` on both chunked legs and the streamed sink. A classifier inside `build_schema_rule` (`date_shift_pinned_columns` pattern) applies the same 3d config rules and the first chunk's source type, so the oracle leg pins identically. Its oracle output is always strings or nulls, so the pin only fixes degenerate chunks, where the oracle gives Arrow `null` after `from_pandas`. The whole-frame route keeps its own inference for an entirely null or empty column (the documented exception for pinned columns). Baseline test 4 characterizes it, and the docs record it.
 
-**3g. Planner.** `_whole_column_state_rejections` (`_planner.py:378-408`) stops emitting `when_predicate_not_chunk_stable` for a column only when its config passes 3d rules 1, 3 and 4, its target and EVERY referenced column are `pa.string()` in the source schema the planner sees, and the 3f pin applies. String references are required here (not in 3d) because auto-chunking must also equal WHOLE-FRAME, not only the chunked oracle. A numeric reference can widen int64 to float64 in some chunks and not others, so per-chunk and whole-frame masks can differ at values above 2**53. That relaxation is C8-iii. Codex's counterexample (integer column, redact `0.5`, `when x == 1`) keeps the rejection. Multi-table split uses the same classification; test 8 covers it.
+**3g. Planner.** `_whole_column_state_rejections` (`_planner.py:378-408`) stops emitting `when_predicate_not_chunk_stable` for a column only when its config passes 3d rules 1, 3 and 4, its target and EVERY referenced column are `pa.string()` in the source schema the planner sees, and the 3f pin applies. String references are required here (not in 3d) because auto-chunking must also equal WHOLE-FRAME, not only the chunked oracle. A numeric reference can widen int64 to float64 in some chunks and not others, so per-chunk and whole-frame masks can differ at values above 2**53. That relaxation is C8-iii. the second reviewer's counterexample (integer column, redact `0.5`, `when x == 1`) keeps the rejection. Multi-table split uses the same classification; test 8 covers it.
 
 **3h. Evidence.** No new fields. An admitted `when` column reports its operator's usual backend. Declines carry the 3d codes in chunked evidence.
 
@@ -127,7 +127,7 @@ The chunked adapter calls it per chunk with the chunk's mask. The grammar is row
 - CHANGELOG.
 - `docs/strategies.md` and the config reference: the field, the grammar, the reserved names, examples.
 - Compatibility contract: chunked-native `when` for the four operators over string predicates, the null semantics, and the degenerate-type exception.
-- Security note (corrected per Codex round 1 LOW): validation restricts public expressions to the closed grammar; the pandas oracle still evaluates the string with `pdf.eval`, and raw dicts are not validated.
+- Security note (corrected per review LOW): validation restricts public expressions to the closed grammar; the pandas oracle still evaluates the string with `pdf.eval`, and raw dicts are not validated.
 - Roadmap: C8-i shipped, C8-ii and C8-iii planned.
 
 ## 4. Design notes
@@ -141,14 +141,14 @@ The chunked adapter calls it per chunk with the chunk's mask. The grammar is row
 1. **Grammar.** Accepts every allowed form and both quote styles. Rejects every excluded form with `when_outside_closed_grammar`, including `sin == 1`, any reserved identifier, backslashes and quotes inside strings, `None`, and empty lists.
    - 1b. Hypothesis: generated grammar-valid predicates, with generated identifiers and literal spellings, all evaluate under the oracle's `pdf.eval` without error.
    - 1c. The reserved list contains numexpr's live function set, pandas' default eval globals and the keywords.
-   - 1d. Reserved names are a deliberate language restriction: each is rejected at config time. This is a separate characterization, not a proof that every name breaks pandas (Codex round 3 found `abs`, `sin` and `nan` still give valid masks for string columns). The test records which reserved names DO collide in the oracle (for example `inf` gives a scalar, not a Series) so the restriction's rationale is documented, but it does not require every name to fail.
+   - 1d. Reserved names are a deliberate language restriction: each is rejected at config time. This is a separate characterization, not a proof that every name breaks pandas (review found `abs`, `sin` and `nan` still give valid masks for string columns). The test records which reserved names DO collide in the oracle (for example `inf` gives a scalar, not a Series) so the restriction's rationale is documented, but it does not require every name to fail.
 2. **Baseline (green-before): oracle selection.** Record the oracle's `_eval_predicate` result and its `df.loc[mask]` selection for:
    - object strings, `StringDtype` (pandas metadata) and int64 with nulls;
    - `==`, `!=`, `<`, `in`, `not in` and `not` on null cells;
    - including whether a nullable `NA` in the mask is excluded or raises.
 3. **Mask parity.**
    - Hypothesis (`derandomize=True`): `when_mask` on a chunk equals the oracle's selection for the same chunk across generated predicates and column types (string, int64, float64, bool, with nulls).
-   - A two-chunk case where chunk 1 converts to object and chunk 2 to `StringDtype` (metadata drift, Codex round 2 HIGH 1), with null predicate references and non-null targets, gives the chunked oracle's selection per chunk.
+   - A two-chunk case where chunk 1 converts to object and chunk 2 to `StringDtype` (metadata drift), with null predicate references and non-null targets, gives the chunked oracle's selection per chunk.
 4. **Baseline (green-before): oracle output types.** For each operator with `when`, on whole-frame and both chunked legs: zero-row, all-null, zero-match, all-match and partial-match.
 5b. **Conversion-error identity.** A two-chunk table with a `time64[ns]` passthrough column referenced by the predicate: chunk 1 is microsecond-aligned and chunk 2 holds 1001 ns. Native and oracle chunked runs raise the same coded error with the same table and chunk attribution and a chained cause, and chunk 2 is not emitted.
 5a. **Zero-match evidence.** Kernel-call spies plus per-column evidence. A zero-match chunk makes no kernel call, counts nothing and is in `kernel_idle`. A mixed run (some chunks zero-match, some partial) credits the compiled backend only for chunks that ran.
@@ -159,7 +159,7 @@ The chunked adapter calls it per chunk with the chunk's mask. The grammar is row
 6. **Declines.**
    - Each 3d rule gives its exact code, takes the chunked-oracle leg, and produces output equal to today's.
    - Covered rules: non-admitted strategy, non-string target, raw predicate outside the grammar, a reference to a column an earlier node writes, and a node with unknown writes.
-   - The earlier-node case is Codex round 2's counterexample: `a` redacts to `"REDACTED"` before `z`, with `z`'s predicate `a == 'REDACTED'`, and the config order reversed from the execution order. End-to-end decline and mutation evidence use ordinary scalar writers like this.
+   - The earlier-node case is review's counterexample: `a` redacts to `"REDACTED"` before `z`, with `z`'s predicate `a == 'REDACTED'`, and the config order reversed from the execution order. End-to-end decline and mutation evidence use ordinary scalar writers like this.
    - Composite writers: tested DIRECTLY against the write-set classifier (a composite's extra written column counts as written). End to end, composites are already rejected by the chunked compatibility check (`strategy_not_chunk_safe`, `_chunked.py:315-336`) before native admission, and that existing rejection is kept.
    - A numeric-reference predicate is ADMITTED on the explicit chunked route and equals the chunked oracle.
    - The unified route still declines every `when` column.
@@ -169,7 +169,7 @@ The chunked adapter calls it per chunk with the chunk's mask. The grammar is row
    - A validated config with `when` runs end to end through `run_pipeline` on the chunked native route.
 8. **Auto-router and split.**
    - A table whose `when` columns are all admitted auto-chunks and runs native.
-   - Codex's integer/redact-0.5 counterexample stays full-frame with `when_predicate_not_chunk_stable` and succeeds.
+   - the second reviewer's integer/redact-0.5 counterexample stays full-frame with `when_predicate_not_chunk_stable` and succeeds.
    - A raw-dict non-grammar predicate stays full-frame.
    - A two-table split, with one admitted `when` table and one non-admitted, routes each table correctly and equals forced whole-frame.
 9. **Security sentry.** `.eval(` and `.query(` method calls appear only in `execution/_when_gate.py` and `execution/_transforms.py`, plus the existing audited simpleeval call in `expressions/_safe_eval.py:153`, named exactly in the allowlist. Planted-violation cases prove a new pandas-eval call anywhere else fails the sentry. `native/_when_mask.py` and `expressions/_when_parser.py` contain no `eval`, `exec` or `compile` calls of their own (`_when_mask.py` reaches pandas eval only through the oracle's `_eval_predicate`).
@@ -204,26 +204,26 @@ Every new test also runs under the Python 3.10 mirror.
 
 Rollback: revert the merge commit.
 
-Gates: Codex plan gate, Sonnet tests-first build after C5b-ii merges, dennis, Codex final gate, ci-mirror, merge under the standing authority, the post-merge suite including `tests/perf`, and a main CI check.
+Gates: plan review, builder tests-first build after C5b-ii merges, reviewer, final second review gate, ci-mirror, merge under the standing authority, the post-merge suite including `tests/perf`, and a main CI check.
 
-## 7. Plan-gate history
+## 7. Plan review history
 
 - Rev 1: initial.
-- Codex round 1, REVISE (3 HIGH, 2 MEDIUM, 1 LOW). Rev 2 narrows scope instead of adding machinery:
+- Review (3 HIGH, 2 MEDIUM, 1 LOW). Rev 2 narrows scope instead of adding machinery:
   - H1 (nullable and numeric semantics): native only for string refs held as object dtype, with string literals; the oracle representation is derived; numeric and nullable predicates move to C8-iii.
   - H2 (planner): relaxed only for natively admitted configs, with the counterexample tested.
   - H3 (unified reconstruction): the unified route moves to C8-ii.
   - M4: reserved identifiers and literal spelling rules, with generated pandas-eval checks.
   - M5: moot, since unified is out of scope; unconfigured references are tested on chunked.
   - L6: security wording corrected; a consumer and serialization audit is added.
-- Codex round 2, REVISE (2 HIGH, 2 MEDIUM). Rev 3 changes the mask design rather than patching each gap:
+- Review (2 HIGH, 2 MEDIUM). Rev 3 changes the mask design rather than patching each gap:
   - H1 (representation drift between chunks) and M3 (pandas globals such as `inf`): the separate Arrow evaluator is replaced by the oracle's own `_eval_predicate` on the oracle's own per-chunk conversion of the referenced columns, so the mask matches by construction. Reserved names gain pandas' default globals for clear config-time errors.
   - H2: a node's write set is its own target plus its declared extra writes, and unknown writes decline, with the counterexample added.
   - M4: zero-match is skipped, idle and uncounted, with evidence tests.
-  - This is a design change made during review (review discipline rule 3). It is recorded here because it removes the defect class both rounds found instead of adding special cases. If round 3 is not GO, it escalates to the owner.
-- Codex round 3, REVISE (3 MEDIUM, no HIGH). Folded in rev 4:
+  - This is a design change made during review (review discipline rule 3). It is recorded here because it removes the defect class both rounds found instead of adding special cases. If round 3 is not GO, it escalates to the maintainer.
+- Review (3 MEDIUM, no HIGH). Folded in rev 4:
   - M1: parser errors become `PydanticCustomError` at the field boundary, tested through `PipelineConfig.model_validate` and the platform's catch pattern.
   - M2: native mask conversion runs inside the oracle's carry diagnosis (test 5b).
   - M3: reservation is a language restriction, characterized separately; the sentry allowlist names the audited simpleeval call, with planted violations; the evaluation-success claim is qualified by compatible types.
-  - Round 4 requires the owner's go-ahead (three-round cap).
-- Codex round 4 (owner-authorized): GO, 0 BLOCKER/HIGH/MEDIUM. 2 LOW folded: unknown writes use `writes_unknown`; composite write-set cases are tested at the classifier because composites are rejected earlier end to end.
+  - Round 4 requires the maintainer's go-ahead (three-round cap).
+- review (maintainer-authorized): approved, 0 BLOCKER/HIGH/MEDIUM. 2 LOW folded: unknown writes use `writes_unknown`; composite write-set cases are tested at the classifier because composites are rejected earlier end to end.

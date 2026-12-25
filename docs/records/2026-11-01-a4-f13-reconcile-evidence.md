@@ -1,7 +1,7 @@
 # A-4 file access reconciled onto main (F13, STORM close-out, main health), 2026-11-01
 
 Branch `claude/jolly-carson-3k5stf`, from 52a3c3f8, merging origin/main 0090f6f9 (merge commit
-7ddf9491). Owner decisions: `docs/handoffs/OWNER-DECISIONS-2026-10-30.md` (decoy-platform,
+7ddf9491). Decisions: `docs/handoffs/OWNER-DECISIONS-2026-10-30.md` (decoy-platform,
 `handoffs/queue`), "2026-10-31 night", items 1-5, plus one new conflict decided in this session
 (section 3, item 6).
 
@@ -82,7 +82,7 @@ Found during the work, and fixed as a class: every F13 admission boundary attach
 in-flight exception as `__context__` when admission was called inside the caller's `except` block (A-4
 AT-X1 failed on the merged tree). A-4's `raise_clean` structure is ported to `_call_closed`
 (`_raise_bare`); `test_boundary_caller_context.py` covers all six public boundary entries. For
-Dennis's boundary review together with item 2.
+The tech-lead boundary review together with item 2.
 
 ## 4. Smaller items
 
@@ -207,7 +207,7 @@ platform or CLI suite, no live Vault (`test_vault_live.py` skips as on main), no
 `os.name == "nt"` branch is covered by a patched-`os.name` test only), no mutmut campaign (one
 hand mutation per mechanism, section 5).
 
-## 9. Remediation round 3 (Codex FINAL NO-GO on d8850f00: four HIGH, one MEDIUM)
+## 9. Third remediation (final independent review did not pass d8850f00: four HIGH, one MEDIUM)
 
 Merged origin/main 1ee89e68 first (OOC harvest #354, SBOM #355, native release script #353; merge
 58706fa7). Only `CHANGELOG.md` conflicted (both entries kept); main did not touch
@@ -284,7 +284,7 @@ Not run in round 3: native companion (native-only tests skip, as on main), CI, p
 suites, live Vault, Windows, a mutmut campaign (one hand mutation per mechanism, fourteen in all),
 ruff/mypy on 3.12 (run on 3.10 only).
 
-## 10. Remediation round 4 (Codex FINAL NO-GO on round 3: one BLOCKER, three HIGH, all class 1)
+## 10. Fourth remediation (final independent review did not pass the third: one BLOCKER, three HIGH, all class 1)
 
 Scope by orchestrator decision: the three HIGH and every frame that holds secret material. The
 general entry-frame construction for paths and configs is F31 revision 3.
@@ -310,7 +310,7 @@ What the merge then required (commit dbeec5a4):
   lock-file open is written in four fewer lines with the same behavior: census stays 602, no
   ceiling raised.
 
-**Semantic conflict, not resolved (owner decision needed):** main's
+**Semantic conflict, not resolved (maintainer decision needed):** main's
 `tests/unit/test_reason_release_pin.py::test_an_unbumped_addition_to_the_live_catalog_fails_the_checked_in_pin`
 appends an identity to the live catalog and expects the "changed without a registry version bump"
 violation against the checked-in pin. That violation is only produced while the live registry
@@ -475,7 +475,7 @@ Not run: native companion, CI, platform or CLI suites, live Vault, Windows, mutm
 
 ## 12. Round 6: secret material in engine frames, closed by census (class 1)
 
-Codex re-check at f0d33076: NO-GO, one BLOCKER, the round-3 class again (class 1, secret
+Independent re-check at f0d33076: not passed, one BLOCKER, the third-remediation class again (class 1, secret
 material in engine-frame locals): `ModelPackLoader._check_signature.key` (the raw
 `DECOY_PACK_SIGNING_KEY` bytes while it raises), `derive_pack_signing_key.master` on an invalid
 master, `sign_pack.key` on a corrupt manifest. Origin main a3fe49e8 (SBOM only) merged first,
@@ -521,7 +521,7 @@ ceiling raised: `text_mask` synthetic values moved to `_text_mask_synthetic.py` 
 `d23794cd` points two OOC test fixtures at `_compat._column_seed` (import path only).
 
 Docs (`8710fa9c`): `file-access-policy.md` states exactly what the census covers and what stays
-out (paths, refs and configs in entry frames: F31, owner decision).
+out (paths, refs and configs in entry frames: F31, maintainer decision).
 
 ### 12.3 Tests, red first, mutants
 

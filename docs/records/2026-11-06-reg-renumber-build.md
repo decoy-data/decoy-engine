@@ -20,7 +20,7 @@ scratch repos build a real second and third slice, so the results do not depend 
 - `tests/unit/test_registry_renumber.py` (AT-R1 to AT-R14, AT-R16 to AT-R20).
 - One paragraph in `docs/reasons.md`.
 
-## Part 1 follow-ups (coordinator, from Dennis M2 and Codex DESIGN)
+## Part 1 follow-ups (coordinator, from tech-lead review M2 and independent review DESIGN)
 
 1. Exemptions in the single-source guard are keyed by qualified name (`ReasonRecord.validate`,
    `ReasonRecord.from_payload`). The existence check matches the qualified name. The ratchet
@@ -37,7 +37,7 @@ scratch repos build a real second and third slice, so the results do not depend 
    registry-key helpers moved into the policy module (`contract_versions`, `restamp`,
    `owned_schema_roots`, `entries_since`, `version_of`).
 
-## Dennis gate fixes (on 2c91d99f)
+## Tech-lead review fixes (on 2c91d99f)
 
 - M2: the hunk parser reads the old and new line counts from each `@@` header and consumes exactly
   that many lines, so an added "++ " line or a removed "-- " line is content (AT-R21).
@@ -48,9 +48,9 @@ scratch repos build a real second and third slice, so the results do not depend 
 - M3: `fixture_prefix`, `fixture_name`, `parse_fixture_name` and `FIXTURE_GLOB` in the policy
   module replace the script's own regex and prefix strings and the sentry's hand-built glob.
 - L1: stale-since uses the fact `main_moved` (fork != main sha) instead of comparing manifests.
-- L2 to L6: deferred to V2-LOG per the coordinator; the texts are in Dennis's gate report.
+- L2 to L6: deferred to V2-LOG per the coordinator; the texts are in the tech-lead review report.
 
-## Codex final-review fixes (on 5100e0d7)
+## Final independent review fixes (on 5100e0d7)
 
 - `--check` fails closed. It rebuilds the consumer contract from the tree and requires the
   committed file to match, reports a non-string `registry_version` as `<non-string>`, requires at
@@ -136,7 +136,7 @@ The token rewrite assumes a claimed version on a branch-added line means the sli
 - The unbumped-addition acceptance case in `test_reason_minor_fixtures.py` asserts only a non-empty
   list, not the exact failure.
 - Several files exceed their plan estimates; none crosses the 800-line design threshold.
-- Dennis L2 to L6 (gate of 2c91d99f): deferred to V2-LOG; texts are in his gate report.
+- Tech-lead review L2 to L6 (review of 2c91d99f): deferred to V2-LOG; texts are in that review report.
 
 ## Not verified
 

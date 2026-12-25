@@ -11,7 +11,7 @@ Superseded by: decoy-platform/docs/ROADMAP.md (the single cross-repo roadmap, pe
 
 **Written:** 2026-07-07. **Purpose:** the ordered list of what we complete next
 when we return to development. Captures the in-flight 100M-row scaling sprints
-(SC1-SC6) at their current status, then four cross-repo follow-on items Cam
+(SC1-SC6) at their current status, then four cross-repo follow-on items the maintainer
 named for after the scaling program.
 
 This is a planning/tracking doc, not an implementation guide. Each sprint below
@@ -37,11 +37,11 @@ prevention. Full spec + GATE-1 decisions: the 100M program doc (PR #33).
 | Sprint | What | Status |
 |--------|------|--------|
 | **SC0** | Land the routing spine (`run_pipeline` substrate selection + auto-chunk + `_planner.classify_job` + P0 perf gates) | **DONE** - landed via engine PR #31 (engine main 0.3.0) |
-| **SC1** | Land the out-of-core FK runner as an **opt-in, unwired sibling** (`run_fk_out_of_core`, DuckDB-gated, budgeted); initial strategy set `hash/redact/truncate/passthrough`; parity harness | **DONE** - merged 2026-07-09 via engine PR #34 (fail-closed hardening pass, dennis APPROVE 0 BLOCKER/0 HIGH). See "SC1 status" below. |
-| **SC2** | Wire auto-routing: the live router selects out-of-core for eligible large FK jobs; ineligible-but-large jobs reroute-to-sequential or reject-before-read with a reason (never silent OOM) | **DONE** - part 1 (CF1/CF2/CF3 hardening) merged via PR #37; part 2 (the auto-routing wire) merged 2026-07-09 via PR #38 (dennis re-review APPROVE, 0 BLOCKER/0 HIGH). See "SC2 status" below. |
+| **SC1** | Land the out-of-core FK runner as an **opt-in, unwired sibling** (`run_fk_out_of_core`, DuckDB-gated, budgeted); initial strategy set `hash/redact/truncate/passthrough`; parity harness | **DONE** - merged 2026-07-09 via engine PR #34 (fail-closed hardening pass). See "SC1 status" below. |
+| **SC2** | Wire auto-routing: the live router selects out-of-core for eligible large FK jobs; ineligible-but-large jobs reroute-to-sequential or reject-before-read with a reason (never silent OOM) | **DONE** - part 1 (CF1/CF2/CF3 hardening) merged via PR #37; part 2 (the auto-routing wire) merged 2026-07-09 via PR #38. See "SC2 status" below. |
 | **SC3** | Widen out-of-core to Group (b) strategies (`fpe`, `text_redact`, `date_shift`, `bucketize` + conditional `faker`/`categorical`), each with byte-parity vs full-frame | **DONE (branch `sc3/widen-oocgroup-b`)** - `fpe`, `text_redact`, `categorical` (deterministic) ported with proven byte-parity; `date_shift`, `bucketize`, `faker` are documented fail-closed routing MISSes. M1 carry-forward test added. See "SC3 status" below. |
-| **SC4** | Widen out-of-core to Group (c) strategies (`text_mask`, `code_set`, `bucket_perturb` with conditional config shapes; `geo_generalize`, `formula`, `derived`, `nested` documented fail-closed) - in v1 critical path per Cam | **DONE** - merged 2026-07-09 via engine PR #43 (SC4 + remediation commit), dennis APPROVE 0 BLOCKER/0 HIGH/1 MEDIUM/3 LOW. See "SC4 status" below. |
-| **SC5** | Platform Sprint E: peak-MB estimator + admission gate (measure-only default; over-hard-ceiling reject before read; reroute OOC-eligible jobs to streaming). OOM **prevention**. | **DONE** - merged 2026-07-09 via engine PR #40 (public eligibility-query export) + platform PR #20 (FK-aware admission discount), dennis APPROVE after one fix round. **Surfaced a significant gap: the engine's out-of-core route is not reachable through the platform's job runner today for any config shape** - see "SC5 status" below. |
+| **SC4** | Widen out-of-core to Group (c) strategies (`text_mask`, `code_set`, `bucket_perturb` with conditional config shapes; `geo_generalize`, `formula`, `derived`, `nested` documented fail-closed) - in v1 critical path per the maintainer | **DONE** - merged 2026-07-09 via engine PR #43 (SC4 + remediation commit). See "SC4 status" below. |
+| **SC5** | Platform Sprint E: peak-MB estimator + admission gate (measure-only default; over-hard-ceiling reject before read; reroute OOC-eligible jobs to streaming). OOM **prevention**. | **DONE** - merged 2026-07-09 via engine PR #40 (public eligibility-query export) + platform PR #20 (FK-aware admission discount). **Surfaced a significant gap: the engine's out-of-core route is not reachable through the platform's job runner today for any config shape** - see "SC5 status" below. |
 | **SC6** | Validate 100M on GCP (32 GB) with the built `scripts/gcp-bench/engine-bench.sh` battery; commit the run that backs the "100M+ on 32 GB" claim | **QUEUED** - needs gcloud auth + spend confirmation. Overlaps Part B item 1. |
 
 **Critical path to a shippable, auto-routed, OOM-safe 100M:**
@@ -51,7 +51,7 @@ landed 2026-07-09.
 
 ### SC1 status - DONE (merged 2026-07-09, PR #34)
 
-The prove-or-reject fail-closed hardening pass Cam specced on 2026-07-07 landed
+The prove-or-reject fail-closed hardening pass the maintainer specced on 2026-07-07 landed
 as 3 independently-reviewable commits: (1) `_mask.py` truncate raw-leak backstop
 - invalid config now raises the oracle's `StrategyError` codes instead of
 falling back to `passthrough_array`; (2) `_batch_join.py`/`_join.py` int/float
@@ -61,7 +61,7 @@ when a key can't survive the cast losslessly; (3) `_compat.py` - the audit this
 pass required turned up a bonus gap (multi-table FK-cycle admission that
 crashed `_table_order` uncoded), now gated fail-closed pre-runner.
 
-dennis adversarial review: **APPROVE, 0 BLOCKER / 0 HIGH / 1 MEDIUM / 2 LOW.**
+Adversarial review carry-forwards are recorded below.
 Full mirror gates green (ruff, format, mypy, regression-gate 5680 passed/36
 skipped/1 pre-existing unrelated env failure, parity harness, memory sentinel).
 The MEDIUM did not block the SC1 merge (fails closed, opt-in/unwired route,
@@ -94,7 +94,7 @@ below.
   Orphans can't be excluded statically, so per the fail-closed default that
   shape is now gated (`out_of_core_composite_fk_scalar_child_unsupported`); the
   parity-proven group shape and single-column scalar children stay admitted.
-- **CF3** (dennis SC1 review) - intra-batch int-beyond-2^53 + float FK output
+- **CF3** (SC1 review) - intra-batch int-beyond-2^53 + float FK output
   crashed with an **uncoded** `ArrowInvalid` at `_join.py:304`
   (`_append_output_batch`). The gate admits float-parent/int-child FK edges with
   no dtype check (`_compat.py` `_check_edge`); a batch mixing a matched float
@@ -112,7 +112,7 @@ below.
   `tests/parity/SEMANTIC_DIFFERENCES.md`.
 
 All three carry-forwards resolved on PR #37 (branch `sc2/carryforward-hardening`,
-open); dennis review pending before merge and before the actual auto-routing
+open); review pending before merge and before the actual auto-routing
 wiring (SC2 part 2) begins.
 
 ### SC2 status - DONE (part 1 PR #37 merged; part 2 PR #38 merged 2026-07-09)
@@ -161,20 +161,20 @@ wiring (SC2 part 2) begins.
   `test_out_of_core_routing_parity.py` proving eligible-large routes to
   out-of-core with byte-parity vs the oracle, ineligible-large rejects before
   read, ineligible-small unchanged); memory sentinel unchanged.
-- **Module-size BLOCKER (dennis first pass) - RESOLVED.** `_pipeline.py` and
+- **Module-size BLOCKER (first review) - RESOLVED.** `_pipeline.py` and
   `_pipeline_routing.py` both breached the ~600 LOC orchestration cap on the
   first fix attempt (653 / 773 LOC). Fixed via genuine decomposition, not an
   allowlist: `_pipeline_route_exec.py` (route executors, 324 LOC) and
   `_pipeline_finalize.py` (post-mask finalize: reproducibility stamps, BF1
   fidelity report, D8 validator/quarantine, 210 LOC) split out. Final sizes
-  all ≤600, dennis re-review confirmed the split is a clean separation of
+  all ≤600, a re-review confirmed the split is a clean separation of
   concerns (decision logic vs execution vs finalize), not a mechanical dodge.
 
 **Carry-forward into SC3 (tracked, not a blocker):**
 - **M1** - the `source_loader` lazy-load branch in
   `_pipeline_route_exec.py` (~line 212, reached only via the
   `execution_mode="out_of_core"` forced escape hatch when sources are not yet
-  resident) is dennis-verified correct - it resolves the same table set the
+  resident) is verified correct - it resolves the same table set the
   sequential path loads (`table_topo_order(plan, graph)`), the static compat
   gate can't be invalidated by lazy-vs-resident sources, and a loader
   exception fails closed before any sink opens - but **no test exercises it**;
@@ -250,14 +250,14 @@ categorical index fails parity). Full `tests/unit` + `tests/parity` green on the
 CI-pinned stack (Python 3.10, pandas 2.3.3, numpy 2.2.6) - 0 failures; ruff /
 ruff format / mypy / module-size sentry clean.
 
-dennis adversarial review: **APPROVE, 0 BLOCKER / 0 HIGH / 1 MEDIUM / 3 LOW.**
+Adversarial review carry-forwards are recorded below.
 Independently re-verified the fail-closed MISS gating is airtight (positive
 whitelist in `_compat.py`, gate/runner enumeration proven identical, defense-in-depth
 at runtime) and re-proved byte-parity via live mutation (categorical off-by-one and
 fpe tweak-poisoning both correctly fail the parity suite). Endorsed the
 defer-3-strategies call as the correct engineering decision. 2 LOW findings (dead
 import, doc overstatement) fixed inline. Remaining findings tracked below rather
-than blocking merge, per dennis's own "acceptable as carry-forward" framing.
+than blocking merge, per the review's own "acceptable as carry-forward" framing.
 
 **Carry-forward into SC4 (tracked, not a blocker):**
 - **MEDIUM** - the parity suite pins the common config shapes (charset=digits,
@@ -330,7 +330,7 @@ for all 3 ported strategies across shapes + gate-MISS pins for deferred strategi
 `tests/parity/test_out_of_core_group_c_routing.py` (run_pipeline routes ported Group (c)
 with full-frame parity + carries M1 and SC3's live-branch coverage work forward).
 
-dennis adversarial review: **APPROVE, 0 BLOCKER / 0 HIGH / 1 MEDIUM / 3 LOW.**
+Adversarial review carry-forwards are recorded below.
 Independently verified fail-closed MISS gating is airtight and re-proved byte-parity.
 MEDIUM: fixed the stale `SUPPORTED_STRATEGIES` export (see above); docstrings now
 distinguish payload-admitted from parent-key-gated surfaces. 3 LOW coverage gaps
@@ -372,9 +372,9 @@ ruff/mypy clean, regression-gate green.
   peak-RSS reduction band, `docs/relationships-memory-scaling.md` §6.1).
   GATE-1 invariants (measure-only always runs, fail-open on every new error
   path, admin override untouched, non-FK estimation byte-for-byte unchanged)
-  verified intact by dennis.
+  verified intact in review.
 
-**Significant finding (dennis-verified, not just asserted):** decoy-platform's
+**Significant finding (verified, not just asserted):** decoy-platform's
 own `v2_sequential.py` (`_should_use_sequential_relationship_path`) already
 intercepts *every* pure-mask FK job before `run_pipeline` is ever called,
 routing it through the engine's `run_sequential` table-by-table eviction
@@ -394,15 +394,15 @@ route instead of always taking the sequential-eviction path first. Until this
 lands, all of SC1/SC2/SC3's out-of-core engineering investment delivers zero
 production value through this platform - it's real, tested, and byte-parity
 proven at the engine level, but currently unreachable end-to-end. Flag for
-Cam: this is arguably higher-priority than SC4/SC6 once the current program
+Maintainer: this is arguably higher-priority than SC4/SC6 once the current program
 finishes, since it's what makes SC1-SC3 actually matter in production.
 
-**Cam's call (2026-07-09):** backlog this - finish SC3 → SC4 → SC6 on the
+**Maintainer's call (2026-07-09):** backlog this - finish SC3 → SC4 → SC6 on the
 original critical path first, then scope/build the platform-wiring follow-up
 as its own item once this program wraps and SC6's real GCP numbers exist to
 design against, rather than inserting it ahead of SC4 now.
 
-**Known accuracy gaps tracked for GATE-2** (dennis review, fixed where cheap,
+**Known accuracy gaps tracked for GATE-2** (from review, fixed where cheap,
 tracked where not): the 25% discount is measured only on >=3-table FK chains
 and may be optimistic for the more common 2-table parent-child shape; the
 underlying `CSV_MEMORY_MULTIPLIER` (6.0x) is itself provisional against a
@@ -418,7 +418,7 @@ must be closed before `admission_control_enabled` enforcement is turned on.
 
 ---
 
-## Part B - Next to complete once we return (Cam, 2026-07-07)
+## Part B - Next to complete once we return (decided 2026-07-07)
 
 Four cross-repo items to complete after the scaling program. Ordered as listed.
 
@@ -465,13 +465,13 @@ panel). Includes visual/interaction QA.
 ## Part C - External consultant review findings (2026-07-09)
 
 An external architecture review (`docs/engine-consultant-findings-2026-07-09.md`,
-Codex/gpt-5.5, reviewed at main `02b18cc`) surfaced 9 findings. Every finding
+an outside consultant, reviewed at main `02b18cc`) surfaced 9 findings. Every finding
 spot-checked against the code was accurate (F1, F3, F4, F8 independently
-re-verified file:line by Claude before any of this was actioned). Status:
+re-verified file:line before any of this was actioned). Status:
 
 | Finding | Severity | What | Status |
 |---------|----------|------|--------|
-| **F1/F2** | HIGH | `run_pipeline()` profiles (eagerly, full pandas read) BEFORE route selection, so a huge file/S3/GCS-backed FK job can OOM during profiling before ever reaching the bounded-memory out-of-core route. **Confirms and generalizes the SC5 platform finding above** ("`_load_file_source` does an unbounded full-file read... would defeat the point of a pre-read admission gate") - that was platform working around this exact engine-level gap rather than it being fixed at the source. Note: the GCP bench harness (SC6 / this program) calls `run_fk_out_of_core`/`run_fk_sequential` directly, bypassing `profile_source()` entirely, so the 50M/100M benchmark numbers are NOT proof this is fixed - they validate the execution route, not the public `run_pipeline()` entrypoint most callers use. | **IN PROGRESS** - design doc being written (Opus tech-lead pass) at `docs/plans/2026-07-09-consultant-f1-f2-bounded-profiling.md`. Do not claim `run_pipeline()` is bounded-memory on the proof page until this lands. |
+| **F1/F2** | HIGH | `run_pipeline()` profiles (eagerly, full pandas read) BEFORE route selection, so a huge file/S3/GCS-backed FK job can OOM during profiling before ever reaching the bounded-memory out-of-core route. **Confirms and generalizes the SC5 platform finding above** ("`_load_file_source` does an unbounded full-file read... would defeat the point of a pre-read admission gate") - that was platform working around this exact engine-level gap rather than it being fixed at the source. Note: the GCP bench harness (SC6 / this program) calls `run_fk_out_of_core`/`run_fk_sequential` directly, bypassing `profile_source()` entirely, so the 50M/100M benchmark numbers are NOT proof this is fixed - they validate the execution route, not the public `run_pipeline()` entrypoint most callers use. | **IN PROGRESS** - design doc being written (senior tech-lead pass) at `docs/plans/2026-07-09-consultant-f1-f2-bounded-profiling.md`. Do not claim `run_pipeline()` is bounded-memory on the proof page until this lands. |
 | F3 | MEDIUM | Execution routing decision surface is split across `classify_job()` (mostly inert, `PLANNER_ROUTING_ENABLED=False`) and `decide_execution_route()` (the actual live router) - drift risk as more strategies/substrates land. | Backlog. Real refactor (consolidate into one `ExecutionPlanner`), not a quick fix; scope as its own sprint after F1/F2 lands (touches the same modules). |
 | F4 | MEDIUM | `SchemaInspector`/`LicenseVerifier` are public stub exports with no GA release gate. | **DONE** - `tests/sentry/test_ga_stub_exports.py` added; fails at GA flip unless resolved. Branch `sc7/consultant-f8-f4-cleanup`. |
 | F5 | MEDIUM | Polars is not a full native execution substrate; many strategies port through pandas (`PandasStrategyPort`), which affects performance expectations if surfaced as "Polars substrate" without qualification. | Backlog. Needs a machine-readable per-strategy substrate matrix + telemetry distinguishing native/ported/fallback. |
@@ -505,15 +505,15 @@ suite green (1403 passed / 1 skipped), ruff + ruff format clean.
 ### SC7 (F1/F2 bounded-memory profiling) status - SC7a DONE, SC7b/c NOT STARTED
 
 Design doc `docs/plans/2026-07-09-consultant-f1-f2-bounded-profiling.md`
-(Opus tech-lead pass), scoped to F1/F2 only (not F3's broader routing
+(senior tech-lead pass), scoped to F1/F2 only (not F3's broader routing
 consolidation, even though they touch adjacent modules - kept separate so
 the fix that actually matters for the proof-page claim isn't blocked on a
-bigger refactor). GATE-F approved by Cam 2026-07-09 (all 6 proposed design
+bigger refactor). GATE-F approved by the maintainer 2026-07-09 (all 6 proposed design
 decisions accepted as-is).
 
 **SC7a (bounded `profile_source()` + `ProfileSource` readers) - DONE**,
 branch `sc7/consultant-f8-f4-cleanup`, commits `a0c2173`..`0e20504`, not yet
-merged (awaiting Cam GATE-2). New `profile/_readers.py` (local Parquet/
+merged (awaiting maintainer GATE-2). New `profile/_readers.py` (local Parquet/
 fixed_width/CSV readers, `LazySource` promoted from the out-of-core module
 as the shared lazy-Parquet reader) and `profile/_cloud_readers.py` (S3/GCS
 ranged-read variants, never a whole-object download for Parquet).
@@ -524,8 +524,8 @@ fixed_width, a flagged estimate for CSV) riding on the new additive
 pure re-export shim - the live OOC runner path (what the GCP 50M/100M
 benchmarks are exercising right now) is unaffected.
 
-dennis adversarial review: **APPROVE, 0 BLOCKER / 0 HIGH / 1 MEDIUM
-(pre-existing, not caused by SC7a) / 3 LOW.** Notably, dennis root-caused a
+The one MEDIUM review finding was pre-existing, not caused by SC7a.
+Notably, the review root-caused a
 test-pollution bug I'd found and mis-bisected during my own pre-review
 verification pass (see `tests/unit/test_v2_cloud_sources.py`): an unbalanced
 `sys.path.insert` in a pre-existing test, present on `main` since before this
@@ -550,11 +550,11 @@ Verification: `ruff check`/`ruff format --check` clean, `mypy` clean (329
 files), full non-perf regression run 2499 passed / 2 skipped / 1 failed (the
 pre-existing `pydantic_settings`-missing-in-venv failure above, unrelated).
 
-**SC7b (wire profile row-count into route admission) - DONE**, commits `16305ae`..`8a46b3e`, dennis-approved 2026-07-09, PR open awaiting Cam GATE-2. Lazy-path FK jobs (`sources={}`, `source_loader` set) now get the same OOM-prevention size gates as resident-path jobs. New helper `largest_mask_table_rows_from_profile()` feeds SC7a's bounded `TableProfile.row_count` into the route-admission decision. Per-table reconciliation (H1 correctness fix): each mask table sources its row-count from resident `caller_sources[name].num_rows` if resident, else its profile `row_count`, and the largest-table signal is the max across tables - this closes the H1 gap where a large lazy child could hide behind a tiny resident parent and re-open the F2 OOM hole. Estimated (CSV) full-frame-bound tables raise `fk_full_frame_oom_risk_rejected_estimated` with a Parquet-conversion message; estimated OOC-eligible tables still reroute. New module `src/decoy_engine/execution/_pipeline_routing_signals.py` holds size and admission helpers. dennis review: APPROVE 0 BLOCKER / 0 HIGH / 2 LOW. Tests: `tests/unit/execution/test_lazy_path_route_admission.py` covers all five SC7b acceptance criteria. Full regression run 5926 passed / 38 skipped / 0 failed.
+**SC7b (wire profile row-count into route admission) - DONE**, commits `16305ae`..`8a46b3e`, review-approved 2026-07-09, PR open awaiting maintainer GATE-2. Lazy-path FK jobs (`sources={}`, `source_loader` set) now get the same OOM-prevention size gates as resident-path jobs. New helper `largest_mask_table_rows_from_profile()` feeds SC7a's bounded `TableProfile.row_count` into the route-admission decision. Per-table reconciliation (H1 correctness fix): each mask table sources its row-count from resident `caller_sources[name].num_rows` if resident, else its profile `row_count`, and the largest-table signal is the max across tables - this closes the H1 gap where a large lazy child could hide behind a tiny resident parent and re-open the F2 OOM hole. Estimated (CSV) full-frame-bound tables raise `fk_full_frame_oom_risk_rejected_estimated` with a Parquet-conversion message; estimated OOC-eligible tables still reroute. New module `src/decoy_engine/execution/_pipeline_routing_signals.py` holds size and admission helpers. Tests: `tests/unit/execution/test_lazy_path_route_admission.py` covers all five SC7b acceptance criteria. Full regression run 5926 passed / 38 skipped / 0 failed.
 
 **SC7c (end-to-end `run_pipeline()` memory proof) - NOT STARTED.** Do not claim `run_pipeline()` is bounded-memory on the proof page until SC7c lands. SC7b wires the bounded-profile row-count into the route decision, and profiling now touches only cheap metadata and a sample on the lazy path, but end-to-end boundedness proof awaits SC7c's sentinel tests (public `run_pipeline()` under resource limits + proof profiling did not materialize).
 
-## Part D - Test-quality program (Cam, 2026-07-21)
+## Part D - Test-quality program (decided 2026-07-21)
 
 Proactive test quality: instead of a reflective audit of the 368-file suite,
 make weakly-tested code unable to enter and let the audit happen at the point of

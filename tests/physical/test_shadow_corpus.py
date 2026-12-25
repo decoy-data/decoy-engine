@@ -194,7 +194,7 @@ def test_passthrough_alone(tmp_path: Path) -> None:
 
 
 def test_config_column_order_differs_from_source_matches_oracle(tmp_path: Path) -> None:
-    """Codex final-gate HIGH: the pandas oracle preserves SOURCE column order,
+    """The pandas oracle preserves SOURCE column order,
     not config/node declaration order. Source is [a, b] but the config lists
     the columns [b, a]; both sides must still emit [a, b]. Pre-fix the shadow
     assembled in config order and diverged with a schema-diff."""
@@ -212,7 +212,7 @@ def test_config_column_order_differs_from_source_matches_oracle(tmp_path: Path) 
 
 
 def test_passthrough_large_string_normalizes_to_string_matches_oracle(tmp_path: Path) -> None:
-    """Codex final-gate HIGH: a non-empty large_string passthrough column
+    """A non-empty large_string passthrough column
     round-trips through the pandas oracle as `string`; the shadow assembly
     must match, not emit `large_string`. Driven through the LIVE oracle."""
     source = pa.table({"c": pa.array(["x", "y", "z"], type=pa.large_string())})
@@ -220,7 +220,7 @@ def test_passthrough_large_string_normalizes_to_string_matches_oracle(tmp_path: 
 
 
 def test_passthrough_all_null_bool_normalizes_to_null_matches_oracle(tmp_path: Path) -> None:
-    """Codex final-gate HIGH: an all-null bool passthrough column round-trips
+    """An all-null bool passthrough column round-trips
     through the pandas oracle as `null`, not `bool`. Driven through the LIVE
     oracle so a future pandas promotion change is caught by the real compare."""
     source = pa.table({"c": pa.array([None, None, None], type=pa.bool_())})
@@ -237,7 +237,7 @@ def test_passthrough_all_null_string_normalizes_to_null_matches_oracle(tmp_path:
 
 
 def test_passthrough_int64_above_2pow53_with_null_matches_oracle(tmp_path: Path) -> None:
-    """Codex final re-gate: an int64 passthrough carrying a value beyond
+    """An int64 passthrough carrying a value beyond
     float64's exact-integer range (2**53) together with a null. The oracle's
     table-level pandas round-trip decides the output type/precision; the shadow
     must reproduce it exactly (verified live: both emit float64 here). Guards
@@ -261,7 +261,7 @@ def test_passthrough_uint64_with_null_matches_oracle(tmp_path: Path) -> None:
 
 
 def test_passthrough_partial_null_int_upcasts_to_float_matches_oracle(tmp_path: Path) -> None:
-    """dennis MEDIUM-1: drive the int64+null -> float64 passthrough oracle
+    """Drive the int64+null -> float64 passthrough oracle
     quirk through the LIVE oracle comparison, not just a pinned unit test. If a
     future pandas/pyarrow bump changes the oracle's int+null promotion, the
     coordinator's output-assembly must drift WITH it or this fails on the real
@@ -456,7 +456,7 @@ def test_faker_alone(tmp_path: Path) -> None:
 
 def test_faker_large_string_source_matches_oracle(tmp_path: Path) -> None:
     """large_string is an admitted faker source type; exercise it against the
-    oracle, not only in the binding test (dennis LOW-2)."""
+    oracle, not only in the binding test."""
     source = pa.table({"c": pa.array([f"src_{i % 4}" for i in range(9)], type=pa.large_string())})
     _verify(tmp_path, "t", source, [_faker_column()], name="faker_large_string")
 

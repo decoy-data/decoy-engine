@@ -233,7 +233,7 @@ def test_native_route_exact_parity_vs_oracle(batch_size: int, reverse: bool) -> 
 # Enough rows AND a batch >= the largest thread count under test so at least one chunk holds
 # >= 8 non-null rows: the kernel clamps nranges = min(threads, non_null), so a 1-row chunk would
 # collapse every thread count to a single range and never exercise the split_at_mut/rayon path
-# through the Python chain (dennis Task-1.6 MEDIUM). 200 rows / batch 32 => six 32-row chunks, each
+# through the Python chain (Task-1.6). 200 rows / batch 32 => six 32-row chunks, each
 # split into 8 ranges at threads=8.
 _THREAD_INVARIANCE_ROWS = 200
 _THREAD_INVARIANCE_BATCH = 32
@@ -272,7 +272,7 @@ def test_native_threads_reaches_the_compiled_kernel_through_the_route(
     are identical, a broken forwarding hop (native_threads silently -> None) still passes every
     parity assertion, just running serial. So record what the compiled derive_batch actually
     receives and assert the requested budget arrives at every hash call. Guards against a dropped
-    forwarding hop anywhere in run_native_or_oracle_chunked -> ... -> derive_batch (dennis/Codex)."""
+    forwarding hop anywhere in run_native_or_oracle_chunked -> ... -> derive_batch."""
     from decoy_engine.execution.native import _kernels_keyed
     from decoy_engine.execution.native._crypto_ext import load_compiled_crypto_kernel
 

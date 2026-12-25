@@ -12,7 +12,7 @@ metadata and each field's metadata: an ``int64`` array tagged ``bool[pyarrow]`` 
 to booleans, an ``Int64``/``Float64`` extension tag to a different logical dtype. A `pa.Field`
 alone cannot prove the conversion is identity-preserving. This module is the CLOSED
 metadata-shape allowlist that admits only the two shapes where the conversion is provably an
-identity on the target physical value (Codex-authored rev-4 plan, docs/plans/
+identity on the target physical value (rev-4 plan, docs/plans/
 2026-10-09-c5c-ii-deterministic-nonstring-faker.md, section 10). Anything else declines to the
 oracle, which keeps its existing behavior for that input.
 

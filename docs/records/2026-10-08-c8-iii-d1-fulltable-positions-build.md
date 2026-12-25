@@ -1,7 +1,7 @@
 # C8-iii-d-1 build record (full-table positional keying under `when:`)
 
-Plan: `docs/plans/2026-10-08-c8-iii-d1-fulltable-positions.md` (rev 2, Codex plan gate GO round 2).
-Built by Opus 4.8 as the builder (Sonnet rate-limited until 2026-10-10); dennis and Codex gate.
+Plan: `docs/plans/2026-10-08-c8-iii-d1-fulltable-positions.md` (rev 2, approved on the second independent plan review pass).
+Built by a stand-in builder (the usual one was rate-limited until 2026-10-10); tech-lead review and independent review gate.
 
 ## What changed (production)
 - `execution/_positional_keys.py`: new `row_positions(row_offset, n, gate_positions, *, code)`, the single owner of a positional draw's full-table row numbers. Without a gate it is the contiguous `row_offset..row_offset+n-1` (byte-unchanged); under a gate it is `row_offset + gate_positions`. `positional_key_array` delegates to it with an optional `gate_positions`.
@@ -33,6 +33,6 @@ Section 2d: a `when:`-selected row's output equals that row's output in an ungat
 Lifting the chunked rejections and native/unified declines so positional strategies run natively under `when:`, reusing this slice's keying as the parity target.
 
 ## Gates complete (2026-10-08)
-- Codex plan GO (round 2), dennis GO (2 LOW doc, fixed), Codex final GO (high confidence), ci-mirror PASS.
+- Independent plan review approved (second pass), tech-lead review passed (2 LOW doc, fixed), final independent review passed (high confidence), ci-mirror PASS.
 - Full 3.11 suite 25373 passed (only the pre-existing GCS `google` env failure); testflight 5/5.
-Merge-ready locally; held on push per Cam.
+Merge-ready locally; held on push by decision.

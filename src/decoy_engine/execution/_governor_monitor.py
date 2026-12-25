@@ -1,7 +1,7 @@
 """Sprint B4 runtime governor: the supervisor-side `/proc` poller.
 
 Split out of `_governor.py` to hold the 600-LOC orchestration cap
-(CLAUDE.md "Engineering best practices"; same split rationale
+(CONTRIBUTING.md; same split rationale
 `_pipeline_routing.py`'s module docstring gives for its own
 `_pipeline_routing_signals.py` / `_pipeline_chunk_route.py` siblings).
 `_governor.py` owns the reroute LADDER (which route to try next, when to
@@ -11,7 +11,7 @@ DRIVER process polling a CHILD pid's `/proc/<pid>/status` and `SIGKILL`ing
 it from outside its address space (see `_governor.py`'s module docstring
 for why this must be an external supervisor, not an in-process watchdog).
 
-MED-1 (dennis review): the kill path confirms `PPid == os.getpid()` from
+The kill path confirms `PPid == os.getpid()` from
 the SAME `/proc/<pid>/status` snapshot that crossed the threshold before
 issuing `os.kill` -- between the real child being reaped and this
 monitor's `stop()` being called, the kernel can recycle the pid to an
@@ -37,7 +37,7 @@ def _read_child_status(pid: int) -> tuple[int, int | None] | None:
     """Read this CHILD pid's `/proc/<pid>/status` ONCE, returning
     `(vmrss_bytes, ppid)`.
 
-    MED-1: parsing both fields from the SAME snapshot means the PPid
+    Parsing both fields from the SAME snapshot means the PPid
     identity check `_RssMonitor._maybe_kill_child` makes right before
     killing is never racing a second `/proc` read. `ppid` is `None` only
     if the status has no `PPid:` line (not expected on Linux, but not
@@ -96,7 +96,7 @@ class _RssMonitor:
         self._stop_event = threading.Event()
         self._tripped_event = threading.Event()
         self._peak_bytes = 0
-        self._started = False  # LOW-3: did Thread.start() actually succeed?
+        self._started = False  # did Thread.start() actually succeed?
         self._thread = threading.Thread(
             target=run_in_context(self._run), name=f"decoy-governor-rss-{pid}", daemon=True
         )
@@ -111,7 +111,7 @@ class _RssMonitor:
         """Idempotent, bounded join -- called unconditionally once the run
         this monitor was watching has returned, whether or not it tripped.
 
-        LOW-3: if `start()` itself raised (thread exhaustion), `self._thread`
+        If `start()` itself raised (thread exhaustion), `self._thread`
         was never started, and `Thread.join()` on a never-started thread
         raises `RuntimeError` -- masking the ORIGINAL `start()` failure
         propagating out of `_run_one_rung`'s `finally`. `self._started` is
@@ -150,7 +150,7 @@ class _RssMonitor:
             self._stop_event.wait(self._poll_interval_s)
 
     def _maybe_kill_child(self, ppid: int | None) -> None:
-        """MED-1: confirm this pid is STILL actually our child before
+        """Confirm this pid is STILL actually our child before
         killing it. Between the child being reaped (`proc.communicate()`
         returning in `run_pipeline_isolated`) and this monitor's `stop()`
         being called, the kernel can recycle the pid to an unrelated

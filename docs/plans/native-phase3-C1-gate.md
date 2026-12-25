@@ -13,12 +13,12 @@ record covers the ENGINE leg only. The PLATFORM leg (Task 3.5, the
 deterministic C1 prod-sim end to end on `streaming-flip`) has not run.
 Status: **engine CORRECTNESS gate passed (all 4 criteria); the JC-3
 performance bounds (flatness, wall) are LITERALLY EXCEEDED at the 10,000-row
-parity tier and their reinterpretation is submitted for Cam's sign-off;
+parity tier and their reinterpretation is submitted for the maintainer's sign-off;
 platform certification pending.** The correctness gate is unconditionally
-passed. The JC-3 status is NOT self-certified here: two frozen, Task-0-Codex-
+passed. The JC-3 status is NOT self-certified here: two frozen, Task-0-reviewed-
 gated HARD bounds fail at the parity tier (flatness 1.65x vs 1.5x; wall 1.37x
-vs 1.25x), and reinterpreting a frozen acceptance threshold is Cam's decision,
-not this gate's (Cam's standing rule: no later contributor weakens the
+vs 1.25x), and reinterpreting a frozen acceptance threshold is the maintainer's decision,
+not this gate's (the maintainer's standing rule: no later contributor weakens the
 plan-defined acceptance test). This is NOT "Phase 3 C1 complete" -- that
 status also needs the platform leg.
 
@@ -153,7 +153,7 @@ The headline: native peak RSS is 215.1 -> 340.1 -> 354.7 MB as rows go 10k -> 1M
   the ceiling even at 1,000,000+ rows.
 - **Flatness bound (native memory-tier (3M) peak <= 1.5x its parity-tier (10k)
   peak, HARD): LITERAL READING FAILS (1.65x); the metric the bound exists to
-  enforce passes, and the reinterpretation is submitted for Cam's sign-off.**
+  enforce passes, and the reinterpretation is submitted for the maintainer's sign-off.**
   The frozen bound reads: 354.7 MB (3M) / 215.1 MB (10k) = **1.65x, over the
   1.5x ceiling -- a literal FAIL**. The bound exists to prove peak RSS does not
   scale with row count; measured memory-tier-to-memory-tier (1M -> 3M), that is
@@ -163,8 +163,8 @@ The headline: native peak RSS is 215.1 -> 340.1 -> 354.7 MB as rows go 10k -> 1M
   a route whose RSS grew with rows would keep climbing from 1M to 3M, and this
   one adds 14.6 MB. The 10,000-row parity tier sits below that floor, so it is
   arguably the wrong flatness reference. But that argument RE-DERIVES a frozen,
-  Task-0-Codex-gated threshold, which is not this gate's call -- see the Status
-  section: the literal bound fails and the reinterpretation is Cam's to accept.
+  Task-0-reviewed threshold, which is not this gate's call -- see the Status
+  section: the literal bound fails and the reinterpretation is the maintainer's to accept.
 - **Wall non-regression ratio (native <= 1.25x oracle median "at every tier",
   HARD): LITERAL READING FAILS at the 10,000-row parity tier (1.37x); passes
   with large margin at scale.** At 1M native is 0.50x the oracle and at 3M
@@ -174,7 +174,7 @@ The headline: native peak RSS is 215.1 -> 340.1 -> 354.7 MB as rows go 10k -> 1M
   slower where it runs in production, at scale) holds decisively. But the
   frozen bound says "at every tier", and the parity tier's 1.37x is a literal
   FAIL against it. Same governance point: reinterpreting "at every tier" to
-  "at the memory tier" re-derives a frozen threshold and is Cam's call.
+  "at the memory tier" re-derives a frozen threshold and is the maintainer's call.
 
 ### Finding: parity-tier wall ratio exceeds the JC-3 bound (flagged, not
 hidden)
@@ -242,7 +242,7 @@ No gated product module was modified for this task: `_dispatch.py`,
 (`scripts/native-baseline/bench_c1_native.py`), and this certification
 doc.
 
-## Method notes and limitations (recorded from the Codex cross-model gate)
+## Method notes and limitations (recorded from the independent review)
 
 - **Repetition counts deviate from the frozen JC-3 method.** The frozen method
   (`PHASE3-C1-BASELINE.md`) specified 5 timed reps at the parity tier and 3 at
@@ -268,7 +268,7 @@ doc.
 ## Status
 
 **Engine CORRECTNESS gate: PASSED (all 4 criteria). JC-3 performance bounds:
-LITERAL FAIL at the parity tier -- reinterpretation submitted for Cam's
+LITERAL FAIL at the parity tier -- reinterpretation submitted for the maintainer's
 sign-off. Platform certification: pending (streaming-flip).**
 
 Correctness (unconditional PASS): all four criteria pass at both gate tiers
@@ -278,16 +278,16 @@ headline Phase 3 win: peak RSS is FLAT with row count (340.1 MB at 1M ->
 native is ~2x faster at scale (0.50x / 0.45x wall). pool_quality is
 byte-identical to the frozen baseline at every tier.
 
-JC-3 performance bounds (NOT self-certified here -- Cam's call): two frozen,
-Task-0-Codex-gated HARD bounds are LITERALLY EXCEEDED at the 10,000-row parity
+JC-3 performance bounds (NOT self-certified here -- the maintainer's call): two frozen,
+Task-0-reviewed HARD bounds are LITERALLY EXCEEDED at the 10,000-row parity
 tier -- flatness 354.7/215.1 = 1.65x (bound 1.5x) and wall 1.37x (bound 1.25x
 "at every tier"). The evidence says both are the native route's fixed-overhead
 floor at a sub-steady-state tiny tier, not a regression: RSS is flat 1M->3M
 (1.04x) and native is ~2x faster at scale, so the substantive properties the
 bounds exist to protect (RSS does not scale with rows; native is not slower in
 production) hold decisively. But reinterpreting a frozen acceptance threshold
-is Cam's decision, not this gate's (Cam's standing rule: no later contributor
-weakens the plan-defined acceptance test). Cam owns the choice: (a) accept the
+is the maintainer's decision, not this gate's (the maintainer's standing rule: no later contributor
+weakens the plan-defined acceptance test). the maintainer owns the choice: (a) accept the
 reinterpretation (bounds apply at the memory tier where the streaming route's
 value is realized; the parity tier is a correctness tier), or (b) re-derive /
 re-freeze the JC-3 bounds through the same governance that set them in Task 0.
@@ -295,4 +295,4 @@ Until then this doc does NOT claim the JC-3 gate passed.
 
 This is NOT "Phase 3 C1 complete." That status also requires the platform leg
 (Task 3.5, the deterministic C1 prod-sim end to end on `streaming-flip`),
-which has not run -- it is gated on Cam landing `streaming-flip` (JC-4).
+which has not run -- it is gated on the maintainer landing `streaming-flip` (JC-4).

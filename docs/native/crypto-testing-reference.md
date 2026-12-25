@@ -939,7 +939,7 @@ Acceptance:
 * No secret-dependent branch or memory index found by review or ctgrind in covered paths.
 * Two dudect runs per CPU family complete with no stable absolute t statistic at or above 4.5.
 * Results come from the optimized shipping build.
-* Any exception has a documented threat analysis and owner approval.
+* Any exception has a documented threat analysis and maintainer approval.
 
 ### Gate 8: independent review and rollout evidence
 

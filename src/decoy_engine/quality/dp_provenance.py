@@ -5,9 +5,9 @@ software stack it was tested against. This module is the fail-closed gate that
 enforces that (guide docs/plans/2026-07-23-dps-codec-implementation-guide.md,
 sections 3.8 and 4).
 
-WHY A FINGERPRINT, NOT AN ENUMERATED TUPLE (section 3.8, round-5 root-cause).
+WHY A FINGERPRINT, NOT AN ENUMERATED TUPLE (section 3.8, root cause).
 Earlier revisions hand-listed the versioned distributions the proof depends on
-and the list was never complete: successive plan-reviews found a missing
+and the list was never complete: successive passes found a missing
 transitive dep each round (SciPy, then attrs / absl-py / wrapt / Deprecated /
 polars / python-dateutil / pytz / six, plus the full CPython patch). The
 transitive closure is large and drifts, so any curated subset is incomplete by
@@ -35,7 +35,7 @@ the identity is audit evidence, not a MAC (the MAC is ROADMAP item 4 / schema
 v4). Exact tested-binary identity (selected wheel/``RECORD`` hashes + an exact
 libc constraint) is deferred.
 
-THE CERTIFIED PROFILE (section 7, round-6 -- frozen explicitly). The fingerprint
+THE CERTIFIED PROFILE (section 7, frozen explicitly). The fingerprint
 is over the COMPLETE set of distributions installed in the environment, which is
 the ``uv.lock`` resolution synced into it. An unrelated installed package
 changes the fingerprint and fails the gate closed; this is deliberate ("safe but
@@ -210,7 +210,7 @@ def current_platform() -> PlatformTriple:
 @reasons.refusal_boundary(_stack_uncertified, entry="current_cpython")
 def current_cpython() -> str:
     """The full CPython version: ``major.minor.micro.releaselevel``. The FULL
-    patch, not a bare minor (section 3.8, round-5): a ``3.10`` row admits a
+    patch, not a bare minor (section 3.8): a ``3.10`` row admits a
     moving patch release, but the PLD overflow boundary and other numerics can
     drift by patch, so the gate pins the exact micro."""
     info = sys.version_info
@@ -252,7 +252,7 @@ CERTIFIED_PLATFORM = PlatformTriple(
 # is the frozen profile -- anyone who runs it against this ``uv.lock`` on
 # Linux/x86-64/CPython 3.10.20 reproduces this fingerprint. (An earlier draft
 # pinned a "dirty" working ``.venv`` that no single ``uv sync`` reproduced; that
-# was the phase-3 Codex MEDIUM -- fixed by pinning the clean ``dev+lint+vault``
+# was the phase-3 problem -- fixed by pinning the clean ``dev+lint+vault``
 # profile the CI workflow actually syncs. ``cloud`` was added when
 # boto3/google-cloud-storage moved from base deps to an opt-in extra, since
 # google-cloud-storage does not survive the profile without it.) See
@@ -386,7 +386,7 @@ def validate_recorded_provenance(recorded: object) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Reproducibility guard: lock == installed (section 7, round-6 -- Codex).
+# Reproducibility guard: lock == installed (section 7).
 # ---------------------------------------------------------------------------
 
 

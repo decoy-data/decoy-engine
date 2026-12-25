@@ -2,11 +2,11 @@ Status: plan
 
 # SIGNATURE-SENTRY: a public signature break needs a Breaking line that names it
 
-Owner: Cam. Author: Opus plan agent. Date: 2026-11-22. Roadmap row: SIGNATURE-SENTRY (`C:docs/roadmap/groups/health.md:21`). Anchors are in this repository (decoy-engine) unless marked `C:` (decoy CLI). Read at engine `origin/main` `8c2a194a3` and CLI `origin/main`.
+Accountable: maintainer. Author: plan author. Date: 2026-11-22. Roadmap row: SIGNATURE-SENTRY (`C:docs/roadmap/groups/health.md:21`). Anchors are in this repository (decoy-engine) unless marked `C:` (decoy CLI). Read at engine `origin/main` `8c2a194a3` and CLI `origin/main`.
 
 Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN section), `api-and-compatibility.md`, `cross-cutting-concerns.md` (choke point, guard test, mutation), `testing.md` (test depth, full-suite triggers), `reuse-first.md`, `proportionality.md`, `config-secrets-and-supply-chain.md` (new dev dependency), `release-and-rollback.md`, `documentation.md`, `profiles/local-operations.md`, `workspace-and-vcs.md`. Engine `CODEMAP.md` "Where Things Go", `docs/compatibility-contract.md` sections 3.4, 5, 6 and 9, `docs/frozen-surfaces.md`.
 
-Risk: R2 (CI gate, a new dev dependency in the lock, and the frozen public-name contract). Plan review: Dennis, then Codex. Code gate: Codex, then Dennis. Full suite before merge: yes, the slice hits two escalation triggers (dependency lock, frozen contract).
+Risk: R2 (CI gate, a new dev dependency in the lock, and the frozen public-name contract). Plan review: tech-lead review, then independent review. Code check: independent review, then tech-lead review. Full suite before merge: yes, the slice hits two escalation triggers (dependency lock, frozen contract).
 
 ## 1. Frame
 
@@ -42,13 +42,13 @@ G1. Between the newest release tag reachable from HEAD and the HEAD tree, every 
 
 G2. `decoy_engine.plan` exports `NO_SOURCES` (FROZEN) and `SourceFacts` (EXPERIMENTAL), each by a `TIER_EXCEPTIONS` or `EXPERIMENTAL_OBJECTS` row and named in contract 3.4, so a caller of the frozen `compile_plan` can build its required argument from a public path. `SourceFacts` is EXPERIMENTAL because COLUMN-SHAPE is still moving its fields (L7); `NO_SOURCES` is the value callers pass today and stays FROZEN.
 
-G3. The 0.28.3 CHANGELOG section is corrected in this slice (owner answer to Q2, section 11).
+G3. The 0.28.3 CHANGELOG section is corrected in this slice (maintainer answer to Q2, section 11).
 
 ### 2.2 Non-goals (findings here become follow-ups, not blockers)
 
 - N1. Type compatibility. Griffe's `ReturnChangedTypeBreakage` and `AttributeChangedTypeBreakage` compare annotation text. They are excluded. Deep type analysis (is `X | None` the same as `Optional[X]`, is a narrower return a break) is out of scope.
 - N2. Constant values. `AttributeChangedValueBreakage` is excluded. It fires on `__version__`, `REGISTRY_VERSION` and registry tables at each release. Output-affecting values are pinned by the golden and determinism tests (contract section 6).
-- N3. INTERNAL-tier names. Not covered (owner answer to Q1).
+- N3. INTERNAL-tier names. Not covered (maintainer answer to Q1).
 - N4. Behaviour changes with an unchanged signature (a new refusal, a changed output). The breaking ratchet and the goldens own those.
 - N5. Shapes griffe cannot see or does not compare. Each is listed as a known limit in `docs/frozen-surfaces.md` with the gate that owns it:
   - Pydantic model fields made required: `tests/snapshots/test_frozen_schemas.py` (the frozen JSON schemas).
@@ -106,7 +106,7 @@ B8. Exemptions (M2). `PARAMETER_CHANGED_DEFAULT` compares default text, so a cos
 | F4 | An unrelated Breaking line that contains the name | Not enough on its own for a parameter break: the same line must also name the parameter in backticks (B5). For a removal, accepted (N6). |
 | F5 | A break added and then reverted before the release | No net break against the tag, so nothing to announce. Correct. |
 | F6 | Release PR: fragments deleted, text moved into CHANGELOG | B4 reads the new release section's Breaking list. AT-6. |
-| F7 | Run time | Dennis measured about 6 s for both loads with griffelib 2.3.1; the planning run measured 16 to 19 s with `load_git` on a busy box. No time assertion in the test (L5); the builder reports the measured time. Loads are module-scoped fixtures. |
+| F7 | Run time | A review run measured about 6 s for both loads with griffelib 2.3.1; the planning run measured 16 to 19 s with `load_git` on a busy box. No time assertion in the test (L5); the builder reports the measured time. Loads are module-scoped fixtures. |
 | F8 | griffelib drops Python 3.10 | It did at 2.3.2. Pin `griffelib>=2.3.1,<3`. The lock resolves at the engine floor (`requires-python >=3.10`), so uv picks 2.3.1, the last release that supports 3.10. Revisit when 3.10 leaves the matrix. |
 | F9 | `griffe` not installed in a venv | The ImportError fails collection (no `importorskip`). The skip guard for the gate is the `gates.sh` skip-count ratchet (a run may not skip more tests than its baseline), not `scripts/ci/pytest_must_not_skip.py`, which only certain companion CI steps use (L1). |
 | F10 | A killed run leaves temp state | `git archive` writes nothing to `.git`; the extract lives under pytest's tmp directory. AT-13 proves a leftover `griffe-*` branch does not matter. |
@@ -166,7 +166,7 @@ Scratch venv, `griffelib==2.3.1` on Python 3.11, against this repository:
 
 - `v0.28.2` to `v0.28.3`: 21 breakages; both loads took 16 to 18 s, the diff 0.2 s. They include `decoy_engine.plan._compile.compile_plan: Parameter was added as required (sources)` and, on `decoy_engine.vault._writer.VaultWriter.__init__`, `mask_key` removed and `prepared` added as required. The rest are INTERNAL (`StrategyContext.__init__`, native protocol providers) or constant values (N2).
 - `v0.28.3` to `origin/main`: only the five removals of FREEZE-SURFACE E-DEAD, all named in the pending `changelog.d/freeze-e-dead.md` Breaking line. The sentry lands green.
-- The planning run used `load_git`; the build uses a `git archive` extract instead (B2, H1). Dennis measured about 6 s for both loads with griffelib 2.3.1.
+- The planning run used `load_git`; the build uses a `git archive` extract instead (B2, H1). A review run measured about 6 s for both loads with griffelib 2.3.1.
 - `find_breaking_changes(obj, obj)` on a single function returns nothing (it walks members only). So the sentry diffs the whole package once and filters by path (B3), rather than calling griffe per name.
 
 ### 6.3 License and dependency
@@ -306,14 +306,14 @@ Docs in the slice:
 
 Test depth: T0 the new test file per edit. T1 impact selection plus `tests/sentry` and `tests/unit/scripts` per commit. Full suite once on the merge head (lock and frozen-contract triggers), diffed against the saved main baseline.
 
-## 11. Owner answers (recorded 2026-11-22, from the orchestrator after Dennis's plan review)
+## 11. Maintainer answers (recorded 2026-11-22, from the orchestrator after plan review)
 
 - Q1. Should INTERNAL-tier census names also need a Breaking line? Answer: no. INTERNAL tier is exempt (N3). Internal churn (for example `StrategyContext.__init__` in 0.28.3) would make builders write Breaking lines no outside reader needs. The CLI's exact pin and its repin tests catch internal-name drift, and moving CLI imports to public paths (as this slice does for `NO_SOURCES`) fixes that side.
 - Q2. Correct the released 0.28.3 notes? Answer: yes, in this slice (G3). Add two Breaking bullets (`` `compile_plan` `` now requires the keyword `` `sources` ``, pass `` `NO_SOURCES` `` when you hold no tables; `` `VaultWriter` `` takes `` `prepared` `` in place of `` `mask_key` ``), and in the E1a entry change "`compile_plan` gains `source_schemas`" to "`compile_plan` requires `sources`". The same sentence's "`capture_physical_plan_inputs` gains `source_loader_schemas`" is correct: checked at `v0.28.3`, `src/decoy_engine/execution/physical/_snapshot.py:73`. No digest pin moves: the ratchet pins `releases[1:]`, so the newest section has none yet (correction to the first draft of this plan). The builder re-runs `tests/unit/test_changelog_breaking_ratchet.py` to show the 0.28.3 triage keys still match.
 
 ## 12. Review record
 
-Plan review round 1 (Dennis, griffelib 2.3.1 reproductions): NO-GO, 0 BLOCKER, 4 HIGH, 4 MEDIUM, 8 LOW. All addressed in this revision:
+Plan round 1 (griffelib 2.3.1 reproductions): 0 BLOCKER, 4 HIGH, 4 MEDIUM, 8 LOW. All addressed in this revision:
 
 | Finding | Where fixed |
 |---|---|

@@ -377,7 +377,7 @@ def test_at_b3_a_hash_with_its_own_when_is_not_admitted() -> None:
     assert admitted_masked_columns(facts, gated, registry) == frozenset()
 
 
-# -- kill switch, physical plan, stream and lazy legs (Dennis r1 on #725) -----------------------
+# -- kill switch, physical plan, stream and lazy legs (#725) -----------------------
 
 LEGACY_TYPES = list(CARRIED_TYPES)
 
@@ -628,7 +628,7 @@ def test_an_admitted_masked_pair_runs_full_frame_on_the_kill_switch_lane(
     assert "p (integer with nulls)" in block["reason"]
 
 
-# -- a masked map column converts as any masked column does (Codex final on #725) ---------------
+# -- a masked map column converts as any masked column does (#725) ---------------
 
 MASKED_MAP = {
     "redact": support.redact_col,

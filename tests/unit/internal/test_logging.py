@@ -113,7 +113,7 @@ class TestQaInternalF3LoggingReadOnlyFs:
         assert log_path.parent.exists()
 
     def test_get_logger_no_duplicate_console_handler_on_fallback(self, tmp_path):
-        """Dennis D1 (2026-06-01, LOW): when config asks for
+        """D1 (2026-06-01): when config asks for
         console=True AND the file-handler creation falls back to
         console-only, the fallback must NOT add a second console
         handler. Pre-fix the operator got duplicate output on every

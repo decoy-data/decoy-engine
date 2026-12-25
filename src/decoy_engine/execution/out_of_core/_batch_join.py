@@ -464,7 +464,7 @@ def _fixed_component_type(candidates: set[pa.DataType]) -> pa.DataType:
     if all(pa.types.is_timestamp(dtype) and dtype.tz is None for dtype in non_null):
         return max(non_null, key=lambda dtype: _UNIT_RANK[dtype.unit])
     if non_null == {pa.bool_(), pa.int64()}:
-        # Codex round-5 Finding B: a matched row's masked value is a real
+        # A matched row's masked value is a real
         # bool, verbatim; an orphan/REMAP-minted value went through
         # fk_key_value's unconditional bool -> int normalization, so a bool
         # parent covering only one of True/False makes the fixed type for

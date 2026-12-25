@@ -1,9 +1,9 @@
 # PROP-SURFACE wide: cut the engine root to its consumed names
 
-Status: plan (revision 3, after Dennis round 2)
+Status: plan (revision 3, after round 2)
 
-Row: 24zj PROP-SURFACE (1.0, `docs/roadmap/groups/health.md` in the CLI repo), widened by the owner on 2026-11-25.
-Risk tier: R2 (public API, frozen contract). Gate: Dennis then Codex on this plan; Codex on each slice.
+Row: 24zj PROP-SURFACE (1.0, `docs/roadmap/groups/health.md` in the CLI repo), widened by the maintainer (decided 2026-11-25).
+Risk tier: R2 (public API, frozen contract). Checks: tech-lead review, then independent review, on this plan; independent review on each slice.
 Inputs read from origin/main: engine `2b8a47fbe` (0.28.4), CLI `b9e5f5cd` (pins engine 0.28.3), platform
 `be3c82377` (pins engine 0.18.0, parked). Also the PROP batch plan rev 7
 (`origin/docs/plans-prop-reanchor-1125:docs/plans/2026-11-16-prop-batch.md`), TNR-09 and PROP-HANDOFF-2026-11-17.
@@ -130,7 +130,7 @@ After the stack:
    root object in backticks, so `test_public_signatures.py` passes.
 9. The census walk and an independent static count agree (section 4, D1), and both are above fixed floors.
 
-## 4. Doubtful cases and owner decisions
+## 4. Doubtful cases and maintainer decisions
 
 D1. Census floors (HIGH-5, option ii). `HEAD_FLOOR = 350` (`tests/sentry/release/test_public_signatures.py:32`)
 and `MIN_NAMES = 1186` (`tests/sentry/release/test_public_census.py:25`) guard against a census walk that silently
@@ -287,7 +287,7 @@ Slice-specific edits:
     `decoy_engine.release.is_pre_ga()`.
   - `tests/integration/compat_corpus/test_compat_corpus.py:8` and `tests/integration/compat_corpus/regenerate.py:14`
     docstrings: `decoy_engine.release.RELEASE_PHASE`.
-  - Engine `CLAUDE.md:23`: `decoy_engine.release.RELEASE_PHASE`. `CODEMAP.md:89` and `_MAP.md:54` already name
+  - Engine contributor rules, line 23: `decoy_engine.release.RELEASE_PHASE`. `CODEMAP.md:89` and `_MAP.md:54` already name
     `release.py`; no edit.
   - Root `__init__.py` docstring paragraph that says the platform reads `RELEASE_PHASE`: rewrite to name
     `decoy_engine.release`.
@@ -300,7 +300,7 @@ Slice-specific edits:
 - W7, `ConnectorAuthError`: drop its row at `tests/sentry/test_reason_registry.py:560` and its `errors.py:577`
   `__all__` row.
 
-The W0 PR body lists **each** exclusion outside the config and contract groups for owner review. Print the qualified name, incoming edge, category and reason for every such row. Exempt only `config-model`, `contract-scan` and `contract-run-result`. Generate this list from the actual W0 exclusions and check the exact set. Counts or a link to the CSV alone do not satisfy the gate.
+The W0 PR body lists **each** exclusion outside the config and contract groups for maintainer review. Print the qualified name, incoming edge, category and reason for every such row. Exempt only `config-model`, `contract-scan` and `contract-run-result`. Generate this list from the actual W0 exclusions and check the exact set. Counts or a link to the CSV alone do not satisfy the gate.
 
 ### Placement
 
@@ -359,7 +359,7 @@ Round 1 added the runtime closure, reader checks, the profile writer pairing, st
 | V1 HIGH-B | W5 moves both keyed-column names and keeps their oracle. The shared iterator counts as a source reader. W7 deletes only the registration helper and the unused auth error. |
 | V1 HIGH-C | The scan covers all engine protocols and traces structural matches to engine call sites. W3 keeps `StructuredEvents` for `platform:api/persistence/logger.py`. |
 | V2-LOG / DESIGN MEDIUM-1 | D1 derives the expected package set from the file system and compares it with the census. AT-W0d removes a package from the observed walk. |
-| V2-LOG MEDIUM-2 | The W0 PR body enumerates every surviving exclusion outside the three config and contract categories for owner review. |
+| V2-LOG MEDIUM-2 | The W0 PR body enumerates every surviving exclusion outside the three config and contract categories for maintainer review. |
 | V2-LOG LOW-1 | The W6 and W7 edit lists name the platform capabilities guide and specify both changes at repin. |
 
 The inventory accounts for 258 decisions. The final root contains 181 names. The 77 original names that leave it comprise 70 moves and seven deletes.

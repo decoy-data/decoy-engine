@@ -2,7 +2,7 @@
 
 Status: plan
 Date: 2026-11-28
-Author: Opus planner
+Author: planner
 Roadmap row: TEST-SPEED (slice `TEST-SPEED--E1-E2`, one PR)
 Repo: decoy-engine (tests only)
 Risk: R1 (two test modules, no `src/` change, no frozen surface, no shared fixture or test config)
@@ -279,11 +279,11 @@ build-cache keying (Bazel action keys, ccache), and in-repo test caches (`grep -
 ## V2 list (outside the V1 bar)
 
 - E3 to E8 of the reduction report (matrix cuts): each needs a mutation check on the kept cells and
-  an owner call.
+  a maintainer call.
 - A shared test-memo helper with a key sentry, if a second user appears.
 - Build the proof manifest once per CI run as an artifact the sentry lane and the proof page both read.
 
-## Owner questions
+## Maintainer questions
 
 None blocking. One choice taken under standing approval; the owner may overrule.
 

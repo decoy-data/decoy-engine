@@ -1,6 +1,6 @@
 # STORM engine r6: phase envelope, four MEDIUM fixes
 
-Base `c97e69f0` (round 5 gate: GO-WITH-FIXES, no BLOCKER/HIGH). Engine only.
+Base `c97e69f0` (fifth review: passed with fixes, no BLOCKER/HIGH). Engine only.
 
 ## Red first
 Tests were added before any `phase.py` change and run against `c97e69f0`: **30 failed, 124 passed**

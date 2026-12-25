@@ -349,7 +349,7 @@ def assert_shadow_matches_oracle(run: ShadowRun) -> None:
     # harness hands the IDENTICAL resident `pa.Table` object to both the shadow
     # and the oracle, and the fixture file is made read-only (see
     # `run_shadow_and_oracle` / the read-only fixture test). Re-hashing that one
-    # `source` for "both sides" would be tautological (dennis MEDIUM-2), so the
+    # `source` for "both sides" would be tautological, so the
     # snapshot digest is recorded (`run.shadow_identity`) but not cross-asserted
     # here; the value/null/order/row-count/schema hard-compare below is what
     # actually proves the two masked identical bytes. `SNAPSHOT_IDENTITY_DIFF`
@@ -812,7 +812,7 @@ def assert_generation_failures_match(run: GenerationDifferentialRun) -> None:
 #
 # The failure/failure case needs more than the pure-generate harness above:
 # a malformed generate leaf still funnels through the ONE shared
-# `run_generation` call (Codex #5's "RAISED, not merely
+# `run_generation` call ("RAISED, not merely
 # entered" -- the spy below now distinguishes the two), but a malformed MASK
 # leaf has no equivalent shared function -- the shadow's native operators
 # (`_shadow_batch_runner.run_operator`) and the oracle's pandas strategy
@@ -1009,7 +1009,7 @@ def assert_mixed_failures_match(run: MixedDifferentialRun) -> None:
     """The failure/failure comparator for a mixed job: an asymmetric
     outcome is an unconditional parity failure; a symmetric failure must
     have BOTH sides attributed to the SAME stage (never a silent
-    cross-stage "faithful" rejection -- Codex #5), and, for a GENERATE-
+    cross-stage "faithful" rejection), and, for a GENERATE-
     stage failure specifically, zero mask dispatches on both sides (the
     dual-fault requirement); the failure fingerprints must match."""
     shadow_failed = run.shadow_exception is not None

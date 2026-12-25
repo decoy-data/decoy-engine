@@ -6,7 +6,7 @@ Plan: [2026-10-02-file-access-authz-engine-platform.md](https://github.com/louis
 rev 3.2 and its 2026-10-07 delta. Contract page for integrators:
 [file-access-policy.md](../security/file-access-policy.md). Base: engine `main` `2ed9eb4c`
 (plan commits `37d80405`, `ce267ec3`). Branch `feat/file-access-policy`. Nothing was pushed, tagged
-or published; the version is still 0.7.0 and the 0.9.0 release needs Cam's go.
+or published; the version is still 0.7.0 and the 0.9.0 release needs a release decision.
 
 ## What was built
 
@@ -161,9 +161,9 @@ Order of commits on `feat/file-access-policy`: E1-0 `d830c0a4`, E1-1 `b098c5ad`,
 `6440e23e` taken when a session limit interrupted the port, E1-3/E1-4 `7177c302`, the mask-secret text
 read, the lazy-reader test fix, and the record/docs commit.
 
-## dennis gate and remediation
+## Tech-lead review and remediation
 
-dennis returned NO-GO on the first build: 3 HIGH, 6 MEDIUM, 4 LOW. Each is fixed at its source in
+The tech-lead review blocked the first build on 3 HIGH, 6 MEDIUM and 4 LOW findings. Each is fixed at its source in
 its own commit (the series after `1405151b`). Findings, root cause, fix, test:
 
 | # | Finding | Root cause | Fix | Test |
@@ -195,10 +195,10 @@ Judgment calls added by the remediation:
 - Library warnings are no longer suppressed under a strict policy (L2). None of the library calls in
   scope emits a warning that names a path; this is not verified for every library version.
 
-## dennis round 2 (GO) and the fixes before the Codex final
+## Second tech-lead review (passed) and the fixes before the final independent review
 
 - **M-1.** The strict guard passed text-matched memory failures through unscrubbed; Arrow's
-  `Wrapping <cell> failed` carries the cell value (dennis's probe: `SSN-123-45-6789` read through the
+  `Wrapping <cell> failed` carries the cell value (tech-lead review probe: `SSN-123-45-6789` read through the
   pandas adapter). Now only failures recognised by TYPE keep their object (`MemoryError` including
   `ArrowMemoryError`, `duckdb.OutOfMemoryException`, `OSError` ENOMEM/ENOSPC/EDQUOT with the filename
   dropped). A failure recognised only by its text is rebuilt as the same type around
@@ -249,7 +249,7 @@ fingerprints match golden. The full `tests` run was not repeated after round 2 (
 - The platform half (P1): `forbid_ambient()` wiring, `PrincipalFileAccess`, the platform sentries.
 - Windows and macOS (strict policies are Linux 5.6 or later; the descriptor-walk fallback is tested on
   Linux only with the walk forced).
-- Coverage and mutation on the changed units, dennis and Codex gates, engine CI mirror steps other than
+- Coverage and mutation on the changed units, tech-lead and independent reviews, engine CI mirror steps other than
   ruff, mypy and the tests named above (sphinx `-W`, the no-extras environment).
 - A strict policy over a real `/proc`-less container.
 
@@ -272,8 +272,8 @@ fingerprints match golden. The full `tests` run was not repeated after round 2 (
 - [x] Sentries pass on 3.10 and 3.11 after the final commit; registry has 163 reviewed entries.
 - [x] Module sizes within the census; `_pipeline.py` unchanged at 684.
 - [ ] Platform wiring (`forbid_ambient()`, `PrincipalFileAccess`, platform sentries): not in this PR.
-- [ ] Version bump, tag, publish: not done; the 0.9.0 release needs Cam's go.
-- [ ] Coverage and mutation on the changed units; dennis and Codex gates: not run.
+- [ ] Version bump, tag, publish: not done; the 0.9.0 release needs a release decision.
+- [ ] Coverage and mutation on the changed units; tech-lead and independent reviews: not run.
 
 ## Rev 3.3 delta (X1-X4) finish: remaining gaps closed (2026-10-08)
 
@@ -304,9 +304,9 @@ Fixes (one commit each, on `feat/file-access-policy`):
   sequence. (`dp_provenance.py` already named the config position via `fileaccess.shown`, so no
   source change was needed there.)
 
-Codex-final finding -> now-passing test:
+Final independent review finding -> now-passing test:
 
-| Codex final finding | Requirement | Tests (all green unless noted) |
+| Final independent review finding | Requirement | Tests (all green unless noted) |
 |---|---|---|
 | 1 (config-derived scratch names) | X4 opaque scratch ids | all `test_x4_scratch_and_names.py` PASS (`test_scratch_stays_inside_its_root_and_the_output_is_unchanged`, `test_relations_sharing_one_parent_do_not_collide`, `test_the_isolated_source_scratch_names_are_opaque`, `test_the_reorder_driver_names_nothing_from_a_column_or_edge`, `test_the_pool_spool_name_is_opaque_and_the_site_ran`; the last two after the non-weakening test corrections below) |
 | 2 (shipped-name resolvers) | X4 membership-first | `test_shipped_corpus_resolvers_reject_unknown_names_without_a_file_system_call`, `test_the_unknown_corpus_message_is_fixed`, `test_shipped_names_still_load`, `test_reference_tables_check_membership_before_any_file_system_call` PASS |
@@ -315,8 +315,8 @@ Codex-final finding -> now-passing test:
 | 5 (locators; YAML tag content) | X2 + D5 scope | all `test_x2_locators.py` PASS; content from an authorized file may appear (D5), only locators may not |
 | 6 (classification survives a translating handler) | X3 | `test_x3_classification.py` (all 5) PASS |
 
-Two AT-X4 tests were over-constraining (flagged to Cam, who judged both as test-authoring issues,
-not production defects); fixed with Cam-approved NON-WEAKENING test corrections, production behavior
+Two AT-X4 tests were over-constraining (raised for a decision; both were judged test-authoring issues,
+not production defects); fixed with approved NON-WEAKENING test corrections, production behavior
 unchanged:
 
 - `test_the_pool_spool_name_is_opaque_and_the_site_ran`. The spool already uses an opaque per-run
@@ -348,15 +348,15 @@ scratch strace binary since the devbox has none):
 | `tests/fileaccess` + `tests/sentry` (3.11) | 3159 passed, 1 skipped, 0 failed (after the two AT-X4 test corrections). strace selftests PASS with the scratch binary (no environmental strace skips this run) |
 | `scripts/test_flight.py` (check) | 53/53 invariant checks, 5/5 fingerprints match golden |
 
-## dennis gate on the rev 3.3 build (2026-10-08): GO
-dennis reviewed the full X1-X4 build at 50cdb7e2: 0 BLOCKER/HIGH/MEDIUM, 2 LOW (both folded below). It verified X1-X4 at the root, confirmed the two AT-X4 test corrections are non-weakening, ran its own sentinel/descriptor-path adversarial probe, and re-ran fileaccess+sentry+parity (3159 + 251 + 109 + 633) green with a real strace binary.
+## Tech-lead review of the rev 3.3 build (2026-10-08): passed
+The tech-lead review covered the full X1-X4 build at 50cdb7e2: no blocker, high or medium findings, 2 LOW (both folded below). It verified X1-X4 at the root, confirmed the two AT-X4 test corrections are non-weakening, ran its own sentinel/descriptor-path adversarial probe, and re-ran fileaccess+sentry+parity (3159 + 251 + 109 + 633) green with a real strace binary.
 - LOW 1 folded: `guarded`'s passthrough tuple now includes `FileAccessUnavailable` (defensive; it is only raised at the policy/open/txn layers today).
 - LOW 2 folded: `yaml_safe_load`'s docstring now states the strict path replaces a YAML error with a locator-free `FileAccessReadError`.
 
-## Codex final round 2: three further leak sites + a completeness sentry (2026-10-08)
+## Second final independent review: three further leak sites + a completeness sentry (2026-10-08)
 
-Codex's final review found the same defect class (a strict-policy error leaking a file locator or
-losing a resource class) at three sites a gate cycle after the X2/X3 work. Cam authorised fixing
+The final independent review found the same defect class (a strict-policy error leaking a file locator or
+losing a resource class) at three sites a review cycle after the X2/X3 work. Fixing was authorised for
 the three AND adding a completeness sentry so the class cannot recur (the escalation after the
 class resurfaced across three cycles). Tests-first; each leak was shown on the current tree first,
 then fixed, then shown gone. Commits `83a5b880` (the three sites) and `1bef55c2` (the sentry) on
@@ -430,9 +430,9 @@ convention (stdlib `ast`, a reason-carrying registry, a parametrized detector ta
 | `mypy` (changed src files, 3.10) | clean |
 | `scripts/test_flight.py` (check) | 53/53 invariant checks, 5/5 fingerprints match golden |
 
-### dennis gate on the escalation (2026-10-08): GO, with one MEDIUM scope gap fixed
+### Tech-lead review of the escalation (2026-10-08): passed, with one MEDIUM scope gap fixed
 
-dennis gated the escalation GO but found that the sentry's "non-recurring" guarantee had a hole plus a live sibling leak. Both fixed here (commits on `feat/file-access-policy`), re-verified.
+The tech-lead review passed the escalation but found that the sentry's "non-recurring" guarantee had a hole plus a live sibling leak. Both fixed here (commits on `feat/file-access-policy`), re-verified.
 
 **MEDIUM-1 — the scope gate had a transitive hole, and a live sibling was out of scope.**
 - Hole: pre-fix `provenance.py` read packs through `_packio.read_member` -> `fileaccess.capture()` WITHOUT lexically naming the policy, so the sentry's `_strict_reachable` returned False and would have SKIPPED site 3 before its fix added a `fileaccess` import. The ratchet did not actually follow capability-reader modules. Fix: `_strict_reachable` now also treats a module importing a capability-reader helper (`_packio`; `fileaccess._read` importers already carry the `fileaccess` name) as in scope. `test_scope_follows_the_capability_reader_helper` pins it: a `_packio`-importing module with no `fileaccess` mention is strict-reachable.

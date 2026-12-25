@@ -2,7 +2,7 @@ Status: record
 
 # Generation: seed-stable date of birth (build record, 2026-10-18)
 
-Plan: `docs/plans/2026-10-18-gen-dob-anchor.md` (Codex plan-gate GO).
+Plan: `docs/plans/2026-10-18-gen-dob-anchor.md` (approved in independent plan review).
 
 ## What changed
 

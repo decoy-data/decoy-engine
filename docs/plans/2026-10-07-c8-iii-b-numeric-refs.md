@@ -17,7 +17,7 @@ The concern behind the rule:
 - so a predicate near 2**53 can select differently per chunk than on the whole frame. The survey (2026-10-07) reproduced this: whole frame `[T,F,T,F]` against chunk `[F,F]`.
 
 The survey also found that the auto-chunk route rejects any table with an integer column that has nulls, table-wide (`_planner.py:496-501`, `_runtime_source_rejections`). A lazy integer column with no footer null count is rejected as well (`:490`).
-- **Ordering (rev 2, Codex round 1).** These are separate rejections, applied AFTER `planner_relaxed_when_columns` runs. A nullable integer or a dictionary reference can therefore reach the relax rule; the route is rejected afterwards.
+- **Ordering (rev 2).** These are separate rejections, applied AFTER `planner_relaxed_when_columns` runs. A nullable integer or a dictionary reference can therefore reach the relax rule; the route is rejected afterwards.
 - So the relax rule must NOT rely on that later gate. It independently requires a KNOWN-zero null count for integer and bool references (2a, 2b).
 - The int-to-float64 widening described here is the DEFAULT, unprotected conversion. pandas nullable metadata (`Int64`, `boolean`) keeps a column in one nullable dtype in every chunk.
 
@@ -42,7 +42,7 @@ So the string-only rule is stricter than the real hazard requires. The goal is t
 - `planner_relaxed_when_columns` relaxes an admitted `when` column when every reference is in the source schema and each one is one of:
   - `pa.string()` or `pa.large_string()`;
   - float of any width;
-  - EXACTLY these temporal types: timestamp (any unit, with or without a timezone), date32 and date64. `time32`, `time64` and `duration` are NOT admitted, even though `pa.types.is_temporal` includes them, because `duration[ns] == 1` raises in eval (Codex round 1). Any type not on this list declines.
+  - EXACTLY these temporal types: timestamp (any unit, with or without a timezone), date32 and date64. `time32`, `time64` and `duration` are NOT admitted, even though `pa.types.is_temporal` includes them, because `duration[ns] == 1` raises in eval. Any type not on this list declines.
   - signed or unsigned integer whose whole-column null count is KNOWN to be 0;
   - bool whose whole-column null count is KNOWN to be 0.
 - The null counts come from `facts_for(...).null_count(name)`: the exact footer count for Parquet `LazySource`, and the exact `null_count` for a resident table. An UNKNOWN count (`None`) never relaxes an integer or bool reference.
@@ -70,7 +70,7 @@ The whole frame goes through pandas, so on it a passthrough NaN float becomes nu
 1. **Relaxed and auto-chunked:**
    - int64 and uint64 references, null-free, including values above 2**53 and uint64 above 2**63. The uint64 numexpr quirk is the same in both runs, so the outputs still match;
    - float64 references with NaN and nulls, using `!=`, `==` and `in`;
-   - **Temporal, with EXPECTED masks pinned, not only output equality** (Codex round 1, because stable dtype does not imply that datetime-string coercion selects anything):
+   - **Temporal, with EXPECTED masks pinned, not only output equality** (because stable dtype does not imply that datetime-string coercion selects anything):
      - date32 and date64 (default conversion gives Python dates in object columns, and string literals are not coerced): equality and membership against a string literal pin ALL-FALSE masks, inequality pins ALL-TRUE, and ordering (`>`) pins an equal `when_expression_error` on both runs. A compound date-plus-string predicate (for example `d != '1970-01-01' and s == 'x'`) pins a strict-subset selection, exercising date-reference dispatch without changing oracle semantics.
      - tz-aware timestamps use offset-bearing literals. Naive timestamps use naive literals. Each asserts a STRICT-SUBSET selection (both selected and unselected rows).
    - null-free bool references;
@@ -114,14 +114,14 @@ Rollback: revert the merge commit.
 
 ## 5. Review log
 
-- **Codex plan gate, round 1: REVISE** (2 MEDIUM, 1 LOW). It found no mask-parity defect: 648 comparisons with zero mismatches, and the integer counterexample reproduced. Rev 2:
+- **Plan review findings, pass 1** (2 MEDIUM, 1 LOW). It found no mask-parity defect: 648 comparisons with zero mismatches, and the integer counterexample reproduced. Rev 2:
   - temporal tests pin the expected masks and the ordering errors;
   - an exact admitted-type list (timestamp, date32 and date64 only, with time and duration declined), plus precision, narrow-int, nullable-metadata, all-null-chunk and generated-partition cases;
   - section 1's gate ordering and default-conversion wording corrected;
   - a multi-table regression added.
-- **Codex plan gate, round 2: REVISE** (1 MEDIUM, 1 LOW). 703 partition comparisons: 12 mismatches, all on excluded nullable int references. Rev 3:
+- **Plan review findings, pass 2** (1 MEDIUM, 1 LOW). 703 partition comparisons: 12 mismatches, all on excluded nullable int references. Rev 3:
   - date32/date64 expectations pinned to what the oracle actually does (all-false equality and membership, all-true inequality, ordering errors), plus a compound date-plus-string strict-subset case; timestamps keep the strict-subset requirement;
   - the section 1 dtype table is labeled as default conversion, the int and dictionary rows are corrected, and the "gates already applied" conclusion is removed.
-- **Codex plan gate, round 3: GO** (high confidence). Both round-2 findings closed; 208 partition and predicate checks passed. Its note: an all-null date chunk can return all-false for ordering, but populated runs still raise consistently, so the run-level requirement holds.
-- **Rev 4 (Opus, during build).** The builder stopped because the passthrough reference column differed from the whole-frame run for NaN float64, large_string and date64. The same difference reproduces on main with no `when:`. It is the documented, deliberate output contract of auto-chunk routing (dispatcher plan guarantee 3(c): passthrough equals the source exactly, and the pandas full frame does not). So test 1's oracle was misstated. Rev 4 compares masks and masked columns against the whole frame and passthrough columns against the source. That is stricter on passthrough than before, not weaker. The Codex final gate verifies this correction against guarantee 3.
-- **dennis: GO** (after a CHANGELOG fix). **Codex final gate: GO** (high confidence). It confirmed rev 4 is legitimate and closed one LOW: the nullable-metadata fixtures now keep their pandas metadata (30f1475b). ci-mirror PASS.
+- **Plan review approved** (high confidence). Both round-2 findings closed; 208 partition and predicate checks passed. Its note: an all-null date chunk can return all-false for ordering, but populated runs still raise consistently, so the run-level requirement holds.
+- **Rev 4 (senior, during build).** The builder stopped because the passthrough reference column differed from the whole-frame run for NaN float64, large_string and date64. The same difference reproduces on main with no `when:`. It is the documented, deliberate output contract of auto-chunk routing (dispatcher plan guarantee 3(c): passthrough equals the source exactly, and the pandas full frame does not). So test 1's oracle was misstated. Rev 4 compares masks and masked columns against the whole frame and passthrough columns against the source. That is stricter on passthrough than before, not weaker. The final second review gate verifies this correction against guarantee 3.
+- **Reviewer approved** (after a CHANGELOG fix). **Final second review approved** (high confidence). It confirmed rev 4 is legitimate and closed one LOW: the nullable-metadata fixtures now keep their pandas metadata (30f1475b). ci-mirror PASS.

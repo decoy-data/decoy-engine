@@ -3,7 +3,7 @@ the batch input is bounded structurally, re-cut to the resident chunk boundaries
 with the frozen reader options.
 
 These tests are written before the implementation. Do not delete one, add a skip or xfail,
-or raise a structural bound without a new plan gate.
+or raise a structural bound without renewed approval of the plan.
 """
 
 from __future__ import annotations

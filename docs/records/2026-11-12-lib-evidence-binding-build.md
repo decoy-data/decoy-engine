@@ -34,7 +34,7 @@ CLI #200 writes `path_base: "project"` and `project_manifest` into the evidence 
 
 The pairing refusal names the missing key's field path, since the pair has no single culprit. The model-level check raises a `ValidationError` with a custom error so the location is a field path and no value is echoed.
 
-## Fix round 1
+## First fix pass
 
 Finding: the public decoder accepted a sealed evidence record with only one binding key, `path_base: null` or `path_base: "cwd"`. `derive_read` built the read model from fields only, so the write model's validators were dropped and the `Literal` became a tolerant `Token`.
 
@@ -52,7 +52,7 @@ Mutations on the final source head:
 | drop the fail-closed checks | `test_a_validator_straight_on_a_write_model_is_refused`, `test_a_rules_class_with_a_field_is_refused` |
 | field rule accepts any non-null string | decode and read-model `other_path_base` |
 
-## Fix round 2
+## Second fix pass
 
 Two gaps in the fail-closed check. First, it compared validator names, so a write model (or a non-rules base ahead of the rules class in the MRO) could redefine a rules validator's name and the writer and reader would run different callables. The check now decides by owner: a validator name is shared only when the first class in the MRO that holds it in its own namespace is a rules class. Second, a rules class that set `model_config` would override the read base's `extra="ignore"` and `frozen=True`; it now raises `TypeError`. The module and `derive_read` docstrings say a rules class holds validators only.
 

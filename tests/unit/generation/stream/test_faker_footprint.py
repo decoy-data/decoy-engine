@@ -159,7 +159,7 @@ def test_every_locale_a_run_opens_is_reserved_before_the_first_open(
 def test_a_one_row_job_in_a_heavy_default_locale_is_refused_before_faker_opens(
     trace: _Trace,
 ) -> None:
-    """Codex V1-1: a one-row `it_IT` job used 10.7 MB against 331 bytes in the ledger."""
+    """V1-1: a one-row `it_IT` job used 10.7 MB against 331 bytes in the ledger."""
     config = prepared_config(faker_config("prefix", 1))
     trace.reset()
     ledger = GenerationBudgetLedger(6 * _MIB)
@@ -198,7 +198,7 @@ def test_a_one_row_job_in_a_run_default_alias_is_charged_as_its_resolved_locale(
 def test_two_heavy_locales_are_refused_under_a_ceiling_their_cold_import_passes(
     trace: _Trace,
 ) -> None:
-    """Codex V1-2: `de_AT` then `it_IT` peaked at 66 MB cold under a 32 MiB ceiling."""
+    """V1-2: `de_AT` then `it_IT` peaked at 66 MB cold under a 32 MiB ceiling."""
     config = prepared_config(faker_config("prefix", 50_000))
     config["tables"][0]["generate_columns"][0]["locale"] = ["de_AT", "it_IT"]
     trace.reset()

@@ -1,5 +1,5 @@
 """The generate + mask execution steps of `run_pipeline`, split out to hold
-the 645-LOC orchestration cap (CLAUDE.md "Engineering best practices",
+the 645-LOC orchestration cap (CONTRIBUTING.md,
 `tests/sentry/test_module_size.py` ALLOWLIST).
 
 This is Steps 1 and 2 of the module docstring's nine-step sequencing

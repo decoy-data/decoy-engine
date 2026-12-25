@@ -139,7 +139,7 @@ The scanners have a differential corpus against Python (`tests/native/test_c6c_i
 - Nothing is zeroed on drop. The established fix is the `zeroize` crate on the key buffers.
 
 **R15. Comments narrate task history, and some are stale.** Class 10.
-- There are 88 references to plan IDs ("Task 1.3", "Phase-0 Codex requirement", "C6a plan §3g"), against the engine guide's "no references to the current task".
+- There are 88 references to plan IDs ("Task 1.3", "Phase-0 independent review requirement", "C6a plan §3g"), against the engine guide's "no references to the current task".
 - `arrow_ffi.rs:270` and `threads.rs:9` still say "execution stays sequential"; it is parallel now.
 - Comments make up 38 to 47% of `derive.rs`, `threads.rs` and `lib.rs`.
 

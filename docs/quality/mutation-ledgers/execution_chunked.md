@@ -2,7 +2,7 @@
 
 TQ substrate sweep (branch `tq/substrate-sweep`), graded by `scripts/tq_mutate.py`
 with default survived-bucket re-adjudication (finding #16 RESOLVED + gated by
-dennis and Codex). This is the FULL-TRIAGE grade: every one of the module's
+tech-lead review and independent review). This is the FULL-TRIAGE grade: every one of the module's
 surviving mutants is individually adjudicated -- killed, proven equivalent, or
 accepted non-contract (killable but deliberately not killed) -- with no
 killable-and-undocumented residual. `_chunked.py` is the chunked mask-execution route.
@@ -36,7 +36,7 @@ unresolved), above the 77.91% bar. 62 survivors: 23 proven equivalent + 39
 accepted non-contract survivors (message prose, killable only via brittle
 full-message-equality -- see Taxonomy). No killable-and-undocumented residual.**
 
-TAXONOMY (Codex batch gate, honest labeling). The 62 survivors are NOT all "proven
+TAXONOMY (independent batch review, honest labeling). The 62 survivors are NOT all "proven
 equivalent": 39 are the message-PROSE class (22 in `_conditional_admission_failures`,
 10 in `check_chunked_compatibility`, 7 in `concat_masked_chunks`) -- a
 full-message-equality assertion COULD kill each, so they are ACCEPTED NON-CONTRACT,

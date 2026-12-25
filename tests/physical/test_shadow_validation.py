@@ -245,7 +245,7 @@ def test_v15g_an_owned_context_defers_and_close_refuses_when_the_owner_never_fee
     assert caught.value.code == reasons.runtime.VALIDATOR_TABLE_NOT_OBSERVED
 
 
-# --- Codex round 2: standalone and ambient-session holes -------------------------------------------
+# --- Standalone and ambient-session holes ---------------------------------------------------------
 
 
 def test_r2_standalone_full_frame_with_a_default_context_refuses_rejected_rows(
@@ -305,7 +305,7 @@ def test_r2_an_ambient_session_holding_other_validators_is_refused() -> None:
         session.close()  # the refused run fed it nothing, so the scope still closes cleanly
 
 
-# --- Codex round 3: what the plan carries, what a session owns, who may defer ------------------
+# --- What the plan carries, what a session owns, who may defer ---------------------------------
 
 
 def _leak_check_config(tmp_path: Path) -> tuple[Any, Any, Any, Any, Any]:

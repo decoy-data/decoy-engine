@@ -211,7 +211,7 @@ class TestNonTopCodeColumnsIgnored:
 
 
 class TestNonFiniteBoundsRejected:
-    """Dennis HC-3b HIGH: a non-finite cap/floor (NaN/inf) is a float, so it
+    """HC-3b: a non-finite cap/floor (NaN/inf) is a float, so it
     slips past the isinstance check, but `value > nan`/`> inf` never fires --
     nothing is generalized and the column passes through unmasked. Reject it at
     compile (mirrors the handler's `math.isfinite` guard)."""
@@ -241,7 +241,7 @@ class TestNonFiniteBoundsRejected:
 
 
 class TestCodexCrossModelRejections:
-    """Codex cross-model gate findings: shapes that previously slipped past
+    """Shapes that previously slipped past
     compile (silent leak, raw crash, or ignored config). Each must now be a
     clean PlanCompileError."""
 
@@ -348,7 +348,7 @@ class TestCodexCrossModelRejections:
 
 
 class TestCodexR3Rejections:
-    """Round-3 cross-model findings: conditional top-coding and explicit-None
+    """Conditional top-coding and explicit-None
     floor. Both previously slipped past compile."""
 
     def _with_when(self, when: Any, provider_config: dict[str, Any]) -> dict[str, Any]:

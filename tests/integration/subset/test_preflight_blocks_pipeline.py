@@ -49,7 +49,7 @@ def test_type_mismatch_blocks_plan_subset_and_ss3_never_runs(tmp_path, monkeypat
 
 
 def test_direct_api_edgeless_csv_seed_table_fails_closed_not_a_raw_polars_error(tmp_path) -> None:
-    """LOW-1 (dennis review): a direct `plan_subset(...)` caller with a seed
+    """A direct `plan_subset(...)` caller with a seed
     table in no relationship, declared as a non-Parquet format, must get the
     clean `subset_requires_parquet` guidance -- not a raw polars error from
     `_keys.load_key_frames` unconditionally `scan_parquet`-ing a csv file.

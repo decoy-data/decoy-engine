@@ -2,18 +2,18 @@ Status: plan
 
 # RUN-STREAM (row 63a): what is left, re-planned on current code
 
-Rules consulted: 00-universal, risk-and-exceptions, development-loop, architecture, testing, cross-cutting-concerns, reuse-first, proportionality, documentation, profiles/local-operations, catalogs/recurring-defects; LOCAL-BUILDER-BRIEF; engine CLAUDE.md (established methodology, 600/700 module rule, pre-GA hard delete); CLI CODEMAP "Where Things Go" (`CODEMAP.md:44-85`).
+Rules consulted: 00-universal, risk-and-exceptions, development-loop, architecture, testing, cross-cutting-concerns, reuse-first, proportionality, documentation, profiles/local-operations, catalogs/recurring-defects; LOCAL-BUILDER-BRIEF; engine contributor rules (established methodology, 600/700 module rule, pre-GA hard delete); CLI CODEMAP "Where Things Go" (`CODEMAP.md:44-85`).
 
 Risk: R2 (runtime and out-of-core path; the publish step of `decoy run`). Release: CLI 1.0.0 (V1), with 1.0.0-rc.1 if it ships in mid-December; engine: the first daily engine train after slice E6 merges (the next number after 0.28.4; E6 is additive and does not wait for the 0.29.0 surface release). Engine half: one slice, E6 (section 14). E1a to E5b are merged and released. Author: architect worker, 2026-11-25. Bases: engine `origin/main` `393f0d47c` (engine version 0.28.4), CLI `origin/main` `3df9c13a`, CLI pin `decoy-engine==0.28.3`. Round 2 re-checked every cited line on both bases.
 
 ## Changes in round 2
 
-Fix round 1 for the Senior review (5 HIGH, 8 MEDIUM, 6 LOW). Each item says whether it takes the reviewer's remediation (R) or a different root-cause fix (B).
+Changes after the Senior round 1 (5 HIGH, 8 MEDIUM, 6 LOW). Each item says whether it takes the reviewer's remediation (R) or a different root-cause fix (B).
 
 - H1 (R, extended). `spill_parent` and `committed_table_path` never return None: 4.1 now names the rule per layout kind. New AT-S1l (absolute-target run with forced spill) and a unit sentry over every `RunLayout` constructor, plus a targetless-plus-quarantine unit cell. Failure-mode row "Hold-back must spill" restated.
 - H2 (R). `runtime.streaming_unavailable` exits 1 through one code-keyed rule in `exit_code_for`, with a row in `tests/unit/test_exit_code_for.py`. Recorded in 5.1 and 13. This also keeps today's exit 1 for the `PlanCompileError` the engine now wraps.
 - H3 (B: both halves). Engine slice E6 gives compressed CSV a lazy reader, so `.csv.gz` keeps streaming under `--chunked` (released on the first engine train after it merges). The CLI also loads `--chunked` sources lazy-only and refuses, before any read, a source with no lazy backend (`chunked_source_not_lazy`, exit 1). `_prepare.py` source loading is in S2 Placement. G3 restated.
-- H4 (R). Only the `--explain-plan` part of `_ChunkedReportFlagError` is lifted; `--fidelity`, `--post-validate` and `--post-validate-enforce` keep a CLI refusal. Validators and declared casting under `--chunked` move from "runs" to the engine refusal; listed in 13, pinned by AT-S2g, owner question RS-Q9. Non-goal list, 4.3 and 13 restated: the round 1 text said two exception rows leave `exit_codes.py`; now one does.
+- H4 (R). Only the `--explain-plan` part of `_ChunkedReportFlagError` is lifted; `--fidelity`, `--post-validate` and `--post-validate-enforce` keep a CLI refusal. Validators and declared casting under `--chunked` move from "runs" to the engine refusal; listed in 13, pinned by AT-S2g, maintainer question RS-Q9. Non-goal list, 4.3 and 13 restated: the round 1 text said two exception rows leave `exit_codes.py`; now one does.
 - H5 (R). `sink_unused_reason` and `SINK_UNUSED_CODES` live in `run/_sink_policy.py`; `TargetSink` stays in `io/_sink.py` with plain arguments. The choke-point sentry also asserts that no `cli/io` module imports `decoy.cli.run`.
 - M1 (R, set the marker). `TargetSink.bounded_write_batches = True`; route-parity cell AT-S1k for streamed generation. E6 documents the marker as an optional sink member.
 - M2 (R). AT-S1i is now a unit test of `TargetSink` against `guard_quarantine_not_aliasing_committed_table`.
@@ -75,7 +75,7 @@ A plain `decoy run` reads large sources lazily (C1l), but every output table sti
 - `--chunked` for generate tables, quarantine, subset and integrity: the current refusals stay (`_prepare.py:473-478`, `_execute.py:279-292`, `:297-302`, `:247-253`). Lifting any of them is a later row.
 - `--chunked` with `--fidelity`, `--post-validate` or `--post-validate-enforce`: the CLI refusal stays (H4). The engine keeps output resident for both reports (`_chunked_output_sink.py:118-121`), so strict stream cannot take them.
 - `--chunked` with `validators:` or declared casting: refused by the engine under strict stream (`_chunked_output_sink.py:110-115`, then `pipeline/_stream.py:188-189`). Base `--chunked` ran these configs (it never checked `validators:`, so they were silently skipped). This is a declared change (13, RS-Q9), not a kept behavior.
-- DELIV's stage, pointer and delivery decision. DELIV C2a later moves the one staging seam named in G2 onto `DeliverySink` (owner question RS-Q1).
+- DELIV's stage, pointer and delivery decision. DELIV C2a later moves the one staging seam named in G2 onto `DeliverySink` (maintainer question RS-Q1).
 - Cloud sources and targets (row 64). Platform P1 (parked with Platform V1).
 
 ### Failure modes
@@ -385,10 +385,10 @@ One PR per slice. Engine half: E6. CLI half: S1 and S2. Release: the first engin
 
 | Slice | Repo | Replaces | Contents | Files max | Lines max | Waits on | Gate |
 |---|---|---|---|---:|---:|---|---|
-| E6 LAZY-GZ-AND-ROUTE-SINK | engine | new (round 2) | 4.5: lazy compressed CSV, `Route.sink`, contract text; AT-E6a to c, frozen schema and corpus cell | 12 | 450 | none | Dennis, then Codex; full suite (serialization contract change) |
-| S1 TARGET-SINK | CLI | old C1a and C1b | `io/_sink.py`, `run/_sink_policy.py`, sink in the plain branch, `_result.py` and summary, shape snapshot, pin bump, AT-S1a to l and the unit sentry, choke-point sentry, CHANGELOG; the DELIV plan amendments of 10.1 pushed to engine `plan/deliv` before S1 merges | 16 | 1100 | RS-Q1 (a) or its default; the engine train carrying E6 released | Dennis, then Codex; full suite (`uv.lock`, frozen `--json` shape) |
-| S2 STRICT-CHUNKED | CLI | old C2 | `--chunked` onto `run_pipeline(execution_mode="stream", sink=...)` with lazy-only loading; delete the chunked path and the fixed-width refusal; narrow the report-flag refusal; exit rule; AT-S2a to i, including the existing read-failure suite and its plain-run twins; one-pipeline sentry; CHANGELOG Breaking lines; `explain chunked` and reference text | 14 | 1000 (net negative source) | S1 merged; CLI engine pin carrying E6a in place, including under the section 15 fallback; CLI #387 merged or closed; RS-Q9 answered or defaulted | Dennis, then Codex; full suite (moves and deletes tests) |
-| M1 MEASURE | CLI evidence | old M1 | AT-M1 on the Mac and one Linux VM; 10M end-to-end `decoy run`; SEQ against OOC 10k to 1M; record in `docs/records/` | 2 | 200 | S2 merged on CLI main | Codex (record review) |
+| E6 LAZY-GZ-AND-ROUTE-SINK | engine | new (round 2) | 4.5: lazy compressed CSV, `Route.sink`, contract text; AT-E6a to c, frozen schema and corpus cell | 12 | 450 | none | tech-lead review, then independent review; full suite (serialization contract change) |
+| S1 TARGET-SINK | CLI | old C1a and C1b | `io/_sink.py`, `run/_sink_policy.py`, sink in the plain branch, `_result.py` and summary, shape snapshot, pin bump, AT-S1a to l and the unit sentry, choke-point sentry, CHANGELOG; the DELIV plan amendments of 10.1 pushed to engine `plan/deliv` before S1 merges | 16 | 1100 | RS-Q1 (a) or its default; the engine train carrying E6 released | tech-lead review, then independent review; full suite (`uv.lock`, frozen `--json` shape) |
+| S2 STRICT-CHUNKED | CLI | old C2 | `--chunked` onto `run_pipeline(execution_mode="stream", sink=...)` with lazy-only loading; delete the chunked path and the fixed-width refusal; narrow the report-flag refusal; exit rule; AT-S2a to i, including the existing read-failure suite and its plain-run twins; one-pipeline sentry; CHANGELOG Breaking lines; `explain chunked` and reference text | 14 | 1000 (net negative source) | S1 merged; CLI engine pin carrying E6a in place, including under the section 15 fallback; CLI #387 merged or closed; RS-Q9 answered or defaulted | tech-lead review, then independent review; full suite (moves and deletes tests) |
+| M1 MEASURE | CLI evidence | old M1 | AT-M1 on the Mac and one Linux VM; 10M end-to-end `decoy run`; SEQ against OOC 10k to 1M; record in `docs/records/` | 2 | 200 | S2 merged on CLI main | independent review (record) |
 
 AT-C2d of revision 6.5 (the installed companion wheel sends `--threads` to native) belongs to the release gate with REL-PKG (row 90), not to S2; M1 runs it if the companion wheel exists by then and says so if not.
 

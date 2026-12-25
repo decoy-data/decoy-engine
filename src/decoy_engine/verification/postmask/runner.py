@@ -316,7 +316,7 @@ def _assemble(
 
     # Each check runs in its own try/except so one bad check doesn't
     # kill the pass. Failures are recorded as error-severity findings.
-    # Dennis H3 fix (2026-06-01): the exception message previously
+    # H3 fix (2026-06-01): the exception message previously
     # included `{exc}` which surfaced raw exception text into the
     # report payload + the FE Post-scan integrity view. An OSError on a missing path
     # could leak `/home/user/.ssh/...`; a KeyError could expose a
@@ -424,7 +424,7 @@ def _assemble(
         )
     )
 
-    # Dennis M23 fix (2026-06-01): stamp generated_at at report
+    # M23 fix (2026-06-01): stamp generated_at at report
     # construction so the JobPostScanIntegrityReport row column + the engine
     # payload agree. Module-level import would force a stdlib pull at
     # every engine import; local for now.

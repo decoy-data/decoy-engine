@@ -213,8 +213,8 @@ Behavior-preserving refactor, so the acceptance bar is "nothing changed":
 
 ## 7. Gate chain
 
-Codex plan-gate GO (this doc) -> build on `feat/r4-coordinator-split` ->
-ci-mirror PASS -> dennis APPROVE -> Codex cross-model final GO -> CI green ->
+plan approval (this doc) -> build on `feat/r4-coordinator-split` ->
+ci-mirror PASS -> review approval -> independent final approval -> CI green ->
 merge. DOCUMENT: roadmap refactor-track row E6 checked, RECENTLY-SHIPPED entry,
 engine graph refresh if used. Then the single 100M run (Phase E's first data
 point), per the owner's direction.

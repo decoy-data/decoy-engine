@@ -3,14 +3,14 @@
 `_capabilities.py`'s `_POOL_QUALITY = ("pool_quality",)` tags the `faker` and
 `<composite>` entries with a class-A quality obligation but has zero
 consumers today; this module is the FIRST. It does not touch
-`capabilities_for` or the general capability resolver (HIGH 4
-non-interference) -- it is a new, separate enforcement function that a
+`capabilities_for` or the general capability resolver
+(non-interference) -- it is a new, separate enforcement function that a
 caller invokes only for the C1 native route.
 
 There is no engine end-of-stream hook for the chunked native/oracle routes
 (both are lazy generators), so `enforce_pool_quality` is STANDALONE: the
 platform coordinator calls it before publication once it has a complete
-`PoolQualityMeasurement` (deferred to Task 3.5, gated on Cam's
+`PoolQualityMeasurement` (deferred to Task 3.5, gated on the
 streaming-flip). This module is built and tested standalone here; it is NOT
 wired into `run_native_or_oracle_chunked`'s streaming path.
 
@@ -71,7 +71,7 @@ MARGIN = 0.02
 # FIRST 0.6430 / LAST 0.5617 / MAIDEN 0.2944; duplicate FIRST 0.9338 / LAST
 # 0.9013 / MAIDEN 0.9017.
 #
-# S1b (MASK-VALUE-KEYED, 2026-12-14) re-measure for the fixed gate key, owner-approved
+# S1b (MASK-VALUE-KEYED, 2026-12-14) re-measure for the fixed gate key, approved
 # 2026-12-15: value-keyed pools are now built from the mask key, so the values below are
 # the oracle rates for the gate's resolved key (`_bench.FIXED_MASK_KEY` after the
 # `SecretKeyProvider` HKDF; pool and masking both built from it). v7 values were
@@ -327,7 +327,7 @@ def enforce_pool_quality(
 
     Callers invoke this ONLY for a column the native chunked
     admission (`_dispatch`, `_real_type_admission`) admitted; it has no opinion on eligibility itself
-    and never runs for a non-C1 obligation or a non-C1 path (HIGH 4 -- this
+    and never runs for a non-C1 obligation or a non-C1 path (this
     function does not read or change `capabilities_for` or the general
     resolver). Raises `PoolQualityError` before publication when:
 

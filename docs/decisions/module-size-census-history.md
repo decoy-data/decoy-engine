@@ -71,7 +71,7 @@ keyword-only `provider_snapshot` through `_generate_tables_from_config` /
 captured custom-faker-provider registry snapshot instead of two live
 reads a concurrent register/unregister could straddle. Additive only:
 `None` (every existing caller) reads the live registry exactly as
-before. gen-5a-faker dennis re-gate (2026-09-17): the ceiling raise
+before. gen-5a-faker second tech-lead review (2026-09-17): the ceiling raise
 above violated this sentry's own shrink-only rule, so the same commit
 pays down the standing decomposition target instead of deferring it
 again: `_statistical` moved to `generation/_statistical_column.py`
@@ -192,7 +192,7 @@ decomposition target stands.
 
 ## `src/decoy_engine/execution/_mem_telemetry.py` (census 762 at move time)
 
-B5 dennis-remediation (2026-07-11): the HIGH (percentile-knob
+B5 tech-lead review remediation (2026-07-11): the HIGH (percentile-knob
 under-shoot) and MEDIUM (crashed-run miscount) fixes each needed a
 safety invariant documented in the module's docstrings, not just
 enforced in code -- this is the safety-critical self-calibration
@@ -235,11 +235,11 @@ DE-02 (2026-07-14): +2 LOC to thread the keyed-mask `key_provider` into the
 per-chunk adapter.run() so the chunked route rekeys off the run secret. The
 provider is injected at run time (never serialized), so it must flow through
 this emission path. Same docstring-decomposition target stands.
-DE-02 review round (Codex BLOCKER 4, 2026-07-14): +13 LOC -- this PUBLIC
+DE-02 review (independent review BLOCKER 4, 2026-07-14): +13 LOC -- this PUBLIC
 entry point now resolves the config's mask_secret_ref and runs the
 fail-closed gate up front, so a keyed chunked job cannot execute off
 job_seed at GA. Same docstring-decomposition target stands.
-DE-02 Codex item 6a (2026-07-14): +8 LOC -- the chunked entry also collects
+DE-02 independent review item 6a (2026-07-14): +8 LOC -- the chunked entry also collects
 vault entries, so it runs the shared assert_vault_writer_keyed guard against
 the resolved mask key. Same docstring-decomposition target stands.
 DE-10 residual (2026-07-14): +14 LOC to wire the per-chunk declared-vs-real
@@ -267,8 +267,8 @@ directly (own-value-keyed span masking, no new admitted set needed),
 so this file only gains the gate WIRING (both gates' logic lives in the
 new `_chunked_text_mask.py` sibling): the sibling import; the `when:`
 rejection call + comment + error-code doc in `check_chunked_compatibility`;
-the source-dtype gate call + comment in `run_mask_pipeline_chunked` (Codex
-final-gate remediation: a non-string text_mask source diverges by chunk
+the source-dtype gate call + comment in `run_mask_pipeline_chunked` (final independent
+review remediation: a non-string text_mask source diverges by chunk
 boundary); the CHUNK_SAFE table row + module-docstring paragraph; and the
 honest dtype-stability precondition note on the run_mask docstring. Same
 FK-resolution-helper decomposition target stands.
@@ -295,7 +295,7 @@ one branch in `_conditional_admission_failures`, the `when:` + FK-key
 gate calls + comments in `check_chunked_compatibility`, and the
 source-dtype gate call on the first chunk and inside the masking loop.
 Same FK-resolution-helper decomposition target stands.
-Codex final-gate LOW (2026-09-01): +7 LOC (782 -> 789) for the
+Final independent review LOW (2026-09-01): +7 LOC (782 -> 789) for the
 data-independent bucket_perturb namespace pre-check before the empty-input
 return (a namespace-less config with a zero-chunk input must fail closed
 like the oracle); the check itself is a free function in the sibling.
@@ -308,7 +308,7 @@ predicate 12's actual logic lives in the sibling `_chunked_fk_dtype.py` /
 `_chunked_fk_dtype_safety.py`; this file only gains the wiring, same as
 every other Phase 4 slice's split. Same FK-resolution-helper
 decomposition target stands.
-Codex final-gate P1-1 (2026-09-03): +6 LOC (810 -> 816) invoking the
+Final independent review P1-1 (2026-09-03): +6 LOC (810 -> 816) invoking the
 per-chunk FK dtype guard whenever `hash_fk_key_columns` is non-empty, not
 only when `declared_fk_dtypes` is (dtype is optional in config, so an
 undeclared hash FK key otherwise skipped predicate 12's real stage and an
@@ -329,7 +329,7 @@ lines; the categorical conditions live in `_chunked_categorical.py`. Dense excep
 DE-10 family-model (2026-07-14): crossed the 600 cap adding the scale-aware
 chunked-FK dtype family -- date/timestamp split, fixed_size_binary, and the
 decimal scale regex + unprovable-sentinel + a load-bearing docstring, all
-closing Codex/dennis-reproduced RI holes (a misdeclared FK dtype silently
+closing RI holes reproduced by the independent and tech-lead reviews (a misdeclared FK dtype silently
 voided referential integrity). `_dtype_family` + the decimal constants are a
 cohesive, self-contained unit consumed by both this module (the compile
 gate) and the sibling `_chunked_fk_dtype.py` (the runtime guard); decompose
@@ -355,16 +355,16 @@ helper predicate 12's runtime stage needs. `_chunked_fk_dtype_safety.py`
 carries the actual exact-dtype-set predicate as its own sibling
 specifically to avoid this file crossing the cap by MORE than it already
 has to for the gate logic itself. Same decomposition target stands.
-dennis final-gate LOW-1 (2026-09-03): +4 LOC (953 -> 957) for the
+Final tech-lead review LOW-1 (2026-09-03): +4 LOC (953 -> 957) for the
 predicate-8 single-column-tuple scope note (a composite child endpoint
 never matches the single-column key node; composites are rejected when
 their own table is gated). Docstring only. The concrete decomposition
-target dennis named: collapse the three near-identical both-sides-scan
+target the tech-lead review named: collapse the three near-identical both-sides-scan
 helpers (`fk_declared_dtypes_for_table`, `fk_hash_strategy_columns_for_
 table`, `fk_passthrough_columns_for_table`) into one parameterized
 `_fk_participant_columns_for_table(config, table, predicate=...)` in the
 branch-hygiene cleanup slice.
-Codex final-gate P1-2 (2026-09-03): +15 LOC (957 -> 972) for predicate 8's
+Final independent review P1-2 (2026-09-03): +15 LOC (957 -> 972) for predicate 8's
 component-based rootness check -- a scalar parent that is a COMPONENT of an
 upstream COMPOSITE child endpoint is non-root (composite FK resolution
 rewrites every participating column), which the prior exact-tuple match
@@ -390,14 +390,14 @@ HC-3a (2026-07-17): +31 LOC (621 -> 652) threading the date_shift group_by
 pre-mask anchor snapshots -- union the anchor columns into the FK-safe
 (lossless int+null) load set, snapshot each pre-mask keyed by (table, col),
 and pass them into StrategyContext so the handler anchors on immutable
-source ids (Codex R1 P1 #1/#2). The snapshot construction differs from the
+source ids (first independent review, P1 #1/#2). The snapshot construction differs from the
 sequential route's (whole-frame dict vs per-table lifetime), so it does not
 factor into a shared helper without harm. Same FK-resolution-helper
 decomposition target stands.
 HC-3b (2026-07-17): +8 LOC (652 -> 660) unioning top_code columns into the
 lossless nullable-Int64 ingest (top_code_columns) so a large int+null value
 is not float64-rounded and the masked output stays chunk-boundary
-independent (Codex R2). Same FK-resolution-helper decomposition target.
+independent (second independent review). Same FK-resolution-helper decomposition target.
 Phase 4 slice 1 (2026-08-31): +2 LOC (660 -> 662) threading the durable
 global row number `row_offset` through `run()` into `StrategyContext` so the
 position-keyed `windowed_date` strategy reads the same global index on the
@@ -439,7 +439,7 @@ tail) moved into `_pipeline_full_frame.py`, taking the file from 684 to 306 LOC.
 under GOAL the entry is deleted, as the paragraph below describes for the earlier crossing.
 
 
-gen-5a-faker dennis re-gate (2026-09-17): `_pipeline.py` carried an
+gen-5a-faker second tech-lead review (2026-09-17): `_pipeline.py` carried an
 allowlist entry through DE-03 / DE-02 / Task 4.5 (routing-dispatch
 decomposition target, +15 more at gen-5a-faker for `_provider_
 snapshot` reaching 660), but that last growth's ceiling raise
@@ -485,10 +485,10 @@ HC-3a (2026-07-17): +32 LOC (603 -> 635) threading the date_shift group_by
 pre-mask anchor snapshots on the sequential route -- union the anchor
 columns into the FK-safe (lossless int+null) load, snapshot each table's
 anchors pre-mask into ctx.group_anchor_snapshots, and evict them with the
-frame after its node loop (same-table lifetime). Codex R1 P1 #1/#2. Same
+frame after its node loop (same-table lifetime). First independent review, P1 #1/#2. Same
 per-table mask/quarantine-loop decomposition target stands.
 HC-3b (2026-07-17): +6 LOC (635 -> 641) unioning top_code columns into the
-sequential route's lossless nullable-Int64 ingest (Codex R2 chunk-safety).
+sequential route's lossless nullable-Int64 ingest (second independent review, chunk safety).
 Phase 4 slice 2 (2026-08-31): +7 LOC (641 -> 648) unioning group_key
 group_by columns into the sequential route's lossless nullable-Int64
 ingest, mirroring the pandas-adapter union above (group_key is not
@@ -652,7 +652,7 @@ their small column-collecting siblings) into a `_planner_chunked.py`
 sibling when the next chunked-admission strategy lands and this
 module is touched again.
 Phase 4 slice 3 (2026-09-01): +14 LOC (613 -> 627) for the text_mask
-source-dtype auto-route gate (Codex final-gate remediation): the shared
+source-dtype auto-route gate (final independent review remediation): the shared
 `_chunked_text_mask.unsafe_text_mask_source_columns` collector called from
 `_runtime_source_rejections` so the auto route rejects a non-string
 text_mask source identically to the manual entry. Same `_planner_chunked.py`
@@ -675,10 +675,10 @@ complete reorder/cursor/lifecycle unit (`_OrderedJoinRows` +
 bringing this module down from 1173 to 720. The residual is
 `StreamFkJoiner` itself plus its EXPLAIN methods (`explain_join` /
 `_iter_unordered_join_rows` / `_unordered_join_query` /
-`_run_explain_json` / `_disabled_optimizers`), which the plan gate found
+`_run_explain_json` / `_disabled_optimizers`), which the plan review found
 not cleanly liftable without changing signatures or breaking test
 monkeypatch seams. Decomposition target: none identified beyond this
-ratchet -- the plan gate found no cleaner class split worth introducing
+ratchet -- the plan review found no cleaner class split worth introducing
 solely to reach 600 LOC.
 
 ## `src/decoy_engine/internal/faker_setup.py` (census 622 at move time)

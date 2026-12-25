@@ -15,13 +15,13 @@ merge green:
 
 Neither is in the allowlist. Both predate the Phase-4 slices (the reorder-route
 work grew adjacent modules, not these), so this is a branch-hygiene slice, not a
-feature. Dennis flagged it as the Task-6-gate HIGH-1 carry-forward and it is the
+feature. Reviewer flagged it as the Task-6-gate HIGH-1 carry-forward and it is the
 last CI-red blocker before Phase-4 merge-readiness.
 
 ## Risk
 
 R2 (repo policy): a multi-module structural + import-compatibility refactor, not
-"low". Retains the written-plan, cross-model plan gate, independent dennis
+"low". Retains the written-plan, second-reviewer plan review, independent reviewer
 review, full verification, and exact-artifact final gate already applied.
 
 ## Scope and non-goals
@@ -93,7 +93,7 @@ Two extractions (the third, EXPLAIN-method, extraction is DROPPED -- see below):
    `BoundedExternalSorter` (from `_external_sort`) -- zero parent import, no
    cycle. Parent imports these back.
 
-DROPPED extraction (`_stream_join_explain.py`): the plan gate confirmed the
+DROPPED extraction (`_stream_join_explain.py`): the plan review confirmed the
 EXPLAIN methods are NOT cleanly liftable -- `_unordered_join_query` needs the
 edge/relation/`_q`; `explain_join` owns staging checks, reader registration, and
 cleanup; `_iter_unordered_join_rows` inspects `self._conn` during
@@ -109,7 +109,7 @@ gate approved this ratchet and found no cleaner class split worth introducing
 solely to reach 600 LOC.
 
 COMPATIBILITY BINDINGS (from the ORIGINAL modules, keep existing importers
-working; the plan gate found these are load-bearing, not deferrable):
+working; the plan review found these are load-bearing, not deferrable):
 - `_stream_join.py`: `from ._stream_join_cursors import JoinRowCursor,
   _OrderedJoinRows` and `from ._stream_join_plan import
   _verify_unordered_plan_or_raise` (consumers: `_stream_driver.py:93` imports

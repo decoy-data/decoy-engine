@@ -225,7 +225,7 @@ def test_join_rows_clear_sorter_key_contract(tmp_path) -> None:
 
 def test_run_ordered_join_constructs_sorter_with_explicit_sort_key(tmp_path, monkeypatch) -> None:
     """`run_ordered_join` must pass `sort_key_column="__decoy_row_nr"`
-    EXPLICITLY (Codex plan-gate LOW 7), not rely on the sorter's default, so a
+    EXPLICITLY, not rely on the sorter's default, so a
     future default change cannot silently mis-key this consumer."""
     import decoy_engine.execution.out_of_core._stream_join as stream_join_mod
 
@@ -496,7 +496,7 @@ def test_run_explain_json_malformed_shapes_fail_closed(tmp_path, monkeypatch, ro
 
 
 # ---------------------------------------------------------------------------
-# dennis MEDIUM-1: _OrderedJoinRows GC/FD cleanup (abandonment + FD release)
+# _OrderedJoinRows GC/FD cleanup (abandonment + FD release)
 # ---------------------------------------------------------------------------
 
 
@@ -578,7 +578,7 @@ def test_closing_the_guarded_iter_runs_the_inner_cleanup_before_the_outer_is_col
 
 
 # ---------------------------------------------------------------------------
-# dennis LOW-2: plan guard tolerates an interposed operator, still detects a flip
+# Plan guard tolerates an interposed operator, still detects a flip
 # ---------------------------------------------------------------------------
 
 
@@ -625,7 +625,7 @@ def test_plan_guard_rejects_flipped_build_even_with_interposed_op() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Codex final-gate: plan guard exclusivity + broad sort + null row_nr
+# Plan guard exclusivity + broad sort + null row_nr
 # ---------------------------------------------------------------------------
 
 

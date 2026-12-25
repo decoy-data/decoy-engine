@@ -11,11 +11,11 @@ Status: record
   `redact_config_rejection`, `resolve_input_arrow_type`, `_DTYPE_TO_ARROW`, `requirements_for`).
   Bar: kill every mutant that changes an admission verdict (accepted/rejected), a coded reason, or
   which route a table takes.
-- **Branch:** `docs/native-efficiency-test-plan`, worktree `.claude/worktrees/native-test-plan`.
+- **Branch:** `docs/native-efficiency-test-plan`, worktree `native-test-plan`.
 - **Harness reused, not re-derived:** `scripts/native-testing/python_mutation_pilot.py` (T0).
   Neither module carries a crypto surface itself (`_kernels_keyed.py` owns that, graded in T3), so
   both ran without `--readjudicate-killed`, matching T0/T3's precedent for non-crypto modules.
-- **Remediation (Codex gate, this revision):** the first pass graded both modules against only
+- **Remediation (this revision):** the first pass graded both modules against only
   `test_native_plan.py` + `test_native_plan_config_aware.py`. That selection is complete for
   `_plan.py` (confirmed: its tally is bit-for-bit identical with or without the extra files below),
   but `_requirements.py` has two MORE guard files that were missed --

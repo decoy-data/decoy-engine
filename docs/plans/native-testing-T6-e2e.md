@@ -6,7 +6,7 @@ Status: record
   method in section 3. T6 is deliberately right-sized: NOT a mutation-adjudication batch like
   T1-T5 (there is no five-field denominator here), but three scoped pieces plus a determinism
   re-check.
-- **Branch:** `docs/native-efficiency-test-plan`, worktree `.claude/worktrees/native-test-plan`.
+- **Branch:** `docs/native-efficiency-test-plan`, worktree `native-test-plan`.
 - **Reused, not re-derived:** `tests/parity/native/test_phase2_gate.py` (the frozen W2
   correctness/route/perf gate and its fixtures: `_COLUMNS`, `_build_source`, `_build_config`,
   `_run_native`, `_run_oracle`, `_assert_gate_parity`), `scripts/native-baseline/bench_driver.py`
@@ -126,7 +126,7 @@ figure for a genuinely fresh 100M-row Parquet file, since a real deployment read
 
 ### Infrastructure fix (disclosed, test-harness only): worktree self-location
 
-`bench_driver.py` hardcoded `ENGINE = Path("/home/cam/vscode/decoy-engine")` and derived `VENV_PY`
+`bench_driver.py` hardcoded `ENGINE = Path("<absolute engine checkout>")` and derived `VENV_PY`
 from it, then spawned the worker with `cwd=str(ENGINE)` and no explicit `PYTHONPATH`. The shared
 venv's `decoy_engine` is an editable install pointing at whichever worktree last built it (a
 different worktree, `native-phase2-task2.2`, at the time this batch started) -- so every worker

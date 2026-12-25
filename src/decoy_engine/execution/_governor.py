@@ -79,7 +79,7 @@ window, the SAME mechanism here reroutes a genuinely-tripped `full_frame` run
 all the way to a completed, FK-consistent `out_of_core` run, no code change
 required in this file.
 
-Calibration numbers (dennis+Codex HIGH remediation, 2026-07-13, reference
+Calibration numbers (2026-07-13, reference
 host `devbox`: pve2 LXC, 4 vCPU / 8 GB RAM): for that test's `_ROWS=200_000`
 fixture, full_frame's TRUE peak -- measured UNBUDGETED, since the OLD
 `_BUDGET_MB=380` kill line (~353 MB) killed it before it could ever be
@@ -200,7 +200,7 @@ class GovernorResult:
     bare subprocess return code standing in for "the job died."
 
     `result` is `None` when the reroute ladder itself exhausted (every rung
-    tried, per-rung failures recorded in `trips`). LOW-1: the flag-off
+    tried, per-rung failures recorded in `trips`). The flag-off
     (`use_runtime_governor=False`) exhausted path has no trip history, so
     it carries the ONE rung's own `IsolatedRunResult` here instead --
     callers keep its `outcome`/`peak_rss_mb`/`error` rather than losing it.
@@ -314,13 +314,13 @@ def run_job_with_governor(
         carries `diagnostic` (naming every route tried and why) -- never a
         bare subprocess exit code. `result` is `None` for a ladder-exhausted
         failure (`trips` holds the per-rung detail); the flag-off exhausted
-        path (LOW-1) instead carries the one attempted rung's own
+        path instead carries the one attempted rung's own
         `IsolatedRunResult` there, since it has no `trips`. `blocked` is terminal
         (the post-scan gate withheld the output; `result` keeps the report).
 
     Raises:
-        ValueError: `on_spawn`, `execution_mode`, or `isolate=False` (MED-2 --
-            the governor cannot supervise an in-process run) was passed in
+        ValueError: `on_spawn`, `execution_mode`, or `isolate=False` (the
+            governor cannot supervise an in-process run) was passed in
             `isolated_kwargs`; `ladder` is empty; `budget_bytes` is not a
             positive int; `hard_threshold_fraction` is not in `(0, 1]`; or
             `poll_interval_s` is not > 0.
@@ -496,7 +496,7 @@ def _validate_call(
         raise ValueError(
             f"run_job_with_governor: budget_bytes must be a positive int, got {budget_bytes!r}."
         )
-    # LOW-2: 0 trips the kill immediately (VmRSS is never negative); above 1
+    # 0 trips the kill immediately (VmRSS is never negative); above 1
     # can never be crossed by a live process -- neither is a usable threshold.
     if (
         isinstance(hard_threshold_fraction, bool)
@@ -507,7 +507,7 @@ def _validate_call(
             "run_job_with_governor: hard_threshold_fraction must be in (0, 1], "
             f"got {hard_threshold_fraction!r}."
         )
-    # LOW-2: non-positive either busy-loops the monitor thread (0) or is
+    # Non-positive either busy-loops the monitor thread (0) or is
     # nonsensical (negative) -- neither is a usable sample cadence.
     if (
         isinstance(poll_interval_s, bool)
@@ -523,7 +523,7 @@ def _validate_call(
             f"run_job_with_governor owns {sorted(collisions)} -- do not pass "
             f"{'them' if len(collisions) > 1 else 'it'} via isolated_kwargs."
         )
-    # MED-2: isolate=False runs the job IN this process -- on_spawn is never
+    # isolate=False runs the job IN this process -- on_spawn is never
     # called, so no monitor ever attaches, and a real OOM kills the driver
     # itself (the exact rc137 this module exists to prevent). Fail closed.
     if isolated_kwargs.get("isolate") is False:
@@ -550,7 +550,7 @@ def _run_flag_off(
     return GovernorResult(
         outcome="exhausted",
         final_route=None,
-        # LOW-1: surface the underlying result rather than dropping it -- no
+        # Surface the underlying result rather than dropping it -- no
         # trip history exists here to hold this diagnostic, so the one
         # rung's own result is the only place a caller can recover it from.
         result=result,

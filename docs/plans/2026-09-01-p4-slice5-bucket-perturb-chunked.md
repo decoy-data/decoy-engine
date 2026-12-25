@@ -4,7 +4,7 @@ Status: built
 Shipped: src/decoy_engine/execution/_chunked.py:81 (bucket_perturb admitted); _chunked_bucket_perturb.py:2
 
 > Part 2 Phase 4, chunked-route strategy port, slice 5. Follows slices 1-4
-> (windowed_date, group_key, text_mask, code_set), all built, double-gated,
+> (windowed_date, group_key, text_mask, code_set), all built, gated by tech-lead and independent review,
 > mutation-ledgered, and held on `feat/native-phase3`. Design doc:
 > `docs/plans/2026-08-31-part2-phase4-plan.md`. Ledger: auto-memory
 > `decoy-engine-efficiency-plan.md`. Phase 4 merges once at the end after all
@@ -94,7 +94,7 @@ the whole-column output:
   auto route. Mirror `code_set_source_columns` /
   `reject_unsafe_code_set_chunk_schema` / `unsafe_code_set_source_columns`.
 - **`when:` gate.** Add `reject_bucket_perturb_when` (fail-closed), wired beside
-  the sibling gates, unless the plan-gate proves `when:` is chunk-safe for a pure
+  the sibling gates, unless the plan review proves `when:` is chunk-safe for a pure
   per-value strategy (a `when:` predicate can carry a pandas-eval whole-column
   reduction whose per-chunk evaluation selects different rows, the same hazard
   the other slices reject).
@@ -107,7 +107,7 @@ requires a string source and rejects `when:` and FK-key participation. Parity is
 asserted only on the shape BOTH routes admit; reason codes are route-specific and
 not promised equal.
 
-## Hazards to clear at the plan-gate (each prior slice hid one)
+## Hazards to clear at the plan review (each prior slice hid one)
 
 1. **Autodetect rejection** is fail-closed (no `date_format` -> not admitted).
 2. **Source-dtype chunk-drift.** String-source gate at the schema layer (manual
@@ -129,7 +129,7 @@ not promised equal.
    is `null` (promotable), not `double`; it only adds normalization if that
    assumption is wrong.
 4. **namespace-required** raises identically on both routes (no divergence); the
-   plan-gate confirms the chunked route does not swallow or relocate that raise.
+   Plan review confirms the chunked route does not swallow or relocate that raise.
 5. **Format-error passthrough.** Unparseable values are passed through unchanged
    PER VALUE (no cross-row quarantine), so this is chunk-safe; confirm the
    passthrough value is byte-identical to the oracle (the original source string).
@@ -200,7 +200,7 @@ not promised equal.
 
 ## Carry-forward (recorded, not fixed here)
 
-Codex plan-gate observation: `date_shift` is in flat `CHUNK_SAFE_STRATEGIES` yet
+Plan review observation: `date_shift` is in flat `CHUNK_SAFE_STRATEGIES` yet
 a `date_shift` column carrying a `when:` predicate is exposed to the same
 whole-column-reduction hazard this slice rejects for `bucket_perturb` (a
 `when:` expression like `a > a.mean()` selects different rows per chunk). The

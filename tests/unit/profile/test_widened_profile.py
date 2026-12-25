@@ -195,7 +195,7 @@ def test_at10_a_day_past_9999_is_refused_at_the_source(tmp_path: Path, source: s
     assert _pipeline(tmp_path, source, day=FAR) == ("coded", "source_date_unrepresentable")
 
 
-# ------------------------------------------------- fix round: redaction, forged record, registry
+# ------------------------------------------------------------ redaction, forged record, registry
 
 
 @pytest.mark.parametrize("name", get_args(WidenedTypeName))

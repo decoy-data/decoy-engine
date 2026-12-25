@@ -3,7 +3,7 @@
 Verbatim from `src/decoy_engine/execution/_runner.py` at engine commit `8ee461e0f`
 (`_writer_output_columns`, `_writer_node_map`, `_masked_driver_columns`,
 `column_dependency_edges`, `order_work`, `_kahn_sorted`). It imports nothing from
-`execution/work_order/`. Change it only when the owner approves an ordering change, and name the
+`execution/work_order/`. Change it only for an approved ordering change, and name the
 change in the PR.
 """
 

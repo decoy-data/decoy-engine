@@ -4,7 +4,7 @@ Status: record
 
 Slice: roadmap row 24q, the `lookup` generate type. Branch `feat/gen-types-e3`.
 
-## Fix round 1
+## First fix pass
 
 Review findings M1 to M3 and L1.
 

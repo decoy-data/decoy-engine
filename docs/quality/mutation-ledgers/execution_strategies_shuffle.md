@@ -12,7 +12,7 @@ Graded with the FOCUSED selection `tests/unit/execution/test_shuffle_categorical
 **54 mutants: 51 killed, 3 survived.** Baseline was 41 killed (76%); this pass
 killed the 10 LOGIC survivors, leaving 3 equivalent. LOGIC-mutant score 100%.
 
-(dennis batch-2 gate correction: `run__mutmut_8`, first filed equivalent, is
+(correction from the batch-2 tech-lead review: `run__mutmut_8`, first filed equivalent, is
 actually killable on a datetime column and is now in the LOGIC table below.)
 
 ## LOGIC killed this pass (5 new tests + 1 strengthened)

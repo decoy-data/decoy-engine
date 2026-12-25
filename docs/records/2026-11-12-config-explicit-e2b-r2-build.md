@@ -6,10 +6,10 @@ Branch `feat/config-explicit-e2b-reverse`, stacked on #514 (`feat/config-explici
 
 ## Runs
 
-- Red: the tests-only commit (registry plus tests, no behavior) gave 73 assertion failures over the 11 touched files. A second red commit (when and registry cells) gave the two `TestWhenRejection` X ids and `test_a_when_keeps_the_entrys_own_target_claim` red. Fix round 1: five new tests red before the source change (`test_direct_profile_source_applies_only_the_forward_rule` and four derive-chain tests).
-- Green (fix round 1 head, see the SHA below): `tests/unit/profile unit/execution unit/scripts`, `tests/physical native sentry`: 10 failed (the 10 import-layer ids, expected on nodes without import-linter), 20004 passed, 3924 skipped.
+- Red: the tests-only commit (registry plus tests, no behavior) gave 73 assertion failures over the 11 touched files. A second red commit (when and registry cells) gave the two `TestWhenRejection` X ids and `test_a_when_keeps_the_entrys_own_target_claim` red. First fix pass: five new tests red before the source change (`test_direct_profile_source_applies_only_the_forward_rule` and four derive-chain tests).
+- Green (first fix pass head, see the SHA below): `tests/unit/profile unit/execution unit/scripts`, `tests/physical native sentry`: 10 failed (the 10 import-layer ids, expected on nodes without import-linter), 20004 passed, 3924 skipped.
 
-## Mutations (fix round 1, SHA 04f1f6bf, each in a throwaway detached worktree, assertion failures)
+## Mutations (first fix pass, SHA 04f1f6bf, each in a throwaway detached worktree, assertion failures)
 
 | Mutation | Red test |
 |---|---|

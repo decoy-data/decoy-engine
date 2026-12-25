@@ -74,7 +74,7 @@ AT-PF1b output hashes (the same on 3.10.20 and 3.12.16; file sha256 `9be5abd5a10
 
 Each case gives the same three hashes on all 6 route rows (native, oracle, public; configured and unconfigured).
 
-After the review rounds (zone strings checked against pyarrow first; uint64 dictionary indices recast to int64 on both stacks; list view helper moved into the test support), the same test selection (acceptance files, every `tests/native` file that uses `_rev9_support`, `tests/physical/test_unified_slice_frame_columns.py`, `tests/unit/contracts`, `internal`, `io`, `take_move`, `test_char_error_text`, and the source-read, import boundary and module size sentries) gave 4346 passed on the 3.10 stack and 4354 passed on the 3.12 stack (the 8 extra are the file-backed list view cases). mypy was clean on the touched modules. The zone cases `+0530`, `-0800`, `dateutil/Nope` and `tzlocal()` were red on both stacks before the zone fix.
+After the reviews (zone strings checked against pyarrow first; uint64 dictionary indices recast to int64 on both stacks; list view helper moved into the test support), the same test selection (acceptance files, every `tests/native` file that uses `_rev9_support`, `tests/physical/test_unified_slice_frame_columns.py`, `tests/unit/contracts`, `internal`, `io`, `take_move`, `test_char_error_text`, and the source-read, import boundary and module size sentries) gave 4346 passed on the 3.10 stack and 4354 passed on the 3.12 stack (the 8 extra are the file-backed list view cases). mypy was clean on the touched modules. The zone cases `+0530`, `-0800`, `dateutil/Nope` and `tzlocal()` were red on both stacks before the zone fix.
 
 ## Other 3.12 differences found in `tests/unit/profile` (not fixed)
 

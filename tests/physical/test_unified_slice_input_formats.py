@@ -617,7 +617,7 @@ def test_passthrough_input_and_output_schema_are_resident_not_profile(tmp_path: 
 # ---------------------------------------------------------------------------
 # Safe parquet route-widening: a direct caller's resident table differs from
 # the descriptor file's own profile. This now admits (Track A Option 2, folded
-# plan-gate item 3); it is a route-widening, not a regression, because both
+# plan item 3); it is a route-widening, not a regression, because both
 # routes still mask the identical caller-supplied resident table.
 # ---------------------------------------------------------------------------
 

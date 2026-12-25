@@ -361,7 +361,7 @@ class PoolSampler:
                 # may hold duplicate values; drawing distinct INDICES from such a
                 # pool would silently emit duplicates and violate UNIQUE. Dedup is
                 # stable (first-seen order), so for an all-distinct pool this is
-                # byte-identical to the previous index draw. (Codex HIGH-2, 2026-07-14.)
+                # byte-identical to the previous index draw. (2026-07-14.)
                 distinct_values = pd.unique(pool.values)
                 if not unique_capacity_ok(len(distinct_values), required):
                     raise_uniqueness_impossible(

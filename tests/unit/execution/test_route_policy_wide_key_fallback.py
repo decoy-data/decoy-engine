@@ -13,7 +13,7 @@ per-merge-head cap. Only a genuinely wide MASKED parent value pays the fallback;
 ordinary FK jobs (and a wide RAW key with a narrow masked value, e.g. under
 hash) keep the reorder speedup. This module proves both the route-policy
 predicate in isolation and the full route end to end, on the exact shape a prior
-review round reproduced: a path-backed `LazySource`, a sink, `PRESERVE` orphans,
+review reproduced: a path-backed `LazySource`, a sink, `PRESERVE` orphans,
 a passthrough parent key (masked value stays wide), no orphans, and a 1 GiB
 budget.
 """
@@ -235,7 +235,7 @@ def test_one_over_cap_edge_among_several_falls_back(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Full-route reproduction: the exact shape a prior review round reproduced
+# Full-route reproduction: the exact shape reproduced earlier
 # (path-backed LazySource, sink, PRESERVE, passthrough, no orphans, 1 GiB),
 # plus a narrow counterpart proving the fallback is precise, not blanket.
 #
@@ -318,7 +318,7 @@ def test_wide_fk_key_falls_back_to_batch_join_and_completes(
 def test_matched_6mib_key_under_hash_selects_reorder_and_completes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The exact case a prior review round could not close: a matched ~6 MiB
+    """The exact case an earlier attempt could not close: a matched ~6 MiB
     raw string FK. Under HASH the masked value is small, so the slim sorter row
     is tiny -- the reorder route is now SELECTED (never falls back) and commits
     valid output, where it previously raised `out_of_core_sort_row_too_wide`."""

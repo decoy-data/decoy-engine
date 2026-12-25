@@ -4,7 +4,7 @@ Loaded by path from ``tests/sentry/_ratchet.py`` (an extracted base copy uses it
 function returns finding strings, or ``(findings, report lines)``, and never reads a file. An
 approval is *fresh* when its ``(id, key)`` pair is not among the base approvals of either
 location (``approved_growth`` or ``[retired_growth]``), or when its decision text differs from the
-base decision for that key (decided 2026-12-20): a new owner decision on an already-approved row
+base decision for that key (decided 2026-12-20): a new decision on an already-approved row
 re-arms it, while moving a row with its text unchanged never does.
 """
 

@@ -12,13 +12,13 @@ section 8, with its rows 6, 36, 37, 51, 52 and 57 to 60.
 Rules consulted: README (routing table), 00-universal, risk-and-exceptions, development-loop
 (PLAN phase), profiles/local-operations, cross-cutting-concerns, security,
 catalogs/recurring-defects (all 11 classes); orchestrator-loop "Review scope and round cap";
-engine CLAUDE.md (established methodology, 600/700 module rule, library does not know its
+engine contributor rules (established methodology, 600/700 module rule, library does not know its
 callers), CODEMAP.md ("Where things go" and line 86 for `reasons/`), `changelog.d/README.md`,
 `docs/methodology-registry.yaml`.
 
 ## Revision 5: what changed and why
 
-Codex round 4 found three V1 failures with one cause: revision 4 ran the location grammar over
+Round 4 found three V1 failures with one cause: revision 4 ran the location grammar over
 every string and key, so it judged values that are not locations. A `Bearer <token>` extra
 passed it, a TSV delimiter (`\t`) failed it, and a version `0.4.0.dev3+g1a2b3c` failed it. The
 fix is by construction, not by more forms:
@@ -29,7 +29,7 @@ fix is by construction, not by more forms:
   keeps its typed validator and is not touched.
 - Deleted: the token forms T1 to T4, `retained`, the all-leaf `has_remote` walk, the token row
   A6 and the old mutation M11. With them goes the third spelling of the digest grammar that
-  Codex named as a design finding.
+  was named as a design finding.
 - `Name.shown` stays on `approve_name`. `Member.shown` checks `local_form` first.
 - L1 allows a single `/` or `\` between segments, so the corpus value `data\out\ledger.txt`
   still exports as `ledger.txt` and X17 no longer conflicts with `test_export.py`.
@@ -37,7 +37,7 @@ fix is by construction, not by more forms:
   are dropped, and the record is listed in `unstripped`.
 - A new sentry (G3) proves that every loose name or path type in a writable kind's write model
   sits at a declared position. It found one gap on main: run-result `sample.scratch`.
-- Owner decisions from revision 4 stay: Q1 = B (a value that is not provably local shows as
+- Maintainer decisions from revision 4 stay: Q1 = B (a value that is not provably local shows as
   `(remote location)`, no host), and the allowlist replaces the URL detector.
 
 ## 1. Problem
@@ -518,7 +518,7 @@ Known limits (V2-LOG):
   name is kept. A local path has the same shape, so no shape rule can tell them apart.
 - Look-alike Unicode letters for `/` or `:` are word characters and pass. Out of scope under the
   V1 threat model (accidental leaks only).
-- **G3 checks membership across the field lists, not the class** (Codex note on revision 5). A
+- **G3 checks membership across the field lists, not the class** (noted on revision 5). A
   `Name` position listed in `path_fields`, or a path listed in `name_fields`, passes G3 but goes
   through the wrong rule. A later G3 can map each loose type to the one list it belongs in.
 
@@ -536,8 +536,8 @@ One engine slice, **E1**, R2: the rule, the declared classes, the envelope proje
 `Member` change, all tests, the golden lines, the changelog fragment, the registry entry and the
 CODEMAP line. The parts carry the same risk and the same tests.
 
-Plan: a Codex re-check of the revision 5 delta only. Round 5 is past the two-round cap; this is
-the one extra pass the cap allows for V1 findings, after the Fable advisor's redesign. Code:
+Plan: an independent re-check of the revision 5 delta only. Round 5 is past the two-round cap; this is
+the one extra pass the cap allows for V1 findings, after the advisor's redesign. Code:
 risky-tier review. Gate: T1 plus the full suite on the exact head, and the mutations of 5.4 on
 that head.
 
@@ -632,7 +632,7 @@ N/A: the change touches record export and refusal text only; no table data or ke
 6. A record is left out of `unstripped`: X9, M7.
 7. A new loose field is added to a model without a declaration: G3, M11, M13.
 
-## 15. Owner questions
+## 15. Maintainer questions
 
 **Q1. Two additions to the owner's shape.** Taken on the recommended answer A under standing
 approval (revision 4); revision 5 widens L1 by one character.

@@ -2,7 +2,7 @@
 real schema representations -- `profile/_types.py` for mask tables,
 `config/_tables.py` for generate tables (OOM-avoidance routing redesign,
 Sprint B1a). Split out of `_mem_estimate.py` to keep that module under the
-600-LOC orchestration cap (CLAUDE.md "Engineering best practices"); the pure
+600-LOC orchestration cap (CONTRIBUTING.md); the pure
 arithmetic (`raw_data_bytes`, `estimate_peak_bytes`, `fits`) lives there and
 does not need to know which side a `TableSizeSpec` came from.
 

@@ -343,8 +343,8 @@ class PipelineConfig(BaseModel):
                 if parent.generate_columns:
                     parent_cols = {c.name for c in parent.generate_columns}
                 elif parent.columns:
-                    # QA finding fix (2026-06-02, engine FC-1 review
-                    # Finding 2): the generate-child -> mask-parent FK
+                    # FC-1 fix (2026-06-02): generation from a generate child to a
+                    # mask parent is not supported yet; this FK
                     # direction is deferred to V2.1 per the engine
                     # execution/_pipeline.py module docstring ("Generate
                     # child to mask parent FK direction... the resolution
@@ -377,7 +377,7 @@ class PipelineConfig(BaseModel):
                     d.add(ref_table)
             deps[table.name] = d
         # Detect cycles via DFS three-color marking.
-        # QA walks/generators F4 (2026-06-01, HIGH reliability): iterative
+        # QA walks/generators F4 (2026-06-01, reliability): iterative
         # DFS with an explicit stack mirrors the rewrite in
         # `walks/hazards.py::_detect_cycles`. Pre-fix a chain of >1000
         # tables (or any cycle of depth >1000) raised Python's default

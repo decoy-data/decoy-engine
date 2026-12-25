@@ -2,7 +2,7 @@
 
 Status: plan
 
-Sequenced delivery for the GA-blocker findings (DE-01, DE-02, DE-03) + DE-11, after Fable review and Cam's decisions (2026-07-13). All scope grounded in Fable's verified file:line findings (`docs/discussions/2026-07-13-crypto-ga-blockers.md`, `2026-07-13-de11-pool-size-precedence.md`, `2026-07-13-de01-fpe-options.md`).
+Sequenced delivery for the GA-blocker findings (DE-01, DE-02, DE-03) + DE-11, after advisor review and the maintainer's decisions (2026-07-13). All scope grounded in the advisor's verified file:line findings (`docs/discussions/2026-07-13-crypto-ga-blockers.md`, `2026-07-13-de11-pool-size-precedence.md`, `2026-07-13-de01-fpe-options.md`).
 
 ## Decision ledger (locked)
 
@@ -18,7 +18,7 @@ Sequenced delivery for the GA-blocker findings (DE-01, DE-02, DE-03) + DE-11, af
 
 ## Sprints (sequential — they share `plan/_seed_envelope.py`, so serialize to avoid collisions)
 
-**Order rationale:** land the standalone correctness fix first (DE-11), then the two silent-disclosure fixes that are the real GA blockers (DE-03, DE-01), then the highest-blast-radius key-model change last (DE-02). Each is a worktree-isolated branch, dennis-gated (dennis-only this week; Codex at weekly limit), real-input fixtures, golden gate green, fail-pre-fix/pass-post-fix regression tests.
+**Order rationale:** land the standalone correctness fix first (DE-11), then the two silent-disclosure fixes that are the real GA blockers (DE-03, DE-01), then the highest-blast-radius key-model change last (DE-02). Each is a worktree-isolated branch, review-gated (single reviewer this week; second reviewer at weekly limit), real-input fixtures, golden gate green, fail-pre-fix/pass-post-fix regression tests.
 
 ### Sprint 1 — DE-11 (pool_size + scale resolve-once)  [lowest risk, standalone]
 - Add typed `pool_size` / `scale` fields to `ColumnSeed` (`plan/_types.py`); resolve once at compile and stamp them at the envelope drop site (`plan/_seed_envelope.py:203-207`); carry through `plan/_serialize.py` round-trip.
@@ -44,7 +44,7 @@ Sequenced delivery for the GA-blocker findings (DE-01, DE-02, DE-03) + DE-11, af
 
 ### Sprint 4 — DE-02 (KeyProvider, fail-closed at GA)  [highest blast radius]
 - `KeyProvider` abstraction: opaque ≥32-byte secret + HKDF purpose/version derivation; demote `job_seed` to generation-only (reproducibility, not a key).
-- Rekey the **full** keyed surface (Fable): FPE (`_strategies/_fpe.py:111`), hash, unmask, vault, `date_shift` (`_strategies/_date_shift.py:73`), `text_mask`/`text_redact` (`transforms/text_mask.py:158-170` — also fix the "32-byte" docstring lie at `:353`), deterministic faker/categorical `derive_index`, and the out-of-core path (`out_of_core/_mask_group_b.py:131`). Path-complete = `derive()`-call-site-complete.
+- Rekey the **full** keyed surface (advisor): FPE (`_strategies/_fpe.py:111`), hash, unmask, vault, `date_shift` (`_strategies/_date_shift.py:73`), `text_mask`/`text_redact` (`transforms/text_mask.py:158-170` — also fix the "32-byte" docstring lie at `:353`), deterministic faker/categorical `derive_index`, and the out-of-core path (`out_of_core/_mask_group_b.py:131`). Path-complete = `derive()`-call-site-complete.
 - Fail-closed gate keyed on `is_pre_ga()`: default-off now, requires a real secret when GA binds. Dev/quickstart story documented so the gate isn't watered down.
 - Acceptance: every keyed strategy derives from the provider secret, not the seed; gate off pre-GA / fail-closed at GA (both proven); golden gate 53/53; determinism preserved under an explicit seed+secret.
 
@@ -55,9 +55,9 @@ Sequenced delivery for the GA-blocker findings (DE-01, DE-02, DE-03) + DE-11, af
 - `examples/complex_healthcare_claims.yaml` broken end-to-end (unregistered `tax_id` provider + unhandled `replace_with_synthetic`) — examples not CI-exercised. Fix or gate examples.
 - `vault: true` is a third config-flow pattern (raw-config re-read); the "one sanctioned location" ruling (typed plan field) should eventually absorb it.
 - §9 compat pre-flight tool doesn't flag default-value changes in `_pipeline.py` (surfaced in TB-5) — widen its watched paths.
-- **DE-11 LOW (dennis):** pool capacity pre-flight `plan/_checks.py:~173` reads only top-level `pool_size`; a `provider_config`-only `pool_size` on a `unique`-mode column skips the compile-time capacity check. Fail-safe (runtime still raises), pre-existing, but DE-11 widens it — resolve `pool_size` before the checks run.
-- **DE-11 LOW (dennis):** nested faker child (`execution/_strategies/_nested.py`) doesn't inherit the parent's resolved `pool_size`/`scale` (falls back to `provider_config`/2.0 default). Not a regression; extend resolve-once to nested children.
-- Commit the untracked crypto/DE-11 discussion + plan docs (`docs/discussions/2026-07-13-*.md`, this plan) into the repo at a natural checkpoint (Cam: "commit later").
-- **DE-03 LOW-2 (dennis):** module-size decomposition debt is comment-only. Three execution modules sit over the 600-LOC cap after DE-03/TB-5/DE-11 security wiring (`_chunked.py` 611, `_pandas_adapter.py` 613, `_pipeline.py` 613, allowlisted in `tests/sentry/test_module_size.py`). Split a cohesive unit out to drop back under 600 when the next batch touches them, and drop the allowlist entry. (GH-issue creation was blocked by the write-gate; tracking here instead.)
+- **DE-11 LOW (review):** pool capacity pre-flight `plan/_checks.py:~173` reads only top-level `pool_size`; a `provider_config`-only `pool_size` on a `unique`-mode column skips the compile-time capacity check. Fail-safe (runtime still raises), pre-existing, but DE-11 widens it — resolve `pool_size` before the checks run.
+- **DE-11 LOW (review):** nested faker child (`execution/_strategies/_nested.py`) doesn't inherit the parent's resolved `pool_size`/`scale` (falls back to `provider_config`/2.0 default). Not a regression; extend resolve-once to nested children.
+- Commit the untracked crypto/DE-11 discussion + plan docs (`docs/discussions/2026-07-13-*.md`, this plan) into the repo at a natural checkpoint (maintainer: "commit later").
+- **DE-03 LOW-2 (review):** module-size decomposition debt is comment-only. Three execution modules sit over the 600-LOC cap after DE-03/TB-5/DE-11 security wiring (`_chunked.py` 611, `_pandas_adapter.py` 613, `_pipeline.py` 613, allowlisted in `tests/sentry/test_module_size.py`). Split a cohesive unit out to drop back under 600 when the next batch touches them, and drop the allowlist entry. (GH-issue creation was blocked by the write-gate; tracking here instead.)
 - **DE-11 CHANGELOG gap:** DE-11 (pool_size/scale resolve-once, merged @034dc3e) also shipped without an `[Unreleased]` CHANGELOG entry for the new typed `ColumnSeed` fields / reject-on-contradiction. Add one alongside the DE-03 entry at the next docs pass.
-- **Harness (decoy-platform) fixes staged, PR owed:** two gcp-bench robustness fixes made while running TB-6 50M: (1) `lib.sh` `bench_ssh` wrapped the `gcloud_zone` shell function in `timeout` (which can only exec a binary) so every SSH probe failed silently and masqueraded as "not reachable" — fixed to invoke the gcloud binary directly under `timeout`; (2) `spin-up.sh` SSH-reachability window made env-tunable (`BENCH_SSH_MAX_ATTEMPTS`/`BENCH_SSH_RETRY_SLEEP`). Dennis-gate + PR to decoy-platform main after the 50M run lands.
+- **Harness (decoy-platform) fixes staged, PR owed:** two gcp-bench robustness fixes made while running TB-6 50M: (1) `lib.sh` `bench_ssh` wrapped the `gcloud_zone` shell function in `timeout` (which can only exec a binary) so every SSH probe failed silently and masqueraded as "not reachable" — fixed to invoke the gcloud binary directly under `timeout`; (2) `spin-up.sh` SSH-reachability window made env-tunable (`BENCH_SSH_MAX_ATTEMPTS`/`BENCH_SSH_RETRY_SLEEP`). Review gate + PR to decoy-platform main after the 50M run lands.

@@ -485,7 +485,7 @@ def test_seq_text_operator_runs_compiled_spans_and_never_the_handler_loop(
     # The hybrid config splices in Python on the candidates, which earns no Rust splice credit.
     assert entry["executed_backend"] == "arrow_python" and entry["native_calls"] >= 1
 
-    # Mutant (Codex round 2), guarded: discarding the candidates forces a Python recompute of the
+    # Mutant, guarded: discarding the candidates forces a Python recompute of the
     # eligible cells, which every detection guard rejects. The mutant is REQUIRED to raise.
     with monkeypatch.context() as m:
         m.setattr(kernel_cls, "text_redact_candidates", discard)

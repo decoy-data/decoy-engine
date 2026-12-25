@@ -864,7 +864,7 @@ class TestCorpusProvenance:
         assert exc_info.value.code == "code_set_corpus_missing_provenance"
 
     def test_shipped_corpus_provenance_identity_mismatch_fails_closed(self, tmp_path: pathlib.Path):
-        """Codex round-5 P2 SHIPPED PROVENANCE IDENTITY UNVERIFIED remediation:
+        """Shipped provenance identity is verified:
         a SHIPPED corpus with a COMPLETE provenance stamp still fails closed
         when the embedded `decoy_corpus` id does not match the requested
         corpus name -- e.g. `icd10.parquet` packaged with `mcc`'s provenance
@@ -898,7 +898,7 @@ class TestCorpusProvenance:
         """A shipped stamp with all four REQUIRED fields + matching identity.
 
         Callers override `is_seed` / `decoy_corpus_version` to exercise the
-        Codex round-7 shipped-stamp strictness in isolation (identity and
+        shipped-stamp strictness in isolation (identity and
         required-field checks already pass, so validation reaches the new
         gate). `decoy_corpus` is 'seedcorpus' to match the requested name.
         """
@@ -919,11 +919,11 @@ class TestCorpusProvenance:
         return meta
 
     def test_shipped_corpus_missing_is_seed_fails_closed(self, tmp_path: pathlib.Path):
-        """Codex round-7 P2 remediation: a SHIPPED corpus with complete
+        """A SHIPPED corpus with complete
         required fields and matching identity but NO is_seed key fails closed.
         Previously `from_parquet_metadata` silently coerced the absent key to
         is_seed=False, so evidence reported an unknown seed status as a full
-        corpus. is_seed is not a REQUIRED_PROVENANCE_FIELD, so the pre-round-7
+        corpus. is_seed is not a REQUIRED_PROVENANCE_FIELD, so the earlier
         completeness check let it through."""
         from decoy_engine.transforms._codeset_loader import _get_corpus_record
 
@@ -939,9 +939,9 @@ class TestCorpusProvenance:
         assert_summary_text(exc_info.value)
 
     def test_shipped_corpus_invalid_is_seed_fails_closed(self, tmp_path: pathlib.Path):
-        """Codex round-7 P2 remediation: a non-boolean is_seed value (e.g.
+        """A non-boolean is_seed value (e.g.
         'yes') on a SHIPPED corpus fails closed rather than silently parsing to
-        False (anything != 'true' collapsed to False pre-round-7)."""
+        False (anything != 'true' collapsed to False before the fix)."""
         from decoy_engine.transforms._codeset_loader import _get_corpus_record
 
         tbl = pa.table(
@@ -956,7 +956,7 @@ class TestCorpusProvenance:
         assert exc_info.value.code == "code_set_corpus_provenance_malformed_stamp"
 
     def test_shipped_corpus_stale_metadata_version_fails_closed(self, tmp_path: pathlib.Path):
-        """Codex round-7 P2 remediation: a SHIPPED corpus stamped with a
+        """A SHIPPED corpus stamped with a
         superseded metadata format version (corpus_version != current) fails
         closed -- the format is our own and a stale one is a packaging defect,
         not something to accept silently."""
@@ -975,7 +975,7 @@ class TestCorpusProvenance:
         assert_summary_text(exc_info.value)
 
     def test_customer_corpus_missing_is_seed_and_version_is_exempt(self, tmp_path: pathlib.Path):
-        """Codex round-7 P2 remediation is SHIPPED-ONLY: a CUSTOMER corpus may
+        """The rule is SHIPPED-ONLY: a CUSTOMER corpus may
         legitimately omit is_seed (defaults False, surfaced as-is) and never
         carries our corpus_version. It must still load with complete required
         fields, not trip the new shipped-stamp gate."""
@@ -1065,7 +1065,7 @@ class TestCorpusProvenance:
         assert prov.source_version == "2026-01"
 
     def test_from_parquet_metadata_ignores_non_utf8_unrelated_key_no_marker(self) -> None:
-        """Codex P2 PROVENANCE METADATA DECODE CRASH remediation (unit level):
+        """Provenance metadata decode crash (unit level):
         PyArrow schema metadata is byte-valued and may legally carry opaque
         binary bytes on a key that has nothing to do with provenance. With no
         `decoy_corpus` marker present at all, `from_parquet_metadata` must
@@ -1204,7 +1204,7 @@ class TestCustomerCorpusCacheInvalidation:
     Both are fixed in `transforms/_codeset_loader.py::_customer_cache`: keyed
     on (resolved_path, mtime_ns, ctime_ns, size) -- ctime closes the case
     where a same-size replacement is deliberately re-stamped with the
-    original mtime (Codex P2 remediation) -- so a same-path replacement
+    original mtime (deliberately) -- so a same-path replacement
     mints a new entry, in a bounded LRU so the cache cannot grow without
     bound. SHIPPED corpora are unaffected (bundled, immutable, simple path
     key; see `_shipped_cache`)."""
@@ -1222,7 +1222,7 @@ class TestCustomerCorpusCacheInvalidation:
     def test_stat_race_after_existence_check_raises_typed_error(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Codex R3 P2: a customer corpus that disappears between the
+        """A customer corpus that disappears between the
         existence check in `_resolve_read_path` and the cache-key `stat()` in
         `_get_corpus_record` must surface the loader's typed PlanCompileError
         (load_corpus's documented contract), not a bare FileNotFoundError."""
@@ -1270,8 +1270,8 @@ class TestCustomerCorpusCacheInvalidation:
     def test_replaced_customer_corpus_with_same_mtime_and_size_is_not_served_stale(
         self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Codex P2 CUSTOMER CACHE SAME-MTIME+SAME-SIZE STALENESS
-        remediation: a replacement file that keeps the EXACT same mtime and
+        """CUSTOMER CACHE SAME-MTIME+SAME-SIZE STALENESS:
+        a replacement file that keeps the EXACT same mtime and
         size -- a coarse-timestamp filesystem, or tooling that explicitly
         restores mtime after writing (e.g. `rsync --times`) -- must still be
         detected. `ctime` (inode change time) updates on any metadata-
@@ -1728,11 +1728,11 @@ class TestVerifyCorpus:
 
 
 class TestTwoModelGateRemediation:
-    """Dennis + Codex adversarial-gate findings on the HC-2 build, each fixed
+    """Adversarial findings on the HC-2 build, each fixed
     at the source (fail-closed / coded, no silent bypass)."""
 
     def test_pin_enforced_on_supplied_record_route(self):
-        # Codex HIGH: apply_code_set with a PASSED-IN record and a pinned config
+        # apply_code_set with a PASSED-IN record and a pinned config
         # must re-verify the pin, not trust the record. A record resolved under
         # a different (unpinned) config must not slip past a later pinned apply.
         from decoy_engine.transforms.code_set import resolve_corpus_record
@@ -1745,7 +1745,7 @@ class TestTwoModelGateRemediation:
 
     @pytest.mark.parametrize("source", [None, "Shipped", " shipped ", " ", "garbage"])
     def test_reserved_name_blocked_for_all_shipped_like_sources(self, source):
-        # Codex/Dennis MEDIUM: any non-`customer:` source is a shipped load, so
+        # Any non-`customer:` source is a shipped load, so
         # cpt/apr_drg must be refused with the licensing error, not slip to a
         # later generic "not found".
         cfg = {"code_set": "cpt"}
@@ -1763,7 +1763,7 @@ class TestTwoModelGateRemediation:
         assert apply_code_set("99213", cfg, mode="mask", job_seed=_JOB_SEED) in {"99213", "99214"}
 
     def test_numeric_version_pin_coerced_and_matches(self):
-        # Dennis MEDIUM: unquoted-YAML numeric release id (int) must compare
+        # Unquoted-YAML numeric release id (int) must compare
         # equal to the corpus's always-string embedded source_version.
         cfg = CodeSetConfig.from_dict({"code_set": "ndc", "corpus_source_version": 2024})
         assert cfg.corpus_source_version == "2024"
@@ -1771,7 +1771,7 @@ class TestTwoModelGateRemediation:
 
     @pytest.mark.parametrize("bad", [False, True, ["2024"], {"v": 1}])
     def test_non_scalar_version_pin_rejected_not_failed_open(self, bad):
-        # Codex MEDIUM: a bool/list/dict pin must be a coded error, never
+        # A bool/list/dict pin must be a coded error, never
         # silently collapse to "unpinned" (a false pin disabling verification).
         with pytest.raises(PlanCompileError) as exc:
             CodeSetConfig.from_dict({"code_set": "icd10", "corpus_source_version": bad})
@@ -1779,14 +1779,14 @@ class TestTwoModelGateRemediation:
 
     @pytest.mark.parametrize("bad_name", [["icd10"], {"x": 1}, 123])
     def test_non_string_code_set_name_coded_not_typeerror(self, bad_name):
-        # Codex MEDIUM: a non-string code_set must raise a coded compile error,
+        # A non-string code_set must raise a coded compile error,
         # not a raw TypeError from the frozenset membership test.
         with pytest.raises(PlanCompileError) as exc:
             validate_code_set_config({"code_set": bad_name})
         assert exc.value.code == "code_set_name_missing"
 
     def test_verify_corpus_accepts_str_path_without_raising(self):
-        # Codex LOW: the never-raises contract must hold for a path-like str too.
+        # The never-raises contract must hold for a path-like str too.
         from decoy_engine.transforms.code_set import verify_corpus
 
         report = verify_corpus("/nonexistent/does-not-exist.parquet")

@@ -266,10 +266,10 @@ def run_fk_out_of_core(
         parent_relations: dict[RelationshipEdge, ParentKeyRelation] = {}
         outputs: dict[str, pa.Table] = {}
         warnings: list[QualityWarning] = []
-        # HIGH-2 remediation (HC-1 slice 1 gap): the code_set corpus-provenance
+        # HC-1 slice 1 gap: the code_set corpus-provenance
         # evidence sink, mirroring `StrategyContext.code_set_corpora` on the
-        # pandas/sequential routes. Keyed by (table, column) -- Codex P2
-        # MULTI-TABLE EVIDENCE COLLISION remediation: two tables can legally
+        # pandas/sequential routes. Keyed by (table, column) against
+        # multi-table evidence collisions: two tables can legally
         # declare a same-named code_set column bound to different corpora, and
         # a bare-column key let the second table's stamp silently overwrite
         # the first's. Same shape as the full-frame sink, so a multi-table

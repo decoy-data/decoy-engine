@@ -7,7 +7,7 @@ tests pin the mechanical properties that make the gate trustworthy:
 determinism + canonicalization + duplicate rejection of the fingerprint;
 fail-closed fit-time refusal on a wrong platform or drifted stack;
 generation-time accept/reject against the recorded identity; and the
-lock==installed reproducibility guard (Codex round-6).
+lock==installed reproducibility guard.
 """
 
 from __future__ import annotations
@@ -92,7 +92,7 @@ def test_installed_distribution_set_collapses_same_version_duplicate(
 ) -> None:
     # A leftover same-version dist-info produces an identical name==version line,
     # so it is not ambiguous for the hash -- collapse to one entry, do NOT raise
-    # (dennis phase-3 LOW-2). Only DIFFERENT versions of one name are ambiguous.
+    # (phase 3). Only DIFFERENT versions of one name are ambiguous.
     monkeypatch.setattr(
         prov.importlib.metadata,
         "distributions",
@@ -354,7 +354,7 @@ def test_validate_recorded_provenance_rejects_malformed_records(bad: Any) -> Non
 
 
 # ---------------------------------------------------------------------------
-# Reproducibility guard: lock == installed (Codex round-6).
+# Reproducibility guard: lock == installed.
 # ---------------------------------------------------------------------------
 
 

@@ -1,9 +1,7 @@
 # P4-A.3 (minimal slice): order-restore reland — the sorter's first consumer
 
 Status: DONE + held on `feat/native-phase3` (not merged; Phase 4 merges once at
-the end). Double-gated: dennis APPROVE (MEDIUM-1 + LOW-2/3/4 remediated) + Codex
-final GO (round 1 NO-GO 3 findings -> round 2 GO). Plan-gate history: round 1
-NO-GO 7 findings -> round 2 NO-GO 1 lifecycle -> round 3 GO. Verified: byte-parity
+the end). Tech-lead and independent review gated, with all review findings remediated. Verified: byte-parity
 42, A.3 unit 37, perf RSS 621-635MB < 691 envelope with real spill, mutation 879
 mutants 0-unresolved-correctness-critical-logic (every new guard/consumer
 function 0 survivors), ruff/format/mypy(3.12) clean. New fail-closed codes:
@@ -11,7 +9,7 @@ function 0 survivors), ruff/format/mypy(3.12) clean. New fail-closed codes:
 Deferred to follow-on slices: Tasks 4/5/6/7/8 (esp. Task 7 wires this consumer
 into the live route + enforces `require_disk` before the drain).
 
-> Part 2 Phase 4, slice P4-A.3, **minimal sorter-consumer scope** (Cam decision
+> Part 2 Phase 4, slice P4-A.3, **minimal sorter-consumer scope** (the maintainer decision
 > 2026-09-02). The bounded external sorter (P4-A.2) is DONE + held with no
 > consumer; this slice gives it its first real one: the OOC FK bounded-reorder
 > `run_ordered_join`, proven byte-identical to the executable pandas oracle and
@@ -30,7 +28,7 @@ into the live route + enforces `require_disk` before the drain).
 
 The GCP 200M@8GB run proved a DuckDB *global* `ORDER BY __decoy_row_nr` external
 sort cannot reach never-OOM (peak RSS ~21 GB; `memory_limit` does not bound
-DuckDB's global sort). The bounded-reorder architecture (Codex architecture
+DuckDB's global sort). The bounded-reorder architecture (second reviewer architecture
 consult, 2026-07-22, fixed — do not redesign) replaces that global ORDER BY with:
 per FK edge, ONE unordered forced-parent-build hash join (no ORDER BY), then
 Decoy restores `__decoy_row_nr` order with the M1 `BoundedExternalSorter`, and
@@ -79,7 +77,7 @@ IN (this slice):
   (so join state and merge buffers are never co-resident).
 - Budget wiring at the consumer boundary: `resolve_reorder_budgets` →
   `ReorderBudgets`; `require_disk(...)` before the blocking drain. BUILD
-  INTERPRETATION (Sonnet, accepted for this slice): budget RESOLUTION lives at
+  INTERPRETATION (builder, accepted for this slice): budget RESOLUTION lives at
   the CALLER boundary, not inside `run_ordered_join` (whose literal signature
   takes an already-resolved `run_bytes_cap`, matching how Task D's perf worker
   calls it). Test #6 exercises `resolve_reorder_budgets`/`require_disk` fail-
@@ -112,7 +110,7 @@ OUT (deferred to follow-on slices, explicit non-goals):
   oracle `_join.py::mask_child_fk` for that edge, and to the pinned pandas oracle
   wherever a full-route comparison is available. Row order is part of the
   comparison. `mask_child_fk` is the reference: this slice does NOT modify it.
-- **Contiguity, against an INDEPENDENT N (Codex plan-gate HIGH 1).** The expected
+- **Contiguity, against an INDEPENDENT N.** The expected
   child row count `N` is taken from an INDEPENDENT source known before the join,
   NOT inferred from the joined output: the child stage's own row count (the
   `SpillChildKeys` / staged-key count, which equals the child's `__decoy_row_nr`
@@ -122,7 +120,7 @@ OUT (deferred to follow-on slices, explicit non-goals):
   than `N` rows, or a last row_nr < N-1) fails closed instead of self-validating
   as a shorter dense range. Violations raise `out_of_core_fk_reorder_contiguity`,
   never silent.
-- **All-or-nothing result (Codex plan-gate HIGH 2).** `run_ordered_join`'s
+- **All-or-nothing result.** `run_ordered_join`'s
   iterator is an all-or-nothing contract: a raised `out_of_core_fk_reorder_contiguity`
   invalidates the WHOLE result. The guard cannot promise "no valid prefix was ever
   yielded" for a streaming iterator (a mid-stream gap is detected only when the
@@ -133,7 +131,7 @@ OUT (deferred to follow-on slices, explicit non-goals):
   the route level is Task 7 (deferred). Acceptance test #4 asserts the RAISE (a
   consumer draining to a list sees an exception and no complete result), not the
   absence of intermediate batches.
-- **Unordered, forced-parent-build join (Codex plan-gate MEDIUM 4).** The join
+- **Unordered, forced-parent-build join.** The join
   executed for the reorder path carries NO global sort operator AND builds its
   hash table on the (deduplicated) PARENT side with the child as the streamed
   probe. Both are verified structurally via the JSON plan (operator types + build
@@ -143,7 +141,7 @@ OUT (deferred to follow-on slices, explicit non-goals):
 - **Single-source-read + REMAP semantics** from the scaffolding are preserved
   (`resolve_batch`, payload-batch-aligned resolution, `__decoy_parent_match` /
   `__decoy_parent_masked_i`), unchanged by this slice.
-- **Connection + spill lifetime (Codex plan-gate MEDIUM 6 + round-2 MEDIUM).**
+- **Connection + spill lifetime (plan review MEDIUM 6).**
   Two distinct mechanisms, because a bare generator's `try/finally` does NOT run
   reliably when the caller abandons the returned iterator before its first
   `next()` or without closing it (cleanup would wait for nondeterministic GC):
@@ -175,7 +173,7 @@ join→reorder path stays within a documented envelope on a fixture with a LARGE
 child / join output and a SMALL parent, so the measured bound isolates the
 reorder path this slice delivers.
 
-**Exact RSS envelope (Codex plan-gate MEDIUM 5).** The proof drives the M1 budget
+**Exact RSS envelope.** The proof drives the M1 budget
 model: a named `process_ceiling_bytes` (the subprocess ceiling, e.g. 512 MiB as
 in the M1 sorter RSS test) is split by `resolve_reorder_budgets` into
 `duckdb_memory_limit_bytes` (F_DUCKDB = 0.55) and `run_bytes_cap` (F_SORT = 0.15),
@@ -214,7 +212,7 @@ Landing tests (each must exist and pass; a red/xfail placeholder is not allowed)
    multi-run merge) and assert the resolved output row_nr sequence is exactly
    0..N-1 and values match the oracle. Proves the sorter is actually driving the
    order, not an incidental scan order.
-3b. **Parity across the failure/edge surface (Codex plan-gate MEDIUM 3), each
+3b. **Parity across the failure/edge surface, each
    value+order+null+warning exact vs `mask_child_fk`:**
    - `test_parity_orphan_child_rows` — an edge with unmatched / null child FKs
      (orphans under the edge's orphan policy); the reorder path reproduces the
@@ -235,7 +233,7 @@ Landing tests (each must exist and pass; a red/xfail placeholder is not allowed)
 5. **`test_unordered_join_plan_pinned`** — `explain_join()` JSON plan asserts
    operator TYPES: a hash join with the pinned optimizers disabled, NO global
    ORDER BY / sort operator, AND the build side is the (deduplicated) PARENT with
-   the child as probe (Codex plan-gate MEDIUM 4). Asserts on structure, not the
+   the child as probe. Asserts on structure, not the
    view alias. A plan that regains a global sort or flips the build to the child
    reddens this test.
 6. **`test_reorder_unbudgeted_fails_closed`** and
@@ -247,7 +245,7 @@ Landing tests (each must exist and pass; a red/xfail placeholder is not allowed)
    non-null, and `_min_row_bytes(schema) >= INDEX_BYTES` (the join-row batch is
    comfortably ≥ 8 bytes/row). Guards against a future schema change silently
    tripping the sorter's fail-closed guards. `run_ordered_join` constructs the
-   sorter with an EXPLICIT `sort_key_column="__decoy_row_nr"` (Codex plan-gate
+   sorter with an EXPLICIT `sort_key_column="__decoy_row_nr"` (plan review
    LOW 7), not the default, so a future default change cannot silently mis-key.
 8. **`tests/perf/test_out_of_core_reorder_memory.py`** (perf-marked, subprocess
    RSS) — a large-child / small-parent edge streamed through `run_ordered_join`,
@@ -258,7 +256,7 @@ Landing tests (each must exist and pass; a red/xfail placeholder is not allowed)
 9. **`test_stream_join_scaffolding_smoke`** — a smoke test over the relanded
    `_stream_join.py` / `_payload_store.py` on a single edge (stage keys → join →
    resolve) so the reland cannot silently rot before its consumers land.
-10. **Resource-lifecycle / cleanup (Codex plan-gate MEDIUM 6 + round-2 MEDIUM):**
+10. **Resource-lifecycle / cleanup (plan review MEDIUM 6):**
    - `test_drain_failure_closes_connection_and_spill` — an injected exception mid
      unordered-join drain (and, separately, an injected sorter failure) leaves the
      DuckDB connection closed and zero sorter spill files remaining in the reorder
@@ -310,8 +308,8 @@ ruff/format/mypy(3.12) clean; the perf RSS test green.
 - [x] **D. Perf** RSS reorder proof (test #8). DONE at `d7924930`. Peak RSS
   621–635 MB across three runs against a 691.2 MB (1.35x × 512 MiB) envelope;
   real 6-run spill, join-row bytes 5.3x `run_bytes_cap`.
-- [x] VERIFY (coverage+mutation on changed units, lint/type), dennis REVIEW,
-  Codex FINAL gate. HELD — no merge.
+- [x] VERIFY (coverage+mutation on changed units, lint/type), reviewer REVIEW,
+  final second review gate. HELD — no merge.
 
 ## 8. Non-goals / risks
 
@@ -323,7 +321,7 @@ ruff/format/mypy(3.12) clean; the perf RSS test green.
   current native-phase3 APIs (`_join.py`/`_relation.py`/`_duckdb.py` signatures).
   The reland (Task A) adapts to the CURRENT signatures; the smoke test #9 is the
   early tripwire. If adaptation proves larger than a mechanical port, pause and
-  bring the delta to Cam rather than silently reshaping the scaffolding.
+  bring the delta to the maintainer rather than silently reshaping the scaffolding.
 - Risk: the parity harness (`test_out_of_core_fk_parity.py`) compares the full
   route; this slice tests the consumer directly against `mask_child_fk`. If a
   single-edge harness seam does not already exist, add a thin one that reuses the

@@ -67,7 +67,7 @@ before any chunk -- `_chunked.py`):
 
 ## Gate
 
-Dennis batch gate: **initially FAILED** (P1) -- the identity-side `locale`/`config`
+Tech-lead batch review: **initially rejected** (P1) -- the identity-side `locale`/`config`
 mutants were misclassified EQUIVALENT on an over-broad "a wrong identity can never
 fetch a wrong pool" claim, false for a warm SHARED cache (chunked pre-warm).
 REMEDIATED here: reclassified LOGIC and killed by `TestFakerWarmCacheIdentity`

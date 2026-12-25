@@ -1,6 +1,6 @@
 """SP-46: opt-in FPE join groups -- T1-T8 test suite.
 
-Decision recap (Cam-ratified 2026-06-29):
+Decision recap (decided 2026-06-29):
   A: active join group -> compile-time manifest warning + run-time QualityWarning.
   B: config key = fpe_join_group (in provider_config).
   C: tweak change mirrored in V1 transforms/fpe.py FPEStrategy.

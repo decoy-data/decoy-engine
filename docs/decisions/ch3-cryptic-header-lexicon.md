@@ -70,7 +70,7 @@ solid regardless (it does not depend on the per-class story being exact):
    its header helps without over-reliance. The two effects cancel. This is a
    distribution-shift fragility, i.e. anti-robustness, not a lexicon bug.
 
-## Disposition (decided with Fable cross-model review, Cam ratified)
+## Disposition (decided after independent review by a different model, then ratified)
 
 - **Exclude `role_*` from the model pack.** Honor the pre-registered rule; do not
   ship features that show zero aggregate lift and introduce a per-class
@@ -79,7 +79,7 @@ solid regardless (it does not depend on the per-class story being exact):
   model features means every table edit changes the input distribution and
   invalidates the trained model + isotonic calibrator -- a re-baseline per
   lexicon edit. Decoupled, the lexicon (if revived) can evolve freely.
-- **Remove the lexicon from this PR** (Cam's call), rather than leave unwired code
+- **Remove the lexicon from this PR** (a product decision), rather than leave unwired code
   that rots. The design + tests are preserved in this branch's history (phase-A
   commit `16064b7`) and summarized here.
 - **Park CH-4** (embedded lexicon / MiniLM): it attacks the same ~5pp of headroom

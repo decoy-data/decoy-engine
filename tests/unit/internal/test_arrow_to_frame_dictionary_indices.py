@@ -106,7 +106,7 @@ def test_a_stored_extension_dtype_is_ignored_with_ignore_metadata() -> None:
 
 
 def test_r1_a_stored_index_column_converts_like_its_twin() -> None:
-    """Codex round 2, finding 1: the stored pandas footer names `x` as an index."""
+    """The stored pandas footer names `x` as an index."""
     frame = pd.DataFrame(
         {"y": [1, 2, 3]}, index=pd.Index(pd.array([10, 20, 20], dtype="int64[pyarrow]"), name="x")
     )
@@ -197,7 +197,7 @@ def test_real_mappers_on_a_signed_dictionary_are_not_refused(mapper: object) -> 
 
 
 def test_r3_the_widening_probe_does_not_blame_the_dictionary() -> None:
-    """Codex round 2, finding 2: only the time column is widened."""
+    """Only the time column is widened."""
     tick = pa.array([1, None, None], pa.int64()).cast(pa.time64("ns"))
     table = pa.table({"x": _integer_dictionary(), "t": tick}).replace_schema_metadata(
         _stored_int64_pyarrow_metadata()

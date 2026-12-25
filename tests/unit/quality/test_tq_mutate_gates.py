@@ -1,12 +1,12 @@
 """Durable tests for the two soundness gates in `scripts/tq_mutate.py` added by
-the Codex batch-gate remediation (finding #16 line of work):
+the batch remediation (finding #16 line of work):
 
 - `baseline_sanity_check`'s forced-fail probe must require EXACTLY rc 1 (a genuine
   test failure), rejecting rc 0 (nothing killed) and rc 2/3/4/5 (harness errors).
 - `main(--run)` must ABORT (return 2) when `mutmut run` exits nonzero, because a
   failed run leaves any on-disk `.meta` STALE and grading it would be meaningless.
 
-These are the exit branches Codex flagged as untested (regression risk). `scripts`
+These are the exit branches flagged as untested (regression risk). `scripts`
 is on `pythonpath` (pyproject) so `tq_mutate` imports directly.
 """
 

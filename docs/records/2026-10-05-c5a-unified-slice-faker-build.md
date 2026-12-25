@@ -2,7 +2,7 @@
 
 Status: record
 
-Date: 2026-10-05. Plan: `docs/plans/2026-10-05-c5a-unified-slice-faker.md` revision 4.1. Branch `feat/c5a-unified-faker` off engine main `e24200ed`. Built tests-first. Not yet through dennis or the Codex final gate; not pushed.
+Date: 2026-10-05. Plan: `docs/plans/2026-10-05-c5a-unified-slice-faker.md` revision 4.1. Branch `feat/c5a-unified-faker` off engine main `e24200ed`. Built tests-first. Not yet through the tech-lead review or the final independent review; not pushed.
 
 ## What shipped
 
@@ -33,12 +33,12 @@ Most of these fail because the lane declines Faker, so the poisoned oracle runs.
 
 Tests that pass before the implementation, because the lane declines outright, and are guards whose strength comes after admission: the coordinator-seam batch sizes (the coordinator already ran Faker), every test 10 decline case, the non-string reroute, the V2 custom-function override, the no-injected-cache case, and the admission cases for `large_string`, unencodable namespace and a missing index kernel. The mutants below show the guards bite.
 
-Green after (companion venv `/home/cam/.cache/decoy-native-venv`):
+Green after (the companion venv):
 
 - New and edited acceptance files: `test_unified_slice_faker.py` 40 passed, 1 skipped (the skipped test only runs where the companion is absent); admission and parity files 76 passed.
 - `tests/sentry`, `tests/physical`, `tests/native/test_sample_faker_array.py`, `tests/parity/native/test_c1_faker_parity.py`: 3629 passed, 2 skipped.
 - `tests/unit/execution`, `tests/integration`, `tests/native`, `tests/parity`: 12066 passed, 9 failed. Three failures were mine (`test_multi_table_gates.py` compared every `adapter.run` kwarg by equality, and the per-job `pool_cache` instance differs between two jobs; the spy now checks that kwarg is a `PoolCache` and a distinct instance per job). Six are pre-existing and fail identically on `a33d58a6`: four isolated-child-process tests (`test_b6a_split_worker`, two in `test_engine_transforms_routes`, `test_isolated_run::TestMemCapOom`; the child imports the companion venv's editable `decoy_engine`, which points at another worktree) and two in `test_auto_chunk_units.py` (an unrelated `first_schema` kwarg).
-- Companion-absent clean venv (`/home/cam/vscode/decoy-engine/.venv`, no companion): faker, admission and parity files 83 passed, 34 skipped, 0 failed.
+- Companion-absent clean venv (`.venv`, no companion): faker, admission and parity files 83 passed, 34 skipped, 0 failed.
 - Lint: `ruff check`, `ruff format --check` on `src` and the touched test directories clean; `mypy` clean on the six changed source modules.
 
 ## Mutation
@@ -64,7 +64,7 @@ Each plan mutant was applied alone to the source, the three acceptance files wer
 
 - Test 10 "missing namespace" cannot reach the lane. `deterministic: true` without a namespace is rejected by the namespace registry (`NamespaceConfigError`) on both routes before routing. The test asserts both routes raise the same error.
 - Test 10 "FK-participating table" runs the real two-table config. A relationship job takes the sequential route, so the lane is never consulted; the test pins that the output equals the lane-off run and no activation leaf appears.
-- Superseded by the dennis remediation below: the coordinator now visits nodes in the oracle's `order_work` order, so this residual no longer exists. (It was: the oracle visits work nodes in sorted-name order while the coordinator visited plan order, so LRU state matched only when column names sorted in config order.)
+- Superseded by the tech-lead review remediation below: the coordinator now visits nodes in the oracle's `order_work` order, so this residual no longer exists. (It was: the oracle visits work nodes in sorted-name order while the coordinator visited plan order, so LRU state matched only when column names sorted in config order.)
 - Test 13b needed no wrapper plan amendment. The oracle surfaces a provider `ProviderError` unwrapped (`FakerStrategyHandler.run` calls `builder.build` directly and `run_with_when_gate` does not catch), so the lane's re-raise of the original matches by type, code and message.
 - The non-string reroute, rebound-string, other-coded-difference, and capacity tests pass trivially before the implementation, because the lane declines Faker outright. They are regression guards whose strength comes after admission; the mutants below show they bite.
 - The coordinator now wraps every pool build and cache insert in `PoolBuildFailed`, including for the dormant shadow coordinator callers. Existing shadow suites stay green; no caller depended on the unwrapped type.
@@ -73,9 +73,9 @@ Each plan mutant was applied alone to the source, the three acceptance files wer
 
 A read-only grep of `decoy-platform` finds no caller of the unified lane's internals (`maybe_run_unified_slice`, `run_from_pipeline_locals`, `_execute_admitted`, `ShadowCoordinator`). The platform calls `run_pipeline(..., unified_slice_enabled=..., native_threads=...)` in `api/jobs/v2_runner.py` and the public keywords are unchanged. The platform grant (up to `native_threads_max`, default 4) now reaches the unified lane; output is thread-invariant (test 7).
 
-## Dennis remediation
+## Tech-lead review remediation
 
-The dennis gate returned NO-GO. Fixes, in commit order.
+The tech-lead review blocked the build. Fixes, in commit order.
 
 | Finding | Fix | Red before |
 |---|---|---|

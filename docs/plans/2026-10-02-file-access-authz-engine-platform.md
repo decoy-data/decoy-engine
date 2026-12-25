@@ -1,23 +1,23 @@
-Status: plan (rev 3.3 for E1: rev 3.2 plus the 2026-10-08 D5-scoped delta below; BUILD-READY, Codex delta plan gate GO in round 3)
+Status: plan (rev 3.3 for E1: rev 3.2 plus the 2026-10-08 D5-scoped delta below; BUILD-READY, second reviewer delta plan review approved)
 
 Rules consulted: 00-universal, development-loop, feature-dev, testing (for the 2026-10-08 X5 completeness-sentry escalation note below).
 
 # PLAN: Close the host-file read/write class at the engine's open calls (engine + platform)
 
-Status: plan, rev 3.1 (Opus, 2026-10-02). Build-ready pending owner acknowledgement (Codex PLAN gate
-reached its three-round cap; round-3 patches applied). Risk class R3
+Status: plan, rev 3.1 (senior, 2026-10-02). Build-ready pending maintainer acknowledgement (second reviewer plan review
+reached its cap; final patches applied). Risk class R3
 (authorization boundary; a wrong design fails silently as a leaked or overwritten file).
 
-**Revision 3.1 note.** Codex PLAN gate round 3 on rev 3 (`0e8c3b24`) returned 0 BLOCKER, 2 HIGH,
+**Revision 3.1 note.** Second reviewer plan review on rev 3 (`0e8c3b24`) returned 0 BLOCKER, 2 HIGH,
 1 LOW, closing `OutputTxn` confinement, the D9 package exemptions and Parquet publication. The review
-cap was reached, so Codex's own round-3 plan-text patches are applied here after the three-round
+cap was reached, so the second reviewer's own plan-text patches are applied here after the
 cap, narrowing or completing only, with no other changes and no acceptance test weakened. HIGH 1
 (STORM pending rehydration): D7 "Binding and rehydration" and the separated grant-fd and resource
 lifetimes; AT-P14 extended; Appendix A2 STORM pending success control. HIGH 2 (descriptor-only
 primitives): D9 rule 2 split into descriptor-only and name-resolving classes, with new fixtures.
 LOW: K14 and D7 self-test step 4 (`/proc` mandatory only for the full and fd-handoff classes).
 
-**Revision 3 note.** Folds Codex PLAN gate round 2 (REVISE: 2 BLOCKER, 2 HIGH; H2, H4, H5, H6 of
+**Revision 3 note.** Folds second reviewer plan review pass 2 (2 BLOCKER, 2 HIGH; H2, H4, H5, H6 of
 round 1 closed) as patches, no redesign, no acceptance test weakened. B1 (`OutputTxn` confinement):
 the transaction validates every child name centrally on every operation (D1 "Component
 confinement"; AT-E6, AT-E14). B2 (package-wide exemptions): removed; third-party sinks only in exact
@@ -30,8 +30,8 @@ per-sink semantics preserved; the Parquet directory sink publishes with fd-relat
 `renameat2(flags=0)`, no exchange-and-delete (D1 "Multi-file directory transactions"; AT-E6).
 Overbuild trim: the full library probe runs only where those adapters are used (D7 self-test).
 
-**Revision 2 note.** Folds Codex PLAN gate round 1 (REVISE: 2 BLOCKER, 6 HIGH; architecture accepted
-as directionally right and proportionate) and Cam's 2026-10-02 owner decisions. B1: directory
+**Revision 2 note.** Folds second reviewer plan review pass 1 (2 BLOCKER, 6 HIGH; architecture accepted
+as directionally right and proportionate) and the maintainer's 2026-10-02 decisions. B1: directory
 capabilities, opaque stage transactions, capability retention for delayed and lazy I/O, per-task
 `copy_context` (D1, D2, D4). B2: sentry rewritten around alias resolution, named adapter modules and
 an item-specific registry; whole-`api/` and whole-engine scans; full sink registry; expanded syscall
@@ -39,12 +39,12 @@ trace (D9, D10, Appendix B). H1: full P1 platform inventory with a per-surface t
 A2). H2: denial hygiene at every boundary (D5). H3: CLI logging and accepted output names preserved;
 compatibility items are unchecked evidence gates (D8, E1). H4: DuckDB reads and writes (D8). H5:
 per-process `openat2` self-test, no symlink opt-in (D3, D7). H6: explicit dependency graph (Slices).
-Acceptance tests strengthened per the gate. Cam additions: operator vs admin principle (Guarantee 8,
+Acceptance tests strengthened per the gate. The maintainer additions: operator vs admin principle (Guarantee 8,
 D7, CD-1), project-scoped sharing seam for S1B (D7, K13), prodsim on hold (below).
 
-Cam decision 2026-10-01: fix engine and platform together, ordered before scheduler S14.
+The maintainer decision 2026-10-01: fix engine and platform together, ordered before scheduler S14.
 
-**Scheduling note (Cam, 2026-10-02).** Prodsim (S14, S15) is on hold until Cam is present. Every
+**Scheduling note (decided 2026-10-02).** Prodsim (S14, S15) is on hold until the maintainer is present. Every
 reference to S14 or S15 in this plan is dependency ordering (what must land before what), not a
 schedule.
 
@@ -55,10 +55,10 @@ decoy-platform `origin/main` @ `e314b4ae` (pins `decoy-engine>=0.5.0,<0.7.0`; th
 to `<0.8.0`).
 
 Supersedes:
-- platform `fix/arbitrary-file-read-write` @ `0c5285d0` (three dennis BLOCKs, never merged). Harvest
+- platform `fix/arbitrary-file-read-write` @ `0c5285d0` (three reviews required changes, never merged). Harvest
   list in "Slice P1".
-- platform `docs/file-access-authorization-redesign` @ `1140ebdc` (rev 6, Codex PLAN gate round 4:
-  0 BLOCKER / 0 HIGH / 2 MEDIUM, all folded, never reached GO). This plan keeps its inventories, its
+- platform `docs/file-access-authorization-redesign` @ `1140ebdc` (rev 6, second reviewer plan review pass 4:
+  0 BLOCKER / 0 HIGH / 2 MEDIUM, all folded, never approved). This plan keeps its inventories, its
   strace detector, and its platform-only surfaces. It changes the order and the primary mechanism:
   rev 6 shipped a platform field walker first (Slice A) and moved enforcement into the engine two
   slices later. Here the engine enforcement ships first and no field walker is built at all. The
@@ -91,11 +91,11 @@ to. Reproduced live on `main` or on the fix branch, 2026-09-26:
 | V18 | `snapshot_file` on any generate type: `generators/derivation._snapshot_content_digest` opens it unbounded (existence oracle; `/dev/zero` read) | live (oracle), FIX r3 |
 | V19 | `${var.*}`, `${trigger.*}`, `${iteration.value}` resolved after the check | live, MCP slice-0 r1 |
 | V20 | webhook jobs judged as the admin who created the webhook | live, MCP slice-0 r2 |
-| V21 | `nested` strategy forwards child `joint_mask`/`code_set` config past positional checks | rev 6 Codex r3 |
-| V22 | `POST /api/data-tables/query`: DuckDB `read_text`, `read_blob`, `glob`, `read_json_auto`, `parquet_metadata`, `FROM '/path'` past the regex denylist | rev 6 Codex r1 |
-| V23 | legacy `api/files/router.py` path-token routes: string-prefix containment (`outputs_backup/` escapes), no owner check | rev 6 Codex r2 |
+| V21 | `nested` strategy forwards child `joint_mask`/`code_set` config past positional checks | rev 6 second reviewer r3 |
+| V22 | `POST /api/data-tables/query`: DuckDB `read_text`, `read_blob`, `glob`, `read_json_auto`, `parquet_metadata`, `FROM '/path'` past the regex denylist | rev 6 second reviewer r1 |
+| V23 | legacy `api/files/router.py` path-token routes: string-prefix containment (`outputs_backup/` escapes), no owner check | rev 6 second reviewer r2 |
 | V24 | STORM `file_id` by id with no owner check (route and worker) | rev 6 audit |
-| V25 | `/api/files` upload list returns every user's `stored_name` | rev 6 Codex r3 |
+| V25 | `/api/files` upload list returns every user's `stored_name` | rev 6 second reviewer r3 |
 
 **Root cause.** Every fix so far put the check in the platform and the open in `decoy_engine`. The
 check enumerated a hand-kept list of config fields; the engine opened whatever string reached a
@@ -214,7 +214,7 @@ Each implementing module cites the ones it uses in its docstring.
 - **Python data model for exception chaining** (PEP 3134, PEP 415 `raise ... from None`): a raised
   exception carries `__cause__`, `__context__` and `__traceback__` (and through it every frame's
   locals) unless explicitly suppressed. The denial path is built on that.
-- **Static def-use resolution**: `beniget` (already approved by Cam as a test-only dependency for
+- **Static def-use resolution**: `beniget` (already approved by the maintainer as a test-only dependency for
   S13b) resolves imports, re-exports and assignment aliases for the sentries.
 - **CWE-22** (path traversal), **CWE-59** (link following), **CWE-117** (log injection), **CWE-209**
   (information exposure through an error message), **CWE-367** (TOCTOU), **CWE-532** (sensitive data
@@ -316,7 +316,7 @@ Rules:
   that policy's principal; it cannot be serialized, and passing it to another `OutputDir` or using it
   after `publish`/`abort` raises. Across processes a transaction travels only as its directory fd
   over `SCM_RIGHTS`, never as a name.
-- **Component confinement (round 2 B1).** `OutputTxn` itself validates every child name it is
+- **Component confinement (B1).** `OutputTxn` itself validates every child name it is
   given, in one private function called at the top of every operation that takes a name
   (`create_file`, `open_file`, `create_dir`, `remove`, `rename` source and destination, and the
   final leaf at `publish`). Callers never validate on its behalf, and no operation reaches a syscall
@@ -328,7 +328,7 @@ Rules:
   lookup is needed), so even a name that passed validation cannot follow a planted symlink. The same
   validator guards `DirHandle.open_file` and `open_dir` when the `rel` argument is one component;
   multi-component `rel` values are resolved only by `openat2` with `RESOLVE_BENEATH`.
-- **Multi-file directory transactions (round 2 H2: per-sink semantics preserved).**
+- **Multi-file directory transactions (H2: per-sink semantics preserved).**
   `begin(kind="dir")` expresses the existing Parquet sink's staged directory of many files and its
   atomic directory rename (`execution/_transactional_sink.py` ~149). Publication semantics are
   preserved per existing sink, not unified. The current Parquet directory sink documents that
@@ -533,7 +533,7 @@ installs `PreopenedFileAccess` over them; outputs come back through the parent's
 stage directory fd passed the same way). If the builder finds a path in this route that cannot be
 expressed that way, the route raises `FileAccessUnavailable` under strict policy and the platform
 does not use it (today it calls it only from the probe router, `api/jobs/disk_quota_matrix.py`; the
-builder confirms).
+Builder confirms).
 
 ### D7. The platform policy (`api/file_access/`)
 
@@ -572,7 +572,7 @@ builder confirms).
   `CUSTOM_PROVIDERS_DIR` root, and logs to its own handlers). Admin: the same, plus reads beneath
   `DECOY_SERVER_FILE_ROOTS` (CD-1), plus `VAULT` read for unmask (the route already requires
   `outputs.unmask` with `min_role="admin"`).
-- **Platform staging (round 2 H1).** Some valid flows read files the platform itself generated,
+- **Platform staging (H1).** Some valid flows read files the platform itself generated,
   which are neither registered uploads nor admin roots: cloud sources downloaded into
   `<upload_dir>/staging/job_<id>` (`api/jobs/v2_cloud_staging._staging_dir_for`, `stage_cloud_sources`,
   `_stage_s3_source`, `_stage_gcs_source`; preview callers with no job row use
@@ -742,7 +742,7 @@ Appendix B methods. Unresolved dynamic dispatch whose target could be a security
 non-literal, a callable taken from a mapping whose values include a sink) is rejected, not assumed
 safe.
 
-**No package exemption (round 2 B2).** Being inside `decoy_engine/fileaccess/` or
+**No package exemption (B2).** Being inside `decoy_engine/fileaccess/` or
 `api/file_access/` grants nothing. A sink call passes the sentry only in one of three ways, each
 named by exact module path in the sentry's configuration (`tests/sentry/file_access_modules.toml`,
 `tests/policy/platform_file_access_modules.toml`), which follows the same ratchet as the registry:
@@ -879,11 +879,11 @@ syscalls that do not name the token (opening the upload root, the database) are 
 
 ## Slices, order, and release pairing
 
-Each slice: own branch, written-first acceptance tests with red-before recorded, dennis gate with
-live reproduction of every V-row it claims, Codex FINAL on the diff, coverage + mutation on changed
-units (`pre-merge-testing-sequence`), Cam merges. Nothing pushes or merges without Cam.
+Each slice: own branch, written-first acceptance tests with red-before recorded, reviewer gate with
+live reproduction of every V-row it claims, final second review on the diff, coverage + mutation on changed
+units (`pre-merge-testing-sequence`), the maintainer merges. Nothing pushes or merges without the maintainer.
 
-**Dependency graph** (ordering, not a schedule; prodsim is on hold until Cam is present):
+**Dependency graph** (ordering, not a schedule; prodsim is on hold until the maintainer is present):
 
 ```
 A8p (platform, engine pin on the supported 0.7.x line)
@@ -917,7 +917,7 @@ Final: rerun the scheduler verification matrix against the merged P1 and P3 path
 
 ### Rev 3.2 delta for E1 (2026-10-07, against engine main `2ed9eb4c`)
 
-E1 rebases onto engine main as it stands after Phase C slices #200-#221. A Codex delta gate checked E1 against that main and returned BUILD-READY-AFTER-DELTAS. These deltas fold in without reopening the settled design. Each one is a requirement on E1, with the same force as the sections it extends.
+E1 rebases onto engine main as it stands after Phase C slices #200-#221. A second reviewer delta gate checked E1 against that main and returned BUILD-READY-AFTER-DELTAS. These deltas fold in without reopening the settled design. Each one is a requirement on E1, with the same force as the sections it extends.
 
 1. **B6a hold-back spill** (HIGH; D1/D9, E1-2, Appendix A R8 and registry, AT-E3/E6). Inventory these as sinks:
    - `execution/_chunked_output_sink.py:429-462`: `_Spill.add`, `_make_directory`, `replay`, `close`. These cover Arrow IPC writes and reads, parent creation, temporary-directory creation, unlink and cleanup;
@@ -949,28 +949,28 @@ E1 rebases onto engine main as it stands after Phase C slices #200-#221. A Codex
    - nullable exact-integer Faker sources (`_exact_int_faker.py:44`).
 
    It pins actual route evidence and current-main output and error behavior.
-7. **Release baseline** (LOW). `pyproject.toml` declares 0.7.0, `decoy-engine-native/pyproject.toml` declares 0.1.0, and a local `v0.8.0rc1` tag exists. 0.9.0 remains the planned version, and the paired native artifact is recorded when released. The chunked entry anchor is now `execution/_chunked.py:368` (not ~358). **Tagging or publishing 0.9.0 is an outward action that needs Cam's explicit go.**
+7. **Release baseline** (LOW). `pyproject.toml` declares 0.7.0, `decoy-engine-native/pyproject.toml` declares 0.1.0, and a local `v0.8.0rc1` tag exists. 0.9.0 remains the planned version, and the paired native artifact is recorded when released. The chunked entry anchor is now `execution/_chunked.py:368` (not ~358). **Tagging or publishing 0.9.0 is an outward action that needs the maintainer's explicit go.**
 
 No other changed filesystem sites were found in DuckDB, reference tables, model packs, vault or native Rust code, and no new production basetemp surface.
 
-### Rev 3.3 delta for E1 (2026-10-08; scope set by Cam: "Plan D5 as written")
+### Rev 3.3 delta for E1 (2026-10-08; scope set by the maintainer: "Plan D5 as written")
 
-The Codex final review at `cce9eb68` was NO-GO with 4 HIGH and 2 MEDIUM findings. A first draft of this delta (rev 3.3 draft, `96879c29`) proposed a general information-flow sanitizer. Its Codex plan gate showed that design would need a prototype-proven sanitizer, wrapped lazy objects and a diagnostic inventory. Cam then fixed the scope (2026-10-08): **D5 as written.**
+The final second review at `cce9eb68` did not pass E1, with 4 HIGH and 2 MEDIUM findings. A first draft of this delta (rev 3.3 draft, `96879c29`) proposed a general information-flow sanitizer. Its plan review showed that design would need a prototype-proven sanitizer, wrapped lazy objects and a diagnostic inventory. The maintainer then fixed the scope (2026-10-08): **D5 as written.**
 - File locators, denied-file content and secret material never cross.
 - Text derived from a file the principal is allowed to read MAY appear in that principal's errors, as D5 already states ("Content-derived messages ... may appear only for files the principal was allowed to read").
 - Cell values in engine logs are the separate log-hygiene program scheduled after Phase F, not E1.
 
 Within that scope, E1 adds four requirements with the same force as D1 to D10.
 
-**X1. Secret material never survives in an error (Codex final finding 3).**
+**X1. Secret material never survives in an error (final second review finding 3).**
 - Under a strict policy, `keyprovider` reads AND decodes a secret in one function: UTF-8, hex, base64 and length checks.
 - On a decode or format failure it records a fixed reason code, lets the `except` block exit, then raises a fresh `MaskSecretError` built only from `display` and that code.
 - **Clearing inherited context (round 2 fix).** The function may be called while the caller is handling another exception, which would otherwise become `__context__`. So the raise is wrapped: catch the fresh `MaskSecretError`, set `__cause__ = None`, `__context__ = None` and `__suppress_context__ = True`, then bare `raise`. No attribute of any decode exception (`.object`, `.args`) is reachable through either chain link, whether the call is normal or made inside an active handler.
 - **Classification preserved.** Policy exceptions and the resource classes in X3 are NOT converted to `MaskSecretError`; they propagate per X3.
-- Not a context manager: a plain function with a flag, as `profile/_fixed_width_reader.py` does, because a context manager re-enters the original exception (Codex delta round 1).
+- Not a context manager: a plain function with a flag, as `profile/_fixed_width_reader.py` does, because a context manager re-enters the original exception (second reviewer delta round 1).
 - Ambient behavior is unchanged.
 
-**X2. Locators never cross, including on authorized files (Codex final findings 4 and 5, locator part; D5).**
+**X2. Locators never cross, including on authorized files (final second review findings 4 and 5, locator part; D5).**
 - Under a strict policy, every engine message or exception that would name a path names `display` (the encoded field key) instead.
 - Applies to:
   - the snapshot parse sites (`generation/statistical/_spec.py:164`, `plan/_generation.py:141`);
@@ -980,7 +980,7 @@ Within that scope, E1 adds four requirements with the same force as D1 to D10.
 - Third-party text from an authorized file's CONTENT is allowed by D5. Only path and locator substrings are replaced, using the existing `display` substitution, applied to the message and to any rendered chain.
 - The M-1 text-matched passthrough keeps #219's recognition predicates EXACTLY. Nothing is broadened; the single-token Arrow `Wrapping` shape stays distinct from whitespace-bearing malformed-data shapes. The message gets path substitution, not content removal.
 
-**X3. Classification survives every translating handler (Codex final finding 6; delta round 2 fix).**
+**X3. Classification survives every translating handler (final second review finding 6; delta round 2 fix).**
 - **What to inventory.** Under a strict policy, the builder lists every engine handler that translates, stores or swallows an exception raised from a file-adapter call. That covers broad `except Exception`, typed handlers (`except OSError`, `except ValueError`, ...), stored-error paths and fallback handlers. Known examples:
   - `reference_tables/_loader.py:107`;
   - `transforms/_codeset_loader.py:429`;
@@ -994,7 +994,7 @@ Within that scope, E1 adds four requirements with the same force as D1 to D10.
 - **No change to recognition.** `is_memory_failure` is not changed. ENOSPC and EDQUOT keep their class and errno but are NOT memory failures.
 - The inventory goes in the record.
 
-**X4. Config-derived scratch names and shipped-name resolvers (Codex final findings 1 and 2; Codex delta round 1 finding 6).**
+**X4. Config-derived scratch names and shipped-name resolvers (final second review findings 1 and 2; second reviewer delta round 1 finding 6).**
 - **Opaque scratch identifiers.** Every engine scratch path derived from a config value (table, column, edge or relation name) uses an opaque per-run identifier (`t0000`, `e0000`, ...), mapped in memory and never built from the name, beneath the engine's own `mkdtemp` descriptor.
   - Covers `out_of_core/_runner.py` (`joins/`, `relations/`, `staged/`), `out_of_core/_relation.py` relation filenames, the stream driver, `execution/native/_pool_quality.py:244`'s column-derived spool, and any other site the inventory finds.
   - The registry classifies these as engine-generated only after the change.
@@ -1035,20 +1035,20 @@ Within that scope, E1 adds four requirements with the same force as D1 to D10.
   - **Scratch confinement.** Table, column and edge names `/abs`, `../up`, `a/b`, `.`, `..` and a 300-character unicode name, through both out-of-core drivers, including two relations sharing one parent (confinement plus non-collision). No operation-attributable filesystem call targets a path outside the scratch root (detector plus an intercepted-mkdir probe). Output equals the plain-names job after mapping the logical names.
   - **Shipped-name resolution.** Each shipped-name resolver given an absolute real-file stem, `../x`, `a/b`, or a shipped name with a suffix makes zero filesystem calls and raises unknown-corpus without echoing the name. Shipped names still load.
 
-**Codex plan gate on the delta, round 2: REVISE** (2 HIGH, 2 MEDIUM). Folded:
+**Plan review on the delta, second pass** (2 HIGH, 2 MEDIUM). Folded:
 - X1's inherited-context clearing, with policy and resource classes preserved;
 - X3's full handler inventory, including typed and stored-error handlers, with recognition unchanged;
 - AT-X3's classification matrix (disk is not OOM);
 - AT-X2's library-locator capture with positive controls;
 - pool-spool execution proof.
 
-**Codex plan gate on the delta, round 3: GO** (high confidence). It probed X1's catch-clear-reraise both normally and inside an active caller handler.
+**Plan review on the delta approved** (high confidence). It probed X1's catch-clear-reraise both normally and inside an active caller handler.
 
-**Process.** This delta went through the Codex plan gate. The build then goes through dennis and Codex final. The record maps Codex final findings 1 to 6 to these tests. Finding 5 (YAML tag content in an authorized file) is resolved by the D5 scope: content may appear, locators may not.
+**Process.** This delta went through the plan review. The reviewer checks the build first. The second reviewer checks it last. The record maps final second review findings 1 to 6 to these tests. Finding 5 (YAML tag content in an authorized file) is resolved by the D5 scope: content may appear, locators may not.
 
-**X5. Completeness sentry for the locator-leak class (Codex final round 2; 2026-10-08).** The same defect class (a strict-policy error leaking a locator or losing a resource class) surfaced at a new site each gate cycle, so Cam authorised closing the three then-remaining sites AND a structural sentry so it cannot recur.
+**X5. Completeness sentry for the locator-leak class (final second review pass 2; 2026-10-08).** The same defect class (a strict-policy error leaking a locator or losing a resource class) surfaced at a new site each gate cycle, so the maintainer authorised closing the three then-remaining sites AND a structural sentry so it cannot recur.
 - Sites closed: `reference_tables/_loader.py:87` + the `validate_joint_mask_config` chain (X4 fixed message + X2 chain clear); `storm/name_hints/loader.py` (`_is_file` preserves a strict denial; child diagnostics use the capability display, never `target / fname`); `storm/model_pack/provenance.py:162` (X3 `keeps_class` before translating + X2 `shown`).
-- Sentry: `tests/sentry/test_locator_hygiene.py` statically scans the strict-reachable modules (those naming the policy OR importing a capability-reader helper such as `_packio`, so a reader that opens files on a caller's behalf without naming the policy is still covered) and fails any `raise` or logger call whose message interpolates a path-bearing local (the enumerated `PATH_NAMES`) unless the value is display-derived or carries a reasoned waiver; it recurses into unrecognized helper calls so a laundered path stays visible. Proven by a planted fixture and an inline detector table; the real tree has three waived findings. **Mechanism and its known limits** (name heuristic, so generic identifiers like `name`/`root` are out of scope and covered by their own tests; a `.name`/`.stem` basename is not treated as a locator; embedded compile-time plan `source_path` is outside the live-locator model; a waived site can regress within its waiver) are documented in the build record. The dennis gate on the escalation found and the record logs a scope-gate hole (capability-reader modules) that this scope widening closes.
+- Sentry: `tests/sentry/test_locator_hygiene.py` statically scans the strict-reachable modules (those naming the policy OR importing a capability-reader helper such as `_packio`, so a reader that opens files on a caller's behalf without naming the policy is still covered) and fails any `raise` or logger call whose message interpolates a path-bearing local (the enumerated `PATH_NAMES`) unless the value is display-derived or carries a reasoned waiver; it recurses into unrecognized helper calls so a laundered path stays visible. Proven by a planted fixture and an inline detector table; the real tree has three waived findings. **Mechanism and its known limits** (name heuristic, so generic identifiers like `name`/`root` are out of scope and covered by their own tests; a `.name`/`.stem` basename is not treated as a locator; embedded compile-time plan `source_path` is outside the live-locator model; a waived site can regress within its waiver) are documented in the build record. The gate on the escalation found and the record logs a scope-gate hole (capability-reader modules) that this scope widening closes.
 
 ### Slice E1: engine `fileaccess` (decoy-engine `feat/file-access-policy`, ships as 0.9.0)
 
@@ -1119,16 +1119,16 @@ Carried from rev 6 with the same designs, because they are platform objects, not
   `yaml_inspect.resolve_source_file_paths_for_run`) and rewrite the tests that monkeypatch them
   (the FIX branch counted ~42 references in 5 files), pre-GA §8.1.
 
-P2 amendment (2026-10-02, after the dennis gate on the P2 build, verdict `504ede279550`; Opus, applied after the plan-gate cap):
+P2 amendment (2026-10-02, after the gate on the P2 build, verdict `504ede279550`; senior, applied after the plan review cap):
 - P2-1b STORM read and delete scope. Every STORM list, detail, mutate and delete route (`list_scans`, `get_scan`, `delete_scan`, the `/runs*`, `/scans/{id}/diff`, `/reports*`, samples and top-values routes, and both ends of `source_scan_id` and diff references) filters by one SQL predicate: the scan's `Job.owner_id` through `StormScan.job_id`, the rule `retry_scan` already uses, falling back to `started_by` for legacy rows; rows with no owner are admin-only; foreign and missing both answer 404. One V24-style denial test per route.
 - P2-5b Webhook owner re-read on every run path: one run-start gate in `job_principal`, called from `runner.run_job`, the flag-on execve worker (`dispatch_worker_main`) and iteration parents and children; tests for flag-on and iteration.
 - P2-7 Interim containment of the DuckDB data-table query (live arbitrary file read through `read_text`/`glob`, pre-existing on main; the full fix is E1/D8). `POST /api/data-tables/query` is disabled unless the operator sets `DECOY_DATA_TABLE_SQL_ENABLED=true` in deploy env (operator setting, never an API or settings write, per Guarantee 8). Disabled answers 503 with code `data_table_sql_disabled` and a message naming the setting; the route, its tests and the UI stay, and enabling restores today's behavior. A test proves the `read_text` exploit is refused while disabled, and one that enabling restores the query. Removed when E1 ships the D8 DuckDB adapter.
 - P2-8 Upload by-id routes (`api/files/router.py` download, preview, delete, metadata and the other by-id handlers) answer 404 for foreign and missing alike, through `readable_upload_or_404`; one test per route.
 - P2-4b Output list: one row per output path (newest job), rows keyed `${job_id}:${node_id}` in the web client, and `limit`/`offset` with an explicit truncation flag instead of a silent 1,000-row cap.
 - Definition routes: deleted rather than a scoped list (pre-GA §8.1, no caller anywhere).
-- Engine release number (owner decision, Cam 2026-10-02): the E1 file-access slice ships as engine 0.9.0, not 0.8.0. 0.8.0 (and 0.8.0rc1) is the B3 dispatcher release cut from engine main `02dc2827`. Every reference in this plan that named 0.8.0 for E1 or its paired release (the Guarantee, slice ordering, E1, P1's pin, the gates) now reads 0.9.0; the A8p note `<0.8.0` at the top is the unrelated supported 0.7.x pin range and is unchanged.
-- P2-9 Preview post-validation (M5, owner decision Cam 2026-10-02): previews report post-validation results but never fail on them. The bounded preview path (`run_bounded_preview` -> `preview_child` -> `run_v2_pipeline(enforce_post_validation=False)`) keeps `post_validation_enabled` as the instance sets it and forces enforcement off, and returns `post_validation: {enabled, enforce: false, failed_checks}` beside the rows. Real job runs keep honoring `post_validation_enforce`. Tests: a sample that hard-fails a check (FK parent outside the sample) completes and carries the results while a real job on the same data fails closed.
-- P2 round 2 (dennis, `1000bd7f`): `${storm.*}` resolves only against scans the run principal may see (`ResolutionContext.principal_user_id`); `POST /api/pipelines` refuses a `storm_run_group_id` the caller cannot see and `storm-suggestions` reads through the scan predicate (M-A, M-B).
+- Engine release number (decision, the maintainer 2026-10-02): the E1 file-access slice ships as engine 0.9.0, not 0.8.0. 0.8.0 (and 0.8.0rc1) is the B3 dispatcher release cut from engine main `02dc2827`. Every reference in this plan that named 0.8.0 for E1 or its paired release (the Guarantee, slice ordering, E1, P1's pin, the gates) now reads 0.9.0; the A8p note `<0.8.0` at the top is the unrelated supported 0.7.x pin range and is unchanged.
+- P2-9 Preview post-validation (M5, decision the maintainer 2026-10-02): previews report post-validation results but never fail on them. The bounded preview path (`run_bounded_preview` -> `preview_child` -> `run_v2_pipeline(enforce_post_validation=False)`) keeps `post_validation_enabled` as the instance sets it and forces enforcement off, and returns `post_validation: {enabled, enforce: false, failed_checks}` beside the rows. Real job runs keep honoring `post_validation_enforce`. Tests: a sample that hard-fails a check (FK parent outside the sample) completes and carries the results while a real job on the same data fails closed.
+- P2 round 2 (`1000bd7f`): `${storm.*}` resolves only against scans the run principal may see (`ResolutionContext.principal_user_id`); `POST /api/pipelines` refuses a `storm_run_group_id` the caller cannot see and `storm-suggestions` reads through the scan predicate (M-A, M-B).
 
 ### Slice P1: platform policy + engine 0.9.0 (`fix/file-access-authz-v2` build branch, after E1 release)
 
@@ -1456,34 +1456,34 @@ another owner's root; same-owner rerun replaces; owner-filtered output list rend
 - K14 Rooted-only self-test scope. A process in the rooted-only self-test class (D7) uses no library
   handoff, so its self-test checks only `openat2` and confinement failures and does not require
   `/proc`. `/proc` remains mandatory for the full and fd-handoff classes.
-- Non-blocking note from the round-1 gate: the acceptance preamble now separates control-path
+- Non-blocking note from the review: the acceptance preamble now separates control-path
   syscalls from unauthorized data access (D10), and `copy_context()` is created per submitted task
   (D2).
 
 ## Gates
 
-- **This plan:** Codex PLAN gate, per `review-rounds-discipline`: exhaustive first pass, 3-round cap,
-  then Cam. Round 1: REVISE (2 BLOCKER, 6 HIGH), folded into rev 2. Round 2: REVISE (2
-  BLOCKER, 2 HIGH), patched in rev 3. Round 3: 0 BLOCKER, 2 HIGH, 1 LOW; cap reached, Codex's
-  patches applied as rev 3.1; build-ready pending owner acknowledgement. Convergence rule: a
+- **This plan:** second reviewer plan review, per `review-rounds-discipline`: exhaustive first pass, 3-pass cap,
+  then the maintainer. First review: 2 BLOCKER, 6 HIGH, folded into rev 2. Second: 2
+  BLOCKER, 2 HIGH, patched in rev 3. Third: 0 BLOCKER, 2 HIGH, 1 LOW; cap reached, the second reviewer's
+  patches applied as rev 3.1; build-ready pending maintainer acknowledgement. Convergence rule: a
   finding is either a defect in a pinned guarantee, design rule or acceptance test (fixed in the next
   rev) or a new inventory row (added to Appendix A or A2 and routed to E1, P1 or P2; it does not
   reopen the design, because the policy covers rows it has not seen).
-- **E1:** dennis (including live reproduction of V6 to V9, V15, V18, V22 against the engine under a
-  strict policy), then Codex FINAL, coverage + mutation on changed units, engine CI gate mirror
+- **E1:** reviewer (including live reproduction of V6 to V9, V15, V18, V22 against the engine under a
+  strict policy), then final second review, coverage + mutation on changed units, engine CI gate mirror
   (`ruff format --check`, sphinx `-W`, no-extras env), the evidence-gated compatibility checklist in
-  the PR body, Cam merges and cuts the named 0.9.0 artifact with its native component.
-- **P2:** dennis + Codex FINAL; live reproduction of V20, V22 (platform half), V23 to V25.
-- **P1:** dennis + Codex FINAL with live reproduction of every V-row and every Appendix A2 denial,
+  the PR body, the maintainer merges and cuts the named 0.9.0 artifact with its native component.
+- **P2:** tech-lead review and independent review, FINAL; live reproduction of V20, V22 (platform half), V23 to V25.
+- **P1:** tech-lead review and independent review, FINAL with live reproduction of every V-row and every Appendix A2 denial,
   run against the pinned 0.9.0 artifact, on both scheduler flag states; the strace detector cells
   that need cgroup delegation run where the S8 attestation tests run, and the build record lists
   which cells ran.
-- **P3:** dennis + Codex FINAL.
+- **P3:** tech-lead review and independent review, FINAL.
 - **Program end:** the scheduler verification matrix rerun against merged P1 and P3.
 
-## Cam decisions (recommendation first)
+## The maintainer decisions (recommendation first)
 
-- **CD-1 Admin host paths (decided by Cam, 2026-10-02: stands as recommended).** Admins read host
+- **CD-1 Admin host paths (decided by the maintainer, 2026-10-02: stands as recommended).** Admins read host
   files only beneath operator-set `DECOY_SERVER_FILE_ROOTS`, empty by default. The principle: the
   server operator, not an in-app admin, decides what the process may reach on the host. Anything
   that widens host access (server file roots, key material, the database file) is set in deploy
@@ -1491,39 +1491,39 @@ another owner's root; same-owner rerun replaces; owner-filtered output list rend
   projects and connections only; the UI may show these settings read-only. The master key file, the
   key directory and the database file are always denied by inode, even beneath a root, and a root
   that contains them refuses startup. Symlinks are never followed beneath a root (the rev 1 opt-in
-  is removed, per the round-1 gate). Why: the master key decrypts every stored connector credential;
+  is removed, per the review). Why: the master key decrypts every stored connector credential;
   an admin pipeline that copies it into a masked output turns a web-session compromise into a
   host-secret leak through a downloadable artifact; and "admin of the app" is not "root of the box"
   on a self-hosted install.
 - **CD-2 Fate of the FIX branch and rev 6.** Recommend: do not merge `fix/arbitrary-file-read-write`;
-  harvest per P1-9, then close it and mark rev 6 superseded. Codex round 1 agrees: harvest is
+  harvest per P1-9, then close it and mark rev 6 superseded. Review agrees: harvest is
   discovery only, never authorization.
 - **CD-3 Webhook job principal.** Recommend: the pipeline owner (who controls the config), not the
   webhook creator, re-read from the database at claim and at run start (and at iteration-child
-  spawn), never taken only from admission-time state. User-visible. Codex round 1 agrees with the
+  spawn), never taken only from admission-time state. User-visible. Review agrees with the
   re-read requirement.
 - **CD-4 `snapshot_file` on non-statistical columns.** Recommend: keep accepted, read through the
-  policy (no determinism or compatibility break now); deprecate in a later engine minor. Codex
-  round 1 agrees with bounded, tracked compatibility reads.
+  policy (no determinism or compatibility break now); deprecate in a later engine minor. second reviewer
+  review agrees with bounded, tracked compatibility reads.
 - **CD-5 Bare reference names restricted to the shipped registry in the CLI too.** Recommend: yes.
   A bare name was never documented as a path; `customer:` is the path form. Ambient engine paths
   that remain are listed item by item in the reviewed registry, with no broad module-constant
-  exemption (Codex round 1).
+  exemption.
 - **CD-6 Non-admin `mask_secret_ref: file:`.** Recommend: deny; non-admins use runtime secrets or
   `env:`. File-backed secrets are denied in engine and platform execution paths unless converted into
-  an explicit non-file secret capability (Codex round 1).
+  an explicit non-file secret capability.
 - **CD-7 Cloud credential scope (K5, K6).** Recommend: a named, owned follow-up, **FA-2 cloud
-  credential and env-secret scope**, required before GA, not in this program. Owner: assigned by Cam
-  when this plan reaches GO (default: the same build owner as P1). Acceptance gate for FA-2, pinned
+  credential and env-secret scope**, required before GA, not in this program. Responsible: assigned by the maintainer
+  when this plan is approved (default: the same build owner as P1). Acceptance gate for FA-2, pinned
   now: a non-admin job may use only `ConnectionRef` connections the principal may use (through the
   same project predicate once S1B lands); `credentials_ref: default` and arbitrary `endpoint_url` are
   admin-only or operator-allowlisted; an `endpoint_url` to a link-local or metadata address is
   refused; `mask_secret_ref: env:NAME` accepts only names on an operator-set allowlist; each rule has
-  a denial test with the generic denial and a success control; Codex FINAL GO. GA is blocked until
-  FA-2 merges or Cam records an explicit exception.
-- **CD-8 P3 timing.** Recommend (amended per Codex round 1): P3 lands before S14, not merely before
+  a denial test with the generic denial and a success control; final second review approved. GA is blocked until
+  FA-2 merges or the maintainer records an explicit exception.
+- **CD-8 P3 timing.** Recommend (amended per review): P3 lands before S14, not merely before
   S15, so S14 and S15 are built against the final output layout. This is dependency ordering only;
-  prodsim is on hold until Cam is present.
+  prodsim is on hold until the maintainer is present.
 
 ---
 

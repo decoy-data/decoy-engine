@@ -375,7 +375,7 @@ def _check_vault(request: PublicationRequest, bound: Descriptor) -> str | None:
     """D3 (5.5): ``None`` when the bound unit's vault is this request's, ``_MISMATCH`` when it is
     not, or the errno name of a failed fsync (``commit_uncertain``).
 
-    Presence must match both ways (LOW-1). The leaf is read by ``adopt_file``, which fsyncs it and
+    Presence must match both ways. The leaf is read by ``adopt_file``, which fsyncs it and
     its chain first; its size and SHA-256 must be the descriptor's, and its rows this writer's,
     since equal output can carry a different reverse map (V1-3). ``writer.publish`` is never
     called, so a retry makes no second vault."""

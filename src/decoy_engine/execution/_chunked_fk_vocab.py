@@ -98,7 +98,7 @@ def _dtype_family(dtype: str) -> str:
     unmodified, so an unknown dtype only ever matches another occurrence of
     that exact same string.
 
-    `decimal`/`numeric` is SCALE-AWARE (Codex gpt-5.6-sol HIGH-1, 2026-07-14):
+    `decimal`/`numeric` is SCALE-AWARE (2026-07-14):
     unlike int/float, a decimal's canonical bytes depend on its declared
     SCALE, not just its family -- `str(1.0)` for `decimal128(2, 1)` and
     `str(1.00)` for `decimal128(3, 2)` canonicalize to different byte strings

@@ -4,7 +4,7 @@ Status: plan
 
 # Unified-slice route activation (Phase 4 / roadmap A2)
 
-> Codex plan-gate: GO (round 3, 2026-09-20). Cam mechanism ack: given (2026-09-20).
+> Plan review: passed (2026-09-20). The maintainer mechanism ack: given (2026-09-20).
 > Supersedes the parked `2026-09-18-route-activation.md`.
 
 ## Frame
@@ -24,7 +24,7 @@ Two things keep it off for real platform jobs:
    `cheap_admission` declines on `sink is not None` (`_unified_slice_admission.py`),
    so every platform job is turned away regardless of the flag.
 
-Cam has acked (2026-09-20) extending admission so the worker's inert sink stops
+The maintainer has acked (2026-09-20) extending admission so the worker's inert sink stops
 disqualifying full-frame jobs, then flipping the default. This plan does exactly
 that and nothing more.
 
@@ -88,7 +88,7 @@ domain. Everything else falls through to the unchanged legacy route.
   not write the sink; the admitted path returns `ExecutionResult(outputs=...)`
   in-memory and is never handed the sink (`_execute_admitted` has no `sink`
   parameter; `sink` is passed only to `cheap_admission`). So sink fate is identical
-  across both full-frame implementations. Confirmed by Codex plan-gate:
+  across both full-frame implementations. Confirmed by plan review:
   `run_pipeline` passes the sink only to the sequential/OOC branches, both of which
   return before unified admission.
 - **Output contract matches the D9-certified parity -- with one permitted
@@ -252,11 +252,11 @@ IS "production default." Three preconditions, all hard:
 
 ## Gate sequence
 
-FRAME (done) → PLAN (this revision) → Codex plan-gate → build on own branch (Opus;
+FRAME (done) → PLAN (this revision) → plan review → build on own branch (senior;
 delicate: admission-safety edit + default flip + the P2 sweep + the acceptance
 matrix) → SELF-CHECK (ruff/mypy on the diff) → VERIFY (full engine suite green;
-coverage+mutation on the changed admission unit) → dennis review → Codex FINAL gate
-→ **P1 D9 recert GREEN on the candidate commit** → Cam ack (already given) → merge.
+coverage+mutation on the changed admission unit) → reviewer review → final second review gate
+→ **P1 D9 recert GREEN on the candidate commit** → the maintainer ack (already given) → merge.
 P2 and P3 land inside the build (they are test/inventory work); P1 is the last
 pre-merge gate.
 

@@ -405,7 +405,7 @@ def test_live_registry_passes_against_origin_main() -> None:
     assert res.returncode == 0, res.stdout + res.stderr
 
 
-# --- review round 1: empty inventories, retired ids, head commit, waiver input, one predicate ---
+# --- empty inventories, retired ids, head commit, waiver input, one predicate ---
 
 
 def test_removed_id_with_an_empty_inventory_needs_a_retirement(two: Path) -> None:
@@ -638,7 +638,7 @@ def test_gate_pins_use_the_shared_test_name_predicate(tmp_path: Path) -> None:
     assert not _has_a_test(tmp_path / "lookalike")
 
 
-# --- review round 4: approval strength, head-side read errors, malformed head registry ----------
+# --- approval strength, head-side read errors, malformed head registry ----------
 
 
 @pytest.mark.parametrize(

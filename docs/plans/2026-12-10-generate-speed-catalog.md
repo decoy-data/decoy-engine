@@ -4,13 +4,13 @@ Status: plan
 
 Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN, Proportion), `performance.md`, `testing.md` (Test depth), `api-and-compatibility.md`, `reuse-first.md`, `proportionality.md`, `refactoring.md`; engine `CODEMAP.md`, `docs/execution-backends.md` ("Generation"), `docs/records/2026-11-19-engine-speed-and-route-completeness.md`; vault `STRATEGY-ROUTE-MATRIX.md` (2026-12-02).
 
-Owner: Cam. Author: planner (Architect role). Date: 2026-12-10. Revision 3, a redesign after two review rounds (Dennis on `a230d072b`, Codex on `047271c83`, both NO-GO). Base: engine `origin/main` `696a0b5c0` (0.28.14, Faker 40.54.0). Twin of the mask routing plan (`docs/plans/2026-12-10-routing-1x.md` on `origin/plan/routing-1x`).
+Accountable: maintainer. Author: planner (Architect role). Date: 2026-12-10. Revision 3, a redesign after two rounds (on `a230d072b` and `047271c83`). Base: engine `origin/main` `696a0b5c0` (0.28.14, Faker 40.54.0). Twin of the mask routing plan (`docs/plans/2026-12-10-routing-1x.md` on `origin/plan/routing-1x`).
 
 Anchors: a path with no prefix is under `src/decoy_engine/`. `CLI:` is the CLI repo. Line numbers are at `696a0b5c0`.
 
 Owner goal (2026-12-10): "Write down all the ways we can speed up each provider and strategy so the app is as fast as possible." Section 2 is the table that goal is measured against.
 
-Owner decision (2026-12-10, final): a lever that changes output for the same seed lands after 1.0, behind the BEHAVIOR-VERSION key. A config with no version key keeps its 1.0 bytes.
+Maintainer decision (2026-12-10, final): a lever that changes output for the same seed lands after 1.0, behind the BEHAVIOR-VERSION key. A config with no version key keeps its 1.0 bytes.
 
 ## 1. Summary
 
@@ -138,7 +138,7 @@ Notes on the table:
 - A column with a declared `output_type` always takes the list path through `cast_output_values` (`generation/stream/_batches.py:136-139`). No lever changes that.
 - Plan-level fallbacks that are not rows. Each sends the plan to LEG, and GEN-PER-COLUMN-REST owns each: a table whose columns are all held; a held key that a child reads; a `statistical` column beside a held column (`generation/stream/_column_plan.py:113-192`, rules D to F; `tests/unit/generation/stream/test_route_digests.py:253`).
 - A held table keeps every streamed batch and every whole-column value in memory (`generation/stream/_held_table.py:86-128`). Holding more columns does not restore bounded memory. Bounded memory for held tables is a separate completion condition of GEN-PER-COLUMN-REST.
-- The pinned refusals are by design (`generation/_pinned_compile.py:46-84`, `:236`). PIN-SCOPE in the table is not a build row. It stands for owner question OQ-4.
+- The pinned refusals are by design (`generation/_pinned_compile.py:46-84`, `:236`). PIN-SCOPE in the table is not a build row. It stands for maintainer question OQ-4.
 - The mixed route adds a job-level gap that is not a cell: it declines when a generated table has a null or zero rows. The routing plan names MIXED-ARROW-ECHO for it.
 - The window read (`generation/window.py:321`) is a preview read, not a bulk route. It is out of the count.
 
@@ -160,7 +160,7 @@ Gap cells by owner (a cell with two owners counts for both): GEN-ONE-DRAW 57 (ev
 
 ### 2.2 Throughput facts, checked against the records
 
-Not measured again. Benchmarks wait until the speed work is done (owner 2026-12-10). The old numbers were taken under Faker 40.23.0; each slice bench measures again.
+Not measured again. Benchmarks wait until the speed work is done (decided 2026-12-10). The old numbers were taken under Faker 40.23.0; each slice bench measures again.
 
 | Fact | Value | Source |
 |---|---|---|
@@ -348,7 +348,7 @@ The mask side has a separate audit of per-route copies. The two should be read t
 | `plan/gen-num-shape`, `plan/gen-fit-shape` | shipped | none; both note that no compiled statistical sampler exists (L10) | "statistical never streams" |
 | `plan/gen-formula-seq` | shipped | the pandas hop in the referenced-formula post-pass (L11) | none for speed |
 
-GEN-UNIQUE-STREAM has no approval on record: the branch holds revision 1 with no review round, and the CLI roadmap has no row or decision entry for it.
+GEN-UNIQUE-STREAM has no approval on record: the branch holds revision 1 with no review, and the CLI roadmap has no row or decision entry for it.
 
 ## 9. Order of work
 
@@ -450,9 +450,9 @@ No `src/` file is placed by this catalog. GEN-ONE-DRAW adds no module; it remove
 - A fast path for the held relational forms (repair, fitted fan-out, self-reference, pairs).
 - Sweeps and published numbers.
 
-## 16. Owner questions
+## 16. Maintainer questions
 
-Decided: byte-changing levers land after 1.0 behind BEHAVIOR-VERSION (owner, 2026-12-10, final).
+Decided: byte-changing levers land after 1.0 behind BEHAVIOR-VERSION (decided 2026-12-10, final).
 
 | # | Question | Recommended answer |
 |---|---|---|

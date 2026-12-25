@@ -5,7 +5,7 @@ Rules consulted: 00-universal, development-loop, risk-and-exceptions, debugging,
 
 # C5c-a: deterministic Faker over integer columns with nulls
 
-Program: `docs/plans/2026-09-30-rust-engine-program.md`, Phase C. Cam's decision (2026-10-07) on this bug: "make it work". Branch `fix/c5c-a-nullable-int-faker` off engine main `228fe140`. Risk R2: an oracle behavior fix on every pandas route.
+Program: `docs/plans/2026-09-30-rust-engine-program.md`, Phase C. The maintainer's decision (2026-10-07) on this bug: "make it work". Branch `fix/c5c-a-nullable-int-faker` off engine main `228fe140`. Risk R2: an oracle behavior fix on every pandas route.
 
 ## 1. Problem
 
@@ -16,7 +16,7 @@ The pandas adapter converts the source with `to_pandas_fk_safe` (`_fk_keys.py:49
 - an all-null column, and a source carrying pandas nullable `Int64` metadata, already succeed today and are not touched;
 - on the chunked route, only chunks that contain a null fail. The oracle's result therefore depends on chunk boundaries (`native/_dispatch.py:426-436` comment).
 
-**Why not fix the shared frame (Codex C5c round 1, HIGH).** Protecting the column as a nullable `Int64` in the shared frame changes what every other reader of that column sees: `when:` predicates, derived and case_when readers, group_by siblings and pandas metadata. Codex showed a job that succeeds today (a gate that never runs Faker) whose output changes. The fix must therefore stay at the Faker sampling boundary.
+**Why not fix the shared frame (second reviewer C5c round 1, HIGH).** Protecting the column as a nullable `Int64` in the shared frame changes what every other reader of that column sees: `when:` predicates, derived and case_when readers, group_by siblings and pandas metadata. Second reviewer showed a job that succeeds today (a gate that never runs Faker) whose output changes. The fix must therefore stay at the Faker sampling boundary.
 
 ## 2. Decision: exact integers supplied at the sampling boundary
 
@@ -26,7 +26,7 @@ The pandas adapter converts the source with `to_pandas_fk_safe` (`_fk_keys.py:49
 - the converted frame column is float64 (it widened);
 - no work node that has ACTUALLY RUN before Faker's turn wrote that column, so the frame column still holds the converted source.
 
-"Run before" is decided from the adapter's real ordered WorkNodes and dispatch semantics, including FK-resolution overrides (a node resolved by FK lookup never runs its handler). It uses the nodes' declared write sets, but neither native admission's name ordering nor its unknown-read policy (Codex round 1: `_earlier_writes` consumes config mappings, orders by name, and rejects unknown reads, none of which models the adapter). The check is computed where the adapter iterates its nodes.
+"Run before" is decided from the adapter's real ordered WorkNodes and dispatch semantics, including FK-resolution overrides (a node resolved by FK lookup never runs its handler). It uses the nodes' declared write sets, but neither native admission's name ordering nor its unknown-read policy (`_earlier_writes` consumes config mappings, orders by name, and rejects unknown reads, none of which models the adapter). The check is computed where the adapter iterates its nodes.
 
 Anything else keeps today's behavior exactly. In particular, a column an earlier node writes still raises as it does now.
 
@@ -34,18 +34,18 @@ Anything else keeps today's behavior exactly. In particular, a column an earlier
 - `ctx.exact_int_sources: Mapping[(table, column), pa.ChunkedArray]`, read-only;
 - no copy is made, because it is the source table's own column;
 - on the chunked oracle it is the current RAW chunk's column, before any normalization;
-- **lifetime (Codex round 1):** references are registered when a table's source is loaded and released together with that table's frame. On the sequential route with a sink (`_sequential.py:~495` evicts frames), a finished table's integer buffers must not stay reachable through the context. A chunk context holds only its current chunk.
+- **lifetime:** references are registered when a table's source is loaded and released together with that table's frame. On the sequential route with a sink (`_sequential.py:~495` evicts frames), a finished table's integer buffers must not stay reachable through the context. A chunk context holds only its current chunk.
 
 **2c. Row positions under a `when:` gate.**
 - When the gate runs a handler on `sub_df = df.loc[mask].copy()` (`_when_gate.py:212`), it passes the selected row positions through the context as `ctx.gate_positions`, set via `dataclasses.replace` for that one call. The mutable sinks stay shared.
-- Positions are `np.flatnonzero(mask.to_numpy(dtype=bool, na_value=False))`. A nullable-boolean mask with `pd.NA` selects exactly what `df.loc[mask]` selects, with no truth-value error (Codex round 1 HIGH: plain `np.flatnonzero(mask)` raises on `pd.NA` and would break gated jobs that succeed today).
+- Positions are `np.flatnonzero(mask.to_numpy(dtype=bool, na_value=False))`. A nullable-boolean mask with `pd.NA` selects exactly what `df.loc[mask]` selects, with no truth-value error (plain `np.flatnonzero(mask)` raises on `pd.NA` and would break gated jobs that succeed today).
 - The same positions feed the existing row-error remap.
 - Without a gate, positions are `None`, meaning all rows in order.
 
 **2d. The Faker handler** (`_strategies/_faker.py`, deterministic path only):
 - when `(ctx.current_table, column)` is in `ctx.exact_int_sources`, it takes the original Arrow values at the given positions;
 - it checks the null mask matches the frame column's `isna()` row for row, and raises a coded `GenerationError` if not, because that would be a wiring bug;
-- it builds a FULL-LENGTH, explicitly `object`-typed sampling Series: Python `int` for valid rows and `None` for null rows, aligned to the frame column's index. The dtype is never inferred, because inference would widen to float again. The sampler still does its own null filtering. `PoolSampler.sample` requires a full-length Series, and a values-only sequence raises `source_length_mismatch` (Codex round 1);
+- it builds a FULL-LENGTH, explicitly `object`-typed sampling Series: Python `int` for valid rows and `None` for null rows, aligned to the frame column's index. The dtype is never inferred, because inference would widen to float again. The sampler still does its own null filtering. `PoolSampler.sample` requires a full-length Series, and a values-only sequence raises `source_length_mismatch`;
 - the canonical bytes are therefore exactly those of the same value in a null-free int64 column;
 - selection, null handling and write-back (`df[column] = [...]`) are otherwise unchanged.
 
@@ -65,7 +65,7 @@ The positional (non-deterministic) path never reads values and is untouched.
 1. **Works:** deterministic Faker over int8, int16, int32, int64, uint8 and uint64 columns with nulls completes on the whole-frame, sequential (an FK job with an unrelated nullable-int Faker column) and chunked oracle routes. Each non-null value maps to exactly the fake value the same value gets in a null-free copy of the column, and nulls stay null. Values above 2**53 (and uint64 above 2**63) key exactly. The compiled and reference index paths agree.
 2. **Only failing jobs change:** these produce output byte-identical to main (tables, schema, pandas metadata, warnings, row errors, metrics minus timings):
    - a null-free int Faker column;
-   - a nullable-int Faker column under a `when:` gate that selects ZERO rows, so Faker never runs (Codex's counterexample);
+   - a nullable-int Faker column under a `when:` gate that selects ZERO rows, so Faker never runs (the second reviewer's counterexample);
    - a `when:` predicate on another column that reads the nullable-int Faker column;
    - a derived or case_when column reading it;
    - a group_by sibling reading it;
@@ -103,7 +103,7 @@ Rollback: revert the merge commit.
 
 ## 5. Review log
 
-- **Codex plan gate, round 1: REVISE** (1 HIGH, 5 MEDIUM, 1 LOW). All folded into rev 2:
+- **Plan review findings, pass 1** (1 HIGH, 5 MEDIUM, 1 LOW). All folded into rev 2:
   - **HIGH:** nullable-boolean-safe positions;
   - **MEDIUM:** the adapter-order writer rule;
   - **MEDIUM:** a full-length object sampling Series, plus compiled evidence;
@@ -111,4 +111,4 @@ Rollback: revert the merge commit.
   - **MEDIUM:** the partial-gate mixed-type limitation, stated and pinned;
   - **MEDIUM:** test migration;
   - **LOW:** facts qualified and coverage completed.
-- **Codex plan gate, round 2: GO.** It confirmed every round-1 finding is closed and found no missed route. Two LOW clarifications are folded in: the exact partial-gate failure condition, and numeric-output chunk drift characterized rather than fixed.
+- **Plan review approved.** It confirmed every round-1 finding is closed and found no missed route. Two LOW clarifications are folded in: the exact partial-gate failure condition, and numeric-output chunk drift characterized rather than fixed.

@@ -1,4 +1,4 @@
-"""Every pyarrow type factory, as a column with and without a null (gate round 1, B2/M1).
+"""Every pyarrow type factory, as a column with and without a null.
 
 A factory a given pyarrow lacks is skipped, so the same catalogue runs on pyarrow 24 and 25."""
 

@@ -90,7 +90,7 @@ PYTEST_MARK=${PYTEST_ARGS[1]}  # the same expression; the parallel and serial pa
 # least one test (see code_changed). List only pure-documentation or repo-metadata paths here;
 # `*` crosses `/`, so 'docs/*' also covers docs/records.
 NON_CODE_GLOBS=('docs/*' 'docs/records/*' '*.md' 'LICENSE*' 'NOTICE*' 'CHANGELOG*'
-  '.gitignore' '.gitattributes' '.aiignore' '.claude/*' '.tours/*')
+  '.gitignore' '.gitattributes' '.tours/*')
 # Tests every selected PR gate runs whatever changed: one path per line, `#` comments. Name-based
 # selection misses tests that reach code only through a function-local import or that check a
 # definition, so the output-pinning tests ride along (tests/sentry/test_gate_pins.py keeps the

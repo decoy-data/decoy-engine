@@ -3,7 +3,7 @@
 Phase 4 slice 3 (`text_mask` on the chunked route,
 `docs/plans/2026-09-01-p4-slice3-text-mask-chunked.md`). `_chunked_text_mask.py` holds the slice's
 gate logic: `reject_text_mask_when` (the `text_mask` + `when:` fail-closed gate, Trap E) and, added
-in the Codex-final-gate remediation, `unsafe_text_mask_source_columns` + `reject_unsafe_text_mask_
+in the remediation of the final independent review, `unsafe_text_mask_source_columns` + `reject_unsafe_text_mask_
 source_dtype` (the source-dtype gate: text_mask requires a chunk-stable STRING source, else a
 non-string int+null source diverges by chunk boundary under the handler's str()-conversion, breaking
 byte-parity + FK RI via the manual/FK route). The slice's other production change -- adding
@@ -20,7 +20,7 @@ avoids mutmut's in-process false-timeout pathology on this pandas/pyarrow-heavy 
 prose -- casing / `XX`-wrap mutants whose coded fields (code, path, column names, `', '.join`
 separator) are all independently pinned).**
 
-Correction (2026-09-01, from the code_set slice's Codex final gate): a prior pass wrongly accepted
+Correction (2026-09-01, from the code_set slice's final independent review): a prior pass wrongly accepted
 2 `build_work_list(plan, registry)` -> `build_work_list(plan, None)` survivors (in
 `text_mask_source_columns` and its delegating wrapper) as EQUIVALENT. They are NOT equivalent: a
 chunked table can carry `text_mask` beside a provider-backed `faker` column (both are
@@ -30,7 +30,7 @@ faker node, so `None` raises on a reachable mixed plan. Both are now killed by
 14 and the score from 87.60% to 89.15%. Every collector + gate LOGIC mutant (the skip-guard table/kind/strategy,
 `continue`-not-`break`, the `if not offending` guard, the column-name index, the path, the join, and
 the per-chunk-schema check) is KILLED by the direct `TestSourceDtypeGate` unit tests. Total rose from
-106 to 129 when the Codex re-gate remediation split the source-dtype gate into per-chunk pieces
+106 to 129 when the remediation of the second independent review split the source-dtype gate into per-chunk pieces
 (`text_mask_source_columns` + `reject_unsafe_text_mask_chunk_schema`) so EVERY chunk is validated,
 not just the first. The prior 41/46 was the when-gate alone; this supersedes it.**
 

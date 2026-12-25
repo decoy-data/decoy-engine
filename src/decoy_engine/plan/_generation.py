@@ -271,7 +271,7 @@ def read_and_pin_snapshots(
     in the second, carrying the SAME classified failure `check_statistical_
     columns` would otherwise re-derive by reopening it.
 
-    C-M1 (round-3 remediation): the parked version of this pass silently
+    C-M1: the parked version of this pass silently
     dropped an unreadable/malformed path with no record of WHY, relying on
     `check_statistical_columns` to call `generation.statistical._spec.
     _load_snapshot(path)` a SECOND time to re-derive the same verdict --
@@ -363,7 +363,7 @@ def resolve_pinned_snapshot(
     pinned: dict[str, ReadSnapshot],
     failures: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """Guide section 4.7 / C-M1 (round-3 remediation): the single place
+    """Guide section 4.7 / C-M1: the single place
     that decides what `check_statistical_columns` sees for one
     `snapshot_file`, and the only place left that may still call
     `_load_snapshot` -- and only when NO read-once pass ran at all.

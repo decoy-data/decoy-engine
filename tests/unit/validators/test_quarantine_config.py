@@ -1,6 +1,6 @@
 """TDD tests for QuarantineConfig validation and apply_quarantine fail-closed guard.
 
-Written BEFORE the production fixes per the CLAUDE.md "land the assertion test
+Written BEFORE the production fixes per the CONTRIBUTING.md "land the assertion test
 first" rule.
 
 Covers:

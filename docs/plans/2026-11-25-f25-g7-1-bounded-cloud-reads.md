@@ -7,7 +7,7 @@ testing, cross-cutting-concerns, catalogs/recurring-defects, Decoy plan contract
 `Decoy-Plan-Contract-and-Defect-Catalog`).
 
 Risk: R2. Slice: engine PR 789, branch `feat/f25-g7-1-bounded-cloud`. Covers the S3 and GCS
-profile readers (`profile/_cloud_readers.py`) for CSV and Parquet. Revision 2 closes Dennis plan
+profile readers (`profile/_cloud_readers.py`) for CSV and Parquet. Revision 2 closes plan
 round 1 (4 BLOCKER, 2 HIGH, 4 MEDIUM, 2 LOW); the finding map is at the end.
 
 **Guarantee.** A cloud read of one object stays bounded per request and per read (caps table
@@ -80,7 +80,7 @@ reader close it too.
 
 - One place per fact: the ranged response contract lives in `check_ranged_response`; GCS version
   metadata in `gcs_pinned_version`; the memory-text test in `_memory_text`; pandas parity in
-  `parquet_table_to_pandas`. Each replaces a copy (Dennis finding 6) and has a guard (cases 2b,
+  `parquet_table_to_pandas`. Each replaces a copy and has a guard (cases 2b,
   12, 8b, 11).
 - Dependency rule: `profile/` reaches file-access guarding through the public adapter, never a
   private `fileaccess._*` module (recurring-defect R6, case 13).
@@ -315,7 +315,7 @@ tests). Order: red tests for 2b, 6, 9, 10, 11, 12, 13 and 8b first, then the cod
 - Measure `ParquetFile(pre_buffer=True)` request coalescing against the 8 MiB piece cap.
 - S3 objects with a stored `Content-Encoding`: refuse as `stored_content_encoding`, as GCS does.
 
-## Finding map (Dennis round 1)
+## Finding map
 
 | # | Severity | Plan change |
 |---|---|---|

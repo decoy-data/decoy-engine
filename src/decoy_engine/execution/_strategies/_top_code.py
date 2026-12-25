@@ -77,7 +77,7 @@ _PRESETS: dict[str, dict[str, Any]] = {
 
 # A cap/floor at or past 2**53 cannot be compared exactly against a null-bearing column
 # (Arrow int64+null widens to float64 on ingest), so a true tail value could round DOWN to the
-# cap and escape generalization -- a silent leak Codex reproduced. Bounds must stay strictly
+# cap and escape generalization -- a silent leak that reproduces. Bounds must stay strictly
 # inside [-2**53, 2**53]; the check module rejects the rest at compile, this is the handler
 # backstop. The limit itself is `contracts.bucketize_width.EXACT_INT_BOUND`; the old private
 # name stays as an alias for callers inside this module.
@@ -104,7 +104,7 @@ def _is_usable_bound(value: Any) -> TypeGuard[int | float]:
 # Python-int value; "bad" is a non-numeric cell (per-row RowError, keep original);
 # "frac" is a coercible but non-integral value (a decimal / fractional float),
 # which fails the whole object column closed rather than routing it through
-# float64 where a sub-ULP tail value would collapse into range (Codex D1 = A').
+# float64 where a sub-ULP tail value would collapse into range (D1 = A').
 def _parse_exact(value: Any) -> tuple[str, int]:
     """Interpret one object-column cell WITHOUT float64 coercion.
 
@@ -195,7 +195,7 @@ def _classify_numeric(
         # Float dtype (nulls widened it, or genuine floats): an integral
         # value renders "67.0", so strip the ".0" via Python's
         # arbitrary-precision int -- NOT a fixed-width `.astype("int64")`,
-        # which SILENTLY overflows/wraps negative above 2^63 (Dennis LOW).
+        # which SILENTLY overflows/wraps negative above 2^63.
         n_float = nums.astype("float64")
         integral = nums.notna() & np.isfinite(n_float) & (n_float == np.floor(n_float))
         in_range_str = nums.astype(str)  # fractional / non-finite fallback
@@ -265,7 +265,7 @@ class TopCodeStrategyHandler:
         col = df[column]
 
         if pd.api.types.is_object_dtype(col.dtype):
-            # Object/string/Decimal source (Codex D1 = A'): a `pd.to_numeric`
+            # Object/string/Decimal source (D1 = A'): a `pd.to_numeric`
             # here would route exact source values through float64, collapsing a
             # sub-ULP tail value into range (the leak) and distinct large ints
             # onto one double. Parse each cell EXACTLY instead, quarantine the
@@ -331,7 +331,7 @@ class TopCodeStrategyHandler:
         under_label: str | None,
         ctx: StrategyContext,
     ) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series]:
-        """Classify an object-dtype column by EXACT per-cell parse (Codex D1 = A').
+        """Classify an object-dtype column by EXACT per-cell parse (D1 = A').
 
         Returns ``(over_mask, under_mask, in_range_mask, in_range_str)`` aligned to
         ``col.index``. Each non-null cell is parsed without float64 coercion:
@@ -362,7 +362,7 @@ class TopCodeStrategyHandler:
             # A non-scalar cell (list/ndarray) would make `pd.isna` raise the
             # ambiguous-truth-value ValueError; treat it as a format error (the
             # same contract as any other non-numeric cell) rather than crash
-            # uncoded (Dennis LOW). `is_scalar` is True for None/NaN/int/str/
+            # uncoded. `is_scalar` is True for None/NaN/int/str/
             # Decimal, so the null and parse paths below are unaffected.
             if not pd.api.types.is_scalar(value):
                 ctx.row_errors.append(
@@ -432,7 +432,7 @@ class TopCodeStrategyHandler:
         string label that the gate's `df.loc[mask, column] = ...` writeback cannot
         put back into the column's lossless integer dtype (`ValueError: invalid
         literal for int()`). This preflight makes both fail closed with a coded
-        error on every route, independent of the compile check (Codex R4 HIGH).
+        error on every route, independent of the compile check.
         top-coding generalizes the whole column; a partial one is not supported.
         """
         raise StrategyError(
@@ -484,7 +484,7 @@ class TopCodeStrategyHandler:
         When `floor` IS present the operator intends bottom-coding, so a
         malformed floor or a missing/invalid `under_label` FAILS CLOSED here
         (raises), rather than silently degrading to "no floor". Silent degrade
-        was a leak (Codex R2 HIGH): the compile check (`_checks_top_code.py`)
+        was a leak: the compile check (`_checks_top_code.py`)
         rejects those shapes, but a `Plan` that bypasses it -- e.g. one
         deserialized from YAML straight into execution -- would otherwise drop
         the bottom tail and let a value that should be `under_label` pass through.
@@ -493,7 +493,7 @@ class TopCodeStrategyHandler:
         explicit `floor: None` is a PRESENT-but-malformed bound (operator typo /
         templating miss), so it fails closed via `_is_usable_bound(None)` rather
         than being read as "no bottom tail" and silently disabling bottom-coding
-        (Codex R3 HIGH -- `.get` can't tell absent from explicit-None).
+        (`.get` can't tell absent from explicit-None).
         """
         if "floor" not in cfg:
             return None, None

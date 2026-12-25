@@ -7,7 +7,7 @@ so the builder implements slice-by-slice with no design judgment. Where this gui
 disagree, the plan wins; flag the conflict instead of improvising.
 
 All file paths are relative to the engine repo root (worktree
-`/home/cam/vscode/sprint-g-fk-subsetting`, branch `sprint-g/fk-subsetting`). Engine source lives
+`sprint-g-fk-subsetting`, branch `sprint-g/fk-subsetting`). Engine source lives
 under `src/decoy_engine/`.
 
 ---
@@ -29,7 +29,7 @@ The builder can rely on these facts without re-deriving them.
 | P8 | Errors | `src/decoy_engine/errors.py`, `execution/_errors.py` | `DecoyError` base; typed errors carry `code=` + `message=` kwargs (cf. `ExecutionError`, `PlanCompileError(code=, path=, message=)`). Subset errors follow the same shape. |
 | P9 | Chunked path rejects relationships | `src/decoy_engine/execution/_chunked.py:157` | `code="chunked_relationships_unsupported"`: FK jobs are full-frame today. GATE-1 #4: build against this; `_sequential.py` (Option 2 eviction) is NOT on this branch (verified absent) - design note in section 7.4 marks the plug-in point. |
 | P10 | In-repo cycle-walk precedent | `src/decoy_engine/walks/hazards.py:_detect_cycles`, `config/_pipeline.py:_reference_graph_valid` | Iterative (explicit-stack) DFS is the repo's established recursion-safety pattern. The closure in this guide is round-based (no recursion at all), which satisfies the same concern by construction. |
-| P11 | CI gate | `.github/workflows/ci.yml`, `docs.yml`, `pyproject.toml` | ruff==0.15.14 `check` + `format --check` over `src tests testflight scripts`; mypy==2.1.0 over `src/decoy_engine testflight`; `pytest tests -m "not benchmark"` with a routing guard over fixed suite dirs (new dirs are fine, do not rename existing ones); `sphinx-build -b html -W --keep-going docs` (myst_parser; a new .md under docs/ NOT referenced from a toctree fails -W - so do not add doc pages in SS1-SS5; barry's docs step owns that). Line length 100. RUF002/RUF003 enforce the no-em-dash/no-smart-quote rule in docstrings and comments. |
+| P11 | CI gate | `.github/workflows/ci.yml`, `docs.yml`, `pyproject.toml` | ruff==0.15.14 `check` + `format --check` over `src tests testflight scripts`; mypy==2.1.0 over `src/decoy_engine testflight`; `pytest tests -m "not benchmark"` with a routing guard over fixed suite dirs (new dirs are fine, do not rename existing ones); `sphinx-build -b html -W --keep-going docs` (myst_parser; a new .md under docs/ NOT referenced from a toctree fails -W - so do not add doc pages in SS1-SS5; the docs step owns that). Line length 100. RUF002/RUF003 enforce the no-em-dash/no-smart-quote rule in docstrings and comments. |
 
 ---
 
@@ -388,7 +388,7 @@ Knowledge-Base Systems", ch. 3; equivalently the worklist algorithm of monotone 
 frameworks). Each rule application is a relational **semi-join**; termination follows from
 monotonicity + finiteness (Knaster-Tarski / Kleene), NOT from graph acyclicity - which is why
 cycles need no special casing beyond the no-growth exit. Tonic/Redgate subsetters describe the
-same two rules as "downstream/upstream traversal". Cite all of this; the CLAUDE.md
+same two rules as "downstream/upstream traversal". Cite all of this; the project's
 established-methodology rule requires the docstring citation.
 
 ### 4.2 The two rules (pure key-set semantics)
@@ -1111,17 +1111,17 @@ Norms the builder must hit:
 - Line length 100 (ruff format owns it). NO em-dashes / en-dashes / smart quotes anywhere
   (RUF002/RUF003 gate docstrings + comments; the repo rule is global).
 - Comments explain WHY, one line unless a real invariant needs more; no references to this
-  task/PR (repo CLAUDE.md).
+  task/PR (repo house rules).
 - Every non-trivial module docstring cites its source pattern (section 4.1's Datalog/Kleene
   citation for `_closure.py`; bottom-k/KMV for `_seed.py`; `_fk_validity.py` parity for
   `_preflight.py`; the alerts no-raw-data convention for `_manifest.py`).
 - All new dataclasses frozen, collections as tuples; validation never mutates; reports are
-  frozen (house rules in `plan/_types.py` + CLAUDE.md).
+  frozen (house rules in `plan/_types.py` + the repo guide).
 - Module size: keep each `subset/*` file within the estimates in section 1 (`_api.py` is the
   only orchestrator; the 600-LOC orchestration cap applies to it with huge margin).
 - mypy: the package is auto-covered by `mypy src/decoy_engine`; polars/pyarrow overrides
   already exist in pyproject. Type everything; no new `[[tool.mypy.overrides]]` entries.
-- Do NOT add pages under `docs/` (sphinx -W fails on non-toctree docs; barry's docs step owns
+- Do NOT add pages under `docs/` (sphinx -W fails on non-toctree docs; the docs step owns
   documentation). Do NOT touch `decoy_engine/__init__.py`.
 - New test dirs `tests/unit/subset` + `tests/integration/subset` need no marker changes; do
   not rename any routing-guard directory.
@@ -1159,7 +1159,7 @@ Norms the builder must hit:
 6. **`max_table_seed_multiple` semantics interpretation.** GATE-1 #3 says "per-table
    multiple-of-seed-size cap" without defining seed size for unseeded tables; this guide
    locks it to the GLOBAL seed row total (section 1.2) so every table has a well-defined cap.
-   If Cam intended per-table-own-seed or per-table-fraction semantics, only
+   If the maintainer intended per-table-own-seed or per-table-fraction semantics, only
    `make_budget_check` and its two tests change. Flag at review; do not silently reinterpret.
 7. **"Half-declared composite" beyond tuple-length.** A composite key declared with matching
    but INCOMPLETE column tuples (user forgot a key column on both sides) is undetectable

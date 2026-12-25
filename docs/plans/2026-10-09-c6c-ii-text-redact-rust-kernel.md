@@ -9,7 +9,7 @@ Supersedes the C6c-ii sketch in `docs/plans/2026-10-06-c6c-i-text-redact-arrow.m
 Rules consulted: 00-universal, risk-and-exceptions, development-loop, autonomous-operation,
 feature-dev, testing, performance, architecture, api-and-compatibility, documentation.
 
-Rev 3 (Cam 2026-10-09: "option A, Rust + Python fallback for harder values"). The strict
+Rev 3 (decided 2026-10-09: "option A, Rust + Python fallback for harder values"). The strict
 "prove each detector byte-identical across all Unicode" approach of rev 2 could only cover
 `email`/`url` (2 of 11), because the other detectors depend on Python's `\d`/`\s`/case-fold
 semantics, which differ from Rust's and shift across Python versions. Rev 3 replaces that with
@@ -17,7 +17,7 @@ semantics, which differ from Rust's and shift across Python versions. Rev 3 repl
 cells that lie in a defined ASCII-safe domain where Python and Rust provably agree, and every
 other cell falls back to the unchanged Python path. Output is byte-identical always; the
 correctness argument is constructive (a precise per-cell predicate), not corpus-based, which
-resolves the round-2 HIGH. Rounds 1-2 findings and their resolutions are in section 9.
+resolves the HIGH. Rounds 1-2 findings and their resolutions are in section 9.
 
 ## 1. Why
 
@@ -37,7 +37,7 @@ orchestration is the bottleneck. This is scale-hardening for large free-text col
 notes); structured PII masking does not use text_redact and is already fast. The value depends
 on the ASCII-cell hit rate of real free-text, which 7.7 measures.
 
-## 2. Architecture: per-cell ASCII-domain routing (Cam option A)
+## 2. Architecture: per-cell ASCII-domain routing (the maintainer option A)
 
 Three detector groups, by how they run:
 
@@ -47,7 +47,7 @@ Three detector groups, by how they run:
   (2.1). On an eligible cell the Rust spans are byte-identical to Python's by construction (2.2).
 - **Python always (the three lookaround/backtracking detectors):** `ssn`, `us_zip`,
   `street_address`. Their patterns use lookaround and Python backtracking that drive match
-  advancement (round-1 H2), which a lookaround-free engine cannot reliably reproduce. They run
+  advancement (H2), which a lookaround-free engine cannot reliably reproduce. They run
   in Python on every cell, exactly as today, and inject as candidates (4.3). (Moving them to
   Rust via an explicit advancement search is a possible later slice, out of scope.)
 - **Python fallback (ineligible cells):** any cell NOT in the ASCII-safe domain is handled
@@ -140,7 +140,7 @@ evidence from C6c-i are unchanged (no registry/dispatch change).
 
 ### 4.2 (reserved)
 
-### 4.3 The merge seam, exact oracle precedence (round-1 H1 — RESOLVED, confirmed by the gate's 576-case probe)
+### 4.3 The merge seam, exact oracle precedence (H1 — RESOLVED, confirmed by the gate's 576-case probe)
 
 A named helper `merge_text_redact_spans(...)` (new, unit-tested) assembles the per-cell final
 list in the EXACT order `iter_spans` builds it, so Python's stable sort resolves ties

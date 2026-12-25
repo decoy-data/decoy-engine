@@ -409,8 +409,8 @@ def _concat_fk_chunks(chunks: list[pa.Array]) -> pa.Array:
     than whole-column inference (or coerces where it would raise), so it is
     rejected fail closed rather than allowed to drift.
 
-    bool/int64 stays in the "Arrow can't merge it" bucket deliberately (Codex
-    round-5 Finding B: a per-batch split between a matched bool row and an
+    bool/int64 stays in the "Arrow can't merge it" bucket deliberately
+    (a per-batch split between a matched bool row and an
     fk_key_value-normalized int64 orphan row is real, but a genuinely mixed
     whole column still fails one-shot `pa.array()` inference the same way a
     mixed bool/int Python list always does -- see
@@ -535,8 +535,8 @@ def _fk_key_value_roundtrip_type(dtype: pa.DataType) -> pa.DataType:
     bool is the one type family `fk_key_value` unconditionally moves
     cross-family (`int(value)` in its bool branch, with no int-equality
     check gating it, unlike the whole-float narrowing) -- so a bool source
-    column's fk_key_value round-trip type is int64, not bool (Codex round-5
-    Finding B). Every other type is untouched by fk_key_value in a way that
+    column's fk_key_value round-trip type is int64, not bool.
+    Every other type is untouched by fk_key_value in a way that
     would change its round-trip image, so this defers to
     `_python_roundtrip_type` for everything else.
     """

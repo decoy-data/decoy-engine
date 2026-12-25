@@ -1,6 +1,6 @@
 """NER_MIN_RATE is the calibrated threshold, recomputed here from free-text known negatives.
 
-Rule (owner decision Q7, 2026-11-07; Neyman-Pearson style false-positive control, Tong, Feng and
+Rule (Q7, decided 2026-11-07; Neyman-Pearson style false-positive control, Tong, Feng and
 Li 2018; Clopper and Pearson 1934):
 
     threshold = max(2 * highest observed false-hit rate,
@@ -9,7 +9,7 @@ Li 2018; Clopper and Pearson 1934):
 
 A false-hit rate is the share of sampled cells holding at least one span of one detector id. The
 rule works on that cell share, never on a spaCy score (spaCy scores are not calibrated). NER only
-scores free-text columns (`is_free_text`, owner decision 2026-11-07), so the corpus holds
+scores free-text columns (`is_free_text`, decided 2026-11-07), so the corpus holds
 free-text negatives only. A column is a known negative only for the detector ids it does not
 contain: `NER_ENTITY_MAP` sends GPE, LOC and FAC to `location`, so sentences naming cities and
 streets are negatives for `person_name` only.

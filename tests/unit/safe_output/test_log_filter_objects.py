@@ -40,7 +40,7 @@ from tests.unit.safe_output.log_filter_support import (  # noqa: F401
 _CALLS: list[str] = []
 
 
-# Dennis R2 V1: unknown iterables, views, dataclasses and slices.
+# V1: unknown iterables, views, dataclasses and slices.
 
 
 @dataclasses.dataclass

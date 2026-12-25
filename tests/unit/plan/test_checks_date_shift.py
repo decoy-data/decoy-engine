@@ -110,7 +110,7 @@ class TestCheckDateShiftGroupByRefs:
 
 
 class TestNonStringGroupByRejected:
-    """Codex R1 P2 #3: a non-string group_by ref (`group_by: 123`) survives a
+    """A non-string group_by ref (`group_by: 123`) survives a
     bare `str(group_by) in cols` membership test if a column named "123"
     exists, but execution does `df[123]` -> KeyError. Reject at compile."""
 
@@ -138,7 +138,7 @@ class TestNonStringGroupByRejected:
 
 
 class TestNestedGroupByRejected:
-    """Codex R1 P2 #4: date_shift+group_by inside a `nested` strategy child is
+    """date_shift+group_by inside a `nested` strategy child is
     rejected -- the nested child masks a synthetic single-column leaf batch
     (`_nested_leaves`) with no sibling columns, so the entity anchor can never
     be present. Fail closed at compile instead of KeyError at execution."""
@@ -197,7 +197,7 @@ class TestNestedGroupByRejected:
 
 
 class TestWhenPlusGroupByRejected:
-    """Codex R1 P1 #1 residual: `when` + `group_by` on a date_shift column is
+    """Residual case: `when` + `group_by` on a date_shift column is
     fail-closed at compile. The pre-mask anchor is label-aligned, which is
     correct only while a when-gated subset keeps its parent-table labels; any
     route that re-bases the subset onto a fresh RangeIndex would mis-anchor, so
@@ -254,7 +254,7 @@ class TestWhenPlusGroupByRejected:
 
 
 class TestGroupByOnFkColumnRejected:
-    """Codex R2 P1s: date_shift+group_by on an FK-participating column is
+    """date_shift+group_by on an FK-participating column is
     fail-closed at compile. A per-entity anchored shift makes equal FK keys mask
     to different dates -- breaking RI on the chunked FK self-masking route (FK
     child) and mis-anchoring orphan REMAP (FK parent). date_shift WITHOUT

@@ -511,7 +511,7 @@ def _chain_job(tmp_path: Path) -> tuple[dict[str, Any], dict[str, pa.Table]]:
     # upstream join the middle key child.parent_id holds the hashed STRING value. The
     # downstream join is then typed from that string against grand's int child key and
     # out-of-core rejects it, although the oracle completes. The dtype guard types the
-    # middle key from its source schema, so pre-fix it missed this (Codex final gate).
+    # middle key from its source schema, so pre-fix it missed this.
     tables = {
         "parent": pa.table({"id": pa.array([1, 2, 3, 4], pa.int64()), "note": pa.array(["n"] * 4)}),
         "child": pa.table(
@@ -576,7 +576,7 @@ def _chain_job(tmp_path: Path) -> tuple[dict[str, Any], dict[str, pa.Table]]:
 
 
 class TestT5cChainIntermediateKey:
-    """The Codex final-gate finding: a chain whose middle key is rewritten by the
+    """The case: a chain whose middle key is rewritten by the
     upstream join. The guard must divert it to sequential on both admission paths, not
     let it reach the out-of-core reject.
     """

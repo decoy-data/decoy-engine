@@ -14,7 +14,7 @@ YAML is what gets archived for audit + replay.
 
 Cardinality mode literals per S1 spec §2.
 Orphan policy literals per S2 spec §3 TODO 4 (no default).
-Backend type literals per S1 stub registry distinction (resolution of B3).
+Backend type literals per S1 stub registry distinction.
 """
 
 from __future__ import annotations
@@ -106,7 +106,7 @@ class ColumnSeed:
     # predicate is True, and rows where it is False passthrough
     # untouched. Expression scope is locked to the per-column scope-
     # clamp pattern (local_dict={}, global_dict={}) carried forward
-    # from the Dennis C1 patch on _transforms.py. None preserves the
+    # from the C1 patch on _transforms.py. None preserves the
     # legacy "always run" behavior (byte-identical for any plan that
     # doesn't set the field).
     when: str | None = None
@@ -143,7 +143,7 @@ class ColumnSeed:
     # pool_size, 2.0 for scale) in that case.
     pool_size: int | None = None
     scale: float | None = None
-    # DE-02 (Codex item 6b, 2026-07-14): the column is `vault: true` -- its
+    # DE-02 (item 6b, 2026-07-14): the column is `vault: true` -- its
     # source->masked mapping is persisted, Fernet-encrypted, into the token vault
     # for later reversal. That makes it a KEYED re-identification surface
     # regardless of the masking strategy (a `redact` + `vault: true` column still
@@ -288,7 +288,7 @@ class PlanCompileResult:
     `checks_passed` is the list of compile-time checks that ran and
     passed in this compile. `checks_skipped` is the list of profile-
     dependent checks that did NOT run (e.g. when --no-profile was set;
-    resolution of S1 spec review H2). `warnings` and `errors` carry
+    S1 spec). `warnings` and `errors` carry
     non-fatal observations (errors here are recoverable; fatal errors
     raise `PlanCompileError` directly).
     """
@@ -356,7 +356,7 @@ class PlanColumnShape:
 
 # A recursively immutable JSON value: lists become tuples, dicts become
 # `MappingProxyType` wrapping already-frozen values, all the way down.
-# There is no third-party frozen-mapping dependency here (CLAUDE.md: use
+# There is no third-party frozen-mapping dependency here (CONTRIBUTING.md: use
 # established methodology, don't reach for a new dependency for
 # something this small) -- `MappingProxyType` refuses item assignment at
 # the Python level, and `_freeze_json` never leaves a mutable dict or

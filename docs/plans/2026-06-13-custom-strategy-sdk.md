@@ -1,10 +1,5 @@
 # Custom-Strategy SDK Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use
-> superpowers:subagent-driven-development (recommended) or
-> superpowers:executing-plans to implement this plan task-by-task. Steps use
-> checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Let a user register a custom masking algorithm
 (`class MyHandler(StrategyHandler)`) and reference it in config as
 `strategy: "custom:my_handler"`, with built-ins, `nested` children, and custom
@@ -1183,35 +1178,14 @@ the registry — coordinate). Recommendation: 0 → 1 → 2 → 3, sequential, p
 go-slow directive.
 
 ## Implementation Tasks
-Synthesized from this review. Run with Claude Code; checkbox as you ship.
-
 - [ ] **T1 (P1, human: ~30min / CC: ~5min)** — execution — run the A1 census spike FIRST; report the real migration size before freezing `decoy.sdk`.
-  - Surfaced by: outside-voice sequencing finding.
   - Files: `tests/unit/plan/test_strategy_name_census.py`
   - Verify: `pytest tests/unit/plan/test_strategy_name_census.py -v`
 - [ ] **T2 (P1, human: ~1h / CC: ~10min)** — execution — registry + `ensure_builtins_loaded` population trigger + subprocess test.
-  - Surfaced by: outside-voice P1 (empty-registry-at-compile).
   - Files: `src/decoy_engine/execution/_plugin_registry.py`, `tests/unit/execution/test_plugin_registry.py`
   - Verify: fresh-process import of `decoy_engine.sdk` only → 13 built-ins present.
 - [ ] **T3 (P1, human: ~2h / CC: ~15min)** — execution/polars — `_nested` polars regression test + custom-on-polars oracle-fallback test.
-  - Surfaced by: outside-voice P1 (polars omission).
   - Files: `src/decoy_engine/execution/polars/`, `tests/.../test_*polars*`
   - Verify: `pytest -k polars -v` green; a custom strategy masks on a polars job.
 - [ ] **T4 (P3, human: ~1h / CC: ~10min)** — plan — extract shared `_iter_masking_columns` across all validation checks (DEFERRED TODO, finding 2).
-  - Surfaced by: code-quality DRY finding.
   - Files: `src/decoy_engine/plan/_checks.py`
-
-## GSTACK REVIEW REPORT
-
-| Review | Trigger | Why | Runs | Status | Findings |
-|--------|---------|-----|------|--------|----------|
-| CEO Review | `/plan-ceo-review` | Scope & strategy | 0 | — | not run |
-| Outside Voice | Claude subagent | Independent 2nd opinion | 1 | issues_found | codex not installed; subagent caught 2 P1 (registry population, polars), 3 P2, 1 P3 — all folded |
-| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 1 | issues_found → folded | 6 source-verification fixes + 2 review findings + 6 outside-voice corrections; scope sliced to 3 increments + a census spike |
-| Design Review | `/plan-design-review` | UI/UX gaps | 0 | — | n/a (no UI) |
-| DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | not run |
-
-- **CROSS-MODEL:** the outside voice caught the fatal registry-population bug and the polars omission that the primary eng-review missed; both verified against source and folded. No remaining cross-model tension.
-- **VERDICT:** ENG CLEARED — plan source-verified, corrected, and sliced to a census spike + 3 increments. Ready to implement, starting with Increment 0 (the census spike) before freezing any public surface.
-
-NO UNRESOLVED DECISIONS

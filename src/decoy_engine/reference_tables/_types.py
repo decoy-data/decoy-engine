@@ -96,7 +96,7 @@ class ReferenceTable:
         only need stability; the joint_mask MASK path passes a SECRET-derived key
         (`derive(mask_key, namespace, salt)`) so the row selection depends on the
         run's keyed-mask secret and is not globally reversible off a public
-        constant (Codex DE-02 BLOCKER 1).
+        constant (DE-02).
 
         Access semantics: id-sorted positional. Rows are pre-sorted by the
         'id' column (ascending) at construction. The HMAC-SHA256 digest is

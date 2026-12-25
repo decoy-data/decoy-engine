@@ -808,7 +808,7 @@ def test_decline_non_admitted_key_provider(monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_gate_declines_unencodable_config_json() -> None:
     """A surrogate `config_json` declines coded, never raises a raw
-    UnicodeEncodeError during digest computation (Codex final-gate MEDIUM).
+    UnicodeEncodeError during digest computation.
     Such a value cannot come from a compiled plan, so the gate is exercised
     directly with a stub plan carrying it."""
     ctx = ShadowContext(
@@ -823,8 +823,8 @@ def test_gate_declines_unencodable_config_json() -> None:
 
 def test_gate_declines_unhashable_column_type() -> None:
     """A decoded generate column whose `type` is unhashable (e.g. a list)
-    declines coded, never raises TypeError on the frozenset membership check
-    (Codex final-gate MEDIUM)."""
+    declines coded, never raises TypeError on the frozenset membership check.
+    """
     config_json = json.dumps({"tables": [{"name": "t", "generate_columns": [{"type": []}]}]})
     digest = hashlib.sha256(config_json.encode("utf-8")).hexdigest()
     ctx = ShadowContext(

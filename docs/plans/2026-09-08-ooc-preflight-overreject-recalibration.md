@@ -1,13 +1,13 @@
 # OOC capacity preflight: advisory build-floor, hard fan-in end-to-end, completion-cap recalibration
 
-Status: plan v6 (Opus, 2026-09-08). Risk R2 (changes a public verdict contract +
+Status: plan v6 (senior, 2026-09-08). Risk R2 (changes a public verdict contract +
 cross-repo CLI behavior + capacity control flow). The measure-first step falsified
 the row-independence premise of v1-v4; v5 established the correct row-linear,
-advisory, no-classifier direction (Codex validated it); v6 folds in v5's gate
+advisory, no-classifier direction (second reviewer validated it); v6 folds in v5's gate
 findings: calibrate in DuckDB-completion-cap units (not peak RSS), make the fan-in
 refusal hard end-to-end (it is not today), and declare the public FIT semantic
 change. Cross-repo: decoy-engine + the decoy CLI. Not started; build proceeds under
-the two build-phase gates (dennis, Codex-final); merge on Cam's go.
+the two build-phase gates (reviewer, second-review-final); merge on the maintainer's go.
 
 ## Frame
 
@@ -33,11 +33,11 @@ blowup (the retired 33.3M cloud anchor was that old operator), but a real
 row-dependent DuckDB working set remains on all paths (the staged GROUP BY + join-back
 over distinct keys). The over-rejection is a MISCALIBRATED SLOPE: `190 B/row`
 over-predicts the measured completion-cap need by ~2-4x. No shape classifier is
-needed (Codex confirmed): there is no separate bounded builder.
+needed (second reviewer confirmed): there is no separate bounded builder.
 
 ## The fix
 
-1. **Recalibrate the slope in DuckDB-completion-cap units** (Codex BLOCKER). `floor_bytes`
+1. **Recalibrate the slope in DuckDB-completion-cap units**. `floor_bytes`
    is compared to `actual_duckdb_cap_bytes` and inverted through the reserve model, so
    it must represent the `memory_limit` REQUIRED FOR COMPLETION, NOT peak RSS. Fit
    `base + slope * rows` (base finalized at 28 MiB, below) over the measured stable
@@ -61,7 +61,7 @@ needed (Codex confirmed): there is no separate bounded builder.
    advisory is the pre-execution logger warning (the residency `QualityWarning` is
    attached AFTER a successful return, so it cannot warn before an OOM -- do not call
    it a backstop).
-3. **Keep fan-in HARD, and make it hard END-TO-END** (Codex BLOCKER). Demoting the
+3. **Keep fan-in HARD, and make it hard END-TO-END**. Demoting the
    build-floor makes fan-in the only hard refusal, exposing three gaps where it is
    currently NOT hard end-to-end:
    - `evaluate_capacity` returns UNKNOWN for `unresolved_parent_tables` BEFORE the
@@ -75,7 +75,7 @@ needed (Codex confirmed): there is no separate bounded builder.
      preflight catches only `capacity_source_unprofilable`. Make the CLI render a
      propagated fan-in as an INSUFFICIENT capacity failure (EXIT_CAPACITY), or
      normalize it to `CapacityEstimate.INSUFFICIENT` before it reaches the CLI.
-4. **Declare the public contract change** (Codex MEDIUM). Redefining `FIT` from "clears
+4. **Declare the public contract change**. Redefining `FIT` from "clears
    the budget" to "no hard impossibility detected" (with `warned` marking an adverse
    prediction) DOES change a public field's meaning. Pre-GA permits it, but declare it:
    engine + CLI changelogs, `CapacityVerdict`/`estimate_job_capacity` docstrings,
@@ -179,7 +179,7 @@ stay DEFERRED to the separate benchmark. Log all points in the sprint-testing le
    unit suite + OOC parity suites (engine) + CLI preflight/parity suites; mutation grade
    on the recalibrated floor, the advisory branch split, and the fan-in guards +
    propagation.
-8. dennis gate, then Codex final gate (both repos' diffs). Merge only on Cam's go, after
+8. Reviewer gate, then final second review gate (both repos' diffs). Merge only on the maintainer's go, after
    green CI. Then run the separate >100M streaming benchmark.
 
 ## Risks
@@ -193,7 +193,7 @@ stay DEFERRED to the separate benchmark. Log all points in the sprint-testing le
 - **Fan-in end-to-end control-flow change.** A real production change, bounded to error
   propagation (narrow a catch, reorder two returns, render one CLI error); mitigated by
   the explicit boundary tests 5b-5e.
-- **Advisory lets a job start that then overflows.** Accepted by scope (Cam): clean stop
+- **Advisory lets a job start that then overflows.** Accepted by scope (the maintainer): clean stop
   at the RLIMIT where set; caller-managed otherwise; the advisory states the size up
   front. The direct-run pre-execution logger warning is the only immediate heads-up
   there.

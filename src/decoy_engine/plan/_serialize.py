@@ -189,7 +189,7 @@ def _column_seed_to_dict(cs: ColumnSeed) -> dict[str, Any]:
     # DE-02 (6b): emit vault only when set, so legacy plans round-trip unchanged.
     if cs.vault:
         out["vault"] = True
-    # Codex P1 PROVENANCE IS EVIDENCE, NOT PLAN STATE: code-corpus provenance
+    # PROVENANCE IS EVIDENCE, NOT PLAN STATE: code-corpus provenance
     # is deliberately NEVER stamped onto the plan manifest. HC-1 slice 1
     # originally called corpus_provenance_for_manifest here, which loaded
     # whatever corpus happened to be on disk at plan_to_yaml time -- making
@@ -442,7 +442,7 @@ def _generation_plan_from_dict(data: dict[str, Any]) -> GenerationPlan:
     bytes (guide section 4.7: "revalidate embedded digests and DP
     receipts during deserialization").
 
-    HIGH H-A: `_require_statistical_snapshots_pinned` runs first, so a
+    H-A: `_require_statistical_snapshots_pinned` runs first, so a
     config-referenced snapshot absent from the pinned set is refused
     before `check_statistical_columns`'s own compile-time fallback (a
     direct filesystem read) can ever run against this untrusted manifest."""

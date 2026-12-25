@@ -465,7 +465,7 @@ def _resolve_faker_pools(
     columns sharing provider + locale + config + namespace share one pool and
     one `pool_cache` entry, matching `FakerStrategyHandler`'s own per-chunk
     cache consult on the oracle side. Uses the SAME
-    `resolve_faker_pool_identity` the oracle handler uses (HIGH 1), so the
+    `resolve_faker_pool_identity` the oracle handler uses, so the
     two routes can never build different pools for what should be one
     identity. `registry` is the caller's provider registry; omitted, the default
     registry is used.

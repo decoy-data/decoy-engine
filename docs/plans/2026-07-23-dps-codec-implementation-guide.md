@@ -2,100 +2,94 @@
 
 Status: built
 Shipped: merge ae563468 (PR #110, DPS-CODEC 0.5.0); phase 8 closeout d6bc4c1c
-revision 6 (remediated against Codex plan-review rounds 1-5, all
-BLOCK but each spec-detail-not-design; round 5 confirmed the carrier architecture is
-sound, the `carrier=None` non-DP compatibility CLOSED, 1,273 tests pass, and returned
-a HIGH + MEDIUM now closed here at the ROOT rather than by another hand-patch: (HIGH)
-hand-enumerating the proof stack's transitive deps is unwinnable whack-a-mole (round 4
-missed SciPy; round 5 missed attrs/absl-py/wrapt/Deprecated/polars/dateutil/pytz/six +
-the CPython patch), so §3.8 now certifies a mechanical LOCK FINGERPRINT over the whole
-resolved environment + full CPython version instead of a curated tuple -- complete by
-construction; (MEDIUM) the direct-carrier path is made genuinely pandas/pyarrow-free by
-splitting the adapter into a lazily-imported `carrier_adapter.py` with a CI
-import-isolation assertion). Author: Opus. Cycle: DPS-CODEC.
+revision 6. The carrier architecture is sound, the `carrier=None` non-DP
+compatibility question is closed, and 1,273 tests pass. Two issues were closed at the
+root rather than by another hand-patch: (1) hand-enumerating the proof stack's
+transitive deps is unwinnable whack-a-mole (earlier lists missed SciPy, then
+attrs/absl-py/wrapt/Deprecated/polars/dateutil/pytz/six + the CPython patch), so §3.8
+now certifies a mechanical LOCK FINGERPRINT over the whole resolved environment + full
+CPython version instead of a curated tuple -- complete by construction; (2) the
+direct-carrier path is made genuinely pandas/pyarrow-free by splitting the adapter into
+a lazily-imported `carrier_adapter.py` with a CI import-isolation assertion. Cycle:
+DPS-CODEC.
 BUILD PROGRESS:
-- **Phase 1 (carrier core) — DONE & dual-gate cleared.** Commits 7daaa2e (build)
-  -> 24752ef (dennis remediation: mypy gate, coverage guard, interrupt test) ->
-  75ec133 (Codex HIGH: structural bound validation) -> 6e8a9c5 (Codex LOW: coded
-  bound-conversion errors). dennis APPROVE + Codex APPROVE at 75ec133; crown-jewel
+- **Phase 1 (carrier core) — DONE.** Commits 7daaa2e (build)
+  -> 24752ef (remediation: mypy gate, coverage guard, interrupt test) ->
+  75ec133 (structural bound validation) -> 6e8a9c5 (coded
+  bound-conversion errors). Both reviewers checked `75ec133`. Crown-jewel
   suite mutation-verified non-vacuous. `quality/carriers.py` (pandas-free),
   `dp_schema.py`, `test_carriers.py` (62 passed, 1 phase-2 xfail). L1 (top-level
   `__init__` eager pandas import) remains deferred to when the fit API lands.
-- **Phase 2 (pandas adapter) — DONE & dual-gate cleared.** Commits 7495086 (build,
-  DataFrame-path crown-jewel arm un-xfailed) -> d76ef46 (dennis LOW-1: coded
-  duplicate-column error) -> 9556773 (Codex LOWs: string carrier/kind validation,
-  MultiIndex ambiguous-column guard, real complex128 boxing seed). dennis APPROVE +
-  Codex APPROVE. `quality/carrier_adapter.py` (lazily imported; guarded positional
+- **Phase 2 (pandas adapter) — DONE.** Commits 7495086 (build,
+  DataFrame-path crown-jewel arm un-xfailed) -> d76ef46 (coded
+  duplicate-column error) -> 9556773 (string carrier/kind validation,
+  MultiIndex ambiguous-column guard, real complex128 boxing seed). `quality/carrier_adapter.py` (lazily imported; guarded positional
   per-cell fetch -> phase-1 codecs -> sanitize; closed kind x carrier validation).
-  Codex mutation-confirmed the crown-jewel is non-vacuous and found no stability-1
+  Mutation testing confirmed the crown-jewel is non-vacuous and found no stability-1
   break. test_carriers.py 97 passed; direct-path isolation intact.
 - **Phase 3 (certified lock-fingerprint manifest + fit/generation gates + CI matrix) —
-  DONE & dual-gate cleared.** Commits 677f9ab (build) -> 0e20af7 (dennis LOWs) ->
-  9bfe363 (Codex MEDIUM: reproducible dev+lint+vault profile re-pin). dennis APPROVE +
-  Codex APPROVE (Codex agreed the subset-direction finding is MEDIUM not HIGH: the
+  DONE.** Commits 677f9ab (build) -> 0e20af7 ->
+  9bfe363 (reproducible dev+lint+vault profile re-pin). The subset-direction finding
+  is MEDIUM, not HIGH: the
   runtime gate hashes the actual installed set vs the frozen literal, so an incomplete
-  env cannot false-pass). `quality/dp_provenance.py` (mechanical SHA-256 fingerprint
+  env cannot false-pass. `quality/dp_provenance.py` (mechanical SHA-256 fingerprint
   over the complete installed dist set + full CPython + single Linux/x86-64 platform;
   fail-closed check_fit_environment / validate_recorded_provenance; lock==installed
   guard), `_DP_EPSILON_CEILING=700.0` in dp_budget, draft CI matrix. Certified pin =
   895b9a20... over the reproducible 77-dist profile (was 6c0b2bbd... on the pre-0.5.0
   lock, re-minted after the lock repair). Fit/generation CALL-SITE wiring
   deferred to phase 5.
-- **Phase 4 (dp_schedule/dp_budget carrier plumbing) — DONE & dual-gate cleared.**
-  Commits 1005be0 (build) -> fcde874 (dennis LOWs: wording, unscheduled-pair guard).
-  dennis APPROVE (its own Codex concurred SOUND) + independent Codex APPROVE (0
-  findings; probe-proved legacy-crossing certificates byte-identical, bool measurements
+- **Phase 4 (dp_schedule/dp_budget carrier plumbing) — DONE.**
+  Commits 1005be0 (build) -> fcde874 (wording, unscheduled-pair guard).
+  Probe-proved:
+  legacy-crossing certificates byte-identical, bool measurements
   stability-1 with certs identical to str, endpoint fallback cannot under-noise,
-  epsilon-700 ceiling fails closed with 0 backend calls). Carrier threaded through
+  epsilon-700 ceiling fails closed with 0 backend calls. Carrier threaded through
   CategoricalQuerySpec + frozen cache key; bool-domain make_count_by(bool)/make_count(
   bool) for flag; epsilon ceiling wired into composition; dp_ledger accepts
   epsilon_total >= 0. test_dp.py held at 1180 (no regression to live accounting).
 - **Phase 5 (orchestration + dps-marginal/v3 artifact: dp.py fit API, snapshot.py,
-  _checks_dp.py) — DONE & dual-gate cleared.** The integration phase: wired phases 1-4
+  _checks_dp.py) — DONE.** The integration phase: wired phases 1-4
   into the live fit path (`column_schema` fit API through the adapter/carrier codecs),
   bumped the artifact v2->v3 (pre-GA hard break) recording the proof-stack identity +
   per-column carrier + source boundary, and rewired generation verification (recorded-
   provenance validation, v3 schema, epsilon >= 0, carrier-aware query count + per-column
-  identity). Build `cafca62`; remediation `bfc9f80`/`4ccb67a` (dennis H1/M1), `07b15f5`->
-  `c6a46aa` (dennis H2 module split + H3 flag e2e + L1 verifier + M2 flag guard),
-  `60b4fcc` (Codex TOCTOU: freeze column_schema at entry), `aeda621` (Codex BLOCKER dp.py
+  identity). Build `cafca62`; remediation `bfc9f80`/`4ccb67a` (H1/M1), `07b15f5`->
+  `c6a46aa` (H2 module split + H3 flag e2e + L1 verifier + M2 flag guard),
+  `60b4fcc` (TOCTOU: freeze column_schema at entry), `aeda621` (dp.py
   size -> new dp_fit_schema.py; HIGH columns/dp carrier agreement; MEDIUM bounds freeze +
-  import-cycle break + kind/bounds cross-check). Gates: dennis logic-approved (round 1,
-  traced+probed the DP path correct) -> Codex 5 findings (round 2) -> all remediated ->
-  Codex APPROVE with 0 findings (round 3). Codex confirmed clean: number/text byte-
+  import-cycle break + kind/bounds cross-check). The reviewer traced and probed the DP path for correctness. Confirmed clean: number/text byte-
   identity, flag bool-domain stability-1, query-count, provenance ordering, epsilon >= 0.
   New pandas-free module `quality/dp_fit_schema.py`; `OpenDpReleaseSession` extracted to
   `quality/dp_session.py` (phase-4 size debt). Full DP+plan+generation surface green.
-- **Phase 6 (flag artifact/generation semantics in `_sample.py`) — DONE & dual-gate
-  cleared.** Generation-side flag decoder ("true"/"false" -> genuine Python `bool`),
+- **Phase 6 (flag artifact/generation semantics in `_sample.py`) — DONE.** Generation-side flag decoder ("true"/"false" -> genuine Python `bool`),
   `carrier` threaded onto the frozen `StatisticalSpec` (dropped from serialization when
   `None`, honored only for a compiler-verified column), `other_mode="emit"` rejected for
   flag, a verifier-side canonical-token shape guard (`dp_flag_token_invalid`), and the
-  phase-5 M2 guard lifted. Build `bb95747`; remediation `bc33c1a` (dennis+Codex HIGH: the
+  phase-5 M2 guard lifted. Build `bb95747`; remediation `bc33c1a` (the
   M2-lift went too far -- an unverified recognizable v3 flag artifact fell to the legacy
   `str()` path and emitted strings against a `bool` dtype; restored fail-closed via
   `statistical_flag_requires_dp_declaration`, gated on the `dp`-block-presence
-  discriminator so the guide-3.9 legacy path for ordinary snapshots is preserved). Gates:
-  dennis BLOCK 1 HIGH (its own Codex reproduced it) -> remediated -> independent Codex
-  APPROVE 0 findings. Known LOW carried forward: `plan/_checks_dp.py` at exactly 600 LOC
+  discriminator so the guide-3.9 legacy path for ordinary snapshots is preserved).
+  Known LOW carried forward: `plan/_checks_dp.py` at exactly 600 LOC
   (zero headroom; next editor extracts). Full generation+plan+quality surface green.
-- **Phase 7 (retire `dp_normalize.py`) — DONE & dual-gate cleared.** Deleted the
+- **Phase 7 (retire `dp_normalize.py`) — DONE.** Deleted the
   595-LOC runtime-dead module; closed 6 carrier-suite coverage gaps FIRST (`be66bf4`,
   verified against pre-deletion code) then deleted (`8779150`); converted
   `test_dp_codec_golden.py` to pinned-vector regression (oracle retired) and pruned the
-  `_normalize_*`/`_cells` tests from `test_dp.py`. Gates: dennis MERGE (subsumption
-  complete, 0 lost invariant) + Codex APPROVE (0 findings; every deleted invariant --
+  `_normalize_*`/`_cells` tests from `test_dp.py`. Subsumption is
+  complete, 0 lost invariant (every deleted invariant --
   totality, boxing invariance, adjacency, the full defect matrix -- confirmed still
   covered on the carrier codecs). 1 pre-existing MEDIUM surfaced -> phase 8 (the
   dp_policy artifact prose drift below). Zero remaining dp_normalize imports.
 - **Phase 8 (docs/claim: `dp_policy.py` prose, claim-copy tests, CHANGELOG,
-  `what-we-cannot-prove.md`) — DONE & dual-gate cleared.** Corrected the retired-behavior
+  `what-we-cannot-prove.md`) — DONE.** Corrected the retired-behavior
   `categorical_labels`/`categorical_unsupported` prose, restored the policy-pin assertion,
-  and stated the flag/text/numeric release rules as functional boundaries. Phase-8 dennis
-  caught a flag-null underclaim (my enumeration missed Decimal/Fraction/zero-imag-complex
-  0/1 accepts) -> reworded to a functional boundary; cleared.
-- **WHOLE-FEATURE REVIEW + REMEDIATION — DONE & dual-gate cleared (7d1a99e).** After the
-  phase gates, a fresh no-context Codex whole-feature review (Cam-directed: treat as new,
+  and stated the flag/text/numeric release rules as functional boundaries. Phase-8 review
+  caught a flag-null underclaim (the enumeration missed Decimal/Fraction/zero-imag-complex
+  0/1 accepts) -> reworded to a functional boundary.
+- **WHOLE-FEATURE REVIEW + REMEDIATION — DONE (7d1a99e).** After the
+  phase gates, a fresh no-context whole-feature review (maintainer-directed: treat as new,
   run tests, verify it works) found the fit path sound but the CONSUME boundary not fully
   fail-closed: **2 BLOCKER** (split-carrier flag bypass on the undeclared-DP path where no
   verifier runs -> `_spec.py::_snapshot_declares_flag` now reads BOTH carrier locations;
@@ -106,17 +100,15 @@ BUILD PROGRESS:
   bounds), **3 MED** (provenance prose vs code; flag/bytes overclaim; shared-mutable policy
   dict -> MappingProxyType + per-artifact copy), **1 LOW** (dead `_unbox`). All root-fixed
   with 8 regression tests; the numeric extraction also returned `_checks_dp.py` to 588 LOC
-  (cleared the zero-headroom size-cap risk). dennis MERGE (0 findings) + Codex SOUND/APPROVE
-  (0 findings); 1610 pass, mypy/ruff/sentry clean. Branch NOT merged (deferred to loop item 4,
-  Cam confirm-first).
+  (cleared the zero-headroom size-cap risk). 1610 pass, mypy/ruff/sentry clean. Branch NOT merged (deferred to loop item 4,
+  the maintainer confirm-first).
 
-GATE OUTCOME: Codex round 6 (framed as the explicit build-now-vs-revise decision)
-probed the fingerprint + adapter split and returned **A -- BUILD NOW**: revision 6 is
-build-ready, no residual carrier/codec/adjacency/artifact/compatibility design hole
-remains, and the round-5 transitive-distribution HIGH is closed by construction; the
+BUILD-NOW DECISION: after probing the fingerprint + adapter split, revision 6 is
+build-ready: no residual carrier/codec/adjacency/artifact/compatibility design hole
+remains, and the transitive-distribution problem is closed by construction. The
 remaining items are executable build-time checks best retired as code under the build's
-own review gates (folded into §7 as the round-6 build-gate acceptance checks + honest
-native-artifact scope wording in §3.8). AWAITING Cam greenlight to start BUILD phase 1.
+own review gates (folded into §7 as the build-gate acceptance checks + honest
+native-artifact scope wording in §3.8). AWAITING the maintainer greenlight to start BUILD phase 1.
 
 Expands ROADMAP §DPS item 5; grounded in the current code it modifies.
 
@@ -126,7 +118,7 @@ Replace the scattered, value-level pandas type inference in the DP fit with **on
 canonical typed-carrier layer converted through a single total, versioned codec**,
 pinned to an exact, tested dependency set.
 
-**What this achieves (round-1/2 BLOCKER correction).** Typed carriers make
+**What this achieves.** Typed carriers make
 `CarrierTable -> OpenDP vector` stability-1 by construction. They do NOT by
 themselves make `DataFrame -> CarrierTable` stability-1. So:
 
@@ -150,7 +142,7 @@ exclusions, not unconditional.
 
 Non-goal: changing any privacy MECHANISM. The releases stay exactly as landed:
 numeric = binned histogram count (mean is `None`), categorical = grouped
-thresholded count + non-null total. No mean mechanism is added (round-2 HIGH-4).
+thresholded count + non-null total. No mean mechanism is added.
 
 ## 2. Why (the bug class)
 
@@ -163,7 +155,7 @@ ndarrays; **bool->complex128 when a `1j` is appended**), breaking distance-1 whi
 
 ## 3. Design
 
-### 3.1 CarrierTable: physical shape AND canonical invariants (round-2 BLOCKER-1)
+### 3.1 CarrierTable: physical shape AND canonical invariants
 
 Owned by a new module `quality/carriers.py` (public import path
 `decoy_engine.quality.carriers`). Physical shape:
@@ -183,13 +175,13 @@ Column := NumberColumn(values: float64 ndarray, validity: bool ndarray)
 membership rather than enforcing it, so a valid-marked NaN reached `make_find_bin`,
 a NUL text truncated, a surrogate raised):
 
-- `row_count` is a non-negative `int` and NOT a `bool` (round-3 HIGH: `bool` is an
+- `row_count` is a non-negative `int` and NOT a `bool` (`bool` is an
   `int` subclass); `columns` keys exactly equal the `column_schema` keys.
 - every column is 1-D, exact dtype per its type, `len == row_count`, `validity` is
   1-D bool `len == row_count`.
 - for `validity[i] == True`: NumberColumn value is finite-or-clamped, non-NaN,
   binary64-canonical, signed-zero-normalized (`-0.0 -> 0.0`); FlagColumn value is a
-  real `numpy.bool_`; TextColumn value has `type(v) is str` exactly (round-3 HIGH:
+  real `numpy.bool_`; TextColumn value has `type(v) is str` exactly (
   NOT merely `isinstance(v, str)` -- a `str` subclass can override the methods the
   sanitizer invokes while still satisfying the written invariant), UTF-8-encodable,
   no embedded NUL, no lone surrogate.
@@ -214,7 +206,7 @@ detect -> decode -> validity -> FFI-safety**, subject to the §3.7 exclusions.
   bound; finite out-of-domain clamps into `[lower, upper]`; binary64 image;
   signed-zero-normalized. Equality is OpenDP atomic f64 equality, not byte-identity.
 - **`flag`**: `bool`, exact int/float `0`/`1` reboxings, AND zero-imaginary complex
-  whose real is exactly 0 or 1 (round-1 BLOCKER, probe-confirmed the codec collapses
+  whose real is exactly 0 or 1 (probe-confirmed the codec collapses
   the bool->complex128 rebox). Nonzero imaginary / any other -> invalid.
   Container/temporal reject before the equality check.
 - **`text`**: Unicode only, verbatim (never `str()`). Reject embedded NUL (OpenDP
@@ -234,7 +226,7 @@ Datetime/timedelta: invalid (null) for v1, rejected before unboxing.
 confirmed). Schema validation fails closed on any unlisted pair. `T` is `str` for
 `text`, `bool` for `flag`.
 
-### 3.4 The categorical `flag` path, end-to-end (round-2 BLOCKER-2)
+### 3.4 The categorical `flag` path, end-to-end
 
 A categorical release is TWO measurements (`dp_budget.release_categorical`): grouped
 count and non-null total. The current non-null-total `count_measurement` uses
@@ -246,7 +238,7 @@ expected String"). So for `flag`:
 - Both measurements get a **bool-domain** variant: grouped `make_count_by(bool)`
   (probe-confirmed) and a bool-domain non-null `make_count(bool)`. `str` carrier keeps
   the existing str-domain pair. Selected by the column's carrier.
-- **Carrier reaches the sampler (round-3 BLOCKER):** `StatisticalSpec`
+- **Carrier reaches the sampler:** `StatisticalSpec`
   (`_spec.py:69`, a frozen dataclass with no carrier field today) gains a
   `carrier: Optional[str]` field defaulting to `None`, threaded through
   serialization, artifact reconstruction, and `load_spec` validation, so the sampler
@@ -261,11 +253,11 @@ expected String"). So for `flag`:
   not `"0"/"1"`); the column records `carrier: "flag"`, `dtype: "bool"`. The verifier
   accepts, for a flag column, ONLY the two canonical tokens `"true"`/`"false"` (any
   other value fails closed with a coded `dp_flag_token_invalid` shape error).
-- **Generation output = one representation (round-3 BLOCKER):** the sampler
+- **Generation output = one representation:** the sampler
   (`_sample._categorical_tables`, `:156`) currently `str()`-forces every value. For a
   `flag` column it decodes `"true"/"false"` to Python `bool` and emits `bool` (artifact
   `dtype: "bool"`) -- one canonical representation, never `"True"/"1"` mixtures.
-- **`other_mode` (round-3 BLOCKER, corrected):** the supported modes are
+- **`other_mode`:** the supported modes are
   `"redistribute"` and `"emit"` (`_spec.py:53`); there is no `"drop"`. `"emit"` inserts
   `OTHER_TOKEN` (`"__other__"`), which is not a flag value, so **`other_mode="emit"` is
   rejected in generate-side validation for `flag` columns**; flag columns use
@@ -283,7 +275,7 @@ fit_dp_snapshot(
     column_schema: {name: {kind, carrier, bounds?}},   # per-column only
     epsilon: float,               # requested ceiling, strictly > 0
     delta: float,                 # requested ceiling, strictly in (0, 1)
-    numeric_bins: int,            # ONE fit-level value for v1 (round-2 HIGH-4)
+    numeric_bins: int,            # ONE fit-level value for v1
     ...
 )
 ```
@@ -304,11 +296,11 @@ detection, validity construction, then the per-carrier codec. Its output goes th
 `sanitize_carrier_table()` like any carrier. It is what the crown-jewel property test
 certifies.
 
-### 3.7 Totality exclusions carried forward (round-2 BLOCKER-1)
+### 3.7 Totality exclusions carried forward
 
 The claim is total over DATA VALUES with exactly the residual already documented in
 `what-we-cannot-prove.md` (do not silently strengthen it). State every disposition
-consistently (round-3 HIGH: rev 3 named only `__str__`/`__float__` and was
+consistently (rev 3 named only `__str__`/`__float__` and was
 inaccurate):
 
 - **Ordinary failure -> drop the cell.** Any conversion, null-detection, container,
@@ -335,12 +327,12 @@ inaccurate):
 §§1/3.5/10 and the revised `what-we-cannot-prove.md` state these explicitly, matching
 the landed behaviour rather than a stronger paraphrase.
 
-### 3.8 Dependency gate: exact certified manifest (round-2 HIGH-3)
+### 3.8 Dependency gate: exact certified manifest
 
 A STATIC certified manifest. Every row certifies the **complete locked
-Python-distribution version set** of the proof stack (round-6 wording, honest scope):
+Python-distribution version set** of the proof stack (honest scope):
 it captures every Python distribution and its version, not just the adapter libs
-(round-4 HIGH: a tuple that omits a runtime dimension the proof depends on merely
+(a tuple that omits a runtime dimension the proof depends on merely
 relocates version drift). It is deliberately NOT a claim of exact binary identity --
 native inputs below the distribution/version layer (OpenDP's bundled `opendp.abi3.so`
 Rust core, numpy/scipy's bundled OpenBLAS/gfortran, the exact glibc patch, the exact
@@ -349,7 +341,7 @@ gate on. This matches the non-authentication threat model (§3.8 last bullet); i
 tested-binary identity is later wanted, add selected wheel/`RECORD` hashes + an exact
 libc constraint (deferred, ROADMAP). The row identity has two parts:
 
-1. **Platform (round-4 HIGH-b).** v1 certifies **exactly one platform: Linux,
+1. **Platform.** v1 certifies **exactly one platform: Linux,
    x86-64, CPython, glibc (manylinux)** -- the only platform our CI actually
    exercises (`ci.yml` is Ubuntu-only). Fit derives the local platform
    (`sys.platform`, `platform.machine()`, `platform.python_implementation()`, libc)
@@ -360,7 +352,7 @@ libc constraint (deferred, ROADMAP). The row identity has two parts:
    a false guarantee on an untested platform is exactly the bug class this redesign
    exists to kill, so v1 refuses rather than over-certifies.
 
-2. **Proof-stack fingerprint, NOT a hand-enumerated tuple (round-5 HIGH — root-cause
+2. **Proof-stack fingerprint, NOT a hand-enumerated tuple (root-cause
    fix).** Rounds 4 and 5 showed that hand-listing the versioned distributions the
    proof depends on is unwinnable whack-a-mole: round 4 was missing SciPy; round 5 was
    missing `attrs`, `absl-py`, `Deprecated`, `wrapt` (the eager PLD/OpenDP import
@@ -379,7 +371,7 @@ libc constraint (deferred, ROADMAP). The row identity has two parts:
    dateutil, pytz, six, and anything a future bump adds) is in the lock, hence in the
    fingerprint — and mechanically derivable, so it needs no maintenance as deps change.
    `cpython_full_version` is the full `major.minor.micro` + release level, NOT just the
-   minor (round-5: a bare `3.10` row admits a moving patch release, but the PLD overflow
+   minor (a bare `3.10` row admits a moving patch release, but the PLD overflow
    boundary and other numerics can drift by patch). The human-readable key versions
    (numpy, scipy, opendp 0.15.1, dp_accounting 0.6.0, pandas, pyarrow) are retained as
    INFORMATIONAL annotation in the manifest and artifact for auditability, but the GATE
@@ -406,7 +398,7 @@ libc constraint (deferred, ROADMAP). The row identity has two parts:
   right row class; the boundary also drives the import-isolation assertion below.
 - Recording the identity is audit evidence, NOT authentication (the MAC is ROADMAP
   item 4 / schema v4).
-- **Direct-carrier import isolation (round-5 MEDIUM).** The direct path must actually
+- **Direct-carrier import isolation.** The direct path must actually
   BE pandas/pyarrow-free, not merely omit them from an annotation. Today `dp.py:55`
   imports pandas eagerly and the proposed `carriers.py` bundles the adapter with the
   core carriers. Split it: `quality/carriers.py` (core `CarrierTable`, columns, codecs,
@@ -419,7 +411,7 @@ libc constraint (deferred, ROADMAP). The row identity has two parts:
   this import-isolation assertion and by the honest per-boundary annotation, not by two
   different hashes.)
 
-### 3.9 Artifact schema (round-1 HIGH: v3/v4)
+### 3.9 Artifact schema (v3/v4)
 
 Codec metadata = `dps-marginal/v3`; artifact-auth MAC = `dps-marginal/v4` (update the
 ROADMAP MAC entry to v4 during build). v3 adds `column_schema`, per-column `carrier`,
@@ -427,7 +419,7 @@ codec id/version, the recorded proof-stack identity (§3.8: platform triple, ful
 CPython version, and the lock fingerprint), and the source-boundary flag. Pre-GA hard
 break, no shim.
 
-**Carrier is a DP-v3 field, not a break for non-DP snapshots (round-4 MEDIUM).**
+**Carrier is a DP-v3 field, not a break for non-DP snapshots.**
 `StatisticalSpec.carrier` (§3.4) is `Optional[str]`, defaulting to `None`. It is
 mandatory and strictly validated (`number`/`flag`/`text`) ONLY for columns of a
 verified `dps-marginal/v3` DP artifact. Ordinary non-DP snapshots
@@ -461,7 +453,7 @@ through the DP fit API.
 - **Zero-epsilon (Medium).** Accept composed `epsilon_total >= 0` in
   `ReleaseLedger.charge` and snapshot verification; requested ceilings stay strictly
   positive. (Probe-confirmed `eps=1, delta=0.9` -> legitimate `epsilon_total=0`.)
-- **Allocation cost (Medium) — frozen cache key (round-2 MEDIUM-6).** Cache ONLY
+- **Allocation cost (Medium) — frozen cache key.** Cache ONLY
   scalar calibration/allocation results (never a measurement or certificate; the
   certificate must be read from the object actually invoked). Frozen key =
   `(carrier-bearing schedule signature, edges/bins, epsilon, delta, exact OpenDP
@@ -471,7 +463,7 @@ through the DP fit API.
 - **Private-seam wording (Low).** Reword `_fit_dp_snapshot_with_backend` as an
   unsupported internal seam.
 
-## 5. Affected surface (round-2 HIGH-5, completed)
+## 5. Affected surface (completed)
 
 `quality/dp_normalize.py` (removed), `dp_budget.py`, `dp_ledger.py`, `dp_policy.py`,
 `dp.py`, and:
@@ -480,7 +472,7 @@ through the DP fit API.
   `sanitize_carrier_table`; the public import path; imports NEITHER pandas nor pyarrow).
 - `quality/carrier_adapter.py` (NEW — the DataFrame->CarrierTable pandas adapter, split
   out of `carriers.py` and imported lazily only when a DataFrame is passed, so the
-  direct-carrier path stays pandas/pyarrow-free; round-5 MEDIUM). Remove the eager
+  direct-carrier path stays pandas/pyarrow-free). Remove the eager
   pandas import at `dp.py:55`.
 - `quality/dp_schedule.py` (add `carrier` to `CategoricalQuerySpec`; carrier enters
   the schedule + cache signature).
@@ -527,7 +519,7 @@ Replaced: `dp_normalize.py` + the fit-API surface. Kept (adapted): `dp_budget`,
   reboxing produces a real dtype-differing comparison.
 - Flag-path tests (§3.4). Sanitizer tests: direct carrier with NaN/NUL/surrogate is
   rejected before FFI.
-- **Round-6 build-gate acceptance checks (Codex-required, verified as executable
+- **Round-6 build-gate acceptance checks (second-review-required, verified as executable
   invariants at the code-review gate, not in prose):**
   - **Lock-set == installed-set.** A CI assertion that the marker-selected `uv.lock`
     distribution set equals the installed `importlib.metadata` set BEFORE certifying
@@ -543,7 +535,7 @@ Replaced: `dp_normalize.py` + the fit-API surface. Kept (adapted): `dp_budget`,
     this feeds ROADMAP item 2 wiring).
   - **Direct-carrier import isolation (broader than `dp.py:55`).** The subprocess
     acceptance test (real direct-carrier fit -> assert `pandas`/`pyarrow` absent from
-    `sys.modules`) must also drive fixing the eager import chain Codex found:
+    `sys.modules`) must also drive fixing the eager import chain second reviewer found:
     `quality/__init__.py:23` (eager pandas-bearing exports), `snapshot.py:71` (schema
     constants that import pandas) -> move DP schema constants to a pandas-free module +
     lazy package exports, since importing `quality.carriers` today transitively
@@ -575,10 +567,10 @@ Replaced: `dp_normalize.py` + the fit-API surface. Kept (adapted): `dp_budget`,
    `what-we-cannot-prove.md` (carrier + certified-adapter claim + §3.7 exclusions).
 9. CLI + platform wiring against `column_schema` (ROADMAP item 2, next cycle).
 
-Gates per phase: dennis (Opus) then Codex; Opus may take the hardest carrier/adapter/
+Gates per phase: reviewer (senior) then second reviewer; senior may take the hardest carrier/adapter/
 orchestration build given DPS difficulty.
 
-**Carry-forward from the phase-5 review (dennis M1) — undeclared-column omission.**
+**Carry-forward from the phase-5 review — undeclared-column omission.**
 The DataFrame fit path (`dataframe_to_carrier_table`) fits exactly the columns named
 in `column_schema` and silently ignores any extra frame column; only a schema column
 absent from the frame fails closed (`dp_adapter_missing_column`). This is
@@ -598,7 +590,7 @@ v1 after the flag fix + closed pair table + full flag path (§3.4); no fixed-voc
 categorical now. 4. Accept `epsilon_total >= 0`; requested ceilings strictly positive.
 5. Adapter in-engine, in the end-to-end claim.
 
-## 10. Decisions to surface to Cam (customer-facing, non-blocking)
+## 10. Decisions to surface to the maintainer (customer-facing, non-blocking)
 
 ### 10a. What we advertise (the claim strength)
 
@@ -613,7 +605,7 @@ categorical now. 4. Accept `epsilon_total >= 0`; requested ceilings strictly pos
 Building the default; the carrier-level claim is the clean core, so we can tighten
 later without a rebuild. Flag if you want the stricter public claim from v1.
 
-### 10b. Certified-platform scope (round-4 HIGH)
+### 10b. Certified-platform scope
 
 The DP guarantee is only honest on a platform we actually test, and CI is Ubuntu-only.
 

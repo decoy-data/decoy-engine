@@ -75,7 +75,7 @@ def test_default_run_does_not_mask_payloads_and_reports_null_strategy() -> None:
     """No `--strategy` flag: the knob is additive, so a default run masks NO
     payload columns (only the FK keys, exactly as before this knob existed) and
     reports `strategy: null`. This keeps a no-flags run byte-comparable to the
-    harvested BENCH baseline (dennis BLOCKER, 2026-07-21) -- the only schema
+    harvested BENCH baseline (2026-07-21) -- the only schema
     change is the additive `strategy` field.
     """
     rec = _run_probe()

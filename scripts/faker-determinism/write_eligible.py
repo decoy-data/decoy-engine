@@ -50,7 +50,7 @@ _PAIRS_END = "    }\n)\n"
 _KEY_HEAD = "\nKEY_OPT_OUT_TYPES: frozenset[str] = frozenset(\n    {\n"
 
 # The types S1b-B adds to the pool, and the only ones the key opt-out covers: legacy-ten and
-# original certified-pair columns keep pooling as join keys (GEN-STREAM-ALL, owner question Q5).
+# original certified-pair columns keep pooling as join keys (GEN-STREAM-ALL, open question Q5).
 # `date` and `date_time` are clock dependent and never belong here.
 GROUP_A: tuple[str, ...] = ("word", "sentence", "date_of_birth", "text", "paragraph")
 GROUP_B: tuple[str, ...] = (

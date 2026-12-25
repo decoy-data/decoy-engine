@@ -507,7 +507,7 @@ class TestFailClosedRejections:
         check_chunked_compatibility(config, table="orders", registry=get_default_registry())
 
     def test_child_key_dtype_mismatch_rejected(self) -> None:
-        """Codex round-2 Finding B: dtype-mismatched FK keys are gated out.
+        """Dtype-mismatched FK keys are gated out.
 
         Even with identical strategy + namespace + provider_config,
         `run_mask_pipeline_chunked` masks the child's own value
@@ -642,7 +642,7 @@ class TestFailClosedRejections:
         assert exc.value.code == "chunked_fk_parent_strategy_not_self_mask_safe"
 
     def test_child_key_dtype_decimal_scale_mismatch_rejected(self) -> None:
-        """Decimal scale-awareness (Codex gpt-5.6-sol HIGH-1, 2026-07-14): a
+        """Decimal scale-awareness (2026-07-14): a
         decimal's canonical bytes depend on its SCALE, not just its family --
         `decimal(2,1)` value 1.0 and `decimal(3,2)` value 1.00 are the same
         logical number but canonicalize to different bytes under
@@ -664,7 +664,7 @@ class TestFailClosedRejections:
         check_chunked_compatibility(config, table="orders", registry=get_default_registry())
 
     def test_child_key_dtype_bare_decimal_both_sides_rejected_at_compile_gate(self) -> None:
-        """A bare `"decimal"` declaration on both sides (no scale -- Codex's
+        """A bare `"decimal"` declaration on both sides (no scale -- the
         exact repro shape) compares EQUAL under the coarse dtype-FAMILY check
         (same literal unprovable-family string), so THAT check alone admits
         it. Predicate 12 (2026-09-02 cascade-safety plan) is a stricter,
@@ -1182,7 +1182,7 @@ class TestMultiHopSameKeyCascadeBlocked:
         )
 
     def test_composite_component_scalar_cascade_blocked_end_to_end(self) -> None:
-        """(Codex final-gate P1-2) A.(x,y) -> B.(id,z) then B.id -> C.id: B.id is
+        """A.(x,y) -> B.(id,z) then B.id -> C.id: B.id is
         a COMPONENT of the composite child endpoint B.(id,z), so composite FK
         resolution rewrites it and the oracle emits its resolved value, while
         chunked self-masking of C.id would hash B.id's raw value -- a silent RI

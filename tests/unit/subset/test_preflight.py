@@ -236,7 +236,7 @@ def test_orphan_prescan_matches_fk_validity_semantics(
 
 
 def test_edgeless_seed_table_requires_parquet(tmp_path) -> None:
-    """LOW-1 (dennis review): a seed table with no relationship edge must
+    """A seed table with no relationship edge must
     still be parquet-gated. Without this, `_keys.load_key_frames` would
     unconditionally `scan_parquet` a csv-declared seed table and surface a
     raw polars error instead of the clean `subset_requires_parquet` guidance.

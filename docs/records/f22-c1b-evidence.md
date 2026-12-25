@@ -228,7 +228,7 @@ runs above. Recorded as an environment flake, not a slice failure.
   pipeline result). Fixing it is two lines in `_pipeline_route_exec.py`, an eleventh production
   module, which the plan says splits the slice instead; not done. `test_route_outcome_matrix`
   reads those two routes' receipts where the route functions return them (spied at the pipeline's
-  call sites) and from `sink.receipt`. `docs/publication.md` states the gap. Needs an owner call
+  call sites) and from `sink.receipt`. `docs/publication.md` states the gap. Needs a maintainer decision
   (a follow-up route-exec change, or accept).
 - **`_pipeline_context.py` untouched.** Plan 9 says the request is "threaded from
   `_pipeline_context.py`", but every engine route takes a caller-built sink, and the caller passes
@@ -283,7 +283,7 @@ runs above. Recorded as an environment flake, not a slice failure.
 ## V2-LOG
 
 - `_pipeline_route_exec.py` drops `publication_receipt` on `run_pipeline`'s sequential and
-  out-of-core results (above; owner call).
+  out-of-core results (above; maintainer decision).
 - A test in `tests/unit` (the `gates.sh` tests) clones the repository per case into the pytest
   basetemp (about 156 MB each, about 20 GB per run under `-n 2`); with older basetemps left by
   killed runs the container's volume filled once during this slice. Those tests also leave
@@ -295,7 +295,7 @@ runs above. Recorded as an environment flake, not a slice failure.
 ## Merge of main, second pass (2026-11-12)
 
 `origin/main` `a3cb996f` (which contains slice a1a, squash-merged as #488 after its
-review fix round) was merged up the stack with merge commits, never a rebase:
+review fix pass) was merged up the stack with merge commits, never a rebase:
 a1b `d954ce3f` then `40f7870e`, a2 `2d4e7b16`, a3 `1edfa4c9` then `5861cfb5`,
 c1a `ea40c2cc`, c1b `53806a33`.
 

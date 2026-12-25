@@ -13,7 +13,7 @@ Date: 2026-11-12. Branch: `feat/scan-ml-m2`, engine PR #492.
   (`1db3e3da...`). Older rows stay.
 - NOTICE was regenerated. CI gained a `base-install` job that syncs with no extras and runs
   `scripts/dev/base_install_smoke.py`.
-- Review round 1: the trainer now turns an `OSError` from `import lightgbm` into an `ImportError`
+- First review: the trainer now turns an `OSError` from `import lightgbm` into an `ImportError`
   that names libomp and libgomp1. ML tests gate through one helper, `tests/_ml.py`, so a host
   without the native library skips instead of aborting collection.
 

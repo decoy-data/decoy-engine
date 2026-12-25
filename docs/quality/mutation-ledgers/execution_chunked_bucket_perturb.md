@@ -26,7 +26,7 @@ name, the `"?"` placeholder, and the `StrategyError` `strategy` field are pinned
 on the reject gates, and the registry mutant is killed in BOTH the source-column
 collector and the namespace pre-check (below). The corrected tally is the
 contract (mutmut raw timeouts are readjudicated standalone). The namespace
-pre-check added for the Codex-final LOW is fully covered (0 survivors): its own
+pre-check added for the low-priority item from the final independent review is fully covered (0 survivors): its own
 registry / table+strategy scope / `continue`-not-`break` / strategy-field mutants
 are all killed.
 

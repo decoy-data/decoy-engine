@@ -180,17 +180,17 @@ Mutation targets (each must be killed):
 ## 6. Risk, rollback, gates
 
 - **Risk: R2** (structural change to the admission path; dev-rules `risk-and-exceptions.md`). It is behavior-preserving, proven by literal snapshot equality pinned before the refactor plus unchanged suites. Rollback is a revert.
-- **Gates:** Codex plan gate → Sonnet build (tests first) → dennis (including the design check) → Codex final → ci-mirror → merge under the standing authority.
+- **Gates:** plan review → builder build (tests first) → reviewer (including the design check) → final second review → ci-mirror → merge under the standing authority.
 
-## 7. Plan-gate history
+## 7. Plan review history
 
-- Round 1 (Codex, gpt-6-astra): REVISE, 0 BLOCKER / 3 MEDIUM / 2 LOW, all folded in rev 2.
+- Folded in rev 2: 0 BLOCKER / 3 MEDIUM / 2 LOW.
   - MEDIUM: group_key has no resident-type entry → `unified_resident_types=None`, excluded from the derived table.
   - MEDIUM: the op-id sentry would flag `__all__` exports → a narrow `__all__`-function exemption.
   - MEDIUM: the stand-in guard could pass for the wrong reason → `_static_route_decision`, the exact reason, and a positive control.
   - LOW: broader per-strategy contracts are explicitly excluded; phase3 standalone tests are deleted whole.
   - LOW: risk is R2.
-- Codex answers:
+- Second reviewer answers:
   - keep the derived names, preserving container types;
   - move the backend constants into the leaf registry, preserving `_planned_backend`'s guards;
   - keep E2 in R1b (truncate's `from_end` resolution, date_shift error coordinates and degenerate assembly differ by route).

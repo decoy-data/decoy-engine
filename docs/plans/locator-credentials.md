@@ -3,7 +3,7 @@
 Status: plan
 
 Risk tier: R2 (security and privacy logic, new public names the CLI consumes, cross-repo contract).
-Gate: Dennis then Codex on this plan; Codex (and Dennis for E-S1 and C1) on each slice.
+Gate: tech-lead review, then independent review, on this plan; independent review on each slice (also tech-lead review for E-S1 and C1).
 
 Rules consulted: 00-universal, risk-and-exceptions, development-loop, cross-cutting-concerns,
 architecture, security, testing ("Test depth"), api-and-compatibility, reuse-first,
@@ -13,16 +13,16 @@ pre-release.
 
 Base: engine `origin/main` `393f0d47c`; CLI `origin/main` `3df9c13a` (pins engine 0.28.3).
 Inputs: engine PR #808 at `b05773146` (`feat/code-set-native-s1`), CLI PR #412 at `c6f8d66d`
-(`refactor/cli-split-preflight`), their Codex reviews, and both rounds of Dennis's plan review.
+(`refactor/cli-split-preflight`), their reviews, and both rounds of plan review.
 
-Owner decisions (2026-11-25, recommended defaults taken):
+Maintainer decisions (2026-11-25, recommended defaults taken):
 - O1: persisted evidence keeps the configured path, shown through the recognizer (D6).
 - O2: `code_set` names use the closed label grammar (D12).
 - O3: #412 merges as a pure refactor; C1 owns the pre-existing CLI leak (section 7).
 
 ## 1. Problem and pinned guarantee
 
-Two PRs failed Codex review on the same defect class. Each wrote its own parser for "does this
+Two PRs did not pass on the same defect class. Each wrote its own parser for "does this
 locator carry credentials, and how is it shown without them". There are now four copies of the
 scheme and `@?#` grammar:
 
@@ -200,7 +200,7 @@ the version through config instead.
 
 D6. Bearer in path and the publish form.
 - Configured locators (the user wrote them): `shown` keeps the path. The user needs to know which
-  file a message names, and the text is already in their YAML. Owner decision O1: persisted evidence
+  file a message names, and the text is already in their YAML. Maintainer decision O1: persisted evidence
   (`input_fingerprints`, verify report `path`) stores `shown`, path included.
 - Third-party text (provenance fields read from a corpus file) uses `published`, which fails closed:
   - URL or NETWORK value: each URL span is replaced by its origin plus `/<redacted>` when anything
@@ -235,7 +235,7 @@ has both redacted.
 D11. Separators and case. Only text inside a replaced span changes. Backslashes stay backslashes,
 case stays as written. This replaces the #808 rewrite of `\` to `/` and the CLI lowercasing.
 
-D12. Corpus names (`code_set`), owner decision O2. A name is a label, not a locator. Closed label
+D12. Corpus names (`code_set`), maintainer decision O2. A name is a label, not a locator. Closed label
 grammar `[A-Za-z0-9][A-Za-z0-9 _.:@+-]{0,127}` matched with `re.fullmatch` (recurring-defects
 class 1), checked once in `validate_code_set_config`, so both `CodeSetConfig.from_dict` and compile
 go through it. `:` and `@` are allowed on purpose (`ICD:10` and `ICD@2026` are real release labels).
@@ -244,7 +244,7 @@ URL span under D2 because `/` and `\` are refused.
 
 D13. Percent-encoding. `shown` does not decode (urllib does not decode before splitting).
 `//svc%3ACANARY%40host/key` has no literal `@`, so `shown` is unchanged; this is a characterization
-row (Codex rated it V2-LOG). `published` withholds it (D6).
+row (rated V2-LOG). `published` withholds it (D6).
 
 ### Case table
 
@@ -581,7 +581,7 @@ Label cases (D12, separate from the locator table): accepted `ICD@2026`, `ICD:10
 `ICD-10 CM`; refused `study?token=CANARY`, `a/b`, `a\b`, `x#y`, `https://h/a`, a 129-character name,
 a name with a control character, `ICD\n`, the empty string.
 
-Failure modes and acceptance tests (one red-first test per Codex finding at `b05773146`):
+Failure modes and acceptance tests (one red-first test per finding at `b05773146`):
 - AT-808-1: `  //svc:CANARY@host/key` and `x://svc:CANARY@host/key` as `corpus_source`: compile
   refuses with `code_set_corpus_source_credentials`; `verify_corpus(...).path` has no `CANARY`.
 - AT-808-2: the same fixture with `columns` as a tuple: compile refuses; `plan_to_yaml` never runs
@@ -610,7 +610,7 @@ Branch `fix/cli-locator-scan` off CLI main after #412 merges. Steps:
 4. Verify that the #412 split removed `io/_display.py` and its exports as agreed in section 7.
 5. Add the CLI sentry, baseline and registry row, with the allowlist entries listed in section 4.
 
-Failure modes and acceptance tests (one red-first test per Codex finding at `c6f8d66d`):
+Failure modes and acceptance tests (one red-first test per finding at `c6f8d66d`):
 - AT-C1-1: `dsn=https://u:foo'CANARY@h/a` and `https:\\u:CANARY@host\file` as a source path:
   `decoy validate` and `decoy validate preflight`, human and `--json`, contain no `CANARY`.
 - AT-C1-2: `C://foo@bar/data.csv` is shown byte for byte; `C:\foo@bar\data.csv` and `/tmp/a:b@c/f`
@@ -639,7 +639,7 @@ main's behavior.
 #412 stays a behavior-identical refactor. It drops its redaction commits (`f79cf7cc`, `d702a325`,
 `2c20943b`, `e2b595e0` and the `_display.py` parts of later commits) so the split prints exactly what
 main prints, with golden parity. The PR body records that the pre-existing source-path leak is owned
-by C1. Codex scope for #412's next round names this split of responsibility.
+by C1. The check scope for #412's next round names this split of responsibility.
 
 ## 8. Risks
 
@@ -655,6 +655,6 @@ by C1. Codex scope for #412's next round names this split of responsibility.
 - Release sequencing: C1 depends on an engine release. If the release slips, the CLI leak
   (pre-existing on main) stays until it ships.
 
-## 9. Owner questions
+## 9. Maintainer questions
 
 None open. O1 to O3 were decided on 2026-11-25 (see the header).

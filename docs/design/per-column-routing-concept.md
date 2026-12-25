@@ -94,9 +94,9 @@ The risk is building a general per-column router on the assumption of a speedup 
 accounting and reassembly cost have not yet proven. The mitigation is: foundation first, prototype
 and measure one job, survey prior art, then decide.
 
-## Cross-model review (Codex, 2026-10-26): pursue with changes
+## Independent review by a different model (2026-10-26): pursue with changes
 
-A cross-model review sharpened the concept. Fold these in before gate-planning:
+The independent review sharpened the concept. Fold these in before planning the review gates:
 
 1. **Reframe as selective (late) materialization, not a general per-column router.** The right prior
    art is DuckDB's selective-late-materialization work and runtime-statistics-informed planning, not

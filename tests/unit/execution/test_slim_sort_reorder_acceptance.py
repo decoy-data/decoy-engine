@@ -7,7 +7,7 @@ the headline cases against the executable single-edge oracle
 (`_ooc_reorder_harness.assert_byte_parity` vs `_join.py::mask_child_fk`):
 
 - a matched 6 MiB raw string FK under HASH now COMPLETES through the reorder
-  path (the exact shape a prior review round could not close), byte-identical
+  path (the exact shape an earlier attempt could not close), byte-identical
   to `_batch_join`;
 - a 6 MiB ORPHAN under PRESERVE/WARN/REMAP/FAIL resolves identically;
 - the compact nullable-boolean match token distinguishes a matched-null-masked

@@ -56,7 +56,7 @@ Flagged for removal (tq-findings #11), not for test authoring.
 
 ## Gate
 
-Dennis batch gate: **PASS**, 0 blocker / 0 high / 0 medium. The dead-code claim
+Tech-lead batch review: no blocker, high or medium findings. The dead-code claim
 was INDEPENDENTLY CONFIRMED across all of `src/`: no `DateShiftStrategy(`
 instantiation, no live caller of `_parse_date`/`_shift_for_value_md5`/
 `_shift_for_value_keyed`, and the `_parse_date` in `expressions/_lark_parser.py`

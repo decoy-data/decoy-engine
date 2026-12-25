@@ -1,4 +1,4 @@
-"""CLI-DIALECT Part E fix round: strict-policy parser errors and the `nrows=0` read.
+"""CLI-DIALECT Part E: strict-policy parser errors and the `nrows=0` read.
 
 Under a strict (rooted) policy the file-access adapter turns every library failure into
 `FileAccessReadError`. The headerless refusal has to survive that, so the adapter lets the

@@ -213,7 +213,7 @@ def _pk_table_for_id_column(column_name: str, table_names: set[str]) -> str | No
         return None
     candidates = {stem, stem + "s"}
 
-    # QA walks/generators F2 (2026-06-01, CRITICAL determinism):
+    # QA walks/generators F2 (2026-06-01, determinism):
     # iterate in sorted order. `table_names` arrives as a set[str],
     # whose iteration order depends on PYTHONHASHSEED (re-randomised on
     # every process start unless pinned). When two tables both match
