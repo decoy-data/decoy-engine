@@ -92,6 +92,14 @@ def test_max_raise_with_approved_growth_passes(repo: Path) -> None:  # red-befor
     assert f"approved raise m::f ({D1})" in res.stdout
 
 
+def test_max_raise_with_an_old_form_approval_fails(repo: Path) -> None:
+    _limits_repo(repo, {"m::f": {"max": 5}}, sid="a")
+    old = "own" + "er" + D1.removeprefix("decided")  # built from parts: no old-form literal
+    _write(repo, A, _bl("a", {"m::f": {"max": 6}}))
+    _write(repo, REG, _reg({"a": (A, [("m::f", old)])}))
+    _assert_red(repo, "approved_growth for m::f needs a decision")
+
+
 def test_max_raise_with_approval_already_on_base_fails(repo: Path) -> None:  # pin
     _limits_repo(repo, {"m::f": {"max": 5}}, [("m::f", D1)], sid="a")
     _write(repo, A, _bl("a", {"m::f": {"max": 6}}))

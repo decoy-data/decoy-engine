@@ -164,7 +164,14 @@ def test_restored_file_requires_fresh_retirement(repo: Path) -> None:
     _assert_red(repo, f"{gone}: sentry test file was removed")
 
 
-@pytest.mark.parametrize("text", ["decided 2026-11-24 todo", "decided 2026-11-24 short text"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "decided 2026-11-24 todo",
+        "decided 2026-11-24 short text",
+        "own" + "er 2026-11-24 sentry superseded by another rule",  # the refused old word
+    ],
+)
 def test_retirement_with_placeholder_reason_fails(two: Path, text: str) -> None:
     _drop_a(two, _tables(retired={"a": text}))
     _assert_red(two, "retired a:")

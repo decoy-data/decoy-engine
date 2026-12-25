@@ -564,6 +564,8 @@ def test_an_ordinal_move_must_keep_the_method_name(repo: Path) -> None:
 # -- approved_growth: the one recorded way to admit a key the merge base lacks -------------------
 
 DECISION = "decided 2026-11-17 F33 census rows for sign_signing_input"
+# The refused old word, built from parts so no file holds an old-form literal.
+OLD_WORD = "own" + "er"
 
 
 def _approve(repo: Path, rows: list[tuple[str, str]], sid: str = "a", path: str = A) -> None:
@@ -577,7 +579,7 @@ def _grow(repo: Path, *keys: str) -> None:
     _write(repo, A, _baseline("a", ["m::f", "m::g", *keys]))
 
 
-def test_a_decided_decision_admits_growth_like_the_old_word(repo: Path) -> None:
+def test_a_decided_decision_admits_growth(repo: Path) -> None:
     _grow(repo, "m::new")
     _approve(repo, [("m::new", "decided 2026-12-10 census rows for sign_signing_input")])
     res = _run(repo)
@@ -585,9 +587,10 @@ def test_a_decided_decision_admits_growth_like_the_old_word(repo: Path) -> None:
     assert "approved growth m::new" in res.stdout
 
 
-@pytest.mark.parametrize("word", ["decided", "own" + "er"])
-def test_the_decision_grammar_accepts_both_words(word: str) -> None:
-    assert decision_problem(f"{word} 2026-12-10 census rows for sign_signing_input") is None
+def test_the_decision_grammar_accepts_the_new_word_only() -> None:
+    text = "2026-12-10 census rows for sign_signing_input"
+    assert decision_problem(f"decided {text}") is None
+    assert decision_problem(f"{OLD_WORD} {text}") is not None
 
 
 @pytest.mark.parametrize(
@@ -649,6 +652,7 @@ def test_a_prefix_entry_does_not_exempt_a_longer_key(repo: Path) -> None:
         "cam 2026-11-17 enough text here",
         "decided 2026-99-99 enough text here",
         "decided 2026-02-30 enough text here",
+        f"{OLD_WORD} 2026-11-17 F33 census rows for sign_signing_input",
     ],
 )
 def test_a_bad_decision_is_refused(repo: Path, decision: str) -> None:

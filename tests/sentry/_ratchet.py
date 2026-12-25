@@ -33,8 +33,7 @@ from typing import Any
 REGISTRY = "scripts/dev/sentry_registry.toml"
 BASELINE_DIR = "tests/sentry/baselines"
 MIN_REASON = 15
-# `owner` is the old word; both parse until the data rows move to `decided`.
-DECISION = re.compile(r"^(?:owner|decided) \d{4}-\d{2}-\d{2} .{10,}$")
+DECISION = re.compile(r"^decided \d{4}-\d{2}-\d{2} .{10,}$")
 _GLOB_CHARS = frozenset("*?[]")
 PLACEHOLDERS = frozenset({"todo", "tbd", "fixme", "xxx", "n/a", "none"})
 # Only sentries whose last key segment is a message digest may re-key; for any other sentry a
