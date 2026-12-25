@@ -5,14 +5,14 @@ Status: plan
 **Written:** 2026-07-21. **Purpose:** move test quality from reflective (audit
 the existing 368-file suite after the fact) to proactive (make weakly-tested
 code unable to enter, and let the audit happen incrementally at the point of
-change). Two goals, in Cam's words: (1) build **correct** tests for each module
+change). Two goals, in the maintainer's words: (1) build **correct** tests for each module
 so we find errors more reliably, and (2) effective golden suites/runs and
 effective CI.
 
 This is a planning/tracking doc. TQ-0 gets its own results block here as it
 lands; the fan-out sprints get implementation detail once TQ-0 validates the
 playbook. Related: `docs/plans/2026-07-10-testflight-golden-gate-hardening.md`
-(the golden acceptance gate this program layers on), `CLAUDE.md`
+(the golden acceptance gate this program layers on), the repo guide
 ("snapshot before extraction", "land the assertion test first").
 
 ---
@@ -58,7 +58,7 @@ errors more reliably", operationalized.
   + `scripts/build_golden_fixtures.py`, CI-gated by `testflight.yml`
   (matrix py3.10/3.11). This is goal (2)'s golden run, already wired. Program
   treats it as extend-and-layer, per the golden-gate hardening plan.
-- **Snapshot-before-extraction** (`CLAUDE.md`) already gives the
+- **Snapshot-before-extraction** (the repo guide) already gives the
   characterization/regression net for the V2 extraction work.
 - **Coverage config** exists and is waiting: `[tool.coverage.run]`
   `source=["src/decoy_engine"]`, `branch=true`, with a comment stating it was
@@ -127,17 +127,17 @@ of baseline. An abstract "80% everywhere" set before measurement is a guess.
 
 ## Gates and open decisions
 
-- **GATE-TQ0 (Cam, blocks TQ-0):**
+- **GATE-TQ0 (maintainer, blocks TQ-0):**
   1. **Pilot module** - recommend **RI/FK preservation** (worst blast radius,
      crisp invariants). Alternatives: masking-correctness, crypto.
   2. **Mutation-bar policy** - recommend **measure-first** (baseline, then set
      bars), 100% on crypto/RI.
-- **GATE-TQ1 (Cam, blocks fan-out):** review TQ-0's baseline + template + any
+- **GATE-TQ1 (maintainer, blocks fan-out):** review TQ-0's baseline + template + any
   bug found before authorizing the multi-agent Workflow (token spend).
 - **GATE-TQ3:** soft ratchet (warn, do not block) vs hard ratchet (block merge
   under threshold). Recommend **soft-with-visibility on engine first**, harden
   once the baseline stabilizes, given the automated sprint cadence.
-- Per-branch review is the standard **dennis -> Codex** gate; resolve every
+- Per-branch review is the standard **reviewer -> second reviewer** gate; resolve every
   BLOCKER/HIGH before merge.
 
 ## Resume pointer
@@ -172,7 +172,7 @@ a plain `mutmut run` yields the 89.1% end-state. The 73.7% BASELINE was measured
 with the unit-only selection `pytest_add_cli_args_test_selection =
 ["tests/unit/relationships/"]` (temporarily drop the property file, run, restore).
 
-**Policy established (needs Cam confirm):** the bar (incl. the 100% crypto/RI
+**Policy established (needs maintainer confirm):** the bar (incl. the 100% crypto/RI
 mandate) is applied to LOGIC mutants; error-message-wording mutants are
 classified equivalent because mutmut 3.x cannot skip string mutation selectively
 (`should_mutate` is file-level). Both raw and logic scores are reported.
@@ -181,5 +181,5 @@ classified equivalent because mutmut 3.x cannot skip string mutation selectively
 `pytest --cov` otherwise breaks `_duckdb._sqltypes`). The pilot measured coverage
 with an in-process runner that pre-imports duckdb.
 
-Gates: dennis pending; Codex per the standard gate. GATE-TQ1 (fan-out) proceeds
+Gates: reviewer pending; second reviewer per the standard gate. GATE-TQ1 (fan-out) proceeds
 on a sound TQ-0 template.

@@ -378,7 +378,7 @@ def check_distribution_mask(
 
         elif strategy in _MARGINAL_PRESERVING:
             # Shuffle: same value set + same frequencies; marginal similarity >= 0.99.
-            # TH-4.2 (dennis MEDIUM-1): marginal similarity is shuffle's ONLY tooth
+            # TH-4.2 (tech-lead review MEDIUM-1): marginal similarity is shuffle's ONLY tooth
             # (unlike passthrough, which has the cardinality-fraction backstop
             # above), so a missing entry evaporates it entirely. A declared
             # shuffle column with no similarity entry hard-fails, mirroring the
@@ -421,7 +421,7 @@ def check_distribution_mask(
             # HIGH-1: passthrough must be near-identical to the source.
             # A doubled, shifted, or otherwise altered column fails the
             # value-identity floor even though cardinality may be unchanged.
-            # TH-4.2 (dennis MEDIUM-1): a missing similarity entry evaporates this
+            # TH-4.2 (tech-lead review MEDIUM-1): a missing similarity entry evaporates this
             # floor. The cardinality guard above still catches a collapse, but a
             # same-cardinality SHIFT would slip through -- so hard-fail on a
             # missing entry, mirroring the fpe/hash branches.

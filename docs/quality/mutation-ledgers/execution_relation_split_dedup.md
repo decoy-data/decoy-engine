@@ -37,7 +37,7 @@ correctness-critical logic.**
   in the `finally` cleanup. `missing_ok` only changes behavior when the scratch
   file is ABSENT at cleanup (an early-abort before the staging COPY writes it);
   in every tested path the file is present, so the guard is unobservable. This
-  is the same defensive cleanup surface dennis accepted as LOW-2 (loud-fail on a
+  is the same defensive cleanup surface the tech-lead review accepted as LOW-2 (loud-fail on a
   post-success IO error is pre-existing and defensible), and matches the
   external-sorter ledger's accepted "missing_ok on always-present files" class.
 

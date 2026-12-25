@@ -108,7 +108,7 @@ def _table_to_dict(
 
 
 def _column_to_dict(column: ColumnProfile, *, include_length_stats: bool = True) -> dict[str, Any]:
-    # Hand-listed (L3 from slice-1 review) rather than dataclasses.asdict +
+    # Hand-listed (slice 1) rather than dataclasses.asdict +
     # spot fixes. New ColumnProfile fields should not silently change the
     # wire shape; adding a field here is the deliberate part of a schema
     # change.

@@ -93,7 +93,7 @@ Test input changes forced by H3, not weakened assertions: the SEC-2 test builds 
 
 ### V2-LOG (not fixed this round)
 
-L1, L3, L4 and the remaining low findings from gate round 1 are logged here as V2-LOG items: none breaks
+L1, L3, L4 and the remaining low findings from the first review are logged here as V2-LOG items: none breaks
 function, loses data or leaks to a non-admin.
 Registry renumbered at merge from 1.10.0 to 1.18.0 by scripts/dev/registry_renumber.py; main was at 1.17.0.
 
@@ -107,7 +107,7 @@ Registry renumbered at merge from 1.10.0 to 1.18.0 by scripts/dev/registry_renum
   point in `records/_codec.py` for caller-data model validation (the export producer and header used to raise
   a raw pydantic error).
 
-## Review round (2026-11-09)
+## Review (2026-11-09)
 
 - A default export carries no raw locator: scan-set path fields are reduced, bucket and endpoint are removed and the
   record is listed under `unstripped`; a record the exporter cannot strip is left out and listed under

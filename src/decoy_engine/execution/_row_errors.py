@@ -1,6 +1,6 @@
 """The per-row error channel (Sprint 2 honesty pack, S5 / D7).
 
-Established methodology (CLAUDE.md core rule): the side-channel bad-row
+Established methodology (CONTRIBUTING.md): the side-channel bad-row
 pattern of Spark's `badRecordsPath` / PERMISSIVE-mode corrupt-record column
 and pandas `read_csv(on_bad_lines=...)`: a malformed row is routed to a named
 side channel, never silently passed through, and the default remains

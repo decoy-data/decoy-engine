@@ -3,7 +3,7 @@ Rules consulted: 00-universal, development-loop, testing, observability-and-resi
 
 # C5b-iii build record: position-keyed categorical and Faker on the unified route
 
-Plan: `docs/plans/2026-10-06-c5b-iii-unified-positional.md` rev 2 (Codex GO). Base: engine main `3e8d259e` plus the plan commits. Build commits, oldest first: `d2923181` (acceptance tests), `97518491` (implementation and test migrations), `c8a0986f` (docs, coordinator trim, two more direct tests), then three test-only commits.
+Plan: `docs/plans/2026-10-06-c5b-iii-unified-positional.md` rev 2 (approved in independent review). Base: engine main `3e8d259e` plus the plan commits. Build commits, oldest first: `d2923181` (acceptance tests), `97518491` (implementation and test migrations), `c8a0986f` (docs, coordinator trim, two more direct tests), then three test-only commits.
 
 ## What changed per plan item
 

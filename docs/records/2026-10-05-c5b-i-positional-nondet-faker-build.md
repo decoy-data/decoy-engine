@@ -2,7 +2,7 @@
 
 Status: record
 
-Date: 2026-10-05. Plan: `docs/plans/2026-10-05-c5b-i-positional-nondet-faker.md` revision 2.1. Branch `feat/c5b-i-faker-positional` off engine main `4fe5de9d`. Risk R2. Gates pending at the time of writing: dennis, then Codex final.
+Date: 2026-10-05. Plan: `docs/plans/2026-10-05-c5b-i-positional-nondet-faker.md` revision 2.1. Branch `feat/c5b-i-faker-positional` off engine main `4fe5de9d`. Risk R2. Reviews pending at the time of writing: tech-lead review, then final independent review.
 
 ## What shipped
 
@@ -33,18 +33,18 @@ Red-before (helper modules present, handler unchanged): 44 failed, 62 passed acr
 
 Mutation (each hand-applied, one at a time, reverted): key on `mask_key`, drop the default namespace, key on local position without `row_offset`, skip the null ordinal, route UNIQUE through the new draw, build the pool with the selection namespace, treat `""` as a real namespace, join the default with a plain `/`, use `_nested_leaves` instead of the outer column. All nine killed.
 
-Suites (companion venv, `PYTHONPATH=src`, `pytest-one`): new unit file 71, new metadata file 16, goldens 1 added. `tests/unit/execution` + `tests/native` + `tests/physical` + `tests/sentry` + `tests/parity/native`: 15164 passed, 7 skipped, 59 xfailed, with three `test_module_size` failures that this slice then fixed (below). The rest of the Faker-touching tree (`tests/integration`, `tests/parity`, `tests/unit/generation`, `plan`, `config`, `providers_v2`, `transforms` and the others that grep `faker`) : 5564 passed, 140 skipped, 59 xfailed. After the fix, `tests/native` 5117 passed. (The earlier claim that `tests/sentry` passed was wrong: the seam sentry was red after the draw-site move. See "dennis remediation".)
+Suites (companion venv, `PYTHONPATH=src`, `pytest-one`): new unit file 71, new metadata file 16, goldens 1 added. `tests/unit/execution` + `tests/native` + `tests/physical` + `tests/sentry` + `tests/parity/native`: 15164 passed, 7 skipped, 59 xfailed, with three `test_module_size` failures that this slice then fixed (below). The rest of the Faker-touching tree (`tests/integration`, `tests/parity`, `tests/unit/generation`, `plan`, `config`, `providers_v2`, `transforms` and the others that grep `faker`) : 5564 passed, 140 skipped, 59 xfailed. After the fix, `tests/native` 5117 passed. (The earlier claim that `tests/sentry` passed was wrong: the seam sentry was red after the draw-site move. See "Tech-lead review remediation".)
 
 Module-size sentry: `_determinism_protocol.py` and `_draw_site_providers.py` are legacy over-max modules that may not grow. The new site and its provider therefore live in the existing pool-Faker siblings (`_draw_sites_gen_pool.py`, `_draw_site_providers_gen_pool.py`), and the edits to the capped modules are line-neutral (927 and 985, the recorded censuses). `_chunked.py` went from 618 to 619 lines and its census is bumped.
 
 Divergence from the plan: none, except that the new site is catalogued in the gen-pool sibling file rather than a new module. The route snapshot (test 8) pins the planner decision and its rejection keys, the chunked reason code, the out-of-core codes, the native pool rejection and the multi-table veto sets by their main values. Dispatched siblings in test 12 differ from the whole-frame run only in pandas schema metadata, as they do on main for any job.
 
-## dennis remediation (plan author)
+## Tech-lead review remediation (plan author)
 
-dennis's gate returned NO-GO: 1 BLOCKER, 1 MEDIUM, 3 LOW.
+The tech-lead review blocked the build on 1 BLOCKER, with 1 MEDIUM and 3 LOW findings.
 
 - **BLOCKER:** `tests/sentry/test_physical_seam_disconnection.py` was red. The move of the new site and provider into `_draw_sites_gen_pool.py` / `_draw_site_providers_gen_pool.py` was never added to its permitted list, and the evidence above claimed the sentry passed. Fixed: both files are listed with a rationale comment (neither imports `execution.physical`), and so is `native/_index_ext.py` (below).
-- **MEDIUM:** without the companion, non-deterministic Faker was about 42x slower (10.5 s vs 0.25 s per million rows), because the Python reference index kernel ran HKDF and re-keyed HMAC on every row. Cam chose to fix it in this slice. `_ReferenceIndexDerivation.derive_index_batch` now:
+- **MEDIUM:** without the companion, non-deterministic Faker was about 42x slower (10.5 s vs 0.25 s per million rows), because the Python reference index kernel ran HKDF and re-keyed HMAC on every row. The decision was to fix it in this slice. `_ReferenceIndexDerivation.derive_index_batch` now:
   - validates through the scalar `derive_index` on the first non-null row, so error codes and the all-null behavior are unchanged
   - derives the HKDF key once (`DeriveContext.for_column`)
   - absorbs the fixed version/namespace prefix once, copying the HMAC state per row (`DeriveContext.derive_sources`)
@@ -53,7 +53,7 @@ dennis's gate returned NO-GO: 1 BLOCKER, 1 MEDIUM, 3 LOW.
 - **LOW:** the inventory call-site lines were corrected to `_faker.py:118` and `:101`. The site's `config_fingerprint_source` now names the table/column default. The `_chunked.py` census bump has a dated rationale.
 - **Verification after the fixes:** `tests/sentry` plus the KAT, determinism, goldens, Faker positional and `sample_faker_array` tests gave 2510 passed and 1 skipped. Ruff and mypy are clean.
 
-## dennis re-gate (round 2): GO, with 1 MEDIUM and 2 LOW folded in
+## Second tech-lead review: passed, with 1 MEDIUM and 2 LOW folded in
 
 - **MEDIUM:** the batched reference canonicalized every row before the first `derive_index`, so an input with two faults (a bad later value plus a bad pool size, seed or namespace) reported the value error first, reversing the documented per-row order (`docs/native/derive-index-contract.md` §4, Rust `batch.rs`). Fixed: the first non-null row is canonicalized and run through scalar `derive_index`, and later rows are canonicalized lazily, in row order, as the batched HMAC consumes them. New test `test_reference_batch_keeps_per_row_error_precedence` (`["a", 1.5]`, pool_size 0 → `pool_size_invalid`).
 - **LOW:** `DeriveContext.derive_sources` now has direct unit tests (`tests/unit/determinism/test_derive_sources.py`), equal to `derive_source` and `derive` at both seed lengths and over empty, long and Unicode sources.

@@ -14,7 +14,7 @@ loaded pack (`classify_frame`, the one classifier inference).
 Model findings never pass through `residual_pii._classify` or `_escalate`: those read a regex
 detector confidence and a positional identity rate, which a model finding does not have. Each
 column with at least one hit gets one row per detector id; severity comes from `_ner_severity`
-and `_classifier_severity`. Order (owner decision Q6): warn-mode severity, then dismissals (a
+and `_classifier_severity`. Order (decided, Q6): warn-mode severity, then dismissals (a
 matching `warning` becomes `info` with `dismissed`), then, under `ner_findings: fail`, each NER
 `warning` still standing becomes `fail` with `promoted`. A dismissal never lowers a `fail`, an
 `error` or a source-identity finding.

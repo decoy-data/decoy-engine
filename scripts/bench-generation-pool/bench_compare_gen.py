@@ -350,7 +350,7 @@ def validate_worker_record(
     # rows_per_s is a DERIVED field (n_rows / wall_s); a worker that emitted a
     # plausible-but-wrong throughput would still pass the finite/positive checks
     # above. Recompute and fail closed on mismatch so a reported throughput can
-    # never disagree with the timing it claims to summarize (Codex FINAL gate
+    # never disagree with the timing it claims to summarize (final independent review
     # LOW, 2026-09-17). The crossover statistic uses wall_s directly and is
     # unaffected; this guards the human-facing rows_per_s only.
     expected_rows_per_s = expected_n_rows / record["wall_s"]

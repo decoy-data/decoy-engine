@@ -709,7 +709,7 @@ M6a re-proved on the new line: 2 failed, 94 passed. Note: that mutation run's re
 lands in the following commit and the branch full suites were re-run at that head.
 
 ==========================================================================================
-Round 2 (argon build review of 6bb18850: GO-WITH-FIXES, 1 HIGH, 1 MEDIUM, 1 LOW)
+Round 2 (build check of 6bb18850: 1 HIGH, 1 MEDIUM, 1 LOW)
 ==========================================================================================
 Environment: uv.lock (= origin/main 0090f6f9's lock) synced with uv sync --frozen, extras dev lint
 vault cloud + the lock's xdist extra; Python 3.10.20 and 3.12.3; pyarrow 24.0.0, duckdb 1.5.4;
@@ -1827,7 +1827,7 @@ Full suite at 23172bf9 vs origin/main 0090f6f9 (the branch base, same lock), -n 
 ruff check + format --check (src tests testflight scripts): clean. mypy src/decoy_engine testflight (3.10): no issues.
 
 ==========================================================================================
-Round 3 (Codex gate on 261887fe: NO-GO, 2 HIGH, 1 MEDIUM, 1 LOW). Everything above this line ran
+Round 3 (check of 261887fe: 2 HIGH, 1 MEDIUM, 1 LOW). Everything above this line ran
 on the 0090f6f9 base and is HISTORICAL; the records below are the evidence for this head.
 ==========================================================================================
 Environment: venvs synced with `uv sync --frozen` from the merged head's uv.lock (identical to
@@ -3870,7 +3870,7 @@ shared helpers tests/parity/_strict_compare.py and tests/unit/execution/_ooc_fix
 Module-size census and physical-seam allowlist: no entry added or raised by this round.
 
 ==========================================================================================
-Round 4 (Codex gate on 2554dd37: GO-WITH-FIXES, 3 MEDIUM, 1 LOW). Everything above this line ran
+Round 4 (check of 2554dd37: 3 MEDIUM, 1 LOW). Everything above this line ran
 on the 1132d29e base or earlier and is HISTORICAL. The records below are the evidence for this head.
 ==========================================================================================
 No production code changed this round. src/ is byte-identical to 7f0b2f90.
@@ -3899,7 +3899,7 @@ Findings and dispositions
     tests/parity/test_out_of_core_fk_parity.py::test_decimal_fractional_scale_mismatch_matches_oracle[truncate]
     tests/parity/test_out_of_core_fk_parity.py::test_decimal_fractional_scale_mismatch_still_detects_real_orphans
   Failure mode (both kinds checked): the T3 FAIL tz-aware cell gets `out_of_core_fk_key_dtype_unsupported`
-  where it expects `orphan_fk_violation`, which is the T3 cell Codex predicted. The decimal FAIL parity
+  where it expects `orphan_fk_violation`, which is the T3 cell the check predicted. The decimal FAIL parity
   cells fail as "oracle orphan_fk_violation vs ooc out_of_core_fk_key_dtype_unsupported": a decimal
   child under FAIL is also typed up front and refused. Round 1 recorded M5 as "2 failed, 30 passed" on
   an unrecorded selection; the two T3 FAIL tz-aware cells are consistent with that count, but that is

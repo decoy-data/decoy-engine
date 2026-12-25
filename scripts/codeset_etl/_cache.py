@@ -3,7 +3,7 @@
 The engine has no existing cache-dir convention to reuse (checked:
 ``decoy_engine`` never reads ``XDG_CACHE_HOME`` or a ``~/.cache`` path
 anywhere in ``src/``). This follows the standard XDG Base Directory
-convention instead of inventing a bespoke one, consistent with CLAUDE.md's
+convention instead of inventing a bespoke one, consistent with the engineering rules'
 "use established methodology" rule. ``DECOY_CODESET_CACHE_DIR`` is the
 explicit override for callers (CI, a pinned platform deployment) that want a
 fixed, non-default location.

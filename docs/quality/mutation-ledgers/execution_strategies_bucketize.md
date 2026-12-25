@@ -47,7 +47,7 @@ All in `tests/unit/execution/test_hash_bucketize.py::TestBucketizeSurvivors`.
 
 ## Gate
 
-Dennis batch gate (_hash + _bucketize): **PASS**, 0 P0 / 0 P1 / 0 P2. All
+Tech-lead batch review (_hash + _bucketize): no P0, P1 or P2 findings. All
 EQUIVALENT classifications verified behavior-preserving against source; all kills
 confirmed genuine.
 

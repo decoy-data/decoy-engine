@@ -1,7 +1,7 @@
 # A2: KS + chi-square methods in the distribution-integrity comparator
 
-Status: plan, BUILD-READY (Codex GO-WITH-CHANGES 2026-09-23; changes incorporated below).
-Risk: R2. Author: Opus. Locked: additive and report-only, grade unchanged; hand-rolled from
+Status: plan, BUILD-READY (second reviewer changes of 2026-09-23 incorporated below).
+Risk: R2. Author: senior. Locked: additive and report-only, grade unchanged; hand-rolled from
 snapshots (no scipy); new metrics live in named nested fields, not new column entries.
 Roadmap: `decoy-platform/docs/ROADMAP.md` "Ready to build" and "NEXT SET OF WORK" item 4.
 
@@ -38,7 +38,7 @@ are unchanged unless we deliberately decide otherwise (see open questions).
 ### Applicable rulebooks
 
 `feature-dev`, `testing`, `verification`, plus the established-methodology rule in engine
-`CLAUDE.md` (survey the standard tool, cite it in the module docstring). `reuse-first` and
+the repo guide (survey the standard tool, cite it in the module docstring). `reuse-first` and
 `config-secrets-and-supply-chain` govern the scipy-vs-hand-roll dependency decision.
 
 ### Risk
@@ -85,7 +85,7 @@ Recommendation on the dependency: hand-roll both from the snapshot vectors. They
 closed-form computations over small summary arrays; adding scipy pulls a large runtime
 dependency for two formulas and reintroduces cross-build float wobble that the precision
 pin exists to avoid. Cite scipy / SDV as the source patterns in the docstring per the
-established-methodology rule. This is the one dependency decision for the plan-gate.
+established-methodology rule. This is the one dependency decision for the plan review.
 
 ## Observable behavior
 
@@ -134,7 +134,7 @@ would need the chi-square distribution CDF and a dependency); a raw-sample two-s
 (the layer is aggregate-only by privacy invariant); platform surfacing beyond passing the
 new fields through the existing report shape.
 
-## Open questions (for the plan-gate and Cam)
+## Open questions (for the plan review and the maintainer)
 
 1. Additive-only vs folded-in. Recommendation: keep the two new scores as extra reported
    fields and leave `overall_score` and the A-F grade computed from the primary methods, so
@@ -144,9 +144,9 @@ new fields through the existing report shape.
 3. Whether to also report the raw KS statistic `D` and chi-square statistic (not only the
    complements) for auditors. Low cost; recommend yes, as extra fields.
 
-## Plan-gate review + revisions (Codex, 2026-09-23)
+## Plan review + revisions (second reviewer, 2026-09-23)
 
-Verdict: GO-WITH-CHANGES. Resolutions below are folded into the plan.
+Resolutions below are folded into the plan.
 
 1. Numeric KS is an approximation; specify one construction. Snapshots hold independently
    chosen histogram edges plus five quantiles and cannot recover a raw two-sample KS.
@@ -172,6 +172,6 @@ Verdict: GO-WITH-CHANGES. Resolutions below are folded into the plan.
    sample sizes, mismatched top-K sets, constants, malformed/empty bins, a pre-change
    absence test, pinned `now_iso` for byte tests, and an old-grade regression against fixed
    pre-change values.
-5. Open questions resolved within scope: keep the grade additive (no Cam call), and both the
-   hand-roll choice and raw-statistic inclusion are engineering calls, not Cam-gated. R2
+5. Open questions resolved within scope: keep the grade additive (no the maintainer call), and both the
+   hand-roll choice and raw-statistic inclusion are engineering calls, not maintainer-gated. R2
    confirmed.

@@ -8,11 +8,11 @@ Date: 2026-11-07. Branch: ci/gate-any-runner.
 
 - The `gate` job in `.github/workflows/gate-selfhosted.yml` runs on `[self-hosted, decoy-gate]`,
   so the Mac runner and the Linux GCP runner (`gcp-decoy-engine`, VM decoy-test-1) both take it.
-- Plan branches need no gate. Plans still get the Dennis and Codex reviews.
-- The owner also approved skipping documentation-only pushes. It is not built: sentries read
+- Plan branches need no gate. Plans still get the tech-lead and independent reviews.
+- A maintainer also approved skipping documentation-only pushes. It is not built: sentries read
   files under `docs/` and `*.md` files (CHANGELOG, CODEMAP, `_MAP.md`, the compatibility contract),
   one model file under `docs/` ships in the wheel, and GitHub path filters stop at 3,000 changed
-  files. Both reviews (Dennis, Codex) found a skip could pass a change no gate saw. A docs-only push
+  files. Both reviews (tech lead and independent) found a skip could pass a change no gate saw. A docs-only push
   runs the impact-selected gate, about 5 minutes.
 - V2 and V1+ branches must not use the gate queue.
 

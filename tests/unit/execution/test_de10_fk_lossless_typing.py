@@ -241,8 +241,8 @@ def test_large_key_survives_exact_with_no_nulls(route: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Width & signedness preservation (dennis+Codex remediation: BLOCKER #1,
-# HIGH #2, MEDIUM #3). An unconditional blanket signed Int64 cast (the
+# Width & signedness preservation (cases #1,
+# #2 and #3). An unconditional blanket signed Int64 cast (the
 # initial DE-10 rework cut) widened a narrower FK key's output dtype and
 # could not represent an unsigned key >= 2**63 at all; the exact
 # per-Arrow-type mapper closes both.

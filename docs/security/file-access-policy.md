@@ -150,7 +150,7 @@ a bad argument alone cannot make raise.
 
 Not covered, and not claimed:
 
-- paths, refs and configs held in entry frames (deferred to F31 by owner decision);
+- paths, refs and configs held in entry frames (deferred to F31 by a maintainer decision);
 - material under a name outside the pattern or without a bytes annotation (`Any`, a `str` that
   is not an environment read), including generic helpers that receive it under another name
   (`fileaccess.read_checked` clears its read buffer on failure by review, not by the census);

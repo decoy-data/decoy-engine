@@ -51,7 +51,7 @@ SCANS: tuple[tuple[str, ScanFn], ...] = (
 # quarantine could hide its leaks (the source-selection seam is wiring, not
 # scan-internal logic).
 #
-# NOTE (dennis A1 LOW, tracked): leakage carries a SECOND, positional sub-branch --
+# NOTE (tracked): leakage carries a SECOND, positional sub-branch --
 # the value-reuse fixed-point WARNING for shuffle/categorical -- guarded by a
 # len-equality check, so under quarantine (len mismatch) that WARN-only signal is
 # skipped. That is the safe degradation (a positional check against a misaligned

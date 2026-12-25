@@ -61,7 +61,7 @@ does NOT do"). These tests stay on the STRUCTURAL/behavioral guarantees
   cleanly off the certified 77-dist dev+lint+vault+cloud Python 3.10.20 profile
   exactly like the rest of `test_dp.py` (see `tests/_dp_cert.py`).
 
-Source patterns cited per CLAUDE.md's "use established methodology" rule
+Source patterns cited per CONTRIBUTING.md's "use established methodology" rule
 match `quality/dp.py`'s own citations: OpenDP's transformation user guide
 (https://docs.opendp.org/en/stable/api/user-guide/transformations/index.html)
 and thresholded noise mechanisms guide

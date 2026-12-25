@@ -190,12 +190,12 @@ The sentry run used pytest 9.1.1. Cargo 1.98.0 was present. No full Python or Ru
 
 ### Reproduction commands
 
-All commands ran from `/tmp/decoy-engine-audit.yXdVJn`. This worktree held the frozen revision.
+All commands ran from `/tmp/decoy-engine-audit.yXdVJn`. This worktree held the frozen revision. `$MAIN_CHECKOUT` stands for the main checkout path.
 
 The sentry run used the existing locked environment from the main checkout:
 
 ```sh
-/home/cam/vscode/decoy-engine/.venv/bin/python -m pytest \
+"$MAIN_CHECKOUT/.venv/bin/python" -m pytest \
   tests/sentry/test_module_size.py \
   tests/sentry/layout/test_package_fanout.py -q
 ```
@@ -203,8 +203,8 @@ The sentry run used the existing locked environment from the main checkout:
 The Ruff run used this executable and command:
 
 ```sh
-/home/cam/vscode/decoy-engine/.venv/bin/ruff --version
-/home/cam/vscode/decoy-engine/.venv/bin/ruff check \
+"$MAIN_CHECKOUT/.venv/bin/ruff" --version
+"$MAIN_CHECKOUT/.venv/bin/ruff" check \
   src/decoy_engine --select C901 --output-format json
 ```
 

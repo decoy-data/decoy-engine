@@ -7,7 +7,7 @@ REMEDIATE three-round stop), cross-cutting-concerns, testing (test depth), secur
 catalogs/recurring-defects.
 
 Amends: `2026-11-24-f31-audit.md`, Part 2, Behavior item 4 (`SafeRecordFilter`) and slice AE3.
-PR: decoy-engine #809, head `cade66080`. The PR reached the 3-round review cap (Codex R4 NO-GO),
+PR: decoy-engine #809, head `cade66080`. The PR reached the 3-round cap at R4,
 so the plan changes before more code. Risk stays R2 (privacy logic).
 
 Code head this revision is checked against: `9e63c1510`. Line numbers marked `@9e63c151` are
@@ -15,7 +15,7 @@ read from that head; unmarked line numbers are from `cade66080`.
 
 ## Why the plan changes
 
-Each review round found a new leak or a new output change in the same function, and each fix was
+Each round found a new leak or a new output change in the same function, and each fix was
 a one-off patch:
 
 | Round | Finding | Patch | What the patch opened |
@@ -28,13 +28,13 @@ a one-off patch:
 | R4 | a rebuilt `OrderedDict` loses its `move_to_end` order | none yet | |
 | R4 | `mappingproxy` passes through, `%s` prints the exception text (strict xfail) | none yet | |
 
-Dennis plan review R1 (GO-WITH-FIXES) is folded in below: the lone-mapping path always returns a
+Plan R1 is folded in below: the lone-mapping path always returns a
 truthy `_NamedArgs` (V1-1), the existing tests the rule turns red are listed (V1-2), the exception
 and mapping rows come before the depth check (V1-3), the guarantee is narrowed (D1), the builtin
 call form is fixed (D2), three mutations are added (D3), and lone `ChainMap`, `mappingproxy` and
 `UserDict` rows are added to the behavior table.
 
-Codex plan review R2 (NO-GO) is folded in as rules, not cases. Each claim was checked on
+Plan R2 is folded in as rules, not cases. Each claim was checked on
 `cade66080` with the interpreter:
 
 - V1-1: a lone dict's `%s` display scanned one level too shallow. The display now comes from the
@@ -53,7 +53,7 @@ Codex plan review R2 (NO-GO) is folded in as rules, not cases. Each claim was ch
 - D8: test 13's identity assertion is replaced in the implementation commit.
 - V2-LOG: test 18's `==` check is narrowed to caller values.
 
-Dennis plan review, gate round 1 on head `9e63c1510` (GO-WITH-FIXES). The plan had drifted from
+Plan check, round 1 on head `9e63c1510`. The plan had drifted from
 the code. This revision describes the code at that head, row by row, and names the three changes
 still required: a bound method becomes `<object>` (C1), an `int` or `float` enum member is copied
 to its base (C2), and the guard checks every function the table calls (C3, test code only).
@@ -131,7 +131,7 @@ stdlib logging cookbook already cited in `_log_filter.py`.
   denylist of mapping behaviors. The table below is an allowlist of exact builtin types.
 - ASVS 7.4.1 and CWE-209: when a value cannot be shown safely, show a generic message. The
   placeholder is that message for a mapping.
-- No named-field parsing (Codex R2 V1-5). `LogRecord.getMessage` does `str(msg) % args`, and
+- No named-field parsing. `LogRecord.getMessage` does `str(msg) % args`, and
   the stdlib `%` operator does the key lookup itself on the dict it is given. Handing it a plain
   dict of every safe `str` key reuses CPython's own key rule instead of a copy of it.
 
@@ -151,8 +151,8 @@ Classes from the plan contract catalog (`30_Resources/Decoy-Plan-Contract-and-De
 | 5 | referential integrity | N/A: no table data or FK shapes | | | |
 | 6 | untrusted producer | yes: caller mapping types and factories | exact types only; no caller code runs | tests 15, 16 | M2, M4, M5 |
 | 7 | check then use on a path | N/A: no paths | | | |
-| 8 | weak tests and overclaimed evidence | yes | each Codex repro red on `cade66080`, recorded; mutations recorded with their head | the Acceptance tests and Mutations sections | |
-| 9 | refactor drift | yes: the plain-dict, tuple, sequence-subclass and exc_info paths must print as before | tests 10 and 12 run unchanged; the dict case of 13 keeps its output assertion and changes only its identity assertion (Codex R2 D8); tests 20 and 21 pin the `cade66080` output | those tests, green on the final head; 20 and 21 also green on `cade66080` | M9, M17, M18 |
+| 8 | weak tests and overclaimed evidence | yes | each repro red on `cade66080`, recorded; mutations recorded with their head | the Acceptance tests and Mutations sections | |
+| 9 | refactor drift | yes: the plain-dict, tuple, sequence-subclass and exc_info paths must print as before | tests 10 and 12 run unchanged; the dict case of 13 keeps its output assertion and changes only its identity assertion; tests 20 and 21 pin the `cade66080` output | those tests, green on the final head; 20 and 21 also green on `cade66080` | M9, M17, M18 |
 | 10 | frozen contract drift | N/A: `SafeRecordFilter` keeps its name and signature; log text is not a frozen contract | | | |
 
 ## Enumerations
@@ -290,9 +290,9 @@ included.
 | 2 | a dataclass or attrs class: `__dataclass_fields__` or `__attrs_attrs__` is set on the type | `<object>`. A record class prints every field in its `repr`, and this row runs before rows 3 to 12, so a dataclass that is also a `tuple` subclass is not opened |
 | 3 | any mapping that is not an exact `dict`: `issubclass(type(value), collections.abc.Mapping)` or a `UserDict` subclass. This covers dict subclasses, `OrderedDict`, `Counter`, `defaultdict`, `UserDict`, `mappingproxy`, `ChainMap`, `ConfigParser` sections and caller mapping classes | `<mapping>` |
 | 4 | `_Label`, or an exact `_PLAIN_VALUE_TYPES` type: `str`, `bytes`, `bytearray`, `int`, `float`, `complex`, `bool`, `range`, `array.array`, `None` | the value itself |
-| 5 | a `str` subclass other than `_Label` (Codex R1 V1; LOW-5: before the depth check) | `str.__str__(value)`, a plain copy, so its own `__str__` and `__repr__` never run. A `StrEnum` member takes this row and prints its value, as stock `%s` does |
+| 5 | a `str` subclass other than `_Label` (R1 V1; LOW-5: before the depth check) | `str.__str__(value)`, a plain copy, so its own `__str__` and `__repr__` never run. A `StrEnum` member takes this row and prints its value, as stock `%s` does |
 | 6 | at `depth == 0`: an exact `dict`, a `slice`, or a subclass of `list`, `tuple`, `set`, `frozenset`, `deque` or a dict view | `<nested>`; any other value at depth 0 goes to rows 11 to 13 (`_other_value`) |
-| 7 | `list`, `tuple`, `set`, `frozenset`, and any subclass of one of them (`namedtuple` included; Codex R2 V1-2) | items read with the unbound base iterator, each through `_safe_value(item, depth - 1)`. An exact base type with no changed item returns the value itself. Anything else (a changed item, or any subclass) becomes a new plain base type, never the subclass: `Result(issue=ValueError(c))` prints `(ValueError,)` and a clean `namedtuple` prints `(1,)` |
+| 7 | `list`, `tuple`, `set`, `frozenset`, and any subclass of one of them (`namedtuple` included) | items read with the unbound base iterator, each through `_safe_value(item, depth - 1)`. An exact base type with no changed item returns the value itself. Anything else (a changed item, or any subclass) becomes a new plain base type, never the subclass: `Result(issue=ValueError(c))` prints `(ValueError,)` and a clean `namedtuple` prints `(1,)` |
 | 8 | `deque`, `dict_keys`, `dict_values`, `dict_items` (or a subclass) | a new `list` of the items, read with the base type's unbound `__iter__`, each through `_safe_value(item, depth - 1)`. A `dict_items` pair is a tuple one level down, so at `args` depth it prints `[<nested>]` |
 | 9 | exact `slice` | `start`, `stop` and `step` each through `_safe_value(part, depth - 1)`; the value itself when none changes, else a new `slice` |
 | 10 | exact `dict` | `_safe_pairs(value, depth)`: `<mapping>` when any key is not an exact `_PLAIN_KEY_TYPES` type (`str`, `int`, `float`, `bool`, `None`); else `dict(pairs)` when `changed`, else the value itself. Row 10 never reads the store again |
@@ -329,7 +329,7 @@ other:
 - one function, `_safe_pairs(store, depth)`, reads pairs with `dict.items(store)` (an unbound
   call) and is the only reader of mapping items. Row 10, the lone-mapping named values and the
   lone-mapping display all use its result. Nothing calls `dict.get`, `dict.__getitem__` or `in`
-  on a caller store, because each of these compares the stored key with `__eq__` (Codex R2 D6:
+  on a caller store, because each of these compares the stored key with `__eq__` (R2 D6:
   `dict.get({K("a"): 7}, "a")` runs `K.__eq__`). `dict.items` does not compare keys;
 - rows 7 and 8 iterate with the unbound base iterator (`list.__iter__(value)`,
   `deque.__iter__(value)`, `_KEYS_VIEW.__iter__(value)` and so on, from the `_SEQUENCES` and
@@ -353,7 +353,7 @@ the eight base names in rows 7 and 8 (`list`, `tuple`, `set`, `frozenset`, `dequ
   Continue scanning after the first change. Row 10 rejects unsupported keys regardless of this flag.
 
 One `depth` argument feeds both the named values and the display, so the two cannot drift
-(Codex R2 V1-1). For the lone mapping the call is `_safe_pairs(store, _ARGS_DEPTH)`: each stored
+. For the lone mapping the call is `_safe_pairs(store, _ARGS_DEPTH)`: each stored
 value is scanned at depth 1 and the items of a plain container value at depth 0, the same depth
 a positional argument gets.
 
@@ -365,7 +365,7 @@ Decisions the table makes:
 
 1. No pass-through for a non-plain mapping, even a clean one. A clean `defaultdict(int)` or
    `Counter` positional argument prints `<mapping>`. This also removes the identity-retention case
-   (Codex R4 V2-LOG: formatting a missing key inserted it into the caller's mapping).
+   (R4 V2-LOG: formatting a missing key inserted it into the caller's mapping).
 2. Keys are never rewritten. A dict that needs a key changed becomes the placeholder, so no
    relabelled key can collide with a real key.
 3. No rebuild of a non-plain type. The filter constructs only `list`, `tuple`, `set`,
@@ -374,7 +374,7 @@ Decisions the table makes:
    and `_ScannedFactory` go away, and the order question goes with them.
 4. `msg` and each `extra=` attribute go through the same table at depth 1. A `UserDict` or other
    non-plain mapping used as `msg` prints `<mapping>`.
-5. Deny by default (Dennis gate R1 HIGH-1). Row 13 replaces the old "anything else is the value
+5. Deny by default. Row 13 replaces the old "anything else is the value
    itself" row. The Sentry serializer's shape (one fallback for unknown types) now applies to
    every object, not only to mappings, and its fallback is a fixed placeholder, never `repr`.
    This closes two audit-plan gaps:
@@ -400,7 +400,7 @@ Decisions the table makes:
 mapping. Named lookups must keep working for that case. One function, `_named_args(msg, mapping)`,
 handles it, and `_scrub` calls it only for that case:
 
-0. Re-filtering is a no-op (Codex R2 V1-3). When `type(record.args) is _NamedArgs`, `_scrub`
+0. Re-filtering is a no-op. When `type(record.args) is _NamedArgs`, `_scrub`
    keeps it unchanged. Its keys and values already came from one filter pass, and an exact type
    check runs no caller code. The engine attaches one filter per handler, so with console and
    file both on, the second handler sees the record the first one rewrote. Without this rule
@@ -412,7 +412,7 @@ handles it, and `_scrub` calls it only for that case:
    turns the lone mapping into a tuple: `"done" % ("<mapping>",)` raises "not all arguments
    converted", while `"done" % {"a": 1}` prints `done`. Stock `%` with a mapping argument ignores
    unused keys, and `_NamedArgs` keeps that.
-2. No field inventory (Codex R2 V1-5). The plan no longer reads field names from `msg`. Stock
+2. No field inventory. The plan no longer reads field names from `msg`. Stock
    logging converts `msg` with `str(msg)` before `%`, so a `PurePath("%(a)d")` msg reads `a`
    (verified: it prints 7 on `cade66080`). A host formatter with `{args[a]}` reads any stored key,
    also one the message does not name. A key set chosen from `msg` would break both. `_NamedArgs`
@@ -426,7 +426,7 @@ handles it, and `_scrub` calls it only for that case:
    `<mapping>` instead of going to the `_UNRENDERABLE` fallback (LOW-3). A subclass with its own
    `__getattribute__` is not reached by `vars`, which reads the instance `__dict__` slot
    directly; a caller metaclass or a `__dict__` descriptor is hostile code (V2).
-4. Named values come from the shared traversal (Codex R2 D6): `pairs, plain, changed =
+4. Named values come from the shared traversal: `pairs, plain, changed =
    _safe_pairs(store, _ARGS_DEPTH)`. The `_NamedArgs` keys are the pairs whose key has the exact
    type `str`, with their scanned values. No key is looked up by name, so no stored key's
    `__eq__` or `__hash__` runs. With no store, there are no pairs.
@@ -452,9 +452,9 @@ handles it, and `_scrub` calls it only for that case:
    - `__str__` and `__repr__` give the display. This is what `%s`, `%r` and a brace `{args}`
      print for the lone mapping (`"x %s" % m` formats the whole mapping). The display source is
      `dict(pairs)` when the mapping is an exact `dict` and `plain` is True, else `None`. Both
-     come from the same `_safe_pairs` call as the named values, at the same depth (Codex R2
+     come from the same `_safe_pairs` call as the named values, at the same depth (R2
      V1-1).
-   - The display is lazy (Codex R2 V1-4). `__str__` and `__repr__` compute
+   - The display is lazy. `__str__` and `__repr__` compute
      `repr(display_source)` when called, never in `_scrub`. A failure there (for example the
      int-to-text limit on `10**5000`) returns `<mapping>` for that one use and does not reach
      `_scrub`, so the `_UNRENDERABLE` fallback never runs for it. A named-only message that does
@@ -547,16 +547,16 @@ the deny-by-default table, so the builder replaces it with a walk on the final h
 
 ## Acceptance tests
 
-Each Codex repro is a red test on `cade66080`, shown red there before the fix. The canary is the
+Each repro is a red test on `cade66080`, shown red there before the fix. The canary is the
 existing `_CANARY`. On `9e63c151` the tests live in four files; the Placement table says which
 test is in which file. Shared helpers stay in `log_filter_support.py`.
 
-Codex R4 repros, red on `cade66080`:
+R4 repros, red on `cade66080`:
 
 1. `test_partial_factory_exception_is_unreachable`: `defaultdict(functools.partial(f,
    ValueError(_CANARY)))` as a positional arg and as the lone mapping, through an engine handler
    with `%s`, `%r` and `%(missing)s`: no canary. `_reachable` from `record.args` and
-   `record.msg` finds neither the exception nor the partial. Two rules for the cells (Codex R2
+   `record.msg` finds neither the exception nor the partial. Two rules for the cells (R2
    D7):
    - The brace cell uses the field `{args[0].default_factory._factory.args[0]}`, which prints the
      canary on `cade66080` (`.default_factory.args[0]` already raises there, so it proves
@@ -597,13 +597,13 @@ Earlier-round repros, kept or rewritten to the new rule (each was red on its rou
     level down, nested tuples): unchanged.
 13. `test_mapping_with_nothing_to_replace_passes_through` keeps only the `dict` case. The
     `counter`, `ordereddict`, `defaultdict_int` and `userdict` cases move to a new parametrized
-    `test_clean_non_plain_mapping_is_the_placeholder`. The `dict` case (Codex R2 D8) keeps
+    `test_clean_non_plain_mapping_is_the_placeholder`. The `dict` case keeps
     `record.getMessage() == repr(mapping)` and replaces `record.args is mapping` (`:497` on
     `cade66080`; a lone mapping now always becomes a new `_NamedArgs`) with two assertions: the
     caller mapping equals a copy taken before the filter, and a second `filter` call leaves
     `record.args` the same object with the same `getMessage()`. This is a changed expectation, so
     it goes in the 13a table and in the implementation commit.
-13a. Existing tests the new rule turns red on purpose (Dennis V1-2). Each is rewritten in the
+13a. Existing tests the new rule turns red on purpose. Each is rewritten in the
     same commit as the code change, with the new expected output below. No assertion is dropped
     without a replacement.
 
@@ -661,7 +661,7 @@ New guards:
       becomes `<nested>` (row 6, test 30), so the strategy plants nothing inside one.
     - One fixed example runs on every run: a `UserDict` holding the canary exception inside a
       positional `list` prints `x [<mapping>]`.
-17. `test_named_args_match_stock_output` (reworked for Codex R2 V1-5; the field parser is gone,
+17. `test_named_args_match_stock_output` (reworked for R2 V1-5; the field parser is gone,
     so its parser cells go too). Each cell compares the real formatted output with stock logging
     on a clean plain dict, never a key set alone:
     - a `PurePath("%(a)d")` msg with `{"a": 7}` prints `7`;
@@ -682,7 +682,7 @@ New guards:
     every other `items` read, including one inside `_safe_pairs`. It allows `__iter__` only on the eight base names of rows 7 and 8
     (`list`, `tuple`, `set`, `frozenset`, `deque`, `_KEYS_VIEW`, `_VALUES_VIEW`, `_ITEMS_VIEW`).
     In every `_CHECKED` function (C3) it rejects `isinstance`, membership tests and `==`.
-    - Comparisons (Codex R2 V2-LOG): the check is narrowed to caller values. An `==` or `!=` is
+    - Comparisons: the check is narrowed to caller values. An `==` or `!=` is
       allowed only when one side is an `int` constant (`depth == 0`).
     - Import aliases (recurring defect 5): call names resolve through the shared
       `tests/sentry/_platform_ast.py` `import_map` and `resolve`, so `collections.OrderedDict(...)`,
@@ -717,17 +717,17 @@ New guards:
     - `"x %s"` and `"x %r"` of a `Counter`: prints `x <mapping>`;
     - `"x %s"` of a plain dict holding an exception value: prints `x {'k': ValueError}` (the
       label prints bare under `repr`), no canary.
-20. `test_lone_mapping_display_scans_to_the_named_depth` (Codex R2 V1-1). The lone mapping
+20. `test_lone_mapping_display_scans_to_the_named_depth`. The lone mapping
     `{"k": [ValueError(_CANARY)]}` through the engine file handler prints exactly
     `x {'k': [ValueError]}` with `"x %s"` and `"x %r"`, the same as `cade66080`, and a host
     `{`-style formatter over `{args}` prints `{'k': [ValueError]}`. `%(k)s` prints `[ValueError]`.
     No canary in any cell.
-21. `test_sequence_subclass_keeps_the_safe_rule` (Codex R2 V1-2). A
+21. `test_sequence_subclass_keeps_the_safe_rule`. A
     `namedtuple("Result", "issue")(ValueError(_CANARY))` as a positional `%s` argument through
     the engine file handler prints exactly `(ValueError,)`, the same as `cade66080`. Cells for a
     `list` subclass and a `set` subclass with an exception item print `[ValueError]` and
     `{ValueError}`. A clean `namedtuple` is rebuilt as a plain tuple and prints `(1,)`: only an exact builtin returns the original object (security review).
-22. `test_two_handlers_print_the_same_record` (Codex R2 V1-3). Two engine handlers built by
+22. `test_two_handlers_print_the_same_record`. Two engine handlers built by
     `_new_engine_handler`, one stream and one file, handle the same record in turn. Use a fresh record and empty buffers per cell, with
     message-only formatters. Flush before reading the file. Compare the complete contents of
     **each** destination independently with the expected string.
@@ -739,11 +739,11 @@ New guards:
     | `{"k": ValueError(_CANARY)}` | `"x %s"` and `"x %r"` (separate cells) | `"x {'k': ValueError}\n"` |
     | `{"k": ValueError(_CANARY)}` | `"%(k)s"` | `"ValueError\n"` |
 
-23. `test_unused_value_cannot_drop_a_named_record` (Codex R2 V1-4). The lone mapping
+23. `test_unused_value_cannot_drop_a_named_record`. The lone mapping
     `{"a": 7, "unused": 10**5000}` with `"%(a)d"` prints `7`, the same as stock logging, and not
     `_UNRENDERABLE`. The same mapping with `"x %s"` prints `x <mapping>` and the line is not
     dropped.
-Tests for the deny-by-default table and `extra=` (Dennis gate R1 HIGH-1 and HIGH-2). Tests 24,
+Tests for the deny-by-default table and `extra=`. Tests 24,
 25, 27 to 31 are on `9e63c151` and are named here as they are; "new" marks a cell or test the
 builder adds.
 
@@ -832,22 +832,22 @@ each mutation ran on). The builder records the results in the PR body.
 | M2 | read a non-plain mapping through `.items()` instead of the placeholder | 15, 16, 7 |
 | M3 | relabel exception keys into a rebuilt dict instead of the placeholder | 2, 16 |
 | M4 | read a named field with `dict.get(store, name)` (or `mapping[name]`) instead of taking it from the `_safe_pairs` result | 15 (the raw value for admitted key `"b"` prints the canary instead of `ValueError`) |
-| M5 | change the dispatch decision that admits a subclass (Codex R2 D7): row 3 no longer catches a `dict` subclass, and row 10 accepts it (`isinstance(value, dict)` in both places). Changing row 10 alone is inert, because row 3 runs first | 3, 13, 16 |
+| M5 | change the dispatch decision that admits a subclass: row 3 no longer catches a `dict` subclass, and row 10 accepts it (`isinstance(value, dict)` in both places). Changing row 10 alone is inert, because row 3 runs first | 3, 13, 16 |
 | M6 | keep a reference to the caller mapping on `_NamedArgs` | 1, 16 |
 | M7 | make the placeholder's `repr` call the caller object's `repr` | 1, 4, 16 |
 | M8 | copy a non-exact-`str` key (an `int` key or a `str` subclass key) and its value into `_NamedArgs` | 15, 17 (non-`str` key cells) |
 | M9 | drop the `Counter` row of the default table | 10 |
-| M10 | one route bypasses the factory (Codex R2 D7): the file handler at `internal/logging.py:145`, or the fallback console at `:165`, is built directly as a `logging` handler without the filter. The guard is extended to configure console, file (under `tmp_path`) and the fallback console, and to walk every handler on the engine logger | `test_every_engine_handler_carries_the_filter` (extended), 4 |
+| M10 | one route bypasses the factory: the file handler at `internal/logging.py:145`, or the fallback console at `:165`, is built directly as a `logging` handler without the filter. The guard is extended to configure console, file (under `tmp_path`) and the fallback console, and to walk every handler on the engine logger | `test_every_engine_handler_carries_the_filter` (extended), 4 |
 | M11 | key check with `isinstance(key, (str, int, float, bool, type(None)))` instead of the exact type | 15 (`str` subclass key cell) |
 | M12 | decide "no item changes" with `==` instead of `is` | 15 (recording `__eq__` cell) |
 | M13 | (replaces the retired parser mutation) `_NamedArgs` keeps only the fields named in a `str` msg | 17 (`PurePath` and host `{args[a]}` cells) |
 | M14 | lone mapping with no fields becomes a one-item tuple | 19 (`"done"`, `"x"` cells) |
 | M15 | `_NamedArgs.__bool__` removed, so an empty one is falsy | 19 (`100%%` with nonempty `{0: 7}` and zero admitted names) |
 | M16 | rows 1 to 3 moved after the depth check | 16 (fixed cell: a `UserDict` holding the canary exception inside a positional `list`, at depth 0) |
-| M17 | reduce the display depth alone: the display uses `_safe_pairs(store, _ARGS_DEPTH - 1)` while the named values keep `_ARGS_DEPTH` (Codex R2 V1-1) | 20 |
-| M18 | row 7 returns a changed subclass as the subclass (`type(value)(new)`), or passes sequence subclasses through to row 13 (Codex R2 V1-2) | 21 |
-| M19 | remove the `type(record.args) is _NamedArgs` keep rule in `_scrub` (Codex R2 V1-3) | 13, 22 |
-| M20 | compute `repr(display_source)` in `_scrub` instead of in `__str__` and `__repr__` (Codex R2 V1-4) | 23 |
+| M17 | reduce the display depth alone: the display uses `_safe_pairs(store, _ARGS_DEPTH - 1)` while the named values keep `_ARGS_DEPTH` | 20 |
+| M18 | row 7 returns a changed subclass as the subclass (`type(value)(new)`), or passes sequence subclasses through to row 13 | 21 |
+| M19 | remove the `type(record.args) is _NamedArgs` keep rule in `_scrub` | 13, 22 |
+| M20 | compute `repr(display_source)` in `_scrub` instead of in `__str__` and `__repr__` | 23 |
 | M21 | drop row 2 (`_is_record_class`), so a dataclass or attrs instance falls through | 24 (`dataclass`, `attrs_like`), 26 (`ctx`), 28 (`record_tuple`) |
 | M22 | row 13 returns the value itself instead of `<object>` (the old pass-through) | 24 (`wrapper`, `partial`, `simple_namespace`, `fraction`), 26 |
 | M23 | row 13 returns an unknown iterable as itself, or iterates it into a list | 24 (`custom_iterable`, `generator`; the recorded `__iter__` call), 29 |
@@ -926,7 +926,7 @@ tests that import `_new_engine_handler`, ruff check, ruff format and mypy on cha
 run with vm-run on the Mac or Dell, never on the devbox. No full-suite trigger
 applies (no shared fixture, schema, lock or frozen contract change).
 
-Commit order (Codex R2 D8):
+Commit order:
 
 1. Write the new and rewritten tests first. Run them on `cade66080` and record each red run (test
    id and failing assertion) in the PR body. Tests 20 and 21 pin current output, so they are
@@ -969,7 +969,7 @@ past the scan depth prints `<nested>`, and `extra=` attributes are filtered too.
 - Numbers with no row (`numpy.int64`, `Fraction`) print `<object>` (B9). If the walk finds no
   engine call that passes one, a row for numpy scalars waits for a real call site.
 - `_safe_value` has more than ten ordered rows; a row table with named predicates would read
-  better (Dennis gate R1, clean-code lens). No behavior change.
+  better (R1, clean-code lens). No behavior change.
 - `test_log_filter_mappings.py` is at 623 lines, past the 600 aim; split it at the Q1 2027
   cleanup.
 - Text a wrapper object already formatted into `msg` stays a non-goal under "pre-formatted

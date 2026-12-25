@@ -41,7 +41,7 @@ tests assert the exact `code`+`path` for each of the four refusals.
 
 ## Gate
 
-Dennis batch gate: **PASS**, 0 P0 / 0 P1. The `None` corpus_source default is
+Tech-lead batch review: no P0 or P1 findings. The `None` corpus_source default is
 NOT a crash (the `str()` wrapper coerces it to `"None"` before `.startswith`);
 all 22 equivalents confirmed, all 15 kills assert exact code+path. Two P2 nits
 applied: added `test_reserved_licensed_names_parametrize_covers_the_constant`

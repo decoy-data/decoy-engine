@@ -5,7 +5,7 @@ chunked route (`docs/plans/2026-08-31-p4-slice1-dgrn-windowed-date.md`).
 consuming `base_row_offset` instead of being value-keyed. The hard rule
 (binding, see the plan doc): the chunked stream MUST be byte-identical to the
 full-frame pandas oracle. This module proves that plus the four correctness
-traps the plan-gate caught:
+traps the plan caught:
 
 1. `windowed_date` + `when:` is inadmissible (filtered enumeration).
 2. `windowed_date` must stay OUT of `CHUNK_SAFE_STRATEGIES` (FK-child RI).

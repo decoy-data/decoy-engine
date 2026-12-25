@@ -39,7 +39,7 @@ via the strategy adapter plus direct `FormulaStrategy.apply` tests).
 
 ## Gate
 
-Dennis batch gate: **PASS**, 0 P0 / 0 P1. All 11 equivalents verified
+Tech-lead batch review: no P0 or P1 findings. All 11 equivalents verified
 behavior-preserving (None-default passthrough + warning-only prose, confirmed the
 warning-path col lookup is separate from the seed's col lookup); the 9 kills
 reproduced (seed KAT, passthrough, unnamed-default).

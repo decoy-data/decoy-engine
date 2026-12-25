@@ -6,7 +6,7 @@ the operator submits a `PipelineConfig` that may declare BOTH mask-kind
 tables (with `columns:`) AND generate-kind tables (with
 `generate_columns:` + `row_count:`) in a single config.
 
-Sequencing contract (PO directive 2026-06-01 + FC-1 spec):
+Sequencing contract (decided 2026-06-01 + FC-1 spec):
 
   1. Validate-by-precondition: the caller has already run
      `PipelineConfig.model_validate(raw).model_dump()` and is handing in
@@ -40,7 +40,7 @@ Sequencing contract (PO directive 2026-06-01 + FC-1 spec):
      table (generate + mask) and whose `table_kinds` dict carries the
      per-table kind for the manifest stamping at F3 / platform side.
 
-Per-table evidence-kind stamping (PO D1 sub-decision 2026-06-01,
+Per-table evidence-kind stamping (D1 sub-decision 2026-06-01,
 RESOLVED per-table): the unified ExecutionResult carries `table_kinds:
 dict[str, "mask" | "generate"]` so `update_finished_manifest` writes
 `kind="mask"` or `kind="generate"` per table in one manifest.
@@ -50,8 +50,8 @@ Out of scope for FC-1 (deferred to V2.1):
 - Generate child to mask parent FK direction. The mask parent has a
   finite pre-existing pool; resolving generate children against it
   crosses the generate `reference` generator into the mask substrate.
-  REJECTED at schema validation post-2026-06-02 (engine FC-1 QA
-  review Finding 2): `_reference_graph_valid` raises at submit time
+  REJECTED at schema validation post-2026-06-02 (engine FC-1):
+  `_reference_graph_valid` raises at submit time
   when a generate column's `reference_table` points at a mask-kind
   parent. Operators see a clear "deferred to V2.1" error up front
   instead of a hung job at runtime.

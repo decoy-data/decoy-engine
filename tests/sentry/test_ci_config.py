@@ -15,6 +15,7 @@ from scripts.dev.required_checks import workflow_events
 from tests.sentry import _ci_lock_scan as scan
 
 ROOT = Path(__file__).resolve().parents[2]
+ACTOR_GUARD = f"github.actor == '{gate_tree_proof.TRUSTED_ACTOR}'"
 
 
 def _workflow() -> dict:
@@ -126,7 +127,7 @@ def test_full_gate_runs_only_on_dispatch_and_main_in_two_shards() -> None:
     assert "github.event_name == 'workflow_dispatch'" in guard
     assert "github.ref == 'refs/heads/main'" in guard
     assert "github.repository_owner == 'decoy-data'" in guard
-    assert "github.actor == 'louiskeep'" in guard
+    assert ACTOR_GUARD in guard
     assert "!github.event.repository.fork" in guard
     assert job["strategy"]["matrix"]["shard"] == [1, 2]
     runs = " ".join(step.get("run", "") for step in job["steps"])
@@ -158,7 +159,7 @@ def test_fast_check_is_hosted_owner_guarded_and_push_only() -> None:
     guard = str(fast["if"])
     assert "github.event_name == 'push'" in guard
     assert "github.repository_owner == 'decoy-data'" in guard
-    assert "github.actor == 'louiskeep'" in guard
+    assert ACTOR_GUARD in guard
     assert "!github.event.repository.fork" in guard
     assert _checkout(fast)["with"]["persist-credentials"] is False
     runs = " ".join(step.get("run", "") for step in fast["steps"])
@@ -222,7 +223,7 @@ def test_tree_proof_job_is_hosted_main_push_only_and_read_only() -> None:
         "github.event_name == 'push'",
         "github.ref == 'refs/heads/main'",
         "github.repository_owner == 'decoy-data'",
-        "github.actor == 'louiskeep'",
+        ACTOR_GUARD,
         "!github.event.repository.fork",
     ):
         assert part in guard
@@ -265,7 +266,7 @@ def _run(run_id: int, sha: str, **over: object) -> dict:
         "event": "workflow_dispatch",
         "conclusion": "success",
         "head_repository": {"full_name": REPO},
-        "triggering_actor": {"login": "louiskeep"},
+        "triggering_actor": {"login": gate_tree_proof.TRUSTED_ACTOR},
         "html_url": f"https://github.com/{REPO}/actions/runs/{run_id}",
     }
     run.update(over)
@@ -340,7 +341,7 @@ def test_gate_verdict_posts_status_on_dispatch_only() -> None:
         "always()",
         "github.event_name == 'workflow_dispatch'",
         "github.repository_owner == 'decoy-data'",
-        "github.actor == 'louiskeep'",
+        ACTOR_GUARD,
         "!github.event.repository.fork",
     ):
         assert part in guard, part

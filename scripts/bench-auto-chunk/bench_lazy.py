@@ -1,12 +1,12 @@
 """Driver for the B6b LazySource merge benchmark (plan 2026-10-02-b6b-lazy-batch-input, section 10).
 
 Cells (each its own invocation, each trial a fresh subprocess under the machine test lock
-`/home/cam/.cache/pytest-one.lock`, taken per trial and never for the whole cell, so other test
+(a box-wide lock file), taken per trial and never for the whole cell, so other test
 runs interleave between trials):
 
     native_2M, native_10M      configs a (resident baseline) and b (LazySource candidate),
                                1 warmup + 10 measured each
-    oracle_2M, oracle_10M      the same, with fewer rounds by owner decision (pandas-path
+    oracle_2M, oracle_10M      the same, with fewer rounds by decision (pandas-path
                                minimal rule): 1 warmup + 5 measured; wall p95 on the oracle
                                route is directional, every memory bar stays strict
     native_50M, oracle_50M     config b, 3 measured; one unmeasured config a run is the reference

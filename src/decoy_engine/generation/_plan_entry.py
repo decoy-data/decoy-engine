@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 
 
 def _config_declares_statistical_column(config: dict[str, Any]) -> bool:
-    """D-M7 (round-3 remediation): does ANY table declare a `type:
+    """D-M7: does ANY table declare a `type:
     statistical` generate column? A `dp`-declared pipeline with ZERO
     statistical columns compiles clean (`verify_dp_snapshots` returns
     `dp_verification=None` since there is nothing to verify) but used to

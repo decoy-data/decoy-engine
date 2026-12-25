@@ -19,7 +19,7 @@ per cell when NER is on, then `iter_spans`), and splices span replacements via
   (model/entities resolution, the version guard, the call-site args) is fully
   gradeable off-spaCy. Only mutations INSIDE the real `detection.ner` primitives
   would need a real model, and those live in that module, not here. Mirrors the
-  sibling `_text_mask.py` grade (batch-3 dennis P2: these are not "spaCy-gated").
+  sibling `_text_mask.py` grade (batch-3 tech-lead review P2: these are not "spaCy-gated").
 
 **Grade scope: FOCUSED selection only.** mutmut ran against `_text_redact.py`
 with the test selection restricted to `tests/unit/execution/test_text_redact.py`.
@@ -32,7 +32,7 @@ counted "survived" here may be killed by tests outside this file.
 **125 mutants: 81 killed (65% baseline), 44 survived -> 118 killed after this
 pass, 7 EQUIVALENT.** LOGIC-mutant score 100%.
 
-(Batch-7 dennis P2 correction: `mutmut_110`/`113` (`dtype=object` -> `None`/dropped)
+(Batch-7 tech-lead review P2 correction: `mutmut_110`/`113` (`dtype=object` -> `None`/dropped)
 were first filed equivalent but are LOGIC -- an all-null FLOAT column infers
 float64 without the explicit `object`, an observable output-dtype change. Killed
 below. The sibling `_text_mask`/`_nested` ledgers carry the same now-superseded
@@ -101,7 +101,7 @@ positional index is missing).
 
 | Mutants | Mutation | Killed by |
 |---|---|---|
-| `run__mutmut_110`, `113` | `pd.Series(..., dtype=object)` -> `dtype=None` / dtype arg dropped | `test_all_null_float_column_output_is_object_dtype`: an all-null FLOAT column infers `float64` without the explicit `object`, so the output dtype (a deliberate Arrow/concat-boundary contract) changes observably. Batch-7 dennis P2. |
+| `run__mutmut_110`, `113` | `pd.Series(..., dtype=object)` -> `dtype=None` / dtype arg dropped | `test_all_null_float_column_output_is_object_dtype`: an all-null FLOAT column infers `float64` without the explicit `object`, so the output dtype (a deliberate Arrow/concat-boundary contract) changes observably. Batch-7 tech-lead review P2. |
 
 (Defense-in-depth, no new mutant: `test_empty_detectors_list_redacts_all_not_nothing`
 pins the S5c F2 anti-PHI-leak invariant -- `detectors: []` means "all detectors",

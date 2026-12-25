@@ -10,7 +10,7 @@ Status: record
   `NativeRouteEvidence`/`NodeRouteRecord`). Bar: kill every mutant that changes a route TAG
   (native_kernel vs oracle, whole-table atomicity), the runtime `compiled_kernel_executed` flag, a
   fail-closed PREFLIGHT reroute, or the FK reroute.
-- **Branch:** `docs/native-efficiency-test-plan`, worktree `.claude/worktrees/native-test-plan`.
+- **Branch:** `docs/native-efficiency-test-plan`, worktree `native-test-plan`.
 - **Harness reused, not re-derived:** `scripts/native-testing/python_mutation_pilot.py` (T0).
 
 ## Complete test selection (T4 lesson applied)

@@ -1,4 +1,4 @@
-"""The always-on gate pin list cannot rot (owner decision 2026-11-10, GATE-SELECT option C).
+"""The always-on gate pin list cannot rot (decided 2026-11-10, GATE-SELECT option C).
 
 scripts/dev/gates.sh unions scripts/dev/gate_pins.txt into every impact-selected run. A path
 that was renamed or deleted would make every PR gate exit 2, or, if the reader ever skipped

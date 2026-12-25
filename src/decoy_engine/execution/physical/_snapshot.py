@@ -269,7 +269,7 @@ def capture_physical_plan_inputs(
         # Deep-frozen so the stored snapshot is genuinely immutable: the
         # compiler re-reads config content via `classify_job`, so a config
         # mutated after capture would change the driver while `plan_hash`
-        # stayed put (Codex final-gate HIGH). `thaw_config` reverses it at
+        # stayed put. `thaw_config` reverses it at
         # the one compile-time consumer.
         config=deep_freeze_config(config),
         plan=plan,

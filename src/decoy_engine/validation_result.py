@@ -15,7 +15,7 @@ multi-error config / plan-compile diagnostic surface. The V1 graph-
 runner entry points that historically produced these results
 (``validate_graph(yaml) -> None`` raise-style and
 ``validate_graph_full(yaml) -> ValidationResult`` collecting-style) were
-removed under the ``decoy_v2_clean_break`` PO directive; see
+removed under the ``decoy_v2_clean_break`` directive; see
 ``__init__.py`` for the current public surface (``PipelineConfig`` +
 ``compile_plan`` + ``ExecutionAdapter``). V2 callers raise
 ``PipelineValidationError`` or ``PlanCompileError`` at the

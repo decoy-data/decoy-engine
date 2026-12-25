@@ -6,10 +6,10 @@ Status: record
 **Purpose:** survey vetted, established differential-privacy libraries so the
 next DPS implementation guide adopts/wraps proven mechanisms instead of
 repeating the home-grown categorical math that got `feat/dps-marginal-dp`
-and `feat/dps-option-a` Codex-blocked twice. Research only; no engine code
+and `feat/dps-option-a` blocked in review twice. Research only; no engine code
 changed by this document.
 
-**Standing rule this answers to:** we do not roll our own DP math (Cam,
+**Standing rule this answers to:** we do not roll our own DP math (the maintainer,
 2026-07-21, memory `decoy-tq-authorization` / `survey-established-sources-
 before-complex-work`). Both blocks trace to exactly that: a formally broken
 categorical release built without checking what OpenDP/SmartNoise already
@@ -18,7 +18,7 @@ solved.
 ## 1. What we built, and precisely what is unsound
 
 Branch `feat/dps-option-a` @ `fafbb75` (worktree
-`decoy-engine/.claude/worktrees/agent-a2fad920ba2fde45c`), on top of
+`agent-a2fad920ba2fde45c`), on top of
 `feat/dps-marginal-dp` @ `0afb290`. Four modules:
 
 - **`quality/dp_budget.py`** -- `PrivacyBudget`: accumulates `(label,
@@ -55,7 +55,7 @@ Branch `feat/dps-option-a` @ `fafbb75` (worktree
   `run_config_only_checks`, one layer up, and nothing forces a caller
   through that layer.
 
-### The 7 Codex findings, sorted by whether a DP library can fix them
+### The 7 second-reviewer findings, sorted by whether a DP library can fix them
 
 | # | Finding | Nature |
 |---|---|---|
@@ -266,7 +266,7 @@ wrapped, not vendored.** Concretely:
 
 **Wrap, don't vendor.** OpenDP's core has published, reviewed privacy-proof
 machinery; copying its mechanism logic into decoy-engine (even faithfully)
-would reproduce the "confident-but-unaudited DP math" failure mode Codex
+would reproduce the "confident-but-unaudited DP math" failure mode the second reviewer
 caught, just with better citations. The adapter layer owns translation
 to/from our snapshot schema; OpenDP owns the actual noise, threshold test,
 and composition proof.
@@ -287,7 +287,7 @@ and composition proof.
   `_dp_settings`/`_checks_dp.py`; distinguishing "absent" from
   "present-but-invalid" is ours to fix regardless of mechanism library.
 - **F7 (docs overclaim)** -- follows mechanically from fixing F3/F4/F5;
-  a barry pass once the code changes, not a research question.
+  a docs writer pass once the code changes, not a research question.
 
 So: adopting OpenDP (+ optionally `dp_accounting`) makes F2 and F5
 unreachable by construction, and gives F1's eligibility gate a

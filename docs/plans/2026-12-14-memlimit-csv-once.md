@@ -2,9 +2,9 @@ Status: plan
 
 # MEMLIMIT-REFUSE and CSV-READ-ONCE: engine slice plan
 
-Date: 2026-12-14. Base: engine `origin/main` `10406d74f`. This plan changes no code. Revision 3 answers Dennis rounds 1 and 2 (section 16).
+Date: 2026-12-14. Base: engine `origin/main` `10406d74f`. This plan changes no code. Revision 3 answers rounds 1 and 2 (section 16).
 
-Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN: guarantee, size, design notes, choke point, placement, established solutions), `testing.md` (test depth, full-suite triggers), `cross-cutting-concerns.md` (one factory and a guard for the capacity refusal), `catalogs/recurring-defects.md` (class table); engine `CLAUDE.md` and `CODEMAP.md` ("Where Things Go").
+Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN: guarantee, size, design notes, choke point, placement, established solutions), `testing.md` (test depth, full-suite triggers), `cross-cutting-concerns.md` (one factory and a guard for the capacity refusal), `catalogs/recurring-defects.md` (class table); engine contributor rules and `CODEMAP.md` ("Where Things Go").
 
 Roadmap rows: MEMLIMIT-REFUSE (V1-1, gaps G30 and G31) and CSV-READ-ONCE (V1-3, gap G34), both in the CLI repo `docs/roadmap/groups/run.md`.
 
@@ -367,7 +367,7 @@ A fix needs CSV facts that do not need a full parse. At least six readers take t
 
 One reader has a cheap exact answer. The auto-chunk threshold only asks "are there at least `threshold` rows". A prefix count that stops at `threshold + 1` rows answers that exactly, with no estimate, so it cannot move a route. On a 10M-row file with the default threshold it reads a small prefix, not the file.
 
-Per the brief, this part stops here and is reported. Recommended next step: a new row, CSV-FACTS-ESTIMATE, leaning V1. Its first slice is the prefix count for the auto-chunk threshold. Later slices decide per reader whether an estimate or the exact count taken during the batch read serves it. It needs an owner call (section 15, Q1).
+Per the brief, this part stops here and is reported. Recommended next step: a new row, CSV-FACTS-ESTIMATE, leaning V1. Its first slice is the prefix count for the auto-chunk threshold. Later slices decide per reader whether an estimate or the exact count taken during the batch read serves it. It needs a maintainer call (section 15, Q1).
 
 ## 7. Out of scope, new codes and owner sign-off
 
@@ -387,7 +387,7 @@ New reason codes (M3):
 - `runtime.fk_sequential_capacity_exceeded`, a capacity verdict, added to `CAPACITY_REASON_CODES`.
 - `route.fk_sequential_fit_unverified`, also the notice's code.
 
-Needs owner sign-off before merge (owner question MEMLIMIT-SIGNOFF on the board):
+Needs owner sign-off before merge (maintainer question MEMLIMIT-SIGNOFF on the board):
 
 1. M1: two message fields in `tests/unit/execution/r3_failure_trace_baseline.json` change. Codes do not.
 2. M3: two new registered codes, and one new member of the public `CAPACITY_REASON_CODES` (`decoy_engine.errors`). CLI exit 5 then covers the new refusal.
@@ -414,7 +414,7 @@ Impact rows to add to the selection:
 
 Run the round-2 checks on a test node after implementation. From the engine root, run `pytest -q tests/unit/execution/test_csv_parse_once.py tests/unit/execution/test_resident_fit.py tests/unit/execution/test_resident_fit_decision.py tests/unit/execution/run_stream/test_lazy_input.py`. From the CLI root, run `pytest -q tests/unit/run tests/unit/run_progress tests/e2e/run_progress/test_run_progress_events.py`. Expect both commands to pass with the controls and stderr assertions above.
 
-Full-suite triggers (`/home/cam/dev-rules/testing.md`, "Test depth"):
+Full-suite triggers (`dev-rules/testing.md`, "Test depth"):
 
 | Slice | Trigger | Full suite |
 |---|---|---|
@@ -545,7 +545,7 @@ Ways this plan fails, and the guard for each.
 
 Open questions:
 
-1. CSV that stays lazy (section 6). Is CSV-FACTS-ESTIMATE V1 or 1.x? Recommendation: V1-leaning, starting with the exact prefix count for the auto-chunk threshold, which moves no route. The readers that need an estimate wait for an owner call.
+1. CSV that stays lazy (section 6). Is CSV-FACTS-ESTIMATE V1 or 1.x? Recommendation: V1-leaning, starting with the exact prefix count for the auto-chunk threshold, which moves no route. The readers that need an estimate wait for a maintainer call.
 2. The "budget" a refusal names. This plan reports `resolve_budget(--max-memory)` as the budget and compares with the host limit only. Recommendation: keep it, and word the message so the budget is shown, not compared, until D-4.
 3. M3's `memory` entry in `quality_metrics`. Accept a short-lived entry until ROUTE-RECORD R1? Recommendation: accept it. The notice covers the kill case.
 4. Boundary corpus PR #1042 is still open. If it merges first, M3 and C1 each add a corpus scenario. If not, their named tests stand in.
@@ -560,9 +560,9 @@ Later (not in these slices):
 - A notice line in the CLI JSON output, beside the stderr line.
 - The no-relationship `UNKNOWN` verdict could use the same notice; today it only logs at INFO.
 
-## 16. Review fixes
+## 16. Fixes by round
 
-Revision 2, Dennis round 1.
+Revision 2, round 1.
 
 | Item | Fix |
 |---|---|
@@ -580,7 +580,7 @@ Revision 2, Dennis round 1.
 | V2-6 | M2 message names the banded figure `fits` compared (30% band). |
 | V2-7 | Q1 is V1-leaning; prefix count to `threshold + 1` for the auto-chunk threshold. |
 
-Revision 3, Dennis round 2.
+Revision 3, round 2.
 
 | Item | Fix |
 |---|---|

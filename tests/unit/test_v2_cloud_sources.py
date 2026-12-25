@@ -267,7 +267,7 @@ class TestCloudSourceEndToEnd:
         """The platform's _read_sources_as_arrow + _fetch_s3_to_bytesio dispatch
         on type='s3' and return a real pa.Table loaded from moto."""
         # Allow this engine test to reach the platform's v2_runner via path.
-        # dennis review 2026-07-09 (SC7a): a bare sys.path.insert here leaked
+        # SC7a (2026-07-09): a bare sys.path.insert here leaked
         # ../decoy-platform onto sys.path for the rest of the pytest session
         # whenever this test ran (including on ImportError/skip), corrupting
         # fixture resolution for any tests/unit/profile/ file collected

@@ -1,7 +1,7 @@
 """MG-4 integration (2026-05-31): full pipeline through PandasExecutionAdapter
 for the 4 new composites.
 
-Dennis MG-4 gate B1 + H1 close: the runtime composite dispatcher in
+MG-4: the runtime composite dispatcher in
 `execution/_strategies/_composite.py` AND the post-mask coherence
 audit at `validation/post/_checks/_composite_coherence.py` both
 needed extension for the new composites. These cells exercise the
@@ -287,7 +287,7 @@ class TestCompositeCustomE2E:
 
 
 class TestPostMaskCoherenceAudits:
-    """Dennis H1 close: the 3 new fixed-output composites have post-mask
+    """The 3 new fixed-output composites have post-mask
     coherence audits that emit reports through the validator layer."""
 
     def test_person_audit_runs(self):

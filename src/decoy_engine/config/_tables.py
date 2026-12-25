@@ -301,13 +301,13 @@ class GenerateColumnConfig(BaseModel):
         "inherit",
     ]
 
-    # GP2 (Codex round-2 spec A/G7): the ONLY validated `type: faker` knob.
-    # `None` (omitted) and explicit `False` are both "no pool" -- generation
-    # auto-pools an eligible column above threshold either way; `False` is
+    # GP2 (spec A/G7): the ONLY validated `type: faker` knob.
+    # `None` (omitted) and explicit `False` are not the same: omitted lets
+    # generation auto-pool an eligible column above threshold; `False` is
     # the one operator-facing opt-out. `StrictBool` (not plain `bool`) so a
     # coercible non-bool -- `"false"`, `"yes"`, `0`, `1` -- is REJECTED at
     # validation rather than silently coerced into enabling/disabling pooling
-    # (Codex FINAL gate, 2026-09-17: plain `bool | None` coerced `"false"` to
+    # (2026-09-17: plain `bool | None` coerced `"false"` to
     # `False` and quietly turned pooling off on a 50k eligible column).
     # `strategy_config_fingerprint` excludes this field on purpose (derivation.py):
     # it is a build-strategy toggle, not a value-affecting strategy knob, so a
@@ -460,7 +460,7 @@ class TableConfig(BaseModel):
                     f"table {self.name!r}: row_count is only valid on a generate table "
                     f"(with generate_columns)"
                 )
-        # S17 Phase B (Dennis S17 gate MEDIUM finding, 2026-05-30): cross-check
+        # S17 Phase B (2026-05-30): cross-check
         # drop_column transforms against the table's mask columns. A user who
         # writes `drop_column: [ssn]` while ALSO declaring a mask strategy on
         # `ssn` would otherwise see a generic `v2_runner_unexpected_error`

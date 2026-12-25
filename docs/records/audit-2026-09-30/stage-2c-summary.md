@@ -104,7 +104,7 @@ platform worker on the identical real-small config):
   bounded route available at this forced size. Platform worker: real job succeeds `sequential_fk`
   on both tables (R064) -- the platform's own sequential branch, unlike the engine's own
   `run_pipeline` router, does **not** exclude validators from the bounded route (matches the
-  Codex independent audit's shape-9 table: "Platform: validators and vault still run on its
+  independent audit's shape-9 table: "Platform: validators and vault still run on its
   SEQ-PD route").
 - **FK with a generate table (mixed mask+generate)**: a generate-kind parent whose generated
   key column feeds a mask-kind child via the relationship. Engine-direct default `full_frame`
@@ -166,8 +166,8 @@ points:
 The same job succeeds through one entry point and fails through the other. `admission_fk.is_fk_bounded_route_candidate`
 returns `(True, "pure_mask_fk")` for this same cyclic config (R063's `admission_fk` field) --
 the admission-pricing layer has no cycle check either, so the job is priced as an ordinary
-bounded-discount FK candidate right up until the runtime failure. This confirms the Codex
-independent audit's ranked gap #4 ("Correct platform cycle routing before further FK
+bounded-discount FK candidate right up until the runtime failure. This confirms the independent audit's
+ranked gap #4 ("Correct platform cycle routing before further FK
 optimization") exactly, and extends it from a code-reading claim to an executed, reproduced
 failure against a real database-backed job.
 
@@ -193,7 +193,7 @@ job. It succeeded (`status=success`, `row_count=2000`); the real `JobNodeRun` ro
 "streamed_batches": 1}` -- confirming, end to end through the real claim and worker
 machinery (not the stage 2b functions-direct fallback), that the per-chunk engine function
 is `decoy_engine.execution.run_mask_pipeline_chunked` on the `PandasExecutionAdapter`, exactly
-as the ledger's section 15e and the Codex independent audit's "Specific answers" #1 already
+as the ledger's section 15e and the independent audit's "Specific answers" #1 already
 established by reading the code. This closes stage 2b's explicitly deferred item ("A real
 Postgres-backed claim ... was used instead [functions-direct]... nothing to drop at the
 end").
@@ -280,23 +280,23 @@ almost certainly land well under 430s, dominated by hash instead of redact/trunc
 that rerun was NOT performed this pass (read-only per the task's instruction; "do not rerun
 at 100M").
 
-**Agreement/disagreement with `codex-independent-audit.md`**: Codex's own answer to
+**Agreement/disagreement with `codex-independent-audit.md`**: the independent audit's own answer to
 "minimal changes to put the large routes on Rust kernels" (ranked gap #1) already names
 `run_mask_pipeline_chunked`'s pandas-only implementation as the production gap and separately
 credits "PR #144 ... proves chunked shadow parity" and "Deleted PR #166's `_native_route_exec.py`
 ... shadow-only" as adjacent, non-production evidence -- consistent with this pass's finding
 that PR #129's 430s number sits in the same "measured but never wired to production" category,
-one PR earlier than the shadow work Codex cites. No disagreement: this pass adds the specific
+one PR earlier than the shadow work the independent audit cites. No disagreement: this pass adds the specific
 commit, the raw numbers, and the exact bypassed-entry-point mechanism (direct call to
 `run_native_or_oracle_chunked`) that a code-only audit would need to trace through a
 benchmark script rather than production code to find.
 
 ## Disagreements with codex-independent-audit.md
 
-**None found in scope A/B/C.** Every stage-2c FK-shape run confirmed Codex's shape tables 5-10
+**None found in scope A/B/C.** Every stage-2c FK-shape run confirmed the independent audit's shape tables 5-10
 exactly (FK tree/diamond/self-ref/cycle/validators/generate-table routes, both entry points),
-and the cycle-bug run (scope B) confirmed Codex's ranked gap #4 with a real failure rather than
-a code trace. Scope D (above) extends rather than contradicts Codex's own gap #1 framing.
+and the cycle-bug run (scope B) confirmed the independent audit's ranked gap #4 with a real failure rather than
+a code trace. Scope D (above) extends rather than contradicts the independent audit's own gap #1 framing.
 
 ## Ledger updates
 

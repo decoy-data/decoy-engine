@@ -28,7 +28,7 @@ compiled or masked. Branch `feat/config-explicit-e2d-chunked`, based on main `c9
   `source_file.undeclared_column`; `checked_stream(table, first, rest)` is the one place that turns
   a pulled first chunk into names (`arrow_columns`, which drops a stored pandas index).
 - Docs: `docs/compatibility-contract.md` (section 3.4), `changelog.d/config-explicit-e2d.md`.
-- Review round 1: a chunk column that the config lists but `source_schema` leaves out now says
+- First review: a chunk column that the config lists but `source_schema` leaves out now says
   "add it to source_schema" (same code, still value-free); the comment in `_chunked_oracle.py`
   names `checked_stream` as the innermost wrapper; `scripts/audit/stage2d_native_dispatch.py`
   passes `source_schema`.
@@ -60,7 +60,7 @@ compiled or masked. Branch `feat/config-explicit-e2d-chunked`, based on main `c9
 
 ## Retargets (assertions unchanged)
 
-Review round 1 (Dennis) found that most retargeted tests passed on the public entries. Every
+The first review (tech lead) found that most retargeted tests passed on the public entries. Every
 test call was put back on the public entry and run there; a test stayed below the gate only when
 the public entry refused it with `source_file.undeclared_column` (or `undeclared_table`) because
 the test's subject is how an unconfigured or undeclared column behaves. As built, 148 references
@@ -185,9 +185,9 @@ already required there; on the E2c base it fails with `DID NOT RAISE` (the call 
 | `first.schema.names` instead of `arrow_columns` | `test_fixed_schema_capture_survives` |
 | drop the `source_schema` forward in `MaskPipelineChunkedAdapter.run` | `test_chunked_adapter_forwards_source_schema` |
 | wrap `chunks` in a generator before `_run_chunked` | `test_fixed_schema_capture_survives` |
-| (review round 1) check each later chunk after the adapter masked it and before the yield, per-chunk wrap off | `test_chunked_refuses_a_column_that_first_appears_in_chunk_three[pipeline]`: `len(masked) == 2` fails with three masked calls (the old `len(got) <= 2` passed this mutant) |
-| (review round 1) same, native loop, per-chunk wrap off | `[mask]` and `[native_or_oracle]`: the native drift guard refuses first, so the test sees `NativeChunkSchemaDriftError` instead of the declaration refusal |
-| (review round 1) `within` text always the passthrough hint | `test_pipeline_entry_refuses_a_chunk_column_outside_source_schema` |
+| (first review) check each later chunk after the adapter masked it and before the yield, per-chunk wrap off | `test_chunked_refuses_a_column_that_first_appears_in_chunk_three[pipeline]`: `len(masked) == 2` fails with three masked calls (the old `len(got) <= 2` passed this mutant) |
+| (first review) same, native loop, per-chunk wrap off | `[mask]` and `[native_or_oracle]`: the native drift guard refuses first, so the test sees `NativeChunkSchemaDriftError` instead of the declaration refusal |
+| (first review) `within` text always the passthrough hint | `test_pipeline_entry_refuses_a_chunk_column_outside_source_schema` |
 
 ## Test results
 
@@ -199,7 +199,7 @@ both the secret-material census, whose `_oracle_preflight_admitted` line number 
 re-run green with `test_module_size`, `source_config` and the file-access entry-point sentry
 (948 passed). The baseline rerun on main was not waited for.
 
-Review round 1 (head after merging main `72b75489`): the 26 retargeted test files, 3060 passed and
+First review (head after merging main `72b75489`): the 26 retargeted test files, 3060 passed and
 142 skipped, the same count as built, with 90 helper references left instead of 148. The other
 users of the three support modules plus `test_declaration_gate.py`: 1443 passed, 1076 skipped.
 `tests/sentry` and `tests/unit/profile`: 5390 passed, 10 failed, all in

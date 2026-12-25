@@ -20,7 +20,7 @@ Built-in detectors that are missing from PIIClass (i.e., REGISTERED_DETECTORS
 grew without the enum catching up) are NOT silent. A WARNING is logged so
 the symmetry gap surfaces in operations. The cross-module symmetry test
 in tests/unit/profile/test_pii_detector_sync.py is the CI-side guard for
-the same gap (resolution of slice-3 B1 from the Dennis review).
+the same gap (slice 3).
 """
 
 from __future__ import annotations

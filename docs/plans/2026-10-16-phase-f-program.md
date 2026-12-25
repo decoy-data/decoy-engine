@@ -9,7 +9,7 @@ Initial program plan. The parent program plan
 slices; this expands them into gated build-slices with scope, risk, acceptance,
 and sequencing, mirroring the Phase D program plan
 (`docs/plans/2026-10-10-phase-d-fk-routes-program.md`). Each slice is its own
-gated build (Codex plan-gate -> build -> dennis -> Codex final). Phase F is the
+gated build (plan review -> build -> review -> independent final review). Phase F is the
 last phase of the Rust-engine program (A-F). It starts after Phase E's 100M
 milestone; F4's scale slices inherit the bounded-memory discipline and must not
 begin until the Phase E 100M run confirms the platform captures per-column Rust
@@ -32,7 +32,7 @@ Current state (recon 2026-10-16):
   fallback (`_sampler.py:135-157`) when the companion is absent or a type is not
   admitted. The sampler code existing does NOT by itself prove that pure
   generation selection executes on the compiled path vs the Python reference at
-  runtime (Codex plan-gate P2) - F0's executed-backend witness establishes which,
+  runtime - F0's executed-backend witness establishes which,
   and F3 widens only where it is parity-preserving. Pool CONSTRUCTION (calling
   Faker to fill the pool) stays Python. (Settled by FR0/F-audit: generation's
   pool selection is the non-deterministic NumPy draw and never reaches that
@@ -76,7 +76,7 @@ Each is a gated build-slice. Sizes from the parent program plan.
 ### F0 - generation parity contract + executed-backend witness (tests-only, S)
 Mirrors D0, and is the prerequisite that makes F1 and F3 safe to split. Freeze a
 PARTITION-INVARIANT generate-parity contract, not just a single-shot byte check
-(Codex plan-gate correction): the principal streaming hazard is that today's
+: the principal streaming hazard is that today's
 generation semantics depend on the TOTAL job size, so naively calling the
 generator per-batch would silently change output. The contract must freeze, and
 prove invariant across multiple IRREGULAR batch partitions of the same job:
@@ -104,7 +104,7 @@ streaming substrate masking already uses. Blocks 100M generation regardless of
 kernel speed. Design input: the 100M memory finding (§2). F1's build plan must
 NAME the bounded streaming entrypoint + result contract, its
 resident-compatibility behavior (callers expecting a whole-table return), and
-parent-state ownership (Codex plan-gate correction). Acceptance: generation
+parent-state ownership. Acceptance: generation
 output byte-identical to the full-frame oracle (seed-fixed), satisfying F0's
 partition-invariant contract; peak RSS within a DECLARED ABSOLUTE ceiling at a
 mid tier (e.g. 10M) measured out-of-process; no post-pass full-table re-read for
@@ -117,8 +117,8 @@ The inert shadow-mixed path (`_shadow_mixed.py`, `_shadow_generation.py`,
 `_shadow_fk.py`) supplies the ADMISSION contract, the native mask COMPUTE (reuses
 the per-node mask loop), and the PARITY machinery - but it is a shadow
 (publication-impossible) harness, NOT an end-to-end BOUNDED mixed executor. So F2
-is reuse of that machinery PLUS real production streaming integration (Codex
-plan-gate correction); F1 alone does not make this route bounded. F2 sub-slices,
+is reuse of that machinery PLUS real production streaming integration;
+F1 alone does not make this route bounded. F2 sub-slices,
 prioritized in this order:
 - F2a: promote the admitted subset to a real production route (one transactional
   publication boundary across generate+mask; abort on late decline/failure; no
@@ -141,7 +141,7 @@ STATUS (2026-10-18): SHELVED. It measured slower than vectorized RNG
 (`2026-10-18-phase-f-rebaseline-f1-f3.md`), so generation has no Rust selection
 path and the text below is the original, never-built design.
 
-NOT a trivial "widen the compiled path" (Codex plan-gate correction). The
+NOT a trivial "widen the compiled path". The
 compiled index kernel derives indices via HMAC (the MASKING selection
 algorithm); pure generation today draws from seeded NumPy / Python RNG. Those
 are different algorithms: substituting HMAC-derived indices for RNG draws would
@@ -166,7 +166,7 @@ job.
 The generation/mixed scale proof, paralleling Phase E's mask 100M milestone.
 After F1, F2, F3 and their RELEASED artifacts. Inherits the bounded-memory
 discipline (predeclared absolute RSS ceilings per slice; the program "Performance
-and memory" rule). No uncapped run option (Codex plan-gate). Prerequisites before
+and memory" rule). No uncapped run option. Prerequisites before
 the 100M tier: (a) bounded lower-tier (1M/10M) evidence first; (b) enforced
 resource/abort limits; (c) PLATFORM evidence transport for generation +
 generate->mask-seam backend/timing (net-new; Phase E establishes this for masking
@@ -188,7 +188,7 @@ and the generate -> mask -> sink seam. Boxes: [x] predicate-derived matrix; [x]
 consumed-output witnesses with discard-and-substitute mutants; [x] vacuity fence;
 [x] core and route proof; [x] zero-companion lock; [x] seam audit; [x] docs.
 
-Mirrors D-audit's FULL discipline (Codex plan-gate correction - not just a
+Mirrors D-audit's FULL discipline (not just a
 matrix). A generation compute-admission matrix DERIVED FROM THE ACTUAL DISPATCH
 PREDICATES (not observed dispositions), classifying EVERY generator
 (sequence / categorical / pooled-faker / composite / live-faker / formula /
@@ -236,11 +236,11 @@ generation strategies. Not on the F0-F4 critical path.
 Per-slice: the generate-parity byte/schema/order contract (F0) as regression;
 the executed-backend witness; seed-fixed byte-parity to the full-frame oracle;
 isolated-process peak-RSS with a declared absolute ceiling for F1/F4; ci-mirror
-clean; the standard gate chain (Codex plan-gate -> build -> dennis -> Codex
-final -> CI). DOCUMENT per slice: roadmap + shipped-log current, engine graph
+clean; the standard gate chain (plan review -> build -> review -> independent
+final review -> CI). DOCUMENT per slice: roadmap + shipped-log current, engine graph
 refreshed.
 
-## 7. Open items / decisions for Cam
+## 7. Open items / decisions for the maintainer
 
 - Confirm F0 (tests-only contract + witness) as the first slice, or fold the
   contract into F1.
@@ -248,13 +248,13 @@ refreshed.
   nullable/NaN generate output vs additional FK key types) - a product call once
   F2 planning starts.
 - Distribution-integrity program placement + its own plan (sizable; §5).
-- F4 does NOT offer an uncapped 100M run (removed per Codex plan-gate): F4
+- F4 does NOT offer an uncapped 100M run (removed): F4
   requires predeclared absolute ceilings, bounded lower-tier evidence first, and
   enforced resource/abort limits before advancing to 100M. A diagnosis of the
   Phase E memory finding is not evidence the generation/mixed production path is
   bounded - F4 must demonstrate it on its own path.
 - PLATFORM EVIDENCE TRANSPORT for generation/mixed is a named prerequisite for
-  F4 (Codex plan-gate): Phase E establishes per-column Rust evidence capture for
+  F4: Phase E establishes per-column Rust evidence capture for
   MASKING; it does NOT establish that the platform captures/transports generation
   (and generate->mask-seam) backend + timing evidence. That plumbing is a build
   slice F4 depends on - confirm whether it rides F3 or is its own slice.

@@ -3,8 +3,8 @@
 Status: plan
 
 > Part 2 Phase 4, slice P4-A (FK streaming / never-OOM), residency sub-slice.
-> Cam chose this over the FK-4a join-free path (2026-09-01): "residency first".
-> After four plan-gate rounds (below), Cam chose **Option A: scope the guarantee
+> The maintainer chose this over the FK-4a join-free path (2026-09-01): "residency first".
+> After plan review (below), the maintainer chose **Option A: scope the guarantee
 > to the bounded route and document the rest as caller-managed** (2026-09-01), not
 > a precise byte-accounting guard. Design doc: `docs/plans/2026-08-31-part2-phase4-plan.md`.
 > Ledger: auto-memory `decoy-engine-efficiency-plan.md`. Phase 4 merges once at
@@ -26,8 +26,8 @@ inputs** that nothing enforces:
   `_emit.py:197-225`). The whole output table stays resident.
 
 The first four plan drafts tried to *price* the resident footprint in bytes and
-fail-closed reject when it exceeds the memory budget. Four cross-model plan-gate
-rounds established that this cannot deliver an absolute never-OOM guarantee for
+fail-closed reject when it exceeds the memory budget. Plan review
+established that this cannot deliver an absolute never-OOM guarantee for
 arbitrary in-process callers (recorded in the ledger):
 
 - **A `source_loader` can return anything.** The route accepts a caller-supplied
@@ -175,5 +175,5 @@ estimate.
   sentry green; 0 unresolved-logic mutation survivors on the warning predicate
   (Task 4).
 - The precise byte-model guard, fail-closed rejection, and budget reservation are
-  NOT built, and the reason (unachievable guarantee, gate rounds 1-4) is recorded.
+  NOT built, and the reason (unachievable guarantee) is recorded.
 - Held on `feat/native-phase3`; no merge.

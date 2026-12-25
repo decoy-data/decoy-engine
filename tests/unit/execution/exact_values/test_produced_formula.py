@@ -294,7 +294,7 @@ def test_a_two_to_the_63_result_is_uint64_and_a_public_inexact_mix_is_refused() 
     assert caught.value.code == reasons.runtime.MASKED_OUTPUT_NOT_CONVERTIBLE
 
 
-# --- categorical mapping is the parent's own (Codex round 2) -----------------------------------
+# --- categorical mapping is the parent's own ----------------------------------------------------
 
 
 def test_a_large_int_beside_a_float_over_a_dictionary_never_rounds() -> None:
@@ -333,7 +333,7 @@ def test_a_narrow_identity_categorical_keeps_the_full_dictionary_type() -> None:
     assert pa.Array.from_pandas(out).type == pa.dictionary(pa.int8(), pa.int16())
 
 
-# --- per-label exactness and row names (Codex round 3) ----------------------------------------
+# --- per-label exactness and row names ---------------------------------------------------------
 
 
 def test_an_exact_int_beside_a_float_keeps_the_float_dictionary() -> None:

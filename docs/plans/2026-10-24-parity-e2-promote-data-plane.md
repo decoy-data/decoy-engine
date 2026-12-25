@@ -1,12 +1,12 @@
 # Parity E2: promote platform data-plane modules into the engine
 
-Status: plan, PRE-RELEASE (2026-10-24). Not build-ready until plan-gate review. Part of the parity program
+Status: plan, PRE-RELEASE (2026-10-24). Not build-ready until plan review. Part of the parity program
 (`decoy-platform/docs/plans/2026-10-24-cli-platform-parity-program.md`); source finding: parity audit §5
 ("Data semantics that live platform-side") and §7. Platform adoption half: `decoy-platform/docs/plans/
 2026-10-24-parity-p2-adopt-engine-data-plane.md`.
 
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, architecture, refactoring,
-reuse-first, api-and-compatibility, performance, testing, documentation; engine `CLAUDE.md` (library code
+reuse-first, api-and-compatibility, performance, testing, documentation; engine contributor rules (library code
 does not know its callers; use established methodology; 600-LOC cap); platform best-practices §3.3.
 
 Risk: R2 (broad cross-repo refactor of execution-adjacent code; behaviour preservation must be proven by

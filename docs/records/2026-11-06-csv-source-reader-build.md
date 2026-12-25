@@ -36,7 +36,7 @@ Head: see git log. Branch `feat/csv-source-reader`, engine `origin/main` base `5
 - T1: ruff, format, mypy, sentry and licenses steps of `gates.sh --baseline`, plus 7639 tests (named tests, behavior-kept list, `tests/sentry`, `tests/fileaccess`, `tests/unit/config`, every file naming `CsvFileSource`, `build_profile_source` or `profile_source`), no failures. The first sentry run found three branch-only failures (manifest listing, reason-registry forwarding helper, GCS-name heuristic on `.update`), fixed in the second commit.
 - Not verified: macOS arm64 run; the full suite (orchestrator, frozen-contract trigger).
 
-## Fix round 1 (review findings)
+## First fixes (review findings)
 
 - Strict policy: `fileaccess/_errors.py` gains `guarded_with_parser_errors` (the one place a library error type passes a strict policy; `guarded` is the empty-tuple case). `adapters/pandas.py` names `PARSER_ERRORS` and adds `read_csv_parser_errors` and `read_csv_chunks_parser_errors`. Only the headerless path uses them, so the reader replaces the parser text with its coded refusal; the header path and every other library failure still map to `FileAccessReadError`.
 - `nrows=0`: `_scan_record_widths` returns before touching a record; the read names the empty frame with the declared columns (`names=`), so a malformed first record cannot change its width.
@@ -85,7 +85,7 @@ The CODEMAP had no entries for the two source files; this round adds them (the `
 - Cloud CSV readers (`profile/_cloud_readers.py`, `io/bounded_reader.py`) still bypass the dialect.
 - `UNCHECKED_HELPERS` (above): route each helper's callers through registry symbols and remove the entry. Findings behind it: `_check_dp._raise` (12 literal callers), `_window_admission._refuse` (a literal constant), `_quarantine_local._qerror` and `_checks_declared_casting._fail` (forwarded parameters), `_raise` name shared with `config/_declared_casting.py`.
 
-## Fix round 2 (round 2 review: Codex NO-GO, Dennis GO-WITH-FIXES)
+## Second fixes (second review: independent review did not pass, tech-lead review passed with fixes)
 
 - Value-free config errors. The engine's config-error boundary is the `hide_input_in_errors=True` model setting every pipeline model already carries, plus `validate_config`. `FileSource`, `S3Source` and `GCSSource` were the only config models without it, so a direct `FileSource` validation error rendered the whole submitted descriptor. They now set it (no second sanitizer). Pydantic still keeps the input in `ValidationError.errors()` and `.json()`, so `validate_config` now raises its `PipelineValidationError` after the `except` block with only the rendered text: no `__cause__` and no `__context__` carries the value-bearing error. The test goes through the public `validate_config` route and checks `str`, `repr`, `args`, cause and context.
 - `nrows=0`, headerless: `_zero_rows` opens the handle (policy check) and calls `stat` (existence), then returns the empty object-column frame or, chunked, no chunk (pandas yields none either). Nothing is scanned or tokenized, so malformed content (unterminated quote, NUL, lone CR, wrong width, empty file) reads as the empty frame under ambient and strict policies, whole and chunked. A headered file still reads its header with pandas, because the header is the declared column list.

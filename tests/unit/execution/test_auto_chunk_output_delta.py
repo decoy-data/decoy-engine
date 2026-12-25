@@ -11,7 +11,7 @@ things against the live code:
    changes today's lane, or a B1 change, surfaces as a fixture diff for review.
 2. Every cell where the dispatcher lane differs from today's lane is one of
    guarantee 3's differences (b) to (e), and nothing else. The set of allowed
-   differences is closed: do not add to it without a new plan gate.
+   differences is closed: do not add to it without renewed approval of the plan.
 
    (e) is the one failure-to-success change (PREFLIGHT-ARROW-PROFILE S1b, plan
    AT-1/2, AT-7 and Amendment 1): a `time64[ns]` source with sub-microsecond

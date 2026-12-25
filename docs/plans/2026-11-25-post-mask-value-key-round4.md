@@ -2,7 +2,7 @@
 
 Status: plan
 
-Date: 2026-11-25. PR #784 (POSTMASK-FAIL-CLOSED), after the third review round. The earlier
+Date: 2026-11-25. PR #784 (POSTMASK-FAIL-CLOSED), after the third round. The earlier
 plan is `2026-11-24-postmask-fail-closed-and-ratchet-growth.md`. Risk: R2 (value-leak check).
 
 Rules consulted: `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md`,

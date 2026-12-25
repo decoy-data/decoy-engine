@@ -6,7 +6,7 @@ all 4 rev-1 findings resolved). Second slice of D2c's ENGINE half. Builds on D2c
 #243, the `_sequential_native_ops` descriptor framework + `fpe`). Branches off origin/main (b52fe688,
 includes D2c-i) on feat/phase-d-d2c-ii-seq-index-kernels (worktree phase-d-d2c-ii).
 
-rev-2 RESCOPE after the rev-1 Codex plan-gate NO-GO (2 HIGH + 2 MED; descriptor DIRECTION endorsed,
+rev-2 RESCOPE after the rev-1 plan review rejection (2 HIGH + 2 MED; descriptor DIRECTION endorsed,
 FK boundary confirmed sufficient, NFC confirmed). rev 1 bundled `categorical` + `bucket_perturb`; the
 gate showed bucket_perturb carries date-operator obligations the raw-kernel call would skip - its
 date-range guard lives in a WRAPPER (`out_of_core/_bucket_native.py:218`), not `native_bucket_perturb`
@@ -18,12 +18,12 @@ hash+fpe and must be generalized to emit per-descriptor disposition (MED-1), and
 guarantee must be sink-qualified (MED-2).
 
 Rules consulted: 00-universal.md, risk-and-exceptions.md, development-loop.md, architecture.md,
-reuse-first.md, testing.md, documentation.md, autonomous-operation.md. Engine CLAUDE.md,
+reuse-first.md, testing.md, documentation.md, autonomous-operation.md. Engine the repo guide,
 compatibility-contract.md.
 
 Risk: R2. Moves categorical payload token computation onto the compiled index kernel on the SEQ route,
 with byte-parity + the accepted NFC divergence, and generalizes the SEQ-native disposition. Plan +
-independent review + Codex plan gate + final gate before merge.
+independent review + plan review + final gate before merge.
 
 ## FRAME
 

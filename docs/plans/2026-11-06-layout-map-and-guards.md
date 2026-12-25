@@ -20,7 +20,7 @@ Owner request (2026-11-06): planning should say where files, folders and directo
 so the codebase stays consistent and neat. LAYOUT absorbs roadmap row 7 (FILE-SIZE) and the size
 census half of H-1 C0 (row 46).
 
-Revision note r2 (Codex applying Dennis r1, 2026-11-06): F1 moves engine import-linter into a
+Revision note r2 (2026-11-06): F1 moves engine import-linter into a
 separate `layers` extra, wires the post-CI-E1 GitHub sentry install, makes absence fail, and lists
 transitive licenses. F2 makes `cli/io/` the rule now and records `_sources.py` as the H-1 exception.
 F3 extends the shared X0a ratchet with numeric `max` values. F4 defines and meta-tests the map-path
@@ -29,7 +29,7 @@ requires mapped sub-packages. F7 freezes engine `scripts/` at 26. F8 removes ung
 names the strategy-family pattern. F10 records the D3 process exception. F11 parameterizes census
 messages and limits byte-identical compatibility to size messages.
 
-Revision note r3 (Codex fix to green, 2026-11-06): H1 gives the layer check its own gate step and
+Revision note r3 (2026-11-06): H1 gives the layer check its own gate step and
 lock-synced `.venv-layers`, keeps the engine certified `dev+lint+vault+cloud` environment exact,
 and covers local gates, Mac and VM T3, and post-CI-E1 GitHub CI. H2 chooses option (a): exact layer
 membership is a guarded snapshot in `test_import_layers.py`, while only ignore keys use X0a; its
@@ -73,7 +73,7 @@ Non-goals (a review finding here is a follow-up, not a blocker):
   LAYOUT adds the map, guards and one test-only `tests/sentry/layout/` subpackage required by the
   placement cap.
 - No change to the engine size policy (goal 600, max 700, `test_module_size.py:59`).
-- No broad fan-out sentry on `tests/` or `docs/` (owner question Q3). This plan still obeys the
+- No broad fan-out sentry on `tests/` or `docs/` (maintainer question Q3). This plan still obeys the
   placement rule: engine `tests/sentry/` is already over 25 direct modules, and the CLI would cross
   25 with these additions, so all new layout sentries live in `tests/sentry/layout/`.
 - No size cap on CLI test files (the engine census also skips `tests/`).
@@ -216,7 +216,7 @@ Decisions:
   rationale is that import-linter cannot represent the dynamic and attribute access already
   covered by the AST sentry; compensating controls are its exact-count X0a baseline, seeded
   bypass mutations, T1 wiring and independent T2 review; residual risk is maintenance of a
-  custom AST visitor; approver is Cam at plan approval before C3; expiry is FU-6, when
+  custom AST visitor; the maintainer approves at plan approval before C3; expiry is FU-6, when
   import-linter can cover the same access forms or the exception is re-approved.
 - **D4. `test_public_import_boundary.py` stays the owner of its rule.** It is an import-direction
   rule and could be an import-linter `forbidden` contract, but the move changes a registered
@@ -637,7 +637,7 @@ does not grow, and `test_module_size.py` shrinks.
   description in `_MAP.md` (engine). None is unguardedly restated.
 - House style: pure verdict functions, typed returns, no flag arguments (goal, limit, message
   noun, allowlist name and fix advice are values, not switches), comments explain why.
-- Owner question 4.3 asked of each piece: the census function (does what `_size_verdict` does,
+- Maintainer question 4.3 asked of each piece: the census function (does what `_size_verdict` does,
   so it is that function); fan-out (no existing check); import layers (overlaps
   `test_public_import_boundary.py` and the CLI internal-boundary sentry, handled by D3 and D4);
   map path check (reuses the `_MAP.md` check, D5); baseline reader (reuses X0a sources).
@@ -746,7 +746,7 @@ key-only baselines retain their behavior, and a meta-test covers both forms.
 - FU-6: retire or re-approve exception `ARCH-LAYERS-D3` if import-linter gains coverage of the
   CLI boundary sentry's dynamic imports, literal `getattr` and attribute chains.
 
-## 14. Owner questions (answered by Cam, 2026-11-06)
+## 14. Maintainer questions (answered 2026-11-06)
 
 - Q1 answered: yes. The sub-package names in section 4 are the targets, and H-1 E8 keeps them (this also answers H-1 Q3).
 - Q2 answered: freeze. `execution/_strategies/` is frozen at today's count, and the next strategy starts a family sub-package.

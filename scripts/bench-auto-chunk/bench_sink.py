@@ -4,7 +4,7 @@ Frozen method: both route families (`native`, `oracle`) at 2,000,000 and 10,000,
 per cell, three discarded warmup rounds and twenty measured rounds; each round runs the
 resident (no sink, `pq.write_table`) and the streamed configuration once, in an order
 shuffled by a `random.Random` seeded from `20261002` and the cell name; one fresh subprocess
-per trial, one trial at a time, each trial under `/home/cam/.cache/pytest-one.lock` (the
+per trial, one trial at a time, each trial under a box-wide lock file (the
 machine-wide test lock, taken per trial so other test runs interleave between trials, never
 during one); `native_threads=1`, `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`. Percentiles
 are nearest-rank (index `ceil(q * n)` of the sorted values). Bars and ceilings are computed
@@ -210,7 +210,7 @@ def evaluate_bars(cells: dict[str, Any]) -> dict[str, Any]:
             }
             p95_ok = wall["p95_ratio"] <= 1.15
             if workload == "oracle":
-                # Plan revision 2.2 (owner decision): the oracle-route p95 is directional. It
+                # Plan revision 2.2 (maintainer decision): the oracle-route p95 is directional. It
                 # is reported with a sanity flag and does not set `pass`.
                 wall["p95_directional_ok"] = p95_ok
                 wall["p95_sanity_under_2x"] = wall["p95_ratio"] <= 2.0

@@ -7,7 +7,7 @@ REMEDIATE three-round stop), cross-cutting-concerns, architecture (placement), t
 depth), security, catalogs/recurring-defects.
 
 Amends: `2026-11-24-f31-audit.md`, slice AE5 (loader text). PR: decoy-engine #810, head
-`da71c502e`. The PR reached the 3-round review cap (Codex R3 NO-GO), so the plan changes before
+`da71c502e`. The PR reached the 3-round cap at R3, so the plan changes before
 more code. Risk stays R2 (value leaks in error text).
 
 ## Why the plan changes
@@ -22,13 +22,13 @@ next to them:
 | R2 | Arrow time zone, version pins, manifest values, DP versions, name-hint terms, statistical values | per-site rewording, 23 single-site canaries |
 | R3 | `!!int PRIVATEMARKER` reaches `str(exc)` as a `ValueError`; ambient directory in name-hint validation errors; list-valued pin `['PRIVATE_RELEASE']` and a credentialed corpus URL through `CodeSetConfig.from_dict`; joint-mask missing `reference` skips position binding; `_TYPE_KINDS` repeats `is_text`; loose test file; parser exception chained with `from exc` | none yet |
 
-Dennis R1 on this plan was GO-WITH-FIXES with no redesign. Every finding is in the plan:
+R1 on this plan needs no redesign. Every finding is in the plan:
 V1-1 (S5 scope), V1-2 (S1 on every construction, per-class table, one exemption), V1-3
 (`raise_refusal`), V1-4 (`read_config` pass-through), V1-5 (B1 value and name slots), V1-6
 (merge-base seed), D1 (facade imports), D2 (`!!int` has no position), D3 (AE5b tracking), D4
 (mutations N12 to N15), D5 (commit order) and the JSON position V2-LOG item.
 
-Codex R2 on this plan was NO-GO. Each finding is fixed at the rule that let it through, not at
+R2 on this plan: each finding is fixed at the rule that let it through, not at
 the named site:
 
 - V1-1, `.as_py()` time zone leak: `read_config` covers read and materialization, and new
@@ -49,7 +49,7 @@ the named site:
   it (B3, N25).
 - V2-LOG: the plan records no red runs or mutation results; the builder records them.
 
-Dennis R1 on the built plan (PR head `f43ece79e`) was GO-WITH-FIXES, plan text only. This
+R1 on the built plan (PR head `f43ece79e`) changes plan text only. This
 revision makes the plan match that head:
 
 - M1: one reason code for every non-string `condition_on`, recorded in Enumerations, the class
@@ -124,7 +124,7 @@ lines). Size has the full table. No library builds refusal text for hand-written
 
 One builder, `config_refusal`, in a new private package `decoy_engine._config_text`. Every
 refusal in a loader module takes its text and its `path` key from it. The rules below are written
-as properties of the boundary, not as fixes to the sites a review named (Codex R2).
+as properties of the boundary, not as fixes to the sites a review named.
 
 ```python
 class Refusal:  # built only by config_refusal; `Refusal(...)` elsewhere is a sentry finding
@@ -151,7 +151,7 @@ def read_config(
 ) -> T: ...
 ```
 
-Imports (Dennis D1): `_config_text` uses the package facades, `from decoy_engine.reasons import
+Imports: `_config_text` uses the package facades, `from decoy_engine.reasons import
 approve_name` and `from decoy_engine.fileaccess import position_key, classified_failure`, not the
 private modules. B5 checks that neither facade pulls pyarrow on the final head.
 
@@ -160,7 +160,7 @@ Rules the builder applies at run time:
 1. **Position.** A plain `str` segment is a field name and must be a literal (sentry rule S2).
    An `int` is an index, shown as `[i]`. `Name(value)` holds a supplied name such as a
    `detector_id`, and `Member(value)` a file name from a manifest. Both take the raw config
-   object, never a converted one (Codex R2 V1-2). A name is shown only when `type(value) is str`
+   object, never a converted one. A name is shown only when `type(value) is str`
    and `approve_name(value)` accepts it; any other type is shown as `<name>` (or `<file>`), and
    the site refuses it with `Problem.WRONG_TYPE`. For an exact string, `Member.shown()` checks
    the raw member for URL syntax (including `://` and network-path references starting with
@@ -182,7 +182,7 @@ Rules the builder applies at run time:
    `BOOLEAN`, `STRING`, `BINARY`, `TIMESTAMP`, `DATE`, `TIME`, `DURATION`, `DICTIONARY`,
    `NESTED`, `OTHER`). The Arrow classifier `_TYPE_KINDS` in `reference_tables/_loader.py:140`
    maps its predicates to `Kind` members instead of strings, so the builder renders `timestamp`
-   with no file-authored time zone and `_config_text` never imports pyarrow (Codex R2 DESIGN 4).
+   with no file-authored time zone and `_config_text` never imports pyarrow.
 5. **Choices.** An engine constant. Each entry goes through `approve_name`, and refused entries are
    dropped.
 6. **Hint.** A literal (sentry rule S2).
@@ -193,12 +193,12 @@ Rules the builder applies at run time:
    as its message and `r.key` as its path, so the position is not printed twice. Every other
    refusal class takes `r.text` as its message. The per-class table in the sentry fixes this.
 
-**One raise helper (Codex R2 DESIGN 5).** `secret_providers._errors.raise_bare`
+**One raise helper.** `secret_providers._errors.raise_bare`
 (`src/decoy_engine/secret_providers/_errors.py:44`) is already the generic form: it takes any
 `BaseException`, drops the old traceback, clears `__cause__` and `__context__`, sets
 `__suppress_context__` and re-raises bare. Python sets `__context__` at the `raise` statement to
 whatever exception is being handled, also one the caller handles in an outer `except`, so
-clearing it before the raise is not enough (Dennis V1-3). The plan moves `raise_bare` unchanged
+clearing it before the raise is not enough. The plan moves `raise_bare` unchanged
 to the dependency-light leaf `src/decoy_engine/_error_base.py` (bottom tier of `.importlinter`,
 no new root module) and makes every copy use it:
 
@@ -212,7 +212,7 @@ A sentry cell (B3) flags a function outside `_error_base.py` that sets `__contex
 re-raises, so a new copy cannot appear. `fileaccess/_errors.py` sets `__suppress_context__` on
 fresh objects it returns (`deny`, `read_error`) without a re-raise, so it is not a copy.
 
-**`read_config` (Codex R2 V1-1, V1-3).** It is the one place where a loader turns file bytes into
+**`read_config`.** It is the one place where a loader turns file bytes into
 Python values.
 
 - The `read` callable covers reading AND materialization: every call that turns file content
@@ -236,7 +236,7 @@ Python values.
   its existing pass-through contract. Translate other failures with the route's refusal factory.
 - From a caught exception it keeps only a position made of ints: the YAML mark's line and column
   (the `yaml_error_text` rule) or `json.JSONDecodeError.lineno` and `.colno`. An error with no
-  position, such as the `!!int` `ValueError`, gives the text with no line or column (Dennis D2).
+  position, such as the `!!int` `ValueError`, gives the text with no line or column.
 - It builds `refuse(refusal)` after the `except` block has closed and raises it with
   `raise_bare`.
 
@@ -264,18 +264,18 @@ per-class table in the sentry names where the message and the path are passed an
 A subclass with its own `__init__` and no table row is a finding, so a new signature cannot slip
 past the table.
 
-**Builder output (Codex R2 DESIGN 1).** One checked form: an expression is builder output when its
+**Builder output.** One checked form: an expression is builder output when its
 static origin is a `Refusal`. That is a name bound once in the function by
 `r = config_refusal(...)`, or a parameter annotated exactly `Refusal`. Because `Refusal(...)`
 outside `_config_text` is itself a finding, and mypy checks that only a `Refusal` reaches a
 `Refusal` parameter, a factory such as `def _refuse(r: Refusal) -> PlanCompileError` passed as
 `refuse=` to `read_config` is accepted with no special case.
 
-- **S1 every construction (Dennis V1-2).** S1 checks every call that builds a refusal class, not
+- **S1 every construction.** S1 checks every call that builds a refusal class, not
   only calls written directly after `raise`. That covers a helper that returns the exception, a
   value assigned to a name and raised later, and a call passed to `raise_bare`. The message
   argument must be a `str` constant or the table's field of builder output. The path argument
-  must be the builder output's `.key`; a literal path is a finding (Codex R2 DESIGN 1, so N6 is
+  must be the builder output's `.key`; a literal path is a finding (R2 DESIGN 1, so N6 is
   caught), and `None` is allowed only for a class whose table row has no path. `raise <name>` is
   allowed, because the construction that bound the name is checked where it is built. The one
   named exemption is `_rebuild_load_error` (`profiling/model_pack/loader.py:78`), the pickle
@@ -293,7 +293,7 @@ outside `_config_text` is itself a finding, and mypy checks that only a `Refusal
   name. `hint=` is a `str` constant. Each `config_position` segment is a constant, an int, or a
   `Name(...)` or `Member(...)` call whose argument is a plain name, attribute or subscript: a
   `str()`, f-string, `format` or `repr` call inside `Name(...)` or `Member(...)` is a finding
-  (Codex R2 V1-2), and so is an argument the tagger marks as risky. Follow local assignments feeding
+ , and so is an argument the tagger marks as risky. Follow local assignments feeding
   those wrappers in source order (reuse the shared tagger's scope and assignment helpers).
   Mark formatting origins independently of the input variable's spelling, including
   `condition_on = str(condition_on)`, and propagate through plain local copies. An untouched
@@ -311,12 +311,12 @@ outside `_config_text` is itself a finding, and mypy checks that only a `Refusal
   stringification inherits these permissions.
 - **S1 for builtin errors, zero set only.** In the nine modules, the message of a builtin error
   (`ValueError`, `TypeError`, `KeyError` and the others) follows the S1 message rule.
-- **S6 materialization, zero set only (Codex R2 V1-1).** A materializer call from the list under
+- **S6 materialization, zero set only.** A materializer call from the list under
   `read_config` may appear only inside a function or lambda passed as `read=` to `read_config`.
   Include a named helper only if every resolved call site is inside that protected operation
   (including the schema checker). B3 checks the helper and its callers by module and name,
   including a second call outside the protected operation. The materializer list is a sentry constant.
-- **S5 ratchet (Dennis V1-1).** Outside the zero set, the sentry applies S1 and S2 to the refusal
+- **S5 ratchet.** Outside the zero set, the sentry applies S1 and S2 to the refusal
   classes only. Builtin errors, S3, S4 and S6 are not checked there. Chaining outside the zero
   set stays with the existing sentries `tests/sentry/defects/test_exception_context.py` and
   `tests/sentry/safe_output/test_exception_text_copy.py`. A site that breaks S1 or S2 needs an
@@ -324,19 +324,19 @@ outside `_config_text` is itself a finding, and mypy checks that only a `Refusal
   `<file>::<qualname>::<digest>`. Zero-set modules may have no entries. The S1 scan covers
   every refusal construction in the tree, so a new module has no entry and fails. The earlier
   "config reader list" rule is dropped: it added nothing S1 does not already catch.
-- **Occurrence counts (Codex R2 DESIGN 2).** Two identical constructions in one function share a
+- **Occurrence counts.** Two identical constructions in one function share a
   key. For each live key require `max == head count > 0`; remove the entry at zero. The set of
   keys must equal the live findings. Each count must also fit its merge-base count and pass the
   existing `max_raised` comparison against the previous baseline. Lowering a count therefore
   consumes the removed occurrence's allowance in the same edit.
-- **Baseline seed (Dennis V1-6).** The baseline is seeded only from the merge base: the builder
+- **Baseline seed.** The baseline is seeded only from the merge base: the builder
   runs the S1 and S2 scan on the merge-base sources (`git show <merge-base>:<path>`) and seeds
   only those keys and counts, then prunes to exact surviving occurrences on the head. A site
   that this PR adds or changes cannot enter the baseline. The sentry id is not added to `REKEY_PER_SITE` (`tests/sentry/_ratchet.py:36`), so a
   changed message is new growth, not a re-key. The PR body states the seeded entry count and
   the total of all `max` values.
 
-**Head-minus-base inventory (Codex R2 DESIGN 3).** Sites this PR already changed outside the nine
+**Head-minus-base inventory.** Sites this PR already changed outside the nine
 modules cannot be seeded, so they are migrated in AE5. A scan of
 `git diff 9f7bb1f4a..da71c502e` (merge base to PR head) for refusal constructions with a
 non-constant message on a changed line finds five:
@@ -392,10 +392,10 @@ Each loader has four exits: success, read failure, parse failure, validation ref
 - Code-set loader materialization: `read_table` returns and the handle closes
   (`src/decoy_engine/transforms/_codeset_loader.py:455`, `:466`), then the row loop calls
   `.as_py()` (`:476`) outside any handler, so a file-authored time zone raises
-  `UnknownTimeZoneError` with the zone name (Codex R2 V1-1).
+  `UnknownTimeZoneError` with the zone name.
 - Statistical spec: `source_column` is converted with `str()` before lookup
   (`src/decoy_engine/generation/statistical/_spec.py:326`), so a list prints its items
-  (Codex R2 V1-2). At the current `_spec.py:268`, use `col_cfg.get("source_column", name)`
+ . At the current `_spec.py:268`, use `col_cfg.get("source_column", name)`
   and check the result with `type(source_column) is str` before lookup. Only an absent key
   defaults to the output name. In the same module, validate each non-None raw `condition_on` before
   passing it to the withheld-values check or looking up a joint. Remove both string conversions;
@@ -494,7 +494,7 @@ name-hint directory path. The position names the member file instead.
 
 | Input | da71c502e | After |
 |---|---|---|
-| name-hint member with `!!int <text>` | `ValueError` with the text | `NameHintLoaderError`: `pre_scan.name_hints/<file>: could not be parsed`, with no line or column, because the constructor `ValueError` has no YAML mark (Dennis D2) |
+| name-hint member with `!!int <text>` | `ValueError` with the text | `NameHintLoaderError`: `pre_scan.name_hints/<file>: could not be parsed`, with no line or column, because the constructor `ValueError` has no YAML mark |
 | name-hint validation error, ambient policy | starts with the full directory path | starts with `pre_scan.name_hints/<file>` |
 | list-valued `corpus_source_version` | `got ['…'] of type list` | `provider_config.corpus_source_version: wrong type; expected a string or integer release id, got list` |
 | unknown shipped corpus given as a URL | the URL in `!r` | `provider_config.code_set: not found. Allowed: <shipped names>` |
@@ -504,7 +504,7 @@ name-hint directory path. The position names the member file instead.
 | statistical `source_column` given a nonempty list | `StatisticalSpecError` printing the list items | `StatisticalSpecError`: `<position>.source_column: wrong type; expected a string, got list` |
 | explicit `source_column` of `[]`, `{}`, `false` or `0`, with a valid same-name snapshot column | silently selects that column | `StatisticalSpecError`, code `STATISTICAL_COLUMN_NOT_IN_SNAPSHOT`, with the source position and wrong-type detail |
 | statistical `condition_on` given a non-string object whose `str()` names a withheld column | `StatisticalSpecError` `statistical_snapshot_values_redacted`, text quoting the column | `StatisticalSpecError` `statistical_joint_missing`: `<position>.condition_on: wrong type; expected a string, got other`. The re-pinned test is `test_a_non_string_condition_on_is_refused_as_mistyped_not_converted` (`tests/unit/generation/test_statistical_redacted.py`), an intended change |
-| `MemoryError` while reading under the ambient policy | translated to a read or parse refusal | passes unchanged (Dennis V1-4) |
+| `MemoryError` while reading under the ambient policy | translated to a read or parse refusal | passes unchanged |
 | memory failure while reading under a strict policy | translated to a read or parse refusal | replaced by the fresh object from `classified_failure`: same class, text `fileaccess.MEMORY_TEXT`, no chain; a fresh builtin `MemoryError(MEMORY_TEXT)` when the rebuild gives None (A10, N28) |
 | snapshot JSON decode error | text holds the decoder message | text holds only the int line and column |
 
@@ -520,7 +520,7 @@ A1–A5 must demonstrate the original failures on `da71c502e`:
    `!!int PRIVATEMARKER` raises `NameHintLoaderError`, with no `PRIVATEMARKER` anywhere and
    `__cause__` and `__context__` None. The text is exactly
    `pre_scan.name_hints/<file>: could not be parsed`, with no `line` and no `column`, because
-   the `ValueError` carries no YAML mark (Dennis D2). Cells `!!float`, `!!timestamp`. A YAML
+   the `ValueError` carries no YAML mark. Cells `!!float`, `!!timestamp`. A YAML
    syntax error cell keeps `at line L, column C`, so the two paths stay distinct.
 2. A2 `test_name_hint_validation_omits_the_directory`: under the ambient policy, a directory whose
    name holds a canary and a member with a mapping in `patterns`. The unmodified `str(exc)` holds
@@ -538,15 +538,15 @@ A1–A5 must demonstrate the original failures on `da71c502e`:
    `exc.message == "missing; expected <expected phrase>"` exactly (the `detail`, with no position
    prefix). A separate assertion pins the stock render:
    `str(exc) == "[<code>] tables.orders.columns.zip.joint_masks.reference: <message>"`, so the
-   path is printed once (Codex R2 DESIGN 1).
+   path is printed once.
 6. A6 `test_loader_refusals_have_no_chain`: YAML syntax error, scalar conversion error, unreadable
    member, missing reference file. Each refusal has `__cause__` and `__context__` None and
    `__suppress_context__` True (the R3 V2-LOG item, now in scope because S3 covers it). Outer
-   except cell (Dennis V1-3): each loader is called inside
+   except cell: each loader is called inside
    `try: raise RuntimeError("OUTERCANARY") except RuntimeError: <call loader>`, and the refusal
    still has `__context__` None, so no outer exception text reaches a traceback.
 7. A7 `test_reference_type_kinds_use_is_text`: the string row of `_TYPE_KINDS` is
-   `_arrow_types.is_text` itself, in `tests/unit/reference_tables/`. Second cell (Codex R2
+   `_arrow_types.is_text` itself, in `tests/unit/reference_tables/`. Second cell (R2
    DESIGN 4): every `_TYPE_KINDS` row maps to a `Kind` member, and the kept regression
    `test_reference_id_type_names_the_kind_not_the_timezone` gets `timestamp` through
    `got_kind`, with no zone name.
@@ -580,7 +580,7 @@ Runtime regressions and compatibility cases:
     and no matching joint. Assert `STATISTICAL_JOINT_MISSING`, the `condition_on` position,
     wrong-type detail with `got list`, and no literal in rendered text or exception fields.
     An approved string still resolves a matching joint; None still selects the unconditional path.
-    Withheld-column cell (Dennis M1), the re-pinned
+    Withheld-column cell, the re-pinned
     `test_a_non_string_condition_on_is_refused_as_mistyped_not_converted`: on a snapshot that
     withholds `full_name`, an object whose `__str__` returns `full_name` as `condition_on` gives
     exactly `statistical_joint_missing`, the `condition_on` position, and no `full_name` in the
@@ -623,7 +623,7 @@ New guards:
 
 12. B1 `test_every_loader_outcome_is_value_free` (Hypothesis): for each route in Routes, under
    both policies, plant a canary in each supplied slot listed under Fields. Each route has its
-   own expected outcome, from one table in the test (Codex R2 V1-4):
+   own expected outcome, from one table in the test:
 
    | Route | Expected outcome | Surface checked |
    |---|---|---|
@@ -637,7 +637,7 @@ New guards:
    must give `ValueError` naming the ID, expected int64 and actual closed kind. A generic read
    failure fails both cells. Pin the report problem code and detail for each fixture so an
    earlier unrelated refusal cannot satisfy the canary check. The slots split in two
-   (Dennis V1-5):
+  :
    - Value slots (field values, pins, URLs, file contents): the canary is never shown. Assert it
      is absent from `str`, `repr`, `args`, every `str` attribute and `path`, and that the chain
      is empty.
@@ -682,10 +682,10 @@ New guards:
     - `str(exc)`;
     - a raise inside `except`;
     - `from exc`;
-    - a non-literal `path=`, and a literal `path=` (Codex R2 DESIGN 1);
+    - a non-literal `path=`, and a literal `path=`;
     - a non-constant `choices=`;
     - a risky segment;
-    - `Name(str(v))`, `Name(f"{v}")` and `Member(repr(v))` (Codex R2 V1-2);
+    - `Name(str(v))`, `Name(f"{v}")` and `Member(repr(v))`;
     - outside the zero set bind `r = config_refusal(..., hint=runtime_text)`, then construct
       `ConfigError(r.text)`. Repeat with the same producer passed to an annotated factory
       `def make(r: Refusal): return ConfigError(r.text)`. Require S2 on the hint and zero S1
@@ -697,7 +697,7 @@ New guards:
     - in a zero-set snippet, one case per materializer in the S6 list called outside a
       `read=` callable (`.as_py()` in a row loop after `read_config` returns, among them).
 
-    New S1 construction cells (Dennis V1-2), each flagged:
+    New S1 construction cells, each flagged:
     - a helper `def _bad(v): return ConfigError(f"{v}")` that is never raised in that function;
     - `err = ProvenanceError(f"{v}")` followed later by `raise err`;
     - `PlanCompileError("code", "path", f"{v}")` (third positional argument);
@@ -711,7 +711,7 @@ New guards:
 
     Cells that must pass: `err = ConfigError(r.text)` with `r = config_refusal(...)`, then
     `raise_bare(err)`; the factory form `def _refuse(r: Refusal) -> PlanCompileError: return
-    refusal_error(CODE, r)` passed as `refuse=` to `read_config` (Codex R2
+    refusal_error(CODE, r)` passed as `refuse=` to `read_config` (R2
     DESIGN 1); `except OSError as e: if fileaccess.keeps_class(e): raise` (S4); `.as_py()` inside
     a lambda passed as `read=`; `_rebuild_load_error` in its real module; the same body under any
     other name is flagged; a refusal built inside an `except` outside the zero set (S3 and S4 do
@@ -721,13 +721,13 @@ New guards:
     S4; replacing a projected field with `str(exc)` or `exc.args` must also fail. For S6,
     the protected checker passes and an additional unprotected checker call must fail specifically on S6.
 15. B4 `test_config_refusal_text` on the real tree: zero findings in the zero set, and the
-    baseline holds under `_ratchet.check`. Merge-base cell (Dennis V1-6):
+    baseline holds under `_ratchet.check`. Merge-base cell:
     `test_config_refusal_baseline_is_from_the_merge_base` runs the S1 and S2 scan on the
     merge-base sources and asserts every baseline entry's `<file>::<qualname>::<digest>` is in
     that set and its `max` is at most the merge-base count. Independently compare the entire head
     baseline count map for equality with the scanner's live positive counts. It also asserts the
     sentry id is not in `REKEY_PER_SITE`. When no merge base is reachable (a shallow clone), the
-    cell fails, not skips. Count cell (Codex R2 DESIGN 2): a seeded tree that duplicates one
+    cell fails, not skips. Count cell: a seeded tree that duplicates one
     baselined construction in the same function fails with the head count above `max`. Start
     with two occurrences, delete one but retain max 2: fail. Lower max to 1: pass. Delete the
     last occurrence: only removing the key passes (including a negative with max 0).
@@ -752,24 +752,24 @@ each mutation ran on). The builder records the results in the PR body.
 | N5 | the builder renders `repr(got)` or `type(got).__name__` | B2, A3 |
 | N6 | joint mask passes the literal `"joint_masks.reference"` as `path` | A5, B4 (S1) |
 | N7 | build `choices` from a supplied list | B3, B4 (S2) |
-| N8 | drop one materializer from the S6 list (Codex R2 DESIGN 2: the old reader-list mutation could not fail, since S1 already caught its case) | B3 (that materializer's S6 cell) |
+| N8 | drop one materializer from the S6 list (R2 DESIGN 2: the old reader-list mutation could not fail, since S1 already caught its case) | B3 (that materializer's S6 cell) |
 | N9 | add a baseline entry for a zero-set module | B4 |
 | N10 | `Name` skips `approve_name` | A4, B1, B2 |
 | N11 | the `_TYPE_KINDS` string row uses its own checks again | A7 |
-| N12 | S1 checks only calls written directly after `raise` (Dennis D4) | B3 (helper return, assign-then-raise cells) |
-| N13 | S1 reads the first positional argument of `PlanCompileError` as the message (Dennis D4) | B3 (third positional cell) |
-| N14 | `raise_bare` clears `__cause__` but not `__context__` (Dennis D4) | A6 (outer except cell), B2 |
-| N15 | seed one baseline entry from the head instead of the merge base (Dennis D4) | B4 (merge-base cell) |
-| N16 | `read_config` catches `FileAccessDenied` and turns it into a refusal (Dennis V1-4) | B2 (pass-through cell) |
-| N17 | restore `str(col_cfg.get("source_column") or name)` before the lookup in `_spec.py` (Codex R2 V1-2) | A9, B1 (non-string name slot), B3 (`Name(str(v))` cell) |
+| N12 | S1 checks only calls written directly after `raise` | B3 (helper return, assign-then-raise cells) |
+| N13 | S1 reads the first positional argument of `PlanCompileError` as the message | B3 (third positional cell) |
+| N14 | `raise_bare` clears `__cause__` but not `__context__` | A6 (outer except cell), B2 |
+| N15 | seed one baseline entry from the head instead of the merge base | B4 (merge-base cell) |
+| N16 | `read_config` catches `FileAccessDenied` and turns it into a refusal | B2 (pass-through cell) |
+| N17 | restore `str(col_cfg.get("source_column") or name)` before the lookup in `_spec.py` | A9, B1 (non-string name slot), B3 (`Name(str(v))` cell) |
 | N18 | translate strict resource errors into read refusals | A10 (strict ENOSPC), B2 |
-| N19 | `load_with_fallback` re-raises instead of returning `None` (Codex R2 V1-4) | B1 (fallback row) |
-| N20 | `verify_corpus` lets the refusal propagate instead of returning a report (Codex R2 V1-4) | A8, B1 (report row) |
-| N21 | S2 runs only inside the zero set (Codex R2 DESIGN 2) | B3 (S2 on runtime hint, both S1-valid outside-module forms) |
-| N22 | move the `.as_py()` row loop out of the `read=` callable in `_codeset_loader.py` (Codex R2 V1-1) | A8, B4 (S6) |
-| N23 | the sentry compares keys only, not counts (Codex R2 DESIGN 2) | B4 (count cell) |
-| N24 | `_TYPE_KINDS` returns plain strings again and the reference loader passes `got=` (Codex R2 DESIGN 4) | A7 (second cell) |
-| N25 | restore the local `_unavailable` copy in `fileaccess/_entry.py` (Codex R2 DESIGN 5) | B3 (raise-bare copy cell) |
+| N19 | `load_with_fallback` re-raises instead of returning `None` | B1 (fallback row) |
+| N20 | `verify_corpus` lets the refusal propagate instead of returning a report | A8, B1 (report row) |
+| N21 | S2 runs only inside the zero set | B3 (S2 on runtime hint, both S1-valid outside-module forms) |
+| N22 | move the `.as_py()` row loop out of the `read=` callable in `_codeset_loader.py` | A8, B4 (S6) |
+| N23 | the sentry compares keys only, not counts | B4 (count cell) |
+| N24 | `_TYPE_KINDS` returns plain strings again and the reference loader passes `got=` | A7 (second cell) |
+| N25 | restore the local `_unavailable` copy in `fileaccess/_entry.py` | B3 (raise-bare copy cell) |
 | N26 | `PlanCompileError` takes `r.text` instead of `r.detail` | A5 (stock render cell), B2 |
 | N27 | restore `condition_on = str(condition_on)` before raw validation | A9 (categorical list), B4 (S2) |
 | N28 | use `if keeps_class(exc): raise` before selecting the strict replacement | A10 (materialization class, text and errno cases) |
@@ -778,7 +778,7 @@ each mutation ran on). The builder records the results in the PR body.
 | N31 | reject all S4 typed uses, or accept the same uses from a broad handler | B3 (typed positive and negative cells) |
 | N32 | remove one of two live occurrences while leaving its baseline max at 2 | B4 (live-count equality) |
 | N33 | substitute an unrelated same-class refusal for the planted branch | B1 (exact code or branch detail) |
-| N34 | move the `type(condition_on) is not str` check in `_spec.py` after `withheld_values_refusal` (Dennis M1) | A9 (withheld-column cell gets the redacted code), `test_mistyped_condition_on_beats_the_withheld_values_refusal` (`test_loader_review_r1.py`) |
+| N34 | move the `type(condition_on) is not str` check in `_spec.py` after `withheld_values_refusal` | A9 (withheld-column cell gets the redacted code), `test_mistyped_condition_on_beats_the_withheld_values_refusal` (`test_loader_review_r1.py`) |
 
 On the same final HEAD, run these independent regressions, restoring the clean tree between
 mutations. Record the SHA, the named failing assertion and the clean pass for each.
@@ -799,7 +799,7 @@ mutations. Record the SHA, the named failing assertion and the clean pass for ea
 | a supplied name looks like a field name and passes `approve_name` | by design: names are shown, values are not | accepted; `approve_name` refuses paths, URLs and long values |
 | a builder phrase is missing for a new site | the enum has no member | add the member in `_config_text` |
 | an existing snapshot test pins the old wording | T1 run | update the snapshot in the same commit, never weaken an assertion |
-| a Mac or Dell node runs T1 with a stale `origin/main` (Dennis L2) | the merge-base cell in B4 fails: a seeded key or count is not in the stale merge-base scan. With no `origin/main` it falls back to local `main`, and with neither it fails, never skips (`test_config_refusal_text.py:57`) | run `git fetch origin main` on the node before T1, then re-run. Never seed or edit the baseline to match a stale base. CI fetches full history, so CI is not affected |
+| a Mac or Dell node runs T1 with a stale `origin/main` | the merge-base cell in B4 fails: a seeded key or count is not in the stale merge-base scan. With no `origin/main` it falls back to local `main`, and with neither it fails, never skips (`test_config_refusal_text.py:57`) | run `git fetch origin main` on the node before T1, then re-run. Never seed or edit the baseline to match a stale base. CI fetches full history, so CI is not affected |
 
 ## Design notes
 
@@ -823,7 +823,7 @@ New structure: one private package with one builder, its enums and one read wrap
 | `tests/sentry/defects/test_config_refusal_text.py` | `tests/sentry/defects/` | "Sentry test": recurring-defect class rules in `tests/sentry/defects/` (line 45) | `test_validation_sites.py` |
 | `tests/sentry/baselines/config-refusal-text.json` | `tests/sentry/baselines/` | the ratchet rows (line 46), registered in `scripts/dev/sentry_registry.toml` | `validation-name-messages.json` |
 
-Files the branch added in the build, each in a place the map already names (Dennis M2). CODEMAP
+Files the branch added in the build, each in a place the map already names. CODEMAP
 line numbers are on `f43ece79e`.
 
 | New file | Why it exists | CODEMAP line | Sits beside |
@@ -834,8 +834,8 @@ line numbers are on `f43ece79e`.
 | `src/decoy_engine/quality/dp_record/__init__.py`, `_record.py` | size split: the provenance types, `ProvenanceError`, `coerce_recorded` and the provenance `refusal_error` leave `dp_provenance.py` (550 on the merge base, 501 now), which re-exports them. A sub-package because `quality/` is at its module cap | map change: no row yet. The builder adds a code map row beside the `quality/` rows | `quality/dp_provenance.py` |
 | `tests/sentry/defects/_config_refusal_scan.py` | the S1 to S6 scanner, split from the sentry test for size | "Sentry test" (298) | `test_config_refusal_text.py` |
 | `tests/unit/safe_output/test_loader_outcomes_value_free.py` | B1 | "Safe output boundary" (269) | `test_loader_refusal_text.py` |
-| `tests/unit/safe_output/test_loader_review_r1.py` | Codex R1 regressions on the PR: mistyped `condition_on`, strict pinned-read memory and disk failures, spec decoder names, `verify_corpus` display path | "Safe output boundary" (269) | `test_loader_refusal_text.py` |
-| `tests/unit/safe_output/test_loader_fs_errors_value_free.py` | Codex R1: an OS error on a loader's probe or first read, before `read_config`, is value-free | "Safe output boundary" (269) | `test_loader_refusal_text.py` |
+| `tests/unit/safe_output/test_loader_review_r1.py` | R1 regressions on the PR: mistyped `condition_on`, strict pinned-read memory and disk failures, spec decoder names, `verify_corpus` display path | "Safe output boundary" (269) | `test_loader_refusal_text.py` |
+| `tests/unit/safe_output/test_loader_fs_errors_value_free.py` | R1: an OS error on a loader's probe or first read, before `read_config`, is value-free | "Safe output boundary" (269) | `test_loader_refusal_text.py` |
 | `tests/unit/reference_tables/__init__.py`, `test_type_kinds.py` | A7 | "Unit tests" (310) | `tests/unit/config_text/` |
 | `tests/security/test_f31_raise_copies.py` | each rewritten raise site keeps class and code and drops the wrapped exception's text | "Safe output boundary" lists `tests/security/` (269) | `test_config_error_text.py` |
 | `changelog.d/f31-ae5-loader-text.md` | the CHANGELOG fragment in Docs and changelog | changelog fragment convention | other `changelog.d/` fragments |
@@ -858,12 +858,12 @@ B3 exercises the duplicate; N26 checks the factory's rendering. The separate
 `secret_providers`, postmask and `_config_text` can import it without a cycle.
 
 `.importlinter`: `_config_text` joins the tier of `safe_output` and `fileaccess` (it imports
-the `decoy_engine.fileaccess` and `decoy_engine.reasons` facades only, Dennis D1). The layer snapshot test is updated in the same
+the `decoy_engine.fileaccess` and `decoy_engine.reasons` facades only, D1). The layer snapshot test is updated in the same
 commit.
 
 ## Size
 
-The first estimates were far too low (Dennis M3). Measured on `f43ece79e` against merge base
+The first estimates were far too low. Measured on `f43ece79e` against merge base
 `2b8a47fbe`:
 
 | Part | First estimate | Measured |
@@ -881,12 +881,12 @@ The first estimates were far too low (Dennis M3). Measured on `f43ece79e` agains
 - `transforms/_codeset_loader.py` 568 lines (683 on the merge base), `generation/statistical/_spec.py`
   581 (600), `quality/dp_provenance.py` 501 (550). None may grow past its module-size ceiling.
 - The only added facade export is the existing `plan` refusal factory.
-- Machinery limit (Dennis M3). Keep six sentry rules and N1–N34. The four final-head regressions above exercise existing rules and behavior.
+- Machinery limit. Keep six sentry rules and N1–N34. The four final-head regressions above exercise existing rules and behavior.
   AE5b may only shrink the baseline and the sentry: it deletes baseline entries as sites move to
   `config_refusal`, and it adds no S-rule, no new exemption and no scanner growth. A new S-rule
   needs a new plan amendment and a plan review. `_config_refusal_scan.py` (796 lines) does not
   grow past 800 in any later PR; a needed rule splits the scanner first.
-- Head-minus-base inventory (Codex R2 DESIGN 2). Sites added since merge base `9f7bb1f4a` that
+- Head-minus-base inventory. Sites added since merge base `9f7bb1f4a` that
   the merge-base baseline does not hold, each fixed in the zero set's commits, not baselined:
   `generation/statistical/_snapshot_io.py:32` (commit C2-snapshot); `plan/_checks.py:386`,
   `plan/_checks_fpe.py:102` and `:113`, `plan/_serialize_declared.py:64` (commit C2-checks). The PR body lists this
@@ -901,9 +901,9 @@ The builder reports the measured size against these numbers before review.
 2. AE5b (new, decoy-engine, `feat/f31-ae5b`): migrate the baselined sites (about 160) to
    `config_refusal` and shrink the baseline to zero. Separate PR, R2, after AE5 merges. Tracked
    in the F31 audit plan slice table (`docs/plans/2026-11-24-f31-audit.md`) and in the vault
-   `BRANCH-LIST.md` (Dennis D3). Exit criterion: the baseline has zero entries.
+   `BRANCH-LIST.md`. Exit criterion: the baseline has zero entries.
 
-Commit order inside AE5 (Dennis D5):
+Commit order inside AE5:
 
 1. `raise_bare` moved to `_error_base.py`, with every copy switched to it (`fileaccess`
    `_entry._unavailable`, `joint_mask._raise_without_chain` deleted, `secret_providers`,
@@ -919,7 +919,7 @@ Commit order inside AE5 (Dennis D5):
    and red on N29. For A8 mixed failure use N30 to reproduce the proposed order regression.
 5. The test move.
 
-The PR body states the seeded baseline entry count and `max` total (Dennis V1-6). Mutations N1
+The PR body states the seeded baseline entry count and `max` total. Mutations N1
 to N34 and the four independent regressions in Mutations run on the final recorded HEAD, and the PR body records that SHA.
 
 ## Test depth
@@ -977,8 +977,8 @@ Ways a gate reviewer could break the built change, each now a test or a recorded
 - About 160 non-loader refusal sites until AE5b lands, held by the shrink-only baseline.
 - Implementation evidence is deferred: record the A1–A5 red runs, A10 compatibility result
   and all final-head mutation results with their SHAs in the PR body.
-- Plan length is about 950 lines after Dennis R1 on the built plan, past the 800–900 line V2
+- Plan length is about 950 lines after R1 on the built plan, past the 800–900 line V2
   cleanup band. The Placement and Size tables added most of it.
 - A dedicated reason code for a non-string `condition_on`, like the sibling
-  `STATISTICAL_HIGH_CARDINALITY_INVALID_TYPE`, instead of `statistical_joint_missing` (Dennis
+  `STATISTICAL_HIGH_CARDINALITY_INVALID_TYPE`, instead of `statistical_joint_missing` (
   M1). It is a new registered code, so it waits for its own row.

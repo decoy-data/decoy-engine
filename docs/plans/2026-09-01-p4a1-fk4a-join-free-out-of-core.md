@@ -7,11 +7,11 @@ Status: plan
 > `decoy-engine-efficiency-plan.md`. Phase 4 merges once at the end after all
 > testing; this slice is built and held, not merged.
 
-## Gate history and the narrowed, provably-correct scope (READ FIRST)
+## The narrowed, provably-correct scope (READ FIRST)
 
-Two Codex plan-gate rounds (2026-09-01) reshaped this slice. Round 1 caught the
+Plan review (2026-09-01) reshaped this slice. It caught the
 `_batch_remap_values`/`fk_key_value` reuse bug (join-path normalization vs the
-parent's raw masking). Round 2 (NO-GO) established that FK-4a-in-OOC is narrower
+parent's raw masking). It also established that FK-4a-in-OOC is narrower
 and more intricate than "reuse the chunked gate", on five points that now scope
 the slice:
 
@@ -98,7 +98,7 @@ connection and joins, even for that case. This slice adds the join-free path.
   orphans (`_batch_join.py:328`); this slice applies it to **every** row of an
   admitted edge instead of only the orphan positions.
 - **Reuses proven admission logic.** The admission conditions are the chunked
-  route's `gate_fk_child_edges` (`_chunked_fk.py:212`), already Codex-gated and
+  route's `gate_fk_child_edges` (`_chunked_fk.py:212`), already second-review-gated and
   mutation-graded across three prior slices.
 
 ## Goal and the byte-parity contract
@@ -178,9 +178,9 @@ edge is legal and simply uses the join path. So this slice factors the
 per-edge decision into a reusable classifier returning admit / reject-reason
 (the chunked raising wrapper keeps its behavior by raising on the same reason).
 
-## Byte-parity hazards to resolve in the plan-gate (author's flagged risks)
+## Byte-parity hazards to resolve in the plan review (author's flagged risks)
 
-These are the traps every prior slice hid one of; the plan-gate must clear each:
+These are the traps every prior slice hid one of; the plan review must clear each:
 
 1. **Output dtype uniformity.** With raw-masking, every row (matched and orphan)
    is `strategy(seed, ns, raw child key)`, one uniform Arrow type:
@@ -215,12 +215,12 @@ These are the traps every prior slice hid one of; the plan-gate must clear each:
    SC2/CF2 composite-scalar shape
    (`out_of_core_composite_fk_scalar_child_unsupported`, `_batch_join.py`
    docstring). FK-4a admits single-column edges only, so it never overlaps that
-   shape, but the plan-gate confirms the new branch is unreachable for composite
+   shape, but the plan review confirms the new branch is unreachable for composite
    edges (they must reach the existing rejection or the join path, never the
    self-mask path).
 5. **Orphan reporting parity.** The join path counts orphans (WARN totals, FAIL
    raising). Under `orphan_policy=remap` there is no FAIL/WARN reporting to
-   preserve, but the plan-gate confirms REMAP today emits no orphan-count side
+   preserve, but the plan review confirms REMAP today emits no orphan-count side
    effect the join-free path would drop (e.g. metrics, logs). If REMAP does
    surface an orphan count anywhere, the join-free path must reproduce it or the
    edge is not admitted.

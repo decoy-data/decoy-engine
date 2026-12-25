@@ -1,6 +1,6 @@
 """Approved rule vectors: literal inputs and outputs a route must reproduce.
 
-GROUP-KEY: a null group_by value gets a null key (owner decision, 2026-12-02); real
+GROUP-KEY: a null group_by value gets a null key (decided 2026-12-02); real
 "<NA>", "None" and "nan" strings keep their own keys. The keys were recorded once with
 `~/scratch/group-key-null/record_vector.py` (column `k`, length 16, no prefix, the native
 test mask key from `tests/native/_chunked_entry_support.py`) and reviewed against the scalar

@@ -1,9 +1,9 @@
 """Task 4.6 slice 5b-i: the single shared owner of the generate+mask output
 stitch precedence -- `run_pipeline`'s former inline Step 3 (`_pipeline.py`
 "mask wins ties") and the physical-plan shadow coordinator's independent-
-mixed dispatch (`physical/_shadow_mixed.py`) both call this ONE function, so
-the precedence rule cannot drift between the two implementations (Codex
-plan-gate BLOCKER #1).
+mixed dispatch (`physical/_shadow_mixed.py`) both call this ONE function,
+so the precedence rule cannot drift between the two
+implementations.
 
 Lives at this PARENT `execution` level, not under `execution/physical/`:
 `_pipeline.py` must never import the physical shadow seam (the disconnection

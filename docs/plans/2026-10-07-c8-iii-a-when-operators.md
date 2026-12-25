@@ -10,7 +10,7 @@ Program: `docs/plans/2026-09-30-rust-engine-program.md`, Phase C. It follows C8-
 C8-iii was split into three slices after a code survey (2026-10-07):
 - **this slice:** three more value-keyed operators;
 - **C8-iii-b:** numeric predicate references on auto-chunked tables, which is a real chunk-stability defect today, shown below;
-- **C8-iii-c:** moving the raw-dict path onto the closed grammar. That is an owner decision kept open in C8-i.
+- **C8-iii-c:** moving the raw-dict path onto the closed grammar. That is an decision kept open in C8-i.
 
 ## 1. Goal and scope
 
@@ -22,7 +22,7 @@ A `when:` column whose strategy is text_redact, bucket_perturb or date_shift run
 - **date_shift:** a string source with an explicit `date_format`, no `group_by`, and not windowed_date.
 
 **Out of scope:**
-- positional categorical and positional Faker. This slice does not extend the masked-step interface (positional offset, pool and related inputs) to reproduce their subset-relative sampling and route-specific offsets (Codex round 2). Cam also decided on 2026-10-07 that positional draws under `when` should key on the FULL-TABLE row number, a pre-GA output change. That is its own slice, C8-iii-d;
+- positional categorical and positional Faker. This slice does not extend the masked-step interface (positional offset, pool and related inputs) to reproduce their subset-relative sampling and route-specific offsets. The maintainer also decided on 2026-10-07 that positional draws under `when` should key on the FULL-TABLE row number, a pre-GA output change. That is its own slice, C8-iii-d;
 - deterministic Faker. The native routes build every Faker pool up front (`native/_chunk_masking.py:~261-310`), while the oracle builds it inside `handler.run`, which a zero-match gate never reaches (`_when_gate.py:207-208`). A pool-build failure would surface natively but not on the oracle. That needs its own design;
 - group_key, text_mask, code_set, top_code and windowed_date. These keep their rejections.
 
@@ -36,7 +36,7 @@ A `when:` column whose strategy is text_redact, bucket_perturb or date_shift run
 
 **text_redact** (`_strategies/_text_redact.py`):
 - for admitted non-NER configs, each NON-NULL cell gets its own `iter_spans` call (`:150-156`), so it is value-keyed;
-- the handler assigns an object Series (`:187`). Under `when`, the gate's `.loc` write-back keeps the original string target dtype (Codex round 3);
+- the handler assigns an object Series (`:187`). Under `when`, the gate's `.loc` write-back keeps the original string target dtype;
 - returns `df, []`, so it adds no row errors and no warnings (`:188`);
 - the native gate declines `ner` (`native/_operator_config_rejections.py:261-276`).
 
@@ -77,11 +77,11 @@ The planner's string-only reference rule (`native/_when_admission.planner_relaxe
 - Each still passes its own existing native config gate (`_column_rejection`), so NER text_redact, implicit-format bucket_perturb and date_shift, date_shift with `group_by`, and windowed_date keep declining with today's codes.
 - `chunked_bucket_perturb_when_not_supported` stays for configs this slice does not admit. The builder lists every rejection site touched.
 
-**3a-ii. Fix at the source: bucket_perturb special formats (Codex round 1, HIGH 2).**
+**3a-ii. Fix at the source: bucket_perturb special formats.**
 
-`bucket_perturb_config_rejection` (`native/_operator_config_rejections.py:63-`) rejects `%z`/`%Z` but admits pandas' special format names `mixed` and `ISO8601`. Codex reproduced the case: with selected values `2024-01-15T12:00:00+01:00` and `2024-07-15T12:00:00+02:00` (ordinary seasonal offsets), the oracle succeeds while native execution raises a `ValueError` when it builds the `DatetimeIndex`. Splitting the values across batches changes the failure. This is an EXISTING defect on today's unmasked native bucket_perturb route, not something `when` introduces.
+`bucket_perturb_config_rejection` (`native/_operator_config_rejections.py:63-`) rejects `%z`/`%Z` but admits pandas' special format names `mixed` and `ISO8601`. Second reviewer reproduced the case: with selected values `2024-01-15T12:00:00+01:00` and `2024-07-15T12:00:00+02:00` (ordinary seasonal offsets), the oracle succeeds while native execution raises a `ValueError` when it builds the `DatetimeIndex`. Splitting the values across batches changes the failure. This is an EXISTING defect on today's unmasked native bucket_perturb route, not something `when` introduces.
 
-The gate therefore rejects `date_format` values `mixed` and `ISO8601` with a new code, `bucket_perturb_special_date_format:<col>`, for masked and unmasked columns alike. date_shift's gate already excludes them, so the two gates become consistent. What happens next depends on the route (Codex round 2):
+The gate therefore rejects `date_format` values `mixed` and `ISO8601` with a new code, `bucket_perturb_special_date_format:<col>`, for masked and unmasked columns alike. date_shift's gate already excludes them, so the two gates become consistent. What happens next depends on the route:
 - **Unmasked, both routes:** the native decline sends the whole table to the oracle, and output equals the oracle. This is a ROUTE change for jobs that succeed natively today, such as ordinary dates, uniform-offset timestamps, all-null and empty input. Their output must stay identical.
 - **Masked, unified and full-frame:** declines to the oracle. Output is compared with lane-off.
 - **Masked, explicit chunked route:** still rejected by the chunked oracle gate with `chunked_bucket_perturb_when_not_supported`, before the predicate is evaluated, so zero-match predicates are rejected too. This is today's behavior, unchanged. Supporting masked special formats on the chunked route would need a separately specified relaxation of that oracle gate, which is out of scope.
@@ -89,11 +89,11 @@ The gate therefore rejects `date_format` values `mixed` and `ISO8601` with a new
 **3b. Row errors through the masked step.**
 - `run_kernel_step_masked` carries `format_error_positions`, remapped from subset positions to chunk or batch positions: `selected_positions[p]`, where `selected_positions = np.flatnonzero(mask)`.
 - Rows the predicate does not select never produce row errors, which matches the oracle: the handler only sees the subset.
-- **Attribution (Codex round 1, HIGH 1).** The remapped positions are local to the chunk or batch.
+- **Attribution.** The remapped positions are local to the chunk or batch.
   - **Chunked route:** row errors stay CHUNK-LOCAL, exactly as the chunked oracle reports them. The gate remaps into its input frame, which is the chunk, and `drain_row_errors` and `native/_chunked_row_errors.format_error_records` keep that local index.
   - **Unified route:** the batch offset is added exactly ONCE, by the existing `rebase_row_errors`.
 
-**3c. Degenerate outputs (Codex round 1, MEDIUM 3).**
+**3c. Degenerate outputs.**
 - The intermediate all-null or empty retype inside `_mask_chunk_native` stays.
 - Admitted `when:` columns are string-pinned by C8's shared output normalization (`when_pinned_columns` then `normalize_chunk`). The EMITTED chunked schema is therefore `string` on both legs, even when the column is all-null or empty.
 - The unified route reconciles through `_shadow_assembly` and the C8-ii replay.
@@ -124,7 +124,7 @@ Admitted cases poison the oracle fallback, so any reroute fails the test.
    - unparseable values in unselected rows give no row errors and keep their source values;
    - a LATER failing chunk with a nonzero `base_row_offset` and a sparse selection, including fail-before-yield behavior;
    - unified errors across several batches.
-3. **text_redact** (Codex round 1, LOW 4: custom spec objects are NOT wired through the strategy, so this slice claims no support for them):
+3. **text_redact** (custom spec objects are NOT wired through the strategy, so this slice claims no support for them):
    - empty detector list means all detectors;
    - unknown detector IDs are skipped;
    - overlapping spans;
@@ -165,13 +165,13 @@ Rollback: revert the merge commit.
 
 ## 6. Review log
 
-- **Codex plan gate, round 1: REVISE** (2 HIGH, 1 MEDIUM, 1 LOW). Rev 2:
+- **Plan review findings, pass 1** (2 HIGH, 1 MEDIUM, 1 LOW). Rev 2:
   - **HIGH 1:** chunked row errors stay chunk-local, and unified adds the batch offset once (3b, test 2).
   - **HIGH 2:** bucket_perturb's special formats `mixed` and `ISO8601` are rejected at the shared config gate for masked AND unmasked columns. This fixes an existing native defect at its source (3a-ii, test 4).
   - **MEDIUM 3:** emitted schemas are asserted after C8's string-pin normalization (3c, test 5).
   - **LOW 4:** no claim of custom-spec support; explicit detector cases (test 3).
-- **Codex plan gate, round 2: REVISE** (1 MEDIUM, 1 LOW). It confirmed every round-1 finding is closed. Rev 3:
+- **Plan review findings, pass 2** (1 MEDIUM, 1 LOW). It confirmed every round-1 finding is closed. Rev 3:
   - **MEDIUM (contradictory fallback for masked special formats):** route-specific expectations in 3a-ii and test 4. The explicit chunked route keeps today's rejection.
   - **LOW (positional exclusion reason):** corrected in section 1.
   - **Also added:** the previously successful unmasked special-format jobs, as a route change with identical output.
-- **Codex plan gate, round 3: GO.** All six earlier findings are closed. One LOW correction to the text_redact dtype wording in section 2 is folded in.
+- **Plan review approved.** All six earlier findings are closed. One LOW correction to the text_redact dtype wording in section 2 is folded in.

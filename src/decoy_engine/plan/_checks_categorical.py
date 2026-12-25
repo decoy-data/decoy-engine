@@ -3,7 +3,7 @@
 Added as its own module to avoid growing plan/_checks.py past its size
 ceiling (see the SP-10 comment in tests/sentry/test_module_size.py).
 
-Sprint 13 GATE-1 Q4 (PO-approved, 2026-07-03): close the sibling silent-
+Sprint 13 GATE-1 Q4 (decided 2026-07-03): close the sibling silent-
 corruption leak in the same pass as truncate. `CategoricalStrategyHandler.run`
 (`execution/_strategies/_categorical.py`) does
 ``categories = list(cfg.get("categories", []))``. When ``categories`` is a

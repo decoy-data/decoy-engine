@@ -9,7 +9,7 @@ Status: record
 - `subset/_sample.py` (new): `SampleSpec`, `sample_request`, the row bounds and the 1,000,000 kept-row ceiling. With no `subset:` block and no root, every table that is never a parent of a retained edge gets a `head` seed and every retained edge goes `"upward"`; a pure cycle seeds its first table in config order. A root walks `"both"` in its own component. A `subset:` block keeps its seeded components and gets `cap=rows` on each seed.
 - `subset/_edges.py`: `mask_relationships` is the generate-edge drop moved out of `subset_request_from_config`, and `sample_refusal_edge` names the first generated-parent to masked-child edge.
 - `subset/_types.py`, `_seed.py`, `_api.py`: `SeedMode` gains `head`, `SeedSpec` gains `cap`; `select_seed_rows` no longer sends an unknown mode to `keys`.
-- Fix round 1: a self-referencing table is child-free (`_sample.py`); `linked_neighbours` in `_edges.py` is the one reach walk for `scope_for` and the sample; a relationship table outside the mask tables raises `SUBSET_UNKNOWN_TABLE`; `one_failure_report` builds the one-failure report at both raise sites.
+- First fix pass: a self-referencing table is child-free (`_sample.py`); `linked_neighbours` in `_edges.py` is the one reach walk for `scope_for` and the sample; a relationship table outside the mask tables raises `SUBSET_UNKNOWN_TABLE`; `one_failure_report` builds the one-failure report at both raise sites.
 - `subset/_scope.py`: `SubsetRequest.sample`, `SubsetScope.head`; with a sample, no table is `whole`, and a head table with an edge raises.
 - Exports, a changelog fragment and the CODEMAP lines.
 
@@ -49,7 +49,7 @@ Each applied alone to a throwaway checkout of source head `74ec077e`, `tests/uni
 - `sample_request` raises the invalid-knob code for a generated parent of a masked child; the CLI refuses earlier through `sample_refusal_edge`.
 - `select_subset` still preflights every seed table, so SE2 passes a request without the head seeds of tables it keeps out.
 
-## Fix round 2
+## Second fix pass
 
 Source head `e12bc329`; the commits after it change tests and this record only.
 

@@ -165,7 +165,7 @@ class TestExecutionContext:
 # pin asserts the V2 strategy's behavior, not the absence of legacy code --
 # the V1 `transforms/` package stays on disk (3 V2 strategies REUSE it per
 # best-practices §6.2) and the pins survive any future cleanup decision.
-# See `docs/audit/dennis-s11-rescope-2026-05-30.md` for the triage rationale.
+# See the S11 rescope note of 2026-05-30 for the triage rationale.
 class TestV2BehaviorRegressionPinsS11:
     def _ctx(self):
         from decoy_engine.execution._adapter import StrategyContext
@@ -207,7 +207,7 @@ class TestV2BehaviorRegressionPinsS11:
         `execution/_strategies/_shuffle.py` now wraps the `list[object]` in
         `pd.Series(..., dtype=object, index=df.index)` so the assignment does
         not let pandas re-infer the dtype (Q13 hotfix landed 2026-05-30 per
-        Dennis S11 gate Option C).
+        S11 Option C).
         """
         import pandas as pd
 

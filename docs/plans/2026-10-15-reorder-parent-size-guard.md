@@ -1,6 +1,6 @@
-Status: plan (Phase D follow-on, reorder-lane parent-size admission guard. rev 2 (folds Codex plan-gate rev-1 NO-GO: 2 HIGH + 3 MED + 1 LOW -- scope as an empirical CARDINALITY BACKSTOP over the measured narrow-key domain, not a universal build-fit guarantee (keys are variable-width); calibrate the constant from the feasible interval the recorded anchors define via a reproducible worksheet, not peak/count; fix the T2 `>` boundary; T5 uses the route-seam-parity harness with sink+budget+batch-vs-reorder witness; T6 is a real subprocess with a concrete RSS bar; compare against the ACTUAL enforced DuckDB cap). Demotion design + seam + module placement AFFIRMED by the gate. HOLD build until Codex plan-gate GO. Autonomous merge on the full green gate; the Codex FINAL prompt must forbid the reviewer from merging. Cam 2026-10-15: surgical guard now + document + V2 backlog.)
+Status: plan (Phase D follow-on, reorder-lane parent-size admission guard. rev 2 (covers: scope as an empirical CARDINALITY BACKSTOP over the measured narrow-key domain, not a universal build-fit guarantee (keys are variable-width); calibrate the constant from the feasible interval the recorded anchors define via a reproducible worksheet, not peak/count; fix the T2 `>` boundary; T5 uses the route-seam-parity harness with sink+budget+batch-vs-reorder witness; T6 is a real subprocess with a concrete RSS bar; compare against the ACTUAL enforced DuckDB cap). Demotion design + seam + module placement affirmed. HOLD build until the plan is approved. Autonomous merge when every check is green; the final review instructions must forbid the reviewer from merging. (decided 2026-10-15): surgical guard now + document + V2 backlog.)
 
-Rules consulted: dev-rules `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md`, `autonomous-operation.md`, `architecture.md`, `documentation.md`; engine `CLAUDE.md` (established methodology; module-size ratchet; measure-first / cite the source pattern). Base: engine `origin/main` @ `4422e030`.
+Rules consulted: dev-rules `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md`, `autonomous-operation.md`, `architecture.md`, `documentation.md`; engine contributor rules (established methodology; module-size ratchet; measure-first / cite the source pattern). Base: engine `origin/main` @ `4422e030`.
 
 # Reorder-lane parent-size admission guard
 
@@ -60,12 +60,12 @@ touched.
   ACTUAL enforced DuckDB cap, not the nominal 0.55x: `resolve_reorder_budgets` yields a nominal
   `duckdb_memory_limit_bytes = round(0.55 x process_ceiling)` (`_reorder_budget.py:48,:192`), but
   `memory_limit_for` rounds it through whole MiB and emits a decimal `"MB"` string, so the enforced
-  cap is smaller (Codex LOW-6). Compute the comparison basis via `actual_duckdb_cap_bytes(...)`
+  cap is smaller. Compute the comparison basis via `actual_duckdb_cap_bytes(...)`
   (`_memory_estimate.py:147`) so the ceiling reflects what DuckDB is actually told.
 - **Removed floor (context):** Task 8 removed the O(parent) reject on the theory the spillable
   parent build is bounded by `duckdb_memory_limit` (falsified by the 100M run). The guard reinstates
   that safety as a route-demotion (batch exists), not a reject.
-- **Recorded calibration evidence (no new GCP needed, Codex HIGH-2):**
+- **Recorded calibration evidence (no new GCP needed):**
   - 100M run: ~35M distinct parent keys (grandchild's parent = child table), reorder peak ~30 GB
     uncapped (25.7 GB budget) / killed >14 GB at 8 GB budget; batch ~3.9 GB. The killed number is a
     LOWER BOUND, not a completed peak -- do NOT derive a slope from peak/count.
@@ -91,7 +91,7 @@ touched.
 Pick a dedicated constant `C` (bytes per parent key) so the guard diverts the unbounded case and
 does NOT regress the recorded/pinned moderate cases. The ceiling is `actual_duckdb_cap_bytes(...) //
 C` (the ENFORCED cap, §1/LOW-6), so all anchor arithmetic uses the ACTUAL cap, not the nominal
-0.55x (GB = decimal 1e9, GiB = 2^30; Codex rev-2 reproduced these):
+0.55x (GB = decimal 1e9, GiB = 2^30; reproduced):
 
 | Anchor | budget | actual DuckDB cap | constraint |
 |---|---|---|---|
@@ -113,7 +113,7 @@ lower bound; it would demote every recorded moderate case.
 The constant's docstring MUST carry a reproducible calibration worksheet: workload (the D4 FK chain
 shape + key encoding), engine/DuckDB versions, budgets (with GB/GiB stated), which measurements are
 COMPLETED vs KILLED, the fixed-overhead assumption, and the safety margin. Basis = the recorded
-runs above plus bounded LOCAL measurements; NO new GCP runs (Cam). Cite the reorder-memory FRAME +
+runs above plus bounded LOCAL measurements; NO new GCP runs (maintainer decision). Cite the reorder-memory FRAME +
 the D4a record (established-methodology).
 
 ## 4. Risks (reproduce, do not smooth)
@@ -122,11 +122,11 @@ the D4a record (established-methodology).
   `count > ceiling`; the recorded 2.2M@1GiB case and the proven-safe band stay on reorder (T3).
   Keep existing boundary tests green (`test_route_policy_wide_key_fallback.py`,
   `test_narrow_max_key_bytes_still_selects_reorder`).
-- **Wide-key shapes (scoped gap, Codex HIGH-1):** a cardinality ceiling does not bound an
+- **Wide-key shapes (scoped gap):** a cardinality ceiling does not bound an
   arbitrarily wide-key parent; this patch is a narrow-key-domain backstop. The existing per-edge
   wide-key fallback still fires; a width-aware ceiling is the §8 follow-on. State the scope plainly;
   do not claim universal build-fit.
-- **Calibration honesty (Codex HIGH-2):** the worksheet + the pinned recorded anchors are the
+- **Calibration honesty:** the worksheet + the pinned recorded anchors are the
   guard against a made-up slope; conservative direction; validated by T2/T3/T4.
 - **Byte-parity / order:** unaffected -- batch is byte-identical by construction, pinned by the
   route-seam parity control (T5).
@@ -138,7 +138,7 @@ the D4a record (established-methodology).
 
 - **T1 large parent demotes:** a parent above the ceiling -> `RouteDecision(use_reorder=False,
   reorder_caps=None)`. Mutant: dropping the clause -> reorder selected -> killed.
-- **T2 boundary (match the `>` predicate, Codex MED-3):** with all three ABOVE the 2M selection
+- **T2 boundary (match the `>` predicate):** with all three ABOVE the 2M selection
   threshold: `ceiling-1` -> reorder; `ceiling` -> reorder; `ceiling+1` -> batch. PLUS: a budget
   whose ceiling falls BELOW the 2M selection threshold (the sub-threshold path already returns batch
   -- the guard must not misbehave), and a `threshold`-override of zero.
@@ -147,7 +147,7 @@ the D4a record (established-methodology).
   -> batch; (c) the EXISTING `tests/perf/test_d4a_reorder_reachability.py` (420k keys, 128 MiB, BOTH
   children reorder) stays green unchanged -- it must remain in the suite and pass, proving the
   constant does not demote the two-sorter witness. These pin all three ends of the calibration band.
-- **T3b existing fan-in boundary test isolated from the guard (Codex rev-3):** the EXISTING
+- **T3b existing fan-in boundary test isolated from the guard:** the EXISTING
   `tests/unit/execution/test_route_policy.py:227` `test_t6_admitted_fan_in_boundary_still_eligible`
   uses 5M keys/parent at 1 GiB as scaffolding to exercise the 32-edge-eligible / 33-edge-fallback
   FAN-IN boundary; the C=150 ceiling at 1 GiB (~3.75M) would demote 5M, breaking it. 5M@1GiB
@@ -161,7 +161,7 @@ the D4a record (established-methodology).
   joiner's `memory_limit_for(..., 1)`; NOT nominal 0.55x) -- e.g. 8 GB -> actual cap 4,196,000,000 B
   -> `ceiling = 4_196_000_000 // C`. Pins the constant + formula + the MiB/MB conversion independent
   of `decide_route`.
-- **T5 demotion parity (route-seam harness, Codex MED-4):** use the
+- **T5 demotion parity (route-seam harness):** use the
   `test_out_of_core_route_seam_parity.py:155` pattern -- a sink + resolved budgets + an otherwise
   reorder-eligible fixture whose parent is above the ceiling. WITNESS batch construction and the
   ABSENCE of reorder construction. Compare the demoted (batch) output against an ACTUAL reorder
@@ -169,7 +169,7 @@ the D4a record (established-methodology).
   its documented normalizations. Do NOT describe either as serialized-Parquet byte identity. (The
   plain `test_out_of_core_fk_parity.py` helper supplies no sink/budget and would bypass reorder
   admission -- not sufficient here.)
-- **T6 perf sentinel (real subprocess, devbox-feasible, NO GCP, Codex MED-5):** a FRESH SUBPROCESS
+- **T6 perf sentinel (real subprocess, devbox-feasible, NO GCP):** a FRESH SUBPROCESS
   running the PRODUCTION runner (`run_fk_out_of_core`, through `decide_route`) with lazy inputs + a
   transactional sink, a real parent cardinality ABOVE the calibrated ceiling, the fixture generated
   OUTSIDE the measured worker, and EXPLICIT budget / batch size / timeout / disk requirement / RSS
@@ -192,9 +192,9 @@ the D4a record (established-methodology).
 - Scope note in the code + record: `decide_route` is the only production reorder-selection path;
   direct internal joiner/driver calls (benchmarks/tests) intentionally bypass it.
 - Established-methodology note + the calibration worksheet on `_REORDER_BUILD_BYTES_PER_KEY`.
-- Gate chain: Opus VERIFY -> dennis -> Codex final. Build freely; autonomous merge on the full green
-  gate, flag Slack before merge-to-main, PR, PR CI green, merge, confirm main CI. **The Codex FINAL
-  prompt MUST say: do NOT merge/push/PR; Opus merges after CI.**
+- Check order: verify -> review -> independent final review. Build freely; autonomous merge when every check is
+  green, flag Slack before merge-to-main, PR, PR CI green, merge, confirm main CI. **The final review
+  instructions MUST say: do NOT merge/push/PR; the orchestrator merges after CI.**
 
 ## 7. Done when
 
@@ -207,7 +207,7 @@ the D4a record (established-methodology).
   `30_Resources/Decoy-Execution-Routing-and-Memory-Model.md` exists; **add the V2 backlog entries
   (§8)**; engine graphify refresh (note if none cached).
 
-## 8. V2 backlog (deferred; Cam 2026-10-15)
+## 8. V2 backlog (deferred; decided 2026-10-15)
 
 1. **Bounded reorder for large parents (partitioned/blocked join):** so neither side builds an
    O(distinct-keys) hash table, PLUS a large-parent RSS proof to replace the small-parent one

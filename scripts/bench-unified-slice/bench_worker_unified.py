@@ -3,7 +3,7 @@ lane, over the SAME frozen W2 workload `scripts/native-baseline/bench_
 worker.py` masks, minus `pt_ts` (9 columns: 3 keyed-hash, 2 passthrough, 2
 redact, 2 truncate) -- the mixed-strategy, hash-heavy shape D9 requires.
 
-`pt_ts` is a timestamp column: the hardened admission domain (Codex
+`pt_ts` is a timestamp column: the hardened admission domain (independent review
 determination, CHANGE 1) admits only `{string, int64, bool}` for
 passthrough, deliberately excluding every temporal type until it is a
 separately-proven slice. Dropping it here (never touching the shared
@@ -44,7 +44,7 @@ adapter's since before). The method is kept for comparability with earlier D9
 records and because it treats the two arms symmetrically. The in-band
 per-node figure is `ExecutionResult.timings`, which the platform consumes.
 
-Sampled profiling reads Parquet, not CSV (Codex determination remediation):
+Sampled profiling reads Parquet, not CSV (independent review remediation):
 `build_config` declares its source as CSV, but `tr_phone`/`tr_card` are
 digit-only strings (`bench_worker.py`'s own `"512" + digits`), and a CSV
 round-trip's default type sniffing reads an all-digit sampled column back as

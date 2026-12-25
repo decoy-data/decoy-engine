@@ -40,7 +40,7 @@ D7c adds:
 
 D7c does NOT install the attack extras automatically. Per the
 sprint security requirements: optional metric libraries stay as
-extras until approved by dependency/security review. The default
+extras until approved by a dependency and security check. The default
 SynthReport behavior is to record that attacks were skipped, not
 to silently run them.
 
@@ -284,7 +284,7 @@ def assemble_synth_report(
             "NOT mean the synth survived an attack; it means no "
             "attack was attempted."
         )
-    # QA-10 P1 severity-field plumbing (2026-06-01, PO Q1 lock per
+    # QA-10 P1 severity-field plumbing (2026-06-01, Q1 lock per
     # qa-10-quality-report-hardening.md): the overall report severity
     # is the max-band across sub-reports. Ordering:
     #   ok < info < low < medium < high < critical
@@ -415,7 +415,7 @@ def _row_hash_iter(df: pd.DataFrame, cols: list[str]):
         # hash strategy) avoids "ab|c" / "a|bc" collisions on
         # adjacent string fields.
         composite = "\x1f".join(str(v) for v in row)
-        # QA-10 F3 (2026-06-01, HIGH): pass usedforsecurity=False so
+        # QA-10 F3 (2026-06-01): pass usedforsecurity=False so
         # this call does not raise on FIPS-hardened OpenSSL builds.
         # Python 3.9+ requires the flag for SHA-1 in FIPS mode.
         # The hash here is a row-fingerprint collision-detector, not a

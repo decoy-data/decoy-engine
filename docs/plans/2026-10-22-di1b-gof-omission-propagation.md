@@ -5,8 +5,8 @@ Status: BUILT 2026-10-22 (branch `claude/di1b-gof-omission-propagation`) —
 fixture; all 652 quality/snapshot tests pass, 5 existing goldens unchanged,
 ruff + mypy clean. The pre-existing `test_warnings_sorted_deterministically`
 assertion was corrected to the real (source, code) sort contract (its data now
-also raises a `gof_unavailable` warning). Dev loop, no cross-model review
-(owner instruction). Platform honest-capability-doc update + F-DI0-1 semantics +
+also raises a `gof_unavailable` warning). Dev loop, no independent second review
+(maintainer instruction). Platform honest-capability-doc update + F-DI0-1 semantics +
 generation-output GOF are follow-ups; roadmap/shipped-log reconcile at merge.
 Date: 2026-10-22
 Risk: R2 (changes the quality-report contract — adds a warning code — touching
@@ -96,5 +96,5 @@ Failure modes: non-deterministic warning order (handled by the explicit sort
 key); accidental change to an existing golden (verified: no existing fixture
 triggers the new path).
 
-Note: built under the dev loop with NO cross-model review per owner instruction
-(2026-10-22); REVIEW is a self-review against this plan.
+Note: built under the dev loop with no independent second review, by instruction
+(decided 2026-10-22); REVIEW is a self-review against this plan.

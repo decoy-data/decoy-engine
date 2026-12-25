@@ -36,7 +36,7 @@ Isolation contract:
      with one durable rename. A SIGKILL at any point before that leaves
      nothing at `output_dir`; the stage is discarded. A target holding another
      result, or a stage holding anything the envelope did not name, is a
-     classified `crashed` result with the receipt (MED-1), never a raw error.
+     classified `crashed` result with the receipt, never a raw error.
   5. Graceful fallback (spec §12 ruling 2): `isolate=False` runs
      `run_pipeline` directly in this process. Explicit and logged (a WARNING
      naming the caveat), never silent: dev/SQLite/inline deployments that
@@ -44,8 +44,8 @@ Isolation contract:
      `IsolatedRunResult.isolated` is `False` and `peak_rss_mb` is this
      process's own contaminated high-water mark, not a clean per-job sample
      -- callers (the B5 telemetry loop, once wired) must not fold it into
-     `k_path` recalibration. `output_dir` is honored in this mode too
-     (dennis review HIGH-2): the fallback publishes through `publish_unit`
+     `k_path` recalibration. `output_dir` is honored in this mode too:
+     the fallback publishes through `publish_unit`
      too, so the two modes are equivalent in what lands on disk, not just in
      `outcome`.
 
@@ -124,7 +124,7 @@ _logger = logging.getLogger(__name__)
 
 _WORKER_MODULE = "decoy_engine.execution._isolated_worker"
 
-# MED-2: an unbounded default (`None`) means a hung child (a wedged
+# An unbounded default (`None`) means a hung child (a wedged
 # provider, a deadlocked DuckDB query) blocks its caller forever with no
 # governor wired yet -- Sprint 1a-part-1 ships before B4's real governor, so
 # this is the unconditional safety bound in the meantime, not a tuned
@@ -194,7 +194,7 @@ def run_pipeline_isolated(
             `isolate=False` (there is no child).
         timeout_s: wall-clock bound; a child that outlives it is killed and
             classified `crashed` with a timeout diagnostic. Defaults to `_DEFAULT_TIMEOUT_S`
-            (30 minutes, MED-2), an unconditional safety bound, not a tuned per-job budget; pass
+            (30 minutes), an unconditional safety bound, not a tuned per-job budget; pass
             `None` only if you have deliberately decided an unbounded hang is acceptable.
         **run_pipeline_kwargs: forwarded to `run_pipeline` (e.g.
             `engine_version`, `execution_mode`, `native_threads`). See
@@ -345,7 +345,7 @@ def _run_in_process(
     receipt: CommitReceipt | None = None
     if output_dir is not None:
         attempt.enter_publishing()
-        # HIGH-2: honor output_dir in the fallback too, through the same publication as the
+        # Honor output_dir in the fallback too, through the same publication as the
         # isolated path, so isolate=True/False never diverge on what lands on disk.
         receipt, observation = publish_resident(output_dir, result.outputs, request)
         if receipt.outcome not in COMMITTED:
@@ -515,7 +515,7 @@ def _spawn_and_classify(
         if on_spawn is not None:
             # The child's PID is live NOW, mid-run -- this is the hook a
             # governor (or a test simulating one) uses to SIGKILL it before
-            # it can report. MED-3: this call is now INSIDE the try, so a
+            # it can report. This call is INSIDE the try, so a
             # raising callback still hits the `except BaseException` below
             # and gets the child killed + reaped rather than leaked.
             on_spawn(proc.pid)
@@ -541,7 +541,7 @@ def _spawn_and_classify(
             reason=ReasonRecord.for_reason(_decoy_reasons.ISOLATED_RUN_TIMED_OUT),
         )
     except BaseException:
-        # MED-3: on_spawn raised (a governor bug, not the child's fault).
+        # on_spawn raised (a governor bug, not the child's fault).
         # Guarantee the child is killed and reaped here -- otherwise it is
         # a zombie + leaked stdout/stderr pipe fds the instant this
         # exception propagates past a caller who never gets a PID to

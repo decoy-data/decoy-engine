@@ -2,8 +2,8 @@ Status: plan
 
 # GEN-FIT-SHAPE: fitted generation keeps nulls, blanks, precision and resolution (roadmap row 24l)
 
-Owner: Cam. Author: claudeworkerbee (Opus). Date: 2026-11-09. Scope: engine plus CLI `fit`,
-`report fidelity` and CSV target typing, V1 (owner decision 2026-11-08). Revision 3.
+Accountable: maintainer. Author: plan author. Date: 2026-11-09. Scope: engine plus CLI `fit`,
+`report fidelity` and CSV target typing, V1 (decided 2026-11-08). Revision 3.
 
 Rules consulted: `dev-rules/README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md`
 (PLAN: choke point, Placement, Design notes, Established solutions), `feature-dev.md`, `architecture.md`,
@@ -12,13 +12,13 @@ Rules consulted: `dev-rules/README.md`, `00-universal.md`, `risk-and-exceptions.
 `verification.md`, `documentation.md`, `catalogs/recurring-defects.md`; the plan contract
 (`30_Resources/Decoy-Plan-Contract-and-Defect-Catalog.md`); `LOCAL-BUILDER-BRIEF.md`; the V1 bar (a function
 break, data loss or a value leak to non-admins blocks; a second copy of a central mechanism, or a new module in a
-flat folder over 25 modules, always blocks); engine `CLAUDE.md` (cite the established method; modules aim for 600
+flat folder over 25 modules, always blocks); engine contributor rules (cite the established method; modules aim for 600
 lines, hard max 700, census above 600); engine `docs/compatibility-contract.md:132-144` (`distribution-snapshot/v1`
 is a contract; new fields are additive and optional) and `:180-182` (same input plus same seed gives
 byte-identical output within a major); engine `docs/reasons.md` (an addition raises the registry minor, one
 fixture per minor); the additive snapshot-block precedent in `docs/plans/2026-11-08-qa-fk-fanout.md` (branch
 `plan/qa-fk-fanout`, section "The fan-out block"). Code read at engine `main` `f118ee02` (FK-FANOUT E1 merged, so `add_fanout` and `_fanout.py` are on main) and CLI
-`main` `9f75282`. Revision 3 applies review rounds 1 and 2.
+`main` `9f75282`. Revision 3 applies the round 1 and 2 changes.
 
 Source: first-user generation QA (CLI `docs/records/2026-11-08-cli-qa-generation.md`), High H1: "Nulls and blanks
 are lost from a fit. Source `smoker` 13.8% blank, `note` 50% blank: generated 0% for both. `report fidelity`
@@ -435,7 +435,7 @@ Mutations (each must turn the named test red): M1 skip the null draw (AT-1); M2 
 (AT-5 all-`None` whole-table slice and window); M15 compute the null fraction directly in fidelity (AT-13 engine
 guard); M16 use default `to_pandas()` in either CSV writer (AT-11 output cells and AT-13 CLI guard).
 
-## 8. Owner questions
+## 8. Maintainer questions
 
 1. Fitted shape applies only to snapshots written after this ships (the `cell_format` block is the switch), so
    users re-run `decoy fit` to get it. Applying fitted nulls to old snapshots too would change output for the
@@ -504,14 +504,14 @@ those already on the size allowlist.
 - **Determinism**: unchanged for every existing input (I1). A snapshot with the block is a new input.
 - **`quality-fidelity/v1`**: two optional per-column fields; `similarity` gains a factor that is exactly 1.0 when
   null rates match. The top-level shape is unchanged and the column fields are additive; scores change only where
-  null rates differ. Owner question 2.
+  null rates differ. Maintainer question 2.
 - **Serialized Plan / pinned plan**: `StatisticalSpec` gains an optional field omitted when absent; old plans and
   fingerprints unchanged.
 - **Reason registry**: one code, registry minor plus fixture; renumbered at merge if another slice takes the minor.
 - **Draw-site catalogue**: one entry edited, digests re-pinned.
 - **CLI `fit --json`**: additive `null_rates` key.
 - **CLI CSV output**: a logical Arrow integer with nulls keeps its signedness, width and decimal integer spelling;
-  existing null-bearing Arrow integer columns change from pandas float spelling such as `23.0` to `23`. Owner question 6.
+  existing null-bearing Arrow integer columns change from pandas float spelling such as `23.0` to `23`. Maintainer question 6.
 
 ## 12. Slices
 
@@ -547,7 +547,7 @@ test or loosen a band to pass; if a new defect of a class already in the catalog
   AT-5's Class A cell goes red. Section 3 records why the sampler owns the draw.
 - **Fidelity policies start failing for mask users.** AT-10's policy corpus is the tripwire; the
   non-comparable rule for `empty` and kind mismatches keeps whole-column nulling out of the aggregate.
-- **`date32` breaks a consumer.** Owner question 3; flipping to midnight timestamps is a one-line change in
+- **`date32` breaks a consumer.** Maintainer question 3; flipping to midnight timestamps is a one-line change in
   `floor_datetime`.
 - **Size pins.** `snapshot.py` must stay at 600. If the planned trim cannot cover the added lines, shrink the
   implementation; do not raise the census pin or add a new module in `quality/`.

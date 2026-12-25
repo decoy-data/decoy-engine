@@ -170,7 +170,7 @@ def test_seeded_spellings_are_flagged() -> None:
 
 
 def test_review_round_one_seeds_are_flagged() -> None:
-    """Spellings the first version missed (Dennis round 1 on #681)."""
+    """Spellings the first version missed (#681)."""
     seeds = {
         "loop_connector_error": (
             "def g(c):\n    for _ in range(3):\n        try:\n            return c.put(1)\n"

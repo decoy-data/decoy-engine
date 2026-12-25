@@ -255,7 +255,7 @@ def test_a_rooted_zstd_failure_after_a_valid_batch_is_the_coded_refusal(tmp_path
         os.close(fd)
 
 
-# V1 (codex r1): the shared reader, not only the lazy wrapper, owns decoder-error translation.
+# V1: the shared reader, not only the lazy wrapper, owns decoder-error translation.
 def _assert_refusal(exc: ExecutionError) -> None:
     assert exc.code == reasons.runtime.CHUNKED_PASSTHROUGH_VALUE_UNREPRESENTABLE
     text = f"{exc!s} {exc!r} {exc.message}"

@@ -353,7 +353,7 @@ def _fpe_pure_value(
         if not s:
             return s
         if checksum is not None:
-            # Codex cross-model review (2026-07-14): route EVERY length through the
+            # (2026-07-14) Route EVERY length through the
             # checksum path (was `and len(s) >= 2`). A len-0/1 value used to skip this
             # dispatch, fall to `_permute`, and permute to itself -- bypassing the
             # scheme's length/validity check entirely. `_fpe_checksum_permute` now
@@ -467,7 +467,7 @@ def _fpe_value(
                 checksum=checksum,
                 keep_bin=keep_bin,
             )
-            # Codex cross-model review (2026-07-14): the permuted body must have exactly
+            # (2026-07-14) The permuted body must have exactly
             # one character per in-charset position. It always does after the checksum
             # length-validation (a fixed-width scheme body used to be shorter/longer than
             # the source, which the old non-strict zip silently absorbed -- leaking the

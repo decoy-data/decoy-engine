@@ -10,7 +10,7 @@ any scan-emitted warnings, and records the phase timing.
 
 The runner does NOT re-run masking: it scans `execution_result.outputs` and
 compares against `sources` / `profile`. It owns no check logic that S1-S9 shipped.
-Per Dennis's S10 slice-1-2 review the run contract carries `profile` (declared_pk
+Per the S10 slice-1-2 design the run contract carries `profile` (declared_pk
 + authoritative source stats) + `registry` (CapabilityMatrix: format_regex,
 backend_type) in addition to the S9 surface.
 

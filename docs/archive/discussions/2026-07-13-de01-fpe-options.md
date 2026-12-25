@@ -1,6 +1,6 @@
 # DE-01 — FPE ("format-preserving encryption"): what it is, what we built, and the options
 
-Decision brief for Cam. All code claims below were independently verified against source (Fable review, 2026-07-13). Companion to `2026-07-13-crypto-ga-blockers.md`.
+Decision brief. All code claims below were independently verified against source (independent review, 2026-07-13). Companion to `2026-07-13-crypto-ga-blockers.md`.
 
 ---
 
@@ -14,7 +14,7 @@ The recognized standard for this is **NIST SP 800-38G**, which defines two algor
 
 Our `transforms/fpe.py` is **not** FF1 or FF3-1. It's a home-rolled **8-round Feistel network keyed with HMAC-SHA256**. The module's own docstring is honest about this ("this is not NIST FF1"). The problem is that the **product-facing layer sells it as NIST**: `unmask.py` and the FPE strategy both describe a "NIST SP 800-38G FF1 key model." So we have two individually-true statements at different layers that are, together, an **overclaim**: the box says NIST FF1; the thing inside is a custom cipher.
 
-This also violates our own engine rule (`CLAUDE.md`: "we do not roll our own" for crypto primitives).
+This also violates our own engine rule (engineering rules: "we do not roll our own" for crypto primitives).
 
 ## 3. Why it matters — three separate problems bundled under "DE-01"
 

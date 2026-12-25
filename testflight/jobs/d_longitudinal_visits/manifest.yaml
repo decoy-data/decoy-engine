@@ -393,7 +393,7 @@ invariants:
 
     # visits.charge_amount: synthetic (statistical generate column). Output
     # mean/std checked against the declared mean/std band (see distribution).
-    # tolerance 0.05 (TH-3.2 dennis LOW): observed mean 340.4 vs declared 340
+    # tolerance 0.05 (TH-3.2 review LOW): observed mean 340.4 vs declared 340
     # (0.1% off), std 91.9 vs 90 (2.1% off); the tighter band still passes with
     # the std check at ~42% of the band, so the statistical check bites harder.
     - table: visits

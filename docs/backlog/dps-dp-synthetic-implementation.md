@@ -1,6 +1,6 @@
 # DPS — DP Synthetic Data (Path A) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> Implement this plan task-by-task, with one helper per task (recommended) or with a plan-execution workflow. Steps use checkbox (`- [ ]`) syntax for tracking.
 >
 > **Code blocks are REPRESENTATIVE.** This plan was built from a structural investigation (file:line grounding), not a verbatim read of every function body. Before implementing each task, open the cited `file:line` and reconcile the exact signature/shape. Do NOT paste plan code blind.
 
@@ -10,16 +10,16 @@
 
 **Tech Stack:** Python 3.11+, numpy, pandas, the existing `distribution-snapshot/v1` artifact, the Laplace mechanism in `quality/dp.py`.
 
-**Design doc (rationale + code trace):** `~/.claude/plans/decoy-dp-synthetic-plan.md`.
+**Design doc (rationale + code trace):** `decoy-dp-synthetic-plan.md` (kept outside this repo).
 
 ## Global Constraints
 
 - **Pre-GA format freedom.** `RELEASE_PHASE` is pre-ga; the `distribution-snapshot/v1` schema may change freely now (the corpus freeze happens once, later). Bump `schema_version` if the snapshot shape changes.
-- **Cite established methodology in the module docstring** (per platform CLAUDE.md core rule). DP primitives cite: Dwork & Roth, *The Algorithmic Foundations of Differential Privacy* (Laplace mechanism, sequential composition); the stable-histogram / "propose-test-release" pattern for the category-set release (Korolova et al. 2009 / Dwork & Roth §3).
+- **Cite established methodology in the module docstring** (per the platform's core engineering rule). DP primitives cite: Dwork & Roth, *The Algorithmic Foundations of Differential Privacy* (Laplace mechanism, sequential composition); the stable-histogram / "propose-test-release" pattern for the category-set release (Korolova et al. 2009 / Dwork & Roth §3).
 - **Determinism.** All noise draws from a seeded `numpy.random.Generator` threaded from the job seed — reproducible across processes. No `Date.now()`/unseeded RNG.
 - **Fail-closed.** A DP mode that cannot guarantee its precondition (e.g. missing numeric domain) raises, never silently degrades to a non-DP release.
 - **Module size** ≤ 600 LOC for orchestration modules; `dp.py` is already close — put the accountant in a new module.
-- **Gate.** Dennis review + a Codex cross-model pass (this is privacy-critical) before any merge to main.
+- **Gate.** Tech-lead review plus an independent review by a different model (this is privacy-critical) before any merge to main.
 
 **Where things live today (reconcile against these):**
 - `src/decoy_engine/quality/dp.py` — `apply_dp_noise(snapshot, *, epsilon, rng)` at `:80`; noises counts; rejects `joints` at `:124-133`; writes the `dp` metadata block at `:189-195`; hard-coded sensitivity 1 at `:136`.
@@ -506,7 +506,7 @@ git commit -m "test(dp): lock consume-only contract; narrow disclaimer to margin
 
 ## Later: DPS-4 — joint-distribution DP (PrivBayes) — NOT in this plan
 
-Gretel/MOSTLY parity means DP that preserves *correlations*, not just marginals. This is a separate, larger effort with its own plan. Outline only (full rationale in `~/.claude/plans/decoy-dp-synthetic-plan.md`):
+Gretel/MOSTLY parity means DP that preserves *correlations*, not just marginals. This is a separate, larger effort with its own plan. Outline only (full rationale in `decoy-dp-synthetic-plan.md`, kept outside this repo):
 
 1. **DP marginal selection** — a DP mutual-information greedy Bayesian-network build (PrivBayes) over candidate pairs.
 2. **DP measurement + RDP accountant** — measure selected 2-/3-way marginals under a Gaussian mechanism; extend `PrivacyBudget` with an RDP/zCDP path (the reason Task 1 kept composition pluggable).

@@ -22,7 +22,7 @@ byte-length truncation, namespace/seed keying, and null handling.
 
 ## Gate
 
-Dennis batch gate (group_key + grouped_series): **PASS**, 0 P0 / 0 P1 / 0 P2.
+Tech-lead batch review (group_key + grouped_series): no P0, P1 or P2 findings.
 All equivalents verified behavior-preserving (golden-vector KAT reproduced exactly
 with per-mutant simulation; multi-column `sort_values` confirmed to ignore `kind`;
 sentinel-reset inits confirmed dead). Two out-of-scope pre-existing observations

@@ -1,4 +1,4 @@
-"""Dennis Batch B closures (QA triage 2026-06-01) for the pre-scan
+"""Batch B closures (QA triage 2026-06-01) for the pre-scan
 postmask engine module.
 
 Pins H4 (composite FK tuple-wise check), M11 (policy comparison

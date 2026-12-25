@@ -48,7 +48,7 @@ _FANIN_EXCEEDS_BUDGET_CODE = reasons.runtime.OUT_OF_CORE_FANIN_EXCEEDS_BUDGET
 # `resolve_phase_memory_limits` hands the real DuckDB connection, so a floor
 # at or below it should, in principle, complete; the WARN band exists only
 # because `predict_ooc_build_floor_bytes` is itself a conservative model, not
-# because `cap(t)` carries slack of its own. ROUND-4: the build-floor is now
+# because `cap(t)` carries slack of its own. The build-floor is now
 # ADVISORY, so `floor(t) > cap(t)` (fraction 1.0, the full cap) is no longer a
 # hard refusal -- it escalates the advisory from "nears" to "exceeds" its cap;
 # both are warnings, neither blocks. Only a fan-in impossibility hard-refuses.
@@ -58,7 +58,7 @@ _OOC_MEM_WARN_FRACTION = 0.6
 class CapacityVerdict(str, Enum):
     """The tri-plus-one state `evaluate_capacity` returns.
 
-    ROUND-4 CONTRACT CHANGE: `FIT` no longer means "clears the build-floor
+    CONTRACT CHANGE: `FIT` no longer means "clears the build-floor
     budget" -- it means "no hard impossibility detected". The build-floor
     prediction (`predict_ooc_build_floor_bytes`) is now advisory only: a
     table whose predicted floor exceeds its build cap still returns `FIT`,
@@ -175,7 +175,7 @@ def evaluate_capacity(inputs: CapacityInputs, budget_bytes: int | None) -> Capac
     Route gate first: a job whose route is not `out_of_core` has nothing
     here to evaluate.
 
-    ROUND-4 REORDER: fan-in is checked NEXT, before the unresolved-rows and
+    ORDER: fan-in is checked NEXT, before the unresolved-rows and
     budget-None "no verdict" returns, whenever a usable `budget_bytes`
     exists -- fan-in only needs `incoming_edge_counts` and the budget, not a
     priced row count, so it is INDEPENDENT of the reasons those two returns
@@ -196,8 +196,8 @@ def evaluate_capacity(inputs: CapacityInputs, budget_bytes: int | None) -> Capac
     propagates unchanged -- R3's rule that an unexpected estimator exception
     is never swallowed into a verdict.
 
-    The build-floor prediction (the per-table loop below) is ADVISORY only
-    (round-4): a table whose floor exceeds its build cap no longer returns
+    The build-floor prediction (the per-table loop below) is ADVISORY only:
+    a table whose floor exceeds its build cap no longer returns
     `INSUFFICIENT`, only `FIT` with `warned=True` and a recommended host
     size. See `CapacityVerdict`'s docstring for the full contract change.
 
@@ -315,7 +315,7 @@ def evaluate_capacity(inputs: CapacityInputs, budget_bytes: int | None) -> Capac
                 worst_warn = (margin, table, floor_bytes, cap_bytes)
 
     if worst_fail is not None and worst_fail[0] > 0:
-        # ROUND-4 DEMOTION: a build-floor prediction that exceeds the build
+        # DEMOTION: a build-floor prediction that exceeds the build
         # cap no longer refuses the job -- it returns FIT with `warned=True`
         # and the same recommended-size math the old hard-fail used, now
         # framed as advice rather than a refusal. `binding_table`/
@@ -431,10 +431,10 @@ def enforce_ooc_memory_preflight(
 ) -> MemoryPreflight:
     """The out-of-core route's memory capacity gate -- HARD-FAILS on an
     un-sizeable fan-in split, WARNS (never blocks) on an adverse build-floor
-    prediction. Round-4: the build-floor half of this gate is advisory, not
+    prediction. The build-floor half of this gate is advisory, not
     hard-fail (`_memory_estimate` module docstring item 2) -- the measured
     completion caps showed the prior flat refusal over-rejected jobs that
-    would have completed, so Cam's governing decision changed from "never
+    would have completed, so the governing decision changed from "never
     OOM, or declare minimums" to "declare minimums, refuse only what truly
     cannot be sized". Fan-in stays hard: there is nothing to recommend
     around it, only a smaller job or a bigger budget.
@@ -459,13 +459,13 @@ def enforce_ooc_memory_preflight(
         cap(t)   = actual_duckdb_cap_bytes(budget_bytes, live(t))
 
     the SAME split `memory_limit_for` uses to size the real connection AND
-    the ACTUAL bytes DuckDB enforces (round-2 Fix B: the binary
+    the ACTUAL bytes DuckDB enforces (the binary
     `budget_bytes // live(t)` alone is a larger number that would admit a
     floor exceeding the true decimal cap). `cap(t)`'s own sizing can raise
-    `out_of_core_fanin_exceeds_budget` (round-2 Fix C) on an un-sizeable
+    `out_of_core_fanin_exceeds_budget` on an un-sizeable
     split, before any DuckDB work -- the ONE case this still HARD-FAILS.
     `floor(t) > cap(t)` for any `t` (binding table = `argmax_t (floor(t) -
-    cap(t))`) no longer hard-fails (round-4): it WARNS with the same
+    cap(t))`) no longer hard-fails: it WARNS with the same
     recommended-size math, and the job proceeds. Below that, it WARNS
     (never blocks) if `floor(t) >= _OOC_MEM_WARN_FRACTION * cap(t)` for the
     tightest such table -- both bands now share the same "warn, never
@@ -477,7 +477,7 @@ def enforce_ooc_memory_preflight(
 
     A pure-joiner leaf (incoming edges only, no build) has no `floor(t)`,
     so it is not in `parent_table_rows`; its OWN fan-in is still guarded --
-    round-4 moved this guard to run FIRST inside `evaluate_capacity`, ahead
+    this guard was moved to run FIRST inside `evaluate_capacity`, ahead
     of the build-phase loop (see that function's own docstring for why: it
     needs only the budget, not a priced row count, so it runs before the
     unresolved-rows / budget-None checks too). Every table in

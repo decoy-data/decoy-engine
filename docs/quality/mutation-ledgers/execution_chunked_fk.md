@@ -28,7 +28,7 @@ The RI-critical key identity lives in `_fk_keys` (100%, done); this module is th
 route ADMISSION/GUARD layer. Measure-first substrate bar = max(baseline 62.98 +
 15, 75) = **77.98%**; the grade clears it at 79.20% inclusive.
 
-TAXONOMY (Codex batch gate, honest labeling). The 109 survivors split into TWO
+TAXONOMY (independent batch review, honest labeling). The 109 survivors split into TWO
 kinds, NOT one "equivalent" bucket:
 - **4 PROVEN EQUIVALENT** (no test can kill them): `_dtype_family` 36/37 (the
   `"string"` prefix is redundant with `"str"`, so no input matches via it alone);
@@ -50,7 +50,7 @@ the 105 message-prose survivors are classed ACCEPTED NON-CONTRACT, not killed: i
 is 79.20% inclusive, with 105 accepted-non-contract survivors + 4 proven
 equivalents.
 
-DECISION (RESOLVED 2026-07-28, Cam): accept the substrate-tier ACCEPTED-NON-CONTRACT
+DECISION (RESOLVED, decided 2026-07-28): accept the substrate-tier ACCEPTED-NON-CONTRACT
 classification for this FK-GUARD layer's 105 message-prose survivors; do NOT pin the
 12 reject messages verbatim. The
 100%-inclusive bar (pin the message prose too) is reserved for the RI/crypto

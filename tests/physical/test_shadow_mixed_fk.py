@@ -150,7 +150,7 @@ def test_positive_preserve_matches_and_fk_subset_of_parent_keys(tmp_path: Path) 
 
 
 def test_positive_coupled_edge_coexists_with_a_generate_to_generate_edge(tmp_path: Path) -> None:
-    """L2 (dennis): the admitted coupled generate-parent -> mask-child edge may
+    """L2: the admitted coupled generate-parent -> mask-child edge may
     coexist with a generate -> generate edge (which the complete-graph rule
     leaves admitted, since neither of its endpoints is a mask table -- that
     coupling is generation's own concern). Prove the whole job still holds

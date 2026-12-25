@@ -42,7 +42,7 @@ copy:
 | `uint64` cast to `int64` in Arrow before insert | `uint64` against `int64`; integer pairs |
 | exact type text in `_comparable` | 62 tests, including AT-36 |
 
-## Fix round
+## Fix pass
 
 - One owner for the family rule: `_family(t)` in `profiling/_scan_integrity.py` returns
   `"integer"`, `"string"` or `None`. `_comparable` and `_duck_types` both call it; `_duck_types`

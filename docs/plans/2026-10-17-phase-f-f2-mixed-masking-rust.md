@@ -4,10 +4,10 @@ Rules consulted: 00-universal, development-loop, risk-and-exceptions, feature-de
 
 # Phase F slice F2: mixed generate+mask with the masking on Rust
 
-Per program plan §3 (F2) + the Cam 2026-10-17 re-sequence (F2 now; F1/F3 held for a
+Per program plan §3 (F2) + the re-sequence (decided 2026-10-17) (F2 now; F1/F3 held for a
 re-baselined generation oracle). Generation stays RESIDENT (unchanged); the MASK
 half of a mixed job runs on the bounded Rust routes. Rev-3 grounds every seam in
-real symbols (seam map 2026-10-17) and folds the round-2 plan-gate NO-GO (3 P1
+real symbols (seam map 2026-10-17) and closes the remaining rev-2 items (3 P1
 remaining + 1 new P2; the 2 earlier P2s were resolved in rev-2).
 
 ## 1. Problem + goal
@@ -120,7 +120,7 @@ COUPLED mixed (exactly one edge):
    runs inside the chunk loop, so the equality-dedup chunk warning fold is never
    asked to sum orphan counts (see §6).
 
-KEY/PAYLOAD ALIGNMENT CONTRACT (plan-gate round-3 P2): the pre-resolved key array
+KEY/PAYLOAD ALIGNMENT CONTRACT : the pre-resolved key array
 and the chunked payload stream MUST represent the same prepared source in the same
 row order. The carrier is derived from the SAME prepared source/iterator the
 payload chunks come from (not an independent load or re-sort); the per-chunk slice
@@ -179,7 +179,7 @@ publishes both table sets atomically.
 
 No regression to pure-generate / pure-mask routing. ci-mirror clean (ruff + mypy on
 `src/decoy_engine`); companion + no-companion suites green. Platform A3 contract /
-routing tests green; a sibling platform activation slice (Cam go) mirrors D2c/D5 -
+routing tests green; a sibling platform activation slice (needs maintainer go-ahead) mirrors D2c/D5 -
 engine route first.
 
 ## 6. FK diagnostics + sentry (gate #4 new P2, and the two seam gates)
@@ -216,8 +216,8 @@ silent gaps.
 
 ## 8. Gate chain
 
-Codex plan-gate (this doc) -> build (Sonnet) -> ci-mirror + mixed/FK parity +
-forced-route/backend + admission-decline + abort tests -> dennis -> Codex final ->
+plan review (this doc) -> build -> ci-mirror + mixed/FK parity +
+forced-route/backend + admission-decline + abort tests -> review -> independent final review ->
 merge on green + Slack. DOCUMENT: roadmap + shipped-log, program plan F2 done,
 engine graph refresh.
 
@@ -250,5 +250,5 @@ Follow-ups. Each one stays a typed decline until it lands.
 - Composite FK keys and the out-of-core mask driver on the mixed route (V2).
 - Nullable and NaN generated output, then more FK key types (the decline-lifting order in
   the v2 candidate plan).
-- F1 and F3 stay held pending a re-baselined generation oracle (Cam, 2026-10-17). 100M
+- F1 and F3 stay held pending a re-baselined generation oracle (decided 2026-10-17). 100M
   mixed generation still needs F1.

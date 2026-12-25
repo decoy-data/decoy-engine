@@ -3,7 +3,7 @@
 Status: plan
 
 Rules consulted: 00-universal, development-loop, architecture ("Size"), testing,
-catalogs/recurring-defects (item 11, owner 2026-11-10)
+catalogs/recurring-defects (item 11, decided 2026-11-10)
 
 Base: engine main `84f4290d`. One slice, engine only. Test-only change; no `src/` file moves.
 
@@ -41,7 +41,7 @@ ratchet counts never rise.
   `test_b6b_bookkeeping.py` and `test_auto_chunk_bookkeeping.py` becomes
   `<= size_sentry.ceiling_for(351)`.
 - **Rise rule.** A ceiling may rise only by the PR's own LOC growth (`new_ceiling - old_ceiling <= max(0, new_loc - old_loc)`); `ceiling_for` is for conversion or a required shrink. The sentry reads one head, so this is review-enforced and stated in the policy docstring.
-- **Docs.** The module docstring, the `CLAUDE.md` size bullet and the policy line in
+- **Docs.** The module docstring, the contributor-rules size bullet and the policy line in
   `docs/decisions/module-size-census-history.md` say "ceiling with up to 20 lines of headroom"
   instead of "exact LOC".
 
@@ -64,7 +64,7 @@ ratchet counts never rise.
 | A dense file is recorded above `MAX` (690 pinned as 710) and then grows past the cap | An entry above `MAX` is legacy and must match exactly, so 690 against 710 fails (AT-3) |
 | A stale ceiling lets a shrunk file regrow silently | Slack over `2 * MARGIN` fails (AT-2) |
 | The cap or the goal rises in the same change | `MAX <= 700` and `GOAL <= 600` are asserted (AT-6) |
-| The conversion edits a legacy value or a file under `src/` | AT-5 checks the conversion. The diff touches `tests/`, `CLAUDE.md` and `docs/` only (reviewer check) |
+| The conversion edits a legacy value or a file under `src/` | AT-5 checks the conversion. The diff touches `tests/`, the contributor rules file and `docs/` only (reviewer check) |
 | A pin is moved by more than the change adds | Recurring-defects item 11: the report lists each moved pin |
 
 ## Acceptance tests
@@ -106,7 +106,7 @@ entries headroom, change `<=` to `<` in the ceiling check. Each must turn a test
 | `MARGIN`, `ceiling_for`, new verdict branches, docstring | `tests/sentry/test_module_size.py` | `GOAL`, `MAX`, `_size_verdict` |
 | Dense census values re-pinned | `tests/sentry/test_module_size.py` `ALLOWLIST` | existing entries |
 | `== 351` becomes `<= ceiling_for(351)` | `tests/unit/execution/test_b6a_bookkeeping.py`, `test_b6b_bookkeeping.py`, `test_auto_chunk_bookkeeping.py` | the existing `<= 600` asserts |
-| Policy wording | `CLAUDE.md`, `docs/decisions/module-size-census-history.md` | the size bullet; the header line |
+| Policy wording | the contributor rules file, `docs/decisions/module-size-census-history.md` | the size bullet; the header line |
 
 No new file. No `src/` change.
 

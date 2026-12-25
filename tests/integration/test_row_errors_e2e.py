@@ -221,7 +221,7 @@ class TestNestedFailLoud:
         assert result.quality_metrics["quarantine"]["counts_by_trigger"] == {"format_error": 1}
 
     def test_child_row_error_under_when_gate_remaps_to_full_table_row(self, tmp_path: Path) -> None:
-        # TEST-3 P1-1 composed with the when-gate remap (dennis MEDIUM). A nested
+        # TEST-3 P1-1 composed with the when-gate remap. A nested
         # child error is remapped leaf -> subset position (nested), then subset ->
         # full-table position (run_with_when_gate). A leading UNMATCHED gated row
         # shifts the leaf positions within the gated subset, so both remaps must

@@ -1,7 +1,7 @@
 """Dtype byte-cost tables for the pure peak-memory estimator.
 
 Extracted verbatim from `_mem_estimate.py` to keep that module under the
-600-LOC orchestration cap (CLAUDE.md "Engineering best practices"). This is the
+600-LOC orchestration cap (CONTRIBUTING.md). This is the
 cohesive dtype-cost block: the fixed-width itemsize table, the variable-width
 dtype set, the `is_fixed_width_dtype` classifier, and the per-cell string-object
 cost the variable-width pricing uses. `_mem_estimate.py` re-imports the public

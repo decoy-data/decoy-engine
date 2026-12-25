@@ -354,7 +354,7 @@ class TestGuards:
 
 
 # ---------------------------------------------------------------------------
-# MED-1 (dennis remediation): a physical raw_bytes floor backstops a
+# MED-1: a physical raw_bytes floor backstops a
 # noise-driven under-predicting slope, and the default fractions are widened
 # for slope signal-to-noise.
 # ---------------------------------------------------------------------------
@@ -466,7 +466,7 @@ class TestRawBytesFloor:
 
 
 # ---------------------------------------------------------------------------
-# MED-2 (dennis remediation): the probe must not silently disable the
+# MED-2: the probe must not silently disable the
 # isolation primitive's timeout, and must supply a mem_cap.
 # ---------------------------------------------------------------------------
 

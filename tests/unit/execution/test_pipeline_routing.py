@@ -8,7 +8,7 @@ leak-closure proof (that lives in
     (3.2 -- the whole point of Option 2: same bytes, lower peak memory).
   - no regression for non-FK / mixed generate+mask jobs (3.3): they take the
     untouched full-frame branch by construction.
-  - per-config telemetry honesty (3.4, dennis hot-spot): `loaded_fully_in_memory`
+  - per-config telemetry honesty (3.4): `loaded_fully_in_memory`
     is only False when a lazy `source_loader` was actually supplied.
   - the `execution_mode="sequential"` override raising `ConfigError` when the
     job is not sequential-eligible (fail-closed, never silently ignored).
@@ -394,7 +394,7 @@ class TestNonFkNoRegression:
 
 
 # --------------------------------------------------------------------------
-# 3.4 telemetry honesty (dennis hot-spot)
+# 3.4 telemetry honesty
 # --------------------------------------------------------------------------
 
 

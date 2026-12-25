@@ -25,12 +25,12 @@ when the dep is missing, and (2) pass ``local_dict={}`` + ``global_dict={}``
 explicitly to clamp the eval scope to the DataFrame's columns. Column
 references resolve through pandas's column-scope path, NOT through
 locals/globals, so legitimate expressions like ``age >= 18`` still work.
-This closes Dennis C1 (2026-05-30 gate review).
+This closes C1 (2026-05-30).
 
 References:
 - pandas DataFrame.eval docs (local_dict / global_dict parameters)
-- QA finding Q16 (2026-05-30) flagged the Python-engine fallback as a
-  code-execution vector; Dennis C1 ruled the numexpr pin alone does
+- Q16 (2026-05-30) flagged the Python-engine fallback as a
+  code-execution vector; C1 found that the numexpr pin alone does
   not address it because @var resolution is engine-independent.
 
 Compile-time validators in ``apply_transforms`` reject:
@@ -290,7 +290,7 @@ def _apply_filter(df: pd.DataFrame, op: FilterOp) -> pd.DataFrame:
     numexpr_missing = False
     mask: object = _EVAL_FAILED
     try:
-        # Q16 + Dennis C1 fix: pin engine to numexpr AND clamp the eval
+        # Q16 + C1 fix: pin engine to numexpr AND clamp the eval
         # scope to the DataFrame's columns. The local_dict/global_dict
         # empties block @var-style scope walks that would otherwise reach
         # module-top imports (e.g. `@pd.compat.os.system(...)`).
@@ -377,7 +377,7 @@ def _apply_derive(df: pd.DataFrame, op: DeriveOp) -> pd.DataFrame:
     numexpr_missing = False
     result: object = _EVAL_FAILED
     try:
-        # Q16 + Dennis C1 fix: see _apply_filter for the full rationale.
+        # Q16 + C1 fix: see _apply_filter for the full rationale.
         result = _eval_guarded(df, op.expression, label="derive")
     except ImportError:
         numexpr_missing = True

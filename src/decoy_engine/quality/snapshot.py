@@ -195,7 +195,7 @@ def compute_distribution_snapshot(
     """
     check_numeric_bins(numeric_bins)
     check_contingency_top_k(contingency_top_k)
-    # MED-3: a bare str satisfies `Collection[str]` but would iterate characters
+    # A bare str satisfies `Collection[str]` but would iterate characters
     # and silently disable the feature; reject the shape explicitly.
     if isinstance(high_cardinality_columns, (str, bytes)):
         raise DistributionSnapshotError(
@@ -329,7 +329,7 @@ def _high_cardinality_categorical_stats(non_null: pd.Series) -> dict[str, Any]:
     loaded as strings to preserve leading zeros, so a numeric/datetime/bool
     source dtype is a typed error rather than a silent int coercion.
 
-    Dennis-LOW-1: the dtype gate is an ALLOW-list (object / pandas string /
+    The dtype gate is an ALLOW-list (object / pandas string /
     category only), not a deny-list -- a deny-list of bool/numeric/datetime
     lets timedelta/period/interval dtypes fall through uncaught. Reject
     everything not explicitly allowed, by construction.
@@ -353,7 +353,7 @@ def _high_cardinality_categorical_stats(non_null: pd.Series) -> dict[str, Any]:
         )
     str_vals = non_null.astype(str)
     distinct = str_vals.unique()
-    # MED-2 (gate remediation): string coercion must be a faithful 1:1
+    # String coercion must be a faithful 1:1
     # relabeling of the source categories, or category membership and mass are
     # silently rewritten. Comparing distinct COUNTS is not enough: a
     # simultaneous merge + split leaves the counts equal while scrambling the
@@ -390,7 +390,7 @@ def _high_cardinality_categorical_stats(non_null: pd.Series) -> dict[str, Any]:
                 f"vocabulary retention."
             ),
         )
-    # Codex-LOW: a lone surrogate (or other unencodable label) must raise
+    # A lone surrogate (or other unencodable label) must raise
     # the module's typed error boundary, not a raw UnicodeEncodeError. The
     # offending label is not included in the message -- it may be
     # unprintable or sensitive; the column name is enough to act on.
@@ -416,7 +416,7 @@ def _high_cardinality_categorical_stats(non_null: pd.Series) -> dict[str, Any]:
             ),
         )
     stats = _categorical_stats(str_vals, top_k=None)
-    # HIGH-2 (gate remediation): provenance marker so a downstream consumer
+    # Provenance marker so a downstream consumer
     # (generation/statistical/_spec.py) can prove this column was actually
     # fit with full-vocabulary retention rather than trusting the
     # generate-side `high_cardinality: true` flag alone (which proves

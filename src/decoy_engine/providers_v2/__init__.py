@@ -14,7 +14,7 @@ Public API:
     )
 
 The V2 package ships ALONGSIDE the V1 `decoy_engine.providers` module
-per the S4 spec B1 PO call. V1 callers continue to use the V1 module
+per the S4 spec B1 decision. V1 callers continue to use the V1 module
 (`register_faker_provider`, `unregister_faker_provider`, etc.) which
 routes through `decoy_engine.internal.faker_setup`. V2 callers (S5+
 pool builds, S6+ adapters, planner stamping per H1) consult only the
@@ -48,7 +48,7 @@ from decoy_engine.providers_v2._adapter import (
 )
 from decoy_engine.providers_v2._errors import AdapterError, ProviderError
 from decoy_engine.providers_v2._faker_adapter import (
-    FakerAdapter as FakerAdapter,  # re-export; intentionally not in __all__ (Dennis S22 L4)
+    FakerAdapter as FakerAdapter,  # re-export; intentionally not in __all__ (S22 L4)
 )
 from decoy_engine.providers_v2._faker_adapter import (
     custom_provider_names,
@@ -91,4 +91,4 @@ __all__ = [
 # `from decoy_engine.providers_v2 import FakerAdapter` for callers that need
 # direct adapter access (S5 PoolAdapter inheritance pattern, tests); the omission
 # from `__all__` only affects `from decoy_engine.providers_v2 import *` behavior.
-# Dennis Session 22 L4.
+# Session 22 L4.

@@ -17,7 +17,7 @@ so `str(value)` is a pure function of the value -- identical whether the chunk
 ingested as int64 (null-free) or float64 (null-bearing), which
 `CHUNK_SAFE_STRATEGIES` membership requires. `TestChunkSafety` pins the
 whole-frame-vs-chunked byte-identity on a null-bearing int64 column (the
-BLOCKER Dennis reproduced). The in-range cell's numeric CONTENT is preserved
+reproduced defect). The in-range cell's numeric CONTENT is preserved
 exactly (only its Python type changes).
 """
 
@@ -154,7 +154,7 @@ class TestInRangeContentPreserved:
 class TestLargeIntegralRender:
     """Large but VALID (|value| < 2**53) integral values render canonically on
     the float path (no trailing ".0", exact, no int64 overflow) via
-    arbitrary-precision Python int. Codex BLOCKER: a cap AT/beyond 2**53 is
+    arbitrary-precision Python int. A cap AT/beyond 2**53 is
     fail-closed rejected instead (the tail comparison cannot be exact on a
     null-widened column), so the overflow path is unreachable by construction."""
 
@@ -168,7 +168,7 @@ class TestLargeIntegralRender:
         assert not got[0].endswith(".0")
 
     def test_cap_at_or_beyond_2_to_53_is_fail_closed(self) -> None:
-        # Codex BLOCKER 1: cap >= 2**53 can't be compared exactly against a
+        # A cap >= 2**53 can't be compared exactly against a
         # null-widened column, so a true tail value could escape generalization.
         # The handler resolves no bound and fails closed.
         src = pa.table({"n": [1, 2, 3]})
@@ -193,7 +193,7 @@ class TestNullPassthrough:
 
 
 class TestChunkSafety:
-    """BLOCKER regression (Dennis, HC-3b re-gate): top_code is in
+    """HC-3b regression: top_code is in
     CHUNK_SAFE_STRATEGIES, so `run_mask_pipeline_chunked` must be byte-identical
     to the full-frame `run_pipeline` for ANY chunking. An Arrow int64 column
     with a null ingests as pandas int64 in a null-free chunk but widens to
@@ -266,7 +266,7 @@ class TestChunkSafety:
 
     @pytest.mark.parametrize("boundary", [2, 3, 4])
     def test_large_null_bearing_int_is_chunk_exact(self, tmp_path, boundary: int) -> None:
-        # Codex R2 HIGH 1: a large in-range int64 with a null used to widen to
+        # A large in-range int64 with a null used to widen to
         # float64 in the full-frame/null-bearing path (rounding it) but stay
         # exact in a null-free chunk -> chunk-dependent output. The lossless
         # nullable-Int64 ingest (top_code_columns) makes it exact everywhere.
@@ -318,7 +318,7 @@ class TestChunkSafety:
 
 
 class TestBottomBoundFailClosed:
-    """Codex R2 HIGH 2: a PRESENT-but-invalid floor must fail closed at the
+    """A PRESENT-but-invalid floor must fail closed at the
     handler, not silently disable bottom-coding. The compile check rejects these
     shapes, but a Plan deserialized straight into execution bypasses it, so the
     handler is the backstop."""
@@ -336,7 +336,7 @@ class TestBottomBoundFailClosed:
         assert TopCodeStrategyHandler._resolve_bottom_bound({}) == (None, None)
 
     def test_explicit_none_floor_fails_closed(self) -> None:
-        # Codex R3 HIGH: `floor: None` is PRESENT-but-malformed (keyed on
+        # `floor: None` is PRESENT-but-malformed (keyed on
         # "floor" in cfg, not `is None`), so it must raise, NOT be read as
         # "no bottom tail" the way an absent floor is.
         with pytest.raises(StrategyError) as exc:
@@ -345,7 +345,7 @@ class TestBottomBoundFailClosed:
 
 
 class TestWhenGatePreflightFailsClosed:
-    """Codex R4 HIGH: the compile check rejects when+top_code, but a Plan that
+    """The compile check rejects when+top_code, but a Plan that
     bypasses compile (direct construction / YAML deserialization) reaches the
     handler with a live `when`. The when-gate calls `preflight` unconditionally,
     so top_code's preflight is the route-independent backstop: it fails closed
@@ -372,7 +372,7 @@ class TestWhenGatePreflightFailsClosed:
     )
     def test_when_gate_fails_closed_on_both_match_counts(self, when: str, region: list) -> None:
         # Drive the REAL pandas when-gate: preflight runs unconditionally before
-        # the zero-match short-circuit AND before run(), so both of Codex R4's
+        # the zero-match short-circuit AND before run(), so both of the
         # reachable scenarios raise the coded error instead of leaking/crashing.
         df = pd.DataFrame({"age": [50, 90, 105], "region": region})
         with pytest.raises(StrategyError) as exc:
@@ -452,7 +452,7 @@ class TestWiredThroughAdapter:
 
 
 class TestObjectColumnExactParse:
-    """Codex D1 = A': an object/string/Decimal column is parsed EXACTLY (never
+    """D1 = A': an object/string/Decimal column is parsed EXACTLY (never
     routed through float64). Non-numeric cells stay per-row RowErrors; a
     fractional cell fails the whole column closed (that is the only path by which
     a sub-ULP tail value could collapse into range); native float columns keep
@@ -493,7 +493,7 @@ class TestObjectColumnExactParse:
         assert exc.value.code == "top_code_non_integral_object_column"
 
     def test_sub_ulp_decimal_string_rejected_closes_leak(self) -> None:
-        # THE Codex BLOCKER: "89.0000000000000001" > 89 exactly, but float64
+        # The key case: "89.0000000000000001" > 89 exactly, but float64
         # would render it in-range "89". Exact parse sees it as fractional and
         # fails the column closed instead of leaking.
         df = pd.DataFrame({"age": ["40", "89.0000000000000001"]}, dtype=object)
@@ -516,7 +516,7 @@ class TestObjectColumnExactParse:
         assert out["age"].iloc[0] == "40" and out["age"].iloc[2] == "90+"
 
     def test_array_like_cell_is_per_row_error_not_uncoded_crash(self) -> None:
-        # Dennis LOW: a non-scalar (list/ndarray) cell must be a per-row
+        # A non-scalar (list/ndarray) cell must be a per-row
         # format_error, NOT an uncoded pd.isna ambiguous-truth ValueError.
         df = pd.DataFrame({"age": [40, [1, 2], 90]}, dtype=object)
         ctx = _FakeCtx()

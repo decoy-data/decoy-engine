@@ -1,6 +1,6 @@
 """Planted bad sites for the locator-hygiene sentry (tests/sentry/test_locator_hygiene.py).
 
-Deliberately re-creates the three real leak-site shapes that Codex found, so the sentry's
+Deliberately re-creates the three real leak-site shapes that were found, so the sentry's
 detector is proven to catch the defect class, next to display-safe companions it must leave
 alone. This file is never imported or run; it is read as source and scanned. It lives under
 tests/sentry/fa_fixtures, which pyproject excludes from ruff, because the leaks are the point.

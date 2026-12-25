@@ -2,7 +2,7 @@ Status: record
 
 # Unified-slice route evidence: build record
 
-Plan: `docs/plans/2026-10-05-unified-route-evidence.md` rev 2.1 (Codex plan gate GO). Branch `feat/unified-route-evidence`, off engine main `98f6c03e`. Built tests first.
+Plan: `docs/plans/2026-10-05-unified-route-evidence.md` rev 2.1 (approved in independent plan review). Branch `feat/unified-route-evidence`, off engine main `98f6c03e`. Built tests first.
 
 ## Commits
 
@@ -83,12 +83,12 @@ Plan fact 5 said three tests would need updating and missed these two. Both only
 
 The two failures exposed a plan defect, not a test problem. The engine already keeps elapsed time out of `quality_metrics` on purpose: `_pipeline_auto_chunk._without_elapsed` strips it from the chunked route's evidence because "elapsed time lives in `ExecutionResult.timings` only, so the evidence in `quality_metrics` stays deterministic." The unified slice now follows that same contract. `assemble_node_evidence` still checks that timing records are one-to-one with the nodes (so every node has exactly one `timings` entry), but no longer publishes `elapsed_ms`. Both stopped tests pass unchanged. The new tests assert the evidence dict exactly, the timing attribution through `_timing_by_node`, and (in the Faker parity test) exactly one `timings` record for the node. The earlier `elapsed_ms` pop-and-check edits in the parity and Faker tests are gone; those tests compare the exact six-key dict.
 
-## Post-rev-2.2 mutant re-run (dennis, on HEAD 674d3123, scratch export)
+## Post-rev-2.2 mutant re-run (tech-lead review, on HEAD 674d3123, scratch export)
 
 | Mutant | Killed by |
 |---|---|
 | timing bijection dropped | `test_a_duplicate_timing_record_raises` |
 | strategy-only timing key | `test_timings_are_attributed_by_strategy_and_column[redact]` |
 | idle treated as planned | `test_kernel_idle_value_dependent_operators_do_not_raise[bucket_perturb]` |
-| `timings=()` published | `test_faker_case_stamps_positive_kernel_evidence_when_companion_available`, and after the dennis LOW 1 fix every production-lane test through `lane_nodes` |
+| `timings=()` published | `test_faker_case_stamps_positive_kernel_evidence_when_companion_available`, and after the tech-lead review LOW 1 fix every production-lane test through `lane_nodes` |
 | bucket overwrite instead of accumulate | `test_compiled_flag_accumulates_across_batches[valued_then_idle-native_bucket_perturb]` |

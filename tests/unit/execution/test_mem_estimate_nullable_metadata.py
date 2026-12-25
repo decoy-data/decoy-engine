@@ -1,5 +1,5 @@
 """Pandas nullable-dtype pricing on the prepared path, the masked cost labels,
-and `pandas_nullable_columns` on malformed metadata (dennis round 2)."""
+and `pandas_nullable_columns` on malformed metadata."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 """S3 (engine-efficiencies P3) auto-chunk routing: `decide_chunk_route` +
 `auto_chunk_stamp`, split out of `_pipeline_routing.py` to hold the 600-LOC
-orchestration cap (CLAUDE.md "Engineering best practices") once Sprint B2
+orchestration cap (CONTRIBUTING.md) once Sprint B2
 added the probe-recovery docstring/params there.
 
 This is layer 2 of the two-layer routing composition `_pipeline_routing`'s

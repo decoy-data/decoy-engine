@@ -384,7 +384,7 @@ def test_resident_path_below_threshold_stays_sequential(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# H1 (dennis BLOCK): mixed partial-residency -- a SMALL resident table plus a
+# H1: mixed partial-residency -- a SMALL resident table plus a
 #       LARGE lazy table resolved through `source_loader` -- must size the gate
 #       off the large lazy table, not the small resident one. Before the fix
 #       `_resolve_largest_mask_table_rows` returned the resident max (a single
@@ -465,7 +465,7 @@ def test_h1_mixed_residency_large_lazy_child_reroutes_to_out_of_core(tmp_path: P
 
 
 # ---------------------------------------------------------------------------
-# M1 (dennis MEDIUM): the warn-vs-assert deviation gets positive coverage. A
+# M1: the warn-vs-assert deviation gets positive coverage. A
 #       RESIDENT table legitimately smaller than its exact on-disk profile (a
 #       pre-filtered source `profile_source` never sees) must WARN and route on
 #       the resident count -- not hard-assert (which would break the legitimate

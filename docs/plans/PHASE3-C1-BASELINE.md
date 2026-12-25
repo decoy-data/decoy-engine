@@ -23,7 +23,7 @@ predate the numbers.
 ## Frozen deterministic C1 recipe variant
 
 Same two-table shape as the platform's `mask-fullframe-saturate` scenario
-(`decoy-platform/.claude/worktrees/streaming-qual/scripts/prod-sim/prodsim_run/scenarios/mask-fullframe-saturate/recipe.yaml`):
+(`scripts/prod-sim/prodsim_run/scenarios/mask-fullframe-saturate/recipe.yaml`, in the `streaming-qual` worktree of `decoy-platform`):
 patients masked independently of observations, no `relationships:`. The
 three faker columns each add `deterministic: true` + an explicit `namespace`
 + an explicit `pool_size` (JC-5); every hash column is unchanged from the

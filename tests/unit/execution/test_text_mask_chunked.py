@@ -9,7 +9,7 @@ unknown-detector-strategy `redact` fallback. Each span's key is
 so it is own-value-keyed exactly like `text_redact` (already `CHUNK_SAFE`)
 and joins `CHUNK_SAFE_STRATEGIES` directly -- no separate admitted set, and
 correctly eligible as an FK-self-mask key (contrast `group_key`, which is
-sibling-keyed and excluded). This module proves the traps the plan-gate
+sibling-keyed and excluded). This module proves the traps the plan
 named:
 
 1. Byte-identity to the pinned pandas oracle on the real

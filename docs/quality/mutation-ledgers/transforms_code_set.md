@@ -32,7 +32,7 @@ proven-identical control flow, defaults that land in the same branch, dead
 defensive branches, and message-only args), tabled below with the one-line
 argument for why no input distinguishes each from the original.
 
-(Batch-4 dennis P1 correction: `_apply_chapter_preserve__mutmut_33` was first
+(Batch-4 tech-lead review P1 correction: `_apply_chapter_preserve__mutmut_33` was first
 filed equivalent but is LOGIC -- killed below. `mutmut_31`/`32` remain equivalent.)
 
 The mask and gen picks are pinned end-to-end: `apply_code_set` KATs exercise the
@@ -107,7 +107,7 @@ All killing tests live in `tests/unit/transforms/test_code_set.py`.
 | `__mutmut_9`, `10`, `15`, `16`, `17`, `18` | `code_set_chapter_column_missing` `code`/`path` -> None / `XX..XX` / case | same |
 | `__mutmut_8` | chapter-presence check `rows[0]` -> `rows[1]` -- IndexErrors on a one-row corpus | `test_single_row_chapter_corpus_is_plan_error_not_indexerror` |
 | `__mutmut_25`, `26`, `27`, `30` | input-chapter derivation collapses the index lookup to `value[0]` (`= None` / `_get_chapter(None, ...)` / `_get_chapter(value, None)` / `is None` -> `is not None`) | `test_chapter_from_index_not_first_character` |
-| `__mutmut_33` | empty-input fallback `value[0] if value else ""` -> `else "XXXX"` -- a non-empty literal collides with a corpus whose chapter IS `"XXXX"`, masking an empty value instead of failing closed (fail-closed -> produce-output). Batch-4 dennis P1. | `TestSoleMemberBucket::test_empty_value_fails_closed_even_if_a_chapter_is_named_xxxx` |
+| `__mutmut_33` | empty-input fallback `value[0] if value else ""` -> `else "XXXX"` -- a non-empty literal collides with a corpus whose chapter IS `"XXXX"`, masking an empty value instead of failing closed (fail-closed -> produce-output). Batch-4 tech-lead review P1. | `TestSoleMemberBucket::test_empty_value_fails_closed_even_if_a_chapter_is_named_xxxx` |
 | `__mutmut_42`, `49`, `50` | `code_set_chapter_absent` `path` -> None / `XX..XX` / case | `test_chapter_absent_path` |
 | `__mutmut_67`, `74`, `75` | `code_set_sole_member_bucket` `path` -> None / `XX..XX` / case | `test_sole_member_bucket_code_and_path` |
 | `__mutmut_84` | `_pick_from_seq(..., namespace=None)` -- chapter mask key ignores the namespace | `test_chapter_preserve_mask_namespace_threaded` |

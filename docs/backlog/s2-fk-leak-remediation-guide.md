@@ -1,8 +1,8 @@
 # S2 BLOCKER Remediation Guide: quarantine-aware FK resolution (raw-PII child leak)
 
-**Tech-lead-authored (Opus). Build agent: Sonnet. Implement strictly from this guide.**
-Program: "Finish Open-Ended Surfaces". Sprint S2, dennis BLOCK remediation. Engine track.
-Worktree: `/home/cam/vscode/engine-integration`, branch `program/finish-open-ended`, builds on head `56ca3a9` (S2).
+**Written by the tech lead. The builder implements strictly from this guide.**
+Program: "Finish Open-Ended Surfaces". Sprint S2, remediation of the blocking tech-lead review. Engine track.
+Worktree: `engine-integration`, branch `program/finish-open-ended`, builds on head `56ca3a9` (S2).
 Repo docstrings/comments are ASCII only (no em-dash, no `->`/`<->` arrow glyphs in prose): the `source_hygiene` sentry gate rejects them. Keep every comment/docstring you write ASCII-clean. Use the word "to" or a hyphen pair is fine only inside code; in prose write "maps to".
 
 ---
@@ -82,7 +82,7 @@ raw 'notadate' in CHILD output : True   <-- LEAK
 
 ## 2. Chosen remediation: EXCLUDE-then-CASCADE (hybrid), with rationale
 
-Cam's decision offered two shapes: (A) exclude row-errored parent-key rows from `parent_map` so children
+The product decision offered two shapes: (A) exclude row-errored parent-key rows from `parent_map` so children
 ORPHAN and follow their `orphan_policy`; or (B) cascade-quarantine the child rows whose parent key errored.
 **Neither alone is sufficient -- you must do both, in this precedence.** Rationale, proven against the four
 orphan policies:
@@ -99,7 +99,7 @@ If you ONLY exclude from the map (shape A) and then let `orphan_policy` handle t
   parent data-quality error into a hard job failure via the child, which is surprising.
 
 So shape A satisfies "never inherit the raw errored key under ANY policy" for **zero** of the four
-policies as-is. The requirement is absolute (dennis: "a child can NEVER inherit the raw errored key under
+policies as-is. The requirement is absolute (tech-lead review: "a child can NEVER inherit the raw errored key under
 ANY policy"). Therefore:
 
 > **Chosen design (hybrid, precedence-ordered):** exclude row-errored parent-key rows from `parent_map`
@@ -661,7 +661,7 @@ with `route=="sequential"` implying `has_mask_table`). Test in 7.6.
 
 ---
 
-## 9. STOP and escalate to Cam (do not guess) if:
+## 9. STOP and escalate to the maintainer (do not guess) if:
 
 1. **A test in the suite encodes that `orphan_policy=FAIL` must HARD-FAIL (not quarantine) a child of a
    covered-parent key error.** Section 4 ships uniform cascade-quarantine; if an existing/expected test
@@ -680,7 +680,7 @@ with `route=="sequential"` implying `has_mask_table`). Test in 7.6.
    abort/commit ordering leaks). The mental model is wrong; hand back what you tried and observed.
 
 Escalation = append the blocker to the program ledger
-`~/.claude/plans/decoy-finish-open-ended-program.md` and stop the loop; that is a successful autonomous
+`decoy-finish-open-ended-program.md` and stop the loop; that is a successful autonomous
 outcome.
 
 ---
@@ -728,7 +728,7 @@ toctree warnings (12) if you install extras beyond `.[docs]`; use the `.[docs]`-
 
 ---
 
-## 11. Files changed / exports (summary for the barry docs step)
+## 11. Files changed / exports (summary for the docs step)
 
 Code edits (no new public exports; no version bump -- additive, pre-GA):
 - `execution/_strategies/_orphan.py` -- `resolve_fk_keys` gains `errored_parent_keys` kwarg + returns a
@@ -747,6 +747,6 @@ execution modes, policy sweep, fail-loud); add to `tests/unit/execution/test_pip
 (telemetry honesty, `_parent_map` no-op); add LOW-1 write-timing test, LOW-2 multi-table single-JSONL
 test, NIT forced-sequential test.
 
-Docs (barry): note in CHANGELOG that the FK-child raw-key leak class is closed on both execution paths via
+Docs: note in CHANGELOG that the FK-child raw-key leak class is closed on both execution paths via
 quarantine-aware FK resolution (exclude row-errored parent keys + cascade-quarantine their children);
 update CODEMAP for the `_orphan.py` cascade role if it tracks per-module responsibilities.

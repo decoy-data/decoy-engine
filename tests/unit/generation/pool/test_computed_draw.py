@@ -105,7 +105,7 @@ class TestIntFromIndex:
 
 
 class TestEveryCompileAcceptedRangeRuns:
-    """Codex R1: a range compile accepts must draw, including steps that do not fit int64.
+    """A range compile accepts must draw, including steps that do not fit int64.
 
     The plan's E4 refuses only a bad bound, a count over 2**56 or a top value outside int64, so
     `step >= 2**63` is legal when the count is small. The draw does its arithmetic modulo 2**64

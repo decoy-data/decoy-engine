@@ -33,7 +33,6 @@ docs/api/
 # includes untracked files, so a `python -m build` from a dirty dev tree would
 # otherwise upload them to PyPI (DE-07 hygiene). VCS-ignore is the root-cause fix
 # (hatchling honors it); the sdist target also excludes them belt-and-suspenders.
-.claude/worktrees/
 .hypothesis/
 
 # mutmut working tree (mutation testing); never committed
@@ -55,3 +54,25 @@ graphify-out/
 
 # faker-determinism per-run report (transient; the committed golden is the ratchet)
 scripts/faker-determinism/determinism_report.json
+
+# Local tool instructions, settings and working notes are not part of this repository.
+# The rows match `paths.deny` in ci/hygiene.toml.
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+AGENTS.override.md
+GEMINI.md
+.claude/
+.codex/
+.cursor/
+.cursorrules
+.aider*
+.aiignore
+.mcp.json
+.github/copilot-instructions.md
+docs/handoffs/
+docs/superpowers/
+docs/overnight-dev/
+**/*plangate*
+**/*-brief.md
+**/*-prompt.md

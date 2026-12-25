@@ -1,4 +1,4 @@
-"""Codex R1 findings 2 to 5: each canary shows on no surface a caller can read.
+"""Cases 2 to 5: each canary shows on no surface a caller can read.
 
 2. A mistyped `condition_on` is refused as mistyped even when the snapshot also withheld values.
 3. A strict pinned read rebuilds a memory failure and a disk failure alike.

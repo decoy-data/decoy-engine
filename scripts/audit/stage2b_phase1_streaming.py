@@ -15,7 +15,7 @@ Two sub-cells:
   1. Parquet source, allowlisted strategies (hash/redact/truncate/
      passthrough) -- expect admission, then a real streaming execution,
      recording which engine function ran per chunk and its backend.
-  2. Fixed-width source, same strategies -- witnesses the Codex claim that
+  2. Fixed-width source, same strategies -- witnesses the independent audit's claim that
      Phase 1's eligibility gate admits it (no format check in
      `_table_rejections`) while the stream reader (`streams.iter_source_
      batches`) rejects it with `NotImplementedError`.

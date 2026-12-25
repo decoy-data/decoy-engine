@@ -1,4 +1,4 @@
-"""DATE-RANGE-SENTINEL S7 review round 2: two gaps found by the second code gate."""
+"""DATE-RANGE-SENTINEL S7: two further gaps."""
 
 from __future__ import annotations
 

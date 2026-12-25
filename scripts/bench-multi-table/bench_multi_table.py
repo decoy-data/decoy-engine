@@ -4,7 +4,7 @@
 
 Run it under the box-wide test lock, one process at a time, from the worktree:
 
-    flock /home/cam/.cache/pytest-one.lock \\
+    flock "$TEST_LOCK" \\
         PYTHONPATH=src <python> scripts/bench-multi-table/bench_multi_table.py --out run.json
 
 (`flock` wraps the whole driver; the driver spawns its workers one at a time and takes

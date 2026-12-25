@@ -1,7 +1,7 @@
 # Crypto / security GA release blockers: DE-01, DE-02, DE-03
 
 **Date:** 2026-07-13
-**For:** Cam (discussion, not a decision record)
+**Purpose:** discussion, not a decision record
 **Status:** analysis + options. No production code changed by this document.
 **Scope:** the three CRITICAL crypto/security findings that the 2026-07-12 adversarial
 review flagged as GA blockers. This doc verifies each claim against the actual engine
@@ -164,11 +164,11 @@ Ship containment now, adopt FF1 as the primary primitive, with vault tokenizatio
 mandatory fallback for sub-minimum domains. Containment is the only piece that can land without
 a fork decision and it removes the live disclosure and non-round-trip paths immediately. FF1 is
 the right long-term primitive because it preserves the contract the product already sells and it
-satisfies the engine's own core rule (CLAUDE.md: "For crypto ... survey how established tools or
+satisfies the engine's own core rule (engineering rules: "For crypto ... survey how established tools or
 standards approach the problem ... we do not roll our own"). A hand-authored small-domain cipher
 is the textbook violation of that rule; FF1 + vault is the standards-aligned answer.
 
-## 6. Open questions for Cam
+## 6. Open decisions
 
 - **Primitive choice:** FF1 (accept the `cryptography`/AES dependency) vs indefinite
   containment of the custom Feistel vs vault-tokenization-everywhere? Lean is FF1 + vault.
@@ -275,7 +275,7 @@ rather than improvising. The engine only ever accepts bytes; where those bytes c
 (platform KMS/HSM, per-tenant derived key, env-var/secret-file for self-hosted) stays a host
 decision, so this does not force a platform-architecture choice to land the boundary.
 
-## 6. Open questions for Cam
+## 6. Open decisions
 
 - **Secret source:** platform KMS/HSM envelope vs per-tenant derived key vs env-var/secret-file
   for self-hosted vs generated-and-stored. Engine only takes bytes; this is a platform/tenancy
@@ -365,11 +365,11 @@ raised.
 Default unknown-column -> error, with an explicit `passthrough` opt-in for the columns an
 operator genuinely wants carried in the clear. Pre-GA is the cheapest possible moment to make
 this switch: no manifests in the wild, no compatibility contract binding yet, so it is a clean
-hard-delete of the unsafe default (per CLAUDE.md "Pre-GA = hard delete"). A privacy engine
+hard-delete of the unsafe default (per the engineering rule "Pre-GA = hard delete"). A privacy engine
 should fail closed on data it was not told how to handle; a warning is not enough for a raw-PII
 leak.
 
-## 6. Open questions for Cam
+## 6. Open decisions
 
 - **Error vs warn:** hard error on undeclared columns (recommended) vs loud warning + passthrough?
 - **Opt-in shape:** require explicit `strategy: passthrough`, or a table-level `allow_passthrough`
@@ -388,7 +388,7 @@ cheapest to fix right now:
 
 - `decoy_engine.release.RELEASE_PHASE` is `"pre-ga"` and `is_pre_ga()` returns `True`
   (verified). The compatibility contract is not binding until launch flips this to `"ga"`
-  (CLAUDE.md, `release.py`).
+  (engineering rules, `release.py`).
 - There are no manifests or vaults in the wild (the `SEED_PROTOCOL_VERSION` history in
   `determinism/_derive.py` repeatedly notes "pre-GA, hard cutover; no manifests in the wild").
 - DE-01 and DE-02 are both `SEED_PROTOCOL_VERSION`-bound, so the primitive swap and the key
@@ -399,13 +399,13 @@ fail-closed gate (a keyed strategy with no real secret should refuse to run). DE
 default-to-error is the next cheapest and closes a raw-leak-by-omission with a compile-time
 check. DE-01 containment (fail-closed on out-of-charset, retire the covering hash on reversible
 columns, drop the NIST framing) can land in parallel; the FF1 + vault primitive swap is the
-larger, Cam-gated piece and should be sequenced with the DE-02 rekey under one protocol bump.
+larger piece, which needs a product decision and should be sequenced with the DE-02 rekey under one protocol bump.
 
 **Sequencing vs the TB-6 / 50M spend.** The 2026-07-12 adversarial review recommended holding
 the TB-6 GCP benchmark spend behind DE-01/02/03. That coupling is not strictly necessary. The
 50M run validates the memory model and the out-of-core routing path: peak-RSS behavior, chunking,
 and the full-frame vs out-of-core decision. None of that touches the crypto primitive, the key
-source, or undeclared-column handling. So Cam's decision to run 50M now is compatible with
+source, or undeclared-column handling. So the decision to run 50M now is compatible with
 holding GA behind the crypto fixes: the benchmark answers a memory/routing question, and the
 crypto blockers answer a privacy-correctness question. They are independent workstreams. The
 only real coupling is calendar and attention, not a technical dependency.

@@ -153,7 +153,7 @@ def main() -> None:
     # Record the host's real parallel capacity so an N-thread result is interpretable: the shared
     # pool is sized to available_parallelism() (all logical CPUs), and the per-job budget caps the
     # range count, so "8 threads" on a 4-physical-core + HT box means 8 ranges over 4 real cores,
-    # not an 8x speedup ceiling (Codex Task 1.6 evidence caveat).
+    # not an 8x speedup ceiling (independent review, Task 1.6 evidence caveat).
     _affinity = getattr(os, "sched_getaffinity", None)
     effective_cpus = len(_affinity(0)) if _affinity is not None else (os.cpu_count() or 1)
     rec = {

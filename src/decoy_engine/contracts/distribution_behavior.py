@@ -35,7 +35,7 @@ Two non-static cases are resolved at plan-compile time:
   carries `inherits` as a sentinel and the manifest layer surfaces
   the child's value.
 
-Privacy note (PO directive 2026-05-31): D1/D2 are OBSERVATIONAL.
+Privacy note (decided 2026-05-31): D1/D2 are OBSERVATIONAL.
 Active distribution-controlled masking (MG-7-style auto-tuning) is
 deferred for the statistical-fingerprint leakage risk. Operators
 see whether their masking preserves/destroys distribution where

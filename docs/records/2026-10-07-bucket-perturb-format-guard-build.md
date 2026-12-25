@@ -2,7 +2,7 @@
 
 Status: record
 
-Date: 2026-10-07. Plan: `docs/plans/2026-10-07-bucket-perturb-format-guard.md` rev 3 (Codex plan-gate GO, round 3). Branch `fix/bucket-perturb-format-guard` off engine main `7ee20b55`. Not pushed, not merged.
+Date: 2026-10-07. Plan: `docs/plans/2026-10-07-bucket-perturb-format-guard.md` rev 3 (approved on the third independent plan review pass). Branch `fix/bucket-perturb-format-guard` off engine main `7ee20b55`. Not pushed, not merged.
 
 ## What shipped
 
@@ -86,9 +86,9 @@ C8-iii-a pinned `mixed` and `ISO8601` as accepted formats whose output is the fo
 - **Sentries** (`tests/sentry`, 3.11): 2455 passed, 1 skipped.
 - **Full suite** (`tests`, 3.11, `-rfE`): 25594 passed, 1 failed, 172 skipped, 59 xfailed. The failure is `test_v2_cloud_sources.py::...test_profile_gcs_source_via_mocked_client` (`No module named 'google'`). It fails identically on main 4a08f570 in the same venv, an environment gap.
 - **Testflight** (check mode): 53/53 invariants, 5/5 fingerprints match the golden.
-- **dennis gate:** GO (1 MEDIUM, this record section; 2 LOW, CHANGELOG spacing and the platform roadmap flip at merge).
+- **Tech-lead review:** passed (1 MEDIUM, this record section; 2 LOW, CHANGELOG spacing and the platform roadmap flip at merge).
 
-## Codex final gate round 1 remediation (Opus)
+## Remediation after the final independent review
 
 - **`%X`** is added to `_OTHER_DIRECTIVES`. Tests: `%Y-%m-%d %X` is accepted; a bare `%X` is rejected.
 - **Out-of-core preflight.** `_mask_group_c.preflight_group_c(work)` runs in `run_fk_out_of_core` after the compatibility check and before the temp root or any table. A new test, `test_a_later_table_rejects_before_the_first_table_is_written`, gives a valid parent and a `mixed` child and asserts zero sink writes. `_runner.py` stays at 707 LOC: the import became a module import and one comment was compressed.

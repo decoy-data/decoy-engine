@@ -2,7 +2,7 @@
 
 Covers the plan's VERIFY item 1 (`pool_eligible` unit coverage) and item 2's
 exact-set half (`POOL_ELIGIBLE_LOCALE_PAIRS` == the harness's filtered-new
-135). The None-vs-en_US identity claim (Codex-2) is tested at the
+135). The None-vs-en_US identity claim (claim 2) is tested at the
 `build_pool_values` seam, not by comparing two `_v2_run` column configs --
 `locale` participates in `strategy_config_fingerprint`, so two configs that
 differ only in an explicit `"en_US"` vs an absent `locale` key derive
@@ -164,7 +164,7 @@ class TestEmptyRunDefaultStaysPerRow:
 
 
 def test_pool_eligible_locale_pairs_matches_harness_filtered_new_set() -> None:
-    """Codex-3: the embedded literal must be EXACTLY the harness's certified
+    """Claim 3: the embedded literal must be EXACTLY the harness's certified
     pairs with `kwargs != {}` and the 10 legacy types filtered out -- not a
     superset or subset. An accidental extra or missing pair fails this,
     where "spot check a sample + one negative" would not."""
@@ -178,7 +178,7 @@ def test_pool_eligible_locale_pairs_matches_harness_filtered_new_set() -> None:
 
 
 def test_none_and_en_us_build_the_same_pool_under_the_same_seeds() -> None:
-    """Codex-2: None resolving to Faker's en_US default is sound for
+    """Claim 2: None resolving to Faker's en_US default is sound for
     ADMISSION, but two column configs (one omitting `locale`, one setting
     `"en_US"`) are not byte-identical columns -- `locale` feeds
     `strategy_config_fingerprint`, so they derive different seed roots.
