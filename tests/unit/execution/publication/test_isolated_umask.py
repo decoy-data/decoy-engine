@@ -31,7 +31,10 @@ from tests.unit.execution.publication._isolated_support import (
 )
 from tests.unit.publication._publish_support import DESCRIPTOR, stages_left
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
+pytestmark = [
+    pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes"),
+    pytest.mark.usefixtures("repaired_tmp_tree"),
+]
 
 
 @pytest.mark.parametrize("child", ["real", "plain_writer"])

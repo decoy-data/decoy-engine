@@ -200,6 +200,8 @@ export PYTEST_DEBUG_TEMPROOT=$TMP_ROOT/root
 cleanup() {
   local d
   for d in "$WT" "$MBT"; do [ -d "$d" ] && git -C "$ROOT" worktree remove --force "$d" 2>/dev/null; done
+  # A test under umask 0477 can leave directories without owner bits; rm fails on those.
+  chmod -R -- u+rwX "$TMP_ROOT" 2>/dev/null || true
   rm -rf -- "${TMP_ROOT:?}"
   return 0
 }

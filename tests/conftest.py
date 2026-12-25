@@ -16,6 +16,7 @@ import pytest
 from tests import _route_ledger
 from tests._ci_shard import SHARD_OPTION, parse_shard, selected
 from tests._copy_on_write import copy_on_write  # noqa: F401 - registers the fixture
+from tests._dir_repair import repaired_tmp_tree  # noqa: F401 - registers the fixture
 from tests._dp_cert import is_certified_dp_env, should_skip_dp
 from tests._lenient_checks import LENIENT_CHECK_TARGETS, lifted_check
 from tests._routing_overrides import routing_overrides  # noqa: F401 - registers the fixture
