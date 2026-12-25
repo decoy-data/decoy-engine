@@ -1,6 +1,6 @@
 # TX — Free-text NER Coverage Implementation Plan
 
-> Implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> Implement this plan task-by-task, with one helper per task (recommended) or with a plan-execution workflow. Steps use checkbox (`- [ ]`) syntax for tracking.
 >
 > **Code blocks are REPRESENTATIVE.** Built from a structural investigation (file:line grounding), not a verbatim read. The `text_redact` NER path is the working reference to copy — open it and mirror it exactly rather than pasting this plan's snippets blind.
 

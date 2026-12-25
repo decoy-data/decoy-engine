@@ -2,7 +2,7 @@
 
 Status: record
 
-Date: 2026-10-05. Plan: `docs/plans/2026-10-05-c3-chunked-group-key.md` revision 5 (three passes of independent plan review, then a confirming plan review). Branch `feat/c3-chunked-group-key` off engine main `b0bcfa74`. Built tests-first. Awaiting the tech-lead and independent build reviews and the merge decision.
+Date: 2026-10-05. Plan: `docs/plans/2026-10-05-c3-chunked-group-key.md` revision 5 (three passes of independent plan review, then a confirming plan review by a second reviewer). Branch `feat/c3-chunked-group-key` off engine main `b0bcfa74`. Built tests-first. Awaiting the tech-lead and independent build reviews and the merge decision.
 
 ## What shipped
 

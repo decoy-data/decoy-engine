@@ -35,8 +35,9 @@ compared runs; both runs now share one job.
 
 ## Final counts, lint, types
 
-- Full suite, once after the last test commit: `pytest-one
-  <companion-venv>/bin/python tests -q --no-header -p no:randomly` with
+- Full suite, once after the last test commit (`$PYTEST_ONE` is the one-at-a-time test wrapper,
+  `$COMPANION_VENV` the venv with the companion): `"$PYTEST_ONE"
+  "$COMPANION_VENV/bin/python" tests -q --no-header -p no:randomly` with
   `PYTHONPATH=<worktree>/src:<worktree>`: 1 failed, 20501 passed, 168 skipped, 21 deselected, 59
   xfailed in 29 min. The one failure is the known pre-existing
   `tests/unit/test_v2_cloud_sources.py::TestCloudSourceEndToEnd::test_profile_gcs_source_via_mocked_client`
@@ -165,7 +166,7 @@ Bars on the completed cells:
   rounds the nearest-rank p95 is the maximum, and the streamed maximum is one trial at 347.7 s;
   the other four streamed trials are 243 to 256 s against resident 251 to 267 s. The cause of the
   one slow trial is not established beyond a contended run on the shared devbox. The maintainer
-  (decided 2026-10-02) then decided that on the oracle (pandas-fallback) route only, the wall p95 bar
+  then decided (2026-10-02) that on the oracle (pandas-fallback) route only, the wall p95 bar
   is directional, not a gate: it is recorded and sanity-checked (the merge tool flags a ratio
   above 2.0, here 1.30, so no pathological regression) but does not set the verdict. The oracle
   p50 wall bar, all memory bars on both routes and every native-route bar stay hard. Plan

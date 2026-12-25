@@ -4,7 +4,7 @@
 
 Run it under the box-wide test lock, one process at a time, from the worktree:
 
-    flock <box-wide test lock file> \\
+    flock "$TEST_LOCK" \\
         PYTHONPATH=src <python> scripts/bench-auto-chunk/bench_auto_chunk.py --out run.json
 
 (`flock` wraps the whole driver; the driver spawns its workers one at a time and

@@ -91,7 +91,7 @@ Spy tests: exactly one `DeriveContext.for_column` and one `derive_sources` call 
 
 ## Verification
 
-- Runs used `<companion-venv>/bin/python` with `PYTHONPATH=src`, one process at a time through `pytest-one`.
+- Runs used `"$COMPANION_VENV/bin/python"` with `PYTHONPATH=src`, one process at a time through `pytest-one`.
 - Broad run: `tests/sentry`, `tests/unit/execution`, `tests/native`, `tests/physical/test_shadow_date_shift.py`, `tests/parity/native`, plus every test file that names a changed class (239 files): 18369 passed, 119 skipped, 59 xfailed, 1 failed, 39 errors. The 39 errors are `fixture not found` for the `tests/unit/plan` conftest fixtures, caused by mixing directory and file arguments in one invocation. Re-running `tests/unit/plan`, `tests/unit/generation` alone gives 864 passed, 19 skipped, 0 errors. The 119 skips are the DP proof-stack tests and other optional extras; none are date_shift, exception or inventory tests.
 - The 1 failure is `tests/unit/test_public_api.py::TestV2BehaviorRegressionPinsS11::test_v2_strategies_derive_per_strategy_namespace`. See the next section.
 - ruff 0.15.14 (local mirror) and ruff 0.15.22 (the new CI pin): `ruff check` and `ruff format --check` over `src tests testflight scripts` are clean. `mypy src`: clean.

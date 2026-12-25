@@ -62,9 +62,9 @@ The plan said date, time and time-zone columns run with `use_byte_estimate_routi
 
 ## Test results
 
-Final run, command from the worktree root, companion venv, one process under the box-wide lock:
+Final run, command from the worktree root, companion venv, one process under the box-wide lock (`$PYTEST_ONE` is the one-at-a-time test wrapper, `$COMPANION_VENV` the companion venv):
 
-    PYTHONPATH=$PWD/src:$PWD pytest-one <companion-venv>/bin/python tests -q --no-header
+    PYTHONPATH=$PWD/src:$PWD "$PYTEST_ONE" "$COMPANION_VENV/bin/python" tests -q --no-header
 
 Result at `HEAD` before this record's count update: 1 failed, 19719 passed, 168 skipped, 21 deselected, 59 xfailed in 1486 s (19,926 collected, 21 of them deselected by the repo's own marker config). The one failure is the known pre-existing `tests/unit/test_v2_cloud_sources.py::TestCloudSourceEndToEnd::test_profile_gcs_source_via_mocked_client` (`No module named 'google'`). The B7 files alone: `test_multi_table_gates.py`, `test_multi_table_when.py`, `test_multi_table_contract.py`, `test_multi_table_run.py`, `test_multi_table_units.py` add the new tests, and the sentry and the two edited existing files pass.
 

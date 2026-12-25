@@ -1,4 +1,4 @@
-Status: record (completion slice done; awaiting the code-level tech-lead review, then independent review, on
+Status: record (completion slice done; awaiting the coordinator's code-level tech-lead review, then independent review by a different model, on
 the pushed branch — no independent CODE review by a different model run here)
 
 # C6c-ii follow-up build record: porting the three lookaround detectors into the Rust kernel

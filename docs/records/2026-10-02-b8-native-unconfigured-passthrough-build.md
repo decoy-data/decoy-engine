@@ -2,7 +2,7 @@
 
 Status: record
 
-Date: 2026-10-02. Plan: `docs/plans/2026-10-01-native-unconfigured-passthrough.md` revision 4.5.2 (4.1 independently plan-reviewed; 4.2 and 4.3 patches after build-time findings; 4.4, 4.5.1, 4.5 and 4.5.2 later patches). Branch `feat/native-unconfigured-passthrough`, rebased onto engine main `d2c56780` (B2 #188, byte-estimate #189, B7 #190). Reviews: the first tech-lead review blocked (pre-existing composite cleartext leak on `run_mask_chunked`), the second blocked (reads/writes-unknown conflation), the third passed with fixes (applied in `a01d64ed`, `87ebdf0f`); the final independent review passed at `87ebdf0f`.
+Date: 2026-10-02. Plan: `docs/plans/2026-10-01-native-unconfigured-passthrough.md` revision 4.5.2 (4.1 independently plan-reviewed; 4.2 and 4.3 planner patches after build-time findings; 4.4 and 4.5.1 patches by the independent reviewer; 4.5 and 4.5.2 planner patches). Branch `feat/native-unconfigured-passthrough`, rebased onto engine main `d2c56780` (B2 #188, byte-estimate #189, B7 #190). Reviews: the first tech-lead review blocked (pre-existing composite cleartext leak on `run_mask_chunked`), the second blocked (reads/writes-unknown conflation), the third passed with fixes (applied in `a01d64ed`, `87ebdf0f`); the final independent review passed at `87ebdf0f`.
 
 ## Status in one paragraph
 
@@ -41,9 +41,9 @@ At `7c6d6133` (tests only), in the companion venv: 291 failed, 1011 passed acros
 
 ## Final test results
 
-Command, from the worktree, with the companion venv and the worktree `src` first on `PYTHONPATH`:
+Command, from the worktree, with the companion venv and the worktree `src` first on `PYTHONPATH` (`$PYTEST_ONE` is the one-at-a-time test wrapper, `$COMPANION_VENV` the companion venv):
 
-`PYTHONPATH=$PWD/src:$PWD pytest-one <companion-venv>/bin/python tests -q --tb=short -p no:randomly`
+`PYTHONPATH=$PWD/src:$PWD "$PYTEST_ONE" "$COMPANION_VENV/bin/python" tests -q --tb=short -p no:randomly`
 
 Final run, after the revision 4.2 implementation: 1 failed, 19256 passed, 142 skipped, 21 deselected, 59 xfailed, 60 warnings in 1549.49s (25:49). The one failure is `tests/unit/test_v2_cloud_sources.py::TestCloudSourceEndToEnd::test_profile_gcs_source_via_mocked_client` (`No module named 'google'` in the companion venv); it fails the same way on the pre-B8 `src`. The six B2 index tests in `test_auto_chunk_output_contract.py` pass unedited. The run before the 4.2 fix (at `11d913f4`) was 7 failed, 19245 passed: those six plus the same `google` test.
 
@@ -128,7 +128,7 @@ Implemented: 12.1 `check_chunked_compatibility(config, *, table, registry)` refu
 
 Four existing B8-authored assertions moved to the new contract, each forced by the plan text and none weakened: `test_composite_outputs_are_never_carried` no longer expects the written columns in `carry.read` (12.2 removes them from the passthrough candidates altogether; they are still not carried and the reattached output is still the generated value); `test_composite_route_and_reason_on_run_mask_chunked_are_unchanged[*-faker]` now expects `strategy_not_chunk_safe` instead of `composite_requires_bundle_path` (12.1 refuses by provider before the pool warm-up); the B8 tests that call `column_access`, `read_set` and `plan_carry` pass the registry.
 
-Test results after 4.4: 1 failed, 19922 passed, 168 skipped, 21 deselected, 59 xfailed in 26:46 (`PYTHONPATH=$PWD/src:$PWD pytest-one <companion-venv>/bin/python tests -q --tb=short -p no:randomly`). The one failure is the `google` import test (same on the base).
+Test results after 4.4: 1 failed, 19922 passed, 168 skipped, 21 deselected, 59 xfailed in 26:46 (`PYTHONPATH=$PWD/src:$PWD "$PYTEST_ONE" "$COMPANION_VENV/bin/python" tests -q --tb=short -p no:randomly`). The one failure is the `google` import test (same on the base).
 
 Coverage (branch, 13 test files, 820 passed): `_column_access.py` 100% line and branch, `native/_chunk_schema.py` 100%, `_pipeline_auto_chunk.py` 100%, `native/_chunked_schema_rule.py` 97% (misses 93-94 are the unchanged cast-error branch), `_chunked_oracle.py` 96%, `_chunked_carry.py` 92%, `_chunked.py` 86%, `_planner.py` 89%, `_transforms.py` 30% (whole module; the new `reject_config_references_stored_index` is fully covered). No uncovered line is one this revision changed.
 

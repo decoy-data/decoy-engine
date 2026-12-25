@@ -1,6 +1,6 @@
 # DPS — DP Synthetic Data (Path A) Implementation Plan
 
-> Implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> Implement this plan task-by-task, with one helper per task (recommended) or with a plan-execution workflow. Steps use checkbox (`- [ ]`) syntax for tracking.
 >
 > **Code blocks are REPRESENTATIVE.** This plan was built from a structural investigation (file:line grounding), not a verbatim read of every function body. Before implementing each task, open the cited `file:line` and reconcile the exact signature/shape. Do NOT paste plan code blind.
 

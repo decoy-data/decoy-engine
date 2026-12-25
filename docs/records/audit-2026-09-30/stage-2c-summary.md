@@ -167,7 +167,7 @@ The same job succeeds through one entry point and fails through the other. `admi
 returns `(True, "pure_mask_fk")` for this same cyclic config (R063's `admission_fk` field) --
 the admission-pricing layer has no cycle check either, so the job is priced as an ordinary
 bounded-discount FK candidate right up until the runtime failure. This confirms the independent audit's
-independent audit's ranked gap #4 ("Correct platform cycle routing before further FK
+ranked gap #4 ("Correct platform cycle routing before further FK
 optimization") exactly, and extends it from a code-reading claim to an executed, reproduced
 failure against a real database-backed job.
 
