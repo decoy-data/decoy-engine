@@ -390,7 +390,7 @@ class TestFormulaHashKeyedMigration:
     same output (determinism preserved within the protocol version)."""
 
     def test_formula_hash_does_not_emit_deprecation_warning_per_row(self):
-        """Carry from Dennis pass-7 M1: the formula sandbox must not
+        """Carried over, M1: the formula sandbox must not
         leak DeprecationWarning per-row. Pre-migration this was a real
         problem because the sandbox called deterministic_hash. Post-
         migration the call goes through hmac_hex (no warning emitter)

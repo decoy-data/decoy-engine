@@ -309,7 +309,7 @@ class TestApplyDerive:
 
 
 class TestExpressionScopeClamp:
-    """Q16 + Dennis C1 regression: @var-style scope escapes must not
+    """Q16 + C1 regression: @var-style scope escapes must not
     execute side-effecting calls even with engine='numexpr'. pandas's
     @var resolver walks the caller's locals + globals BEFORE engine
     dispatch; the local_dict={} + global_dict={} pass in _apply_filter /
@@ -415,7 +415,7 @@ class TestApplyTransformsInOrder:
 
 
 # ---------------------------------------------------------------------
-# S17 Phase B (Dennis S17 gate MEDIUM finding): compile-time cross-check.
+# S17 Phase B: compile-time cross-check.
 # Reject configs that drop_column a column that ALSO has a mask strategy.
 # ---------------------------------------------------------------------
 

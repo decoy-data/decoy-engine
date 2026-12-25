@@ -129,7 +129,7 @@ class _RaisesOnConversion:
 _HOSTILE_SCALARS = (10**10000, _RaisesOnConversion())
 
 
-# Codex round 5: the keys in a DP column block that may legitimately
+# The keys in a DP column block that may legitimately
 # differ between two frames, because each is (or is derived from) a
 # quantity OpenDP released under noise. Every OTHER key must be a public
 # constant, identical across any two frames under the same declaration.
@@ -144,7 +144,7 @@ def _multiset_distance(left: Sequence[object], right: Sequence[object]) -> int:
     """Symmetric multiset difference -- the quantity `map(1)` bounds by 1.
 
     Cardinality is NOT this quantity: two neighbours can have equal
-    length while every element differs (dennis round 7, HIGH-1)."""
+    length while every element differs."""
     lc, rc = Counter(left), Counter(right)
     return sum(((lc - rc) + (rc - lc)).values())
 
@@ -204,7 +204,7 @@ class TestConfigValidation:
         injection parameter of ANY name, not merely the two literal names
         this test used to check. `_session_backend` (or any future
         differently-named seam) is a mechanism-substitution bypass on the
-        public API if it reaches this signature -- Codex demonstrated a
+        public API if it reaches this signature -- it was shown that a
         forged backend producing a plausible-looking artifact from exact
         source counts. This asserts the FULL parameter set is exactly the
         documented public contract, so a new injection parameter under any
@@ -321,7 +321,7 @@ class TestConfigValidation:
         ids=["overflowing_width", "collapsing_width"],
     )
     def test_domains_whose_derived_bin_edges_degenerate_raise_a_coded_error(self, bounds, bins):
-        """D-M-B (dennis round 5): finite `lower < upper` passed
+        """D-M-B: finite `lower < upper` passed
         validation, but the DERIVED interior edges could overflow or
         collapse to non-unique values, and OpenDP then rejected them at
         the FFI with a raw `OpenDPException`, after the row-count release
@@ -375,7 +375,7 @@ class TestConfigValidation:
 
     @pytest.mark.dp_certified
     def test_declarations_are_read_once_so_a_drifting_mapping_cannot_slip_past(self):
-        """D-LOW-1 (dennis round 6): the declarations were read three
+        """D-LOW-1: the declarations were read three
         times (validation, schedule construction, fit loop), so a
         `Mapping` whose reads differ passed every check and then handed
         OpenDP different bounds, landing a raw `OpenDPException` AFTER
@@ -439,7 +439,7 @@ class TestConfigValidation:
 
 
 class TestDpFitIsIndependentOfExactSnapshot:
-    """D-M4/D-M5 (dennis must-fix): `fit_dp_snapshot` and `compute_
+    """D-M4/D-M5: `fit_dp_snapshot` and `compute_
     distribution_snapshot` (the pre-existing NON-DP fit) are fully
     independent code paths (guide section 5 step 3: "Do not route the DP
     fit through compute_distribution_snapshot... it materializes exact
@@ -522,7 +522,7 @@ class TestRecordwiseNormalization:
 
     @pytest.mark.dp_certified
     def test_the_policy_log_fires_unconditionally(self, caplog):
-        """dennis round 9: mutation M9 made the logger inert and survived
+        """Mutation M9 made the logger inert and survived
         all 639 tests, because nothing referenced it.
 
         The message must fire on EVERY fit and must not vary with
@@ -538,7 +538,7 @@ class TestRecordwiseNormalization:
                     df, categorical_columns=["c"], numeric_domains={}, epsilon=2.0, delta=1e-6
                 )
             matching = [r for r in caplog.records if "dp fit:" in r.getMessage()]
-            # dennis + Codex round 11 (both found this independently): the
+            # Found independently twice: the
             # `dp_policy` extraction moved the emitting logger out of
             # `decoy_engine.quality.dp`, and nothing noticed. The `logger=`
             # argument here was INERT -- `caplog.at_level` force-enables the
@@ -558,9 +558,9 @@ class TestRecordwiseNormalization:
     def test_normalization_policy_is_identical_whatever_the_frame_holds(self):
         """The artifact says what normalization releases, in fixed bytes.
 
-        Codex round 8 (MEDIUM): an all-date column releases as if
+        An all-date column releases as if
         all-null with nothing explaining why, so the artifact should
-        carry the policy. dennis round 8 (MEDIUM-1) supplied the
+        carry the policy, under one
         constraint: the policy may be stated but the per-column drop
         COUNT may not, because the count is an unnoised function of the
         data. The count goes to the log, where it discloses nothing --
@@ -580,7 +580,7 @@ class TestRecordwiseNormalization:
         assert blocks[0] == blocks[1]
         assert json.dumps(blocks[0], sort_keys=True) == json.dumps(blocks[1], sort_keys=True)
 
-        # Codex round 9 (MEDIUM): content-independence is not
+        # Content-independence is not
         # correctness. Replacing the whole policy with
         # {"categorical_labels": "everything is retained", ...} passed
         # all 507 focused tests, because nothing asserted what it SAYS.
@@ -590,7 +590,7 @@ class TestRecordwiseNormalization:
         # value to itself, so mutating the constant moves both sides and
         # the assertion holds. That tautology let the garbage-policy
         # mutant survive a second time, in the fix for it.
-        # dennis round 10 (LOW-1): the pinned text was itself inaccurate
+        # The pinned text was itself inaccurate
         # on three points -- text is NOT kept verbatim when it carries a
         # NUL or cannot be encoded, "beyond float64 range" is exact only
         # up to the interpreter's decimal-conversion limit, and the
@@ -627,7 +627,7 @@ class TestRecordwiseNormalization:
                 "float64, values outside the declared domain clamped to it, "
                 "infinities clamped to the nearer bound, NaN released as null"
             ),
-            # Codex round 13 (MEDIUM): the numeric policy documented clamping,
+            # The numeric policy documented clamping,
             # infinities and NaN but not that containers, datetimelikes,
             # nonzero-imaginary complex and any conversion failure become null
             # -- an incomplete disclosure in a dict that ships in every
@@ -653,7 +653,7 @@ class TestRecordwiseNormalization:
 
         # Each claim the pinned prose makes about the `text` and `flag`
         # carriers, exercised against the real codec -- not just pinned text
-        # (Codex round 9's own complaint about the pre-carrier version of
+        # (the same complaint made about the pre-carrier version of
         # this test, now applied to the carrier-accurate replacement).
         assert decode_text("a") == ("a", True)  # text verbatim
         assert decode_text("a\x00b")[1] is False  # NUL drops
@@ -754,7 +754,7 @@ class TestRecordwiseNormalization:
     def test_a_pyarrow_backed_cell_that_cannot_be_fetched_does_not_fail_the_fit(
         self, arrow_type, in_range, out_of_range
     ):
-        """dennis round 10 (BLOCKER-1): the per-cell FETCH is content-
+        """The per-cell FETCH is content-
         dependent, and it was outside every guard.
 
         `pd.ArrowDtype`'s `__iter__` calls `as_py()` on each element, which
@@ -859,7 +859,7 @@ class TestReleaseIds:
 class TestArtifactShape:
     @pytest.mark.dp_certified
     def test_null_count_is_derived_from_the_released_row_count_not_the_true_one(self):
-        """D-H2 (dennis round 4): `null_count` is the noised row count
+        """D-H2: `null_count` is the noised row count
         minus the released non-null count. Substituting `len(frame)` for
         the released row count survived all 56 tests in this file, and
         that mutant is the most direct exact-value leak this artifact
@@ -955,7 +955,7 @@ class TestArtifactShape:
 
     @pytest.mark.dp_certified
     def test_dp_artifact_epsilon_total_matches_independent_dp_accounting_composition(self):
-        """C-H3 (Codex): the test above asserts only `epsilon_total <=
+        """C-H3: the test above asserts only `epsilon_total <=
         request` and `!= request`, so a defect writing e.g. `request / 2`
         (or any other formula that never consults `dp_accounting`) would
         pass without ever being compared against the library's own
@@ -1016,7 +1016,7 @@ class TestArtifactShape:
 
     @pytest.mark.dp_certified
     def test_certificate_count_mismatch_guard_raises_dp_schedule_mismatch(self, monkeypatch):
-        """C-H3 (Codex): the test above only checks the serialized formula
+        """C-H3: the test above only checks the serialized formula
         `1 + numeric_count + 2 * categorical_count` against `query_count`;
         removing the runtime `session.certificate_count() != schedule.
         query_count` guard at the call site in `dp.py` does not affect it,
@@ -1128,7 +1128,7 @@ class TestDisclosureChannelRegressions:
 
     @pytest.mark.dp_certified
     def test_dp_fit_kind_and_success_are_identical_across_30_31_distinct_neighbors(self):
-        """C-H3 (Codex): the previous version compared only `kind` and
+        """C-H3: the previous version compared only `kind` and
         `query_count`, so a cardinality branch that changed the emitted
         KEY SET (e.g. adding/omitting a stats key past some distinct-value
         threshold) would pass unnoticed. This additionally compares the
@@ -1148,7 +1148,7 @@ class TestDisclosureChannelRegressions:
         assert col_30["kind"] == col_31["kind"] == "categorical"
         assert snap_30["dp"]["query_count"] == snap_31["dp"]["query_count"]
         assert snap_30["dp"]["categorical_columns"] == snap_31["dp"]["categorical_columns"]
-        # C-H-1 (Codex round 6): key-set comparison cannot catch a leaked
+        # C-H-1: key-set comparison cannot catch a leaked
         # cardinality PREDICATE, because a key like
         # `over_30_distinct = len(set(values)) > 30` is present on both
         # neighbours and only its VALUE differs. These two fixtures are
@@ -1163,7 +1163,7 @@ class TestDisclosureChannelRegressions:
     def test_dp_fit_all_null_declared_categorical_runs_measurement_and_emits_categorical_shape(
         self,
     ):
-        """C-H3 (Codex), F1: the previous version recorded no mechanism
+        """C-H3, F1: the previous version recorded no mechanism
         invocation and made no nonempty comparison, so an all-null
         short-circuit that skipped the measurement entirely but returned
         the expected shape would still pass. This uses a spy backend
@@ -1215,7 +1215,7 @@ class TestDisclosureChannelRegressions:
         assert snap["columns"]["cat"]["kind"] == "categorical"
         assert snap["dp"]["query_count"] == 1 + 2  # row_count + 2 categorical queries
 
-        # Codex round 5: this test named selected fields but never
+        # This test named selected fields but never
         # compared its artifact against a NON-null fit, so a production
         # branch exposing a private predicate (`all_null = not values`)
         # would pass. Comparing key SETS does not catch that either: such
@@ -1269,7 +1269,7 @@ class TestDisclosureChannelRegressions:
             )
             assert len(snap["columns"]["age"]["stats"]["bin_counts"]) == 10
             assert snap["dp"]["query_count"] == ordinary["dp"]["query_count"]
-            # C-B2 (Codex round-3 blocker): the previous version of this
+            # C-B2: the previous version of this
             # test compared only bin edges, bin-count length, and query
             # count, and missed a differing `dtype` -- the parked
             # `canonical_dtype_label(frame[col].dtype)` emitted "float64"
@@ -1279,7 +1279,7 @@ class TestDisclosureChannelRegressions:
             # declared kind alone, so it must be identical across every
             # neighbour here regardless of the frame's own pandas dtype.
             assert snap["columns"]["age"]["dtype"] == ordinary["columns"]["age"]["dtype"]
-            # Codex round 5: naming individual fields cannot catch a
+            # Naming individual fields cannot catch a
             # leaked predicate such as `all_null = not values`, and nor
             # can comparing key sets, since that key is present on both
             # neighbours and only its VALUE differs. Strip the released
@@ -1290,7 +1290,7 @@ class TestDisclosureChannelRegressions:
 
     @pytest.mark.dp_certified
     def test_dp_numeric_dtype_is_identical_across_int64_and_float64_input_frames(self):
-        """C-B2 (Codex round-3 blocker), direct reproduction: `[1]` (a
+        """C-B2, direct reproduction: `[1]` (a
         pandas int64 column) versus `[1, None]` (float64 -- pandas
         upcasts an integer column the moment a null enters it) under
         IDENTICAL public declarations used to emit `dtype: "int64"` and
@@ -1315,7 +1315,7 @@ class TestDisclosureChannelRegressions:
 
     @pytest.mark.dp_certified
     def test_dp_fit_emits_no_warning_regardless_of_a_complex_valued_neighbor(self):
-        """C-B2 (Codex round-3 blocker), direct reproduction: two numeric
+        """C-B2, direct reproduction: two numeric
         neighbours with identical public declarations and pandas dtype
         `object`, `["1"]` versus `["1", 1+2j]` (adding one row containing
         a complex value). The parked vectorized `pd.to_numeric(...).
@@ -1446,7 +1446,7 @@ class TestCategoricalRelease:
         quantity off the suppressed values makes `snap_a` and `snap_b`
         disagree.
 
-        D-H1 (dennis HIGH): that same earlier version ALSO gave both
+        D-H1: that same earlier version ALSO gave both
         scenarios identical TRUE KEPT counts for the retained labels
         themselves (CA 300 / NY 150 / TX 50 in both, true kept sum 500 in
         both), even though the backend's FORCED released grouped dict and

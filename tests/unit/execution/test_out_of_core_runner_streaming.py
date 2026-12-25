@@ -238,7 +238,7 @@ def test_all_null_redact_batch_publishes_fixed_type(tmp_path, monkeypatch) -> No
 
 
 def test_bool_orphan_publishes_int_not_bool(tmp_path, monkeypatch) -> None:
-    """Codex round-5 Finding B regression test.
+    """Bool orphan typing regression test.
 
     A bool PARENT key that covers only one of True/False (here: only False)
     makes the other value (True) a genuine orphan under PRESERVE. An orphan's
@@ -398,7 +398,7 @@ def test_bool_orphan_and_match_cross_batch_casts_to_int(tmp_path) -> None:
     int normalization) must resolve its per-batch chunks to ONE int64 column,
     not raise and not silently keep a mixed bool/int64 type list. This is the
     per-batch mechanism `_unified_chunk_type`'s bool/int64 case fixes
-    (Codex round-5 Finding B sibling): unlike the whole-column pandas oracle
+    (a sibling case): unlike the whole-column pandas oracle
     (which sees matched and orphan rows in the SAME unbatched Python list and
     would raise ArrowInvalid on the genuine bool/int mix -- out of this
     parity suite's declared scope, see the module-level docstring), the

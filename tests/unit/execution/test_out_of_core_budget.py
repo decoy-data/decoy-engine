@@ -194,7 +194,7 @@ class TestResolveOocMemoryLimit:
         )
 
     def test_sum_of_per_instance_caps_never_exceeds_budget(self) -> None:
-        # Dennis-1: the per-instance cap is a STRICT floor division, never
+        # The per-instance cap is a STRICT floor division, never
         # floored UP at _MIN_BUDGET_BYTES, so the sum of every live instance's
         # cap stays within budget_bytes rather than over-subscribing it. Here
         # 8 GiB / 5 = 1638 MiB each; 5 * 1638 MiB <= 8 GiB.

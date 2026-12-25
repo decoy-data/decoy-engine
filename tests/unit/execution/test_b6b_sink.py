@@ -2,7 +2,7 @@
 accumulator is flat in chunks, and the schema hold-back spills where the sink says.
 
 These tests are written before the implementation. Do not delete one, add a skip or xfail
-outside `NEEDS_COMPANION`, or relax a comparison without a new plan gate.
+outside `NEEDS_COMPANION`, or relax a comparison without a new approved plan.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """Smoke cells for the V2 mask-job choke-point re-exports.
 
-CLI.1 (2026-06-01, Q-CLI1-1 Dennis verdict OVERSIGHT): `compile_plan`
+CLI.1 (2026-06-01, Q-CLI1-1 ruled an OVERSIGHT): `compile_plan`
 and `select_execution_adapter` are V2 public-surface entry names but
 were historically only importable from submodules. Folding the
 re-export into CLI.1 closes the gap so callers can write

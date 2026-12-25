@@ -370,7 +370,7 @@ class TestDpCategoricalNowSupported:
 class TestFailClosedDpDeclaration:
     """Guide section 6 row F6: presence is key membership, not truthiness,
     full stop -- a present `dp` key fails closed on ANY malformed value,
-    including a bare `None` (C-B3, Codex round-3 blocker: `dp: null` is a
+    including a bare `None` (C-B3: `dp: null` is a
     malformed declaration, not a synonym for unset). The ambiguity that
     used to force a `None` carve-out here is fixed upstream instead:
     `config.PipelineConfig.model_dump` (the documented production choke
@@ -400,10 +400,10 @@ class TestFailClosedDpDeclaration:
         assert receipt is None
 
     def test_dp_key_present_as_none_fails_closed(self):
-        """C-B3 (Codex round-3 blocker): `dp` present with value `None` --
+        """C-B3: `dp` present with value `None` --
         an operator writing `dp: null` explicitly -- must fail closed with
         `dp_budget_declaration_malformed`, not compile clean like unset.
-        Codex executed exactly this: an exact categorical snapshot under
+        Exactly this was reproduced: an exact categorical snapshot under
         an explicitly present `dp: null` bypassed provenance, budget,
         categorical-consent, and receipt gates entirely."""
         cfg = {"global_settings": {"seed": 1, "dp": None}, "tables": []}
@@ -456,7 +456,7 @@ class TestFailClosedDpDeclaration:
         ids=["model_dump", "model_dump_json_mode", "model_dump_json"],
     )
     def test_every_serialization_path_agrees_on_whether_dp_was_declared(self, serialize):
-        """D-M3 (dennis round 4): the unset/explicit-null distinction was
+        """D-M3: the unset/explicit-null distinction was
         first implemented as a `model_dump` override on `PipelineConfig`.
         `model_dump_json` goes through pydantic-core and never consulted
         it, so that path still emitted `dp: None` for a never-assigned
@@ -508,8 +508,8 @@ class TestFailClosedDpDeclaration:
         """The other half of the C-B3 fix, moved earlier.
 
         This used to assert that an explicit `dp: null` survived into the
-        dumped dict so `run_config_only_checks` could reject it. Codex
-        round 5 showed that carrying the distinction through
+        dumped dict so `run_config_only_checks` could reject it. It
+        turned out that carrying the distinction through
         serialization is lossy: pydantic strips a `None` value under
         `exclude_none=True` or `exclude_defaults=True` BEFORE the wrap
         serializer runs, so the key was gone and every DP gate was
@@ -550,7 +550,7 @@ class TestFailClosedDpDeclaration:
         ids=["dict", "user_dict"],
     )
     def test_explicit_dp_null_is_refused_through_any_mapping_type(self, wrap):
-        """C-B-2 (Codex round 6): the before-validator tested
+        """C-B-2: the before-validator tested
         `isinstance(data, dict)`, but pydantic accepts ANY mapping. A
         `UserDict` carrying an explicit `dp: None` therefore validated,
         and `exclude_none` / `exclude_defaults` then erased the key so
@@ -566,7 +566,7 @@ class TestFailClosedDpDeclaration:
             GlobalSettings.model_validate(wrap({"seed": 1, "dp": None}))
 
     def test_dp_budget_is_the_one_that_was_validated_not_a_later_read(self):
-        """C-H-1 (Codex round 7): the validator returned the CALLER'S
+        """C-H-1: the validator returned the CALLER'S
         object rather than what it had just checked, and pydantic then
         read that object a SECOND time. Validating one value and building
         the model from another is a TOCTOU, and on this field the value
@@ -578,7 +578,7 @@ class TestFailClosedDpDeclaration:
         carrying 1000.0/0.5 while the validator had approved 0.1/1e-9.
         The pipeline still calls itself DP; its budget is meaningless.
 
-        Codex reported the defect as a LOST declaration (`dp is None`,
+        The defect was reported as a LOST declaration (`dp is None`,
         silently non-DP). That specific outcome does not reproduce here
         and the distinction is worth recording: pydantic's second pass
         walks model fields through `__getitem__`, so the only way to
@@ -642,7 +642,7 @@ class TestFailClosedDpDeclaration:
         ids=["plain", "exclude_none", "exclude_defaults", "exclude_unset"],
     )
     def test_dp_declaration_survives_every_exclusion_option(self, dump_kwargs):
-        """Codex round 5: the parametrized test above covered three
+        """The parametrized test above covered three
         output METHODS but no exclusion OPTIONS, so it passed while
         `exclude_none=True` and `exclude_defaults=True` both erased the
         declaration. A real `dp` block must reach `_dp_declared` under
@@ -1117,7 +1117,7 @@ class TestGenerateTablesRejectsRawConfig:
 
 
 class TestDpDeclaredWithNoStatisticalColumns:
-    """D-M7 (dennis must-fix): a `dp`-declared pipeline with ZERO `type:
+    """D-M7: a `dp`-declared pipeline with ZERO `type:
     statistical` generate columns used to compile clean (`verify_dp_
     snapshots` returns `dp_verification=None` -- nothing to verify) but
     then `generate_tables` raised `TypeError` UNCONDITIONALLY whenever
@@ -1130,7 +1130,7 @@ class TestDpDeclaredWithNoStatisticalColumns:
 
     @pytest.mark.dp_certified
     def test_dp_declared_plan_with_a_statistical_column_still_requires_the_receipt(self, tmp_path):
-        """D-H3 (dennis round 4): the D-M7 relaxation above shipped a
+        """D-H3: the D-M7 relaxation above shipped a
         test for what it newly PERMITS and none for what must still
         hold, so stubbing `_config_declares_statistical_column` to
         `False` -- which deletes the receipt requirement from the public

@@ -270,7 +270,7 @@ def test_at22_the_probe_uses_the_projected_footer() -> None:
     assert widened_columns(frame) == {"d": "date32[day]"}
 
 
-# ------------------------------------------------------------------ Codex R1 fixes
+# ------------------------------------------------------------------ Follow-up fixes
 
 
 def test_r1_only_the_positions_that_widened_are_recorded() -> None:

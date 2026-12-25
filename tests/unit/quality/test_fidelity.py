@@ -400,7 +400,7 @@ def test_numeric_column_carries_ks_complement_extra_metric() -> None:
 
 
 def test_numeric_dp_snapshot_still_carries_ks_complement_without_quantiles() -> None:
-    # Codex FINAL gate MEDIUM finding. quality/dp.py's DP numeric snapshot
+    # quality/dp.py's DP numeric snapshot
     # shape (quality/dp.py:406) always carries bin_edges/bin_counts and
     # min/max, but quantiles is deliberately left empty ({}) -- OpenDP
     # releases a noised histogram, not exact quantiles. The primary

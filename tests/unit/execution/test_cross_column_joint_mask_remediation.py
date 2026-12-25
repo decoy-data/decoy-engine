@@ -1,6 +1,6 @@
-"""Cross-column dependency PR1 joint_mask remediation (Codex final-gate findings).
+"""Cross-column dependency PR1 joint_mask remediation.
 
-Three joint_mask correctness bugs the Codex cross-model gate reproduced on the
+Three joint_mask correctness bugs were reproduced on the
 PR1 branch, each with a reproduction that FAILS before the root-cause fix:
 
   F1 (wrong value): a scalar joint_mask node writes EVERY configured output, not
@@ -14,7 +14,7 @@ PR1 branch, each with a reproduction that FAILS before the root-cause fix:
      the key_by snapshot spanned the full table; the equal-length check raised
      `joint_mask_key_by_snapshot_misaligned` on a valid partial selection.
 
-Round 2 (Codex re-gate) reproduced two more bugs that the round-1 tests missed
+Two more bugs were later reproduced that the first tests missed
 because they used the simplified single-entry / single-output shapes instead of
 the production plan shapes:
 

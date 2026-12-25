@@ -1,4 +1,4 @@
-"""MG-1 integration smoke (Dennis H1 close, 2026-06-01).
+"""MG-1 integration smoke (2026-06-01).
 
 Pins the registry-level integration that the unit tests (which
 instantiate adapters directly) missed:
@@ -10,7 +10,7 @@ instantiate adapters directly) missed:
 - Each new provider's adapter returns a validator-passing value via
   the registry-mediated lookup path.
 
-The narrow Dennis BLOCKER (B1) was that the four adapters existed
+The narrow defect was that the four adapters existed
 as classes but weren't bound in `get_default_registry`; this module
 is the regression cell that catches a future repeat.
 """

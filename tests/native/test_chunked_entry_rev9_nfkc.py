@@ -1,4 +1,4 @@
-"""B1 rev9 gate round 1, finding B1: `DataFrame.eval` parses through Python's `ast`,
+"""B1 rev9: `DataFrame.eval` parses through Python's `ast`,
 which NFKC-normalizes identifiers, so a fullwidth x reads the column `x`. The carried-column
 decision must see the same name, or the predicate reads a null placeholder and the masked
 column silently comes back unmasked."""

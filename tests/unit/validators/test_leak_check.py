@@ -64,7 +64,7 @@ class TestDriftSentry:
         assert "totally_new_strategy_xyz" not in (TRANSFORMATIVE | SHAPE_PRESERVING | EXCLUDED)
 
     def test_composite_providers_match_registry(self) -> None:
-        """MEDIUM M1 (dennis review 2026-07-04): the composite drift ratchet.
+        """M1 (2026-07-04): the composite drift ratchet.
 
         `_COMPOSITE_PROVIDERS` is a hardcoded mirror of the composite
         dispatch. Assert it equals the ACTUAL set of composite providers in
@@ -285,7 +285,7 @@ class TestNoValuesInFindings:
 
 
 class TestUnclassifiedStrategyFailsClosed:
-    """LOW L1 (dennis review 2026-07-04): an unclassified strategy must RAISE,
+    """L1 (2026-07-04): an unclassified strategy must RAISE,
     not silently skip the column (fail-closed, consistent with the sprint's
     theme). This can only happen if the drift sentry was bypassed."""
 

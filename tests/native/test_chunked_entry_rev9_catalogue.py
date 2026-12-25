@@ -1,4 +1,4 @@
-"""B1 rev9 gate round 1, B2 and M1: acceptance test 20 over every pyarrow type factory.
+"""B1 rev9: acceptance test 20 over every pyarrow type factory.
 
 Each type, with and without a null, must either produce an `arrow_column_profile` equal
 on every `ColumnProfile` field to the `walk_dataframe` one, or `walk_dataframe` must

@@ -387,7 +387,7 @@ def test_a_snapshot_set_without_the_running_table_never_reads_the_live_frame(tab
 
 
 # ---------------------------------------------------------------------------
-# Composite writers and duplicate row labels (Codex R2).
+# Composite writers and duplicate row labels.
 # ---------------------------------------------------------------------------
 
 
@@ -437,7 +437,7 @@ def _order(plan: Any, registry: Any) -> Any:
 
 def test_a_composite_nodes_provider_output_is_snapshotted_for_a_when() -> None:
     """A lone `composite_name_email` keyed on `first_name` also writes `email`; a later
-    `when: email == 'active'` still selects by the source email (Codex R2, V1)."""
+    `when: email == 'active'` still selects by the source email (V1)."""
     from decoy_engine.execution import PandasExecutionAdapter
     from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
     from decoy_engine.providers_v2 import get_default_registry
@@ -521,7 +521,7 @@ def test_duplicate_row_labels_select_by_position_on_the_full_frame_and_chunked_o
     tmp_path: Path,
 ) -> None:
     """Labels are positional here: the source index `[7, 7]` must not make the snapshot
-    lookup select four rows (Codex R2, V1)."""
+    lookup select four rows (V1)."""
     df = pd.DataFrame({"status": ["h1", "h2"], "email": ["a", "b"]}, index=[7, 7])
     snap = pd.Series(["active", "idle"], index=df.index, name="status")
     ctx = _Ctx({"t": frozenset({"status"})}, {("t", "status"): snap})
@@ -625,7 +625,7 @@ def test_an_fk_resolved_composite_adds_no_edge_for_the_bundle_it_never_writes() 
     """`first_name` is an FK child of `a_summary`, so dispatch resolves it through the parent map
     and its composite handler never writes `email`. `a_summary` reads `email`; counting the
     composite as an `email` writer added the reverse edge and a false `cyclic_work_ordering`
-    (Codex delta on e7c3fd587, finding 1)."""
+    (found on e7c3fd587, case 1)."""
     from decoy_engine.relationships._graph import (
         OrphanPolicy,
         RelationshipEdge,
@@ -669,8 +669,8 @@ def test_a_column_created_before_the_composite_that_overwrites_it(created: str, 
     """`created` is not in the source: a derived entry creates it from `read`, and the composite
     keyed on `first_name` also writes it. The handler needs the column to exist, so the creator
     runs first and the coherent bundle overwrites its value. Ordering the composite first
-    because the creator reads a bundle column raised `composite_output_column_missing` (Codex
-    delta on e7c3fd587, finding 2); `last_name` sorts after `first_name`, so only an edge, not
+    because the creator reads a bundle column raised `composite_output_column_missing` (found
+    on e7c3fd587, case 2); `last_name` sorts after `first_name`, so only an edge, not
     name order, puts its creator first."""
     from decoy_engine.relationships._graph import RelationshipGraph
 

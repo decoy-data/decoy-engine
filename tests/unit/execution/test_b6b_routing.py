@@ -3,7 +3,7 @@ decided from Parquet footer facts, captured once and carried to the lane, and th
 plan hashes the same facts.
 
 These tests are written before the implementation. Do not delete one, add a skip or xfail,
-or loosen a call-order assertion without a new plan gate.
+or loosen a call-order assertion without a new approved plan.
 """
 
 from __future__ import annotations

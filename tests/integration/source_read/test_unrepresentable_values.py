@@ -246,7 +246,7 @@ def test_a_source_only_failure_still_runs_the_output_detectors(tmp_path: Path) -
     assert fact.detectors  # the output column was still read and checked
 
 
-# Codex R1 regressions (S1b-2a). Each reproduces one finding through its real caller.
+# Regressions for S1b-2a. Each reproduces one defect through its real caller.
 
 _DAY_MS = 86_400_000
 

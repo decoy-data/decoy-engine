@@ -6,7 +6,7 @@ REAL planning path on the real golden fixtures:
     profile -> compile_plan -> relationship graph + namespace registry
             -> PandasExecutionAdapter.run -> post-mask invariant assertions
 
-per Dennis's S9 end-of-sprint option (a). It does NOT build the S10 validator;
+per option (a) chosen at the end of sprint S9. It does NOT build the S10 validator;
 assertions are direct invariant checks over the masked output. Filler columns
 (non-key, non-composite) are left out of the config so they pass through; only
 the columns each invariant depends on are masked. FK key columns are masked with
@@ -372,7 +372,7 @@ class TestCompositeCoherenceE2E:
 # self_fk (FC-2): single-table self-referencing FK with distinct parent/child
 # columns. Industry standard pattern (SQL self-referencing FK, ISO/IEC 9075-2
 # §4.10; SDV HMA1 disambiguates self-FK as a topo node keyed by (table,
-# column_tuple)). The verification doc dennis-mix-self-fk-verification-2026-
+# column_tuple)). The verification doc mix-self-fk-verification-2026-
 # 06-01 traced the V2 execution path clean; this fixture proves it.
 # --------------------------------------------------------------------------
 

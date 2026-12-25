@@ -2,7 +2,7 @@
 lazy table is resolved, the B7 split with lazy tables, and the isolated worker.
 
 These tests are written before the implementation. Do not delete one, add a skip or xfail,
-or relax a comparison without a new plan gate.
+or relax a comparison without a new approved plan.
 """
 
 from __future__ import annotations

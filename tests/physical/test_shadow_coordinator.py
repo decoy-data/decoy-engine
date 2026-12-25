@@ -106,7 +106,7 @@ def _plan_with_one_node(
 
 
 def test_duplicate_node_id_raises_coded_difference() -> None:
-    """Codex final-gate MEDIUM: two nodes with the same node_id (a config
+    """Two nodes with the same node_id (a config
     declaring the same column+strategy twice, which config accepts) would
     collapse into one route_evidence record + one output column. The
     coordinator must surface it with DUPLICATE_NODE_DECLARATION, not hide it."""
@@ -350,7 +350,7 @@ def test_route_evidence_batches_run_counts_every_batch() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Faker pool build-time string-output guard (Codex final-gate HIGH):
+# Faker pool build-time string-output guard:
 # admission only checks the provider NAME + poolability + string SOURCE
 # type, never what the bound adapter's pool actually contains. A custom
 # `ProviderRegistry.override()` can rebind an allowlisted name to a poolable
@@ -406,7 +406,7 @@ class _IntSentinelAdapter:
 
 
 def test_faker_non_string_registry_override_is_declined() -> None:
-    """Codex final-gate HIGH, direct regression test: a custom registry
+    """Direct regression test: a custom registry
     rebinds the allowlisted `person_first_name` provider to a poolable
     adapter that outputs int64 values. Admission would still bind this node
     (the name is allowlisted, the registry says poolable, the source is

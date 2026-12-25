@@ -1,6 +1,6 @@
 # FF1 test vector provenance
 
-Round-2 BLOCKER-2 remediation (Codex FINAL gate, `feat/native-phase5-ff1`):
+Provenance fix (`feat/native-phase5-ff1`):
 `ff1_wycheproof_kat.json` carried no provenance record and no ACVP cases. This
 file is that record, for all three committed corpora. Every claim below was
 re-verified against the live upstream source while writing this file (byte-

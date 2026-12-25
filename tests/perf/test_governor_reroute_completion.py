@@ -34,7 +34,7 @@ strategies -- the out-of-core-supported shape `_compat.py` requires) makes
 the SAME mechanism reroute all the way to a completed run, no `_governor.py`
 code change required.
 
-**Calibration (dennis+Codex HIGH remediation, 2026-07-13, reference host
+**Calibration (2026-07-13, reference host
 `devbox`: pve2 LXC, 4 vCPU / 8 GB RAM, Linux 6.17.2-1-pve x86_64, Python
 3.10.20, repo `.venv`).** `_ROWS=200_000`, 2 tables, ~100-byte rows:
 
@@ -66,7 +66,7 @@ code change required.
     (kill line ≈353 MB) left only ~23 MB above out-of-core's peak and was
     NEVER checked against full_frame's true (unbudgeted) peak at all, since
     that peak had never been measured -- exactly the thin, uncalibrated
-    margin dennis+Codex flagged as CI-shared-runner flake risk.
+    margin that is a CI-shared-runner flake risk.
   - Verified stable across repeated real-subprocess runs at this window
     (21/21 completed to out_of_core in the calibration sweep, 4/4 additional
     full pytest runs green) -- not a one-off.
@@ -91,7 +91,7 @@ fails (a)/(b). No mocking of `run_pipeline_isolated` or the VmRSS reader
 anywhere in this file -- a real child's real RSS growth trips a real
 `SIGKILL`, and the real ladder reroutes to a real completed out-of-core run.
 
-**The skip-guard (dennis+Codex HIGH, fail-safe on a hostile/noisy host).**
+**The skip-guard (fail-safe on a hostile/noisy host).**
 This module's `_BUDGET_MB=415` window carries ~42-50 MB of real margin on
 BOTH sides on the reference host above (the low end reflecting full_frame's
 rare observed low tail) -- but this test also runs on shared,
@@ -144,7 +144,7 @@ _HARD_THRESHOLD_FRACTION = 0.93  # spec §3.7; passed explicitly (not left to
 _KILL_LINE_MB = _BUDGET_MB * _HARD_THRESHOLD_FRACTION  # ≈386.0 MB
 _POLL_INTERVAL_S = 0.05
 
-# dennis+Codex HIGH fail-safe: below this margin (MB) between out-of-core's
+# Fail-safe: below this margin (MB) between out-of-core's
 # observed peak and the kill line, treat the run as an inconclusive read of a
 # noisy host rather than a clean pass/fail -- see `_skip_if_noisy_host` and
 # the module docstring's "skip-guard" paragraph. 40 MB sits inside the ~50 MB
@@ -248,7 +248,7 @@ def _assert_fk_internal_consistency(outputs: dict[str, pa.Table]) -> None:
         "fk_internal_consistency violated: masked child.pid diverged from "
         "masked parent.id at at least one row after governor reroute"
     )
-    # dennis+Codex LOW: `child_pids == parent_ids` alone would ALSO pass for
+    # `child_pids == parent_ids` alone would ALSO pass for
     # an identity/no-op copy that never masked anything -- it proves FK
     # preservation, not that masking ran. The fixture built `child.pid[i]`
     # as `f"p{i % _ROWS}"`, an exact bijection with the pre-mask
@@ -259,7 +259,7 @@ def _assert_fk_internal_consistency(outputs: dict[str, pa.Table]) -> None:
         "did not actually transform parent.id, so the child_pids == parent_ids check "
         "above would have been vacuous (true even with no masking at all)"
     )
-    # dennis+Codex LOW: `child_pids == parent_ids` and the identity check above
+    # `child_pids == parent_ids` and the identity check above
     # would BOTH still pass if the hash strategy collapsed every id to one
     # constant value -- every child mapped to one parent, an FK disaster, not
     # a preserved edge. Masked ids must stay pairwise distinct (as many
@@ -282,7 +282,7 @@ def _inconclusive(reason: str, detail: str) -> None:
 
 
 def _skip_if_noisy_host(result: GovernorResult) -> None:
-    """dennis+Codex HIGH fail-safe: SKIP (not assert-fail) when this run's
+    """Fail-safe: SKIP (not assert-fail) when this run's
     OWN observed numbers show the reroute landed close enough to the kill
     line that host noise, not a real regression, is the likely explanation
     -- see the module docstring's "skip-guard" paragraph. Uses the SAME real
@@ -353,7 +353,7 @@ def test_auto_run_that_trips_full_frame_reroutes_to_a_completed_out_of_core_run(
 
     assert isinstance(result, GovernorResult)
 
-    # dennis+Codex HIGH fail-safe: SKIP (not assert-fail) if this run's own
+    # Fail-safe: SKIP (not assert-fail) if this run's own
     # numbers show a thin margin on this host -- see module docstring.
     _skip_if_noisy_host(result)
 
@@ -362,7 +362,7 @@ def test_auto_run_that_trips_full_frame_reroutes_to_a_completed_out_of_core_run(
     assert len(result.trips) >= 1, "expected the governor to trip at least once"
     first_trip = result.trips[0]
     assert first_trip.route == "full_frame"
-    # LOW (immaterial, no action needed per dennis+Codex): `governor_kill`
+    # Immaterial, no action needed: `governor_kill`
     # proves the supervisor ISSUED a SIGKILL, not that delivery/reap was
     # instantaneous -- immaterial here because `_run_one_rung` always waits
     # on the child via `run_pipeline_isolated`, so the rung's own
@@ -376,7 +376,7 @@ def test_auto_run_that_trips_full_frame_reroutes_to_a_completed_out_of_core_run(
     assert first_trip.observed_peak_mb is not None
     assert first_trip.observed_peak_mb >= _KILL_LINE_MB * 0.99  # hard-threshold-ish
 
-    # final_route == "out_of_core" EXPLICITLY (dennis+Codex LOW), not merely
+    # final_route == "out_of_core" EXPLICITLY, not merely
     # != "full_frame" -- a reroute onto "sequential" (because out_of_core got
     # killed too) is a real, different failure mode this must catch on its
     # own, not one `!= "full_frame"` alone would notice.
@@ -400,7 +400,7 @@ def test_auto_run_that_trips_full_frame_reroutes_to_a_completed_out_of_core_run(
     assert result.result is not None
     assert result.result.outcome == "completed"
 
-    # dennis+Codex MEDIUM: `final_route`/`reroute_to` above are governor-side
+    # `final_route`/`reroute_to` above are governor-side
     # LADDER bookkeeping -- the requested `execution_mode` echoed back once
     # `_governor.py` decides which rung to try next, not an independent read
     # of what the child process itself actually executed. `run_pipeline`'s

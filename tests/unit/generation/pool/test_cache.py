@@ -232,7 +232,7 @@ def test_a_one_value_slice_of_a_large_buffer_counts_the_buffer_it_keeps() -> Non
 
 
 def test_an_ipc_read_pool_counts_the_message_body_it_keeps_alive() -> None:
-    """Codex V1-3: an IPC-read one-value column holds the whole record batch body, ~1 MB, while
+    """V1-3: an IPC-read one-value column holds the whole record batch body, ~1 MB, while
     its own buffers report a few bytes."""
     import pyarrow as pa
 

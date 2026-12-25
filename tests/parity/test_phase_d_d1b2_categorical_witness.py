@@ -158,7 +158,7 @@ def test_an_idle_batch_does_not_overwrite_a_native_execution(
 def test_a_populated_python_batch_cannot_launder_as_idle(
     mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Codex final-gate HIGH: a mixed column (one native batch + one POPULATED batch answered
+    # A mixed column (one native batch + one POPULATED batch answered
     # with no native call) must NOT pass as native-consumed. IDLE is the verified empty/all-null
     # short-circuit only; a populated no-native result is UNKNOWN and fails the whole-column proof.
     install_index_companion(monkeypatch)

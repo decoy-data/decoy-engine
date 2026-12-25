@@ -1,4 +1,4 @@
-"""DATE-RANGE-SENTINEL S7 review round 4: year ends, buckets outside the bounds, stored ranges."""
+"""DATE-RANGE-SENTINEL S7: year ends, buckets outside the bounds, stored ranges."""
 
 from __future__ import annotations
 

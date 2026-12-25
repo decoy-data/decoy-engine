@@ -2,8 +2,8 @@
 groundwork, docs/plans/2026-07-24-oom-checker-cli-v1.md).
 
 Covers: NOT_APPLICABLE for a no-relationships config and for a job below the
-out-of-core size threshold that is NOT out-of-core-compatible; the Codex
-P1-1 anti-under-refusal proof for a below-threshold job that IS out-of-core-
+out-of-core size threshold that is NOT out-of-core-compatible; the
+anti-under-refusal proof for a below-threshold job that IS out-of-core-
 compatible (`TestUnderRefusalAntiProof`); Parquet footer-only row counts
 (never a full frame read) alongside the real bounded local sample the
 profiler DOES take (`TestParquetFooterOnly`); a CSV parent table forcing
@@ -191,7 +191,7 @@ class TestNotApplicable:
         # test_does_not_fit_routes_out_of_core_when_eligible_and_compatible`).
         # `estimate_job_capacity` cannot compute that real byte estimate
         # itself (R6), so it cannot confirm which route a real run takes --
-        # NOT_APPLICABLE here would be a false "fine" (Codex P1-1's
+        # NOT_APPLICABLE here would be a false "fine" (the
         # under-refusal finding); UNKNOWN is the honest verdict.
         config = _ooc_config(tmp_path)
         est = estimate_job_capacity(config, tmp_path)
@@ -223,7 +223,7 @@ class TestNotApplicable:
 
 
 class TestUnderRefusalAntiProof:
-    """Codex P1-1 gate finding: the anti-under-refusal proof.
+    """The anti-under-refusal proof.
 
     Mirrors `test_byte_estimate_routing.py::TestFlagOnByteEstimateRouting::
     test_does_not_fit_routes_out_of_core_when_eligible_and_compatible` at the
@@ -281,7 +281,7 @@ class TestParquetFooterOnly:
     def test_fit_never_materializes_a_full_frame_but_does_take_a_bounded_sample(
         self, tmp_path: Path, low_threshold, monkeypatch
     ) -> None:
-        # T6 + P2 (Codex gate): the row-count derivation must read the
+        # T6: the row-count derivation must read the
         # Parquet FOOTER only, never a whole-file read -- `pq.read_table`
         # (the only whole-file call on this path, `ParquetFileSource.
         # to_frame`) is blocked and proven cold. But `profile_source`'s
@@ -343,7 +343,7 @@ class TestCsvParentForcesUnknown:
 
 
 class TestBudgetResolutionR3:
-    """Codex P1-2 (item 1): the budget-resolution `try/except` around
+    """Item 1: the budget-resolution `try/except` around
     `resolve_ooc_memory_limit` must catch ONLY the one expected "RAM
     undetectable" code and RE-RAISE everything else -- never fold an
     unexpected defect into a silent `UNKNOWN`."""
@@ -400,7 +400,7 @@ class TestBudgetResolutionR3:
     def test_unexpected_routing_error_propagates_not_swallowed(
         self, tmp_path: Path, monkeypatch
     ) -> None:
-        # R3 (Codex re-gate HIGH): the two `decide_execution_route` catches must
+        # R3: the two `decide_execution_route` catches must
         # fold ONLY a genuine reject-before-read code into NOT_APPLICABLE; an
         # unexpected routing code is a defect and must propagate, never be
         # swallowed into a false "fine".
@@ -441,7 +441,7 @@ class TestBudgetResolutionR3:
         # fails when profile_source reads it. It must surface as the TYPED
         # capacity_source_unprofilable ExecutionError -- an expected "unusable
         # source" condition a caller can render cleanly -- not a raw
-        # pyarrow.ArrowInvalid the caller has to guess at (Codex re-gate MEDIUM).
+        # pyarrow.ArrowInvalid the caller has to guess at.
         config = _ooc_config(tmp_path)
         (tmp_path / "child.parquet").write_bytes(b"NOT_A_PARQUET_FILE_corrupt")
         with pytest.raises(ExecutionError) as ei:

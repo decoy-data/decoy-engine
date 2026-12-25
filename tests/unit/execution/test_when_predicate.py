@@ -215,7 +215,7 @@ class TestErrorHandling:
 
 
 class TestCompileTimeRejection:
-    """Dennis MG-3 gate M1 close (2026-05-31): the original cell
+    """MG-3 M1 (2026-05-31): the original cell
     reimplemented the validator inline (circular). This cell now
     drives the real `compile_plan` path with a minimal Profile +
     config dict and asserts the typed error code surfaces."""

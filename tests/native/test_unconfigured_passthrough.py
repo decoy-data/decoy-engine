@@ -6,7 +6,7 @@ to the oracle route's. Under `error` the routing is unchanged. Tests that compar
 also assert the route each side took (`native_admitted`, `reroute_reason`), so a case
 cannot pass with both sides on the oracle. Written before the implementation; do not
 delete one, add a skip or xfail outside `NEEDS_COMPANION`, or loosen a comparison without
-a new plan gate.
+a new approved plan.
 """
 
 from __future__ import annotations

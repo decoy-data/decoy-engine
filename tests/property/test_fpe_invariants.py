@@ -20,7 +20,7 @@ and checksum/Luhn round-trips over random bodies instead of hand-picked
 examples, broadening the charset domain to synthesized custom charsets, not
 just the 5 named ones.
 
-Invariant sources (cite-the-source-pattern, per repo CLAUDE.md):
+Invariant sources (cite-the-source-pattern, per repo CONTRIBUTING.md):
 
 - FORMAT PRESERVATION + INVERTIBILITY: `transforms/fpe.py` module docstring
   ("Replaces each string value with another string of the same length over

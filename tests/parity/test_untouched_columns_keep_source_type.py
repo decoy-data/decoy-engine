@@ -514,7 +514,7 @@ def test_d2_passthrough_and_untouched_agree_when_the_handler_changes_the_column(
     assert changed == (set(), set())
 
 
-# Stored pandas index (Codex R3): the frame index must be the source's stored index values.
+# Stored pandas index: the frame index must be the source's stored index values.
 
 
 def _stored_source() -> pa.Table:
@@ -561,7 +561,7 @@ def test_a_stored_index_column_left_untouched_is_not_dropped() -> None:
     assert out.column("rowid").to_pylist() == [7, 8, 9]
 
 
-# FK keys (Codex R3): a relationship key the rules leave unchanged is rebuilt from the frame and
+# FK keys: a relationship key the rules leave unchanged is rebuilt from the frame and
 # gets its source type back.
 
 

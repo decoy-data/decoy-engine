@@ -1,4 +1,4 @@
-"""F2 mixed route: kernel-ABI insertion-boundary witness (dennis F2 P2-1).
+"""F2 mixed route: kernel-ABI insertion-boundary witness (F2).
 
 `executed_backend` telemetry says the compiled backend ran; this proves the compiled
 kernel's RESULT is what the mixed route published. See `_f2_backend_witness`.

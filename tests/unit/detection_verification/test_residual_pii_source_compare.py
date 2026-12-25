@@ -348,7 +348,7 @@ _PARITY_CASES = {
 
 
 class TestFrameAndBatchAgree:
-    """Codex R1 and R2 on #784: both real paths, one input, the same facts and findings."""
+    """#784: both real paths, one input, the same facts and findings."""
 
     @pytest.mark.parametrize("case", list(_PARITY_CASES))
     def test_same_findings_on_both_paths(self, case, tmp_path, monkeypatch):

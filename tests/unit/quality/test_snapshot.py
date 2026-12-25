@@ -384,7 +384,7 @@ def test_high_cardinality_mixed_object_string_coercion_collision_rejected() -> N
 
 
 def test_high_cardinality_simultaneous_merge_and_split_rejected() -> None:
-    """MED-2 (re-gate): a count-equality check misses a simultaneous merge +
+    """MED-2: a count-equality check misses a simultaneous merge +
     split. object [1, 1.0, "1"] has 2 raw distinct values (pandas treats 1 and
     1.0 as equal) and 2 string labels ("1", "1.0"), so counts match -- but the
     partition is scrambled (raw class {1, 1.0} splits across "1"/"1.0" while
@@ -420,7 +420,7 @@ def test_high_cardinality_bare_str_columns_arg_rejected() -> None:
 
 
 def test_high_cardinality_invalid_utf8_label_raises_typed_error() -> None:
-    """Codex-LOW: a lone surrogate cannot be UTF-8 encoded; this must
+    """A lone surrogate cannot be UTF-8 encoded; this must
     surface as the module's typed error, not a raw UnicodeEncodeError."""
     from decoy_engine.quality.snapshot import DistributionSnapshotError
 
@@ -431,7 +431,7 @@ def test_high_cardinality_invalid_utf8_label_raises_typed_error() -> None:
 
 
 def test_high_cardinality_timedelta_dtype_rejected() -> None:
-    """Dennis-LOW-1: the dtype gate is an allow-list, not a deny-list --
+    """The dtype gate is an allow-list, not a deny-list --
     timedelta/period/interval must be rejected too, not just bool/numeric/
     datetime."""
     from decoy_engine.quality.snapshot import DistributionSnapshotError
@@ -468,7 +468,7 @@ def test_high_cardinality_category_dtype_still_accepted() -> None:
 
 
 def test_high_cardinality_all_null_column_returns_empty_without_raising() -> None:
-    """Dennis-LOW-2: an all-null column early-returns kind:"empty" before
+    """An all-null column early-returns kind:"empty" before
     the dtype gate, so even a numeric all-null column marked
     high_cardinality never raises -- nothing to coerce, no vocabulary to
     retain. Pin this behavior; it must not raise and must carry no marker."""

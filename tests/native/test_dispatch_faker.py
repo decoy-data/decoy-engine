@@ -231,7 +231,7 @@ def test_a_faker_with_no_deterministic_flag_is_admitted_as_the_value_keyed_varia
 
 
 def test_non_string_faker_source_reroutes_whole_table_to_oracle() -> None:
-    # Codex HIGH (Task 3.1): native faker selection converts the source with
+    # Task 3.1: native faker selection converts the source with
     # per-chunk `source.to_pandas()`, which diverges from the oracle's
     # table-level conversion for non-string nullable types. A nullable Int64
     # source can materialize as float64 in a later chunk (3 -> 3.0), so

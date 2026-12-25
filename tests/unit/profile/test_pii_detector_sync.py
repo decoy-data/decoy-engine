@@ -1,6 +1,6 @@
 """Cross-module symmetry: PIIClass enum mirrors Pre-scan REGISTERED_DETECTORS.
 
-Resolution of slice-3 B1 from the Dennis review (Session 8). Pre-scan grew
+Resolution of slice-3 B1 from review (Session 8). Pre-scan grew
 three built-in detectors (first_name, last_name, address) during the V1
 detection sprint that were never propagated to PIIClass. Result: those
 columns dropped their tags silently when run_pii_detection=True. The

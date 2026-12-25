@@ -110,7 +110,7 @@ def test_qa_repro_same_ratio_reproduces_source_degrees(tmp_path: Path) -> None:
 
 
 def test_probe_degrees_are_the_fitted_histogram_not_the_random_fallback(tmp_path: Path) -> None:
-    # Codex probe: expected [1, 1, 1, 2, 3], the random fallback gave [1, 2, 5].
+    # Probe: expected [1, 1, 1, 2, 3], the random fallback gave [1, 2, 5].
     plan = _plan(_config(_write_snapshot(tmp_path, {1: 3, 2: 1, 3: 1}), parents=5, children=8))
     parents, child = _run(plan)
     assert _degrees(parents, child) == [3, 2, 1, 1, 1]

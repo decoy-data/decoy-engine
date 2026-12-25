@@ -351,7 +351,7 @@ def test_an_unexpected_kernel_error_fails_safe_to_the_oracle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # A non-ValueError companion-side failure must still decline to the byte-exact oracle, not
-    # propagate and crash the job (dennis LOW-1: the handler catches any Exception, not just coded
+    # propagate and crash the job (the handler catches any Exception, not just coded
     # ValueErrors). A mutant narrowing this back to `except ValueError` lets the error escape.
     def boom(*a: Any, **k: Any) -> Any:
         raise RuntimeError("unexpected companion-side failure")

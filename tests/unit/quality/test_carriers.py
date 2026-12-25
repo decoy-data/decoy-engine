@@ -557,7 +557,7 @@ class TestMalformedNumberBoundsFailStructurally:
     and its one-row neighbour fail identically. Deferring the check to the
     per-cell clamp made it data-dependent -- an empty table sanitized while its
     neighbour raised (a fit-success adjacency observable), and a NaN bound
-    clamped a released value to NaN past OpenDP's nan=False domain (Codex HIGH)."""
+    clamped a released value to NaN past OpenDP's nan=False domain."""
 
     @staticmethod
     def _num_table(rows: list[float]) -> CarrierTable:
@@ -754,7 +754,7 @@ class TestDataFrameBoxingRegressionSeeds:
         assert _multiset_distance(rel_base, rel_other) == 0
 
     def test_bool_column_with_one_1j_appended_reboxes_but_flags_hold(self) -> None:
-        # The REAL reboxing (Codex phase-2 LOW-3): a numpy array over the neighbour
+        # The REAL reboxing (phase 2): a numpy array over the neighbour
         # rows widens the whole column to complex128, so every existing True is
         # physically reboxed to np.complex128(1+0j) -- not a Python-list object
         # column where the cells stay Python bool. Each reboxed True must still
@@ -955,7 +955,7 @@ class TestCodecHostileHookHandling:
 class TestFetchGeneratorConformance:
     """`_fetch_positional` (carrier_adapter.py) shares the exact fetch-inside/
     yield-outside generator shape the retired `dp_normalize._cells` had, and
-    the same fragility: three separate review rounds found a guard that
+    the same fragility: three separate times a guard was found that
     dropped the wrong side of a `GeneratorExit`, swallowed a consumer's
     `throw()`, or guarded content-independent setup that should fail loud.
     Ported directly onto `_fetch_positional` (phase 7 gap closure) rather
@@ -1020,7 +1020,7 @@ class TestFetchGeneratorConformance:
             list(_fetch_positional(series))
 
     def test_a_generator_exit_from_the_fetch_drops_one_cell(self) -> None:
-        # Codex round 11's finding on `_cells`, carried onto `_fetch_positional`:
+        # An earlier defect in `_cells`, carried onto `_fetch_positional`:
         # a GeneratorExit arriving FROM the fetch must not be indistinguishable
         # from finalization -- it drops just that cell, not the whole fit.
         class RaisingGetItem:
@@ -1182,7 +1182,7 @@ class TestColumnSchemaValidation:
     def test_multiindex_partial_label_fails_identically_on_empty_and_one_row(self) -> None:
         # Columns [("a","x"),("a","y")] with schema key "a": df["a"] is a DataFrame.
         # This bypasses the flat-duplicate check but must still fail coded and
-        # data-independently, not raise a raw AttributeError (Codex phase-2 LOW-2).
+        # data-independently, not raise a raw AttributeError (phase 2).
         schema = {"a": {"carrier": "number", "bounds": (0.0, 9.0)}}
         cols = pd.MultiIndex.from_tuples([("a", "x"), ("a", "y")])
         codes = []
@@ -1200,7 +1200,7 @@ class TestColumnSchemaValidation:
     def test_malformed_bounds_fail_identically_on_empty_and_one_row(self, bounds: tuple) -> None:
         # Bounds are schema config, not data: a malformed bound must fail the
         # same coded way whether the frame is empty or holds a row, so it never
-        # becomes a fit-success observable (the phase-1 Codex HIGH, at the
+        # becomes a fit-success observable (the phase-1 defect, at the
         # adapter boundary).
         schema = {"n": {"carrier": "number", "bounds": bounds}}
         codes = []

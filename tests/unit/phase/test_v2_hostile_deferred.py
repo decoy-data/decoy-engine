@@ -1,6 +1,6 @@
 """Hostile in-process objects: recorded for V2 hostile hardening, not a V1 gate.
 
-The V1 threat model (owner decision 2026-10-30) trusts the engine's own process: callers pass
+The V1 threat model (decided 2026-10-30) trusts the engine's own process: callers pass
 ordinary values. These cases (overridden dunders, forged instances, `BaseException` from a
 dunder, `__del__`) stay here as the V2 backlog. They run but never fail the suite.
 """
