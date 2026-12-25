@@ -9,7 +9,8 @@ two parts:
 2. The boundaries. For each approved entry, the code at its boundary is read as a syntax tree:
    the cloud frame wraps its stream in `GuardedBytes` and lets the refusals cross the strict
    handle; both window readers feed every fetched piece through `ByteVet` and end it; the Arrow
-   chunk reader hands the framer the guarded stream. A seeded edit that removes a guard turns
+   chunk reader hands the framer the guarded stream; the text reader feeds every read through
+   `ByteVet`, ends it, and reads its stream nowhere else. A seeded edit that removes a guard turns
    the matching check red.
 
 Covered shapes are the spellings a contributor writes by habit (`pd.read_csv`, the adapter,
@@ -50,6 +51,9 @@ ENTRIES: dict[tuple[str, str, str], str] = {
     ("profile/_csv_reader.py", "_read_chunks", "read_csv_chunks_parser_errors"): "local_handle",
     ("io/bounded_reader.py", "iter_csv_chunks", "iter_csv_records"): "arrow_stream",
     ("io/bounded_reader.py", "iter_csv_chunks", "read_csv"): "arrow_stream",
+    # both parse bytes that `_Scan.read` returned
+    ("io/csv_text.py", "_exact_cut", "iter_csv_records"): "text_scan",
+    ("fileaccess/adapters/arrow.py", "read_csv_text_piece", "read_csv"): "text_scan",
 }
 
 # Estimates that split raw lines and parse nothing: (file, qualified function) -> reason.
@@ -232,11 +236,37 @@ def _arrow_stream(s: dict[str, str]) -> list[str]:
     return []
 
 
+def _text_scan(s: dict[str, str]) -> list[str]:
+    rel = "io/csv_text.py"
+    functions = _functions(ast.parse(s[rel]))
+
+    def calls(scope: str) -> set[str]:
+        return {ast.unparse(c) for c in _called(functions[scope])} if scope in functions else set()
+
+    out: list[str] = []
+    built = any(
+        line.startswith("ByteVet(") for line in calls("_Scan.__init__")
+    ) and "self._vet = ByteVet(" in ast.unparse(functions["_Scan.__init__"])
+    vetted = {"self._vet.feed(data)", "self._vet.end()"} <= calls("_Scan._check")
+    if not (built and vetted and "self._check(data)" in calls("_Scan.read")):
+        out.append(f"{rel}::_Scan does not feed every read through ByteVet")
+    readers = {
+        (scope, _name_of(c))
+        for scope, node in functions.items()
+        for c in _called(node)
+        if _name_of(c) in ("read_piece", "_fill")
+    }
+    if readers != {("_Scan._fill", "read_piece"), ("_Scan.read", "_fill")}:
+        out.append(f"{rel} reads its stream outside _Scan.read")
+    return out
+
+
 BOUNDARIES = {
     "cloud_frame": _cloud_frame,
     "windows": _windows,
     "local_handle": _local_handle,
     "arrow_stream": _arrow_stream,
+    "text_scan": _text_scan,
 }
 
 
@@ -367,6 +397,21 @@ def test_a_headed_local_read_that_skips_the_guard_is_red(tree: dict[str, str]) -
     assert problems(seeded) == [
         "profile/_csv_reader.py::_read_rows does not read a headed file through _guarded"
     ]
+
+
+def test_removing_the_vet_from_the_text_reader_is_red(tree: dict[str, str]) -> None:
+    seeded = swap(tree, "io/csv_text.py", "        self._vet.feed(data)", "        pass")
+    assert problems(seeded) == ["io/csv_text.py::_Scan does not feed every read through ByteVet"]
+
+
+def test_a_text_read_that_skips_the_scan_is_red(tree: dict[str, str]) -> None:
+    seeded = swap(
+        tree,
+        "io/csv_text.py",
+        "prefix += scan.read(size - len(prefix))",
+        "prefix += scan._fill(size - len(prefix))",
+    )
+    assert problems(seeded) == ["io/csv_text.py reads its stream outside _Scan.read"]
 
 
 def test_a_moved_estimate_is_stale(tree: dict[str, str]) -> None:

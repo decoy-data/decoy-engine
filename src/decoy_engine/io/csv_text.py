@@ -36,6 +36,7 @@ from decoy_engine.fileaccess.adapters.memory import MemoryHandle
 from decoy_engine.io import csv_framer
 from decoy_engine.io.bounded_reader import CsvMalformed, CsvRecordExceedsMaxRowBytes
 from decoy_engine.io.csv_batches import ExactBatches
+from decoy_engine.io.csv_bytes import ByteVet
 from decoy_engine.io.source_refusals import source_refusal
 
 MAX_COLUMNS = 4096
@@ -56,7 +57,6 @@ _CODECS = (
     (".xz", "xz"),
     (".zst", "zstd"),
 )
-_LONE_CR = re.compile(rb"\r(?!\n)")
 
 
 @dataclass(frozen=True)
@@ -96,8 +96,8 @@ class _Piece(NamedTuple):
 
 class _Scan:
     """The decoded stream of one open, with the byte checks the library has no option for, kept
-    across reads: a NUL byte, a carriage return that no line feed follows and, when
-    `blank_delimiter` is given, a line of only spaces and tabs."""
+    across reads: the NUL and lone-CR rule of `ByteVet` and, when `blank_delimiter` is given, a
+    line of only spaces and tabs."""
 
     def __init__(
         self,
@@ -115,7 +115,18 @@ class _Scan:
         self._first = True
         self._decoder = codecs.getincrementaldecoder("utf-8")()
         self.eof = False
-        self._held_cr = False
+        self._vet = ByteVet(
+            lambda: source_refusal(
+                reasons.config.SOURCE_FILE_NUL_BYTE,
+                table,
+                "contains a NUL byte, which is not valid in a text delimited file",
+            ),
+            lambda: source_refusal(
+                reasons.config.SOURCE_FILE_LONE_CR,
+                table,
+                "contains a lone carriage return (only LF and CRLF line endings are supported)",
+            ),
+        )
         self._blank = None if blank_delimiter is None else _BlankLines(blank_delimiter)
 
     def read(self, size: int) -> bytes:
@@ -144,23 +155,9 @@ class _Scan:
         return parts[0] if len(parts) == 1 else b"".join(parts)
 
     def _check(self, data: bytes) -> None:
-        if b"\x00" in data:
-            raise source_refusal(
-                reasons.config.SOURCE_FILE_NUL_BYTE,
-                self._table,
-                "contains a NUL byte, which is not valid in a text delimited file",
-            )
-        # A trailing CR waits for the next read; at the end of the file it is lone.
-        lone = self._held_cr and not data.startswith(b"\n")
-        self._held_cr = data.endswith(b"\r")
-        if b"\r" in data:
-            lone = lone or bool(_LONE_CR.search(data, 0, len(data) - self._held_cr))
-        if lone or (self._held_cr and self.eof):
-            raise source_refusal(
-                reasons.config.SOURCE_FILE_LONE_CR,
-                self._table,
-                "contains a lone carriage return (only LF and CRLF line endings are supported)",
-            )
+        self._vet.feed(data)  # the verdict only: the parser is given `data` itself
+        if self.eof:
+            self._vet.end()
         if self._blank is not None and self._blank.found(data, self.eof):
             raise CsvMalformed(table=self._table, cause="whitespace_line")
 

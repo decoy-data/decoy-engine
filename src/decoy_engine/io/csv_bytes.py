@@ -3,9 +3,9 @@
 Pandas, the stdlib `csv` parser and Arrow disagree about both bytes, so no reader admits them.
 Only LF and CRLF endings are reconcilable. This module is the one decision: `ByteVet` is the
 rule over a sequence of byte pieces and `GuardedBytes` puts it between a stream and a parser.
-The local and cloud readers (`profile/_csv_reader.py` owns their refusal text) and the Arrow
-chunk reader (`bounded_reader.py`) all use it. The caller supplies the two refusals, so this
-module holds no error text.
+The local and cloud readers (`profile/_csv_reader.py` owns their refusal text), the Arrow
+chunk reader (`bounded_reader.py`) and the Arrow text reader (`csv_text.py`) all use it. The
+caller supplies the two refusals, so this module holds no error text.
 
 Rule: the guard sees exactly the bytes the parser reads from it, read-ahead included. A
 prohibited byte in any of them refuses the read. A bounded read (`nrows`) therefore refuses a
