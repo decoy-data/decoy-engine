@@ -115,7 +115,8 @@ def test_a_memory_error_the_caller_is_handling_is_not_the_readers() -> None:
     """A retry runs inside the handler of the failure it retries."""
     first = pa.record_batch([pa.array([1])], schema=_SCHEMA)
     reader = pa.RecordBatchReader.from_batches(_SCHEMA, _failing(first, _FAILURES["coded"][0]))
-    with duckdb.connect() as conn, pytest.raises(ExecutionError) as info:
+    # One thread, so the pull runs on this one, under the handler.
+    with duckdb.connect(config={"threads": 1}) as conn, pytest.raises(ExecutionError) as info:
         try:
             raise MemoryError
         except MemoryError:
