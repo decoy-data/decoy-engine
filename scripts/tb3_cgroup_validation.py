@@ -593,11 +593,15 @@ def main() -> int:
     ap.add_argument(
         "--work-dir",
         type=str,
-        default=str(Path(tempfile.gettempdir()) / "decoy-tb3"),
+        default=None,
+        help="folder for fixtures and outputs (default: a new private temp folder)",
     )
     args = ap.parse_args()
     if args.worker:
         return run_worker(args)
+    if args.work_dir is None:
+        args.work_dir = tempfile.mkdtemp(prefix="decoy-tb3-")
+        print(f"work folder: {args.work_dir}", flush=True)
     return orchestrate(args)
 
 
