@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: docs/records/2026-10-04-c1-chunked-categorical-build.md
 
 Date: 2026-10-04. Program: `docs/plans/2026-09-30-rust-engine-program.md`, Phase C, slice **C1: "Chunked dispatcher: categorical (deterministic)."** Branch `feat/c1-chunked-categorical` off engine main `f8c8bf36`. Risk **R2-R3**: it moves native-admissible deterministic `categorical` from the pandas-oracle fallback onto the native chunked route, and pins that operator's chunked output type. Merges only with the maintainer's go, after plan review, builder build, reviewer, final second review. Merged on local gates while GitHub Actions is out of minutes.

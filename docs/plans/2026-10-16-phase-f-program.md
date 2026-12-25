@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, feature-dev, architecture, performance, testing, verification, autonomous-operation
 
@@ -137,7 +137,7 @@ declared RSS ceiling; one transactional publish boundary with abort tests; every
 non-admitted shape a coded decline, never a silent full-frame drop.
 
 ### F3 - Rust generation selection for pooled/deterministic generators (M)
-STATUS (2026-10-18): SHELVED. It measured slower than vectorized RNG
+State on 2026-10-18: SHELVED. It measured slower than vectorized RNG
 (`2026-10-18-phase-f-rebaseline-f1-f3.md`), so generation has no Rust selection
 path and the text below is the original, never-built design.
 
@@ -177,7 +177,7 @@ evidence captured AND transported to the platform (not just the in-process
 F-audit witness).
 
 ### F-audit - no-legacy generation compute audit (terminal Phase F slice)
-STATUS (2026-10-19): BUILT as `2026-10-19-phase-f-f-audit-no-legacy.md` (tests and
+State on 2026-10-19: BUILT as `2026-10-19-phase-f-f-audit-no-legacy.md` (tests and
 docs only, no `src/` change). FR3 is shelved, so generation has NO compiled path by
 design and the "no admitted cell silently drops from a claimed Rust backend"
 obligation below is INAPPLICABLE. The rest is kept and re-targeted to FR0's real

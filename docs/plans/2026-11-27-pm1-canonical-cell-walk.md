@@ -1,6 +1,6 @@
 # Post-mask canonical cell walk
 
-Status: plan
+Status: record
 
 Date: 2026-11-27. PR #784 (POSTMASK-FAIL-CLOSED), head eac919843. Risk: R2 (value-leak check).
 Rounds 3, 4 and 5 of the PM-1 fixes

@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 # RUN-STREAM (row 63a): what is left, re-planned on current code
 

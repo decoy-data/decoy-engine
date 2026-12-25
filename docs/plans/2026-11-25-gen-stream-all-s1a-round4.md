@@ -1,6 +1,6 @@
 # GEN-STREAM-ALL S1a, round 4: one Faker footprint rule
 
-Status: plan
+Status: record
 
 Rules consulted: 00-universal, development-loop, bugfix, cross-cutting-concerns, testing,
 architecture (README routing table).

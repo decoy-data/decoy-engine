@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 # EXPR-ENGINE P1: mask `formula` draws use a keyed per-row seed
 

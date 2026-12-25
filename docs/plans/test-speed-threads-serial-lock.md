@@ -1,6 +1,6 @@
 # TEST-SPEED: library thread caps per worker, and a host lock for the serial pass
 
-Status: plan
+Status: record
 Date: 2026-11-28
 Author: planner
 Roadmap row: TEST-SPEED (slices `TEST-SPEED--threads`, `TEST-SPEED--serial-lock`)

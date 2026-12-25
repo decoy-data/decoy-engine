@@ -84,11 +84,11 @@ def test_each_injected_member_adds_exactly_its_own_finding(
 ) -> None:
     rules = hc.load_rules(ROOT)
     seeds = {AGENT_SEED, HANDOFF_SEED}
-    clean = {f.path for f in hc.scan(_members(sdist), hc._no_text, rules)} - seeds
+    clean = {f.path for f in hc.archive_findings(sdist, rules)} - seeds
     assert clean <= set(hc.tracked_names(ROOT)), "a denied path that no tracked file explains"
     for seed in sorted(seeds):
         bad = _without_then_with(sdist, seed, tmp_path / "bad.tar.gz")
-        found = {f.path for f in hc.scan(hc.archive_names(bad), hc._no_text, rules)}
+        found = {f.path for f in hc.archive_findings(bad, rules)}
         assert found == clean | {seed}
         assert hc.main(["--root", str(ROOT), "archive", str(bad)]) == 1
         assert f"{seed}: class A path-deny" in capsys.readouterr().out

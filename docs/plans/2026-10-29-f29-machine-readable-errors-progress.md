@@ -1,4 +1,4 @@
-Status: plan (engine slices E0-E6 built; see [the build record](../records/2026-10-29-f29-engine-build.md). Consumer slices C0-C2 are not started.)
+Status: plan (engine slices E0-E6 and CLI slice C1 are merged; see [the build record](../records/2026-10-29-f29-engine-build.md). Platform slice C2 is not confirmed.)
 
 Summary: Give engine errors and progress one versioned reason registry, safe structured records, and enforceable producer boundaries.
 

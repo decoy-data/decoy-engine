@@ -17,7 +17,7 @@ path) and asserts membership on both, because:
 
 The same build also goes through the shared release rule
 (``scripts/release/hygiene_check.py archive``), so neither archive can hold a
-path that ``ci/hygiene.toml`` denies.
+path that ``ci/hygiene.toml`` denies or a marker in one of its text files.
 
 Marked ``packaging`` and run only in the dedicated ``packaging-gate`` CI job;
 importorskips when the ``build`` frontend is absent (the default loop excludes

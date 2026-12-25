@@ -1,4 +1,4 @@
-Status: plan (Phase D, D3a: validators on the bounded out-of-core route. rev 3 (DECLINE hash/categorical validated columns outright (native category SELECTION can diverge even for ASCII/NFC output), admission takes the compiled plan + source schemas; T4 masking-failure raises its OWN exception not ValidatorFailedError; T6/§4 drop the "fit-gate bounds findings" claim + reconcile probe recovery.). HOLD build until the plan is approved. Autonomous merge when every check is green, per the standing order; the final review instructions must forbid the reviewer from merging.)
+Status: record (engine #264)
 
 Rules consulted: dev-rules `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md`, `autonomous-operation.md`, `architecture.md`, `documentation.md`; engine contributor rules (established methodology; module-size ratchet; validation-never-mutates). Base: engine `origin/main` @ `4422e030`.
 

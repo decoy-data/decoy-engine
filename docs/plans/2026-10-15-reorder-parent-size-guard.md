@@ -1,4 +1,4 @@
-Status: plan (Phase D follow-on, reorder-lane parent-size admission guard. rev 2 (covers: scope as an empirical CARDINALITY BACKSTOP over the measured narrow-key domain, not a universal build-fit guarantee (keys are variable-width); calibrate the constant from the feasible interval the recorded anchors define via a reproducible worksheet, not peak/count; fix the T2 `>` boundary; T5 uses the route-seam-parity harness with sink+budget+batch-vs-reorder witness; T6 is a real subprocess with a concrete RSS bar; compare against the ACTUAL enforced DuckDB cap). Demotion design + seam + module placement affirmed. HOLD build until the plan is approved. Autonomous merge when every check is green; the final review instructions must forbid the reviewer from merging. (decided 2026-10-15): surgical guard now + document + V2 backlog.)
+Status: record (engine #265)
 
 Rules consulted: dev-rules `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md`, `autonomous-operation.md`, `architecture.md`, `documentation.md`; engine contributor rules (established methodology; module-size ratchet; measure-first / cite the source pattern). Base: engine `origin/main` @ `4422e030`.
 

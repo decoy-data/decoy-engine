@@ -1,6 +1,6 @@
 # PLAN — native `bucket_perturb` operator
 
-Status: plan
+Status: record
 Author: senior (top-tier, per the guides/plans standing rule). Second reviewer cross-reviews as plan review.
 Roadmap: native operator breadth (post-Phase 5, S-port slate). maintainer-approved 2026-09-21 (the measured
 cheap-win slate: bucket_perturb -> group_key -> faker-full-frame). Base: engine main AFTER the categorical

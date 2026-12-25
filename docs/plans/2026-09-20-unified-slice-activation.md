@@ -1,5 +1,5 @@
 ---
-Status: plan
+Status: record
 ---
 
 # Unified-slice route activation (Phase 4 / roadmap A2)

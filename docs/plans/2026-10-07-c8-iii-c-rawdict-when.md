@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: docs/records/2026-10-07-c8-iii-c-rawdict-when-build.md
 
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, feature-dev, testing, code-review, security.

@@ -1,4 +1,4 @@
-Status: plan
+Status: record (engine #338)
 
 Summary: Add one engine-owned, versioned declared-casting contract; parse before masking and format after masking through one route-independent boundary; make null substitutions countable; and admit row quarantine only through a protected, retention-qualified sink.
 

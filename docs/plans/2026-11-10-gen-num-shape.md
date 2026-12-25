@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 # GEN-NUM-SHAPE: fitted number columns survive outliers, skew and few distinct values (roadmap row 24u)
 

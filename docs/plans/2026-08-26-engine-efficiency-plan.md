@@ -138,7 +138,7 @@ Phase 1 does not need the compiled crypto extension. It needs the frozen protoco
 
 ## Part B: Phase 0 (Foundational) - Detailed Task-by-Task
 
-**Status: implementation complete, not merged.** The senior whole-branch review reported merge-ready at `13f91491`. Scratch cleanup and the exact-HEAD repository gate remain. Merge is maintainer-gated.
+**State when written: implementation complete, not merged.** The senior whole-branch review reported merge-ready at `13f91491`. Scratch cleanup and the exact-HEAD repository gate remain. Merge is maintainer-gated.
 
 Phase 0 changed no routing or output. It made the determinism decision, defined the native planning boundary, froze the crypto contract, classified providers, and built the parity oracle. The detailed task checklists below remain as the implementation record.
 
@@ -426,7 +426,7 @@ The Phase 0 implementation met these criteria. The final review reported no bloc
 
 ## Part C: Phase 1 (First High-Value Slice) - Detailed Task-by-Task
 
-**Status: active and paused after Task 1.1.** Task 1.1 is implemented at `b84054b4`. Its review is deferred to the full Phase 1 gate. Tasks 1.2 through 1.5 wait for the admission classifier to land.
+**State when written: active and paused after Task 1.1.** Task 1.1 is implemented at `b84054b4`. Its review is deferred to the full Phase 1 gate. Tasks 1.2 through 1.5 wait for the admission classifier to land.
 
 **The slice, deliberately NARROW:** make large, chunk-compatible masking jobs stream by DEFAULT, including MULTIPLE independent mask tables (processed and staged one table at a time, published table-atomically with an honest manifest), keeping pandas inside each batch, FAIL-CLOSED on row errors, and EXCLUDING every job that needs semantics Phase 1 does not implement. This captures the memory win for the verified-safe surface without over-claiming atomicity, quarantine, vault, or quality parity.
 
@@ -817,8 +817,8 @@ Each Part 2 activation defines its own acceptance criteria before implementation
 ## Self-Review
 
 - **Decision:** The plan now has an active Part 1 and an evidence-gated Part 2. Phase 5 remains held.
-- **Status:** Phase 0 implementation is complete. The senior review reported merge-ready at `13f91491`. Cleanup, the exact-HEAD gate, and merge remain open.
-- **Status:** Task 1.1 is implemented at `b84054b4`. Its review waits for the full Phase 1 gate. Tasks 1.2 through 1.5 remain paused.
+- **State when written:** Phase 0 implementation is complete. The senior review reported merge-ready at `13f91491`. Cleanup, the exact-HEAD gate, and merge remain open.
+- **State when written:** Task 1.1 is implemented at `b84054b4`. Its review waits for the full Phase 1 gate. Tasks 1.2 through 1.5 remain paused.
 - **Part 1 compute:** Phase 2 includes only `passthrough`, `redact`, `truncate`, keyed `hash`, and the Rust `KeyedDerivationKernel`.
 - **Part 1 state:** Phase 3 includes only the C1 masking pools, native source-keyed selection, and state that this path needs.
 - **Part 1 route:** Phase 3 widens admission only for the exact C1 poolable providers and compatible `mask.faker` config.

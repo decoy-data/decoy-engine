@@ -1,6 +1,6 @@
 # F31 AE3 plan amendment: one closed rule for log arguments
 
-Status: plan
+Status: record
 
 Rules consulted: README routing table, 00-universal, risk-and-exceptions, development-loop (PLAN,
 REMEDIATE three-round stop), cross-cutting-concerns, testing (test depth), security,

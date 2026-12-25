@@ -1,6 +1,6 @@
 # OOC-B Milestone 1: external row_nr sorter + reorder budget ledger
 
-Status: superseded
+Status: record
 Superseded by: docs/plans/2026-09-01-p4a2-bounded-external-sorter.md (OOC-B reverted in commit ed148156; docs/records/2026-10-10-ooc-reorder-liveness.md:53-56)
 
 > **For implementers:** Implement this task-by-task. Steps use `- [ ]` checkboxes.

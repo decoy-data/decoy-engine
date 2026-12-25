@@ -1,4 +1,4 @@
-Status: plan (rev 2, BUILD-READY: plan review approved in round 2)
+Status: record (revision 2; engine #232)
 
 Rules consulted: 00-universal, feature-dev, testing, risk-and-exceptions, development-loop, code-review, documentation; the repo guide "use established methodology".
 

@@ -1,6 +1,6 @@
 # Parity E1: engine progress contract
 
-Status: plan, PRE-RELEASE (2026-10-24). Not build-ready until plan review. Part of the CLI/platform
+Status: record (2026-10-24). Part of the CLI/platform
 parity program (`decoy-platform/docs/plans/2026-10-24-cli-platform-parity-program.md`); source finding:
 `decoy-platform/docs/audit/cli-platform-capability-parity-audit-2026-10-24.md` §6 and §4 ("Progress events
 mid-run: none").

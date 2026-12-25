@@ -1,5 +1,5 @@
 ---
-Status: plan
+Status: record
 ---
 
 # Track A: Rust fast-path input-format coverage (CSV + fixed-width)

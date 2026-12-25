@@ -1,6 +1,6 @@
 # PLAN — Phase 5: native operator expansion (parallelize redact/truncate + native categorical)
 
-Status: plan
+Status: record
 Author: senior (top-tier, per the guides/plans standing rule). Second reviewer cross-reviews as plan review.
 Roadmap: Stage C item 11 (Phase 5). Scope approved by the maintainer 2026-09-21 (Track A + categorical, engine-side
 knee clamp, up to 8 GCP runs reserving prodsim headroom). FRAME survey: the native-path seam map

@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 # ROUTE-OUTPUT-AGREE: the route we show is the route we planned and ran
 

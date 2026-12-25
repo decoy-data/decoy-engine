@@ -1,6 +1,6 @@
 # Fixed-width OUTPUT: writer that inverts the reader
 
-Status: BUILT 2026-10-22 (branch `fixed-width-output`): writer +
+Status: record, 2026-10-22 (branch `fixed-width-output`): writer +
 `FixedWidthWriteError` + `FileTarget` schema + public export; 33 tests
 (incl. a 250-example Hypothesis round-trip), 100% line+branch coverage on the
 new module, ruff + mypy clean. Dev loop, no independent second review (maintainer

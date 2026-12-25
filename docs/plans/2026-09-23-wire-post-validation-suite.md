@@ -1,6 +1,6 @@
 # A1: Wire the post-validation suite into the run path
 
-Status: plan, BUILD-READY (second reviewer changes of 2026-09-23 incorporated below).
+Status: record (second reviewer changes of 2026-09-23 incorporated below).
 Risk: R2. Author: senior. Locked decision: post-validation is warn-only by default with a
 `post_validation_enforce` opt-in that promotes hard-fails to a job failure (the maintainer may override).
 Roadmap: `decoy-platform/docs/ROADMAP.md` "Ready to build" and "NEXT SET OF WORK" item 4.

@@ -1,6 +1,6 @@
 # Post-mask value key, round 4
 
-Status: plan
+Status: record
 
 Date: 2026-11-25. PR #784 (POSTMASK-FAIL-CLOSED), after the third round. The earlier
 plan is `2026-11-24-postmask-fail-closed-and-ratchet-growth.md`. Risk: R2 (value-leak check).

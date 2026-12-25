@@ -11,7 +11,7 @@ Gate test: `tests/parity/native/test_phase3_c1_gate.py`. Native bench:
 Two completion statuses this doc distinguishes (JC-4, per the plan): this
 record covers the ENGINE leg only. The PLATFORM leg (Task 3.5, the
 deterministic C1 prod-sim end to end on `streaming-flip`) has not run.
-Status: **engine CORRECTNESS gate passed (all 4 criteria); the JC-3
+Gate result: **engine CORRECTNESS gate passed (all 4 criteria); the JC-3
 performance bounds (flatness, wall) are LITERALLY EXCEEDED at the 10,000-row
 parity tier and their reinterpretation is submitted for the maintainer's sign-off;
 platform certification pending.** The correctness gate is unconditionally

@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: docs/records/2026-10-05-unified-route-evidence-build.md
 
 # Unified-slice per-column route evidence

@@ -6,7 +6,7 @@ Final verification evidence: 2,413 tests passed and five skipped. Independent co
 
 The original plan and its historical grounding follow.
 
-Status: built
+Status: record
 Shipped: commit 14c459c1 (PR #259, slices a+b) and commit 1b2628e6 (PR #260, slice c)
 Prior status (kept because it records a hold): plan (Phase C/D, C6b-ii: native text_mask splice on the Rust paths. rev 3 (status-map consistency for sub-floor/ZIP5/replace_with_token, and the `extra_spans` leaf-API correction; design validated with 20 companion probes). rev 2 covers: SEQ execution+warning seam, slice-b merged-span eligibility, decline-map precision, slice-c FPE keying, unproven cache/dominance claim removed, _sequential_native.py size budget). Grounds on the merged C6c-ii text_redact Rust span-detection kernel + the C6b-i ARROW_PYTHON text_mask admission. Decomposed a/b/c; slice a is the foundation + parity harness. HOLD merge for maintainer sign-off per standing rule; no further decision needed to build -- the native/Python boundary is a capability fact, not a product call.)
 

@@ -1,6 +1,6 @@
 # Post-mask number keys, round 5
 
-Status: plan
+Status: record
 
 Date: 2026-11-25. PR #784 (POSTMASK-FAIL-CLOSED), head c1430bb57, after delta 3
 and two plan reviews of this plan (r5a and r5b; findings folded in below).

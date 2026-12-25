@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: merge PR #233 (35db29c6)
 
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, feature-dev, testing, documentation; the repo guide "use established methodology".

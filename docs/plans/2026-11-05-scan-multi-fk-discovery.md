@@ -1436,7 +1436,7 @@ Answered in Revision 6:
   placeholder that validation refuses until it is set. Written into
   S3-engine and S3a-cli that way.
 
-Status: pending owner confirm.
+Open question: pending owner confirm.
 
 - **Q7. Scan inside the run; standard versus opt-in YAML features; whether
   `decoy run` reads `scan_baseline`.** The UX discussion owns it (section 4).

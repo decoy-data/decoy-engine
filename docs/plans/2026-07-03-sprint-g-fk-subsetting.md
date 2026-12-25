@@ -1,6 +1,6 @@
 # Sprint G: FK-Aware Subsetting Core (engine)
 
-Status: plan
+Status: record
 
 Source spec: `decoy-platform` `docs/backlog/capability-review-2026-07/sprint-g-fk-subsetting-core.md`
 (read that for full current-code evidence + acceptance detail). Scoping input:

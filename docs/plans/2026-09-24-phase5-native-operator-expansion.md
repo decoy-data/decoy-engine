@@ -1,6 +1,6 @@
 # Phase 5: Native operator expansion (land categorical + native date_shift; defer code_set/bucketize; land NER)
 
-Status: plan, PARTIAL (updated 2026-09-26). C0 (categorical + bucket_perturb stack) and N1 (NER batch helper) are already on main (engine #171/#173, #127). S1 date_shift-native BUILT on `feat/native-date-shift` (local, unmerged); the two parked wiring items are resolved there (see below). Owed before merge: tech-lead review and independent review, FINAL gate. code_set deferred to oracle; bucketize and redact/truncate parallelization stay measure-first.
+Status: record (updated 2026-09-26). C0 (categorical + bucket_perturb stack) and N1 (NER batch helper) are on main (engine #171/#173, #127); S1 date_shift-native merged in engine #179.
 Risk: R2 (adds native execution paths on the security-relevant routing table, reuses the compiled keyed-derivation kernel, relaxes the unified-slice diagnostic-obligation gate, and asserts a byte-parity contract against the pinned pandas oracle). No author self-certification; independent plan review before build, adversarial review + exact-artifact gate before any merge.
 Author: senior, 2026-09-24.
 

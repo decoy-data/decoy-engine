@@ -1,6 +1,6 @@
 # P4-A (residency): scope the out-of-core never-OOM guarantee honestly
 
-Status: plan
+Status: record
 
 > Part 2 Phase 4, slice P4-A (FK streaming / never-OOM), residency sub-slice.
 > The maintainer chose this over the FK-4a join-free path (2026-09-01): "residency first".

@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: commit 5e1838e5 (PR #252, faker native on the sequential route)
 
 # Phase D / faker native on the sequential route

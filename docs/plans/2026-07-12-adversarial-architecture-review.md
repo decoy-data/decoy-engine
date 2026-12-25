@@ -1,6 +1,6 @@
 # Adversarial Architecture Review Plan
 
-Status: plan
+Status: record
 
 ## Objective
 

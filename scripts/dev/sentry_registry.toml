@@ -505,10 +505,6 @@ approved_growth = [
 id = "reason-summary-literals"
 baseline = "tests/sentry/baselines/reason-summary-literals.json"
 
-[[sentry]]
-id = "hygiene"
-baseline = "tests/sentry/baselines/hygiene.json"
-
 # decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)
 [[sentry]]
 id = "old-org-refs"
@@ -517,6 +513,7 @@ baseline = "tests/sentry/baselines/old-org-refs.json"
 # Dated decisions, each `"<id or path>" = "decided YYYY-MM-DD <reason of 15+ chars>"`. Printed by
 # `ratchet_check.py` as `decision` lines. A name already on the merge base does not count again.
 [retired]
+"hygiene" = "decided 2026-12-10 the last entry is swept, so the release hygiene check is strict (release hygiene plan)"
 
 [retired_files]
 "tests/sentry/dependencies/test_faker_output_lock_providers.py" = "decided 2026-12-01 per-provider digest tables replaced by the route cells in test_faker_output_lock_route.py (FAKER-MIGRATE S1b plan)"

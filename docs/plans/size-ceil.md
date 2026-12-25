@@ -1,6 +1,6 @@
 # SIZE-CEIL: module-size pins become ceilings with headroom
 
-Status: plan
+Status: record
 
 Rules consulted: 00-universal, development-loop, architecture ("Size"), testing,
 catalogs/recurring-defects (item 11, decided 2026-11-10)

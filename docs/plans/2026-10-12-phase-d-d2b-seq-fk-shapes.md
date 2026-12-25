@@ -1,6 +1,6 @@
 # Phase D / D2b: SEQ-route hash native across all acyclic FK shapes + composite keys
 
-Status: built
+Status: record
 Shipped: merge PR #242 (f9885434)
 both: the scalar-chain child-as-parent REMAP gap (HIGH-1, a real decision-model fix,
 in scope) and the composite-multi-hop-chain case (HIGH-2), which raises on BOTH SEQ

@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 # GEN-FIT-SHAPE: fitted generation keeps nulls, blanks, precision and resolution (roadmap row 24l)
 
