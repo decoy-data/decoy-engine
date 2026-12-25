@@ -1,3 +1,0 @@
-### Fixed (run_pipeline_isolated accepts tuning=, PF-E2c, 2026-12-22)
-
-`run_pipeline_isolated` could not pass a `RunTuning` to its worker: the object is not JSON, so the call failed before the worker started. The call now sends the six `RunTuning` fields to the worker, which rebuilds the object before it calls `run_pipeline`. A missing `tuning` and `tuning=None` stay different on the wire. A plain dict for `tuning` is refused, and so is a payload with an unknown field or a value that is not a boolean; the error never contains the offending key or value. A `RunTuning` subclass sends only its base fields. The same applies to `run_job_with_governor` and `probe_peak_bytes`, which forward their keywords.

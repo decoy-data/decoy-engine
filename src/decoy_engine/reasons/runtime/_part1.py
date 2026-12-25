@@ -278,12 +278,12 @@ ORPHAN_REMAP_PARENT_MISSING = _d("orphan_remap_parent_missing", "Orphan remap pa
 ORPHAN_REMAP_ROW_ERROR_UNMAPPABLE = _d(
     "orphan_remap_row_error_unmappable",
     "A REMAP orphan key's row error could not be mapped to a child row.",
-    since=UNRELEASED,
+    since="1.47.0",
 )
 WHEN_GATE_ROW_ERROR_UNMAPPABLE = _d(
     "when_gate_row_error_unmappable",
     "A gated handler's row error named a row outside its subset.",
-    since=UNRELEASED,
+    since="1.47.0",
 )
 OUTPUT_TYPE_CAST_FAILED = _d(
     "output_type_cast_failed",
