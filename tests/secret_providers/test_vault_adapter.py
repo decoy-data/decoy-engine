@@ -121,7 +121,12 @@ def test_success_is_one_round_trip_for_the_exact_pinned_version():
     client = StubClient(payload())
     prepared = admit(client)
     assert len(client.calls) == 1
-    assert client.calls[0] == {"path": "team/app", "version": 3, "mount_point": "kv"}
+    assert client.calls[0] == {
+        "path": "team/app",
+        "version": 3,
+        "mount_point": "kv",
+        "raise_on_deleted_version": True,
+    }
     assert prepared.key_version == "v3" and len(prepared.mask_key()) == 32
 
 

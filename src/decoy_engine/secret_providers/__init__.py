@@ -50,6 +50,7 @@ from decoy_engine.secret_providers._types import (
     API_VERSION,
     EXPIRY_SKEW_SECONDS,
     MAX_CACHE_TTL_SECONDS,
+    RESERVED_SCHEMES,
     PreparedKeyProvider,
     PreparedSecret,
     ResolveContext,
@@ -59,6 +60,7 @@ from decoy_engine.secret_providers._types import (
     SecretProvider,
     SecretRef,
     parse_ref,
+    store_schemes,
 )
 
 __all__ = [
@@ -71,6 +73,7 @@ __all__ = [
     "MASK_ROOT_V1",
     "MAX_CACHE_TTL_SECONDS",
     "REQUIREMENTS",
+    "RESERVED_SCHEMES",
     "AdmissionScope",
     "AdmittedKey",
     "KeyedColumn",
@@ -107,4 +110,5 @@ __all__ = [
     "register_secret_provider",
     "secret_requirements_for_config",
     "secret_requirements_for_plan",
+    "store_schemes",
 ]

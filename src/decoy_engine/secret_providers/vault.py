@@ -54,6 +54,8 @@ from decoy_engine.secret_providers._types import (
 )
 
 _SKIP_VERIFY_ENV = "VAULT_SKIP_VERIFY"
+# One bound for connect and read together (hvac passes it to requests). The default is 30 s.
+_TIMEOUT_SECONDS = 10
 
 
 class VaultClientConfigError(DecoyError):
@@ -174,6 +176,7 @@ def _connect(context: VaultContext) -> Any:
         namespace=context.namespace or None,
         verify=context.verify,
         cert=cert[0] if cert is not None and len(cert) == 1 else cert,
+        timeout=_TIMEOUT_SECONDS,
     )
 
 
@@ -219,7 +222,10 @@ class VaultKV2Provider:
         client = _connect(context)
         try:
             response = client.secrets.kv.v2.read_secret_version(
-                path=path, version=int(ref.version or 0), mount_point=mount
+                path=path,
+                version=int(ref.version or 0),
+                mount_point=mount,
+                raise_on_deleted_version=True,  # hvac 3 flips the default; keep the refusal
             )
         except Exception as exc:
             failure = _map_sdk_error(exc)

@@ -16,6 +16,7 @@ jobs = [
   "pg-gate",
   "import-smoke",
   "faker-output-lock",
+  "vault-live",
 ]
 
 [[merge]]

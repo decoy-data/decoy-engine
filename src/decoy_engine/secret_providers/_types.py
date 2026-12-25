@@ -14,7 +14,9 @@ import hmac
 import json
 import os
 import re
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, Literal, Protocol, cast, runtime_checkable
 from urllib.parse import parse_qsl, unquote, urlsplit
 
@@ -45,6 +47,11 @@ _LOGICAL_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,63}\Z")
 # RFC 3986 §2.1: "%" only ever starts a two-hex-digit escape. Python's ``unquote`` passes a
 # malformed one through unchanged; the Vault grammar rejects it instead.
 _MALFORMED_ESCAPE_RE = re.compile(r"%(?![0-9A-Fa-f]{2})")
+
+
+# Placeholder text in a config that is not a reference: the registry refuses these as provider
+# names so a placeholder can never resolve (plan 1.2a, Q18a).
+RESERVED_SCHEMES: frozenset[str] = frozenset({"param", "store"})
 
 
 def _bad_ref() -> MaskSecretError:
@@ -122,10 +129,15 @@ def _parse(text: str) -> SecretRef:
     match = _SCHEME_RE.match(text)
     if match is None:
         raise _bad_ref()
-    scheme = match.group(1).lower()
-    if scheme == "vault":
-        return _parse_vault(text)
-    return _parse_local(scheme, text[match.end() :])
+    grammar = SCHEME_GRAMMARS.get(match.group(1).lower())
+    return (grammar.parse if grammar else _parse_local_text)(text)
+
+
+def _parse_local_text(text: str) -> SecretRef:
+    match = _SCHEME_RE.match(text)
+    if match is None:
+        raise _bad_ref()
+    return _parse_local(match.group(1).lower(), text[match.end() :])
 
 
 def _control_chars(value: str) -> bool:
@@ -208,6 +220,31 @@ def _parse_vault(text: str) -> SecretRef:
         field=fld,
         encoding=_encoding(encoding),
     )
+
+
+@dataclass(frozen=True)
+class SchemeGrammar:
+    """One reference grammar: how a scheme's text parses and whether it names a secret store."""
+
+    scheme: str
+    kind: Literal["local", "store"]
+    parse: Callable[[str], SecretRef]
+
+
+# One row per scheme the engine parses with its own grammar. A scheme not listed parses with the
+# local grammar, so the registry (not the parser) decides it is unknown. A new store adds one row.
+SCHEME_GRAMMARS: Mapping[str, SchemeGrammar] = MappingProxyType(
+    {
+        "env": SchemeGrammar("env", "local", _parse_local_text),
+        "file": SchemeGrammar("file", "local", _parse_local_text),
+        "vault": SchemeGrammar("vault", "store", _parse_vault),
+    }
+)
+
+
+def store_schemes() -> tuple[str, ...]:
+    """The schemes whose grammar names a secret store, sorted."""
+    return tuple(sorted(s for s, g in SCHEME_GRAMMARS.items() if g.kind == "store"))
 
 
 @dataclass(frozen=True)

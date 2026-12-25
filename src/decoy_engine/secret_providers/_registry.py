@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 
 from decoy_engine.secret_providers._errors import SecretProviderUnknown
-from decoy_engine.secret_providers._types import API_VERSION, SecretProvider
+from decoy_engine.secret_providers._types import API_VERSION, RESERVED_SCHEMES, SecretProvider
 
 
 class SecretProviderRegistry:
@@ -21,6 +21,8 @@ class SecretProviderRegistry:
         scheme = getattr(provider, "scheme", None)
         if not isinstance(scheme, str) or not scheme or scheme != scheme.lower():
             raise ValueError("provider scheme must be a non-empty lowercase string")
+        if scheme in RESERVED_SCHEMES:
+            raise ValueError(f"provider scheme {scheme!r} is reserved for config placeholders")
         with self._lock:
             if scheme in self._providers:
                 raise ValueError(f"a provider is already registered for scheme {scheme!r}")
