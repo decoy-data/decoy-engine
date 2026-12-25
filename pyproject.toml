@@ -387,6 +387,7 @@ exclude = [
     "docs/records",
     "docs/archive",
     "docs/decisions",
+    "docs/handoffs",
     # The GeoNames snapshot the reference-table build reads; never part of an install.
     "scripts/reference_tables/sources",
 ]

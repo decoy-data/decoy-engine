@@ -5,7 +5,7 @@ Usage: ratchet_check.py [--root DIR] [--base REF] [--with-base] [--schema-waiver
   --with-base  after the head check, run the checker copied from the base commit (git archive)
            against this tree, so an edit to the checker cannot excuse its own change
 A key may not be added, except a key the registry lists under that baseline's `approved_growth`
-(an exact key plus a dated `owner YYYY-MM-DD ...` decision; stale or malformed rows fail), and that for sentries in REKEY_PER_SITE the
+(an exact key plus a dated `decided YYYY-MM-DD ...` decision; stale or malformed rows fail), and that for sentries in REKEY_PER_SITE the
 `permitted::<file>::<site>::<digest>` keys count per site: re-keying a site (same count, new
 digest) passes and prints a review line; a higher count or a new site fails.
 A key that only moved is not growth: one lost and one grown key of the same sentry with the same

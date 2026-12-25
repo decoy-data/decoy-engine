@@ -31,6 +31,7 @@ queue_rules:
       - check-success = ci / ruff
       - check-success = ci / mypy
       - check-success = ci / regression-gate
+      - check-success = hygiene
 
 pull_request_rules:
   - name: put approved PRs in the merge queue
