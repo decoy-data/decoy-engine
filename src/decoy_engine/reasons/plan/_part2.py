@@ -124,10 +124,12 @@ __all__ = [
     "WHEN_STRING_OUTPUT_ON_NUMERIC_UNSUPPORTED",
     "WHEN_WITH_COHERENT_WITH_UNSUPPORTED",
     "WINDOWED_DATE_ANCHOR_MISSING",
+    "WINDOWED_DATE_DAYS_NOT_INT",
     "WINDOWED_DATE_DISTRIBUTION_INVALID",
     "WINDOWED_DATE_MAX_DAYS_MISSING",
     "WINDOWED_DATE_MIN_EXCEEDS_MAX",
     "WINDOWED_DATE_MISSING_ANCHOR_REF",
+    "WINDOWED_DATE_SELF_ANCHOR_WINDOW_ZERO",
     "WINDOWED_DATE_WINDOW_OUT_OF_RANGE",
 ]
 
@@ -371,6 +373,16 @@ WHEN_WITH_COHERENT_WITH_UNSUPPORTED = _d(
     "when_with_coherent_with_unsupported", "When with coherent with unsupported."
 )
 WINDOWED_DATE_ANCHOR_MISSING = _d("windowed_date_anchor_missing", "Windowed date anchor missing.")
+WINDOWED_DATE_SELF_ANCHOR_WINDOW_ZERO = _d(
+    "windowed_date_self_anchor_window_zero",
+    "A windowed_date column that is its own anchor cannot use the window min_days 0, max_days 0.",
+    since=UNRELEASED,
+)
+WINDOWED_DATE_DAYS_NOT_INT = _d(
+    "windowed_date_days_not_int",
+    "A windowed_date min_days or max_days is not an integer number of days.",
+    since=UNRELEASED,
+)
 WINDOWED_DATE_DISTRIBUTION_INVALID = _d(
     "windowed_date_distribution_invalid", "Windowed date distribution invalid."
 )

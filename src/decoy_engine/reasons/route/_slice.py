@@ -43,6 +43,7 @@ __all__ = [
     "DATE_SHIFT_SPECIAL_DATE_FORMAT",
     "DATE_SHIFT_TIMEZONE_DIRECTIVE",
     "DATE_SHIFT_TYPED_TYPE_NOT_NATIVE",
+    "DATE_SHIFT_WINDOW_ZERO",
     "GROUP_KEY_LENGTH_NOT_INT",
     "GROUP_KEY_LENGTH_OUT_OF_RANGE",
     "GROUP_KEY_REQUIRES_GROUP_BY",
@@ -283,6 +284,11 @@ DATE_SHIFT_MAX_DAYS_OUT_OF_RANGE = _d(
     "date_shift_max_days_out_of_range",
     "The date_shift upper bound is out of range.",
     since="1.37.0",
+)
+DATE_SHIFT_WINDOW_ZERO = _d(
+    "date_shift_window_zero",
+    "The date_shift window holds no shift other than 0 days.",
+    since=UNRELEASED,
 )
 DATE_SHIFT_TYPED_TYPE_NOT_NATIVE = _d(
     "date_shift_typed_type_not_native",

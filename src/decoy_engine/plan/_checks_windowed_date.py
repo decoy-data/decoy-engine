@@ -20,6 +20,7 @@ from typing import Any
 from decoy_engine import reasons
 from decoy_engine.config import generate_columns_of
 from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.transforms.date_shift import refuse_window_days
 from decoy_engine.transforms.windowed_date import (
     WINDOWED_DATE_DISTRIBUTIONS,
     validate_window_config,
@@ -108,6 +109,7 @@ def check_windowed_date_refs(config: dict[str, Any]) -> None:
                         f"table. Available columns: {sorted(all_col_names)!r}."
                     ),
                 )
+            refuse_window_days(pc, own=str(col_name), table=str(table_name))
             # The generate path runs the same parse, so a window past the date range, or an
             # inverted one, is refused at compile time for mask columns too.
             validate_window_config(pc)

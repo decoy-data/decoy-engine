@@ -62,6 +62,7 @@ from decoy_engine.transforms._windowed_sentinels import (
     SentinelSplit,
     preserve_sentinels,
 )
+from decoy_engine.transforms.date_shift import refuse_window_days
 
 # Closed enumeration of allowed distributions.
 WINDOWED_DATE_DISTRIBUTIONS: frozenset[str] = frozenset({"uniform", "early", "late"})
@@ -159,7 +160,7 @@ class WindowedDateConfig:
     preserve_values: tuple[_dt.date, ...] = ()
 
     @classmethod
-    def from_dict(cls, cfg: dict[str, Any]) -> WindowedDateConfig:
+    def from_dict(cls, cfg: dict[str, Any], *, own: str | None = None) -> WindowedDateConfig:
         """Parse and validate a windowed_date config dict.
 
         anchor, max_days, and distribution are validated at parse time.
@@ -168,14 +169,16 @@ class WindowedDateConfig:
 
         Args:
             cfg: Config dict with required keys ``anchor`` and ``max_days``.
+            own: The column that declares the strategy, when the caller has it.
 
         Raises:
             PlanCompileError: ``anchor`` is missing or empty.
             PlanCompileError: ``max_days`` is missing.
             PlanCompileError: ``distribution`` is set but not in
                 WINDOWED_DATE_DISTRIBUTIONS.
-            PlanCompileError: ``min_days`` or ``max_days`` is more than 106751 days from zero.
+            PlanCompileError: ``min_days`` or ``max_days`` is more than 36523 days from zero.
             PlanCompileError: ``min_days`` > ``max_days``.
+            PlanCompileError: the day-bound rule (`window_days_problem`).
         """
         anchor = cfg.get("anchor")
         if not anchor:
@@ -198,17 +201,8 @@ class WindowedDateConfig:
                 ),
             )
 
-        min_days = int(cfg.get("min_days", 0))
-        max_days = int(cfg["max_days"])
-
-        for field, days in (("min_days", min_days), ("max_days", max_days)):
-            if abs(days) > _MAX_TIMEDELTA_DAYS:
-                raise PlanCompileError(
-                    code=reasons.plan.WINDOWED_DATE_WINDOW_OUT_OF_RANGE,
-                    path=f"provider_config.{field}",
-                    message=f"'{field}' must be within {_MAX_TIMEDELTA_DAYS} days of the anchor.",
-                )
-
+        refuse_window_days(cfg, own=own)
+        min_days, max_days = cfg.get("min_days", 0), cfg["max_days"]
         if min_days > max_days:
             raise PlanCompileError(
                 code=reasons.plan.WINDOWED_DATE_MIN_EXCEEDS_MAX,
@@ -242,14 +236,10 @@ class WindowedDateConfig:
 def validate_window_config(cfg: dict[str, Any]) -> None:
     """Run the parse-time window checks on a mask column's `provider_config` at plan compile.
 
-    Skipped when the anchor or a day bound is absent or not an integer: those shapes are refused
-    elsewhere, with their own codes, and this must not change which error a config raises.
+    Skipped when the anchor or `max_days` is absent: those are refused by the required-settings
+    check, with their own codes, and this must not change which error a config raises.
     """
-
-    def _is_int(value: Any) -> bool:
-        return isinstance(value, int) and not isinstance(value, bool)
-
-    if cfg.get("anchor") and _is_int(cfg.get("max_days")) and _is_int(cfg.get("min_days", 0)):
+    if cfg.get("anchor") and cfg.get("max_days") is not None:
         WindowedDateConfig.from_dict(cfg)
 
 

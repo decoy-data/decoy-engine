@@ -878,6 +878,10 @@ def test_diagnostic_gate_still_declines_other_operators(tmp_path: Path) -> None:
         (_ds_column({"max_days": None}), "date_shift_max_days_not_int:c"),
         (_ds_column({"max_days": 106_752}), "date_shift_max_days_out_of_range:c"),
         (_ds_column({"min_days": -106_752}), "date_shift_min_days_out_of_range:c"),
+        (_ds_column({"max_days": 36_524}), "date_shift_max_days_out_of_range:c"),
+        (_ds_column({"min_days": -36_524}), "date_shift_min_days_out_of_range:c"),
+        (_ds_column({"min_days": -106_751}), "date_shift_min_days_out_of_range:c"),
+        (_ds_column({"max_days": 106_751}), "date_shift_max_days_out_of_range:c"),
     ],
 )
 def test_ineligible_config_declines_on_native_route(
@@ -892,7 +896,7 @@ def test_ineligible_config_declines_on_native_route(
 def test_eligible_config_accepted_on_native_route(tmp_path: Path) -> None:
     for column in (
         _ds_column(),
-        _ds_column({"min_days": -106_751, "max_days": 106_751}),
+        _ds_column({"min_days": -36_523, "max_days": 36_523}),
         _ds_column(date_format="%Y-%m-%d%%z"),  # escaped literal, not a tz directive
         _ds_column({"group_by": ""}),  # falsy group_by: the oracle ignores it
     ):
