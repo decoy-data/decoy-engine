@@ -173,7 +173,7 @@ class TestFlagCarrierEndToEnd:
 
     @pytest.mark.dp_certified
     def test_columns_block_carrier_must_agree_with_dp_column_schema(self, tmp_path):
-        """HIGH-2 (Codex phase-5): the `columns` block carrier (which the M-2
+        """Phase 5: the `columns` block carrier (which the M-2
         flag-sampler stop and generation read) must equal the dp block's
         column_schema entry. Relabelling the columns block `text` while the dp
         block still declares `flag` would slip the unwired flag release onto the
@@ -195,7 +195,7 @@ class TestFlagCarrierEndToEnd:
 
     @pytest.mark.dp_certified
     def test_column_schema_numeric_bounds_contradiction_fails_closed(self, tmp_path):
-        """MEDIUM-5 (Codex phase-5): the v3 column_schema must agree with the
+        """Phase 5: the v3 column_schema must agree with the
         legacy numeric_domains in KIND and BOUNDS, not only carrier and set
         membership. A column_schema that records different bounds while keeping a
         valid numeric_domains (which the numeric path trusts) would otherwise
@@ -213,7 +213,7 @@ class TestFlagCarrierEndToEnd:
         assert exc.value.code == "dp_snapshot_column_schema_mismatch"
 
     def test_freeze_column_schema_freezes_nested_bounds(self):
-        """MEDIUM-3 (Codex phase-5): the entry snapshot must freeze the nested
+        """Phase 5: the entry snapshot must freeze the nested
         `bounds` too, not only the carrier/kind entries, or a caller mutating the
         bounds list after entry could desync the recorded domain from the
         schedule edges."""
@@ -293,7 +293,7 @@ class TestFlagCarrierGeneratesRealBoolEndToEnd:
 
     @pytest.mark.dp_certified
     def test_v3_flag_artifact_without_dp_declaration_is_refused(self, tmp_path):
-        """dennis/Codex phase-6 HIGH (end-to-end): a real v3 flag artifact used
+        """Phase 6 (end-to-end): a real v3 flag artifact used
         in a pipeline that does NOT declare global_settings.dp -- so the release
         is never verified and the flag decoder never engages -- must fail closed
         at compile, NOT generate str 'true'/'false' against the bool dtype. This
@@ -323,7 +323,7 @@ class TestFlagCarrierGeneratesRealBoolEndToEnd:
 
     @pytest.mark.dp_certified
     def test_split_carrier_flag_without_dp_declaration_is_refused(self, tmp_path):
-        """Codex whole-feature BLOCKER: on the undeclared-DP path no verifier
+        """On the undeclared-DP path no verifier
         runs, so `load_spec` is the sole guard. Keying its refusal only on the
         columns-block carrier let a split-declaration artifact -- columns carrier
         DELETED, `dp.column_schema` still `flag` -- bypass it and emit
@@ -359,7 +359,7 @@ class TestFlagCarrierGeneratesRealBoolEndToEnd:
 
 
 class TestConsumeSideReleaseIdentity:
-    """Codex whole-feature BLOCKER/HIGH: `verify_dp_snapshots` must require the
+    """`verify_dp_snapshots` must require the
     exact codec/scope/adjacency this build's stability-1 argument is made for,
     and must reject numeric edges pushed outside the declared domain (which the
     sampler would otherwise draw from and emit out-of-domain values)."""
@@ -438,7 +438,7 @@ class TestConsumeSideReleaseIdentity:
 
     @pytest.mark.dp_certified
     def test_normalization_policy_is_isolated_per_artifact(self):
-        """Codex whole-feature MEDIUM: each artifact must own its policy dict, so
+        """Each artifact must own its policy dict, so
         mutating one cannot bleed into the shared module value and thence every
         later artifact."""
         a = _fit_flag_plus_numeric()

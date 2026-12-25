@@ -343,7 +343,7 @@ class TestNoSourceLeak:
                 if exc.code == "blocklist_exhausted":
                     # SsnDomain's 4-offset rehash can exhaust (~1.5e-4 per row).
                     # This is the S6 H1 forward risk: S9 must handle IdentifierError
-                    # at execution time (see dennis-engine-v2-s6 review, Session 24).
+                    # at execution time (see the engine-v2 S6 review, Session 24).
                     blocklist_exhausted += 1
                     continue
                 raise

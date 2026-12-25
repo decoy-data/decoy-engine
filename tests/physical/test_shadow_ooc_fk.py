@@ -378,7 +378,7 @@ def _dtype_unsupported_config(tmp_path: Path, sources: dict[str, pa.Table]) -> d
 
 # Byte-estimate routing off (the autouse fixture below) + `out_of_core_threshold_rows=1` forces
 # OUT_OF_CORE on any nonempty, pure-mask, OOC-compatible, acyclic FK fixture
-# (Codex-confirmed; probe routing cannot override it) -- every fixture above
+# (confirmed; probe routing cannot override it) -- every fixture above
 # is a handful of rows, so this is what makes the corpus genuinely route
 # OOC instead of vacuously compiling FULL_FRAME/SEQUENTIAL.
 # A row threshold only (auto mode), not a forced execution mode.
@@ -429,8 +429,8 @@ def test_single_edge_ooc_parity_always_run(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Keyed (hash) FK payload -- ALSO ALWAYS-RUN (Codex: OOC hash uses the
-# shared Arrow kernel, needs no native companion). This IS the HIGH-1
+# Keyed (hash) FK payload -- ALSO ALWAYS-RUN (OOC hash uses the
+# shared Arrow kernel, needs no native companion). This IS the
 # key-forwarding regression test: it fails if `key_provider` is dropped
 # between `ShadowContext` and the `OutOfCoreAdapter.run` call.
 # ---------------------------------------------------------------------------

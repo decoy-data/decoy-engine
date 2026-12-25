@@ -70,7 +70,7 @@ def _parent_table(*, gated: bool) -> pa.Table:
         "age": pa.array(_AGE, type=pa.string()),
     }
     if gated:
-        # dennis's exact reproduction shape: keep=[0,0,0,1,1,1], the bad cell is
+        # The exact reproduction shape: keep=[0,0,0,1,1,1], the bad cell is
         # the last GATED row; "2020-01-30" is an innocent UNMATCHED (keep=0) row.
         cols["keep"] = [0, 0, 0, 1, 1, 1]
     return pa.table(cols)
@@ -703,7 +703,7 @@ class TestSelfRefFkKeyErrorLeakClosure:
         assert "notadate" not in ids
         assert "notadate" not in manager_ids
         # The failing parent row and its only referrer are both removed
-        # (Cam decision 1 / guide section 2): the table empties.
+        # (decision 1 / guide section 2): the table empties.
         assert out.num_rows == 0
 
         records = [json.loads(line) for line in Path(qpath).read_text().splitlines()]
@@ -717,7 +717,7 @@ class TestSelfRefFkKeyErrorLeakClosure:
         assert cascaded[0]["_quarantine_trigger"] == "format_error"
 
     def test_self_ref_full_frame_sequential_equivalence(self, tmp_path: Path) -> None:
-        """Cam MEDIUM (guide section 8.2): full_frame and sequential must
+        """Guide section 8.2: full_frame and sequential must
         agree on the self-ref case, not just each be individually leak-free.
         Both paths run in-memory (no sink) so `ExecutionResult.outputs` is
         directly comparable."""
@@ -870,7 +870,7 @@ def _dupwhen_config(tmp_path: Path) -> dict[str, Any]:
 
 
 class TestWhenGatedDuplicateKeyAcceptedLimitation:
-    """S2 remediation guide r3 section 5 / 8.4 (Cam decision 2c): PINS the
+    """S2 remediation guide r3 section 5 / 8.4 (decision 2c): PINS the
     accepted when-gate limitation as intentional, not a bug. When a `when`
     gate leaves a parent FK-key row unmasked AND that same raw key value
     ALSO appears on a different parent row that row-errored, a child

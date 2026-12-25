@@ -563,7 +563,7 @@ class TestConditionalStrategies:
 
 
 class TestChunkedRowErrorsFailClosed:
-    """HIGH H1 remediation (dennis review 2026-07-04).
+    """H1 fix (2026-07-04).
 
     The chunked/streaming entry point has no quarantine machinery. A
     bucketize/date_shift chunk that produces per-row `format_error`s used to

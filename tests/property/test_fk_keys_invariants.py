@@ -312,7 +312,7 @@ def test_decimal_scale_only_difference_shares_one_join_token(n) -> None:
 
 @given(st.integers(min_value=-(10**6), max_value=10**6))
 def test_fractional_float_and_equal_decimal_share_a_join_token(n) -> None:
-    """RI fix (2026-07-25, Codex-confirmed): a fractional float and an
+    """RI fix (2026-07-25): a fractional float and an
     equal-valued fractional Decimal must mint the SAME join token, because the
     pandas full-frame/sequential oracle's plain-dict `parent_map` already
     treats them as ONE key (`N.5 == Decimal('N.5')` under Python's numeric

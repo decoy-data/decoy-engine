@@ -260,7 +260,7 @@ _SCALAR_SOURCES: list[tuple[str, pd.Series]] = [
     # A sub-microsecond value drives the ns-vs-us construction path end-to-end
     # through PoolSampler (from_pandas preserves ns; pa.array(list) would
     # truncate) -- the one riskiest value class, so it is guarded here, not only
-    # in the D0 test that bypasses PoolSampler (dennis MEDIUM).
+    # in the D0 test that bypasses PoolSampler.
     (
         "tz_aware_ts",
         pd.Series(

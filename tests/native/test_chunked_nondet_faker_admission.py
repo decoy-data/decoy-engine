@@ -168,7 +168,7 @@ def test_the_predicate_declines_deterministic_nested_composite_and_other_strateg
 
 
 # ---------------------------------------------------------------------------
-# 6c. Non-allowlisted providers stay whole-frame (Codex round 2).
+# 6c. Non-allowlisted providers stay whole-frame.
 # ---------------------------------------------------------------------------
 
 

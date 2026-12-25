@@ -3,7 +3,7 @@
 ``SafeText.from_closed_source`` may be called only from the functions in
 ``_safe_text._closed.CLOSED_SOURCES``. This walk checks the call sites under ``src/`` and gives
 each listed function a key with a hash of its text, so an edit to a closed source is a new key
-that the ratchet turns into a review. The hash form (Codex V1-4): the function name, then
+that the ratchet turns into a review. The hash form (V1-4): the function name, then
 ``ast.unparse`` of its arguments, of each decorator, of its return annotation and of each body
 statement except a leading docstring, joined by newlines, SHA-256, first 16 hex characters.
 ``ast.dump`` of the ``FunctionDef`` is not used: Python 3.12 adds a ``type_params`` field to it.

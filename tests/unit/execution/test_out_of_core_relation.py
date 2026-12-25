@@ -1008,7 +1008,7 @@ def _self_referential_plan() -> Any:
 
 
 def test_check_out_of_core_compatibility_rejects_self_referential_fk() -> None:
-    """Codex round-4 Finding B regression test.
+    """Self-referential FK regression test.
 
     A self-referential edge (same table both ends, e.g. employees.id ->
     employees.manager_id) makes the table its own dependency in
@@ -1235,7 +1235,7 @@ def _decimal_passthrough_plan() -> Any:
 def test_child_fk_join_normalizes_decimal_parent_against_numeric_child(
     tmp_path, policy: OrphanPolicy
 ) -> None:
-    """Codex round-2 Finding A regression test.
+    """Decimal FK normalization regression test.
 
     A Decimal parent key must join against an equal int/float child key the
     same way the pandas oracle's dict-keyed parent_map does: Python's own
@@ -1372,7 +1372,7 @@ def test_child_fk_join_fractional_float_parent_matches_fractional_decimal_child(
 
 
 def test_child_fk_join_decimal_parent_does_not_over_normalize_distinct_keys(tmp_path) -> None:
-    """Codex round-2 Finding A: prove the Decimal normalization is not a
+    """Prove the Decimal normalization is not a
     blanket collapse. A child key with no Python-equal Decimal parent key
     (99, vs. parent keys 1/2/3) must still orphan on both routes -- FAIL
     raises identically on the pandas oracle and the out-of-core join,
@@ -1414,7 +1414,7 @@ def test_child_fk_join_decimal_parent_does_not_over_normalize_distinct_keys(tmp_
     [OrphanPolicy.FAIL, OrphanPolicy.WARN, OrphanPolicy.PRESERVE],  # REMAP refuses this pair
 )
 def test_child_fk_join_bool_parent_matches_int_child(tmp_path, policy: OrphanPolicy) -> None:
-    """Codex round-4 Finding A regression test.
+    """Bool FK normalization regression test.
 
     A bool parent key must join against an equal 0/1 int child key the same
     way the pandas oracle's dict-keyed parent_map does: Python's own bool/int
@@ -1464,7 +1464,7 @@ def test_child_fk_join_bool_parent_matches_int_child(tmp_path, policy: OrphanPol
 
 
 def test_child_fk_join_bool_parent_does_not_over_normalize_distinct_keys(tmp_path) -> None:
-    """Codex round-4 Finding A: prove the bool->int normalization is not a
+    """Prove the bool->int normalization is not a
     blanket collapse. A child key with no Python-equal bool parent key (2, vs.
     parent keys True/False i.e. 1/0) must still orphan on both routes -- FAIL
     raises identically on the pandas oracle and the out-of-core join,

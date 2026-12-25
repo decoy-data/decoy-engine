@@ -79,7 +79,7 @@ def _compiled_dp_plan(tmp_path, *, epsilon: float = 5.0, delta: float = 1e-6):
 
 
 def _compiled_dp_plan_two_snapshots(tmp_path, *, epsilon: float = 2.0, delta: float = 1e-6):
-    """D-H2 (dennis HIGH): a Plan with TWO statistical columns pointing at
+    """D-H2: a Plan with TWO statistical columns pointing at
     TWO DIFFERENT `snapshot_file` paths, each its own independent DP fit
     (own release_id). Declares a generous ceiling since two independent
     releases compose (never dedup by content)."""
@@ -239,7 +239,7 @@ def test_plan_from_yaml_refuses_unpinned_snapshot_file_instead_of_reading_disk(t
 
 @pytest.mark.dp_certified
 def test_plan_from_yaml_refuses_when_only_one_of_two_pinned_snapshots_is_removed(tmp_path):
-    """D-H2 (dennis HIGH): the regression test above only covers emptying
+    """D-H2: the regression test above only covers emptying
     `generation.snapshots` ENTIRELY, which a guard shaped like `if
     snapshot_file and str(snapshot_file) not in pinned and not pinned:`
     would also pass (`pinned` is empty either way, so the `and not

@@ -342,7 +342,7 @@ def test_safe_vault_job_routes_out_of_core_when_it_fits() -> None:
 def test_safe_vault_job_that_does_not_fit_is_rejected(fits: bool | None) -> None:
     # The vault accumulates O(distinct triples) in Python memory, OUTSIDE the OOC spill budget,
     # so a non-fitting or unpriceable vault job cannot be bounded on OOC: it rejects, exactly as a
-    # too-big vault job does today (Codex final gate HIGH). A spillable-vault follow-on could lift it.
+    # too-big vault job does today. A spillable-vault follow-on could lift it.
     with pytest.raises(ExecutionError) as exc:
         decide(full_frame_fits_estimate=fits)
     assert exc.value.code == "fk_full_frame_oom_risk_rejected"
@@ -672,7 +672,7 @@ def test_a_too_big_vault_job_rejects_and_a_fitting_one_runs_out_of_core(
 ) -> None:
     # The vault accumulates O(distinct triples) in Python memory, OUTSIDE the OOC spill budget, so a
     # vault job that does not fit full-frame cannot be bounded on OOC: it rejects, whether the vaulted
-    # column is admission-safe or not (Codex final gate HIGH). A FITTING safe-vault job takes OOC.
+    # column is admission-safe or not. A FITTING safe-vault job takes OOC.
     budget = 64 * 1024 * 1024  # 64 MB floor; 200k rows is over it, so full-frame does not fit.
     big = 200_000
     # (a) a too-big DECLINED (unsafe, numeric-redact) vault job rejects.

@@ -3,7 +3,7 @@
 Pins mod-97 check digit computation + per-country length coverage
 + adapter contracts. The country list shared with
 decoy_engine.detection.detectors._IBAN_COUNTRIES; the per-country
-length table is the IBAN-specific risk Dennis flagged.
+length table is the IBAN-specific risk.
 """
 
 from __future__ import annotations

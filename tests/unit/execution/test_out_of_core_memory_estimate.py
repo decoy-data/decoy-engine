@@ -57,17 +57,17 @@ class TestMemoryLimitFor:
         assert excinfo.value.code == "out_of_core_fanin_exceeds_budget"
 
     def test_fan_in_67_on_64mib_budget_admits_at_one_mb(self) -> None:
-        # ROUND-3 Fix C SUB-FIX 1 (Codex round-2 over-correction fix): 67 is
+        # Fix C SUB-FIX 1 (over-correction fix): 67 is
         # the exact safe boundary -- 67 * 1_000_000 = 67_000_000 B <=
         # 67_108_864 B (64 MiB) budget, so DuckDB's decimal "1MB" floor for
         # every one of the 67 co-live instances still sums within budget.
-        # Round-2's binary-only guard wrongly refused this (64 MiB // 67 =
-        # 1_001_624 B, below 1 binary MiB), a FALSE REFUSAL this round fixes.
+        # The binary-only guard wrongly refused this (64 MiB // 67 =
+        # 1_001_624 B, below 1 binary MiB), a FALSE REFUSAL, now fixed.
         assert memory_limit_for(64 * _MIB, 67) == "1MB"
         assert 64 * _MIB >= 67 * 1_000_000
 
     def test_fan_in_68_on_64mib_budget_raises_fanin_exceeds_budget(self) -> None:
-        # Codex's reproduced over-commit case: 68 instances x a floored "1MB"
+        # The reproduced over-commit case: 68 instances x a floored "1MB"
         # cap each = 6.8e7 B > the 67_108_864 B (64 MiB) budget -- a genuine
         # over-commit (68 * 1e6 = 68_000_000 > 67_108_864), so this must
         # raise rather than silently emit an over-committing "1MB" string.
@@ -477,7 +477,7 @@ class TestEnforceOocMemoryPreflight:
         # in `parent_table_rows` (no floor(t) to price), only in
         # `incoming_edge_counts`. Before this round the leaf's own fan-in
         # was only caught when its joiner connection actually opened
-        # mid-run (Codex's `runner_called=True` reproduction); now the
+        # mid-run (the `runner_called=True` reproduction); now the
         # preflight itself raises `out_of_core_fanin_exceeds_budget` here,
         # so a caller never even reaches `run_fk_out_of_core`.
         parent_table_rows = {f"parent_{i}": 1 for i in range(68)}
@@ -557,9 +557,9 @@ class TestDeclaredMinimumCeiling:
 
 
 class TestCodexRound2BoundaryCases:
-    """The two admitted-then-OOM cases Codex's round-2 gate reproduced: a
+    """The two admitted-then-OOM cases that were reproduced: a
     floor that fit the OLD binary `budget // live` cap but exceeded the true
-    ACTUAL decimal DuckDB cap. Round-2 made both HARD REFUSALS; round-4
+    ACTUAL decimal DuckDB cap. Both were once HARD REFUSALS; a later change
     demotes the build-floor half of this gate to advisory, so both now
     return FIT + warned=True with a truthful declared minimum instead of
     raising (see `TestDeclaredMinimumCeiling` for the general

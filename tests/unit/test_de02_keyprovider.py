@@ -9,7 +9,7 @@ EVERY release phase; there is no `job_seed` fallback), the `env:`/`file:` ref pa
 through `key_provider_from_ref` (hex + base64, <32-byte rejection), and the
 no-secret-in-serialized-plan guarantee.
 
-code_set + joint_mask rekey (Codex BLOCKER 1 / HIGH, Cam decision): both
+code_set + joint_mask rekey (a settled decision): both
 previously selected via a fixed PUBLIC salt (`decoy.code_set.keyed_access.v1`,
 `decoy.reference_tables.keyed_access.v1`), so their remap was globally reversible
 independent of any secret. Their HMAC key now derives from the run secret
@@ -375,7 +375,7 @@ class TestTransformBackedHandlersRekey:
 
 
 class TestCodeSetJointMaskRekey:
-    """DE-02 (Codex BLOCKER 1 / HIGH, Cam decision): code_set + joint_mask mask
+    """DE-02: code_set + joint_mask mask
     selection now derives its HMAC key from the run secret (`derive(mask_key,
     namespace, salt)`), not a fixed public constant, so their output CHANGES when
     the secret changes and is deterministic under a fixed one."""
@@ -676,7 +676,7 @@ class TestFailClosedGate:
             _run(tmp_path, cfg)
 
     def test_rejects_seed_provider_resolved_key_too_short(self, tmp_path, phase):
-        # Codex BLOCKER 2: presence is not enough -- an 8-byte SeedKeyProvider that
+        # Presence is not enough -- an 8-byte SeedKeyProvider that
         # resolves to mask_key == job_seed is never a secret, in any phase.
         seed_provider = SeedKeyProvider((7).to_bytes(8, "big"))
         with pytest.raises(KeyedStrategyRequiresSecret):
@@ -685,7 +685,7 @@ class TestFailClosedGate:
             admit_mask_key(_config(tmp_path, columns=_KEYED_COLS), key_provider=seed_provider)
 
     def test_rejects_empty_custom_provider(self, tmp_path, phase):
-        # Codex BLOCKER 2: a custom provider whose mask_key() is < 32 bytes.
+        # A custom provider whose mask_key() is < 32 bytes.
         class _EmptyProvider:
             key_version = "empty"
 
@@ -698,7 +698,7 @@ class TestFailClosedGate:
             admit_mask_key(_config(tmp_path, columns=_KEYED_COLS), key_provider=_EmptyProvider())
 
     def test_nested_keyed_child_is_classified_and_gated(self, tmp_path, phase):
-        # Codex BLOCKER 3: nested(strategy=hash) hides a keyed child.
+        # nested(strategy=hash) hides a keyed child.
         cfg = _config(
             tmp_path,
             columns=[
@@ -727,7 +727,7 @@ class TestFailClosedGate:
 
 @pytest.mark.no_default_secret
 class TestPublicEntryPointsGated:
-    """Codex BLOCKER 4: every public masking entry point runs the gate, so none
+    """Every public masking entry point runs the gate, so none
     can execute keyed masking off job_seed, in any release phase, without a secret."""
 
     def _keyed_cfg(self, tmp_path):
@@ -779,7 +779,7 @@ class TestPublicEntryPointsGated:
             )
 
     def test_chunked_entry_point_gated_on_empty_input(self, tmp_path, phase):
-        """Codex-found: a chunked source with ZERO chunks used to return `[]`
+        """A chunked source with ZERO chunks used to return `[]`
         BEFORE the gate ran at all (the gate lived after the `first is None`
         short-circuit), so an empty keyed job with no secret silently
         succeeded instead of being rejected. Zero chunks must still
@@ -846,7 +846,7 @@ class TestPublicEntryPointsGated:
             )
 
     def test_vault_writer_key_mismatch_fails_closed(self, tmp_path, monkeypatch):
-        # Codex BLOCKER 5: a vault writer keyed differently from the run's secret must
+        # A vault writer keyed differently from the run's secret must
         # fail closed (a writer keyed on the public seed cannot be built at all).
         from decoy_engine.execution import ExecutionError
         from decoy_engine.vault import VaultError
@@ -871,7 +871,7 @@ class TestPublicEntryPointsGated:
 
 @pytest.mark.no_default_secret
 class TestVaultIsKeyedSurface:
-    """Codex item 6 (residual): a `vault: true` column is a KEYED surface (it
+    """A `vault: true` column is a KEYED surface (it
     persists reversible plaintext PII) regardless of the masking strategy, so the
     gate requires a secret for it at EVERY entry point, in every release phase, and the vault-key guard
     fires on the chunked route too."""
@@ -1033,7 +1033,7 @@ class TestSecretRefResolver:
         assert str(path) not in str(exc.value)
 
     def test_invalid_utf8_file_raises_clean_mask_secret_error(self, tmp_path):
-        """Codex-found: a `file:` secret ref pointing at non-UTF-8 bytes used
+        """A `file:` secret ref pointing at non-UTF-8 bytes used
         to escape the `open(..., encoding='utf-8').read()` as an uncaught
         UnicodeDecodeError (a runtime crash) instead of the clean,
         CLI-mappable MaskSecretError every other bad-ref shape raises."""

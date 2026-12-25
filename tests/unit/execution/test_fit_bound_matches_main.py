@@ -32,7 +32,7 @@ from tests.unit.execution._mapped_support import mapped_slice
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
-SMALL_KILL = 64 << 20  # the Codex case at 1/16 scale: the same arithmetic, a smaller buffer
+SMALL_KILL = 64 << 20  # the reported case at 1/16 scale: the same arithmetic, a smaller buffer
 
 
 def _float() -> pa.Table:

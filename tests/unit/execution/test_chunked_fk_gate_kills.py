@@ -725,7 +725,7 @@ def test_same_key_multihop_chain_gate_kill() -> None:
 
 
 def test_predicate8_scalar_parent_is_composite_component_rejected() -> None:
-    """(Codex final-gate P1-2) A.(x,y) -> B.(id,z) then B.id -> C.id: gating C
+    """A.(x,y) -> B.(id,z) then B.id -> C.id: gating C
     must reject. B.id is a COMPONENT of the composite child endpoint B.(id,z),
     and composite FK resolution rewrites every participating child column, so
     the oracle emits B.id's resolved value while chunked self-masking of C.id

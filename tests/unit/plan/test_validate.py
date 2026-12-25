@@ -1,7 +1,7 @@
 """engine-v2 S10 slice 1: validate_plan compile consolidator.
 
 validate_plan is a thin wrapper over compile_plan returning a structured
-PlanValidationResult instead of raising. The load-bearing proof (Dennis): the
+PlanValidationResult instead of raising. The load-bearing proof: the
 delegate test that validate_plan(...).plan == compile_plan(...), i.e. S10 added
 no behavior. The rest assert the failure paths surface as ok=False without
 raising, and that the check rollup matches compile_plan's.

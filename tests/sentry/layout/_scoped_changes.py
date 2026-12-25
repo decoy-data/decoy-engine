@@ -2,7 +2,7 @@
 
 `test_physical_seam_disconnection` lists whole files under `execution/` that may differ from the
 branch point. A scoped entry replaces a whole-file entry: the file may change only in the
-top-level units named here, each with the reason (owner decision Q13 of the Windows plan,
+top-level units named here, each with the reason (decision Q13 of the Windows plan,
 2026-11-18). A unit is an import group, a function or class, an assignment, or an `if` at
 module level keyed by its test. Any other changed unit fails. The (file, unit) pairs are
 registered in the shrink-only `physical-seam-scoped` baseline, so the table cannot grow.

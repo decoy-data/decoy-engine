@@ -280,8 +280,8 @@ def test_positive_multiple_independent_mask_tables(tmp_path: Path) -> None:
 
 def test_positive_generate_to_generate_edge_with_independent_mask_graph(tmp_path: Path) -> None:
     """A generate->generate edge, plus a wholly separate independent mask
-    table, is ADMITTED -- only a generate->mask CROSSING edge declines
-    (Codex #3)."""
+    table, is ADMITTED -- only a generate->mask CROSSING edge declines.
+    """
     accounts = _accounts_source()
     config = _mixed_config(
         tmp_path,
@@ -399,7 +399,7 @@ def _install_mask_fault_injection(monkeypatch: pytest.MonkeyPatch) -> None:
     reliably constructible fixture. Injecting the SAME fault at each
     side's own redact layer proves the RECORDER's stage attribution and
     fingerprint comparison work correctly for a MASK-stage failure,
-    which is the acceptance requirement (Codex #5) -- the fault's origin
+    which is the acceptance requirement -- the fault's origin
     is deliberate, not a stand-in for real-world masking correctness
     (slices 1-4 already exhaustively prove that separately).
     """
@@ -440,7 +440,7 @@ def test_cross_stage_mismatch_is_a_parity_failure_guard_the_guard() -> None:
     """A dedicated negative test: even with matching fingerprints, a
     mismatched stage attribution must fail the comparator -- otherwise a
     shadow implementation that ran mask work despite a generate failure
-    (or vice versa) could pass by accident (Codex #5)."""
+    (or vice versa) could pass by accident."""
     exc = ValueError("same fingerprint on both sides")
     run = MixedDifferentialRun(
         plan=None,  # type: ignore[arg-type]
@@ -645,7 +645,7 @@ def test_decline_disqualifying_runtime_carrier(tmp_path: Path, ctx_kwargs: dict[
             }
         ],
         # Instability that BYPASSES the knob, reaching the output through the
-        # category VALUES (dennis re-review BLOCKER): a None in `categories`
+        # category VALUES: a None in `categories`
         # (weights force it) -> nulls; a NaN in `categories` -> the oracle's
         # pandas echo folds it to null; a nested category -> element-type
         # widening. All admitted-and-divergent under a knob-only gate; all
@@ -672,7 +672,7 @@ def test_decline_disqualifying_runtime_carrier(tmp_path: Path, ctx_kwargs: dict[
 def test_decline_unstable_generate_output_in_mixed(
     tmp_path: Path, generate_columns: list[dict[str, Any]]
 ) -> None:
-    """BLOCKER remediation (dennis re-review): in a mixed job the oracle
+    """In a mixed job the oracle
     echoes the generate output back through its pandas mask adapter and lets
     it win the Step-3 tie, so the oracle's final generate bytes are
     pandas-round-tripped while this shadow dispatch stitches raw native Arrow.

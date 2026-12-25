@@ -114,7 +114,7 @@ def _walk(obj: Any, *, _seen: set[int] | None = None, _depth: int = 0) -> list[A
         for item in obj:
             leaves.extend(_walk(item, _seen=_seen, _depth=_depth + 1))
         return leaves
-    # Defensive (dennis LOW-1): a decoy_engine object that is NOT a dataclass
+    # Defensive: a decoy_engine object that is NOT a dataclass
     # could still hold a `KeyProvider` or secret in a plain / `__slots__`
     # attribute and would otherwise be visited as one opaque leaf. Crawl our
     # own objects' attributes one level deeper (bounded by `_depth`), while

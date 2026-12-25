@@ -247,7 +247,7 @@ class TestPoolSamplerNonDeterministic:
         assert not any(pd.isna(v) for v in out)
 
     def test_unique_mode_pool_with_duplicate_values_uses_distinct_capacity(self) -> None:
-        """Codex HIGH-2 (2026-07-14): PoolBuilder does not dedup, so a pool can
+        """2026-07-14: PoolBuilder does not dedup, so a pool can
         hold duplicate values (distinct_count < size). UNIQUE must key capacity
         and the draw on the DISTINCT value set -- drawing distinct INDICES from a
         duplicate-bearing pool would silently emit duplicates. Pre-fix, a 3-value
@@ -295,7 +295,7 @@ class TestPoolSamplerNonDeterministic:
         assert len(set(out.iloc[:5])) == 5
 
     def test_qa1_h9_sample_bundle_unique_plus_deterministic_raises(self) -> None:
-        """QA-1 H9 (Dennis gate carry, 2026-06-01): the same UNIQUE +
+        """QA-1 H9 (carried over, 2026-06-01): the same UNIQUE +
         deterministic rejection must apply on the bundle sampling path
         too. Pre-fix sample_bundle had the same fall-through bug."""
         from decoy_engine.generation.composite import composite_city_state_zip

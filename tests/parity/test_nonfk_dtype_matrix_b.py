@@ -131,7 +131,7 @@ def test_m3_a_lazy_sink_all_null_column_has_the_same_schema_on_both_routes(
     assert a.column("p").to_pylist() == b.column("p").to_pylist()
 
 
-# -- every nullable integer width and the allow_collisions faker alias (Codex final on #735) ----
+# -- every nullable integer width and the allow_collisions faker alias (#735) ----
 
 _WIDTHS = {
     "int8": (pa.int8(), 100),

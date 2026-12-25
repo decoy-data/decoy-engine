@@ -1,4 +1,4 @@
-"""GP2 predicate-aware draw-site coverage (Codex round-3 spec D, BLOCKER).
+"""GP2 predicate-aware draw-site coverage (spec D).
 
 ``test_draw_site_inventory_coverage.py``'s static scan is FILE-level: any RNG
 token anywhere in an already-catalogued file (``generation/synthesize.py`` is
@@ -187,7 +187,7 @@ def test_opted_out_column_never_reaches_the_pool_bridge(monkeypatch) -> None:
 
 def test_pooled_true_does_not_force_an_ineligible_provider(monkeypatch) -> None:
     """`pooled: true` is not a forcing knob: a non-allowlisted type must stay
-    per-row even when the column explicitly opts in (Codex round-2 spec)."""
+    per-row even when the column explicitly opts in."""
     calls = _spy_build_and_sample(monkeypatch)
     col = {"name": "n", "type": "faker", "faker_type": "pyint", "pooled": True}
     _synthesize._faker(with_table(col, ""), _faker_pool.N_THRESHOLD + 100, 42, None, None)

@@ -263,7 +263,7 @@ class TestFlagCarrierSampling:
         assert exc.value.code == "statistical_dp_carrier_invalid"
 
     def test_unverified_v3_flag_artifact_is_refused_not_stringified(self):
-        """dennis/Codex phase-6 HIGH: a recognizable DP artifact (it carries a
+        """Phase 6: a recognizable DP artifact (it carries a
         `dp` block) with a `flag` column, reached WITHOUT compiler verification
         (no `global_settings.dp` -> `dp_verified=False`), must fail closed
         rather than fall to the legacy str() path and emit "true"/"false"
