@@ -19,7 +19,7 @@ from decoy_engine.execution import ExecutionError
 from decoy_engine.fileaccess import FileAccessReadError
 from decoy_engine.verification.postmask import _column_facts as column_facts_module
 from decoy_engine.verification.postmask import runner
-from decoy_engine.verification.postmask._stream_input import TableBatches
+from decoy_engine.verification.postmask._stream_input import TableBatches, from_table
 from decoy_engine.verification.postmask.policy_validation import check_policy_validation
 
 CANARY = "CANARY-6a0f"
@@ -138,3 +138,11 @@ def test_a_duckdb_memory_failure_in_the_distinct_count_is_an_error_finding(
     assert [f["table"] for f in errors] == ["t"]
     assert "OutOfMemoryException" in errors[0]["message"]
     assert CANARY not in repr(report)
+
+
+def test_a_lookup_error_whose_text_reads_like_a_memory_failure_stays_with_its_column(
+    tmp_path: Path,
+) -> None:
+    name = "digital envelope routines"  # a name the memory classifier matches as text
+    table = from_table("t", pa.table([[1], [2]], names=[name, name]))
+    assert column_facts_module._distinct_or_error(table, name, tmp_path, "256MB") == (0, "KeyError")

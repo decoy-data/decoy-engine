@@ -31,7 +31,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError, postmask_not_inspectable
-from decoy_engine._safe_text import is_memory_failure
+from decoy_engine._safe_text import passes_by_type
 from decoy_engine.detection.detectors import counting_scope, decide_detector, run_all_detectors
 from decoy_engine.errors import ConnectorError
 from decoy_engine.internal.cell_identity import (
@@ -389,7 +389,7 @@ def _count_or_error(count: Callable[[], int], *abort: type[Exception]) -> tuple[
     except Exception as exc:
         if passes_through(exc):
             raise
-        if abort and is_memory_failure(exc):  # DuckDB has its own out-of-memory class
+        if abort and passes_by_type(exc):  # DuckDB has its own out-of-memory class
             raise
         return 0, type(exc).__name__
 
