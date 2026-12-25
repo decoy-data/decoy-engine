@@ -9,6 +9,30 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
+## [0.28.21] - 2026-12-25
+
+### Breaking for consumers
+
+Three kinds of CSV read now refuse a NUL byte (`source_file.nul_byte`) and a lone carriage return (`source_file.lone_cr`), meaning a CR that no LF follows. 0.28.20 applied this rule only to a local CSV read with `has_header: false` and to a `column_names_file`. A CR inside a quoted value is refused too. To keep reading such a file unchanged, stay on 0.28.20. Otherwise end every line with LF or CRLF, replace or remove a bare CR inside a quoted value, remove NUL bytes, and save the file as UTF-8. Compressed local files follow the same rule on their decompressed content.
+
+- a local CSV read with a header, which includes `read_csv_source`, the profile schema and sample, the scans and a run that reads a path source. 0.28.20 let pandas read these bytes: an unquoted lone CR ended a record (so a file with CR-only line endings read normally, and a stray CR changed the row count), a CR inside a quoted value was kept, and a NUL byte cut its cell short. `read_csv_bytes` refuses the same way, and a CSV `lookup` file with these bytes is now refused with `plan/lookup_file_unreadable`
+- a CSV object read from S3 or GCS (`to_frame`, `sample_frame`, `schema`, `row_count`). 0.28.20 passed these bytes to pandas, with the same results as the local read above. `to_frame` checks the whole object; the other three check only the bytes they fetch. `schema` and `row_count` now read past the first 1 MiB until they find a line feed, so they no longer cut a long header mid-name. An object larger than 64 MiB with no line feed in its first 64 MiB is now refused with `connector/sample_window_exceeded`. A header longer than 1 MiB that holds a quoted newline is still cut
+- a CSV read through `decoy_engine.io.iter_csv_chunks`. 0.28.20 ended a record at a lone CR outside quotes and passed a NUL byte to the Arrow parser. The refusal is a `BoundedReadError` subclass, `CsvNulByte` or `CsvLoneCr`, and can come after earlier chunks have been yielded, so discard them
+
+A bounded read (a sample or a schema probe) checks every byte it reads or fetches, which can include bytes past the last row it returns. It can therefore refuse a file whose bad byte is just after the sample, and it does not see a bad byte far beyond it. This is also new for a headerless sample. A zero-row read of a file with a header checks the header. The local `row_count` estimate parses nothing and does not check.
+
+### Fixed (address masking no longer keeps a whole state per source address, GEO-KEEP-MEM, 2026-12-25)
+
+`composite_city_state_zip` and `composite_address` kept a list of every excluded row for each different source address. On a full mask that list held the whole source state, about 21 KB for a Texas address, so a table with a million different addresses could run out of memory. The exclusion is now held as runs of rows, and the memory of past addresses is capped. Every masked value stays the same.
+
+### Fixed (one CSV byte guard for every CSV reader, QA-CONNECT-2, 2026-12-25)
+
+A CSV object read from S3 or GCS and a CSV read through the Arrow chunk reader now refuse a NUL byte and a lone CR, as the local reader does. A sample window cut at a CR waits for the next byte before it decides. The byte rule is in `decoy_engine.io.csv_bytes`.
+
+### Fixed (CSV source with a header refuses a NUL byte and a lone CR, QA-CONNECT-1, 2026-12-24)
+
+A CSV source with `has_header: true` now refuses a NUL byte and a lone CR, as a headerless source already did. The check is one guarded byte stream that the parser reads, so it covers what the parser reads, including a NUL in the header of a zero-row read.
+
 ## [0.28.20] - 2026-12-24
 
 ### Breaking for consumers
