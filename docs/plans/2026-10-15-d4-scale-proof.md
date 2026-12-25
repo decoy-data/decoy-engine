@@ -1,6 +1,6 @@
-Status: plan (Phase D, D4: external-reorder revalidate + 100M/200M scale proof. rev 2 (Codex plan-gate rev1 REVISE folded: TOTAL-rows-not-per-table + corrected ETA/matrix, corrected GAP premise, cap-semantics, D4a spill evidence, worker supervisor). GCP spend APPROVED by Cam 2026-10-15 for Phase D; still FLAG the run matrix + cost to Cam on Slack BEFORE each GCP run batch, and post results after. The bench-worker CODE goes through the normal gate chain; the RUNS are evidence, not a code merge.)
+Status: plan (Phase D, D4: external-reorder revalidate + 100M/200M scale proof. rev 2 (covers: TOTAL-rows-not-per-table + corrected ETA/matrix, corrected GAP premise, cap-semantics, D4a spill evidence, worker supervisor). GCP spend APPROVED (decided 2026-10-15) for Phase D; still FLAG the run matrix + cost on Slack BEFORE each GCP run batch, and post results after. The bench-worker CODE goes through the normal check order; the RUNS are evidence, not a code merge.)
 
-Rules consulted: dev-rules `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md`, `autonomous-operation.md`, `architecture.md`, `documentation.md`; engine `CLAUDE.md`; benchmark memory (`benchmark-pandas-path-minimal`, `watch-memory-long-agents`, `decoy-gcp-bench-budget`). Base: engine `origin/main` @ `1b2628e6`.
+Rules consulted: dev-rules `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md`, `autonomous-operation.md`, `architecture.md`, `documentation.md`; engine contributor rules; benchmark memory (`benchmark-pandas-path-minimal`, `watch-memory-long-agents`, `decoy-gcp-bench-budget`). Base: engine `origin/main` @ `1b2628e6`.
 
 # D4: external-reorder revalidate + 100M/200M FK scale proof
 
@@ -19,7 +19,7 @@ Perf = isolated-process p50/p95 + a declared absolute memory ceiling (the D9 rat
 
 - **Reorder lane (built, live on main):** `run_pipeline` -> `run_out_of_core_route` (`_pipeline_route_exec.py:408`) -> `run_fk_out_of_core` (`_runner.py:114`) -> `decide_route` (`_route_policy.py`). Reorder (`_stream_driver.stream_table` + `BoundedExternalSorter`) fires only when: a sink is present, >=1 incoming edge, a memory + disk budget resolve, largest dedup-null-filtered parent-key count >= `REORDER_PARENT_KEY_THRESHOLD = 2_000_000` (`_route_policy.py:49`), fan-in <= 2x merge_fan_in, payload width under the per-head cap. Else the `ChildFkBatchJoiner` (DuckDB) batch route. R3 liveness record: `docs/records/2026-10-10-ooc-reorder-liveness.md` ("the lane is live", proven bounded only at small/moderate fixtures @ 1GiB, NOT end-to-end 100M, and not against a real object-store sink).
 - **Existing bench infra:** `scripts/fk_memory_probe.py` (3-table chain, `--mode full|sequential|out_of_core`, `--rows/--sweep`, `--width`, `--strategy hash|fpe|faker|categorical` on payload, `--orphan-*`, `--mem-cap-mb`, `--json`; emits `peak_rss_mb`(VmHWM)/`mask_s`/`temp_disk_peak_mb`/`parity`/`completed`). Per-slice kernel benches `tests/perf/_d1a_hash_bench.py` etc. Platform `scripts/gcp-bench/engine-bench.sh` (batteries `fk`/`throughput`/`unified-cert`; git-bundle ship, detached, 8h cap, teardown; `--confirm-cost` mandatory; results -> `docs/product/release-1-validation-runs/`).
-- **THE GAP (corrected, plan-gate MED):** `fk_memory_probe.py`'s direct `run_fk_out_of_core` call ALREADY constructs `OocHashRun` and passes it to both drivers (`_runner.py:216`), so it does NOT inherently bypass the Phase-D native payload kernels. The real gaps are: (a) it bypasses `run_pipeline`, so production ROUTING (GAP6) + the pipeline budget plumbing are untested; and (b) `fk_memory_probe.py:648` passes NEITHER `budget_bytes` NOR `temp_disk_budget_bytes`, so the reorder lane is DISABLED BY ADMISSION (not merely unwitnessed). So D4 adds a `run_pipeline` worker to exercise production routing + budgets, and the evidence contract must require: NATIVE per-column DISPOSITION evidence (a successful companion IMPORT alone does not prove native execution), a driver/reorder-TAKEN witness, AND -- for any GAP6 routing conclusion -- an AUTO-route observation (forced `execution_mode=out_of_core` proves only the forced path).
+- **THE GAP (corrected):** `fk_memory_probe.py`'s direct `run_fk_out_of_core` call ALREADY constructs `OocHashRun` and passes it to both drivers (`_runner.py:216`), so it does NOT inherently bypass the Phase-D native payload kernels. The real gaps are: (a) it bypasses `run_pipeline`, so production ROUTING (GAP6) + the pipeline budget plumbing are untested; and (b) `fk_memory_probe.py:648` passes NEITHER `budget_bytes` NOR `temp_disk_budget_bytes`, so the reorder lane is DISABLED BY ADMISSION (not merely unwitnessed). So D4 adds a `run_pipeline` worker to exercise production routing + budgets, and the evidence contract must require: NATIVE per-column DISPOSITION evidence (a successful companion IMPORT alone does not prove native execution), a driver/reorder-TAKEN witness, AND -- for any GAP6 routing conclusion -- an AUTO-route observation (forced `execution_mode=out_of_core` proves only the forced path).
 
 ## 2. D4a -- revalidate the reorder lane (do first, cheap, no 100M spend)
 
@@ -33,15 +33,15 @@ Perf = isolated-process p50/p95 + a declared absolute memory ceiling (the D9 rat
 2. **100M/200M fixture builder** (`scripts/fk-scale/build_fk_chain.py`, new): writes a 3-table FK chain to disk-backed Parquet CHUNK BY CHUNK at the declared per-table counts (§4; TOTAL across the chain, not per-table; never materialize a tier in memory), model on the probe's `write_large_fk_chain`; supports parent/child row ASYMMETRY (the plan's "parent + child growth"), `--width` (~15 cols), orphan fraction, and the hash key strategy. Deterministic seed for reproducibility.
 3. **engine-bench battery `fk-scale`** (platform `scripts/gcp-bench/engine-bench.sh` + `remote-engine-bench.sh`): builds the native companion + records `host.json` provenance (copy the `unified-cert` block), builds the fixture on the node, runs the FK worker at the requested tiers + memory caps, syncs `remote-results/summary.json`. VERIFY the local `var/gcp-bench/config.env` zone/tag BEFORE a run (tag-label gotcha: `DECOY_BENCH_TAG`; -b zone exhausted -> use -c). No AR grant needed (git bundle + uv, no docker image).
 
-## 4. D4c run matrix + cost (Slack to Cam BEFORE spending)
+## 4. D4c run matrix + cost (post on Slack BEFORE spending)
 
-**Row counts are TOTAL across the 3-table chain, NOT per-table (plan-gate HIGH).** The historical ~80-min 100M result was 100M TOTAL (~33M/table); 100M/table would be 300M total (~4h20m) and 200M/table 600M total (~8.3h) -- over the 8h VM cap. Declare exact per-table counts summing to the tier total, with parent+child growth:
+**Row counts are TOTAL across the 3-table chain, NOT per-table .** The historical ~80-min 100M result was 100M TOTAL (~33M/table); 100M/table would be 300M total (~4h20m) and 200M/table 600M total (~8.3h) -- over the 8h VM cap. Declare exact per-table counts summing to the tier total, with parent+child growth:
 - **10M tier:** parent 2M (clears the 2M reorder threshold), child 3.5M, grand 4.5M (~10M total).
 - **100M tier:** parent 20M, child 35M, grand 45M (~100M total); ~80 min mask at ~20k rows/s.
 - **200M tier:** parent 40M, child 70M, grand 90M (~200M total); ~2.7 h mask.
 
-**Cap semantics (plan-gate MED):** "16GB/8GB cap" = the GCE instance RAM. Three DISTINCT things, all recorded: (1) the engine OOC memory BUDGET (resolved bytes, passed to `run_pipeline`), (2) peak RSS measured EXTERNALLY by the supervisor, (3) the declared RSS acceptance CEILING (the pass bar, §5). The BUDGET, the CEILING, and the measurement METHOD are IDENTICAL across an A/B pair; the OBSERVED peak RSS (2) is the measurement and will differ between ON and OFF -- that is the comparison. An `RLIMIT_AS` address-space limit is NOT RSS; do not conflate. Also record batch size + thread count.
-**Reorder A/B (plan-gate MED):** ON = the default 2M parent-key threshold (reorder fires); OFF = a threshold ABOVE the max parent cardinality (forces the batch/DuckDB joiner). The A/B is TWO runs.
+**Cap semantics :** "16GB/8GB cap" = the GCE instance RAM. Three DISTINCT things, all recorded: (1) the engine OOC memory BUDGET (resolved bytes, passed to `run_pipeline`), (2) peak RSS measured EXTERNALLY by the supervisor, (3) the declared RSS acceptance CEILING (the pass bar, §5). The BUDGET, the CEILING, and the measurement METHOD are IDENTICAL across an A/B pair; the OBSERVED peak RSS (2) is the measurement and will differ between ON and OFF -- that is the comparison. An `RLIMIT_AS` address-space limit is NOT RSS; do not conflate. Also record batch size + thread count.
+**Reorder A/B :** ON = the default 2M parent-key threshold (reorder fires); OFF = a threshold ABOVE the max parent cardinality (forces the batch/DuckDB joiner). The A/B is TWO runs.
 
 Budget (~5 runs; `--confirm-cost` mandatory; est. $3-15/run by wall):
 - **Run 0 -- 10M smoke (cheap VM):** worker + fixture + companion build + the native-disposition + AUTO-route + reorder-taken + spill witnesses; captures the 10M sub-600s north-star re-confirm. (1)
@@ -55,7 +55,7 @@ Each run: Slack the exact per-table counts + cap + enforcement (budget/RSS-ceili
 
 - 10M: `mask_s` < 600s AND peak RSS < the reference ceiling, FK parity OK.
 - 100M: `completed:true`, FK parity OK on every edge, peak RSS <= 6656 MiB (reference-host declaration), spill within the resolved disk budget. (No sub-600s requirement; record the wall for the record.)
-- 200M: `completed:true`, FK parity OK, peak RSS <= a DECLARED ceiling (propose <= 7 GiB on the 16GB cap, mirroring the batch-route ~6.95GB floor; confirm with Cam), bounded spill. A fail-safe (clean abort within the cap, no OOM-kill) at a lower cap is an acceptable "floor" datum, not a pass.
+- 200M: `completed:true`, FK parity OK, peak RSS <= a DECLARED ceiling (propose <= 7 GiB on the 16GB cap, mirroring the batch-route ~6.95GB floor; confirm with the maintainer), bounded spill. A fail-safe (clean abort within the cap, no OOM-kill) at a lower cap is an acceptable "floor" datum, not a pass.
 - The reorder-on-vs-off A/B at 100M records the cutoff that GAP6/GAP9 need.
 
 ## 6. Acceptance (bench-worker CODE; the runs are evidence)
@@ -66,14 +66,14 @@ Each run: Slack the exact per-table counts + cap + enforcement (budget/RSS-ceili
 
 ## 7. Verification + gates
 
-- The bench-worker + fixture + battery CODE goes through the normal chain: Opus VERIFY -> dennis -> Codex final (code review of the workers + D4a witness; no masking/parity regression; log hygiene; module sizes). This gate is LOCAL + cheap (no GCP).
-- The GCP RUNS are R3 spend: Cam pre-approved for Phase D, but STILL Slack the matrix + cost BEFORE each batch and results after (standing costly-action rule). Flag before merge-to-main of the bench code too.
+- The bench-worker + fixture + battery CODE goes through the normal check order: verify -> review -> independent final review (code review of the workers + D4a witness; no masking/parity regression; log hygiene; module sizes). This check is LOCAL + cheap (no GCP).
+- The GCP RUNS are R3 spend: pre-approved for Phase D, but STILL Slack the matrix + cost BEFORE each batch and results after (standing costly-action rule). Flag before merge-to-main of the bench code too.
 - `~/bin/pytest-one`; abi-3 companion for any companion-touching smoke; ci-mirror otherwise. `PYTHONPATH=<worktree>/src:<worktree>`.
 
 ## 8. Done when
 
 - [ ] D4a reorder-reachability revalidated green (reorder taken + bounded at moderate scale); if a gap -> D4b filed, STOP before 100M spend.
-- [ ] Bench worker + fixture builder + `fk-scale` battery built, gated (dennis + Codex), merged (Cam-notified; CI green).
+- [ ] Bench worker + fixture builder + `fk-scale` battery built, checked, merged (maintainer notified; CI green).
 - [ ] D4c runs executed within budget (Slack before each + results after): 10M north-star re-confirm; 100M (+ reorder A/B); 200M; recorded in `release-1-validation-runs/` + roadmap with declared bars pass/fail.
 - [ ] ROADMAP + RECENTLY-SHIPPED updated (D4 closed; GAP6 cutoff / GAP1 / GAP9 numbers recorded); engine graphify refresh (note if deferred). Results fed to Phase E.
 
