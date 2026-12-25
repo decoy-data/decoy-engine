@@ -21,14 +21,13 @@ from decoy_engine import reasons
 from decoy_engine._safe_text import is_memory_failure
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import _relation as relation_mod
-from decoy_engine.execution.out_of_core._duckdb import register_stream
 from decoy_engine.execution.out_of_core._payload_store import SpillChildKeys
 from decoy_engine.execution.out_of_core._stream_join import StreamFkJoiner
 from decoy_engine.fileaccess import FileAccessReadError
+from decoy_engine.fileaccess.adapters.duckdb import register_stream
 from decoy_engine.profiling import column_distinct
 from decoy_engine.profiling._scan_integrity import KeyBatches
-
-from ._ooc_fixtures import OocEdgeFixture, simple_edge_fixture
+from tests.unit.execution._ooc_fixtures import OocEdgeFixture, simple_edge_fixture
 
 _SENTINEL = "SENTINEL-4111-1111"
 _SCHEMA = pa.schema([("n", pa.int64())])

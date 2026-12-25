@@ -19,7 +19,6 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine._duckdb_read import fetch_scalar
-from decoy_engine.execution.out_of_core._duckdb import register_stream
 from decoy_engine.execution.out_of_core._payload_store import (
     RawParentKeySpill,
     SpillChildKeys,
@@ -27,6 +26,7 @@ from decoy_engine.execution.out_of_core._payload_store import (
 )
 from decoy_engine.execution.out_of_core._stream_join_cursors import ChildKeyLockstepCursor
 from decoy_engine.fileaccess import FileAccessReadError
+from decoy_engine.fileaccess.adapters.duckdb import register_stream
 
 pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux"), reason="counts descriptors via /proc/self/fd"

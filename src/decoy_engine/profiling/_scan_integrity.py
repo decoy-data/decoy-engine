@@ -561,7 +561,8 @@ def column_distinct(
     the data. `scratch` is caller-owned; the connection spills under it and is closed on every
     exit."""
     # Imported here because decoy_engine.execution imports the profiling package.
-    from decoy_engine.execution.out_of_core._duckdb import connect_duckdb, register_stream
+    from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
+    from decoy_engine.fileaccess.adapters.duckdb import register_stream
 
     if len(keys.schema) != 1:
         raise ValueError("column_distinct: the keys must hold exactly one column")

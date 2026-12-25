@@ -245,7 +245,7 @@ class SpillChildKeys:
         `pa.OSFile` and the IPC reader and closes them (reader first) on every
         exit path, so no caller depends on GC to release the handle. The yielded
         value is the real `pa.RecordBatchReader`. Registering it with a DuckDB
-        connection (`_duckdb.register_stream`), then unregistering it, is
+        connection (`adapters.duckdb.register_stream`), then unregistering it, is
         `StreamFkJoiner`'s job and must finish inside the `with`.
 
         `join_keys_only` reads just the row number and the join key. DuckDB

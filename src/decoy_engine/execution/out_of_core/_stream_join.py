@@ -51,7 +51,7 @@ from decoy_engine.execution.out_of_core._batch_join import (
     _cast_chunks,
     _resolve_output_types,
 )
-from decoy_engine.execution.out_of_core._duckdb import connect_duckdb, register_stream
+from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
 from decoy_engine.execution.out_of_core._external_sort import BoundedExternalSorter
 from decoy_engine.execution.out_of_core._join import (
     _append_output_batch,
@@ -377,6 +377,8 @@ class StreamFkJoiner:
     @contextlib.contextmanager
     def _child_key_scan(self, conn: Any, *, join_keys_only: bool) -> Iterator[None]:
         """One scan's own child-key reader, registered as `child_keys` for the block."""
+        from decoy_engine.fileaccess.adapters.duckdb import register_stream
+
         assert self._child_keys is not None  # noqa: S101 -- every caller checks `_staged` first
         with (
             self._child_keys.open_reader(join_keys_only=join_keys_only) as reader,

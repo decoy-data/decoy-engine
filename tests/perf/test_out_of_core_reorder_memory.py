@@ -67,7 +67,7 @@ _SEED = 20260902
 # join. Nine runs on one 4-CPU host fell in two groups, near 610 and near 690 MB,
 # depending on whether the sorter could reuse the memory that spill had freed.
 #
-# The joiner now pulls the spill one batch at a time (`_duckdb.register_stream`), and
+# The joiner now pulls the spill one batch at a time (`adapters.duckdb.register_stream`), and
 # the same host peaks at 492-511 MB over 18 runs, in one group. The factor stays at
 # 1.45 until the CI runner's own new peak is known. Lower it then; do not raise it.
 #

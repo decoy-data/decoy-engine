@@ -16,7 +16,7 @@ from decoy_engine.execution._errors import ExecutionError, name_repr, name_text
 from decoy_engine.execution._fk_keys import NULL_FK_KEY, fk_join_key_tuple, fk_key_value
 from decoy_engine.execution.out_of_core._compat import _column_seed
 from decoy_engine.execution.out_of_core._duckdb import PRIVATE_COPY as _PRIVATE_COPY
-from decoy_engine.execution.out_of_core._duckdb import connect_duckdb, register_stream
+from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
 from decoy_engine.execution.out_of_core._join import _sql_string
 from decoy_engine.execution.out_of_core._key_width import SlimRowWidthTracker
 from decoy_engine.execution.out_of_core._mask import mask_column, masked_output_type
@@ -479,9 +479,8 @@ def _build_relation(
     # Written to a part file of this build's own (made exclusively), renamed onto the final name
     # once the whole relation is built: a failed or concurrent build never touches another's file.
     with publish_part(temp_dir, f"{stem}_key_relation", out_path) as part_path:
-        # The registered reader is single-pass but the dedup reads the keys twice, so the stream
-        # lands in a staged copy first. Staged and winners files live in the build's own spill
-        # child, which `check_temp_disk_budget` bounds and whose removal removes them.
+        # The stream is single-pass but the dedup reads the keys twice, so it is staged first. Both
+        # files live in the build's own spill child, which `check_temp_disk_budget` bounds.
         with duckdb_spill_child(temp_dir) as spill:
             staged_path = Path(spill.local_path(f"{stem}_key_staged.parquet"))
             winners_path = Path(spill.local_path(f"{stem}_key_winners.parquet"))
@@ -523,6 +522,8 @@ def _build_relation(
                 # winners on disk gives each plan one blocking operator, whatever the planner does
                 # (DuckDB 1.5.4 already softens the inline form; the split is the by-construction bound).
                 # Each COPY target is created 0600 first and written in place (`_PRIVATE_COPY`).
+                from decoy_engine.fileaccess.adapters.duckdb import register_stream
+
                 with register_stream(conn, "parents", reader):  # read once, by this COPY
                     staged = precreate_private(staged_path)
                     scratch_native(conn.execute, f"COPY parents TO ? ({_PRIVATE_COPY})", [staged])

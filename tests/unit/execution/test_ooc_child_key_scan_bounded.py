@@ -16,9 +16,9 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
-from decoy_engine.execution.out_of_core import _stream_join as stream_join_mod
 from decoy_engine.execution.out_of_core._payload_store import SpillChildKeys
 from decoy_engine.execution.out_of_core._stream_join import StreamFkJoiner
+from decoy_engine.fileaccess.adapters import duckdb as duckdb_adapter
 
 from ._ooc_fixtures import simple_edge_fixture
 
@@ -125,13 +125,13 @@ def test_each_scan_registers_only_the_columns_it_reads(
     columns: int,
 ) -> None:
     seen: list[list[str]] = []
-    original = stream_join_mod.register_stream
+    original = duckdb_adapter.register_stream
 
     def recording(conn: object, name: str, reader: pa.RecordBatchReader) -> object:
         seen.append(reader.schema.names)
         return original(conn, name, reader)
 
-    monkeypatch.setattr(stream_join_mod, "register_stream", recording)
+    monkeypatch.setattr(duckdb_adapter, "register_stream", recording)
     scan(joiner)
     assert seen == [["__decoy_row_nr", "__decoy_fk_join_key", "__decoy_src_0"][:columns]]
 

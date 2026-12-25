@@ -23,7 +23,7 @@ from tests.sentry._call_resolution import local_names
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "decoy_engine"
 
-OWNER = ("execution/out_of_core/_duckdb.py", "register_stream")
+OWNER = ("fileaccess/adapters/duckdb.py", "register_stream")
 _SINKS = frozenset({"register", "from_arrow"})
 _READER_TYPES = frozenset({"RecordBatchReader", "Scanner"})
 _READER_CALLS = frozenset(
@@ -162,7 +162,7 @@ def reader_registrations(root: Path) -> list[tuple[str, str, str]]:
 
 def test_a_reader_reaches_duckdb_only_through_register_stream() -> None:
     assert reader_registrations(SRC) == [(*OWNER, "takes the C stream")], (
-        "use execution.out_of_core._duckdb.register_stream"
+        "use fileaccess.adapters.duckdb.register_stream"
     )
 
 
