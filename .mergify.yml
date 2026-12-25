@@ -1,5 +1,5 @@
 # Mergify configuration -- CONSERVATIVE STARTER, inert until the Mergify
-# GitHub app is installed on this repo. Mergify only
+# GitHub app is installed on this repo (see CAM-STEPS.md). Mergify only
 # reads this file and acts on PRs once the app has repo access; until then
 # this file does nothing.
 #

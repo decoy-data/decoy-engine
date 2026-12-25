@@ -211,7 +211,7 @@ jobs:
           --tb=short --durations=25 --junitxml=junit-results-serial.xml
 
       # Mergify consumes these artifacts for merge-queue flaky-test detection
-      # once the app is installed. `if: always()` so a failing
+      # once the app is installed (CAM-STEPS.md). `if: always()` so a failing
       # run still uploads its results -- that is the case Mergify most needs
       # to see. No-op today: nothing reads this artifact until the Mergify
       # GitHub app is installed on the repo.
