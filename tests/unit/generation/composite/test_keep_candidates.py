@@ -3,6 +3,7 @@ a framed draw split across calls equals one call over all rows."""
 
 from __future__ import annotations
 
+import tracemalloc
 from typing import Any
 
 import numpy as np
@@ -12,7 +13,13 @@ import pytest
 from decoy_engine.generation.composite import frame_members, keep_warning_counts, locality
 from decoy_engine.generation.composite._address import CompositeAddress
 from decoy_engine.generation.composite._city_state_zip import CompositeCityStateZip
-from decoy_engine.generation.composite._locality import CandidateMemo, Locality
+from decoy_engine.generation.composite._locality import (
+    CandidateMemo,
+    Locality,
+    build_locality,
+    city_key,
+    state_code,
+)
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 SEED = (0x0123456789).to_bytes(8, "big")
@@ -126,24 +133,27 @@ def test_a_binary_city_is_blocked_like_its_text() -> None:
     loc = locality()
     text = loc.row_candidates(keep=False, state="ZZ", city="Washington", zip_code=None)
     binary = loc.row_candidates(keep=False, state="ZZ", city=b"Washington", zip_code=None)
-    assert text.block.size > 0
-    assert (binary.scope, binary.block.tolist()) == (text.scope, text.block.tolist())
+    assert text.blocked.slots().size > 0
+    assert (binary.scope, binary.blocked.slots().tolist()) == (
+        text.scope,
+        text.blocked.slots().tolist(),
+    )
     for form in (bytearray(b"Washington"), memoryview(b"Washington")):
         got = loc.row_candidates(keep=False, state="ZZ", city=form, zip_code=None)
-        assert got.block.tolist() == text.block.tolist()
+        assert got.blocked.slots().tolist() == text.blocked.slots().tolist()
 
 
 def test_a_binary_state_and_zip_read_as_their_text() -> None:
     loc = locality()
     text = loc.row_candidates(keep=False, state="TX", city=None, zip_code="77001")
     binary = loc.row_candidates(keep=False, state=b"TX", city=None, zip_code=b"77001")
-    assert binary.block.tolist() == text.block.tolist()
+    assert binary.blocked.slots().tolist() == text.blocked.slots().tolist()
 
 
 def test_undecodable_bytes_block_nothing() -> None:
     loc = locality()
     got = loc.row_candidates(keep=False, state=None, city=b"\xff\xfe", zip_code=None)
-    assert got.block.size == 0
+    assert got.blocked.slots().size == 0
 
 
 @pytest.mark.parametrize("order", [(0, 1), (1, 0)])
@@ -156,9 +166,11 @@ def test_an_int_and_a_float16_zip_never_share_a_memo_entry(order: tuple[int, int
     for i in order:
         got = memo.get(None, None, cells[i])
         direct = loc.row_candidates(keep=False, state=None, city=None, zip_code=cells[i])
-        assert got.block.tolist() == direct.block.tolist()
-    ints = loc.row_candidates(keep=False, state=None, city=None, zip_code=10000).block
-    halves = loc.row_candidates(keep=False, state=None, city=None, zip_code=cells[1]).block
+        assert got.blocked.slots().tolist() == direct.blocked.slots().tolist()
+    ints = loc.row_candidates(keep=False, state=None, city=None, zip_code=10000).blocked.slots()
+    halves = loc.row_candidates(
+        keep=False, state=None, city=None, zip_code=cells[1]
+    ).blocked.slots()
     assert ints.tolist() != halves.tolist()
 
 
@@ -275,3 +287,84 @@ def test_a_multi_element_street_cell_is_a_container_not_a_scalar(street: Any) ->
         _spec({}), n, deterministic=True, frames=frames, member_sources=members
     )
     assert all(len(series) == n for series in out.values())
+
+
+def test_a_remembered_address_does_not_hold_the_rows_of_its_state() -> None:
+    """A full mask blocks the whole source state (thousands of rows in Texas). One table can hold
+    hundreds of thousands of different addresses, so each may cost only a few small arrays."""
+    loc = locality()
+    n = 500
+    zips = [f"78701-{i:04d}" for i in range(n)]
+    loc.row_candidates(keep=False, state="TX", city="Austin", zip_code=zips[0])  # warm the tables
+    memo = CandidateMemo(loc, keep=False)
+    tracemalloc.start()
+    try:
+        for z in zips:
+            memo.get("TX", "Austin", z)
+        held, _ = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert held / n < 2_000
+
+
+def test_a_full_memo_starts_over_and_gives_the_same_candidates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(CandidateMemo, "MAX_ENTRIES", 4)
+    loc = locality()
+    memo = CandidateMemo(loc, keep=False)
+    for s, c, z in zip(*_tuples(120), strict=True):
+        got, direct = (
+            memo.get(s, c, z),
+            loc.row_candidates(keep=False, state=s, city=c, zip_code=z),
+        )
+        assert len(memo._seen) <= 4
+        assert got.size == direct.size
+        picks = np.arange(got.size)
+        assert np.array_equal(got.rows(picks), direct.rows(picks))
+
+
+@pytest.mark.parametrize("keep", [True, False])
+def test_the_allowed_rows_are_the_scope_less_the_state_city_and_zip(keep: bool) -> None:
+    """The candidates against a plain set difference, so the run form cannot move a draw."""
+    loc = locality()
+    for s, c, z in sorted(set(zip(*_tuples(45), strict=True)), key=repr):
+        scope = loc.scope(s) if keep else loc.scope()
+        code = state_code(s, loc.state_aliases)
+        want = [
+            i
+            for i in range(scope.start, scope.stop)
+            if not (
+                (not keep and code is not None and loc.triples[i][1] == code)
+                or (c is not None and city_key(loc.triples[i][0]) == city_key(c))
+                or (z is not None and loc.triples[i][2] == z)
+            )
+        ]
+        got = loc.row_candidates(keep=keep, state=s, city=c, zip_code=z)
+        assert got.size == len(want)
+        assert got.rows(np.arange(got.size)).tolist() == want
+
+
+# Rows 3 to 6 are the source state. Its city and its zip also sit just outside both edges.
+_EDGES = [
+    ("Far", "AA", "10000"),
+    ("Mid", "AA", "10001"),
+    ("Edge", "AA", "20000"),
+    ("Edge", "BB", "20001"),
+    ("In", "BB", "20002"),
+    ("In", "BB", "20003"),
+    ("Edge", "BB", "30000"),
+    ("Out", "CC", "30000"),
+    ("Edge", "CC", "40000"),
+    ("Last", "CC", "40001"),
+]
+
+
+@pytest.mark.parametrize(("keep", "want"), [(False, [0, 1, 9]), (True, [4, 5])])
+def test_rows_that_touch_the_edges_of_the_state_are_blocked_once(
+    keep: bool, want: list[int]
+) -> None:
+    loc = build_locality(_EDGES, {"aa": "AA", "bb": "BB", "cc": "CC"})
+    got = loc.row_candidates(keep=keep, state="BB", city="Edge", zip_code="30000")
+    assert got.size == len(want)
+    assert got.rows(np.arange(got.size)).tolist() == want
