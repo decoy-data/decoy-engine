@@ -568,11 +568,11 @@ def column_distinct(
     skip_nan = " FILTER (WHERE NOT isnan(k0))" if pa.types.is_floating(keys.schema.types[0]) else ""
     conn = connect_duckdb(temp_dir=scratch, memory_limit=memory_limit)
     try:
-        scratch_native(
-            conn.register,
-            "incoming",
-            pa.RecordBatchReader.from_batches(keys.schema, keys.batches()),
-        )
-        return _count(conn, f"SELECT count(DISTINCT k0){skip_nan} FROM incoming")
+        # After `connect_duckdb`, which gives the coded refusal when DuckDB is not installed.
+        from decoy_engine.fileaccess.adapters.duckdb import register_stream
+
+        reader = pa.RecordBatchReader.from_batches(keys.schema, keys.batches())
+        with register_stream(conn, "incoming", reader):
+            return _count(conn, f"SELECT count(DISTINCT k0){skip_nan} FROM incoming")
     finally:
         scratch_native(conn.close)

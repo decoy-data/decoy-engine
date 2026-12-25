@@ -7,9 +7,12 @@ registry) can still derive its own exception from the engine base without an imp
 
 from __future__ import annotations
 
-from typing import Literal, NoReturn
+from typing import TYPE_CHECKING, Literal, NoReturn, get_args
 
 from decoy_engine._safe_text import SafeText
+
+if TYPE_CHECKING:
+    from decoy_engine.errors import ConnectorError
 
 # Closed set of connector failure classes. Only `transient` is retried; the rest are permanent.
 ConnectorErrorKind = Literal[
@@ -58,6 +61,30 @@ def safe_text_of(exc: BaseException) -> SafeText | None:
         return None
     text = object.__getattribute__(exc, "__dict__").get("_safe_text")
     return text if type(text) is SafeText else None
+
+
+# The connector classes a caller catches, most specific first. Named, not imported: they are defined
+# above this leaf, and a caught error already carries its own classes.
+_CONNECTOR_CLASSES = (
+    ("decoy_engine.sdk", "TransientError"),
+    ("decoy_engine.sdk", "PermanentError"),
+    ("decoy_engine.errors", "ConnectorError"),
+)
+
+
+def fresh_connector_error(exc: ConnectorError, text: str) -> ConnectorError:
+    """A new error for the caught `exc` with `text` in place of its message, which is free text.
+
+    The engine class it was caught as is kept, so a retryable error never turns final or the
+    reverse; a connector author's subclass becomes the engine class it derives from. A kind
+    outside `ConnectorErrorKind` (`kind` is not checked at run time) reads as `unexpected`. Nothing
+    is chained: raise it after the `except` block closes, `from None`."""
+    kind: ConnectorErrorKind = (
+        exc.kind if exc.kind in get_args(ConnectorErrorKind) else "unexpected"
+    )
+    by_name = {(c.__module__, c.__qualname__): c for c in type(exc).__mro__}
+    cls = next(by_name[name] for name in _CONNECTOR_CLASSES if name in by_name)
+    return cls(text, kind=kind)
 
 
 def raise_bare(error: BaseException) -> NoReturn:

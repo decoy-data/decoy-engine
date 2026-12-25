@@ -86,7 +86,9 @@ dependencies = [
     # Also held below 1.5.5: from 1.5.5 on, the postgres extension makes two connect attempts per
     # ATTACH, each with the full connect_timeout, so the session deadline cannot bound a silent
     # host. Lifting this needs a deadline design first.
-    "duckdb>=0.10.0,<1.5.5",
+    # The floor is 1.5.0, the first version with `to_arrow_reader`, which the out-of-core joins
+    # read their results through.
+    "duckdb>=1.5.0,<1.5.5",
     # QA Q16 (2026-05-30): execution/_transforms.py pins df.eval to engine=numexpr
     # so the Python-engine fallback (which can expose @var-based builtin escapes
     # for user-supplied filter / derive expressions) cannot trip silently.
