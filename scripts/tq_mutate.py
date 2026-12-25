@@ -613,7 +613,7 @@ def main() -> int:
         if stray:
             sample = ", ".join(sorted(stray)[:5])
             print(
-                "\n  !! WARNING (tech-lead review MEDIUM): the baseline run wrote fixed-name "
+                "\n  !! WARNING (dennis MEDIUM): the baseline run wrote fixed-name "
                 f"file(s) into the shared cwd=mutants/ ({len(stray)}: {sample} ...).\n"
                 "     Concurrent workers would race on these, so DOWNGRADING to jobs=1 "
                 "for a race-free grade. Route the selection's writes through pytest "

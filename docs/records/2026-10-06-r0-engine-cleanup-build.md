@@ -113,7 +113,7 @@ Spy tests: exactly one `DeriveContext.for_column` and one `derive_sources` call 
 
 ## Docs gate
 
-`grep -n "import-linter\|graph/runner.py" CONTRIBUTING.md src/decoy_engine/errors.py` returns nothing.
+The same `grep -n "import-linter\|graph/runner.py"` over the engineering rules file and `src/decoy_engine/errors.py` returns nothing.
 
 ## Plan-author resolution of the stopped test
 
