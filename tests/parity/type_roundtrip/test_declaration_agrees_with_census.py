@@ -59,7 +59,7 @@ WITH_VALUES = {
     "without companion": {
         "matrix": (1218, 462, 904, 20, 0), "variant": (252, 210, 400, 20, 0),
         "gated": (420, 42, 84, 0, 0), "provider": (144, 8, 16, 0, 0),
-        "declared": (16, 6, 12, 0, 0), "linked": (168, 96, 172, 20, 0),
+        "declared": (24, 9, 18, 0, 0), "linked": (168, 96, 172, 20, 0),
         "joint_mask": (12, 0, 0, 0, 0), "transform": (126, 0, 0, 0, 0),
         "several": (90, 45, 87, 3, 0),
     },
@@ -68,7 +68,7 @@ WITH_VALUES = {
 DEGENERATE = {
     "without companion": {
         "matrix": (680, 224, 20), "variant": (316, 84, 20), "gated": (84, 0, 0),
-        "provider": (16, 0, 0), "declared": (6, 6, 0), "linked": (12, 160, 20),
+        "provider": (16, 0, 0), "declared": (12, 6, 0), "linked": (12, 160, 20),
         "joint_mask": (0, 0, 0), "transform": (0, 0, 0),
         "several": (49, 38, 3),
     },
@@ -195,7 +195,7 @@ def test_no_cell_with_values_differs_from_its_declared_type() -> None:
         }
         assert counted == WITH_VALUES[token_set]
         total = sum(tally.values(), collections.Counter())
-        assert (total["jobs"], total["answered jobs"], total["rows"]) == (1143, 403, 2446)
+        assert (total["jobs"], total["answered jobs"], total["rows"]) == (1143, 403, 2454)
 
 
 def test_the_drift_cells_are_the_counted_ones() -> None:
@@ -242,7 +242,7 @@ def test_no_answered_column_differs_from_its_published_type() -> None:
                             if found != str(declared):
                                 differ.append((group, label, source, route, shape, key, found))
     assert differ == []
-    assert compared == 9152
+    assert compared == 9174
 
 
 # --- one step away from the census -----------------------------------------------------------

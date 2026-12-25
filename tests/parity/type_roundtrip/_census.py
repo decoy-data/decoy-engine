@@ -270,7 +270,7 @@ def _declared() -> Group:
             secret,
         )
 
-    return Group(labels, ("text40",), ("full", "lane"), run, columns)
+    return Group(labels, ("text40",), ("full", "lane", "entry"), run, columns)
 
 
 # label: (parent key entry, child FK entry)

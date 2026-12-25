@@ -14,6 +14,9 @@
   "declared|hash+integer|text40|lane": {
    "reason": "nonull=string + o=int64; null=string + o=int64; allnull=string + o=int64; empty=int64 + o=int64@full-frame; retired by OUTPUT-SCHEMA"
   },
+  "declared|top_code+integer|text40|entry": {
+   "reason": "nonull=string + o=int64; null=string + o=int64; allnull=null + o=int64; empty=null + o=int64; retired by OUTPUT-SCHEMA"
+  },
   "declared|top_code+integer|text40|full": {
    "reason": "nonull=string + o=int64; null=string + o=int64; allnull=null + o=int64; empty=int64 + o=int64; retired by OUTPUT-SCHEMA"
   },
