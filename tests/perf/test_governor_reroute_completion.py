@@ -34,7 +34,7 @@ strategies -- the out-of-core-supported shape `_compat.py` requires) makes
 the SAME mechanism reroute all the way to a completed run, no `_governor.py`
 code change required.
 
-**Calibration (2026-07-13, reference host
+**Calibration (2026-07-13, reference host,
 an LXC container, 4 vCPU / 8 GB RAM, Linux 6.17.2-1-pve x86_64, Python
 3.10.20, repo `.venv`).** `_ROWS=200_000`, 2 tables, ~100-byte rows:
 
