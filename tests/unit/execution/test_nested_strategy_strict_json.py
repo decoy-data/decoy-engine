@@ -415,7 +415,8 @@ class TestNullFreeIntegerLeavesAreUnchanged:
     def _children() -> list[str]:
         import decoy_engine.execution._strategies as strat
 
-        return sorted(n for n in strat.SCALAR_HANDLERS if n != "nested")
+        # joint_mask is refused as a nested child, so it has no flat-versus-nested parity.
+        return sorted(n for n in strat.SCALAR_HANDLERS if n not in ("nested", "joint_mask"))
 
     def test_every_scalar_child_matches_its_flat_run(self):
         mismatches = {}
@@ -424,6 +425,11 @@ class TestNullFreeIntegerLeavesAreUnchanged:
             if flat != nested:
                 mismatches[name] = (flat, nested)
         assert mismatches == {}
+
+    def test_joint_mask_is_refused_flat_without_columns_and_refused_nested(self):
+        flat, nested = _flat_vs_nested("joint_mask")
+        assert flat == ("PlanCompileError", "joint_mask_columns_missing")
+        assert nested == ("PlanCompileError", "joint_mask_unsupported_in_nested")
 
     def test_tokenize_still_refuses_integer_leaves(self):
         flat, nested = _flat_vs_nested("tokenize")
