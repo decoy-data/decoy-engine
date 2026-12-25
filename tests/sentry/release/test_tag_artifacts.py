@@ -252,8 +252,20 @@ def _telemetry(_: Path) -> bytes:
     return repr(spans).encode()
 
 
+def _copula(_: Path) -> bytes:
+    # The model is library-only: nothing writes `to_dict()` yet, so the only text the engine
+    # emits for it is its value-free repr. The slice that persists it must freeze the tag.
+    from decoy_engine.generation.copula import ColumnMarginal, GaussianCopulaModel
+
+    column = ColumnMarginal("x", "numeric", "float64", 0, 100, (0.0, 1.0), (100,))
+    return repr(GaussianCopulaModel(100, (column,), ())).encode()
+
+
 # The writer fixture of each INTERNAL_TAGS owner, by tag.
-INTERNAL_FIXTURES: dict[str, Producer] = {"decoy-telemetry/v1": _telemetry}
+INTERNAL_FIXTURES: dict[str, Producer] = {
+    "decoy-telemetry/v1": _telemetry,
+    "decoy-gaussian-copula/v1": _copula,
+}
 
 
 def scan(blobs: dict[str, bytes], tags: set[str]) -> list[str]:
