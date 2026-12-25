@@ -17,6 +17,7 @@ import yaml
 
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.detection import detectors
+from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution.native._operator_config_rejections import (
     bucket_perturb_config_rejection,
@@ -29,7 +30,7 @@ from decoy_engine.plan import PlanCompileError, _compile, compile_plan, run_conf
 from decoy_engine.profile import Profile, TableProfile
 from decoy_engine.profiling.recommendations import DETECTOR_DESCRIPTORS
 from decoy_engine.transforms.dates._format_rule import date_format_problem
-from tests.parity.date_range._routes import config, run_route
+from tests.parity.date_range._routes import ENGINE_VERSION, config, key_provider, run_route
 from tests.unit.plan.conftest import _col
 
 _ROOT = Path(__file__).resolve().parents[3]
@@ -48,6 +49,7 @@ _REFUSED: list[tuple[str, dict[str, Any]]] = [
     ("date_shift", {"date_format": "%Y-W%W"}),
     ("date_shift", {"date_format": "%G-%m-%d"}),
     ("date_shift", {"date_format": "%Y-%m"}),
+    ("date_shift", {"date_format": "%m-%d"}),  # accepted by a week bucket, not by date_shift
     ("bucket_perturb", {"bucket": "month", "date_format": "%Y-W%W"}),
     ("bucket_perturb", {"bucket": "month", "date_format": "%G-%m-%d"}),
     ("bucket_perturb", {"bucket": "quarter", "date_format": "%Y"}),
@@ -163,6 +165,33 @@ def test_each_entry_refuses_on_a_typed_column(
     _assert_refused_at_compile(entry, cfg, table, strategy, "provider_config")
 
 
+@pytest.mark.parametrize("mode", ["auto", "stream", "out_of_core"])
+@pytest.mark.parametrize("strategy", list(_CODES))
+def test_each_execution_mode_refuses(tmp_path: Path, mode: str, strategy: str) -> None:
+    table = pa.table({"d": _DATES, "ref": [f"r{i}" for i in range(12)]})
+    provider_config = {"date_format": "%Y-%m"}
+    cfg = config(
+        tmp_path,
+        table,
+        strategy=strategy,
+        provider_config=provider_config,
+        parent=mode == "out_of_core",
+    )
+    sources = {"t": table}
+    if mode == "out_of_core":
+        sources["parent"] = pa.table({"id": table.column("ref")})
+    with pytest.raises(PlanCompileError) as exc:
+        run_pipeline(
+            cfg,
+            sources,
+            engine_version=ENGINE_VERSION,
+            execution_mode=mode,  # type: ignore[arg-type]
+            key_provider=key_provider(),
+        )
+    assert exc.value.code == _CODES[strategy]
+    assert exc.value.path == "tables.t.columns.d.provider_config.date_format"
+
+
 # --- the handlers refuse the same formats without compile --------------------------------
 
 
@@ -215,6 +244,14 @@ def test_native_admission_declines(provider_config: dict[str, Any]) -> None:
     )
     assert rejection is not None
     assert rejection.reason == "bucket_perturb_date_format_unsupported:d"
+
+
+def test_native_admission_accepts_a_month_format_with_a_quarter_bucket() -> None:
+    provider_config = {"bucket": "quarter", "date_format": "%Y-%m"}
+    rejection = bucket_perturb_config_rejection(
+        "d", "t", None, namespace="ns", provider_config=provider_config
+    )
+    assert rejection is None
 
 
 # --- accepted formats compile and run ----------------------------------------------------
