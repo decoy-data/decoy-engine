@@ -1,8 +1,7 @@
 """Sentry + dry-run for the native-companion RELEASE workflow.
 
-GitHub Actions is off for this repo (billing), so the signed-release pipeline in
-`.github/workflows/native-companion-release.yml` cannot be exercised there. Its
-shell logic therefore lives in `scripts/release/native_release_checks.sh`, which
+The signed-release pipeline in `.github/workflows/native-companion-release.yml`
+only runs on a release tag, so its shell logic lives in `scripts/release/native_release_checks.sh`, which
 the workflow calls and this file runs locally against a THROWAWAY Ed25519 key
 generated in the test (never the real release key, nothing is published).
 
@@ -15,8 +14,10 @@ Two layers:
    before the release exists, the release is created as a draft and un-drafted
    only after every asset uploaded, and the private key never leaves one job.
 2. Functional dry-run of the script: sign/verify round trip, tamper and wrong-key
-   rejection, placeholder-key refusal, key-matches-committed, version agreement
-   (tag == pyproject == Cargo == every wheel), and the exact 4-wheel target set.
+   rejection, key-matches-committed, version agreement (tag == pyproject == Cargo
+   == every wheel), and the exact 4-wheel target set.
+3. The committed public key: one Ed25519 key whose SHA-256 fingerprint matches
+   the one printed beside it, and the script's refusal of anything else.
 """
 
 from __future__ import annotations
@@ -126,13 +127,31 @@ def test_workflow_and_script_and_committed_key_exist() -> None:
     assert PUBKEY.exists()
 
 
-def test_committed_public_key_is_the_placeholder_until_launch() -> None:
-    # The engine carries its own copy of the release public key (the CLI repo's
-    # release_key.pub.pem is the other copy; both are filled at launch with the
-    # same key). Until then it is the placeholder and the workflow must refuse it.
+def _public_der(pem: Path) -> bytes:
+    r = subprocess.run(  # noqa: S603
+        [OPENSSL, "pkey", "-pubin", "-in", str(pem), "-outform", "DER"],
+        capture_output=True,
+        check=False,
+    )
+    assert r.returncode == 0, "the committed public key does not parse"
+    return r.stdout
+
+
+def test_committed_public_key_is_a_real_ed25519_key() -> None:
     text = PUBKEY.read_text(encoding="utf-8")
-    assert text.startswith("-----BEGIN PUBLIC KEY-----")
-    assert PLACEHOLDER in text
+    assert PLACEHOLDER not in text
+    assert text.count("-----BEGIN ") == 1
+    assert text.startswith("-----BEGIN PUBLIC KEY-----\n")
+    der = _public_der(PUBKEY)
+    # The fixed SubjectPublicKeyInfo header of an Ed25519 key, then 32 key bytes.
+    assert der[:12] == bytes.fromhex("302a300506032b6570032100") and len(der) == 44
+
+
+def test_committed_public_key_matches_the_published_fingerprint() -> None:
+    # A changed key byte still parses as Ed25519, so only the fingerprint catches it.
+    readme = (PUBKEY.parent / "README.md").read_text(encoding="utf-8")
+    published = re.findall(r"^\s*([0-9a-f]{64})\s*$", readme, re.M)
+    assert published == [hashlib.sha256(_public_der(PUBKEY)).hexdigest()]
 
 
 def test_root_permissions_are_read_only_and_only_sign_publish_writes() -> None:
@@ -303,15 +322,6 @@ def test_verify_rejects_signatures_from_another_key(tmp_path: Path) -> None:
     assert _run("verify-signatures", "--pubkey", str(pub2), "--dir", str(d)).returncode != 0
 
 
-def test_verify_refuses_the_placeholder_public_key(tmp_path: Path) -> None:
-    priv, _pub = _keypair(tmp_path)
-    d = _wheel_dir(tmp_path)
-    _run("sign", "--privkey", str(priv), "--dir", str(d))
-    r = _run("verify-signatures", "--pubkey", str(PUBKEY), "--dir", str(d))
-    assert r.returncode != 0
-    assert "placeholder" in r.stderr.lower()
-
-
 def test_verify_rejects_a_missing_or_stray_signature(tmp_path: Path) -> None:
     priv, pub = _keypair(tmp_path)
     d = _wheel_dir(tmp_path)
@@ -336,8 +346,9 @@ def test_assert_key_matches_committed(tmp_path: Path) -> None:
     _priv2, pub2 = _keypair(tmp_path, "b")
     assert _run("assert-key-matches", "--pubkey", str(pub), "--privkey", str(priv)).returncode == 0
     assert _run("assert-key-matches", "--pubkey", str(pub2), "--privkey", str(priv)).returncode != 0
+    # the committed key is real, and a key made here is not its private half
     r = _run("assert-key-matches", "--pubkey", str(PUBKEY), "--privkey", str(priv))
-    assert r.returncode != 0 and "placeholder" in r.stderr.lower()
+    assert r.returncode != 0 and "does not match the committed" in r.stderr
 
 
 def test_check_version_agrees_everywhere(tmp_path: Path) -> None:
@@ -676,3 +687,75 @@ def test_script_and_fixture_pythons_come_from_the_workflow_matrix() -> None:
     assert declared is not None
     assert set(declared.group(1).split()) == from_workflow
     assert set(PYTHONS) == from_workflow
+
+
+# --- 6. the public key file holds one Ed25519 public key and nothing else -------
+# Class: openssl reads the first block it can use and skips the rest, so "it
+# parses" does not show what else the committed file carries.
+
+
+def _placeholder_pem(tmp: Path, good: Path) -> str:
+    return f"-----BEGIN PUBLIC KEY-----\n{PLACEHOLDER}\n-----END PUBLIC KEY-----\n"
+
+
+def _malformed_pem(tmp: Path, good: Path) -> str:
+    return "-----BEGIN PUBLIC KEY-----\nbm90IGEga2V5\n-----END PUBLIC KEY-----\n"
+
+
+def _private_pem(tmp: Path, good: Path) -> str:
+    return (tmp / "k.key.pem").read_text(encoding="utf-8")
+
+
+def _public_then_private(tmp: Path, good: Path) -> str:
+    return good.read_text(encoding="utf-8") + _private_pem(tmp, good)
+
+
+def _second_public_key(tmp: Path, good: Path) -> str:
+    _priv, other = _keypair(tmp, "second")
+    return good.read_text(encoding="utf-8") + other.read_text(encoding="utf-8")
+
+
+def _text_around_the_key(tmp: Path, good: Path) -> str:
+    return "release key\n" + good.read_text(encoding="utf-8")
+
+
+def _rsa_public_key(tmp: Path, good: Path) -> str:
+    priv, pub = tmp / "rsa.key.pem", tmp / "rsa.pub.pem"
+    subprocess.run([OPENSSL, "genpkey", "-algorithm", "rsa", "-out", str(priv)], check=True)  # noqa: S603
+    subprocess.run([OPENSSL, "pkey", "-in", str(priv), "-pubout", "-out", str(pub)], check=True)  # noqa: S603
+    return pub.read_text(encoding="utf-8")
+
+
+_BAD_PUBKEYS = [
+    (_placeholder_pem, "still the placeholder"),
+    (_malformed_pem, "does not parse"),
+    (_private_pem, "holds a private key"),
+    (_public_then_private, "holds a private key"),
+    (_second_public_key, "exactly one public key"),
+    (_text_around_the_key, "exactly one public key"),
+    (_rsa_public_key, "not an Ed25519 key"),
+]
+
+
+@pytest.mark.parametrize(("make", "reason"), _BAD_PUBKEYS, ids=lambda v: getattr(v, "__name__", ""))
+@pytest.mark.parametrize("subcommand", ["assert-key-matches", "verify-signatures"])
+def test_a_bad_public_key_file_is_refused(
+    tmp_path: Path, subcommand: str, make, reason: str
+) -> None:
+    priv, pub = _keypair(tmp_path)
+    d = _wheel_dir(tmp_path)
+    assert _run("sign", "--privkey", str(priv), "--dir", str(d)).returncode == 0
+    bad = tmp_path / "bad.pub.pem"
+    bad.write_text(make(tmp_path, pub), encoding="utf-8")
+    second = ("--privkey", str(priv)) if subcommand == "assert-key-matches" else ("--dir", str(d))
+    r = _run(subcommand, "--pubkey", str(bad), *second)
+    assert r.returncode != 0 and reason in r.stderr, r.stderr
+    assert "verified" not in r.stdout and "matches" not in r.stdout
+
+
+def test_a_public_key_with_crlf_line_endings_is_accepted(tmp_path: Path) -> None:
+    priv, pub = _keypair(tmp_path)
+    crlf = tmp_path / "crlf.pub.pem"
+    crlf.write_bytes(pub.read_bytes().replace(b"\n", b"\r\n"))
+    r = _run("assert-key-matches", "--pubkey", str(crlf), "--privkey", str(priv))
+    assert r.returncode == 0, r.stderr
