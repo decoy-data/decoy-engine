@@ -132,6 +132,7 @@ def _estimate(config_dump: dict[str, Any], base_dir: Path | str) -> JobEstimate:
     from decoy_engine.execution.capacity import _resolved_config_copy
     from decoy_engine.plan import compile_plan
     from decoy_engine.plan._seed import _normalize_job_seed_int
+    from decoy_engine.plan.checks._containers import check_config_containers
     from decoy_engine.profile import DeclarationRequest, profile_source
     from decoy_engine.providers_v2 import get_default_registry
     from decoy_engine.relationships import (
@@ -142,6 +143,7 @@ def _estimate(config_dump: dict[str, Any], base_dir: Path | str) -> JobEstimate:
     from decoy_engine.release import __version__ as engine_version
 
     config = _resolved_config_copy(config_dump, Path(base_dir))
+    check_config_containers(config)
     table_kinds = classify_table_kinds(config)
     has_mask = any(k == "mask" for k in table_kinds.values())
     has_generate = any(k == "generate" for k in table_kinds.values())

@@ -10,6 +10,7 @@ __all__ = [
     "COLUMN_SHAPE_MISMATCH",
     "COLUMN_SHAPE_REQUIRED",
     "COMPOSITE_KEEP_INVALID",
+    "CONFIG_CONTAINER_INVALID",
     "CONFIG_VALUE_NOT_JSON",
     "DEDUPE_UNSUPPORTED_TYPE",
     "FPE_KEEP_BIN_INVALID",
@@ -152,6 +153,12 @@ COLUMN_SHAPE_FORMAT_UNUSED = _d(
     "column_shape_format_unused",
     "A date_format is set on a column that is already a date, so it is not used.",
     since="1.33.0",
+)
+CONFIG_CONTAINER_INVALID = _d(
+    "config_container_invalid",
+    "A tables, columns, generate_columns, transforms, relationships, children or key columns "
+    "entry of the config is not a list, or one of its items is not a mapping.",
+    since=UNRELEASED,
 )
 CONFIG_VALUE_NOT_JSON = _d(
     "config_value_not_json",
