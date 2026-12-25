@@ -2,7 +2,7 @@
 
 Status: plan
 Feature: F24 (full-lifecycle capacity estimation), advisory, ENGINE primitive only.
-Tier: R2 (new public engine API surface + a perf-shaped claim). Plan gate chain: Dennis -> Codex.
+Tier: R2 (new public engine API surface + a perf-shaped claim). Plan check order: review -> independent review.
 Branch to continue: `claude/job-time-estimator` (engine, built Slices 1+2).
 Author: orchestrator (local). Executor: remote claude.ai/code worker.
 Created: 2026-10-28.
@@ -10,7 +10,7 @@ Created: 2026-10-28.
 Rules consulted: `~/dev-rules/00-universal.md`, `~/dev-rules/development-loop.md`,
 `~/dev-rules/risk-and-exceptions.md`, `~/dev-rules/performance.md`,
 `~/dev-rules/testing.md`, `~/dev-rules/feature-dev.md`,
-`~/dev-rules/api-and-compatibility.md`; engine `CLAUDE.md` established-methodology.
+`~/dev-rules/api-and-compatibility.md`; engine contributor rules established-methodology.
 
 ## 1. Problem and definition of done
 
@@ -22,7 +22,7 @@ surface (Slice 4 / F24 Phase 2) are explicit follow-ons, OUT of scope here.
 
 **Definition of done.** Rebased onto current engine main, the estimator units +
 throughput-calibration units + public-API `__all__` test + the physical-seam sentry pass,
-ruff + mypy clean, PR opened, Dennis -> Codex green.
+ruff + mypy clean, PR opened, review and independent review green.
 
 ## 2. Current state (built on the branch, do NOT rebuild)
 
@@ -88,8 +88,8 @@ named follow-up, not this slice.
    estimator + calibration units, the public-API `__all__` test, and the physical-seam
    sentry; `ruff check` + `ruff format --check` + `mypy` on the changed units.
 7. Open a PR (none exists); do NOT merge or fabricate a receipt. The orchestrator runs the
-   gate (Dennis -> fixes -> Barry docs reconcile -> exact-HEAD receipt -> Codex) and merges
-   on green. Barry reconciles the public-API docs + the older plan's stale status.
+   check (review -> fixes -> docs reconcile -> exact-HEAD receipt -> independent review) and merges
+   on green. The docs step reconciles the public-API docs + the older plan's stale status.
 
 ## 5. Observable behavior, failure modes, acceptance
 
@@ -135,4 +135,4 @@ argument; `priceable: bool` instead of `unpriceable`; `notes` instead of `warnin
 Phase 0 = rebase + re-run the engine-primitive tests + ruff/mypy + open PR, on
 `claude/job-time-estimator`. Engine-only, no cross-repo coupling, no pin change. Push the
 branch and open a PR against engine `main`; do NOT merge. The orchestrator runs the
-code gate (Dennis -> Codex) and merges on green.
+code check (review, then independent review) and merges on green.

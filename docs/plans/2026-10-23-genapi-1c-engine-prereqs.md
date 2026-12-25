@@ -3,10 +3,10 @@
 Rules consulted: 00-universal, development-loop, feature-dev, testing, risk-and-exceptions,
 reuse-first, architecture.
 
-Status: plan rev 3 (Opus, 2026-10-23). Folds Codex round-1 (1 HIGH + 3 MED + 1 LOW) and round-2
-(1 MED targeted-None-drop + 2 LOW).
+Status: plan rev 3 (2026-10-23).
+
 Unblocks the platform GEN-API 1c adapter. Scope set by
-Cam's locked decisions (2026-10-23): the generation API rides the PINNED subsystem for
+locked decisions (2026-10-23): the generation API rides the PINNED subsystem for
 identity/execution; V1 REFUSES statistical-reference generation jobs (at the platform adapter, not
 here); `reference_date` is a digest-covered `global_settings` field. Sized from a verified engine
 survey (origin/main fb144c65): a single small slice, ~30-45 LOC across 3 files, no PinnedPlan->specs
@@ -30,8 +30,8 @@ The platform adapter calls BOTH `compile_plan(config).generation` (for the cheap
 
 R2 (engine surface: a new admission entry + a digest-covered config field that feeds the determinism
 contract). A wrong digest treatment would let `reference_date` drift without changing the approved
-digest (breaking reproducibility), so it MUST ride the config digests. Full gate chain: this plan -> Codex
-plan-gate -> Sonnet build tests-first -> self-check -> dennis -> Codex final -> engine CI -> merge
+digest (breaking reproducibility), so it MUST ride the config digests. Full check order: this plan -> plan
+review -> build tests-first -> self-check -> review -> independent final review -> engine CI -> merge
 (PR + squash). This slice lands on engine main; it ships to the platform via the shared Phase-1
 engine release (0.14.0) + platform pin bump, together with #297 and the other post-0.13.0 engine
 merges.
@@ -182,7 +182,7 @@ Then `normalize_reference_date(reference_date)` unchanged (idempotent on an alre
   `generation/_pinned_plan.py`). NOT `plan/_compile.py`.
 - Section-5 tests pass; red-first captured. ruff + format + mypy clean on changed modules; module-size
   + import-boundary sentries green.
-- dennis GO + Codex final GO; merge to engine main (PR + squash).
+- review and final review passed; merge to engine main (PR + squash).
 - Ships to platform via the shared Phase-1 engine release 0.14.0 + platform pin bump (with #297 and
   the other post-0.13.0 merges), not independently.
 

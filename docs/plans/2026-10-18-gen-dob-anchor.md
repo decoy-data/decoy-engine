@@ -4,7 +4,7 @@ Rules consulted: 00-universal, development-loop, risk-and-exceptions, feature-de
 
 # Generation: deterministic seed-stable dob via an anchored reimplementation
 
-Foundational re-baseline slice (Cam 2026-10-18: "anchor dob deterministically", "we can
+Foundational re-baseline slice (decided 2026-10-18: "anchor dob deterministically", "we can
 shift the baseline, we're prerelease", "reimplement dob approach"). Rev-3 REPLACES the
 rev-2 contextvar-gated clock-patch approach entirely. Instead of patching Faker's module
 clock, we reimplement `date_of_birth` using Faker's OWN public `date_time_ad` with
@@ -69,7 +69,7 @@ distribution reimplementation). Masking's composite path is unaffected in VALUE 
      (all route through _faker_call).
   2. `generators/_formula.py:312`: the formula generator maps `"date_of_birth":
      self.faker.date_of_birth` and calls it DIRECTLY, bypassing the adapter (this is the
-     bypass the plan-gate found). Replace that entry with a wrapper that forwards BOTH
+     bypass plan review found). Replace that entry with a wrapper that forwards BOTH
      positional and keyword args to the helper, e.g. `lambda *a, **k:
      anchored_date_of_birth(self.faker, *a, **k)` -- it MUST accept `date_of_birth(None, 18,
      65)` positionally (see signature note above). Regression tests: a formula calling
@@ -128,7 +128,7 @@ oracle. Therefore:
   freeze and assert byte-equality to the committed fixture. This proves the anchored values
   equal the frozen pre-change values AND that masking no longer depends on the wall clock.
   The latent improvement (masked dob is now reproducibly anchored) comes for free.
-- The baseline-shift authority Cam granted is held in reserve: if any digest DOES move, it
+- The granted baseline-shift authority is held in reserve: if any digest DOES move, it
   is a real finding first; re-baseline only after root-causing it (not a reflex).
 
 ## 5. Acceptance
@@ -138,7 +138,7 @@ oracle. Therefore:
   with the F0 test freeze DISABLED; assert byte-identical output across the two dates. MUST
   FAIL against the current unanchored implementation (prove it bites). Cover table per-row,
   table pooled, AND independent composite paths.
-- ANCHOR-ENGAGED check (Cam's requirement, reframed for the reimplement): assert
+- ANCHOR-ENGAGED check (a maintainer requirement, reframed for the reimplement): assert
   DOB_ANCHOR == date(2026,10,16); assert a dob generated through the engine EQUALS the
   value from `anchored_date_of_birth` under the same seed (the reference date IS the anchor,
   not the wall clock); assert cross-date invariance (above).
@@ -174,8 +174,8 @@ coverage test (monkeypatch date_of_birth to raise) + the production-only F0 orac
 
 ## 7. Gate chain
 
-Codex plan-gate (this doc) -> build (Sonnet) -> ci-mirror + F0 oracle (production anchor,
+plan review (this doc) -> build -> ci-mirror + F0 oracle (production anchor,
 freeze bypassed) + determinism goldens + cross-date seed-stability + anchor-engaged +
-masking-unchanged, both venvs -> dennis -> Codex final -> merge (Codex + dennis green +
+masking-unchanged, both venvs -> review -> independent final review -> merge (both reviews green +
 local CI; GitHub CI ignored). DOCUMENT: CHANGELOG + records note; unblocks the F1/F3
 generation re-baseline.
