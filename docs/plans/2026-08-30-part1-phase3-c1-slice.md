@@ -8,12 +8,10 @@ Decision anchor: master-plan Decision 5 (limit Phase 3 to the C1 masking path; b
 for the poolable Faker providers C1 uses; native source-keyed selection; add only the cache and
 state this path uses).
 
-Revision note: this is revision 3, Codex-gated GO. Rev2 remediated the round-1 NO-GO (the
-deterministic-variant scope decision JC-5 from BLOCKER 1, the frozen `pool_quality` metric
-definition from BLOCKER 2, the exact-count route ledger from BLOCKER 3, shared pool-identity reuse
-HIGH 1, the DE-02 seam test HIGH 2, the chunk warning/error aggregation contract HIGH 3, route-local
-scope guards HIGH 4, and the reworded rationale MEDIUM 1 / LOW 1). Rev3 closed the round-2 remainder:
-the `pool_quality` metric definition + per-tier threshold formula + spill-backed bounded aggregation
+Revision note: this is revision 3. It fixes the deterministic-variant scope decision JC-5, the frozen
+`pool_quality` metric definition, the exact-count route ledger, shared pool-identity reuse, the DE-02 seam
+test, the chunk warning/error aggregation contract, route-local scope guards, and the reworded rationale.
+The `pool_quality` metric definition + per-tier threshold formula + spill-backed bounded aggregation
 are now frozen and committed BEFORE the oracle measurement (Task 3.0 Step 4), staged RSS uses
 fresh-process prefix runs (Step 5), and the sampler wording no longer overclaims vectorization.
 
@@ -57,14 +55,14 @@ The frozen C1 recipe (`mask-fullframe-saturate`) writes its three faker columns 
 `deterministic: true` + `namespace` + explicit `pool_size` (`execution/_chunked.py:39,152`).
 Therefore the recipe AS WRITTEN is not chunk-compatible, which is exactly why Phase 1 rejects it.
 
-JC-5 (flagged for Cam): Phase 3 targets the DETERMINISTIC source-keyed C1 masking variant. The C1
+JC-5 (flagged for the maintainer): Phase 3 targets the DETERMINISTIC source-keyed C1 masking variant. The C1
 target recipe for Phase 3 is the same two-table workload with `deterministic: true` + `namespace` +
 explicit `pool_size` on the three faker columns. The original non-deterministic default C1 stays on
 the pandas oracle permanently (its selection is not partition-independent; supporting it would need
 cross-chunk RNG state, which is Phase 4 global work and out of Decision 5's scope). RECOMMENDATION:
 confirm the Phase 3 C1 target is the deterministic variant. This is the honest reading of Decision 5
 ("native source-keyed selection" is the deterministic path; "add only the cache and state this path
-uses" excludes cross-chunk RNG state). If Cam instead wants the non-deterministic recipe supported,
+uses" excludes cross-chunk RNG state). If the maintainer instead wants the non-deterministic recipe supported,
 that is a different, larger slice and this plan does not cover it.
 
 Everything below assumes JC-5 resolved as recommended. Task 3.3 eligibility ENFORCES the
@@ -99,11 +97,11 @@ OUT of scope (stays on oracle / Part 2+), enforced by eligibility rejections wit
    `_requirements.py` (`_STATE_TABLE_BY_STRATEGY` already maps `faker -> value_pool`), `_plan.py`
    (`native_route_eligibility`), `_capabilities.py`.
 4. PLATFORM DEPENDENCY (blocks Task 3.5 and the platform leg of 3.6 only): platform
-   `phase1_eligibility` lives only on the unmerged `streaming-flip` worktree. It is HELD for Cam's
+   `phase1_eligibility` lives only on the unmerged `streaming-flip` worktree. It is HELD for the maintainer's
    review of the A/B peak-RSS numbers. Engine Tasks 3.0 through 3.4 and the engine leg of 3.6 do
    not depend on it (JC-4).
 
-## Judgment calls flagged for Cam / Codex
+## Judgment calls flagged for the maintainer / second reviewer
 
 - JC-1 (selection engine). Selection is a Python per-row `derive_index` loop inside one sampler
   call. The memory win comes from streaming, not selection speed. RECOMMENDATION: reuse the Python
@@ -111,13 +109,13 @@ OUT of scope (stays on oracle / Part 2+), enforced by eligibility rejections wit
   per-chunk selection misses the JC-3 wall bound. Do not prejudge the measurement.
 - JC-2 (pool_quality metric). Defined concretely below in Task 3.2; the metric DEFINITION and
   threshold methodology are frozen in Task 3.0 BEFORE the number is observed, so the threshold is
-  not tautological. Codex should confirm the frozen metric is non-vacuous and not stricter than the
+  not tautological. Second reviewer should confirm the frozen metric is non-vacuous and not stricter than the
   oracle.
 - JC-3 (perf target). HARD: peak RSS bounded and flat across tiers (executable thresholds in Task
   3.0). Wall-clock is a hard non-regression criterion (not a warning), bound and method frozen in
   Task 3.0. Both are gate-failing, not advisory.
 - JC-4 (platform sequencing). Engine Tasks 3.0-3.4 + engine leg of 3.6 build now; Task 3.5 + the
-  platform leg of 3.6 wait for Cam to land streaming-flip. Two distinct completion statuses
+  platform leg of 3.6 wait for the maintainer to land streaming-flip. Two distinct completion statuses
   (Task 3.6).
 - JC-5 (deterministic-variant scope). Above. The single decision the rest of the plan rests on.
 
@@ -352,7 +350,7 @@ stays bounded regardless, which the adversary asserts.
 
 ## Task 3.5: Platform `phase3_c1_eligibility` admission layer (gated on streaming-flip)
 
-GATED on Cam landing streaming-flip (JC-4). Build on the streaming-flip base, not platform main.
+GATED on the maintainer landing streaming-flip (JC-4). Build on the streaming-flip base, not platform main.
 
 Files:
 - Create: `api/jobs/_phase3_eligibility.py` (on the streaming-flip base), consumed by `admission.py`.
@@ -363,7 +361,7 @@ Steps:
    variant at claim time; enforce `reject_large` at admission. SCOPE GUARD (HIGH 4): this task does
    NOT introduce a new generic small-job oracle-pricing policy. It preserves the existing admission
    behavior for every non-C1 job and only adds the C1 admit path. If an oracle small-job threshold
-   is needed, it is a separate, explicitly-Cam-gated change, not part of this slice.
+   is needed, it is a separate, explicitly-maintainer-gated change, not part of this slice.
 2. Phase 1 records its streaming-rejection reason; Phase 3 admits the same recipe before any source
    staging or native execution.
 3. Record the selected AND executed Phase 3 route in the job evidence.
@@ -421,10 +419,10 @@ Acceptance: all four criteria PASS at both tiers (engine leg); two explicit comp
 2. Tasks 3.1, 3.2, 3.3 (engine slice); 3.1 gates JC-1 at Step 0; 3.3 enforces the JC-5 precondition.
 3. Task 3.4 (bounded state + diagnostics) after 3.1/3.2.
 4. Task 3.6 engine leg after 3.1 through 3.4.
-5. Tasks 3.5 and the 3.6 platform leg gate on Cam landing streaming-flip (JC-4).
+5. Tasks 3.5 and the 3.6 platform leg gate on the maintainer landing streaming-flip (JC-4).
 
-Every task stacked on the Phase 2 branches, each dennis + Codex gated, nothing merged or pushed
-without Cam. Five calls held for Cam before the dependent tasks build: JC-5 (deterministic-variant
+Every task stacked on the Phase 2 branches, each two-reviewer gated, nothing merged or pushed
+without the maintainer. Five calls held for the maintainer before the dependent tasks build: JC-5 (deterministic-variant
 scope, load-bearing), JC-1 (selection engine, measured at 3.1 Step 0), JC-2/JC-3 (metric + perf
 thresholds, frozen at 3.0), JC-4 (platform sequencing).
 

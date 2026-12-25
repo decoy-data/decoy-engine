@@ -3,8 +3,8 @@ Shipped: src/decoy_engine/execution/_chunked_dgrn.py:1 and :66 (CHUNK_DGRN_STRAT
 
 # Phase 4 Slice 1: durable row offset -> windowed_date on the chunked route
 
-The first Phase 4 implementation slice, scoped by a repo architecture map and hardened by the Codex
-plan-gate (4 BLOCKERs remediated below). It is the smallest dependency-closed, byte-identical slice:
+The first Phase 4 implementation slice, scoped by a repo architecture map and hardened by plan
+review (4 blockers remediated below). It is the smallest dependency-closed, byte-identical slice:
 consume the already-computed-but-inert durable global row offset so `windowed_date` runs on the
 bounded-memory chunked route instead of forcing a full-frame oracle pass. It validates the Phase 4
 build loop and the durable-row-number (DGRN) consumption pattern that later position-keyed strategies
@@ -30,7 +30,7 @@ each chunk (`_chunked.py:404,449,638`, Task 1.1). The value is INERT: never pass
 read. Consuming it lets `windowed_date` produce byte-identical output on ordered, contiguous,
 non-filtering chunks. No new algorithm, no sort, no join, no kernel.
 
-Contract facts the Codex gate confirmed or corrected, which BOUND admission (get these wrong and the
+Contract facts the gate confirmed or corrected, which BOUND admission (get these wrong and the
 output is not byte-identical):
 
 - **`when:` is NOT admissible.** `run_with_when_gate` passes only MATCHING rows to the handler
@@ -160,7 +160,7 @@ Those are separate follow-on slices.
   tier (the memory win).
 - `windowed_date` stays rejected as an FK-child key (RI preserved); `CHUNK_SAFE_STRATEGIES` byte-unchanged.
 - The full existing suite stays green (the `row_offset=0` default keeps every other path byte-identical).
-- dennis + Codex gate green; nothing weakens a Part 1/Phase 3 gate. Merge only on Cam's go + green CI.
+- two-reviewer gate green; nothing weakens a Part 1/Phase 3 gate. Merge only on the maintainer's go + green CI.
 
 ## 5. Risks (explicit review gates)
 
@@ -178,6 +178,6 @@ Those are separate follow-on slices.
 
 ## 6. Sequencing
 
-Slice 1 of the Phase 4 build loop. On green + Cam's go it merges like Phase 3. Follow-ons (separate
+Slice 1 of the Phase 4 build loop. On green + the maintainer's go it merges like Phase 3. Follow-ons (separate
 activation records): native-kernel `windowed_date` port; `sequence` (needs a generation streaming
 coordinator); FK-4a native admission; the OOC-B bounded external sorter + never-OOM FK join.

@@ -1,12 +1,12 @@
 # P4-A.2: the bounded external sorter (port + key-generalize `BoundedExternalSorter`)
 
 Status: DONE + held on `feat/native-phase3` (not merged; Phase 4 merges once at
-the end). Double-gated: dennis adversarial pass + Codex final GO (round 4, after
-three NO-GO rounds on the memory-cap invariant, all remediated). 44 unit + perf
+the end). Two-reviewer gated: adversarial pass + final second review, with all findings
+on the memory-cap invariant remediated. 44 unit + perf
 RSS proof green; mutation 499/367 killed/13 true-timeout, 0 unresolved
 correctness-critical logic; ruff/format/mypy(3.12) clean.
 
-> Part 2 Phase 4, slice P4-A.2. Cam chose this as the next piece (2026-09-01)
+> Part 2 Phase 4, slice P4-A.2. The maintainer chose this as the next piece (2026-09-01)
 > and chose to **build it standalone now** (a foundational primitive with its own
 > parity + memory-cap tests, no route wiring). Design doc:
 > `docs/plans/2026-08-31-part2-phase4-plan.md` §2b. Prior art recovered from the
@@ -14,7 +14,7 @@ correctness-critical logic; ruff/format/mypy(3.12) clean.
 > `decoy-engine-efficiency-plan.md`. Phase 4 merges once at the end after all
 > testing; this slice is built and held, not merged.
 
-> **CONTRACT NARROWING (Cam scope decision 2026-09-01).** `sort_by` allocates an
+> **CONTRACT NARROWING (the maintainer scope decision 2026-09-01).** `sort_by` allocates an
 > 8-byte index per row, so rows narrower than 8 bytes make that index exceed the
 > byte cap it is sized against, in both the flush and the merge. Rather than
 > build row-count-bounded spilling for a degenerate case no consumer uses, the
@@ -62,7 +62,7 @@ orderable key column.
   against a real key shape rather than speculatively.
 
 This is a **foundational primitive ahead of its consumers** (order-restore
-reland A.3; `grouped_series` P4-E, proof-gated). Cam accepted that trade with the
+reland A.3; `grouped_series` P4-E, proof-gated). The maintainer accepted that trade with the
 "build standalone now" choice. Its byte-parity target is verifiable today against
 an in-memory-sort oracle, and its never-OOM proof is a subprocess RSS test — no
 route needed.
@@ -170,7 +170,7 @@ existing `out_of_core_sort_row_too_wide` fail-closed posture.
 - **Partition-invariance.** For a non-null total ascending key the emitted order
   is independent of `run_bytes_cap` and `merge_fan_in`: those change how many
   runs/passes occur, not the result. The fail-closed cutoff is mathematically
-  sufficient for a globally correct merge at any fan-in (confirmed at plan-gate).
+  sufficient for a globally correct merge at any fan-in (confirmed at plan review).
   The tiny-cap == huge-cap test is regression EVIDENCE of this, not the proof
   itself.
 
@@ -208,7 +208,7 @@ existing `out_of_core_sort_row_too_wide` fail-closed posture.
   type, a key type that drifts between batches, and a missing key column each
   raise their stable error code at `write`-time before any run file is created
   (assert no spill file exists on the failed path).
-- **Failure-cleanup proof (MEDIUM, round 2 tightened):** the sorter keeps a
+- **Failure-cleanup proof (tightened):** the sorter keeps a
   cleanup registry of EVERY run file it ever creates — the initial spilled runs
   AND every intermediate merge output of every pass. Each merge output path enters
   the registry BEFORE its file is opened and stays registered through success or
@@ -314,7 +314,7 @@ existing `out_of_core_sort_row_too_wide` fail-closed posture.
   budget; ledger written.
 - Held on `feat/native-phase3`; no merge.
 
-## Risks resolved at plan-gate (round 1)
+## Risks resolved at plan review (round 1)
 
 The single-key scope is confirmed right-sized (order-restore int key directly;
 grouped_series owns its order-preserving encoding / a native tuple extension in

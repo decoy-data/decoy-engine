@@ -9,7 +9,7 @@ Part of Part 2 Phase 4 (docs/plans/2026-08-31-part2-phase4-plan.md). Second depe
 slice after slice 1 (windowed_date). Admits the `group_key` masking strategy onto the bounded
 pandas chunked route so a large single-table group_key job streams in O(chunk) memory instead of
 running full-frame on the oracle. Byte-identical to the pinned pandas oracle, or it stays on the
-oracle (Cam's hard rule, 2026-08-31: each strategy exactly as its current Python code).
+oracle (the maintainer's hard rule, 2026-08-31: each strategy exactly as its current Python code).
 
 ## 1. Why this slice, what it changes, and the exact contract it must preserve
 
@@ -95,7 +95,7 @@ The contract it must preserve, unchanged:
   and dtype. If the target column is non-string, a chunk of all-non-matching rows keeps the numeric
   dtype while a chunk containing matches becomes object/string -- a chunk-boundary-dependent output
   dtype, and `concat_masked_chunks` then raises `chunked_schema_mismatch` where the full-frame oracle
-  produces one mixed column, a route divergence (Codex plan-gate HIGH). group_key is value-keyed so
+  produces one mixed column, a route divergence. group_key is value-keyed so
   it does not have windowed_date's enumeration-desync reason, but it has this dtype-mixing reason, so
   it is rejected the same way: a new `reject_group_key_when` gate raises
   `chunked_group_key_when_not_supported` at the public `run_mask_pipeline_chunked` entry (the auto-
@@ -111,8 +111,8 @@ The contract it must preserve, unchanged:
   `derive("True")`, but `1` alone in its own chunk gets `derive("1")` -- a byte-parity break across
   chunk boundaries. This makes the cache observable per-call state, not pure memoisation, for such
   columns. The collision is REACHABLE even within ONE monomorphic type: a `float64` column can hold
-  `0.0` and `-0.0`, which are `==` and hash-equal but stringify to `"0.0"` and `"-0.0"` (Codex
-  re-gate BLOCKER; `NaN` is never `==` so it never dedups). The heterogeneous family (`True`/`1`,
+  `0.0` and `-0.0`, which are `==` and hash-equal but stringify to `"0.0"` and `"-0.0"` (second reviewer
+  re-review BLOCKER; `NaN` is never `==` so it never dedups). The heterogeneous family (`True`/`1`,
   `1`/`1.0`) is unreachable from a single Arrow column, but the signed-zero case is not, so the guard
   must exclude FLOATING types (and float-valued dictionaries), not merely non-monomorphic ones. We do
   NOT change `apply_group_key` (that would change the oracle's output, violating the hard rule). The
@@ -133,7 +133,7 @@ The contract it must preserve, unchanged:
     consuming group_key node, the effective type is that mask's STATIC output type; otherwise
     (group_by unmasked, or its mask ordered AFTER this group_key) the effective type is the SOURCE
     Arrow type. This closes both
-    ordering errors Codex named: an unsafe float source with a safe string mask scheduled AFTER
+    ordering errors second reviewer named: an unsafe float source with a safe string mask scheduled AFTER
     group_key must be REJECTED (group_key sees the float), and a safe source with a float mask
     scheduled AFTER group_key must be ADMITTED. Two additional unsafe cases, both fail-closed:
     (i) a preceding sibling mask whose static output type is DYNAMIC / not statically known
@@ -250,7 +250,7 @@ table (values, order, dtype) and the warnings. New file `tests/unit/execution/te
    id with repeated values across chunk boundaries) at chunk sizes 1 / 7 / 500 vs full-frame: assert
    identical output and that the same group_by value in different chunks yields the identical key
    (household coherence survives chunking).
-2. **Literal pinned expected key (anti self-confirmation, Codex MEDIUM).** Store a LITERAL expected
+2. **Literal pinned expected key (anti self-confirmation).** Store a LITERAL expected
    key string (a hex constant generated ONCE from a fixed job_seed, namespace, and source value, then
    hardcoded in the test), and assert both the chunked and full-frame outputs equal that constant.
    A constant, not a `derive(...)` call in the test: the derive-in-test form is a useful ingestion
@@ -265,7 +265,7 @@ table (values, order, dtype) and the warnings. New file `tests/unit/execution/te
    is not the sentinel value but that both routes agree because ingest is identical. (float64 is NOT
    an admitted-parity case -- it falls back to the oracle per Trap E / test 5(a); its null handling is
    not asserted here.)
-5. **Cache-collision (Trap E, Codex BLOCKER) - decisive cases.**
+5. **Cache-collision (Trap E) - decisive cases.**
    (a) A `float64` group_by column containing `0.0` and `-0.0`: (1) prove the collision is REAL via a
    direct-handler baseline -- call `apply_group_key` on the whole column vs on two chunks and assert
    the keys DIFFER (independent of the route); (2) assert the AUTO route selects the ORACLE and the
@@ -291,7 +291,7 @@ table (values, order, dtype) and the warnings. New file `tests/unit/execution/te
    -> True; float-dict -> False; int-dict -> True; unknown -> False) and `group_by_effective_type`
    (returns source type when the sibling mask is ordered after / absent; the mask output type when
    ordered before; unsafe sentinel for dynamic-output or when-gated preceding masks).
-6. **FK exclusion + group_by-as-FK-key (Trap A, Codex).** (a) A group_key column that is an FK
+6. **FK exclusion + group_by-as-FK-key (Trap A).** (a) A group_key column that is an FK
    parent/child key (single-column edge, `orphan_policy: remap`, so an earlier gate does not mask the
    intended rejection): assert `chunked_fk_parent_strategy_not_safe` and full-frame fallback, plus the
    RI guard that group_key is not in `CHUNK_SAFE_STRATEGIES`. (b) A DIFFERENT case where the group_by
@@ -335,7 +335,7 @@ changed-line mutants).
   weakens.
 - ruff + format + mypy (CI py3.10) clean; module-size sentry green (no ceiling raised without a
   documented, load-bearing justification).
-- dennis + Codex per-slice gate green.
+- two-reviewer per-slice gate green.
 
 ## 5. Risks (explicit review gates)
 
@@ -349,8 +349,8 @@ changed-line mutants).
 
 ## 6. Sequencing
 
-Slice 2 of Phase 4. Stacked on feat/native-phase3 (holds slice 1 + design docs), HELD - per Cam
+Slice 2 of Phase 4. Stacked on feat/native-phase3 (holds slice 1 + design docs), HELD - per the maintainer
 (2026-08-31) Phase 4 merges ONCE at the end after all testing is complete; no incremental merge.
-Follow-on slices (Cam-sequenced): native-route ports of the OOC-already-streaming payload strategies
+Follow-on slices (the maintainer-sequenced): native-route ports of the OOC-already-streaming payload strategies
 (P4-C, needs the `_dispatch.py` decomposition first), PREPASS strategies (P4-D: top_code, derived_
 aggregate), FK streaming + BoundedExternalSorter (P4-A), grouped_series (P4-E, proof-gated).
