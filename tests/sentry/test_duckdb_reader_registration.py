@@ -7,8 +7,9 @@ fails here, whether called directly or through a wrapper such as
 `scratch_native(conn.register, ...)`. The C stream is taken in one function only, because that
 function also types the reader's failures.
 
-A reader is recognised by the call that makes it, by a name bound to one in the same function
-(assignment, `with ... as`), or by its annotation.
+A reader is recognised by the call that makes it (as an attribute, or by the name it was imported
+under), by a name bound to one in the same function (assignment, `with ... as`), or by its
+annotation.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ import ast
 from pathlib import Path
 
 import pytest
+
+from tests.sentry._call_resolution import local_names
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "decoy_engine"
 
@@ -33,6 +36,8 @@ _READER_CALLS = frozenset(
         "to_reader",
     }
 )
+# Marks a module-level name for a reader factory, beside the names bound to readers.
+_FACTORY = "factory:"
 _C_STREAM = "__arrow_c_stream__"
 _Function = ast.FunctionDef | ast.AsyncFunctionDef
 
@@ -61,8 +66,14 @@ def _is_reader(node: ast.AST, bound: set[str]) -> bool:
     if isinstance(node, ast.Call):
         func = node.func
         if isinstance(func, ast.Attribute):
-            made_by_type = _names_reader_type(func.value)  # RecordBatchReader.from_batches(...)
+            of_alias = isinstance(func.value, ast.Name) and _FACTORY + func.value.id in bound
+            # RecordBatchReader.from_batches(...)
+            made_by_type = of_alias or _names_reader_type(func.value)
             return made_by_type or func.attr in _READER_CALLS
+        if isinstance(func, ast.Name) and _FACTORY + func.id in bound:
+            return True
+        if any(isinstance(a, ast.Name) and _FACTORY + a.id in bound for a in node.args):
+            return True
         wrapped = [a for a in node.args if isinstance(a, ast.Attribute)]  # wrapper(x.to_reader)
         return any(a.attr in _READER_CALLS or _names_reader_type(a.value) for a in wrapped)
     return False
@@ -140,7 +151,12 @@ def reader_registrations(root: Path) -> list[tuple[str, str, str]]:
     for path in sorted(root.rglob("*.py")):
         module = path.relative_to(root).as_posix()
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        out += [(module, *v) for v in _violations(tree, "<module>", set())]
+        factories = {
+            _FACTORY + name
+            for target in _READER_CALLS | _READER_TYPES
+            for name in local_names(tree, target)
+        }
+        out += [(module, *v) for v in _violations(tree, "<module>", factories)]
     return out
 
 
@@ -171,6 +187,22 @@ def test_a_reader_reaches_duckdb_only_through_register_stream() -> None:
 def test_the_scan_flags_each_form(tmp_path: Path, body: str) -> None:
     (tmp_path / "seed.py").write_text(f"def f(conn):\n    {body}\n", encoding="utf-8")
     assert reader_registrations(tmp_path), body
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from pyarrow.ipc import open_stream\n"
+        "def f(conn, src):\n    with open_stream(src) as r:\n        conn.register('t', r)\n",
+        "from pyarrow.ipc import open_stream as opened\n"
+        "def f(conn, src):\n    conn.register('t', opened(src))\n",
+        "from pyarrow import RecordBatchReader as Rows\n"
+        "def f(conn, s, b):\n    r = Rows.from_batches(s, b)\n    conn.register('t', r)\n",
+    ],
+)
+def test_the_scan_follows_a_direct_import(tmp_path: Path, source: str) -> None:
+    (tmp_path / "seed.py").write_text(source, encoding="utf-8")
+    assert reader_registrations(tmp_path) == [("seed.py", "f", "registers a reader")]
 
 
 def test_the_scan_follows_a_parameter_annotation(tmp_path: Path) -> None:

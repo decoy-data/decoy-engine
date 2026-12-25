@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import sys
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -13,10 +14,11 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._safe_text import fresh_resource_failure
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core._scratch import scratch_arena
 from decoy_engine.execution.pipeline import detect_usable_cpus
-from decoy_engine.fileaccess import MEMORY_TEXT, ScratchArena, ScratchDir, scratch_native
+from decoy_engine.fileaccess import ScratchArena, ScratchDir, scratch_native
 from decoy_engine.fileaccess._protected_dir import Win32Scratch
 from decoy_engine.internal.memory_limit import parse_megabytes
 
@@ -151,17 +153,19 @@ def register_stream(conn: Any, name: str, reader: pa.RecordBatchReader) -> Itera
     caller unregisters `name`.
     """
     failed: list[BaseException] = []
+    # An error the caller is already handling becomes the context of ours; it says nothing here.
+    handling = sys.exc_info()[1]
+    inherited_id = None if handling is None else id(handling)
 
     def pulled() -> Iterator[pa.RecordBatch]:
         try:
-            yield from _typed_batches(reader)
+            yield from reader
+            return
         except GeneratorExit:
             raise
         except BaseException as exc:
-            # Cut before it crosses: Arrow puts the whole printed chain in DuckDB's error text.
-            exc.__cause__ = exc.__context__ = None
-            failed.append(exc)
-            raise
+            failed.append(_value_free(exc, inherited_id))
+        raise failed[0]
 
     stream = pa.RecordBatchReader.from_batches(reader.schema, pulled())
     scratch_native(conn.register, name, stream.__arrow_c_stream__())
@@ -174,28 +178,27 @@ def register_stream(conn: Any, name: str, reader: pa.RecordBatchReader) -> Itera
         raise failed[0] from None
 
 
-def _typed_batches(reader: pa.RecordBatchReader) -> Iterator[pa.RecordBatch]:
-    """The batches of `reader`, a failure mapped to the typed error that may leave the engine."""
-    while True:
-        try:
-            pulled = scratch_native(_next_or_refusal, reader)
-        except StopIteration:
-            return
-        except MemoryError:
-            # Rebuilt below: `scratch_native` keeps the library's text, which can hold a value.
-            pulled = MemoryError(MEMORY_TEXT)
-        if isinstance(pulled, Exception):
-            raise pulled
-        yield pulled
+def _value_free(exc: BaseException, inherited_id: int | None) -> BaseException:
+    """The reader failure `exc` as the typed error that may leave the engine, with no chain: Arrow
+    prints the whole chain into the text DuckDB reports.
+
+    A memory failure is read from the chain first, because Arrow can surface one as an interrupt.
+    A coded refusal holds no free text, so it keeps its code where `scratch_native` would make it
+    a read error."""
+    typed = fresh_resource_failure(exc, inherited_id=inherited_id)
+    if typed is None:
+        typed = exc
+        if isinstance(exc, Exception) and not isinstance(exc, ExecutionError):
+            try:
+                scratch_native(_raise, exc)
+            except Exception as mapped:
+                typed = mapped
+    typed.__cause__ = typed.__context__ = None
+    return typed
 
 
-def _next_or_refusal(reader: pa.RecordBatchReader) -> pa.RecordBatch | ExecutionError:
-    """The next batch, or the engine's own coded refusal, which holds no free text and must
-    keep its code where `scratch_native` would make it a read error."""
-    try:
-        return reader.read_next_batch()
-    except ExecutionError as exc:
-        return exc
+def _raise(exc: Exception) -> None:
+    raise exc
 
 
 def _memory_limit_bytes(memory_limit: str | None) -> int | None:

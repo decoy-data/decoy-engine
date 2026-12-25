@@ -41,10 +41,23 @@ def _coded() -> ExecutionError:
     return exc
 
 
+def _interrupt(*, explicit: bool) -> KeyboardInterrupt:
+    """Arrow can surface exhaustion as an interrupt raised over the memory error."""
+    exc = KeyboardInterrupt()
+    memory = pa.ArrowMemoryError(_SENTINEL)
+    if explicit:
+        exc.__cause__ = memory
+    else:
+        exc.__context__ = memory
+    return exc
+
+
 # producer failure -> the type the caller must see
 _FAILURES: dict[str, tuple[Callable[[], BaseException], type[BaseException]]] = {
     "memory": (lambda: MemoryError(_SENTINEL), MemoryError),
-    "arrow_memory": (lambda: pa.ArrowMemoryError(_SENTINEL), MemoryError),
+    "arrow_memory": (lambda: pa.ArrowMemoryError(_SENTINEL), pa.ArrowMemoryError),
+    "memory_cause_interrupt": (lambda: _interrupt(explicit=True), pa.ArrowMemoryError),
+    "memory_context_interrupt": (lambda: _interrupt(explicit=False), pa.ArrowMemoryError),
     "arrow_invalid": (lambda: pa.ArrowInvalid(_SENTINEL), FileAccessReadError),
     "os_error": (lambda: OSError(_SENTINEL), FileAccessReadError),
     "disk_full": (lambda: OSError(errno.ENOSPC, _SENTINEL), OSError),
@@ -60,8 +73,7 @@ def _assert_typed_and_value_free(name: str, exc: BaseException) -> None:
     while link is not None:
         assert _SENTINEL not in str(link)
         link = link.__cause__ or link.__context__
-    if "memory" in name:
-        assert is_memory_failure(exc)
+    assert is_memory_failure(exc) == ("memory" in name)
     if name == "disk_full":
         assert isinstance(exc, OSError) and exc.errno == errno.ENOSPC
     if name == "coded":
@@ -97,6 +109,19 @@ def test_producer_failure_keeps_its_type_and_drops_its_text(
     ):
         consume(conn)
     _assert_typed_and_value_free(name, info.value)
+
+
+def test_a_memory_error_the_caller_is_handling_is_not_the_readers() -> None:
+    """A retry runs inside the handler of the failure it retries."""
+    first = pa.record_batch([pa.array([1])], schema=_SCHEMA)
+    reader = pa.RecordBatchReader.from_batches(_SCHEMA, _failing(first, _FAILURES["coded"][0]))
+    with duckdb.connect() as conn, pytest.raises(ExecutionError) as info:
+        try:
+            raise MemoryError
+        except MemoryError:
+            with register_stream(conn, "t", reader):
+                _eager(conn)
+    assert info.value.code == _CODE
 
 
 def test_a_query_error_of_its_own_passes_unchanged() -> None:
