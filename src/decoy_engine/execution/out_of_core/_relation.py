@@ -523,8 +523,8 @@ def _build_relation(
                 # winners on disk gives each plan one blocking operator, whatever the planner does
                 # (DuckDB 1.5.4 already softens the inline form; the split is the by-construction bound).
                 # Each COPY target is created 0600 first and written in place (`_PRIVATE_COPY`).
-                staged = precreate_private(staged_path)
                 with register_stream(conn, "parents", reader):  # read once, by this COPY
+                    staged = precreate_private(staged_path)
                     scratch_native(conn.execute, f"COPY parents TO ? ({_PRIVATE_COPY})", [staged])
                 staged_sql = f"read_parquet({_sql_string(str(staged_path))})"
                 winners = precreate_private(winners_path)
