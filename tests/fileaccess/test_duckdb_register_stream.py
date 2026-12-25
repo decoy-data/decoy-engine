@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import subprocess
+import sys
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -19,11 +21,13 @@ import pytest
 
 from decoy_engine import reasons
 from decoy_engine._safe_text import is_memory_failure
+from decoy_engine.errors import ConnectorError
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import _relation as relation_mod
 from decoy_engine.execution.out_of_core._payload_store import SpillChildKeys
 from decoy_engine.execution.out_of_core._stream_join import StreamFkJoiner
 from decoy_engine.fileaccess import FileAccessReadError
+from decoy_engine.fileaccess.adapters import duckdb as duckdb_adapter
 from decoy_engine.fileaccess.adapters.duckdb import register_stream
 from decoy_engine.profiling import column_distinct
 from decoy_engine.profiling._scan_integrity import KeyBatches
@@ -61,6 +65,7 @@ _FAILURES: dict[str, tuple[Callable[[], BaseException], type[BaseException]]] = 
     "os_error": (lambda: OSError(_SENTINEL), FileAccessReadError),
     "disk_full": (lambda: OSError(errno.ENOSPC, _SENTINEL), OSError),
     "coded": (_coded, ExecutionError),
+    "connector": (lambda: ConnectorError(_SENTINEL, kind="transient"), ConnectorError),
     "interrupt": (KeyboardInterrupt, KeyboardInterrupt),
 }
 
@@ -75,6 +80,8 @@ def _assert_typed_and_value_free(name: str, exc: BaseException) -> None:
     assert is_memory_failure(exc) == ("memory" in name)
     if name == "disk_full":
         assert isinstance(exc, OSError) and exc.errno == errno.ENOSPC
+    if name == "connector":
+        assert isinstance(exc, ConnectorError) and exc.kind == "transient"
     if name == "coded":
         assert isinstance(exc, ExecutionError) and exc.code == _CODE
 
@@ -122,6 +129,46 @@ def test_a_memory_error_the_caller_is_handling_is_not_the_readers() -> None:
             with register_stream(conn, "t", reader):
                 _eager(conn)
     assert info.value.code == _CODE
+
+
+def test_running_out_of_memory_while_typing_a_failure_is_a_memory_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def exhausted(*args: object, **kwargs: object) -> None:
+        raise MemoryError(_SENTINEL)
+
+    monkeypatch.setattr(duckdb_adapter, "fresh_resource_failure", exhausted)
+    first = pa.record_batch([pa.array([1])], schema=_SCHEMA)
+    reader = pa.RecordBatchReader.from_batches(_SCHEMA, _failing(first, lambda: OSError(_SENTINEL)))
+    with (
+        duckdb.connect(config={"threads": 1}) as conn,
+        pytest.raises(MemoryError) as info,
+        register_stream(conn, "t", reader),
+    ):
+        _eager(conn)
+    _assert_typed_and_value_free("memory", info.value)
+
+
+def test_a_missing_duckdb_keeps_its_coded_refusal(tmp_path: Path) -> None:
+    script = """
+import sys
+sys.modules["duckdb"] = None
+import pyarrow as pa
+from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.profiling import column_distinct
+from decoy_engine.profiling._scan_integrity import KeyBatches
+schema = pa.schema([("k0", pa.int64())])
+try:
+    column_distinct(
+        KeyBatches(schema, lambda: iter(()), bounded=True), scratch=sys.argv[1], memory_limit="64MB"
+    )
+except ExecutionError as exc:
+    print(exc.code)
+"""
+    proc = subprocess.run(  # noqa: S603 -- fixed script, this interpreter
+        [sys.executable, "-c", script, str(tmp_path)], capture_output=True, text=True, check=False
+    )
+    assert proc.stdout.split() == [reasons.runtime.OUT_OF_CORE_BACKEND_UNAVAILABLE], proc.stderr
 
 
 def test_a_query_error_of_its_own_passes_unchanged() -> None:

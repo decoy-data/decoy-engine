@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from typing import Any
 
 import duckdb
@@ -24,8 +24,8 @@ import pyarrow as pa
 import pyarrow.dataset as ds
 
 from decoy_engine._execution_error import ExecutionError
-from decoy_engine._safe_text import fresh_resource_failure
-from decoy_engine.errors import DecoyError
+from decoy_engine._safe_text import MEMORY_TEXT, fresh_resource_failure
+from decoy_engine.errors import ConnectorError, DecoyError
 from decoy_engine.fileaccess._errors import guarded
 from decoy_engine.fileaccess._scratch import scratch_native
 from decoy_engine.fileaccess._types import FileHandle
@@ -90,20 +90,24 @@ def register_stream(conn: Any, name: str, reader: pa.RecordBatchReader) -> Itera
     the reader's failure instead: typed as `scratch_native` types it, and without that text. The
     caller unregisters `name`.
     """
-    failed: list[BaseException] = []
+    failure: BaseException | None = None
+    # Made now: typing a failure can itself run out of memory, and that must stay a memory failure.
+    exhausted = MemoryError(MEMORY_TEXT)
     # An error the caller is already handling becomes the context of ours; it says nothing here.
     handling = sys.exc_info()[1]
     inherited_id = None if handling is None else id(handling)
 
     def pulled() -> Iterator[pa.RecordBatch]:
+        nonlocal failure
         try:
             yield from reader
             return
         except GeneratorExit:
             raise
         except BaseException as exc:
-            failure = _value_free(exc, inherited_id)
-        failed.append(failure)
+            failure = exhausted
+            with suppress(MemoryError):
+                failure = _value_free(exc, inherited_id)
         raise failure
 
     schema = reader.schema.remove_metadata()
@@ -112,10 +116,10 @@ def register_stream(conn: Any, name: str, reader: pa.RecordBatchReader) -> Itera
     try:
         yield
     except Exception:
-        if not failed:
+        if failure is None:
             raise
-    if failed:
-        raise failed[0] from None
+    if failure is not None:
+        raise failure from None
 
 
 def _value_free(exc: BaseException, inherited_id: int | None) -> BaseException:
@@ -126,6 +130,9 @@ def _value_free(exc: BaseException, inherited_id: int | None) -> BaseException:
     A coded refusal holds no free text, so it keeps its code where `scratch_native` would make it
     a read error."""
     typed = fresh_resource_failure(exc, inherited_id=inherited_id)
+    if typed is None and isinstance(exc, ConnectorError):
+        # Its message is free text; a caller branches on the kind.
+        typed = ConnectorError("a connector failed while a stream was read", kind=exc.kind)
     if typed is None:
         typed = exc
         if isinstance(exc, Exception) and not isinstance(exc, ExecutionError):

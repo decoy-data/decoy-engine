@@ -562,13 +562,15 @@ def column_distinct(
     exit."""
     # Imported here because decoy_engine.execution imports the profiling package.
     from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
-    from decoy_engine.fileaccess.adapters.duckdb import register_stream
 
     if len(keys.schema) != 1:
         raise ValueError("column_distinct: the keys must hold exactly one column")
     skip_nan = " FILTER (WHERE NOT isnan(k0))" if pa.types.is_floating(keys.schema.types[0]) else ""
     conn = connect_duckdb(temp_dir=scratch, memory_limit=memory_limit)
     try:
+        # After `connect_duckdb`, which gives the coded refusal when DuckDB is not installed.
+        from decoy_engine.fileaccess.adapters.duckdb import register_stream
+
         reader = pa.RecordBatchReader.from_batches(keys.schema, keys.batches())
         with register_stream(conn, "incoming", reader):
             return _count(conn, f"SELECT count(DISTINCT k0){skip_nan} FROM incoming")
