@@ -412,7 +412,7 @@
   },
   "scripts/dev/sentry_registry.toml::owner-tag": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 112
+   "max": 1
   },
   "scripts/native-testing/lane_b_instrumented_extension.sh::owner-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
@@ -530,46 +530,6 @@
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
   },
-  "tests/sentry/baselines/ci-write-scopes.json::owner-tag": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "tests/sentry/baselines/faker-keyed-pick-one-predicate.json::owner-tag": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 25
-  },
-  "tests/sentry/baselines/lossless-int-columns.json::owner-tag": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "tests/sentry/baselines/output-assembly-exact-path.json::owner-tag": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "tests/sentry/baselines/physical-seam-scoped.json::owner-addressed": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 7
-  },
-  "tests/sentry/baselines/public-import-boundary.json::owner-tag": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "tests/sentry/baselines/root-closure-exclusions.json::owner-addressed": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "tests/sentry/baselines/secret-material-census.json::owner-tag": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 17
-  },
-  "tests/sentry/baselines/swallowed-broad-except.json::owner-tag": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "tests/sentry/baselines/wave-b-string-target-exempt.json::owner-addressed": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 6
-  },
   "tests/sentry/defects/test_lossless_int_columns.py::owner-tag": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
@@ -582,33 +542,13 @@
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
   },
-  "tests/sentry/ratchet/test_base_run.py::owner-tag": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
   "tests/sentry/ratchet/test_bounds.py::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 4
   },
-  "tests/sentry/ratchet/test_bounds.py::owner-tag": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "tests/sentry/ratchet/test_integrity.py::owner-tag": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 9
-  },
-  "tests/sentry/ratchet/test_malformed_registry.py::owner-tag": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 5
-  },
   "tests/sentry/test_module_size.py::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
-  },
-  "tests/sentry/test_ratchet_check.py::owner-tag": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 4
   },
   "tests/unit/execution/test_nested_strategy.py::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",

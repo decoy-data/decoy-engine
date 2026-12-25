@@ -119,7 +119,7 @@
    "max": 2
   },
   "src/decoy_engine/execution/native/_text_redact_kernel.py": {
-   "reason": "3 fail-closed catches, true count; owner 2026-11-29 PROP-FALLBACK--redact-count record-3; open 24zi follow-up",
+   "reason": "3 fail-closed catches, true count; decided 2026-11-29 PROP-FALLBACK--redact-count record-3; open 24zi follow-up",
    "max": 3
   },
   "src/decoy_engine/execution/out_of_core/_stream_driver.py": {

@@ -563,7 +563,7 @@ def test_an_ordinal_move_must_keep_the_method_name(repo: Path) -> None:
 
 # -- approved_growth: the one recorded way to admit a key the merge base lacks -------------------
 
-DECISION = "owner 2026-11-17 F33 census rows for sign_signing_input"
+DECISION = "decided 2026-11-17 F33 census rows for sign_signing_input"
 
 
 def _approve(repo: Path, rows: list[tuple[str, str]], sid: str = "a", path: str = A) -> None:
@@ -644,11 +644,11 @@ def test_a_prefix_entry_does_not_exempt_a_longer_key(repo: Path) -> None:
     [
         "",
         "approved",
-        "owner 2026-11-17",
-        "owner 2026-1-17 enough text here",
+        "decided 2026-11-17",
+        "decided 2026-1-17 enough text here",
         "cam 2026-11-17 enough text here",
-        "owner 2026-99-99 enough text here",
-        "owner 2026-02-30 enough text here",
+        "decided 2026-99-99 enough text here",
+        "decided 2026-02-30 enough text here",
     ],
 )
 def test_a_bad_decision_is_refused(repo: Path, decision: str) -> None:

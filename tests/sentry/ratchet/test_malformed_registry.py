@@ -79,7 +79,7 @@ def test_a_wrongly_typed_head_row_is_one_finding_not_a_traceback(repo: Path, row
 
 
 @pytest.mark.parametrize(
-    "weak", ["owner 2026-11-24 TODO...........", "owner 2026-11-24 tbd!!!!!!!!!!!!"]
+    "weak", ["decided 2026-11-24 TODO...........", "decided 2026-11-24 tbd!!!!!!!!!!!!"]
 )
 def test_a_padded_placeholder_approval_is_refused(repo: Path, weak: str) -> None:
     _grow(repo, "m::new")
@@ -91,7 +91,7 @@ def test_a_padded_placeholder_approval_is_refused(repo: Path, weak: str) -> None
 
 ROW = f'[[sentry]]\nid = "a"\nbaseline = "{A}"\n'
 DIR_FILE = "tests/sentry/baselines/dir/x.txt"
-GOOD_DECISION = "owner 2026-11-24 a reason that is long enough"
+GOOD_DECISION = "decided 2026-11-24 a reason that is long enough"
 MALFORMED: tuple[tuple[str, str, str], ...] = (
     (
         "duplicate id",
@@ -120,7 +120,7 @@ MALFORMED: tuple[tuple[str, str, str], ...] = (
     ),
     (
         "approval weak decision",
-        ROW + 'approved_growth = [{ key = "m::n", decision = "owner 2026-11-24 xxxxxxxxxx" }]\n',
+        ROW + 'approved_growth = [{ key = "m::n", decision = "decided 2026-11-24 xxxxxxxxxx" }]\n',
         "approved_growth for m::n needs a decision",
     ),
     ("unknown row field", ROW + 'bypass = "yes"\n', "a: unknown registry key bypass"),
@@ -147,7 +147,7 @@ MALFORMED: tuple[tuple[str, str, str], ...] = (
         ROW
         + "approved_growth = [\n"
         + f'  {{ key = "m::f", decision = "{GOOD_DECISION}" }},\n'
-        + '  { key = "m::f", decision = "owner 2026-11-23 another reason that is long" },\n]\n',
+        + '  { key = "m::f", decision = "decided 2026-11-23 another reason that is long" },\n]\n',
         "a: approved_growth key m::f appears twice",
     ),
     (
@@ -158,7 +158,7 @@ MALFORMED: tuple[tuple[str, str, str], ...] = (
     (
         "approval padded placeholder",
         ROW
-        + 'approved_growth = [{ key = "m::n", decision = "owner 2026-11-24 TODO..........." }]\n',
+        + 'approved_growth = [{ key = "m::n", decision = "decided 2026-11-24 TODO..........." }]\n',
         "approved_growth for m::n needs a decision",
     ),
 )

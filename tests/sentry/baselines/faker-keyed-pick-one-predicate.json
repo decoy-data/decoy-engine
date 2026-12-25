@@ -3,79 +3,79 @@
  "created_in": "MASK-VALUE-KEYED S2",
  "entries": {
   "native/_requirements.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "native/_faker_deterministic_admission.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "native/_faker_positional_admission.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "native/_operator_params.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "_strategies/_faker.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "_strategies/_categorical.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "_strategies/_shuffle.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "_strategies/nested/_handler.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "_exact_int_sources.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "_faker_degenerate_pin.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "_pipeline_multi_table.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "_chunked.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "native/_chunk_masking.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "out_of_core/_faker_native.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "out_of_core/_mask.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "_sequential_native.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "sequential/_faker_admission.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "sequential/_computed_faker.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "native/_categorical_prepared.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "native/_operator_config_rejections.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "out_of_core/_categorical_native.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "out_of_core/_compat.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "physical/_shadow_bindings.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "physical/_shadow_full_frame.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
   "pipeline/_sample.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
+   "reason": "decided 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   }
  }
 }

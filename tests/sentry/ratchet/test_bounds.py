@@ -24,8 +24,8 @@ from tests.sentry.ratchet.test_integrity import _commit, _red_from, _run_from
 from tests.sentry.test_baseline_registry import UPPER, module_int_constants, refused_constants
 from tests.sentry.test_ratchet_check import REG, ROOT, A, _assert_red, _run, _write
 
-D1 = "owner 2026-11-24 the cap rises because a reviewed module grew"
-D2 = "owner 2026-11-25 a new decision on the same key re-arms its approval"
+D1 = "decided 2026-11-24 the cap rises because a reviewed module grew"
+D2 = "decided 2026-11-25 a new decision on the same key re-arms its approval"
 GUARD = "sentry-limits"
 LIM = f"tests/sentry/baselines/{GUARD}.json"
 GOAL = "test_module_size.py::GOAL"
