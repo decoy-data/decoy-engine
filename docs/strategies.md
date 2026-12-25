@@ -831,7 +831,7 @@ clinical notes or support tickets.
   `decoy validate` with `mask.text_mask_detector_unknown`.
 - `min_days` / `max_days` (int, defaults -365 / 365): the offset range of a span
   masked with `date_shift`, under the `date_shift` bound and window rules: integers
-  from -36,500 to 36,500, not both 0; the pair is read in order. A value outside
+  from -36,500 to 36,500, not both 0. If reversed, they are swapped. A value outside
   them is refused at plan compile (`date_shift_window_invalid`). A date span the
   shift would carry past year 1 or year 9999 (for example `9999-12-31` with a
   positive offset) is replaced by `token`, as an unparseable date span is. The run
