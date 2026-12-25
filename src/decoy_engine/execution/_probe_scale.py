@@ -18,7 +18,7 @@ at every probe point, which is exactly what makes the two probe points
 comparable and their slope meaningful.
 
 That guarantee is about the RATIO of row counts, not referential (FK)
-closure: `downscale_sources` head-slices
+closure (Sprint B2): `downscale_sources` head-slices
 each table independently, so a sliced child row's FK key can fall outside
 the sliced parent's key range (e.g. a child table not sorted to align with
 its parent's row order). This is safe in practice for the peak-RSS

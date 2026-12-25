@@ -11,7 +11,7 @@ Shape: a per-run flag, a conservative admission predicate, and an early return o
 `ExecutionResult` when admitted, `None` (a single value, not a tuple -- see
 `maybe_run_unified_slice`'s docstring) when not.
 
-D1 (critical): imports are kept local so a flag-off caller never pulls in
+D1: imports are kept local so a flag-off caller never pulls in
 `execution.physical`. Every
 function below that reaches into `decoy_engine.execution.physical` (which imports eagerly,
 `physical/__init__.py:62-97`) does so import-local, and NONE of those functions run before

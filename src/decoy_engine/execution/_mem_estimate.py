@@ -1,7 +1,7 @@
 """Pure, schema-derived peak-memory estimator (OOM-avoidance routing redesign,
 Sprint B1a -- docs/plans/2026-07-10-oom-avoidance-routing-redesign.md §3.2/§3.3/
 §3.6, corrected per §11; k-constant premise corrected again after
-on the initial B1a pass, 2026-07-11 -- see `K_FULL_FRAME_SLOPE` below).
+the initial B1a pass, 2026-07-11 -- see `K_FULL_FRAME_SLOPE` below).
 
 This module computes bytes; it does not route. `decide_execution_route`
 (`_pipeline_routing.py`) consumes it. No pandas/DuckDB/platform imports: the

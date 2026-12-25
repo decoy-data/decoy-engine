@@ -37,7 +37,7 @@ def _build_relationships(
     Single source of truth: check_orphan_fk_policy_completeness owns
     the parse; _build_relationships consumes the lookup.
 
-    S13-rebaseline fix (2026-06-01): lookup key now
+    S13-rebaseline P1 (2026-06-01): lookup key now
     includes child_table + child_cols so per-(parent, child) policies
     are honored. Pre-fix the lookup was per-parent only, which
     silently collapsed two children of the same parent with different

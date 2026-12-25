@@ -28,7 +28,7 @@ compile time; `run` now raises `StrategyError` instead of passing through,
 as the defense-in-depth backstop if the compile check is ever bypassed
 (e.g. a raw-dict caller that skips `compile_plan`'s checks entirely).
 
-Sub-minimum domain (Task 5.2, plan v3): FF1 is
+Sub-minimum domain (Task 5.2, plan v3 P2): FF1 is
 undefined/insecure below `radix ** length < FF1_MIN_DOMAIN` (~1,000,000).
 Pre-FF1 this axis surfaced only as a residual-risk `QualityWarning`; under
 FF1 it is enforced fail-closed inside `transforms.fpe._permute` itself

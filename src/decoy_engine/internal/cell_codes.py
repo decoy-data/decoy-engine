@@ -147,7 +147,7 @@ def _dict_codes(column: pd.Series) -> pa.Array:
     )
 
 
-# A new name here widens the fast lane and needs a deliberate decision.
+# A new name here widens the fast lane and requires explicit approval.
 PANDAS_EXACT: tuple[Exact, ...] = (
     Exact("pandas-declared", _is_declared, _declared_stored),
     Exact("pandas-object-text", _is_all_exact_str, _dict_codes),

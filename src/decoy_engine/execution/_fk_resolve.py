@@ -169,7 +169,7 @@ def resolve_fk_keys(
             # under every orphan_policy, including FAIL -- a child of a
             # quarantine-covered parent key error is quarantined (data-quality
             # disposition), not raised as an orphan_fk_violation (RI
-            # disposition). If a product owner later decides FAIL must
+            # disposition). If it is later decided that FAIL must
             # hard-fail here instead, that is a one-line branch
             # (`if edge.orphan_policy is OrphanPolicy.FAIL: raise ...`); do not
             # change this without a product decision (see the guide).

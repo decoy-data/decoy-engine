@@ -302,8 +302,8 @@ class GenerateColumnConfig(BaseModel):
     ]
 
     # GP2 (spec A/G7): the ONLY validated `type: faker` knob.
-    # `None` (omitted) and explicit `False` are both "no pool" -- generation
-    # auto-pools an eligible column above threshold either way; `False` is
+    # `None` (omitted) and explicit `False` are not the same: omitted lets
+    # generation auto-pool an eligible column above threshold; `False` is
     # the one operator-facing opt-out. `StrictBool` (not plain `bool`) so a
     # coercible non-bool -- `"false"`, `"yes"`, `0`, `1` -- is REJECTED at
     # validation rather than silently coerced into enabling/disabling pooling

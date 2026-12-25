@@ -375,8 +375,8 @@ class Domain(Protocol):
        or call order (across days, across engine versions).
 
     These properties are NOT enforced at the Protocol type level
-    (Python protocols cannot enforce purity); S6 enforces at
-    PR time. The contract test pattern S6 must include for every
+    (Python protocols cannot enforce purity); the contract test below
+    enforces it. The contract test pattern S6 must include for every
     concrete Domain:
 
         results = [d.from_bytes(b'\\x00' * 32) for _ in range(100)]

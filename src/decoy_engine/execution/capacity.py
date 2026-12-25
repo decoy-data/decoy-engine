@@ -402,7 +402,7 @@ def estimate_job_capacity(
             "applies to a job that actually reaches that route.",
         )
 
-    # P1-1 (docs/plans/2026-07-24-oom-checker-cli-v1.md):
+    # Route promotion (docs/plans/2026-07-24-oom-checker-cli-v1.md):
     # a real `decoy run` defaults BOTH `use_byte_estimate_routing` and
     # `use_probe_routing` to True, and `decide_execution_route`'s
     # byte-estimate branch drops `out_of_core_threshold_rows` entirely for an
@@ -494,7 +494,7 @@ def estimate_job_capacity(
     # flag), so `sink=False` here is not a simplification -- it is the exact
     # value the real run always resolves.
     max_concurrent = _max_concurrent_ooc_instances(graph, sink=False)
-    # R3 (P1-2): only the ONE expected "RAM undetectable" failure
+    # R3: only the ONE expected "RAM undetectable" failure
     # (`_RAM_UNDETECTABLE_CODE`, raised by `detect_host_memory_bytes` and
     # propagated through `detect_effective_memory_bytes`) is caught here and
     # folded into a `None` budget (UNKNOWN downstream) -- EXPECTED

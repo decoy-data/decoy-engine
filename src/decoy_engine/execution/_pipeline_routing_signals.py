@@ -461,7 +461,7 @@ def resolve_probe_recovery(
         return None
 
     largest = max(mask_tables, key=lambda t: t.row_count)
-    # `ColumnProfile.distinct_count` may
+    # Sprint B2: `ColumnProfile.distinct_count` may
     # itself be SAMPLED (see `ColumnProfile.sampled`) rather than a
     # definitive full-scan count -- a sampled undercount could miss a
     # column that is actually near its full-scale cardinality ceiling,

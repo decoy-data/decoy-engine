@@ -29,8 +29,8 @@ manager, not the process). The invariant is asserted at import so a future
 edit to either constant that breaks the reserve fails fast, not silently at
 a customer's job.
 
-The disk ledger (`require_disk`) is the OOC-B milestone-1 fix for a gap two
-design passes found: an external k-way merge briefly needs BOTH
+The disk ledger (`require_disk`) is the OOC-B milestone-1 fix for a gap: an
+external k-way merge briefly needs BOTH
 the old runs and the new merged run on disk at once, a real "2x" cost that a
 naive `staging + output` estimate misses entirely.
 """

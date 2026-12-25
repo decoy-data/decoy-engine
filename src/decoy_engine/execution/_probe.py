@@ -97,7 +97,7 @@ _DEFERRED_REASON = (
 # by the `raw_floor_bytes` physical floor below.
 DEFAULT_PROBE_FRACTIONS: tuple[float, float] = (0.02, 0.10)
 
-# `run_pipeline_isolated`'s own default
+# Sprint B2: `run_pipeline_isolated`'s own default
 # (`_DEFAULT_TIMEOUT_S`, 1800s / 30 minutes) is an unconditional safety
 # bound sized for a FULL job, not a probe. Before this constant existed,
 # `probe_peak_bytes` defaulted its own `timeout_s` param to `None` and

@@ -5,8 +5,8 @@ once, compared by value, serialized to JSON for evidence and manifests.
 Mutation is not supported; construct a new instance to "modify" a profile.
 
 The split between data-shape fields (included in profile_hash) and sidecar
-metadata (excluded) keeps repeat compiles byte-identical. See
-the profile_hash docstring for the rationale and the
+metadata (excluded) keeps repeat compiles byte-identical (S1 spec review,
+2026-05-26). See the profile_hash docstring for the rationale and the
 canonical-bytes definition.
 
 PIIClass enumerates the built-in detector ids.
@@ -118,14 +118,14 @@ class ColumnProfile:
                 "requires a full-scan profile (sample_rows=None). See H6 in "
                 "the engine-v2 S1 spec review."
             )
-        # is_fk <-> fk_target consistency.
+        # is_fk <-> fk_target consistency (slice 1).
         if self.is_fk != (self.fk_target is not None):
             raise ValueError(
                 f"ColumnProfile {self.name!r}: is_fk={self.is_fk} but "
                 f"fk_target={self.fk_target!r}; these must agree "
                 "(both set or both unset)."
             )
-        # Cardinality sanity. A profile_source
+        # Cardinality sanity (slice 1). A profile_source
         # implementation that violates either of these has a bug; failing
         # loud at construction time keeps that bug out of downstream consumers.
         if self.null_count > self.row_count:
@@ -206,7 +206,7 @@ class Relationship:
     Composite keys are represented by length>1 column tuples. Single-column
     relationships are length-1 tuples. parent_columns and child_columns must
     have the same length and both must be non-empty; the dataclass enforces
-    this at construction so a malformed
+    this at construction (slice 1) so a malformed
     Relationship cannot survive a serialization round-trip even when no
     planner is in the loop. The plan-compile composite_columns_length_match
     check (#5) is the equivalent guard at the Plan layer. See the
@@ -238,7 +238,7 @@ class Relationship:
 class TableProfile:
     """A table-level profile: a name, a row count, and an ordered column tuple.
 
-    Column names are unique within the table;
+    Column names are unique within the table (slice 1);
     duplicate names cause silent column loss in any dict-keyed consumer.
     The check fails loud at construction time.
     """
@@ -279,7 +279,7 @@ class Profile:
     See the engine-v2 S1 spec and the profile_hash
     docstring for the canonical-bytes definition.
 
-    Table names are unique within a Profile.
+    Table names are unique within a Profile (slice 1).
     Cross-table FK validation (every Relationship.parent_table /
     .child_table references a real TableProfile and the named columns
     exist) is deferred to the planner: it is cross-cutting validation

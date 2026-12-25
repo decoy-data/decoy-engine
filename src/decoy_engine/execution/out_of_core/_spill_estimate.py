@@ -202,7 +202,7 @@ SPILL_OVERHEAD = 2.0
 # is an order of magnitude above ID/code widths, so a mis-sized ID never sneaks
 # under it. NEVER a small default: the advisory must OVER-estimate an unknown
 # width (a 500-byte notes column priced at a 12-byte minimum was the exact
-# under-prediction the reviewers blocked).
+# under-prediction this guards against).
 UNKNOWN_WIDTH_CEILING_BYTES = 256
 
 # FK join key framing: `fk_join_key` tags each key `\x00STR:{len}:{value}` and
