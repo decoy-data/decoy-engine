@@ -8,6 +8,7 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import pandas as pd
 import pyarrow as pa
 import pytest
@@ -112,3 +113,28 @@ def test_a_failed_stream_read_in_the_distinct_count_propagates(
     table = TableBatches("t", pa.schema([("n", pa.int64())]), 1, read)
     with pytest.raises(type(error)):
         column_facts_module._distinct_or_error(table, "n", tmp_path, "256MB")
+
+
+def test_a_duckdb_memory_failure_in_the_distinct_count_is_an_error_finding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No detector hits `n`, so a count recorded against the column would leave no finding."""
+    error = duckdb.OutOfMemoryException(CANARY)
+    monkeypatch.setattr(column_facts_module, "column_distinct", _raising(error))
+    output = pa.table({"n": [1, 2, 3]})
+
+    def read(columns: Sequence[str], batch_rows: int) -> Iterator[pa.RecordBatch]:
+        yield from output.select(list(columns)).to_batches(max_chunksize=batch_rows)
+
+    report = runner.run_post_mask_tables(
+        {},
+        {"t": TableBatches("t", output.schema, output.num_rows, read)},
+        config={},
+        keys=[],
+        scratch=tmp_path,
+        memory_limit="256MB",
+    )
+    errors = [f for f in report["residual_pii"] if f["severity"] == "error"]
+    assert [f["table"] for f in errors] == ["t"]
+    assert "OutOfMemoryException" in errors[0]["message"]
+    assert CANARY not in repr(report)
