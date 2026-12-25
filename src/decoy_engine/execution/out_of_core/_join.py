@@ -101,12 +101,13 @@ def mask_child_fk(
     with duckdb_spill_child(temp_dir) as spill:
         conn = connect_duckdb(temp_dir=spill, memory_limit=memory_limit)
         try:
-            scratch_native(conn.register, "child_keys_stream", reader)
             # The stream is single-pass but the FAIL count and the join are two
             # scans, so DuckDB owns a spillable copy instead of Python holding one.
-            scratch_native(
-                conn.execute, "CREATE TEMP TABLE child_keys AS SELECT * FROM child_keys_stream"
-            )
+            from decoy_engine.fileaccess.adapters.duckdb import register_stream
+
+            staging = "CREATE TEMP TABLE child_keys AS SELECT * FROM child_keys_stream"
+            with register_stream(conn, "child_keys_stream", reader):
+                scratch_native(conn.execute, staging)
             scratch_native(
                 conn.execute,
                 "CREATE TEMP VIEW parent_keys AS SELECT * FROM "

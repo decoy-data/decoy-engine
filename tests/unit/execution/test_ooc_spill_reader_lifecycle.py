@@ -25,6 +25,8 @@ from decoy_engine.execution.out_of_core._payload_store import (
     SpillPayloadStore,
 )
 from decoy_engine.execution.out_of_core._stream_join_cursors import ChildKeyLockstepCursor
+from decoy_engine.fileaccess import FileAccessReadError
+from decoy_engine.fileaccess.adapters.duckdb import register_stream
 
 pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux"), reason="counts descriptors via /proc/self/fd"
@@ -117,8 +119,7 @@ def test_open_reader_construction_failure_closes_osfile(tmp_path: Path) -> None:
 def test_duckdb_registration_path_closes_after_unregister(keys: SpillChildKeys) -> None:
     conn = duckdb.connect()
     try:
-        with keys.open_reader() as reader:
-            conn.register("child_keys", reader)
+        with keys.open_reader() as reader, register_stream(conn, "child_keys", reader):
             try:
                 assert _open_fds(keys._path) == 1
                 count = fetch_scalar(conn.execute("SELECT count(*) FROM child_keys"))
@@ -126,8 +127,8 @@ def test_duckdb_registration_path_closes_after_unregister(keys: SpillChildKeys) 
                 conn.unregister("child_keys")
         assert count == 5
         assert _open_fds(keys._path) == 0
-        with keys.open_reader() as reader:  # second scan needs its own reader
-            conn.register("child_keys", reader)
+        # A second scan needs its own reader.
+        with keys.open_reader() as reader, register_stream(conn, "child_keys", reader):
             try:
                 assert fetch_scalar(conn.execute("SELECT count(*) FROM child_keys")) == 5
             finally:
@@ -140,8 +141,12 @@ def test_duckdb_registration_path_closes_after_unregister(keys: SpillChildKeys) 
 def test_duckdb_register_failure_closes_handle(keys: SpillChildKeys) -> None:
     conn = duckdb.connect()
     conn.close()
-    with pytest.raises(duckdb.Error), keys.open_reader() as reader:
-        conn.register("child_keys", reader)
+    with (
+        pytest.raises(FileAccessReadError),
+        keys.open_reader() as reader,
+        register_stream(conn, "child_keys", reader),
+    ):
+        pass
     assert _open_fds(keys._path) == 0
 
 

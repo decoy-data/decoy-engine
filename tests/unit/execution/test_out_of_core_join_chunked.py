@@ -147,7 +147,7 @@ def test_mask_child_fk_streams_child_keys_and_join_result(tmp_path, monkeypatch)
             self._inner = inner
 
         def register(self, name, obj):
-            if isinstance(obj, pa.RecordBatchReader):
+            if not isinstance(obj, pa.Table):  # the bounded reader's C stream
                 recorded["reader_registered"] = True
                 recorded["at_register"] = recorded["pulled"]
             else:
