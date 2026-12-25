@@ -185,7 +185,7 @@ approach (direct unit tests over pandas-pipeline tests to avoid the false-timeou
   fallback on an admitted job is a gate failure.
 - ruff + format + mypy (CI py3.10) clean; module-size sentry green (no ceiling raised without a
   documented justification -- a one-line CHUNK_SAFE addition should not raise any ceiling).
-- two-reviewer per-slice gate green.
+- tech-lead and independent review gate per slice green.
 
 ## 5. Risks (explicit review gates)
 

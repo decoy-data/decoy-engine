@@ -127,7 +127,7 @@ overhead (variable-width offsets, validity bitmaps) PLUS fixed-column widths PLU
 the row_nr/token overhead. An empty or all-null relation still contributes the
 schema-derived fixed + offset/validity overhead (not 0). Composite components are
 summed WITHIN an edge (they share one sorter row). Rules (fixing the current
-`_key_width.py` gaps two-reviewer flagged):
+`_key_width.py` gaps tech-lead and independent review flagged):
 - unknown / extension / unsupported-dictionary representations → treat as
   UNBOUNDED and fall back; NEVER map to 0.
 - resolve dictionary types to their value type before classifying.

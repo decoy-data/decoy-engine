@@ -171,7 +171,7 @@ Rollback: revert the merge commit.
   - **(2)** freshness boundaries proven with an injected clock, the real child asserting the predicate on its recorded age, and allocation toward a measured total target;
   - **(3)** timeouts never set the flag, plus the boundary tests.
 
-  two-reviewer final check these three points in the built code.
+  tech-lead and independent review final check these three points in the built code.
 - **Reviewer approved after the build** (1 MEDIUM, 3 LOW). Amendment to 3d, a measurement fix that does NOT widen anything:
   - **The finding:** the sample's age was measured against when `communicate` returned. That moment comes after the kernel frees the child's whole address space, which takes longer the bigger the process. Reviewer measured about 50 ms of true age showing up as 96-162 ms, so a busy CI runner could push a fresh sample past 250 ms.
   - **The fix:** age is now measured against the EARLIER of `communicate` returning and the moment the sampler itself saw the process gone (`process_exited` / `field_missing`, recorded as `ended_at`). A `read_error` stop is not proof of exit, so it keeps the `communicate` reference. The stale-sample rule and the 250 ms window are unchanged.

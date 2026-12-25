@@ -61,7 +61,7 @@ For a `categorical` / `bucket_perturb` / `date_shift` column that is an FK paren
 - abi-3 `decoy-d1a-abi3-venv/bin/python`; ci-mirror `decoy-ci-mirror-venv/bin/python`; one test process at a time via `pytest-one`; PYTHONPATH `<worktree>/src:<worktree>`.
 - The matrix passes in abi-3 (native witness non-vacuous); companion-independent parts + Part B in ci-mirror. Full existing SEQ suite stays green.
 - Coverage + mutation on every changed production line (gate, REMAP generalization, metrics routing, decline path); prove any surviving mutant equivalent by injection (D2c-iii/iv lesson); the child-tweak mutation must be killed.
-- Gate chain: senior VERIFY (diff + both venvs + equivalence proofs) -> reviewer -> second reviewer final. Merge under the standing Rust rule (two-reviewer approval + CI green + the fpe-key parity contract + faster on the fpe-key step + within memory ceiling).
+- Gate chain: senior VERIFY (diff + both venvs + equivalence proofs) -> reviewer -> second reviewer final. Merge under the standing Rust rule (approval by tech-lead and independent review + CI green + the fpe-key parity contract + faster on the fpe-key step + within memory ceiling).
 
 ## 8. Done when
 - [ ] Every §2b cell green (all fpe-key shapes x policies incl genuine-orphan FAIL, routing dispositions, tweak consistency + child-tweak mutation killed, fail-closed, declines, mixed-job hash regression with exact multiplicity); B1-B3 green.

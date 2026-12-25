@@ -1,7 +1,7 @@
 # P4-A.3 (minimal slice): order-restore reland — the sorter's first consumer
 
 Status: DONE + held on `feat/native-phase3` (not merged; Phase 4 merges once at
-the end). Two-reviewer gated, with all review findings remediated. Verified: byte-parity
+the end). Tech-lead and independent review gated, with all review findings remediated. Verified: byte-parity
 42, A.3 unit 37, perf RSS 621-635MB < 691 envelope with real spill, mutation 879
 mutants 0-unresolved-correctness-critical-logic (every new guard/consumer
 function 0 survivors), ruff/format/mypy(3.12) clean. New fail-closed codes:

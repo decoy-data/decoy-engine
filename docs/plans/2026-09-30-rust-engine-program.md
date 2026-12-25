@@ -154,5 +154,5 @@ Rough scale: Phase A about a week; Phase B two to three weeks; Phase C three to 
 4. Phase E runs under the existing 50-run GCP budget, with a Slack message before each run.
 5. The engine and native companion release together at each phase boundary, and the companion wheels are published so CLI users get the Rust path. Each publish is announced on Slack first.
 6. A2b (added): the adaptive-scheduler claim path (`scheduler_claim_loop.claim_one_flag_on`) gets the same legacy cloud-job cancellation as the standard claim path.
-7. A1/A2 claim loop: after two gate failures in the same code, the plan is remediated first (a re-select loop that excludes finished jobs, as the adaptive claimer does), gated by two-reviewer, then rebuilt.
+7. A1/A2 claim loop: after two gate failures in the same code, the plan is remediated first (a re-select loop that excludes finished jobs, as the adaptive claimer does), approved by tech-lead review and independent review, then rebuilt.
 8. Masking-package rename (A11) goes on the roadmap for right after Phase A; A8's transform round-trip keeps every integer column's exact type (the output change is recorded in the CHANGELOG); the fixed-width reader moves to byte offsets before GA (A10).

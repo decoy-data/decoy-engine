@@ -1,6 +1,6 @@
 # Phase 5 slice: batched NER inference helper (`iter_ner_spans_batch`)
 
-Status: record. Built, two-reviewer gated, and merged to main in #127 (97617c85);
+Status: record. Built, gated by tech-lead and independent review, and merged to main in #127 (97617c85);
 the four NER call sites use the batch helper. Risk R2 (behavior change gated behind
 the existing NER config; no route/default change). Reviewer approved;
 1 medium + 2 low remediated; final second review approved. Activation stays a maintainer

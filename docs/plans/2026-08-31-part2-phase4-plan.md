@@ -222,7 +222,7 @@ workload/baseline/target/budget/benefit/safety-deps.
   count) under the OOC-B allocator + sorter discipline.
 - The intended route provably ran (route evidence); oracle completion / admission rejection / silent
   fallback are gate failures.
-- two-reviewer per slice; nothing weakens a Part 1 gate or the frozen FK byte-parity contract.
+- tech-lead and independent review per slice; nothing weakens a Part 1 gate or the frozen FK byte-parity contract.
 
 ## 8. Open questions for the maintainer / for measurement
 

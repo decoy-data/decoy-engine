@@ -421,7 +421,7 @@ Acceptance: all four criteria PASS at both tiers (engine leg); two explicit comp
 4. Task 3.6 engine leg after 3.1 through 3.4.
 5. Tasks 3.5 and the 3.6 platform leg gate on the maintainer landing streaming-flip (JC-4).
 
-Every task stacked on the Phase 2 branches, each two-reviewer gated, nothing merged or pushed
+Every task stacked on the Phase 2 branches, each gated by tech-lead and independent review, nothing merged or pushed
 without the maintainer. Five calls held for the maintainer before the dependent tasks build: JC-5 (deterministic-variant
 scope, load-bearing), JC-1 (selection engine, measured at 3.1 Step 0), JC-2/JC-3 (metric + perf
 thresholds, frozen at 3.0), JC-4 (platform sequencing).

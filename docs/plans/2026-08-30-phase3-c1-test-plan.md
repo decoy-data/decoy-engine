@@ -4,10 +4,10 @@ Shipped: commit 08ffcab3 (C1 Phase 3 engine gate and certification); docs/plans/
 # Phase 3 C1 native surface: thorough testing plan
 
 Phase 3 routed the deterministic C1 recipe onto the bounded-memory native chunked route (Tasks
-3.0-3.6, built and two-reviewer gated on `feat/native-phase3`). This plan hardens the Phase 3 delta to
+3.0-3.6, built and gated by tech-lead and independent review on `feat/native-phase3`). This plan hardens the Phase 3 delta to
 the same durable bar the Phase 2 surface reached, measuring where coverage and mutation actually
 stand on the CHANGED units rather than adding tests by count. It runs as gated batches, each
-ending in a two-reviewer gate.
+ending in a tech-lead and independent review gate.
 
 It is the Phase 3 continuation of `docs/plans/2026-08-29-native-efficiency-test-plan.md` (the
 Phase 2 T0-T6 program). **The method in that plan's section 3 is binding here by reference** (the
@@ -130,7 +130,7 @@ suspect:
 ## 4. Batches
 
 Each batch: measure (branch coverage + mutation on the changed lines) -> fill demonstrated gaps ->
-re-measure to the bar -> two-reviewer gate -> hold.
+re-measure to the bar -> tech-lead and independent review gate -> hold.
 
 - **P3-T0 Harness delta (precondition, before any measurement).** Phase 3 is Python-only, so reuse
   the Phase 2 standalone-pytest-per-mutant runner and the `only_mutate` + focused-selection
@@ -294,7 +294,7 @@ re-measure to the bar -> two-reviewer gate -> hold.
 - Scope honesty (section 0): this plan claims PRIMITIVE correctness only; the operational
   breach-blocks-publication certification is recorded as deferred to Task 3.5 + prod-sim, not
   implied as met.
-- two-reviewer approval per batch; nothing weakens an existing gate or a frozen Phase 2/Phase 3 target
+- approval by tech-lead and independent review per batch; nothing weakens an existing gate or a frozen Phase 2/Phase 3 target
   (including the frozen four-criterion C1 gate).
 
 ## 6. Sequencing note

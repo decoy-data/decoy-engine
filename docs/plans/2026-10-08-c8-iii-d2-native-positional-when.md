@@ -5,7 +5,7 @@ Rules consulted: 00-universal, feature-dev, testing.
 
 # C8-iii-d-2: positional draws under `when:` run natively, byte-identical to the d-1 oracle
 
-Program: `decoy-platform/docs/ROADMAP.md`, Phase C, the C8-iii split. Branch `feat/c8-iii-d2-native-positional-when` off the merge-ready d-1 (`3f562de8`, two-reviewer approved). d-1 is the parity target.
+Program: `decoy-platform/docs/ROADMAP.md`, Phase C, the C8-iii split. Branch `feat/c8-iii-d2-native-positional-when` off the merge-ready d-1 (`3f562de8`, tech-lead and independent review approved). d-1 is the parity target.
 
 Decision (decided 2026-10-07, carried from d-1): under `when:`, a positional draw keys on the FULL-TABLE row number. d-1 made the full-frame **oracle** do this via the gate's `gate_positions`. d-2 lets the **native routes** run the same gated columns without changing a single output byte.
 

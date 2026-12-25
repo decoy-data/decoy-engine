@@ -335,7 +335,7 @@ changed-line mutants).
   weakens.
 - ruff + format + mypy (CI py3.10) clean; module-size sentry green (no ceiling raised without a
   documented, load-bearing justification).
-- two-reviewer per-slice gate green.
+- tech-lead and independent review gate per slice green.
 
 ## 5. Risks (explicit review gates)
 

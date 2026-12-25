@@ -1184,7 +1184,7 @@ the second reviewer's HIGH demanded. The second reviewer's confirmation re-check
 terminated; the HIGH is closed on the objectively-verified remediation + reviewer approval, not a rubber stamp.
 Task 1.3 GATE PASSED; proceed to Task 1.4. NOT merged (maintainer-gated). -->
 
-<!-- Task 1.4 gate outcome (2026-09-10): two-reviewer approval (all 6 findings closed).
+<!-- Task 1.4 gate outcome (2026-09-10): approval by tech-lead and independent review (all 6 findings closed).
 GIL-release proof: dropped the interior-window sentinel proof (second reviewer showed it non-discriminating -
 a GIL-holding PyDLL.usleep + tuned setswitchinterval fakes interior progress) for a MEDIAN wall-clock
 parallel-speedup proof vs a live pure-Python GIL-held control (fail-closed; the second reviewer's exact attack
@@ -1229,7 +1229,7 @@ alone, 4.3x) -> 94.8s at 8t (~13.5x total). BOTTLENECK SHIFT: hash is no longer 
 candidates. Results: decoy-platform/docs/product/release-1-validation-runs/2026-09-10-tb6-50m/.
 NOT merged (maintainer-gated). -->
 
-<!-- Task 2.1 gate outcome (2026-09-10): DONE. two-reviewer approval (every review
+<!-- Task 2.1 gate outcome (2026-09-10): DONE. approval by tech-lead and independent review (every review
 confirmed the executable contract strong with no blocker; all findings were pre-existing loose
 "minimal"/"DER"/"Z-suffix" terminology purged codebase-wide + a few coverage additions). Frozen
 derive_index contract: docs/native/derive-index-contract.md + decoy-engine-native/vectors/
@@ -1266,7 +1266,7 @@ unchanged). SINGLE-THREAD (native_threads default=1):
 - 3M tier: faker selection 102,406 -> 1,368,819 rows/s = 13.4x; total wall 179.7s -> 31.8s; RSS 355 ->
   352MB.
 Route evidence: native_admitted, compiled_kernel_executed, pool_select_executed all true; pool_quality
-distribution unchanged (byte-parity to oracle proven by test_c1_faker_parity + two-reviewer gates).
+distribution unchanged (byte-parity to oracle proven by test_c1_faker_parity + tech-lead and independent review gates).
 The ~13x faker-selection speedup (single-thread; threading would push higher) clears the program's
 6-8x target class by a wide margin. Results: scripts/native-baseline/results_c1_native_task24_{1m,3m}.
 json. RECOMMENDATION to the maintainer: approve the faker target as met; a GCP n2-standard-8 reference-host
@@ -1281,7 +1281,7 @@ Proceeding to Phase 3 Task 3.1. -->
 <!-- Phase 3 Task 3.2 outcome (2026-09-13): DONE + MERGED. Native companion bundled in the production
 image + fail-closed worker gate (3.2a, right-sized; 3.2b supply-chain hardening deferred as beyond the
 single-org threat model). Engine probe decoy-engine#135 -> engine main 712aa1ea; platform 3.2a
-decoy-platform#45 -> platform main 0e13b607. Both two-reviewer gated; platform CI incl. a
+decoy-platform#45 -> platform main 0e13b607. Both gated by tech-lead and independent review; platform CI incl. a
 docker-image build proving the companion loads + gate fires; platform main CI green. -->
 
 <!-- Phase 4 Task 4.1 outcome (2026-09-13): approved by the maintainer on the ARCHITECTURE basis. Design at
@@ -1303,7 +1303,7 @@ physical-plan compiler (PR #139), 4.4 shadow coordinator (PR #140), and 4.5 unif
 per-run flag `unified_slice_enabled`; caller activation is Task 4.6). Scope: one bounded non-FK single-table
 Parquet mask, resident pa.Table, passthrough/redact/truncate/keyed-hash, a total resident-dtype allowlist;
 returns an ExecutionResult byte-identical to the pandas full-frame route (source-shaped output; b"pandas"
-metadata by construction). Final artifact two-reviewer gated (2 LOW:
+metadata by construction). Final artifact gated by tech-lead and independent review (2 LOW:
 changelog wording fixed + FOLLOWUP-UNIFIED-EXCEPTION-BOUNDARY tracked for 4.6);
 full engine suite 13696 passed / 0 failed. -->
 
@@ -1329,7 +1329,7 @@ provider/batch-rows, and proves cell-for-cell parity vs the pandas full-frame or
 single-edge/chain/fan-out FK fixtures. FK machinery stays single-owner in _runner.py/out_of_core/ (the
 approved "wrap today's executors" design, NOT a coordinator reimplementation). First 4.6 slice with a real
 (dormant) production src change: a {OUT_OF_CORE}-exact dispatch branch + runtime-only ShadowContext carriers
-+ three new difference codes. All three slices two-reviewer gated; slice-3 also
++ three new difference codes. All three slices gated by tech-lead and independent review; slice-3 also
 full-engine-suite green (13544 passed under xdist). Slice 4 (bounded Group B/C operators) MERGED (PR #147,
 merge 5a79825b): adds Group B/C payload columns (fpe/text_redact/categorical/text_mask/code_set/
 bucket_perturb) to the shadow FK fixtures at batch_size_rows=1 (real batch boundaries) and proves parity vs
@@ -1356,7 +1356,7 @@ so the oracle's final generate output is pandas-round-tripped while the shadow s
 non-round-trip-stable generate columns (null_count>0, floating NaN, nested type) diverge. Fixed by gating on
 the MATERIALIZED generate output (require_roundtrip_stable_generate_outputs), NOT config knobs -- nullable/
 unstable generate columns in a mixed job are a tracked deferral. Mask half confirmed parity-safe. All 4.6
-slices two-reviewer gated. Slice 5b-ii (COUPLED mixed: generate-parent ->
+slices gated by tech-lead and independent review. Slice 5b-ii (COUPLED mixed: generate-parent ->
 mask-child FK) MERGED (PR #152, merge e8739e6c): the coordinator now reads a generated table as the FK
 pool for a mask child -- generate_outputs are injected into a merged shadow snapshot, the child FK column
 is resolved against the generated parent as an IDENTITY pool, and byte parity holds vs run_pipeline. The FK
@@ -1369,7 +1369,7 @@ admitted-edge carrier keeps FK behavior out of existing full_frame mask jobs; a 
 rule admits exactly one single-column crossing edge and declines all other mask-touching topologies;
 PRESERVE/WARN are positive parity while FAIL and REMAP orphans are identical-rejections (a generated parent
 has no mask WorkNode, so REMAP yields the oracle's orphan_remap_parent_missing). This COMPLETES the maintainer's
-"coordinator genuinely owns generation + stitch" scope. All 4.6 slices two-reviewer gated.
+"coordinator genuinely owns generation + stitch" scope. All 4.6 slices gated by tech-lead and independent review.
 Slice 6 (deterministic GLOBAL full-frame-only strategies) MERGED (PR #154, merge 2defe5be):
 the coordinator dispatches a {FULL_FRAME}-driver plan carrying an admitted global strategy (shuffle / top_code /
 grouped_series / derived_aggregate) by WRAPPING the existing FullFrameAdapter, proving lossless + inert
@@ -1380,7 +1380,7 @@ per-node native evidence). Phase-5 hard-tail native ports (formula/geo/nested/ML
 providers) stay DEFERRED. *** SLICE 6 WAS THE LAST MASKING SLICE: all Task 4.6 shadow-parity routes are now
 proven (scalar/chunked/OOC-FK/GroupB-C + generation pure/mixed/FK + global). *** 5a-faker DEFERRED (the maintainer) and
 folded into a separate pool-based generation-throughput workstream (not part of the consolidation route work).
-All 4.6 slices two-reviewer gated. NEXT: route ACTIVATION -- a HARD maintainer gate (also
+All 4.6 slices gated by tech-lead and independent review. NEXT: route ACTIVATION -- a HARD maintainer gate (also
 D9-cert-gated); the autonomous consolidation runway ENDS here pending the maintainer sign-off. Then Task 4.7 (delete
 superseded routing). -->
 

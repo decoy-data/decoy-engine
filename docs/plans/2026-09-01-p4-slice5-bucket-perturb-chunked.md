@@ -4,7 +4,7 @@ Status: built
 Shipped: src/decoy_engine/execution/_chunked.py:81 (bucket_perturb admitted); _chunked_bucket_perturb.py:2
 
 > Part 2 Phase 4, chunked-route strategy port, slice 5. Follows slices 1-4
-> (windowed_date, group_key, text_mask, code_set), all built, two-reviewer gated,
+> (windowed_date, group_key, text_mask, code_set), all built, gated by tech-lead and independent review,
 > mutation-ledgered, and held on `feat/native-phase3`. Design doc:
 > `docs/plans/2026-08-31-part2-phase4-plan.md`. Ledger: auto-memory
 > `decoy-engine-efficiency-plan.md`. Phase 4 merges once at the end after all

@@ -377,7 +377,7 @@ equivalence. Any code discovered during 4.3 that is not here is a catalog defect
 
 ## 11. Exit gate, non-goals, resolved review points
 
-Exit gate: independent architecture + compatibility review (reviewer + second reviewer) approve, then
+Exit gate: independent architecture + compatibility review (tech-lead review, and an independent review by a different model) approve, then
 The maintainer approves before Task 4.2 begins.
 
 Non-goals for 4.1: no adapters/compiler/coordinator/shadow harness; no new backend/driver beyond naming the

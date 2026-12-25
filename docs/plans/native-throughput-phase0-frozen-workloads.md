@@ -153,7 +153,7 @@ on the full Phase 0 package (0.1 + 0.2 + 0.3 + 0.4).
 
 ## 8. Phase 0 gate outcome (2026-09-09)
 
-Two-reviewer gate, iterated to closure on the substantive findings:
+Tech-lead and independent review gate, iterated to closure on the substantive findings:
 - **First review:** all its findings (HIGH-1 on-ramp, HIGH-2 serial floor, MED-1..4,
   LOWs) verified closed on a fresh adversarial re-read.
 - **Second review:** closed all SUBSTANTIVE items across two rounds: the mask-only sink

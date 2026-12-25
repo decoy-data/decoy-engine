@@ -160,7 +160,7 @@ Those are separate follow-on slices.
   tier (the memory win).
 - `windowed_date` stays rejected as an FK-child key (RI preserved); `CHUNK_SAFE_STRATEGIES` byte-unchanged.
 - The full existing suite stays green (the `row_offset=0` default keeps every other path byte-identical).
-- two-reviewer gate green; nothing weakens a Part 1/Phase 3 gate. Merge only on the maintainer's go + green CI.
+- tech-lead and independent review gate green; nothing weakens a Part 1/Phase 3 gate. Merge only on the maintainer's go + green CI.
 
 ## 5. Risks (explicit review gates)
 

@@ -1473,12 +1473,12 @@ another owner's root; same-owner rerun replaces; owner-filtered output list rend
   strict policy), then final second review, coverage + mutation on changed units, engine CI gate mirror
   (`ruff format --check`, sphinx `-W`, no-extras env), the evidence-gated compatibility checklist in
   the PR body, the maintainer merges and cuts the named 0.9.0 artifact with its native component.
-- **P2:** two-reviewer FINAL; live reproduction of V20, V22 (platform half), V23 to V25.
-- **P1:** two-reviewer FINAL with live reproduction of every V-row and every Appendix A2 denial,
+- **P2:** tech-lead review and independent review, FINAL; live reproduction of V20, V22 (platform half), V23 to V25.
+- **P1:** tech-lead review and independent review, FINAL with live reproduction of every V-row and every Appendix A2 denial,
   run against the pinned 0.9.0 artifact, on both scheduler flag states; the strace detector cells
   that need cgroup delegation run where the S8 attestation tests run, and the build record lists
   which cells ran.
-- **P3:** two-reviewer FINAL.
+- **P3:** tech-lead review and independent review, FINAL.
 - **Program end:** the scheduler verification matrix rerun against merged P1 and P3.
 
 ## The maintainer decisions (recommendation first)

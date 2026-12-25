@@ -8,7 +8,7 @@ architecture, performance, testing, verification
 Supersedes the byte-parity-to-F0 contract that parked the F1 rev-3 plan
 (`docs/plans/2026-10-16-phase-f-f1-bounded-generation.md`, recovered from engine
 commit `d2a80544`) and bounded F3 (`docs/plans/2026-10-16-phase-f-program.md`
-§F3). The maintainer re-sequenced Phase F (decided 2026-10-17; platform
+§F3). The maintainer re-sequenced Phase F (decided 2026-10-17) (platform
 `docs/backlog/v2-candidate-plan.md` "Phase F re-sequence"), and the
 re-baseline direction was chosen on 2026-10-18, with three design calls settled the same day
 (§1). F0's contract, witness and comparator are reused unchanged; only the frozen
@@ -73,7 +73,7 @@ eligible ONLY under a controlled clock recorded in the envelope; otherwise it is
 excluded.
 
 Three calls settled with the maintainer (decided 2026-10-18), recorded in
-`memory/decoy-c4-chunked-date-shift-state.md` cont-7):
+`memory/decoy-c4-chunked-date-shift-state.md` cont-7:
 - **(A) One golden, not two.** Resident and streamed collapse to a single
   route-independent deterministic output, mirroring masking's cross-route
   byte-identity (the D-audit result). Achieved by construction (§2).

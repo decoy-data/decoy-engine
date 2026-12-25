@@ -3,10 +3,10 @@ Shipped: batch records docs/plans/native-testing-T0-harness.md through docs/plan
 
 # Engine-efficiency native surface: thorough testing plan
 
-The Phase 2 native masking work (Tasks 2.1-2.7) is built and two-reviewer gated, stacked on the
+The Phase 2 native masking work (Tasks 2.1-2.7) is built and gated by tech-lead and independent review, stacked on the
 Phase 0/1 native substrate. This plan hardens the whole native surface to a durable bar before
 it becomes load-bearing, measuring where coverage and mutation actually stand rather than adding
-tests by count. It runs as gated batches, each ending in a two-reviewer gate. (Revised after
+tests by count. It runs as gated batches, each ending in a tech-lead and independent review gate. (Revised after
 the second reviewer plan cross-review: a tooling pilot precedes the measurement batches, the 100% bar has
 an explicit denominator, and the cross-language harness is defined.)
 
@@ -85,7 +85,7 @@ added by count.
 
 ## 4. Batches
 
-Each batch: measure -> fill demonstrated gaps -> re-measure to the bar -> two-reviewer gate ->
+Each batch: measure -> fill demonstrated gaps -> re-measure to the bar -> tech-lead and independent review gate ->
 hold.
 
 - **T0 Tooling pilot (precondition, before any measurement).** Stand up and prove the
@@ -161,7 +161,7 @@ hold.
   survivor adjudicated in writing.
 - Every property test demonstrably able to fail (a seeded mutation makes it red).
 - The parity oracles are the reference/oracle for logical output; no self-grading path exists.
-- two-reviewer approval per batch; nothing weakens an existing gate or a frozen Phase 2 target.
+- approval by tech-lead and independent review per batch; nothing weakens an existing gate or a frozen Phase 2 target.
 
 ## 6. Sequencing note
 

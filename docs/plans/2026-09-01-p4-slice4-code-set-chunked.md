@@ -4,7 +4,7 @@ Status: built
 Shipped: src/decoy_engine/execution/_chunked.py:72 (code_set mask mode admitted); _chunked_code_set.py
 
 > Part 2 Phase 4, chunked-route strategy port, slice 4. Follows slices 1-3
-> (windowed_date, group_key, text_mask), all two-reviewer gated and held on
+> (windowed_date, group_key, text_mask), all gated by tech-lead and independent review and held on
 > `feat/native-phase3`. Design doc: `docs/plans/2026-08-31-part2-phase4-plan.md`.
 > Ledger: auto-memory `decoy-engine-efficiency-plan.md`. Phase 4 merges once at
 > the end after all testing; this slice is built and held, not merged.

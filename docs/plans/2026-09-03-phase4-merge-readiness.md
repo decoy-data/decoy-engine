@@ -2,21 +2,21 @@
 
 Status: record
 
-SUPERSEDED: All six Phase-4 slices plus the native-route lane (Q3 slices 1 and 2) are complete and two-reviewer gated as of 2026-09-04/09-06. Task 7 (route seam live wiring) included. See CHANGELOG.md [Unreleased] section for consolidated Phase-4 entry and native-lane slices. This document records the historical "5 of 6" checkpoint.
+SUPERSEDED: All six Phase-4 slices plus the native-route lane (Q3 slices 1 and 2) are complete and gated by tech-lead and independent review as of 2026-09-04/09-06. Task 7 (route seam live wiring) included. See CHANGELOG.md [Unreleased] section for consolidated Phase-4 entry and native-lane slices. This document records the historical "5 of 6" checkpoint.
 
 Point-in-time consolidation for the Phase-4 merge decision. Everything below is
 HELD on `feat/native-phase3`; nothing has merged. Phase 4 merges once, at the
 end, on the maintainer's explicit go.
 
-## Slices done (5 of 6, each two-reviewer gated: reviewer + second reviewer)
+## Slices done (5 of 6, each gated by tech-lead review and independent review)
 
 | Slice | What it does | Gate outcome |
 |---|---|---|
-| Task 4 -- split-dedup | Bounded-parent dedup in the out-of-core relation build | two-reviewer approval |
-| Task 6 -- reorder driver | Streams the unordered-join -> external-sort -> contiguity-guard route | two-reviewer approval (after one cleanup fix) |
-| Polars-hash parity | Routes the Polars hash strategy through the shared kernel so it is byte-identical to pandas on the common dtype set | two-reviewer approval |
-| Cascade safety | Narrows chunked FK self-mask to hash-only + predicate 12 (exact cross-adapter-safe dtype set, two-stage declared+real guard) | Two-reviewer approval (after two real fail-open holes the second-reviewer gate caught were fixed) |
-| HIGH-1 -- OOC decomposition | Pure-move split of two oversized out-of-core modules to clear the size sentry | two-reviewer approval |
+| Task 4 -- split-dedup | Bounded-parent dedup in the out-of-core relation build | approval by tech-lead and independent review |
+| Task 6 -- reorder driver | Streams the unordered-join -> external-sort -> contiguity-guard route | approval by tech-lead and independent review (after one cleanup fix) |
+| Polars-hash parity | Routes the Polars hash strategy through the shared kernel so it is byte-identical to pandas on the common dtype set | approval by tech-lead and independent review |
+| Cascade safety | Narrows chunked FK self-mask to hash-only + predicate 12 (exact cross-adapter-safe dtype set, two-stage declared+real guard) | Approval by tech-lead and independent review (after two real fail-open holes the second-reviewer gate caught were fixed) |
+| HIGH-1 -- OOC decomposition | Pure-move split of two oversized out-of-core modules to clear the size sentry | approval by tech-lead and independent review |
 
 Branch CI is now green: the module-size sentry passes (both formerly-oversized
 out-of-core modules cleared; `_stream_join.py` ratcheted at 720 with a

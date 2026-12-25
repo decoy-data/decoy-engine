@@ -1444,7 +1444,7 @@ Status: pending owner confirm.
 
 ## 7. V2: value-based foreign key discovery (parked)
 
-Parked by the maintainer (decided 2026-11-05; "users can set up their own FKs"). Kept as
+Parked by the maintainer (decided 2026-11-05) ("users can set up their own FKs"). Kept as
 the starting design. Today's engine inference (`walks.inference.infer_edges`,
 `walks.cross_file.infer_cross_file_edges`) is name-only and never checks
 values. S1b's anti-join already computes containment for a declared pair, so
