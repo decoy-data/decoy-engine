@@ -685,3 +685,24 @@ def test_bounded_header_scan_ignores_invalid_utf8_after_the_rows(
     with pytest.raises(PipelineValidationError) as info:
         read_csv_source(path, CsvDialect(), table="t", dtype=str, nrows=2)
     assert info.value.code == code
+
+
+@pytest.mark.parametrize("as_path", [False, True], ids=["str", "Path"])
+@pytest.mark.parametrize("has_header", [True, False])
+@pytest.mark.parametrize("chunksize", [None, 1])
+def test_a_leading_tilde_is_the_home_folder(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    has_header: bool,
+    chunksize: int | None,
+    as_path: bool,
+) -> None:
+    """The reader opens the file itself, so pandas no longer expands the path for it."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    (tmp_path / "in.csv").write_text("a,b\n1,2\n" if has_header else "1,2\n")
+    dialect = CsvDialect() if has_header else CsvDialect(has_header=False, column_names=("a", "b"))
+    path = Path("~") / "in.csv" if as_path else "~/in.csv"
+    got = read_csv_source(path, dialect, table="t", dtype=str, chunksize=chunksize)
+    frame = got if chunksize is None else pd.concat(list(got))
+    assert frame.to_dict("records") == [{"a": "1", "b": "2"}]
