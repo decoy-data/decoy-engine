@@ -147,8 +147,8 @@ than silently releasing an almost-entirely-null column. Neither of these
 arises from a frame built by reading a file; both require the caller to put
 executable behaviour into the data structure itself.
 
-That is the whole residual, and both cross-model reviewers judged it out of
-scope, as do we: such a value is not data, it is code that hijacks process
+That is the whole residual, and it was judged out of
+scope: such a value is not data, it is code that hijacks process
 control, and a caller who can place it in the frame already controls the
 process. Catching `KeyboardInterrupt` and `SystemExit` as well would be the
 worse trade, because it would swallow a genuine Ctrl-C during a long fit. We

@@ -74,21 +74,21 @@ def check_date_shift_group_by_refs(config: dict[str, Any]) -> None:
        names a column not present in the same table. A missing ref is
        guaranteed to raise KeyError at execution time; rejecting here surfaces
        it with the exact missing name.
-    2. Non-string group_by ref (Codex R1 P2 #3): ``group_by: 123`` would slip
+    2. Non-string group_by ref: ``group_by: 123`` would slip
        past a bare ``str(group_by) in cols`` membership test if a column named
        "123" existed, but execution does ``df[123]`` -> KeyError. A group_by
        ref must be a non-empty string.
-    3. group_by inside a ``nested`` child (Codex R1 P2 #4): a ``nested``
+    3. group_by inside a ``nested`` child: a ``nested``
        strategy whose scalar child is ``date_shift`` with a ``group_by`` is
        rejected. The nested child runs against a synthetic single-column
        ``_nested_leaves`` frame with no sibling columns, so the entity anchor
        can never be present -- fail closed rather than KeyError at execution.
-    5. group_by on an FK-participating column (Codex R2 P1s): rejected. Entity
+    5. group_by on an FK-participating column: rejected. Entity
        anchoring makes the shift depend on a sibling value, so equal FK keys can
        mask to different dates -- breaking RI on the chunked FK self-masking
        route and mis-anchoring orphan REMAP. date_shift WITHOUT group_by is
        FK-safe (per-value deterministic); only the combination is rejected.
-    4. group_by combined with ``when`` (Codex R1 P1 #1 residual): rejected. The
+    4. group_by combined with ``when``: rejected. The
        pre-mask anchor is label-aligned to the frame the handler sees, which is
        only safe while a when-gated subset keeps its parent-table labels.
        Per-route positional anchoring for when-gated subsets is not implemented,
@@ -107,7 +107,7 @@ def check_date_shift_group_by_refs(config: dict[str, Any]) -> None:
     Raises:
         PlanCompileError: A group_by ref is missing, non-string, or nested.
     """
-    # FK-participating (table, column) pairs (Codex R2 P1s). A date_shift with
+    # FK-participating (table, column) pairs. A date_shift with
     # `group_by` makes the shift depend on a per-entity anchor, which BREAKS the
     # invariant every FK route relies on -- that equal source key -> equal masked
     # key. On the chunked FK self-masking route an FK child so configured can
@@ -228,7 +228,7 @@ def check_date_shift_group_by_refs(config: dict[str, Any]) -> None:
                         f"table. Available columns: {sorted(all_col_names)!r}."
                     ),
                 )
-            # FK column + group_by (Codex R2 P1s): fail closed. A group_by shift
+            # FK column + group_by: fail closed. A group_by shift
             # depends on a per-entity anchor, so equal FK keys can mask to
             # different dates -- breaking referential integrity on the chunked FK
             # self-masking route (FK child) and mis-anchoring orphan REMAP (FK
@@ -247,7 +247,7 @@ def check_date_shift_group_by_refs(config: dict[str, Any]) -> None:
                         "relationship on it."
                     ),
                 )
-            # `when` + `group_by` (Codex R1 P1 #1 residual): fail closed. The
+            # `when` + `group_by`: fail closed. The
             # entity anchor is aligned to the frame the handler sees by index
             # LABEL, which is correct only while a when-gated subset keeps its
             # parent-table labels. Any route that re-bases a when-gated subset

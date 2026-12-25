@@ -79,7 +79,7 @@ As in `config/_subset_run.py`: the guard reads the validated dump's `subset` key
 `decoy demo` (`C:cli/demo.py`) is covered only by E6. `native/_dispatch.py:595` `run_native_or_oracle_chunked` reads a
 first chunk before E6 refuses. CLI and platform handling beyond the `ConfigError` mapping waits for the repin.
 
-## Review fixes (Dennis, GO-WITH-FIXES)
+## Follow-up fixes
 
 `run_native_or_oracle_chunked` (`native/_dispatch.py`) is now guarded above `reject_per_table_transforms` (module-size
 666 to 668) with a pulls == 0 test; `test_refusal_text_is_fixed` asserts the literal message; the `_pipeline.py` history
@@ -89,7 +89,7 @@ comment gains "-> 356 (SUB-STOP guard)"; `tests/unit/execution/test_subset_run_g
 
 `validate_plan` (`plan/validate/_consolidator.py`) now catches the `compile_plan` refusal and returns
 `PlanValidationResult(ok=False, plan=None)` with `PlanCheckError(code=subset_run_unsupported, path=subset)` instead of
-letting it escape (Codex V1); regression in `tests/unit/plan/test_validate.py`.
+letting it escape (V1); regression in `tests/unit/plan/test_validate.py`.
 
 ## V2-LOG additions
 

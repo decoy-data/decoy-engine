@@ -15,9 +15,9 @@ used and stage 2c's R043-R068 continued in:
 
 - Engine: this worktree (`docs/reality-2026-09-30`), editable install, commit
   `7cadcde08ea5876217de2490b06a7f9e1ced5a40` at the time environment.json was written.
-- Platform: `/home/cam/vscode/decoy-platform/.claude/worktrees/audit-pinned`, a detached
+- Platform: `<platform-worktree>`, a detached
   worktree at `origin/main` `0701a95422e405cff76eb38c12cfb4f372b151d4`.
-- CLI: `/home/cam/vscode/decoy/.claude/worktrees/audit-pinned`, `origin/main`
+- CLI: `<cli-worktree>`, `origin/main`
   `b8274b0194748d5a60262b78b5969a8c85aeeac7`.
 - Native companion: built from this worktree's pinned HEAD, `present=True, ok=True,
   abi decoy-native-abi-2, version 0.1.0`, module SHA-256
@@ -34,7 +34,7 @@ commit.
 | Commit | Time (UTC) | What |
 |---|---|---|
 | `c882f32a` | 2026-09-30 09:38:25 | stage 2a probe harness + first batch committed |
-| `320d6f1b` | 2026-09-30 09:39:48 | Codex independent audit recorded |
+| `320d6f1b` | 2026-09-30 09:39:48 | Independent code audit recorded |
 | `21298190` | 2026-09-30 10:04:47 | stage 2b committed (R025-R042) |
 | `47e49e47` | 2026-09-30 10:26:34 | stage 2c committed (R043-R068) |
 

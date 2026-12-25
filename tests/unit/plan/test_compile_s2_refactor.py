@@ -409,11 +409,11 @@ class TestS2Determinism:
 
 
 class TestHashConfigExcludesSourcesAndTargets:
-    """M1 from S1 end-of-sprint Dennis review (rolled into S2): the
+    """M1 from S1 (rolled into S2): the
     pipeline_config_hash must stay byte-identical across source/target
     binding swaps.
 
-    Dennis lean: exclude `sources` and `targets` from _hash_config
+    Chosen: exclude `sources` and `targets` from _hash_config
     rather than document the gap. The advisory claim is now load-bearing:
     the same masking semantics hash to the same value regardless of how
     bytes are bound on the way in or out.

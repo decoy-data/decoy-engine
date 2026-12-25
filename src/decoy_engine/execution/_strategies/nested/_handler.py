@@ -215,8 +215,8 @@ class NestedStrategyHandler:
         Shared by `run()` (real masking dispatch) and `preflight()` (corpus-
         only validation forward), so the two entry points can never drift on
         error codes or on which handler/seed a given `provider_config`
-        resolves to. Codex round-5 P2 NESTED CODE_SET CHILD NOT PREFLIGHTED
-        UNDER A ZERO-MATCH WHEN-GATE remediation: this is exactly the
+        resolves to. Fix for a nested code_set child that was not preflighted
+        under a zero-match when-gate: this is exactly the
         resolution `run()` did inline before this fix (parse
         `provider_config` -> child strategy name + config, reject
         nested-of-nested, look up `SCALAR_HANDLERS`, classify the child's
@@ -316,8 +316,8 @@ class NestedStrategyHandler:
     def preflight(self, plan: ColumnSeed, ctx: StrategyContext) -> None:
         """Forward preflight validation to the child strategy.
 
-        Codex round-5 P2 NESTED CODE_SET CHILD NOT PREFLIGHTED UNDER A
-        ZERO-MATCH WHEN-GATE remediation: `execution._when_gate.run_with_
+        Fix for a nested code_set child that was not preflighted under a
+        zero-match when-gate: `execution._when_gate.run_with_
         when_gate` calls `getattr(handler, "preflight", None)`
         unconditionally, before its zero-match short-circuit -- but that
         only helps when `handler` itself defines `preflight`.

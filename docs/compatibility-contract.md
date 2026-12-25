@@ -2,7 +2,7 @@
 
 > **Status:** governance document. **Audience:** every engineer touching
 > `decoy-engine`, `decoy` (CLI), or `decoy-platform`. **Post-launch this is a
-> required pre-read before any feature branch.** **Owner:** PO.
+> required pre-read before any feature branch.** **Maintained by:** PO.
 
 ## Why this document exists
 
@@ -813,7 +813,7 @@ vaults exist in the wild. The forever-readable rule begins at the first
 in-the-wild `decoy-vault/v2` vault. From that point forward, a v2 reader is
 permanent and any future format bump must add a v3 alongside a kept v2 reader.
 
-**Format bump to v3 (F09 E1, owner decision 2026-11-18):** `decoy-vault/v3` (libsodium
+**Format bump to v3 (F09 E1, decided 2026-11-18):** `decoy-vault/v3` (libsodium
 secretstream, an authenticated header, a key per vault) is the current format and the only one
 written. `decoy-vault/v2` (Fernet) stays readable: `vault/_v2_reader.py` is the read-only v2 reader,
 and `_reader._open_vault` picks v2 or v3 from the magic bytes in one place. A v2 file opens under the
@@ -1087,7 +1087,7 @@ different outer rows. `SEED_PROTOCOL_VERSION` stays 7. The draw-site entry `mask
 to `entropy_root` `mask_key`, identity `row_index`, partitionable, and the catalogue pin and
 provider golden are re-baselined with it.
 
-**Faker pin and output lock (FAKER-MIGRATE, owner decisions of 2026-11-18).** The Faker version is exact-pinned and
+**Faker pin and output lock (FAKER-MIGRATE, decided 2026-11-18).** The Faker version is exact-pinned and
 is part of the determinism guarantee. `scripts/faker-determinism/output_lock.json` records the provider output of the
 pinned version for every locale. The rules for a Faker bump in a 1.x release:
 
@@ -2038,7 +2038,7 @@ Every change to output falls into one of four classes. GA is the first real user
 |---|---|---|---|
 | A. No output change (docs, tests, tooling) | a doc rewording | any time | any time |
 | B. Output type only, degenerate shapes (empty, zero-row, all-null) | an all-null column typed `float64` becomes `string` | pre-GA correction | next major |
-| C. Masked value change | a null group value gets a null key instead of a shared text key | owner answer per change, with its fixed vector | next major, with a migration note |
+| C. Masked value change | a null group value gets a null key instead of a shared text key | PO approval per change, with its fixed vector | next major, with a migration note |
 | D. Function-break or data-loss fix | a job that raises and should complete | any time | any time |
 
 ## 5. The decision procedure

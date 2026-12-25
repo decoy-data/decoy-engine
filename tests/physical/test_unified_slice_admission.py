@@ -316,7 +316,7 @@ def test_cheap_admission_declines_blank_when_left_admitted(tmp_path: Path) -> No
 
 
 def test_cheap_admission_declines_extra_caller_source(tmp_path: Path) -> None:
-    """Codex final-gate BLOCKER: the legacy adapter echoes every resident
+    """The legacy adapter echoes every resident
     source frame in `outputs` (`_pipeline.py:588`), so a caller that loaded
     an extra table alongside the configured mask table keeps that extra
     table (plus its projection warning) on the old route. This lane returns
@@ -817,7 +817,7 @@ def test_faker_declines_when_the_index_kernel_is_missing(
 def test_resolved_substrate_env_change_after_resolution_does_not_flip_admission(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Codex final-gate BLOCKER (TOCTOU): `cheap_admission` takes
+    """TOCTOU: `cheap_admission` takes
     `resolved_substrate` as an already-resolved value, never re-reading
     `DECOY_SUBSTRATE` itself. Proves an env change AFTER resolution cannot
     flip the admission decision either way -- the caller's ONE resolution is

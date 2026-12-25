@@ -2,7 +2,7 @@ Status: record
 
 # Rust companion design audit: cross-cutting concerns
 
-Date: 2026-11-04. Pinned: decoy-engine `ca12e85a` (`claude/busy-franklin-mn1qhc`, equal to main at audit time). Scope: every production file in `decoy-engine-native/src/` (about 3,900 non-test lines over 10 modules) and the Python loaders in `src/decoy_engine/execution/native/` that call them. Method: read-only code review; no build, no runs, no code changed. Line references are relative to `decoy-engine-native/src/` unless they name another path.
+Date: 2026-11-04. Pinned: decoy-engine `ca12e85a` (the `busy-franklin-mn1qhc` branch, equal to main at audit time). Scope: every production file in `decoy-engine-native/src/` (about 3,900 non-test lines over 10 modules) and the Python loaders in `src/decoy_engine/execution/native/` that call them. Method: read-only code review; no build, no runs, no code changed. Line references are relative to `decoy-engine-native/src/` unless they name another path.
 
 Disposition: **V2.** No finding changes a masked value, leaks a value, or lets a run succeed silently with wrong output. Every failure path found still fails closed. The findings are logged in the V2 corrective backlog (`docs/handoffs/V2-CORRECTIVE-BACKLOG.md` on platform `handoffs/queue`, section "Added 2026-11-04"). Class tags follow that log's ten defect classes.
 

@@ -137,7 +137,7 @@ class TestQaInternalF3LoggingReadOnlyFs:
             and not isinstance(h, RotatingFileHandler)
         ]
         assert len(console_handlers) == 1, (
-            f"Dennis D1: expected exactly one console handler when "
+            f"expected exactly one console handler when "
             f"console=True + file-fallback fires. Got {len(console_handlers)}."
         )
 

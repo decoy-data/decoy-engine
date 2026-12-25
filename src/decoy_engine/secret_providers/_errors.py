@@ -165,7 +165,7 @@ def _kept_unavailable() -> BaseException:
     return FileAccessUnavailable(UNAVAILABLE_MESSAGE)
 
 
-# A-4 x F13 (owner decision 2): the CLOSED set of classes a strict file-access policy's `file:`
+# A-4 x F13 (decision 2): the CLOSED set of classes a strict file-access policy's `file:`
 # secret read keeps across the admission boundary. Each entry rebuilds a fresh instance from
 # constants only; nothing of the original exception (args, errno text, filename, chain) survives.
 KEPT_FILE_FAILURES: dict[str, Callable[[], BaseException]] = {

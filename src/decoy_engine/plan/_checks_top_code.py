@@ -85,7 +85,7 @@ def _reject_unusable_bound(value: Any, *, code: str, at: ConfigPosition) -> int 
     huge Python int never raises OverflowError in `math.isfinite`); and
     magnitude >= 2**53 (past float64's exact-integer range, where the tail
     comparison silently rounds and a true tail value can escape generalization --
-    a PHI leak Codex reproduced). `at` is the bound's position from the config root.
+    a reproduced PHI leak). `at` is the bound's position from the config root.
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         type_refusal = config_refusal(at, Problem.WRONG_TYPE, got=value, hint=_BOUND_TYPE_HINT)
@@ -151,7 +151,7 @@ def check_top_code_config(config: dict[str, Any]) -> None:
                 pc = {}
             where = f"{col_name!r} in table {table_name!r}"
 
-            # Nested (Codex BLOCKER 2/3): a nested column carries its child
+            # Nested: a nested column carries its child
             # strategy under provider_config.strategy, so `strategy == "top_code"`
             # never matches it. A top_code nested child is rejected: (a) a per-row
             # format-error RowError is recorded at the FLATTENED-LEAF index, which
@@ -185,7 +185,7 @@ def check_top_code_config(config: dict[str, Any]) -> None:
             if col_entry.get("strategy") != "top_code":
                 continue
 
-            # `when` + top_code (Codex R3 HIGH x2): fail closed. Conditional
+            # `when` + top_code: fail closed. Conditional
             # top-coding is unsound on two fronts and neither is worth the
             # machinery for a niche shape. (1) A zero-match `when` skips the
             # handler entirely, so a deserialized/direct Plan with a malformed
@@ -266,10 +266,10 @@ def check_top_code_config(config: dict[str, Any]) -> None:
             # explicit `floor: None` is a present-but-malformed bound (operator
             # typo / templating miss), so it must fail closed via
             # `_reject_unusable_bound(None, ...)` below rather than read as "no
-            # bottom tail" and silently disable bottom-coding (Codex R3 HIGH --
-            # `.get` cannot tell absent from explicit-None). Mirrors the handler.
+            # bottom tail" and silently disable bottom-coding --
+            # `.get` cannot tell absent from explicit-None. Mirrors the handler.
             if "floor" not in pc:
-                # under_label without floor (Codex MEDIUM 3): an incomplete
+                # under_label without floor: an incomplete
                 # bottom-bound pair silently disables the bottom tail. If the
                 # operator supplied under_label they intended a floor; reject
                 # rather than silently ignore it.

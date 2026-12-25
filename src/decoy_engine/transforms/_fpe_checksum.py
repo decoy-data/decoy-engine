@@ -182,7 +182,7 @@ def _require_decimal_digits(scheme: str, part: str) -> None:
 
 # Valid length(s) per checksum scheme. NPI/ISBN-13/EAN-13/VIN have EXACT lengths;
 # GTIN has four legal lengths (GS1); Luhn is variable (any Luhn-protected digit
-# string) so only a floor applies. Codex cross-model review (2026-07-14): a value
+# string) so only a floor applies. Fixed 2026-07-14: a value
 # outside the scheme's valid length used to either bypass the check (len 0/1
 # skipped the >=2 dispatch guard and permuted to itself) or, when over-length,
 # leak the extra source digit raw (separator-preserve) or truncate it
@@ -334,7 +334,7 @@ def _fpe_checksum_permute(
                 scheme="iban",
             )
 
-        # Codex cross-model review (2026-07-14): validate length up front for EVERY
+        # Fixed 2026-07-14: validate length up front for EVERY
         # scheme, before any permutation. This closes both the len-0/1 bypass (a
         # single char skipped the old per-branch `len < N` floors and permuted to
         # itself) and the over-length leak/truncation (a surplus char never fit the

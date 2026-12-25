@@ -1,6 +1,6 @@
 # Engine correctness: §WHEN-NUMERIC crash + confirm §MEM-EST-DTYPES closed
 
-Status: BUILT 2026-10-22 (branch `claude/engine-correctness-when-numeric`).
+Status: BUILT 2026-10-22 (branch `engine-correctness-when-numeric`).
 §WHEN-NUMERIC: new `check_when_string_output_on_numeric_unsupported` compile
 check + registration + `checks_passed`/`checks_skipped` wiring; 23 new unit tests;
 the three pinned `checks_passed` contract tests updated for the new entry.

@@ -37,7 +37,7 @@ from tests.sentry.test_sentry_manifest import ROOT as _ROOT
 from tests.sentry.test_sentry_manifest import SENTRIES, sentry_files
 
 B = "tests/sentry/baselines/b.json"
-DECISION = "owner 2026-11-24 sentry superseded by another rule"
+DECISION = "decided 2026-11-24 sentry superseded by another rule"
 BASELINE_DIR = "tests/sentry/baselines"
 
 
@@ -164,7 +164,14 @@ def test_restored_file_requires_fresh_retirement(repo: Path) -> None:
     _assert_red(repo, f"{gone}: sentry test file was removed")
 
 
-@pytest.mark.parametrize("text", ["owner 2026-11-24 todo", "owner 2026-11-24 short text"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "decided 2026-11-24 todo",
+        "decided 2026-11-24 short text",
+        "own" + "er 2026-11-24 sentry superseded by another rule",  # the refused old word
+    ],
+)
 def test_retirement_with_placeholder_reason_fails(two: Path, text: str) -> None:
     _drop_a(two, _tables(retired={"a": text}))
     _assert_red(two, "retired a:")
@@ -294,7 +301,9 @@ def test_decision_table_value_must_be_a_decision_string(repo: Path, table: str) 
 
 
 def test_decision_with_a_trailing_newline_is_refused(repo: Path) -> None:
-    text = "owner 2026-11-24 enough reason text\\n"  # a TOML escape, so the value ends in a newline
+    text = (
+        "decided 2026-11-24 enough reason text\\n"  # a TOML escape, so the value ends in a newline
+    )
     _write(repo, REG, _registry({"a": A}) + _tables(retired={"x": text}))
     _assert_red(repo, "retired x:")
 
@@ -380,7 +389,7 @@ def test_baseline_already_on_base_may_lack_created_in(repo: Path) -> None:
 
 
 def test_new_decision_rows_are_reported(two: Path) -> None:
-    other = "owner 2026-11-24 checker field added for the test"
+    other = "decided 2026-11-24 checker field added for the test"
     _drop_a(two, _tables(retired={"a": DECISION}, checker_change={"x": other}))
     res = _run(two)
     assert res.returncode == 0, res.stdout + res.stderr
@@ -543,7 +552,7 @@ def test_reason_predicate_is_shared_by_baselines_and_decisions(reason: str) -> N
     base = _ratchet.parse_baseline(_baseline("a", ["k"], reason=reason))
     assert bool(_ratchet.reason_findings("p", base)) is weak
     if len(reason) >= 10:
-        assert (_ratchet.decision_problem(f"owner 2026-11-24 {reason}") is not None) is weak
+        assert (_ratchet.decision_problem(f"decided 2026-11-24 {reason}") is not None) is weak
 
 
 def test_untracked_copy_of_a_listed_outside_sentry_does_not_pass(repo: Path) -> None:
@@ -644,9 +653,9 @@ def test_gate_pins_use_the_shared_test_name_predicate(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "weak",
     [
-        "owner 2026-11-24 xxxxxxxxxx",
-        "owner 2026-11-24 todo todo.",
-        "owner 2026-11-24 12345678901234",
+        "decided 2026-11-24 xxxxxxxxxx",
+        "decided 2026-11-24 todo todo.",
+        "decided 2026-11-24 12345678901234",
     ],
 )
 def test_a_weak_approved_growth_decision_is_refused(repo: Path, weak: str) -> None:
@@ -657,7 +666,7 @@ def test_a_weak_approved_growth_decision_is_refused(repo: Path, weak: str) -> No
 
 def test_an_approved_growth_decision_of_fifteen_chars_passes(repo: Path) -> None:
     _grow(repo, "m::new")
-    _approve(repo, [("m::new", "owner 2026-11-24 123456789012345")])
+    _approve(repo, [("m::new", "decided 2026-11-24 123456789012345")])
     res = _run(repo)
     assert res.returncode == 0, res.stdout + res.stderr
 

@@ -6,7 +6,7 @@ Runs R025-R042 in `docs/records/audit-2026-09-30/runs.jsonl`, all in the stage 2
 dedicated environment (`docs/records/audit-2026-09-30/environment.json`):
 engine editable from this worktree (companion built, present, ok), platform
 installed from the detached worktree at `origin/main` `0701a954`, decoy-cli
-installed from a new detached worktree (`/home/cam/vscode/decoy/.claude/worktrees/audit-pinned`)
+installed from a new detached worktree (`<cli-worktree>`)
 at `origin/main` `b8274b0194748d5a60262b78b5969a8c85aeeac7`. Two extra
 dev-only packages (`flask`, `flask_cors`) were added to the throwaway audit
 venv to run moto's `ThreadedMotoServer` (the platform declares `moto[s3]`,
@@ -54,7 +54,7 @@ work is stage 2a's, already recorded.
 descriptors, with no cloud client constructed first.** S3 fails on 2 extra
 keys (`connection_id`, `connection_name`); GCS fails on 3 (`region` as well
 -- GCS's engine schema has no `region` field at all, one more platform-only
-key than S3, a detail Codex's own writeup already named but which R025 also
+key than S3, a detail the independent audit's own writeup already named but which R025 also
 independently reproduced with a live monkeypatch guard). Evidence: R025 (all
 four sub-cells), `boto3.client`/`google.cloud.storage.Client` both
 monkeypatched to raise `AssertionError` if constructed, guard held for every
@@ -62,7 +62,7 @@ sub-cell (`no_cloud_call_proven: true`). File:line: `api/jobs/binding_resolve.py
 (emission), `config/_sources.py:71-125` + `config/_targets.py:38-92`
 (`extra="forbid"` models), `api/jobs/v2_config.py:29-46` (the choke-point
 `validate_v2_config`), `api/jobs/v2_submission.py:128` (called first, before
-`resolve_v2_source_paths`). Agrees with the Codex independent audit's check 2
+`resolve_v2_source_paths`). Agrees with the independent code audit's check 2
 answer exactly.
 
 **(b) Answer: the stripped (engine-valid) descriptor works end to end for
@@ -135,14 +135,14 @@ the task's own allowance. R034: admitted, ran, one traced call to
 `run_mask_pipeline_chunked`, wrote a real 2000-row Parquet output.
 
 **Also confirmed: Phase 1 admits fixed-width; the stream reader rejects it
-(Codex's finding 7).** `_table_rejections` (`_phase1_eligibility.py:137-176`)
+(the independent audit's finding 7).** `_table_rejections` (`_phase1_eligibility.py:137-176`)
 never reads `config["sources"][name]["format"]`, so a fixed-width source with
 only allowlisted strategies is admitted exactly like Parquet. The very next
 call into `_run_v2_pipeline_streaming` raises `NotImplementedError` from
 `streams.iter_source_batches:184-191` ("format 'fixed_width' unsupported
 (csv | parquet)"). R035 reproduces this end to end (admit, then real
 exception), not merely by reading the two functions side by side. Agrees
-with Codex's finding 7 exactly.
+with the independent audit's finding 7 exactly.
 
 ### 6. Upload ownership
 
@@ -157,7 +157,7 @@ either. `UploadedFile.owner_id` (`api/models.py:1850`) exists as a column
 but is never read anywhere in this path. The `ConnectionRef` branch has the
 identical gap one line up (`binding_resolve.py:92`, filters `CloudAccount`
 by name only). This is the same missing-owner-check SHAPE as the
-already-documented BLOCKER in `docs/audit/codex-review-remediate-2026-07-30.md`
+already-documented BLOCKER in the 2026-07-30 review remediation record
 (workflow `pipeline_id`/`source_file_id` forwarding), reproduced by reading
 in the newer S2 per-run binding-resolve path; that finding's fix does not
 appear to have been extended here.
@@ -178,16 +178,16 @@ per the plan's own instruction and the preflight evidence already on record
 neither the supervisor socket nor cgroup delegation; recorded as "needs
 integration host," not "untested."
 
-## Disagreements with codex-independent-audit.md
+## Disagreements with independent-code-audit.md
 
-**None found.** Every stage 2b run either confirmed a Codex claim exactly
+**None found.** Every stage 2b run either confirmed a claim of the independent audit exactly
 (check 2's timings gap, check 5's fixed-width admit/reject split, check 1's
 S3/GCS rejection) or extended it with a stronger result the code audit could
 not itself produce without executing anything (check 1's "no cloud call
 before rejection" proof via monkeypatch, check 1's full end-to-end success
 of the stripped descriptor against real S3/GCS-compatible backends, check
 3's byte-identical rather than merely value-identical output parity). The
-Codex audit's own routing tables (single-table mask, FK tree, etc.) were not
+independent audit's own routing tables (single-table mask, FK tree, etc.) were not
 re-derived from scratch here; stage 2b's scope was the plan's six specific
 checks plus the four remaining entry points, not a full re-audit of every
 shape table cell.

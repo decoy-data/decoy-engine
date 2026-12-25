@@ -280,7 +280,7 @@ almost certainly land well under 430s, dominated by hash instead of redact/trunc
 that rerun was NOT performed this pass (read-only per the task's instruction; "do not rerun
 at 100M").
 
-**Agreement/disagreement with `codex-independent-audit.md`**: the independent audit's own answer to
+**Agreement/disagreement with `independent-code-audit.md`**: the independent audit's own answer to
 "minimal changes to put the large routes on Rust kernels" (ranked gap #1) already names
 `run_mask_pipeline_chunked`'s pandas-only implementation as the production gap and separately
 credits "PR #144 ... proves chunked shadow parity" and "Deleted PR #166's `_native_route_exec.py`
@@ -291,7 +291,7 @@ commit, the raw numbers, and the exact bypassed-entry-point mechanism (direct ca
 `run_native_or_oracle_chunked`) that a code-only audit would need to trace through a
 benchmark script rather than production code to find.
 
-## Disagreements with codex-independent-audit.md
+## Disagreements with independent-code-audit.md
 
 **None found in scope A/B/C.** Every stage-2c FK-shape run confirmed the independent audit's shape tables 5-10
 exactly (FK tree/diamond/self-ref/cycle/validators/generate-table routes, both entry points),

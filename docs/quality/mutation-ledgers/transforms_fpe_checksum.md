@@ -80,7 +80,7 @@ the mutant passes `None` to `_permute` -> TypeError).
 
 ## Gate
 
-Dennis batch gate: **initially FAILED** (P0) on a real coverage gap the mutation
+Batch check: **initially FAILED** (P0) on a real coverage gap the mutation
 score is blind to. mutmut only mutates inside functions, NOT the module-level
 `_EXACT_LENGTHS` set (line 33 stays `frozenset({8, 12, 13, 14})` in the mutants
 copy), so it never generates the "drop a legal GTIN length" mutant -- yet the

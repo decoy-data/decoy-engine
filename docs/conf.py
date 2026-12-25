@@ -86,7 +86,7 @@ myst_fence_as_directive = ["mermaid"]
 autoapi_type = "python"
 autoapi_dirs = ["../src/decoy_engine"]
 # Hide private subpackages and underscore modules. Everything under
-# `internal/` is explicitly private per the public-API rule in CLAUDE.md;
+# `internal/` is explicitly private per the public-API rule;
 # documenting it would actively mislead callers about the contract.
 autoapi_ignore = [
     "*/internal/*",
@@ -237,7 +237,7 @@ nitpick_ignore = [
     ("py:exc", "ProvenanceError"),
     ("py:class", "decoy_engine.quality.dp_record.PlatformTriple"),
     ("py:class", "decoy_engine.quality.dp_record.Provenance"),
-    # Owner 2026-11-19: the experimental review functions import StarterConfig
+    # Decided 2026-11-19: the experimental review functions import StarterConfig
     # from its public package; listed here for the same CI-E1 reason.
     ("py:class", "decoy_engine.profiling.StarterConfig"),
     # F15-E2: `OnDrift` and `ScanBaselineConfig` are defined in the private
@@ -320,7 +320,7 @@ nitpick_ignore = [
     # convention for private-module-sourced types (see ExecutionError above).
     ("py:class", "decoy_engine.validators._types.ValidationReport"),
     ("py:class", "decoy_engine.validators._types.QuarantineSummary"),
-    # DE-02 (2026-07-14): keyprovider.py's plan-gate functions take `plan: Plan`
+    # DE-02 (2026-07-14): keyprovider.py's Plan-gating functions take `plan: Plan`
     # via TYPE_CHECKING from the private `plan._types` module; same
     # private-module-sourced-type pattern as ValidationReport above.
     ("py:class", "decoy_engine.plan._types.Plan"),
@@ -411,7 +411,7 @@ suppress_warnings = [
     # excluded by `autoapi_ignore` above on purpose — they're not part of
     # the public surface — so every public module that imports from them
     # produces a resolution warning. Documenting them just to silence the
-    # warning would violate the public-API rule in CLAUDE.md.
+    # warning would violate the public-API rule.
     "autoapi.python_import_resolution",
     # autoapi-rendered docstrings occasionally trip docutils' strict rst
     # parser (definition lists without blank trailing lines, unintended

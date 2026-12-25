@@ -29,7 +29,7 @@ receipts, `publish_tables`, and the registry codes.
 | `reasons/_registry.py` | 198 | `REGISTRY_VERSION` 1.23.0 to unreleased |
 | `reason_adapter.py` | 446 to 462 | `_CODED`: `PublicationRefused`, `PublicationFailed` (namespace `decoy`); `_FIXED`: `CommitUncertain`, `LockUnavailable`, `LockTimeout` to their publication codes, `LeafTooLarge` to `decoy.publication_failed` |
 
-Six production files: plan 9 row a3 names four, plus `reason_adapter.py` (owner decision
+Six production files: plan 9 row a3 names four, plus `reason_adapter.py` (decision
 2026-11-12) and `publication/__init__.py` (exports, allowed by the brief). Every module is under
 600 lines; no census entry changed.
 

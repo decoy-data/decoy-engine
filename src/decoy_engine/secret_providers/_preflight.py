@@ -113,7 +113,7 @@ def _decoded(
     provider: SecretProvider, raw: bytes, ref: SecretRef, requirement: SecretRequirement
 ) -> bytes:
     """`decode_material`; for a `file:` secret under a strict file-access policy a bad encoding
-    names its config position, with a fixed engine text (owner decision, A-4 x F13)."""
+    names its config position, with a fixed engine text (decided, A-4 x F13)."""
     positioned = False
     try:
         return decode_material(raw, ref.encoding, requirement)

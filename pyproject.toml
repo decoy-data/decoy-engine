@@ -276,7 +276,7 @@ vault = []
 # F13: the sole external secret-provider adapter (HashiCorp Vault KV v2). Lazy-imported in
 # `secret_providers.vault`; the base install and env:/file: providers work without it. NOT the
 # `vault` alias above, which names Decoy's own token-vault feature. Exact pin: hvac 2.4.0,
-# Apache-2.0, pure-Python (requests + pyhcl); any change from this pin returns to owner review
+# Apache-2.0, pure-Python (requests + pyhcl); changes to this pin require PO review
 # (docs/security/secret-providers.md, "Dependency decision").
 hashicorp-vault = ["hvac==2.4.0"]
 # Sphinx + sphinx-autoapi build the API reference site published to
@@ -297,7 +297,7 @@ docs = [
 # First-party cloud-storage connector extras. S14-CLOUD-SRC-S3GCS
 # (2026-05-30) promoted boto3 + google-cloud-storage to [project]
 # dependencies because the extras-only model broke the production Compose
-# image (Dennis S14 gate B1): decoy-platform's Dockerfile.production and
+# image (S14 B1): decoy-platform's Dockerfile.production and
 # docker-compose.yml did a bare `pip install decoy-engine` with no extras
 # declared, so cloud support silently vanished. Reverted back to an extra
 # (CLI install DX, 2026-09-25) now that both of those bare-install sites in

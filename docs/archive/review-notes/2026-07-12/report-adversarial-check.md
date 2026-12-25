@@ -45,7 +45,7 @@ sdist: 25 MB, 1,003 entries
 wheel: 1.1 MB, 377 entries
 ```
 
-The clean sdist contained no `.claude/worktrees`, Hypothesis cache, adversarial review, or review-note
+The clean sdist contained no `<tool-worktrees>`, Hypothesis cache, adversarial review, or review-note
 paths. The non-hermeticity finding remains valid because Hatch's default sdist selection includes
 all files not ignored by VCS, but the report must label the 49 MB result as a dirty-workspace probe,
 not a frozen-revision artifact. Split DE-07 into:

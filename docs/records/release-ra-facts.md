@@ -31,7 +31,7 @@ break. 1.0.0 is kept for GA (`RELEASE_PHASE` flips to `"ga"` in that same change
 major. The reason registry needs no bump of its own: it has never shipped (v0.16.0 has no
 `decoy_engine/reasons`: `git cat-file -e v0.16.0:src/decoy_engine/reasons/__init__.py` fails), and A-4,
 which carries registry 1.2.0, is not on main (`git merge-base --is-ancestor
-origin/claude/jolly-carson-3k5stf origin/main` is false), so R-a ships 1.1.0.
+<jolly-carson-3k5stf ref> origin/main` is false), so R-a ships 1.1.0.
 
 Version single source: `pyproject.toml` `[project].version`. `tests/unit/test_version_agreement.py`
 holds `decoy_engine.__version__`, the installed metadata, the `uv.lock` root entry, the newest dated
