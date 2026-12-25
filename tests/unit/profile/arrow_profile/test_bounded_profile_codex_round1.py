@@ -1,4 +1,4 @@
-"""PREFLIGHT-ARROW-PROFILE S1b, Codex round 1: the declared pyarrow floor, the memory text
+"""PREFLIGHT-ARROW-PROFILE S1b: the declared pyarrow floor, the memory text
 markers at the pandas conversion sites, and what the bounded boundary forwards.
 
 Each test names the review finding it pins. The reference profile comes from `support`.

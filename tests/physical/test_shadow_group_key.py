@@ -707,10 +707,10 @@ def test_unified_slice_parquet_round_trip(tmp_path: Path) -> None:
 
 
 def test_unified_slice_int_sibling_parquet_round_trip_metadata(tmp_path: Path) -> None:
-    """BLOCKER 1 regression pin: an ACTIVATED integer group_by sibling survives a
+    """Regression pin: an ACTIVATED integer group_by sibling survives a
     Parquet round-trip with IDENTICAL schema metadata on both arms. Reads the
     persisted files back and asserts `schema.equals(check_metadata=True)` -- the
-    exact divergence dennis reproduced (read_parquet gave `Int64` off vs `int64`
+    exact divergence that was reproduced (read_parquet gave `Int64` off vs `int64`
     on) before the sibling was read through `to_pandas_fk_safe`."""
     source = _source(pa.array([1, 2, 1, 3, 2], type=pa.int64()))
     off, on = _run_both(tmp_path, source, _gk_columns(length=16, prefix="H"))

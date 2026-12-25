@@ -1,5 +1,5 @@
-Status: record (completion slice done; awaiting the orchestrator's code-level Dennis -> Codex gate on
-the pushed branch — no cross-model CODE review run here)
+Status: record (completion slice done; awaiting the coordinator's code-level tech-lead review, then independent review by a different model, on
+the pushed branch — no independent CODE review by a different model run here)
 
 # C6c-ii follow-up build record: porting the three lookaround detectors into the Rust kernel
 
@@ -246,7 +246,7 @@ and runs at 3.10.
 - The STRETCH (widening the Rust path beyond ASCII-safe cells toward full Unicode) is NOT attempted:
   it needs per-Python-version Unicode-table care and is only provable byte-identical with
   significant extra work; the plan says defer if not provably byte-identical.
-- No cross-model review was run (per the head-start instructions).
+- No independent review by a different model was run (per the head-start instructions).
 - The cross-repo roadmap row (`decoy-platform/docs/ROADMAP.md`) is in a different repo and not
   updated here.
 

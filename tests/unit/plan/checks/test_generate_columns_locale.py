@@ -1,4 +1,4 @@
-"""GEN-STREAM-ALL S1a Codex fixes: validation and generation agree on the Faker a column gets.
+"""GEN-STREAM-ALL S1a fixes: validation and generation agree on the Faker a column gets.
 
 Two cases the plan-time faker check got wrong:
 

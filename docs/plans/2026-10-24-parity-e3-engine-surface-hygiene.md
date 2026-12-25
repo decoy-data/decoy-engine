@@ -5,7 +5,7 @@ Status: plan, PRE-RELEASE (2026-10-24). Part of the parity program; source findi
 "dead / legacy still shipping" list.
 
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, api-and-compatibility,
-scope-discipline, documentation, testing; engine `CLAUDE.md` (pre-GA = hard delete; `RELEASE_PHASE`).
+scope-discipline, documentation, testing; engine contributor rules (pre-GA = hard delete; `RELEASE_PHASE`).
 
 Risk: R2 (removes public kwargs and a config key while pre-GA; compat contract is non-binding but both
 consumers must move in lockstep).

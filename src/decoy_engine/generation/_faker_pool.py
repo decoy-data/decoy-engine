@@ -15,10 +15,10 @@ types, this builds the pool directly from the SAME reflection surface
 (``decoy_engine.internal.faker_setup``), then wraps the result into a
 ``ValuePool`` and reuses the shared ``PoolSampler`` (REUSE mode only --
 generation is full-frame, not chunked, so there is no per-row source value to
-key a deterministic ``derive_index`` draw on; see the S6 plan's Codex round-1
-finding R2).
+key a deterministic ``derive_index`` draw on; see finding R2 in the S6
+plan).
 
-Determinism (Codex round-2/3 spec B): both the pool build and the selection
+Determinism (spec B): both the pool build and the selection
 draw are keyed off the SAME per-column ``GenDeriveContext`` root
 (``strategy_config_fingerprint``-derived, so identity-scoped per column) via
 two disjoint HMAC label domains, ``"faker_pool_build"`` and
@@ -60,13 +60,13 @@ from decoy_engine.generators.derivation import pool_seeds as _pool_seeds
 from decoy_engine.internal.faker_locale import requested_locale
 from decoy_engine.internal.faker_setup import make_faker, resolve_pool_provider
 
-# Codex round-2 spec C, ROUND-3 confirmed: an IMMUTABLE closed allowlist, not
+# Spec C, confirmed: an IMMUTABLE closed allowlist, not
 # "reflection exists => poolable". Exact-semantic, non-key, non-structured
 # scalar payload types only. Everything else -- the ~190-type long tail, any
 # potential unique-key type (email, uuid*, ssn, phone_number, user_name,
 # url/domain_name/hostname, street_address/postcode, ean/isbn/upc, ...) --
 # stays on the per-row path in `_faker`. A new type is NEVER added here by
-# inference; it needs its own gate round.
+# inference; it needs its own determinism proof.
 # The type a faker column takes when it names none; every generation route reads this one value.
 DEFAULT_FAKER_TYPE = "word"
 
@@ -100,7 +100,7 @@ POOL_ELIGIBLE_FAKER_TYPES: frozenset[str] = frozenset(
 # refine it back down toward the real crossover.
 N_THRESHOLD = 50_000
 
-# GenDeriveContext.family_bytes labels (Codex round-2/3 spec B). Frozen wire
+# GenDeriveContext.family_bytes labels (spec B). Frozen wire
 # format: changing either string reseeds every pooled column that ships
 # today, which is a SEED_PROTOCOL_VERSION-worthy break, not a casual rename.
 
@@ -147,10 +147,10 @@ def pool_eligible(faker_type: str, requested_locale: Any, n: int, *, opted_out: 
     This is NOT the full eligibility decision -- it doesn't know yet whether
     `faker_type` is custom-overridden or available for the effective locale.
     That check has to happen against the actual pool-build Faker instance
-    under one lock acquisition (`resolve_pool_provider`, Codex round-3 spec
+    under one lock acquisition (`resolve_pool_provider`, spec
     C), which `build_and_sample` does. `pooled: true` never overrides this
     gate: an ineligible `faker_type` or a below-threshold `n` stays per-row
-    regardless of what the column sets (Codex round-2 spec: AUTO + opt-out
+    regardless of what the column sets (spec: AUTO + opt-out
     ONLY, no forced-on knob).
 
     Locale-aware (faker-widening ADDITION slice): `POOL_ELIGIBLE_FAKER_TYPES`
@@ -262,7 +262,7 @@ def build_pool_values(
 
     A FRESH `Faker` instance, never the per-row path's cached/shared one:
     the pool is built exactly once from one `seed_instance` call, so there
-    is no per-thread reuse hazard to guard against (Codex round-2 spec B
+    is no per-thread reuse hazard to guard against (spec B
     mirrors `providers_v2/_faker_adapter.py:224`). `make_faker` (not raw
     `Faker(...)`) preserves the invalid-locale-falls-back-to-en_US contract.
 

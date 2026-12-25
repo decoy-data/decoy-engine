@@ -1,4 +1,4 @@
-"""RG-E2: ratchet bounds. A cap may not rise and a floor may not fall unless an owner decision
+"""RG-E2: ratchet bounds. A cap may not rise and a floor may not fall unless a decision
 new in the diff names the key; a guard key (``sentry-limits``) may not be dropped either.
 
 Each case builds a scratch git repo, commits a base, edits the tree and runs the real script.
@@ -99,7 +99,7 @@ def test_max_raise_with_approval_already_on_base_fails(repo: Path) -> None:  # p
 
 
 def test_a_new_decision_on_a_base_approval_exempts_a_raise(repo: Path) -> None:  # pin
-    """Decided 2026-12-20: a row whose decision text changed is a new owner decision."""
+    """Decided 2026-12-20: a row whose decision text changed is a new decision."""
     _limits_repo(repo, {"m::f": {"max": 5}}, [("m::f", D1)], sid="a")
     _write(repo, A, _bl("a", {"m::f": {"max": 6}}))
     _write(repo, REG, _reg({"a": (A, [("m::f", D2)])}))

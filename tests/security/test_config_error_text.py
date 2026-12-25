@@ -1,6 +1,6 @@
 """Config error text is value-free: structural names shown, data values never.
 
-Owner decision (Q1): names (config keys, source, table and column names, file names, patterns)
+Decision (Q1): names (config keys, source, table and column names, file names, patterns)
 are structure and appear in ``location``; data values, literals taken from data and secrets do not
 appear anywhere a caller can read: ``text``, ``code``, ``str()``, ``repr()``, ``args`` or the
 exception chain. Every case plants ``VALUE`` where a value is read, and checks the full surface.

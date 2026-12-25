@@ -1,17 +1,17 @@
 # B6b LazySource batch input: build record
 
 Status: record
-Date: 2026-10-03. Branch `feat/b6b-lazy-input`. Plan: `docs/plans/2026-10-02-b6b-lazy-batch-input.md` (revision 2.1). Builder: Sonnet. Nothing is pushed or merged. The build and benchmark are complete. All hand mutants are killed: 14 by the acceptance suite, and the 5 that initially survived are now closed by direct unit tests in `test_b6b_unit.py` (see "Mutation").
+Date: 2026-10-03. Branch `feat/b6b-lazy-input`. Plan: `docs/plans/2026-10-02-b6b-lazy-batch-input.md` (revision 2.1). Nothing is pushed or merged. The build and benchmark are complete. All hand mutants are killed: 14 by the acceptance suite, and the 5 that initially survived are now closed by direct unit tests in `test_b6b_unit.py` (see "Mutation").
 
 ## Gates
 
-Both GO. dennis (in-house adversarial, fresh context): GO, 0 blocker/high/medium, 3 non-blocking LOW (NEEDS_COMPANION scoping, a cosmetic message-string diff, a `cast("Any")` type-smell). Codex (cross-model final): initially NO-GO on one BLOCKER (the mem-cap sibling was red on the companion-absent substrate), remediated (the 4M/1536 recalibration above), then GO with 0 findings at every severity. Merge is pending only the GitHub Actions billing block (the merge needs a green engine CI run). Nothing is pushed or merged.
+Both reviews passed. The tech-lead review (in-house adversarial, fresh context) raised no blocker, high or medium findings and 3 non-blocking low ones (NEEDS_COMPANION scoping, a cosmetic message-string diff, a `cast("Any")` type-smell). The final independent review by a different model initially blocked on one BLOCKER (the mem-cap sibling was red on the companion-absent substrate), remediated (the 4M/1536 recalibration above), then passed with no findings at any severity. Merge is pending only the GitHub Actions billing block (the merge needs a green engine CI run). Nothing is pushed or merged.
 
 ## Commits
 
 Newest first.
 
-- (this commit) test(b6b): recalibrate the mem-cap OOM pair to 4,000,000 rows under a 1,536 MiB cap so it discriminates on both substrates (remediates the Codex final-gate BLOCKER). Made by the orchestrator.
+- (this commit) test(b6b): recalibrate the mem-cap OOM pair to 4,000,000 rows under a 1,536 MiB cap so it discriminates on both substrates (remediates the BLOCKER from the final independent review). Made by the orchestrator.
 - `67f68b64` test(b6b): close the 5 hand-mutation coverage gaps with direct unit tests in `test_b6b_unit.py`. Made by the orchestrator.
 - `0e5f1e4e` chore(b6b): drop scratch `.bak` backups from the benchmark record dir. Made by the orchestrator.
 - `da919c62` docs(b6b): complete build record, final benchmark, hand-mutation results.
@@ -35,7 +35,7 @@ Authorized in session (`c39fb74f` and the earlier implementation commit):
 - `test_b6a_output.py::test_live_chunks_stay_within_one_row_group_plus_one`: iterated per-chunk results, which the online accumulator no longer keeps. It now checks only the chunk count. The no-output-retained guarantee moved to the weakref and live-object checks in `test_b6b_sink.py`; it is not weakened.
 - `test_multi_table_run.py` evidence tests: `"input"` added to the exact key set (guarantee 5).
 - `test_multi_table_when.py[lazy_source]`: `expect_dispatched=True` (guarantee 1 reverses the old refusal).
-- `test_isolated_run.py` mem-cap pair: the OOM test now runs with `auto_chunk=False` so the job stays resident and still classifies `oom_killed`; a sibling pins that the same job on auto-chunk streams and completes under the same cap. The Codex final gate found the sibling's original 768 MiB cap only worked for the lower-footprint native lane and OOMed on the companion-absent oracle streamed path, so the pair was recalibrated to 4,000,000 rows under a 1,536 MiB cap, verified `oom_killed` resident / `completed` streamed across repeated runs on both pyarrow 24.0.0 (companion absent) and 25.0.1 (companion present). The streamed footprint is flat in rows (~630 to 680 MiB RSS); the resident 4M load exhausts the cap on both substrates.
+- `test_isolated_run.py` mem-cap pair: the OOM test now runs with `auto_chunk=False` so the job stays resident and still classifies `oom_killed`; a sibling pins that the same job on auto-chunk streams and completes under the same cap. The final independent review found the sibling's original 768 MiB cap only worked for the lower-footprint native lane and OOMed on the companion-absent oracle streamed path, so the pair was recalibrated to 4,000,000 rows under a 1,536 MiB cap, verified `oom_killed` resident / `completed` streamed across repeated runs on both pyarrow 24.0.0 (companion absent) and 25.0.1 (companion present). The streamed footprint is flat in rows (~630 to 680 MiB RSS); the resident 4M load exhausts the cap on both substrates.
 
 ## Deviations from the plan
 

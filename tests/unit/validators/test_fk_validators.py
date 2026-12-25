@@ -1,6 +1,6 @@
 """TDD tests for FK validator error-raising on misconfigured parent tables/columns.
 
-Written BEFORE the production fixes per the CLAUDE.md "land the assertion test
+Written BEFORE the production fixes per the CONTRIBUTING.md "land the assertion test
 first" rule.
 
 Covers:

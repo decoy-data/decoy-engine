@@ -469,7 +469,7 @@ def result_from_envelope(
         else fileaccess.OBSERVED_UNKNOWN
     )
     if isinstance(collected, CommitReceipt):
-        # MED-1: a refused stage or a publication that did not commit is a classified result.
+        # A refused stage or a publication that did not commit is a classified result.
         fields = {"peak_rss_mb": peak, "returncode": 0, "isolated": True, "pid": pid}
         return failed_publication(collected, observation, **fields)
     if isinstance(collected, ReadbackRefused):
@@ -551,7 +551,7 @@ def failed_publication(
 
 
 def row_errors_of(envelope: dict[str, Any]) -> tuple[RowErrorRecord, ...]:
-    """The row errors the worker carried in its envelope (dennis review MED-4).
+    """The row errors the worker carried in its envelope.
 
     Absent (the common case: no row errors this run) or malformed both degrade to an empty
     tuple rather than failing the run: row_errors is additive telemetry, not load-bearing."""
@@ -562,13 +562,13 @@ def row_errors_of(envelope: dict[str, Any]) -> tuple[RowErrorRecord, ...]:
 
 
 def read_envelope(result_path: Path) -> dict[str, Any] | None:
-    """Read the worker's result envelope from `result_path` (dennis review HIGH-1).
+    """Read the worker's result envelope from `result_path`.
 
     Missing (the child died before writing it -- a harder rlimit trip, an
     external SIGKILL) or corrupt (a partial write raced with a kill) both
     return `None` rather than raising, so the caller falls through to
     `classify_abnormal_exit`'s outside classification exactly as it did for
-    the old "no parseable last stdout line" case (MED-5's missing/corrupt
+    the old "no parseable last stdout line" case (the missing/corrupt
     envelope coverage).
     """
     try:
@@ -583,7 +583,7 @@ def read_envelope(result_path: Path) -> dict[str, Any] | None:
 
 
 def signal_name(signal_number: int | None) -> str | None:
-    """`signal.Signals(n).name`, guarded (dennis review LOW-3).
+    """`signal.Signals(n).name`, guarded.
 
     Real-time signal NUMBERS (e.g. SIGRTMIN+5) are valid `os.kill` targets
     but most have no individual `signal.Signals` enum member -- the

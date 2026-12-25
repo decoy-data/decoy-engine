@@ -1,6 +1,6 @@
 """Task 4.6 slice 5a: the pure-generate dispatch's admission gate + adapter
 call, split out of `_shadow_coordinator.py` to keep that module under the
-600-LOC orchestration cap (CLAUDE.md "Orchestration modules cap at ~600 LOC").
+600-LOC orchestration cap (CONTRIBUTING.md).
 
 `dispatch_synthesis` is what `ShadowCoordinator._dispatch_synthesis` used to
 do as a method, now a free function taking `ctx` directly instead of `self`.
@@ -94,7 +94,7 @@ _ADMITTED_GENERATE_COLUMN_TYPES = frozenset({"sequence", "categorical", "faker"}
 
 # 5a-faker: the closed, empirically-proven-deterministic faker_type set this
 # gate admits, reusing GP2's own reviewed allowlist as the single source
-# (Codex plan-gate v1 confirmed no import cycle -- execution.physical
+# (no import cycle -- execution.physical
 # already depends on generation via drivers/_synthesis.py). Every other
 # faker_type (custom overrides, non-deterministic builtins like uuid1/
 # passport_full, the ~190-type long tail) stays oracle-only; widening this
@@ -417,7 +417,7 @@ def _require_shadow_admissible_faker_column(
 ) -> None:
     """5a-faker's TOTAL admission gate for one `type: faker` column, run
     BEFORE the adapter is ever constructed. Every failure below is a coded
-    decline in this fixed order (Codex plan-gate v1 HIGH): a malformed
+    decline in this fixed order: a malformed
     `faker_type` (`None`/a list/a mapping) must decline on the very first
     check, never reach the frozenset membership test or the resolver and
     raise a raw `TypeError`.

@@ -263,7 +263,7 @@ def _oracle_preflight_admitted(
         registry=resolved_registry,
     )
     # Late defense in depth: the plan may not need more than admission (config-only) covered.
-    # The per-chunk adapter.run() re-gates via require_mask_key.
+    # The per-chunk adapter.run() checks again via require_mask_key.
     from decoy_engine._opaque import OpaqueBox
     from decoy_engine.keyprovider import require_mask_key
     from decoy_engine.secret_providers import assert_plan_requirements_admitted

@@ -57,7 +57,7 @@ Edits the main-side rules forced, no behavior change:
 - Placement: `support` is appended to the top tier of the layers contract in `.importlinter` and in the `LAYERS` snapshot of `tests/sentry/layout/test_import_layers.py`. No `ignore_imports` line was added. Row added to `src/decoy_engine/_MAP.md` and to `CODEMAP.md` (package table and a "Support bundles" row in "Where Things Go"). The row names `tests/unit/support/` and no sentry yet: the no-network sentry lives in the labels half, and the package-map path sentry fails on a path that does not exist on this branch, so the labels half adds that cell.
 - Mirrored enum `StrategyKind` gained `CONSTANT = "constant"` and `DISTRIBUTION = "distribution"` (new `GenerateColumnConfig.type` members on main). `test_mirrored_enums_match_engine` is unchanged. `CountKey`, `NativeStatus` and `OrphanPolicy` already matched. `_shape.py` is 429 lines.
 - Facade rule (`tests/sentry/defects/test_exception_context.py`, "no private import behind a public facade"): `support/__init__.py` and `support/_shape.py` imported `decoy_engine.reasons._types` and `._registry`. They now import `Outcome`, `ReasonSpec`, `RetryClass`, `Severity` and `find` from `decoy_engine.reasons`; the objects are the same.
-- Reason scanner: the `ADAPTERS` row first added here was removed again in review round 2 (section 7); see there.
+- Reason scanner: the `ADAPTERS` row first added here was removed again in the second review pass (section 7); see there.
 - Fragment `changelog.d/f32-e1-types.md`; `check_fragment.py --base origin/main` exits 0.
 - `REGISTRY_VERSION` is unchanged, so the renumber check did not apply.
 
@@ -74,9 +74,9 @@ Mutations on the final code (each applied once, run, reverted):
 
 Not run: the full suite.
 
-## 7. Review round 2 fixes
+## 7. Second review pass fixes
 
-Review H1, L1, L2 (report `f32-e1-dennis-r2`).
+Review H1, L1, L2 (second tech-lead review report).
 
 - H1: `support.ReasonRef` was a second copy of `decoy_engine.reasons.ReasonRef`. It is deleted. The bundle types carry the central `reasons.ReasonRef`, and `_check` refuses one unless `namespace` and `code` are exactly `str` and `find(namespace, code)` is not `None`. The error names the class and field only. `support` no longer exports `ReasonRef`; the name has one home. The `ADAPTERS` row for `profiling/scan_set.py` `WarningRefCore._known` is removed, because the name clash that forced it is gone. A `ReasonCode` (the str subclass behind `route.FK_RELATIONSHIP`) is refused as a field; build the ref from `spec.ref` or `str(code)`.
 - L1: new cells for `Label("MARKER_T_ab12", token)` and for a `_Checked` holder with a `str` field.

@@ -28,17 +28,17 @@ Each row is a statement in the plan that the shipped code does not follow, with 
 | 20 | §2 (line 42): typed construction "has the same exact-or-raise property" | False for a coarser unit. On pyarrow 24.0.0, `pa.array([datetime(2020,1,1,0,0,0,424242)], type=timestamp("s"))` truncates silently. The seam therefore checks every value after construction, and mutant R1-M7a (drop that check) is red. | `_join.py:347`, `:352-357` |
 | 21 | Class 6 row (line 76): "Use `safe=False`: the far-date cell publishes 1815" | On pyarrow 24.0.0, `pa.array` over Python datetimes ignores `safe`. `datetime(9999,1,1)` into `timestamp[ns]` raises `ArrowInvalid` with `safe=True` and with `safe=False`, and truncation into `s` happens with both, so nothing wraps. Mutant R1-M7b is equivalent (evidence, round 4). | `_join.py:337` |
 
-Status: plan only, revision 3 (Codex round 2 remediation). No implementation or release approval is granted by this document.
+Status: plan only, revision 3. No implementation or release approval is granted by this document.
 
 Summary: The out-of-core FK join rebuilds every child FK output value from Python scalars by type inference, which collapses `timestamp[ns]` keys to microseconds, and type-tags join tokens by Python class name, which makes equal instants miss each other whenever exactly one side is nanosecond-typed. One typed seam closes both as a single atomic slice: an explicit temporal unification rule (finest unit over the policy's candidates, safe cast, range refusal; under `FAIL` the masked-parent type alone) fixes one Arrow type per FK component from the schemas, every output array (including the zero-row table and the REMAP input) is built against a fixed type, and the join token encodes a naive temporal value as exact integer nanoseconds since the epoch.
 
 Baselines: engine `origin/main` `545d913` merged into `plan/slice0` (revision 3); the probes ran on `6ce435ce` (F13 #339 merged) and the `FAIL`-policy probes of section 1 on `545d913`. Between the two, every cited out-of-core, `_fk_keys.py`, `_pipeline_routing_fk_dtype.py` and parity/property test file is unchanged; `_pipeline_routing.py` and `test_out_of_core_routing.py` changed line-neutrally (same hunk lengths, cited lines re-checked). Every probe ran in the `uv.lock` venv built by `scripts/dev/bootstrap.sh` (Python 3.10.20, pyarrow 24.0.0, pandas 2.3.3, duckdb 1.5.4). Probe scripts and outputs are reproduced inline in section 1; they are not committed.
 
-Rules consulted: dev-rules `00-universal`, `risk-and-exceptions`, `development-loop` (R2 plan contract, Established solutions), `bugfix`, `testing`, `api-and-compatibility`, `data-and-migrations` (Arrow type semantics are a data contract), `architecture`; `DEFECT-CATALOG.md`, `OWNER-DECISIONS-2026-10-30.md` and `HOSTILE-PLAN-REVIEW.md` (decoy-platform `handoffs/queue`); the engine `CLAUDE.md`; `docs/compatibility-contract.md` 3.3 and 3.4; `tests/parity/SEMANTIC_DIFFERENCES.md` (named by `_join.py:313-314`; the worker reads it before adding a row).
+Rules consulted: dev-rules `00-universal`, `risk-and-exceptions`, `development-loop` (R2 plan contract, Established solutions), `bugfix`, `testing`, `api-and-compatibility`, `data-and-migrations` (Arrow type semantics are a data contract), `architecture`; `DEFECT-CATALOG.md`, `OWNER-DECISIONS-2026-10-30.md` and `HOSTILE-PLAN-REVIEW.md` (decoy-platform `handoffs/queue`); the engine contributor rules; `docs/compatibility-contract.md` 3.3 and 3.4; `tests/parity/SEMANTIC_DIFFERENCES.md` (named by `_join.py:313-314`; the worker reads it before adding a row).
 
 # Slice 0, item 2: typed FK output in the out-of-core join (14.1), PLAN (revision 3)
 
-Risk: R2 (wrong-value fix on one route; no persisted format, no public signature, no frozen contract changes; the determinism guarantee is restored, not altered, because the full-frame output is the reference). Gate: Codex.
+Risk: R2 (wrong-value fix on one route; no persisted format, no public signature, no frozen contract changes; the determinism guarantee is restored, not altered, because the full-frame output is the reference). Check: independent review.
 
 Threat model: V1. In scope: ordinary data shapes (a nanosecond timestamp key; a parent and child stored at different units; a far date in a `timestamp[us]` column) producing wrong published values, false orphans, or an uncoded crash. Out of scope: hostile Arrow extension types.
 
@@ -191,14 +191,14 @@ Labels as in the class 8 row (FAIL-BEFORE, CHARACTERIZATION, NEW-SEAM), recorded
 - `_stream_join.py` crosses its census entry: the helper lives in `_join.py`, the stream joiner only replaces one call and adds one tuple field.
 - The matrix exposes further pre-existing divergences (int widening, decimal refusal): recorded in T3's expectation table as current behavior, not fixed here (DE-10 territory).
 
-## 12. Open owner questions
+## 12. Open questions
 
 - Q1: Should the router hazard divert tz-naive mixed-unit edges to sequential instead of unifying them out-of-core? Recommendation: no; unification is three lines, the hazard dry-runs the same function, and sequential is the slower route.
 - Q2: Is the multi-parent mixed-unit refusal (section 4) acceptable for V1, or should a follow-up unify member relations? Recommendation: accept and pin; no customer shape has asked for it.
 
 ## 13. Review history
 
-Codex round 1 on `c97bf0e9` (verdict NO-GO: 2 BLOCKER, 2 HIGH, 3 MEDIUM), verified against `6ce435ce`:
+Round 1 on `c97bf0e9`, verified against `6ce435ce`:
 
 - BLOCKER unit preservation makes mixed units raise in `_fixed_component_type` before the token matters: confirmed in the code (`_batch_join.py:385-392` collects `{us, ns}`, `:413-453` refuses) and fixed with the exact temporal unification rule (finest unit, safe cast, range refusal) in section 4; P3 and T2 are consistent with it.
 - BLOCKER slices A and B not independent: fixed by merging them into one atomic slice (section 10) with the reason stated.
@@ -210,7 +210,7 @@ Codex round 1 on `c97bf0e9` (verdict NO-GO: 2 BLOCKER, 2 HIGH, 3 MEDIUM), verifi
 - Missing canonical rulebooks and Established solutions: fixed (Rules consulted line, section 2).
 - Self-attack of the same classes elsewhere: the false-orphan class is specifically ns versus any other unit (s/ms/us already agree, probed), which narrowed the token design; the `ms`/`s` mixed shape that works today would have become a refusal under unit preservation without the unification rule, so the rule covers every unit pair, not only ns; `ArrowInvalid` text echoes the offending value, so the helper raises the coded error after the `except` block (class 1 row).
 
-Codex round 2 on `f79f2ce1` (verdict GO-WITH-FIXES: 1 HIGH, 1 MEDIUM, 1 LOW; all round-1 findings confirmed closed), verified against `545d913`:
+Round 2 on `f79f2ce1` (all round-1 findings confirmed closed), verified against `545d913`:
 
 - HIGH T2 contradicts the algorithm under `FAIL` (class: test-versus-algorithm contradiction, which feeds class 8): confirmed (`_batch_join.py:379-380`; `FAIL` matches neither candidate branch at `:386`, `:393`). Fixed as recommended: under `FAIL` the fixed type is the masked-parent type, stated in section 4 (candidates per policy), P1, T2 and T3. Probed on `545d913`: `us->ns`, `ns->us` and `s->ns` under `FAIL` abort on main with a false `orphan_fk_violation` while the oracle completes, so those cells stay FAIL-BEFORE. Sweep for the same class in this plan found three more instances, all fixed: (1) T3 claimed a dtype refusal for `date32`-versus-timestamp and tz-aware children under every policy, but under `FAIL` the child type is never consulted and both routes raise `orphan_fk_violation` (probed); T3 now states refusals per policy. (2) The design computed `_remap_input_types` at construction for every joiner, which would add a tz-aware refusal under `FAIL` that the oracle does not have; now REMAP only, with a class 5 mutation. (3) The pre-mortem claimed an end-to-end far-date refusal for a `us` parent with an `ns` child, but under `passthrough` that parent row is never published; section 4 now states when the range rule is reachable and T4/T7 pin it at the seam unless an end-to-end shape is found.
 - MEDIUM P2 overclaims injectivity (class: overclaimed guarantee): fixed. P2 now promises value preservation against the reference (selected parent masked value, exact orphan or remap value, null) and scopes "distinct in, distinct out" to `passthrough` temporal keys; non-injective parent strategies (`redact`, `truncate`, permitted `hash` collisions) are named as preserved behavior. Sweep: P1 and P3 make no injectivity claim; T10's injectivity property is about join tokens (which are injective by construction), not about output values.

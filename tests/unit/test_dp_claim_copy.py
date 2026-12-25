@@ -115,7 +115,7 @@ def test_dp_claim_copy_does_not_overstate_the_forgery_defenses():
     assert "no authentication value" in lowered
     assert "recomputes the digest passes" in lowered
     assert "distinguishes it from an honest one" in lowered
-    # dennis round 10 (LOW-2): the page described the working edit
+    # The page described the working edit
     # imprecisely. A wholesale exact snapshot carries no `dp` block and is
     # rejected by the provenance check; what works is keeping the honest
     # `dp` block and swapping only `top_values`. Stating the weaker
@@ -125,7 +125,7 @@ def test_dp_claim_copy_does_not_overstate_the_forgery_defenses():
 
 
 def test_dp_claim_copy_scopes_the_domain_to_values_not_live_objects():
-    """Codex round 10 (BLOCKER): a cell whose `__float__` raised a direct
+    """A cell whose `__float__` raised a direct
     `BaseException` subclass escaped the `Exception` guards and aborted
     the fit, which is the fit-success channel by another route.
 
@@ -144,7 +144,7 @@ def test_dp_claim_copy_scopes_the_domain_to_values_not_live_objects():
     # And why the residual is narrow rather than merely disclosed.
     assert "nothing loaded from a file can be such a cell" in text
 
-    # Codex round 11: the page went on to describe the OLD handling two
+    # Later the page went on to describe the OLD handling two
     # paragraphs later -- `except Exception`, and a claim that catching
     # `BaseException` would swallow Ctrl-C -- both the opposite of what
     # ships. A guarantee page carrying two contradictory descriptions of

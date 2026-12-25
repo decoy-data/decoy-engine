@@ -3,7 +3,7 @@
 A deterministic Faker column over a bool/int/uint source draws from a string-output provider, so
 a value-bearing output is always `string`. Its DEGENERATE output (all-null or empty) would be the
 type pandas infers at the Arrow boundary instead: Arrow `null` for all-null, `double` for empty.
-Decision (Cam 2026-10-09, option A): pin that degenerate output to `string` on every route, as
+Decision (decided 2026-10-09, option A): pin that degenerate output to `string` on every route, as
 positional Faker and C1 categorical already do on the chunked legs, since the string-output
 provider makes `string` the honest type and `double`/`null` are empty/all-null inference artifacts.
 

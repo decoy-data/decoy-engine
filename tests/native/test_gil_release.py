@@ -132,7 +132,7 @@ def test_native_compute_releases_gil_for_wallclock_parallelism() -> None:
 
     Timestamp/counter-sampling proofs are defeatable: with the GIL held for the whole native
     call, boundary handoffs plus a tuned ``sys.setswitchinterval`` can still sprinkle a waiting
-    sentinel's activity into any fixed "interior" window (Codex's committed counterexample:
+    sentinel's activity into any fixed "interior" window (the committed counterexample:
     ``PyDLL.usleep(1s)`` + ``setswitchinterval(0.25)`` produced dozens of interior samples). So
     those approaches are abandoned.
 

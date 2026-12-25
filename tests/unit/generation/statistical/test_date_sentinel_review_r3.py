@@ -1,4 +1,4 @@
-"""DATE-RANGE-SENTINEL S7 review round 3: placement on open spans, bound text, plain-date schema."""
+"""DATE-RANGE-SENTINEL S7: placement on open spans, bound text, plain-date schema."""
 
 from __future__ import annotations
 

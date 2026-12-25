@@ -46,10 +46,10 @@ Line counts (at or above 550): `generation/synthesize.py` 596,
 `expressions/_lark_parser.py` 555, `plan/_checks.py` 698. The engine root and `config/` hold 25
 modules each.
 
-## Review round 2 (2026-11-15)
+## Second review (2026-11-15)
 
 DESIGN 1: `tests/unit/plan/checks/test_generate_columns.py` had grown from 855 to 934 lines
-with the late-formula cells of review round 1 (935 after the main merge, which adds one line),
+with the late-formula cells of the first review (935 after the main merge, which adds one line),
 over the 900-line test-file threshold. `cdc667e3` (`test(plan): move the late-formula refusal
 cells to their own module`) moves the section, unchanged, into
 `tests/unit/plan/checks/test_generate_columns_late_formula.py` (96 lines): its five tests and

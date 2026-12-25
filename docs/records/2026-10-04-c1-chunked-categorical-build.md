@@ -2,7 +2,7 @@
 
 Status: record
 
-Date: 2026-10-04. Plan: `docs/plans/2026-10-04-c1-chunked-categorical.md` revision 4 (Codex plan-gate GO). Branch `feat/c1-chunked-categorical` off engine main `f8c8bf36`. Built tests-first by a Sonnet build agent. Both gates GREEN: dennis APPROVE/GO (0 blocker/high/medium, 2 LOW) and Codex final GO (0 blocker/high/medium, 2 LOW). Merged on local gates while GitHub Actions is out of minutes.
+Date: 2026-10-04. Plan: `docs/plans/2026-10-04-c1-chunked-categorical.md` revision 4 (approved in independent plan review). Branch `feat/c1-chunked-categorical` off engine main `f8c8bf36`. Built tests-first. Both reviews passed: the tech-lead review and the final independent review each raised no blocker, high or medium findings and 2 low ones. Merged on local gates while GitHub Actions is out of minutes.
 
 ## What shipped
 
@@ -44,7 +44,7 @@ Companion-absent venv (`.venv-decoy`, pyarrow 24): 118 failed, 310 passed, 191 s
 
 ## Final test results
 
-Companion present (`/home/cam/.cache/decoy-native-venv`), `tests` whole, at `fd8a9fa6`: 2 failed, 20663 passed, 168 skipped, 21 deselected, 59 xfailed (28:21).
+Companion present (the companion venv), `tests` whole, at `fd8a9fa6`: 2 failed, 20663 passed, 168 skipped, 21 deselected, 59 xfailed (28:21).
 - `tests/sentry/test_physical_seam_disconnection.py::test_production_execution_modules_are_byte_identical_to_origin_main`: C1-caused, the two new modules were not allow-listed. Fixed in `c78ecc47`; `tests/sentry` re-run: 2227 passed, 1 skipped.
 - `tests/unit/test_v2_cloud_sources.py::...test_profile_gcs_source_via_mocked_client`: no `google` module in this venv. Pre-existing and environmental (same failure in the B8 record).
 
@@ -87,7 +87,7 @@ First pass: 5 survivors (`from_profile` check with explicit categories present, 
 
 ## Documentation gate receipt
 
-CHANGELOG and compatibility-contract entries written by the builder in `93227203`. The barry docs agent ran against exact HEAD `3946279a`: it verified both entries against the diff, checked `docs/capability-matrix.md`, `strategies.md`, `determinism.md`, `recipes.md`, `what-we-cannot-prove.md`, `native/draw-site-inventory.md`, `native/supported-matrix.md`, `CODEMAP.md` and `README.md`, and made no edits (no stale statement found). The builder re-grepped active docs for `CHUNKED_ROUTE_VETOED`, `vetoed` and categorical routing claims and found none. Later commits (`c53df67e`, `fd8a9fa6`, `c78ecc47`, this record) change only a coverage pragma, two docstrings, a test allow-list and this record. Cross-repo follow-up for the caller: `decoy-platform/docs/ROADMAP.md` and the shipped log need the C1 entry (not editable from this repo).
+CHANGELOG and compatibility-contract entries written by the builder in `93227203`. A docs pass ran against exact HEAD `3946279a`: it verified both entries against the diff, checked `docs/capability-matrix.md`, `strategies.md`, `determinism.md`, `recipes.md`, `what-we-cannot-prove.md`, `native/draw-site-inventory.md`, `native/supported-matrix.md`, `CODEMAP.md` and `README.md`, and made no edits (no stale statement found). The builder re-grepped active docs for `CHUNKED_ROUTE_VETOED`, `vetoed` and categorical routing claims and found none. Later commits (`c53df67e`, `fd8a9fa6`, `c78ecc47`, this record) change only a coverage pragma, two docstrings, a test allow-list and this record. Cross-repo follow-up for the caller: `decoy-platform/docs/ROADMAP.md` and the shipped log need the C1 entry (not editable from this repo).
 
 ## Deviations and notes
 
@@ -98,13 +98,13 @@ CHANGELOG and compatibility-contract entries written by the builder in `93227203
 - `test_chunked_entry_evidence.py:254` mixed-table case moved to a vetoed `bucket_perturb` column; the admissible-categorical native evidence assertions live in the new admission file.
 - The companion-absent venv fails about 840 tests on main; only delta-against-main evidence is meaningful there.
 
-## dennis gate (2026-10-04)
+## Tech-lead review (2026-10-04)
 
-APPROVE / GO, 0 blocker/high/medium, 2 LOW. dennis verified by trace + targeted execution: the conditional pin (config AND source-type admissible; the empty-int64 regression is the load-bearing case and is closed), the `when:` interaction (a when: column downgrades the whole table to the oracle, so the native branch is never reached; the oracle-leg pin is lossless), the preflight codes, the fixture migrations (legitimate, not weakening), CDF chunk-count independence, evidence, and the companion-absent delta (independently confirmed a flake).
+Approved, with no blocker, high or medium findings and 2 low ones. The tech-lead review verified by trace + targeted execution: the conditional pin (config AND source-type admissible; the empty-int64 regression is the load-bearing case and is closed), the `when:` interaction (a when: column downgrades the whole table to the oracle, so the native branch is never reached; the oracle-leg pin is lossless), the preflight codes, the fixture migrations (legitimate, not weakening), CDF chunk-count independence, evidence, and the companion-absent delta (independently confirmed a flake).
 
 Remediation:
 - LOW 1 (folded): `categorical:deterministic` added to `STRING_OUTPUT_KEYS` in `tests/unit/execution/_auto_chunk_strategies.py`, so the auto-chunk output-contract matrix test now independently asserts the string pin (198 passed). No behavior change.
-- LOW 2 (accepted coverage-nit): no dedicated test exercises a native-admissible categorical column carrying a `when:` predicate. dennis traced the behavior correct by construction (when: -> whole table to the oracle, lossless pin), and the when:->oracle downgrade is tested elsewhere, so this is left as a follow-up coverage addition, not a merge blocker.
+- LOW 2 (accepted coverage-nit): no dedicated test exercises a native-admissible categorical column carrying a `when:` predicate. The tech-lead review traced the behavior correct by construction (when: -> whole table to the oracle, lossless pin), and the when:->oracle downgrade is tested elsewhere, so this is left as a follow-up coverage addition, not a merge blocker.
 
 ## Rebase onto main with B6b (2026-10-04)
 

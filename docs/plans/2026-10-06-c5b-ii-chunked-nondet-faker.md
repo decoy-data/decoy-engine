@@ -4,11 +4,11 @@ Rules consulted: 00-universal, development-loop, testing, architecture, code-rev
 
 # C5b-ii: non-deterministic REUSE Faker on the chunked native route
 
-Program: `docs/plans/2026-09-30-rust-engine-program.md`, Phase C. Decision: Cam 2026-10-05 (position-keyed like C1b; job_seed key; namespace defaults from table and column; REUSE only; one pre-GA output break, already shipped in C5b-i, engine #205).
+Program: `docs/plans/2026-09-30-rust-engine-program.md`, Phase C. Decision: the maintainer 2026-10-05 (position-keyed like C1b; job_seed key; namespace defaults from table and column; REUSE only; one pre-GA output break, already shipped in C5b-i, engine #205).
 
 Branch: `feat/c5b-ii-chunked-nondet-faker`, rebased onto engine main `5095bb3d`, which includes R1b (one kernel step per operator, #209) and C6c-i (text_redact native, #210). Risk R2: one route opened, parity-gated, no new kernel.
 
-Template: C1b-ii (`docs/plans/2026-10-04-c1b-ii-chunked-nondet-categorical.md`, rev 5), which did the same for the position-keyed categorical. Its two dennis lessons apply here directly: a non-string source must take the chunked-oracle leg rather than fail closed, and the auto-router needs an end-to-end test.
+Template: C1b-ii (`docs/plans/2026-10-04-c1b-ii-chunked-nondet-categorical.md`, rev 5), which did the same for the position-keyed categorical. Its two reviewer lessons apply here directly: a non-string source must take the chunked-oracle leg rather than fail closed, and the auto-router needs an end-to-end test.
 
 ## 1. Goal and scope
 
@@ -20,7 +20,7 @@ Out of scope (vetoes stay, each with an honest reason):
 - **Unified full-frame route.** No position-keyed operator runs there yet: the coordinator keeps a per-batch table offset (`physical/_shadow_coordinator.py:344,387`) but never passes it to operators, and C1b-ii kept categorical off the route too. Opening it for both positional categorical and positional Faker is a separate slice, **C5b-iii**, added to the roadmap by this slice's DOCUMENT step. The determinism assertion in `_shadow_operators` stays.
 - **Out-of-core.** Keeps `out_of_core_faker_pool_unsupported`.
 
-Explicitly IN scope (Codex round 1, HIGH 2): **multi-table split per-table routing.** Non-det Faker is not in the split-deferred set (`_pipeline_multi_table.py:70`), and the split reclassifies each table through the single-table planner (`_pipeline_multi_table.py:191-205`), which reads the same compatibility veto (`_planner.py:327-332`). Lifting the veto therefore lets an above-threshold Faker table inside a split run chunked instead of whole-frame. This is accepted and validated rather than fenced off: each table restarts at `row_offset` 0 under both treatments, and the per-table default namespace is the same, so chunked equals whole-frame per table under the same parity contract. Test 10b pins it end to end.
+Explicitly IN scope: **multi-table split per-table routing.** Non-det Faker is not in the split-deferred set (`_pipeline_multi_table.py:70`), and the split reclassifies each table through the single-table planner (`_pipeline_multi_table.py:191-205`), which reads the same compatibility veto (`_planner.py:327-332`). Lifting the veto therefore lets an above-threshold Faker table inside a split run chunked instead of whole-frame. This is accepted and validated rather than fenced off: each table restarts at `row_offset` 0 under both treatments, and the per-table default namespace is the same, so chunked equals whole-frame per table under the same parity contract. Test 10b pins it end to end.
 - UNIQUE, MATCH and SCALE cardinality modes (whole-column draws), nested and composite Faker (non-scalar, already offending on the chunked route), and any Faker inside a FK remap or orphan path.
 
 ## 2. Established facts (main `d44465c9` plus R1b; research probe 2026-10-06)
@@ -54,7 +54,7 @@ Explicitly IN scope (Codex round 1, HIGH 2): **multi-table split per-table routi
 - `strategy == "faker"`, not deterministic, `cardinality_mode` absent or `reuse`;
 - not nested, not composite;
 - an explicit `pool_size` (top-level or provider_config; the chunked capacity declaration rule stays);
-- the provider in the C1 allowlist (`C1_PROVIDER_ALLOWLIST`, string-output providers; Codex round 2 HIGH). A non-det REUSE Faker with any other provider stays vetoed and runs whole-frame exactly as today. Its failure text names the provider and says only allowlisted providers run chunked. This keeps numeric- or date-output providers, whose oracle chunks can infer int in one chunk and float in the next and fail assembly with `chunked_schema_mismatch` (`_strategies/_faker.py:109`, `_pipeline_auto_chunk.py:143`), off the chunked route entirely;
+- the provider in the C1 allowlist (`C1_PROVIDER_ALLOWLIST`, string-output providers; review HIGH). A non-det REUSE Faker with any other provider stays vetoed and runs whole-frame exactly as today. Its failure text names the provider and says only allowlisted providers run chunked. This keeps numeric- or date-output providers, whose oracle chunks can infer int in one chunk and float in the next and fail assembly with `chunked_schema_mismatch` (`_strategies/_faker.py:109`, `_pipeline_auto_chunk.py:143`), off the chunked route entirely;
 - the namespace is OPTIONAL (None or "" means the default selection namespace).
 
 `PositionalFakerConfig` carries the configured namespace (for pool identity) and nothing derived from the table. A REUSE non-det Faker that fails stage A keeps a `chunked_strategy_conditions_unmet` failure whose text names the missing input (pool_size), with the "deferred to C5b-ii" wording removed. Unlike deterministic Faker, the provider allowlist IS a stage-A condition here: before this slice non-det Faker always ran whole-frame, so admitting a provider whose output types are not chunk-stable would turn working jobs into assembly failures.
@@ -67,7 +67,7 @@ Explicitly IN scope (Codex round 1, HIGH 2): **multi-table split per-table routi
 
 `_requirements.py`, `prepare_categorical`, `_shadow_bindings` and `_shadow_operators` are NOT touched: the full-frame route stays closed.
 
-**3c. Stage B, leg selection at the first chunk.** A string source runs native. A non-string source takes the existing real-type downgrade to the chunked-oracle leg (`faker_source_type_not_string`), never a hard error; the output is the pinned `string` either way (§3f). One exotic case fails closed instead: an allowlisted provider NAME whose registered implementation returns non-string pool values (a custom provider registered under a built-in name). Every stage-A positional Faker pool is validated EAGERLY on BOTH dispatcher legs, before any masking, normalization or sink write, regardless of the table's native admission (Codex round 3 HIGH: the existing check at `_chunked_entry.py:363-371` runs only while `decision.native_admitted` holds, and the oracle leg only warms pools, `_chunked_entry.py:112`, `_chunked.py:485`). The pool is resolved once with the configured namespace and `job_seed` and cached for the leg that runs. A non-string value raises a coded `chunked_faker_nondeterministic_pool_not_string` naming the column and provider. Deterministic Faker's existing downgrade behavior is unchanged. The error tells the user to disable auto-chunking or use a different provider name. Downgrading would have the string pin silently change the column's type relative to whole-frame. This case is a new failure for an auto-chunked job that ran whole-frame before. It is accepted pre-GA and recorded in the CHANGELOG. The positional draw ignores source values, so a native run on non-string sources is possible, but it is deferred: the oracle leg's output type for non-string sources has to be characterized first, and C1b-ii made the same call.
+**3c. Stage B, leg selection at the first chunk.** A string source runs native. A non-string source takes the existing real-type downgrade to the chunked-oracle leg (`faker_source_type_not_string`), never a hard error; the output is the pinned `string` either way (§3f). One exotic case fails closed instead: an allowlisted provider NAME whose registered implementation returns non-string pool values (a custom provider registered under a built-in name). Every stage-A positional Faker pool is validated EAGERLY on BOTH dispatcher legs, before any masking, normalization or sink write, regardless of the table's native admission (the existing check at `_chunked_entry.py:363-371` runs only while `decision.native_admitted` holds, and the oracle leg only warms pools, `_chunked_entry.py:112`, `_chunked.py:485`). The pool is resolved once with the configured namespace and `job_seed` and cached for the leg that runs. A non-string value raises a coded `chunked_faker_nondeterministic_pool_not_string` naming the column and provider. Deterministic Faker's existing downgrade behavior is unchanged. The error tells the user to disable auto-chunking or use a different provider name. Downgrading would have the string pin silently change the column's type relative to whole-frame. This case is a new failure for an auto-chunked job that ran whole-frame before. It is accepted pre-GA and recorded in the CHANGELOG. The positional draw ignores source values, so a native run on non-string sources is possible, but it is deferred: the oracle leg's output type for non-string sources has to be characterized first, and C1b-ii made the same call.
 
 **3d. `when:` is rejected on the chunked route.** New `reject_nondeterministic_faker_when(table_cfg, table=)` raises `PlanCompileError(code="chunked_faker_nondeterministic_when_not_supported")` for a stage-A Faker with a non-empty `when:`. It is called next to `categorical_gate.reject_nondeterministic_when` (`_chunked.py:302`). Reason: `when:` hands the oracle only matching rows, so its ordinal is the match index, not the physical position. Columns that already fail stage A keep their existing code.
 
@@ -78,7 +78,7 @@ Explicitly IN scope (Codex round 1, HIGH 2): **multi-table split per-table routi
 - The chunked adapter passes `job_seed` (already in scope at `_chunked_entry.py:363`) and `row_offset`. Evidence: a run sets `pool_select_executed` and `pool_select_calls += 1` as deterministic Faker does; an idle zero-row chunk adds the column to `kernel_idle` and is uncounted.
 - The unified adapter never builds positional `FakerParams` (its binding requires the native fallback policy). The step asserts this: positional Faker with `job_seed is None` is an `AssertionError`.
 
-**3f. Output type: a string pin for admitted positional Faker (Codex rounds 1 and 2).** Faker is not in `_STRING_OUTPUT_STRATEGIES` (`native/_chunked_schema_rule.py:49`). A new classifier `faker_positional_pinned_columns(configured)` returns the stage-A-admissible columns (no `when:`, which is rejected anyway). `build_schema_rule` adds it to `string_columns` next to `date_shift_pinned_columns` and `group_key_pinned_columns`. Both schema-rule construction sites (the dispatcher entry and the streamed sink, `_pipeline_auto_chunk.py:314`) build through `build_schema_rule`, so both legs and the sink pin identically, independent of companion availability. Because stage A admits only string-output providers and the exotic override fails closed (§3c), the pin never casts a non-string value.
+**3f. Output type: a string pin for admitted positional Faker (second reviewer rounds 1 and 2).** Faker is not in `_STRING_OUTPUT_STRATEGIES` (`native/_chunked_schema_rule.py:49`). A new classifier `faker_positional_pinned_columns(configured)` returns the stage-A-admissible columns (no `when:`, which is rejected anyway). `build_schema_rule` adds it to `string_columns` next to `date_shift_pinned_columns` and `group_key_pinned_columns`. Both schema-rule construction sites (the dispatcher entry and the streamed sink, `_pipeline_auto_chunk.py:314`) build through `build_schema_rule`, so both legs and the sink pin identically, independent of companion availability. Because stage A admits only string-output providers and the exotic override fails closed (§3c), the pin never casts a non-string value.
 
 The resulting type contract, fixed here rather than discovered at build:
 
@@ -98,7 +98,7 @@ The last row is the one exception. It is the same documented route-dependent typ
 - `_chunked.py` module docstring: the faker conditions at `:40-51`.
 - Out-of-core and split prose unchanged.
 - Roadmap (platform repo): C5b-ii shipped; C5b-iii (unified positional route for categorical and Faker) added.
-- Determinism (Codex round 1, LOW): `docs/native/draw-site-inventory.md:197-198` names the native mirror. The existing `mask.faker_nondeterministic` site (`_draw_sites_gen_pool.py:90-114`) registers the native implementation. The strategy-to-site mapping stays `mask.faker`.
+- Determinism: `docs/native/draw-site-inventory.md:197-198` names the native mirror. The existing `mask.faker_nondeterministic` site (`_draw_sites_gen_pool.py:90-114`) registers the native implementation. The strategy-to-site mapping stays `mask.faker`.
 - R1b step: the namespace assertion in `_operator_step.py:211` applies to deterministic Faker only.
 
 ## 4. Design notes
@@ -137,7 +137,7 @@ Parity means native chunked == oracle chunked == whole-frame on values, column o
    - per-chunk types on both legs: native and oracle, the latter forced by a non-string source and by companion absence;
    - assembled chunked output against whole-frame for every row, including the documented exception row;
    - the streamed-sink path (`_pipeline_auto_chunk`) produces the same assembled types.
-6c. **Non-allowlisted providers stay whole-frame (Codex round 2 HIGH).** Each of these is vetoed for the chunked route, the auto-router keeps it whole-frame, the run succeeds, and the output equals today's:
+6c. **Non-allowlisted providers stay whole-frame.** Each of these is vetoed for the chunked route, the auto-router keeps it whole-frame, the run succeeds, and the output equals today's:
    - a non-det REUSE Faker with a numeric-output provider over a string source with mixed null and non-null rows across what would be chunk boundaries (the reported int-then-float case);
    - the same with a date-output provider.
 6d. **Override fails closed on every path.** A custom provider registered under an allowlisted name that returns integers (the registry-override mechanism of `tests/native/test_chunked_entry_gate_findings.py:61`) gives `chunked_faker_nondeterministic_pool_not_string` with zero output writes in each of these cases:
@@ -148,7 +148,7 @@ Parity means native chunked == oracle chunked == whole-frame on values, column o
    - through the streamed sink.
    Required mutant: restoring the `native_admitted` guard around the validation must be killed.
 7. **`when:` rejected.** Gives the new code. Deterministic Faker with `when:` behaves as today.
-8. **FK (Codex round 2 MEDIUM), both orientations tested separately.**
+8. **FK, both orientations tested separately.**
    - Child side: a positional Faker column as a CHILD FK key is rejected by the existing child-edge gate (`_chunked_fk.py:253-275`, existing codes).
    - Parent side, accepted: the gate checks only the executed table's child edges (`_chunked_fk.py:398`), so a parent-only chunked run may mask its parent key with positional Faker. Native preflight downgrades the table to the chunked-oracle leg (`_dispatch.py:246`). This is accepted because it is what whole-frame does for the same single-table job: whole-frame with no child table in the job also masks the parent key without remapping anything. The test asserts the parent-only chunked run equals the whole-frame run of the same config, and that the route is the chunked-oracle leg.
    - Any table touched by a declared relationship stays off native.
@@ -157,7 +157,7 @@ Parity means native chunked == oracle chunked == whole-frame on values, column o
    - Zero-row chunk: idle, uncounted.
    - All-null non-empty chunk: ran.
    - Companion absent: oracle downgrade with equal output.
-10b. **Multi-table split end to end (Codex round 1, HIGH 2).** A two-table job with low `auto_chunk_threshold_rows`: table A with a non-det Faker column (namespace None) above threshold, table B an eligible sibling.
+10b. **Multi-table split end to end.** A two-table job with low `auto_chunk_threshold_rows`: table A with a non-det Faker column (namespace None) above threshold, table B an eligible sibling.
    - Assert each table's actual route: A chunked, B per its existing treatment.
    - Assert each table's output equals the forced whole-frame run.
    - Assert A's default namespace uses table A.
@@ -197,20 +197,20 @@ Every new test also runs under the Python 3.10 mirror.
 
 Rollback: revert the merge commit. The veto returns, and non-det Faker runs whole-frame as after C5b-i.
 
-Gates: Codex plan gate, Sonnet tests-first build, dennis, Codex final gate, ci-mirror, merge under the standing authority after R1b, the post-merge suite including `tests/perf`, and a main CI check.
+Gates: plan review, builder tests-first build, reviewer, final second review gate, ci-mirror, merge under the standing authority after R1b, the post-merge suite including `tests/perf`, and a main CI check.
 
-## 7. Plan-gate history
+## 7. Plan review history
 
 - Rev 1: initial.
-- Codex round 1, REVISE (2 HIGH, 2 MEDIUM, 1 LOW). Folded in rev 2:
+- Review (2 HIGH, 2 MEDIUM, 1 LOW). Folded in rev 2:
   - H1: no output-type pin; positional Faker uses deterministic Faker's existing policy; degenerate-type baseline 6b; the overridden allowlisted provider case added to test 6.
   - H2: split per-table chunking is accepted and validated end to end (test 10b) instead of being claimed unchanged.
   - M3: the overflow test uses the existing generic chunked code; the Faker code is tested at the sampler.
   - M4: REUSE-aware assertions with frozen discriminating fixtures; `""` parametrized; explicit-namespace equality pinned.
   - L5: draw-site inventory and native mirror registration added to DOCUMENT.
-- Codex round 2, REVISE (1 HIGH, 2 MEDIUM). Folded in rev 3:
+- Review (1 HIGH, 2 MEDIUM). Folded in rev 3:
   - H: stage A admits only C1-allowlisted (string-output) providers, so other providers stay whole-frame as before (test 6c); an overridden allowlisted provider fails closed (test 6d).
   - M: the type contract is fixed in §3f as a table, enforced by a string pin through `build_schema_rule` on both legs and the sink; one documented degenerate exception; route evidence asserted per route.
   - M: FK both orientations are tested separately; parent-only positional masking is accepted as equal to whole-frame.
-- Codex round 3, REVISE (1 HIGH). Folded in rev 4: the non-string-pool check is eager on both dispatcher legs, before any write, with test 6d covering every downgrade path and a guard-restoring mutant. Round 4 needs the owner's go-ahead (three-round cap).
-- Codex round 4 (owner-authorized): GO, 0 BLOCKER/HIGH/MEDIUM. 1 LOW folded: the facts section now distinguishes child-key rejection from parent-only oracle execution, and names the real base (R1b and C6c-i merged).
+- Review (1 HIGH). Folded in rev 4: the non-string-pool check is eager on both dispatcher legs, before any write, with test 6d covering every downgrade path and a guard-restoring mutant. Round 4 needs the maintainer's go-ahead (three-round cap).
+- review (maintainer-authorized): approved, 0 BLOCKER/HIGH/MEDIUM. 1 LOW folded: the facts section now distinguishes child-key rejection from parent-only oracle execution, and names the real base (R1b and C6c-i merged).

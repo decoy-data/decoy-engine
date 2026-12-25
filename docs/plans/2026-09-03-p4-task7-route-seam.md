@@ -2,26 +2,26 @@
 
 Status: built
 Shipped: CHANGELOG.md:2117 (Task 6 + Task 7 auto-routed reorder); docs/plans/2026-09-03-phase4-merge-readiness.md; PR #126 (cd6e993d)
-Author: Opus, 2026-09-03. Held target branch `feat/native-phase3`; merges with
+Author: senior, 2026-09-03. Held target branch `feat/native-phase3`; merges with
 the Phase-4 bundle. Route-selection behavior change (R2).
 
-Cam decision (2026-09-03): fix the reorder job's safety gaps now, then wire the
+The maintainer decision (2026-09-03): fix the reorder job's safety gaps now, then wire the
 route live so large jobs use it — auto-selected by parent-key size, small tables
 stay on `_batch_join`.
 
-Cam decision (2026-09-03, round 3): **the reorder route's disk-safety bar
+The maintainer decision (2026-09-03): **the reorder route's disk-safety bar
 MATCHES the existing `_batch_join` OOC route** — the route-entry `_spill_estimate`
 advisory plus the table-boundary `check_temp_disk_budget`, no new enforced
 aggregate sorter quota. Neither route has a hard within-table disk cap today, and
 Task 7 does not add one to only one of them. Hardening disk safety, if wanted
 later, is a separate slice for the WHOLE OOC route. This decision removes the
 enforced-quota / `max_temp_directory_size` / `_emit`+`_relation`+`_stream_join`
-disk-wiring work that round-3 P0/P1 demanded; the reorder route INHERITS the
+disk-wiring work that P0/P1 demanded; the reorder route INHERITS the
 existing disk safety unchanged.
 
 ## 0. Guiding correction from two gate rounds
 
-Both NO-GOs came from the same mistake: re-deriving resource models that already
+Both rejections came from the same mistake: re-deriving resource models that already
 exist and getting them subtly wrong. v3's rule is **wire the existing, validated
 primitives; do not invent new bounds.** The primitives:
 
@@ -33,11 +33,11 @@ primitives; do not invent new bounds.** The primitives:
 - The measured memory contract is `tests/perf/test_out_of_core_reorder_memory.py`:
   peak RSS ≤ `_ENVELOPE_FACTOR (1.35) × process_ceiling`. That is the standard;
   Task 7 inherits it and adds a multi-edge RSS proof to the SAME envelope. No
-  `0.70` hard-bound claim (rounds 1-2 error).
+  `0.70` hard-bound claim (an earlier error).
 - `require_disk(budgets, *, mandatory_staging_bytes, estimated_output_bytes)` is
   an existing per-edge disk ledger primitive (`staging + 3×output`) that ENFORCES
   a per-edge rejection. It has zero production callers, and **Task 7 does NOT wire
-  it** — that would impose the enforced-quota bar Cam declined (§0 round-3
+  it** — that would impose the enforced-quota bar the maintainer declined (§0
   decision, §4.3). It stays an unused primitive.
 - `memory_limit_for(budget_bytes, live_instances)` is the canonical
   bytes→DuckDB-`"NNMB"`-string helper (base-10, safe direction). Use it (there is
@@ -72,7 +72,7 @@ head ≤ `run_bytes_cap // (2·merge_fan_in)`.
 | 2-3 join + resolve | phase 2: DuckDB join (`F_DUCKDB`) + active sorter fill (`F_SORT`, ×2.2 flush transient) co-resident during drain; phase 3: N lazy heads @ `run_bytes_cap/(2·fan_in)` + O(batch) | existing `resolve_reorder_budgets`; **memory contract = the RSS envelope, 1.35× ceiling, scoped to phases 2-3** (§4.1) |
 | build (joiners released) | one dedup conn @ undivided sink build cap | existing capacity preflight + the build's OWN measured envelope (`test_out_of_core_relation_dedup_memory.py`, ~1.6× of the DuckDB limit) |
 
-The memory contract is NOT a single whole-route 1.35× number (round-3 P1-2): the
+The memory contract is NOT a single whole-route 1.35× number (P1-2): the
 1.35× ceiling envelope covers the reorder join+resolve phases (2-3); the outgoing
 relation build is bounded separately by its existing dedup-memory envelope, which
 the capacity preflight already gates. Task 7 proves phases 2-3 to 1.35× at the
@@ -151,11 +151,11 @@ predicate (§4.4). `resolve_reorder_budgets` still exposes the head-fit check
 it; it raises only on genuinely invalid inputs (§P3), never on plausible fan-in.
 `co_resident_readers` = all incoming edges.
 
-### 4.3 Disk safety — inherited, no new mechanism (Cam round-3 decision)
+### 4.3 Disk safety — inherited, no new mechanism (the maintainer decision)
 
 Task 7 adds NO new disk mechanism. The reorder route's disk-safety posture is
-made IDENTICAL to the existing `_batch_join` OOC route, which Cam accepted as the
-bar (round-3 decision, §0):
+made IDENTICAL to the existing `_batch_join` OOC route, which the maintainer accepted as the
+bar (decision, §0):
 - Route-entry advisory: `_spill_estimate.enforce_ooc_disk_preflight` (warn-only,
   conservative over-estimate) already runs for the OOC route regardless of which
   child-join driver is chosen — it estimates the whole job's spill footprint and
@@ -176,7 +176,7 @@ sorted runs + merge amplification) than `_batch_join`'s DuckDB temp. The
 route-entry advisory runs unchanged, but note honestly: it is calibrated to the
 shipped batch posture and assumes payload columns stream to the sink rather than
 becoming transient spill (`_spill_estimate`), so it MAY UNDERPREDICT reorder's
-additional transient run files. Under Cam's decision this needs no new estimator;
+additional transient run files. Under the maintainer's decision this needs no new estimator;
 it is disclosed as a known advisory limitation, and the boundary
 `check_temp_disk_budget` remains the actual enforcer for both routes. T14 pins
 the identical warn-only control flow, not the estimate's numerical adequacy.
@@ -184,7 +184,7 @@ the identical warn-only control flow, not the estimate's numerical adequacy.
 `require_disk` / `max_temp_directory_size` / an enforced aggregate sorter quota
 are explicitly OUT (they would hold reorder to a higher bar than the shipped
 route — deferred to a future whole-OOC-route disk-hardening slice if wanted).
-This also means the round-3 P1-1 concern (a child-priced hard cap wrongly
+This also means the P1-1 concern (a child-priced hard cap wrongly
 aborting a feasible parent≫child job) cannot arise: there is no new hard cap,
 and the boundary check aborts only on genuine quota exhaustion, identically for
 both routes.
@@ -235,7 +235,7 @@ Documented on `_pipeline_routing` alongside the sibling routing kwargs;
 isolated-run (`_isolated_worker` serializes/forwards JSON-compatible kwargs)
 threading covered.
 
-Module-size cost (round-3 P2): `_pipeline.py` and `_stream_join.py` are AT their
+Module-size cost (P2): `_pipeline.py` and `_stream_join.py` are AT their
 sentry ceilings and `_pipeline_route_exec.py` has ~1 line of headroom
 (`test_module_size.py`). Threading a kwarg adds a param + a forward line per file,
 which the allowlist-shrink-only ratchet forbids. Compensate concretely:
@@ -328,7 +328,7 @@ byte-for-byte parquet bytes are NOT the contract — parquet is not guaranteed
 byte-reproducible across two write paths; the sink output is compared by reading
 it back and asserting logical table identity, which is the meaningful guarantee.)
 
-**Exception-parity carve-out (Cam decision, Codex-final round 1).** When both
+**Exception-parity carve-out (the maintainer decision).** When both
 routes fail closed on the SAME input, they must raise the same error EXCEPT for
 one family, rooted in a single cause: the batch route reads the source an extra
 time to precount FAIL orphans BEFORE anything else, while the reorder route is
@@ -371,7 +371,7 @@ per-case witness; phase-2-3 memory inherited from the validated model + T11/T12,
 build memory from its existing envelope; disk posture matched to the shipped
 `_batch_join` route (route-entry advisory + boundary enforcer, T14/T15), a
 deliberate right-size call (§0). No R3 side effects. Held on
-`feat/native-phase3`; merges only with explicit Cam go.
+`feat/native-phase3`; merges only with explicit maintainer go.
 
 ### 6.3 Docstring corrections
 
@@ -382,7 +382,7 @@ receives ONLY this docstring correction (no disk-cap wiring — §4.3, and no kw
 threads through it); the correction is net line-negative, so the file stays under
 its sentry ceiling.
 
-### 6.4 Follow-on touch points (round-3 P3)
+### 6.4 Follow-on touch points (P3)
 
 - Moving `_table_order` / `_edge_indexes` out of `_runner.py` requires updating
   their importers: `tests/unit/execution/_stream_driver_harness.py` and any stale
@@ -390,9 +390,9 @@ its sentry ceiling.
 - The new kwarg is documented on `_pipeline_routing` (add it to the doc scope
   alongside the sibling routing kwargs).
 
-## 7. Threshold calibration (Q-D, Cam decision 2026-09-03)
+## 7. Threshold calibration (Q-D, the maintainer decision 2026-09-03)
 
-The 2M default threshold is KEPT (Cam, Codex-final round 3). It sits at the
+The 2M default threshold is KEPT (the maintainer). It sits at the
 measured crossover, not at a fixed-margin point: the checked-in route A/B
 (`scripts/route_ab_results*.json`) shows reorder faster than `_batch_join` from
 ~2M parent keys (≈10-15% at 2M on 3M/10M child rows), rising to ≈1.8x at 6M and
@@ -402,7 +402,7 @@ never slower.
 
 The earlier §7 pass rule (median margin ≥ 20% at 2M) was stricter than the
 crossover warrants — reorder wins from 2M but does not clear a full 20% until
-~4-6M. Cam's decision: keep 2M and price the rule to the measured crossover
+~4-6M. The maintainer's decision: keep 2M and price the rule to the measured crossover
 (reorder faster at threshold, dominant by 6M), rather than move the threshold up
 to satisfy an arbitrary 20% bar. Rationale: parity holds at any threshold (pure
 tuning, no correctness impact), 2M captures the widest set of jobs into the
@@ -411,15 +411,15 @@ faster route with zero regression risk, and moving to 6M would forfeit a real
 
 `scripts/native-testing/reorder_crossover_bench.py` remains as a live-seam
 crossover harness (it ran only a sub-1M `--quick` sample; a full 2M+ matrix is
-deferred, per Cam — the route A/B above is the accepted evidence for the 2M
+deferred, per the maintainer — the route A/B above is the accepted evidence for the 2M
 default). Live per-host recalibration stays a Q3 follow-up.
 
-## 8. Open questions (gate/Cam, non-blocking)
+## 8. Open questions (gate/the maintainer, non-blocking)
 
 - Q-A: RESOLVED — build cap unchanged (existing sink build cap), so no preflight
   change.
 - Q-B: RESOLVED — count all incoming edges; high fan-in falls back to `_batch_join`.
-- Q-C: RESOLVED — disk-safety bar matches the existing OOC route (Cam round-3);
+- Q-C: RESOLVED — disk-safety bar matches the existing OOC route (maintainer decision);
   no new disk mechanism.
 - Q-D: fixed 2M threshold + checked-in benchmark acceptable for merge, live
   calibration deferred?

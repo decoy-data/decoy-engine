@@ -6,11 +6,11 @@ implementation guidance now folded in: predicate 12 is a two-stage
 declared(gate)+real(per-chunk runtime) check; safe set refined (scale>=0,
 zoneinfo-resolvable tz, reject dict-wrappers before unwrap, preserve pa.null
 carveout); many existing chunked-FK/DE-10 passthrough/redact fixtures must be
-rebased to hash. Ready for the Sonnet build.
-Prior plan-gate rounds narrowed the strategy allowlist; Cam then chose hash-only,
-and the Polars-hash round-4 gate required the EXACT-dtype companion (predicate
+rebased to hash. Ready for the builder build.
+Prior plan review narrowed the strategy allowlist; the maintainer then chose hash-only,
+and the Polars-hash review required the EXACT-dtype companion (predicate
 12). This plan DEPENDS ON the Polars-hash fix (`2026-09-02-polars-hash-kernel-
-parity.md`) landing first; its own Codex plan-gate runs after that. Held target
+parity.md`) landing first; its own plan review runs after that. Held target
 branch `feat/native-phase3`; merges with the Phase-4 bundle. CORRECTNESS fix,
 independent of the FK reorder-route work (Task 4/6/7)
 and the deferred FK-4a fast path.
@@ -41,7 +41,7 @@ violation, not a raw-data leak):
   detect format from whole-column samples; `top_code` caps on a whole-column
   percentile. Parent and child columns hold different data -> different output.
 - **C. Strategy output depends on value REPRESENTATION or execution SUBSTRATE**
-  (found by the plan-gate's executable probes, HEAD e556f9de). Coarse
+  (found by the plan review's executable probes, HEAD e556f9de). Coarse
   dtype-family equality collapses all timestamp types (`_chunked_fk.py:182`;
   runtime validates only the family, `_chunked_fk_dtype.py:133`), but `truncate`
   and `fpe` STRINGIFY the value (`kernel/_scalar.py:100`, `_fpe.py:142`), so the
@@ -60,7 +60,7 @@ relationship-bearing job before this gate (`_planner.py:375-379`).
 The root cause is that `gate_fk_child_edges` admits value-keyed strategies whose
 resolved output is NOT a pure function of the logical key value alone: it varies
 by cascade/`when` state (A), column/whole-column state (B), or value
-representation / execution substrate (C). Per Cam's decision, exactly ONE
+representation / execution substrate (C). Per the maintainer's decision, exactly ONE
 strategy is admitted for FK self-masking:
 
 - **hash**: canonicalizes the value and emits a hex digest via the shared kernel
@@ -110,7 +110,7 @@ code.
   collapses `date32`/`date64`, timestamp variants, and decimal scales at
   `_chunked_fk.py:161` / `_chunked_fk_dtype.py:125`, admitting
   `date64`-as-`date32`, `decimal256`-as-`decimal128`, fixed-offset-as-IANA). Per
-  the plan-gate, it CANNOT live entirely in `gate_fk_child_edges` (config-only,
+  the plan review, it CANNOT live entirely in `gate_fk_child_edges` (config-only,
   never sees data); implement it in TWO stages:
   1. **Declared check at the gate** (`gate_fk_child_edges`): exact-parse and
      validate BOTH endpoint declarations; an unsafe/unprovable declared type
@@ -163,7 +163,7 @@ negative-scale decimal, fixed-offset-tz, `time64`, dictionary-wrapped exotics),
 are deferred: those strategies stay rejected, and those dtypes are rejected by
 predicate 12 (the Polars adapter's ingestion corrupts/rejects them before any
 handler runs -- fixing that needs adapter-ingestion surgery, out of scope per
-Cam). Reviving any is a separate slice with its own cross-adapter byte-parity
+the maintainer). Reviving any is a separate slice with its own cross-adapter byte-parity
 proof.
 
 ## 5. Acceptance tests (authored before impl; no later contributor weakens them)
@@ -210,7 +210,7 @@ mirror `test_chunked_fk.py:170-268` (`TestByteParityWithRemapOrphans`).
    reject; a non-blank one does.
 6. **Positive lock + no-regression + REBASE.** A root-key hash FK edge on a
    safe-dtype key stays admitted and byte-identical (the existing hash
-   `TestByteParityWithRemapOrphans` stays green). CRITICAL (plan-gate): MANY
+   `TestByteParityWithRemapOrphans` stays green). CRITICAL (plan review): MANY
    existing chunked-FK / DE-10 tests use `passthrough`/`redact` as the FK-key
    strategy (not only the two named passthrough tests -- e.g.
    `test_de10_chunked_fk_declared_dtype.py:149`). The hash-only allowlist now
@@ -253,9 +253,9 @@ is only cross-adapter byte-identical for the safe dtypes AFTER it.
 - [ ] B. Tests #1-#6 (incl the two-stage #1b + the passthrough/redact fixture
   REBASE audit in #6).
 - [ ] C. VERIFY (gate suites + parity + mutation on the changed gate/runtime
-  lines) -> dennis REVIEW -> Codex FINAL gate. HELD, push, no merge.
+  lines) -> reviewer -> second reviewer FINAL gate. HELD, push, no merge.
 
-## 8. Risks / open questions for the plan-gate
+## 8. Risks / open questions for the plan review
 
 - Confirm `{hash, passthrough}` is fully sound: hash is representation-/adapter-
   stable via the shared kernel, and passthrough is a pure identity with no

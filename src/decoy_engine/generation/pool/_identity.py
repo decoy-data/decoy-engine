@@ -1,4 +1,4 @@
-"""Shared faker pool-identity resolution (Phase 3 Task 3.1, HIGH 1).
+"""Shared faker pool-identity resolution (Phase 3 Task 3.1).
 
 `FakerStrategyHandler.run` (the pandas oracle) and the native chunked route
 (`execution.native._dispatch`) must build byte-identical pools for the same

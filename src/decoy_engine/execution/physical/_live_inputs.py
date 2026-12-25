@@ -1,7 +1,7 @@
 """Task 4.5 D4: `build_live_physical_plan_inputs` -- the unified slice's own
 `PhysicalPlanInputs` constructor, split into its own module rather than
 appended to `_inputs.py` to keep that file at its pre-4.5 size (the ~600-LOC
-orchestration cap, CLAUDE.md "Engineering best practices").
+orchestration cap, CONTRIBUTING.md).
 
 Distinct from `_snapshot.capture_physical_plan_inputs`, which RE-RUNS
 `profile_source` + `compile_plan` from scratch: this constructor builds a

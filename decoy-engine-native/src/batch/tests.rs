@@ -156,7 +156,7 @@ fn thread_count_never_changes_output() {
 }
 
 /// A tz-aware second-resolution timestamp holding `i64::MAX` is admitted by type but fails
-/// conversion per row (Codex's non-vacuous per-row error). It must surface the coded overflow
+/// conversion per row (a non-vacuous per-row error). It must surface the coded overflow
 /// error at every thread count, whichever range the bad row lands in.
 fn timestamp_with_bad_rows() -> arrow_array::TimestampSecondArray {
     let mut v: Vec<Option<i64>> = (0..80).map(|i| Some(i as i64)).collect();

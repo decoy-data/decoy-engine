@@ -110,7 +110,7 @@ def test_filesource_has_no_dialect_rule_of_its_own() -> None:
     )
 
 
-# Fix round: value-free public errors, one home for defaults, no str column_names.
+# Value-free public errors, one home for defaults, no str column_names.
 
 SECRET = "SECRETMARK"
 

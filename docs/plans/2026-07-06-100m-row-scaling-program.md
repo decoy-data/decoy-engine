@@ -3,12 +3,12 @@
 Status: built
 Shipped: PRs #86, #88, #94 (commits 4932d25c, 042730b2, fc532558); docs/plans/2026-07-07-next-up-roadmap.md:2-4 records the program as COMPLETE
 
-Source of goal: Cam directive 2026-07-06 - "my goal with this app is 100M+ rows."
+Source of goal: maintainer directive 2026-07-06 - "my goal with this app is 100M+ rows."
 Grounding evidence: `docs/relationships-memory-scaling.md` (memory model + Options 1–5),
 `decoy-platform/scripts/gcp-bench/BENCHMARK-QUESTIONS.md` (what's known vs. must-measure),
 the parked platform spec `docs/backlog/capability-review-2026-07/sprint-e-execution-metrics-admission.md`.
 
-This is a **program** (a set of sprints), authored for Cam sign-off. Nothing here is built
+This is a **program** (a set of sprints), authored for maintainer sign-off. Nothing here is built
 yet. Build tiers are assigned per the model-tiering directive. Each sprint below is sized to
 expand into its own `docs/plans/…-implementation-guide.md` once GATE-1 resolves.
 
@@ -47,10 +47,10 @@ after 25 minutes.
 - **`feat/fk-ri-option1-streaming`** (5 ahead / 28 behind): Option 1, an **alternative** to
   Option 4. Superseded - see GATE-1 #1 (propose drop).
 
-## GATE-1 (Cam) - PROPOSED, awaiting sign-off
+## GATE-1 (maintainer) - PROPOSED, awaiting sign-off
 
 Each item is a product decision that changes the sprint set. My recommendation is stated;
-Cam confirms or overrides before any build.
+The maintainer confirms or overrides before any build.
 
 1. **Option 4 is THE 100M path; drop Option 1.** DuckDB out-of-core (bounded RAM regardless of
    cardinality) is the only path that completes 100M on 32 GB. `feat/fk-ri-option1-streaming`
@@ -89,7 +89,7 @@ Cam confirms or overrides before any build.
 
 Task-ID prefix **SC** (scale). Engine unless marked platform.
 
-### SC0 - Land the routing spine (rebase `feat/engine-efficiencies`)  ·  tier: **Sonnet** (Opus review)
+### SC0 - Land the routing spine (rebase `feat/engine-efficiencies`)  ·  tier: **builder** (senior review)
 Rebase onto main (7 ahead / 36 behind). Reconcile the one text conflict (`execution/__init__.py`
 export surface) and re-verify the `run_pipeline`/`_substrate`/`_chunked` rewrite against main's
 Option-2 changes. Land: `select_execution_adapter` in `run_pipeline`, auto-chunk routing at the
@@ -97,7 +97,7 @@ Option-2 changes. Land: `select_execution_adapter` in `run_pipeline`, auto-chunk
 - **AC:** single-table chunk-safe jobs ≥100k auto-route to chunked; `classify_job` classifies FK
   jobs (route deferred, reason recorded); P0 perf gates in CI; all three mains green.
 
-### SC1 - Land the out-of-core FK runner, opt-in (rebase `feat/option4-out-of-core`)  ·  tier: **Opus**
+### SC1 - Land the out-of-core FK runner, opt-in (rebase `feat/option4-out-of-core`)  ·  tier: **senior**
 Rebase onto post-SC0 main (25 ahead / 28 behind). **Drop** the branch's now-redundant
 `_sequential.py`/`_transactional_sink.py` (main has them); keep `out_of_core/` + `_chunked_fk.py`
 + `_fk_keys.py` + strategy batch-kernel edits. Reconcile `_strategies/_truncate.py`. Land
@@ -107,7 +107,7 @@ with `_budget` (25 % host-RAM DuckDB `memory_limit` + `batch_rows`, temp-disk fa
   1024 MB cap at 400k×16 while out_of_core **completes with FK parity**; opt-in invocation
   documented; supported strategy set = the initial 4.
 
-### SC2 - Wire auto-routing to out-of-core  ·  tier: **Opus** (routing correctness is high-stakes)
+### SC2 - Wire auto-routing to out-of-core  ·  tier: **senior** (routing correctness is high-stakes)
 Flip `RELATIONSHIP_ROUTE_DEFERRED`: `classify_job` routes an eligible FK job to
 `run_fk_out_of_core` when (size ≥ threshold) ∧ (all strategies in supported set) ∧ (no `when`
 predicate) ∧ (single-parent-per-child). Dispatch the sibling entrypoint from `run_pipeline` /
@@ -118,7 +118,7 @@ jobs fall back to sequential if it fits, else surface an actionable "cannot stre
   box; an unsupported-strategy job is rerouted or rejected with a specific reason before read;
   the routing decision + rejected-mode reasons land in `ExecutionResult.quality_metrics`.
 
-### SC3 - Widen out-of-core: Group (b), low-risk  ·  tier: **Sonnet** (Opus review)
+### SC3 - Widen out-of-core: Group (b), low-risk  ·  tier: **builder** (senior review)
 Add to `_INITIAL_SUPPORTED_STRATEGIES` the strategies already proven chunk-safe on main
 (`CHUNK_SAFE_STRATEGIES`): **`fpe`, `text_redact`, `date_shift`, `bucketize`**. Add **`faker`,
 `categorical` conditionally** under the exact deterministic-value-keyed guards the chunked path
@@ -127,7 +127,7 @@ strategy = a batch-kernel + a byte-parity test vs full-frame on the value-keyed 
 - **AC:** every Group-(b) strategy runs through out_of_core with byte-parity vs full-frame and
   FK parity intact; the `_compat` gate admits them and still rejects everything in (c)/(d).
 
-### SC4 - Widen out-of-core: Group (c), needs-proof  ·  tier: **Opus** (fast-follow; see GATE-1 #3)
+### SC4 - Widen out-of-core: Group (c), needs-proof  ·  tier: **senior** (fast-follow; see GATE-1 #3)
 **DONE (2026-07-09, engine PR #43):** Ported 3 of 7 Group (c) strategies with proven byte-parity:
 - **`text_mask`** - unconditional (per-value HMAC span masking, no cross-row state).
 - **`code_set`** - conditional (mask mode only, without chapter_preserve; gen mode and
@@ -147,7 +147,7 @@ Explicitly rejected the remaining 4 with documented `_compat` rejection codes:
   set) that would have silently understate admission to platform-side query surface. Full
   regression gate green (5941 tests, 3 pre-existing unrelated), ruff/mypy clean.
 
-### SC5 - Prevention: promote platform Sprint E (estimator + admission gate)  ·  platform · tier: **Sonnet** (Opus review)
+### SC5 - Prevention: promote platform Sprint E (estimator + admission gate)  ·  platform · tier: **builder** (senior review)
 Promote the parked `sprint-e/execution-metrics`. **E1:** additive/nullable `Job` metrics
 (`queue_wait_ms, run_duration_ms, input_size_bytes, output_size_bytes` + `peak_memory_mb`
 caveat). **E2:** a quantitative peak-MB estimator (from input size / rows×width, the
@@ -162,7 +162,7 @@ all numbers from SC6 - never hardcode a marketing number.
   raw OOM/MemoryError**; product docs cite a **real measured** number (provisional pending PO
   sign-off); concurrent-submission benchmark cell green.
 
-### SC6 - Validate 100M on GCP (32 GB)  ·  tier: **Sonnet** (run) + **Opus** (interpret)
+### SC6 - Validate 100M on GCP (32 GB)  ·  tier: **builder** (run) + **senior** (interpret)
 Use the already-built `decoy-platform/scripts/gcp-bench/engine-bench.sh`. Run **early** after SC1
 (opt-in) to get real 50M/100M numbers that calibrate SC5, then again post-SC2 (auto-routed).
 Tiers: full-frame + sequential sweeps to the OOM ceiling; out_of_core at 50M and **100M** total
@@ -203,6 +203,6 @@ SC6's early baseline. SC4 is the GA-completeness fast-follow gated by real custo
 ## Process (per sprint, house standard)
 
 DEVELOP → SELF-CHECK (CI-gate mirror: `ruff format --check`, `sphinx -W`, no-extras env,
-`pytest -m "not perf"`) → adversarial REVIEW (dennis) → REMEDIATE → docs (barry) → CI-gate →
-GATE-2 (Cam) → merge. Perf-sensitive sprints (SC1/SC2/SC6) additionally run `pytest -m perf`
+`pytest -m "not perf"`) → adversarial REVIEW → REMEDIATE → docs update → CI-gate →
+GATE-2 (maintainer) → merge. Perf-sensitive sprints (SC1/SC2/SC6) additionally run `pytest -m perf`
 and attach the out-of-core sentinel + a scale record to the PR.

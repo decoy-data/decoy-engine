@@ -37,10 +37,10 @@ SCOPE SPLIT (deliberate, risk-minimizing):
 - INTEGER fast-path: KEEP the existing `resolved.to_pylist()` -> `_write_back_fk_column`
   path unchanged. Integers are not the mixed-route 100M bottleneck (sequence keys are
   strings), and the integer value-dependent dtype (int32->int64 widening, uint64 edges) is
-  exactly the fragile case the resolve plan-gate flagged; reproducing it in Arrow is not
+  exactly the fragile case the resolve plan review flagged; reproducing it in Arrow is not
   worth the risk for a non-bottleneck path. Document this split explicitly.
 
-STRING write-back dtype (PINNED rule, fold P2-3; Codex probed PyArrow 24 and matched oracle
+STRING write-back dtype (PINNED rule; probed PyArrow 24 and matched oracle
 IPC bytes in all 20 string differential cases with exactly this):
 - empty OR all-null (null_count == len, incl. length 0) -> `pa.nulls(length)` (the typed
   null array). Do NOT cast to `null` type via pc.cast: `large_string -> null` raises
@@ -86,7 +86,7 @@ unchanged (they act on the resolved array + orphan mask before write-back, alrea
 The one real risk is string-dtype byte-identity between the Arrow-native write and the
 oracle's pandas-object round-trip. Mitigated by: (a) keeping the integer path on the proven
 to_pylist write-back (no int dtype risk); (b) the PINNED rule (§3: pa.nulls for empty/all
-null, cast to string otherwise) which Codex probed byte-identical on all 20 string cases;
+null, cast to string otherwise) which probed byte-identical on all 20 string cases;
 (c) the canonical-IPC differential acceptance + F2 parity/sweep; (d) STOP-on-divergence.
 
 FALLBACK (fold P1), pre-approved plan B with a COLUMN-WIDE dtype contract: if the pinned
@@ -103,8 +103,8 @@ so the builder has a specified fallback rather than improvising.
 
 ## 6. Gate chain
 
-Codex plan-gate (this doc) -> build (Sonnet) -> ci-mirror + F2 parity/sweep + differential
+plan review (this doc) -> build -> ci-mirror + F2 parity/sweep + differential
 (incl. canonical-IPC string cases) + shadow + de10 + the 10M memory measure+assert, both
-venvs -> dennis -> Codex final ->
-merge (blocked by the auto-mode classifier -> Cam clears the push) -> then the GCP 100M
+venvs -> review -> independent final review ->
+merge (blocked by the auto-mode classifier -> the maintainer clears the push) -> then the GCP 100M
 mixed run. DOCUMENT: CHANGELOG + records note; refresh the engine graphify graph post-merge.

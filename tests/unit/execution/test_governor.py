@@ -22,7 +22,7 @@ monitor thread's real `SIGKILL`, and the real reroute ladder runs to a
 diagnosed exhaustion -- proving the whole mechanism end to end, not just its
 mocked parts.
 
-Dennis review remediation (this module's own hardening pass):
+Review fixes (this module's own hardening pass):
 
   - MED-1: a recycled-pid race -- between the real child being reaped and
     the monitor's `stop()` being called, the kernel can hand the same pid

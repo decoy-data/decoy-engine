@@ -5,13 +5,13 @@ Shipped: merge PR #246 (5694331e)
 
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, feature-dev, testing
 
-Slice owner: Opus (author) -> Codex plan-gate -> Sonnet (build) -> dennis -> Codex final.
-Branch: `feat/phase-d-d2c-iv-seq-date-shift` (worktree `.claude/worktrees/phase-d-d2c-iv`), cut from main `91fefec7` (D2c-iii merged).
+Slice owner: senior (author) -> plan review -> builder (build) -> reviewer -> second reviewer final.
+Branch: `feat/phase-d-d2c-iv-seq-date-shift` (worktree `phase-d-d2c-iv`), cut from main `91fefec7` (D2c-iii merged).
 
-Revision: rev 2 (addresses Codex plan-gate NO-GO on rev 1: 1 HIGH + 2 MED). Changes are tagged
+Revision: rev 2 (addresses plan review rejection on rev 1: 1 HIGH + 2 MED). Changes are tagged
 `[rev2]`. The core design (dedicated seam, append RowErrors, `fail_closed=None`, admit adapter)
 was validated; rev 2 fixes the error-POLICY contract + the acceptance-test boundaries, the
-calendar-overflow claim, and the admit/fallback test split, and folds in Codex's verified
+calendar-overflow claim, and the admit/fallback test split, and folds in the second reviewer's verified
 implementation recipe.
 
 ## 1. FRAME
@@ -94,7 +94,7 @@ SEQ descriptor has used `ctx.row_errors` yet.
 ### 2.1 Descriptor registration (`_sequential_native_ops.py`) `[rev2 — exact admit recipe + raising stub]`
 - `DATE_SHIFT = "date_shift"`, `SEQ_DATE_SHIFT_DISPOSITION_KEY = "sequential_date_shift"`.
 - `_date_shift_admit(column, input_type, seed) -> str | None`: bridges the SEQ admit signature
-  to `date_shift_config_rejection`. Codex verified the exact call (the seed retains the raw
+  to `date_shift_config_rejection`. Second reviewer verified the exact call (the seed retains the raw
   provider config at `plan/_seed_envelope.py:222`, and the resolver needs a resident `pa.Table`,
   `native/_requirements.py:349`):
   ```
@@ -111,7 +111,7 @@ SEQ descriptor has used `ctx.row_errors` yet.
   _date_shift_admit, apply=<raising stub>)`, `fail_closed=None`, `warn=None`. `date_shift` does
   NOT route through `NativeOp.apply`/`NativeResult` (its kernel returns a tuple), so the seam
   calls `native_date_shift` directly; the `apply` slot is a stub that raises
-  `AssertionError("date_shift uses date_shift_column, not apply")`. `[rev2 — Codex: prefer the
+  `AssertionError("date_shift uses date_shift_column, not apply")`. `[rev2 — second reviewer: prefer the
   raising stub; making apply Optional would require narrowing both existing call sites.]` The
   fpe fail-closed kill-channel (`NativeResult.errors` + `fail_closed`) is UNTOUCHED.
 - Loader `_load_date_shift(native_threads) -> BoundIndexKernel(load_compiled_index_kernel(),
@@ -169,7 +169,7 @@ Generalize `ColumnDecision.entry()` `calls_decide` (`_sequential_native.py:147`)
 `strategy == BUCKET_PERTURB` to `strategy in (BUCKET_PERTURB, DATE_SHIFT)`. A native `date_shift`
 column reports from actual `derive_calls`: `native_calls > 0` -> `rust_companion`;
 `native_calls == 0` with rows -> `executed_backend="none"` + a date-specific
-`reason="no_native_date_shift_calls"` (do NOT change bucket's reason). `[rev2 — Codex verified
+`reason="no_native_date_shift_calls"` (do NOT change bucket's reason). `[rev2 — second reviewer verified
 all-unparseable produces zero derive calls + nonempty errors.]` PIN this combination: an
 ALL-UNPARSEABLE non-null column reports `executed_backend="none"` AND appends format-error
 RowErrors (the report does not depend on a kernel call). `preserved_rows` appears only when
@@ -181,7 +181,7 @@ FK-key boundary. A `date_shift` FK-key column stays Python.
 
 ### 2.6 Module size (WATCH)
 `_sequential_native.py` is 539 LOC; `date_shift_column` + the one-line `calls_decide`
-generalization project ~585, but Codex notes that omits import/loader/registration overhead.
+generalization project ~585, but second reviewer notes that omits import/loader/registration overhead.
 Keep `_date_shift_admit` and any `DateShiftCall` carrier in the OPS module. Measure after
 `ruff format`; if `_sequential_native.py` would cross 600 the builder STOPS and escalates
 (no census entry to force it).
@@ -195,7 +195,7 @@ abi-3 before the PR (Done-when). New helpers `tests/parity/_d2c_date_shift_data.
 `ReferenceDateShiftKernel` (reproduces the keyed draw), `install_date_shift`/`hide_date_shift`,
 shapes + an `expect_shift` helper. For the QUARANTINE-config setup that cases 4/9 need, use
 `tests/integration/test_fk_sequential_row_error_leak.py:150-182` as the template (the D1c files
-have row-error assertions but NOT quarantine configuration). `[rev2 — Codex LOW: corrected
+have row-error assertions but NOT quarantine configuration). `[rev2 — second reviewer LOW: corrected
 template.]` The existing `run_seq` helper (`_d2b_shapes.py:87-98`) does NOT forward a
 `quarantine_config`; the new date_shift helper (or a `run_seq` extension) must forward one with
 `enabled=True`, `triggers=["format_error"]`, and SEPARATE temporary output paths for the
@@ -286,13 +286,13 @@ companion-absent columns.
 - NO runtime range decline (parity with Python, not an admission guarantee). `[rev2]`
 
 ## 5. GATE / DONE-WHEN
-- Codex PLAN gate GO (this rev) BEFORE build.
-- Build (Sonnet); SELF-CHECK; VERIFY (Opus): coverage 100% line+branch on the changed units +
+- Second reviewer plan review approval (this rev) BEFORE build.
+- Build (builder); SELF-CHECK; VERIFY (senior): coverage 100% line+branch on the changed units +
   mutation on the added logic (scrutinize the row-error append loop, the usable/unusable
   predicate, preserve rebasing, and the evidence rule; verify every "equivalent" claim
   empirically — the D2c-iii lesson); both suites PASS in ci-mirror AND abi-3; confirm the
   comparison boundary is native-SEQ vs Python-SEQ (not a mismatched enforcement boundary).
-- dennis REVIEW green; remediate. Codex FINAL gate GO.
+- Reviewer REVIEW green; remediate. final second review gate approved.
 - Merge on full green gate chain + Slack flag before merge-to-main; PR CI green; main CI green after.
 - DOCUMENT: platform ROADMAP (D2c-iv DONE, NEXT = D2c-v text_mask/text_redact) + RECENTLY-SHIPPED;
   refresh the engine graphify graph against the new main; plain-English Slack recap.
@@ -302,4 +302,4 @@ companion-absent columns.
    `no_native_bucket_calls` + `no_native_date_shift_calls` + the shared `no_rows_hashed`).
 2. The chunked-route date-range guard gap (`_operator_step.py:443`, carried from D2c-iii).
 3. D2c-v = text_mask / text_redact on SEQ; then the pure-Arrow trio (redact/truncate/passthrough)
-   + REMAP generalization; then platform sequential activation (gated after A3 + Cam go).
+   + REMAP generalization; then platform sequential activation (gated after A3 + the maintainer go).

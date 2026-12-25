@@ -15,7 +15,7 @@ standalone-pytest readjudication confirmed mutmut's raw counts verbatim -- every
 survivor still survived and every timeout was a true (not merely slow) hang
 under a per-mutant standalone run, so no false-survivor came from test-ordering.
 
-The count grew across the Codex remediation rounds (441 -> 456 -> 499) because
+The count grew across the independent-review remediation passes (441 -> 456 -> 499) because
 each fix added fail-closed guards and a new pure helper (`_min_row_bytes`), whose
 `ExecutionError` message prose mutates into accepted survivors (the `code` is
 pinned; the message is advisory -- see below). The logic percentage tracks that,
@@ -32,7 +32,7 @@ accept/reject, sort order, or a memory bound is killed. The 13 true-timeouts are
 infinite-loop mutations in the merge/refill/slice logic; a mutation that hangs
 the tests is DETECTED (killed by timeout), not an escape.
 
-## The Codex remediation (rounds 2-4), mutation-verified
+## The independent-review remediation (passes 2-4), mutation-verified
 
 The original blocker was that the resident cap did not hold for narrow keys:
 `sort_by` allocates an 8-byte `uint64` index per row, so rows under 8 bytes make
@@ -163,10 +163,10 @@ int32 (<= 5), and int8+binary (<= 6) all under 8, so no survivor accepts them.
   `_bounded_batches` mutations that change how a batch is split but not the
   sorted output (verified equivalent by the value+schema parity tests).
 
-## The dennis P1 (found by review, not mutation) stays fixed + regression-tested
+## The tech-lead review P1 (found by review, not mutation) stays fixed + regression-tested
 
 Mutation could not catch the `timestamp[ns]` merge hang because a per-type test
-used `timestamp("us")` only. dennis found it; the fix keeps the cutoff a pyarrow
+used `timestamp("us")` only. The tech-lead review found it; the fix keeps the cutoff a pyarrow
 scalar (no `.as_py()` truncation). `test_timestamp_ns_key_multipass_does_not_hang`
 (SIGALRM-guarded) is the direct hang repro. Lesson: a parametrized-type test
 must cover every unit/subtype of a claimed capability.

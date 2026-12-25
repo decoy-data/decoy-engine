@@ -167,7 +167,7 @@ def test_file_sink_abort_with_no_writes_is_safe(tmp_path: Path) -> None:
 
 
 def test_three_method_sink_without_write_batches_is_transactional(tmp_path: Path) -> None:
-    """P2 advisory (Codex review): adding write_batches to the runtime_checkable
+    """Advisory: adding write_batches to the runtime_checkable
     TransactionalSink Protocol means a custom sink implementing only
     write/commit/abort (the pre-SC1 shape) no longer satisfies
     isinstance(sink, TransactionalSink). Before the fix, run_sequential then

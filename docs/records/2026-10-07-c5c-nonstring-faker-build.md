@@ -4,7 +4,7 @@ Rules consulted: 00-universal, development-loop, risk-and-exceptions, feature-de
 
 # C5c-i build record: positional Faker over numeric and boolean sources
 
-Plan: `docs/plans/2026-10-07-c5c-nonstring-faker.md` rev 3 (Codex plan gate GO). Branch `feat/c5c-nonstring-faker`.
+Plan: `docs/plans/2026-10-07-c5c-nonstring-faker.md` rev 3 (approved in independent plan review). Branch `feat/c5c-nonstring-faker`.
 
 ## What changed
 
@@ -48,7 +48,7 @@ Each mutant was applied to one file, the new tests plus the touched old ones wer
 |---|---|
 | M1 mask from Arrow nulls instead of `isna` | killed |
 | M2 chunked mask from the normalized chunk | killed (normalization trap) |
-| M3 protected set dropped | survived, equivalent by semantics (corrected by dennis): the protected set changes only integer columns (`_fk_keys.py:533-536`), and nullable `Int64` and float64-with-NaN have identical `isna()`, so the mask is the same either way |
+| M3 protected set dropped | survived, equivalent by semantics (corrected in tech-lead review): the protected set changes only integer columns (`_fk_keys.py:533-536`), and nullable `Int64` and float64-with-NaN have identical `isna()`, so the mask is the same either way |
 | M4 step ignores the mask | killed |
 | M5 step inverts the mask | killed |
 | M6 dispatch admits any type | killed |
@@ -81,9 +81,9 @@ The conversion is noise next to the run. The unified end-to-end time is close to
 
 Builder, final tree (3.11 with the companion, physical + native + unit/execution + parity + perf): 14661 passed, 12 skipped, 59 xfailed, 0 failed. tests/sentry: 2435 passed on 3.10 and 3.11. `scripts/test_flight.py`: 5 of 5 fingerprints match golden, exit 0. On 3.10: ruff, format and mypy clean.
 
-## dennis gate and remediation
+## Tech-lead review and remediation
 
-dennis GO (0 BLOCKER, 0 HIGH, 1 MEDIUM, 2 LOW). Its own differential probes all matched:
+The tech-lead review passed with 1 MEDIUM and 2 LOW findings. Its own differential probes all matched:
 - Arrow-extension, NumPy and nullable float NaN;
 - bool and int nulls, including uint64 extremes;
 - mixed-metadata chunks;

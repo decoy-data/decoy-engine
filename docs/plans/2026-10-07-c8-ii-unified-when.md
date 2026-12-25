@@ -55,7 +55,7 @@ Out of scope:
   - `when_native_rejection(...)` returns None (the same function the chunked route uses, called with the same config, registry and source schema);
   - every referenced column is in `source.column_names`;
   - the target's resident type is `pa.string()`.
-- A table is also declined when two of its column names map to the same pandas eval resolver key (pandas' `clean_column_name`, e.g. `a b` and `BACKTICK_QUOTED_STRING_a_b`). One column can then shadow another inside `eval`, and rule 4 only tracks physical names (Codex round 1 LOW).
+- A table is also declined when two of its column names map to the same pandas eval resolver key (pandas' `clean_column_name`, e.g. `a b` and `BACKTICK_QUOTED_STRING_a_b`). One column can then shadow another inside `eval`, and rule 4 only tracks physical names.
 - Any failure declines the whole table to the oracle, as today.
 - The decline reason is recorded with the C8-i code where one exists. No new codes, unless the builder finds a case without one; that is listed in the record.
 
@@ -65,11 +65,11 @@ Out of scope:
   - a non-null NumPy `bool` array for the pandas selection and write-back (3d);
   - a `pa.bool_()` array for kernel slicing and `filter`.
 
-  Both must have the frame's length. A length mismatch raises `UnifiedSliceInvariantError` (Codex round 1 MEDIUM: an Arrow array cannot index `frame.loc`).
+  Both must have the frame's length. A length mismatch raises `UnifiedSliceInvariantError` (an Arrow array cannot index `frame.loc`).
 - This is the oracle's function on the oracle's own frame. Rule 4 of the verdict guarantees the referenced columns hold their source values at that node's turn, so the mask equals the oracle's by construction for any reference type, numeric included.
 - No per-batch conversion is needed. That is why C8-i's numeric chunk-stability limit does not apply here.
 - The masks travel to the coordinator as `when_masks: Mapping[node_id, pa.Array]`.
-- **Mask failure declines.** If computing any mask raises, the driver declines the table before ANY node runs, and the oracle executes it from the start. The oracle then decides which error surfaces first, which matters when another node would fail earlier in work order, for example an admitted Faker whose pool build fails ahead of a later `when` column (Codex round 1 HIGH). The decline is logged by code only, with no predicate text. Test 6.
+- **Mask failure declines.** If computing any mask raises, the driver declines the table before ANY node runs, and the oracle executes it from the start. The oracle then decides which error surfaces first, which matters when another node would fail earlier in work order, for example an admitted Faker whose pool build fails ahead of a later `when` column. The decline is logged by code only, with no predicate text. Test 6.
 
 **3c. Execution: fail closed on a missing mask.**
 - `ExecutionBinding` gains `when_expression: str | None`, set at bind time from the plan slice for the four admitted strategies.
@@ -111,9 +111,9 @@ Every differential test compares the lane-on run against an explicit lane-off ru
 - output tables byte-equal, including schema and `b"pandas"` metadata;
 - quality warnings;
 - row errors;
-- every non-timing quality metric except the `unified_slice_activation` leaf, which exists only on the lane-on side. No other exclusion is allowed. The leaf is checked separately: node coverage, calls, actual backend, and idle evidence for a zero-selected hash node (Codex round 1 MEDIUM).
+- every non-timing quality metric except the `unified_slice_activation` leaf, which exists only on the lane-on side. No other exclusion is allowed. The leaf is checked separately: node coverage, calls, actual backend, and idle evidence for a zero-selected hash node.
 
-Cases are split in two, so a case cannot pass by falling back silently (Codex round 1 MEDIUM):
+Cases are split in two, so a case cannot pass by falling back silently:
 - **Admitted cases** assert activation, with the oracle fallback poisoned so any reroute fails the test.
 - **Decline cases** assert the decline and the lane-off output.
 
@@ -169,15 +169,15 @@ Rollback: revert the merge commit.
 
 - Reuse, do not copy: `when_native_rejection`, `_eval_predicate` and `run_kernel_step_masked`.
 - Keep `_shadow_coordinator.py` under 600 lines. If the mask handoff pushes it over, move the per-batch mask slicing into a helper module rather than adding a census entry.
-- One test process at a time (`~/bin/pytest-one`). Run tests/sentry on 3.10 and 3.11.
+- One test process at a time (`pytest-one`). Run tests/sentry on 3.10 and 3.11.
 
 ## 7. Review log
 
-- **Codex plan gate, round 1: REVISE** (1 HIGH, 3 MEDIUM, 1 LOW). All folded into rev 2:
+- **Plan review findings, pass 1** (1 HIGH, 3 MEDIUM, 1 LOW). All folded into rev 2:
   - **HIGH (error order):** a mask failure now declines before any node runs, so the oracle decides the first error. Test 6 adds competing failures in both orders.
   - **MEDIUM (mask representation):** a NumPy mask is kept for pandas and an Arrow mask for the kernel, with a length check.
   - **MEDIUM (metric contract):** the activation leaf is the only exclusion, and it is checked separately.
   - **MEDIUM (silent fallback in the matrix):** admitted and decline cases are split, admitted cases poison the fallback, and the numeric references are restated against what admission really accepts.
   - **LOW (resolver aliasing):** full-frame evaluation plus a collision decline.
   - **Fact qualifications noted:** redact's `try` also wraps the kernel and the assignment, and reconstruction uses `to_pandas()` for empty tables (`_unified_slice_evidence.py`). 3d leaves the empty-table branch as it is: an empty table selects no rows.
-- **Codex plan gate, round 2: GO.** All five round-1 findings closed; no new findings. 72 read-only redact/truncate probes of oracle gate against the proposed replay passed. Hash and categorical kernel probes need the companion and are build-gate obligations.
+- **Plan review approved.** All five round-1 findings closed; no new findings. 72 read-only redact/truncate probes of oracle gate against the proposed replay passed. Hash and categorical kernel probes need the companion and are build-gate obligations.

@@ -2,9 +2,9 @@ Status: record
 
 # C8-iii-c build record: every `when:` predicate goes through the closed grammar
 
-Plan: `docs/plans/2026-10-07-c8-iii-c-rawdict-when.md` (rev 3, Codex plan gate GO). Branch `feat/c8-iii-c-rawdict-when` off engine main `4a08f570`. Not pushed, not merged.
+Plan: `docs/plans/2026-10-07-c8-iii-c-rawdict-when.md` (rev 3, approved in independent plan review). Branch `feat/c8-iii-c-rawdict-when` off engine main `4a08f570`. Not pushed, not merged.
 
-Rules consulted: 00-universal, testing, feature-dev, security (`/home/cam/dev-rules`).
+Rules consulted: 00-universal, testing, feature-dev, security (development rules).
 
 ## 1. Test inventory (plan test 6), written before any implementation or test change
 
@@ -144,9 +144,9 @@ Mutants killed first time include every guard removal (compile x2, adapter `run`
 
 ## 8. Unresolved
 
-- The `when:` null-test gap (no general null predicate in the grammar) is unchanged and tracked separately for Cam, per plan section 2f.
+- The `when:` null-test gap (no general null predicate in the grammar) is unchanged and tracked separately as an open decision, per plan section 2f.
 - The out-of-scope items in plan section 2f (`_transforms._eval_clamped`, simplifying `_column_access.predicate_names`) are not done and should go on the roadmap.
-- The dennis check the plan asks for (record against diff) has not run; this record is its input.
+- The tech-lead check the plan asks for (record against diff) has not run; this record is its input.
 
 ### Appendix A: tests where an out-of-grammar `when` reached compile or the gate (expected to fail after the change)
 
@@ -230,9 +230,9 @@ Mutants killed first time include every guard removal (compile x2, adapter `run`
 - `tests/native/test_unconfigured_passthrough_read.py` (1 cases)
   - `test_bytes_literal_in_a_predicate_reads_every_passthrough_column`
 
-## dennis round 1 remediation + verification (Opus, 2026-10-08)
+## First tech-lead review: remediation + verification (2026-10-08)
 
-dennis round 1 was NO-GO (2 HIGH, 1 LOW). Fixes (committed f00ec621, 4a891cda, 3d301b83):
+The first tech-lead review blocked (2 HIGH, 1 LOW). Fixes (committed f00ec621, 4a891cda, 3d301b83):
 - HIGH 1: `hide_input_in_errors=True` so pydantic ValidationError no longer renders the predicate; boundary test added.
 - HIGH 2: the CHANGELOG `isna` migration rows corrected (no grammar equivalent on pandas nullable dtypes); strategies.md mirrored; a test pins zero-selection on Int64-with-nulls.
 - LOW 1: the compile and evaluator rejections raise after the except block, so `__context__` is None; asserted.
@@ -243,10 +243,10 @@ Verification on the fixed head (3d301b83):
 - full 3.11 suite (`-rfE`): 25556 passed, 1 pre-existing GCS `google` env failure, 172 skipped, 59 xfailed.
 - testflight check: 5/5 fingerprints, 53/53 invariants.
 
-Built by Opus 4.8 as the builder (Sonnet rate-limited until 2026-10-10); dennis and Codex still gate.
+Built by a stand-in builder (the usual one was rate-limited until 2026-10-10); tech-lead review and independent review still gate.
 
 ## Gates complete (2026-10-08)
-- dennis re-gate: GO (clean, 0/0/0/0).
-- Codex final gate: GO (high confidence).
+- Second tech-lead review: passed, clean.
+- Final independent review: passed (high confidence).
 - ci-mirror (clean env, correct paths): PASS, 8481 passed.
-Merge-ready locally; held on push per Cam (2026-10-08).
+Merge-ready locally; held on push (decided 2026-10-08).

@@ -1,4 +1,4 @@
-"""Review round 1 on the fold change: each case here failed before it was fixed.
+"""The fold change: each case here failed before it was fixed.
 
 H1 a blank or off-layout date is a finding whatever the chunking, M1 a column listed twice,
 M2 a source that need not pair, M3 a missing parent column, M4 the key-state estimate against

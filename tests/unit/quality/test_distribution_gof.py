@@ -154,7 +154,7 @@ def test_ks_complement_overshoot_clamps_to_exactly_one() -> None:
 
 
 def test_ks_complement_constant_vs_spanning_bin_gap_before_mass() -> None:
-    # Codex FINAL gate HIGH finding: the binned CDF is right-continuous,
+    # The binned CDF is right-continuous,
     # so a point mass's jump was only ever checked AT and AFTER the jump,
     # never just before it. src is a constant column at 0 (a single
     # degenerate bin, all mass as one point); out spans [-9, 1] as one
@@ -327,7 +327,7 @@ def test_chi_similarity_single_fully_covered_label_is_insufficient_support() -> 
 
 
 def test_chi_similarity_one_positive_bucket_is_insufficient_support() -> None:
-    # Codex FINAL gate MEDIUM finding: identical snapshots with a common
+    # Identical snapshots with a common
     # label "A" that carries count 0 on BOTH sides ("A" is still a dict
     # key in both top_values, so it is "common" by the intersection test)
     # plus a common label "B" with real mass. Before dropping zero-total

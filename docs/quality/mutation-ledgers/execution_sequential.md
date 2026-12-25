@@ -33,7 +33,7 @@ ACCEPTED NON-CONTRACT timing survivor and reports 372, not 373. (Killing 231
 stably would need a controlled `perf_counter` clock, the deliberately-declined
 approach.)
 
-TAXONOMY (Codex batch gate, honest labeling). Of the 45 non-residual survivors, 16
+TAXONOMY (independent batch review, honest labeling). Of the 45 non-residual survivors, 16
 are killable but the sweep deliberately does not kill them (accepted non-contract),
 NOT proven equivalent: the 8 timing mutants (102/145/147/149/230/231/232/234 --
 `boundary_conversion_ms` arithmetic, killable via a controlled `time.perf_counter`

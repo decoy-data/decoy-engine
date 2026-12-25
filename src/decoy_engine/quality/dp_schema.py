@@ -4,8 +4,8 @@ Split out of `quality/snapshot.py` (which imports pandas) so the
 pandas/pyarrow-free carrier core (`quality/carriers.py`) and the `plan`
 compile path can reference the DP schema version without dragging pandas
 into their import closure. `snapshot.py` re-exports the name for its
-existing consumers, and this module is the single source of truth (dennis
-round 9: two independent literals with nothing pinning them equal let a
+existing consumers, and this module is the single source of truth
+(two independent literals with nothing pinning them equal let a
 one-sided bump silently reject every artifact).
 """
 
@@ -36,7 +36,7 @@ DP_CODEC_VERSION = "1"
 # not implement) is not one whose guarantee this consumer can stand behind, and
 # is rejected rather than accepted as DP-verified. Kept here, pandas-free, so
 # both the fit (`quality/dp.py`) and the plan-time verifier reference one
-# source of truth (dennis round 9 rationale for the schema version).
+# source of truth (the rationale for the schema version).
 DP_RELEASE_SCOPE = "single-column-marginals"
 DP_ADJACENCY = "add-remove-one-row"
 # The `boundary` records how the fit reached its values: a pandas adapter

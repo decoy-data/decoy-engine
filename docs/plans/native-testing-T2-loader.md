@@ -10,7 +10,7 @@ Status: record
   `_CompiledKeyedDerivationKernel`, and the crypto error types. `_ReferenceFpe` and the whole FPE
   surface are Part 2 and out of scope; mutmut mutates the whole file regardless, so its
   survivors are recorded separately below, not counted against the bar.
-- **Branch:** `docs/native-efficiency-test-plan`, worktree `.claude/worktrees/native-test-plan`.
+- **Branch:** `docs/native-efficiency-test-plan`, worktree `native-test-plan`.
 - **Harness reused, not re-derived:** `scripts/native-testing/python_mutation_pilot.py` (T0),
   scoped with `--module src/decoy_engine/execution/native/_crypto_ext.py` and the crypto/loader
   test selection, run with `--readjudicate-killed` (mandatory here per T0's carry-forward: the

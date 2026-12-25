@@ -1,4 +1,4 @@
-"""Nice-to-have (dennis review): `verify_closure` must run in `plan_subset` too.
+"""`verify_closure` must run in `plan_subset` too.
 
 The dry-run/estimate is exactly the surface an operator inspects to trust a
 "2% subset" before committing to `run_subset`, so it should carry the same

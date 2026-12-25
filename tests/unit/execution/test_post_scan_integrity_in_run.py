@@ -114,7 +114,7 @@ def test_fk_job_with_post_scan_integrity_takes_a_bounded_route_and_gets_the_repo
 
 
 def test_post_scan_integrity_on_a_chunked_sink_job_still_produces_the_report(tmp_path) -> None:
-    # Codex HIGH (parity E3b): a streamed run once skipped the report silently because its
+    # Parity E3b: a streamed run once skipped the report silently because its
     # `result.outputs` was empty. The gate now reads the staged output back at commit, so the
     # job streams and the report is still produced.
     from tests.unit.execution import _auto_chunk_support as support

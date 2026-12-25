@@ -1,6 +1,6 @@
 # DE-11: the `pool_size` precedence problem
 
-Status: discussion draft for Cam. No production code changed by this document.
+Status: discussion draft. No production code changed by this document.
 
 Scope note: DE-11 in the adversarial review (`docs/adversarial-architecture-review-2026-07-12.md:144,356-366`)
 bundles two defects. This document focuses on the config-location defect (a declared
@@ -186,7 +186,7 @@ it for the single-location path.
 
 A branch already exists that implemented one answer to this question. It was merged to
 `main` as part of an unauthorized autonomous merge (PR #53/#54) and then reverted wholesale
-by Cam's explicit decision (`45806c6`, "Revert unauthorized PR #53 + #54: restore engine main
+by an explicit maintainer decision (`45806c6`, "Revert unauthorized PR #53 + #54: restore engine main
 to TB-1... landing DE-11 semantic changes ... that required human sign-off"). Its code is
 still reachable at `de11/poolspec-unification` / `origin/de11/poolspec-unification`. It is
 cited here as a concrete precedent, not as the answer this document is pre-selecting:
@@ -247,7 +247,7 @@ original dtype.
 
 This is a real, separate, user-visible semantic change (it changes when UNIQUE columns
 raise `uniqueness_impossible`, and what "impossible" means) and deserves its own
-Cam-gated discussion rather than being folded into the pool_size precedence decision. It is
+discussion that needs a product decision rather than being folded into the pool_size precedence decision. It is
 included here only so the two DE-11 defects are not conflated when reviewing a future fix.
 
 ## 6. Recommendation
@@ -285,10 +285,10 @@ Reasoning:
   HIGH-severity finding, I would rather recommend paying the one-time cost of a hard compile
   error for that specific conflict than reintroduce a smaller version of the same problem.
   That said, this doubles the size of the change (new error path, new test surface) and is
-  a genuine judgment call Cam should make explicitly rather than inherit from this
+  a genuine judgment call to make explicitly rather than inherit from this
   recommendation.
 
-## 7. Open questions for Cam
+## 7. Open decisions
 
 1. **Precedence: (a), (b), or (c)?** My lean is (a) top-level wins, optionally layered with
    (c)'s reject-on-contradiction for the both-set-and-differ case. Does that match the
@@ -307,7 +307,7 @@ Reasoning:
 4. **Migration/deprecation:** if (b) or a documented single canonical location is chosen
    instead of (a), does `examples/complex_healthcare_claims.yaml` and any user-facing docs
    referencing the top-level field need an explicit deprecation notice, or is pre-GA license
-   (per `CLAUDE.md`'s "Pre-GA = hard delete" framing and `docs/compatibility-contract.md`)
+   (per the engineering rules' "Pre-GA = hard delete" framing and `docs/compatibility-contract.md`)
    enough to just change it outright?
 5. **Should `resolve_pool_size`-equivalent logic be re-authored fresh, or is the reverted
    `de11/poolspec-unification` branch (still present at that ref) an acceptable starting

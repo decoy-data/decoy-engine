@@ -1,6 +1,6 @@
 """engine-v2 S9 slice 1: work-list construction + execution ordering.
 
-Covers the BLOCKER Dennis caught at spec review (the work list comes from the
+Covers the defect caught at spec review (the work list comes from the
 seed envelope, not FK-only plan.ordering) and the R17 composite-before-FK-child
 ordering.
 """

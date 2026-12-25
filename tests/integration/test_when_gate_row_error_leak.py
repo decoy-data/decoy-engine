@@ -1,6 +1,6 @@
-"""BLOCKER B1 remediation (Sprint 2 honesty pack, dennis review 2026-07-04).
+"""Row-index leak fix (Sprint 2 honesty pack, 2026-07-04).
 
-Reproduces and pins the fix for the real leak dennis found: under a `when:`
+Reproduces and pins the fix for a real leak: under a `when:`
 gate, a strategy handler records `RowError.row_index` positional in the
 GATED SUBSET, but the pipeline / quarantine machinery consumes it as a
 FULL-TABLE position. Result before the fix: the raw uncoercible source
@@ -101,7 +101,7 @@ def _date_shift_when_config(
     return cfg
 
 
-# dennis's exact reproduction: 6 rows, keep = [0,0,0,1,1,1], the bad cell
+# The exact reproduction: 6 rows, keep = [0,0,0,1,1,1], the bad cell
 # ("badX") is the last GATED row; the innocent row "2020-01-30" is an UNMATCHED row.
 _BUCKETIZE_SRC = pa.table(
     {

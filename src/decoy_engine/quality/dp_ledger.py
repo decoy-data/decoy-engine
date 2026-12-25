@@ -1,6 +1,6 @@
 """Compile-time DP release-ID policy ceiling (NOT a mechanism accountant).
 
-Split out of `quality/dp_budget.py` on a size-cap crossing (CLAUDE.md's
+Split out of `quality/dp_budget.py` on a size-cap crossing (the
 ~600 LOC orchestration cap): `ReleaseLedger` sums already-certified,
 already-composed release totals across DISTINCT release IDs at
 plan-compile time (guide section 3.3: "Wiring OpenDP's certified losses
@@ -58,7 +58,7 @@ class ReleaseLedger:
         self._charges.append(_LedgerCharge(label, float(epsilon), float(delta)))
 
     def total_epsilon(self) -> float:
-        # C-H1 (Codex HIGH): plain `sum` accumulates binary floating-point
+        # C-H1: plain `sum` accumulates binary floating-point
         # error term by term; ten releases at epsilon 0.1 give
         # `sum == 0.9999999999999999`, a value strictly less than a
         # ceiling of `1.0` even though the conservative (correctly

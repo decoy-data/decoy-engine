@@ -2,7 +2,7 @@
 
 Status: plan
 Feature: F08 (free-text masking) + F34 (residual/canary detection), perf axis only.
-Tier: R2 (detection-correctness-sensitive perf refactor). Plan gate chain: Dennis -> Codex.
+Tier: R2 (detection-correctness-sensitive perf refactor). Plan check order: tech-lead review -> independent review.
 Branch to continue: `claude/text-redact-detection-speedup` (engine, tip `0f14a21a`).
 Author: orchestrator (local). Executor: remote claude.ai/code worker.
 Created: 2026-10-28.
@@ -12,7 +12,7 @@ Rules consulted: `~/dev-rules/00-universal.md`, `~/dev-rules/development-loop.md
 `~/dev-rules/testing.md`, `~/dev-rules/refactoring.md`,
 `~/dev-rules/api-and-compatibility.md`,
 `~/dev-rules/observability-and-resilience.md`; engine
-`CLAUDE.md` "use established methodology".
+the engine contributor rules "use established methodology".
 
 ---
 
@@ -23,7 +23,7 @@ back to a per-cell Python `re.finditer` oracle for the 3 lookaround detectors
 (`ssn`, `us_zip`, `street_address`), and that per-cell Python scan dominated cost.
 The branch ports those 3 into the Rust kernel as hand-written ASCII byte scanners
 and records 1M-row acceptance. The work is built and self-validated but has **not
-had a cross-model review**, is **89 commits behind main**, and its perf evidence is
+had an independent review**, is **89 commits behind main**, and its perf evidence is
 **medians only** (no tail/variance). This plan scopes the remaining work to
 merge-ready.
 
@@ -59,7 +59,7 @@ merge-ready.
 
 ## 3. Established solutions (surveyed; design follows them)
 
-Per engine `CLAUDE.md` "use established methodology": no new crypto, no new
+Per the engine contributor rules "use established methodology": no new crypto, no new
 primitive. The port reuses the detection semantics of Python's C `re` (the oracle),
 reproducing its backtracking by hand in Rust. The named refactoring step (Fowler)
 is **Substitute Algorithm**: the hand-written byte scanner replaces the Python
@@ -222,6 +222,6 @@ skip FAILS this acceptance run (keep the companion-absent fallback validation as
 separate run).
 
 Hand back as a pushed branch + PR against engine `main`; do not merge. The
-orchestrator then runs the CODE-level Dennis -> Codex gate on the pushed branch
-(Dennis's primary target: the `scan_street` backtracking vs `_STREET_ADDRESS_RE`;
-this plan gate did not clear the code) and merges on green.
+orchestrator then runs the CODE-level tech-lead review, then independent review, on the pushed branch
+(primary tech-lead review target: the `scan_street` backtracking vs `_STREET_ADDRESS_RE`;
+this plan check did not clear the code) and merges on green.

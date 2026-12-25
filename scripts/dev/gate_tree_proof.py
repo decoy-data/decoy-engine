@@ -26,7 +26,7 @@ import urllib.request
 from collections.abc import Callable
 from typing import Any
 
-OWNER = "louiskeep"
+TRUSTED_ACTOR = "louiskeep"
 WORKFLOW = "gate-selfhosted.yml"
 FULL_GATE_JOBS = {"gate 1/2 full", "gate 2/2 full"}
 RECENT_RUNS = 50
@@ -45,7 +45,7 @@ def find_proof(repo: str, tree: str, fetch: Fetch) -> dict[str, Any] | None:
             continue
         if (run.get("head_repository") or {}).get("full_name") != repo:
             continue
-        if (run.get("triggering_actor") or run.get("actor") or {}).get("login") != OWNER:
+        if (run.get("triggering_actor") or run.get("actor") or {}).get("login") != TRUSTED_ACTOR:
             continue
         head = fetch(f"repos/{repo}/git/commits/{run['head_sha']}")
         if head["tree"]["sha"] != tree:

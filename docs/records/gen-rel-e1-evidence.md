@@ -192,7 +192,7 @@ Both are closed.
    `tests/unit/scripts/test_release_checks_fragments.py` (the copy has its own fragments, so the
    ten new identities have none: "no changelog fragment names it"). All 74 tests of those three
    files pass on `origin/feat/reg-release-e2` `c26f8a19`; the first slice that adds a reason
-   turns these red. They were left red: changing another slice's fixtures is an owner call.
+   turns these red. They were left red: changing another slice's fixtures is a maintainer decision.
 2. Closed by owner ruling 1 (PR #523 comment, 2026-11-12): the entry is added. As first
    reported:
    `tests/sentry/test_physical_seam_disconnection.py::test_production_execution_modules_are_byte_identical_to_origin_main`
@@ -547,9 +547,9 @@ Checks on `87d8f8a6` with `origin/main` at `c0961a17`:
 
 Not run for this merge: the full suite and the paths the "Not run" section lists.
 
-## Review round 1 (2026-11-13)
+## First review (2026-11-13)
 
-Review round 1 on `9b1b78bf` returned GO-WITH-FIXES with no V1: the draw-site catalogue entry
+The first review of `9b1b78bf` passed it with fixes and no V1: the draw-site catalogue entry
 the owner ruled (option A) and two DESIGN items. Commits on top of `9b1b78bf`:
 
 | Commit | Subject |
@@ -747,7 +747,7 @@ The changelog fragment is unchanged: nothing a user sees changes for a validated
 The full suite; the paths the "Not run" section lists beyond the native catalogue files added
 here; Python 3.11; a rerun of `origin/main` (no branch step failed); a merge of `origin/main`.
 
-The main merge (2026-11-13), review round 2 and later rounds are in the companion record [gen-rel-e1-evidence-addendum.md](gen-rel-e1-evidence-addendum.md).
+The main merge (2026-11-13), the second and later reviews are in the companion record [gen-rel-e1-evidence-addendum.md](gen-rel-e1-evidence-addendum.md).
 
 ## Not run
 

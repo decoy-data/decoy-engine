@@ -405,7 +405,7 @@ def test_a_pick_the_authority_still_flags_is_refused_not_delivered(
     _refusal(UNPROVEN, source=_col("15"), values=IntRange(0, 5, 10), draw=Stub([3]))
 
 
-# -- review round 1 ----------------------------------------------------------------------------
+# -- follow-up cases ---------------------------------------------------------------------------
 
 
 def test_a_signalling_nan_is_a_null_and_refuses_cleanly() -> None:

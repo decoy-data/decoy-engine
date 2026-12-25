@@ -11,7 +11,7 @@ Status: record
   scope-lock guard), plus this batch's own new production addition (the chunk schema-drift
   sentry); and `src/decoy_engine/execution/native/_route_diagnostics.py` (206 LOC, graded in
   full, new in Phase 3).
-- **Branch:** `feat/native-phase3`, worktree `.claude/worktrees/native-phase3-build`.
+- **Branch:** `feat/native-phase3`, worktree `native-phase3-build`.
 - **Harness reused:** `scripts/native-testing/python_mutation_pilot.py` (P3-T0), unchanged.
   Faker-only lane for `_route_diagnostics.py`; companion-required lane for `_dispatch.py`
   (`tests/parity/native/test_c1_faker_parity.py` needs the compiled crypto kernel for its hash

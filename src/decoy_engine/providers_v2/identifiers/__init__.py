@@ -16,12 +16,12 @@ MG-1 S4 additions (2026-06-01):
 - IBAN (ISO 13616 mod-97)
 - CUSIP (modified Luhn)
 
-Per S6 spec §3.1 (PO PQ-call B2): all adapters declare
+Per S6 spec §3.1 (PQ-call B2): all adapters declare
 `poolable=False`. Deterministic mode routes through
 `derive_value(seed, namespace, canonical_source, domain=...)` direct
 (no PoolAdapter wrap).
 
-Per S6 spec §3.5 (PO PQ-call H2): source canonicalization uses S5's
+Per S6 spec §3.5 (PQ-call H2): source canonicalization uses S5's
 shipped `_canonicalize_source(value) -> bytes` helper from
 `decoy_engine.generation.pool._canonicalize` (single envelope across
 S5 sampler + S6 + MG-1 S4 direct paths).

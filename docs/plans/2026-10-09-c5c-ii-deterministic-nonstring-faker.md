@@ -9,8 +9,8 @@ sampling-boundary fix for deterministic Faker over nullable ints).
 Rules consulted: 00-universal, risk-and-exceptions, development-loop, feature-dev, testing,
 architecture, api-and-compatibility, performance, documentation.
 
-Rev 2 (Codex round 1) folded H1/H2/H3/M5/M6/M7 and most of M8. Rev 3 (Codex round 2, REVISE,
-option A upheld; Cam 2026-10-09 "push conservative rev-3") resolves the two remaining HIGHs, both
+Rev 2 folded H1/H2/H3/M5/M6/M7 and most of M8. Rev 3 (review,
+option A upheld; the maintainer 2026-10-09 "push conservative rev-3") resolves the two remaining HIGHs, both
 on the chunked-route admission, by making admission CONSERVATIVE and UP-FRONT:
 - **r2-H1 (metadata-driven keys):** config + an Arrow field cannot prove the oracle and the kernel
   derive the same draw key, because pandas/extension metadata reconstructs different values (an
@@ -42,7 +42,7 @@ valid timestamp (probe: `[-2**63,0,None]` -> pandas missing `[T,F,T]`, compiled 
 `[84,1,None]`), so native could emit a value where the oracle emits null. Timestamps need their
 own proven sentinel/range/tz design; deferred with the other temporal families.
 
-## 2. Decision (Cam 2026-10-09): option A — pin the degenerate output to `string` on both routes
+## 2. Decision (decided 2026-10-09): option A — pin the degenerate output to `string` on both routes
 
 Pin an admitted deterministic-Faker column's degenerate (all-null / empty) output to `string` on
 BOTH the oracle and the native routes, as positional Faker and C1 categorical already do. Pre-GA
@@ -192,7 +192,7 @@ roadmap row.
   check), the pin-set membership (degenerate `null_count==num_rows` + `when:` exclusion), and the
   degenerate retype at each from_pandas site.
 
-## 8. Open points for the Codex plan gate (round 3)
+## 8. Open points for the plan review (round 3)
 
 - Confirm the conversion-free allowlist (§4.1) is decidable from the column's stream field alone
   and that a plain physical int/uint/bool with absent-or-physically-matching pandas metadata is the
@@ -206,12 +206,12 @@ roadmap row.
 
 ---
 
-## 10. Rev 4 — Codex-authored chunked-route remediation (escalate-to-plan)
+## 10. Rev 4 — second reviewer-authored chunked-route remediation (escalate-to-plan)
 
-Authored by Codex (gpt-6-astra) 2026-10-09 per escalate-to-plan after the 3-round cap.
+Authored by second reviewer 2026-10-09 per escalate-to-plan after the 3-round cap.
 AUTHORITATIVE for the chunked route; SUPERSEDES rev-3 §4.1 and the §7 'Conversion-free
 allowlist controls' bullet. Option A, the bool/int/uint scope, §4.2 unified guard, and §4.3
-degenerate pin are unchanged. Next: dennis gates this, then Codex re-gates, then build.
+degenerate pin are unchanged. Next: reviewer gates this, then second reviewer re-reviews, then build.
 
 ### 4.1 Chunked native — schema-aware admission with a producer-enforced stream guarantee
 
@@ -467,7 +467,7 @@ Replace the existing “Conversion-free allowlist controls” bullet and qualify
 
    Kill mutations that remove the producer-guarantee requirement, infer it from chunk 1, ignore schema-level metadata or `numpy_type`, accept unknown metadata shapes, lose the guarantee during priming/chaining, omit metadata-inclusive schema equality, or allow guarantee absence to disable the Option A pin. Preserve existing physical-drift and stored-index error tests unchanged.
 
-### §10 clarifications (dennis gate, 2 LOW, folded)
+### §10 clarifications (reviewer gate, 2 LOW, folded)
 
 - **OOC / arbitrary-iterable chunked adapter stays unaccelerated (intentional).** The out-of-core
   `NativeOrOracleChunkedAdapter.run` (`execution/physical/drivers/_chunked.py:121`) forwards an

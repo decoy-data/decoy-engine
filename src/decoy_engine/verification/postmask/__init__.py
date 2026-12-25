@@ -1,4 +1,4 @@
-"""Post-scan integrity check pass (Reframe-A; PO lock 2026-05-30).
+"""Post-scan integrity check pass (Reframe-A; decided 2026-05-30).
 
 This subpackage runs AFTER a successful mask job to produce a
 JobPostScanIntegrityReport. It is the engine half of the "per-pipeline opt-in
@@ -24,7 +24,7 @@ Three net-new check categories ship here:
   column (catches no-op masks).
 
 Two more categories (distribution drift + schema integrity) are
-NOT computed here -- per Reframe-A spec Finding R-4, the FE reads
+NOT computed here -- per the Reframe-A spec (R-4), the FE reads
 those from the existing ``JobQualityReport``. Post-scan integrity reports + Quality
 reports are joined at the UI layer.
 

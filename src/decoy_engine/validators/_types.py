@@ -5,7 +5,7 @@ ValidationReport is the single frozen artifact produced by
 verdict, the names of every validator that ran, every per-column or
 per-relationship finding, and the wall-clock elapsed time.
 
-Design constraints (per CLAUDE.md and engineering best-practices section 2.1):
+Design constraints (per CONTRIBUTING.md):
 
   - Validation never mutates output. validate() accepts ``pa.Table`` objects
     read-only and returns a frozen report.

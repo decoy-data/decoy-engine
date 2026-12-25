@@ -2,11 +2,11 @@
 
 Status: record
 
-Date: 2026-10-02. Plan: `docs/plans/2026-10-01-native-unconfigured-passthrough.md` revision 4.5.2 (4.1 Codex plan-gated; 4.2 and 4.3 Opus patches after build-time findings; 4.4 and 4.5.1 Codex patches; 4.5 and 4.5.2 Opus patches). Branch `feat/native-unconfigured-passthrough`, rebased onto engine main `d2c56780` (B2 #188, byte-estimate #189, B7 #190). Gates: dennis round 1 NO-GO (pre-existing composite cleartext leak on `run_mask_chunked`), round 2 NO-GO (reads/writes-unknown conflation), round 3 GO with fixes (applied in `a01d64ed`, `87ebdf0f`); Codex final GO at `87ebdf0f`.
+Date: 2026-10-02. Plan: `docs/plans/2026-10-01-native-unconfigured-passthrough.md` revision 4.5.2 (4.1 independently plan-reviewed; 4.2 and 4.3 planner patches after build-time findings; 4.4 and 4.5.1 patches by the independent reviewer; 4.5 and 4.5.2 planner patches). Branch `feat/native-unconfigured-passthrough`, rebased onto engine main `d2c56780` (B2 #188, byte-estimate #189, B7 #190). Reviews: the first tech-lead review blocked (pre-existing composite cleartext leak on `run_mask_chunked`), the second blocked (reads/writes-unknown conflation), the third passed with fixes (applied in `a01d64ed`, `87ebdf0f`); the final independent review passed at `87ebdf0f`.
 
 ## Status in one paragraph
 
-Plan revision 4.5.1 is built (Design 12.8, acceptance tests 21 to 24, tests 15, 16 and 20 brought to the plan text), on top of revisions 4.2 to 4.4. The branch was rebased onto origin/main `d2c56780` (B7, multi-table dispatch) and the B7 tests that encoded the `uncovered_columns` veto were rewritten as admitted cases (listed below). Every acceptance test, guard test and benchmark bar passes; the only failing test in the full suite is an environmental one that also fails on the base. One plan item could not be met as written (caller-only composite end to end, see Divergence 12). dennis round 3 and the Codex final gate have not run on this build.
+Plan revision 4.5.1 is built (Design 12.8, acceptance tests 21 to 24, tests 15, 16 and 20 brought to the plan text), on top of revisions 4.2 to 4.4. The branch was rebased onto origin/main `d2c56780` (B7, multi-table dispatch) and the B7 tests that encoded the `uncovered_columns` veto were rewritten as admitted cases (listed below). Every acceptance test, guard test and benchmark bar passes; the only failing test in the full suite is an environmental one that also fails on the base. One plan item could not be met as written (caller-only composite end to end, see Divergence 12). The third tech-lead review and the final independent review have not run on this build.
 
 ## What shipped
 
@@ -41,9 +41,9 @@ At `7c6d6133` (tests only), in the companion venv: 291 failed, 1011 passed acros
 
 ## Final test results
 
-Command, from the worktree, with the companion venv and the worktree `src` first on `PYTHONPATH`:
+Command, from the worktree, with the companion venv and the worktree `src` first on `PYTHONPATH` (`$PYTEST_ONE` is the one-at-a-time test wrapper, `$COMPANION_VENV` the companion venv):
 
-`PYTHONPATH=$PWD/src:$PWD /home/cam/bin/pytest-one /home/cam/.cache/decoy-native-venv/bin/python tests -q --tb=short -p no:randomly`
+`PYTHONPATH=$PWD/src:$PWD "$PYTEST_ONE" "$COMPANION_VENV/bin/python" tests -q --tb=short -p no:randomly`
 
 Final run, after the revision 4.2 implementation: 1 failed, 19256 passed, 142 skipped, 21 deselected, 59 xfailed, 60 warnings in 1549.49s (25:49). The one failure is `tests/unit/test_v2_cloud_sources.py::TestCloudSourceEndToEnd::test_profile_gcs_source_via_mocked_client` (`No module named 'google'` in the companion venv); it fails the same way on the pre-B8 `src`. The six B2 index tests in `test_auto_chunk_output_contract.py` pass unedited. The run before the 4.2 fix (at `11d913f4`) was 7 failed, 19245 passed: those six plus the same `google` test.
 
@@ -88,7 +88,7 @@ Revision 4.2 adds one `frozenset` membership check per column per chunk to `_mas
 
 Run ID `B8-BENCH-2026-10-02-1M` (the ledger row in the sprint and testing ledger lives outside this repository and has not been added). Raw JSON: `docs/records/b8-bench-2026-10-02/b8-bench-1m.json`. Driver `scripts/bench-unconfigured-passthrough/bench_unconfigured_passthrough.py`, worker `bench_worker_unconfigured_passthrough.py`.
 
-Setup as the plan's Design 11: 1,000,000 rows, 20 chunks of 50,000, four configured string columns and eight unconfigured columns (`Table.nbytes` 140,500,566; 80,000,000 with the four configured columns only), one discarded warmup round and seven measured rounds in a seeded shuffled order (seed 20261001; all seven orders are in the JSON), a fresh subprocess per trial under `flock /home/cam/.cache/pytest-one.lock`, `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`. Intel Core i5-7500, Python 3.11.15, pyarrow 25.0.1, pandas 2.3.3, engine 0.7.0, companion 0.1.0. The "before" side is the `src` tree at `49a8a5a7` (identical to main `64e44dac`, since only plan documents differ), used instead of the plan's `0bb196fa` because B2 landed in between and the pre-B8 `run_mask_chunked` is what this merge replaces.
+Setup as the plan's Design 11: 1,000,000 rows, 20 chunks of 50,000, four configured string columns and eight unconfigured columns (`Table.nbytes` 140,500,566; 80,000,000 with the four configured columns only), one discarded warmup round and seven measured rounds in a seeded shuffled order (seed 20261001; all seven orders are in the JSON), a fresh subprocess per trial under the box-wide `flock` test lock, `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`. Intel Core i5-7500, Python 3.11.15, pyarrow 25.0.1, pandas 2.3.3, engine 0.7.0, companion 0.1.0. The "before" side is the `src` tree at `49a8a5a7` (identical to main `64e44dac`, since only plan documents differ), used instead of the plan's `0bb196fa` because B2 landed in between and the pre-B8 `run_mask_chunked` is what this merge replaces.
 
 | Config | Side | Unconfigured | Threads | p50 s | max s | peak RSS MiB |
 |---|---|---|---|---|---|---|
@@ -118,9 +118,9 @@ B2 rewrites (Design 8), exact names:
 - `tests/unit/execution/test_auto_chunk_dispatcher.py::test_unconfigured_column_reroutes_with_uncovered_columns` is now `test_unconfigured_column_is_admitted_to_the_native_route`, parametrized on the companion: present gives `native_admitted` true, reason `None`, `h` on `rust_companion` and `r` on `arrow_python`, and no entry for `extra`; absent gives `crypto_extension_unavailable`. The `check_contract` identity assertion against the legacy lane is kept. A stale comment in `test_chunked_route_evidence_is_json_safe_deterministic_and_complete` was reworded; no assertion changed.
 - `tests/unit/execution/test_auto_chunk_output_contract.py::test_passthrough_field_shapes[*-unconfigured_column]`: the configured and unconfigured variants now share one route assertion (native with the companion, oracle without). The `check_contract` and field assertions are unchanged.
 
-## Revision 4.3 and 4.4 (dennis NO-GO remediation)
+## Revision 4.3 and 4.4 (remediation of the blocking tech-lead review)
 
-The dennis gate on the 4.2 build returned NO-GO. The blocker was a leak already on main: `check_chunked_compatibility` classified columns by strategy string, dispatch classifies by provider, so a composite provider on `redact`, `hash` or `passthrough` passed admission and `run_mask_chunked` returned the other bundle columns as source values.
+The tech-lead review of the 4.2 build blocked it. The blocker was a leak already on main: `check_chunked_compatibility` classified columns by strategy string, dispatch classifies by provider, so a composite provider on `redact`, `hash` or `passthrough` passed admission and `run_mask_chunked` returned the other bundle columns as source values.
 
 Red before, at `91723379` (current code): `run_mask_chunked` with `composite_name_email` on `redact`, on `hash` and on `passthrough` returned `last_name` and `email` equal to the source (`SECRET-L1..3`, `S1..3`), route `oracle` with reason `non_scalar_node:composite:first_name`. The new test file `test_composite_admission.py` failed at collection because `handler_written_columns` and the registry-taking signatures did not exist.
 
@@ -128,7 +128,7 @@ Implemented: 12.1 `check_chunked_compatibility(config, *, table, registry)` refu
 
 Four existing B8-authored assertions moved to the new contract, each forced by the plan text and none weakened: `test_composite_outputs_are_never_carried` no longer expects the written columns in `carry.read` (12.2 removes them from the passthrough candidates altogether; they are still not carried and the reattached output is still the generated value); `test_composite_route_and_reason_on_run_mask_chunked_are_unchanged[*-faker]` now expects `strategy_not_chunk_safe` instead of `composite_requires_bundle_path` (12.1 refuses by provider before the pool warm-up); the B8 tests that call `column_access`, `read_set` and `plan_carry` pass the registry.
 
-Test results after 4.4: 1 failed, 19922 passed, 168 skipped, 21 deselected, 59 xfailed in 26:46 (`PYTHONPATH=$PWD/src:$PWD /home/cam/bin/pytest-one /home/cam/.cache/decoy-native-venv/bin/python tests -q --tb=short -p no:randomly`). The one failure is the `google` import test (same on the base).
+Test results after 4.4: 1 failed, 19922 passed, 168 skipped, 21 deselected, 59 xfailed in 26:46 (`PYTHONPATH=$PWD/src:$PWD "$PYTEST_ONE" "$COMPANION_VENV/bin/python" tests -q --tb=short -p no:randomly`). The one failure is the `google` import test (same on the base).
 
 Coverage (branch, 13 test files, 820 passed): `_column_access.py` 100% line and branch, `native/_chunk_schema.py` 100%, `_pipeline_auto_chunk.py` 100%, `native/_chunked_schema_rule.py` 97% (misses 93-94 are the unchanged cast-error branch), `_chunked_oracle.py` 96%, `_chunked_carry.py` 92%, `_chunked.py` 86%, `_planner.py` 89%, `_transforms.py` 30% (whole module; the new `reject_config_references_stored_index` is fully covered). No uncovered line is one this revision changed.
 
@@ -136,9 +136,9 @@ Mutation (hand mutants, harness as above): 13 mutants on the Design 12 lines (M5
 
 Hot path: the benchmark was not re-run for 4.3/4.4. The only per-chunk additions are a stored-index set comparison in `validate_chunk_schema` and nothing in the masking loop; admission-time work is a set of `provider_is_composite` lookups per column.
 
-## Revision 4.5.1 (dennis round 2)
+## Revision 4.5.1 (second tech-lead review)
 
-dennis round 2 closed B1, H1, H2, M1, M3 and L1 and returned NO-GO on one HIGH that revision 4.4's own wording caused: `ColumnAccess.everything` meant both "reads unknown" and "writes unknown", so an unparsable `when:` emptied the carry and schema-rule passthrough sets and refused unreferenced stored-index fields.
+The second tech-lead review closed B1, H1, H2, M1, M3 and L1 and blocked on one HIGH that revision 4.4's own wording caused: `ColumnAccess.everything` meant both "reads unknown" and "writes unknown", so an unparsable `when:` emptied the carry and schema-rule passthrough sets and refused unreferenced stored-index fields.
 
 Red before, at `c0a28bcf` (code of the 4.4 build): test 21(a) returned the unconfigured int64 `2^53+1` as `float64` (`big: double [9.007199254740992e+15, null, 3]`) behind `when: "r != b'zz'"`; 21(b) raised raw `ArrowInvalid` instead of `chunked_passthrough_value_unrepresentable`; 21(c) and 21(d) raised `config_references_stored_index` for fields the config never names; test 22 did not raise `TypeError`; test 23 showed `run_mask_pipeline_chunked` not detecting stored-index drift and a rebound composite name reported as `non_scalar_node:composite:s`; test 24 failed on the missing flags. 14 of the new or strengthened tests failed.
 
@@ -167,7 +167,7 @@ Final full suite after the rebase and 4.5.1: 1 failed, 20263 passed, 168 skipped
 7. `SURFACE_DECLARATIONS` keys are `scalar:<strategy>`, `composite:<provider>` and `surface:<name>`; the plan says only "keyed by surface name". G1 and G2 read the `scalar:` and `composite:` subsets.
 8. The read set now also compares a candidate's NFKC form with the touched names (`c in touched or nfkc(c) in touched`); the old scan did the same for predicate names. This over-approximates, as before.
 
-9. (Rewritten in revision 4.5.1 and the round 3 fixes.) `registry` is a required keyword on `check_chunked_compatibility`, `composite_provider_offenders`, `_legacy_route_evidence`, `plan_column_backends` and `plan_native_route`; only the public `run_*` entry points default to the default registry. The direct test call sites (64 for the first three, 28 for the last two) pass `registry=get_default_registry()`, additive. `compile_native_plan` and `_static_route_decision` keep an optional registry because other callers omit it, and `_run_chunked` always passes `state.registry`. The legacy auto-chunk lane now plans its backends with the run registry (dennis round 3 MEDIUM-1); a test compares both lanes under a rebound composite name.
+9. (Rewritten in revision 4.5.1 and the third-review fixes.) `registry` is a required keyword on `check_chunked_compatibility`, `composite_provider_offenders`, `_legacy_route_evidence`, `plan_column_backends` and `plan_native_route`; only the public `run_*` entry points default to the default registry. The direct test call sites (64 for the first three, 28 for the last two) pass `registry=get_default_registry()`, additive. `compile_native_plan` and `_static_route_decision` keep an optional registry because other callers omit it, and `_run_chunked` always passes `state.registry`. The legacy auto-chunk lane now plans its backends with the run registry (third tech-lead review, MEDIUM-1); a test compares both lanes under a rebound composite name.
 10. The module-size census entry for `_chunked.py` moved from 608 to 614 (dense exception, under the 700 ceiling) for the composite refusal, after moving the refusal logic into `composite_provider_offenders`.
 11. Acceptance 6(c)(iii) as written ("`c` in `read`") no longer holds because Design 12.2 removes written columns from the passthrough candidates; the test asserts they are not carried and not listed as read, and (iv) is unchanged.
 
@@ -175,8 +175,8 @@ Final full suite after the rebase and 4.5.1: 1 failed, 20263 passed, 168 skipped
 13. `column_access` treats an undeclared scalar strategy as `writes_unknown` (Design 12.8), reversing deviation 5; the renamed read test that uses strategy `x` still passes because `touched_columns` only reacts to an unknown read.
 14. Design 12.8 names `plan_native_route` and `_chunked_evidence`; their registry parameters (and `compile_native_plan`'s) are optional with a default-registry fallback, because their direct callers in the existing suite omit it. `_run_chunked` always passes `state.registry`.
 
-15. Known issues (dennis round 3, no code): the row-error sink returns read passthrough columns lossy, as B1's row-error contract already did; `native_route_eligibility` uses the default registry, as on main; `check_stored_index` returns early on equal schema metadata, so a chunk that physically drops the stored index column with unchanged metadata is not reported as stored-index drift and ends in a coded `when_expression_error` (nothing passes through).
+15. Known issues (third tech-lead review, no code): the row-error sink returns read passthrough columns lossy, as B1's row-error contract already did; `native_route_eligibility` uses the default registry, as on main; `check_stored_index` returns early on equal schema metadata, so a chunk that physically drops the stored index column with unchanged metadata is not reported as stored-index drift and ends in a coded `when_expression_error` (nothing passes through).
 
 ## Left for the gates and the merge
 
-dennis round 3 and the Codex final gate; the ledger row for `B8-BENCH-2026-10-02-1M`; the ROADMAP and shipped-log entries, which the plan ties to the merge; a rebase onto B7 if it lands first (its `uncovered_columns` test rewrites and section 11 configuration (d) note).
+the third tech-lead review and the final independent review; the ledger row for `B8-BENCH-2026-10-02-1M`; the ROADMAP and shipped-log entries, which the plan ties to the merge; a rebase onto B7 if it lands first (its `uncovered_columns` test rewrites and section 11 configuration (d) note).

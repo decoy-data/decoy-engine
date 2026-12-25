@@ -22,20 +22,20 @@ with a fake whose `commit()` always raises -- simulating a late sink-side
 commit failure (disk full, permission denied, etc) unrelated to the masking
 itself.
 
-Cross-model review regressions (Codex, re-landed fix): the first attempt at
+Regressions for the re-landed fix: the first attempt at
 this fix staged the quarantine JSONL BEFORE `_tsink.commit()`, which
 introduced three new problems, each covered below:
 
-  1. (BLOCKER) `TestNestedLayoutSinkAndQuarantineShareParentDirectory` --
+  1. `TestNestedLayoutSinkAndQuarantineShareParentDirectory` --
      staging beside the final path before commit put a temp file inside the
      sink's OWN commit-target directory whenever the two share a parent (the
      natural layout: sink target `out/`, quarantine `out/quarantine.jsonl`),
      which made the sink's atomic directory `os.replace` fail closed with
      `ENOTEMPTY` and publish NOTHING.
-  2. (MEDIUM) `TestAbortNotCalledAfterSuccessfulCommit` -- the except clause
+  2. `TestAbortNotCalledAfterSuccessfulCommit` -- the except clause
      called `_tsink.abort()` unconditionally, even after a successful
      commit; a custom sink's abort() could delete already-committed tables.
-  3. (MEDIUM) `TestCallableSinkWithSpecialQuarantinePath` -- a plain Callable
+  3. `TestCallableSinkWithSpecialQuarantinePath` -- a plain Callable
      sink (wrapped in `_CallableSinkAdapter`, making `_tsink is not None`)
      took the staged branch too, so a callable sink with a special
      quarantine path like `/dev/null` crashed trying to stage a temp file
@@ -231,7 +231,7 @@ class TestQuarantinePublishedOnlyOnSinkCommit:
 
 
 class TestQuarantinePublishReplaceFailureAfterCommit:
-    """DE-08 residual (dennis): the post-commit publish step itself --
+    """DE-08 residual: the post-commit publish step itself --
     `publish_staged_jsonl`'s exclusive-create publish -- can fail (a
     pre-existing file at the final path, disk full, permission denied, ...),
     distinct from the sink's own `commit()` failing. By the time this runs,
@@ -239,7 +239,7 @@ class TestQuarantinePublishReplaceFailureAfterCommit:
     legitimately, correctly published. Only the raw-PII quarantine sidecar's
     publish is in flight. This must still err safe: no raw quarantine file at
     the final path, no orphaned staging file, and the failure surfaces to the
-    caller rather than being silently swallowed. Cross-model review (Codex)
+    caller rather than being silently swallowed. A later check
     flagged the original fix's reliance on `ParquetTransactionalSink.abort()`
     being a harmless no-op when re-called post-commit as fragile -- a custom
     sink's abort() need not be idempotent. The reland tracks commit success
@@ -249,7 +249,7 @@ class TestQuarantinePublishReplaceFailureAfterCommit:
 
     Reproduced with a real OS-level failure -- no mocking of the publish call
     itself -- by pointing `output_path` at a path that is already an existing
-    directory: `publish_staged_jsonl`'s `os.link` (dennis re-gate HIGH #2:
+    directory: `publish_staged_jsonl`'s `os.link` (an
     exclusive-create publish, closing the duck-typed-sink gap the name-based
     alias guard could not) raises `FileExistsError` because the destination
     already exists, which `publish_staged_jsonl` converts to a loud
@@ -302,7 +302,7 @@ class TestQuarantinePublishReplaceFailureAfterCommit:
 
 
 # ---------------------------------------------------------------------------
-# Codex finding #1 (BLOCKER): nested layout -- sink target and quarantine's
+# Nested layout -- sink target and quarantine's
 # parent directory are the SAME directory. Staging before commit put a temp
 # file inside the sink's own commit target, so the sink's atomic directory
 # os.replace failed closed with ENOTEMPTY and published NOTHING.
@@ -353,7 +353,7 @@ class TestNestedLayoutSinkAndQuarantineShareParentDirectory:
 
 
 # ---------------------------------------------------------------------------
-# Codex finding #3 (MEDIUM): a plain Callable sink is not a genuine
+# A plain Callable sink is not a genuine
 # TransactionalSink (its commit()/abort() are _CallableSinkAdapter no-ops),
 # so it must never take the staged-quarantine branch. Before the reland fix,
 # `_tsink is not None` was true for a callable sink too (wrapped in the
@@ -384,7 +384,7 @@ class TestCallableSinkWithSpecialQuarantinePath:
 
 
 # ---------------------------------------------------------------------------
-# Codex finding #2 (MEDIUM): abort() must never be called once commit() has
+# abort() must never be called once commit() has
 # already succeeded -- a custom sink's abort() could otherwise delete tables
 # it has already durably committed.
 # ---------------------------------------------------------------------------
@@ -451,7 +451,7 @@ class TestAbortNotCalledAfterSuccessfulCommit:
 
 
 # ---------------------------------------------------------------------------
-# Dennis re-gate (HIGH #1): the commit-first reorder above closed the
+# The commit-first reorder above closed the
 # ordering hazard but opened a new one -- `publish_staged_jsonl`'s
 # unconditional `os.replace` has no idea `quarantine.output_path` might alias
 # a table artifact this same sink just durably committed. Aliasing must
@@ -555,7 +555,7 @@ class TestSinkCommitFailureWritesNoQuarantineAnywhere:
 
 
 # ---------------------------------------------------------------------------
-# Dennis + Codex re-gate (final HIGH): `guard_quarantine_not_aliasing_
+# `guard_quarantine_not_aliasing_
 # committed_table` only fires for sinks that expose `committed_table_path`
 # (ParquetTransactionalSink does). A duck-typed TransactionalSink --
 # write/commit/abort present, but NOT `committed_table_path` -- routes

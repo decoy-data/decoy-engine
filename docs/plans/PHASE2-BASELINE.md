@@ -3,13 +3,13 @@ Status: record
 # Phase 2 performance baseline (Task 2.0): pandas full-frame oracle on W2
 
 This is the measured pandas oracle baseline for the Phase 2 native-masking hot path, captured
-BEFORE any Rust is written (Task 2.0, moved ahead of Task 2.1 per the Codex plan-gate). It freezes
+BEFORE any Rust is written (Task 2.0, moved ahead of Task 2.1 per the plan check). It freezes
 the numeric targets in the plan's §2.3 (targets 4 and 5). The correctness, intended-route, and
 kernel criteria (targets 1, 2, 3) are not derived from measurement and stay hard.
 
 ## Environment
 
-- Host: single-org devbox, 12 GiB RAM, 2 GiB swap. Engine venv `/home/cam/vscode/decoy-engine/.venv`.
+- Host: single-org devbox, 12 GiB RAM, 2 GiB swap. Engine venv the repo `.venv`.
 - Captured 2026-08-29. Engine at `feat/native-phase1` off engine main.
 - Harness (committed for reproducibility): `scripts/native-baseline/bench_driver.py` (spawns one
   fresh process per rep, samples the child's `VmHWM` externally) and `scripts/native-baseline/bench_worker.py`

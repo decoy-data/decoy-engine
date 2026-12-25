@@ -157,7 +157,7 @@ class SecretKeyProvider:
         object.__setattr__(self, "secret", bytes(self.secret))
 
     def __repr__(self) -> str:
-        # DE-02 (Codex MEDIUM 7): NEVER render the raw secret bytes in a repr --
+        # DE-02: NEVER render the raw secret bytes in a repr --
         # they leak into logs / tracebacks / debuggers. Show only length + version.
         return f"SecretKeyProvider(secret=<redacted {len(self.secret)} bytes>, key_version={self.key_version!r})"
 
@@ -182,7 +182,7 @@ class SeedKeyProvider:
     key_version: str = "seed"
 
     def __repr__(self) -> str:
-        # DE-02 (Codex MEDIUM 7): redact the key material even for the seed path.
+        # DE-02: redact the key material even for the seed path.
         return f"SeedKeyProvider(job_seed=<redacted {len(self.job_seed)} bytes>, key_version={self.key_version!r})"
 
     def mask_key(self) -> bytes:

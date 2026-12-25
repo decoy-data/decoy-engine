@@ -20,7 +20,7 @@ This module's own tests, and any `--tiers 200` smoke invocation, are
 `D9 PASSED`.
 
 The cross-revision "flag-off vs pre-task main" baseline the README also
-mentions is explicitly OUT of scope here (Cam descope, 2026-09-15): this
+mentions is explicitly OUT of scope here (descoped, decided 2026-09-15): this
 harness compares flag-off vs flag-on at one revision only. That does not
 certify historical flag-off performance or a common-mode regression shared
 by both arms; `tests/physical/test_unified_slice_inertness.py` is the
@@ -78,7 +78,7 @@ _SMALL_TIER_MAX_ROWS = 10_000
 
 # Peak-RSS gate: an ABSOLUTE ceiling, not a ratio against the pandas arm's
 # peak (retired 2026-09-30, docs/plans/2026-09-30-retire-d9-rss-ratio.md --
-# Cam: speed matters more than a few extra GB, and nobody trades a ~4x
+# Decision: speed matters more than a few extra GB, and nobody trades a ~4x
 # slowdown for the memory). `--max-peak-rss-mb` is optional; when unset the
 # gate is `None` (no verdict), never a silent pass. `ru_maxrss` is Linux-only
 # in the units this harness assumes (KiB; macOS reports bytes), so execution

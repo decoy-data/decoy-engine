@@ -24,7 +24,7 @@ Line counts are from those trees on 2026-11-24.
 | RG-C1b CLI bounds | CLI | R2 | one day | RG-C1a |
 
 PM-1 is independent and can run in parallel with RG-E1. The RG slices merge in table order.
-Revised after plan review round 1 (2026-11-24); owner decisions are recorded at the end.
+Revised after plan round 1 (2026-11-24); maintainer decisions are recorded at the end.
 
 # Part 1. POSTMASK-FAIL-CLOSED
 
@@ -66,7 +66,7 @@ raise can make a broken batch path look correct, and a future direct caller inhe
 - The not-comparable cases still return None and produce no error finding.
 
 Non-goals: `policy_validation.py::_check_one_column` has the same broad catch (baseline entry
-`policy_validation.py::_check_one_column::unguarded::0`). It is out of scope; owner decision Q6 makes it a separate R1 row. No change to
+`policy_validation.py::_check_one_column::unguarded::0`). It is out of scope; maintainer decision Q6 makes it a separate R1 row. No change to
 the batch path, the verdict mapping or the finding schema.
 
 ## Design
@@ -179,7 +179,7 @@ After these slices, the gate and CI fail when the diff against the merge base:
 - deletes the registry file or leaves it with no rows;
 - deletes a sentry test file (`tests/sentry/**/test_*.py` plus the base's `OUTSIDE_SENTRIES`),
   unless git reports a rename into the sentry set or the head registry adds a fresh `[retired_files]` entry with a dated
-  owner decision;
+  maintainer decision;
 - adds an unknown key to a registry row, or a value that is not a decision string to the
   `[retired]`, `[retired_files]` or `[checker_change]` tables (top-level table names are not a
   closed set);
@@ -209,7 +209,7 @@ so the gate reviewer sees every sign-off.
 Named limits (known issues, not blockers):
 
 - L-A. A decision row is plain text that anyone with write access can type. V1 relies on the
-  report line and gate review (owner decision Q1). The gate reviewer brief adds one step: grep
+  report line and gate check (maintainer decision Q1). The gate check brief adds one step: grep
   the registry diff (`git diff <base> -- scripts/dev/sentry_registry.toml`) for new decision rows
   and check each against OWNER-QUESTIONS.md. SSH-signed approvals and a `merge_check.py` run
   from a main checkout (platform H1) are V2. The V1 threat model covers accidental loosening only.
@@ -222,7 +222,7 @@ Named limits (known issues, not blockers):
   printed, and the `ci-write-scopes` sentry covers workflow writes. A waiver covers only the base schema finding for the named field.
   Branch protection on main remains an owner setting.
 - L-E. Platform H4 process hygiene (process-group kill, `flock -o`, bash 3.2, exact workflow `if:`)
-  is out of scope except the skip-if-missing fix (owner decision Q4).
+  is out of scope except the skip-if-missing fix (maintainer decision Q4).
 - L-F. Runtime single-assignment of ratchet constants (platform AT-RI4) is not checked.
 
 ## Established solutions
@@ -846,7 +846,7 @@ From the plan contract's class list (classes 1 to 10, checked by `~/bin/plan-lin
 
 ## Recurring defect catalog (11 classes)
 
-Checked against `/home/cam/dev-rules/catalogs/recurring-defects.md`.
+Checked against `dev-rules/catalogs/recurring-defects.md`.
 
 | # | Class | Result |
 |---|---|---|
@@ -979,12 +979,12 @@ gate tooling only.
 
 - Commit messages: Conventional Commits subject, 72 characters or fewer, no body unless it says
   why, final line `cam`. No trailers, file lists, test counts or headings.
-  Rule: `/home/cam/dev-rules/workspace-and-vcs.md`, "Commit messages".
-- Test depth T0 to T4 per `/home/cam/dev-rules/testing.md`, "Test depth". Use `~/bin/pytest-one`.
+  Rule: `dev-rules/workspace-and-vcs.md`, "Commit messages".
+- Test depth T0 to T4 per `dev-rules/testing.md`, "Test depth". Use `~/bin/pytest-one`.
   Put the "Test scope" block in the builder report.
 - Never raise a module-size ceiling. Every touched file stays at or under 600 lines, or does not
   grow if it is already over (`test_ratchet_check.py` takes no new tests).
-- Builders never write an owner decision row (`approved_growth`, `[retired_growth]`, `[retired]`, `[retired_files]`,
+- Builders never write a maintainer decision row (`approved_growth`, `[retired_growth]`, `[retired]`, `[retired_files]`,
   `[checker_change]`). When a change needs one, raise it on the vault `OWNER-QUESTIONS.md` with
   options and a recommendation, and write the row only with the owner's dated answer. Test
   fixtures inside `tmp_path` repos are not decision rows.
@@ -996,14 +996,14 @@ gate tooling only.
 
 # Follow-ups (V2-LOG)
 
-- L1 from plan review round 1: route `identity_error` on both the frame and batch paths through
+- L1 from plan round 1: route `identity_error` on both the frame and batch paths through
   the central `safe_error_class` (`_progress_events.py:85`) at the message site
   (`residual_pii.py:558`). Class names are under the V1 bar.
-- L2 from RG-E2 Codex round 1: new-file discovery outside the baseline directory compares
+- L2 from RG-E2 round 1: new-file discovery outside the baseline directory compares
   basenames (`test_baseline_registry.py:131`, `_ratchet.py:452`), so a second data file with the
   same basename as a covered one can escape the reader scan. Predates RG-E2.
 
-# Owner decisions (2026-11-24)
+# Maintainer decisions (2026-11-24)
 
 The owner took the recommended answer on all seven questions.
 

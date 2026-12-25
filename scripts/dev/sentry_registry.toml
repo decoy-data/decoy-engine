@@ -509,6 +509,11 @@ baseline = "tests/sentry/baselines/reason-summary-literals.json"
 id = "hygiene"
 baseline = "tests/sentry/baselines/hygiene.json"
 
+# decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)
+[[sentry]]
+id = "old-org-refs"
+baseline = "tests/sentry/baselines/old-org-refs.json"
+
 # Dated decisions, each `"<id or path>" = "decided YYYY-MM-DD <reason of 15+ chars>"`. Printed by
 # `ratchet_check.py` as `decision` lines. A name already on the merge base does not count again.
 [retired]

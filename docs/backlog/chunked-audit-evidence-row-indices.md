@@ -1,7 +1,7 @@
 # Chunked audit-evidence row indices are chunk-local and under-report
 
 Status: open, low priority. Discovered 2026-07-17 during the HC-3(b) `top_code`
-Codex cross-model gate.
+independent review by a different model.
 
 ## Symptom
 

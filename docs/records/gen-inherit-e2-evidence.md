@@ -1,6 +1,6 @@
 # GEN-INHERIT E2 build evidence
 
-Status: built on `feat/gen-inherit-e2`; forward-merged and review round 1 fixed (the last two
+Status: built on `feat/gen-inherit-e2`; forward-merged and first review fixed (the last two
 sections). No census number, threshold, pin, baseline or allowlist rose. No existing
 digest, golden or snapshot moved, and no expected output value was edited.
 
@@ -571,10 +571,10 @@ This record is added in a docs-only commit on top of `6d0297cf`. On that commit 
 
 Each total in this section and the next belongs to the head named beside it. These two sections
 supersede the sections above for the final head.
-Review round 2 and the main merge of 2026-11-15, carried forward, are in the companion record
+The second review and the main merge of 2026-11-15, carried forward, are in the companion record
 [gen-inherit-e2-evidence-addendum.md](gen-inherit-e2-evidence-addendum.md) and supersede both.
 
-`origin/feat/gen-rel-e3b` at `91c554f2` (slice 4 with its forward merge and review round 1; it
+`origin/feat/gen-rel-e3b` at `91c554f2` (slice 4 with its forward merge and the first review; it
 holds slices 1 to 3 and `origin/main` `c86ca58d`, 0.23.0 released) merged as `3f0c16f7` (parents
 `ecdc4f57`, `91c554f2`). Main is not merged into this branch directly. Gates and checks ran in a
 Python 3.10.20 venv under the session scratch directory, synced after the merge with
@@ -619,9 +619,9 @@ not touch it after `16b2fcde`, so nothing moved and there is no census entry. Th
 failure recorded under "Pre-existing failure on the stack" is gone on the merged head (the
 catalogue entries for `_cardinality.py` and `_self_reference.py` arrived with slices 1 to 4).
 
-## Review round 1 (2026-11-13)
+## First review (2026-11-13)
 
-Review of `ecdc4f57`: GO-WITH-FIXES, two V1, both built; four V2-LOG items, recorded below.
+Review of `ecdc4f57`: passed with fixes, two V1, both built; four V2-LOG items, recorded below.
 
 | Commit | Subject |
 | --- | --- |

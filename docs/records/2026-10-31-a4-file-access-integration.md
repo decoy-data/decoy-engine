@@ -2,8 +2,8 @@
 
 Status: handoff evidence. Integration only (merge, resolve, re-record, re-prove); nothing new was
 built and nothing here is a gate receipt. No PR was opened, nothing was merged into main, no branch
-was deleted. The gate that follows is Dennis (R3, frozen contracts: the `run_pipeline` signature
-table, `CONTRACT_VERSION` versus `EXPECTED_FILE_ACCESS_CONTRACT`) and then Codex FINAL.
+was deleted. The review that follows is the tech-lead review (R3, frozen contracts: the `run_pipeline` signature
+table, `CONTRACT_VERSION` versus `EXPECTED_FILE_ACCESS_CONTRACT`) and then the final independent review.
 
 Plan followed: `plan/a4b5-file-access-refold` (`37cec36e`, decoy-platform), sections 2 and 4, with
 the base chosen by `docs/records/2026-10-30-file-access-branch-inventory.md` (branch

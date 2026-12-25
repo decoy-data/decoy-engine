@@ -499,7 +499,7 @@ def test_a_resume_whose_pointer_already_names_the_run_is_visible_after_an_early_
     assert seen == [DeliveryReceipt("uncertain", UNCERTAIN)] and stage.state == "delivered"
 
 
-# -- Codex round 2 (V1 findings 1-7), each reproduced on the previous head ---------------------
+# -- V1 cases 1-7, each reproduced on the previous head ----------------------------------------
 
 
 @pytest.mark.parametrize("where", ["lock", "prune"])

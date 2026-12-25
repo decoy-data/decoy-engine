@@ -267,7 +267,7 @@ def _detect_cycles(graph: ERGraph) -> list[Hazard]:
     smallest table in the cycle, so the same cycle reported via two
     different DFS paths only appears once.
 
-    QA walks/generators F4 (2026-06-01, HIGH reliability): the inner
+    QA walks/generators F4 (2026-06-01, reliability): the inner
     walk is iterative with an explicit stack rather than recursive.
     Pre-fix a chain of >1000 tables (or any cycle of depth >1000)
     raised Python's default RecursionError. Data-warehouse star

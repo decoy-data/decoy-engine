@@ -160,7 +160,7 @@ this one:
 - **Partial-plaintext prefix disclosure is a separate, already-deferred
   axis.** A pinned non-charset prefix (e.g. the `M` in `M000001` under a
   digits charset) still passes through under `preserve_separators=True`.
-  FF1 does not close this; it was already a documented, Cam-deferred
+  FF1 does not close this; it was already a documented, deferred-by-decision
   residual risk before this task and remains one.
 
 ## Side-channel posture

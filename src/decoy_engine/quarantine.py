@@ -347,7 +347,7 @@ def write_jsonl_staged(final_path: str, records: list[dict[str, Any]]) -> Output
     """Write ``records`` as JSONL to a private staging file beside ``final_path``,
     returning the opaque stage. Never touches ``final_path`` itself.
 
-    DE-08 (HIGH data-safety finding): a transactional caller (``run_sequential``
+    DE-08 (data safety): a transactional caller (``run_sequential``
     with a ``TransactionalSink``) must not publish the quarantine sidecar to its
     final path until the sink's own commit has succeeded -- otherwise a sink
     abort (table staging discarded) leaves the raw-row quarantine JSONL
@@ -435,8 +435,8 @@ def publish_staged_jsonl(staged_path: OutputTxn, final_path: str) -> None:
     pair that gives the quarantine sidecar the same commit-or-discard fate as
     the transactional sink.
 
-    Why exclusive-create, not name-based aliasing checks (dennis re-gate
-    HIGH): ``guard_quarantine_not_aliasing_committed_table`` only fires for
+    Why exclusive-create, not name-based aliasing checks:
+    ``guard_quarantine_not_aliasing_committed_table`` only fires for
     sinks that expose a ``committed_table_path`` method
     (``ParquetTransactionalSink`` does). A duck-typed ``TransactionalSink``
     -- write/commit/abort present, but no ``committed_table_path`` -- routed
@@ -503,7 +503,7 @@ def guard_quarantine_not_aliasing_committed_table(
     sink: object, written_tables: Sequence[str], output_path: str
 ) -> None:
     """Raise if ``output_path`` resolves to a table artifact ``sink`` just
-    durably committed (DE-08 re-gate HIGH #1).
+    durably committed (DE-08).
 
     The commit-first reorder (module docstring of ``execution/_sequential.py``)
     fixed the ordering hazard between the quarantine sidecar and the sink's
@@ -525,7 +525,7 @@ def guard_quarantine_not_aliasing_committed_table(
     unconditional ``os.replace``, so a duck-typed sink with no
     ``committed_table_path`` had no line of defense at all and would silently
     overwrite a just-committed masked table with raw-PII JSONL while the run
-    still reported SUCCESS (dennis re-gate HIGH). ``publish_staged_jsonl`` is
+    still reported SUCCESS. ``publish_staged_jsonl`` is
     now itself fail-closed (exclusive create via ``os.link``; see its
     docstring) for every sink shape -- Parquet, duck-typed, and arbitrary
     custom alike -- so this function is now only a friendlier, earlier,

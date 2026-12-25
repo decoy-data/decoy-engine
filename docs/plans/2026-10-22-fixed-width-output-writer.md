@@ -3,7 +3,7 @@
 Status: BUILT 2026-10-22 (branch `claude/fixed-width-output`): writer +
 `FixedWidthWriteError` + `FileTarget` schema + public export; 33 tests
 (incl. a 250-example Hypothesis round-trip), 100% line+branch coverage on the
-new module, ruff + mypy clean. Dev loop, no cross-model review (owner
+new module, ruff + mypy clean. Dev loop, no independent second review (maintainer
 instruction). CLI/platform wiring remain separate follow-ups; roadmap +
 shipped-log reconciliation lands at merge.
 Date: 2026-10-22
@@ -167,5 +167,5 @@ Verification: ruff (`check` + `format --check`) and mypy on changed scope, the
 new test module, and the existing fixed-width + config target suites; TQ
 test-strength (coverage + a mutation spot-check) on the new writer unit.
 
-Note: built under the dev loop with NO cross-model review per owner instruction
-(2026-10-22); REVIEW is a self-review against this plan.
+Note: built under the dev loop with no independent second review, by instruction
+(decided 2026-10-22); REVIEW is a self-review against this plan.

@@ -158,18 +158,18 @@ class TestFailClosed:
 
 
 # ---------------------------------------------------------------------------
-# Checksum length: fail closed on ANY invalid length (Codex cross-model review)
+# Checksum length: fail closed on ANY invalid length
 # ---------------------------------------------------------------------------
 
 
 class TestChecksumLengthFailClosed:
     """A checksum value outside the scheme's valid length fails closed.
 
-    Codex 2026-07-14 found two gaps in the DE-01 short-checksum fix:
-      1. BLOCKER: a len-0/1 value skipped the `len(s) >= 2` dispatch guard,
+    Two gaps were found on 2026-07-14 in the DE-01 short-checksum fix:
+      1. a len-0/1 value skipped the `len(s) >= 2` dispatch guard,
          fell to `_permute`, and permuted to itself -- bypassing the check
          entirely (`"1"` with checksum:npi -> `"8"`, no raise).
-      4. MEDIUM: an OVER-length value either kept its surplus source digit raw
+      4. an OVER-length value either kept its surplus source digit raw
          (leak, separator-preserve) or truncated it (corruption), because the
          checksum body is fixed-width and the non-strict reinsertion zip
          absorbed the mismatch.
@@ -244,7 +244,7 @@ class TestChecksumLengthFailClosed:
 
 
 # ---------------------------------------------------------------------------
-# Checksum unmask: the inverse must forward the scheme (Codex HIGH, pre-existing)
+# Checksum unmask: the inverse must forward the scheme (pre-existing)
 # ---------------------------------------------------------------------------
 
 

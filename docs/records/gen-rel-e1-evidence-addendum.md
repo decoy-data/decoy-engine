@@ -1,9 +1,9 @@
 # GEN-REL E1 build evidence: merge and review addendum
 
 This companion to [the GEN-REL E1 build evidence](gen-rel-e1-evidence.md) holds the delta
-history after review round 1: the merge of `origin/main` (2026-11-13), review round 2 and its
-final runs, review round 3 and the main merge of 2026-11-15. The first sections below were moved here unchanged from the primary
-record; the primary keeps the build, the mutation tables, the owner rulings and review round 1.
+history after the first review: the merge of `origin/main` (2026-11-13), the second review and its
+final runs, the third review and the main merge of 2026-11-15. The first sections below were moved here unchanged from the primary
+record; the primary keeps the build, the mutation tables, the owner rulings and the first review.
 
 ## Main merge (2026-11-13)
 
@@ -38,15 +38,15 @@ entries this branch edits or the option registry. The ten GEN-REL codes stay
 `secret-material-census`) are main's own rows; this branch adds no key to them, and
 `ratchet_check.py --base origin/main` now exits 0.
 
-On the merge head `26ffedb2` (before review round 2): 61 of 61 mutations red in a detached
+On the merge head `26ffedb2` (before the second review): 61 of 61 mutations red in a detached
 worktree, every anchor matched once and every red count equal to the run on `9e31b706`; M4
 applied once in this checkout, red, clean before and after. The T1 gate run started on that
-head was stopped for review round 2, which changed source; the gates below are on the final
+head was stopped for the second review, which changed source; the gates below are on the final
 source head.
 
-## Review round 2 (2026-11-13)
+## Second review (2026-11-13)
 
-Review round 2 (delta on `9e1734e1`) found two config-side readers of the bounds that the
+The second review (delta on `9e1734e1`) found two config-side readers of the bounds that the
 exclusivity sentry could not see. The widened sentry found a third.
 
 | Commit | Subject |
@@ -141,9 +141,9 @@ origin/main` exit 0, `check_fragment.py --base origin/main` exit 0,
 No digest, golden or snapshot of generated output moved. Not run: the full suite, Python
 3.11, a rerun of `origin/main` (no branch step failed).
 
-## Review round 3 (2026-11-15)
+## Third review (2026-11-15)
 
-Review round 3 on `872f097d` asked for two fixes.
+The third review of `872f097d` asked for two fixes.
 
 | Commit | Subject |
 | --- | --- |
@@ -159,7 +159,7 @@ Review round 3 on `872f097d` asked for two fixes.
    container that is iterated or assigned, and iterating the name itself reads its keys.
    Assignments inside an owner definition do not alias, so the owner scoping is unchanged.
    `test_the_bound_scan_sees_a_read_through_an_alias` pins each case.
-2. This record was 912 lines. The main merge, review round 2 and its final runs moved here
+2. This record was 912 lines. The main merge, the second review and its final runs moved here
    unchanged; the primary keeps one link line where they were and is 778 lines.
 
 Red: the seeded cell on the unchanged scanner (source `872f097d`) failed with

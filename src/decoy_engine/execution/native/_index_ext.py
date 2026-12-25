@@ -4,7 +4,7 @@ Task 2.3 (native-throughput consolidation, Phase 1) wires the compiled
 `derive_index_batch` kernel (Task 2.2) into the engine the same way
 `_crypto_ext.load_compiled_crypto_kernel` wires `derive_batch`: import, ABI
 check, a load-time known-answer self-test, then a thin wrapper. It lives in
-its own module rather than `_crypto_ext.py` (round-3 plan-gate finding): the
+its own module rather than `_crypto_ext.py`: the
 index kernel is an ADDITIVE capability on the existing abi-2 companion (see
 `_EXPECTED_ABI_VERSION` in `_crypto_ext`), never a reason to bump the shared
 ABI tag or grow that module past its size cap.

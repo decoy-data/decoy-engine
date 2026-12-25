@@ -48,7 +48,7 @@ Precedence per child row: (1) mapped in `parent_map` -> normal resolution;
 otherwise -> genuine orphan, `orphan_policy` applies unchanged. `orphan_policy`
 NEVER sees a cascaded key.
 
-Accepted limitation (S2 round 3, when-gated duplicate key): precedence (1) is
+Accepted limitation (S2, when-gated duplicate key): precedence (1) is
 a normal resolution only in the sense that it is not a cascade or an orphan;
 it does not guarantee a MASKED value. When a `when` gate leaves a parent
 FK-key row unmasked and that same raw key value also appears on a different
@@ -112,9 +112,9 @@ def make_remap_fn(
 ) -> Callable[[list[_KeyTuple]], list[_KeyTuple]]:
     """A REMAP closure: mask orphan source keys via the PARENT columns' own
     strategies, so a remapped orphan is indistinguishable from a real masked
-    value (S9 spec section 6.2 REMAP + Dennis slice-2h brief section G).
+    value (S9 spec section 6.2 REMAP + slice-2h brief section G).
     Extracted from `_pandas_adapter.py` (S2 remediation guide r3 section 9,
-    LOW pre-emptive extraction to regain module-size headroom); `handlers`
+    pre-emptive extraction to regain module-size headroom); `handlers`
     is the caller's `self._handlers` table, passed in rather than captured
     via `self` since this is now a free function.
 
@@ -154,7 +154,7 @@ def make_remap_fn(
                     message=f"REMAP found no handler for parent strategy {pnode.strategy!r}.",
                 )
             tmp = pd.DataFrame({pcol: [k[j] for k in orphan_keys]})
-            # Codex P2 MULTI-TABLE EVIDENCE COLLISION remediation: this remaps
+            # MULTI-TABLE EVIDENCE COLLISION: this remaps
             # orphan keys via the PARENT column's own strategy, so any
             # table-identity evidence a handler stamps (CodeSetHandler) must
             # attribute to the parent table, not whatever table a prior

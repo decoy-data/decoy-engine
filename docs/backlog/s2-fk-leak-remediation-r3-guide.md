@@ -1,15 +1,15 @@
 # S2 BLOCKER Remediation Guide (Round 3): exhaustive FK-topology leak closure
 
-**Tech-lead-authored (Opus). Build agent: Sonnet. Implement strictly from this guide.**
-Program: "Finish Open-Ended Surfaces". Sprint S2, dennis round-2 BLOCK remediation. Engine track.
-Worktree: `/home/cam/vscode/engine-integration`, branch `program/finish-open-ended`, builds on head `10e8ade`.
+**Written by the tech lead. The builder implements strictly from this guide.**
+Program: "Finish Open-Ended Surfaces". Sprint S2, remediation of the second blocking tech-lead review. Engine track.
+Worktree: `engine-integration`, branch `program/finish-open-ended`, builds on head `10e8ade`.
 Repo docstrings/comments are ASCII only (no em-dash, no arrow glyphs like `->`/`<->` in prose): the
 `source_hygiene` sentry gate rejects them. Keep every comment/docstring you write in `src/`/`tests/`
 ASCII-clean. In this doc, prose says "maps to"; code blocks and matrix tables use the literal arrow.
 
 This is the THIRD guide for one leak class. Two prior guides closed the topologies they considered and
 MISSED others, causing repeat BLOCKERs. The mandate this round is EXHAUSTIVE topology coverage so there
-is no round 4. Everything below was verified by reading the code at `10e8ade` and running dennis's
+is no round 4. Everything below was verified by reading the code at `10e8ade` and running the tech-lead review's
 round-2 repros plus three new probes (diamond, mutual-cycle, middle-hop). Repro results are inline.
 
 Prior guides (read for context, do NOT re-derive their closed cases):
@@ -24,7 +24,7 @@ Prior guides (read for context, do NOT re-derive their closed cases):
 The round-2 EXCLUDE-then-CASCADE fix (shared `key_error_rows` index + `errored_keys_cache`; exclusion in
 `_parent_map`, cascade branch in `resolve_fk_keys`, cascade emit in `_resolve_fk_node`) is CORRECT for
 every topology where the FK parent-key node and the FK-child node live in DIFFERENT tables. Re-running
-dennis's repros at `10e8ade` (venv `source .venv/bin/activate`):
+Tech-lead review repros at `10e8ade` (venv `source .venv/bin/activate`):
 
 ```
 repro_leak.py        (single cross-table)        CHILD raw 'notadate' absent : True   CLOSED
@@ -51,7 +51,7 @@ These are byte-parity pins for this round. If any moves, the fix perturbed a clo
    leak-free but "over-quarantines" (empties the 2-row table). This guide FIXES sequential and reconciles
    the divergence so BOTH paths are leak-free AND equivalent (section 3 + section 4).
 
-2. **HIGH - when-gated duplicate key** (accepted as a documented limitation per Cam's decision, no
+2. **HIGH - when-gated duplicate key** (accepted as a documented limitation per the product decision, no
    enforcement code). Verified at `10e8ade`:
    ```
    verify_dupwhen.py: [full_frame/preserve] parent_out=['notadate','2020-01-04'] child_out=['notadate']  CHILD_RAW_LEAK=True
@@ -73,7 +73,7 @@ These are byte-parity pins for this round. If any moves, the fix perturbed a clo
    default `auto` routing it now routes to `run_sequential`, whose `table_topo_order` raises on a
    cross-table cycle. This is NOT a leak (both paths are leak-free: full-frame closes via cascade,
    sequential fails closed before masking anything). But it is a functional regression of an FK job under
-   the new default. A cheap routing guard closes it (section 6). Flagged for a Cam scope call.
+   the new default. A cheap routing guard closes it (section 6). Needs a scope decision.
 
 ---
 
@@ -151,7 +151,7 @@ instead of per-table-batch. This is the minimal-blast-radius fix.
 
 ---
 
-## 2. The self-ref correct-behavior decision (Cam decision 1) - decided and justified
+## 2. The self-ref correct-behavior decision (product decision 1) - decided and justified
 
 **Question:** what is correct for a self-ref row whose own key errored (it is both the failing parent AND,
 if it references itself or is referenced, a child)?
@@ -176,14 +176,14 @@ with a dangling FK pointing at a now-removed parent - an inconsistent published 
 keeps the two paths equivalent and reuses the entire honesty-pack pipeline with zero new semantics.
 
 **This is exactly the behavior full-frame already produces** (empties the table). So reconciling the
-MEDIUM path-divergence (Cam decision 1, tail) means making SEQUENTIAL match FULL-FRAME. Full-frame is the
+MEDIUM path-divergence (product decision 1, tail) means making SEQUENTIAL match FULL-FRAME. Full-frame is the
 reference; it is not "over-quarantining" incorrectly - emptying is the correct cascade outcome for a
 2-row table where one row fails and the other references it. After the section-3 fix both paths empty the
 table (verified 1.6): leak-free AND row-equivalent. The section-8 equivalence test pins this.
 
 ---
 
-## 3. The fix: per-node incremental key-error fold in `run_sequential` (Cam decision 1)
+## 3. The fix: per-node incremental key-error fold in `run_sequential` (product decision 1)
 
 One change, in `_sequential.py`, inside the `try` block's per-table loop. Move the drain + fold from AFTER
 the node loop (`:265-274`) to INSIDE it, per node, so an intra-table FK-child node's `_parent_map` sees
@@ -247,7 +247,7 @@ The post-loop pre-build hits the cache-hit early return and returns that correct
 parents (no intra-table FK child), `_parent_map` is NOT called during the loop; the post-loop pre-build
 builds it fresh with the fully-folded `key_error_rows`, exactly as today. Both correct.
 
-### 3.3 Node ordering guarantee (Cam decision 1 requires stating this)
+### 3.3 Node ordering guarantee (product decision 1 requires stating this)
 
 `order_work` GUARANTEES the parent-key node precedes the FK-child node within a self-ref table, via the
 self-FK edge that adds `deps[child_node].add(parent_node)` in the same work-node graph (ground truth 5;
@@ -270,7 +270,7 @@ while the fail-loud classification + quarantine filter stay per-table after the 
 
 ---
 
-## 4. Orphan-policy composition (Cam mandate: sweep warn/fail/preserve/remap x each topology)
+## 4. Orphan-policy composition (mandate: sweep warn/fail/preserve/remap x each topology)
 
 The cascade branch (`resolve_fk_keys` precedence 2, `_orphan.py:88-100`) fires for an errored parent key
 BEFORE the orphan-policy branch (precedence 3). So for the LEAK case (child references a row-errored
@@ -298,7 +298,7 @@ regardless of policy once (self-ref, cross-table already pinned), and prove genu
 
 ---
 
-## 5. The accepted when-gate limitation (Cam decision 2) - wording, correction, NOTE, pin
+## 5. The accepted when-gate limitation (product decision 2) - wording, correction, NOTE, pin
 
 ### 5.1 The mechanism (verified, `verify_dupwhen.py`)
 
@@ -337,7 +337,7 @@ FK/quarantine doc), and (c) as an inline `# NOTE` in `resolve_fk_keys` at the pr
 > chose to leave unmasked. The identity-map contract (an unmasked parent key maps to itself, and children
 > mirror it) is the correct behavior; this case is documented, not enforced.
 
-### 5.3 Correct the FALSE claim in the prior guide (Cam decision 2a)
+### 5.3 Correct the FALSE claim in the prior guide (product decision 2a)
 
 `docs/backlog/s2-fk-leak-remediation-guide.md` section 2, the precedence paragraph, claims: "Precedence
 1-before-2 also correctly handles the degenerate non-unique-parent-key case ... if a clean parent row
@@ -355,7 +355,7 @@ Do the same one-line correction to the `_orphan.py` module docstring's precedenc
 (`:36` area) and the `resolve_fk_keys` docstring precedence-1 line, so the code's own docs stop implying
 precedence-1 is always a masked value.
 
-### 5.4 Pin it (Cam decision 2c) - a test + an inline NOTE
+### 5.4 Pin it (product decision 2c) - a test + an inline NOTE
 
 Add `TestWhenGatedDuplicateKeyAcceptedLimitation` (section 8.4) that PINS the accepted behavior: for the
 `verify_dupwhen.py` shape, assert the child DOES inherit the raw when-gated value AND assert that same raw
@@ -434,11 +434,11 @@ In the route decision, after `eligible, route_reason` are computed:
 `_execution_telemetry` needs no change (it reports `route_reason` verbatim). Test in section 8.5. This
 adds ~20 lines to `_pipeline.py` (515 -> ~535, under 600).
 
-**STOP + escalate to Cam (scope question):** whether a cross-table FK cycle is a SUPPORTED topology at all.
+**STOP + escalate to the maintainer (scope question):** whether a cross-table FK cycle is a SUPPORTED topology at all.
 If product decides cross-table FK cycles should be rejected at config/profile validation (they currently
 are not - `build_relationship_graph` accepts them and full-frame runs them), this guard becomes moot and
 the rejection belongs upstream. Ship the guard now (it makes `auto` non-regressing and gives explicit
-`sequential` a clear error) and flag the upstream-rejection question for Cam in the PR. Do NOT invent an
+`sequential` a clear error) and flag the upstream-rejection question in the PR. Do NOT invent an
 upstream rejection on your own.
 
 ---
@@ -497,7 +497,7 @@ declared as an FK child of `employees.id` (`orphan_policy="preserve"`). Real bac
 - Quarantine JSONL: assert a record for `id == "notadate"` (trigger `format_error`) AND a cascaded record
   for the `manager_id` row (trigger `format_error`, reason mentions the parent-key cascade).
 
-### 8.2 SELF-REF full_frame vs sequential EQUIVALENCE (Cam MEDIUM) - same class
+### 8.2 SELF-REF full_frame vs sequential EQUIVALENCE (medium priority) - same class
 
 Run the 8.1 config once `execution_mode="full_frame"` (no sink, read outputs) and once
 `execution_mode="sequential"` (no sink, in-memory outputs), assert `result.outputs["employees"]` is
@@ -512,7 +512,7 @@ over both. Assert raw "notadate" absent from `manager_id` for every cell, and th
 clean key) survives with its correctly masked value (proving only the errored-key referrer cascades, not
 every child). This proves the section-4 uniform-cascade for self-ref across all policies.
 
-### 8.4 WHEN-GATE accepted-limitation PIN (Cam decision 2c) - `TestWhenGatedDuplicateKeyAcceptedLimitation`
+### 8.4 WHEN-GATE accepted-limitation PIN (product decision 2c) - `TestWhenGatedDuplicateKeyAcceptedLimitation`
 
 From `verify_dupwhen.py`: parent `id = ["notadate","notadate","2020-01-01"]`, `keep = [1,0,1]`, `id` masked
 by `date_shift` with `when: "keep == 1"`, plus `keep` passthrough; child `parent_id = ["notadate"]` faker
@@ -545,14 +545,14 @@ perturbed a closed path: STOP (section 9).
 
 ---
 
-## 9. Module-size (600 LOC ratchet) - pre-emptive extraction (Cam LOW)
+## 9. Module-size (600 LOC ratchet) - pre-emptive extraction (low priority)
 
 The section-3 fix is `_sequential.py`-only (432 -> ~440 after the docstring update; well under 600) and
 adds NO net LOC to the at-cap `_pandas_adapter.py`. The section-5 when-gate NOTE lands in `_orphan.py`
 (184, ample headroom), NOT in the adapter. So the fix as specified does not itself breach the 600 cap.
 
 HOWEVER, `_pandas_adapter.py` sits at EXACTLY 600 with zero headroom, which blocks the very next change to
-FK resolution and is the LOW dennis flagged. Per the mandate, regain headroom NOW with a pure extraction
+FK resolution and is the low-priority item the tech-lead review flagged. Per the mandate, regain headroom NOW with a pure extraction
 (no ALLOWLIST edits, all files <= 600):
 
 - **Extract `_make_remap_fn` from `_pandas_adapter.py` into `_orphan.py`** as a free function
@@ -579,7 +579,7 @@ FK doc. Do NOT add any file to the ALLOWLIST.
 
 ---
 
-## 10. STOP and escalate to Cam (do not guess) if:
+## 10. STOP and escalate to the maintainer (do not guess) if:
 
 1. **A test encodes that `orphan_policy=FAIL` must HARD-FAIL (not quarantine) a child of a covered-parent
    key error.** Section 4 keeps the round-2 uniform cascade; do not flip it on your own.
@@ -594,7 +594,7 @@ FK doc. Do NOT add any file to the ALLOWLIST.
 5. **The same fix fails 2-3 times** (self-ref leak persists, or byte-parity keeps drifting). The mental
    model is wrong; hand back what you tried and observed.
 
-Escalation = append the blocker to the program ledger `~/.claude/plans/decoy-finish-open-ended-program.md`
+Escalation = append the blocker to the program ledger `decoy-finish-open-ended-program.md`
 and stop the loop; that is a successful autonomous outcome.
 
 ---
@@ -650,7 +650,7 @@ at PR/CI time.
 
 ---
 
-## 12. Files changed / exports (summary for the barry docs step)
+## 12. Files changed / exports (summary for the docs step)
 
 No new public exports; no version bump (additive, pre-GA). Do not touch `release.py` / `is_pre_ga`.
 

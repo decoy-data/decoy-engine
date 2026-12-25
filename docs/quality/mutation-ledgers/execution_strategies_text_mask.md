@@ -15,7 +15,7 @@ version-mismatch guard, iterates the non-null cells, and delegates each to
   model is not installed, the guard's `installed_model_version` and the
   `iter_ner_spans` call are BOUNDARIES that the existing tests monkeypatch, so the
   handler's NER LOGIC (model/entities resolution, the version guard, the call-site
-  args) is fully mockable off-spaCy. (Batch-3 dennis P2 correction: the first pass
+  args) is fully mockable off-spaCy. (Batch-3 tech-lead review P2 correction: the first pass
   wrongly deferred these as "spaCy-gated"; they are not.) Only mutations INSIDE
   the real `detection.ner` primitives would need spaCy, and those live in that module,
   not here.
@@ -134,7 +134,7 @@ assertion raises KeyError.
 
 These were wrongly deferred in the first pass. `installed_model_version` and
 `iter_ner_spans` are boundaries the tests monkeypatch, so the handler's NER LOGIC
-is fully gradeable without a real spaCy model (batch-3 dennis P2). All killed in
+is fully gradeable without a real spaCy model (batch-3 tech-lead review P2). All killed in
 `tests/unit/execution/test_text_mask_ner.py`.
 
 | Site | Mutants | Killed by |

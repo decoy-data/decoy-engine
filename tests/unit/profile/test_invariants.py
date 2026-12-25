@@ -1,6 +1,6 @@
 """Negative tests for Profile-layer invariants added in the slice-1 review.
 
-These cover the M1-M3 and L1-L2 findings from the Dennis slice-1 review:
+These cover the M1-M3 and L1-L2 findings from the slice-1 review:
 
   M1: Relationship parent/child column length match + non-empty
   M2: TableProfile column-name uniqueness

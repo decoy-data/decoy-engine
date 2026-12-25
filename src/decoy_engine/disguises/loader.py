@@ -29,7 +29,7 @@ def load_disguises(
     """Load every *.yaml file in `directory` (defaults to this package's dir).
 
     Files are validated against the Disguise schema. QA-internal-synth-
-    providers F8 (2026-06-01, MEDIUM correctness): per-file errors are
+    providers F8 (2026-06-01, correctness): per-file errors are
     now caught + logged + skipped instead of aborting the whole load.
     Pre-fix a single malformed YAML or schema-invalid bundle file
     aborted load_disguises entirely, leaving the engine running with

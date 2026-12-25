@@ -8,7 +8,7 @@ catalogs/recurring-defects, code-review, documentation, verification.
 
 Risk: R2. Repo: engine. Row 58 (F25) 1.0 acceptance, finding G7 (CLI repo
 `docs/roadmap/findings-register.md`, row G7: "The isolated-route materialization cap is still
-open"). Owner 2026-11-27: harden existing engine code only, no new CLI surface. Model plan:
+open"). (decided 2026-11-27): harden existing engine code only, no new CLI surface. Model plan:
 G7-1 (`feat/f25-g7-1-bounded-cloud`, `docs/plans/2026-11-25-f25-g7-1-bounded-cloud-reads.md`).
 G7-1's shared pieces (`check_ranged_response`, `_exact`, `guarded`, `_memory_text`) solve bounded
 network reads; none of them fits a local Parquet readback, so this plan reuses none of them and
@@ -93,9 +93,9 @@ CHUNK-PARALLEL brings an explicit memory budget, this ceiling becomes `min(H, bu
   quotas are row 58b (1.x, opt-in, no default). This slice adds no disk limit.
 - The result envelope read (`read_envelope`). It carries `row_errors` without a cap, as the
   in-process `ExecutionResult` does. V2-LOG.
-- A caller-set cap, a new parameter or CLI surface (owner question Q3).
+- A caller-set cap, a new parameter or CLI surface (maintainer question Q3).
 - Not reading outputs back when `output_dir` is given. That removes D2 instead of capping it, but
-  changes the `IsolatedRunResult.outputs` contract (owner question Q2).
+  changes the `IsolatedRunResult.outputs` contract (maintainer question Q2).
 
 ## Behaviour
 
@@ -165,7 +165,7 @@ For manual confirmation, rerun the same unit at the same destination with the or
 already be on it, and D2 is the driver reading the finished output. The only real fallback is to
 not read the output back, as described in Q2. This plan recommends the refusal for 1.0.
 
-### Memory boundary (section b, revised after Codex rounds 4 to 6)
+### Memory boundary (section b, revised after rounds 4 to 6)
 
 Rounds 4, 5 and 6 each found the same class at a new site. A memory error raised after the
 window opened was caught by a broad handler (`except Exception`, `except ArrowException`, `except
@@ -361,7 +361,7 @@ failed receipt only because the handler swallowed it.
 
    **The publisher change stays**, in the clause shape. Without it a measurement `MemoryError` on
    a matching replay becomes a failed receipt that says NOT_PUBLISHED about a target that exists
-   (Codex round 5, V2-LOG item 2). It no longer breaks `isolate=False`, because that route now
+   (round 5, V2-LOG item 2). It no longer breaks `isolate=False`, because that route now
    runs under the same boundary (part 1). Its effect on the other `publish_unit` callers is
    stated and pinned in A20: `ParquetTransactionalSink.commit` and `DeliveryStage` raise the
    `ArrowMemoryError`, as they already raise a bare `MemoryError` on `main`, instead of returning
@@ -981,11 +981,11 @@ The cap, the reserves and A14 and A15 are built on `feat/f25-g7-3-readback-cap` 
 - A `KeyboardInterrupt` with a memory cause after the flag; memory errors in `BEFORE` on either route.
 - `_resurface`'s own parameter frame still holds the library error on the rebuild-out-of-memory path of `guarded_with_parser_errors` (round 7); the guard frame itself deletes `caught` on every exit.
 - The guard does not resolve an exception class bound to another name.
-- An `OSError` from `pub.txn.abort()` in `_run_isolated`'s `finally` replaces an in-flight `MemoryError` (Dennis r1 L6).
+- An `OSError` from `pub.txn.abort()` in `_run_isolated`'s `finally` replaces an in-flight `MemoryError`.
 - A frame-allocation failure on the `enter_readback` call leaves the window at `BEFORE` (L7).
 - A second memory error in the reason adapter's `_record(UNEXPECTED_ERROR)` arm escapes, as on `main` (L1).
 - A rebuild OOM in `keeps_class` or `classified_failure` called inside an active handler can retain the original data-bearing error as context. CLI `--verbose`, the `decoy ci` unsafe debug log, and platform `logger.exception` at `api/jobs/iteration.py:633` can render the chain. The strict guarded rebuild runs after its handler closes. Public result text stays value-free.
-- Codex R6: a retry that reuses a caller `staging_dir` with resident input tables finds the earlier `s0000.parquet` during input staging (`_isolated_commit.py:246`), before output admission. Input staging into a reused caller root is outside this slice.
+- R6: a retry that reuses a caller `staging_dir` with resident input tables finds the earlier `s0000.parquet` during input staging (`_isolated_commit.py:246`), before output admission. Input staging into a reused caller root is outside this slice.
 - Defer guaranteed completed results for verified replay and pre-built completed results per receipt. The old A14 bind, rename, fsync and replay transition tests belong to that stronger guarantee.
 - The CPython emergency-object reserve and PostgreSQL durable-commit comparison described the deferred completed-result design. Neither can establish that a Python caller observed a bind.
 - Existing ceiling accessors include `execution/pipeline/_resident_fit.py:219`,
@@ -1015,7 +1015,7 @@ Q2. Refuse before publishing when the floor exceeds the ceiling. Optional readba
 Q3. Detect the ceiling. A caller-set budget belongs with row 58b.
 D-A20 and D-BEFORE (orchestrator, 2026-11-27): see the Memory boundary section. A20's behaviour change is accepted, and a raw `MemoryError` before the window stays as on `main`.
 
-## Finding map (plan review rounds 1 and 2, and self-review)
+## Finding map (plan rounds 1 and 2, and self-check)
 
 | Finding | Where addressed |
 |---|---|
@@ -1041,33 +1041,33 @@ D-A20 and D-BEFORE (orchestrator, 2026-11-27): see the Memory boundary section. 
 | V1 setup and result preparation could raise raw memory errors | The pre-call arm and A14 include the first readback allocation, target string and row errors. |
 | V1 false NOT_PUBLISHED or raw memory error during publication, replay or cleanup | The per-attempt flag selects UNKNOWN through final cleanup. A14 checks both target states. G14 removes the outer guard. |
 | DESIGN unnecessary shared publication and fileaccess changes | The isolated caller owns the flag. The proposed shared mechanisms are in V2-LOG. |
-| Codex R5-1 vault decoder turns `ArrowMemoryError` into a mismatch | Section "Memory boundary" part 2: the clause, required by the guard; A15 |
-| Codex R5-2 `_typed_error` swallows a `MemoryError` | Part 2 clause; part 3 and `settle` cover it even without the clause; A15 |
-| Codex R5-3 setup fault leaves `staging_output/` | Unchanged fix; the cleanup `try` opens with `enter_readback` |
-| Codex R6-1 memory error in `_classify` gives `unexpected_error`, NOT_PUBLISHED | Part 3 adapter clause plus `settle`; A16, G15, G20 |
-| Codex R6-2 raw `ArrowMemoryError` on `isolate=False` | Part 1: the resident route under `memory_boundary` with its own reserves; publisher clause kept; A17, G16, G16b, A20 |
-| Codex R6-3 first reserve fault escapes raw | Part 1: reserves built in the `Attempt` constructor before any side effect; A18, G17 |
-| Codex R6 DESIGN guard accepts conditional calls and tuples, omits `reason_adapter.py` | Exact clause shape, seeded bypasses, `tests/sentry/defects/`, scope checked by the A19 trace; G18 |
+| R5-1 vault decoder turns `ArrowMemoryError` into a mismatch | Section "Memory boundary" part 2: the clause, required by the guard; A15 |
+| R5-2 `_typed_error` swallows a `MemoryError` | Part 2 clause; part 3 and `settle` cover it even without the clause; A15 |
+| R5-3 setup fault leaves `staging_output/` | Unchanged fix; the cleanup `try` opens with `enter_readback` |
+| R6-1 memory error in `_classify` gives `unexpected_error`, NOT_PUBLISHED | Part 3 adapter clause plus `settle`; A16, G15, G20 |
+| R6-2 raw `ArrowMemoryError` on `isolate=False` | Part 1: the resident route under `memory_boundary` with its own reserves; publisher clause kept; A17, G16, G16b, A20 |
+| R6-3 first reserve fault escapes raw | Part 1: reserves built in the `Attempt` constructor before any side effect; A18, G17 |
+| R6 DESIGN guard accepts conditional calls and tuples, omits `reason_adapter.py` | Exact clause shape, seeded bypasses, `tests/sentry/defects/`, scope checked by the A19 trace; G18 |
 | Planner, per-site `reraise_memory` rule | Removed; replaced by the clause, one boundary and one classifier |
-| Dennis r1 H1 shape 2 accepts a conditional swallow before the final `raise` | Part 2 and the guard: every `raise` bare, no `return`, `break` or `continue` in the handler; two new seeds |
-| Dennis r1 H2 `SCOPE` incomplete | A19 prototype run on both routes, six scenarios and the `publish_unit` fault (3.10 and 3.12). `SCOPE` is the 13 traced files; `fileaccess/_errors.py` gets four clauses with a per-handler effect table; five files join with no edit; Placement line deltas |
-| Dennis r1 M1 A19 soundness | A19 rewritten: stop at `memory_boundary` return, src filter on entry frames, warm runs, `<module>` ignored, AST-span mapping, thread check, fault scenario, sentinels |
-| Dennis r1 M2 `suppress` and `finally` exits | Part 2 and the guard: both are findings, with seeds; each `SCOPE` entry must match a file |
-| Dennis r1 M3 A9, G9 and the read row contradict the design | Failure-modes row moved into the `PRE_CALL` row; A9 says which arm each variant takes; G9 kills ENOMEM and marker, G14 kills Arrow and bare |
-| Dennis r1 M4 adapter clauses change behaviour outside the window | Part 3 states it for the 12 external call sites; A21 (i); "only adapter change" wording removed |
-| Dennis r1 M5 sentry placement | `tests/sentry/defects/memory_boundary/` subpackage |
-| Dennis r1 L1 to L10 | L1 residual and `known.with_context` inside the `try`; L2 "publication state" and `cleanup_state`; L3 `memory_boundary`, docstring, `_reserved_result`; L4 ENOMEM control in A17; L5 A16 armed after `enter_publishing`; L6, L7 residuals and V2-LOG; L8 `_publish.py` docstring in Placement; L9 Codex R6 input-staging item in V2-LOG; L10 Placement note on the `_memory_scan` import |
+| r1 H1 shape 2 accepts a conditional swallow before the final `raise` | Part 2 and the guard: every `raise` bare, no `return`, `break` or `continue` in the handler; two new seeds |
+| r1 H2 `SCOPE` incomplete | A19 prototype run on both routes, six scenarios and the `publish_unit` fault (3.10 and 3.12). `SCOPE` is the 13 traced files; `fileaccess/_errors.py` gets four clauses with a per-handler effect table; five files join with no edit; Placement line deltas |
+| r1 M1 A19 soundness | A19 rewritten: stop at `memory_boundary` return, src filter on entry frames, warm runs, `<module>` ignored, AST-span mapping, thread check, fault scenario, sentinels |
+| r1 M2 `suppress` and `finally` exits | Part 2 and the guard: both are findings, with seeds; each `SCOPE` entry must match a file |
+| r1 M3 A9, G9 and the read row contradict the design | Failure-modes row moved into the `PRE_CALL` row; A9 says which arm each variant takes; G9 kills ENOMEM and marker, G14 kills Arrow and bare |
+| r1 M4 adapter clauses change behaviour outside the window | Part 3 states it for the 12 external call sites; A21 (i); "only adapter change" wording removed |
+| r1 M5 sentry placement | `tests/sentry/defects/memory_boundary/` subpackage |
+| r1 L1 to L10 | L1 residual and `known.with_context` inside the `try`; L2 "publication state" and `cleanup_state`; L3 `memory_boundary`, docstring, `_reserved_result`; L4 ENOMEM control in A17; L5 A16 armed after `enter_publishing`; L6, L7 residuals and V2-LOG; L8 `_publish.py` docstring in Placement; L9 R6 input-staging item in V2-LOG; L10 Placement note on the `_memory_scan` import |
 | Orchestrator decisions 2026-11-27 | D-A20 and D-BEFORE written in the Memory boundary section |
 
 
-### Dennis round 2 and final plan self-review against `c2b81ef1f`
+### Round 2 and final plan self-check against `c2b81ef1f`
 
 | Finding | Fix and verification required of the build |
 |---|---|
-| DESIGN · Dennis R2 medium · strict callers missing from the effect table | Part 2 follows both rebuild paths through exported `keeps_class` and `classified_failure`. Placement includes both docstrings. A21(ii) faults the constructors through each public caller. |
-| V1 · Dennis R2 low · strict rebuild can acquire the original library context | Part 2 moves reconstruction outside the handler. A21(ii) checks identity, both chain slots and rendered canary. The remaining diagnostic surfaces are in V2-LOG. |
-| V2-LOG · Dennis R2 low · errno rebuild description | The table and A21(ii) include disk-full and quota errors as well as ENOMEM. |
-| V2-LOG · Dennis R2 · vault dependency | A19 requires PyNaCl and a replay sentinel on each route. |
+| DESIGN · R2 medium · strict callers missing from the effect table | Part 2 follows both rebuild paths through exported `keeps_class` and `classified_failure`. Placement includes both docstrings. A21(ii) faults the constructors through each public caller. |
+| V1 · R2 low · strict rebuild can acquire the original library context | Part 2 moves reconstruction outside the handler. A21(ii) checks identity, both chain slots and rendered canary. The remaining diagnostic surfaces are in V2-LOG. |
+| V2-LOG · R2 low · errno rebuild description | The table and A21(ii) include disk-full and quota errors as well as ENOMEM. |
+| V2-LOG · R2 · vault dependency | A19 requires PyNaCl and a replay sentinel on each route. |
 | V1 · self-review · adapter OOM during pre-call refusal classification | `_isolated_commit.py:449–451,512` can classify a failed receipt before publication. Part 1 and A16 give the context-free adapter result the pre-call reserve while preserving A9's detailed readback result. |
 | V1 · self-review · resident stage ownership gap | Faulting the resident publisher at `publish_unit` entry on the pin left a pending stage on disk. Part 2 and A17 use the existing transaction context across the callback and handoff, with stage and target assertions. |
 | DESIGN · self-review · classifier exception too broad and adapter arm count unsatisfiable | The guard checks the adapter's ordered pair and restricts the resident exemption to the run-only try. A17 also faults resident scratch completion. A19 shares the guard's discovery predicate, including finally exits and import aliases, and exercises the applicable expanded trace cases. |
@@ -1085,6 +1085,6 @@ same 45 files and handler sites as the supplied reports, all four sentinels and 
 thread starts. The number of scenarios observing local abort differed (19 versus 21). A19
 checks handler coverage and scenario outcomes independently of that incidental count.
 
-**Plan verdict: GO.** The code and recorded Python 3.10/3.12 traces support the revised build
+The code and recorded Python 3.10/3.12 traces support the revised build
 and acceptance instructions. Implementation, acceptance runs and final-head mutations remain
 build gates. D-A20 and D-BEFORE stand. No size ceiling increase or baseline addition is required.

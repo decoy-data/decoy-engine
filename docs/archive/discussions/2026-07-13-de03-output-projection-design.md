@@ -40,13 +40,13 @@ The engine never compiles against zero schema info: `no_profile=True` only skips
 ## residual_pii — orthogonal, keep unmerged
 `storm/postmask/residual_pii` is an optional, probabilistic, POST-publication content-heuristic advisory. The projection is the mandatory, deterministic, PRE-publication schema-closure gate. Two layers; do not merge; projection must not call into residual_pii.
 
-## THE FORK (Cam's decision) — category (c): known column, no strategy
+## THE FORK (product decision) — category (c): known column, no strategy
 - **Option A — permissive:** only hard-error on true drift (d); a known-but-unstrategied column keeps passing through raw (today's behavior). Zero blast radius; leaves half the DE-03 hole open.
 - **Option B — fail-closed (recommended):** every column must appear with a real strategy or `strategy: passthrough`; anything else errors. Closes (c)+(d) uniformly, matches the documented quickstart contract and the adversarial review. Blast radius: ~76 unit + 14 integration + 5 parity test files reference `columns:` blocks (44 already use explicit passthrough); known casualty `tests/perf_fixtures/fk_relational.py` (wide undeclared payload columns). Mitigation: `global_settings.unconfigured_column_policy` shipping as `warn` (transitional) → `error` before the pre-GA flip, so nothing breaks day one.
 
 Recommendation: **Option B with the warn→error migration bridge.**
 
-## DECISION (Cam, 2026-07-13): Option B — fail-closed + migration bridge
+## DECISION (decided 2026-07-13): Option B — fail-closed + migration bridge
 - Add `global_settings.unconfigured_column_policy: warn | error`.
 - **Default couples to release phase:** `warn` while `is_pre_ga()` (migration window — existing configs keep working, undeclared columns log a structured warning and still pass through, so nothing breaks day one), `error` at GA (fail-closed binds automatically, no manual flip to forget). Explicit setting overrides.
 - Because pre-GA default is `warn`, the build does NOT rewrite the ~40-90 existing test configs; the `error` path is proven by explicit `policy: error` test cases (drift caught, whole-table caught, known-unstrategied caught). The warn path must emit warnings via the structured warnings channel (NOT stderr — SC7b stdout-contamination lesson) and must not break existing tests that assert on output.

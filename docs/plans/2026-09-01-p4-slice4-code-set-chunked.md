@@ -4,11 +4,11 @@ Status: built
 Shipped: src/decoy_engine/execution/_chunked.py:72 (code_set mask mode admitted); _chunked_code_set.py
 
 > Part 2 Phase 4, chunked-route strategy port, slice 4. Follows slices 1-3
-> (windowed_date, group_key, text_mask), all double-gated and held on
+> (windowed_date, group_key, text_mask), all gated by tech-lead and independent review and held on
 > `feat/native-phase3`. Design doc: `docs/plans/2026-08-31-part2-phase4-plan.md`.
 > Ledger: auto-memory `decoy-engine-efficiency-plan.md`. Phase 4 merges once at
 > the end after all testing; this slice is built and held, not merged.
-> Revised after Codex plan-gate round 1 (NO-GO); the corrections are folded in
+> Revised after plan review; the corrections are folded in
 > and called out where they overturned a draft assumption.
 
 ## Goal
@@ -30,7 +30,7 @@ already admits `code_set` for a related shape
 `HMAC(derive(mask_key, namespace or "code_set", salt), value) % candidate_count`,
 excluding the input's own corpus position so output != input. Its inputs are
 the value, the corpus record, the column's `mask_key`, and the column's
-namespace (defaulting to `"code_set"`). Round-1 correction: mask mode keys on
+namespace (defaulting to `"code_set"`). Correction: mask mode keys on
 `mask_key` and `namespace`, NOT `job_seed` alone, and namespace IS used. All of
 these except the value are per-column constants that do not vary across chunks,
 `row_index` is ignored in mask mode, and there is no whole-column reduction. So
@@ -38,7 +38,7 @@ per-chunk masking reproduces whole-column masking value-for-value, which is the
 chunk invariant. The output is always a string corpus code.
 
 The one structure that is NOT automatically chunk-invariant is the **corpus
-record**. Round-1 correction: the chunked route does NOT share one context
+record**. Correction: the chunked route does NOT share one context
 across chunks. Each chunk calls `adapter.run(...)` (`_chunked.py:479`) and every
 call builds a fresh `StrategyContext` (`_pandas_adapter.py:232`), so
 `ctx.code_set_records` is reset per chunk. The whole-column handler resolves the
@@ -53,7 +53,7 @@ chunks could resolve to different corpus versions.
 Resolve one corpus record per `code_set` column ONCE, after plan compilation and
 before any output is yielded, and inject that shared record into every per-chunk
 `StrategyContext` so each chunk masks against the identical record. Requirements
-the plan-gate round 1 made explicit:
+the plan review made explicit:
 
 - **Injection seam.** A fresh `StrategyContext` per chunk means "thread it into
   each chunk" needs a real channel: an adapter API / state parameter that seeds
@@ -71,7 +71,7 @@ the plan-gate round 1 made explicit:
   call (`transforms/code_set.py:380-397`). With one shared record, every chunk
   re-checks the same version.
 
-Round-1 correction to the swap semantics: after successful pinning, replacing
+Correction to the swap semantics: after successful pinning, replacing
 the corpus file mid-run must NOT fail. The run continues consistently on the
 pinned record. A version mismatch is a fail-closed error at initial resolution,
 before streaming. The test matrix (Task 5) encodes both.
@@ -86,7 +86,7 @@ whole-column output:
 - **no chapter_preserve.** chapter_preserve restricts candidates by a `chapter`
   column and raises per-value fail-closed errors (`transforms/code_set.py:421-447`),
   a cross-value/quarantine shape the chunked route does not model. Reject it.
-- **chunk-stable string source.** Round-1 correction: the pandas chunked route
+- **chunk-stable string source.** Correction: the pandas chunked route
   converts each chunk Arrow->pandas and the handler calls `str(value)`
   (`_strategies/_code_set.py:196`), so it IS exposed to the int-plus-null ->
   float widening that made `str(1)` become `"1.0"` in one chunk and `"1"` in
@@ -116,7 +116,7 @@ as text_mask (slice 3) split them:
   `CHUNK_CONDITIONAL_STRATEGIES` (`_chunked.py:154`) and a free function
   `code_set_conditional_failures(col_entry)` returning the mode / chapter_preserve
   failure reasons, wired into `_conditional_admission_failures`
-  (`_chunked.py:265-269`). Round-1 correction: the source-dtype check does NOT
+  (`_chunked.py:265-269`). Correction: the source-dtype check does NOT
   belong here (a config-only predicate cannot see the runtime Arrow type).
 - **Runtime source-dtype gate (schema-level, the text_mask pattern).** Add a
   work-list-derived `code_set` column collector, a first-and-every-chunk schema
@@ -127,7 +127,7 @@ as text_mask (slice 3) split them:
   `text_mask_source_columns` / `reject_unsafe_text_mask_chunk_schema` /
   `unsafe_text_mask_source_columns` trio.
 - **`when:` gate.** Add `reject_code_set_when` (fail-closed), wired beside the
-  sibling gates (`_chunked.py:251-256`). Confirmed required at round 1: a `when:`
+  sibling gates (`_chunked.py:251-256`). Confirmed required in review: a `when:`
   predicate can carry a pandas-eval reduction (e.g. `a > a.mean()`) whose
   per-chunk mean selects different rows than the whole-frame mean, a genuine
   chunk hazard independent of output dtype; rejecting it also avoids a per-chunk
@@ -135,7 +135,7 @@ as text_mask (slice 3) split them:
 
 ## Relation to the OOC route (stricter subset, not identical)
 
-Round-1 correction: do NOT claim identical shapes or reason codes. The OOC route
+Correction: do NOT claim identical shapes or reason codes. The OOC route
 gates only mode / chapter_preserve, ADMITS non-string Arrow sources (it reads via
 `to_pylist`, not pandas str-coercion), and its rejection codes differ. This
 chunked slice is a STRICTER subset: it additionally requires a string source and
@@ -151,22 +151,22 @@ the same as on the oracle and OOC routes. The slice bounds the TABLE residency,
 not the corpus; the docstring/plan states that qualification rather than claiming
 a strict total-memory bound.
 
-## Hazards to clear at the plan-gate (each prior slice hid one)
+## Hazards to clear at the plan review (each prior slice hid one)
 
 1. **Corpus consistency across chunks** (central). Explicit shared-record
    injection; eager resolution before the empty-input return; identical version
    re-check on every chunk; swap-after-pin continues on the pinned record.
 2. **Source-dtype chunk-drift.** String-source gate at the schema layer (manual
    per-chunk + auto-route), not the config predicate.
-3. **FK self-mask exclusion** confirmed clean (round 1, Q3).
+3. **FK self-mask exclusion** confirmed clean.
 4. **Gen-mode / chapter_preserve rejection** fail-closed.
-5. **`when:` reject** required (round 1, Q4).
+5. **`when:` reject** required.
 6. **Evidence / provenance.** Each chunk produces `code_set_corpora` evidence,
    but `run_mask_chunked` aggregates only timings / conversion / warnings
    (`_pipeline_route_exec.py:545`). Add quality-metric aggregation with
    once-per-column, `masked_any` semantics, so the execution-evidence contract is
    not broken. `outputs` bytes are unaffected; this is a metrics-contract fix.
-7. **Empty-chunk output-schema drift** (round-2 finding). `CodeSetHandler`
+7. **Empty-chunk output-schema drift**. `CodeSetHandler`
    assigns `out=[]` for an empty chunk, which pandas infers as `float64` and
    Arrow emits as `double`, while a non-empty chunk emits `string`; the chunk
    concatenator normalizes only `null`-typed chunks, not `double`, so an iterable

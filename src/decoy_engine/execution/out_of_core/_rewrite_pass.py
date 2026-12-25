@@ -137,7 +137,7 @@ def _stream_table(
         # Evidence is resolved from plan+schema before any row is read; the commit
         # is deferred until the stream has seen a non-missing value per column.
         code_set_null_seen: dict[str, bool] = dict.fromkeys(code_set_corpus_records, False)
-        # Round-2 MEDIUM-1: one accumulator per table, reused across every
+        # One accumulator per table, reused across every
         # `mask_batch` call below so a multi-batch stream aggregates into ONE
         # `{detector_id: count}` dict per text_mask column; the aggregate
         # `text_mask_sub_floor_span_handled` QualityWarning is emitted once the
@@ -147,7 +147,7 @@ def _stream_table(
         text_mask_sub_floor_totals: dict[str, dict[str, int]] = {}
         # One width state per pass-through text column, shared by every batch of the table.
         text_widths = (run_widths if run_widths is not None else {}).setdefault(table_name, {})
-        # Phase-local caps (Part A + HIGH): a resident-path joiner stays live
+        # Phase-local caps (Part A): a resident-path joiner stays live
         # through this table's own build, so it opens at the build's cap; sink-ness
         # selects the joiner cap here since memory_limit is fixed at open.
         sink_joiner, resident_joiner, sink_build_memory_limit, resident_build_memory_limit = (
@@ -297,7 +297,7 @@ def _stream_table(
             for edge, total in zip(incoming_edges, orphan_totals, strict=True):
                 if total and edge.orphan_policy is OrphanPolicy.WARN:
                     warnings.append(orphan_fk_warning(edge, total))
-            # Round-2 MEDIUM-1: same deferred-commit reasoning as the code_set
+            # Same deferred-commit reasoning as the code_set
             # block above -- the whole stream has been consumed by now, so
             # `text_mask_sub_floor_totals` holds the table's true aggregate.
             # `table_seed` re-resolves the per-column config to read each

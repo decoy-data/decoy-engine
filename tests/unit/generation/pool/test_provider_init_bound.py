@@ -79,7 +79,7 @@ def test_every_locale_cold_build_fits_its_bound() -> None:
 @pytest.mark.serial
 @pytest.mark.parametrize("order", [("de_AT", "it_IT"), ("it_IT", "de_AT")])
 def test_two_heavy_locales_opened_cold_fit_the_run_charge(order: tuple[str, str]) -> None:
-    """Codex V1-2: the pair peaked at 66 MB against a 32 MiB ceiling."""
+    """V1-2: the pair peaked at 66 MB against a 32 MiB ceiling."""
     result = _cold(*order)
     peak = max(step[1] for step in result["steps"])
     assert peak <= provider_init_bytes(set(order), 2)

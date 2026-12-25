@@ -4,8 +4,8 @@ Rules consulted: 00-universal, development-loop, risk-and-exceptions, feature-de
 
 # Phase F slice F4: generate + mixed-route capacity validation (1M/10M/100M)
 
-Per the Phase F program plan (F4) + Cam's scope (100M capped; 200M deferred; GCP
-budget pre-authorized). Rev-2 folds the Codex plan-gate NO-GO (3 P1 + 2 P2): the
+Per the Phase F program plan (F4) + the decided scope (100M capped; 200M deferred; GCP
+budget pre-authorized). Rev-2 establishes: the
 mixed route needs F2's OWN evidence (not the OOC witness), a mixed-specific 2-table
 verifier (not the 3-table fk-scale parity), and the oracle byte-check must be
 isolated from the capacity measurement.
@@ -44,7 +44,7 @@ IN (build + light validation, no new spend):
   and 10M tiers (capacity + correctness per the oracle matrix in §3).
 - RUN the light tiers LOCALLY now as EVIDENCE: 1M + 10M, memory-monitored; record.
 
-DEFERRED (Cam-paced, scale/spend): the 100M run (heavy; local within the proposed
+DEFERRED (maintainer-paced, scale/spend): the 100M run (heavy; local within the proposed
 ceiling, or GCP within the pre-authorized budget); the GCP engine-bench.sh mixed
 battery case (flagged possibly-not-live - confirm/add in the deferred step); 200M.
 Completion of THIS slice does NOT claim 100M mixed capacity.
@@ -110,7 +110,7 @@ bound. ru_maxrss is whole-process and cannot attribute bytes to the parent; so r
 generation-phase RSS (observed) + parent Arrow table nbytes as separate diagnostics,
 without claiming exact attribution. Light tiers validate the harness + bound SHAPE,
 not 100M capacity. The oracle materialization is the other trap (fold P1-3):
-isolated/separately-measured. NOTE (plan-gate r2 P2): the mixed route reads the WHOLE
+isolated/separately-measured. NOTE: the mixed route reads the WHOLE
 child FK key column and retains the source + resolved key arrays in its carrier, so
 child-side key memory is NOT fully chunk-bounded; report resident child-key/carrier
 bytes as a DISTINCT diagnostic alongside resident-generation bytes. Whole-process
@@ -118,8 +118,8 @@ external RSS remains the capacity decision (it captures both).
 
 ## 6. Gate chain
 
-Codex plan-gate (this doc) -> build (Sonnet, reuse _supervisor + chunked-write
+plan review (this doc) -> build (reuse _supervisor + chunked-write
 helpers; mixed-specific route-evidence + verifier; isolated oracle) -> ci-mirror +
-fast perf test + 1M/10M opt-in run (record) -> dennis -> Codex final -> merge on
+fast perf test + 1M/10M opt-in run (record) -> review -> independent final review -> merge on
 green + Slack. DOCUMENT: ROADMAP + RECENTLY-SHIPPED + records note; 100M/GCP flagged
-as the deferred paced step for Cam.
+as the deferred paced step for the maintainer.

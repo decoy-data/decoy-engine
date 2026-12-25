@@ -282,7 +282,7 @@ def test_b1_plan_resolves_the_complete_detector_set_first() -> None:
 
 
 def test_b1_crash_class_configs_decline_to_the_oracle() -> None:
-    # Codex final-gate MED-1/MED-2: configs where the oracle returns a value but the native path
+    # Configs where the oracle returns a value but the native path
     # would raise -- an unrepresentable token (a lone surrogate cannot encode to UTF-8 for Rust),
     # and a non-string strategy value (unhashable, crashes the set-membership test). Both must
     # decline at plan time so the Python splice reproduces the oracle; a crash is worse than a diff.
@@ -290,7 +290,7 @@ def test_b1_crash_class_configs_decline_to_the_oracle() -> None:
     assert plan_native_splice(["email"], None, "redact", surrogate) is None
     assert plan_native_splice(["email"], {"email": []}, "redact", "[R]") is None
     assert plan_native_splice(["email"], {"email": {}}, "redact", "[R]") is None
-    # MED-1 end-to-end: Codex's repro -- cells with NO matching span, so the surrogate token is
+    # End-to-end repro: cells with NO matching span, so the surrogate token is
     # never emitted into the output (Arrow can hold the result). Pre-fix the native path eagerly
     # passed the token to Rust and crashed on the PyO3 conversion; the oracle returns the cells
     # unchanged. (A cell that DOES emit a surrogate token crashes Arrow output on every route,

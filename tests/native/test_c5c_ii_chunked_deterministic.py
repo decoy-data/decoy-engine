@@ -241,7 +241,7 @@ def test_3_nullable_extension_metadata_declines_on_the_chunked_route() -> None:
 
 # ---------------------------------------------------------------------------
 # An allowlisted provider name overridden to return non-string pool values fails closed on
-# every chunked path (Codex final gate HIGH-1). The degenerate pin casts the column to `string`
+# every chunked path here. The degenerate pin casts the column to `string`
 # by the provider-name allowlist, so without a pool guard a non-string override would silently
 # stringify value-bearing output on the chunked/oracle leg and for an ordinary iterable, diverging
 # from the whole-frame run, which keeps the natural type. `reject_nonstring_deterministic_pools`

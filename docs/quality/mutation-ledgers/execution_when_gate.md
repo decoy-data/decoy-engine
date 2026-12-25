@@ -89,7 +89,7 @@ prose-equivalent.
 | `mut_49` | `np.flatnonzero(None)` | remap test (raises) |
 
 The preflight test uses a zero-match `when:`, proving preflight fires
-**before** the `not mask.any()` short-circuit (the Codex P2 fail-closed fix).
+**before** the `not mask.any()` short-circuit (the fail-closed fix for the independent review P2).
 
 ### `run_with_when_gate_polars` (26 of 37)
 

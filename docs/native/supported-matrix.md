@@ -68,7 +68,7 @@ verified in CI on the pull request, not locally.
 ## 3. Official production image
 
 Linux x86-64 only, today. ARM64 is explicitly deferred, not a near-term commitment;
-revisit only if Cam changes the approved target list. Bundling the compiled companion
+revisit only if the approved target list changes. Bundling the compiled companion
 into the production image is Task 3.2 work, done in the platform repo
 (`decoy-platform`); this page documents the target state and does not claim the
 image already ships the companion.

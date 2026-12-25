@@ -11,7 +11,7 @@ And does NOT false-positive on:
 
 Plus a regression cell that the existing DDL/DML denylist still works.
 
-Source: docs/audit/dennis-qa-triage-2026-05-31.md M20.
+Source: the 2026-05-31 QA triage, item M20.
 """
 
 from __future__ import annotations

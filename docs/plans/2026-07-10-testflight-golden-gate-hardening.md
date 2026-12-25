@@ -3,13 +3,13 @@
 Status: plan
 
 Source of goal: adversarial review of the acceptance test-flight suite by an independent
-Fable-model reviewer, 2026-07-10. The suite (`docs/acceptance-test-flight.md`,
+advisor-model reviewer, 2026-07-10. The suite (`docs/acceptance-test-flight.md`,
 `scripts/test_flight.py`, `testflight/`) is the team's designated "does the engine actually
 work" ship/freeze gate. The review's verdict: **medium-high trust — it deserves to be a ship
 gate, but not yet the "green means correct by definition" authority we treat it as**, because
 of three false-confidence holes plus a set of real coverage gaps.
 
-This is a **program** (a set of sprints), authored for Cam sign-off in the same shape as
+This is a **program** (a set of sprints), authored for maintainer sign-off in the same shape as
 `docs/plans/2026-07-09-consultant-f1-f2-bounded-profiling.md`. Nothing here is built yet.
 Task-ID prefix is **TH** (Test-flight Hardening). Build tiers are assigned per the
 model-tiering directive.
@@ -22,7 +22,7 @@ this hardens); `CONTRIBUTING.md` ("Pre-merge gate for large engine blocks").
 A review agent that is told to find problems has a ~100% hit rate, so agent output cannot be
 the completion signal for Decoy — the test-flight is meant to be that signal instead. But the
 test-flight only earns that role if a green run genuinely means "the engine is correct," not
-"the engine did last week's thing on three fixed shapes." The Fable review found three ways a
+"the engine did last week's thing on three fixed shapes." The advisor review found three ways a
 **broken engine ships green today** (false confidence, P0), plus real coverage gaps where a
 plausible production failure is simply never exercised (P1) and a set of smaller hardening and
 doc-truth items (P2). This program closes them in priority order so the gate earns the
@@ -71,7 +71,7 @@ before any fix (do not fix on the review's word alone):
    tolerance change needs a recorded reason in the manifest and a PR comment.
 4. **Docs match code.** Any claim in `docs/acceptance-test-flight.md` that a task proves false
    is corrected in that same task.
-5. **Review gate.** Each sprint ends with a dennis adversarial review before merge; the suite
+5. **Review gate.** Each sprint ends with an adversarial review before merge; the suite
    is a safety gate, so rigor matches stakes.
 
 ---
@@ -80,7 +80,7 @@ before any fix (do not fix on the review's word alone):
 
 **Goal:** a green run stops being able to hide a broken mask, a rotted coverage guard, or a
 self-graded computed column. Until this sprint lands, treat test-flight green as "necessary,
-not sufficient." **Build tier: Opus** (subtle correctness work on the safety gate itself;
+not sufficient." **Build tier: senior** (subtle correctness work on the safety gate itself;
 P0-1 and P0-3 change what the gate can prove).
 
 ### TH-1.1 — Wire the value-changing-passthrough tooth for every value-changing column (P0-1)
@@ -136,7 +136,7 @@ P0-1 and P0-3 change what the gate can prove).
 - **Acceptance:** a bug in the shared `_lark_parser` evaluator would make a computed-column
   invariant red; doc corrected; `scripts/test_flight.py` PASS.
 
-**Sprint TH-1 done when:** all three P0 teeth bite, the suite is green, docs corrected, dennis
+**Sprint TH-1 done when:** all three P0 teeth bite, the suite is green, docs corrected, review
 review clean. **At this point the gate earns "green = correct" for the covered surface** and
 the wiki note / memory can drop the "trust on authority" caveat.
 
@@ -145,8 +145,8 @@ the wiki note / memory can drop the "trust on authority" caveat.
 ## Sprint TH-2 — Teeth for untested families and determinism integrity (P1)
 
 **Goal:** every invariant family has a tooth proving it bites, and the determinism claim is
-honest about what it can and cannot see. **Build tier: Sonnet** (follows the established teeth
-pattern; TH-2.2 nightly wiring is the one novel piece — Opus if it touches CI logic).
+honest about what it can and cannot see. **Build tier: builder** (follows the established teeth
+pattern; TH-2.2 nightly wiring is the one novel piece — senior if it touches CI logic).
 
 ### TH-2.1 — Mutation teeth for determinism, checksums, safe_harbor (P1-4)
 - Add red/green teeth in `test_testflight_teeth.py` for the three families that currently have
@@ -185,8 +185,8 @@ pattern; TH-2.2 nightly wiring is the one novel piece — Opus if it touches CI 
 ## Sprint TH-3 — Coverage breadth: config-derived axis + new jobs (P1)
 
 **Goal:** exercise the strategy families, data shapes, and correlation patterns a green run
-currently never touches. **Build tier: Sonnet** for the config-derived axis and edge-case job;
-**Opus** for the group-aware / statistical Job D (novel composition inside `run_pipeline`).
+currently never touches. **Build tier: builder** for the config-derived axis and edge-case job;
+**senior** for the group-aware / statistical Job D (novel composition inside `run_pipeline`).
 
 ### TH-3.1 — Config-derived scalar strategy coverage (P1-7)
 - The scalar axis trusts the hand-maintained `strategy_coverage` manifest list rather than
@@ -224,8 +224,8 @@ currently never touches. **Build tier: Sonnet** for the config-derived axis and 
 
 ## Sprint TH-4 — P2 hardening and doc truth
 
-**Goal:** close the smaller silent-skip and doc-drift items. **Build tier: Sonnet**, docs via
-barry.
+**Goal:** close the smaller silent-skip and doc-drift items. **Build tier: builder**, docs via
+the docs writer.
 
 - **TH-4.1** Degenerate Cramérs V reports PASS today (`_evaluate.py:364-371`,
   `_correlation.py:187-189`) — make it a distinct SKIP status or a failure, so a future pair on
@@ -235,7 +235,7 @@ barry.
   column, so the floor cannot evaporate if `compute_quality_report` stops emitting it.
 - **TH-4.3** Assert generate-table row counts against `TableSpec.row_count` (currently checked
   against nothing; a 0-row generate passes only incidentally).
-- **TH-4.4** Doc-truth bundle (barry): fix "byte-identical" (if not already in TH-2.2), the
+- **TH-4.4** Doc-truth bundle (docs writer): fix "byte-identical" (if not already in TH-2.2), the
   case_when branch-coverage claim vs Job A's `branch_count: 0` (`acceptance-test-flight.md:141-143`
   / `manifest.yaml:505`), and the "What it proves" checksum list reading as six schemes when two
   are exercised.
@@ -274,7 +274,7 @@ coverage guard (`scripts/test_flight.py:88-97`). Keep the merge checklist habit.
 - [ ] `python scripts/test_flight.py` PASS after every task (target: 30/30 → higher as jobs D/E
       land).
 - [ ] `docs/acceptance-test-flight.md` contains no claim the code does not back.
-- [ ] Each sprint passed a dennis adversarial review before merge.
+- [ ] Each sprint passed an adversarial review before merge.
 - [ ] The wiki note `[[decoy-golden-gate-testflight]]` and the auto-memory drop the
       "trust on authority" caveat once TH-1 lands.
 

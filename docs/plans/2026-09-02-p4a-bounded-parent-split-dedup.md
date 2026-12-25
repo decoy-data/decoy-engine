@@ -5,7 +5,7 @@ Shipped: CHANGELOG.md:2116 (Phase 4 Task 4); Phase 4 bundle merged in cd6e993d (
 branch `feat/native-phase3`; Phase 4 merges once at the end.
 
 > First of three ordered, gate-able slices toward a LIVE never-OOM FK reorder
-> route (Cam decision 2026-09-02): **this slice = Task 4 bounded-parent
+> route (the maintainer decision 2026-09-02): **this slice = Task 4 bounded-parent
 > split-dedup** -> then Task 6 sequential per-edge driver -> then Task 7 route
 > seam. This slice is independently valuable: the parent dedup it bounds is
 > shared by the CURRENT resident `_batch_join.py` route, so it removes that
@@ -92,7 +92,7 @@ the internal query SHAPE.
   scratch parquet are each unlinked on every exit path, INDEPENDENTLY (one
   unlink failing, or `conn.close()` failing, must not skip the other), and a
   partially written output parquet is removed on a mid-build failure.
-- **Peak scratch disk rises (narrowed guarantee, Codex plan-gate HIGH).** The
+- **Peak scratch disk rises (narrowed guarantee).** The
   split trades resident memory for disk: the new winners parquet ((key,
   max_row_nr) pairs = O(distinct keys), 2 columns, so strictly smaller than the
   staged file) coexists with the staged input AND the output parquet during
@@ -117,7 +117,7 @@ the internal query SHAPE.
    new split on the SAME input in the SAME DuckDB, comparing outputs), NOT pandas
    -- DuckDB and pandas can differ on NULL/type/decimal/timestamp handling.
    Compare as a `key -> typed-row` mapping, row order ignored, values exact.
-   Parametrized over edge cases (Codex plan-gate MEDIUM): (a) a plain
+   Parametrized over edge cases: (a) a plain
    last-write-wins fixture (a key in several rows, ascending `__decoy_row_nr`);
    (b) EMPTY input (zero parent rows -> empty relation, no crash); (c) a
    null-source-FK row (its `NULL_FK_KEY` sentinel key is present and identical in
@@ -138,17 +138,17 @@ the internal query SHAPE.
    the injected error must not mask the build's own outcome).
 5. **`tests/perf/test_out_of_core_relation_dedup_memory.py`** (perf-marked,
    subprocess RSS) -- boundedness proof with FIXED tolerances and a NEGATIVE
-   CONTROL (Codex plan-gate HIGH), no escape hatch:
+   CONTROL, no escape hatch:
    - Pick a small DuckDB `memory_limit` L (e.g. 256 MiB) and a distinct-key count
      K chosen so the old combined plan's O(distinct-key) aggregate state
      (~190 B/key) is a MULTIPLE of L (e.g. K = 3M -> ~570 MB state >> 256 MiB), i.e.
      K genuinely crosses the regime where the unsplit form cannot stay bounded.
-   - PLATEAU + ENVELOPE on BOTH runs (Codex plan-gate round-3 HIGH): build the
+   - PLATEAU + ENVELOPE on BOTH runs: build the
      SPLIT form at K and at 2K under L; assert `peak_rss(K) <= ENVELOPE_FACTOR * L`
      AND `peak_rss(2K) <= ENVELOPE_FACTOR * L` (BOTH within the fixed envelope,
      e.g. 1.6) AND `peak_rss(2K) <= 1.15 * peak_rss(K)` (flat, not O(K) growth).
      Bounding only the 2K run would let a K-run above the envelope slip through.
-   - NEGATIVE CONTROL (Codex plan-gate round-3 MEDIUM): build the pre-split
+   - NEGATIVE CONTROL: build the pre-split
      COMBINED query at K under L; assert EITHER its peak RSS is materially higher
      (`>= 1.5 * peak_rss(split at K)`) OR it fails with a RECOGNIZED
      memory/resource-limit error (DuckDB's out-of-memory / resource exception
@@ -188,10 +188,10 @@ green.
   (winners land on disk so the aggregate and join are never co-resident); unlink
   the winners scratch in `finally`.
 - [ ] C. VERIFY (relation suite + parity + perf RSS green; coverage+mutation on
-  `_build_relation`; ruff/format/mypy) -> dennis REVIEW -> Codex FINAL gate.
+  `_build_relation`; ruff/format/mypy) -> reviewer -> second reviewer FINAL gate.
   HELD, no merge.
 
-## 7. Risks (resolved at plan-gate)
+## 7. Risks (resolved at plan review)
 
 - Row ORDER may differ between combined and split forms (COPY has no ORDER BY).
   RESOLVED: audited both consumers -- `_batch_join.py:162` (TEMP TABLE) and

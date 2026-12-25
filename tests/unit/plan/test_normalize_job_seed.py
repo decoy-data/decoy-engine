@@ -1,6 +1,6 @@
 """MG-6 QA-triage close (2026-05-31): `_normalize_job_seed` reject path.
 
-Locks Dennis QA-triage finding F7: two pipelines with intentionally
+Locks QA-triage finding F7: two pipelines with intentionally
 different (but malformed) seeds previously compiled to byte-identical
 plans because `_normalize_job_seed` silently fell back to `seed_int = 0`
 on a non-numeric value. Post-fix it raises `seed_not_numeric` instead.
@@ -59,7 +59,7 @@ class TestNonNumericRejection:
         assert exc.value.code == "seed_not_numeric"
 
     def test_two_distinct_malformed_seeds_now_diverge(self):
-        """The Dennis QA-triage F7 regression: pre-fix, two different
+        """The QA-triage F7 regression: pre-fix, two different
         non-numeric seeds both fell back to 0 and produced byte-identical
         plans. Post-fix both raise; the determinism class of the seed
         normalization is preserved (no silent collisions)."""

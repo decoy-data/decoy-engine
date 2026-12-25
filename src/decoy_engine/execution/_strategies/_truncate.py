@@ -7,7 +7,7 @@ MG-1 S3 extension (2026-06-01): adds `mask_char` + `keep` so the
 V1 "keep last 4, replace rest with *" use case works. When both new
 fields are unset, the byte-identical V1 behavior is preserved.
 
-Sprint 13 / coercion-13 S3 (2026-07-03, finding 0.4): the invalid-config
+Sprint 13 / coercion-13 S3 (2026-07-03): the invalid-config
 branches used to `return df, []` (silent passthrough of the source
 value -- a masking strategy leaking source PII on a bad config). They now
 raise `StrategyError`. `check_truncate_config` (plan/_checks_truncate.py)

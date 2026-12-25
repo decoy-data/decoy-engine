@@ -1,6 +1,6 @@
-"""Codex round-7 P2 CROSS-INVOCATION MASKING/EVIDENCE DIVERGENCE regression.
+"""CROSS-INVOCATION MASKING/EVIDENCE DIVERGENCE regression.
 
-The round-6 fix pinned one corpus record within a SINGLE ``CodeSetHandler.run``
+An earlier fix pinned one corpus record within a SINGLE ``CodeSetHandler.run``
 so masking and evidence could not diverge on a mid-run customer-corpus file
 replacement. But a ``code_set`` on an FK parent under ``orphan_policy=REMAP``
 dispatches ``run`` TWICE against the same logical (table, column): once for the

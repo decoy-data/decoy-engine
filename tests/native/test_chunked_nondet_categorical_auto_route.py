@@ -1,6 +1,6 @@
 """C1b-ii auto-router regression: a seeded non-deterministic categorical never crashes a job.
 
-The dennis build-gate found that a seeded non-deterministic categorical over a non-string
+It was found that a seeded non-deterministic categorical over a non-string
 source ran full-frame before C1b-ii but hard-errored once `run_pipeline` auto-routed it to
 the chunked route. `auto_chunk` is a transparent optimization, so every source dtype must
 succeed and equal the full-frame run of the identical config on values, column order, Arrow

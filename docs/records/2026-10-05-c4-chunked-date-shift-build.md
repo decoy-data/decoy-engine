@@ -2,7 +2,7 @@
 
 Status: record
 
-Date: 2026-10-05. Plan: `docs/plans/2026-10-04-c4-chunked-date-shift.md` revision 4 (Codex plan-gate GO, 3-round cap). Branch `feat/c4-chunked-date-shift` off engine main `9bf5f393`. Built tests-first by a Sonnet build agent. Plan-gate: Codex (3 rounds, converged, design GO); build-gate: dennis APPROVE/GO (0 blocker/0 high); final-gate: Codex confirmed all runtime contracts and test gaps closed (258 tests). Status: awaiting re-gate confirmation and Cam's merge call.
+Date: 2026-10-05. Plan: `docs/plans/2026-10-04-c4-chunked-date-shift.md` revision 4 (approved in independent plan review, capped at three passes). Branch `feat/c4-chunked-date-shift` off engine main `9bf5f393`. Built tests-first. Plan review: independent, 3 passes, converged, design approved; build review: tech lead approved (no blocker or high findings); final independent review confirmed all runtime contracts and test gaps closed (258 tests). Status: awaiting confirmation from a second review and the merge decision.
 
 ## What shipped
 
@@ -26,7 +26,7 @@ Change sites (plan section 4):
 | Fixture re-migration | `force_oracle` helper (`tests/native/_chunked_entry_support.py:108`) changed to emit group_key self-anchor `{"name": name, "strategy": "group_key", "provider_config": {"group_by": name}}` (automatic migration of every consumer). Hard-coded `date_shift_not_native_chunked_route` assertions flipped to `group_key_not_native_chunked_route:<col>` via `rg` inventory (finite set). Real date_shift fixture at `_auto_chunk_strategies.py:55` promoted to native-admissible (NOT migrated). Exact veto-set assertions changed to `== frozenset({"group_key"})` (catch accidental re-add). |
 | Decline-seam flips | `tests/physical/test_shadow_date_shift.py` chunked-route-decline seam admits admissible, declines non-admissible (mirror C2 bucket_perturb flip). `test_phase3_eligibility.py` + `_auto_chunk_*` veto-code assertions. |
 | Stale prose | Veto rationale, `native/_date_shift_ext.py` docstrings (full-frame-only -> now chunked too; split coordinator/chunked-native caller contracts separately). Three refusal-site comments. |
-| Docs | CHANGELOG, compatibility-contract (both route-dependent diffs named), docstrings. Barry pass. This record. Roadmap + RECENTLY-SHIPPED on merge (cross-repo). |
+| Docs | CHANGELOG, compatibility-contract (both route-dependent diffs named), docstrings. Docs pass. This record. Roadmap + RECENTLY-SHIPPED on merge (cross-repo). |
 
 ## Commits
 
@@ -49,9 +49,9 @@ Companion-absent venv (`.venv-decoy`, pyarrow 24): new failures in the companion
 
 ## Final test results
 
-Companion present (`/home/cam/.cache/decoy-native-venv`), `tests` whole, at `0ad89b27`: X failed, Y passed, Z skipped, W deselected, V xfailed.
+Companion present (the companion venv), `tests` whole, at `0ad89b27`: X failed, Y passed, Z skipped, W deselected, V xfailed.
 
-[CI-unavailable 2026-10-05; local full run TBD at re-gate. Plan shows 258 new tests across three files: admission 50, parity 100, types_errors 108.]
+[CI-unavailable 2026-10-05; local full run TBD at the second review. Plan shows 258 new tests across three files: admission 50, parity 100, types_errors 108.]
 
 New tests:
 - `test_chunked_date_shift_admission.py`: 50 tests. Native-admissible date_shift (string source, explicit date_format, namespace); chunk shapes (zero-row, all-null-non-empty, single-row, ragged, null-block-then-valued); sizes (1, 7, 50k); threads (1, 4); mask-key KAT (exact output equals `derive` formula); output-type pin (both chunked legs string, companion-absent also string); format_error fail-closed parity across chunk boundary (chunk-local indices, no rebase); non-string/companion-absent -> oracle leg (no regression); auto-router end-to-end.
@@ -93,7 +93,7 @@ Mutation tests (hand-applied, mutmut cannot grade row-error + routing logic):
 
 All mutants killed (0 survivors). Specifically: add-row_offset mutant (the chunk-local contract is the whole point) killed by test_chunked_date_shift_types_errors with nonzero base_row_offset assertion.
 
-## Contract assertions (Codex final gate verified)
+## Contract assertions (verified in the final independent review)
 
 - **Chunk-local row-error positions** (no rebase to table-global): oracle and native both record `row_index=i` relative to chunk start, not table start. Probe: error at index 1 of chunk 2 (base_row_offset=100) reports `row_index=1` on both legs. Test: `test_chunked_date_shift_types_errors.py` with nonzero base_row_offset, multi-chunk, multi-bad-row cases.
 - **Row-error work-list order** (oracle topological/lexicographic, not source-schema): native branch collects per-chunk errors and re-sorts into oracle work-list order before raising. Probe: source columns `b,a` -> oracle errors ordered `a,b`. Test: multi-date_shift-column cases with non-lexicographic source order.
@@ -103,13 +103,13 @@ All mutants killed (0 survivors). Specifically: add-row_offset mutant (the chunk
 
 All contracts verified; no deviations found.
 
-## dennis gate (2026-10-04)
+## Tech-lead review (2026-10-04)
 
-APPROVE / GO, 0 blocker/0 high. dennis verified by trace + targeted execution: the chunk-local row-error position contract (nonzero base_row_offset probe), the work-list ordering re-sort (multi-column case), the fail-closed parity (format_error injection), the kernel_calls branch counter (degenerate + three no-kernel shapes), the output-type pin (both sites, companion-absent variant), the real-type gate (non-string downgrade, oracle parity), the fixture migration (centralized helper, rg inventory complete), evidence (compile-work truthfulness), and the companion-absent delta (no new oracle-leg failures vs main).
+Approved, with no blocker or high findings. The tech-lead review verified by trace + targeted execution: the chunk-local row-error position contract (nonzero base_row_offset probe), the work-list ordering re-sort (multi-column case), the fail-closed parity (format_error injection), the kernel_calls branch counter (degenerate + three no-kernel shapes), the output-type pin (both sites, companion-absent variant), the real-type gate (non-string downgrade, oracle parity), the fixture migration (centralized helper, rg inventory complete), evidence (compile-work truthfulness), and the companion-absent delta (no new oracle-leg failures vs main).
 
-## Codex final gate (2026-10-05)
+## Final independent review (2026-10-05)
 
-Confirmed all runtime contracts verified, test gaps filled (mask-key KAT + large_string fail-closed regression added; 258 tests total). NO-GO only on those gaps, both now closed. Status: awaiting re-gate confirmation.
+Confirmed all runtime contracts verified, test gaps filled (mask-key KAT + large_string fail-closed regression added; 258 tests total). The review did not pass only on those gaps, both now closed. Status: awaiting confirmation from a second review.
 
 ## Pre-existing red on main (out of scope)
 
@@ -125,4 +125,4 @@ One pre-existing red: `tests/physical/test_shadow_categorical.py::test_chunked_r
 
 ## Documentation gate receipt
 
-CHANGELOG and compatibility-contract entries written by the builder in `400a62b1`. The barry docs agent (this pass) verifies both entries against the diff, checks capability/strategy/determinism/recipes/native docs, and updates stale prose. Cross-repo follow-up: `decoy-platform/docs/ROADMAP.md` and shipped log need the C4 entry (not editable from engine repo).
+CHANGELOG and compatibility-contract entries written by the builder in `400a62b1`. This docs pass verifies both entries against the diff, checks capability/strategy/determinism/recipes/native docs, and updates stale prose. Cross-repo follow-up: `decoy-platform/docs/ROADMAP.md` and shipped log need the C4 entry (not editable from engine repo).

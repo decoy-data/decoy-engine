@@ -6,7 +6,7 @@ Since MASK-VALUE-KEYED S2 the rule is value-keyed. The position-keyed faker case
 
 Plan: `docs/plans/2026-10-08-c8-iii-d2-native-positional-when.md` rev 3, section 3. The
 parity target is the d-1 oracle: the forced-oracle leg (`run_pair`) is position-correct
-per Codex round 1, and `_full_frame` is the whole-frame pandas oracle the d-1 gate keys on.
+and `_full_frame` is the whole-frame pandas oracle the d-1 gate keys on.
 Every byte-identity case also asserts NATIVE execution (`native_admitted`), so a silent
 reroute to the oracle cannot pass an equality-only check.
 
@@ -165,7 +165,7 @@ def test_1_native_chunked_is_byte_identical_to_the_d1_oracle(
 
 
 # ---------------------------------------------------------------------------
-# 1a. Reference chunk-stability (Codex round 1 HIGH).
+# 1a. Reference chunk-stability.
 # ---------------------------------------------------------------------------
 
 
@@ -242,7 +242,7 @@ def test_1a_string_reference_is_admitted_natively(tmp_path: Path, build: Any, fa
 
 
 # ---------------------------------------------------------------------------
-# 1b. Per-chunk type drift (Codex round 2): first chunk string, later chunk numeric/null.
+# 1b. Per-chunk type drift: first chunk string, later chunk numeric/null.
 # ---------------------------------------------------------------------------
 
 

@@ -21,10 +21,10 @@ REGISTRY_VERSION is `1.5.0` and is unchanged.
 
 | New file | Directory and CODEMAP line | Neighbour module |
 |---|---|---|
-| `src/decoy_engine/run_result/__init__.py`, `_model.py`, `_outcome.py` | New package `run_result/`. CODEMAP "Directory Map" and `_MAP.md` have no row for it, so it needs a new row (added in fix round 1) | `reasons/` (the reason wire types the model reuses), `plan/` (the hash it exports) |
+| `src/decoy_engine/run_result/__init__.py`, `_model.py`, `_outcome.py` | New package `run_result/`. CODEMAP "Directory Map" and `_MAP.md` have no row for it, so it needs a new row (added in the first fix pass) | `reasons/` (the reason wire types the model reuses), `plan/` (the hash it exports) |
 | `tests/unit/run_result/` | tests mirror the package (`tests/unit/<package>/`) | `tests/unit/plan/` |
 | `tests/sentry/test_run_result_constructor.py` | `tests/sentry/` holds sentries; listed in `test_sentry_manifest.py` | `tests/sentry/test_reason_registry.py` |
-| `tests/integration/compat_corpus/run_result/run-result-v1*.json` | moved here in fix round 3 (the handoff named `tests/fixtures/compat/`, which made two corpus locations) | `tests/integration/compat_corpus/manifest.json` artifacts |
+| `tests/integration/compat_corpus/run_result/run-result-v1*.json` | moved here in the third fix pass (the handoff named `tests/fixtures/compat/`, which made two corpus locations) | `tests/integration/compat_corpus/manifest.json` artifacts |
 
 Fan-out: `run_result/` is new (3 modules). No package over its ratchet gained a module.
 
@@ -110,9 +110,9 @@ that makes the read tree.
 
 The full suite, the E2/E3 builder, projection and collector, and any CLI consumer.
 
-## Fix round 1
+## First fix pass
 
-Source: Dennis and Codex findings on `2a4025e3`. Red runs are on the devbox against the old source plus a one-line
+Source: tech-lead and independent review findings on `2a4025e3`. Red runs are on the devbox against the old source plus a one-line
 `Token = str` shim so the tests import (68 assertion failures of 146 tests; the rest already held):
 `test_every_field_is_value_free`, `test_every_read_field_is_value_free`, `test_another_major_or_free_text_tag_is_refused`
 (read), `test_the_tag_is_required_on_read_and_defaulted_on_write`, `test_lax_coercion_is_refused` (all 42 cells),
@@ -146,7 +146,7 @@ defaulted on read; `Count`, `Flag`, `ExitCode`, `Seconds` lax; walk trusts a bar
 were re-run on the new tree and are red. Not caught: the private `_progress_events` import (no sentry checks
 imports inside `src/decoy_engine`; `telemetry/_vocab.py` does the same). Listed as a DESIGN item, not guarded here.
 
-## Fix round 3
+## Third fix pass
 
 Commits on top of `75bb1f7e`. Test home for the new cases: `tests/unit/run_result/test_model_shapes.py` (117 lines; `test_model.py` stays at 776, under the 800 guideline).
 

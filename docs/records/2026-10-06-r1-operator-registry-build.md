@@ -2,7 +2,7 @@ Status: record (R1 build, behavior-preserving refactor; branch `feat/r1-operator
 
 # R1 build record: one descriptor per masking operator
 
-Plan: `docs/plans/2026-10-06-r1-operator-registry.md` rev 2 (Codex plan gate GO). Risk R2. Not merged; awaiting dennis and the Codex final gate.
+Plan: `docs/plans/2026-10-06-r1-operator-registry.md` rev 2 (approved in independent plan review). Risk R2. Not merged; awaiting tech-lead review and final independent review.
 
 ## What changed
 
@@ -55,7 +55,7 @@ Plan: `docs/plans/2026-10-06-r1-operator-registry.md` rev 2 (Codex plan gate GO)
 - Whether categorical belongs in `_POSITIVE_KERNEL_EVIDENCE_OPERATOR_IDS` (plan section 1).
 - R1b: merging the two per-operator dispatch chains.
 
-## dennis gate (round 1): NO-GO, remediated by the plan author
+## Tech-lead review: blocked, remediated by the plan author
 
 - **HIGH-1:** the seam sentry was red because `native/_pool_quality.py` (comment-only edit) was not permitted, and the earlier "tests/sentry green" claim was wrong. Permitted with a reason.
 - **HIGH-2 (a plan error):** plan 3b derived `_ROUTED_DIAGNOSTIC_OBLIGATIONS` from the capability reducers. That table is coordinator POLICY (what the unified coordinator actually routes), and deriving it from the same function that produces each binding's obligations made the `obligations <= routed` gate always pass. A future operator with declared diagnostics would have been auto-admitted, with its warnings dropped or row errors unquarantined.
@@ -68,5 +68,5 @@ Plan: `docs/plans/2026-10-06-r1-operator-registry.md` rev 2 (Codex plan gate GO)
 - **MEDIUM-2:** the single-source sentry derives the operator ids from `OPERATORS` (the snapshot test still pins the literals).
 - **LOW-1:** the `_STRING_SOURCE_STRATEGIES` rationale was corrected.
 - **LOW-2:** `_shadow_bindings` reads the Faker allowlist from the registry.
-- **Red-before:** all three new tests fail on the pre-fix commit `bc13aeca`, but only STRUCTURALLY (the `routed_diagnostics` field and `group_key_sibling_types` did not exist yet). The behavioral evidence is dennis's round-2 mutation probe: adding a warning code to truncate's capability row makes `test_capability_diagnostics_are_routed_for_every_slice_operator` fail, and makes the real admission helper decline truncate, as on main.
+- **Red-before:** all three new tests fail on the pre-fix commit `bc13aeca`, but only STRUCTURALLY (the `routed_diagnostics` field and `group_key_sibling_types` did not exist yet). The behavioral evidence is the second tech-lead review's mutation probe: adding a warning code to truncate's capability row makes `test_capability_diagnostics_are_routed_for_every_slice_operator` fail, and makes the real admission helper decline truncate, as on main.
 - **After the fix:** `tests/sentry tests/native tests/physical tests/unit/execution tests/parity/native`: 15165 passed, 7 skipped, 59 xfailed, 0 failed. `tests/sentry` on Python 3.10: 2286 passed, 1 skipped. ruff and mypy are clean.

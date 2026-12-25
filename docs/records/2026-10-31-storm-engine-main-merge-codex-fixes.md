@@ -1,7 +1,7 @@
 ---
 Status: current
 ---
-# STORM engine close-out: fixes from the Codex gate on the main merge (addendum)
+# STORM engine close-out: fixes from the independent review of the main merge (addendum)
 
 Base: `ab29ef0c` (merge commit `a5152bf1`). Fix commit: `f41e1ad1`; this record (`7c2c9ce7` and the
 full-suite follow-up) and one doc wording fix follow it. `phase.py` is byte-identical to `aefed7d8` (595 lines); the wire shapes

@@ -1,8 +1,8 @@
-Status: plan (revision 5, 2026-11-21; Dennis round 1, Codex rounds 1 to 3 GO-WITH-FIXES remediated. Round 3: one bucketize width contract that covers presets, `Plan.column_shapes` in the physical plan hash, strict stored shape tokens. Round 2: stored version-4 plans need a recompile, decimal admission bounds scale, magnitude and width, E0b masks out-of-range dates on every route, the empty-string rule moved to V2, the observed shape is a typed input, the zero-chunk schema is routed through the oracle preflight, and the E0 reason choke point is required before merge)
+Status: plan (revision 5, 2026-11-21. Round 3: one bucketize width contract that covers presets, `Plan.column_shapes` in the physical plan hash, strict stored shape tokens. Round 2: stored version-4 plans need a recompile, decimal admission bounds scale, magnitude and width, E0b masks out-of-range dates on every route, the empty-string rule moved to V2, the observed shape is a typed input, the zero-chunk schema is routed through the oracle preflight, and the E0 reason choke point is required before merge)
 
 # COLUMN-SHAPE-RULE: declare a column's type and format only where the engine would otherwise guess
 
-Owner: Cam. Author: Opus (plan author). Date: 2026-11-21. Roadmap row: COLUMN-SHAPE-RULE, to be added to the 1.0 table of `docs/roadmap/groups/mask.md` by slice C0.
+Accountable: maintainer. Author: plan author. Date: 2026-11-21. Roadmap row: COLUMN-SHAPE-RULE, to be added to the 1.0 table of `docs/roadmap/groups/mask.md` by slice C0.
 
 Anchors: a path with no prefix is in this repository (decoy CLI); `E:` is decoy-engine. Read at CLI `origin/main` `1eb0289c` and engine `origin/main` `e96d9b48` (0.28.2 released). Slice E0 is read from engine PR #745 (`3689700fd`, base `4a07e8a2c`). Line numbers are at those heads.
 
@@ -21,9 +21,9 @@ The engine reads a date or a number out of a cell in several different ways toda
 
 Typed sources have a second problem. `date_shift` on a typed column calls `_canonicalize_source` on the raw value. A `datetime.date` digests as its ISO text, but a tz-naive `pd.Timestamp` hard-errors at run time (`timezone_naive_datetime`). The typed path writes `shifted.astype(str)`, so a typed date comes out as text.
 
-### 1.2 Owner decisions (quoted)
+### 1.2 Maintainer decisions (quoted)
 
-Owner, 2026-11-21, "go with recommended":
+Decided 2026-11-21, "go with recommended":
 
 > Column type and format declarations are optional by default and required only where the engine would otherwise guess:
 > - Typed sources (Parquet, DuckDB, database, Arrow) with a native date or number column: type and format come from the source schema; no declaration needed. A declaration is an explicit override and a mismatch is refused.
@@ -34,7 +34,7 @@ Owner, 2026-11-21, "go with recommended":
 >
 > Concrete changes: (1) `date_shift` stops requiring `date_format` on native date columns; (2) `bucket_perturb` stops auto-detecting a date format from cells and requires it on text dates (adds a refusal: freeze item, must land before 1.0); (3) the numeric strategies follow the same rule.
 
-Owner, 2026-11-21, on the language:
+Decided 2026-11-21, on the language:
 
 > Since decoy language is primary pipeline writer now, we can express more details in code far easier than devs writing YAML, so we should watch for ways to abstract details or explicitly inform the engine now that we have this format to compile down to a plan.
 
@@ -115,7 +115,7 @@ The classifier table, in precedence order (the first row that matches wins):
 | Any other Arrow type | `other` |
 | No Arrow type (config-only pass on a Parquet, database or caller-table source; a caller with no schema) | `unknown` |
 
-The bounded-decimal rule: `0 <= scale <= precision <= EXACT_FLOAT_DECIMAL_DIGITS` (15). It bounds the magnitude below `10^15` and makes every value a multiple of `10^-scale`, so `floor(value / width) * width` fits in `int64` and float64 rounding never moves a value across an admitted bucket boundary (the argument is under 3.2). Arrow allows a negative scale: `decimal128(15, -5)` holds values up to `9.99999999999999E+19`, which `_bucketize.py:101` rounds through float64 and then fails to cast to `Int64` (reproduced by Codex round 2). A negative scale is therefore `decimal_wide`, which `bucketize` refuses at compile.
+The bounded-decimal rule: `0 <= scale <= precision <= EXACT_FLOAT_DECIMAL_DIGITS` (15). It bounds the magnitude below `10^15` and makes every value a multiple of `10^-scale`, so `floor(value / width) * width` fits in `int64` and float64 rounding never moves a value across an admitted bucket boundary (the argument is under 3.2). Arrow allows a negative scale: `decimal128(15, -5)` holds values up to `9.99999999999999E+19`, which `_bucketize.py:101` rounds through float64 and then fails to cast to `Int64` (reproduced in round 2). A negative scale is therefore `decimal_wide`, which `bucketize` refuses at compile.
 
 `ColumnProfile.shape` holds the result of rows 3 onward (what the data is). The F06 and `nested` rows are config facts, applied by `build_column_shapes`. So a profile saved before a config edit still gives the right shape after it.
 
@@ -416,7 +416,7 @@ Per-strategy error transport, every native mode:
 Still needed before #745 merges (gate finding against the as-built slice):
 
 - `execution/native/_capabilities.py:198-211`. Yes, it still needs a change. The `bucket_perturb` entry (`_Ortho(True, False, False, False, True)`, `:209`) declares no `row_error_modes`, but the handler now appends `format_error` RowErrors. Routing still works, because the shadow batch runner collects row errors whatever the node declares and the unified-slice admission gate (`_unified_slice_admission.py:479-481`) passes an empty obligation set. But the capability facts are now false, and `tests/native/test_capabilities.py::test_row_error_strategies_are_exactly_the_five_emitters` says it is "sourced from the handlers' actual append sites". Fix: add `row_error_modes=("format_error",)` to `bucket_perturb`, add `routed_diagnostics=frozenset({"reduce_row_error:format_error"})` to the `bucket_perturb` `OperatorSpec` in `execution/_operator_registry.py` in the same commit (without it the unified slice would start to decline every `bucket_perturb` node), and add `bucket_perturb` to the test's emitter set and trigger table.
-- Required before merge (Codex round 2, DESIGN; the #745 fixer is adding it): one choke point for the user-visible reason. Today three consumers choose the reason with an `if` on the strategy (`E:src/decoy_engine/execution/_sequential_native_ops.py:487`, `execution/native/_chunked_row_errors.py:23`, `execution/physical/_shadow_operators.py:425`). The fix carries the reason with the positions: a `format_error_reason` on `StepResult`, set by the step from the strategy's own `FORMAT_ERROR_REASON`, and the three consumers read it with no strategy branch. A test asserts that each of the three routes reports the `bucket_perturb` reason and the `date_shift` reason from `StepResult`, and the mutation "set the `date_shift` reason on a `bucket_perturb` step" turns it red.
+- Required before merge (round 2, DESIGN; the #745 fixer is adding it): one choke point for the user-visible reason. Today three consumers choose the reason with an `if` on the strategy (`E:src/decoy_engine/execution/_sequential_native_ops.py:487`, `execution/native/_chunked_row_errors.py:23`, `execution/physical/_shadow_operators.py:425`). The fix carries the reason with the positions: a `format_error_reason` on `StepResult`, set by the step from the strategy's own `FORMAT_ERROR_REASON`, and the three consumers read it with no strategy branch. A test asserts that each of the three routes reports the `bucket_perturb` reason and the `date_shift` reason from `StepResult`, and the mutation "set the `date_shift` reason on a `bucket_perturb` step" turns it red.
 
 Open review questions on #745, with the recommended answer:
 
@@ -713,8 +713,8 @@ Stand alone. DATE-SHIFT-FORMAT shipped in 0.28.2; only its CLI repin is left. Re
 | Q6 | A column made by a `derive` transform: which shape? | The Arrow type the transform produced, read after transforms. If the profile sees only pre-transform sources (the E1a builder confirms), treat derived columns as `unknown` at compile and require the declaration. |
 | Q7 | F06's default `error_policy: fail` means one bad cell in a declared CSV numeric column fails the run, where `bucketize` today records a row error. Accept? | Yes. A bad cell under a declared type is a data problem the user must see. `error_policy: quarantine` exists for dirty data. Document it in `strategies.md`. |
 | Q8 | One generic `column_shape_required` code, or one code per strategy like `date_shift_requires_date_format`? | Generic for the new ones; keep the shipped `date_shift` code. Fewer codes, one message per family, and the strategy name is in the path. |
-| Q9 | `windowed_date` text anchors: require `anchor_format: iso8601`, or keep the fixed ISO grammar with no declaration? | Keep the fixed grammar with no declaration (review round 1). A required field with one allowed value is ceremony. A later optional `anchor_format` with default `iso8601` is additive. |
+| Q9 | `windowed_date` text anchors: require `anchor_format: iso8601`, or keep the fixed ISO grammar with no declaration? | Keep the fixed grammar with no declaration (round 1). A required field with one allowed value is ceremony. A later optional `anchor_format` with default `iso8601` is additive. |
 | Q10 | Language keyword `as`, or a word that cannot clash with column names? | `as`. It reads well, matches SQL `CAST(x AS type)`, it takes a place that is a syntax error today, and the language already quotes columns named after keywords. |
 | Q11 | `top_code` on a typed `decimal(p, 0)` column, which holds integers and runs today. | Refuse in this row (one rule: `top_code` reads integers; cast the column). It is rare, the refusal is coded with a hint, and admitting scale-0 decimals is additive later. |
-| Q12 | #745: a valid date outside the pandas range (`9999-12-31`) is now a row error. | Merge E0 as is (fail closed; `preserve_values` keeps sentinels). Fix both date strategies in E0b, which is V1-blocking: failing a run on valid data is a function break. Every route must mask it; a coded native refusal does not close it (coordinator and Codex round 2). |
+| Q12 | #745: a valid date outside the pandas range (`9999-12-31`) is now a row error. | Merge E0 as is (fail closed; `preserve_values` keeps sentinels). Fix both date strategies in E0b, which is V1-blocking: failing a run on valid data is a function break. Every route must mask it; a coded native refusal does not close it (coordinator, round 2). |
 | Q13 | #745: a non-null empty string is now a row error. | Merge E0 as is. The empty-string rule is V2: F06 lexeme reads reject `""` at the cast boundary before either strategy runs, so no strategy-level rule can hold on every source. In V1 a `""` cell is a row error (fail closed). |

@@ -129,9 +129,9 @@ differential re-passed byte-identical); the 1M re-run above is within budget on 
 
 ## Deferred follow-ups (gate LOWs, non-blocking)
 
-- **dennis LOW (perf scale): CLOSED.** The matrix is now measured at the pinned 1,000,000 rows
+- **Tech-lead review LOW (perf scale): CLOSED.** The matrix is now measured at the pinned 1,000,000 rows
   (above), not extrapolated from 100k.
-- **Codex final LOW (u32 offset overflow): deferred, not reachable.** `text_redact.rs` casts match
+- **Final independent review LOW (u32 offset overflow): deferred, not reachable.** `text_redact.rs` casts match
   offsets `usize -> u32`; a single cell longer than 2^32 code points would wrap. Not reachable in
   production: Arrow `string` caps a single value below 2^31 bytes, and a multi-GiB clinical cell
   does not occur. Pre-GA follow-up: preserve `usize`/`u64` offsets through the candidate vector and

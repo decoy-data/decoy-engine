@@ -1,6 +1,6 @@
 # top_code non-integer column domain — RESOLVED (Option A′)
 
-Status: **RESOLVED** 2026-07-17 via Option A′ (Codex cross-model decision,
+Status: **RESOLVED** 2026-07-17 via Option A′ (decided by independent review by a different model,
 product-owner-delegated). Kept here as the rationale record.
 
 ## The finding

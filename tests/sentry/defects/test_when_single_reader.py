@@ -176,7 +176,7 @@ def test_the_unified_slice_passes_the_candidate_source_frame() -> None:
 
 
 # ---------------------------------------------------------------------------
-# WHEN-READS-SOURCE S2 fix round 1: one `when:` column reader, one node-to-entry builder.
+# WHEN-READS-SOURCE S2: one `when:` column reader, one node-to-entry builder.
 # ---------------------------------------------------------------------------
 
 _WORK_ORDER = _SRC / "work_order"

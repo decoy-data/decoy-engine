@@ -55,7 +55,7 @@ a second plumbing mechanism. Additive; existing callers are unaffected.
 
 Design constraints
 ------------------
-- Validation never mutates output (CLAUDE.md, best-practices section 2.1).
+- Validation never mutates output (CONTRIBUTING.md).
 - ValidationReport is frozen (dataclass frozen=True).
 - The assertion/deny-path test lands before the implementation
   (tests/unit/validators/test_report_frozen.py).

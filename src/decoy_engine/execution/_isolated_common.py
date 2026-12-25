@@ -99,7 +99,7 @@ def inside_isolated_worker() -> bool:
     return env_flag(ISOLATED_WORKER_ENV, os.environ.get(ISOLATED_WORKER_ENV))
 
 
-# The envelope transport contract (dennis review HIGH-1): a known FILE in
+# The envelope transport contract: a known FILE in
 # work_root, never the last line of stdout. Any extra child stdout (atexit
 # handlers, BLAS/OpenMP teardown chatter, a chatty provider, a stray user
 # print inside a strategy) used to be able to push the real envelope off
@@ -372,7 +372,7 @@ class IsolatedRunResult:
     be useful; `timings`/`warnings` are dropped for this first cut, a known
     part-1 scope limitation, not an oversight).
 
-    `row_errors` (dennis review MED-4) is the exception: it IS carried
+    `row_errors` is the exception: it IS carried
     across the boundary, unlike `timings`/`warnings`, because it is the
     user-facing quarantine surface (bucketize/date_shift `format_error`,
     code_set `mask_error`) -- silently dropping it would make a job's
@@ -382,7 +382,7 @@ class IsolatedRunResult:
     field is a plain str/int, so unlike `StrategyTimingRecord`/`QualityWarning`
     it needs no richer serialization.
 
-    Caveat for B5 (LOW-1): `outputs` round-trips through a Parquet
+    Caveat for B5: `outputs` round-trips through a Parquet
     write-then-read rather than being the in-memory `pa.Table` `run_pipeline`
     produced directly, so exotic schema metadata (e.g. pandas index
     metadata, some dictionary-encoding choices) is not guaranteed byte-
@@ -406,7 +406,7 @@ class IsolatedRunResult:
     # staging contract is that nothing lands here unless the run completed
     # cleanly (spec §12 ruling 3).
     committed_output_dir: str | None = None
-    # MED-4: table-attributed per-row strategy failures, carried across the
+    # Table-attributed per-row strategy failures, carried across the
     # process boundary (see docstring above). Empty on any non-`completed`
     # outcome -- there is nothing to attribute a row error to.
     row_errors: tuple[RowErrorRecord, ...] = ()

@@ -2,7 +2,7 @@
 
 A column is scanned on its first `NER_SCAN_CELLS` non-null string cells. NER only scores free-text
 columns: the median `len(cell.split())` of the sample must reach `FREE_TEXT_MIN_TOKENS`
-(`is_free_text`, owner decision 2026-11-07); any other column is not scored and has no hit. For each
+(`is_free_text`, decided 2026-11-07); any other column is not scored and has no hit. For each
 NER detector id the rate is the share of scanned cells holding at least one span of that id. Spans
 are counted here and dropped: the helper returns counts only, so no cell text reaches a log, a
 record or a report.
@@ -38,7 +38,7 @@ with en_core_web_sm 3.8.0:
 
     2 x 0.1055 = 0.211; highest 95% bound = 0.1175; floor 0.01; rule output 0.211.
 
-The owner accepted 0.211 on 2026-11-07. A free-text column is flagged when about 1 cell in 5 or
+0.211 was accepted (decided 2026-11-07). A free-text column is flagged when about 1 cell in 5 or
 more holds a span of that id; lower nonzero rates stay visible as rates.
 
 The rate is per model (`NER_MIN_RATES`). en_core_web_md is measured over the same corpus plus the

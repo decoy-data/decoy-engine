@@ -140,7 +140,7 @@ scope, and double-evaluation cost.
 **Defer until evidence.** Build only a typed subset after a customer has a large
 formula workload. Keep existing untyped formulas on the permanent oracle. Do not
 relax numerical parity. Reusing the Python evaluator makes exact floats achievable;
-a SQL or vectorized lowering would need a separate Cam-approved numerical contract.
+a SQL or vectorized lowering would need a separate maintainer-approved numerical contract.
 
 ### `derived` (Lark expression)
 
@@ -444,7 +444,7 @@ cardinality spill, and disk exhaustion.
 2. Add rewindable prepass registration and count-table schemas.
 3. Implement DuckDB `GROUP BY` materialization with explicit memory and disk budgets.
 4. Stream the second-pass cascade using exact Python row logic.
-5. Add a bounded evidence side table after Cam approves the warning contract change.
+5. Add a bounded evidence side table after the maintainer approves the warning contract change.
 6. Prove exact output and evidence decisions across batch sizes, then measure 100M-scale spill.
 
 #### Recommendation
@@ -557,7 +557,7 @@ permuted `arange(n)` and the current generator uses PCG64
 [NumPy random generator](https://numpy.org/doc/stable/reference/random/generator.html)).
 Sorting rows by a keyed random value produces a different permutation. The Phase 4
 research therefore correctly refines the master plan's earlier "external sort with a
-deterministic key" shorthand: keyed sort is allowed only if Cam approves an output
+deterministic key" shorthand: keyed sort is allowed only if the maintainer approves an output
 contract re-freeze (`docs/plans/2026-08-31-part2-phase4-plan.md:108-121`).
 
 #### Implementation concept
@@ -598,7 +598,7 @@ temporary disk near multiple times column size, and pathological random I/O.
 **Defer until evidence.** The exact method is buildable but expensive. For a rare
 strategy on a single-org product, full-frame oracle plus a priced row limit is likely
 the right permanent answer. If customers need huge shuffles and accept a new
-permutation, ask Cam to approve a versioned keyed-sort strategy instead of silently
+permutation, ask the maintainer to approve a versioned keyed-sort strategy instead of silently
 changing `shuffle`.
 
 ### `grouped_series` walk
@@ -760,7 +760,7 @@ lists. Introduce a diagnostic reducer contract with three classes:
 - exact per-row evidence written to a durable side table.
 
 This is required for `geo_generalize` and useful for nested row errors. It is a public
-observable change and needs Cam's approval before implementation.
+observable change and needs the maintainer's approval before implementation.
 
 ### First primitive recommendation
 
@@ -822,7 +822,7 @@ batched inference harness --------------------------------------------> text / N
 streaming-provider SDK is independent and evidence-gated per provider
 ```
 
-## 5. Open questions for Cam
+## 5. Open questions for the maintainer
 
 1. **Is Phase 4's strict exact-output rule still the Phase 5 gate?** If yes, keyed-sort shuffle is not an implementation of current `shuffle`; only the O(n)-disk exact permutation is eligible.
 2. **May strategy configs add an `output_type` assertion?** This is the smallest bounded route for `derived` and `formula`. Without it, Decoy must reproduce pandas whole-column inference or keep them on the oracle.

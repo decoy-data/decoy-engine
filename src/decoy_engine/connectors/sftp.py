@@ -83,7 +83,7 @@ def _open_sftp(config: SFTPConfig):
         import paramiko
 
         client = paramiko.SSHClient()
-        # QA 2026-05-31 session2 F5 (MEDIUM) closure: strict host-key
+        # F5 closure (2026-05-31): strict host-key
         # verification by default. The prior AutoAddPolicy silently
         # accepted ANY host key on first connection, making SFTP
         # imports MITM-able. Same fix shape applied to the platform-
@@ -171,7 +171,7 @@ class _SFTPMixin:
     def _connect(self):
         """Open or reuse an SFTP session, probing for liveness on reuse.
 
-        QA 2026-05-31 session2 F2 (HIGH) closure: previously this
+        F2 closure (2026-05-31): previously this
         returned the cached ``self._sftp`` without checking liveness.
         After a mid-operation SSH disconnect the cached object is
         non-None but the underlying paramiko channel is dead; the next

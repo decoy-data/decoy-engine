@@ -1,7 +1,7 @@
 """Assertion test: ValidationReport is frozen; validate() never mutates output.
 
 This test MUST exist before the implementation (TDD: land the assertion first).
-Per CLAUDE.md: 'Validation never mutates; reports are frozen; land the assertion
+Per CONTRIBUTING.md: 'Validation never mutates; reports are frozen; land the assertion
 test first.'
 
 The FrozenInstanceError test proves ValidationReport cannot be mutated post-

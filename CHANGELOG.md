@@ -10147,5 +10147,5 @@ PyPI index; first publish lands with OSS.7.
   with a "deferred to V2.1" message.
 
 [Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.4.0...HEAD
-[0.4.0]: https://github.com/louiskeep/decoy-engine/compare/v0.1.0...v0.4.0
-[0.1.0]: https://github.com/louiskeep/decoy-engine/releases/tag/v0.1.0
+[0.4.0]: https://github.com/decoy-data/decoy-engine/compare/v0.1.0...v0.4.0
+[0.1.0]: https://github.com/decoy-data/decoy-engine/releases/tag/v0.1.0

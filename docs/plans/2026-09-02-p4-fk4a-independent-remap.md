@@ -1,11 +1,11 @@
 # P4 FK-4a: independent-remap fast path (no-join FK for hash/fpe + remap edges)
 
-Status: plan (authored 2026-09-02 overnight, Opus; awaiting Codex PLAN-gate
+Status: plan (authored 2026-09-02 overnight, senior; awaiting second reviewer plan review
 before build). Held target branch `feat/native-phase3`; Phase 4 merges once at
 the end. INDEPENDENT of the bounded-reorder route work (Task 4/6/7) -- shares no
 code with it.
 
-> Phase 4 backlog item, authored autonomously overnight per Cam's "keep going
+> Phase 4 backlog item, authored autonomously overnight per the maintainer's "keep going
 > into the backlog" directive while the reorder-route premise decision waits.
 > Design doc: `docs/plans/2026-08-31-part2-phase4-plan.md` ("P4-A ... FK-4a
 > independent-remap default: no join for hash/fpe parent keys ... the default and
@@ -141,9 +141,9 @@ ruff/format/mypy(3.12) clean.
   evidence marks the native FK admission.
 - [ ] C. Parity + gate-kill + RI + no-regression tests (#1-#3, #5).
 - [ ] D. VERIFY (parity + native matrix + mutation on changed units + lint/type)
-  -> dennis REVIEW -> Codex FINAL gate. HELD, push, no merge.
+  -> reviewer -> second reviewer FINAL gate. HELD, push, no merge.
 
-## 7. Risks / open questions for the plan-gate
+## 7. Risks / open questions for the plan review
 
 - Confirm that a natively-admitted child's FK column, masked by the parent's
   strategy `F`, uses EXACTLY the parent column's seed envelope (namespace/tweak),

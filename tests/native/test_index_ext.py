@@ -207,7 +207,7 @@ def test_present_but_wrong_values_fails_at_the_self_test_stage(
 ) -> None:
     """A `derive_index_batch` that exists and is callable but does not reproduce the
     embedded KAT fails at the SELF-TEST stage, with a message distinct from the
-    missing-symbol one (round-2 plan-gate requirement: assert the STAGE, not merely
+    missing-symbol one (a requirement: assert the STAGE, not merely
     that loading failed)."""
 
     def _wrong(values: pa.Array, **kwargs: object) -> pa.Array:

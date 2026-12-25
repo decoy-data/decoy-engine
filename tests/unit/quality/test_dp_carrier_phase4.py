@@ -139,7 +139,7 @@ class TestBoolDomainMeasurements:
     def test_crossed_grouped_total_pair_fails_closed(self) -> None:
         # A grouped/total name pair that does not resolve to ONE scheduled spec
         # (both names valid, but from different queries) must fail closed with a
-        # coded error, not silently default the carrier to text (dennis LOW-2).
+        # coded error, not silently default the carrier to text.
         from decoy_engine.quality.dp_budget import _FakeMeasurement
 
         class _StrBackend:

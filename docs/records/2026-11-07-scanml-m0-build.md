@@ -49,9 +49,9 @@ on a GitHub runner: it is `workflow_dispatch` only, like `ml-gate`.
 
 ## Gates
 
-- Dennis: GO-WITH-FIXES on `6698cfb1` (0/0/3/6), fixes applied; GO-WITH-FIXES on `52938604`
-  (0/0/2/4), fixes applied; GO on `b1bbb62b` (0/0/0/3).
-- Codex: GO on `52938604` (two V2-LOG notes); GO-WITH-FIXES on `b1bbb62b` (one V1: remaining
+- Tech-lead review: passed with fixes on `6698cfb1`, fixes applied; passed with fixes on `52938604`
+  (0/0/2/4), fixes applied; passed on `b1bbb62b` (0/0/0/3).
+- Independent review: passed on `52938604` (two V2-LOG notes); passed with fixes on `b1bbb62b` (one V1: remaining
   `spacy download` guidance; one DESIGN: placement of `tests/_ner.py`), both fixed (`8d2754dc`
   here, plan `1dcfa189`).
 - T1 (`scripts/dev/gates.sh --keep-going --baseline` on a GCP VM, selection plus all sentries): on

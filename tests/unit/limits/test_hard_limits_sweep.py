@@ -1,6 +1,6 @@
 """SPRINT-2 (TEST-4): a single canonical sweep over the engine's enumerated
 hard caps / typed errors, per the readiness doc's Axis B/C matrix
-(`~/.claude/plans/decoy-enterprise-readiness-testing.md`, section 2).
+(the enterprise readiness testing plan, section 2).
 
 Five of the six enumerated targets already have solid, boundary-precise
 coverage elsewhere in the suite; this module cites them (comment only, no
