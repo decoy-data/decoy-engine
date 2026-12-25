@@ -30,7 +30,7 @@ The batch path is safe because it assembles output per single input batch and ne
 materializes a whole column (`_batch_join.join_batch`). The per-row width guard
 (`_key_width.py`) is orthogonal; it bounds per-row size, not the aggregate column.
 
-## Approach (A, chosen by the maintainer 2026-10-15)
+## Approach (A, chosen by the maintainer) (decided 2026-10-15)
 
 Carry the string/binary masked payload columns through the external-sort lane as
 Arrow's 64-bit `large_string` / `large_binary` so combine and sort can exceed 2GB.

@@ -88,8 +88,8 @@ named follow-up, not this slice.
    estimator + calibration units, the public-API `__all__` test, and the physical-seam
    sentry; `ruff check` + `ruff format --check` + `mypy` on the changed units.
 7. Open a PR (none exists); do NOT merge or fabricate a receipt. The orchestrator runs the
-   check (tech-lead review -> fixes -> documentation writer reconciles the docs -> exact-HEAD receipt -> independent review) and merges
-   on green. The documentation writer reconciles the public-API docs + the older plan's stale status.
+   check (tech-lead review -> fixes -> documentation reviewer reconciles the docs -> exact-HEAD receipt -> independent review) and merges
+   on green. The documentation reviewer reconciles the public-API docs + the older plan's stale status.
 
 ## 5. Observable behavior, failure modes, acceptance
 

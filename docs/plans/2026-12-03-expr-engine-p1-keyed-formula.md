@@ -2,7 +2,7 @@ Status: plan
 
 # EXPR-ENGINE P1: mask `formula` draws use a keyed per-row seed
 
-Accountable: maintainer. Author: planner. Date: 2026-12-03. Row: EXPR-ENGINE (group mask). Slice: P1, pulled into 1.0 (by the maintainer, 2026-12-02). Risk: R2. Every mask `formula` that draws gets new output values, and the secret-admission classifier changes for those columns. Plan review: tech-lead review (up to 2 rounds), then independent review. Code check: independent review and tech-lead review.
+Accountable: maintainer. Author: planner. Date: 2026-12-03. Row: EXPR-ENGINE (group mask). Slice: P1, pulled into 1.0 by the maintainer (decided 2026-12-02). Risk: R2. Every mask `formula` that draws gets new output values, and the secret-admission classifier changes for those columns. Plan review: tech-lead review (up to 2 rounds), then independent review. Code check: independent review and tech-lead review.
 
 Revision notes: rev 2 (2026-12-03): M1 adds the draw-site inventory doc and the out-of-core comments; M2 moves the family to `per_row_reseed`; M3 makes the classifier safe on a missing, non-str or unparseable formula; M4 scopes G1 to columns that are not nested children and adds `gauss` cases; L1 to L5 folded in. Rev 3: one evaluation per physical row on the drawing path (no `Series.apply`), a 32-byte mask root required for a drawing formula, Python scalars on the drawing path (AT-17), a hand-derived protocol pin, `MaskFormulaProvider.partitioned_draw`, a parseable indirect draw in AT-8, `DeriveContext` exported from `decoy_engine.determinism`, and the V2-LOG notes.
 
