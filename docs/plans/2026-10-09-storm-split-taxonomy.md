@@ -1,4 +1,4 @@
-Status: plan. Engine half merged 2026-10-22 (engine #329), step 1 of the 3-repo transition. Left: the consumer migrations. Original plan status below.
+Status: plan. The engine half is merged (engine #329) and the platform and CLI have moved to the new names; the remaining acceptance checks are not confirmed. Original plan status below.
 
 Status: plan (rev 4, plan review approved 2026-10-10; execution deferred to pre-release / §PREGA per the maintainer)
 

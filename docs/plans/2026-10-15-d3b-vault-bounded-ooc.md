@@ -1,4 +1,4 @@
-Status: record (Phase D, D3b: token vault on the bounded out-of-core route. rev 4 (OPTION A, decided 2026-10-15: the OOC vault inherits the accepted native-vs-Python NFC divergence the masked output already carries, so hash/categorical string vaulted columns are ADMITTED; only AVOIDABLE divergences decline. rev3 adds: masked-OUTPUT route-stability (decline numeric redact replacements), the Option-A NFC envelope, the caller-ref fix. rev2 adds: string-source rule, both OOC drivers, transactional contract, fixtures). HOLD build until the plan is approved. Autonomous merge when every check is green, per the standing order; the final review instructions must forbid the reviewer from merging.)
+Status: record (engine #261)
 
 Rules consulted: dev-rules `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md`, `autonomous-operation.md`, `architecture.md`, `documentation.md`; engine contributor rules (established methodology; module-size ratchet; DE-02 vault-keyed fail-closed). Base: engine `origin/main` @ `1b2628e6`.
 
