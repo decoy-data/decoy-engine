@@ -237,7 +237,7 @@ approved_growth = [
 id = "runtime-inference"
 baseline = "tests/sentry/baselines/runtime-inference.json"
 approved_growth = [
-  { key = "decoy_engine/fileaccess/adapters/arrow.py::read_csv_text_piece::read_csv:by-reference", decision = "owner 2026-12-24 IO-ARROW-CSV A5: the piece parser passes every column as string, nothing is inferred; one site" },
+  { key = "decoy_engine/fileaccess/adapters/arrow.py::read_csv_text_piece::read_csv:by-reference", decision = "decided 2026-12-24 IO-ARROW-CSV A5: the piece parser passes every column as string, nothing is inferred; one site" },
 ]
 
 [[sentry]]
@@ -432,7 +432,7 @@ baseline = "tests/sentry/baselines/cell-text-names.json"
 id = "config-refusal-text"
 baseline = "tests/sentry/baselines/config-refusal-text.json"
 approved_growth = [
-  { key = "io/source_refusals.py::source_refusal::c02e36b407", decision = "owner 2026-12-24 standing: re-home after moving the helper to io; same site, count stays 1" },
+  { key = "io/source_refusals.py::source_refusal::c02e36b407", decision = "decided 2026-12-24 standing: re-home after moving the helper to io; same site, count stays 1" },
   { key = "transforms/derived.py::DerivedConfig.from_dict::28f53c7834", decision = "owner 2026-11-24 standing: re-home after value-free bound messages; same site, count stays 1" },
   { key = "transforms/derived.py::DerivedConfig.from_dict::9a800f6e34", decision = "owner 2026-11-24 standing: re-home after value-free bound messages; same site, count stays 1" },
   { key = "config/_pipeline.py::PipelineConfig._subset_stage_constraints::63b8b5c469", decision = "owner 2026-12-07 F31-AE1B3-REFUSAL-REKEY Approve: re-key the one site, count stays 1" },

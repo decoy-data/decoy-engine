@@ -6,7 +6,7 @@ Date: 2026-12-24. Base: engine `origin/main` `b1bc92518` (0.28.19). CLI `origin/
 
 Roadmap row: 4 IO-ARROW-CSV in CLI `docs/roadmap/no-guessing.md` (1.x, engine first, then CLI). It unblocks rows 4b, 13 and 14. 1.0.0 is not released and nothing merges before it. This plan is work ahead: S0 and S1 are built and held on their branches until 1.0.0. S2 and later change what a run reads and are not started before 1.0.0.
 
-Rules consulted: dev-rules `README.md` (routing table), `00-universal.md`, `development-loop.md` (PLAN), `risk-and-exceptions.md`, `proportionality.md`, `reuse-first.md`, `architecture.md`, `testing.md` (Test depth), `api-and-compatibility.md`, `performance.md`, `security.md`, `documentation.md`, `cross-cutting-concerns.md`, `catalogs/recurring-defects.md`; engine `CLAUDE.md`, `CODEMAP.md` ("Where Things Go"), `CONTRIBUTING.md`, `docs/index.md`, `docs/compatibility-contract.md` (3.4, 3.7, 4.1, 4.4, 4.7); CLI `docs/roadmap/no-guessing.md`, `post-1.0-plan.md` ("The rule"), `releases-1x.md`.
+Rules consulted: dev-rules `README.md` (routing table), `00-universal.md`, `development-loop.md` (PLAN), `risk-and-exceptions.md`, `proportionality.md`, `reuse-first.md`, `architecture.md`, `testing.md` (Test depth), `api-and-compatibility.md`, `performance.md`, `security.md`, `documentation.md`, `cross-cutting-concerns.md`, `catalogs/recurring-defects.md`; the engine guide, `CODEMAP.md` ("Where Things Go"), `CONTRIBUTING.md`, `docs/index.md`, `docs/compatibility-contract.md` (3.4, 3.7, 4.1, 4.4, 4.7); CLI `docs/roadmap/no-guessing.md`, `post-1.0-plan.md` ("The rule"), `releases-1x.md`.
 
 Anchors: a path with no prefix is under the engine `src/decoy_engine/`. `CLI:` is the CLI repo under `src/decoy/`. Line numbers are at the base commits above.
 
@@ -414,7 +414,7 @@ Between S2 and S5 a route may still read batches through pandas. Whether every r
 |---|---|---|---|---|---|---|
 | S0 (engine) | Move `source_refusal` to `io/source_refusals.py`. Same name, same body, same text | R1 | none: a refactor | nothing | `_MAP.md` row for `io/` | Re-keyed, each to the new path and nothing else: `tests/sentry/test_reason_registry.py:165` and `:917` (`HELPER_SINKS`), `tests/unit/profile/test_reason_registry_config_explicit_e2.py:51`, and the baseline key `profile/_csv_reader.py::source_refusal::c02e36b407` in `tests/sentry/baselines/config-refusal-text.json`. `test_reason_registry.py:835` filters call sites in `profile/_csv_reader.py`, which stay; it must pass unchanged. Importers updated: `execution/_strategies/_composite.py:41`, `profile/_declared_columns.py:23`, and `profile/_csv_reader.py` itself |
 | S1 (engine) | `io/csv_text.py`, the adapter functions, the reason code `source_file.column_limit`, the acceptance file, the parity harness. No caller. Built and held until 1.0.0 | R2 | additive: one new reason code; nothing else visible | S0 | changelog fragment; `CODEMAP.md` and `_MAP.md` rows for `io/`; one "Where Things Go" row for `io/`; the reasons reference regenerated for the new code | File-access registry unchanged (189 at the base). Inference baseline 87 to 88 (default 14). `PASS_THROUGH_CALLERS` grows as section 16 lists. Reason fixtures and baselines gain the new code. pandas baseline unchanged |
-| S2 (engine) | `preflight` and `_measure` read through the new reader. The refusals of section 5.2 become visible | R2 | contract change: new refusals for runs that are valid today, in the release class of the owner decision, 2026-12-24 | S1; 1.0.0 released | contract 3.4 paragraph on CSV sources and its limits; `tests/parity/SEMANTIC_DIFFERENCES.md` rows; release notes | none expected |
+| S2 (engine) | `preflight` and `_measure` read through the new reader. The refusals of section 5.2 become visible | R2 | contract change: new refusals for runs that are valid today, in the release class decided on 2026-12-24 | S1; 1.0.0 released | contract 3.4 paragraph on CSV sources and its limits; `tests/parity/SEMANTIC_DIFFERENCES.md` rows; release notes | none expected |
 | S3 (engine) | `to_table`; the lifecycle CSV ingest term | R2 | 1.x patch: same output bytes | S2 | none | none |
 | S4 (engine) | `open_batches`; `OpenedCsvBatches` takes record batches | R2 | 1.x patch: same output bytes | S2 | none | none |
 | S5 (engine) | `iter_batches`; delete `_chunks` and `_batch`; guard test that run packages do not name `read_csv_source`. `profile/_csv_guard.py` stays: it serves `read_csv_source` and the column-names file | R2 | 1.x patch: same output bytes | S3, S4 | `_MAP.md` | pandas baseline: `profile/_lazy_csv.py::None::import pandas` removed |
@@ -634,7 +634,7 @@ Technical choices; each can be reversed in code review.
 
 ## 18. Open decisions
 
-Settled (owner decision, 2026-12-24):
+Settled (2026-12-24):
 
 - Every row with a wrong field count is refused.
 - Header names follow the written rule of section 7.5.

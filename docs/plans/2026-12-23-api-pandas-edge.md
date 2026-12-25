@@ -2,11 +2,11 @@ Status: plan
 
 # API-PANDAS-EDGE: one typed schema for in-memory data, Arrow in and Arrow out
 
-Date: 2026-12-23. Revision 2 (plan review round 1). Base: engine `origin/main` `a8234c9` (0.28.19). CLI `origin/main` `22d343a` (pins `decoy-engine==0.28.19`).
+Date: 2026-12-23. Base: engine `origin/main` `a8234c9` (0.28.19). CLI `origin/main` `22d343a` (pins `decoy-engine==0.28.19`).
 
 Roadmap row: 15b API-PANDAS-EDGE in CLI `docs/roadmap/no-guessing.md` (1.x, engine and CLI). V1 is not released. This plan is work ahead: slices S0 and S1 change no behavior and wait for nothing.
 
-Rules consulted: dev-rules `README.md` (routing table), `00-universal.md`, `development-loop.md` (PLAN), `profiles/local-operations.md`, `risk-and-exceptions.md`, `feature-dev.md`, `api-and-compatibility.md`, `testing.md` (Test depth), `cross-cutting-concerns.md`, `architecture.md`, `reuse-first.md`, `proportionality.md`, `security.md`, `documentation.md`, `catalogs/recurring-defects.md`; engine `CLAUDE.md`, `CODEMAP.md` ("Where Things Go"), `CONTRIBUTING.md`, `docs/compatibility-contract.md` (3.4, 3.6, 4.1); CLI `docs/roadmap/no-guessing.md`, `post-1.0-plan.md` ("The rule"), `2.0-holding.md`, `working-rules.md` sections 3 and 4.
+Rules consulted: dev-rules `README.md` (routing table), `00-universal.md`, `development-loop.md` (PLAN), `profiles/local-operations.md`, `risk-and-exceptions.md`, `feature-dev.md`, `api-and-compatibility.md`, `testing.md` (Test depth), `cross-cutting-concerns.md`, `architecture.md`, `reuse-first.md`, `proportionality.md`, `security.md`, `documentation.md`, `catalogs/recurring-defects.md`; the engine guide, `CODEMAP.md` ("Where Things Go"), `CONTRIBUTING.md`, `docs/compatibility-contract.md` (3.4, 3.6, 4.1); CLI `docs/roadmap/no-guessing.md`, `post-1.0-plan.md` ("The rule"), `2.0-holding.md`, `working-rules.md` sections 3 and 4.
 
 Anchors: a path with no prefix is under the engine `src/decoy_engine/`. `CLI:` is the CLI repo under `src/decoy/`. Line numbers are at the base commits above.
 
@@ -188,7 +188,7 @@ That ticket may add the code under the current registry rule. `CONTRIBUTING.md:5
 
 - Deep module (architecture). Pain: the CLI derives a frame's schema in two functions, and the engine will need the same answer for supplied tables in S4. One function owns the rule; callers pass a schema and get a result.
 - Interface segregation. The resolver takes column entries and a schema, not the whole config and not the data. It cannot read a cell because it never holds one.
-- Validation returns a frozen report (engine rule, `CLAUDE.md`). The resolver does not raise for data conditions; the refusal has one home, added with its first producer.
+- Validation returns a frozen report (engine rule, the engine guide). The resolver does not raise for data conditions; the refusal has one home, added with its first producer.
 - Dependency direction. The rule sits in `contracts` (tier of `config` and `profile` in `.importlinter`), so `profile`, `execution` and the CLI can all call it. It imports `pyarrow`, `contracts.declared_dtype`, `contracts.declared_casting` and `_execution_error` only.
 - No new structure beyond one module: no registry, no option.
 - Pattern followed: explicit column types at the read boundary (`pyarrow.csv.ConvertOptions`), and `Table.from_pandas(schema=)` for the conversion.

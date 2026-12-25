@@ -6,7 +6,7 @@ Date: 2026-12-24. Base: engine `origin/main` `592fdd057`. CLI `origin/main` pins
 
 Roadmap row: TEXT-REDACT-OPTIONS, a 1.0 row (engine first, then one CLI test). 1.0.0 is not released, so the pre-GA rule applies: a new refusal needs no migration and replaced behavior is deleted, not kept behind a switch.
 
-Rules consulted: engine `CLAUDE.md` (validation never mutates, land the assertion test first, module size, package fan-out, pre-GA hard delete, use established methodology), dev-rules `reuse-first.md`.
+Rules consulted: the engine guide (validation never mutates, land the assertion test first, module size, package fan-out, pre-GA hard delete, use established methodology), dev-rules `reuse-first.md`.
 
 Anchors: a path with no prefix is under the engine `src/decoy_engine/`. `CLI:` is the CLI repo. Line numbers are at the base commit.
 
