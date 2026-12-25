@@ -41,6 +41,7 @@ from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan.checks._code_set_locator import check_code_set_corpus_locators
 from decoy_engine.plan.checks._column_shapes import build_column_shapes, shape_reading_columns
 from decoy_engine.plan.checks._formula_types import check_mask_formulas
+from decoy_engine.plan.checks._joint_mask import check_joint_mask_groups
 from decoy_engine.plan.checks._text_options import check_text_options
 from decoy_engine.relationships import composite_bindings
 
@@ -270,3 +271,4 @@ def check_required_strategy_settings(
     # EXPR-ENGINE P2: a formula that is present still has to parse and be evaluable.
     check_mask_formulas(config)
     check_text_options(config)  # text_redact and text_mask options are ones the strategy runs
+    check_joint_mask_groups(config)

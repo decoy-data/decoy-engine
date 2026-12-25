@@ -20,7 +20,16 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import CALENDAR_FIRST_DAY_NUMBER, CALENDAR_LAST_DAY_NUMBER
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine._config_text import (
+    ConfigPosition,
+    Expected,
+    Name,
+    Problem,
+    config_position,
+    config_refusal,
+    config_root_position,
+)
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
 
 if TYPE_CHECKING:  # `date_preserve` imports this module, so the import would be a cycle
     from decoy_engine.transforms.date_preserve import DatePartition
@@ -29,9 +38,10 @@ if TYPE_CHECKING:  # `date_preserve` imports this module, so the import would be
 DEFAULT_MIN_DAYS = -365
 DEFAULT_MAX_DAYS = 365
 
-# `pd.Timedelta.max.days`. A bound outside +/- this can never produce a valid shift in pandas, and
-# it keeps `offset + min_days` far from int64 overflow on the native side.
-MAX_ABS_SHIFT_DAYS = 106_751
+# The size limit of a day bound, for every strategy that reads one: a bound is at most this many
+# days from zero. It is inside `pd.Timedelta.max.days` (106,751) and keeps `offset + min_days`
+# far from int64 overflow on the native side.
+MAX_ABS_SHIFT_DAYS = 36_523
 
 # The config keys that set a window. The native admission narrows the types of the first two
 # without spelling them, so the reader sentry sees one file that names them.
@@ -44,13 +54,13 @@ WINDOW_PROBLEMS: dict[str, tuple[str, str]] = {
         "jitter_days cannot be combined with min_days or max_days. Use jitter_days alone for "
         "a window of [-N, N], or min_days and max_days for any other window.",
     ),
-    "jitter_days_invalid": ("jitter_days", "jitter_days must be a non-negative integer."),
+    "jitter_days_invalid": ("jitter_days", "jitter_days must be an integer of at least 1."),
     "jitter_days_out_of_range": (
         "jitter_days",
         f"jitter_days must be at most {MAX_ABS_SHIFT_DAYS} days.",
     ),
-    "min_days_invalid": ("min_days", "min_days must be a whole number of days."),
-    "max_days_invalid": ("max_days", "max_days must be a whole number of days."),
+    "min_days_invalid": ("min_days", "min_days must be an integer number of days."),
+    "max_days_invalid": ("max_days", "max_days must be an integer number of days."),
     "min_days_out_of_range": (
         "min_days",
         f"min_days must be between -{MAX_ABS_SHIFT_DAYS} and {MAX_ABS_SHIFT_DAYS} days.",
@@ -58,6 +68,10 @@ WINDOW_PROBLEMS: dict[str, tuple[str, str]] = {
     "max_days_out_of_range": (
         "max_days",
         f"max_days must be between -{MAX_ABS_SHIFT_DAYS} and {MAX_ABS_SHIFT_DAYS} days.",
+    ),
+    "window_zero": (
+        "max_days",
+        "min_days and max_days cannot both be 0. Use a window with at least one other day.",
     ),
 }
 
@@ -72,29 +86,44 @@ def order_window(low: int, high: int) -> tuple[int, int]:
     return (high, low) if low > high else (low, high)
 
 
+def is_whole_days(value: Any) -> bool:
+    """True for an exact `int`. `True`, `1.0`, `"1"` and an `int` subclass are not a number of
+    days: a bound is the integer the config wrote, or it is refused."""
+    return type(value) is int
+
+
 def _resolve(cfg: Mapping[str, Any]) -> tuple[int, int] | str:
     """The window as `(low, high)`, or the problem word. Both public functions read this."""
-    # An explicit null jitter_days reads as unset: today's handler ignores the key.
+    # An explicit null jitter_days reads as unset.
     if cfg.get("jitter_days") is not None:
         if "min_days" in cfg or "max_days" in cfg:
             return "jitter_days_with_bounds"
         jitter = cfg["jitter_days"]
-        if isinstance(jitter, bool) or not isinstance(jitter, int) or jitter < 0:
+        # `jitter_days` starts at 1.
+        if not is_whole_days(jitter) or jitter < 1:
             return "jitter_days_invalid"
         if jitter > MAX_ABS_SHIFT_DAYS:
             return "jitter_days_out_of_range"
         return (-jitter, jitter)
     bounds: list[int] = []
     for key, default in (("min_days", DEFAULT_MIN_DAYS), ("max_days", DEFAULT_MAX_DAYS)):
-        try:
-            # The handler's own coercion: strings, floats and numpy integers keep their window.
-            bound = int(cfg.get(key, default))
-        except (TypeError, ValueError, OverflowError):
+        bound = cfg.get(key, default)
+        if not is_whole_days(bound):
             return f"{key}_invalid"
         if abs(bound) > MAX_ABS_SHIFT_DAYS:
             return f"{key}_out_of_range"
         bounds.append(bound)
-    return order_window(bounds[0], bounds[1])
+    low, high = order_window(bounds[0], bounds[1])
+    # The window [0, 0] is refused: a date_shift window holds a day other than 0.
+    if low == 0 and high == 0:
+        return "window_zero"
+    return (low, high)
+
+
+def bounds_only(cfg: Mapping[str, Any]) -> dict[str, Any]:
+    """The `min_days` and `max_days` a config sets, and nothing else: the window config of a
+    strategy that has those two keys and no `jitter_days` (a `text_mask` date span)."""
+    return {key: cfg[key] for key in WINDOW_BOUND_KEYS if key in cfg}
 
 
 def shift_window_problem(cfg: Mapping[str, Any]) -> str | None:
@@ -134,6 +163,78 @@ _COMMON_FORMATS = [
     "%Y-%m-%dT%H:%M:%S",
     "%Y-%m-%d %H:%M:%S",
 ]
+
+
+def window_days_problem(cfg: Mapping[str, Any], *, own: str | None) -> str | None:
+    """The day-bound rule of a `windowed_date` mask column, as a problem word or None.
+
+    `"min_days"` or `"max_days"`: that bound is not an exact integer. `"min_days_size"` or
+    `"max_days_size"`: it is more than `MAX_ABS_SHIFT_DAYS` from zero. `"self_anchor"`: the
+    window is (0, 0) and `anchor` names `own`. A missing `max_days` keeps its own code.
+    """
+    low, high = cfg.get("min_days", 0), cfg.get("max_days")
+    if high is None:
+        return None
+    if not is_whole_days(low):
+        return "min_days"
+    if not is_whole_days(high):
+        return "max_days"
+    if abs(low) > MAX_ABS_SHIFT_DAYS:
+        return "min_days_size"
+    if abs(high) > MAX_ABS_SHIFT_DAYS:
+        return "max_days_size"
+    # The anchor is read as text, as the anchor-reference check reads it.
+    if own is not None and str(cfg.get("anchor")) == own and low == 0 and high == 0:
+        return "self_anchor"
+    return None
+
+
+def refuse_window_days(
+    cfg: Mapping[str, Any], *, own: str | None, table: str | None = None
+) -> None:
+    """Raise the refusal of `window_days_problem`, if there is one.
+
+    With `table`, the position is the option's full position in the config (the plan check);
+    without, it is relative to the strategy config (a reader called without compile).
+
+    Raises:
+        PlanCompileError: `plan.windowed_date_days_not_int`,
+            `plan.windowed_date_window_out_of_range` or
+            `plan.windowed_date_self_anchor_window_zero`.
+    """
+    problem = window_days_problem(cfg, own=own)
+    if problem is None:
+        return
+    if table is None or own is None:
+        at_min = config_position("provider_config", "min_days")
+        at_max = config_position("provider_config", "max_days")
+    else:
+        column = (Name(table), Name(own))
+        at_min = config_root_position(
+            "tables", column[0], "columns", column[1], "provider_config", "min_days"
+        )
+        at_max = config_root_position(
+            "tables", column[0], "columns", column[1], "provider_config", "max_days"
+        )
+    at = at_min if problem.startswith("min_days") else at_max
+    if problem == "self_anchor":
+        raise _self_anchor_window_zero(at)
+    raise _days_too_large(at) if problem.endswith("_size") else _days_not_int(at)
+
+
+def _days_not_int(at: ConfigPosition) -> PlanCompileError:
+    refusal = config_refusal(at, Problem.WRONG_TYPE, expected=Expected.INTEGER)
+    return refusal_error(reasons.plan.WINDOWED_DATE_DAYS_NOT_INT, refusal)
+
+
+def _days_too_large(at: ConfigPosition) -> PlanCompileError:
+    refusal = config_refusal(at, Problem.TOO_LARGE)
+    return refusal_error(reasons.plan.WINDOWED_DATE_WINDOW_OUT_OF_RANGE, refusal)
+
+
+def _self_anchor_window_zero(at: ConfigPosition) -> PlanCompileError:
+    refusal = config_refusal(at, Problem.NOT_ALLOWED)
+    return refusal_error(reasons.plan.WINDOWED_DATE_SELF_ANCHOR_WINDOW_ZERO, refusal)
 
 
 def shift_typed_days(*, partition: DatePartition, offsets: np.ndarray[Any, Any]) -> pa.Array:

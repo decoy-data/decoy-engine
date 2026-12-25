@@ -810,10 +810,6 @@
       "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
       "max": 1
     },
-    "transforms/windowed_date.py::WindowedDateConfig.from_dict::947a378f68": {
-      "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
-      "max": 1
-    },
     "transforms/windowed_date.py::WindowedDateConfig.from_dict::b247443884": {
       "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
       "max": 1

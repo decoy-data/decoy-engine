@@ -19,6 +19,7 @@ from pandas.errors import OutOfBoundsDatetime
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.transforms.dates._days import _out_of_bounds, _parse_text
 from tests.parity.date_range._routes import column, config, run_route, source_table
+from tests.parity.date_range.test_date_range_review1 import EMPTY, narrow_text_range
 from tests.parity.date_range.test_date_range_sentinel import assert_refused, refusal
 
 Verdict = Literal["date", "far", "malformed"]
@@ -88,22 +89,24 @@ def test_a_far_date_refuses_the_whole_job(tmp_path: Path, route: str, fmt: str, 
 
 @pytest.mark.parametrize("route", ["full_frame", "chunked"])
 def test_a_malformed_cell_stays_a_format_error_with_an_empty_compute_range(
-    tmp_path: Path, route: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
-    provider = {"jitter_days": 106751, "date_format": "%Y-%m-%d", "preserve_values": ["9999-12-31"]}
+    narrow_text_range(monkeypatch)
     table = source_table(["9999-12-31", "1"], pa.string())
-    cfg = config(tmp_path, table, strategy="date_shift", provider_config=provider)
+    cfg = config(tmp_path, table, strategy="date_shift", provider_config=EMPTY)
     assert isinstance(refusal(route, cfg, table), RowErrorsFailedError)
 
 
-def test_a_malformed_cell_is_quarantined_not_refused(tmp_path: Path) -> None:
+def test_a_malformed_cell_is_quarantined_not_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # The chunked route has no quarantine and fails closed on any row error, so the full-frame
     # route carries this case alone; the test above covers chunked.
-    provider = {"jitter_days": 106751, "date_format": "%Y-%m-%d", "preserve_values": ["9999-12-31"]}
+    narrow_text_range(monkeypatch)
     quarantine = tmp_path / "q.jsonl"
     table = source_table(["9999-12-31", "1"], pa.string())
     cfg = config(
-        tmp_path, table, strategy="date_shift", provider_config=provider, quarantine=quarantine
+        tmp_path, table, strategy="date_shift", provider_config=EMPTY, quarantine=quarantine
     )
     assert column(run_route("full_frame", cfg, table)) == ["9999-12-31"]
     assert quarantine.exists()

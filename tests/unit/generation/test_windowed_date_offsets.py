@@ -252,7 +252,7 @@ def _run_handler(anchors: list[Any], pc: dict[str, Any], *, row_offset: int = 0)
     return result
 
 
-@pytest.mark.parametrize("days", [106_752, -106_752])
+@pytest.mark.parametrize("days", [36_524, -36_524])
 @pytest.mark.parametrize("key", ["min_days", "max_days"])
 def test_window_beyond_the_date_range_is_refused_at_parse(key: str, days: int) -> None:
     from decoy_engine.plan._errors import PlanCompileError
@@ -260,13 +260,10 @@ def test_window_beyond_the_date_range_is_refused_at_parse(key: str, days: int) -
     cfg = {"anchor": "a", "min_days": -5, "max_days": 5, key: days}
     with pytest.raises(PlanCompileError) as exc:
         WindowedDateConfig.from_dict(cfg)
-    assert exc.value.code in {"windowed_date_window_out_of_range", "windowed_date_min_exceeds_max"}
-    if days > 0 or key == "min_days":
-        assert exc.value.code == "windowed_date_window_out_of_range"
+    assert exc.value.code == "windowed_date_window_out_of_range"
+    assert exc.value.path == f"provider_config.{key}"
     assert str(abs(days)) not in str(exc.value)
-    if exc.value.code == "windowed_date_window_out_of_range":
-        assert exc.value.path == f"provider_config.{key}"
-    WindowedDateConfig.from_dict({"anchor": "a", "min_days": -106_751, "max_days": 106_751})
+    WindowedDateConfig.from_dict({"anchor": "a", "min_days": -36_523, "max_days": 36_523})
 
 
 def test_bulk_fallback_matches_per_row_and_keeps_first_error() -> None:

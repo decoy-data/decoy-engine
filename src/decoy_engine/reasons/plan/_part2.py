@@ -66,12 +66,14 @@ __all__ = [
     "GROUP_KEY_LENGTH_ODD",
     "GROUP_KEY_LENGTH_OUT_OF_RANGE",
     "GROUP_KEY_MISSING_GROUP_BY_REF",
+    "JOINT_MASK_COLUMNS_INVALID",
     "JOINT_MASK_COLUMNS_MISSING",
     "JOINT_MASK_COLUMN_NOT_IN_REFERENCE",
     "JOINT_MASK_KEY_BY_MISSING",
     "JOINT_MASK_REFERENCE_INVALID",
     "JOINT_MASK_REFERENCE_MISSING",
     "JOINT_MASK_REFERENCE_NOT_FOUND",
+    "JOINT_MASK_UNSUPPORTED_IN_NESTED",
     "NESTED_TARGET_UNSUPPORTED",
     "NON_POOLABLE_PROVIDER_WITH_POOL_BACKEND",
     "NULL_BEARING_INT_UNSUPPORTED",
@@ -124,10 +126,12 @@ __all__ = [
     "WHEN_STRING_OUTPUT_ON_NUMERIC_UNSUPPORTED",
     "WHEN_WITH_COHERENT_WITH_UNSUPPORTED",
     "WINDOWED_DATE_ANCHOR_MISSING",
+    "WINDOWED_DATE_DAYS_NOT_INT",
     "WINDOWED_DATE_DISTRIBUTION_INVALID",
     "WINDOWED_DATE_MAX_DAYS_MISSING",
     "WINDOWED_DATE_MIN_EXCEEDS_MAX",
     "WINDOWED_DATE_MISSING_ANCHOR_REF",
+    "WINDOWED_DATE_SELF_ANCHOR_WINDOW_ZERO",
     "WINDOWED_DATE_WINDOW_OUT_OF_RANGE",
 ]
 
@@ -287,6 +291,17 @@ GROUPED_SERIES_STEP_OUT_OF_RANGE = _d(
 JOINT_MASK_COLUMN_NOT_IN_REFERENCE = _d(
     "joint_mask_column_not_in_reference", "Joint mask column not in reference."
 )
+JOINT_MASK_COLUMNS_INVALID = _d(
+    "joint_mask_columns_invalid",
+    "A joint_mask columns list must hold the column that declares it and other declared "
+    "columns of the table, each once.",
+    since=UNRELEASED,
+)
+JOINT_MASK_UNSUPPORTED_IN_NESTED = _d(
+    "joint_mask_unsupported_in_nested",
+    "joint_mask is not available as a nested child strategy.",
+    since=UNRELEASED,
+)
 JOINT_MASK_COLUMNS_MISSING = _d("joint_mask_columns_missing", "Joint mask columns missing.")
 JOINT_MASK_KEY_BY_MISSING = _d("joint_mask_key_by_missing", "Joint mask key by missing.")
 JOINT_MASK_REFERENCE_INVALID = _d("joint_mask_reference_invalid", "Joint mask reference invalid.")
@@ -371,6 +386,16 @@ WHEN_WITH_COHERENT_WITH_UNSUPPORTED = _d(
     "when_with_coherent_with_unsupported", "When with coherent with unsupported."
 )
 WINDOWED_DATE_ANCHOR_MISSING = _d("windowed_date_anchor_missing", "Windowed date anchor missing.")
+WINDOWED_DATE_SELF_ANCHOR_WINDOW_ZERO = _d(
+    "windowed_date_self_anchor_window_zero",
+    "A windowed_date column that is its own anchor cannot use the window min_days 0, max_days 0.",
+    since=UNRELEASED,
+)
+WINDOWED_DATE_DAYS_NOT_INT = _d(
+    "windowed_date_days_not_int",
+    "A windowed_date min_days or max_days is not an integer number of days.",
+    since=UNRELEASED,
+)
 WINDOWED_DATE_DISTRIBUTION_INVALID = _d(
     "windowed_date_distribution_invalid", "Windowed date distribution invalid."
 )

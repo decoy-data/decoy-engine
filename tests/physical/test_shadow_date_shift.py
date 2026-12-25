@@ -80,6 +80,7 @@ from decoy_engine.plan import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.transforms.date_preserve import DateRangeError
+from decoy_engine.transforms.date_shift import DateShiftWindowError
 from tests._date_domain import domain_for
 from tests._run_switch_spy import spy_run_switches
 from tests.physical import _shadow_helpers
@@ -206,7 +207,7 @@ def _native(
 # ── Operator differential vs the oracle handler (values + row errors) ──
 
 _FORMATS = ["%Y-%m-%d", "%m/%d/%Y", "%Y%m%d", "%m/%d/%y", "%Y-%m-%dT%H:%M:%S", "%d-%b-%Y", "%j-%Y"]
-_RANGES = [(-365, 365), (0, 0), (-1, 1), (30, -30), (1, 1000), (-3650, -3000)]
+_RANGES = [(-365, 365), (0, 1), (-1, 1), (30, -30), (1, 1000), (-3650, -3000)]
 _BASE_DATES = [
     "2024-02-29",
     "2023-02-28",
@@ -238,6 +239,15 @@ def test_operator_matches_oracle_handler(fmt: str, bounds: tuple[int, int]) -> N
     assert oracle_errors and all(values[i] is not None for i, _, _ in oracle_errors)
 
 
+def test_the_zero_window_is_refused_on_the_native_and_oracle_routes() -> None:
+    values = ["2024-01-01", None]
+    with pytest.raises(DateShiftWindowError) as native:
+        _partition(pa.array(values, type=pa.string()), 0, 0, _FMT)
+    with pytest.raises(DateShiftWindowError) as oracle:
+        _oracle_handler(values, {"date_format": _FMT, "min_days": 0, "max_days": 0})
+    assert native.value.code == oracle.value.code == "date_shift_window_invalid"
+
+
 @_NEEDS_COMPANION
 def test_operator_parse_strictness_matches_oracle() -> None:
     corpus = [
@@ -256,9 +266,9 @@ def test_operator_parse_strictness_matches_oracle() -> None:
         None,
         "2024-01-01",
     ]
-    native_out, native_errors = _native(corpus, min_days=0, max_days=0)
+    native_out, native_errors = _native(corpus, min_days=0, max_days=1)
     oracle_out, oracle_errors = _oracle_handler(
-        corpus, {"date_format": _FMT, "min_days": 0, "max_days": 0}
+        corpus, {"date_format": _FMT, "min_days": 0, "max_days": 1}
     )
     assert native_out == oracle_out
     assert [i for i, _, _ in oracle_errors] == list(native_errors)
@@ -270,9 +280,9 @@ def test_operator_refuses_far_dates_like_the_oracle() -> None:
     the whole batch, and the native route and the oracle handler refuse it the same way."""
     corpus = ["2024-01-01", "0001-01-01", "1677-09-21", "2262-04-11", "9999-12-31", None]
     with pytest.raises(DateRangeError, match=r"4 date\(s\)"):
-        _native(corpus, min_days=0, max_days=0)
+        _native(corpus, min_days=0, max_days=1)
     with pytest.raises(DateRangeError, match=r"4 date\(s\)"):
-        _oracle_handler(corpus, {"date_format": _FMT, "min_days": 0, "max_days": 0})
+        _oracle_handler(corpus, {"date_format": _FMT, "min_days": 0, "max_days": 1})
 
 
 @_NEEDS_COMPANION
@@ -362,6 +372,16 @@ def test_kat_native_output() -> None:
     for index, case in enumerate(kat["cases"]):
         lo = -365 if case["min_days"] is None else case["min_days"]
         hi = 365 if case["max_days"] is None else case["max_days"]
+        if (lo, hi) == (0, 0):
+            # The window (0, 0) is refused; the vector stays a pin of the offset formula.
+            with pytest.raises(DateShiftWindowError):
+                _partition(pa.array(case["source"], type=pa.string()), lo, hi, case["date_format"])
+            with pytest.raises(DateShiftWindowError):
+                _oracle_handler(
+                    case["source"],
+                    {"date_format": case["date_format"], "min_days": lo, "max_days": hi},
+                )
+            continue
         if index == _KAT_REFUSED_INDEX:
             # The production domain refuses a source date outside the computable range for that
             # window (since #882), so native and oracle both refuse this case.
@@ -878,6 +898,10 @@ def test_diagnostic_gate_still_declines_other_operators(tmp_path: Path) -> None:
         (_ds_column({"max_days": None}), "date_shift_max_days_not_int:c"),
         (_ds_column({"max_days": 106_752}), "date_shift_max_days_out_of_range:c"),
         (_ds_column({"min_days": -106_752}), "date_shift_min_days_out_of_range:c"),
+        (_ds_column({"max_days": 36_524}), "date_shift_max_days_out_of_range:c"),
+        (_ds_column({"min_days": -36_524}), "date_shift_min_days_out_of_range:c"),
+        (_ds_column({"min_days": -106_751}), "date_shift_min_days_out_of_range:c"),
+        (_ds_column({"max_days": 106_751}), "date_shift_max_days_out_of_range:c"),
     ],
 )
 def test_ineligible_config_declines_on_native_route(
@@ -892,7 +916,7 @@ def test_ineligible_config_declines_on_native_route(
 def test_eligible_config_accepted_on_native_route(tmp_path: Path) -> None:
     for column in (
         _ds_column(),
-        _ds_column({"min_days": -106_751, "max_days": 106_751}),
+        _ds_column({"min_days": -36_523, "max_days": 36_523}),
         _ds_column(date_format="%Y-%m-%d%%z"),  # escaped literal, not a tz directive
         _ds_column({"group_by": ""}),  # falsy group_by: the oracle ignores it
     ):

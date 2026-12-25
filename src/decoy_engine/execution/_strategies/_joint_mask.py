@@ -22,11 +22,13 @@ from __future__ import annotations
 import pandas as pd
 
 from decoy_engine import fileaccess, reasons
+from decoy_engine._config_text import Expected, Problem, config_position, config_refusal
 from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.execution._adapter import StrategyContext, StrategyOption, provider_config_to_dict
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution.work_order.rows import snapshot_rows
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.joint_mask import JointMaskConfig, apply_joint_mask
 
@@ -58,7 +60,24 @@ class JointMaskHandler:
         with fileaccess.at_position(
             f"tables.{ctx.current_table}.columns.{ctx.nested_outer_column or column}"
         ):
-            joint_cfg = JointMaskConfig.from_dict(cfg)
+            if ctx.nested_outer_column:
+                raise refusal_error(
+                    reasons.plan.JOINT_MASK_UNSUPPORTED_IN_NESTED,
+                    config_refusal(
+                        config_position("provider_config", "strategy"), Problem.NOT_ALLOWED
+                    ),
+                )
+            joint_cfg = JointMaskConfig.from_dict(cfg, own=column)
+            # Every listed column is a column of the frame: the group writes declared columns only.
+            if any(name not in df.columns for name in joint_cfg.columns):
+                raise refusal_error(
+                    reasons.plan.JOINT_MASK_COLUMNS_INVALID,
+                    config_refusal(
+                        config_position("joint_masks", "columns"),
+                        Problem.NOT_ALLOWED,
+                        expected=Expected.NON_EMPTY_LIST,
+                    ),
+                )
         # Cross-column V1: key_by is a SOURCE key (its docstring: "key_by: Source
         # column"; the FK-key identity analogy), so read its immutable pre-mask
         # value from ctx.group_anchor_snapshots -- the date_shift group-anchor

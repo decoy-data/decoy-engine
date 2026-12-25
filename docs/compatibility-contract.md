@@ -2275,6 +2275,31 @@ reason beside its earlier phases. The message text, the code and the exit status
 `tag_exception` gains an optional `context` keyword and `SafeCount.memory_fit_counts` is a new
 typed output helper for the CLI; both are additive. No frozen artifact shape changes.
 
+**Pre-GA refusal added (day bounds, OPTION-VALUE-RULES, 2026-12-25).** `min_days`, `max_days` and `jitter_days` of
+`date_shift`, `min_days` and `max_days` of `text_mask`, and `min_days` and `max_days` of `windowed_date` are exact
+integers of at most 36,523 days from zero. A boolean, a float, a string, a null bound and an `int` subclass are
+refused. A `date_shift` or `text_mask` window of (0, 0) is refused, `jitter_days` is at least 1, and a `windowed_date`
+column that is its own anchor refuses the window (0, 0). The codes are `plan/date_shift_window_invalid`,
+`plan/windowed_date_days_not_int`, `plan/windowed_date_window_out_of_range`,
+`plan/windowed_date_self_anchor_window_zero` and, at native admission, `route/date_shift_window_zero`. This paragraph
+replaces the sentences of the 2026-11-19 `DATE-SHIFT-JITTER` paragraph on bound conversion and on the limit of
+106,751, and the 2026-11-20 sentence on the `windowed_date` limit of 106751 days. Re-check: every config that writes
+a day bound as anything but a plain integer, or past 36,523, or a window of (0, 0).
+
+**Pre-GA refusal added (joint_mask columns, OPTION-VALUE-RULES, 2026-12-25).** A `joint_mask` `columns` list holds
+non-empty column names, each once, includes the column that declares the strategy and names only declared columns of
+that table (`plan/joint_mask_columns_invalid`). `joint_mask` as a `nested` child is refused
+(`plan/joint_mask_unsupported_in_nested`). `run_config_only_checks`, `compile_plan` and `run_pipeline` refuse both.
+Re-check: every `joint_mask` entry whose list names a column the table does not declare or omits its own column.
+
+**Pre-GA refusal added (config containers, OPTION-VALUE-RULES, 2026-12-25).** In a config passed as a mapping,
+`tables`, a table's `columns`, `generate_columns` and `transforms`, `relationships`, a relationship's `children` and
+each key `columns` are lists (`list` or a subclass), and table, column and relationship entries are mappings (`dict`
+or a subclass). Anything else is refused with `plan/config_container_invalid` by `run_config_only_checks`,
+`compile_plan`, `run_pipeline`, `run_mask_chunked`, `run_mask_pipeline_chunked` and `estimate_job_capacity`;
+`estimate_job` returns an unpriceable estimate. A YAML or JSON load and `PipelineConfig.model_dump()` give these
+types. Re-check: configs built in Python with tuples, sets or iterators.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering
