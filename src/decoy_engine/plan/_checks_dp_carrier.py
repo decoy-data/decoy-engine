@@ -170,7 +170,7 @@ def numeric_shape_matches_a_dp_release(
     `numeric_bins` entries).
 
     This is a guard against copy-paste, not against an adversary, and the
-    the page that used to claim otherwise has been corrected. It
+    page that used to claim otherwise has been corrected. It
     stops exactly one case: an ordinary EXACT snapshot with a fabricated
     `dp` block bolted on, whose numeric `stats` still carries the real
     min/max/mean/quantiles untouched. It stops nothing else. All four

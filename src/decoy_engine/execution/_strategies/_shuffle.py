@@ -83,7 +83,7 @@ class ShuffleStrategyHandler:
         # Q13 fix (S11, 2026-05-30): wrap the list[object] in an explicit
         # object-dtype Series so the column assignment does not let pandas
         # re-infer float64 from int + None mixes (the V1 anti-pattern QA Q13
-        # surfaced and an earlier check missed).
+        # surfaced).
         df[column] = pd.Series(out, dtype=object, index=df.index)
         # The frame copy cannot hold every Arrow type, so the output is taken from the source
         # column by the same permutation; rows the frame reads as missing keep their own index.
