@@ -1,6 +1,6 @@
 Breaking: `run_config_only_checks`, `compile_plan`, `run_pipeline` and `run_mask_chunked` require `date_shift`, `text_mask` and `windowed_date` day bounds to be exact integers of at most 36,523 days; `jitter_days` starts at 1
 
-### Changed (day bounds are exact integers within 36,523 days, 2026-12-25)
+### Changed (day bounds are exact integers within 36,523 days, OPTION-VALUE-RULES-A, 2026-12-25)
 
 `min_days`, `max_days` and `jitter_days` of `date_shift`, `min_days` and `max_days` of `text_mask`, and `min_days` and `max_days` of `windowed_date` accept an integer only. A boolean, a float (`1.0` included), a string and a null bound are refused at plan compile. A bound is at most 36,523 days from zero. `date_shift` and `text_mask` refuse the window `min_days: 0, max_days: 0`, and `jitter_days` is an integer from 1 to 36,523. `text_mask` reads its two bounds as `date_shift` does: a reversed pair means the same window. A `windowed_date` column that names itself as `anchor` refuses the window (0, 0).
 
