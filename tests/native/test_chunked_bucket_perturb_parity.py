@@ -379,8 +379,10 @@ def test_output_bytes_do_not_depend_on_the_thread_count() -> None:
 # Post checks judge the written cell.
 # ---------------------------------------------------------------------------
 
-# Chosen for the suite's key and namespace `ns_d`; the test asserts what it needs of the draws.
-_MONTHS = ("2018-03", "2018-07", "2018-08", "2018-12")
+# Chosen for the suite's key and namespace `ns_d`: two rows are written as their own source cell
+# and two as each other's, so a count by position and a count by value differ.
+_MONTHS = ("2018-03", "2018-05", "2018-06", "2018-08")
+_WRITTEN = ("2018-03", "2018-06", "2018-05", "2018-08")
 
 
 def test_the_post_count_reads_the_written_cell(tmp_path: Path) -> None:
@@ -408,6 +410,10 @@ def test_the_post_count_reads_the_written_cell(tmp_path: Path) -> None:
         post_validation=True,
     )
     out = result.outputs[TABLE]
-    assert out.column("d").to_pylist() == list(_MONTHS)
+    assert out.column("d").to_pylist() == list(_WRITTEN)
     counts = _positional_counts(SimpleNamespace(declared_casting=None), table, out, TABLE, "d")
-    assert counts == (len(_MONTHS), len(_MONTHS))
+    assert counts == (4, 2)
+    summary = result.quality_metrics["quality_summary"]
+    assert "leakage" in summary["failed_checks"]
+    leaks = [w for w in summary["quality_warnings"] if w["code"] == "source_value_leak"]
+    assert [w["column"] for w in leaks] == ["d"]
