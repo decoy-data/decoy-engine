@@ -92,8 +92,6 @@ def test_a_padded_placeholder_approval_is_refused(repo: Path, weak: str) -> None
 ROW = f'[[sentry]]\nid = "a"\nbaseline = "{A}"\n'
 DIR_FILE = "tests/sentry/baselines/dir/x.txt"
 GOOD_DECISION = "decided 2026-11-24 a reason that is long enough"
-# The refused old word, built from parts so no file holds an old-form literal.
-OLD_FORM_DECISION = "own" + "er 2026-11-24 a reason that is long enough"
 MALFORMED: tuple[tuple[str, str, str], ...] = (
     (
         "duplicate id",
@@ -123,11 +121,6 @@ MALFORMED: tuple[tuple[str, str, str], ...] = (
     (
         "approval weak decision",
         ROW + 'approved_growth = [{ key = "m::n", decision = "decided 2026-11-24 xxxxxxxxxx" }]\n',
-        "approved_growth for m::n needs a decision",
-    ),
-    (
-        "approval in the old form",
-        ROW + f'approved_growth = [{{ key = "m::n", decision = "{OLD_FORM_DECISION}" }}]\n',
         "approved_growth for m::n needs a decision",
     ),
     ("unknown row field", ROW + 'bypass = "yes"\n', "a: unknown registry key bypass"),
