@@ -20,7 +20,7 @@ from __future__ import annotations
 import io
 from collections.abc import Callable
 from functools import partial
-from typing import Any
+from typing import Any, BinaryIO, cast
 
 import pandas as pd
 import pyarrow as pa
@@ -33,13 +33,15 @@ from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
 from decoy_engine.fileaccess.adapters.memory import StreamHandle
 from decoy_engine.internal.pandas_compat import arrow_to_frame
+from decoy_engine.io.csv_bytes import ByteVet, GuardedBytes
 from decoy_engine.profile._cloud_ranges import (
     _RANGE_PIECE_BYTES,
     Fetch,
-    _exact,
     _fetch_span,
     _RangeFileReader,
 )
+from decoy_engine.profile._csv_guard import is_byte_refusal
+from decoy_engine.profile._csv_reader import byte_refusals
 from decoy_engine.profile._readers import (
     PROOF_READ_ERRORS,
     ProfileSource,
@@ -145,8 +147,47 @@ def _read_parquet_frame(size: int, fetch: Fetch, provider: str) -> pd.DataFrame:
 
 def _read_csv_frame(size: int, fetch: Fetch, provider: str, lexeme_columns: Any) -> pd.DataFrame:
     raw = _RangeFileReader(size, fetch, provider, piece=_CSV_STREAM_PIECE_BYTES)
-    with StreamHandle(io.BufferedReader(raw, _CSV_STREAM_PIECE_BYTES), provider) as handle:
-        return pandas_adapter.read_csv(handle, **pandas_lexeme_kwargs(lexeme_columns))
+    guarded = GuardedBytes(
+        lambda: io.BufferedReader(raw, _CSV_STREAM_PIECE_BYTES), *byte_refusals(provider)
+    )
+    with StreamHandle(cast("BinaryIO", guarded), provider) as handle:
+        # The strict handle turns any stream error into a read error; the two byte refusals
+        # are the coded answer for a bad object, so they cross it unchanged.
+        return pandas_adapter.read_csv(
+            handle, decoder_passthrough=is_byte_refusal, **pandas_lexeme_kwargs(lexeme_columns)
+        )
+
+
+def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
+    """The leading bytes of a CSV object for the row estimate and the schema, vetted.
+
+    Every fetched byte goes through the byte guard before it is trimmed, counted or parsed.
+    A window that is a prefix of a larger object is extended while it holds no line end (a
+    header cut mid-name must not read as the header), within the sample byte limit. A trailing
+    CR is decided by the one byte after the window.
+    """
+    if size <= 0:
+        return b""
+    vet = ByteVet(*byte_refusals(provider))
+    buffer = b""
+    window = _CSV_SAMPLE_WINDOW_BYTES
+    while True:
+        end = min(len(buffer) + window, size, _CSV_SAMPLE_MAX_BYTES)
+        piece = _fetch_span(fetch, len(buffer), end - 1, provider)
+        vet.feed(piece)
+        buffer += piece
+        if len(buffer) >= size:
+            vet.end()
+            return buffer
+        if b"\n" in buffer:
+            if buffer.endswith(b"\r"):
+                # One byte decides the CR. It is vetted only: the window stays as it was, so a
+                # CRLF on the boundary changes neither the rows read nor the budget.
+                vet.feed(_fetch_span(fetch, len(buffer), len(buffer), provider))
+            return buffer
+        if len(buffer) >= _CSV_SAMPLE_MAX_BYTES:
+            raise SampleWindowExceeded()
+        window *= 2
 
 
 def _csv_row_count_from_window(size: int, window: bytes) -> RowCount:
@@ -180,10 +221,9 @@ def _csv_sample_from_window(
     with none (the proof read still tells it apart from a parse failure by type).
     """
     if len(window) < size:
-        # One copy up to the last newline (`BytesIO` shares a `bytes` object it is given);
-        # a window with no newline is parsed whole, as one line.
-        cut = window.rfind(b"\n")
-        window = window[: cut + 1] if cut >= 0 else window + b"\n"
+        # One copy up to the last newline (`BytesIO` shares a `bytes` object it is given).
+        # Both callers hand over a prefix that holds a newline.
+        window = window[: window.rfind(b"\n") + 1]
     try:
         return pd.read_csv(
             io.BytesIO(window),
@@ -217,8 +257,9 @@ def _csv_schema_from_window(
 
 
 def _line_ends(data: bytes) -> int:
-    """How many lines `data` ends, by `\n`, `\r` or `\r\n`: a bound on the rows in it."""
-    return data.count(b"\n") + data.count(b"\r") - data.count(b"\r\n")
+    """How many lines `data` ends: a bound on the rows in it. The bytes are vetted, so a line
+    ends at an LF (alone or after a CR); a trailing CR is undecided and ends nothing yet."""
+    return data.count(b"\n")
 
 
 def _csv_rows_from_ranges(
@@ -244,11 +285,19 @@ def _csv_rows_from_ranges(
     """
     buffer = b""
     window = _CSV_SAMPLE_WINDOW_BYTES
+    # Every fetched byte is vetted here, before the line count or the byte limit can skip a
+    # parse. A CR at the end of the buffer waits for the next range; at the end of the object
+    # it is refused.
+    vet = ByteVet(*byte_refusals(provider))
     while True:
         end = min(len(buffer) + window, size, _CSV_SAMPLE_MAX_BYTES)
         if end > len(buffer):
-            buffer += _fetch_span(fetch, len(buffer), end - 1, provider)
+            piece = _fetch_span(fetch, len(buffer), end - 1, provider)
+            vet.feed(piece)
+            buffer += piece
         whole = len(buffer) >= size
+        if whole:
+            vet.end()
         # Each row ends a line, so a prefix that ends `n` lines or fewer cannot hold row
         # `n + 1` and is not parsed: its frame would only be repeated by a later parse.
         if whole or _line_ends(buffer) > n:
@@ -390,8 +439,7 @@ class S3CsvSource:
 
     def _size_and_window(self) -> tuple[int, bytes]:
         size, fetch = _s3_bind(self._descriptor)
-        end = min(_CSV_SAMPLE_WINDOW_BYTES, size) - 1
-        return size, _exact(fetch, 0, end, "S3") if size > 0 else b""
+        return size, _leading_window(size, fetch, "S3")
 
     def row_count(self) -> RowCount:
         size, window = self._size_and_window()
@@ -490,8 +538,7 @@ class GcsCsvSource:
 
     def _size_and_window(self) -> tuple[int, bytes]:
         def window(size: int, fetch: Fetch) -> tuple[int, bytes]:
-            end = min(_CSV_SAMPLE_WINDOW_BYTES, size) - 1
-            return size, _exact(fetch, 0, end, "GCS") if size > 0 else b""
+            return size, _leading_window(size, fetch, "GCS")
 
         result: tuple[int, bytes] = _with_gcs_reads(self._descriptor, window)
         return result
