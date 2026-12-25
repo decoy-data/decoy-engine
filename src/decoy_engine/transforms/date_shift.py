@@ -41,7 +41,7 @@ DEFAULT_MAX_DAYS = 365
 # The size limit of a day bound, for every strategy that reads one: a bound is at most this many
 # days from zero. It is inside `pd.Timedelta.max.days` (106,751) and keeps `offset + min_days`
 # far from int64 overflow on the native side.
-MAX_ABS_SHIFT_DAYS = 36_523
+MAX_ABS_SHIFT_DAYS = 36_500
 
 # The config keys that set a window. The native admission narrows the types of the first two
 # without spelling them, so the reader sentry sees one file that names them.

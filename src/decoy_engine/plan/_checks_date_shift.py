@@ -279,7 +279,7 @@ def check_date_shift_window(config: dict[str, Any]) -> None:
 
     Raises:
         PlanCompileError: `jitter_days` with `min_days` or `max_days`, a bad `jitter_days`, a
-            bound that is not a whole number, or a bound past +/- 106,751 days.
+            bound that is not a whole number, or a bound past `MAX_ABS_SHIFT_DAYS`.
     """
     tables = config.get("tables")
     for table_entry in tables if isinstance(tables, list) else []:
