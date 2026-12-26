@@ -37,6 +37,7 @@ def _seed(when: str) -> ColumnSeed:
 class _Ctx:
     # No column is masked by an earlier node: every read is live.
     source_snapshot_columns: dict = {}
+    mask_root = b""
 
 
 @pytest.fixture(autouse=True)

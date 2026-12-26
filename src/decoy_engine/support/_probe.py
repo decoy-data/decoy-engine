@@ -76,7 +76,7 @@ def _hash_part() -> list[str]:
 
 
 def _fpe_part() -> list[str]:
-    from decoy_engine.determinism import derive
+    from decoy_engine.determinism import derive, strategy_root
     from decoy_engine.transforms.fpe import (
         FF1_KEY_LABEL,
         FF1_TWEAK_SCOPE_COLUMN,
@@ -88,7 +88,7 @@ def _fpe_part() -> list[str]:
     return [
         fpe_encrypt_value(
             value,
-            derive(PROBE_KEY, FPE_NAMESPACE, FF1_KEY_LABEL),
+            derive(strategy_root(PROBE_KEY, "fpe"), FPE_NAMESPACE, FF1_KEY_LABEL),
             "0123456789",
             tweak,
             keep_bin=None,  # the golden covers plain FPE only

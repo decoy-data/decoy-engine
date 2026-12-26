@@ -174,6 +174,9 @@ class StrategyContext:
     # construction (including the test fixtures that never pass it) byte-identical.
     # Never rendered: a traceback that captures a handler's locals shows `ctx` by repr.
     mask_key: bytes = field(default=b"", repr=False)
+    # The mask root `strategy_context` derives each strategy's root from; `mask_key` is what a
+    # handler reads. Equal until `strategy_context` scopes a copy.
+    mask_root: bytes = field(default=b"", repr=False, kw_only=True)
     # Sprint 2 honesty pack (D7): the shared per-row-error sink. The
     # dataclass is frozen, but a mutable field's CONTENTS may still be
     # mutated: handlers append RowError instances here; nothing reassigns
@@ -321,6 +324,8 @@ class StrategyContext:
         # defaults to the job_seed so no-secret runs feed the identical IKM.
         if not self.mask_key:
             object.__setattr__(self, "mask_key", self.job_seed)
+        if not self.mask_root:
+            object.__setattr__(self, "mask_root", self.mask_key)
 
     @property
     def native_date_columns(self) -> dict[tuple[str, str], ColumnShape]:

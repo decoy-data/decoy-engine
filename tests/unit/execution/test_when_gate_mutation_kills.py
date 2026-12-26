@@ -44,6 +44,7 @@ class _Ctx:
 
     def __init__(self) -> None:
         self.row_errors: list[RowError] = []
+        self.mask_root = b""
         # No column of these frames is masked by an earlier node: every read is live.
         self.source_snapshot_columns: dict[str, frozenset[str]] = {}
 
@@ -124,7 +125,8 @@ def test_pandas_preflight_called_before_zero_match_shortcircuit():
     assert len(h.calls) == 1
     got_plan, got_ctx = h.calls[0]
     assert got_plan is seed
-    assert got_ctx is ctx
+    assert got_ctx is not ctx
+    assert got_ctx.row_errors is ctx.row_errors
 
 
 # ── dispatch arg threading: no-gate + gated paths ─────────────────────
@@ -148,7 +150,8 @@ def test_pandas_no_gate_passthrough_threads_ctx():
     h = _RecordingPandasHandler()
     run_with_when_gate(h, df, "v", seed, ctx)
     assert h.got is not None
-    assert h.got[3] is ctx
+    assert h.got[3] is not ctx
+    assert h.got[3].row_errors is ctx.row_errors
 
 
 def test_pandas_gated_subset_threads_ctx():
@@ -346,5 +349,6 @@ def test_no_gate_never_sets_positions():
     ctx = _real_ctx()
     h = _RecordingPandasHandler()
     run_with_when_gate(h, df, "v", _seed(when=None), ctx)
-    assert h.got[3] is ctx
+    assert h.got[3] is not ctx
+    assert h.got[3].row_errors is ctx.row_errors
     assert ctx.gate_positions is None

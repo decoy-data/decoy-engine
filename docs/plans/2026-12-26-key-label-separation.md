@@ -4,7 +4,7 @@ Status: plan
 
 Date: 2026-12-26. Base: engine `origin/main` `84a955ca9`.
 
-Roadmap row: KEY-LABEL-SEPARATION, a 1.0 row (engine; the CLI and the platform are read for effect only). 1.0.0 is not released, so the pre-GA rule applies: a replaced derivation is deleted, not kept beside the new one.
+Roadmap row: KEY-LABEL-SEPARATION, a 0.1.0 row (engine; the CLI and the platform are read for effect only). 0.1.0 is not released, so the pre-GA rule applies: a replaced derivation is deleted, not kept beside the new one.
 
 Rules consulted: engine repository rules (use established methodology and cite it in the module docstring, library code does not know its callers, validation never mutates, module size, land the assertion test first, pre-GA hard delete), dev-rules `development-loop.md`, `risk-and-exceptions.md`, `cross-cutting-concerns.md`, `security.md`, `api-and-compatibility.md`, `data-and-migrations.md`, `reuse-first.md`, `testing.md`, `proportionality.md`, `documentation.md`.
 
@@ -199,7 +199,7 @@ Rule for users, in `docs/strategies.md` (fpe, unmask) and the release note: an `
 - CLI pins: `tests/demo_pin.py` `DEMO_MASKED_SHA256` (keyed faker columns; moves with slice 3) and any test that reads the probe digest. Rewritten in a CLI change against the released engine.
 - Platform pins: `tests/test_obs1_job_narrative.py:641-644` (`ORACLE_STREAMING`, `ORACLE_FULL_FRAME`); `EXPECTED_SEED_PROTOCOL_VERSION = 7` stays true. Re-pinned in a platform change.
 - Engine examples: `examples/out/*.csv` (eight `fpe` columns in `examples/complex_healthcare_claims.yaml`) are regenerated in slice 1 and again in slice 3.
-- The 1.1 rows `email_mask` and `ip_prefix` are new keyed strategies. Each adds its name to `STRATEGY_NAMES` and gets its own root from the dispatcher. After this row each derives its subkey under its own root; a label is plain ASCII or uses `purpose_source` (the two-byte tag), never a bare `FF`. Their `len(ctx.mask_key) < MIN_SECRET_BYTES` guard is dead code after this row (rule 2 refuses at the dispatcher) and is removed; their tests of it move to the dispatcher case of test 14. `email_mask` joins at slice 0 and moves to its own root in slice 1, where its length guard goes; `ip_prefix` joins after slice 3. The option-rule rows and the date-format row are independent of this one: whichever lands second reruns section 9.
+- The 0.1.1 rows `email_mask` and `ip_prefix` are new keyed strategies. Each adds its name to `STRATEGY_NAMES` and gets its own root from the dispatcher. After this row each derives its subkey under its own root; a label is plain ASCII or uses `purpose_source` (the two-byte tag), never a bare `FF`. Their `len(ctx.mask_key) < MIN_SECRET_BYTES` guard is dead code after this row (rule 2 refuses at the dispatcher) and is removed; their tests of it move to the dispatcher case of test 14. `email_mask` joins at slice 0 and moves to its own root in slice 1, where its length guard goes; `ip_prefix` joins after slice 3. The option-rule rows and the date-format row are independent of this one: whichever lands second reruns section 9.
 
 ### 5.9 Draw-site notes
 
@@ -292,14 +292,20 @@ Known-answer vectors that feed a transform or a kernel a literal key keep their 
 | `tests/unit/execution/when/test_reads_source.py` | 16 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |
 | `tests/unit/transforms/test_formula_keyed_seed.py` | 5 | 2 | expected seeds computed from the formula root; the 64-byte case asserts a 32-byte formula root and no reduction |
 | `tests/unit/transforms/test_formula_namespace_binding.py` | 3 | 2 | expected draws computed from the formula root |
+| `tests/native/test_column_access_surfaces.py` | 1 | 0 | a pinned call inventory that names the new call |
+| `tests/sentry/defects/test_resolved_operation_writes.py` | 2 | 0 | `test_gated_stitch_and_exact_selection_cover_the_secondary_output`, `test_the_compiled_record_carries_the_secondary_output`: a test-only strategy declares its root name in the test |
+| `tests/parity/test_phase_d_d1b1_bucket_native.py` | 2 | 0, 2 | input key changed; labels recorded on the base with the new key: `test_native_selection_for_a_post_python_version_suffix_is_locked`, `test_post_python_version_suffix_selects_the_same_on_both_paths` |
 
-Three kinds of rewrite:
+Six kinds of rewrite:
 
-- Slice 0, hand-built contexts (files of `tests/unit/execution`): a test double that stands in for `StrategyContext` gains `mask_root`, and a test that runs a keyed strategy off an 8-byte seed is given a 32-byte root. The edit is one line per double or context factory (about 25 lines), with the key taken from `tests/_keyed_secret.py`. These follow from rule 2 and change no pinned value. Slice 0 edits them and nothing else.
+- Slice 0, hand-built contexts (files of `tests/unit/execution`): a test double that stands in for `StrategyContext` gains `mask_root`, and a test that runs a keyed strategy off an 8-byte seed is given a 32-byte root. The edit is one line per double or context factory (about 25 lines), with the key taken from `tests/_keyed_secret.py`. These follow from rule 2 and change no pinned value. Slice 0 edits these and the ids of the other slice 0 kinds below.
 - Slices 1 to 3, pinned values and expected keys: regenerated from the Python reference of the slice.
 - Slice 3, searched fixtures (15 ids in `tests/acceptance/no_own_value`, `geo_keep`, `mask_value_keyed/test_routes.py`): a fixture found by a search under the old key does not hold under the new one; the search each file documents is run again and the new pin recorded. Where a search finds no fixture in its candidate set, the candidate set grows; the test's claim does not change.
+- Slice 0, one id: a pinned call inventory that names the new call (`strategy_context` takes the context and the node's plan slice, never a frame, so it reads no column values). This kind covers that id only.
+- Slice 0: a test-only strategy declares its root name in the test. This covers a test that already puts its own strategy into `SCALAR_HANDLERS` or an adapter's `_handlers` by monkeypatch: only the declaration line is added, no assertion changes, and every such id is listed in the table. Production code has no fallback for an unknown name.
+- Slice 0, one file: input key changed; labels recorded on the base with the new key. The two tests called `mask_batch` without a key, so the job seed served a keyed column; rule 2 refuses that. They pass one fixed 32-byte key, and the three locked labels are those the base gives for that key on the native and the Python path. These are the only pinned values slice 0 edits. They change once more in slice 2, which moves `bucket_perturb` to its own root.
 
-The builder runs every tree of section 12 on slice 0 and on each later slice before editing a test, adds each further id to this table in the PR, and edits no test outside it without saying so. STOP before editing if a further id is not one of the three kinds, if any `hash` value, vault, compat-corpus, determinism golden, draw-site provider golden or route-parity test is red, or if a slice 0 id needs a pinned value.
+The builder runs every tree of section 12 on slice 0 and on each later slice before editing a test, adds each further id to this table in the PR, and edits no test outside it without saying so. STOP before editing if a further id is not one of the six kinds, if any `hash` value, vault, compat-corpus, determinism golden, draw-site provider golden or route-parity test is red, or if a slice 0 id needs a pinned value beyond the one file of the sixth kind.
 
 ## 10. What moves
 
@@ -348,7 +354,7 @@ Per slice: the row's tests; the trees `tests/acceptance`, `tests/unit`, `tests/n
 
 | # | Question | Decision |
 |---|---|---|
-| 1 | Which outputs change. Rule 1 moves every keyed strategy but `hash`: ciphers, tokens, shifts, perturbations and selections. | All three slices, in one release, before 1.0. |
+| 1 | Which outputs change. Rule 1 moves every keyed strategy but `hash`: ciphers, tokens, shifts, perturbations and selections. | All three slices, in one release, before 0.1.0. |
 | 2 | `SEED_PROTOCOL_VERSION` stays 7: hash tokens and vaults keep their bytes and the platform pin holds. The release note is the text of section 2. | Decided: 7. |
 | 3 | `vault` is an engine namespace, reserved as the `decoy-set-namespace-` prefix is; a config that binds a column to it stops at compile. | The refusal on every path of 4.3. |
 | 4 | `ff1-key/v1` stays the frozen tag of contract 3.1; its row in `docs/frozen-surfaces.md` says the key input is the fpe root. | Keep the tag. |

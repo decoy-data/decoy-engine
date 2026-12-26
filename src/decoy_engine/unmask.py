@@ -47,6 +47,7 @@ from decoy_engine.determinism import derive
 from decoy_engine.errors import FpeUnencryptableError
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._strategies._fpe import FF1_KEY_LABEL
+from decoy_engine.execution.keys import strategy_key
 from decoy_engine.fileaccess import FileAccess, FileHandle
 from decoy_engine.plan._seed import _normalize_job_seed
 from decoy_engine.transforms._fpe_checksum import keep_bin_value
@@ -449,7 +450,9 @@ def unmask_pipeline(
             table = _decrypt_column(
                 table,
                 col,
-                key=derive(mask_key.open()[0], namespace, FF1_KEY_LABEL),
+                key=derive(
+                    strategy_key(mask_key.open()[0], "fpe", keyed=True), namespace, FF1_KEY_LABEL
+                ),
                 cfg=cfg,
                 tweak=fpe_tweak,
                 table_name=name,

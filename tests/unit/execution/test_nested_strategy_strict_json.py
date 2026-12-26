@@ -95,7 +95,7 @@ class TestNumbersAreWrittenAsRead:
         child = _RecordingChild(lambda v: v)
         _run_nested(
             ['{"o":{"a":1,"b":[2.5,{"c":3}]}}'],
-            {"target": "$.o", "strategy": "rec"},
+            {"target": "$.o", "strategy": "redact"},
             monkeypatch,
             child,
         )
@@ -108,7 +108,7 @@ class TestNumbersAreWrittenAsRead:
     def test_a_scalar_number_reaches_the_child_as_plain_int_or_float(self, monkeypatch):
         for cell, kind in (('{"a":1.10}', "float64"), ('{"a":7}', "int64")):
             child = _RecordingChild(lambda v: v)
-            _run_nested([cell], {"target": "$.a", "strategy": "rec"}, monkeypatch, child)
+            _run_nested([cell], {"target": "$.a", "strategy": "redact"}, monkeypatch, child)
             assert str(child.frames[0]["_nested_leaves"].dtype) == kind
 
     def test_an_escaped_surrogate_is_read_and_written_back_unchanged(self, monkeypatch):
@@ -232,7 +232,7 @@ class TestLeafColumnAndChildOutput:
     def test_integer_leaves_with_a_null_stay_integers_for_the_child(self, monkeypatch):
         child = _RecordingChild(lambda v: v)
         cells = ['{"v":1}', '{"v":null}', '{"v":3}']
-        out, _, _ = _run_nested(cells, {"target": "$.v", "strategy": "rec"}, monkeypatch, child)
+        out, _, _ = _run_nested(cells, {"target": "$.v", "strategy": "redact"}, monkeypatch, child)
         frame = child.frames[0]["_nested_leaves"]
         assert frame.dtype == object
         assert frame.tolist() == [1, None, 3]
@@ -242,7 +242,7 @@ class TestLeafColumnAndChildOutput:
     def test_a_null_free_integer_leaf_list_keeps_the_pandas_dtype(self, monkeypatch):
         child = _RecordingChild(lambda v: v)
         _run_nested(
-            ['{"v":1}', '{"v":2}'], {"target": "$.v", "strategy": "rec"}, monkeypatch, child
+            ['{"v":1}', '{"v":2}'], {"target": "$.v", "strategy": "redact"}, monkeypatch, child
         )
         assert str(child.frames[0]["_nested_leaves"].dtype) == "int64"
 
@@ -250,7 +250,7 @@ class TestLeafColumnAndChildOutput:
         child = _RecordingChild(lambda v: v)
         _run_nested(
             ['{"v":1.5}', '{"v":null}', '{"v":3}'],
-            {"target": "$.v", "strategy": "rec"},
+            {"target": "$.v", "strategy": "redact"},
             monkeypatch,
             child,
         )
@@ -277,7 +277,7 @@ class TestLeafColumnAndChildOutput:
         child = _RecordingChild(lambda v: float("inf") if v == "bad" else v)
         cells = ['{"v":"ok"}', '{"v":"bad"}']
         out, warnings, ctx = _run_nested(
-            cells, {"target": "$.v", "strategy": "rec"}, monkeypatch, child
+            cells, {"target": "$.v", "strategy": "redact"}, monkeypatch, child
         )
         assert [w.code for w in warnings] == ["nested_child_non_finite"]
         assert [(e.row_index, e.trigger) for e in ctx.row_errors] == [(1, "mask_error")]
@@ -286,7 +286,7 @@ class TestLeafColumnAndChildOutput:
     def test_a_nan_child_output_is_written_as_json_null(self, monkeypatch):
         child = _RecordingChild(lambda v: float("nan"))
         out, warnings, ctx = _run_nested(
-            ['{"v":"a"}'], {"target": "$.v", "strategy": "rec"}, monkeypatch, child
+            ['{"v":"a"}'], {"target": "$.v", "strategy": "redact"}, monkeypatch, child
         )
         assert out["data"].iloc[0] == '{"v": null}'
         assert warnings == [] and ctx.row_errors == []
@@ -294,7 +294,7 @@ class TestLeafColumnAndChildOutput:
     def test_a_pandas_null_child_output_is_written_as_json_null(self, monkeypatch):
         child = _RecordingChild(lambda v: pd.NA)
         out, _, _ = _run_nested(
-            ['{"v":"a"}'], {"target": "$.v", "strategy": "rec"}, monkeypatch, child
+            ['{"v":"a"}'], {"target": "$.v", "strategy": "redact"}, monkeypatch, child
         )
         assert out["data"].iloc[0] == '{"v": null}'
 
@@ -302,7 +302,7 @@ class TestLeafColumnAndChildOutput:
         child = _RecordingChild(lambda v: v)
         _run_nested(
             ['{"v":"a"}', '{"v":null}', '{"v":"c"}'],
-            {"target": "$.v", "strategy": "rec"},
+            {"target": "$.v", "strategy": "redact"},
             monkeypatch,
             child,
         )
@@ -433,7 +433,7 @@ class TestNullFreeIntegerLeavesAreUnchanged:
         child = _RecordingChild(lambda v: v)
         _run_nested(
             ['{"v":1}', '{"v":2}', '{"v":3}'],
-            {"target": "$.v", "strategy": "rec"},
+            {"target": "$.v", "strategy": "redact"},
             monkeypatch,
             child,
         )

@@ -17,6 +17,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine.determinism import _purpose
 from decoy_engine.execution._chunked_carry import passthrough_columns, untouched_columns
 from decoy_engine.execution._runner import build_work_list
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
@@ -51,6 +52,7 @@ def aux_declared(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setitem(ca.SURFACE_DECLARATIONS, "scalar:z_aux", declare)
     monkeypatch.setitem(SCALAR_HANDLERS, "z_aux", _AuxHandler())
+    monkeypatch.setitem(_purpose._STRATEGY_LABELS, "z_aux", "mask-strategy/z_aux/v1")
 
 
 def _plan(when: str | None = None, reader: bool = True) -> Any:

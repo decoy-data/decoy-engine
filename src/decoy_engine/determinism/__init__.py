@@ -57,6 +57,16 @@ from decoy_engine.determinism._positional_prf import (
     positional_prf_key,
     positional_site_code,
 )
+from decoy_engine.determinism._purpose import (
+    MIN_ROOT_BYTES,
+    PURPOSE_LEAD,
+    ROOT_STRATEGIES,
+    STRATEGY_NAMES,
+    STRATEGY_ROOT_SALT,
+    purpose_source,
+    strategy_label,
+    strategy_root,
+)
 from decoy_engine.determinism._seeds import (
     COMPOSITE_SEED_WIDTHS,
     fresh_seed,
@@ -67,8 +77,13 @@ from decoy_engine.determinism._seeds import (
 
 __all__ = [
     "COMPOSITE_SEED_WIDTHS",
+    "MIN_ROOT_BYTES",
     "POSITIONAL_SITES",
+    "PURPOSE_LEAD",
+    "ROOT_STRATEGIES",
     "SEED_PROTOCOL_VERSION",
+    "STRATEGY_NAMES",
+    "STRATEGY_ROOT_SALT",
     "DeriveContext",
     "DeterminismError",
     "Domain",
@@ -82,7 +97,10 @@ __all__ = [
     "fresh_seed",
     "positional_prf_key",
     "positional_site_code",
+    "purpose_source",
     "resolve_generation_seed",
     "resolve_seed",
     "seed_bytes_to_int",
+    "strategy_label",
+    "strategy_root",
 ]

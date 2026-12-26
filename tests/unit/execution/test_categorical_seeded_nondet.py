@@ -43,6 +43,7 @@ from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests._remap_pairing import pairing_for
 
 MK = (0x0123456789).to_bytes(8, "big")
@@ -66,6 +67,7 @@ class _Ctx:
     # A frozen dataclass so the `when` gate's `gated_context` (copy.copy + object.__setattr__) works on it,
     # the same shape a real StrategyContext has for the fields these tests touch.
     mask_key: bytes = MK
+    mask_root: bytes = MK
     row_offset: int = 0
     job_seed: bytes = MK
     current_table: str = "t"
@@ -303,7 +305,9 @@ class TestNestedWholeFrame:
             strategy="nested",
         )
         df = pd.DataFrame({"data": cells})
-        out, _ = NestedStrategyHandler().run(df, "data", seed, _Ctx())
+        out, _ = NestedStrategyHandler().run(
+            df, "data", seed, _Ctx(mask_root=THROWAWAY_KEY_PROVIDER.mask_key())
+        )
         return out["data"].tolist()
 
     def _leaves(self, masked: list[Any]) -> list[str]:

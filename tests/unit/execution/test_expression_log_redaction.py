@@ -151,7 +151,11 @@ def test_run_with_when_gate_passes_the_target_column(monkeypatch) -> None:
     plan = SimpleNamespace(when="email == 'x'", strategy="hash")
     df = pd.DataFrame({"email": ["a", "b"]})
     gate.run_with_when_gate(
-        handler, df, "email", plan, SimpleNamespace(row_errors=[], source_snapshot_columns={})
+        handler,
+        df,
+        "email",
+        plan,
+        SimpleNamespace(row_errors=[], source_snapshot_columns={}, mask_root=b""),
     )
     assert seen["column"] == "email"
 

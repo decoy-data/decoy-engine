@@ -852,6 +852,16 @@ decoy-publication-result/v1            decoy-resume-key-check/v1     decoy-vault
 decoy.shuffle.unkeyed/v1               fpe-sub-floor-synthetic/v1    joint_mask/gen_row/v1
 joint_mask/keyed_row/v1                joint_mask/null_fallback/v1   name_email/v1
 pinned-plan-fingerprint/v1             tokenize-key/v1               decoy-engine/positional-prf/v1
+decoy-engine/strategy-root/v1
+mask-strategy/passthrough/v1   mask-strategy/redact/v1   mask-strategy/truncate/v1
+mask-strategy/faker/v1   mask-strategy/hash/v1   mask-strategy/bucketize/v1
+mask-strategy/top_code/v1   mask-strategy/shuffle/v1   mask-strategy/categorical/v1
+mask-strategy/date_shift/v1   mask-strategy/formula/v1   mask-strategy/fpe/v1
+mask-strategy/text_redact/v1   mask-strategy/text_mask/v1   mask-strategy/nested/v1
+mask-strategy/joint_mask/v1   mask-strategy/geo_generalize/v1   mask-strategy/code_set/v1
+mask-strategy/derived/v1   mask-strategy/bucket_perturb/v1   mask-strategy/derived_aggregate/v1
+mask-strategy/grouped_series/v1   mask-strategy/windowed_date/v1   mask-strategy/group_key/v1
+mask-strategy/tokenize/v1   mask-strategy/composite/v1   mask-strategy/group/v1
 ```
 
 **Rules:**

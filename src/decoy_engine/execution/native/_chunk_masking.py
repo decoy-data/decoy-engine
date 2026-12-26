@@ -30,6 +30,7 @@ from decoy_engine.execution._operator_registry import (
 )
 from decoy_engine.execution._runner import work_order_key
 from decoy_engine.execution._strategies import top_code_warning
+from decoy_engine.execution.keys import strategy_box
 from decoy_engine.execution.native._chunked_row_errors import AttributedPositions
 from decoy_engine.execution.native._chunked_schema_rule import keep_null_typed_columns
 from decoy_engine.execution.native._fpe_route import (
@@ -494,7 +495,7 @@ def _resolve_faker_pools(
                 plan_pool_size=col_seed.pool_size,
                 namespace=built_under,
                 job_seed=job_seed,
-                key_box=key_box,
+                key_box=strategy_box(key_box, "faker"),
                 deterministic=col_seed.deterministic,
                 cfg=cfg,
             )

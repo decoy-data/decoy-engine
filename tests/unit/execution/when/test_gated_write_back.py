@@ -160,6 +160,7 @@ def _ctx() -> Any:
     return SimpleNamespace(
         row_errors=[],
         current_table="t",
+        mask_root=b"",
         source_snapshot_columns={},
         group_anchor_snapshots={},
     )

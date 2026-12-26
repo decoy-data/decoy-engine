@@ -46,6 +46,7 @@ from decoy_engine.execution._exact_int_sources import (
 )
 from decoy_engine.execution._gated_string_guard import require_same_rows
 from decoy_engine.execution._row_errors import set_aside_failed, translate_row_errors
+from decoy_engine.execution.keys import strategy_context
 from decoy_engine.execution.work_order.commits import stitch_rows
 from decoy_engine.execution.work_order.exact_outputs import record_proven_column
 from decoy_engine.execution.work_order.rows import snapshot_rows
@@ -495,6 +496,7 @@ def run_with_when_gate(
     passing-through a misconfigured gate.
     """
     table = getattr(ctx, "current_table", "")  # test doubles may omit it
+    ctx = strategy_context(ctx, plan)
     if plan.when is None:
         rows = df.index
         given = LegacyInput(ctx, table, df, plan)

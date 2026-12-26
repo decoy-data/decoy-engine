@@ -589,12 +589,12 @@ class TestMakeRemapFn:
         assert exc.value.code == "unsupported_strategy"
 
     def test_parent_table_is_set_during_run_then_restored(self) -> None:
-        node = SimpleNamespace(plan_slice=_hash_col("cust"), strategy="rec")
+        node = SimpleNamespace(plan_slice=_hash_col("cust"), strategy="hash")
         node_by_key = {("customers", ("customer_id",)): node}
         handler = _RecordingHandler()
-        ctx = SimpleNamespace(current_table="orders")  # child dispatch in flight
+        ctx = SimpleNamespace(current_table="orders", mask_root=b"")  # child dispatch in flight
         edge = _edge(OrphanPolicy.REMAP)
-        remap = make_remap_fn(pairing_for(edge), edge, node_by_key, ctx, {"rec": handler})
+        remap = make_remap_fn(pairing_for(edge), edge, node_by_key, ctx, {"hash": handler})
         result = remap([("c9",)])
         assert result == [("m_c9",)]
         assert handler.seen_tables == ["customers"]  # remapped via the PARENT table

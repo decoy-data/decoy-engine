@@ -26,6 +26,7 @@ import pyarrow as pa
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._row_errors import RowErrorRecord
 from decoy_engine.execution._runner import in_work_order
+from decoy_engine.execution.keys import strategy_box
 from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailableError
 from decoy_engine.execution.native._index_ext import (
     IndexDerivationKernel,
@@ -315,7 +316,7 @@ def _resolve_pool(
         plan_pool_size=binding.pool_binding.plan_pool_size,
         namespace=built_under,
         job_seed=coordinator.ctx.job_seed,
-        key_box=OpaqueBox(coordinator.ctx.mask_key),
+        key_box=strategy_box(OpaqueBox(coordinator.ctx.mask_key), "faker"),
         deterministic=not params.positional,
         cfg=dict(binding.resolved_config),
     )

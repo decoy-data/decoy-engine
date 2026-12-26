@@ -77,6 +77,7 @@ from decoy_engine.execution._fk_resolve import (
     resolve_fk_keys,
 )
 from decoy_engine.execution._row_errors import RowError
+from decoy_engine.execution.keys import strategy_context
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.relationships._graph import RelationshipEdge
 
@@ -170,7 +171,12 @@ def make_remap_fn(
             start = len(sink) if sink is not None else 0
             try:
                 with scope:
-                    tmp, _ = handler.run(tmp, pcol, pnode.plan_slice, ctx)
+                    tmp, _ = handler.run(
+                        tmp,
+                        pcol,
+                        pnode.plan_slice,
+                        strategy_context(ctx, pnode.plan_slice, strategy=pnode.strategy),
+                    )
             finally:
                 object.__setattr__(ctx, "current_table", prior_table)
                 if sink is not None:

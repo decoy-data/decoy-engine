@@ -375,7 +375,7 @@ def _select_through_the_route(values: list[str], *, native: bool) -> list[str | 
         )
         assert table_plan.bucket is not None
         assert table_plan.bucket.decisions["c"].native
-    out = mask_batch(plan, "t", batch, hash_plan=table_plan)
+    out = mask_batch(plan, "t", batch, hash_plan=table_plan, mask_key=MASK_KEY)
     return out.column(0).to_pylist()
 
 
@@ -386,9 +386,9 @@ def test_native_selection_for_a_post_python_version_suffix_is_locked() -> None:
     # Native (Rust, newer tables) is canonical: this selection must not drift.
     got = _select_through_the_route(_SENSITIVE_DAYS, native=True)
     assert [v.split(" ")[0] for v in got if v is not None] == [
-        "2024-02-02",
         "2024-02-19",
-        "2024-02-02",
+        "2024-02-13",
+        "2024-02-21",
     ]
 
 
@@ -406,9 +406,9 @@ def test_post_python_version_suffix_selects_the_same_on_both_paths() -> None:
         [pa.array([f"2024-02-{d:02d} xyz" for d in range(1, 29)], pa.string())], names=["c"]
     )
     table_plan = OocHashRun().prepare_table(plan, "t", batch.schema, frozenset(), (), site="test")
-    assert mask_batch(plan, "t", batch, hash_plan=table_plan).column(0).to_pylist() == (
-        mask_batch(plan, "t", batch).column(0).to_pylist()
-    )
+    assert mask_batch(plan, "t", batch, hash_plan=table_plan, mask_key=MASK_KEY).column(
+        0
+    ).to_pylist() == (mask_batch(plan, "t", batch, mask_key=MASK_KEY).column(0).to_pylist())
 
 
 def test_the_resolved_normalization_crate_and_its_unicode_table_version_are_pinned() -> None:

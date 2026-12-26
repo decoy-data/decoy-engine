@@ -125,6 +125,7 @@ class _Ctx:
         self.row_errors: list = []
         self.job_seed = _SEED
         self.mask_key = THROWAWAY_KEY_PROVIDER.mask_key()
+        self.mask_root = self.mask_key
         self.row_offset = 0
         self.current_table = "t"
 
@@ -189,13 +190,18 @@ class TestOutOfCore:
     def test_mask_column_rejects(self, fmt: Any) -> None:
         values = pa.array(["2024-01-15"], type=pa.string())
         with pytest.raises(StrategyError) as exc:
-            mask_column(values, _bp(fmt), _SEED, column="d")
+            mask_column(values, _bp(fmt), THROWAWAY_KEY_PROVIDER.mask_key(), column="d")
         assert exc.value.code == CODE
 
     @pytest.mark.parametrize("fmt", _BAD, ids=[repr(f) for f in _BAD])
     def test_mask_column_rejects_an_empty_batch(self, fmt: Any) -> None:
         with pytest.raises(StrategyError) as exc:
-            mask_column(pa.array([], type=pa.string()), _bp(fmt), _SEED, column="d")
+            mask_column(
+                pa.array([], type=pa.string()),
+                _bp(fmt),
+                THROWAWAY_KEY_PROVIDER.mask_key(),
+                column="d",
+            )
         assert exc.value.code == CODE
 
     @pytest.mark.parametrize("fmt", _BAD, ids=[repr(f) for f in _BAD])

@@ -32,6 +32,7 @@ from typing import Any
 from decoy_engine import reasons
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution.keys import strategy_box
 from decoy_engine.execution.native._real_type_admission import C1_PROVIDER_ALLOWLIST
 from decoy_engine.generation.pool import PoolCache, own_value_ready
 from decoy_engine.generation.pool._builder import PoolBuilder
@@ -148,7 +149,7 @@ class OocFakerPoolContext:
             plan_pool_size=plan_pool_size,
             namespace=namespace,
             job_seed=self._job_seed,
-            key_box=self._key_box,
+            key_box=strategy_box(self._key_box, "faker"),
             deterministic=deterministic,
             cfg=cfg,
         )

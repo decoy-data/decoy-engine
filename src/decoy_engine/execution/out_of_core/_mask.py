@@ -28,6 +28,7 @@ from decoy_engine._arrow_types import TextWidthState, narrow_passthrough
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._strategies import redact_output_type, truncate_params
+from decoy_engine.execution.keys import seed_is_keyed, strategy_key
 from decoy_engine.execution.native._provider_class import computed_mask_spec
 from decoy_engine.execution.out_of_core._categorical_native import native_categorical_array
 from decoy_engine.execution.out_of_core._faker_native import NativeFaker, native_faker_array
@@ -116,6 +117,9 @@ def mask_column(
     and the declined path.
     """
     try:
+        # A column of no rows draws nothing: the zero-row emission masks one without the key.
+        keyed = len(values) > 0 and seed_is_keyed(seed)
+        mask_key = strategy_key(mask_key, seed.strategy, keyed=keyed)
         cfg = provider_config_to_dict(seed.provider_config)
         if seed.strategy in GROUP_B_STRATEGIES:
             if seed.strategy == "fpe":
@@ -279,8 +283,8 @@ def mask_table(
     lowering it must reproduce, retained as the executable definition the
     parity suites pin the streaming path against.
 
-    `mask_key` (DE-02) is the keyed-mask IKM; None falls back to `job_seed`
-    (byte-identical to pre-DE-02).
+    `mask_key` (DE-02) is the keyed-mask IKM. None means the job seed, which serves `hash` and
+    unkeyed columns only: any other keyed column is refused with `KeyedStrategyRequiresSecret`.
 
     `code_set_corpus_records` (the remediation for masking/evidence version
     divergence), keyed by column name: the pinned `_CorpusRecord`
@@ -433,6 +437,9 @@ def mask_batch(
     schema is the streaming runner's job, per the module docstring.
     `skip_columns` carries the FK child columns whose replacement belongs to
     the join, not the mask.
+
+    `mask_key` is as for `mask_table`: None means the job seed, for `hash` and unkeyed columns
+    only, and any other keyed column is refused with `KeyedStrategyRequiresSecret`.
 
     `code_set_corpus_records` (the remediation for masking/evidence version
     divergence), keyed by column name: the pinned `_CorpusRecord`

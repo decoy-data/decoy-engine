@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from decoy_engine.plan._types import ColumnSeed
+from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 
 _JOB_SEED = b"\xca\xfe" * 4  # 8 bytes
 
@@ -27,7 +28,8 @@ class _FakeCtx:
         self.row_errors: list = []
         # A seeded categorical child reads the mask key and the row offset.
         self.job_seed = _JOB_SEED
-        self.mask_key = _JOB_SEED
+        self.mask_key = THROWAWAY_KEY_PROVIDER.mask_key()
+        self.mask_root = self.mask_key
         self.row_offset = 0
         # formula reads the gate positions to name a failing row; a flat run has no when: gate.
         self.gate_positions = None

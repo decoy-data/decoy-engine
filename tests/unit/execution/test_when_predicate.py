@@ -44,6 +44,7 @@ class _FakeCtx:
     # so the list stays empty, but the attribute must exist.
     def __init__(self) -> None:
         self.row_errors: list = []
+        self.mask_root = b""
         # No column of these frames is masked by an earlier node: every read is live.
         self.source_snapshot_columns: dict = {}
 

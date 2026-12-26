@@ -102,6 +102,7 @@ from decoy_engine.execution._strategies.nested._leaves import (
     written_leaf,
 )
 from decoy_engine.execution._technique_class import technique_class_for
+from decoy_engine.execution.keys import strategy_context
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
 
@@ -146,7 +147,12 @@ def run_rule_child(
     ctx_row_errors = getattr(ctx, "row_errors", None)
     n_err_before = len(ctx_row_errors) if ctx_row_errors is not None else 0
     try:
-        temp_df, child_warnings = handler.run(temp_df, LEAF_COLUMN, seed, ctx)
+        temp_df, child_warnings = handler.run(
+            temp_df,
+            LEAF_COLUMN,
+            seed,
+            strategy_context(ctx, seed),
+        )
     finally:
         object.__setattr__(ctx, "nested_outer_column", prior_outer_column)
         object.__setattr__(ctx, "nested_rule_index", prior_rule_index)

@@ -272,6 +272,7 @@ class _Ctx:
         self, columns: Any, snapshots: dict[tuple[str, str], pd.Series], table: str = "t"
     ) -> None:
         self.row_errors: list[Any] = []
+        self.mask_root = b""
         self.current_table = table
         self.source_snapshot_columns = columns
         self.group_anchor_snapshots = snapshots

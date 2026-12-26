@@ -26,6 +26,7 @@ from decoy_engine.execution._strategies.nested import NestedStrategyHandler
 from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.unit.execution._nested_strategy_support import _seed
 
 JOB = (0x0123456789).to_bytes(8, "big")
@@ -38,6 +39,7 @@ def _ctx(table: str = "t") -> StrategyContext:
         relationship_graph=RelationshipGraph(edges=(), ordering=()),
         namespace_registry=NamespaceRegistry(bindings=()),
         job_seed=JOB,
+        mask_key=THROWAWAY_KEY_PROVIDER.mask_key(),
         current_table=table,
     )
 

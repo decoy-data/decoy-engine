@@ -483,10 +483,9 @@ def _warm_faker_pools(
     `key_box` holds the mask key that seeds a value-keyed column's pool build.
 
     The build parameters mirror FakerStrategyHandler exactly (same
-    pool_size/locale/config split), so the handler's identity_for
-    lookup hits this cache on every chunk. Caching is byte-safe: the
-    build is RNG-seeded by the identity's pool_seed (S5 F2), so any
-    rebuild of the same identity is value-identical.
+    pool_size/locale/config split), so the handler's identity_for lookup hits this cache on
+    every chunk. Caching is byte-safe: the build is RNG-seeded by the identity's pool_seed
+    (S5 F2), so any rebuild of the same identity is value-identical.
 
     DE-11: pool_size comes off the COMPILED `ColumnSeed` (already resolved
     by `_seed_envelope.py`), not re-parsed from the raw config dict -- a
@@ -494,6 +493,7 @@ def _warm_faker_pools(
     it is set for every chunk-admitted faker column.
     """
     from decoy_engine.execution._adapter import provider_config_to_dict
+    from decoy_engine.execution.keys import strategy_box
     from decoy_engine.execution.native._provider_class import resolve_faker_variant
     from decoy_engine.generation.pool import PoolBuilder
     from decoy_engine.generation.pool._identity import pool_namespace, resolve_faker_pool_identity
@@ -518,7 +518,7 @@ def _warm_faker_pools(
             plan_pool_size=col_seed.pool_size,
             namespace=built_under,
             job_seed=plan.seed_envelope.job_seed,
-            key_box=key_box,
+            key_box=strategy_box(key_box, "faker"),
             deterministic=col_seed.deterministic,
             cfg=cfg,
         )

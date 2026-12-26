@@ -72,6 +72,7 @@ from decoy_engine.execution._strategies._fpe import FpeStrategyHandler
 from decoy_engine.execution._strategies._orphan import make_remap_fn
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution._when_gate import run_with_when_gate
+from decoy_engine.execution.keys import strategy_context
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.work_order import ExactOutputs, WorkOrderRun, compile_work_order
@@ -398,7 +399,11 @@ class PandasExecutionAdapter:
                 )
         if node.kind == "composite":
             with timed_strategy("composite", ",".join(node.columns)):
-                out, node_warnings = self._composite_handler.run(df, node, ctx)
+                out, node_warnings = self._composite_handler.run(
+                    df,
+                    node,
+                    strategy_context(ctx, node.plan_slice, strategy="<composite>"),
+                )
                 require_same_rows(
                     df.index,
                     out,

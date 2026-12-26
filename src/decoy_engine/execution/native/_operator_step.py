@@ -24,6 +24,7 @@ from decoy_engine.execution._operator_registry import (
     RUST_COMPANION,
     RUST_POOL_SELECT,
 )
+from decoy_engine.execution.keys import step_is_keyed, strategy_key
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
 from decoy_engine.execution.native._categorical_ext import (
     native_categorical,
@@ -129,6 +130,25 @@ def _faker_result(
     return StepResult(out, None, idle=True, nothing_owed=True)
 
 
+# The strategy each operator's parameters belong to: the name its key is chosen by.
+_STRATEGY_OF: dict[type, str] = {
+    PassthroughParams: "passthrough",
+    RedactParams: "redact",
+    TruncateParams: "truncate",
+    TextRedactParams: "text_redact",
+    TextMaskParams: "text_mask",
+    HashParams: "hash",
+    FakerParams: "faker",
+    CategoricalParams: "categorical",
+    BucketPerturbParams: "bucket_perturb",
+    GroupKeyParams: "group_key",
+    DateShiftParams: "date_shift",
+    FpeParams: "fpe",
+    BucketizeParams: "bucketize",
+    TopCodeParams: "top_code",
+}
+
+
 def run_kernel_step(
     params: OperatorParams,
     source: pa.Array | pa.ChunkedArray,
@@ -167,6 +187,10 @@ def run_kernel_step(
     bucket_perturb only chunks with a parseable value.
     """
     try:
+        if mask_key is not None:
+            name = _STRATEGY_OF[type(params)]
+            keyed = step_is_keyed(name, positional=getattr(params, "positional", False))
+            mask_key = strategy_key(mask_key, name, keyed=keyed)
         if isinstance(params, PassthroughParams):
             return StepResult(native_passthrough(source), None)
         if isinstance(params, BucketizeParams):
