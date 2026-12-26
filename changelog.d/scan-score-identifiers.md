@@ -1,4 +1,4 @@
-Breaking: a scan now flags every column in which it recognizes a card number, address, IBAN or another identifier (listed under QA-SCAN-SCORE-1), so `pii_score` and `pii_candidate` rise for it. A drift check against a baseline from an older engine can report `pii_bucket_increased`: review the column, then scan again and save a new baseline. `pre_scan` with `on_findings: fail` can refuse a run that passed before, because the pipeline leaves such a column unmasked: give the column a masking rule
+Breaking: a scan now counts every identifier it recognizes (card number, address, IBAN and the others listed under QA-SCAN-SCORE-1), so `pii_score` can rise for such a column and `pii_candidate` can become true. A drift check against a baseline from an older engine can report `pii_bucket_increased`: review the column, then scan again and save a new baseline. `pre_scan` with `on_findings: fail` can refuse a run that passed before, because the pipeline leaves such a column unmasked: give the column a masking rule
 
 ### Fixed (a scan flags every identifier it recognizes, QA-SCAN-SCORE-1, 2026-12-26)
 
