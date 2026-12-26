@@ -58,6 +58,17 @@ out-of-core and full-frame. An eligible generate+mask config (one
 generate-parent to mask-child edge) can route `mixed`. See
 `docs/execution-backends.md`.
 
+### `email_mask` keys
+
+A relationship child takes the parent key's output. So when either end of a key
+pair is `email_mask`, both ends are `email_mask` with the same `namespace` and the
+same `keep`; any other pair is refused at plan with
+`email_mask_relationship_ends_differ`. Under `orphan_policy: remap` an orphan is
+masked by the parent's rule, and under `preserve` or `warn` it keeps its source
+address. A column that can hold such an address cannot be the parent of an
+`email_mask` relationship under `remap` or `fail`, and that chain is refused with
+the same code. See `docs/strategies.md` for the strategy.
+
 ## Orphans
 
 An orphan is a child row whose key has no matching parent. The `orphan_policy`

@@ -218,5 +218,3 @@ ci-mirror PASS -> review approval -> independent final approval -> CI green ->
 merge. DOCUMENT: roadmap refactor-track row E6 checked, RECENTLY-SHIPPED entry,
 engine graph refresh if used. Then the single 100M run (Phase E's first data
 point), per the owner's direction.
-
-cam

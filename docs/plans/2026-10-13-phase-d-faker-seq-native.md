@@ -91,5 +91,3 @@ Each masking cell runs full-frame oracle vs SEQ-native vs SEQ-python-fallback (c
 - [ ] The ColumnSeed-level `faker_pool_precondition_met_seed` extracted; node-level wrapper delegates and existing chunked callers unchanged; faker disposition renders its native call count.
 - [ ] Changed production lines coverage+mutation-proven; `_sequential_native.py` within the size policy (census entry + cohesion rationale if >600, or trimmed ≤600; d2b cap reconciled); sentries green.
 - [ ] ROADMAP + RECENTLY-SHIPPED updated; graphify refreshed to the merge SHA; Slack recap in plain language.
-
-cam

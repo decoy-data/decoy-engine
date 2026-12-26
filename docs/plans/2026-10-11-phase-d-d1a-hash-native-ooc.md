@@ -83,5 +83,3 @@ Each commit green; no push/merge beyond the slice.
 - [ ] Perf benchmark (predeclared workload/batch/threads/rounds/ceiling) shows native p50 < Python p50 AND within the memory ceiling; ci-mirror (declined) + abi-3 companion-present (native) both green and recorded.
 - [ ] DOC NOTE landed (DOCUMENT phase): the engine compatibility/hash reference records that the native (Rust) and Python hash paths can produce different tokens for text with codepoints newer than the Python runtime's Unicode version, so a user transitioning from Python-only to Rust usage can see changed tokens for that rare text; native is canonical.
 - [ ] reviewer approved; final second review approved.
-
-cam

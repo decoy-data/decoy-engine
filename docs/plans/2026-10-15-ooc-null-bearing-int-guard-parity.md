@@ -60,5 +60,3 @@ The guard rejects a column iff: its dtype is INTEGER (signed or unsigned) AND it
 - [ ] T1-T5 green; OOC rejects int+null-under-{truncate,hash,categorical} identically to the other routes; no accepted job changed; the parity-harness class-hole closed.
 - [ ] Module sizes within policy; sentry green. Changed-lines coverage + mutation-proven.
 - [ ] diff + evidence to Slack; PR CI green; merge; main CI green. Record in RECENTLY-SHIPPED (fail-closed parity fix) + note it UNBLOCKS the D5 ship.
-
-cam

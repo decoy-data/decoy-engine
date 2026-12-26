@@ -95,5 +95,3 @@ Deferred to V2 (backlog items 11-12). In this slice it is REJECTED with a clean 
 - [ ] T1-T6 green; UNGATED int+null+hash supported + byte-identical on every route (incl. uint64 max); GATED hash on an integer column cleanly rejected (deferred) at a partition-independent seam on every route, replacing the pre-existing crash; truncate + categorical still rejected; no collateral output change (passthrough/faker/sibling/non-null-int). V2 backlog items 11-12 recorded.
 - [ ] Module sizes within policy; census exact; physical-seam sentry green. Changed-lines coverage + mutation-proven (remove-hash, leak-to-passthrough, feed-float mutants killed).
 - [ ] PR #267 reworked; diff + evidence to Slack; PR CI green (regression-gate + substrate pass); merge; main CI green (ci.yml + substrate-matrix). SEMANTIC_DIFFERENCES.md + roadmap + RECENTLY-SHIPPED current. Note: UNBLOCKS the D5 Phase-D ship.
-
-cam

@@ -79,5 +79,3 @@ Each commit green; no push/merge beyond the slice.
 - [ ] Disposition visible through `run_pipeline`; witness closed against discarded-native substitution on the bucket binding; D0 + OOC + D1a + D1b-ii suites green; no existing test weakened; oracle + native ext untouched.
 - [ ] Perf benchmark (predeclared) shows native p50 < pandas p50 AND within the memory ceiling; ci-mirror (declined) + abi-3 companion-present (native) both green and recorded.
 - [ ] reviewer approved; final second review approved. DOCUMENT: roadmap + shipped-log + engine graph `--update` + the section-complete simple-english Slack recap.
-
-cam

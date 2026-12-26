@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
+import errno
 import logging
+from collections.abc import Iterator, Sequence
+from pathlib import Path
 from typing import Any
 
+import duckdb
 import pandas as pd
+import pyarrow as pa
 import pytest
 
 from decoy_engine import reasons
+from decoy_engine.errors import ConnectorError
 from decoy_engine.execution import ExecutionError
 from decoy_engine.fileaccess import FileAccessReadError
 from decoy_engine.verification.postmask import _column_facts as column_facts_module
 from decoy_engine.verification.postmask import runner
+from decoy_engine.verification.postmask._stream_input import TableBatches, from_table
 from decoy_engine.verification.postmask.policy_validation import check_policy_validation
 
 CANARY = "CANARY-6a0f"
@@ -89,3 +96,53 @@ def test_a_coded_error_inside_the_policy_comparison_propagates_as_the_same_objec
         check_policy_validation(source, output, config)
     assert calls
     assert info.value is raised
+
+
+@pytest.mark.parametrize(
+    "error",
+    [MemoryError(), OSError(errno.ENOSPC, CANARY), ConnectorError(CANARY, kind="transient")],
+    ids=["memory", "disk_full", "connector"],
+)
+def test_a_failed_stream_read_in_the_distinct_count_propagates(
+    tmp_path: Path, error: BaseException
+) -> None:
+    def read(columns: Sequence[str], batch_rows: int) -> Iterator[pa.RecordBatch]:
+        yield from ()
+        raise error
+
+    table = TableBatches("t", pa.schema([("n", pa.int64())]), 1, read)
+    with pytest.raises(type(error)):
+        column_facts_module._distinct_or_error(table, "n", tmp_path, "256MB")
+
+
+def test_a_duckdb_memory_failure_in_the_distinct_count_is_an_error_finding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No detector hits `n`, so a count recorded against the column would leave no finding."""
+    error = duckdb.OutOfMemoryException(CANARY)
+    monkeypatch.setattr(column_facts_module, "column_distinct", _raising(error))
+    output = pa.table({"n": [1, 2, 3]})
+
+    def read(columns: Sequence[str], batch_rows: int) -> Iterator[pa.RecordBatch]:
+        yield from output.select(list(columns)).to_batches(max_chunksize=batch_rows)
+
+    report = runner.run_post_mask_tables(
+        {},
+        {"t": TableBatches("t", output.schema, output.num_rows, read)},
+        config={},
+        keys=[],
+        scratch=tmp_path,
+        memory_limit="256MB",
+    )
+    errors = [f for f in report["residual_pii"] if f["severity"] == "error"]
+    assert [f["table"] for f in errors] == ["t"]
+    assert "OutOfMemoryException" in errors[0]["message"]
+    assert CANARY not in repr(report)
+
+
+def test_a_lookup_error_whose_text_reads_like_a_memory_failure_stays_with_its_column(
+    tmp_path: Path,
+) -> None:
+    name = "digital envelope routines"  # a name the memory classifier matches as text
+    table = from_table("t", pa.table([[1], [2]], names=[name, name]))
+    assert column_facts_module._distinct_or_error(table, name, tmp_path, "256MB") == (0, "KeyError")

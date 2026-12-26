@@ -65,5 +65,3 @@ Each masking cell runs full-frame oracle vs SEQ-native (companion) vs SEQ-python
 - [ ] The `_load_text_redact(native_threads)` loader adapter in place (no TypeError on table prep, companion present AND absent); `apply` returns `NativeResult`.
 - [ ] Changed production lines coverage+mutation-proven; `_sequential_native.py` within the size policy (census + rationale if >600, d2b cap reconciled); sentries green.
 - [ ] ROADMAP + RECENTLY-SHIPPED updated; graphify refresh (subject to the keyless-refresh blocker — note if deferred); Slack recap in plain language.
-
-cam

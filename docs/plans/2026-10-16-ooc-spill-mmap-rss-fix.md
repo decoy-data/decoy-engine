@@ -144,5 +144,3 @@ by itself a proof that total reorder-lane memory is bounded at 100M - the
 remaining anonymous + budgeted-DuckDB + sorter residency, and the end-to-end
 bounded-100M claim, are SEPARATE evidence established by the confirming 100M
 re-run. State it that narrowly in the docs.
-
-cam

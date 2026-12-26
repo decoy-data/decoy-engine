@@ -76,5 +76,3 @@ Each run: Slack the exact per-table counts + cap + enforcement (budget/RSS-ceili
 - [ ] Bench worker + fixture builder + `fk-scale` battery built, checked, merged (maintainer notified; CI green).
 - [ ] D4c runs executed within budget (Slack before each + results after): 10M north-star re-confirm; 100M (+ reorder A/B); 200M; recorded in `release-1-validation-runs/` + roadmap with declared bars pass/fail.
 - [ ] ROADMAP + RECENTLY-SHIPPED updated (D4 closed; GAP6 cutoff / GAP1 / GAP9 numbers recorded); engine graphify refresh (note if deferred). Results fed to Phase E.
-
-cam
