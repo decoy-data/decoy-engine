@@ -34,6 +34,7 @@ EXPECTED_VALUE_FREE_KINDS = frozenset(
         "utc_timestamp",
         "invocation_id",
         "rel_path",
+        "location",
         "reason_payload",
         "reason_payload_read",
     }

@@ -196,6 +196,26 @@ record reads unchanged. A sample stamps `quality_metrics["subset"]["sample"]`. `
 and sets `RunResult.sample`; `decoy_engine.run_result` exports `SampleMarker`. With the default the document has no
 `sample` key, so it is byte-identical to the corpus `run-result-v1.json`.
 
+**Pre-GA additive fields with PIPE-PARAMS PP-E1 (2026-12-26).** `RunResult.params` (a tuple of `ParamBinding`: `name`,
+`source` of `cli`, `file` or `default`, and either `value` or `kind: secret_ref`) and `RunResult.params_fingerprint` are
+optional under `decoy-run-result/v1`. Both are left out of the written payload when unset, so a run with no parameter stays
+byte-identical to the corpus `run-result-v1-current.json`. A location parameter records only the form a default export leaves
+(`recorded_location`: its file name, or `(remote location)`), so an export never changes `params`; the `Location` type is
+structural (the placeholder, or one bounded printable segment with no `/`, `\` or `:`). A secret-reference parameter records
+its kind alone. `bind_params(RawParam...)` is the one producer: it records the bindings and computes the one fingerprint (a
+SHA-256 over each name with its kind, or with the scanner's display form of its location, sorted by name; the layer that
+supplied it is not hashed; the preimage is never recorded). `params_fingerprint` is an opaque producer digest like
+`links.evidence.manifest_hash`; the record cannot recompute it. The write model refuses one field without the other, an
+empty list and a repeated name; the read model keeps the fields and reads a later `source` or `kind` as a checked token.
+The fingerprint is local-only: a default export of a run-result record removes `params_fingerprint` and keeps `params`.
+`build_run_result` takes `params: BoundParams | None = None`; `decoy_engine.run_result` exports `ParamBinding`, `RawParam`,
+`BoundParams`, `bind_params` and `recorded_location`. A recorded location is a value a default export
+leaves unchanged. New reasons: the
+`config` codes `param.undeclared`, `param.missing`, `param.unused`, `param.duplicate`, `param.invalid_value`,
+`param.position_unsupported`, `param.secret_ref_default`, `param.file_unreadable`, `param.file_malformed` and
+`param.command_unsupported`, and the `warning` code `param.file_undeclared`. The frozen schema snapshot
+`run-result.schema.json` gains the two properties and `ParamBinding`.
+
 **Pre-GA additive field with NATIVE-MISSING-WARN (2026-11-21).** `ExecutionResult.native_fallback_code: str | None`
 (default `None`, hidden from `repr`, not compared) is `native_companion_missing` when the plan needs a compiled kernel
 and none that it needs is available. It is never written to a document. The reason `warning/native_companion_missing`
@@ -867,6 +887,7 @@ output bytes or a stored digest with no error, so each is part of the determinis
 canary-span-normalization/v1           decoy-engine/determinism/v1   decoy-engine/formula-root/v1
 decoy-engine/keyprovider/v1            decoy-engine/protected-quarantine/v1   decoy-probe/v1
 decoy-publication-result/v1            decoy-resume-key-check/v1     decoy-vault-key-check/v1
+decoy-run-params/v1
 decoy.shuffle.unkeyed/v1               fpe-sub-floor-synthetic/v1    joint_mask/gen_row/v1
 joint_mask/keyed_row/v1                joint_mask/null_fallback/v1   name_email/v1
 pinned-plan-fingerprint/v1             tokenize-key/v1               decoy-engine/positional-prf/v1
@@ -1742,6 +1763,19 @@ implemented it, so the narrowing is pre-GA. `compile_plan` refuses the same valu
 `decoy_engine.config.refuse_unreleased_delivery`. `DeliveryConfig`, `plan_delivery` and the frozen
 `pipeline-config.schema.json` keep `best_effort`, so row 61b lifts the refusal without a schema change and the
 lift is additive under §4.1. `tests/unit/config/test_delivery_config.py` pins it.
+
+**Behavior version key (additive).** `global_settings.behavior_version` is a new optional string. The engine
+lists one version, `"1.0"`. A config with no key and a config with `"1.0"` are the same config to every hash and
+artifact: `pipeline_config_hash`, the config the plan embeds (`generation.config_json`) and the physical
+`plan_hash` leave the default out, through `decoy_engine.behavior.without_default`, and `compile_plan` checks the
+version first, so every compile entry (the validated route, `compile_pinned_plan` and
+`compile_pinned_plan_with_generation`) gives the plan it gives for no key. The model dump keeps a key the author
+wrote and omits an unset one. Any other value, an explicit `null` and a non-string are refused with
+`config.behavior_version_unknown`: at validation with a fixed text, and from `compile_plan` on a raw mapping with
+a text that names the listed version. Neither text echoes the submitted value. The frozen
+`pipeline-config.schema.json` gains exactly this one optional property. No plan, snapshot, manifest or `--json`
+format changes. An engine without this key refuses it as an unknown one, so a pipeline that carries it does not
+run there.
 
 **Declaration gate on the run, isolated and profile routes (CONFIG-EXPLICIT E2c).** `prepare_declared_sources`
 (`DeclarationRequest.for_run`, `for_descriptors`) is the one boundary. `profile_source` calls it first, or accepts the

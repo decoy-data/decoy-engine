@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
 from decoy_engine._canonical import canonical_json_bytes
+from decoy_engine.behavior import without_default
 from decoy_engine.config import generate_columns_of
 from decoy_engine.internal.faker_locale import requested_locale
 
@@ -197,7 +198,7 @@ def build_envelope(
                 locales.append((table["name"], col["name"], str(effective)))
     return PinnedEnvelope(
         job_seed=_normalize_job_seed_int(config),
-        config_digest=hashlib.sha256(canonical_json_bytes(config)).hexdigest(),
+        config_digest=hashlib.sha256(canonical_json_bytes(without_default(config))).hexdigest(),
         derive_key_digest=derive_key_digest,
         custom_provider_names=tuple(sorted(provider_snapshot or ())),
         pinned_input_digests=tuple(sorted(pinned_input_digests)),

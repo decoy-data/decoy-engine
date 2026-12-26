@@ -1,0 +1,58 @@
+plan_version: 5
+seed_protocol_version: 7
+engine_version: bv-golden
+pipeline_config_hash: 0cb46bb17f581b95e1981f8001dd8e060758694fe3d222727953f15e792a68a5
+profile_hash: 2147a1d7039824c1f9f50dc9fdccf743ed7b28730c1f31b2288d00968c3ae860
+seed_envelope:
+  job_seed: 0000000001352898
+  per_table: {}
+relationships: []
+namespaces: {}
+ordering: []
+plan_compile:
+  warnings: []
+  errors: []
+  checks_passed:
+  - namespace_ambiguity
+  - unknown_provider
+  - fk_plan_ordering
+  - basic_uniqueness_pre_flight
+  - composite_columns_length_match
+  - orphan_fk_policy_completeness
+  - pool_capacity_pre_flight
+  - composite_wiring_consistent
+  - deterministic_namespace_completeness
+  - null_bearing_int_unsupported
+  - when_string_output_on_numeric_unsupported
+  - non_poolable_provider_with_pool_backend
+  - dp_generate_contract
+  - statistical_columns
+  - text_redact_ner_available
+  - text_mask_ner_available
+  - vault_columns
+  - fpe_checksum_scheme
+  - derived_column_refs
+  - derived_aggregate_refs
+  - grouped_series_refs
+  - windowed_date_refs
+  - group_key_refs
+  - date_shift_group_by_refs
+  - fpe_join_groups
+  - truncate_config
+  - bucketize_config
+  - top_code_config
+  - bucket_perturb_config
+  - categorical_categories
+  - fpe_charset_config
+  - faker_requires_provider
+  - freetext_advisory
+  - text_mask_strategies
+  checks_skipped: []
+generation:
+  config_json: '{"global_settings": {"seed": 20261016}, "sources": {}, "tables": [{"generate_columns":
+    [{"name": "plain", "start": 1, "type": "sequence"}, {"name": "padded", "pad_length":
+    6, "prefix": "INV-", "start": 100, "step": 7, "type": "sequence"}], "name": "seq",
+    "row_count": 12}], "targets": {"seq": {"format": "csv", "path": "./seq.csv", "type":
+    "file"}}, "version": 2}'
+  snapshots: []
+  statistical_specs: []

@@ -490,6 +490,11 @@ approved_growth = [
   { key = "decoy_engine.execution.pipeline._route_plan.RouteTransition", decision = "decided 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: RouteTransition is reachable from explain_pipeline through RoutePlan" },
   { key = "decoy_engine.execution._operator_registry.Observed", decision = "decided 2026-12-15 ROA-E2-ROOT-CLOSURE: Observed is reachable from run_mask_chunked through NativeRouteEvidence.ran_backend" },
   { key = "decoy_engine.execution._operator_registry._NamesBackend", decision = "decided 2026-12-15 ROA-E2-ROOT-CLOSURE: _NamesBackend is reachable through Observed.from_step" },
+  { key = "decoy_engine.run_result._model.ParamBinding", decision = "decided 2026-12-10 PP-E1-ROOT-CLOSURE: ParamBinding is reachable from the run result through RunResult.params" },
+  { key = "decoy_engine.run_result._model.ParamBindingRead", decision = "decided 2026-12-10 PP-E1-ROOT-CLOSURE: ParamBindingRead is reachable from the run result through RunResultRead" },
+  { key = "decoy_engine.run_result._model._ParamRules", decision = "decided 2026-12-10 PP-E1-ROOT-CLOSURE: _ParamRules is reachable from the run result through ParamBinding" },
+  { key = "decoy_engine.run_result._model._ParamsListRules", decision = "decided 2026-12-26 PIPE-PARAMS: _ParamsListRules is reachable from the run result through RunResult" },
+  { key = "decoy_engine.run_result._model._RunParamRules", decision = "decided 2026-12-10 PP-E1-ROOT-CLOSURE: _RunParamRules is reachable from the run result through RunResult" },
 ]
 
 [[sentry]]
