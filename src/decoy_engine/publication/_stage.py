@@ -14,10 +14,10 @@ text, a path or a table value.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from contextlib import ExitStack
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Final, Literal
+from dataclasses import replace
+from typing import TYPE_CHECKING, Literal
 
 from decoy_engine import reasons
 from decoy_engine.fileaccess import (
@@ -32,7 +32,6 @@ from decoy_engine.fileaccess import (
 from decoy_engine.publication._current import (
     CurrentPointer,
     HeldPointer,
-    PointerResult,
     PointerState,
     PointerUnreadable,
     is_pointer_value,
@@ -41,12 +40,19 @@ from decoy_engine.publication._current import (
 )
 from decoy_engine.publication._members import Member, check_member_paths, stage_file_path
 from decoy_engine.publication._publish import failed_receipt, publish_unit
+from decoy_engine.publication._stage_outcome import (
+    BIND_VERDICTS,
+    SWAP_VERDICTS,
+    DeliveryReceipt,
+    StageDecision,
+    Verdict,
+    combine,
+)
 from decoy_engine.publication._types import (
     DEFAULT_LOCK_TIMEOUT_S,
     LOCK_ERRORS,
     OPTIONAL_ROLES,
     CommitReceipt,
-    Outcome,
     PublicationFailed,
     PublicationRequest,
     Role,
@@ -55,16 +61,8 @@ from decoy_engine.publication._types import (
 )
 from decoy_engine.reasons import ReasonCode
 
-__all__ = [
-    "BIND_VERDICTS",
-    "SWAP_VERDICTS",
-    "DeliveryReceipt",
-    "DeliveryStage",
-    "StageDecision",
-    "StagedMember",
-]
+__all__ = ["DeliveryStage", "StagedMember"]
 
-DeliveryState = Literal["delivered", "uncertain", "nothing"]
 StageState = Literal["open", "delivering", "delivered", "aborted"]
 
 _FAILED = reasons.decoy.PUBLICATION_FAILED
@@ -78,57 +76,6 @@ _FS_ERRORS = (OSError, FileAccessDenied, FileAccessUnavailable)
 MemberState = Literal["reserved", "completed", "failed", "omitted"]
 
 
-@dataclass(frozen=True)
-class DeliveryReceipt:
-    """What `deliver` did. `uncertain` counts as delivered: the pointer moved, durability is
-    unknown. `cause` is the reason code behind `uncertain` and `nothing`. `superseded` is only for a
-    stage opened with `names_later`: the run is in its folder and the pointer names a later run."""
-
-    state: DeliveryState
-    cause: ReasonCode | None = None
-    superseded: bool = False
-
-
-@dataclass(frozen=True)
-class StageDecision:
-    """The delivery decision as plain data: whether to deliver, and which tables go out."""
-
-    deliver: bool
-    delivered: frozenset[str] = frozenset()
-
-    def __post_init__(self) -> None:
-        if type(self.deliver) is not bool:
-            raise ValueError("invalid deliver")
-        if type(self.delivered) is not frozenset or not all(type(t) is str for t in self.delivered):
-            raise ValueError("invalid delivered")
-
-
-@dataclass(frozen=True)
-class _Verdict:
-    state: DeliveryState
-    cause: ReasonCode | None  # None on a refused bind: F22's own code, from the receipt
-
-
-# The outcome tables (plan 4.4): one row per `Outcome` and per `PointerResult`. A value with no
-# row is a KeyError at the lookup, never a silent state; the unit tests walk `get_args` of both.
-BIND_VERDICTS: Final[Mapping[Outcome, _Verdict]] = {
-    "published": _Verdict("delivered", None),
-    "already_committed": _Verdict("delivered", None),
-    "commit_uncertain": _Verdict("uncertain", _UNCERTAIN),
-    "refused": _Verdict("nothing", None),
-    "operation_conflict": _Verdict("nothing", reasons.decoy.PUBLICATION_OPERATION_CONFLICT),
-    "failed": _Verdict("nothing", _FAILED),
-}
-SWAP_VERDICTS: Final[Mapping[PointerResult, _Verdict]] = {
-    "replaced": _Verdict("delivered", None),
-    "stale": _Verdict("nothing", _MOVED),
-    "uncertain": _Verdict("uncertain", _UNCERTAIN),
-    "unknown": _Verdict("uncertain", _UNCERTAIN),  # a lost answer: visible or not, unknown
-    "failed": _Verdict("nothing", _FAILED),
-    "conflict": _Verdict("nothing", _FAILED),
-}
-
-
 def _acquire(
     stack: ExitStack, pointer: CurrentPointer, timeout_s: float
 ) -> tuple[HeldPointer | None, ReasonCode | None]:
@@ -140,14 +87,6 @@ def _acquire(
     except LOCK_ERRORS as exc:
         code = lock_reason(exc)
     return held, code
-
-
-def _combine(bind: _Verdict, swap: _Verdict) -> DeliveryReceipt:
-    if swap.state == "nothing":
-        return DeliveryReceipt("nothing", swap.cause)
-    if "uncertain" in (bind.state, swap.state):
-        return DeliveryReceipt("uncertain", _UNCERTAIN)
-    return DeliveryReceipt("delivered")
 
 
 def _refusal_code(commit: CommitReceipt) -> ReasonCode:
@@ -469,10 +408,10 @@ class DeliveryStage:
             # nothing while it still does. The row assumes the folder is not current.
             after = self._read()
             if after is None:  # an unreadable pointer cannot say the run is not visible
-                swap = _Verdict("uncertain", _UNCERTAIN)
+                swap = Verdict("uncertain", _UNCERTAIN)
             elif self._names_run(after.raw):
-                swap = _Verdict("delivered", None)
-        return _combine(bind, swap)
+                swap = Verdict("delivered", None)
+        return combine(bind, swap)
 
     def _may_deliver_over(self, now: PointerState) -> bool:
         """Whether this run may deliver while the pointer holds `now`, read under the lock. Sets
