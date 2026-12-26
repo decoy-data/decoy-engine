@@ -22,6 +22,7 @@ Two layers:
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import os
 import re
@@ -258,6 +259,17 @@ def test_release_is_a_draft_until_every_asset_is_attached() -> None:
     idx = steps.index(rel[0])
     later = "\n".join(s.get("run", "") for s in steps[idx + 1 :])
     assert "gh release edit" in later and "--draft=false" in later
+
+
+def test_the_release_uploads_each_file_once() -> None:
+    # The upload action takes each pattern by itself, so a file that two patterns match is
+    # uploaded twice at the same time and the release step fails.
+    steps = _wf()["jobs"]["sign-publish"]["steps"]
+    rel = [s for s in steps if str(s.get("uses", "")).startswith("softprops/action-gh-release@")]
+    patterns = rel[0]["with"]["files"].split()
+    names = [f"wheels/x-{plat}.whl" for plat in PLATFORMS] + ["wheels/SHA256SUMS"]
+    for name in [*names, *(f"{n}.sig" for n in names)]:
+        assert sum(fnmatch.fnmatchcase(name, p) for p in patterns) == 1, name
 
 
 def test_third_party_actions_in_the_signing_job_are_sha_pinned() -> None:
