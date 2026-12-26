@@ -206,6 +206,10 @@ its own cells with no usable domain in an `email_mask_malformed_values` warning,
 warnings are reported once, so their counts need not add up to the column's total. A
 relationship key in this strategy stays off the chunked lane.
 
+`ip_prefix` is chunk-safe the same way: its handler runs once per chunk and the output equals
+the whole-frame output at every chunk size, with its `ip_prefix_malformed_values` warning
+counted per chunk. The work of a kept prefix is paid once in each chunk that holds it.
+
 `code_set` (mask mode, conditions in `_chunked_code_set.py`), `bucketize`, `top_code` and
 `windowed_date` are admitted to the chunked lane but have no native operator
 (`execution/_operator_registry.py` registers none of them; `_chunked.py` and

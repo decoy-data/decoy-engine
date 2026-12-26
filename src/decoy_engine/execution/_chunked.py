@@ -22,6 +22,7 @@ set is exactly those:
 | passthrough  | identity |
 | text_mask    | per-span HMAC-keyed dispatch (fpe/faker/date_shift/redact) |
 | email_mask   | keyed token of the cell, plus the cell's own domain or class |
+| ip_prefix    | the cell's kept bits, plus its host's successor in a keyed order |
 
 Two of those rows carry whole-column caveats the per-value story hides:
 date_shift's offset is value-keyed, but its date FORMAT is detected from
@@ -38,12 +39,11 @@ categorical, exactly when their deterministic value-keyed path is the
 one that runs and every whole-run input is declared in config rather
 than derived from the data:
 
-- faker: `deterministic: true` + `namespace` + `cardinality_mode` absent or
-  `reuse`. The pool size is not a condition: DE-11 resolves a declared
-  `pool_size` (top-level `ColumnConfig.pool_size` or
-  `provider_config.pool_size`, rejecting the config at compile if both
-  disagree) and an absent one resolves to the default through
-  `effective_pool_size`. The deterministic sampler maps each value via
+- faker: `deterministic: true` + `namespace` + `cardinality_mode` absent or `reuse`. The pool
+  size is not a condition: DE-11 resolves a declared `pool_size` (top-level
+  `ColumnConfig.pool_size` or `provider_config.pool_size`, rejecting the config at compile if both
+  disagree) and an absent one resolves to the default through `effective_pool_size`. The
+  deterministic sampler maps each value via
   `derive_index(job_seed, namespace, canonicalize(value), pool_size)`,
   independent of row position or chunk arrival, and the pool build is
   RNG-seeded by its identity, so a pre-built pool equals any rebuild.

@@ -58,6 +58,7 @@ CHUNK_SAFE_STRATEGIES: frozenset[str] = frozenset(
         # span masking; NOT namespace-requiring (below).
         "text_mask",
         "email_mask",
+        "ip_prefix",
     }
 )
 
@@ -68,6 +69,7 @@ CHUNK_SAFE_STRATEGIES: frozenset[str] = frozenset(
 #   fpe        -- fpe_requires_namespace
 #   date_shift -- date_shift_requires_namespace
 #   email_mask -- email_mask_requires_namespace
+#   ip_prefix  -- ip_prefix_requires_namespace
 # The remaining CHUNK_SAFE strategies (redact, truncate, text_redact, bucketize,
 # top_code, passthrough, text_mask) do not read plan.namespace and produce
 # byte-identical output regardless of whether a namespace is declared; the
@@ -75,7 +77,7 @@ CHUNK_SAFE_STRATEGIES: frozenset[str] = frozenset(
 # spans on ctx.mask_key globally (RFC 2104 HMAC per span), not a per-column
 # namespace, so it belongs in this group despite its richer dispatch.
 NAMESPACE_REQUIRING_STRATEGIES: frozenset[str] = frozenset(
-    {"hash", "fpe", "date_shift", "email_mask"}
+    {"hash", "fpe", "date_shift", "email_mask", "ip_prefix"}
 )
 
 # Strategies whose masked output does NOT depend on the key's value (only on

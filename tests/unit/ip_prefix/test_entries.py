@@ -13,7 +13,7 @@ from decoy_engine.execution import run_pipeline
 from decoy_engine.plan import PlanCompileError
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.unit.email_mask.test_entries import _chunked, _Chunks, _native_chunked, _pipeline
-from tests.unit.ip_prefix._support import REFUSED_JOBS, RELATIONSHIP, column, job
+from tests.unit.ip_prefix._support import REFUSED_JOBS, column, job
 
 # The declared-cast boundary of a run reads these lone keys before the plan rules do.
 _CAST_CODE = {
@@ -22,9 +22,10 @@ _CAST_CODE = {
     "column sentinel_to_null": "declared_cast_contract_invalid",
 }
 
-# A relationship whose `ip_prefix` end is not on the chunked table ends elsewhere than in the
-# chunk-safety gate: the plan rule, or the gate on the relationship itself.
-_PARENT_CHUNKED_CODE = {
+# Cells a chunked entry refuses with a gate's own code, before it pulls a chunk.
+_GATE_CODE = {
+    "nested single": "strategy_not_chunk_safe",
+    "nested rules": "strategy_not_chunk_safe",
     "self reference": "chunked_fk_orphan_policy_not_remap",
 }
 
@@ -59,14 +60,11 @@ def test_a_chunked_entry_refuses_before_any_output(
     chunks = _Chunks(config["tables"][0])
     with pytest.raises(PlanCompileError) as caught:
         _CHUNKED[entry](config, chunks)
-    # A masked table that runs `ip_prefix` is refused by the chunk-safety gate, with no chunk
-    # pulled. A table that does not is compiled after its first chunk, where the rule applies.
-    columns = config["tables"][0]["columns"]
-    runs_it = any(c["strategy"] in ("ip_prefix", "nested") for c in columns)
-    expected = _CAST_CODE.get(name, "strategy_not_chunk_safe") if runs_it else RELATIONSHIP
-    expected = _PARENT_CHUNKED_CODE.get(name, expected)
-    assert str(caught.value.code) == expected.removeprefix("plan.")
-    assert chunks.read is not runs_it
+    # A gate or the cast boundary refuses with no chunk pulled. Every other config is compiled
+    # against the first chunk, where the plan rule applies before any output.
+    early = _GATE_CODE.get(name, _CAST_CODE.get(name))
+    assert str(caught.value.code) == (early or code).removeprefix("plan.")
+    assert chunks.read is (early is None)
 
 
 @pytest.mark.parametrize("mode", ["full_frame", "sequential", "auto"])

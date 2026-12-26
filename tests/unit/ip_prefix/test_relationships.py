@@ -13,6 +13,8 @@ from decoy_engine import run_pipeline
 from decoy_engine.config import PipelineConfig
 from decoy_engine.errors import ConfigError
 from decoy_engine.execution import RunTuning
+from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
+from decoy_engine.profile._readers import LazySource
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.unit.ip_prefix import _run as r
 
@@ -35,7 +37,7 @@ def _job(tmp_path: Path) -> tuple[dict[str, Any], dict[str, pa.Table]]:
     paths = {name: str(tmp_path / f"{name}.parquet") for name in sources}
     for name, table in sources.items():
         pq.write_table(table, paths[name])
-    key = {"strategy": "hash", "namespace": "k"}
+    key = {"strategy": "hash", "namespace": "k", "dtype": "string"}
     raw = {
         "version": 2,
         "global_settings": {"seed": 7},
@@ -80,6 +82,22 @@ def test_every_relationship_route_writes_equal_tables(tmp_path: Path) -> None:
     assert child[:3] == [parent[2], parent[0], parent[1]]
     assert child[3] == r.oracle("203.0.113.9")
     assert child[4] is None
+
+
+def test_stream_masks_a_payload_column_beside_hash_keys(tmp_path: Path) -> None:
+    config, sources = _job(tmp_path)
+    target = tmp_path / "out"
+    _run(
+        config,
+        {n: LazySource(Path(config["sources"][n]["path"])) for n in sources},
+        sink=ParquetTransactionalSink(target),
+        execution_mode="stream",
+        chunk_size_rows=2,
+    )
+    whole = _run(config, sources, execution_mode="full_frame")
+    for name in sources:
+        streamed = pq.read_table(target / f"{name}.parquet").to_pylist()
+        assert streamed == whole.outputs[name].to_pylist()
 
 
 def test_forced_out_of_core_refuses_the_strategy_on_a_payload_column(tmp_path: Path) -> None:

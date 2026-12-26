@@ -346,7 +346,11 @@ def test_an_option_moved_to_the_column_level_is_refused(name: str, moved: str) -
 
 def test_the_chunked_fk_namespace_set_is_the_namespace_required_chunk_safe_rows() -> None:
     expected = {i.name for i in CATALOG if i.namespace_required} & CHUNK_SAFE_STRATEGIES
-    assert expected == NAMESPACE_REQUIRING_STRATEGIES == {"hash", "fpe", "date_shift", "email_mask"}
+    assert (
+        expected
+        == NAMESPACE_REQUIRING_STRATEGIES
+        == {"hash", "fpe", "date_shift", "email_mask", "ip_prefix"}
+    )
 
 
 def test_the_native_key_strategies_are_the_join_safe_rows() -> None:
