@@ -297,15 +297,15 @@ def check_relationship_child_rules(config: dict[str, Any]) -> None:
         if entry is None or not _is_mask(entry) or not keys.takes_source_value(column, entry):
             continue
         table, name = column
-        at = config_root_position("tables", Name(table), "columns", Name(name), "strategy")
-        refusal = config_refusal(at, Problem.NOT_ALLOWED)
+        at_child = config_root_position("tables", Name(table), "columns", Name(name), "strategy")
+        refusal = config_refusal(at_child, Problem.NOT_ALLOWED)
         raise refusal_error(reasons.plan.RELATIONSHIP_CHILD_RULE_MISMATCH, refusal)
     if (edge := _unordered_edge(edges, keys)) is not None:
-        at = config_root_position("relationships", edge.relationship)
-        refusal = config_refusal(at, Problem.NOT_ALLOWED)
+        at_edge = config_root_position("relationships", edge.relationship)
+        refusal = config_refusal(at_edge, Problem.NOT_ALLOWED)
         raise refusal_error(reasons.plan.RELATIONSHIP_KEY_ORDER_UNSUPPORTED, refusal)
     for pair in pairs:
         if keys.orphans_stay_unmasked(pair):
-            at = config_root_position("relationships", pair.relationship, "orphan_policy")
-            refusal = config_refusal(at, Problem.NOT_ALLOWED)
+            at_policy = config_root_position("relationships", pair.relationship, "orphan_policy")
+            refusal = config_refusal(at_policy, Problem.NOT_ALLOWED)
             raise refusal_error(reasons.plan.RELATIONSHIP_ORPHAN_POLICY_UNMASKED, refusal)
