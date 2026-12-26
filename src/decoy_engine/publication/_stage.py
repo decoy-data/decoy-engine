@@ -391,9 +391,12 @@ class DeliveryStage:
             return DeliveryReceipt("nothing", _MOVED)
         if not self._sealed():
             return DeliveryReceipt("nothing", _FAILED)
-        before_visible()
         if self._superseded:
-            self._was_empty = self._holds_nothing()
+            was_empty = self._holds_nothing()
+            if was_empty is None:  # an interrupt could not be judged without this answer
+                return DeliveryReceipt("nothing", _FAILED)
+            self._was_empty = was_empty
+        before_visible()
         self._crossed = True
         commit = publish_unit(self._out, self._txn, self._request, members=self._kept())
         bind = BIND_VERDICTS[commit.outcome]
@@ -402,8 +405,11 @@ class DeliveryStage:
         self._bound = True
         if self._superseded:  # the run folder is the whole delivery: no swap is due
             return DeliveryReceipt(bind.state, bind.cause, superseded=True)
-        swap = SWAP_VERDICTS[held.swap(now, self._run_id)]
-        if swap.state == "nothing" and self._names_run(now.raw):
+        # The strict rule swaps against the whole state read at `open`: a store may compare more
+        # than the bytes. The later-run rule judged `now`, so it swaps against that.
+        base = self._expected if self._names_later is None else now
+        swap = SWAP_VERDICTS[held.swap(base, self._run_id)]
+        if swap.state == "nothing" and self._names_run(base.raw):
             # A replay (F23): the pointer already named this run, so a failed rewrite changes
             # nothing while it still does. The row assumes the folder is not current.
             after = self._read()
@@ -462,15 +468,15 @@ class DeliveryStage:
         """Visible when this attempt's bind happened: `publish_unit` said so, or it filled a run
         folder that was empty before the call. A folder an earlier attempt filled proves nothing
         about this one."""
-        filled = self._crossed and self._was_empty and not self._holds_nothing()
+        # `is not True`: a folder that cannot be read now cannot say the run is missing from it.
+        filled = self._crossed and self._was_empty and self._holds_nothing() is not True
         if not self._bound and not filled:
             return DeliveryReceipt("nothing")
         return DeliveryReceipt("uncertain", _UNCERTAIN, superseded=True)
 
-    def _holds_nothing(self) -> bool:
-        """Whether the run folder is empty or absent. A folder that cannot be read is not: it
-        cannot say the run is missing from it."""
-        empty = False
+    def _holds_nothing(self) -> bool | None:
+        """Whether the run folder is empty or absent, or None when it cannot be read."""
+        empty: bool | None = None
         try:
             empty = self._out.is_empty_or_absent()
         except _FS_ERRORS:

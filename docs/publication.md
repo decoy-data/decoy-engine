@@ -255,7 +255,8 @@ keeps its own compare, so a writer that ignores the lock still ends in the `stal
 
 The pointer never names a superseded run, so an interrupt is judged by this attempt's own bind: it is
 `uncertain` when `publish_unit` had reported the unit bound, or when the run folder was empty before
-the call and is not empty after it. Otherwise it is `nothing`, also when an earlier attempt of the
+the call and is not empty, or cannot be read, after it. A run folder that cannot be read before the
+call gives `nothing` with `publication_failed`, before the bind. Otherwise it is `nothing`, also when an earlier attempt of the
 same run id had filled the folder. A process killed between the bind and the swap leaves a complete
 folder that the pointer does not name, as by default.
 

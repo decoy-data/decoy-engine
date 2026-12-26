@@ -2,7 +2,7 @@
 
 Every run binds its own folder and the pointer ends on the latest run id, in any order of opening
 and delivering. The rule judges what the pointer holds under the lock. Without the rule a moved
-pointer still refuses the run (`test_delivery_stage.py`).
+pointer still refuses the run (`../test_delivery_stage.py`).
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from decoy_engine.publication import DeliveryReceipt, DeliveryStage
+from decoy_engine.publication import DeliveryReceipt, DeliveryStage, PointerState
 from decoy_engine.publication import _stage as stage_module
 from decoy_engine.publication._current import HeldPointer
 from tests.unit.publication._publish_support import DESCRIPTOR
@@ -227,6 +227,47 @@ def test_a_folder_that_cannot_be_read_after_an_interrupted_bind_is_uncertain(
 
     monkeypatch.setattr(stage_module, "publish_unit", stop_and_hide)
     assert _interrupted_deliver(stage) == [DOUBTFUL]
+
+
+def test_a_run_folder_that_cannot_be_read_before_the_bind_refuses(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without that answer an interrupt inside the bind could report nothing over a full folder."""
+    run.latest.write_bytes(b"r9\n")
+    stage = open_run(run, "r1")
+
+    def unreadable() -> bool:
+        raise PermissionError(13, "/secret/path")
+
+    monkeypatch.setattr(stage._out, "is_empty_or_absent", unreadable)
+    called: list[str] = []
+    receipt = deliver(stage, before=lambda: called.append("before"))
+    assert receipt == DeliveryReceipt("nothing", FAILED) and called == []
+    assert list((run.folder / "r1").iterdir()) == []
+
+
+@pytest.mark.parametrize("rule", [False, True])
+def test_the_swap_compares_the_state_each_rule_judged(
+    run: Run, monkeypatch: pytest.MonkeyPatch, rule: bool
+) -> None:
+    """Same bytes, new version: a store that compares versions must still see the strict rule's
+    state from `open`, and the later-run rule's state from under the lock."""
+    versions = iter(["at open", "under the lock"])
+    monkeypatch.setattr(run.pointer, "read", lambda: PointerState(b"r0\n", next(versions)))
+    seen: list[Any] = []
+
+    def swap(self: HeldPointer, expected: PointerState, new: str) -> str:
+        seen.append(expected.version)
+        return "replaced"
+
+    monkeypatch.setattr(HeldPointer, "swap", swap)
+    if rule:
+        stage = open_run(run, "r1")
+    else:
+        stage = run.open("r1")
+        put(stage, "a", "a.csv", b"r1")
+    assert deliver(stage) == CURRENT
+    assert seen == ["under the lock" if rule else "at open"]
 
 
 def test_the_rule_never_swaps_for_a_superseded_run(
