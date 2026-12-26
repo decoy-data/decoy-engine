@@ -60,6 +60,19 @@ _B_PINS = {
     ("gamma-pkg", "3.1.0"),
     ("delta", "4.0.1"),
 } | _CLOSURE_PINS
+INPUTS = """native_version = "0.2.0"
+python = "3.12.16"
+[ner_model]
+name = "en_core_web_sm"
+version = "3.8.0"
+"""
+# What every bundle row holds beside the lock: both own packages and the two pins of INPUTS.
+_OWN = {
+    ("decoy-engine", VERSION),
+    ("decoy-cli", CLI_VERSION),
+    ("decoy-engine-native", "0.2.0"),
+    ("en-core-web-sm", "3.8.0"),
+}
 
 
 def _fp(pins: set[tuple[str, str]]) -> str:
@@ -78,19 +91,16 @@ def _git(cwd: Path, *args: str) -> str:
     return run.stdout.strip()
 
 
+KEY = "3.12.16.final"
 _SEED = "0" * 64
-_SET_END = '        }\n    ),\n    "3.10.20.final"'
+_SEED_2 = "1" * 64
 
 
-def _seed_cli_row(path: Path) -> None:
-    """Give the clone's 3.12.16 CLI block one row, as a released engine's file has.
-
-    The shipped file has none until the bundle row is stamped from a shipped CLI lock, and
-    `insert_rows` refuses an empty block on purpose; the stamp tests need a block with a row.
-    """
-    text = path.read_text("utf-8")
-    assert text.count(_SET_END) == 1
-    path.write_text(text.replace(_SET_END, f'            "{_SEED}",\n{_SET_END}'), "utf-8")
+def _without_cli_rows(text: str) -> str:
+    """The provenance file with an empty 3.12.16 CLI block, whatever rows have shipped since."""
+    start = text.index(_CLI_MARK, text.index(f'"{KEY}"'))
+    end = text.index("        }\n", start)
+    return text[:start] + _ROW.sub("", text[start:end]).rstrip() + "\n" + text[end:]
 
 
 @pytest.fixture(scope="module")
@@ -104,7 +114,8 @@ def base_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
             continue
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest / rel, follow_symlinks=False)
-    _seed_cli_row(dest / PROVENANCE)
+    provenance = dest / PROVENANCE
+    provenance.write_text(_without_cli_rows(provenance.read_text("utf-8")), "utf-8")
     _git(dest, "init", "-q", "-b", "main")
     _git(dest, "add", "-A")
     _git(dest, "commit", "-q", "-m", "chore: base")
@@ -121,7 +132,7 @@ def clone(base_repo: Path, tmp_path: Path) -> Path:
 @pytest.fixture
 def pins(tmp_path: Path) -> dict[str, Path]:
     out = {}
-    for name, text in {"base": BASE, "a": CAND_A, "b": CAND_B}.items():
+    for name, text in {"base": BASE, "a": CAND_A, "b": CAND_B, "inputs": INPUTS}.items():
         out[name] = tmp_path / f"{name}.txt"
         out[name].write_text(text, encoding="utf-8")
     return out
@@ -131,7 +142,7 @@ def _args(pins: dict[str, Path], **over: object) -> list[str]:
     argv = ["--version", VERSION, "--date", "2026-11-17"]
     argv += ["--cli-pins-base", str(pins["base"])]
     argv += ["--cli-pins", str(pins["a"]), "--cli-pins", str(pins["b"])]
-    argv += ["--cli-version", CLI_VERSION]
+    argv += ["--cli-inputs", str(pins["inputs"]), "--cli-version", CLI_VERSION]
     for flag in over.get("drop", ()):  # type: ignore[attr-defined]
         while flag in argv:
             i = argv.index(flag)
@@ -163,8 +174,8 @@ def test_stamp_writes_the_dev_row_and_two_cli_rows(clone: Path, pins: dict[str, 
     before = (clone / PROVENANCE).read_text("utf-8")
     old_dev, old_cli = _blocks(before)
     dev = _dev_row(clone)
-    cli_a = _fp({*_A_PINS, ("decoy-engine", VERSION), ("decoy-cli", CLI_VERSION)})
-    cli_b = _fp({*_B_PINS, ("decoy-engine", VERSION), ("decoy-cli", CLI_VERSION)})
+    cli_a = _fp(_A_PINS | _OWN)
+    cli_b = _fp(_B_PINS | _OWN)
 
     assert _run(clone, _args(pins)) == 0
 
@@ -179,7 +190,7 @@ def test_inserting_the_same_rows_again_adds_nothing(clone: Path, pins: dict[str,
     assert _run(clone, _args(pins)) == 0
     once = (clone / PROVENANCE).read_text("utf-8")
     dev, cli = _blocks(once)
-    again = dp_rows.insert_rows(once, "3.12.16.final", dev[:1], cli[:2])
+    again = dp_rows.insert_rows(once, KEY, dev[:1], cli[:2])
     assert again == once
 
 
@@ -196,9 +207,7 @@ def test_allow_delta_admits_a_named_package(clone: Path, pins: dict[str, Path]) 
     assert _run(clone, _args(pins)) == 1
     assert _run(clone, [*_args(pins), "--allow-delta", "newpkg"]) == 0
     _, cli = _blocks((clone / PROVENANCE).read_text("utf-8"))
-    assert cli[1] == _fp(
-        {*_B_PINS, ("newpkg", "0.1.0"), ("decoy-engine", VERSION)} | {("decoy-cli", CLI_VERSION)}
-    )
+    assert cli[1] == _fp({*_B_PINS, ("newpkg", "0.1.0")} | _OWN)
 
 
 def _bad_pin(text: str) -> str:
@@ -225,6 +234,17 @@ def _lacks_a_closure_name(text: str) -> str:
 REFUSALS = {
     "missing-base": lambda p: ({}, ["--cli-pins-base"]),
     "missing-candidates": lambda p: ({}, ["--cli-pins"]),
+    "missing-inputs": lambda p: ({}, ["--cli-inputs"]),
+    "inputs-not-toml": lambda p: ({"inputs": "= 1"}, []),
+    "inputs-without-native": lambda p: ({"inputs": INPUTS.split("\n", 1)[1]}, []),
+    "inputs-without-model": lambda p: ({"inputs": INPUTS.split("[ner_model]")[0]}, []),
+    "inputs-version-not-text": lambda p: ({"inputs": INPUTS.replace('"0.2.0"', "0.2")}, []),
+    "inputs-model-not-a-name": lambda p: ({"inputs": INPUTS.replace("en_core", "en core")}, []),
+    "inputs-for-another-python": lambda p: ({"inputs": INPUTS.replace("12.16", "12.15")}, []),
+    "lock-names-the-companion": lambda p: (
+        {k: BASE + "decoy-engine-native==0.2.0\n" for k in ("base", "a", "b")},
+        [],
+    ),
     "missing-cli-version": lambda p: ({}, ["--cli-version"]),
     "malformed-base": lambda p: ({"base": _bad_pin(BASE)}, []),
     "malformed-base-requirement": lambda p: ({"base": _bad_requirement(BASE)}, []),
@@ -290,9 +310,42 @@ def test_a_dirty_provenance_file_is_refused(clone: Path, pins: dict[str, Path]) 
     assert _run(clone, _args(pins)) == 1
 
 
-def test_the_shipped_3_12_16_cli_block_refuses_a_stamp() -> None:
-    """No bundle row can be stamped into the empty 3.12.16 CLI block from a free pin file."""
-    text = (REPO / PROVENANCE).read_text("utf-8")
-    assert dp_rows.rows_in(text, "3.12.16.final") != []  # the dev row is there
-    with pytest.raises(dp_rows.DpRowError, match="no row to insert above"):
-        dp_rows.insert_rows(text, "3.12.16.final", [_SEED], [_SEED])
+def _empty_block() -> str:
+    return _without_cli_rows((REPO / PROVENANCE).read_text("utf-8"))
+
+
+def test_the_first_row_goes_under_the_comment_of_an_empty_block() -> None:
+    text = _empty_block()
+    lines = text.split("\n")
+    new = dp_rows.insert_rows(text, KEY, [], [_SEED, _SEED_2])
+    got = new.split("\n")
+    at = got.index(f'            "{_SEED}",')
+    assert got[at - 1].startswith("            # ")
+    assert got[at + 1 : at + 3] == [f'            "{_SEED_2}",', "        }"]
+    assert got[:at] + got[at + 2 :] == lines  # nothing else moved
+    assert dp_rows.insert_rows(new, KEY, [], [_SEED, _SEED_2]) == new
+    newer = dp_rows.insert_rows(new, KEY, [], ["2" * 64])
+    assert dp_rows.rows_in(newer, KEY)[-3:] == ["2" * 64, _SEED, _SEED_2]
+
+
+def test_a_stamp_without_a_bundle_row_leaves_the_empty_block_alone() -> None:
+    text = _empty_block()
+    new = dp_rows.insert_rows(text, KEY, [_SEED], [])
+    assert dp_rows.rows_in(new, KEY) == [_SEED, *dp_rows.rows_in(text, KEY)]
+    assert _blocks(new)[1] == []
+
+
+@pytest.mark.parametrize("junk", ['            "not-a-row",', "", f'            "{_SEED}"'])
+def test_an_empty_block_with_anything_but_its_comment_is_refused(junk: str) -> None:
+    text = _empty_block()
+    end = text.index("        }\n", text.index(_CLI_MARK))
+    with pytest.raises(dp_rows.DpRowError, match="no plain comment"):
+        dp_rows.insert_rows(f"{text[:end]}{junk}\n{text[end:]}", KEY, [], [_SEED_2])
+
+
+def test_an_unknown_key_or_a_missing_marker_is_refused() -> None:
+    text = _empty_block()
+    with pytest.raises(dp_rows.DpRowError, match="no single"):
+        dp_rows.insert_rows(text, "3.12.15.final", [], [_SEED])
+    with pytest.raises(dp_rows.DpRowError, match="exactly one decoy-cli block"):
+        dp_rows.insert_rows(text.replace(_CLI_MARK, "# other", 1), KEY, [], [_SEED])

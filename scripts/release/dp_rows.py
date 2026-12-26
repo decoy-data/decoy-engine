@@ -5,8 +5,9 @@ profiles earn a row per engine release:
 
 * the dev/CI row, from `uv.lock` alone (`uv export`, PEP 508 markers evaluated for the certified
   platform) plus the engine version being released;
-* a CLI-profile row, from a `requirements-certified.txt`, the engine version and the CLI version
-  (the CLI's own distribution joins the set, as `scripts/cert_smoke.py` sees it).
+* the CLI bundle row, over every distribution the Linux x86_64 release bundle installs: the CLI's
+  `packaging_tools/locks/runtime-linux-x86_64.lock`, the engine and CLI versions, and the native
+  companion and NER model that the CLI's `packaging_tools/release_inputs.toml` pins outside the lock.
 
 `tests/sentry/test_dp_lock_row.py` uses the same functions to check the lock, and
 `scripts/release/stamp_release.py` uses them to write the rows at release prep. Every refusal is a
@@ -26,6 +27,9 @@ _BOOTSTRAP = re.compile(r"EXTRAS=\((--extra \w+(?: --extra \w+)*)\)")
 NEED_UV = "uv is required on every gate host to check the lock against the certified DP rows"
 ENGINE = "decoy-engine"
 CLI = "decoy-cli"
+NATIVE = "decoy-engine-native"
+_PLAIN_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")
+_PLAIN_VERSION = re.compile(r"\d+(?:\.\d+)+")
 _HASH_LINE = re.compile(r'^(\s+)"([0-9a-f]{64})",\s*$')
 
 
@@ -145,8 +149,30 @@ def _read(label: str, path: Path) -> str:
         raise DpRowError(f"{label}: cannot read the pin file") from None
 
 
+def bundle_inputs(label: str, text: str, python_full: str) -> dict[str, str]:
+    """canonical name -> version of what the bundle installs beside its lock, the engine and the CLI:
+    the native companion and the NER model, from the CLI's `release_inputs.toml`.
+
+    Refuses a file that does not pin both, or that bundles another CPython than the row is for.
+    """
+    try:
+        data = tomllib.loads(text)
+        python, model = data["python"], data["ner_model"]
+        found = [(NATIVE, data["native_version"]), (model["name"], model["version"])]
+    except (tomllib.TOMLDecodeError, KeyError, TypeError):
+        raise DpRowError(f"{label}: does not pin python, native_version and ner_model") from None
+    if python != python_full:
+        raise DpRowError(f"{label}: the bundle's python is not the certified {python_full}")
+    for name, version in found:
+        if not (isinstance(name, str) and _PLAIN_NAME.fullmatch(name)):
+            raise DpRowError(f"{label}: ner_model.name is not a package name")
+        if not (isinstance(version, str) and _PLAIN_VERSION.fullmatch(version)):
+            raise DpRowError(f"{label}: a pinned version is not a plain release version")
+    return {_canonical(name): version for name, version in found}
+
+
 def checked_pins(label: str, text: str, python_full: str) -> dict[str, str]:
-    """canonical name -> version of a certified pin file, for the certified platform.
+    """canonical name -> version of a CLI runtime lock, for the certified platform.
 
     Refuses a file `sbom_checks` does not read as plain `name==version [; marker]` lines, and a name
     that two applicable lines pin to different versions.
@@ -176,7 +202,7 @@ def checked_pins(label: str, text: str, python_full: str) -> dict[str, str]:
 def base_closure(root: Path, python_full: str, uv: str | None) -> set[str]:
     """Canonical names the engine installs with no extra: its base requirements and their closure.
 
-    A CLI runtime installs the engine plus these, so a certified CLI pin file that lacks one names
+    A CLI runtime installs the engine plus these, so a CLI pin file that lacks one names
     a set the real install never has (the 0.28.0 row was stamped without `joserfc` and `rfc8785`).
     """
     return {name for name, _ in profile_pins(root, [], python_full, uv)}
@@ -190,9 +216,12 @@ def cli_rows(
     python_full: str,
     allow_delta: list[str],
     closure: set[str],
+    inputs: Path,
 ) -> list[str]:
     """One row per candidate pin file, each refused unless its package names match `base` and it
-    covers `closure`, the engine's own base-requirements closure from `uv.lock`."""
+    covers `closure`, the engine's own base-requirements closure from `uv.lock`. Each row also
+    covers what `inputs` pins (see `bundle_inputs`); a pin file that names one of those is refused."""
+    beside = bundle_inputs("--cli-inputs", _read("--cli-inputs", inputs), python_full)
     reference = set(checked_pins("--cli-pins-base", _read("--cli-pins-base", base), python_full))
     allowed = {_canonical(n) for n in allow_delta}
     rows: list[str] = []
@@ -205,7 +234,11 @@ def cli_rows(
         missing = sorted(closure - set(pins))
         if missing:
             raise DpRowError(f"{label}: lacks the engine's base requirements: {', '.join(missing)}")
-        rows.append(_fingerprint({*pins.items(), (ENGINE, engine_version), (CLI, cli_version)}))
+        both = sorted(set(beside) & set(pins))
+        if both:
+            raise DpRowError(f"{label}: names {', '.join(both)}, which --cli-inputs adds")
+        own = ((ENGINE, engine_version), (CLI, cli_version))
+        rows.append(_fingerprint({*pins.items(), *beside.items(), *own}))
     return rows
 
 
@@ -230,9 +263,22 @@ def rows_in(text: str, key: str) -> list[str]:
     return [m[2] for ln in lines[begin:end] if (m := _HASH_LINE.match(ln))]
 
 
+def _insertion_point(lines: list[str], key: str, lo: int, hi: int) -> tuple[int, str]:
+    """(line index, indent) of the newest row of the block `lines[lo:hi]`: above its first row, or
+    under its comment when the block has no row yet. An empty block that holds anything but its
+    comment is refused."""
+    for i in range(lo, hi):
+        if row := _HASH_LINE.match(lines[i]):
+            return i, row.group(1)
+    if lo == hi or not all(ln.lstrip().startswith("#") for ln in lines[lo:hi]):
+        raise DpRowError(f"the {key} row set has a block with no row and no plain comment")
+    return hi, lines[lo][: -len(lines[lo].lstrip())]
+
+
 def insert_rows(text: str, key: str, dev: list[str], cli: list[str]) -> str:
     """`text` with the rows added at the top of their blocks, newest first; present rows are
-    skipped, so a second call adds nothing and no existing row is ever removed or reordered."""
+    skipped, so a second call adds nothing and no existing row is ever removed or reordered. A block
+    that gets no new row is left as it is."""
     lines = text.split("\n")
     begin, end, mark = _body(lines, key)
     have = {m[2] for ln in lines[begin:end] if (m := _HASH_LINE.match(ln))}
@@ -245,10 +291,9 @@ def insert_rows(text: str, key: str, dev: list[str], cli: list[str]) -> str:
         return out
 
     for rows, lo, hi in ((fresh(cli), mark, end), (fresh(dev), begin, mark)):
-        top = next((i for i in range(lo, hi) if _HASH_LINE.match(lines[i])), -1)
-        if top < 0:
-            raise DpRowError(f"the {key} row set has no row to insert above")
-        indent = _HASH_LINE.match(lines[top]).group(1)  # type: ignore[union-attr]
+        if not rows:
+            continue
+        top, indent = _insertion_point(lines, key, lo, hi)
         lines[top:top] = [f'{indent}"{row}",' for row in rows]
         have.update(rows)
     return "\n".join(lines)
@@ -262,12 +307,13 @@ def plan_rows(
     base: Path,
     candidates: list[Path],
     allow_delta: list[str],
+    inputs: Path,
 ) -> str:
     """The new text of dp_certified_stacks.py with this release's rows, or a `DpRowError`."""
     py = lock_profile_python(root)
     key = f"{py}.final"
     closure = base_closure(root, py, shutil.which("uv"))
-    cli = cli_rows(base, candidates, engine_version, cli_version, py, allow_delta, closure)
+    cli = cli_rows(base, candidates, engine_version, cli_version, py, allow_delta, closure, inputs)
     new = insert_rows(text, key, [dev_row(root, engine_version)], cli)
     old_rows, new_rows = rows_in(text, key), rows_in(new, key)
     if [r for r in new_rows if r in old_rows] != old_rows:
