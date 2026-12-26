@@ -360,16 +360,16 @@ F22 (atomic and idempotent publication, row 59) adds no public renames. The owne
 **Pre-GA output contract (date_shift typed column on the chunked route, DATE-SHIFT-TYPED T3b, 2026-12-06).** A `date32` `date_shift` column runs natively on the chunked route and is not pinned to `string`. Its chunks are `date32`, an empty chunk is `double`, and a later chunk that arrives as an Arrow `null` column stays `null`, each as on the pandas path.
 
 **Pre-GA refusal added (relationship child keys, FK-CHILD-STRATEGY, 2026-12-26).** `run_config_only_checks` and
-`compile_plan` (and `run_pipeline` through it) refuse two kinds of relationship config. A child key column that names a
+`compile_plan` (and `run_pipeline` through it) refuse three kinds of relationship config. A child key column that names a
 masking strategy is refused with `plan/relationship_child_rule_mismatch` when its parent key is unmasked or has a
 `when`, or uses a strategy that can return a source value and the child does not repeat its `strategy` and
 `provider_config`. A `remap` or `fail` relationship whose child is declared masked is refused with
 `plan/relationship_orphan_policy_unmasked` when a relationship above it can pass on an unmasked orphan. So is a
-`remap` whose parent key strategy cannot mask an orphan. The full rules are in `docs/relationships.md`. A config the rules accept keeps its output (class A,
+`remap` whose parent key strategy cannot mask an orphan. A relationship is refused with `plan/relationship_key_order_unsupported` when it reads a masked member
+of a composite child key and its child is in the same table or in a table that leads back to it. The full rules are in `docs/relationships.md`. A config the rules accept keeps its output (class A,
 section 4.7); the refusal takes no class of that table. A `Plan` built before this change and handed to an adapter is
 not checked. Re-check: every child key column whose strategy is neither `from_parent` nor `passthrough`, and every
-chain that mixes orphan policies. The same change makes a relationship wait for a composite child key that writes one
-of its parent columns; such a job was stopped by the key check before, or left the key of the last table unmasked.
+chain that mixes orphan policies, and every self-reference with a composite key.
 
 **Pre-GA refusal added (date_shift `date_format` required, DATE-SHIFT-FORMAT, 2026-11-20).** A `date_shift` column
 without `provider_config.date_format` is refused at plan compile with `date_shift_requires_date_format`, in both

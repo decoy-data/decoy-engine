@@ -52,6 +52,7 @@ __all__ = [
     "PLAN_VERSION_UNSUPPORTED",
     "REFERENCE_WEIGHTS_LENGTH_MISMATCH",
     "RELATIONSHIP_CHILD_RULE_MISMATCH",
+    "RELATIONSHIP_KEY_ORDER_UNSUPPORTED",
     "RELATIONSHIP_ORPHAN_POLICY_UNMASKED",
     "RELATIONSHIP_PARENT_NOT_UNIQUE",
     "SORT_UNSUPPORTED_TYPE",
@@ -289,6 +290,12 @@ RELATIONSHIP_CHILD_RULE_MISMATCH = _d(
     "relationship_child_rule_mismatch",
     "A relationship child key column declares a mask, but it takes its value from a parent key that "
     "can stay unmasked. Mask the parent key, or use from_parent on the child.",
+    since=UNRELEASED,
+)
+RELATIONSHIP_KEY_ORDER_UNSUPPORTED = _d(
+    "relationship_key_order_unsupported",
+    "A relationship can read a masked column of a composite child key before it is masked. Leave "
+    "that column unmasked on every table, or remove one of the relationships.",
     since=UNRELEASED,
 )
 RELATIONSHIP_ORPHAN_POLICY_UNMASKED = _d(

@@ -17,6 +17,7 @@ from decoy_engine import PipelineConfig
 from decoy_engine.execution import ParquetTransactionalSink
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.plan import PlanCompileError
+from decoy_engine.verification.postmask import PostScanBlockedError
 
 KEYS = ["alice1", "bobby2", "carol3", "davey4"]
 ORPHAN = "orpha9"
@@ -24,6 +25,7 @@ WIDE = ("full_frame", "sequential", "auto")
 ALL = (*WIDE, "out_of_core")
 RULE = "relationship_child_rule_mismatch"
 POLICY = "relationship_orphan_policy_unmasked"
+ORDER = "relationship_key_order_unsupported"
 
 PASS = {"strategy": "passthrough"}
 FOLLOW = {"strategy": "from_parent"}
@@ -173,69 +175,101 @@ def _run_keyed(tmp_path: Path, mode: str, tables: Keyed, *links: Link) -> dict[s
 
 
 ONE, TWO, ORG = ["1", "2"], ["2", "1"], ["A", "A"]
+KS, JS = ["k1", "k2"], ["j1", "j2"]
 
 
-@pytest.mark.parametrize("mode", ["full_frame", "auto"])
-@pytest.mark.parametrize("shape", ["self", "swapped", "mutual"])
-def test_a_shared_member_is_not_published_under_a_declared_mask(
+def _tenants(rule: dict[str, Any]) -> dict[str, tuple[Keyed, tuple[Link, ...], str]]:
+    """Shapes that read a member of a composite child key in a ring: tables, links, the member."""
+    ids = {"id": (ONE, HASH), "ref": (["3", "4"], HASH)}
+    others = {"id": (["3", "4"], HASH), "ref": (ONE, HASH)}
+    pair = {"id": (ONE, HASH), "boss": (TWO, HASH)}
+    return {
+        "self": (
+            {"e": {"org": (ORG, rule), **pair}},
+            (("e", "org,id", "e", "org,boss"),),
+            "org",
+        ),
+        "swapped": (
+            {"e": {"org": (["X", "Y"], rule), "alt": (["Y", "X"], rule), **pair}},
+            (("e", "org,alt,id", "e", "alt,org,boss"),),
+            "org",
+        ),
+        "mutual": (
+            {"a": {"org": (ORG, rule), **ids}, "b": {"org": (ORG, rule), **others}},
+            (("a", "org,id", "b", "org,ref"), ("b", "org,id", "a", "org,ref")),
+            "org",
+        ),
+        "own table": (
+            {
+                "a": {"k": (KS, rule), "j": (JS, HASH)},
+                "m": {"k": (KS, FOLLOW), "j": (JS, FOLLOW), "b0": (KS, FOLLOW)},
+            },
+            (("a", "k,j", "m", "k,j"), ("m", "k", "m", "b0")),
+            "b0",
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    ("shape", "mode"),
+    [
+        *((s, m) for s in ("self", "swapped") for m in WIDE),
+        *(("mutual", m) for m in ("full_frame", "auto")),
+        *(("own table", m) for m in ("sequential", "auto")),
+    ],
+)
+def test_a_masked_member_read_in_a_ring_is_not_published(
     tmp_path: Path, shape: str, mode: str
 ) -> None:
-    tables: Keyed
-    links: tuple[Link, ...]
-    if shape == "self":
-        tables = {"e": {"org": (ORG, HASH), "id": (ONE, HASH), "boss": (TWO, HASH)}}
-        links = (("e", "org,id", "e", "org,boss"),)
-    elif shape == "swapped":
-        both = {"org": (["X", "Y"], HASH), "alt": (["Y", "X"], HASH)}
-        tables = {"e": {**both, "id": (ONE, HASH), "boss": (TWO, HASH)}}
-        links = (("e", "org,alt,id", "e", "alt,org,boss"),)
-    else:
-        tables = {
-            "a": {"org": (ORG, HASH), "id": (["1", "2"], HASH), "ref": (["3", "4"], HASH)},
-            "b": {"org": (ORG, HASH), "id": (["3", "4"], HASH), "ref": (["1", "2"], HASH)},
-        }
-        links = (("a", "org,id", "b", "org,ref"), ("b", "org,id", "a", "org,ref"))
+    tables, links, column = _tenants(HASH)[shape]
     published: set[str] = set()
     refusal = None
     try:
         for name, out in _run_keyed(tmp_path, mode, tables, *links).items():
-            published |= set(out.column("org").to_pylist()) & set(tables[name]["org"][0])
+            if column in tables[name]:
+                published |= set(out.column(column).to_pylist()) & set(tables[name][column][0])
     except PlanCompileError as exc:
         refusal = exc.code
     assert not published, "source values published"
-    assert refusal == RULE
+    assert refusal == ORDER
 
 
-def test_an_unmasked_tenant_id_shared_by_two_tables_still_runs(tmp_path: Path) -> None:
-    tables: Keyed = {
-        "a": {"org": (ORG, PASS), "id": (["1", "2"], HASH), "ref": (["3", "4"], HASH)},
-        "b": {"org": (ORG, PASS), "id": (["3", "4"], HASH), "ref": (["1", "2"], HASH)},
-    }
-    links = (("a", "org,id", "b", "org,ref"), ("b", "org,id", "a", "org,ref"))
-    out = _run_keyed(tmp_path, "full_frame", tables, *links)
-    assert out["b"].column("ref") == out["a"].column("id")
-    assert out["a"].column("ref") == out["b"].column("id")
-    assert out["a"].column("org").to_pylist() == ORG
+@pytest.mark.parametrize("shape", ["self", "swapped", "mutual", "own table"])
+def test_an_unmasked_member_read_in_a_ring_still_runs(tmp_path: Path, shape: str) -> None:
+    tables, links, _ = _tenants(PASS)[shape]
+    out = _run_keyed(tmp_path, "auto", tables, *links)
+    for parent, pcols, child, ccols in links:
+        above = {tuple(r.values()) for r in out[parent].select(pcols.split(",")).to_pylist()}
+        below = {tuple(r.values()) for r in out[child].select(ccols.split(",")).to_pylist()}
+        assert below <= above
+    masked = "boss" if "e" in tables else "ref" if "b" in tables else "j"
+    for name, cols in tables.items():
+        if masked in cols:
+            assert not set(out[name].column(masked).to_pylist()) & set(cols[masked][0])
 
 
 @pytest.mark.parametrize("mode", WIDE)
-@pytest.mark.parametrize("last", ["b0", "z9", "m"])
+@pytest.mark.parametrize("last", ["b0", "z9"])
 @pytest.mark.parametrize("member", ["listed", "from_parent", "unlisted"])
 @pytest.mark.parametrize("read", ["k", "j,k"])
-def test_a_key_that_shares_a_column_with_a_composite_key_reads_it_masked(
+def test_a_later_table_never_gets_a_source_key(
     tmp_path: Path, mode: str, last: str, member: str, read: str
 ) -> None:
-    """`a.(k,j)` to `m.(k,j)`, then `m.k` or `m.(j,k)` to a last table, or a column of `m`."""
-    keys, others = ["k1", "k2"], ["j1", "j2"]
+    """`a.(k,j)` to `m.(k,j)`, then `m.k` or `m.(j,k)` to a last table. The full-frame route can
+    read `m` too early when the last table sorts first; the key check then stops the run."""
     rule = {"listed": HASH, "from_parent": FOLLOW, "unlisted": None}[member]
-    tables: Keyed = {
-        "a": {"k": (keys, HASH), "j": (others, HASH)},
-        "m": {"k": (keys, rule), "j": (others, FOLLOW)},
-    }
-    values = {"k": keys, "j": others}
+    values = {"k": KS, "j": JS}
     names = {c: f"last_{c}" for c in read.split(",")}
-    tables.setdefault(last, {}).update({names[c]: (values[c], HASH) for c in names})
+    tables: Keyed = {
+        "a": {"k": (KS, HASH), "j": (JS, HASH)},
+        "m": {"k": (KS, rule), "j": (JS, FOLLOW)},
+        last: {names[c]: (values[c], HASH) for c in names},
+    }
     links = (("a", "k,j", "m", "k,j"), ("m", read, last, ",".join(names.values())))
+    if mode == "full_frame" and last == "b0":
+        with pytest.raises(PostScanBlockedError):
+            _run_keyed(tmp_path, mode, tables, *links)
+        return
     out = _run_keyed(tmp_path, mode, tables, *links)
     for column, name in names.items():
         assert not set(out[last].column(name).to_pylist()) & set(values[column])

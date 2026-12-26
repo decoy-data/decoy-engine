@@ -47,7 +47,6 @@ from decoy_engine.relationships._graph import (
     check_orphan_fk_policy_completeness,
     normalize_orphan_policy_lookup,
 )
-from decoy_engine.relationships._key_order import KeyOrder, key_order
 from decoy_engine.relationships._namespace import (
     NamespaceBinding,
     NamespaceConfigError,
@@ -58,7 +57,6 @@ from decoy_engine.relationships._namespace import (
 )
 
 __all__ = [
-    "KeyOrder",
     "NamespaceBinding",
     "NamespaceConfigError",
     "NamespaceRegistry",
@@ -69,7 +67,6 @@ __all__ = [
     "build_relationship_graph",
     "check_orphan_fk_policy_completeness",
     "composite_bindings",
-    "key_order",
     "normalize_orphan_policy_lookup",
     "seed_namespace",
 ]

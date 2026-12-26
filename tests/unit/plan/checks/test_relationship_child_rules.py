@@ -28,6 +28,7 @@ from tests.unit._dps_helpers import empty_profile
 
 RULE = "relationship_child_rule_mismatch"
 POLICY = "relationship_orphan_policy_unmasked"
+ORDER = "relationship_key_order_unsupported"
 ROOT = Path(__file__).resolve().parents[4]
 MARKER = "marker7731"
 
@@ -172,34 +173,56 @@ def test_a_self_reference_is_judged_like_two_tables() -> None:
     check_relationship_child_rules(config([table("e", id=HASH, boss=HASH)], edge("e.id", "e.boss")))
 
 
-def test_a_member_on_both_ends_of_a_self_reference_cannot_declare_a_mask() -> None:
-    link = edge("e.org,id", "e.org,boss")
-    refused(
-        config([table("e", org=HASH, id=HASH, boss=HASH)], link),
-        RULE,
-        "tables.e.columns.org.strategy",
-    )
-    check_relationship_child_rules(config([table("e", org=PASS, id=HASH, boss=HASH)], link))
-
-
-def test_a_self_reference_that_swaps_its_shared_members_is_refused() -> None:
-    cfg = config([table("e", x=HASH, y=HASH, id=HASH, boss=HASH)], edge("e.x,y,id", "e.y,x,boss"))
-    refused(cfg, RULE, "tables.e.columns.y.strategy")
+@pytest.mark.parametrize(
+    ("parent", "child"), [("e.org,id", "e.org,boss"), ("e.org,alt,id", "e.alt,org,boss")]
+)
+@pytest.mark.parametrize("tenant", [HASH, PASS])
+def test_a_masked_member_on_both_ends_of_a_self_reference_is_refused(
+    parent: str, child: str, tenant: Rule
+) -> None:
+    cfg = config([table("e", org=tenant, alt=tenant, id=HASH, boss=HASH)], edge(parent, child))
+    if tenant is PASS:
+        check_relationship_child_rules(cfg)
+    else:
+        refused(cfg, ORDER, "relationships[0]")
 
 
 @pytest.mark.parametrize("tenant", [HASH, PASS])
-def test_a_tenant_id_of_two_tables_that_reference_each_other_stays_unmasked(tenant: Rule) -> None:
+def test_a_masked_tenant_id_of_two_tables_that_reference_each_other_is_refused(
+    tenant: Rule,
+) -> None:
     tables = [table(n, org=tenant, id=HASH, ref=HASH) for n in ("a", "b")]
     cfg = config(tables, edge("a.org,id", "b.org,ref"), edge("b.org,id", "a.org,ref"))
     if tenant is PASS:
         check_relationship_child_rules(cfg)
     else:
-        refused(cfg, RULE, "tables.b.columns.org.strategy")
+        refused(cfg, ORDER, "relationships[0]")
 
 
-def test_a_member_of_a_composite_key_above_is_masked_first() -> None:
-    tables = [table("a", k=HASH, j=HASH), table("m", k=HASH, j=HASH), table("c", k=HASH)]
-    check_relationship_child_rules(config(tables, edge("a.k,j", "m.k,j"), edge("m.k", "c.k")))
+@pytest.mark.parametrize("member", [HASH, FOLLOW, PASS, None])
+@pytest.mark.parametrize("child", [HASH, FOLLOW, PASS])
+def test_a_member_of_a_composite_key_read_in_its_own_table_is_refused(
+    member: Rule, child: Rule
+) -> None:
+    def cfg(last: str, name: str = "x") -> dict[str, Any]:
+        tables = [table("a", k=HASH, j=HASH), table("m", k=member, j=FOLLOW, x=child)]
+        tables.append(table("c", x=child))
+        return config(tables, edge("a.k,j", "m.k,j"), edge("m.k", f"{last}.{name}"))
+
+    refused(cfg("m"), ORDER, "relationships[1]")
+    check_relationship_child_rules(cfg("c"))  # a later table
+
+
+def test_a_ring_through_a_third_table_is_seen() -> None:
+    tables = [table(n, k=HASH, j=HASH, r=HASH, s=HASH) for n in ("a", "m", "c", "d")]
+    links = [edge("a.k,j", "m.k,j"), edge("m.k", "c.k"), edge("c.r", "d.r")]
+    check_relationship_child_rules(config(tables, *links))
+    refused(config(tables, *links, edge("d.s", "m.s")), ORDER, "relationships[1]")
+
+
+def test_a_whole_composite_key_as_a_parent_key_is_ordered() -> None:
+    tables = [table("a", k=HASH, j=HASH), table("m", k=HASH, j=HASH, x=HASH, y=HASH)]
+    check_relationship_child_rules(config(tables, edge("a.k,j", "m.k,j"), edge("m.k,j", "m.x,y")))
 
 
 def test_an_unlisted_column_ends_a_chain() -> None:
@@ -357,6 +380,11 @@ def test_both_config_sites_refuse_with_the_summary_alone(site: Any) -> None:
             chain(HASH, HASH, HASH, "preserve", "remap"),
             POLICY,
             "relationships[1].orphan_policy",
+        ),
+        (
+            config([table("e", org=HASH, id=HASH, boss=HASH)], edge("e.org,id", "e.org,boss")),
+            ORDER,
+            "relationships[0]",
         ),
     ):
         with pytest.raises(PlanCompileError) as err:

@@ -6,13 +6,15 @@ key on the referenced side in the same way, and masking tools copy the generator
 to the columns that reference it. So the check compares what the child declares with the rule the
 value really comes from.
 
-A value reaches a child in one of two ways, and the two follow different rules. A key the parent
+A value reaches a child in one of two ways. A key the parent
 holds takes the parent's output, so the rule is the one at the top of the chain. An orphan under
 `remap` goes to the strategy the immediate parent column declares, one batch of orphans at a time
 and with no `when`.
 
 - `relationship_child_rule_mismatch`: the child names a masking strategy, and one of those rules
   leaves values as they are in the source, for every row or for some.
+- `relationship_key_order_unsupported`: a relationship reads a masked member of a composite child
+  key, and the run does not order the two.
 - `relationship_orphan_policy_unmasked`: the policy says an orphan key is masked or stops the run,
   and a key a relationship above kept, or one `remap` cannot change, still reaches the child.
 
@@ -35,7 +37,6 @@ from decoy_engine._config_text import (
 )
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.column_access import has_when
-from decoy_engine.relationships import key_order
 
 __all__ = ["MASKS_EVERY_VALUE", "MAY_KEEP_A_VALUE", "check_relationship_child_rules"]
 
@@ -83,6 +84,16 @@ Entry = Mapping[str, Any]
 
 
 @dataclass(frozen=True)
+class _Edge:
+    """One relationship child, with its key columns as declared."""
+
+    relationship: int
+    policy: Any
+    parent: KeyColumns
+    child: KeyColumns
+
+
+@dataclass(frozen=True)
 class _Pair:
     """One child key column and the parent key column at the same place of the key."""
 
@@ -90,9 +101,6 @@ class _Pair:
     parent: Column
     child: Column
     policy: Any
-    # No order lets the relationship read the parent column masked: a tenant id on both ends of a
-    # self-reference, or in two tables that reference each other. The child gets the source value.
-    read_unmasked: bool
     composite: bool
 
 
@@ -107,9 +115,8 @@ def _key(end: Any) -> KeyColumns | None:
     return end["table"], tuple(c for c in _list(end, "columns") if isinstance(c, str))
 
 
-def _edges(config: Mapping[str, Any]) -> Iterator[tuple[int, Any, KeyColumns, KeyColumns]]:
-    """`(relationship position, orphan policy, parent key, child key)` per child, in config order.
-    A shape the config model refuses is skipped."""
+def _edges(config: Mapping[str, Any]) -> Iterator[_Edge]:
+    """Every relationship child in config order. A shape the config model refuses is skipped."""
     for index, rel in enumerate(_list(config, "relationships")):
         if not isinstance(rel, Mapping):
             continue
@@ -117,20 +124,15 @@ def _edges(config: Mapping[str, Any]) -> Iterator[tuple[int, Any, KeyColumns, Ke
         for end in _list(rel, "children"):
             child = _key(end)
             if parent is not None and child is not None and len(parent[1]) == len(child[1]):
-                yield index, rel.get("orphan_policy"), parent, child
+                yield _Edge(index, rel.get("orphan_policy"), parent, child)
 
 
-def _pairs(config: Mapping[str, Any]) -> list[_Pair]:
-    edges = list(_edges(config))
-    unordered = key_order((parent, child) for _, _, parent, child in edges).unordered
-    pairs: list[_Pair] = []
-    for index, policy, parent, child in edges:
-        early = {(table, c) for table, columns in unordered[child] for c in columns}
-        for p, c in zip(parent[1], child[1], strict=True):
-            source = (parent[0], p)
-            composite = len(child[1]) > 1
-            pairs.append(_Pair(index, source, (child[0], c), policy, source in early, composite))
-    return pairs
+def _pairs(edges: list[_Edge]) -> list[_Pair]:
+    return [
+        _Pair(e.relationship, (e.parent[0], p), (e.child[0], c), e.policy, len(e.child[1]) > 1)
+        for e in edges
+        for p, c in zip(e.parent[1], e.child[1], strict=True)
+    ]
 
 
 def _entries(config: Mapping[str, Any]) -> dict[Column, Entry]:
@@ -197,8 +199,6 @@ class _Keys:
 
     def takes_source_value(self, column: Column, child: Entry) -> bool:
         above = _pairs_above(column, self.by_child)
-        if any(p.read_unmasked for p in above):
-            return True
         if any(
             _keeps_values(h, child) or (h is not None and has_when(h)) for h in self.heads(above)
         ):
@@ -237,6 +237,49 @@ class _Keys:
         )
 
 
+def _tables_below(edges: list[_Edge]) -> dict[str, set[str]]:
+    """For each parent table, every table its keys reach."""
+    below: dict[str, set[str]] = {}
+    for edge in edges:
+        below.setdefault(edge.parent[0], set()).add(edge.child[0])
+    for reached in below.values():
+        waiting = list(reached)
+        while waiting:
+            new = below.get(waiting.pop(), set()) - reached
+            reached |= new
+            waiting += new
+    return below
+
+
+def _unordered_edge(edges: list[_Edge], keys: _Keys) -> _Edge | None:
+    """The first relationship that can read a member of a composite child key before it is masked.
+
+    A composite child key is written as one unit, and a run does not order that unit against a
+    relationship that reads only some of its columns. That matters when the reader's child is in
+    the same table, or in a table that leads back to it.
+
+    A child in a later table is safe: the sequential route finishes a table before the next one,
+    and the full-frame route stops at the key check. So is a parent key that is the whole composite
+    key, which the relationship graph orders, and a member no rule masks.
+    """
+    below = _tables_below(edges)
+    written = dict.fromkeys(e.child for e in edges if len(e.child[1]) > 1)
+
+    def masked(column: Column) -> bool:
+        above = _pairs_above(column, keys.by_child)
+        return any(_is_mask(keys.entries.get(c)) for c in (column, *(p.parent for p in above)))
+
+    for edge in edges:
+        table, columns = edge.parent
+        if edge.child[0] != table and table not in below.get(edge.child[0], ()):
+            continue
+        for key in written:
+            if key[0] == table and key != edge.parent:
+                if any(c in key[1] and masked((table, c)) for c in columns):
+                    return edge
+    return None
+
+
 def _refuse(code: reasons.ReasonCode, position: ConfigPosition) -> PlanCompileError:
     return refusal_error(code, config_refusal(position, Problem.NOT_ALLOWED))
 
@@ -244,10 +287,11 @@ def _refuse(code: reasons.ReasonCode, position: ConfigPosition) -> PlanCompileEr
 def check_relationship_child_rules(config: dict[str, Any]) -> None:
     """Refuse a child key column that declares a mask and can receive an unmasked key.
 
-    Raises ``PlanCompileError`` on the first such column, then on the first such orphan policy, in
-    config order.
+    Raises ``PlanCompileError`` on the first such column, then on the first relationship whose keys
+    the run cannot order, then on the first such orphan policy, in config order.
     """
-    pairs = _pairs(config)
+    edges = list(_edges(config))
+    pairs = _pairs(edges)
     by_child: dict[Column, list[_Pair]] = {}
     for pair in pairs:
         by_child.setdefault(pair.child, []).append(pair)
@@ -259,6 +303,9 @@ def check_relationship_child_rules(config: dict[str, Any]) -> None:
         table, name = column
         at = config_root_position("tables", Name(table), "columns", Name(name), "strategy")
         raise _refuse(reasons.plan.RELATIONSHIP_CHILD_RULE_MISMATCH, at)
+    if (edge := _unordered_edge(edges, keys)) is not None:
+        at = config_root_position("relationships", edge.relationship)
+        raise _refuse(reasons.plan.RELATIONSHIP_KEY_ORDER_UNSUPPORTED, at)
     for pair in pairs:
         if keys.orphans_stay_unmasked(pair):
             at = config_root_position("relationships", pair.relationship, "orphan_policy")

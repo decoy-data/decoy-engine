@@ -1,4 +1,4 @@
-Breaking: `run_config_only_checks`, `compile_plan` and `run_pipeline` refuse a relationship child key column that names a masking strategy when its parent key can stay unmasked, and a `remap` or `fail` relationship that an unmasked orphan can pass
+Breaking: `run_config_only_checks`, `compile_plan` and `run_pipeline` refuse a relationship child key column that names a masking strategy when its parent key can stay unmasked, a masked member of a composite child key that the same table reads as a parent key, and a `remap` or `fail` relationship that an unmasked orphan can pass
 
 ### Changed (relationship child keys are checked against the parent key, FK-CHILD-STRATEGY, 2026-12-26)
 
@@ -6,8 +6,6 @@ A relationship child key column takes the value of its parent key column, and it
 
 A `remap` or `fail` relationship below a `preserve` or `warn` one is refused when the child is declared masked, because the orphan kept above stays unmasked below. `remap` under a `shuffle` parent key is refused when the child is declared masked.
 
-### Fixed (a relationship waits for the key that writes its parent column, FK-CHILD-STRATEGY, 2026-12-26)
+A relationship that reads a masked member of a composite child key, in the same table or in tables that reference each other, is refused: the run could read the member before it was masked. A tenant id on both sides of a self-reference is an example. Leave that column unmasked.
 
-A relationship whose parent key is one member of a composite child key, or the same members in another order, could read that key before it was masked. The run was stopped by the key check, or published the source key when that check was deferred. It now waits for the composite key.
-
-Configs that ran correctly keep their output. Reasons: new `plan/relationship_child_rule_mismatch` and `plan/relationship_orphan_policy_unmasked`.
+Accepted configs keep their output. Reasons: new `plan/relationship_child_rule_mismatch`, `plan/relationship_key_order_unsupported` and `plan/relationship_orphan_policy_unmasked`.
