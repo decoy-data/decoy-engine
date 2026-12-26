@@ -431,7 +431,7 @@ The registry version does not move in these slices. Every identity is named in t
 
 ## 13. Slices
 
-Each slice lands alone and leaves main green. S2 and S3 ship in one release; no release is cut from a main that holds S2 without S3, and no slice merges before 1.0.0. Sizes are hand-written lines; generated files (proof manifest, capability matrix, baselines and their approval rows, census) are not counted. No slice is larger than about 800 hand-written lines.
+Each slice lands alone and leaves main green. S2 and S3 ship in one release; no release is cut from a main that holds S2 without S3, and no slice merges before 0.1.0. Sizes are hand-written lines; generated files (proof manifest, capability matrix, baselines and their approval rows, census) are not counted. No slice is larger than about 800 hand-written lines.
 
 What a config that names `email_mask` meets after each slice:
 

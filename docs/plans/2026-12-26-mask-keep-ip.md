@@ -475,7 +475,7 @@ Guard, in the default gate (T15): a count of work, not a clock. Over a spy on `a
 
 ## 13. Slices
 
-Each slice lands alone and leaves main green. S3, S4 and S5 ship in one release; no release is cut from a main that holds S3 without S4 or S4 without S5, and no slice merges before 1.0.0. Sizes are hand-written lines; generated files (proof manifest, capability matrix, baselines and their approval rows, the census file) are not counted. No slice is larger than 800 hand-written lines.
+Each slice lands alone and leaves main green. S3, S4 and S5 ship in one release; no release is cut from a main that holds S3 without S4 or S4 without S5, and no slice merges before 0.1.0. Sizes are hand-written lines; generated files (proof manifest, capability matrix, baselines and their approval rows, the census file) are not counted. No slice is larger than 800 hand-written lines.
 
 Order with MASK-KEEP.1 (`email_mask`), whose slices are named E1 to E5 here:
 

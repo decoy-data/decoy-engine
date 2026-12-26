@@ -413,7 +413,7 @@ Between S2 and S5 a route may still read batches through pandas. Whether every r
 | Slice | What | Risk | Contract bucket | Depends on | Docs | Sentry and baseline effects |
 |---|---|---|---|---|---|---|
 | S0 (engine) | Move `source_refusal` to `io/source_refusals.py`. Same name, same body, same text | R1 | none: a refactor | nothing | `_MAP.md` row for `io/` | Re-keyed, each to the new path and nothing else: `tests/sentry/test_reason_registry.py:165` and `:917` (`HELPER_SINKS`), `tests/unit/profile/test_reason_registry_config_explicit_e2.py:51`, and the baseline key `profile/_csv_reader.py::source_refusal::c02e36b407` in `tests/sentry/baselines/config-refusal-text.json`. `test_reason_registry.py:835` filters call sites in `profile/_csv_reader.py`, which stay; it must pass unchanged. Importers updated: `execution/_strategies/_composite.py:41`, `profile/_declared_columns.py:23`, and `profile/_csv_reader.py` itself |
-| S1 (engine) | `io/csv_text.py`, the adapter functions, the reason code `source_file.column_limit`, the acceptance file, the parity harness. No caller. Built and held until 1.0.0 | R2 | additive: one new reason code; nothing else visible | S0 | changelog fragment; `CODEMAP.md` and `_MAP.md` rows for `io/`; one "Where Things Go" row for `io/`; the reasons reference regenerated for the new code | File-access registry unchanged (189 at the base). Inference baseline 87 to 88 (default 14). `PASS_THROUGH_CALLERS` grows as section 16 lists. Reason fixtures and baselines gain the new code. pandas baseline unchanged |
+| S1 (engine) | `io/csv_text.py`, the adapter functions, the reason code `source_file.column_limit`, the acceptance file, the parity harness. No caller. Built and held until 0.1.0 | R2 | additive: one new reason code; nothing else visible | S0 | changelog fragment; `CODEMAP.md` and `_MAP.md` rows for `io/`; one "Where Things Go" row for `io/`; the reasons reference regenerated for the new code | File-access registry unchanged (189 at the base). Inference baseline 87 to 88 (default 14). `PASS_THROUGH_CALLERS` grows as section 16 lists. Reason fixtures and baselines gain the new code. pandas baseline unchanged |
 | S2 (engine) | `preflight` and `_measure` read through the new reader. The refusals of section 5.2 become visible | R2 | contract change: new refusals for runs that are valid today, in the release class decided on 2026-12-24 | S1; 1.0.0 released | contract 3.4 paragraph on CSV sources and its limits; `tests/parity/SEMANTIC_DIFFERENCES.md` rows; release notes | none expected |
 | S3 (engine) | `to_table`; the lifecycle CSV ingest term | R2 | 1.x patch: same output bytes | S2 | none | none |
 | S4 (engine) | `open_batches`; `OpenedCsvBatches` takes record batches | R2 | 1.x patch: same output bytes | S2 | none | none |
@@ -450,7 +450,7 @@ Tickets. One per slice; the title starts with the repo.
 | Ticket | Risk | Playbook | Blocked by |
 |---|---|---|---|
 | `engine:` S0, move the source refusal constructor to `io` | R1 | refactor | nothing |
-| `engine:` S1, Arrow CSV text reader and parity harness (held until 1.0.0) | R2 | feature | S0 |
+| `engine:` S1, Arrow CSV text reader and parity harness (held until 0.1.0) | R2 | feature | S0 |
 | `engine:` S2, CSV facts through the Arrow reader | R2 | contract | S1, 1.0.0 released |
 | `engine:` S3, whole-table CSV read | R2 | refactor | S2 |
 | `engine:` S4, chunked CSV read | R2 | refactor | S2 |
