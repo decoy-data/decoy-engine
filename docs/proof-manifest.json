@@ -486,10 +486,10 @@
       ],
       "output": [
         {
-          "tier": "bronze"
+          "tier": "silver"
         },
         {
-          "tier": "bronze"
+          "tier": "silver"
         },
         {
           "tier": "bronze"
@@ -516,13 +516,13 @@
       ],
       "output": [
         {
-          "dob": "1980-02-24"
+          "dob": "1980-04-01"
         },
         {
-          "dob": "1991-08-07"
+          "dob": "1991-09-13"
         },
         {
-          "dob": "2004-01-11"
+          "dob": "2003-12-06"
         }
       ],
       "invariant": "Each date is shifted by a keyed offset inside the configured window, preserving the date format."
@@ -546,13 +546,13 @@
       ],
       "output": [
         {
-          "event_date": "2024-01-22"
+          "event_date": "2024-01-24"
         },
         {
-          "event_date": "2024-04-07"
+          "event_date": "2024-04-24"
         },
         {
-          "event_date": "2024-07-02"
+          "event_date": "2024-07-01"
         }
       ],
       "invariant": "Each date is snapped to a deterministic position within its calendar month. The output is always a valid date in the same month as the input; exact day is derived from (job_seed, namespace, value) so the same input always produces the same output across runs."
@@ -998,15 +998,15 @@
       "output": [
         {
           "anchor": "2024-01-15",
-          "event_date": "2024-02-08"
+          "event_date": "2024-02-12"
         },
         {
           "anchor": "2024-06-30",
-          "event_date": "2024-07-14"
+          "event_date": "2024-07-08"
         },
         {
           "anchor": "2024-11-02",
-          "event_date": "2024-11-20"
+          "event_date": "2024-11-15"
         }
       ],
       "invariant": "Each output date falls within [min_days, max_days] of the anchor column value in the same row. The exact offset is seeded per-row from the job seed; the same input always produces the same output across runs. The original column value is not preserved."

@@ -27,8 +27,7 @@ JOBS = {**CASES, **EXTRA_CASES}
 # Names still on the mask root: a job that uses one cannot yet meet the promise.
 PENDING = frozenset(
     {
-        "bucket_perturb", "categorical", "<composite>", "date_shift", "faker",
-        "formula", "group_key", "grouped_series", "windowed_date",
+        "<composite>", "faker", "group_key",
     }
 )  # fmt: skip
 

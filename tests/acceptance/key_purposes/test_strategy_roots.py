@@ -76,7 +76,6 @@ def test_the_fpe_key_is_derived_from_the_fpe_root(
     assert keys == {derive(root, NAMESPACE, fpe_module.FF1_KEY_LABEL)}
 
 
-@pytest.mark.xfail(strict=True, reason="date_shift derives on the mask root")
 @pytest.mark.parametrize("group_by", [True, False])
 def test_a_date_shift_offset_is_derived_from_the_date_shift_root(
     group_by: bool, tmp_path: Path

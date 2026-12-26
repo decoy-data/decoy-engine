@@ -64,10 +64,8 @@ STRATEGY_NAMES: Final = frozenset(_STRATEGY_LABELS)
 ROOT_STRATEGIES: Final = frozenset(
     {
         "passthrough", "redact", "truncate", "faker", "hash", "bucketize", "top_code",
-        "categorical", "date_shift", "formula", "text_redact",
-        "nested", "geo_generalize", "derived", "bucket_perturb",
-        "derived_aggregate", "grouped_series", "windowed_date", "group_key",
-        "<composite>", "<group>",
+        "text_redact", "nested", "geo_generalize", "derived", "derived_aggregate",
+        "group_key", "<composite>", "<group>",
     }
 )  # fmt: skip
 # The first two bytes of every purpose source. 0xFF 0x01 and 0xFF 0x02 are value domains.

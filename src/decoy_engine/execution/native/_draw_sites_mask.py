@@ -70,7 +70,7 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         call_site="execution/_strategies/_categorical.py::keyed_categorical_picks#1",
         entropy_root="mask_key",
         seed_derivation=(
-            "derive_index(key=ctx.mask_key, namespace=resolved scope, faker_key_bytes(value), "
+            "derive_index(key=categorical_root, namespace=resolved scope, faker_key_bytes(value), "
             "pool_size=len(categories))  # weighted: pool_size=_WEIGHTED_CDF_RES, then a bisect "
             "over the CDF; the scope is the written or bound namespace, else mask.categorical"
         ),
@@ -81,13 +81,16 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         null_draw_behavior="null rows emit null and consume no derivation",
         partitionable=True,
         config_fingerprint_source="namespace_registry(namespace)+categories+weights",
-        provider_version=_V6,
+        provider_version=f"{_V6}; categorical strategy root (2026-12-26)",
         notes=(
             "The only mode of a masking categorical rule. The key is faker_key_bytes of the typed "
             "value, so an integer, a float and a text of the same digits are three keys. Both "
             "routes call keyed_categorical_picks: the full-frame handler and the out-of-core "
             "adapter (execution/out_of_core/_mask_group_b.py::categorical_array). "
             "mask.categorical_nondeterministic is not reachable from a supported rule."
+            " Key: the categorical strategy root of the mask key, where it was the mask key; "
+            "output changed once pre-GA with SEED_PROTOCOL_VERSION unchanged (see the "
+            "compatibility contract)."
         ),
         mirror_call_sites=("execution/_strategies/_categorical.py::keyed_categorical_picks#2",),
     ),
@@ -146,7 +149,7 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         call_site="execution/_strategies/_date_shift.py::_offsets",
         entropy_root="mask_key",
         seed_derivation=(
-            "min_days + (int.from_bytes(derive(mask_key, namespace, value)[:8], "
+            "min_days + (int.from_bytes(derive(date_shift_root, namespace, value)[:8], "
             '"big") % range_size)'
         ),
         api_operation="HMAC-SHA256(column_key, value) reduced mod range_size",
@@ -156,11 +159,14 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         null_draw_behavior="null dates unchanged; unparseable cells record a format_error row error; no draw",
         partitionable=True,
         config_fingerprint_source="namespace_registry(namespace)+min_days+max_days",
-        provider_version=_V6,
+        provider_version=f"{_V6}; date_shift strategy root (2026-12-26)",
         notes=(
             "Execution handler derives the offset via derive(mask_key, namespace, "
             "value) (execution/_strategies/_date_shift.py::_offsets). The mask key is the "
             "admitted secret; there is no key-free path."
+            " Key: the date_shift strategy root of the mask key, where it was the mask key; "
+            "output changed once pre-GA with SEED_PROTOCOL_VERSION unchanged (see the "
+            "compatibility contract)."
         ),
         mirror_call_sites=("execution/_strategies/_date_shift.py::DateShiftStrategyHandler.run",),
     ),
@@ -169,7 +175,7 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         family="source_keyed_hmac",
         call_site="transforms/bucket_perturb.py::_perturb_date",
         entropy_root="mask_key",
-        seed_derivation="derive(job_seed, namespace, _canonicalize_source(value_str))",
+        seed_derivation="derive(bucket_perturb_root, namespace, _canonicalize_source(value_str))",
         api_operation="determinism.derive -> within-bucket offset",
         call_shape="per-value bucket position from the derived digest",
         consumes_variable_draws=False,
@@ -177,7 +183,12 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         null_draw_behavior="null rows emit null; no derivation",
         partitionable=True,
         config_fingerprint_source="namespace_registry(namespace)+bucket_size",
-        provider_version=_V6,
+        provider_version=f"{_V6}; bucket_perturb strategy root (2026-12-26)",
+        notes=(
+            "Key: the bucket_perturb strategy root of the mask key, where it was the mask "
+            "key; output changed once pre-GA with SEED_PROTOCOL_VERSION unchanged (see the "
+            "compatibility contract)."
+        ),
     ),
     DrawSite(
         draw_site_id="mask.group_key",
@@ -372,7 +383,7 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         call_site="transforms/grouped_series.py::_apply_monotone_walk",
         entropy_root="mask_key",
         seed_derivation=(
-            'int.from_bytes(derive(seed, namespace, str(g).encode("utf-8", '
+            'int.from_bytes(derive(grouped_series_root, namespace, str(g).encode("utf-8", '
             'errors="replace"))[:8], "big")  # one seed per group label g'
         ),
         api_operation="numpy.random.default_rng(g_seed).integers, advanced per row in group",
@@ -382,11 +393,14 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         null_draw_behavior="cumcount generator draws nothing; monotone_walk draws per non-first row",
         partitionable=False,
         config_fingerprint_source="namespace_registry(namespace)+group_by+order_by+step bounds",
-        provider_version=f"{_V6}; numpy NEP-19 PCG64",
+        provider_version=f"{_V6}; numpy NEP-19 PCG64; grouped_series strategy root (2026-12-26)",
         notes=(
             "The walk is a sequential stream ordered by (group, order_by). A partition "
             "that splits a group cannot reproduce the cumulative sum. cumcount is a "
             "deterministic-no-draw sibling generator in the same module."
+            " Key: the grouped_series strategy root of the mask key, where it was the mask "
+            "key; output changed once pre-GA with SEED_PROTOCOL_VERSION unchanged (see the "
+            "compatibility contract)."
         ),
     ),
     # -- Masking: keyed index draws on the global row number -----------------
@@ -396,7 +410,7 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         call_site="transforms/windowed_date.py::_draw_offsets",
         entropy_root="mask_key",
         seed_derivation=(
-            "derive_index(seed, namespace, encode_int(2 * r + k), pool_size=span + 1)  "
+            "derive_index(windowed_date_root, namespace, encode_int(2 * r + k), pool_size=span + 1)  "
             "# r = global row number, k = draw 0 or 1; one batch call per draw"
         ),
         api_operation="derive_index_batch (compiled, else the reference kernel) -> index in [0, span]",
@@ -409,7 +423,7 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         null_draw_behavior="every row draws; anchor is required per row",
         partitionable=True,
         config_fingerprint_source="namespace_registry(namespace)+anchor+min/max_days+distribution",
-        provider_version=f"{_V6}; windowed_date keyed index draws (2026-11-20)",
+        provider_version=f"{_V6}; windowed_date keyed index draws (2026-11-20); windowed_date strategy root (2026-12-26)",
         notes=(
             "Keyed on the GLOBAL row number r only, so any split of the rows reproduces the "
             "column. The draw index is part of the source (2r + k), never of the namespace, and "
@@ -418,6 +432,9 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
             "changed once pre-GA with SEED_PROTOCOL_VERSION unchanged (see the compatibility "
             "contract). Out-of-core mirror at execution/out_of_core/_mask_group_c.py already "
             "feeds row_index into the derive_index seed."
+            " Key: the windowed_date strategy root of the mask key, where it was the mask "
+            "key; output changed once pre-GA with SEED_PROTOCOL_VERSION unchanged (see the "
+            "compatibility contract)."
         ),
         uncertain=True,
         mirror_call_sites=("execution/out_of_core/_mask_group_c.py::group_c_array",),
@@ -434,7 +451,7 @@ MASK_FORMULA_DRAW_SITE = DrawSite(
         "seed_of[k] = int.from_bytes(DeriveContext.for_column(root, namespace)"
         ".derive_sources(namespace, keys)[i], 'big') for each distinct key "
         "k = faker_key_bytes(cell, surrogatepass); rng.seed(seed_of[k])  "
-        "# root = the 32-byte mask key (a longer one is reduced by HMAC-SHA256); "
+        "# root = the 32-byte formula strategy root; "
         "namespace = the written or bound scope, else mask.formula"
     ),
     api_operation=(
@@ -456,7 +473,7 @@ MASK_FORMULA_DRAW_SITE = DrawSite(
         "namespace_registry(namespace), else mask.formula; the formula text drives evaluation "
         "and is not part of the seed"
     ),
-    provider_version=f"{_V6}; formula value-keyed seed (S5, 2026-12-20)",
+    provider_version=f"{_V6}; formula value-keyed seed (S5, 2026-12-20); formula strategy root (2026-12-26)",
     notes=(
         "Only a formula that names randint, choice, random or gauss draws, and only that case is "
         "keyed. The seed depends on the key, the scope and the value, never on a row, a table, a "
@@ -464,5 +481,8 @@ MASK_FORMULA_DRAW_SITE = DrawSite(
         "child keys on its leaf value the same way. Replaced the per-row seed derived from the "
         "row number (2026-12-20); output changed once pre-GA with SEED_PROTOCOL_VERSION unchanged "
         "(see the compatibility contract)."
+        " Key: the formula strategy root of the mask key, where it was the mask key; output "
+        "changed once pre-GA with SEED_PROTOCOL_VERSION unchanged (see the compatibility "
+        "contract)."
     ),
 )

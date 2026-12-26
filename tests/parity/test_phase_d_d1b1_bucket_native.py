@@ -19,6 +19,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine import reasons
+from decoy_engine.determinism import strategy_root
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import PYTHON_PANDAS, RUST_COMPANION
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
@@ -138,7 +139,13 @@ def test_per_batch_shape_matches_the_pinned_output(
 
 
 def _reference(
-    values: pa.Array, bucket: str, fmt: str, namespace: str = _NS, *, wide: bool = False
+    values: pa.Array,
+    bucket: str,
+    fmt: str,
+    namespace: str = _NS,
+    *,
+    wide: bool = False,
+    key: bytes = MASK_KEY,
 ) -> list[Any]:
     """The Python answer. ``wide`` skips the range refusal, for a date near a pandas bound."""
     series = values.to_pandas()
@@ -147,17 +154,22 @@ def _reference(
         if wide
         else bucket_partition(series, bucket, fmt)
     )
-    out = apply_bucket_perturb(partition=partition, job_seed=MASK_KEY, namespace=namespace)
+    out = apply_bucket_perturb(partition=partition, job_seed=key, namespace=namespace)
     return pa.array(out, from_pandas=True).to_pylist()
 
 
 def test_native_equals_the_python_reference_for_shared_version_input() -> None:
     run = run_chain(main_payload(), MAIN_SEEDS)
     payload = main_payload()
+    key = strategy_root(MASK_KEY, "bucket_perturb")  # what the route hands the draw
     for name, seed in MAIN_SEEDS:
         cfg = dict(seed.provider_config)
         want = _reference(
-            payload.column(name).combine_chunks(), cfg["bucket"], cfg["date_format"], seed.namespace
+            payload.column(name).combine_chunks(),
+            cfg["bucket"],
+            cfg["date_format"],
+            seed.namespace,
+            key=key,
         )
         assert run.tables["t"].column(name).to_pylist() == want, name
 
@@ -386,9 +398,9 @@ def test_native_selection_for_a_post_python_version_suffix_is_locked() -> None:
     # Native (Rust, newer tables) is canonical: this selection must not drift.
     got = _select_through_the_route(_SENSITIVE_DAYS, native=True)
     assert [v.split(" ")[0] for v in got if v is not None] == [
-        "2024-02-19",
-        "2024-02-13",
-        "2024-02-21",
+        "2024-02-01",
+        "2024-02-08",
+        "2024-02-06",
     ]
 
 

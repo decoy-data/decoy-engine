@@ -419,6 +419,8 @@ config valid before stays valid and keeps its output. `pipeline_config_hash` tre
 
 **Changed (strategy roots, KEY-LABEL-SEPARATION, 2026-12-26).** Breaking, no shim. `fpe`, `text_mask`, `tokenize`, `code_set`, `joint_mask` and `shuffle` derive from their own root, `HKDF-SHA256(mask_key, salt "decoy-engine/strategy-root/v1", info "mask-strategy/<name>/v1", 32 bytes)`, so their output changes once. `hash` tokens, vault files and vault-backed reversal do not change, and `SEED_PROTOCOL_VERSION` does not change. Fixed vector: with the mask key `SHA-256("decoy-probe/v1")`, namespace `probe/fpe`, column tweak identity `probe.fpe` and alphabet `0123456789`, the `fpe` value `123456` encrypts to `320692`. An `fpe` column is reversed by the build that masked it. The fixed source of the `code_set` per-column key is now the purpose source `code_set/keyed-access/v1` (bytes `FF 10`, then the label). The namespace `vault` and a namespace that holds `/computed:` are reserved for the engine on every path: `namespace_reserved` or `computed_draw_namespace_reserved` at compile, `namespace_reserved` at run. This entry is the dated pre-GA record for the one draw-site provider golden that moves: the `mask.code_set` digest in `tests/native/test_draw_site_providers_golden.py`, re-pinned because the per-column key comes from the purpose source; the selection and hole-resolution values of that scenario are unchanged.
 
+**Changed (strategy roots for dates, formula, series and categories, KEY-LABEL-SEPARATION, 2026-12-26).** Breaking, no shim. `date_shift`, `bucket_perturb`, `formula`, `grouped_series`, `windowed_date` and `categorical` derive from their own root, by the formula of the entry above, so their keyed output changes once. `categorical` with `deterministic: false` draws by position from the job seed and does not change. `hash` tokens, vault files and vault-backed reversal do not change, and `SEED_PROTOCOL_VERSION` does not change. Fixed vector: with the mask key `SHA-256("decoy-probe/v1")`, namespace `probe/date_shift`, `min_days: -30` and `max_days: 30`, `date_shift` moves `2024-01-15` to `2024-01-10`. A strategy root is 32 bytes, so the reduction of a longer key inside `formula` and its label `decoy-engine/formula-root/v1` are removed, and `transforms.formula.value_seeds` takes a 32-byte root only.
+
 **Pre-GA correction (COLUMN-SHAPE E1a, 2026-11-21).** Breaking for stored artifacts, no shim. A profile
 column now carries `shape` (`text`, `date`, `timestamp_tz`, `timestamp_naive`, `integer`, `float`, `decimal`,
 `decimal_wide`, `boolean`, `other`, `unknown`). Profile JSON gains the field and `schema_version` stays 1: a
@@ -860,7 +862,7 @@ output bytes or a stored digest with no error, so each is part of the determinis
 `fpe-key/v1` is a retired label: no live code uses it, and `ff1-key/v1` replaced it. `ff1-key/v1` is the one label that 3.1 lists too. `vault-key/v1` (`derive(mask_key, "vault", b"vault-key/v1")`) is also a derivation label, but only 3.1 lists it, so it is not in the block below.
 
 ```
-canary-span-normalization/v1           decoy-engine/determinism/v1   decoy-engine/formula-root/v1
+canary-span-normalization/v1           decoy-engine/determinism/v1
 decoy-engine/keyprovider/v1            decoy-engine/protected-quarantine/v1   decoy-probe/v1
 decoy-publication-result/v1            decoy-resume-key-check/v1     decoy-vault-key-check/v1
 decoy.shuffle.unkeyed/v1               fpe-sub-floor-synthetic/v1    joint_mask/gen_row/v1

@@ -98,7 +98,7 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for NO-OWN-VALUE S3a: gen.composite_member_draw appended at the end of the catalogue (the
 # keyed composite member draw, previously only covered by file); no existing entry digest moves.
 # Re-pinned: the gen.faker_pool_selection note was reworded. Metadata only.
-_CATALOGUE_DIGEST = "552345160a2632d6a165163861100c1641fe847ae6d6190142a0c29f195571ee"
+_CATALOGUE_DIGEST = "a7cf76089b208fac9218aba19a336f517e336a7770d152185ba11045c36761bd"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -153,15 +153,16 @@ _ORDERED_IDS = [
 ]
 
 # Re-pinned for KEY-LABEL-SEPARATION: the shuffle, fpe, code_set, joint_mask, text_mask and tokenize
-# entries name their strategy root.
+# entries name their strategy root; then the categorical_deterministic, date_shift, bucket_perturb,
+# grouped_series_monotone_walk, windowed_date and formula entries.
 _ENTRY_DIGESTS = [
     "b25bf18ba0b59a34f8744f0ee7c7143de92078dc38a9a93c2f642f369917d9e7",  # mask.shuffle
     "46f06d1dbc4e5d0fbdb0eeac203fbdba6d6d157c9b4b46f0971f48d66a284e5a",  # mask.hash
-    "294676f9dd03e8c2a48720b0c384b28f1cb9ca6da7018a3187ba54492e8761e6",  # mask.categorical_deterministic
+    "522afdc96fd7a63db0073a5d97c92e162ed86919102f1c251c725183b293cce0",  # mask.categorical_deterministic
     "3c8fd1a965decd649f0e5758a91604578ebf6c24ded6c398924a687d0820cd49",  # mask.categorical_nondeterministic
     "f959a7ee827b926ebef0f53559d1003afe31a134bf61e163bb86cbd920b73f4b",  # mask.fpe
-    "1de10f2dd7909f45a159bd3ba984bf69b7a1d62467d7dc9b7cf259af6498aba5",  # mask.date_shift
-    "cf19b2a7dc1493488a94dbedc1b93847dfabd350632c42e444ca53da16a02292",  # mask.bucket_perturb
+    "77d68ee130bf3fb8d1715ca118d90e78572da0b4d3cec26e5aa7522956e85049",  # mask.date_shift
+    "8942d10109583f28e20cdd9f7311d728369cb9c83bd8a5ba925c331475e88ca2",  # mask.bucket_perturb
     "be0d33334a0efdd646507ec6e9f691a8c268785af8764f079e1a84c6377c75de",  # mask.group_key
     "82c3d956b3ba747fcbe8c907e5aae04a4cdf6fc4e7ecefd72ae8853b50e17e23",  # mask.code_set
     "09d13be807923f514e75652acceacf9fa95818caf7b06a75936b1f37425484b1",  # mask.joint_mask_keyed_row
@@ -169,8 +170,8 @@ _ENTRY_DIGESTS = [
     "7b0cd048c0b92ee84e860f77fe1719f416a3803ddfd8c7b51718bf5f612a562b",  # mask.joint_mask_gen_row
     "5c7c46c040a961ee3681f4e73ed7336182cb00613b654b26b28a3910466fa34c",  # mask.text_mask_date_shift
     "2f3d9bfd025a0fe762a2dd0c7d6a9b892107046ada0878486c059a7053e4cf1d",  # mask.text_mask_faker
-    "2c7733e97f6e0dab2366a8d80b147025b26b19cf8c358fe51a0e815683476efc",  # mask.grouped_series_monotone_walk
-    "be681b808e8b20697ba82f1eca89d9b9e9973bb56c16fa54de62c35bdc5b664b",  # mask.windowed_date
+    "003bc14202d861dac1351184c2c0dceb53fb83edb49528d3dc9f855fcdcc8702",  # mask.grouped_series_monotone_walk
+    "c1444192b3aa6eeee30ced7b0874fd541220a91e165fa871f0fcdb449626f5d0",  # mask.windowed_date
     "b22ab37e973ad02b943c741bf53e598e9e213a56df6e184144ad95adeca516fd",  # gen.faker_per_row
     "c26b56c364cecf593b15abddab6bb7a4ca9ada7a578b0748f714e4637cd4c7fa",  # gen.categorical
     # gen.reference carries GEN-REL E1/E2 (relational repair, self-reference) in path::function form.
@@ -192,7 +193,7 @@ _ENTRY_DIGESTS = [
     "e5e15c7f6cf521636920a2d6c4141e63ff8a49bb8256385c4a5230c577376146",  # gen.identifier_deterministic
     "c175f6bbb2e582aff8d45beee43466397a3c29ed6b0b5e8986d7863cf6909f57",  # gen.identifier_nondeterministic
     "5e6fa8311c566b1ffeb9e2d8496d76ee0bb91b37827e074b587384b90b9c3328",  # gen.derive_context
-    "8a640f17863708245f054bbb8a33240c7fae09f18d7c375d47b3c69ef0cabe96",  # mask.formula
+    "a983def99958c8b1a0bb248a4979815f88738b754feab05a6b2318cd2ab2b400",  # mask.formula
     "ab83162c11f2c4dbe9ca55d9c2e90f288f472fb41eb843b9284c4fa4ad71d609",  # gen.faker_pool_build
     "625536d7bea56f55aaff26e67c3fc16f0b421b7c26870e4d8db26a6c38096c15",  # gen.faker_pool_selection
     "ab21a79e571d91f55562d01fb9786b22bb28da6f0d37a4ba561bf0a1f31608fe",  # mask.faker_nondeterministic
