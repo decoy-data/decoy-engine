@@ -47,7 +47,7 @@ _SHAPES: dict[str, list[str | None]] = {
     "null_block_then_valued": [None] * 7 + [date_value(i) for i in range(9)],
     "valued_then_null_block": [date_value(i) for i in range(9)] + [None] * 7,
 }
-_RANGES = {"default": (-30, 30), "one_day": (0, 0), "wide": (-365, 365), "inverted": (30, -30)}
+_RANGES = {"default": (-30, 30), "one_day": (1, 1), "wide": (-365, 365), "inverted": (30, -30)}
 
 
 @NEEDS_COMPANION

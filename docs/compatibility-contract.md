@@ -369,7 +369,8 @@ in a format without `%U` or `%W`, `%G` or `%V` outside the form `%G` with `%V` a
 `%j`). The rules hold for a column, a `nested` child and every column type. The codes are the existing
 `plan/date_shift_date_format_unsupported` and `plan/bucket_perturb_date_format_unsupported`; a handler reached
 without compile refuses with `runtime/date_shift_requires_date_format` and `runtime/bucket_perturb_invalid_config`,
-and native admission declines with `route/bucket_perturb_date_format_unsupported`. This paragraph replaces two things in
+and native admission declines with `route/date_shift_requires_date_format` and
+`route/bucket_perturb_date_format_unsupported`. This paragraph replaces two things in
 the 2026-10-07 `bucket_perturb` format plan: its line that a year-only format is accepted, and, of the formats it
 lists under "Compile cleanly", the entries `%Y`, `100%% %Y`, `%%%Y` and `%%Q %Y`, which are refused; the other
 entries of that list stay accepted. A config the rules accept keeps its output (class A, section 4.7); the refusal
