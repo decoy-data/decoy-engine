@@ -235,7 +235,7 @@ Read on 2026-12-25 (vendor documentation, project pages and RFC text), and in th
 | RFC 4343 | DNS names compare without ASCII case | the written domain and the token input use the ASCII lower-case domain |
 | RFC 5890 | an internationalised label has an ASCII form (A-label) | only the A-label form is a usable domain |
 | RFC 2606 section 2 | `.example` and `.invalid` are reserved | the class domains and the malformed domain |
-| RFC 5869 section 3.2, NIST SP 800-108r1 section 4 | an HKDF `info` label separates keys by purpose | the token subkey (section 6), the shape `tokenize-key/v1` already has |
+| RFC 5869 section 3.2, NIST SP 800-108r1 section 4 | an HKDF `info` label separates keys by purpose | the token subkey (section 6) |
 | Pydantic strict mode; YAML 1.2.2 core schema | no coercion between `bool`, `int` and `str`; the loader keeps them apart | the exact-type rule for `keep` |
 | SQL `FOREIGN KEY` | a referencing column takes its values from the referenced key | a child key carries the parent's rule (section 7) |
 
@@ -245,7 +245,7 @@ Why custom code remains: a last-`@` split, a label test, a four-rule classifier,
 
 ## 6. Determinism, keys and joins
 
-- Subkey: `K = derive(mask_key, namespace, b"email-mask-key/v1" || len(keep) || keep)`, the framing `tokenize-key/v1` uses for its scope. It is read inside the call so no name in the frame holds the mask key (the `tokenize_context` shape). `mask_key` is the HKDF-SHA256 root every keyed strategy draws from.
+- Subkey: `K = derive(mask_key, namespace, b"\xffemail-mask-key/v1" || len(keep) || keep)`. A key label starts with a byte that is not valid in UTF-8, so it is distinct from every text input. It is read inside the call so no name in the frame holds the mask key (the `tokenize_context` shape). `mask_key` is the HKDF-SHA256 root every keyed strategy draws from.
 - Token input: for a cell with a usable domain, the local part as written, `@`, and the domain in ASCII lower case; for a malformed cell, the whole NFC text. A usable input has a non-empty local part and a usable domain after its last `@`; a malformed cell never has both (`@acme.com` is malformed, its local part is empty), so the two forms cannot meet.
 - Token: `DeriveContext.for_column(K, namespace).derive_source(namespace, input.encode("utf-8", "surrogatepass")).hex()[:20]`. HMAC-SHA256, one HKDF expansion per column.
 - The label makes the token an HMAC under a different key from `hash`: the local part is not a prefix of the `hash` output of the same value in the same namespace, so the two columns cannot be linked by their bytes.
@@ -258,7 +258,7 @@ Why custom code remains: a last-`@` split, a label test, a four-rule classifier,
 
 | Registry | Row |
 |---|---|
-| `contracts/stability.py` `DERIVATION_LABELS`, compatibility contract 3.3, `docs/security/key-derivation.md` (a section beside "Token keys", with the two formulas above) | `email-mask-key/v1` |
+| `contracts/stability.py` `DERIVATION_LABELS`, compatibility contract 3.3, `docs/security/key-derivation.md` (a section beside "Token keys", with the two formulas above) | `\xffemail-mask-key/v1` |
 | draw-site catalogue | `mask.email_mask` (family `source_keyed_hmac`, root `mask_key`, identity `source_value`, partitionable), appended last in `DRAW_SITES`; `MASK_STRATEGY_TO_SITE`; the primitive association `derive`; `docs/native/draw-site-inventory.md`; the pinned catalogue test |
 | `secret_providers/_requirements.py` | `ALWAYS_KEYED_STRATEGIES` |
 | `tests/sentry/secret_material_census.json` | no new entry expected; regenerated if line numbers move |
@@ -391,7 +391,7 @@ The registry version does not move in these slices. Every identity is named in t
 ## 10. Design notes
 
 - Deep module: callers see one handler and one plan check; `_address.py` hides parsing, classification, the token input and composition behind `token_input(text) -> str` and `masked_address(text, keep, token) -> tuple[str, bool]`.
-- One place per fact: the option words and their type rule (`contracts/email_keep.py`), the label rule and the classes (`_address.py`), the list (`_freemail.py`), the subkey label and token width (`_handler.py`), the relationship rule (`plan/checks/_email_mask.py`).
+- One place per fact: the option words and their type rule (`contracts/email_keep.py`), the label rule and the classes (`_address.py`), the list (`_freemail.py`), the subkey label (`_label.py`), the token width (`_handler.py`), the relationship rule (`plan/checks/_email_mask.py`).
 - Dependencies point down: `contracts/email_keep.py` imports nothing; `plan/checks/_email_mask.py` imports `contracts`, `reasons`, `_config_text` and `plan`; the handler imports `contracts` and its own package. The import-linter tiers contract and its shrink-only ignore list are unchanged.
 - Open/closed: the strategy is one handler in `SCALAR_HANDLERS` and one row per registry. No route gains a branch.
 - No flag arguments: `keep` selects one of two functions from a two-entry table.
@@ -439,7 +439,7 @@ What a config that names `email_mask` meets after each slice:
 
 ### S1. The option rule and the cell rule (about 700: 300 source, 400 test)
 
-`contracts/email_keep.py`; the package `_email_mask/` with `_address.py` and `_freemail.py` and an init that exports no handler; the CODEMAP row for the sub-package; the fragment. No registry row, no reason code, no config can reach it. Tests T1 to T3b.
+`contracts/email_keep.py`; the package `_email_mask/` with `_address.py` and `_freemail.py` and an init that exports no handler; the CODEMAP row for the sub-package; the fragment. No registry row, no reason code, no config can reach it. Tests T1 to T3b, and a test that the subkey label does not decode as UTF-8.
 
 Stop if: the free-mail digest differs from the pinned one; the core needs key material or pandas; `contracts/email_keep.py` needs an import from the engine; a module outside the two packages and `CODEMAP.md` changes.
 
@@ -543,6 +543,6 @@ Full suite:   on the head of S2, S3 and S5
 
 - Adding a strategy is additive (compatibility contract section 5). For every existing config this is class A: no output, plan, hash or warning changes.
 - New public facts, all additive: the strategy name, the option `keep` with its two words, eleven reason identities and one route decline code (`since=UNRELEASED` until release prep stamps them), one `StrategyKind` member, one derivation label.
-- From the release that ships the strategy, these are determinism surface (contract 3.3) and change only under class C: the label `email-mask-key/v1` and its `keep` framing, the token input (NFC, the domain's ASCII case fold), the 20-hex width, the label rule, the classifier rules, the three class domains, `unknown.invalid` and the free-mail list.
+- From the release that ships the strategy, these are determinism surface (contract 3.3) and change only under class C: the label `\xffemail-mask-key/v1` and its `keep` framing, the token input (NFC, the domain's ASCII case fold), the 20-hex width, the label rule, the classifier rules, the three class domains, `unknown.invalid` and the free-mail list.
 - A later relaxation is additive: admitting `when`, a nested child, a `from_parent` child, a kept non-ASCII domain through IDNA, a new list name, a chunked route for relationship keys.
 - If the general relationship rule of 7.4 replaces `plan.email_mask_relationship_ends_differ` before the release that ships the strategy, the code is never released; after that release the code is retired by the registry's retirement rule.
