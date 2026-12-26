@@ -616,8 +616,19 @@ that wants `/v2` support adds a new model under a new tag. `route.sink` (RUN-STR
 optional reference under `/v1`: `"used"` or one reason code that says why the caller did not use an
 output sink. It is left out of the written payload while unset. An older writer omits it, and a
 reader reads the missing field as `null`. A value that is not a safe reference (free text, a path)
-is refused on write. `build_run_result` takes it as `sink=`, default `None`. Hand-authored corpus
-samples (the v1 sample and its cross-minor variants) are in `tests/integration/compat_corpus/run_result/`.
+is refused on write. `build_run_result` takes it as `sink=`, default `None`. `route.compiled_kernel_ran`,
+`route.executed_backends` and `route.backend_mix` (SYNTHEA-PRODSIM P0, 2026-12-26) are optional backend
+evidence under `/v1`, copied from the `route_summary(...)` the caller passes as `route=`. The first is a
+strict boolean. The other two hold only the fixed words of `run_result/_backend_names.py`: the name of each
+backend that ran, and `compiled`, `arrow`, `mixed`, `python` or `not_observed` for the run. The write model
+refuses any other word. The builder writes all three or none: a run with no route summary, and a
+record from an older engine, has none of the keys. An empty `executed_backends` list and a `null`
+`backend_mix` are stated values and stay in the document. On a document without the evidence,
+`RunResultRead` gives `None` for the first two and the marker `Unrecorded.UNRECORDED` for `backend_mix`, and
+writes none of them back; test `compiled_kernel_ran is None` to see that the evidence is absent. The
+`RouteView` protocol gains the same three members, which `RouteSummary` already has. Hand-authored corpus
+samples (the v1 sample, its cross-minor variants and one with backend evidence) are in
+`tests/integration/compat_corpus/run_result/`.
 
 `decoy-record/v1` is the envelope of the local record library (`decoy_engine.records`): kind, payload tag, a
 content-addressed `id` (SHA-256 of the canonical envelope without `id`, parsed first so a reformatted file keeps

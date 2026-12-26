@@ -16,7 +16,8 @@ A column's executed backend is what a lane saw run, never what the plan implies.
    `execution/native/_operator_step.py` and the `_operator_params.py` module that defines the type,
    and nowhere else is a backend constant passed to it.
 3. `PANDAS_ORACLE` is named only where the oracle is observed or planned.
-4. `NOT_OBSERVED` is defined in the registry and read only by the summary and its label word.
+4. `NOT_OBSERVED` is defined in the vocabulary (`run_result/_backend_names.py`) and read only by the
+   summary and its label word.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ ROOT = Path(decoy_engine.__file__).parent
 KEY = "executed_backend"
 WRITER = ("execution/_operator_registry.py", "record_observed")
 NAMING_SITES: dict[str, frozenset[str] | None] = {
-    "execution/_operator_registry.py": None,
+    "run_result/_backend_names.py": None,
     "execution/pipeline/_route_summary.py": frozenset(
         {"_full_frame_backends", "_executed_backends"}
     ),
@@ -180,14 +181,14 @@ def test_pandas_oracle_is_named_only_where_it_is_observed_or_planned() -> None:
 
 NOT_OBSERVED_SITES = frozenset(
     {
-        "execution/_operator_registry.py",
+        "run_result/_backend_names.py",
         "execution/pipeline/_route_plan.py",
         "execution/pipeline/_route_summary.py",
     }
 )
 
 
-def test_not_observed_is_named_only_by_the_registry_and_the_summary_renderer() -> None:
+def test_not_observed_is_named_only_by_the_vocabulary_and_the_summary_renderer() -> None:
     bad = []
     for rel, text in _sources().items():
         if rel in NOT_OBSERVED_SITES:
