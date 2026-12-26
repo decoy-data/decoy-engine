@@ -166,6 +166,8 @@ TECHNIQUE_CLASS_BY_STRATEGY: dict[str, TechniqueClass] = {
     "tokenize": "pseudonymisation",
     # email_mask: the key holder can re-link rows, and the domain or its class stays visible.
     "email_mask": "pseudonymisation",
+    # ip_prefix: the key holder can re-link rows, and the network prefix stays visible.
+    "ip_prefix": "pseudonymisation",
     # `nested` (MG-3 M2, 2026-05-31) is intentionally absent. It is a
     # wrapper -- its GDPR posture is the child strategy's posture, not
     # its own. Until the FE surfaces the child-strategy badge for

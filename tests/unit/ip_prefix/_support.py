@@ -40,6 +40,7 @@ OPTION = "plan.ip_prefix_option_unknown"
 SETTING = "plan.ip_prefix_setting_unsupported"
 NESTED = "plan.ip_prefix_unsupported_in_nested"
 RELATIONSHIP = "plan.ip_prefix_relationship_key_unsupported"
+NAMESPACE_REQUIRED = "plan.ip_prefix_requires_namespace"
 AT = "tables.users.columns.ip"
 POLICIES = ("preserve", "warn", "remap", "fail")
 
@@ -118,6 +119,12 @@ def _setting_cases() -> list[Case]:
     cases.append(("cardinality unique", unique, SETTING, f"{AT}.cardinality_mode"))
     cases.append(("unknown column key", job(column(later=1)), SETTING, f"{AT}.later"))
     return cases
+
+
+def _namespace_cases() -> list[Case]:
+    bare = column()
+    del bare["namespace"]
+    return [("no namespace", job(bare), NAMESPACE_REQUIRED, f"{AT}.namespace")]
 
 
 def _nested_cases() -> list[Case]:
@@ -204,6 +211,7 @@ ACCEPTED_JOBS: list[tuple[str, dict[str, Any]]] = [
 REFUSED_JOBS: list[Case] = [
     *_keep_cases(),
     *_setting_cases(),
+    *_namespace_cases(),
     *_nested_cases(),
     *_relationship_cases(),
 ]

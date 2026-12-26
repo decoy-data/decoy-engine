@@ -80,6 +80,7 @@ _STATIC_BEHAVIOR: dict[str, _DistributionBehavior] = {
     "tokenize": "preserves_cardinality_only",
     # email_mask: one keyed output per distinct address (80-bit token, not collision-resolved).
     "email_mask": "preserves_cardinality_only",
+    "ip_prefix": "preserves_cardinality_only",
     "faker": "destroys_frequency",
     "categorical": "destroys_frequency",  # overridden by the dynamic resolver
     "bucketize": "coarsens",

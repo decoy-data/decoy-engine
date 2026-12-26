@@ -59,7 +59,7 @@ from decoy_engine.verification.postmask.types import ResidualPIIFinding, Severit
 
 # Strategies whose output is EXPECTED to look like real PII: a hit is informational.
 _PRODUCES_PII_LIKE_VALUES: frozenset[str] = frozenset(
-    {"faker", "formula", "categorical", "reference", "date_shift", "email_mask"}
+    {"faker", "formula", "categorical", "reference", "date_shift", "email_mask", "ip_prefix"}
 )
 
 # Strategies that DESTROY detector patterns: a surviving hit is a fail (the mask did not work).
@@ -78,7 +78,7 @@ _DISTINCT_LIMIT = reasons.quality.HIGH_CARDINALITY_DISTINCT_LIMIT_EXCEEDED
 
 # Strategies that REPLACE values per-cell: positional identity with the source at scale means the
 # mask did not fire. Mirrors the substitution side of validation/post/_checks/_leakage.py.
-_SUBSTITUTION_STRATEGIES: frozenset[str] = frozenset({"faker", "date_shift", "fpe", "email_mask"})
+_SUBSTITUTION_STRATEGIES = frozenset({"faker", "date_shift", "fpe", "email_mask", "ip_prefix"})
 
 # Strategies that legitimately re-emit source VALUES (in new positions / proportions): only FULL
 # positional identity is a failure signal. Mirrors _VALUE_REUSE_STRATEGIES in _leakage.py, plus

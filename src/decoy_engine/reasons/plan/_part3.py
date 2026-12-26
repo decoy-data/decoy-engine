@@ -45,6 +45,7 @@ __all__ = [
     "IP_PREFIX_KEEP_INVALID",
     "IP_PREFIX_OPTION_UNKNOWN",
     "IP_PREFIX_RELATIONSHIP_KEY_UNSUPPORTED",
+    "IP_PREFIX_REQUIRES_NAMESPACE",
     "IP_PREFIX_SETTING_UNSUPPORTED",
     "IP_PREFIX_UNSUPPORTED_IN_NESTED",
     "LOOKUP_COLUMN_MISSING",
@@ -184,6 +185,11 @@ IP_PREFIX_OPTION_UNKNOWN = _d(
 IP_PREFIX_RELATIONSHIP_KEY_UNSUPPORTED = _d(
     "ip_prefix_relationship_key_unsupported",
     "An ip_prefix column cannot be a relationship key.",
+    since=UNRELEASED,
+)
+IP_PREFIX_REQUIRES_NAMESPACE = _d(
+    "ip_prefix_requires_namespace",
+    "An ip_prefix column needs a namespace.",
     since=UNRELEASED,
 )
 IP_PREFIX_SETTING_UNSUPPORTED = _d(

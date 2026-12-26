@@ -302,7 +302,8 @@ The codes fall in three families.
 - **Family codes** say the strategy has no native kernel: `kernel_less_whole_column` (`shuffle`,
   `geo_generalize`), `kernel_less_expression` (`formula`, `derived`, `derived_aggregate`,
   `grouped_series`), `kernel_less_multi_column` (`nested`, `joint_mask`), `kernel_less_vault`
-  (`tokenize`), `kernel_less_per_row_text` (`email_mask`), `kernel_less_per_row_faker` (a Faker
+  (`tokenize`), `kernel_less_per_row_text` (`email_mask`,
+  `ip_prefix`), `kernel_less_per_row_faker` (a Faker
   provider with no bounded pool, and composite bundles) and `no_native_operator` (any other strategy without an operator). A Faker provider
   outside the native allowlist keeps `faker_provider_not_native`, and `fpe` keeps
   `fpe_checksum_not_native` for a checksum scheme or charset the native path does not run (for

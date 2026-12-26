@@ -195,6 +195,8 @@ DERIVATION_LABELS: Final[dict[str, str]] = {
     "decoy.shuffle.unkeyed/v1": "execution/_strategies/_shuffle.py",
     # A printable name: the key bytes are a leading 0xFF byte and then these characters.
     "email-mask-key/v1": "execution/_strategies/_email_mask/_label.py",
+    "ip-prefix-key/v1": "execution/_strategies/_ip_prefix/_handler.py",
+    "ip-prefix-table/v1": "execution/_strategies/_ip_prefix/_handler.py",
     "joint_mask/gen_row/v1": "transforms/joint_mask.py",
     "joint_mask/keyed_row/v1": "transforms/joint_mask.py",
     "joint_mask/null_fallback/v1": "transforms/joint_mask.py",

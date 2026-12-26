@@ -2,7 +2,7 @@
   "engine_version": "0.28.21",
   "generated_at": "2026-06-14",
   "surface": {
-    "mask": 26,
+    "mask": 27,
     "generate": 16,
     "providers": 36
   },
@@ -406,6 +406,36 @@
         }
       ],
       "invariant": "The local part becomes a keyed token; a free-mail domain is kept and any other domain is replaced by a reserved class domain."
+    },
+    {
+      "id": "mask.ip_prefix",
+      "kind": "mask",
+      "title": "IP address keeping the network prefix",
+      "column": "client_ip",
+      "config_yaml": "tables:\n- name: t\n  columns:\n  - name: client_ip\n    strategy: ip_prefix\n    namespace: ip\n    provider_config:\n      keep_bits_v4: 16\n      keep_bits_v6: 48",
+      "input": [
+        {
+          "client_ip": "198.51.100.23"
+        },
+        {
+          "client_ip": "198.51.200.7"
+        },
+        {
+          "client_ip": "2001:db8:12:3400::9"
+        }
+      ],
+      "output": [
+        {
+          "client_ip": "198.51.130.92"
+        },
+        {
+          "client_ip": "198.51.81.174"
+        },
+        {
+          "client_ip": "2001:db8:12:1431:274:c77:c554:cdc9"
+        }
+      ],
+      "invariant": "The first 16 bits of an IPv4 address and 48 of an IPv6 address are kept; the host is replaced by another host of the same network."
     },
     {
       "id": "mask.truncate",

@@ -104,6 +104,7 @@ REQUIREMENTS_BY_STRATEGY: Mapping[str, tuple[StrategyRequirement, ...]] = Mappin
         "categorical": (_namespace("categorical"),),
         "tokenize": (_namespace("tokenize"),),
         "email_mask": (_namespace("email_mask"),),
+        "ip_prefix": (_namespace("ip_prefix"),),
         "shuffle": (_namespace("shuffle", when_path=("deterministic",), when_equals=True),),
         "code_set": (
             _namespace(
@@ -262,6 +263,13 @@ SHAPE_REQUIREMENTS_BY_STRATEGY: Mapping[str, ShapeRequirement] = MappingProxyTyp
             frozenset(),
             admitted=frozenset({ColumnShape.TEXT, ColumnShape.UNKNOWN}),
             default_hint="email_mask reads text addresses; cast the column to text.",
+        ),
+        "ip_prefix": ShapeRequirement(
+            "text",
+            None,
+            frozenset(),
+            admitted=frozenset({ColumnShape.TEXT, ColumnShape.UNKNOWN}),
+            default_hint="ip_prefix reads text addresses; cast the column to text.",
         ),
     }
 )

@@ -50,6 +50,10 @@ SATISFIED: dict[str, dict[str, Any]] = {
     "categorical": {"namespace": "ns", "provider_config": {"categories": ["a", "b"]}},
     "tokenize": {"namespace": "ns"},
     "email_mask": {"namespace": "ns", "provider_config": {"keep": "domain"}},
+    "ip_prefix": {
+        "namespace": "ns",
+        "provider_config": {"keep_bits_v4": 16, "keep_bits_v6": 48},
+    },
     "shuffle": {"namespace": "ns", "deterministic": True},
     "code_set": {"namespace": "ns", "provider_config": {"mode": "gen"}},
     "nested": {"provider_config": {"strategy": "redact", "target": "$.a"}},

@@ -19,7 +19,7 @@ def _digest(value: object) -> str:
 
 
 def test_catalogue_length_and_order_are_unchanged() -> None:
-    assert len(protocol.DRAW_SITES) == len(_ORDERED_IDS) == 50
+    assert len(protocol.DRAW_SITES) == len(_ORDERED_IDS) == 51
     assert [site.draw_site_id for site in protocol.DRAW_SITES] == _ORDERED_IDS
 
 
@@ -57,6 +57,7 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for GEN-TYPES E1: gen.distribution appended at the end of the catalogue.
 # Re-pinned for GEN-TYPES E3: gen.lookup appended after gen.distribution.
 # Re-pinned for MASK-KEEP.1: mask.email_mask appended at the end of the catalogue.
+# Re-pinned for MASK-KEEP.3: mask.ip_prefix appended at the end of the catalogue.
 # Re-pinned for COLUMN-SHAPE E1b: mask.date_shift call site moved to _date_shift.py::_offsets.
 # Re-pinned for GEN-STREAM-ALL S2b: gen.faker_pool_selection mirrors the streamed provider pool draw.
 # Re-pinned for B-6: mask.tokenize derives under the vault-scoped subkey (call site moved).
@@ -99,7 +100,7 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for NO-OWN-VALUE S3a: gen.composite_member_draw appended at the end of the catalogue (the
 # keyed composite member draw, previously only covered by file); no existing entry digest moves.
 # Re-pinned: the gen.faker_pool_selection note was reworded. Metadata only.
-_CATALOGUE_DIGEST = "df19df671313d4d61f7a86b06964cf2447de9d55d18e3bf426664c1b4896fad6"
+_CATALOGUE_DIGEST = "adc5f8d1a06cfaa386c41dc1f8c4471a943325ada5146201433ea15433334ab1"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -152,6 +153,7 @@ _ORDERED_IDS = [
     "gen.computed_draw",
     "gen.composite_member_draw",
     "mask.email_mask",
+    "mask.ip_prefix",
 ]
 
 _ENTRY_DIGESTS = [
@@ -206,10 +208,11 @@ _ENTRY_DIGESTS = [
     "5245c72798c2787408831e878434dbfe100f64013efaee5bcb7d66208369c1d9",  # gen.computed_draw
     "a80cc3152e0f3803b6f9c3e69e46b2e7a5b29e3e7a20489b31aa0ad0164f2584",  # gen.composite_member_draw
     "1dd97c78a15763ccb88833bfd47a0a53b3732cd27ae062f3e6ed454995dd6b32",  # mask.email_mask
+    "bec268983b9efe6aa56cc67df761527249a77f15e51f6d332a729a27fbbe66a3",  # mask.ip_prefix
 ]
 
 _MAP_DIGESTS = {
-    "MASK_STRATEGY_TO_SITE": "c8bf4c28bdb96f0503da4d18c0c7b4b452580749f482ca7ae41cabe1333e8e68",
+    "MASK_STRATEGY_TO_SITE": "c276be109b9a8c2ee9b084e3575b1242f21da8642c9ccea2759b88f1645257e8",
     # GEN_KIND_TO_SITE re-pinned for GEN-TYPES E1 (constant, distribution), E3 (lookup),
     # GEN-PROVIDERS E1 (provider, mapped to the existing gen.derive_context) and GEN-INHERIT E1
     # (inherit, mapped to DETERMINISTIC_NO_DRAW).

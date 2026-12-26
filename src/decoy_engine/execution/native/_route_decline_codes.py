@@ -238,6 +238,7 @@ KERNEL_LESS_FAMILY: Mapping[str, RouteDeclineCode] = {
     "joint_mask": RouteDeclineCode.KERNEL_LESS_MULTI_COLUMN,
     "tokenize": RouteDeclineCode.KERNEL_LESS_VAULT,
     "email_mask": RouteDeclineCode.KERNEL_LESS_PER_ROW_TEXT,
+    "ip_prefix": RouteDeclineCode.KERNEL_LESS_PER_ROW_TEXT,
 }
 
 # Provider classes (`_provider_class.classify_provider`) with no bounded pool and no kernel.

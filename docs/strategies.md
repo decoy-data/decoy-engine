@@ -303,6 +303,74 @@ missing namespace (`email_mask_requires_namespace`), a column setting outside
 (`email_mask_relationship_ends_differ`). A cell that is not text stops the run
 with `email_mask_requires_text`.
 
+### ip_prefix
+
+Writes, for an IPv4 or IPv6 address, another address of the same family with the
+same leading bits. Needs a namespace and a mask secret. The init wizard does not
+offer it, and no default, disguise or starter config names it.
+
+```yaml
+- name: client_ip
+  strategy: ip_prefix
+  namespace: client_ip
+  provider_config:
+    keep_bits_v4: 16
+    keep_bits_v6: 48
+```
+
+- `keep_bits_v4`: required, an integer from 0 to 24. The leading bits of an IPv4
+  address that are kept.
+- `keep_bits_v6`: required, an integer from 0 to 64. The leading bits of an IPv6
+  address that are kept. These two are the only options.
+- Output: the source's first `k` bits, then another host of the same prefix. It
+  is never the source address, and two addresses of one family never give one
+  output. Equal addresses give equal outputs under one mask key, namespace and
+  keep length, in any text form, so columns join on them with no relationship
+  declared.
+- Text written: IPv4 in dotted decimal; IPv6 in the form of RFC 5952 with every
+  field hexadecimal. An IPv4-mapped IPv6 address is read and written as IPv4.
+
+| Source cell | Written (`keep_bits_v4: 24`, `keep_bits_v6: 64`) |
+|---|---|
+| null | null |
+| `198.51.100.23`, `::ffff:198.51.100.23` | `198.51.100.H`, one output for both |
+| `2001:DB8::1`, `2001:0db8::0001` | `2001:db8::H`, one output for both |
+| `10.0.0.1`, `127.0.0.1`, `224.0.0.251` | the same `/24` with another host |
+| leading zeros, white space, a zone, a prefix length, a port, brackets, a host name, a list, the empty string | `0.0.0.0` |
+| a cell that is not text | the run stops |
+
+A run that wrote `0.0.0.0` for such cells carries one
+`ip_prefix_malformed_values` warning with their count.
+
+The kept prefix is public by your choice. What is left to hide behind:
+
+| Keep | Hosts in a prefix | What a reader of the output knows |
+|---|---|---|
+| `keep_bits_v4: 24` | 256 | the source is one of 255 other addresses |
+| `keep_bits_v4: 16` | 65 536 | the source is one of 65 535 other addresses |
+| `keep_bits_v4: 25` or more | 128 or fewer | refused |
+| `keep_bits_v6: 64` | `2^64` | the network; the interface identifier is replaced |
+| `keep_bits_v6: 65` or more | below `2^64` | refused |
+
+- The network of every row, the family of every row and the frequencies per
+  prefix stay visible.
+- The output can be an address another host uses. A system that receives it must
+  not connect to it or attribute traffic to it.
+- Keep the shortest prefix the use needs, and use `hash` when no part of the
+  address may leave.
+- A column of text type, or of a type compile cannot see, is accepted. Every
+  other type is refused.
+- An `ip_prefix` column cannot be a relationship key.
+
+Refused at plan: a keep length that is missing or outside its range
+(`ip_prefix_keep_invalid`), another option (`ip_prefix_option_unknown`), a
+missing namespace (`ip_prefix_requires_namespace`), a column setting outside
+`name`, `strategy`, `namespace`, `provider_config`, `cardinality_mode` and
+`deterministic` (`ip_prefix_setting_unsupported`), use as a `nested` child
+(`ip_prefix_unsupported_in_nested`) and use as a relationship key
+(`ip_prefix_relationship_key_unsupported`). A cell that is not text stops the
+run with `ip_prefix_requires_text`.
+
 ### tokenize
 
 Reversible tokenization. Each distinct plaintext becomes an opaque token,

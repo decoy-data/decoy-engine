@@ -18,6 +18,7 @@ __all__ = [
     "GENERATION_CONDITION_PARENT_UNSEEN",
     "GENERATION_FIDELITY_BELOW_THRESHOLD",
     "GEO_GENERALIZE_CASCADE",
+    "IP_PREFIX_MALFORMED_VALUES",
     "JOB_LOG_WRITE_FAILED",
     "LEAK_CHECK_COLUMN_NOT_CHECKED",
     "LEAK_CHECK_SKIP_BELOW_MIN_ROWS",
@@ -62,6 +63,11 @@ _d = _catalog.warning("QualityWarning")
 EMAIL_MASK_MALFORMED_VALUES = _d(
     "email_mask_malformed_values",
     "Cells of an email_mask column had no usable domain and were written at unknown.invalid.",
+    since=UNRELEASED,
+)
+IP_PREFIX_MALFORMED_VALUES = _d(
+    "ip_prefix_malformed_values",
+    "Cells of an ip_prefix column were not addresses and were written as 0.0.0.0.",
     since=UNRELEASED,
 )
 LOCALITY_KEEP_UNKNOWN_VALUE = _d(
