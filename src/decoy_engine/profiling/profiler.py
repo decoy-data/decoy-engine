@@ -19,6 +19,7 @@ import pandas as pd
 from decoy_engine.context import ExecutionContext, emit_lineage, emit_step
 from decoy_engine.contracts.calendar_dates import holds_calendar_dates
 from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.detection import IdentifierClass, identifier_class_for
 from decoy_engine.detection.detectors import (
     _series_str,
     hits_custom_name_hint,
@@ -54,26 +55,28 @@ from decoy_engine.profiling.types import (
 
 # ── PII scoring ───────────────────────────────────────────────────────────────
 
-# Detectors that strongly imply PII when they fire, regardless of column name.
-_PII_DETECTORS = {"email", "ssn", "us_phone", "person_name", "first_name", "last_name"}
-
-# Detectors that imply quasi-identifier territory (helpful but not PII alone).
-_QUASI_ID_DETECTORS = {"us_zip", "iso_date", "us_date", "eu_date"}
-
 
 def _score_pii(detector_matches: list[DetectorMatch], unique_rate: float) -> float:
-    """Heuristic 0.0 - 1.0 likelihood the column is identifying."""
+    """Heuristic 0.0 - 1.0 likelihood the column is identifying.
+
+    The strongest match counts, not the first: two detectors can match at the same rate, and a
+    weaker one listed first must not hide a direct one.
+    """
     if not detector_matches:
         return 0.0
-    best = detector_matches[0]
-    base = 0.0
-    if best.detector_id in _PII_DETECTORS:
-        base = 0.6 + 0.4 * best.match_rate  # 0.6 - 1.0
-    elif best.detector_id in _QUASI_ID_DETECTORS:
-        base = 0.3 + 0.3 * best.match_rate  # 0.3 - 0.6
+    base = max(_match_score(m) for m in detector_matches)
     # Boost when the column is also highly unique (more identifying in practice).
     boost = min(0.15, unique_rate * 0.15) if unique_rate > 0.5 else 0.0
     return round(min(1.0, base + boost), 3)
+
+
+def _match_score(match: DetectorMatch) -> float:
+    identifies = identifier_class_for(match.detector_id)
+    if identifies is IdentifierClass.DIRECT:
+        return 0.6 + 0.4 * match.match_rate  # 0.6 - 1.0
+    if identifies is IdentifierClass.QUASI:
+        return 0.3 + 0.3 * match.match_rate  # 0.3 - 0.6
+    return 0.0
 
 
 # ── per-column profiler ───────────────────────────────────────────────────────
