@@ -137,7 +137,6 @@ _PINNED_DISPATCH_CALLS = frozenset(
         "ExecutionError",
         "object.__setattr__",
         "compile_work_order",
-        "refuse_unordered_members",  # reads node kinds and column names, never a frame
         "self._resolve_fk_node",
         "timed_strategy",
         "self._composite_handler.run",

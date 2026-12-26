@@ -29,13 +29,12 @@ from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine._config_text import (
-    ConfigPosition,
     Name,
     Problem,
     config_refusal,
     config_root_position,
 )
-from decoy_engine.plan._errors import PlanCompileError, refusal_error
+from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan.column_access import has_when
 
 __all__ = ["MASKS_EVERY_VALUE", "MAY_KEEP_A_VALUE", "check_relationship_child_rules"]
@@ -281,10 +280,6 @@ def _unordered_edge(edges: list[_Edge], keys: _Keys) -> _Edge | None:
     return None
 
 
-def _refuse(code: reasons.ReasonCode, position: ConfigPosition) -> PlanCompileError:
-    return refusal_error(code, config_refusal(position, Problem.NOT_ALLOWED))
-
-
 def check_relationship_child_rules(config: dict[str, Any]) -> None:
     """Refuse a child key column that declares a mask and can receive an unmasked key.
 
@@ -303,11 +298,14 @@ def check_relationship_child_rules(config: dict[str, Any]) -> None:
             continue
         table, name = column
         at = config_root_position("tables", Name(table), "columns", Name(name), "strategy")
-        raise _refuse(reasons.plan.RELATIONSHIP_CHILD_RULE_MISMATCH, at)
+        refusal = config_refusal(at, Problem.NOT_ALLOWED)
+        raise refusal_error(reasons.plan.RELATIONSHIP_CHILD_RULE_MISMATCH, refusal)
     if (edge := _unordered_edge(edges, keys)) is not None:
         at = config_root_position("relationships", edge.relationship)
-        raise _refuse(reasons.plan.RELATIONSHIP_KEY_ORDER_UNSUPPORTED, at)
+        refusal = config_refusal(at, Problem.NOT_ALLOWED)
+        raise refusal_error(reasons.plan.RELATIONSHIP_KEY_ORDER_UNSUPPORTED, refusal)
     for pair in pairs:
         if keys.orphans_stay_unmasked(pair):
             at = config_root_position("relationships", pair.relationship, "orphan_policy")
-            raise _refuse(reasons.plan.RELATIONSHIP_ORPHAN_POLICY_UNMASKED, at)
+            refusal = config_refusal(at, Problem.NOT_ALLOWED)
+            raise refusal_error(reasons.plan.RELATIONSHIP_ORPHAN_POLICY_UNMASKED, refusal)
