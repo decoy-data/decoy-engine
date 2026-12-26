@@ -527,7 +527,9 @@ def _build_relation(
                 with register_stream(conn, "parents", reader):  # read once, by this COPY
                     staged = precreate_private(staged_path)
                     scratch_native(conn.execute, f"COPY parents TO ? ({_PRIVATE_COPY})", [staged])
-                staged_sql = f"read_parquet({_sql_string(str(staged_path))})"
+                staged_sql = (
+                    f"read_parquet({_sql_string(str(staged_path))}, hive_partitioning = false)"
+                )
                 winners = precreate_private(winners_path)
                 scratch_native(
                     conn.execute,
@@ -541,7 +543,9 @@ def _build_relation(
                     """,
                     [winners],
                 )
-                winners_sql = f"read_parquet({_sql_string(str(winners_path))})"
+                winners_sql = (
+                    f"read_parquet({_sql_string(str(winners_path))}, hive_partitioning = false)"
+                )
                 masked_select = ", ".join(f"s.{col} AS {col}" for col in masked_columns)
                 out = precreate_private(part_path)
                 scratch_native(

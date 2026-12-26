@@ -111,7 +111,7 @@ def mask_child_fk(
             scratch_native(
                 conn.execute,
                 "CREATE TEMP VIEW parent_keys AS SELECT * FROM "
-                f"read_parquet({_sql_string(str(parent_relation.path))})",
+                f"read_parquet({_sql_string(str(parent_relation.path))}, hive_partitioning = false)",
             )
             if edge.orphan_policy is OrphanPolicy.FAIL:
                 # Streaming anti-join reducer: the total orphan count is the only

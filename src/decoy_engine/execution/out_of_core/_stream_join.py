@@ -553,7 +553,7 @@ class StreamFkJoiner:
             # spillable grace-hash build side -- the same shape `_join.py` uses.
             conn.execute(
                 "CREATE TEMP VIEW parent_keys AS SELECT * FROM "
-                f"read_parquet({_sql_string(str(self._relation.path))})"
+                f"read_parquet({_sql_string(str(self._relation.path))}, hive_partitioning = false)"
             )
         except BaseException:
             conn.close()

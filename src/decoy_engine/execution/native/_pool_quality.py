@@ -136,7 +136,7 @@ _COLLISION_SQL = """
 WITH per_source AS (
     SELECT source, ANY_VALUE(masked) AS out_val,
            COUNT(DISTINCT masked) AS n_distinct_masked
-    FROM read_parquet(?)
+    FROM read_parquet(?, hive_partitioning = false)
     WHERE source IS NOT NULL
     GROUP BY source
 )

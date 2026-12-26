@@ -177,7 +177,7 @@ class ChildFkBatchJoiner:
             scratch_native(
                 self._conn.execute,
                 "CREATE TEMP TABLE parent_keys AS SELECT * FROM "
-                f"read_parquet({_sql_string(str(parent_relation.path))})",
+                f"read_parquet({_sql_string(str(parent_relation.path))}, hive_partitioning = false)",
             )
         except BaseException:
             # A constructor that raises never returns, so __exit__/close can never release the
