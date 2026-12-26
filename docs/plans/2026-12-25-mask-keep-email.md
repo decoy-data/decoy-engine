@@ -58,7 +58,13 @@ No other column key is accepted (2.2).
 
 ### 2.2 Refused, with the code and the stage
 
-"Plan" means `run_config_only_checks`, `compile_plan`, and every entry that compiles before it reads: `run_pipeline` in every `execution_mode`, `execution.run_mask_pipeline_chunked` and the native `run_mask_chunked`. A plan refusal is a `PlanCompileError` built with `_config_text.config_refusal`; its position names the table, the column and the key.
+"Plan" means `run_config_only_checks`, `compile_plan`, and every entry that compiles before it publishes: `run_pipeline` in every `execution_mode`, `execution.run_mask_pipeline_chunked` and the native `run_mask_chunked`. A plan refusal is a `PlanCompileError` built with `_config_text.config_refusal`; its position names the table, the column and the key.
+
+The code and the read point by entry:
+
+- `run_config_only_checks`, `compile_plan` and `run_pipeline` give the code of the table below, `run_pipeline` before it reads any source. One exception at `run_pipeline`: a lone `error_policy` or `sentinel_to_null` is refused first with `declared_cast_contract_invalid`, and a lone `output_format` with `declared_cast_format_unknown`. The direct chunked entries give the same three codes.
+- Before S5 a direct chunked entry whose masked table runs `email_mask` refuses with `plan.strategy_not_chunk_safe` and reads no chunk, whatever else is wrong with the config.
+- A direct chunked entry whose masked table is another one may read that table's first chunk before it refuses, with the rule's code or with an existing chunked gate code (`chunked_fk_orphan_policy_not_remap`). It yields no output.
 
 | Config | Code | Stage |
 |---|---|---|
@@ -350,7 +356,7 @@ In both orders the accepted set for `email_mask` is the same.
 | Full frame (pandas adapter) | the handler runs. This is the reference output |
 | Unified native slice | no native operator: the column declines with `route.kernel_less_per_row_text` and the node runs the handler |
 | Chunked lane, single table (`auto_chunk`) | from S5, chunk-safe: each chunk runs the handler and the output equals the full-frame output for every chunk size. Before S5 the lane declines with `strategy_not_chunk_safe` and the table runs full frame |
-| `execution.run_mask_pipeline_chunked` and native `run_mask_chunked`, called directly | compile first (2.2). From S5 the same per-chunk handler; the native entry records the column as `pandas_oracle` with the decline code. Before S5 both refuse with `plan.strategy_not_chunk_safe` |
+| `execution.run_mask_pipeline_chunked` and native `run_mask_chunked`, called directly | refuse as 2.2 says, with no output. From S5 the same per-chunk handler; the native entry records the column as `pandas_oracle` with the decline code. Before S5 both refuse with `plan.strategy_not_chunk_safe` |
 | `execution_mode="stream"`, single table | from S5 the chunked lane, under the lane's existing source and sink conditions. Before S5 `runtime.streaming_unavailable` |
 | `execution_mode="stream"`, FK job with the column as payload | from S5 the chunked lane when every edge passes the chunked gate; otherwise `runtime.streaming_unavailable` (out of core refuses the strategy). Before S5 `runtime.streaming_unavailable` |
 | FK job, `sequential` and `full_frame`, column as payload | the handler runs per table |
@@ -504,7 +510,7 @@ S4 changes no source, so its state is S3's.
 | T4 | Each option and nested refusal of 2.2 has its code and position through `run_config_only_checks` and `compile_plan` (with and without sources); a nested child is refused in the single form and in `rules`; the message holds no configured value | drop the call; test only the single nested form | S2 |
 | T4s | Column keys: for every field of `ColumnConfig`, a non-default value on an `email_mask` column is accepted exactly when 2.1 lists it and refused otherwise with `email_mask_setting_unsupported` at that key. One cell each for `vault`, `allow_collisions`, `coherent_with`, `scale`, `pool_size`, `backend_type`, `error_policy`, `output_format`, `sentinel_to_null`, `when` | add a field to the model without a row; drop one key from the check | S2 |
 | T4r | Relationship rule at plan: equal ends accepted; refused with the code and position for a different `keep`, a different namespace, child `hash`, child `passthrough`, child `from_parent`, parent `hash` with child `email_mask`; a composite key by position; a three-table chain with one differing column; a self-reference with differing columns. Chain policies: `preserve` then `fail` and `preserve` then `remap` refused; `preserve` then `preserve` and `remap` then `fail` accepted | compare `strategy` only; check the first position of a composite key only | S2 |
-| T4e | The refusals of T4, T4s and T4r through `run_pipeline` in `full_frame`, `sequential`, `auto` and `stream`, `run_mask_pipeline_chunked` and native `run_mask_chunked`, before any source is read. The namespace and shape refusals join in S3 with their rows | compile after the first read on one entry | S2, S3 |
+| T4e | The refusals of T4, T4s and T4r through `run_pipeline` in `full_frame`, `sequential`, `auto` and `stream`, `run_mask_pipeline_chunked` and native `run_mask_chunked`: `run_pipeline` before any source is read, the chunked entries with no output, each with the code of 2.2. The namespace and shape refusals join in S3 with their rows | compile after the first read on one entry | S2, S3 |
 | T5 | Every error and warning of the strategy is value-free: the message, `repr`, `args`, `__cause__` and `__context__` hold no source cell; the warning detail is a count | interpolate the value; raise inside the `except` block | S3 |
 | T6 | The handler alone refuses each fault of 2.3 before it writes; a mixed object column with one non-text cell is refused; a boolean column with a null is refused; an all-null column of any dtype passes; a null cell of each null kind stays null; `malformed_count` equals the number of malformed cells the handler read, nulls not counted | remove the per-cell type test; remove the short-key refusal; write a token for a null cell; count a null or a well-formed cell as malformed | S3 |
 | T7 | Secret: `run_pipeline` with no secret raises `keyed_strategy_requires_secret` in both release phases, the source loader is never called and the handler is never entered; `column_is_keyed` is true | move the strategy to `KNOWN_UNKEYED_STRATEGIES` | S3 |
