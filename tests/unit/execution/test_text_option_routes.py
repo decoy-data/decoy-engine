@@ -25,8 +25,8 @@ from decoy_engine.execution._strategies import _text_redact
 from decoy_engine.execution.native import _operator_config_rejections, _operator_params
 from decoy_engine.execution.native._chunked_entry import run_mask_chunked
 from decoy_engine.execution.out_of_core import _mask_group_b, _text_redact_native
-from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.plan import _compile
+from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.plan.checks import _required_settings
 from tests.native._chunked_entry_support import key_provider
 from tests.unit.execution import _auto_chunk_support as support

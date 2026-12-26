@@ -781,7 +781,9 @@ needs one. Non-deterministic mode (the default) seeds it from the job seed and
 the table and column names. Both draw from the mask key, so both are byte-stable across runs.
 
 Use it to break the row-to-value linkage while keeping the column's exact value
-distribution.
+distribution. On the parent key of a relationship it cannot mask an orphan, so
+`orphan_policy: remap` is refused there when the child key is declared masked. See
+[relationships](relationships.md#orphans).
 
 On the pandas routes a flat column keeps the source Arrow type and its exact values: a null or
 NaN stays in its own row, an integer above 2**53 is not rounded, and decimal, date, time,
@@ -1779,6 +1781,9 @@ quarantined when quarantine covers `format_error`.
 
 - `passthrough`: leaves the column untouched. Use it to make an unmasked column
   explicit in the config.
+- `from_parent`: for the child key column of a relationship. The column takes the value its parent
+  key column received, so an unmasked parent key gives an unmasked child. See
+  [relationships](relationships.md#what-the-two-key-columns-declare).
 - composite: not a `strategy` you set. A group of `faker` columns that list each other in
   `coherent_with` selects one of the generation composite providers (name-plus-email,
   city-state-zip and so on).

@@ -45,6 +45,8 @@ block), orphan handling, composite and self-referencing keys, `from_parent`, and
 | REL-11 | `plan_subset` with a 2% sample of `customers` over a three-table graph. | Returns per-table row counts. Writes nothing. Reads no non-key column. |
 | REL-12 | `run_subset` with the same seed, then check every child FK in the output. | Every non-null child key has its parent in the slice. Rerun gives the same slice. |
 | REL-13 | `run_subset` with a budget below the closure size; then with a CSV source. | First fails before any Parquet is written, with no truncated output. Second is refused with the "convert to Parquet" message. |
+| REL-14 | A child key with `hash` under a `passthrough` parent key; then the child as `from_parent`. | First is refused with `plan.relationship_child_rule_mismatch`, no output. Second runs, and the child key is unmasked as the config says. |
+| REL-15 | A three-table chain, `preserve` above and `remap` below, all keys `hash`. | Refused with `plan.relationship_orphan_policy_unmasked`, no output. With `remap` on both, no orphan keeps its key. |
 
 ## Open points
 
@@ -60,5 +62,3 @@ block), orphan handling, composite and self-referencing keys, `from_parent`, and
   happened.
 - `what-we-cannot-prove.md` notes FPE orphan-remap passes out-of-charset characters
   through. Add a check once the exact behaviour is confirmed.
-- `from_parent` (a child column copying its parent's masked value) appears in the demo
-  script but has no reference documentation.

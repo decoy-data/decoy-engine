@@ -108,6 +108,7 @@ from decoy_engine.plan.checks import (
     check_generate_columns,
     check_nested_columns,
     check_pool_routing,
+    check_relationship_child_rules,
     check_required_strategy_settings,
     column_shape_warnings,
     config_bindings,
@@ -218,9 +219,8 @@ def compile_plan(
     # Row 15 (SP-04 / P5.INFRA.1, 2026-06-27): reject unknown or unsupported FPE checksum
     # schemes at compile time. Config-only; both branches + run_config_only_checks.
     check_fpe_checksum_scheme(config)
-    # Rows 16-20 (derived, derived_aggregate, grouped_series, windowed_date and group_key column
-    # refs) and GEN-STRICT E2 (per-type generate column checks), through one wrapper. Config-only;
-    # both branches + run_config_only_checks.
+    # Rows 16-20 (column refs of derived, derived_aggregate, grouped_series, windowed_date and
+    # group_key) and GEN-STRICT E2 (per-type generate column checks), through one wrapper.
     check_generate_columns(config, default_locale=instance_default_locale)
     # Row 27 (HC-3a, 2026-07-17): reject date_shift columns whose group_by (entity-anchor)
     # column is missing. Config-only; both branches + run_config_only_checks.
@@ -268,13 +268,14 @@ def compile_plan(
     # Row 8 (S8): composite wiring. Structural (config + registry), so it runs
     # in both --no-profile and full modes, like row 9.
     composite_wiring_consistent(config, namespace_registry, bindings)
-    check_strategy_options(config, bindings, registry)  # last: narrower codes win
+    check_strategy_options(config, bindings, registry)  # after the narrower codes
     orphan_policy_lookup = check_orphan_fk_policy_completeness(config, profile.relationships)
     relationship_graph = build_relationship_graph(
         profile.relationships,
         namespace_registry=namespace_registry,
         orphan_policy_lookup=orphan_policy_lookup,
     )
+    check_relationship_child_rules(config)  # after the graph, so a cycle keeps its own code
     # Row 7 (S5): pool-backed columns supersede the S1 unique check.
     # on_pool_exhaustion default is 'scale_up' (PO PQ3). UNIQUE columns
     # hard-error regardless of this setting (F3); soft modes defer under
@@ -554,8 +555,7 @@ def run_config_only_checks(
     check_truncate_config(config)
     # Row 23 (Sprint 13 S3, GATE-1 Q4): bucketize width resolution.
     check_bucketize_config(config, config_shapes)
-    # Row 28 (HC-3b, 2026-07-17): reject top_code columns with no resolvable
-    # bound (silent-passthrough leak). Config-only.
+    # Row 28 (HC-3b, 2026-07-17): reject top_code columns with no resolvable bound. Config-only.
     check_top_code_config(config)
     check_bucket_perturb_config(config, config_shapes)
     # Rows 24-26 (categorical shape, fpe charset, faker provider) and the required strategy
@@ -573,7 +573,8 @@ def run_config_only_checks(
         if compile_declared_casting_contract(config) is not None
         else ()
     )
-    check_strategy_options(config, bindings, registry)  # last: narrower codes win
+    check_strategy_options(config, bindings, registry)  # after the narrower codes, as above
+    check_relationship_child_rules(config)
     return (
         "unknown_provider",
         "when_with_coherent_with",

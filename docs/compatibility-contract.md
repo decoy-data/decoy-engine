@@ -377,6 +377,22 @@ entries of that list stay accepted. A config the rules accept keeps its output (
 takes no class of that table. Re-check: every `date_shift` `date_format` that is not a full date and every
 `bucket_perturb` `date_format` without a day.
 
+**Pre-GA refusal added (relationship child keys, FK-CHILD-STRATEGY, 2026-12-26).** `run_config_only_checks` and
+`compile_plan` (and `run_pipeline` through it) refuse three kinds of relationship config. A child key column that names
+a masking strategy is refused with `plan/relationship_child_rule_mismatch` when its parent key is unmasked or has a
+`when`, or uses a strategy that can return a source value and the child does not repeat its `strategy` and
+`provider_config`. A `remap` or `fail` relationship whose child is declared masked is refused with
+`plan/relationship_orphan_policy_unmasked` when a relationship above it can pass on an unmasked orphan. The same code
+refuses a `remap` whose parent key strategy cannot mask an orphan, and relationships that share a masked column of a
+composite child key where one policy keeps orphans and another does not. A relationship is refused with
+`plan/relationship_key_order_unsupported` when it reads a masked member of a composite child key and its child is in the
+same table or in a table that leads back to it. The full-frame and sequential routes refuse with that code, before a
+table is masked, a job where a masked member of a composite child key has a second writer or is read before the key is
+written. The out-of-core route runs composite child keys that share a masked column. The full rules are in
+`docs/relationships.md`. A config the rules accept keeps its output (class A, section 4.7); the refusal takes no class of
+that table. Re-check: every child key column whose strategy is neither `from_parent` nor `passthrough`, every chain that
+mixes orphan policies, and every self-reference with a composite key.
+
 **Pre-GA refusal added (date_shift `date_format` required, DATE-SHIFT-FORMAT, 2026-11-20).** A `date_shift` column
 without `provider_config.date_format` is refused at plan compile with `date_shift_requires_date_format`, in both
 compile entry points and before any source read. The engine no longer detects the format from a sample. A top-level
