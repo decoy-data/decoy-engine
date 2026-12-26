@@ -81,9 +81,13 @@ def _fp(pins: set[tuple[str, str]]) -> str:
     return hashlib.sha256(lines.encode("utf-8")).hexdigest()
 
 
+_IDENTITY = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
+
+
 def _git(cwd: Path, *args: str) -> str:
     run = subprocess.run(  # noqa: S603 - fixed git executable, test-literal arguments
-        [GIT, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+        # No background gc: it repacks the base repository while a test clones it.
+        [GIT, *_IDENTITY, "-c", "gc.auto=0", "-c", "maintenance.auto=false", *args],
         cwd=cwd,
         capture_output=True,
         text=True,
