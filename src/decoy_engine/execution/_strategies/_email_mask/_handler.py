@@ -9,8 +9,8 @@ Pattern: HKDF purpose separation (RFC 5869 section 3.2 `info`; NIST SP 800-108r1
 and Context) through the engine's `derive` envelope, the same shape as the `tokenize` subkey.
 
 The handler applies the option, namespace, secret and cell-type rules itself, before it writes a
-cell, so a hand-built plan or context is refused like a compiled one. Refusal text is the
-registered summary: no cell, column setting or key material is in it.
+cell, so a hand-built plan or context is refused like a compiled one. Refusal text is the code's
+summary: no cell, column setting or key material is in it.
 """
 
 from __future__ import annotations
@@ -52,10 +52,6 @@ __all__ = ["EmailMaskStrategyHandler"]
 _TOKEN_HEX_LEN = 20
 
 
-def _summary(code: str) -> str:
-    return reasons.get("runtime", code).summary
-
-
 def _settings(plan: ColumnSeed) -> tuple[str, str]:
     """`(keep, namespace)`, or the coded refusal of the broken rule."""
     provider_config = provider_config_to_dict(plan.provider_config)
@@ -64,19 +60,16 @@ def _settings(plan: ColumnSeed) -> tuple[str, str]:
         raise StrategyError(
             code=reasons.runtime.EMAIL_MASK_OPTION_UNKNOWN,
             strategy="email_mask",
-            message=_summary(reasons.runtime.EMAIL_MASK_OPTION_UNKNOWN),
         )
     if problem is not None:
         raise StrategyError(
             code=reasons.runtime.EMAIL_MASK_KEEP_INVALID,
             strategy="email_mask",
-            message=_summary(reasons.runtime.EMAIL_MASK_KEEP_INVALID),
         )
     if plan.namespace is None:
         raise StrategyError(
             code=reasons.runtime.EMAIL_MASK_REQUIRES_NAMESPACE,
             strategy="email_mask",
-            message=_summary(reasons.runtime.EMAIL_MASK_REQUIRES_NAMESPACE),
         )
     return keep_value(provider_config), plan.namespace
 
@@ -123,7 +116,6 @@ class EmailMaskStrategyHandler:
             raise StrategyError(
                 code=reasons.runtime.EMAIL_MASK_REQUIRES_TEXT,
                 strategy="email_mask",
-                message=_summary(reasons.runtime.EMAIL_MASK_REQUIRES_TEXT),
             )
         keyed = _token_context(ctx, namespace, keep)
         out: list[str | None] = []
