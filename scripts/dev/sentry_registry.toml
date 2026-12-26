@@ -419,6 +419,8 @@ id = "locator-grammar"
 baseline = "tests/sentry/baselines/locator-grammar.json"
 approved_growth = [
   { key = "execution/native/protocol/text_splice_kat.py::<module>::marker-literal", decision = "decided 2026-12-08 QA-MASK-2 moved the known-answer probe cells out of _text_redact_kernel.py; same entry, net zero" },
+  { key = "execution/_strategies/_email_mask/_address.py::_parse::marker-call", decision = "decided 2026-12-26 MASK-KEEP.1: the email_mask cell rule reads an email address, not a locator" },
+  { key = "execution/_strategies/_email_mask/_address.py::masked_address::marker-literal", decision = "decided 2026-12-26 MASK-KEEP.1: the email_mask cell rule reads an email address, not a locator" },
 ]
 
 [[sentry]]
