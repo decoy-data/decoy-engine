@@ -131,6 +131,25 @@
        "coherent_with": [],
        "deterministic": false,
        "dtype": null,
+       "name": "plan_id",
+       "namespace": "plan_space",
+       "pool_size": null,
+       "provider": null,
+       "provider_config": {
+        "charset": "ALPHANUM"
+       },
+       "scale": null,
+       "strategy": "fpe",
+       "vault": false
+      },
+      {
+       "allow_collisions": false,
+       "backend_type": null,
+       "backend_version": null,
+       "cardinality_mode": null,
+       "coherent_with": [],
+       "deterministic": false,
+       "dtype": null,
        "name": "ssn",
        "namespace": "ssn_space",
        "pool_size": null,

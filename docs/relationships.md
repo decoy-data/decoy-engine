@@ -58,6 +58,37 @@ out-of-core and full-frame. An eligible generate+mask config (one
 generate-parent to mask-child edge) can route `mixed`. See
 `docs/execution-backends.md`.
 
+## What the two key columns declare
+
+A child key column takes the value its parent key column received. Its own strategy does not run.
+Write one of these on the child:
+
+- `strategy: from_parent`. The child follows the parent. When the parent key is `passthrough`,
+  generated, or left unmasked by a `when`, the child holds the same unmasked value.
+- `strategy: passthrough`, or the same rule as the parent key.
+- another masking strategy. It states that the column is masked, and the value is still the parent's.
+
+A child that names a masking strategy is refused at plan compile with
+`plan.relationship_child_rule_mismatch` when the value it takes can be the source value:
+
+| Parent key | Child that names a masking strategy |
+|---|---|
+| `passthrough`, generated, or not listed under `columns` | refused |
+| any strategy with a `when` | refused, also when the child repeats the `when` |
+| `truncate`, `shuffle`, `formula`, `top_code`, `bucketize`, `geo_generalize`, `text_redact`, `text_mask`, `nested`, `joint_mask`, `derived` or `derived_aggregate`, which can return a source value | accepted only with the same `strategy` and `provider_config`, written the same way |
+| any other masking strategy | accepted |
+
+In a chain, the parent key means the key at the top of the chain. Under `orphan_policy: remap` the
+rule also applies to the strategy that the direct parent column declares, because that strategy
+masks the orphans. In a self-reference with a composite key, a column that is on both sides (a
+tenant id, for example) is not masked, so it cannot name a masking strategy.
+
+To fix a refused config, mask the parent key, or write `from_parent` on the child. A date that the
+parent lists in `preserve_values` is kept in the child too, and is not refused.
+
+The check reads the config only. It refuses a config that can publish a source value, whether or not
+the data of the day would show it.
+
 ## Orphans
 
 An orphan is a child row whose key has no matching parent. The `orphan_policy`
@@ -74,6 +105,18 @@ on the relationship decides what happens:
 
 Every relationship must name one of these four policies; the config is rejected
 if a relationship omits it.
+
+A key that `preserve` or `warn` kept is a key of that table for the relationships below it. It
+matches there, so it is not an orphan again, and it stays unmasked in the tables below. A
+relationship below that promises more is refused at plan compile with
+`plan.relationship_orphan_policy_unmasked`:
+
+- `remap`, when the child is `from_parent` or names a masking strategy.
+- `fail`, when the child names a masking strategy.
+
+Give both relationships `preserve` or `warn`, or use `remap` or `fail` on the one above. The same
+code refuses `remap` when the parent key is `shuffle`, because one orphan shuffled alone keeps its
+value, and when the parent key is a child column declared `passthrough`.
 
 ## Checked before anything is published
 

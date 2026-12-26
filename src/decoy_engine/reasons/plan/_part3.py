@@ -51,6 +51,8 @@ __all__ = [
     "PLAN_RECOMPILE_REQUIRED",
     "PLAN_VERSION_UNSUPPORTED",
     "REFERENCE_WEIGHTS_LENGTH_MISMATCH",
+    "RELATIONSHIP_CHILD_RULE_MISMATCH",
+    "RELATIONSHIP_ORPHAN_POLICY_UNMASKED",
     "RELATIONSHIP_PARENT_NOT_UNIQUE",
     "SORT_UNSUPPORTED_TYPE",
     "STATISTICAL_HIGH_CARDINALITY_REQUIRES_REAL_CATEGORIES",
@@ -282,6 +284,18 @@ REFERENCE_WEIGHTS_LENGTH_MISMATCH = _d(
     "reference_weights_length_mismatch",
     "Reference weights count does not match the parent sequence row count.",
     since="1.13.0",
+)
+RELATIONSHIP_CHILD_RULE_MISMATCH = _d(
+    "relationship_child_rule_mismatch",
+    "A relationship child key column declares a mask, but it takes its value from a parent key that "
+    "can stay unmasked. Mask the parent key, or use from_parent on the child.",
+    since=UNRELEASED,
+)
+RELATIONSHIP_ORPHAN_POLICY_UNMASKED = _d(
+    "relationship_orphan_policy_unmasked",
+    "A remap or fail relationship can pass an unmasked orphan key to its child. Do not use preserve "
+    "or warn on a relationship above it, or a shuffle or passthrough parent key under remap.",
+    since=UNRELEASED,
 )
 RELATIONSHIP_PARENT_NOT_UNIQUE = _d(
     "relationship_parent_not_unique",

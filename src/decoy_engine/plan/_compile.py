@@ -108,6 +108,7 @@ from decoy_engine.plan.checks import (
     check_generate_columns,
     check_nested_columns,
     check_pool_routing,
+    check_relationship_child_rules,
     check_required_strategy_settings,
     column_shape_warnings,
     config_bindings,
@@ -238,13 +239,11 @@ def compile_plan(
     # length/keep/mask_char cannot mask the column (the primary silent-passthrough leak,
     # finding 0.4). Config-only; both branches + run_config_only_checks.
     check_truncate_config(config)
-    # Row 23 (Sprint 13 / coercion-13 S3, GATE-1 Q4, 2026-07-03): reject
-    # bucketize columns whose width cannot be resolved (sibling silent-
-    # passthrough leak). Config-only; both branches + run_config_only_checks.
+    # Row 23 (coercion-13 S3, 2026-07-03): reject bucketize columns whose width cannot be
+    # resolved. Config-only; both branches + run_config_only_checks.
     check_bucketize_config(config, column_shapes)
-    # Row 28 (HC-3b, 2026-07-17): reject top_code columns with no resolvable
-    # bound (silent-passthrough leak). Config-only; both branches +
-    # run_config_only_checks.
+    # Row 28 (HC-3b, 2026-07-17): reject top_code columns with no resolvable bound.
+    # Config-only; both branches + run_config_only_checks.
     check_top_code_config(config)
     check_bucket_perturb_config(config, column_shapes)
     # Rows 24-26 (silent-passthrough leaks), then the required strategy settings.
@@ -279,6 +278,7 @@ def compile_plan(
         namespace_registry=namespace_registry,
         orphan_policy_lookup=orphan_policy_lookup,
     )
+    check_relationship_child_rules(config)  # after the graph, so a cycle keeps its own code
     # Row 7 (S5): pool-backed columns supersede the S1 unique check.
     # on_pool_exhaustion default is 'scale_up' (PO PQ3). UNIQUE columns
     # hard-error regardless of this setting (F3); soft modes defer under
@@ -556,8 +556,7 @@ def run_config_only_checks(
     check_truncate_config(config)
     # Row 23 (Sprint 13 S3, GATE-1 Q4): bucketize width resolution.
     check_bucketize_config(config, config_shapes)
-    # Row 28 (HC-3b, 2026-07-17): reject top_code columns with no resolvable
-    # bound (silent-passthrough leak). Config-only.
+    # Row 28 (HC-3b, 2026-07-17): reject top_code columns with no resolvable bound. Config-only.
     check_top_code_config(config)
     check_bucket_perturb_config(config, config_shapes)
     # Rows 24-26 (categorical shape, fpe charset, faker provider) and the required strategy
@@ -568,6 +567,7 @@ def run_config_only_checks(
     check_required_strategy_settings(config, sources=NO_SOURCES)
     refuse_unlisted_generate_families(config)
     refuse_fixed_width_output_types(config)
+    check_relationship_child_rules(config)
     # F06: declared parsing/casting contracts. Reported only when a config declares any, so a
     # legacy config's list is unchanged.
     declared = (
