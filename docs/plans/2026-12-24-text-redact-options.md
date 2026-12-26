@@ -40,7 +40,7 @@ For a `text_mask` column and nested child: the mapping holds only `token`, `dete
 
 ### 1.3 The nested key rule
 
-A `nested` column's `provider_config` is one of two closed forms: the single form holds only `target`, `strategy`, `strategy_config` and `namespace`; the rules form holds only `rules`. Any other key is refused, including `strategy_config` or `namespace` beside `rules`. Each rule's key set is already closed (`plan.nested_rule_key_unknown`).
+A `nested` column's `provider_config` is one of two closed forms: the single form holds only `target`, `strategy`, `strategy_config`, `namespace` and `pool_size`; the rules form holds only `rules` and `pool_size` (the column's pool size, which every `faker` child uses). Any other key is refused, including `strategy_config` or `namespace` beside `rules`. Each rule's key set is already closed (`plan.nested_rule_key_unknown`).
 
 ### 1.4 What this row promises
 
@@ -155,7 +155,7 @@ One compile-time order to know: `compile_plan` runs the NER model check before t
 
 ### 5.3 The nested key rule
 
-In `plan/checks/_nested_rules.py`: `_check_keys(where, label, pc, allowed)` refuses a `provider_config` key outside `allowed` with `plan.nested_key_unknown` at `<column>.provider_config` (the key is not named). The single form allows `target`, `strategy`, `strategy_config`, `namespace`. The rules form allows `rules`; `target` and `strategy` beside `rules` keep their existing code (`plan.nested_rules_and_target_both_set`).
+In `plan/checks/_nested_rules.py`: `_check_keys(where, label, pc, allowed)` refuses a `provider_config` key outside `allowed` with `plan.nested_key_unknown` at `<column>.provider_config` (the key is not named). The single form allows `target`, `strategy`, `strategy_config`, `namespace`, `pool_size`. The rules form allows `rules` and `pool_size`; `target` and `strategy` beside `rules` keep their existing code (`plan.nested_rules_and_target_both_set`).
 
 ### 5.4 Reason codes
 

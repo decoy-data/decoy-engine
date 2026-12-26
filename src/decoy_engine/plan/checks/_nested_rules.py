@@ -19,8 +19,10 @@ __all__ = ["check_nested_rules"]
 
 
 _RULE_KEYS = frozenset({"target", "strategy", "strategy_config", "namespace"})
+# `pool_size` belongs to the column (`resolve_pool_size`): every faker child draws from that pool.
+_SINGLE_FORM_KEYS = _RULE_KEYS | {"pool_size"}
 # The rules form holds its children in `rules`, so no child key belongs beside the list.
-_RULES_FORM_KEYS = frozenset({"rules", "target", "strategy"})
+_RULES_FORM_KEYS = frozenset({"rules", "target", "strategy", "pool_size"})
 
 
 def _blank(value: Any) -> bool:
@@ -83,7 +85,7 @@ def _check_keys(where: str, label: str, pc: dict[str, Any], allowed: frozenset[s
 
 
 def _check_single_form(where: str, label: str, pc: dict[str, Any]) -> None:
-    _check_keys(where, label, pc, _RULE_KEYS)
+    _check_keys(where, label, pc, _SINGLE_FORM_KEYS)
     [child] = nested_children(pc)
     _check_written_namespace(where, label, pc, child, None)
 
