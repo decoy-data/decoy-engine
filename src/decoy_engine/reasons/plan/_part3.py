@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from decoy_engine.reasons import _catalog
 from decoy_engine.reasons._types import UNRELEASED as UNRELEASED
+from decoy_engine.reasons._types import Phase
 
 __all__ = [
     "COLUMN_SHAPE_FORMAT_UNUSED",
@@ -66,6 +67,7 @@ __all__ = [
     "STATISTICAL_SPEC_NOT_PINNED",
     "STATISTICAL_STATS_DEGENERATE",
     "STORED_SHAPE_UNKNOWN",
+    "STRATEGY_OPTION_UNKNOWN",
     "TOP_CODE_INVALID_FLOOR",
 ]
 
@@ -355,4 +357,10 @@ PINNED_RELATIONAL_OPTION_UNSUPPORTED = _d(
     "pinned_relational_option_unsupported",
     "Pinned generation does not support this relational generate option.",
     since="1.32.0",
+)
+STRATEGY_OPTION_UNKNOWN = _d(
+    "strategy_option_unknown",
+    "A column sets an option its mask strategy does not read.",
+    phases=(Phase.CONFIGURATION, Phase.COMPILE),
+    since=UNRELEASED,
 )

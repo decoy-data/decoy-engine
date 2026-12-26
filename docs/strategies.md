@@ -11,6 +11,39 @@ the run (the one-bad-rule-does-not-abort contract carried from V1). Strategies
 marked "needs namespace" require a `namespace` on the column; that namespace is
 what keeps masked values stable and joinable.
 
+## Unknown options
+
+A column's `provider_config`, and the `strategy_config` of a `nested` child, take only the options
+that the strategy reads. Any other key is refused at plan compile with `strategy_option_unknown`,
+before any data is read. `decoy validate`, `compile_plan` and `run_pipeline` refuse the same config.
+The message names the strategy, lists the options it takes and suggests the closest one. It does not
+repeat the key that was written. The path names the table, the column and the mapping that holds the
+key.
+
+A `faker` column takes `pool_size`, `locale` and the options of its provider:
+
+| Provider | Options |
+|---|---|
+| `person_email` | `domain`, `safe` |
+| `person_dob` | `minimum_age`, `maximum_age`, `tzinfo` |
+| `address_zip` | `formatted` (locale `pt_BR` only) |
+| `lorem_text` | `max_nb_chars`, `ext_word_list` |
+| `random_int_range` | `min`, `max`, `step` |
+| `random_choice` | `elements` |
+| `synthetic_member_id`, `synthetic_plan_id` | `text` |
+| `synthetic_mrn` | `mrn_digit_count`, `mrn_alpha_prefix`, `allow_leading_zero` |
+| `synthetic_ndc` | `ndc_segment_layout` |
+| `composite_name_email`, `composite_person` | `email_format`, `domain_pool` |
+| `composite_city_state_zip`, `composite_address` | `keep` |
+| `composite_custom` | `bundle` |
+| every other built-in provider | none |
+
+An item of a `composite_custom` bundle takes `column`, `provider` and `config`, and its `config`
+takes the options of the item's provider. The `bounds` of a `derived` column take `min` and `max`.
+
+The options of a provider that you registered yourself are not checked, because the engine does not
+know them. This includes a built-in provider name that you bound to your own function or adapter.
+
 ## Output rules
 
 This section is the written rule for what a mask strategy outputs. The rule defines

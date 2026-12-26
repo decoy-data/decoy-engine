@@ -51,6 +51,11 @@ class StrategySite:
         return self.config_path.removesuffix(suffix) + ".strategy"
 
     @property
+    def has_rules(self) -> bool:
+        """Whether a `nested` column is written in the `rules` form."""
+        return isinstance(self.config, Mapping) and "rules" in self.config
+
+    @property
     def label(self) -> str:
         suffix = (
             ""

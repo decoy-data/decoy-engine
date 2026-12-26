@@ -114,6 +114,7 @@ from decoy_engine.plan.checks import (
 )
 from decoy_engine.plan.checks._column_shapes import build_column_shapes
 from decoy_engine.plan.checks._config_json import canonical_config_bytes
+from decoy_engine.plan.checks._option_keys import check_strategy_options
 from decoy_engine.plan.checks._text_mask_strategy import check_text_mask_strategies
 from decoy_engine.profile._hash import profile_hash
 from decoy_engine.profile._types import Profile
@@ -273,6 +274,7 @@ def compile_plan(
     # Row 8 (S8): composite wiring. Structural (config + registry), so it runs
     # in both --no-profile and full modes, like row 9.
     composite_wiring_consistent(config, namespace_registry, bindings)
+    check_strategy_options(config, registry)  # after every check that owns a narrower code
     orphan_policy_lookup = check_orphan_fk_policy_completeness(config, profile.relationships)
     relationship_graph = build_relationship_graph(
         profile.relationships,
@@ -575,6 +577,7 @@ def run_config_only_checks(
         if compile_declared_casting_contract(config) is not None
         else ()
     )
+    check_strategy_options(config)  # after every check that owns a narrower code
     return (
         "unknown_provider",
         "when_with_coherent_with",

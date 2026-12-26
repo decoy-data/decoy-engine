@@ -2291,6 +2291,16 @@ reason beside its earlier phases. The message text, the code and the exit status
 `tag_exception` gains an optional `context` keyword and `SafeCount.memory_fit_counts` is a new
 typed output helper for the CLI; both are additive. No frozen artifact shape changes.
 
+**Pre-GA refusal added (unknown strategy options, CLOSED-OPTIONS, 2026-12-26).** A mask column's `provider_config`
+and a `nested` child's `strategy_config` hold only the options the strategy reads. A `faker` column also takes the
+options of its provider, a `composite_custom` bundle item holds only `column`, `provider` and `config`, and the
+`bounds` of a `derived` column hold only `min` and `max`. Any other key is refused with `plan/strategy_option_unknown`
+by `run_config_only_checks`, `compile_plan` and `run_pipeline`, before any data is read. Before, most strategies
+ignored the key, and some `faker` providers refused it during the run. The options of a provider the caller
+registered or rebound are not checked. A config the rule accepts keeps its output (class A, section 4.7), its plan
+hash and its artifacts. Re-check: every `provider_config` and `strategy_config` key against `docs/strategies.md`,
+"Unknown options" and the section of the strategy.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering
