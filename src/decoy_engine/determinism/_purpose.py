@@ -64,9 +64,9 @@ STRATEGY_NAMES: Final = frozenset(_STRATEGY_LABELS)
 ROOT_STRATEGIES: Final = frozenset(
     {
         "passthrough", "redact", "truncate", "faker", "hash", "bucketize", "top_code",
-        "shuffle", "categorical", "date_shift", "formula", "fpe", "text_redact", "text_mask",
-        "nested", "joint_mask", "geo_generalize", "code_set", "derived", "bucket_perturb",
-        "derived_aggregate", "grouped_series", "windowed_date", "group_key", "tokenize",
+        "categorical", "date_shift", "formula", "text_redact",
+        "nested", "geo_generalize", "derived", "bucket_perturb",
+        "derived_aggregate", "grouped_series", "windowed_date", "group_key",
         "<composite>", "<group>",
     }
 )  # fmt: skip

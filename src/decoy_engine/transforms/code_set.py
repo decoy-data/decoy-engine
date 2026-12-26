@@ -110,7 +110,7 @@ from typing import Any
 from decoy_engine import fileaccess, reasons
 from decoy_engine._config_text import Problem, config_position, config_refusal
 from decoy_engine._error_base import raise_bare
-from decoy_engine.determinism import derive, derive_index
+from decoy_engine.determinism import derive, derive_index, purpose_source
 from decoy_engine.generation.pool import faker_key_bytes
 from decoy_engine.internal.crypto import hmac_hex
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
@@ -135,10 +135,10 @@ from decoy_engine.transforms._codeset_loader import load_corpus as load_corpus
 from decoy_engine.transforms._codeset_provenance import CODESET_REGISTRY
 from decoy_engine.transforms.corpus._checks import provenance_summary
 
-# Stable salt for HMAC-keyed row derivation. Same purpose as
-# reference_tables._KEYED_ACCESS_SALT: determinism, not secrecy.
+# The source of the per-column HMAC key for keyed row selection, a purpose source of the
+# `code_set` strategy root: it separates this subkey from the column's value draws.
 # RFC 2104: HMAC(key, msg) -- here key = salt, msg = str(input_value).
-_KEYED_SALT = b"decoy.code_set.keyed_access.v1"
+_KEYED_SALT = purpose_source("code_set/keyed-access/v1")
 
 # `load_corpus` / `load_corpus_provenance` / `verify_corpus` /
 # `CorpusVerifyReport` / `_get_corpus_record` and the `_SHIPPED_CORPORA` name

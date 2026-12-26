@@ -284,7 +284,7 @@ _GOLDEN_OUTPUT: dict[str, str] = {
     "mask.bucket_perturb": "237f537111d6747ea6ff642ca6ab18ff88f6936e45e993c52f4c2d42dc18eb9d",
     "mask.categorical_deterministic": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683",
     "mask.categorical_nondeterministic": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
-    "mask.code_set": "39a5ea421300c982f5be9f92e7d0116858035a23de91be98ac64d9ab5a45afd3",
+    "mask.code_set": "6e06c3d5dd4a7283580a72f4577f0093b05b12ce85f21433b53cb259d3e35a0b",
     "mask.date_shift": "6d09a52becbc2be47b141fbaef6417e684f1d543def38adbb356d9d1af1d78dc",
     "mask.faker": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d",
     "mask.faker_computed_uuid_position": "84326138897dcf80f97f13e60c4382a0da22bf12fec894ebd76979a8f4042a12",

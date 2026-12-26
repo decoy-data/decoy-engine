@@ -316,7 +316,9 @@ def _resolve_pool(
         plan_pool_size=binding.pool_binding.plan_pool_size,
         namespace=built_under,
         job_seed=coordinator.ctx.job_seed,
-        key_box=strategy_box(OpaqueBox(coordinator.ctx.mask_key), "faker"),
+        key_box=strategy_box(
+            OpaqueBox(coordinator.ctx.mask_key), "faker", namespace=params.namespace
+        ),
         deterministic=not params.positional,
         cfg=dict(binding.resolved_config),
     )

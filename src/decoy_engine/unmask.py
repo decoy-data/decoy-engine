@@ -451,7 +451,9 @@ def unmask_pipeline(
                 table,
                 col,
                 key=derive(
-                    strategy_key(mask_key.open()[0], "fpe", keyed=True), namespace, FF1_KEY_LABEL
+                    strategy_key(mask_key.open()[0], "fpe", keyed=True, namespace=namespace),
+                    namespace,
+                    FF1_KEY_LABEL,
                 ),
                 cfg=cfg,
                 tweak=fpe_tweak,

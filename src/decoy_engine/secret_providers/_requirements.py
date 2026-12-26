@@ -246,6 +246,16 @@ def column_is_keyed(
     return strategy not in KNOWN_UNKEYED_STRATEGIES
 
 
+def plan_column_is_keyed(seed: Any) -> bool:
+    """`column_is_keyed` for a compiled column seed."""
+    return column_is_keyed(
+        seed.strategy,
+        deterministic=bool(getattr(seed, "deterministic", False)),
+        vault=bool(getattr(seed, "vault", False)),
+        provider_config=dict(getattr(seed, "provider_config", ()) or ()),
+    )
+
+
 @dataclass(frozen=True)
 class KeyedColumn:
     """One config column that needs the mask secret. Names only, never a value.
@@ -304,11 +314,6 @@ def secret_requirements_for_plan(plan: Plan) -> tuple[SecretRequirement, ...]:
         if table_seed.per_group:
             return (MASK_ROOT,)
         for _col, seed in table_seed.per_column:
-            if column_is_keyed(
-                seed.strategy,
-                deterministic=bool(seed.deterministic),
-                vault=bool(getattr(seed, "vault", False)),
-                provider_config=dict(seed.provider_config),
-            ):
+            if plan_column_is_keyed(seed):
                 return (MASK_ROOT,)
     return ()

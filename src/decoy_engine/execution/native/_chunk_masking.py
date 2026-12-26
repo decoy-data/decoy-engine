@@ -495,7 +495,7 @@ def _resolve_faker_pools(
                 plan_pool_size=col_seed.pool_size,
                 namespace=built_under,
                 job_seed=job_seed,
-                key_box=strategy_box(key_box, "faker"),
+                key_box=strategy_box(key_box, "faker", namespace=col_seed.namespace),
                 deterministic=col_seed.deterministic,
                 cfg=cfg,
             )

@@ -149,7 +149,7 @@ class OocFakerPoolContext:
             plan_pool_size=plan_pool_size,
             namespace=namespace,
             job_seed=self._job_seed,
-            key_box=strategy_box(self._key_box, "faker"),
+            key_box=strategy_box(self._key_box, "faker", namespace=namespace),
             deterministic=deterministic,
             cfg=cfg,
         )

@@ -46,10 +46,10 @@ _HASH_INPUTS: Final = (
 # FF1 needs at least 6 numerals at radix 10.
 _FPE_INPUTS: Final = ("123456", "9876543", "00000000", "4111111111")
 
-# One row per seed protocol. Changed only in a PR that bumps the protocol or repins Faker, and
-# that PR's changelog fragment names the change.
+# One row per seed protocol. Changed only in a PR that bumps the protocol, repins Faker or changes
+# the derivation of a strategy the probe runs, and that PR's changelog fragment names the change.
 PROBE_GOLDEN: Final[Mapping[int, str]] = {
-    7: "1807cd26ed7736c174c4c00d1111038d8114d1cee8f695489cdbff7eec18388c",
+    7: "21304b73cf5a1b1aa0221f0499de9d879a53966d12b47c97f21e7a3eca8333cc",
 }
 
 _MESSAGE: Final = reasons.get_reason("runtime", "probe_failed").summary

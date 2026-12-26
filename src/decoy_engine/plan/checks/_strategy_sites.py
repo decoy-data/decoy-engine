@@ -43,6 +43,7 @@ class StrategySite:
     entry: Mapping[str, Any]
     table_entry: Mapping[str, Any]
     cardinality_mode: Any = None
+    namespace: Any = None
 
     @property
     def strategy_path(self) -> str:
@@ -83,6 +84,7 @@ def column_sites(
         col_entry,
         table_entry or {},
         col_entry.get("cardinality_mode"),
+        col_entry.get("namespace"),
     )
     if col_entry.get("strategy") != "nested" or not isinstance(pc, Mapping):
         return
@@ -103,6 +105,7 @@ def column_sites(
             col_entry,
             table_entry or {},
             effective.cardinality_mode,
+            namespace=child.namespace,
         )
 
 

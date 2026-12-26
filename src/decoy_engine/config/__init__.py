@@ -80,6 +80,7 @@ from decoy_engine.config._global_settings import DpGenerateSettings, GlobalSetti
 from decoy_engine.config._namespaces import (
     NAMESPACE_PLACEHOLDER_PREFIX,
     NamespaceConfig,
+    engine_namespace,
     refuse_namespace_placeholder,
 )
 from decoy_engine.config._override import override_sources
@@ -219,6 +220,7 @@ __all__ = [
     "declares_unique",
     "distinct_categories",
     "duplicate_target_groups",
+    "engine_namespace",
     "final_bindings",
     "generate_columns_of",
     "generate_option_catalog",

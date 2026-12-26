@@ -27,9 +27,8 @@ JOBS = {**CASES, **EXTRA_CASES}
 # Names still on the mask root: a job that uses one cannot yet meet the promise.
 PENDING = frozenset(
     {
-        "bucket_perturb", "categorical", "code_set", "<composite>", "date_shift", "faker",
-        "formula", "fpe", "group_key", "grouped_series", "joint_mask", "shuffle",
-        "text_mask", "tokenize", "windowed_date",
+        "bucket_perturb", "categorical", "<composite>", "date_shift", "faker",
+        "formula", "group_key", "grouped_series", "windowed_date",
     }
 )  # fmt: skip
 
@@ -78,7 +77,6 @@ def test_the_mask_root_keys_only_tokens_and_strategy_roots(
 FROZEN_EXACT = {
     b"ff1-key/v1": "frozen derivation tag (compatibility contract 3.1); 9 bytes of ASCII",
     b"joint_mask/keyed_row/v1": "the joint_mask root derives no value-keyed source",
-    b"decoy.code_set.keyed_access.v1": "becomes a purpose source",
 }
 FROZEN_PREFIXES = {
     b"tokenize-key/v1": "the label of the tokenize subkey, followed by the vault scope",

@@ -496,7 +496,7 @@ def run_with_when_gate(
     passing-through a misconfigured gate.
     """
     table = getattr(ctx, "current_table", "")  # test doubles may omit it
-    ctx = strategy_context(ctx, plan)
+    ctx = strategy_context(ctx, plan, column=column)
     if plan.when is None:
         rows = df.index
         given = LegacyInput(ctx, table, df, plan)

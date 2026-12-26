@@ -119,7 +119,13 @@ def mask_column(
     try:
         # A column of no rows draws nothing: the zero-row emission masks one without the key.
         keyed = len(values) > 0 and seed_is_keyed(seed)
-        mask_key = strategy_key(mask_key, seed.strategy, keyed=keyed)
+        mask_key = strategy_key(
+            mask_key,
+            seed.strategy,
+            keyed=keyed,
+            namespace=seed.namespace,
+            column=column,
+        )
         cfg = provider_config_to_dict(seed.provider_config)
         if seed.strategy in GROUP_B_STRATEGIES:
             if seed.strategy == "fpe":

@@ -182,6 +182,7 @@ INTERNAL_TAGS: Final[dict[str, tuple[str, str]]] = {
 # output bytes or a stored digest. Contract 3.3 lists the same set. Value: the owning module.
 DERIVATION_LABELS: Final[dict[str, str]] = {
     "canary-span-normalization/v1": "verification/canary/_types.py",
+    "code_set/keyed-access/v1": "transforms/code_set.py",
     "decoy-engine/determinism/v1": "determinism/_derive.py",
     "decoy-engine/formula-root/v1": "transforms/formula.py",
     "decoy-engine/keyprovider/v1": "keyprovider.py",

@@ -12,11 +12,13 @@ Every deterministic-mode column routes through one primitive:
 derive(seed, namespace, source) -> 32 bytes (HMAC-SHA256)
 ```
 
-The same `(seed, namespace, source)` produces byte-identical output across
-processes, across days, and across engine versions while the seed-protocol
-version is unchanged. The current `SEED_PROTOCOL_VERSION` is exposed as
-`decoy_engine.SEED_PROTOCOL_VERSION`. A bump to that version is a deliberate,
-release-noted change that re-keys output, so it is not done casually.
+The same `(seed, namespace, source)` produces byte-identical output across processes
+and across days. A masked value also depends on the key its strategy derives from
+(`docs/security/key-derivation.md`, Strategy roots). Across engine versions a masked
+value is stable while the seed-protocol version is unchanged and the compatibility
+contract lists no change for its strategy. The current `SEED_PROTOCOL_VERSION` is
+exposed as `decoy_engine.SEED_PROTOCOL_VERSION`; a bump re-keys every keyed value and
+is release-noted.
 
 From this primitive the engine builds the higher-level mappings:
 `derive_index(...)` for picking a pool position (faker, categorical), and
@@ -142,7 +144,8 @@ that the engine rejects rather than silently mis-keying.
 ## FPE key and tweak model
 
 FPE uses a single AES-256 key per `(mask_key, namespace)`, derived as
-`derive(mask_key, namespace, b"ff1-key/v1")`. This is a single-key/varying-tweak
+`derive(mask_key, namespace, b"ff1-key/v1")`, where `mask_key` is the key `fpe` is
+handed: its strategy root (`docs/security/key-derivation.md`). This is a single-key/varying-tweak
 key model (one key, varying tweak per column). The underlying primitive is
 NIST SP 800-38G FF1 (Algorithms 5/6, AES-256 via the `cryptography` package),
 which replaced the engine's earlier home-rolled 8-round HMAC-SHA256 Feistel
@@ -234,7 +237,8 @@ output.
 ## Deterministic shuffle and column names
 
 The `shuffle` strategy binds the column name into its derivation source:
-`derive(mask_key, namespace, column_name.encode("utf-8"))`. This ensures that
+`derive(mask_key, namespace, column_name.encode("utf-8"))`, where `mask_key` is the
+`shuffle` strategy root. This ensures that
 two shuffle columns in the same namespace draw distinct permutations. Without
 the column-name binding, both columns would share one permutation and their
 values would permute in lockstep, re-linking records across columns that masking

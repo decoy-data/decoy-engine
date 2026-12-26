@@ -54,6 +54,25 @@ needs no secret, unless it also sets `allow_collisions: true` or `vault: true`.
 `allow_collisions: true` draws by value, so it needs the mask secret. `vault: true` needs
 the mask secret on its own.
 
+### Strategy roots
+
+A strategy does not derive from the mask key itself. It derives from its own root:
+
+```
+root = HKDF-SHA256(mask_key, salt="decoy-engine/strategy-root/v1", info="mask-strategy/<name>/v1", 32)
+```
+
+`hash` is the exception: its tokens are the join keys of a namespace, so it derives from the mask
+key. The strategies that move to their own root are `fpe`, `text_mask`, `tokenize`, `code_set`,
+`joint_mask` and `shuffle`. A `nested` leaf uses the root of the leaf's strategy, and a foreign-key
+child uses the root of its parent's strategy. In the rest of this document and in the strategy
+reference, the `mask_key` of a strategy is the key that strategy is handed: its root.
+
+A keyed column with a mask key shorter than 32 bytes is refused with
+`keyed_strategy_requires_secret`.
+
+The namespace `vault` and a namespace that holds `/computed:` are reserved for the engine.
+
 ### The seed note
 
 `global_settings.seed` is optional. An omitted seed runs as seed 0
@@ -198,6 +217,8 @@ per-value token under it (`execution/_strategies/_tokenize.py`):
 K_tok = derive(mask_key, namespace, b"tokenize-key/v1" || len(scope) || scope)
 token = "tok_" + hex(derive(K_tok, namespace, NFC(plaintext))[:16])
 ```
+
+`mask_key` here is the `tokenize` strategy root (see Strategy roots above).
 
 `scope` is the vault's own `derivation_scope` (non-secret, vault-unique, 16-64
 bytes). The label is purpose separation in the RFC 5869 §3.2 sense, carried in

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -57,7 +58,6 @@ def test_a_hash_token_is_derived_from_the_mask_root(tmp_path: Path) -> None:
     assert expected[0] == "e070232297b4631dff668fb56ce703b4f634bb314520c04bff33a74b414080f1"
 
 
-@pytest.mark.xfail(strict=True, reason="fpe derives on the mask root")
 def test_the_fpe_key_is_derived_from_the_fpe_root(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -70,6 +70,7 @@ def test_the_fpe_key_is_derived_from_the_fpe_root(
         keys.add(key)
         return real(value, key, *args, **kwargs)
 
+    monkeypatch.setitem(sys.modules, "decoy_engine_native", None)  # the Python reference
     monkeypatch.setattr("decoy_engine.execution._strategies._fpe.fpe_encrypt_value", spy)
     run(tmp_path, {"t": (pa.table({"card": CARDS}), [FPE])})
     assert keys == {derive(root, NAMESPACE, fpe_module.FF1_KEY_LABEL)}
@@ -226,7 +227,7 @@ def test_a_long_root_gives_a_32_byte_key(site: str, monkeypatch: pytest.MonkeyPa
     root = bytes(range(64))
     [key] = SITES[site]("passthrough", root)
     assert len(key) == 32 and key == strategy_root(root, "passthrough")
-    assert strategy_key(root, "hash", keyed=True) == root
+    assert strategy_key(root, "hash", keyed=True, namespace=None) == root
 
 
 def test_a_context_without_a_mask_root_is_an_error() -> None:

@@ -365,7 +365,9 @@ with the prefix appended to the tweak, and the Luhn digit is recomputed:
 
 `4539 5787 6362 1486` becomes `4539 57xx xxxx xxxc`: same first six digits,
 same spaces, a valid Luhn digit. Separators do not count toward the prefix.
-The output is deterministic and reverses with `unmask`. Within a column,
+The output is deterministic and reverses with `unmask`. An `fpe` column is reversed by the
+build that masked it: `unmask` has no way to tell which build that was, and an `fpe` column masked
+by another build can come back wrong with status `reversed_unverified`. Within a column,
 different cards always get different masked numbers.
 
 - Only an absent key or `null` means off. Any other value than the integer 6
@@ -856,13 +858,14 @@ TIER-1 detector set may not cover all PII present.
 
 The `faker` and `date_shift` span strategies key each matched span by
 `HMAC-SHA256(mask_key, matched_text)` (RFC 2104), where `mask_key` is the
-admitted mask secret. The key depends only on the
+`text_mask` strategy root of the mask secret. The key depends only on the
 matched value, not on surrounding cell text, column name, or row index, so
 the same name or date in two different cells always produces the same
 synthetic replacement.
 
 The `fpe` span strategy (SSN, ZIP, phone, PAN) keys independently of the
-matched text: `derive(mask_key, f"text.{detector_id}", FF1_KEY_LABEL)`, the
+matched text: `derive(mask_key, f"text.{detector_id}", FF1_KEY_LABEL)` under the
+same `text_mask` root, the
 same model the column `fpe` strategy uses, with the FF1 tweak built from the
 detector id. It is still cross-cell deterministic (the key and tweak don't
 depend on the matched value, and the FF1 permutation itself does), but the
@@ -1047,8 +1050,8 @@ Two modes:
 - **Gen mode**: draws row indices from `numpy.default_rng`, independent of
   source column values. Deterministic for the same mask key and DataFrame length.
 
-The null-key fallback and gen mode seed from `derive(mask_key, namespace, source)`,
-where the source names the table, the reference and the target columns. Each
+The null-key fallback and gen mode seed from `derive(mask_key, namespace, source)`
+under the `joint_mask` strategy root, where the source names the table, the reference and the target columns. Each
 `joint_mask` group therefore draws its own stream: two groups of one run never
 pick the same reference row index. `joint_mask` runs on the whole-frame route only.
 
@@ -1120,7 +1123,7 @@ Two modes:
   `joint_mask`). Same input, same mask key, same corpus version always produce
   the same output.
 - **GEN mode**: picks a code for each distinct source value via `derive_index`
-  keyed on the full mask key, the column namespace and the value's bytes
+  keyed on the `code_set` strategy root, the column namespace and the value's bytes
   (HKDF+HMAC, covered by `SEED_PROTOCOL_VERSION`). The row position plays no
   part: a value gets the same code in every row, order, subset and table that
   shares the key, namespace and corpus. A column with few distinct values gives

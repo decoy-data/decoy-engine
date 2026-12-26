@@ -248,7 +248,7 @@ No config that is valid at the base becomes invalid, except one that binds a col
 
 Measured on a build with every route of 4.1 scoped and `ROOT_STRATEGIES = {"hash"}`, so the list is the union of all slices. About 220 ids.
 
-Known-answer vectors that feed a transform or a kernel a literal key keep their bytes: the fpe strategy vectors, the determinism goldens and protocol tests, the draw-site provider goldens, the date_shift known answers, the bucket and categorical baselines, the vault and compat-corpus suites, the integration tree and the property tree are green unedited. Route-parity tests carry no pinned value and are green.
+Known-answer vectors that feed a transform or a kernel a literal key keep their bytes: the fpe strategy vectors, the determinism goldens and protocol tests, the draw-site provider goldens (except a provider whose fixed source rule 3 changes), the date_shift known answers, the bucket and categorical baselines, the vault and compat-corpus suites, the integration tree and the property tree are green unedited. Route-parity tests carry no pinned value and are green.
 
 | File | Ids | Slice | Rewrite |
 |---|---|---|---|
@@ -284,6 +284,14 @@ Known-answer vectors that feed a transform or a kernel a literal key keep their 
 | `tests/unit/execution/test_top_code.py` | 2 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |
 | `tests/unit/execution/test_when_gate_mutation_kills.py` | 14 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |
 | `tests/unit/execution/test_when_gate_mutation_kills.py` | 3 | 0 | the handler receives a copy with the same sinks, not the context object itself |
+| `tests/security/test_when_eval_scope.py` | 1 | 0 | the hand-built context gains `mask_root` |
+| `tests/perf/test_throughput_budgets.py` | 1 | 0 | the hand-built context gains `mask_root` |
+| `tests/native/test_draw_site_providers_golden.py` | 1 | 1 | the `mask.code_set` digest of `test_provider_output_matches_golden`: its per-column key comes from the purpose source of rule 3 |
+| `tests/parity/test_ooc_fpe_native_real.py` | 33 | 1 | the reference side of the file is given the `fpe` root instead of the mask root; no assertion or pinned output changes |
+| `tests/unit/execution/strategies/test_shuffle_exact_output.py`, `test_shuffle_exact_readers.py` | 94 | 1 | the reference key of `_shuffle_exact_support.py` is the `shuffle` root |
+| `tests/unit/execution/strategies/test_shuffle_exact_output.py`, `test_shuffle_exact_readers.py` | 6 | 1 | pinned orders of `test_at14_a_gated_shuffle_keeps_the_integer_type` and `test_at8_remap_through_a_shuffled_parent_is_unchanged` regenerated; each equals the order the Python reference gives (`shuffle` has no compiled kernel) |
+| `tests/unit/execution/strategies/test_value_keyed_typed_source.py` | 1 | 1 | searched fixture: `test_code_set_mask_neighbor_null` takes the integer 9, where `7` and `7.0` now draw one code; guard and assertions unchanged |
+| `tests/unit/execution/test_nested_rules.py` | 5 | 1 | the direct shuffle the tests compare with is given the `shuffle` root |
 | `tests/unit/execution/test_when_predicate.py` | 10 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |
 | `tests/unit/execution/when/test_gated_write_back.py` | 10 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |
 | `tests/unit/execution/when/test_gated_write_back.py` | 2 | 1 to 3 | the absent group key cases: pinned value or expected key regenerated in the slice of its strategy |
@@ -303,9 +311,11 @@ Six kinds of rewrite:
 - Slice 3, searched fixtures (15 ids in `tests/acceptance/no_own_value`, `geo_keep`, `mask_value_keyed/test_routes.py`): a fixture found by a search under the old key does not hold under the new one; the search each file documents is run again and the new pin recorded. Where a search finds no fixture in its candidate set, the candidate set grows; the test's claim does not change.
 - Slice 0, one id: a pinned call inventory that names the new call (`strategy_context` takes the context and the node's plan slice, never a frame, so it reads no column values). This kind covers that id only.
 - Slice 0: a test-only strategy declares its root name in the test. This covers a test that already puts its own strategy into `SCALAR_HANDLERS` or an adapter's `_handlers` by monkeypatch: only the declaration line is added, no assertion changes, and every such id is listed in the table. Production code has no fallback for an unknown name.
-- Slice 0, one file: input key changed; labels recorded on the base with the new key. The two tests called `mask_batch` without a key, so the job seed served a keyed column; rule 2 refuses that. They pass one fixed 32-byte key, and the three locked labels are those the base gives for that key on the native and the Python path. These are the only pinned values slice 0 edits. They change once more in slice 2, which moves `bucket_perturb` to its own root.
+- Slice 0, one file: input key changed; labels recorded on the base with the new key. The two tests call `mask_batch` with a keyed column; rule 2 requires a key of 32 bytes or more. They pass one fixed 32-byte key, and the three locked labels are those the base gives for that key on the native and the Python path. These are the only pinned values slice 0 edits. They change once more in slice 2, which moves `bucket_perturb` to its own root.
 
-The builder runs every tree of section 12 on slice 0 and on each later slice before editing a test, adds each further id to this table in the PR, and edits no test outside it without saying so. STOP before editing if a further id is not one of the six kinds, if any `hash` value, vault, compat-corpus, determinism golden, draw-site provider golden or route-parity test is red, or if a slice 0 id needs a pinned value beyond the one file of the sixth kind.
+In slices 1 to 3 a searched fixture whose guard fails only because two inputs now draw one value under the new root may take another input value, with the guard and the assertions unchanged. The second kind also covers a parity or companion test that meets all four: it is red only because its reference side is given the raw mask root for a strategy that has moved; it is green with the reference key set to that strategy's root and nothing else changed; no assertion and no pinned output is edited; and the test itself checks that route equals route. Each file is in the table with its id count. `tests/sentry/keys/test_strategy_root_vectors.py` checks every strategy root against RFC 5869 computed with `hmac` and `hashlib` alone.
+
+The builder runs every tree of section 12 on slice 0 and on each later slice before editing a test, adds each further id to this table in the PR, and edits no test outside it without saying so. STOP before editing if a further id is not one of the six kinds, if any `hash` value, vault, compat-corpus, determinism golden, draw-site provider golden or route-parity test is red (goldens and vectors keep their bytes, except a provider whose fixed source rule 3 changes), or if a slice 0 id needs a pinned value beyond the one file of the sixth kind.
 
 ## 10. What moves
 

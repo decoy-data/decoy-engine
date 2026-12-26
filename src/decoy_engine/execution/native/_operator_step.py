@@ -190,7 +190,9 @@ def run_kernel_step(
         if mask_key is not None:
             name = _STRATEGY_OF[type(params)]
             keyed = step_is_keyed(name, positional=getattr(params, "positional", False))
-            mask_key = strategy_key(mask_key, name, keyed=keyed)
+            mask_key = strategy_key(
+                mask_key, name, keyed=keyed, namespace=getattr(params, "namespace", None)
+            )
         if isinstance(params, PassthroughParams):
             return StepResult(native_passthrough(source), None)
         if isinstance(params, BucketizeParams):
