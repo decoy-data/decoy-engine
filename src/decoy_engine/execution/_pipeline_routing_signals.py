@@ -387,6 +387,7 @@ def resolve_probe_recovery(
       - `full_frame_fits_estimate is True` already -- nothing to recover,
         the static estimate already admits full_frame;
       - no mask-kind table exists;
+      - no mask-kind table has a row -- there is nothing to measure or extrapolate to;
       - any mask-kind table is NOT resident in `caller_sources` -- either
         absent entirely (a lazy `source_loader` path) or present as a
         `LazySource` placeholder (TB-1 input streaming: the key exists in
@@ -433,7 +434,7 @@ def resolve_probe_recovery(
         return None
 
     mask_tables = [t for t in profile.tables if table_kinds.get(t.name) == "mask"]
-    if not mask_tables:
+    if not any(t.row_count for t in mask_tables):
         return None
     if any(
         t.name not in caller_sources or isinstance(caller_sources[t.name], LazySource)
