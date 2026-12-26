@@ -93,6 +93,7 @@ def test_every_behaviour_label_is_covered() -> None:
         ("hash", None, CARDINALITY),
         ("fpe", None, CARDINALITY),
         ("tokenize", None, CARDINALITY),
+        ("email_mask", None, CARDINALITY),
         ("faker", None, NULLS),
         ("redact", None, NULLS),
         ("truncate", None, NULLS),
@@ -170,6 +171,10 @@ def _fixtures() -> dict[str, tuple[list[dict[str, Any]], list[Any]]]:
             _strs("{i:09d}"),
         ),
         "tokenize": (col("tokenize", namespace="t_ns"), _strs("4111{i:012d}")),
+        "email_mask": (
+            col("email_mask", namespace="em_ns", provider_config={"keep": "domain"}),
+            _strs("u{i}@example.com"),
+        ),
         "faker": (
             col(
                 "faker",
