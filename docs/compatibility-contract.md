@@ -1709,6 +1709,19 @@ implemented it, so the narrowing is pre-GA. `compile_plan` refuses the same valu
 `pipeline-config.schema.json` keep `best_effort`, so row 61b lifts the refusal without a schema change and the
 lift is additive under §4.1. `tests/unit/config/test_delivery_config.py` pins it.
 
+**Behavior version key (additive).** `global_settings.behavior_version` is a new optional string. The engine
+lists one version, `"1.0"`. A config with no key and a config with `"1.0"` are the same config to every hash and
+artifact: `pipeline_config_hash`, the config the plan embeds (`generation.config_json`) and the physical
+`plan_hash` leave the default out, through `decoy_engine.behavior.without_default`, and `compile_plan` checks the
+version first, so every compile entry (the validated route, `compile_pinned_plan` and
+`compile_pinned_plan_with_generation`) gives the plan it gives for no key. The model dump keeps a key the author
+wrote and omits an unset one. Any other value, an explicit `null` and a non-string are refused with
+`config.behavior_version_unknown`: at validation with a fixed text, and from `compile_plan` on a raw mapping with
+a text that names the listed version. Neither text echoes the submitted value. The frozen
+`pipeline-config.schema.json` gains exactly this one optional property. No plan, snapshot, manifest or `--json`
+format changes. An engine without this key refuses it as an unknown one, so a pipeline that carries it does not
+run there.
+
 **Declaration gate on the run, isolated and profile routes (CONFIG-EXPLICIT E2c).** `prepare_declared_sources`
 (`DeclarationRequest.for_run`, `for_descriptors`) is the one boundary. `profile_source` calls it first, or accepts the
 `PreparedDeclaredSources` that `build_run_context` already made for the same config object (`declared=`; a capability

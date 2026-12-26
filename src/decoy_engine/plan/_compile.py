@@ -28,6 +28,7 @@ import hashlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from decoy_engine.behavior import admit, without_default
 from decoy_engine.config import (
     pre_scan_hash_input,
     refuse_fixed_width_output_types,
@@ -175,11 +176,9 @@ def compile_plan(
     # row 6. The checks_passed tuple preserves S1's order plus the new
     # entry appended (the B1 regression contract: equals S1's list plus
     # exactly one new entry, in the documented position).
-    # S5 wiring (per spec §6): pool_capacity_pre_flight (row 7) lives in
-    # decoy_engine.generation.pool._validate. Lazy import same rationale
-    # as the relationships block above.
-    # S6 wiring (per spec §6): deterministic_namespace_completeness (row 9) lives in
-    # decoy_engine.providers_v2.identifiers._validate, imported lazily like rows 6 and 7.
+    # S5/S6 wiring (per spec §6): pool_capacity_pre_flight (row 7) lives in
+    # decoy_engine.generation.pool._validate, deterministic_namespace_completeness (row 9) in
+    # decoy_engine.providers_v2.identifiers._validate; both are imported lazily, like row 6.
     from decoy_engine.generation.composite import composite_wiring_consistent
     from decoy_engine.generation.pool import check_pool_capacity_pre_flight
     from decoy_engine.providers_v2.identifiers import (
@@ -191,6 +190,7 @@ def compile_plan(
         check_orphan_fk_policy_completeness,
     )
 
+    config = admit(config)  # the one behavior-version check, before any read or hash
     bindings = config_bindings(config, registry)  # GEO-KEEP K1-K6, before any other check
     refuse_unreleased_delivery(config)
     refuse_unapplied_subset(config)
@@ -666,7 +666,7 @@ def _hash_config(config: dict[str, Any]) -> str:
     # Under `pre_scan.on_findings: fail` the block decides whether a run blocks, so it is hashed.
     if (hashed_scan := pre_scan_hash_input(config.get("pre_scan"))) is not None:
         semantic_config["pre_scan"] = hashed_scan
-    global_settings = semantic_config.get("global_settings")
+    global_settings = without_default(semantic_config).get("global_settings")
     if isinstance(global_settings, dict):
         kept = {k: v for k, v in global_settings.items() if k not in _NON_SEMANTIC_GLOBAL_SETTINGS}
         semantic_config["global_settings"] = with_default_seed(kept)

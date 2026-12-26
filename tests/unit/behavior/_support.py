@@ -1,4 +1,4 @@
-"""Configs and compile helpers shared by the behavior-version tests (1.1d BV-E1)."""
+"""Configs and compile helpers shared by the behavior-version tests."""
 
 from __future__ import annotations
 
