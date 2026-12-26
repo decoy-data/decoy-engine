@@ -369,8 +369,8 @@ masking strategy is refused with `plan/relationship_child_rule_mismatch` when it
 of a composite child key and its child is in the same table or in a table that leads back to it. The full-frame and sequential routes refuse with the same code a job where two
 composite child keys of one table share a masked column; the out-of-core route runs it. The full-frame route does so
 too when its order reads such a column before the composite key is written. The full rules are in `docs/relationships.md`. A config the rules accept keeps its output (class A,
-section 4.7); the refusal takes no class of that table. A `Plan` built before this change and handed to an adapter is
-not checked. Re-check: every child key column whose strategy is neither `from_parent` nor `passthrough`, and every
+section 4.7); the refusal takes no class of that table. A `Plan` built before this change and handed to an adapter skips
+the config check; the two pandas routes still check its key order. Re-check: every child key column whose strategy is neither `from_parent` nor `passthrough`, and every
 chain that mixes orphan policies, and every self-reference with a composite key.
 
 **Pre-GA refusal added (date_shift `date_format` required, DATE-SHIFT-FORMAT, 2026-11-20).** A `date_shift` column

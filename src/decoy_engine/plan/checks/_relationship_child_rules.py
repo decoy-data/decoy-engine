@@ -250,8 +250,8 @@ def _tables_below(edges: list[_Edge]) -> dict[str, set[str]]:
     return below
 
 
-def _unordered_edge(edges: list[_Edge], keys: _Keys) -> _Edge | None:
-    """The first relationship that can read a member of a composite child key before it is masked.
+def _unordered(edges: list[_Edge], keys: _Keys) -> set[int]:
+    """The relationships that can read a member of a composite child key before it is masked.
 
     A composite child key is written as one unit, and a run does not order that unit against a
     relationship that reads only some of its columns. That matters when the reader's child is in
@@ -269,6 +269,7 @@ def _unordered_edge(edges: list[_Edge], keys: _Keys) -> _Edge | None:
         above = _pairs_above(column, keys.by_child)
         return any(_is_mask(keys.entries.get(c)) for c in (column, *(p.parent for p in above)))
 
+    found: set[int] = set()
     for edge in edges:
         table, columns = edge.parent
         if edge.child[0] != table and table not in below.get(edge.child[0], ()):
@@ -276,8 +277,8 @@ def _unordered_edge(edges: list[_Edge], keys: _Keys) -> _Edge | None:
         for key in written:
             if key[0] == table and key != edge.parent:
                 if any(c in key[1] and masked((table, c)) for c in columns):
-                    return edge
-    return None
+                    found.add(edge.relationship)
+    return found
 
 
 def check_relationship_child_rules(config: dict[str, Any]) -> None:
@@ -300,12 +301,16 @@ def check_relationship_child_rules(config: dict[str, Any]) -> None:
         at_child = config_root_position("tables", Name(table), "columns", Name(name), "strategy")
         refusal = config_refusal(at_child, Problem.NOT_ALLOWED)
         raise refusal_error(reasons.plan.RELATIONSHIP_CHILD_RULE_MISMATCH, refusal)
-    if (edge := _unordered_edge(edges, keys)) is not None:
-        at_edge = config_root_position("relationships", edge.relationship)
-        refusal = config_refusal(at_edge, Problem.NOT_ALLOWED)
-        raise refusal_error(reasons.plan.RELATIONSHIP_KEY_ORDER_UNSUPPORTED, refusal)
-    for pair in pairs:
-        if keys.orphans_stay_unmasked(pair):
-            at_policy = config_root_position("relationships", pair.relationship, "orphan_policy")
+    declared = _list(config, "relationships")
+    unordered = _unordered(edges, keys)
+    for index, _rel in enumerate(declared):
+        if index in unordered:
+            at_relationship = config_root_position("relationships", index)
+            refusal = config_refusal(at_relationship, Problem.NOT_ALLOWED)
+            raise refusal_error(reasons.plan.RELATIONSHIP_KEY_ORDER_UNSUPPORTED, refusal)
+    unmasked = {p.relationship for p in pairs if keys.orphans_stay_unmasked(p)}
+    for index, _rel in enumerate(declared):
+        if index in unmasked:
+            at_policy = config_root_position("relationships", index, "orphan_policy")
             refusal = config_refusal(at_policy, Problem.NOT_ALLOWED)
             raise refusal_error(reasons.plan.RELATIONSHIP_ORPHAN_POLICY_UNMASKED, refusal)

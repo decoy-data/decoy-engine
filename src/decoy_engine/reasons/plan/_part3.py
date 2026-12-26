@@ -294,8 +294,8 @@ RELATIONSHIP_CHILD_RULE_MISMATCH = _d(
 )
 RELATIONSHIP_KEY_ORDER_UNSUPPORTED = _d(
     "relationship_key_order_unsupported",
-    "A relationship can read a masked column of a composite child key before it is masked. Leave "
-    "that column unmasked on every table, or use execution_mode auto, which can pick a route that "
+    "A masked column of a composite child key is also read by a relationship or written by another "
+    "rule, in an order the run cannot guarantee. Leave that column unmasked on every table, or use execution_mode auto, which can pick a route that "
     "runs the job.",
     since=UNRELEASED,
 )
