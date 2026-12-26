@@ -107,7 +107,8 @@ A table can also have two composite child keys that share a column, such as `(te
 `(tenant, product)`. With an unmasked tenant id every route runs it. With a masked one only the
 out-of-core route does: use `execution_mode: auto`, which picks that route when it admits the job.
 The full-frame and sequential routes refuse the job before a table is masked, also when `auto`
-chose them.
+chose them. They also refuse a job where another rule, such as a `joint_mask` group, writes a column
+of a composite child key.
 
 ## Orphans
 

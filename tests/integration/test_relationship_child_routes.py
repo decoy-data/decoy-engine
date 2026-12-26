@@ -430,6 +430,25 @@ def test_an_unmasked_member_of_several_composite_keys_runs_on_every_route(
     assert _source_cells(tables, out) == {"t1", "t2"}
 
 
+@pytest.mark.parametrize("mode", ["full_frame", "auto"])
+@pytest.mark.parametrize("name", ["a_city", "z_city"])
+def test_a_key_member_that_a_joint_mask_also_writes_is_refused(
+    tmp_path: Path, name: str, mode: str
+) -> None:
+    """The joint mask runs before the key `(org, r0)` under one name and after it under the other."""
+    pool = tmp_path / "pool.parquet"
+    pq.write_table(pa.table({"id": [0, 1], name: ["c1", "c2"], "org": ["o1", "o2"]}), pool)
+    tables, links = _star(PASS, 1)
+    tables["orders"]["org"] = (tables["orders"]["org"][0], FOLLOW)
+    options = {"columns": [name, "org"], "reference": f"customer:{pool}", "key_by": "seq"}
+    joint = {"strategy": "joint_mask", "provider_config": options}
+    tables["orders"] |= {name: (["x", "y"], joint), "seq": (["7", "8"], PASS)}
+    with pytest.raises(PlanCompileError) as err:
+        _run_keyed(tmp_path, mode, tables, *links, policy="preserve")
+    assert (err.value.code, err.value.path) == (ORDER, "tables.orders.columns.org")
+    assert not (tmp_path / "published").exists()
+
+
 # The published cells of the two-key job on the out-of-core route, recorded before the refusal
 # above was added.
 STAR_DIGEST = "fc9078fdc57e0ffea86ae8b4ae72d7eb1fd6dad07a04c1ecd524f8a7c235f2ea"
