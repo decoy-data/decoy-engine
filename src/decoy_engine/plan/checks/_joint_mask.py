@@ -60,7 +60,7 @@ def _masked_columns(
             continue
         masked.add(name)
         if strategy == _JOINT and isinstance(pc, Mapping):
-            masked.update(pc.get("columns") or ())
+            masked |= set(pc.get("columns") or ())
     return masked
 
 
