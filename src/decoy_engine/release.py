@@ -5,7 +5,7 @@ Several rules flip at general availability (engineering-best-practices section
 migration shim; post-GA we keep shims and the compatibility contract becomes
 binding; the cross-version compatibility corpus gate flips from capture/advisory
 to blocking. Rather than scatter that judgement across modules and CI, the gates
-read RELEASE_PHASE from here. Flipping it at launch is one reviewed change; the
+read RELEASE_PHASE from here. Flipping it with CLI 1.0 is one reviewed change; the
 gates that branch on it are wired ahead of time so the flip is the last step,
 not a scramble.
 
@@ -47,7 +47,7 @@ RELEASE_PHASE: ReleasePhase = "pre-ga"
 # The engine's own version claim, kept a literal (tests/unit/test_version_agreement.py says
 # why) and bumped with [project].version. The package root re-exports it; modules inside the
 # package read it here so none of them imports the root facade.
-__version__ = "0.28.22"
+__version__ = "0.28.23"
 
 
 def is_pre_ga() -> bool:

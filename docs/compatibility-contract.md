@@ -26,13 +26,17 @@ The one-sentence rule of thumb, which you can hand to any contributor:
 
 Today we are **pre-GA**, and engineering-best-practices **§8.1 ("pre-GA = hard
 delete")** is in force: breaking changes need no shims, no migration adapters,
-no deprecation horizons, because **nobody depends on anything yet.** That rule
-is correct right now.
+no deprecation horizons. That rule is correct right now.
 
-**The day we ship to a real user, §8.1 inverts for everything in §3 below.**
+**The first CLI release, 0.1.0, ships pre-GA, and so does every 0.1.x release after it (decided
+2026-12-26).** A break stays possible, and the changelog names it. The flip comes with CLI 1.0, when
+the product is stable. One rule does not wait: the vault is readable forever from the first vault that
+a user writes (§3.2), and that can happen with 0.1.0.
+
+**The day we reach GA, §8.1 inverts for everything in §3 below.**
 "Defensive code for users who don't exist" becomes "the product feature that
 keeps paying users working." There is no gradual transition. The single most
-important cultural event at launch is recognizing that the frozen surface is now
+important cultural event at GA is recognizing that the frozen surface is now
 frozen, and that the team's reflex of "just delete it and refresh the fixtures"
 is, for that surface, now a breaking change to a customer.
 
@@ -69,11 +73,8 @@ Path | None = None)` is keyword-only (44 frozen parameters). Relative config pat
 the run-entry vault key-match guard refuse a key that is not the 32-byte mask root with
 `weak_mask_secret`, and `vault_writer_for_config` raises `keyed_strategy_requires_secret` when no secret
 is admitted, for every config. Seed-keyed vaults written by older engines no longer open and are
-regenerated with their masked output under a secret; there is no migration. The section 3.2
-forever-readable freeze takes effect at the first real `decoy-vault/v2` vault, which after slice 0 can
-only be written under a secret of at least 32 bytes; from that vault on, the v2 reader (kept, read-only,
-beside v3), the 32-byte vault key length and the vault key labels are permanent, per this contract's own
-pre-GA to GA rule (section 1).
+regenerated with their masked output under a secret; there is no migration. Section 3.2 says when a
+vault becomes readable forever and what is permanent from then on.
 
 **Pre-GA correction (freeze batch O1, `when:` on integer columns, 2026-11-18).** Breaking, no shim: a
 `when:` predicate over an integer column compares exactly beyond 2**53, for a value or an integer
@@ -838,7 +839,7 @@ delete" exception for the vault once a real vault exists in the wild.
 **Pre-GA hard cutover to v2 (F13, 2026-06-26):** `decoy-vault/v1` was replaced
 by `decoy-vault/v2` without a v1 reader. This is legal only pre-GA because no
 vaults exist in the wild. The forever-readable rule begins at the first
-in-the-wild `decoy-vault/v2` vault. From that point forward, a v2 reader is
+in-the-wild vault. From that point forward, a v2 reader is
 permanent and any future format bump must add a v3 alongside a kept v2 reader.
 
 **Format bump to v3 (F09 E1, decided 2026-11-18):** `decoy-vault/v3` (libsodium
@@ -854,8 +855,8 @@ same preparation and give the same vault, and the writer owns a clone, closed by
 `bytes` form is the frozen call and has no removal date.
 
 **GA-flip checklist (vault key floor, 2026-11-12).** The section 3.2 forever-readable freeze takes effect
-at the first real `decoy-vault/v2` vault, which after slice 0 can only be written under a secret of at
-least 32 bytes; from that vault on, the v2 reader (kept, read-only, beside v3), the 32-byte vault key
+at the first real vault, in any format, which after slice 0 can only be written under a secret of at
+least 32 bytes; from that vault on, the v3 reader, the v2 reader (kept, read-only), the 32-byte vault key
 length and the vault key labels are permanent, per this contract's own pre-GA to GA rule (section 1).
 Before that vault, narrowing which keys open a v2 file was a legal pre-GA hard delete: seed-keyed
 vaults stopped opening and are regenerated.
@@ -2054,7 +2055,7 @@ route and the pandas route disagree, the rule
 decides. If pandas is wrong and the fix is cheap, fix pandas. Otherwise list the difference
 in `tests/parity/SEMANTIC_DIFFERENCES.md`.
 
-Every change to output falls into one of four classes. GA is the first real user (section 1).
+Every change to output falls into one of four classes. GA comes with CLI 1.0 (section 1).
 
 | Class | Example | Before GA | After GA |
 |---|---|---|---|
@@ -2133,16 +2134,15 @@ turns into "I can add X alongside the old X" with five more minutes of thought.
 
 ## 7. Versioning policy and the 0.x wrinkle
 
-Per-package independent semver (`decoy-engine` and `decoy` cut at `0.2.0`;
-`decoy-platform` stays `0.1.x`). The CLI pins the engine it ships with; the
+Per-package independent semver. The CLI pins the engine it ships with; the
 engine publishes before the CLI.
 
 **The wrinkle:** under semver, a `0.x` *minor* bump is technically allowed to
 break. Users do not read our semver philosophy; they just get broken.
-**Decision: freeze the data contracts (§3.1 artifacts, §3.2 vault, §3.3
-determinism) at 1.0-grade the day we have a real user, even while the Python API
-remains 0.x-fluid.** The API can churn behind deprecation shims; the things users
-*hold* cannot.
+**Decision: the data contracts (§3.1 artifacts, §3.3 determinism) freeze at GA,
+with CLI 1.0, and the vault (§3.2) from the first vault a user writes (decided
+2026-12-26; see §1).** Until GA a 0.1.x release may break an artifact format or an
+output, and the changelog names it.
 
 ## 8. When you genuinely must break something
 
