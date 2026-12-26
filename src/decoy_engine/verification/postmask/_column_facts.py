@@ -31,7 +31,9 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError, postmask_not_inspectable
+from decoy_engine._safe_text import passes_by_type
 from decoy_engine.detection.detectors import counting_scope, decide_detector, run_all_detectors
+from decoy_engine.errors import ConnectorError
 from decoy_engine.internal.cell_identity import (
     CellNotComparableError,
     Column,
@@ -244,6 +246,7 @@ class _Tally:
 _NOT_INSPECTABLE_CODE = reasons.runtime.POSTMASK_COLUMN_NOT_INSPECTABLE
 _DISTINCT_LIMIT_CODE = reasons.quality.HIGH_CARDINALITY_DISTINCT_LIMIT_EXCEEDED
 _LENGTH_MISMATCH_CODE = reasons.runtime.POSTMASK_SOURCE_LENGTH_MISMATCH
+_STREAM_FAILURES = (ConnectorError, MemoryError, OSError)  # a failed read, not a bad column
 
 
 def _column(batch: pa.RecordBatch, column: str) -> pa.Array:
@@ -374,32 +377,34 @@ def _counted(table: TableBatches) -> tuple[TableBatches, Callable[[], None]]:
     return replace(table, read=read), verify
 
 
-def _count_or_error(count: Callable[[], int]) -> tuple[int, str | None]:
+def _count_or_error(count: Callable[[], int], *abort: type[Exception]) -> tuple[int, str | None]:
     """`count()` and no error, or zero and the class name of an uncoded failure of that count. A
     count over its memory budget is its own reason, never an out-of-memory."""
     try:
         return count(), None
     except DistinctBudgetError:
         return 0, _DISTINCT_LIMIT_CODE
+    except abort:
+        raise
     except Exception as exc:
         if passes_through(exc):
+            raise
+        if abort and passes_by_type(exc):  # DuckDB has its own out-of-memory class
             raise
         return 0, type(exc).__name__
 
 
 def cells_distinct_or_error(series: pd.Series) -> tuple[int, str | None]:
-    """The distinct count of the cells of a frame column, or zero and the class name of the
-    failure."""
+    """The distinct count of a frame column's cells, or zero and the failure's class name."""
     return _count_or_error(lambda: distinct_values(series))
 
 
 def _distinct_or_error(
     table: TableBatches, column: str, scratch: Path, limit: str
 ) -> tuple[int, str | None]:
-    """The count and no error, or zero and the class name of an uncoded failure counting this one
-    column. A frame column reads the count of its own cells (`CellView`). A batch column of a type
-    DuckDB counts exactly goes to DuckDB; any other is counted on the value forms within the
-    memory limit. A short or long stream is not such a failure: `verify` refuses it."""
+    """The count, or zero and the class name of an uncoded failure of this one column. A frame
+    column has its own count (`CellView`), a type DuckDB counts exactly goes to DuckDB, any other
+    is counted within the memory limit. `verify` refuses a short or long stream."""
     view = table.cell_views.get(column)
     if view is not None:
         return view.distinct, view.distinct_error
@@ -408,7 +413,8 @@ def _distinct_or_error(
         count, error = _count_or_error(
             lambda: column_distinct(
                 key_batches(counted, [column]), scratch=scratch, memory_limit=limit
-            )
+            ),
+            *_STREAM_FAILURES,
         )
     else:
         count, error = _count_or_error(lambda: _exact_distinct(counted, column, limit))
@@ -439,11 +445,9 @@ def column_facts(
     """Facts for each of `columns` that the output has, keyed by column name.
 
     `value_columns` names the columns whose output null counts and moments are tallied
-    (`ColumnFacts.output_values`); `None` tallies every column. The run passes only the columns
-    a distribution check reads, so an unconfigured run pays nothing for them. `identity` holds
-    the identity a frame caller computed on its original cells, before any conversion; then the
-    source batches are not read for identity. `sentinels` holds the columns with declared sentinel
-    dates; their sentinel source rows are left out of the batch comparison."""
+    (`ColumnFacts.output_values`); `None` tallies all. The run passes only what a distribution
+    check reads. `identity` is what a frame caller computed on its original cells, in place of the
+    source batches. `sentinels` holds declared sentinel dates; the comparison skips their rows."""
     wanted = list(dict.fromkeys(c for c in columns if c in output.schema.names))
     if not wanted:
         return {}

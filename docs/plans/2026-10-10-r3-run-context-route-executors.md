@@ -174,5 +174,3 @@ The §5.3 reconciliation record states the P4-A external-reorder lane is live an
 - [ ] byte-identical-modules sentry allowlist updated as a reviewed change; all §6 suites + sentries green; ci-mirror clean.
 - [ ] reviewer gate green (remediated), final second review gate green.
 - [ ] Reconciliation record handed to the maintainer for the Phase-D hard-delete decision.
-
-cam

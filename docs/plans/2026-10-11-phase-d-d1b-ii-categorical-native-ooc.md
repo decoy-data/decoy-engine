@@ -70,5 +70,3 @@ Each commit green; no push/merge beyond the slice.
 - [ ] Disposition visible through `run_pipeline`; witness closed against discarded-native substitution on the categorical binding; D0 + full OOC + D1a suites green; no existing test weakened; `native_categorical`/`prepare_categorical`/`categorical_array` untouched.
 - [ ] Perf benchmark (predeclared) shows native p50 < Python p50 AND within the memory ceiling; ci-mirror (declined) + abi-3 companion-present (native) both green and recorded.
 - [ ] reviewer approved; final second review approved. DOCUMENT: roadmap + shipped-log + the categorical NFC note in `docs/strategies.md` + engine graph `--update` (graph-current rule).
-
-cam

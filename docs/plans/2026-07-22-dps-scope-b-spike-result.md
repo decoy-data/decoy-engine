@@ -58,4 +58,4 @@ Per the guide's own instructions and the standing "do not hand-roll DP math" rul
 
 ## Spike artifacts (not committed, for reproducibility on request)
 
-Wheel downloads, verification venvs, and the smoke script used above ran under `/tmp/claude-1000/-home-cam/88bef986-97ee-41ef-a1d8-8225f41d5b8d/scratchpad/dps-spike/` (session scratchpad, not part of the repo). The smoke script is reproducible from the commands in this document plus the "confirmed" checklist in the "What passed" section; nothing in it depends on scratchpad-local state beyond ordinary `pip`/`uv` installs.
+Wheel downloads, verification venvs, and the smoke script used above ran under a scratch folder. The smoke script is reproducible from the commands in this document plus the "confirmed" checklist in the "What passed" section; nothing in it depends on state in that folder beyond ordinary `pip`/`uv` installs.

@@ -77,5 +77,3 @@ Phase F re-baselined generation onto a unified streaming core (FR0, `generation/
 - [ ] Seam audit green: generate side + hand-off without the companion, generation-scoped zero-companion spy, witnessed numpy payload + valid/orphan keys, hand-off mutant trips, mask half cites D-audit.
 - [ ] `HOW_F3_ASSERTS_WITNESS` + Phase-F close document FR3-shelved + the non-deterministic predicate + the inapplicable fallback obligation + families/exceptions; program/plan Rust-generation wording qualified; roadmap + RECENTLY-SHIPPED mark Phase F CLOSED.
 - [ ] Full engine suite green; no accepted-job output change; determinism + compute + streams + sampler + oracle + kernels untouched; module census does not grow. review and final review passed; local CI green; merged. Phase F CLOSED; docs current.
-
-cam

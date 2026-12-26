@@ -52,5 +52,3 @@ Each cell compares OOC-native vs the full-frame oracle (and vs the OOC Python pa
 - [ ] T1-T7 green (native byte-parity + consumed-output witness + string-type pin; config transport incl. None-vs-() with a candidate-call spy; declines incl. NER/token/detectors/source/no-companion; type-pin drift + missing column both drivers; routing; mixed-job isolation payload-only incl. parent-key rejection + child-key skip; runtime-fault propagation no-catch-and-passthrough); full OOC + SEQ/chunked/full-frame text_redact suites green both venvs.
 - [ ] Changed production lines coverage+mutation-proven; modules within size policy; sentries green (incl. the physical-seam allowlist entry for the new module).
 - [ ] ROADMAP + RECENTLY-SHIPPED updated; graphify refresh (subject to the keyless-refresh blocker — note if deferred); Slack recap in plain language.
-
-cam

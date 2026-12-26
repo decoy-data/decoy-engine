@@ -50,5 +50,3 @@ Mirror the OOC categorical slice's suite (`tests/parity/test_phase_d_d1b2_catego
 - [ ] O1-O7 green (native byte-parity + consumed-output witness + string-type pin; declines incl. checksum/namespace/charset/non-string; fail-closed parity incl. multi-code first-error ordering + mid-run fault no-fallback; type-pin drift + missing column; routing; both drivers; companion-absent Python path; mixed-job isolation; config variants); full OOC + SEQ/chunked fpe suites green both venvs.
 - [ ] Changed production lines coverage+mutation-proven; modules within size policy; sentries green.
 - [ ] ROADMAP + RECENTLY-SHIPPED updated; graphify refresh (subject to the keyless-refresh blocker — note if deferred); Slack recap in plain language.
-
-cam
