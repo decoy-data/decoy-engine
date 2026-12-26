@@ -46,7 +46,11 @@ _STRATEGIES: tuple[str | None, ...] = (None, *_BUCKETS)
         "%Y-%m-%d %H:%M:%S.%f",
         "%Y-%m-%dT%H:%M:%S%z",
         "%Y-%m-%d %Z",
-        "%Y-%m-%d %I %p %X",
+        "%Y-%m-%d %I:%M %p",
+        "%Y-%m-%d %X",
+        "%Y-%m-%d %H %p",
+        "%Y-%m-%d %%Y",
+        "%x %%x",
     ],
 )
 def test_date_shift_accepts_a_full_date(fmt: str) -> None:
@@ -132,13 +136,79 @@ def test_a_week_form_the_parser_refuses_is_refused(fmt: str, bucket: str | None)
         "%Y-W%U-%a",
         "%G-W%V-%u",
         "%G-W%V-%a",
-        "%Y %G %U %a",
-        "%Y %U %V %a",
         "%a %d %b %Y",
     ],
 )
 def test_a_week_form_the_parser_reads_is_accepted(fmt: str, bucket: str | None) -> None:
     assert date_format_problem(fmt, bucket=bucket) is None
+
+
+# --- a format states each field once ------------------------------------------------------
+
+
+@pytest.mark.parametrize("bucket", _STRATEGIES)
+@pytest.mark.parametrize(
+    ("fmt", "field"),
+    [
+        ("%Y %Y-%m-%d", "year"),
+        ("%Y %y %m %d", "year"),
+        ("%Y %x", "year"),
+        ("%x %c", "month"),
+        ("%Y %G %U %a", "year"),
+        ("%Y-%m-%d %B", "month"),
+        ("%b %m %d %Y", "month"),
+        ("%x %d", "day of the month"),
+        ("%Y %j %j", "day of the year"),
+        ("%Y %U %V %a", "week"),
+        ("%Y %U %W %a", "week"),
+        ("%Y %U %a %A", "weekday"),
+        ("%c %w", "weekday"),
+        ("%Y-%m-%d %H %H", "hour"),
+        ("%Y-%m-%d %H %I", "hour"),
+        ("%Y-%m-%d %I %p %X", "hour"),
+        ("%c %H", "hour"),
+        ("%Y-%m-%d %M:%M", "minute"),
+        ("%Y-%m-%d %X %S", "second"),
+        ("%Y-%m-%d %f %f", "fraction of a second"),
+        ("%Y-%m-%d %z %z", "time zone"),
+        ("%Y-%m-%d %z %Z", "time zone"),
+    ],
+)
+def test_a_field_stated_twice_is_refused(fmt: str, field: str, bucket: str | None) -> None:
+    problem = date_format_problem(fmt, bucket=bucket)
+    assert problem is not None and f"states the {field} more than once" in problem
+
+
+@pytest.mark.parametrize("bucket", _STRATEGIES)
+@pytest.mark.parametrize(
+    "fmt",
+    [
+        "%Y %j %m %d",
+        "%Y %j %m",
+        "%Y %j %d",
+        "%x %j",
+        "%Y %U %w %m %d",
+        "%Y %W %a %m",
+        "%G %V %a %m %d",
+        "%Y %U %w %j",
+    ],
+)
+def test_two_routes_to_the_day_are_refused(fmt: str, bucket: str | None) -> None:
+    problem = date_format_problem(fmt, bucket=bucket)
+    assert problem is not None and "by more than one route" in problem
+
+
+@pytest.mark.parametrize(
+    ("fmt", "written", "read"),
+    [
+        ("%Y %j %m %d", "2024 100 03 05", "2024-04-09"),
+        ("%Y %U %w %m %d", "2024 10 1 03 05", "2024-03-11"),
+        ("%Y %U %w %j", "2024 10 1 100", "2024-04-09"),
+    ],
+)
+def test_the_parser_ignores_one_route_that_disagrees(fmt: str, written: str, read: str) -> None:
+    # Why two routes are refused: the parser takes one and drops the other without an error.
+    assert pd.to_datetime(pd.Series([written]), format=fmt)[0].date().isoformat() == read
 
 
 # --- refusal text ---------------------------------------------------------------------------
@@ -155,6 +225,8 @@ _MARK = "MARKER-9137"
         (f"{_MARK} %Y", "quarter"),
         (f"{_MARK} %Y-%m", "week"),
         (f"{_MARK} %Y-%m", "month"),
+        (f"{_MARK} %Y %x", None),
+        (f"{_MARK} %Y %j %m %d", None),
     ],
 )
 def test_a_problem_text_holds_no_part_of_the_format(fmt: str, bucket: str | None) -> None:
@@ -214,6 +286,9 @@ _DATES = [
 ]
 
 
+_SAME_FIELD = str.maketrans("ybBWVAwu", "YmmUUaaa")
+
+
 def _formats() -> Iterator[tuple[str, bool]]:
     """Every set of one to four date directives, and whether it names a field twice."""
     for size in range(1, 5):
@@ -252,6 +327,10 @@ def test_the_rule_agrees_with_the_parser() -> None:
     for fmt, twice in formats:
         read = _read(fmt)
         verdicts = {bucket: date_format_problem(fmt, bucket=bucket) for bucket in _STRATEGIES}
+        fields = "".join(_EXPANSION.get(d, d) for d in fmt.replace("%", "").split())
+        fields = fields.replace("G", "Y").translate(_SAME_FIELD)
+        if len(set(fields)) != len(fields) and None in verdicts.values():
+            wrong.setdefault("repeated field", []).append(fmt)
         refused_week_form = any(
             text in (verdicts[None] or "") for text in ("%U or %W", "%G or ISO week %V")
         )

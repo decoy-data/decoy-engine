@@ -56,6 +56,13 @@ _REFUSED: list[tuple[str, dict[str, Any]]] = [
     ("bucket_perturb", {"bucket": "week", "date_format": "%Y-%m"}),
     ("bucket_perturb", {"bucket": "month", "date_format": "%Y-%m"}),
     ("bucket_perturb", {"date_format": "%Y-%m"}),
+    ("date_shift", {"date_format": "%Y %y %m %d"}),
+    ("date_shift", {"date_format": "%Y %x"}),
+    ("date_shift", {"date_format": "%Y %Y-%m-%d"}),
+    ("date_shift", {"date_format": "%Y-%j %m-%d"}),
+    ("bucket_perturb", {"bucket": "month", "date_format": "%Y %y %j"}),
+    ("bucket_perturb", {"bucket": "week", "date_format": "%Y %y %U %w"}),
+    ("bucket_perturb", {"bucket": "month", "date_format": "%Y %U %w %m-%d"}),
 ]
 _IDS = [f"{s}-{c.get('bucket', 'nobucket')}-{c['date_format']}" for s, c in _REFUSED]
 

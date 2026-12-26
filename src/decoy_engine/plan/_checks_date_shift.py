@@ -27,8 +27,8 @@ from decoy_engine.transforms.date_shift import WINDOW_PROBLEMS, shift_window_pro
 from decoy_engine.transforms.dates._format_rule import date_format_problem
 
 _FORMAT_HINT = (
-    "date_format must be a strftime pattern the parser accepts that writes a full date, "
-    "such as %Y-%m-%d."
+    "date_format must be a strftime pattern the parser accepts that writes a full date and "
+    "states each field once, such as %Y-%m-%d."
 )
 
 

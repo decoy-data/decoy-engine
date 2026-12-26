@@ -366,7 +366,8 @@ for its bucket: a `week` or `month` bucket needs a format that writes a day (`%d
 `quarter` bucket one that writes a month or a day, and a format that writes only a year is refused with every bucket.
 Both strategies refuse a week form the parser refuses: `%U` or `%W` without a year and one of `%a`, `%A`, `%w`, and,
 in a format without `%U` or `%W`, `%G` or `%V` outside the form `%G` with `%V` and a weekday (or beside `%Y` or
-`%j`). The rules hold for a column, a `nested` child and every column type. The codes are the existing
+`%j`). Both strategies also refuse a format that states a field twice, directly or through `%x`, `%c` or `%X`, or the
+day by two routes. The rules hold for a column, a `nested` child and every column type. The codes are the existing
 `plan/date_shift_date_format_unsupported` and `plan/bucket_perturb_date_format_unsupported`; a handler reached
 without compile refuses with `runtime/date_shift_requires_date_format` and `runtime/bucket_perturb_invalid_config`,
 and native admission declines with `route/bucket_perturb_date_format_unsupported`. This paragraph replaces two things in

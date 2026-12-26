@@ -618,7 +618,7 @@ output as it came in. Needs a namespace.
   full date (`%Y-%m`, `%Y`, `%m-%d`, `%d`), `mixed`, `ISO8601`, a pattern with no date directive
   (`foo`, `%H:%M:%S`) and a week form the parser refuses (see `bucket_perturb` below) are
   refused at plan compile (`date_shift_date_format_unsupported`), at the top level and in a
-  `nested` child, for every column type. A source column that is already a date (Parquet, DuckDB, a database or an
+  `nested` child, for every column type. Both `date_shift` and `bucket_perturb` also refuse, with the same codes, a format that states a field twice (`%Y %y`, `%Y %x`, `%Y %Y`) or the day by two routes (`%j` or a week number beside `%m` or `%d`, or `%j` beside a week number); `%%` is a literal and `%p` states no field. A source column that is already a date (Parquet, DuckDB, a database or an
   Arrow table) or a zoned timestamp needs none. The column's type comes from the source schema,
   and the output keeps it: a date stays a date (a `date64` source stays `date64`, and an all-null
   chunk keeps the source type), and a zoned timestamp keeps its unit and its zone. A zoned

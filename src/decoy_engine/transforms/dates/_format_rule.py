@@ -1,7 +1,7 @@
 """The one rule for a `date_format` that must parse a date and write a changed date back.
 
 date_shift and bucket_perturb parse each value with `date_format` and write the new date back with
-the same format. The rule has three parts, and the plan checks and the handlers share all of
+the same format. The rule has four parts, and the plan checks and the handlers share all of
 them, so a config compile accepts is a config the handlers accept.
 
 1. The format is strftime text with a date directive. A format with none (`ISO8601`, `mixed`,
@@ -12,7 +12,13 @@ them, so a config compile accepts is a config the handlers accept.
    value. Source pattern: the Python `datetime` documentation, "strftime() and strptime()
    Behavior", notes on `%G`, `%V`, `%U` and `%W`
    (https://docs.python.org/3/library/datetime.html#technical-detail).
-3. The format is fine enough for the operator. date_shift moves a date by days, so the format
+3. Each field is stated once, and the day by one route. The parser keeps one of two statements of
+   a field and drops the other without an error (the second year sets the century), and reads
+   `%j` or a week number with a weekday over a month and day beside it. The same directive twice
+   is a parser error. `%x`, `%c` and `%X` count as the fields they write under the C locale; the
+   other composite codes are unsupported directives. `%p` states no field. Source pattern:
+   CPython `_strptime`, which `pandas.to_datetime(format=...)` follows.
+4. The format is fine enough for the operator. date_shift moves a date by days, so the format
    writes a full date: a year and a day of that year. bucket_perturb draws a date inside a bucket,
    so a week or month bucket needs a format that writes a day and a quarter bucket one that
    writes a month or a day.
@@ -41,6 +47,28 @@ _WEEKDAY = frozenset("aAwu")
 _WEEK_NUMBER_WEEKDAY = frozenset("aAw")
 _WHOLE_DATE = frozenset("xc")
 
+# The field each directive states, and what a composite directive writes under the C locale.
+_FIELDS = {
+    **dict.fromkeys("YyG", "year"),
+    **dict.fromkeys("mbB", "month"),
+    "d": "day of the month",
+    "j": "day of the year",
+    **dict.fromkeys("UWV", "week"),
+    **dict.fromkeys("aAwu", "weekday"),
+    **dict.fromkeys("HI", "hour"),
+    "M": "minute",
+    "S": "second",
+    "f": "fraction of a second",
+    **dict.fromkeys("zZ", "time zone"),
+}
+_COMPOSITES = {"x": "mdy", "c": "abdHMSY", "X": "HMS"}
+# Each set is one way to say which day of the year it is.
+_DAY_ROUTES = (
+    frozenset({"day of the year"}),
+    frozenset({"week"}),
+    frozenset({"month", "day of the month"}),
+)
+
 
 def date_format_problem(date_format: Any, *, bucket: str | None) -> str | None:
     """Why ``date_format`` cannot write a changed date back, or None if it can.
@@ -54,7 +82,7 @@ def date_format_problem(date_format: Any, *, bucket: str | None) -> str | None:
         return None
     if not isinstance(date_format, str):
         return f"date_format must be a string, got {type(date_format).__name__}. {_FORMAT_ADVICE}"
-    seen: set[str] = set()
+    found: list[str] = []
     i = 0
     while i < len(date_format):
         if date_format[i] != "%":
@@ -64,17 +92,21 @@ def date_format_problem(date_format: Any, *, bucket: str | None) -> str | None:
             return f"date_format ends with a bare '%' (write '%%' for a literal). {_FORMAT_ADVICE}"
         directive = date_format[i + 1]
         if directive in _DATE_DIRECTIVES or directive in _OTHER_DIRECTIVES:
-            seen.add(directive)
+            found.append(directive)
         elif directive != "%":
             return f"date_format has the unsupported directive '%{directive}'. {_FORMAT_ADVICE}"
         i += 2
-    directives = frozenset(seen)
+    directives = frozenset(found)
     if not directives & _DATE_DIRECTIVES:
         return (
             "date_format has no date directive, so a changed date cannot be "
             f"written back and the format text would replace every value. {_FORMAT_ADVICE}"
         )
-    problem = _week_form_problem(directives) or _resolution_problem(directives, bucket)
+    problem = (
+        _week_form_problem(directives)
+        or _repeat_problem(found)
+        or _resolution_problem(directives, bucket)
+    )
     return f"{problem} {_FORMAT_ADVICE}" if problem else None
 
 
@@ -96,6 +128,28 @@ def _week_form_problem(directives: frozenset[str]) -> str | None:
         "date_format uses the ISO year %G or ISO week %V in a form the parser refuses: they "
         "need each other and a weekday (%a, %A, %w or %u), without %Y or %j."
     )
+
+
+def _repeat_problem(found: list[str]) -> str | None:
+    """Why the format states a field, or the day, twice, or None."""
+    fields: set[str] = set()
+    for directive in found:
+        for part in _COMPOSITES.get(directive, directive):
+            field = _FIELDS.get(part)
+            if field is None:
+                continue
+            if field in fields:
+                return (
+                    f"date_format states the {field} more than once (a %x, %c or %X counts "
+                    "as the fields it writes)."
+                )
+            fields.add(field)
+    if sum(bool(fields & route) for route in _DAY_ROUTES) > 1:
+        return (
+            "date_format states the day by more than one route: use one of %j, a week number "
+            "with a weekday, or a month and day."
+        )
+    return None
 
 
 def _resolution_problem(directives: frozenset[str], bucket: str | None) -> str | None:
