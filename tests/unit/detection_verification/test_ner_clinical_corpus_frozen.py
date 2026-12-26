@@ -73,6 +73,10 @@ def test_the_clinical_cells_share_nothing_with_the_other_corpora_columns() -> No
     assert shared == 0
 
 
+def test_a_column_repr_holds_no_cell() -> None:
+    assert "cell text" not in repr(nc.Negative("a_column", nc.BOTH, ("cell text",)))
+
+
 @pytest.fixture
 def no_cached_corpus():
     cc.corpus.cache_clear()
@@ -80,6 +84,7 @@ def no_cached_corpus():
     cc.corpus.cache_clear()
 
 
+@pytest.mark.ner
 @pytest.mark.parametrize("require_ner", [True, False])
 def test_a_sample_with_the_wrong_hash_fails_and_never_skips(
     require_ner: bool, monkeypatch: pytest.MonkeyPatch, no_cached_corpus: None
@@ -90,6 +95,7 @@ def test_a_sample_with_the_wrong_hash_fails_and_never_skips(
         cc.corpus()
 
 
+@pytest.mark.ner
 @pytest.mark.parametrize(
     ("require_ner", "outcome"), [(True, CodesetFetchError), (False, pytest.skip.Exception)]
 )

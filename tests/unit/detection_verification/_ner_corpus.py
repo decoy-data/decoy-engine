@@ -16,7 +16,7 @@ import hashlib
 import json
 import random
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from decoy_engine.detection.ner import NER_ENTITY_MAP
 
@@ -33,7 +33,7 @@ DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sun
 class Negative:
     name: str
     negative_for: frozenset[str]
-    cells: tuple[str, ...]
+    cells: tuple[str, ...] = field(repr=False)  # a failed test must not print clinical terms
 
 
 def _name_pool() -> frozenset[str]:

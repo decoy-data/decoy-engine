@@ -59,14 +59,6 @@ COLUMNS = {
 }
 
 
-def checked(data: bytes) -> bytes:
-    """`data`, or a failure when it is not the pinned bundle. A wrong hash is never a skip."""
-    actual = hashlib.sha256(data).hexdigest()
-    if actual != SAMPLE_SHA256:
-        pytest.fail(f"the Synthea sample has SHA-256 {actual}, not {SAMPLE_SHA256}")
-    return data
-
-
 def _download() -> bytes:
     try:
         data = fetch_url(SAMPLE_URL)
@@ -75,7 +67,10 @@ def _download() -> bytes:
         if REQUIRE_NER:
             raise
         pytest.skip("the Synthea sample could not be downloaded")
-    return checked(data)
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != SAMPLE_SHA256:  # a wrong hash is a failure everywhere, never a skip
+        pytest.fail(f"the Synthea sample has SHA-256 {actual}, not {SAMPLE_SHA256}")
+    return data
 
 
 @cache
