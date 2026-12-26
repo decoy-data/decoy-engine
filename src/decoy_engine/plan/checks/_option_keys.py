@@ -78,22 +78,21 @@ def _strategy_options(
     site: StrategySite, composite: bool, registry: Any
 ) -> tuple[SafeText, ...] | None:
     """The options `site` takes, or None when its provider's options are not known here."""
-    row = STRATEGY_OPTION_KEYS[site.strategy]
+    own = STRATEGY_OPTION_KEYS[site.strategy].options
     if site.strategy == "nested":
         # The `rules` form names the children there, and the single form uses the other keys.
         # Both take the pool size that a `faker` child draws with.
-        return tuple(
-            o for o in row.options if str(o) == "pool_size" or (str(o) == "rules") is site.has_rules
+        own = tuple(
+            o for o in own if str(o) == "pool_size" or (str(o) == "rules") is site.has_rules
         )
     # A composite's group reads the options of its members whatever strategy a member names.
     if site.strategy != "faker" and not composite:
-        return row.options
+        return own
     provider = _provider_row(site.provider, site.config.get("locale"), registry)
     if provider is None:
         return None
     pool = STRATEGY_OPTION_KEYS["faker"].options
-    own = () if site.strategy == "faker" else row.options
-    return (*own, *pool, *provider.options)
+    return tuple(dict.fromkeys((*own, *pool, *provider.options)))
 
 
 def _reader(site: StrategySite, registry: Any) -> object:

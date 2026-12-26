@@ -41,6 +41,8 @@ A `faker` column takes `pool_size`, `locale` and the options of its provider:
 An item of a `composite_custom` bundle takes `column`, `provider` and `config`, and its `config`
 takes the options of the item's provider. The `bounds` of a `derived` column take `min` and `max`.
 
+A `nested` column also takes `pool_size`, the pool size of its `faker` children.
+
 The options of a provider that you registered yourself are not checked, because the engine does not
 know them. This includes a built-in provider name that you bound to your own function or adapter.
 Pass the same `registry` to `run_config_only_checks` and to the run, so both know your adapter.

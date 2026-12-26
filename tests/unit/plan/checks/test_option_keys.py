@@ -322,6 +322,16 @@ def test_a_composite_provider_keys_pass_on_any_strategy() -> None:
     _refused(_config(_column("redact", {"keep": ["state"]}, provider="person_name")))
 
 
+def test_a_nested_member_of_a_composite_group_takes_the_composite_options() -> None:
+    options = {
+        "target": "$.a",
+        "strategy": "redact",
+        "bundle": [{"column": "c", "provider": "person_name"}],
+    }
+    _check(_config(_column("nested", options, provider="composite_custom")))
+    _refused(_config(_column("nested", {**options, "bundel": 1}, provider="composite_custom")))
+
+
 def test_nested_single_form_checks_both_levels() -> None:
     base = {"target": "$.a", "strategy": "redact"}
     ok = {**base, "strategy_config": {"redact_with": "x"}, "namespace": "n"}
