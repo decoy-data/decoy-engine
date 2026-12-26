@@ -57,19 +57,26 @@ from decoy_engine.profiling.types import (
 
 
 def _score_pii(detector_matches: list[DetectorMatch], unique_rate: float) -> float:
-    """Heuristic 0.0 - 1.0 likelihood the column is identifying."""
+    """Heuristic 0.0 - 1.0 likelihood the column is identifying.
+
+    The strongest match counts, not the first: two detectors can match at the same rate, and a
+    quasi-identifier listed first must not hide a direct one.
+    """
     if not detector_matches:
         return 0.0
-    best = detector_matches[0]
-    base = 0.0
-    identifies = identifier_class_for(best.detector_id)
-    if identifies is IdentifierClass.DIRECT:
-        base = 0.6 + 0.4 * best.match_rate  # 0.6 - 1.0
-    elif identifies is IdentifierClass.QUASI:
-        base = 0.3 + 0.3 * best.match_rate  # 0.3 - 0.6
+    base = max(_match_score(m) for m in detector_matches)
     # Boost when the column is also highly unique (more identifying in practice).
     boost = min(0.15, unique_rate * 0.15) if unique_rate > 0.5 else 0.0
     return round(min(1.0, base + boost), 3)
+
+
+def _match_score(match: DetectorMatch) -> float:
+    identifies = identifier_class_for(match.detector_id)
+    if identifies is IdentifierClass.DIRECT:
+        return 0.6 + 0.4 * match.match_rate  # 0.6 - 1.0
+    if identifies is IdentifierClass.QUASI:
+        return 0.3 + 0.3 * match.match_rate  # 0.3 - 0.6
+    return 0.0
 
 
 # ── per-column profiler ───────────────────────────────────────────────────────

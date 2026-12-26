@@ -106,3 +106,14 @@ def test_a_custom_detector_states_no_class() -> None:
 def test_every_direct_match_is_a_pii_candidate() -> None:
     lowest = _score_pii([DetectorMatch("address", 0.4)], 0.0)
     assert lowest >= PII_CANDIDATE_THRESHOLD
+
+
+def test_a_quasi_match_listed_first_does_not_hide_a_direct_one() -> None:
+    # Nine codes with the form of an ICD-10 code: icd10 and device_id both match at 0.9.
+    frame = pd.DataFrame({"device_id": ["C001"] * 9 + ["?"]})
+    (field,) = profile_columns(frame, "t").fields
+    assert [(m.detector_id, m.match_rate) for m in field.detector_matches] == [
+        ("icd10", 0.9),
+        ("device_id", 0.9),
+    ]
+    assert field.pii_score == 0.96

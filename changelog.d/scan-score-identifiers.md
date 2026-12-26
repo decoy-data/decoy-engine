@@ -1,4 +1,4 @@
-Breaking: a scan now flags a column that holds card numbers, addresses, IBANs or another identifier listed below, so `pii_score` and `pii_candidate` rise for it. A drift check against a baseline saved by an older engine can report `pii_bucket_increased` or `new_high_pii_field`, and `pre_scan` with `on_findings: fail` can refuse a run that passed before, when such a column is not masked. Mask the column, or scan again and save a new baseline
+Breaking: a scan now flags every column in which it recognizes a card number, address, IBAN or another identifier (listed under QA-SCAN-SCORE-1), so `pii_score` and `pii_candidate` rise for it. A drift check against a baseline from an older engine can report `pii_bucket_increased`: review the column, then scan again and save a new baseline. `pre_scan` with `on_findings: fail` can refuse a run that passed before, because the pipeline leaves such a column unmasked: give the column a masking rule
 
 ### Fixed (a scan flags every identifier it recognizes, QA-SCAN-SCORE-1, 2026-12-26)
 
@@ -14,4 +14,5 @@ Each built-in detector now states what a match identifies, and the score reads t
 
 Short codes such as `C001` have the form of an ICD-10 code, so a key column of such codes is now a
 candidate too. What the detectors match, the confidence they report and the rules `decoy init`
-proposes do not change. A custom detector still adds no score.
+proposes do not change. The strongest match sets the score when several detectors match. A custom
+detector with an id of its own still adds no score.
