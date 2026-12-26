@@ -39,7 +39,12 @@ from decoy_engine._config_text import (
 from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan.column_access import has_when
 
-__all__ = ["MASKS_EVERY_VALUE", "MAY_KEEP_A_VALUE", "check_relationship_child_rules"]
+__all__ = [
+    "MASKS_EVERY_VALUE",
+    "MAY_KEEP_A_VALUE",
+    "check_relationship_child_rules",
+    "key_columns_that_can_keep_a_value",
+]
 
 # By its documented rule, the strategy never writes a non-null cell as it read it.
 MASKS_EVERY_VALUE = frozenset(
@@ -304,6 +309,22 @@ def _mixed_policies(edges: list[_Edge], keys: _Keys) -> set[int]:
     return found
 
 
+def _keys(config: Mapping[str, Any], pairs: list[_Pair]) -> _Keys:
+    by_child: dict[Column, list[_Pair]] = {}
+    for pair in pairs:
+        by_child.setdefault(pair.child, []).append(pair)
+    return _Keys(_entries(config), by_child)
+
+
+def key_columns_that_can_keep_a_value(config: Mapping[str, Any], rule: Entry) -> set[Column]:
+    """The child key columns that would be refused with `rule` as their own declaration.
+
+    The `joint_mask` group check asks this for the other columns a group lists, so the two checks
+    give one answer about a key column."""
+    keys = _keys(config, _pairs(list(_edges(config))))
+    return {column for column in keys.by_child if keys.takes_source_value(column, rule)}
+
+
 def check_relationship_child_rules(config: dict[str, Any]) -> None:
     """Refuse a child key column that declares a mask and can receive an unmasked key.
 
@@ -312,11 +333,8 @@ def check_relationship_child_rules(config: dict[str, Any]) -> None:
     """
     edges = list(_edges(config))
     pairs = _pairs(edges)
-    by_child: dict[Column, list[_Pair]] = {}
-    for pair in pairs:
-        by_child.setdefault(pair.child, []).append(pair)
-    keys = _Keys(_entries(config), by_child)
-    for column in by_child:
+    keys = _keys(config, pairs)
+    for column in keys.by_child:
         entry = keys.entries.get(column)
         if entry is None or not _is_mask(entry) or not keys.takes_source_value(column, entry):
             continue

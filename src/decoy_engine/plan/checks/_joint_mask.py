@@ -23,6 +23,7 @@ from decoy_engine._config_text import (
     config_root_position,
 )
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
+from decoy_engine.plan.checks._relationship_child_rules import key_columns_that_can_keep_a_value
 from decoy_engine.plan.checks._strategy_sites import strategy_sites
 from decoy_engine.plan.column_access import config_child_keys, has_when
 from decoy_engine.transforms.joint_mask import joint_mask_columns_problem
@@ -30,6 +31,7 @@ from decoy_engine.transforms.joint_mask import joint_mask_columns_problem
 __all__ = ["check_joint_mask_groups"]
 
 _JOINT = "joint_mask"
+_NO_MASK = ("passthrough", "from_parent")
 
 
 def _bad_columns(at: ConfigPosition) -> PlanCompileError:
@@ -49,14 +51,18 @@ def _foreign_key_columns(config: Mapping[str, Any]) -> set[tuple[str, str]]:
 
 
 def _masked_columns(
-    table: Any, entries: list[Mapping[str, Any]], foreign_keys: set[tuple[str, str]]
+    table: Any,
+    entries: list[Mapping[str, Any]],
+    foreign_keys: set[tuple[str, str]],
+    masked_keys: set[tuple[str, str]],
 ) -> set[Any]:
-    """The columns of a table that a run writes on every row: a foreign key child, a column whose
-    own strategy runs with no `when`, and the columns such a `joint_mask` lists."""
-    masked: set[Any] = {column for child_table, column in foreign_keys if child_table == table}
+    """The columns of a table that a run masks on every row: a foreign key child whose parent key
+    is masked, a column whose own strategy runs with no `when`, and the columns such a
+    `joint_mask` lists."""
+    masked: set[Any] = {column for child_table, column in masked_keys if child_table == table}
     for entry in entries:
         name, strategy, pc = entry.get("name"), entry.get("strategy"), entry.get("provider_config")
-        if (table, name) in foreign_keys or strategy == "passthrough" or has_when(entry):
+        if (table, name) in foreign_keys or strategy in _NO_MASK or has_when(entry):
             continue
         masked.add(name)
         if strategy == _JOINT and isinstance(pc, Mapping) and pc.get("columns"):
@@ -93,6 +99,9 @@ def check_joint_mask_groups(config: Mapping[str, Any]) -> None:
             raise _bad_columns(list_at)
         foreign_keys = _foreign_key_columns(config)
         if (site.table, site.column) in foreign_keys:
-            masked = _masked_columns(site.table, entries, foreign_keys)
+            kept = key_columns_that_can_keep_a_value(config, site.entry)
+            # The group's own column keeps the code of the relationship child check.
+            kept.discard((site.table, site.column))
+            masked = _masked_columns(site.table, entries, foreign_keys, foreign_keys - kept)
             if any(listed not in masked for listed in pc["columns"]):
                 raise _bad_columns(list_at)

@@ -2338,7 +2338,7 @@ high first: a reversed pair is swapped (change class C, section 4.7).
 
 **Pre-GA refusal added (joint_mask columns, OPTION-VALUE-RULES, 2026-12-25).** A `joint_mask` `columns` list holds
 non-empty column names, each once, includes the column that declares the strategy and names only declared columns of
-that table; on a foreign key child it holds no column that nothing else masks (`plan/joint_mask_columns_invalid`). `joint_mask` as a `nested` child is refused
+that table; on a foreign key child it holds no column that nothing else masks, and a second child key column counts as masked only when its parent key is (`plan/joint_mask_columns_invalid`). `joint_mask` as a `nested` child is refused
 (`plan/joint_mask_unsupported_in_nested`). `run_config_only_checks`, `compile_plan` and `run_pipeline` refuse both.
 Re-check: every `joint_mask` entry whose list names a column the table does not declare or omits its own column, and
 every `joint_mask` group declared on a foreign key child.
