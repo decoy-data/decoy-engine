@@ -175,9 +175,13 @@ def test_an_interrupt_of_a_superseded_run_is_judged_by_its_folder(
     assert run.latest.read_bytes() == b"r9\n" and run.litter() == []
 
 
+@pytest.mark.parametrize("replay", [False, True])
 def test_an_interrupt_after_the_bind_was_reported_is_uncertain(
-    run: Run, monkeypatch: pytest.MonkeyPatch
+    run: Run, monkeypatch: pytest.MonkeyPatch, replay: bool
 ) -> None:
+    """A replay that `publish_unit` accepted is this attempt's, though it filled no empty folder."""
+    if replay:
+        assert deliver(open_run(run, "r1")) == CURRENT
     run.latest.write_bytes(b"r9\n")
     stage = open_run(run, "r1")
     monkeypatch.setattr(stage_module, "DeliveryReceipt", _StopOnce(stage_module.DeliveryReceipt))
