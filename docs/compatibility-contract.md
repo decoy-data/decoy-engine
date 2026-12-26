@@ -2346,7 +2346,7 @@ every `joint_mask` group declared on a foreign key child.
 **Pre-GA refusal added (config containers, OPTION-VALUE-RULES, 2026-12-25).** In a config passed as a mapping,
 `tables`, a table's `columns`, `generate_columns` and `transforms`, `relationships`, a relationship's `children` and
 each key `columns` are lists (`list` or a subclass), and table, column and relationship entries are mappings (`dict`
-or a subclass). A null container means absent. Anything else is refused with `plan/config_container_invalid` by `run_config_only_checks`,
+or a subclass). A `provider_config` is a mapping. A null container means absent. Anything else is refused with `plan/config_container_invalid` by `run_config_only_checks`,
 `compile_plan`, `run_pipeline`, `run_mask_chunked`, `run_mask_pipeline_chunked` and `estimate_job_capacity`;
 `estimate_job` returns an unpriceable estimate. A YAML or JSON load and `PipelineConfig.model_dump()` give these
 types. Re-check: configs built in Python with tuples, sets or iterators.

@@ -58,10 +58,8 @@ def resolve_pool_size(col_entry: dict[str, Any], *, table_name: str, col_name: s
     resolved = top_pool_size if top_pool_size is not None else provider_pool_size
     if resolved is None:
         return None
-    try:
-        return int(resolved)
-    except (TypeError, ValueError, OverflowError):
-        pass  # the conversion error quotes the value; raise a closed one outside the handler
+    if type(resolved) is int:
+        return resolved
     at = config_root_position("tables", Name(table_name), "columns", Name(col_name), "pool_size")
     refusal = config_refusal(at, Problem.WRONG_TYPE, expected=Expected.INTEGER)
     raise refusal_error(reasons.plan.POOL_SIZE_NOT_INTEGER, refusal)

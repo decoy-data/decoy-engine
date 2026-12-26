@@ -122,6 +122,7 @@ from decoy_engine.transforms.fpe import (
     build_ff1_tweak,
     fpe_encrypt_value,
 )
+from decoy_engine.transforms.text_options import SUB_FLOOR_SPAN_POLICIES
 
 _log = logging.getLogger(__name__)
 
@@ -305,7 +306,7 @@ def _apply_sub_floor_span_policy(
                 "silently choose a fallback; set sub_floor_span on this column.",
                 code=reasons.runtime.FPE__UNENCRYPTABLE_DOMAIN,
             )
-        if sub_floor_span_policy not in ("redact", "synthetic"):
+        if sub_floor_span_policy not in SUB_FLOOR_SPAN_POLICIES:
             raise FpeUnencryptableError(
                 f"unknown sub_floor_span policy {sub_floor_span_policy!r} for detector "
                 f"{detector_id!r}; expected 'redact' or 'synthetic'.",

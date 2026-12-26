@@ -80,6 +80,13 @@ def _strategy_options(
 ) -> tuple[SafeText, ...] | None:
     """The options `site` takes, or None when its provider's options are not known here."""
     own = STRATEGY_OPTION_KEYS[site.strategy].options
+    if composite or site.strategy == "faker":
+        provider = _provider_row(site.provider, site.config.get("locale"), registry)
+        if provider is None:
+            return None
+        # A composite writes its members whatever strategy they name, so that strategy's options
+        # are not read. It draws from its own tables or fixed pools, so no pool setting is either.
+        return provider.options if composite else (*own, *provider.options)
     if site.strategy == "nested":
         # The `rules` form names the children there, and the single form uses the other keys.
         # Both take `pool_size` when a `faker` child draws with it.
@@ -88,14 +95,7 @@ def _strategy_options(
             for o in own
             if (pooled if str(o) == "pool_size" else (str(o) == "rules") is site.has_rules)
         )
-    if site.strategy != "faker" and not composite:
-        return own
-    provider = _provider_row(site.provider, site.config.get("locale"), registry)
-    if provider is None:
-        return None
-    # A composite writes its members whatever strategy they name, so that strategy's own options are
-    # not read. It draws from its own tables or fixed pools, so no pool setting is read either.
-    return provider.options if composite else (*own, *provider.options)
+    return own
 
 
 def _reader(site: StrategySite, composite: bool, registry: Any) -> object:
@@ -143,13 +143,14 @@ def _mappings(
     # The columns with a `faker` child, which draws from a pool of the column's `pool_size`.
     pooled = {id(site.entry) for site in sites if site.nested and site.strategy == "faker"}
     for site in sites:
+        if not site.nested or site.strategy == "faker":
+            # Compile and the run read the size too, so validation refuses the same value.
+            sized = {"provider_config": site.config} if site.nested else dict(site.entry)
+            resolve_pool_size(sized, table_name=site.table, col_name=site.column)
         if site.config is None:
             continue
         if not isinstance(site.config, Mapping):
             raise _not_a_mapping(config_root_position(*_segments(site)))
-        if not site.nested:
-            # Compile reads the size here too, so validation refuses the same value.
-            resolve_pool_size(dict(site.entry), table_name=site.table, col_name=site.column)
         if not isinstance(site.strategy, str) or site.strategy not in STRATEGY_OPTION_KEYS:
             continue
         composite = not site.nested and bindings.is_composite(site.table, site.column)

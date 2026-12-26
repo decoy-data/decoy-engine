@@ -324,7 +324,7 @@ def test_null_options_are_absent() -> None:
     )
 
 
-@pytest.mark.parametrize("size", ["zz-value", ["zz-value"], float("inf")])
+@pytest.mark.parametrize("size", ["zz-value", ["zz-value"], float("inf"), 2.75, True, "50"])
 def test_a_pool_size_that_is_not_an_integer_is_refused(size: Any, simple_profile: Profile) -> None:
     column = {**_column("faker", {"pool_size": size}, provider="person_name"), "name": "name"}
     config = {"tables": [{"name": "customers", "columns": [column]}]}
@@ -340,10 +340,33 @@ def test_a_pool_size_that_is_not_an_integer_is_refused(size: Any, simple_profile
         assert "zz-value" not in str(exc.value)
 
 
+def test_a_pool_size_is_checked_at_each_place_it_is_read() -> None:
+    child = {"target": "$.a", "strategy": "faker", "strategy_config": {"pool_size": "zz"}}
+    top = {"name": "c", "strategy": "faker", "provider": "person_name", "pool_size": "zz"}
+    for column in (top, _column("nested", child, provider="person_name")):
+        with pytest.raises(PlanCompileError) as exc:
+            _check(_config(column))
+        assert exc.value.code == "pool_size_not_integer"
+    child["strategy_config"] = {"pool_size": 50}
+    _check(_config(_column("nested", child, provider="person_name")))
+
+
+@pytest.mark.parametrize("strategy", ["derived", "hash", "nested", "text_redact"])
+def test_a_provider_config_that_is_not_a_mapping_is_refused_first(strategy: str) -> None:
+    config: dict[str, Any] = _config(_column(strategy, {}))
+    config["tables"][0]["columns"][0]["provider_config"] = ["zz-value"]
+    with pytest.raises(PlanCompileError) as exc:
+        run_config_only_checks(config)
+    assert exc.value.code == "config_container_invalid"
+    assert exc.value.path == "tables[0].columns[0].provider_config"
+
+
 def test_a_composite_member_does_not_take_the_options_of_its_strategy() -> None:
     options = {"columns": ["c", "d"], "bundle": [{"column": "c", "provider": "person_name"}]}
     _refused(_config(_column("joint_mask", options, provider="composite_custom")))
     _refused(_config(_column("redact", {"redact_with": "x"}, provider="composite_address")))
+    nested = {"target": "$.a", "strategy": "redact"}
+    _refused(_config(_column("nested", nested, provider="composite_name_email")))
 
 
 def test_every_starter_recommendation_is_accepted() -> None:

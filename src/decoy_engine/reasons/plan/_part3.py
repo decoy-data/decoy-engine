@@ -163,7 +163,7 @@ COLUMN_SHAPE_FORMAT_UNUSED = _d(
 CONFIG_CONTAINER_INVALID = _d(
     "config_container_invalid",
     "A tables, columns, generate_columns, transforms, relationships, children or key columns "
-    "entry of the config is not a list, or one of its items is not a mapping.",
+    "entry of the config is not a list, or one of its items or a provider_config is not a mapping.",
     since=UNRELEASED,
 )
 CONFIG_VALUE_NOT_JSON = _d(
