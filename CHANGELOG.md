@@ -47,7 +47,7 @@ Each built-in detector now states what a match identifies, and the score reads t
 - A person, account or device on its own: email, SSN, phone, fax, first, last and full name, address, card number, card security code, IBAN, NPI, health plan id, license number, vehicle id, device id, biometric id and IPv4 address. Every match makes the column a PII candidate.
 - A person only together with other columns: ZIP code, date, medical record number and URL. A column where every value matches is a candidate; below that, it depends on the match rate and on how unique the values are. The medical record number is here because its column names include plain account and customer ids.
 
-The scan still reports an ICD-10 match, and the match does not raise the flag, as before: a diagnosis
+The scan still reports an ICD-10 match, and the match does not set the flag, as before: a diagnosis
 code names no one, and plain keys such as `C001` have the same form. What the detectors match, the confidence they report and the rules `decoy init`
 proposes do not change. The strongest match sets the score when several detectors match. A custom
 detector with an id of its own still adds no score.
