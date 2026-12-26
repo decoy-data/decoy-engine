@@ -94,5 +94,3 @@ Each commit green; no push/merge beyond the slice.
 - [ ] Witness helper landed in its own module, patched at the `_mask` bindings, attributed per fixture; the four provenance controls pass with ONLY native-only-success satisfying the positive, driven by actual returned-result provenance (no preassigned `consumed` flag); coverage is per expected-masked column (>=1 observation each), NOT zero-call assertions -- D0-empty still observes the masked parent columns; on the real OOC chain legacy-path-only passes and native-required fails; reusable by later slices.
 - [ ] Known-gaps note + inline design notes landed; existing normalized harness + all sentries green; no existing test weakened; `git diff --stat` touches only `tests/` + docs.
 - [ ] `ci-mirror` clean; reviewer approved; final second review approved.
-
-cam

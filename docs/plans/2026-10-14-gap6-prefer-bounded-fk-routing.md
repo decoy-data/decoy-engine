@@ -92,5 +92,3 @@ A cross-table FK cycle (A->B->A, acyclic column graph) is bounded-INELIGIBLE (th
 - [ ] Changed lines coverage + mutation-proven (incl. the cycle-exclusion and retain-full-frame mutants); module within size policy.
 - [ ] Perf witness recorded (narrowed claim); diff + results posted to Slack; HELD for the maintainer's merge go.
 - [ ] On merge: confirm main CI green, ROADMAP + RECENTLY-SHIPPED updated (GAP6 closed), graphify refresh (subject to the keyless blocker), Slack recap.
-
-cam

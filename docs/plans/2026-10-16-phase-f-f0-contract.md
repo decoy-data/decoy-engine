@@ -142,5 +142,3 @@ in §4 and by plan review of the exact invariant tests.
 plan review (this doc) -> build -> ci-mirror + companion suites ->
 review -> independent final review -> merge on green + Slack. DOCUMENT: run-state ledger;
 program plan F0 noted done; engine graph refresh.
-
-cam

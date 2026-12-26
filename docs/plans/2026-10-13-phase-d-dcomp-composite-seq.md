@@ -79,5 +79,3 @@ Both are retained regression (§2); Dcomp re-asserts the dispositions are unchan
 - [ ] The §0 boundary and §8 open cells are recorded; Dcomp does not claim composite no-legacy or composite OOC completeness.
 - [ ] Any production change coverage+mutation-proven; `_sequential_native.py` within size budget (split first if touched).
 - [ ] ROADMAP + RECENTLY-SHIPPED updated; graphify refreshed; Slack recap in plain language.
-
-cam

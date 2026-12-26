@@ -133,6 +133,8 @@ def _value_free(exc: BaseException, inherited_id: int | None) -> BaseException:
     typed = fresh_resource_failure(exc, inherited_id=inherited_id)
     if typed is None and isinstance(exc, ConnectorError):
         typed = fresh_connector_error(exc, "a connector failed while a stream was read")
+    if typed is None and isinstance(exc, KeyboardInterrupt):
+        typed = KeyboardInterrupt()
     if typed is None:
         typed = exc
         if isinstance(exc, Exception) and not isinstance(exc, ExecutionError):

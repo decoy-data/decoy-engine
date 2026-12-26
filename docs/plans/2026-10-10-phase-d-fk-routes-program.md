@@ -112,5 +112,3 @@ A3: platform FK-cycle predicate mirrors the engine via the existing contract tes
 - [ ] A3 contract green; D2c/D5 platform activation with the maintainer go.
 - [ ] 100M + 200M parent + child growth proofs within declared memory ceilings (feeds Phase E).
 - [ ] Each sub-slice merged under the standing Rust rule; roadmap + shipped-log + SEMANTIC_DIFFERENCES current.
-
-cam

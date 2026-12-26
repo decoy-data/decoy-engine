@@ -68,5 +68,3 @@ For a `categorical` / `bucket_perturb` / `date_shift` column that is an FK paren
 - [ ] Pinning tests flipped honestly; no existing test weakened; full SEQ suite green both venvs.
 - [ ] Changed production lines coverage+mutation-proven; `_sequential_native.py` < 600 (or REMAP extracted first).
 - [ ] ROADMAP + RECENTLY-SHIPPED updated (fold the split-done note); graphify refreshed to the merge SHA (covers split + this slice); Slack recap; the "allow a not-guaranteed-injective op on a key at all?" PO question surfaced.
-
-cam

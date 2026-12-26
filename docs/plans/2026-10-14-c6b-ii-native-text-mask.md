@@ -127,5 +127,3 @@ Slice a lands unified + chunked (`_kernels_scalar.native_text_mask`) AND the SEQ
 - [ ] `text_mask.py` not grown; `_sequential_native.py` under the cap; new modules within size policy; census updated if crossed; no circular import.
 - [ ] Perf witness recorded (detection-vs-route, before/after rows/s per route, both cardinalities); diff + results to Slack; HELD for the maintainer's merge go.
 - [ ] On merge: main CI green (CI + nightly testflight), ROADMAP + RECENTLY-SHIPPED updated (C6b-ii slice closed), graphify refresh (subject to the keyless blocker), Slack recap.
-
-cam

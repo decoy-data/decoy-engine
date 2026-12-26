@@ -72,5 +72,3 @@ Phase D moved the admitted FK-cell masking COMPUTE onto a kernel (compiled Rust,
 - [ ] faker admitted SEQ payload audited as compiled-selection; code_set + NER + faker-declined/key classified + documented (code_set = backlog kernelization; NER by-design); program §5 Rust/Arrow-only wording qualified; Phase-D close records them.
 - [ ] Reorder reachability tests RUN green (P4-A live; no OOC-B remnant).
 - [ ] Full engine suite green; no accepted-job output change; determinism + `_dispatch_mask_node` + FF oracle + kernels untouched. review and final review passed; CI green; merged. Phase D CLOSED; docs current.
-
-cam
