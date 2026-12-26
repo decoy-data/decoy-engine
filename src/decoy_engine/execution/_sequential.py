@@ -301,7 +301,8 @@ def run_sequential(
         nodes_by_table.setdefault(node.table, []).append(node)
 
     table_order = table_topo_order(plan, graph)
-    refuse_unordered_members([n for t in table_order for n in nodes_by_table.get(t, [])], graph)
+    dispatch = [n for t in table_order for n in nodes_by_table.get(t, [])]
+    refuse_unordered_members(dispatch, order.ops, graph)
 
     # HC-3a: per-table source reads (`source_snapshot_columns`): group_by anchors, key_by keys and
     # written `when:` reads. Unioned into the FK-safe column set at load, snapshotted pre-mask below.

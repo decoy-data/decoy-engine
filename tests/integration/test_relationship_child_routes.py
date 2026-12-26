@@ -16,6 +16,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import PipelineConfig
+from decoy_engine.errors import ConfigError
 from decoy_engine.execution import ParquetTransactionalSink, _pipeline_routing
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.plan import PlanCompileError
@@ -145,11 +146,12 @@ def _run_keyed(
     mode: str,
     tables: Keyed,
     *links: Link,
-    policy: str = "fail",
+    policy: str | tuple[str, ...] = "fail",
     loader: bool = False,
     **options: Any,
 ) -> dict[str, pa.Table]:
     """Tables given as `{table: {column: (values, rule)}}`; links as `("a", "k,j", "m", "k,j")`."""
+    policies = (policy,) * len(links) if isinstance(policy, str) else policy
     end = {"type": "file", "format": "parquet"}
     data = {n: pa.table({c: v for c, (v, _) in cols.items()}) for n, cols in tables.items()}
     for name, source in data.items():
@@ -167,10 +169,10 @@ def _run_keyed(
             {
                 "parent": {"table": parent, "columns": pcols.split(",")},
                 "children": [{"table": child, "columns": ccols.split(",")}],
-                "orphan_policy": policy,
+                "orphan_policy": each,
                 "namespace": "n",
             }
-            for parent, pcols, child, ccols in links
+            for (parent, pcols, child, ccols), each in zip(links, policies, strict=True)
         ],
     }
     config = PipelineConfig.model_validate(raw).model_dump()
@@ -455,14 +457,103 @@ STAR_DIGEST = "fc9078fdc57e0ffea86ae8b4ae72d7eb1fd6dad07a04c1ecd524f8a7c235f2ea"
 
 
 @pytest.mark.parametrize("mode", ["auto", "out_of_core"])
+@pytest.mark.parametrize(
+    "policies",
+    [
+        ("preserve", "preserve"),
+        ("preserve", "warn"),
+        ("warn", "warn"),
+        ("fail", "fail"),
+        ("fail", "remap"),
+        ("remap", "remap"),
+    ],
+)
 def test_the_out_of_core_output_of_a_shared_masked_member_does_not_move(
-    tmp_path: Path, mode: str
+    tmp_path: Path, mode: str, policies: tuple[str, ...]
 ) -> None:
     tables, links = _star(HASH, 2)
-    out = _run_keyed(tmp_path, mode, tables, *links, policy="preserve")
+    out = _run_keyed(tmp_path, mode, tables, *links, policy=policies)
     cells = {n: [out[n].schema.to_string(), out[n].to_pydict()] for n in sorted(out)}
     digest = hashlib.sha256(json.dumps(cells, sort_keys=True).encode()).hexdigest()
     assert digest == STAR_DIGEST
+
+
+@pytest.mark.parametrize("policies", [("fail", "preserve"), ("preserve", "fail")])
+@pytest.mark.parametrize("mode", ALL)
+def test_a_shared_masked_member_under_policies_that_disagree_is_refused(
+    tmp_path: Path, mode: str, policies: tuple[str, ...]
+) -> None:
+    tables, links = _star(HASH, 2)
+    orphan = policies.index("preserve")
+    values, rule = tables["orders"][f"r{orphan}"]
+    tables["orders"][f"r{orphan}"] = ([ORPHAN, *values[1:]], rule)
+    tenants: list[Any] = []
+    refusal = None
+    try:
+        out = _run_keyed(tmp_path, mode, tables, *links, policy=policies)
+        tenants = out["orders"].column("org").to_pylist()
+    except PlanCompileError as exc:
+        refusal = (exc.code, exc.path)
+    assert not {"t1", "t2"} & set(tenants)
+    assert refusal == (POLICY, "relationships[1].orphan_policy")
+
+
+def _name_bundle() -> Keyed:
+    """A parent key of two columns, and a child table where a lone `first_name` names a bundle."""
+    names, ids = ["Smith", "Jones"], ["id1", "id2"]
+    bundle = {"strategy": "faker", "provider": "composite_name_email"}
+    return {
+        "p": {"surname": (names, HASH), "id": (ids, HASH)},
+        "child": {
+            "last_name": (names, FOLLOW),
+            "ref": (ids, FOLLOW),
+            "first_name": (["Al", "Bo"], bundle),
+            "email": (["al@x.test", "bo@x.test"], PASS),
+        },
+    }
+
+
+@pytest.mark.parametrize("mode", WIDE)
+def test_a_key_member_that_a_bundle_writes_outside_its_group_is_refused(
+    tmp_path: Path, mode: str
+) -> None:
+    tables = _name_bundle()
+    link = ("p", "surname,id", "child", "last_name,ref")
+    refs: list[Any] = []
+    refusal = None
+    try:
+        out = _run_keyed(tmp_path, mode, tables, link, policy="preserve")
+        refs = out["child"].column("ref").to_pylist()
+    except PlanCompileError as exc:
+        refusal = (exc.code, exc.path)
+    assert not {"id1", "id2"} & set(refs)
+    assert refusal == (ORDER, "tables.child.columns.last_name")
+    assert not (tmp_path / "published").exists()
+
+
+@pytest.mark.parametrize("mode", ALL)
+def test_a_bundle_that_writes_no_key_member_leaves_a_chain_alone(tmp_path: Path, mode: str) -> None:
+    keys = ["k1", "k2"]
+    bundle = {"strategy": "faker", "provider": "composite_name_email"}
+    tables: Keyed = {
+        "a": {"k": (keys, HASH)},
+        "b": {
+            "k": (keys, HASH),
+            "first_name": (["Al", "Bo"], bundle),
+            "last_name": (["Smith", "Jones"], PASS),
+            "email": (["al@x.test", "bo@x.test"], PASS),
+        },
+        "c": {"k": (keys, HASH)},
+    }
+    links = (("a", "k", "b", "k"), ("b", "k", "c", "k"))
+    if mode == "out_of_core":
+        with pytest.raises(ConfigError):  # the route takes no bundle, as before
+            _run_keyed(tmp_path, mode, tables, *links)
+        return
+    out = _run_keyed(tmp_path, mode, tables, *links)
+    masked = out["a"].column("k").to_pylist()
+    assert not set(masked) & set(keys)
+    assert out["b"].column("k").to_pylist() == out["c"].column("k").to_pylist() == masked
 
 
 ACCEPTED = [

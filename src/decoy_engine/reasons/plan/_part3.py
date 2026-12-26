@@ -295,14 +295,15 @@ RELATIONSHIP_CHILD_RULE_MISMATCH = _d(
 RELATIONSHIP_KEY_ORDER_UNSUPPORTED = _d(
     "relationship_key_order_unsupported",
     "A masked column of a composite child key is also read by a relationship or written by another "
-    "rule, in an order the run cannot guarantee. Leave that column unmasked on every table, or use execution_mode auto, which can pick a route that "
-    "runs the job.",
+    "rule, in an order the run cannot guarantee. Leave that column unmasked on every table, or use "
+    "execution_mode auto, which can pick a route that runs the job.",
     since=UNRELEASED,
 )
 RELATIONSHIP_ORPHAN_POLICY_UNMASKED = _d(
     "relationship_orphan_policy_unmasked",
-    "A remap or fail relationship can pass an unmasked orphan key to a masked child. Do not use preserve "
-    "or warn on a relationship above it, or a shuffle or passthrough parent key under remap.",
+    "The orphan policy and the keys around it disagree on whether an orphan key stays unmasked. Do "
+    "not put remap or fail below or beside preserve or warn on a shared masked key, or use remap "
+    "with a shuffle or passthrough parent key.",
     since=UNRELEASED,
 )
 RELATIONSHIP_PARENT_NOT_UNIQUE = _d(

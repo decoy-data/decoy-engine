@@ -107,8 +107,8 @@ A table can also have two composite child keys that share a column, such as `(te
 `(tenant, product)`. With an unmasked tenant id every route runs it. With a masked one only the
 out-of-core route does: use `execution_mode: auto`, which picks that route when it admits the job.
 The full-frame and sequential routes refuse the job before a table is masked, also when `auto`
-chose them. They also refuse a job where another rule, such as a `joint_mask` group, writes a column
-of a composite child key.
+chose them. They also refuse a job where another rule writes a masked column of a composite child key. A
+`joint_mask` group and a composite provider such as `composite_name_email` are examples.
 
 ## Orphans
 
@@ -142,6 +142,10 @@ value) or is itself a child key declared `passthrough`. The same code refuses su
 its child is `from_parent` or repeats the `shuffle` rule. (A child with another masking strategy
 is refused by the rule above, with its code.) A `remap` or `fail` relationship further down is
 refused as it is below `preserve` or `warn`.
+
+Two composite child keys that share a masked column need policies that agree: `preserve` and `warn`
+go together, and so do `fail` and `remap`. A mix is refused with the same code, because the shared
+cell cannot be both kept and masked.
 
 ## Checked before anything is published
 

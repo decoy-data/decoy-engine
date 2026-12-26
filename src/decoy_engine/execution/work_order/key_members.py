@@ -13,7 +13,7 @@ refusal is here and not in the plan. A member no rule masks is the same before a
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from decoy_engine import reasons
@@ -23,6 +23,7 @@ from decoy_engine.plan._errors import refusal_error
 
 if TYPE_CHECKING:
     from decoy_engine.execution._runner import WorkNode
+    from decoy_engine.execution.work_order.operations import NodeKey, ResolvedOperation
     from decoy_engine.relationships import RelationshipGraph
 
 _Column = tuple[str, str]
@@ -50,25 +51,32 @@ def _masked_members(
     return found
 
 
-def refuse_unordered_members(dispatch: Sequence[WorkNode], graph: RelationshipGraph) -> None:
+def refuse_unordered_members(
+    dispatch: Sequence[WorkNode], ops: Mapping[NodeKey, ResolvedOperation], graph: RelationshipGraph
+) -> None:
     """Raise `relationship_key_order_unsupported`, naming the column, before any masking.
 
-    `dispatch` is every node in the order the route runs them."""
-    from decoy_engine.execution._runner import _writer_output_columns
-
+    `dispatch` is every node in the order the route runs them, and `ops` says what each writes. A
+    node whose writes cannot be named counts as a writer of every member of its table."""
     position = {node.key: i for i, node in enumerate(dispatch)}
     writers: dict[_Column, set[int]] = {}
-    members: set[_Column] = set()
+    members = {
+        (node.table, column)
+        for node in dispatch
+        if node.kind == "composite_fk_group"
+        for column in node.columns
+    }
     own_rules: set[_Column] = set()
     for i, node in enumerate(dispatch):
-        columns = {(node.table, column) for column in _writer_output_columns(node)}
+        op = ops[node.key]
+        columns = {(node.table, column) for column in op.writes}
+        if op.wildcard:
+            columns |= {member for member in members if member[0] == node.table}
         for column in columns:
             writers.setdefault(column, set()).add(i)
-        if node.kind == "composite_fk_group":
-            members |= columns
-        elif node.strategy not in _UNMASKED:
+        if op.kind != "fk" and node.strategy not in _UNMASKED:
             own_rules |= columns
-    unordered = {member for member in members if len(writers[member]) > 1}
+    unordered = {member for member in members if len(writers.get(member, ())) > 1}
     for edge in graph.edges:
         reader = position.get((edge.child_table, edge.child_columns))
         for name in edge.parent_columns:

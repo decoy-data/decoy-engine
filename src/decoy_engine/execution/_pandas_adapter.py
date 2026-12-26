@@ -213,7 +213,7 @@ class PandasExecutionAdapter:
         # never widens it to float64 and rounds a value beyond 2**53.
         order = compile_work_order(build_work_list(plan, registry), relationship_graph)
         ordered = list(order.ordered)
-        refuse_unordered_members(ordered, relationship_graph)
+        refuse_unordered_members(ordered, order.ops, relationship_graph)
         group_anchor_cols = source_snapshot_columns(order)
         lossless = (
             lossless_int_columns(plan, registry, relationship_graph, ordered)

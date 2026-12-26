@@ -342,6 +342,25 @@ def test_keys_of_different_length_are_left_to_the_config_model() -> None:
     check_relationship_child_rules(config(tables, edge("a.k,j", "b.k")))
 
 
+@pytest.mark.parametrize("one", ["preserve", "warn", "fail", "remap"])
+@pytest.mark.parametrize("two", ["preserve", "warn", "fail", "remap"])
+@pytest.mark.parametrize("child", [HASH, FOLLOW])
+def test_composite_keys_that_share_a_masked_column_need_policies_that_agree(
+    one: str, two: str, child: Rule
+) -> None:
+    def cfg(tenant: Rule, member: Rule) -> dict[str, Any]:
+        tables = [table(n, org=tenant, id=HASH) for n in ("p", "q")]
+        tables.append(table("c", org=member, r=child, s=child))
+        return config(tables, edge("p.org,id", "c.org,r", one), edge("q.id,org", "c.s,org", two))
+
+    kept = {"preserve", "warn"}
+    if (one in kept) == (two in kept):
+        check_relationship_child_rules(cfg(HASH, child))
+    else:
+        refused(cfg(HASH, child), POLICY, "relationships[1].orphan_policy")
+    check_relationship_child_rules(cfg(PASS, PASS))
+
+
 @pytest.mark.parametrize("policy", [None, "bogus", ["remap"]])
 def test_a_policy_the_config_model_refuses_is_not_judged_here(policy: Any) -> None:
     cfg = chain(HASH, HASH, HASH, "preserve")
