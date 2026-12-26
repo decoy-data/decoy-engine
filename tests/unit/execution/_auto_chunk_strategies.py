@@ -40,6 +40,21 @@ STRATEGY_FIXTURES: dict[str, tuple[list[dict[str, Any]], dict[str, pa.Array]]] =
         {"val": _s("{i:05d}")},
     ),
     "passthrough": ([_col("val", "passthrough")], {"val": _s("keep-{i}")}),
+    "email_mask": (
+        [_col("val", "email_mask", namespace="em_ns", provider_config={"keep": "domain"})],
+        {"val": _s("user{i}@example.com")},
+    ),
+    "ip_prefix": (
+        [
+            _col(
+                "val",
+                "ip_prefix",
+                namespace="ip_ns",
+                provider_config={"keep_bits_v4": 16, "keep_bits_v6": 48},
+            )
+        ],
+        {"val": _s("10.1.2.{i}")},
+    ),
     "fpe": (
         [_col("val", "fpe", namespace="fpe_ns", provider_config={"charset": "digits"})],
         {"val": _s("{i:09d}")},
@@ -243,4 +258,6 @@ REFUSAL: dict[str, str] = {
     "windowed_date": "fallback_policy_not_native:val",
     "code_set:mask": "fallback_policy_not_native:val",
     "faker:deterministic": "faker_provider_not_native:val",
+    "email_mask": "fallback_policy_not_native:val",
+    "ip_prefix": "fallback_policy_not_native:val",
 }

@@ -58,9 +58,9 @@ def ff1_next(key: bytes, scope: bytes, bits: int, hosts: Sequence[int]) -> list[
         count = 1 << bits
         successors = []
         for host in hosts:
-            rank = int(fpe_encrypt_value(f"{host:0{bits}b}", key, "01", tweak), 2)
+            rank = int(fpe_encrypt_value(f"{host:0{bits}b}", key, "01", tweak, keep_bin=None), 2)
             after = f"{(rank + 1) % count:0{bits}b}"
-            successors.append(int(fpe_decrypt_value(after, key, "01", tweak), 2))
+            successors.append(int(fpe_decrypt_value(after, key, "01", tweak, keep_bin=None), 2))
         return successors
     except BaseException:
         del key  # a traceback keeps this frame: the key must not be among its locals

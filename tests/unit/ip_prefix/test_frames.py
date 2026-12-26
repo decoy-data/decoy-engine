@@ -121,9 +121,9 @@ def _counts(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
     ):
         real = getattr(module, name)
 
-        def record(*args: Any, _name: str = name, _real: Any = real) -> Any:
+        def record(*args: Any, _name: str = name, _real: Any = real, **kwargs: Any) -> Any:
             counts[_name] += 1
-            return _real(*args)
+            return _real(*args, **kwargs)
 
         monkeypatch.setattr(module, name, record)
     return counts

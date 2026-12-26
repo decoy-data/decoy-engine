@@ -32,23 +32,6 @@ EXTRA_FIXTURES: dict[str, tuple[list[dict[str, Any]], dict[str, pa.Array]]] = {
         [_col("val", "tokenize", namespace="tok_ns")],
         {"val": _s("pan{i}")},
     ),
-    # email_mask has no chunk route, so its split stays vetoed like the others here.
-    "email_mask:deterministic": (
-        [_col("val", "email_mask", namespace="em_ns", provider_config={"keep": "domain"})],
-        {"val": _s("user{i}@example.com")},
-    ),
-    # ip_prefix has no chunk route either.
-    "ip_prefix:deterministic": (
-        [
-            _col(
-                "val",
-                "ip_prefix",
-                namespace="ip_ns",
-                provider_config={"keep_bits_v4": 16, "keep_bits_v6": 48},
-            )
-        ],
-        {"val": _s("10.1.2.{i}")},
-    ),
     "shuffle:deterministic": (
         [_col("val", "shuffle", deterministic=True, namespace="sh_ns")],
         {"val": _s("x{i}")},
