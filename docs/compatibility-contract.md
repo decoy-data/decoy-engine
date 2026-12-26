@@ -368,7 +368,8 @@ masking strategy is refused with `plan/relationship_child_rule_mismatch` when it
 `remap` whose parent key strategy cannot mask an orphan. The full rules are in `docs/relationships.md`. A config the rules accept keeps its output (class A,
 section 4.7); the refusal takes no class of that table. A `Plan` built before this change and handed to an adapter is
 not checked. Re-check: every child key column whose strategy is neither `from_parent` nor `passthrough`, and every
-chain that mixes orphan policies.
+chain that mixes orphan policies. The same change makes a relationship wait for a composite child key that writes one
+of its parent columns; such a job was stopped by the key check before, or left the key of the last table unmasked.
 
 **Pre-GA refusal added (date_shift `date_format` required, DATE-SHIFT-FORMAT, 2026-11-20).** A `date_shift` column
 without `provider_config.date_format` is refused at plan compile with `date_shift_requires_date_format`, in both

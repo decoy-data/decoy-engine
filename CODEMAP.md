@@ -265,7 +265,7 @@ Shared Python data engine for Decoy masking, generation, plan-compile execution,
 | Job-level performance gates (opt-in `pytest.mark.benchmark`) | `tests/perf/test_job_performance_gates.py` |
 | Generation | `src/decoy_engine/generation/synthesize.py` |
 | Unique generated columns (`unique`, `unique_together`) | [docs/guides/generate-uniqueness.md](docs/guides/generate-uniqueness.md); config checks `src/decoy_engine/config/_generate_unique.py`, draws `src/decoy_engine/generation/_unique.py` |
-| Relationships and namespace | `src/decoy_engine/relationships/_graph.py`, `_namespace.py` |
+| Relationships and namespace | `src/decoy_engine/relationships/_graph.py`, `_namespace.py`, `_key_order.py` (which child keys a relationship waits for; read by the work order and the plan check) |
 | Provider registry | `src/decoy_engine/providers_v2/_registry.py` |
 | Validation surface | `src/decoy_engine/validation/_config.py`, `src/decoy_engine/validation_result.py` |
 | Connectors | `src/decoy_engine/sdk.py`, `src/decoy_engine/connectors/` |

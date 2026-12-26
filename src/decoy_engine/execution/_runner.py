@@ -433,8 +433,9 @@ def order_work(
     Dependency edges come from `relationship_graph.edges` (FK parent -> child),
     plus a composite-node -> FK-child edge whenever the composite's output
     columns are a superset of an FK's parent_columns (R17: the composite writes
-    the whole bundle before any child reads a masked parent column). Topo-sorted
-    with a sorted tie-break for byte-stable ordering.
+    the whole bundle before any child reads a masked parent column), plus an edge
+    from a child key to every FK child that reads one of its columns (`key_order`).
+    Topo-sorted with a sorted tie-break for byte-stable ordering.
 
     `column_deps` is the cross-column V1 channel: dependent-node key -> the keys
     of the nodes writing its MASKED driver columns (`derived` expression refs,
@@ -476,6 +477,18 @@ def order_work(
                 child_k = (edge.child_table, edge.child_columns)
                 if child_k in by_key:
                     deps[child_k].add(node.key)
+
+    # A parent key column can be a member of another child key, as in (k, j) above and (k) below.
+    # The reader waits for the node that writes it.
+    from decoy_engine.relationships import key_order
+
+    waits = key_order(
+        ((e.parent_table, e.parent_columns), (e.child_table, e.child_columns))
+        for e in relationship_graph.edges
+    )
+    for child_k, writers in waits.ordered.items():
+        if child_k in by_key:
+            deps[child_k] |= writers & by_key.keys()
 
     # Cross-column V1: a dependent waits on the node(s) writing its MASKED
     # drivers, so the read is intentional (not lexicographic luck). FK edges

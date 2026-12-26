@@ -187,6 +187,21 @@ def test_a_self_reference_that_swaps_its_shared_members_is_refused() -> None:
     refused(cfg, RULE, "tables.e.columns.y.strategy")
 
 
+@pytest.mark.parametrize("tenant", [HASH, PASS])
+def test_a_tenant_id_of_two_tables_that_reference_each_other_stays_unmasked(tenant: Rule) -> None:
+    tables = [table(n, org=tenant, id=HASH, ref=HASH) for n in ("a", "b")]
+    cfg = config(tables, edge("a.org,id", "b.org,ref"), edge("b.org,id", "a.org,ref"))
+    if tenant is PASS:
+        check_relationship_child_rules(cfg)
+    else:
+        refused(cfg, RULE, "tables.b.columns.org.strategy")
+
+
+def test_a_member_of_a_composite_key_above_is_masked_first() -> None:
+    tables = [table("a", k=HASH, j=HASH), table("m", k=HASH, j=HASH), table("c", k=HASH)]
+    check_relationship_child_rules(config(tables, edge("a.k,j", "m.k,j"), edge("m.k", "c.k")))
+
+
 def test_an_unlisted_column_ends_a_chain() -> None:
     refused(chain(HASH, None, HASH), RULE, "tables.c.columns.k.strategy")
 

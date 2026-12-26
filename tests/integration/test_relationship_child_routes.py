@@ -14,6 +14,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import PipelineConfig
+from decoy_engine.execution import ParquetTransactionalSink
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.plan import PlanCompileError
 
@@ -127,40 +128,118 @@ def test_no_source_key_is_published_under_a_declared_mask(
     assert refusal == code
 
 
-def test_a_shared_member_of_a_self_reference_is_not_published_under_a_declared_mask(
-    tmp_path: Path,
-) -> None:
-    table = pa.table({"org": ["A", "A"], "id": ["1", "2"], "boss": ["2", "1"]})
-    pq.write_table(table, tmp_path / "e.parquet")
+class _ForeignSink(ParquetTransactionalSink):
+    """A sink the engine cannot read back, so the key check does not run before the commit."""
+
+
+Keyed = dict[str, dict[str, tuple[list[str], dict[str, Any] | None]]]
+Link = tuple[str, str, str, str]
+
+
+def _run_keyed(tmp_path: Path, mode: str, tables: Keyed, *links: Link) -> dict[str, pa.Table]:
+    """Tables given as `{table: {column: (values, rule)}}`; links as `("a", "k,j", "m", "k,j")`."""
     end = {"type": "file", "format": "parquet"}
-    config = PipelineConfig.model_validate(
-        {
-            "version": 2,
-            "global_settings": {"seed": 7},
-            "sources": {"e": {**end, "path": str(tmp_path / "e.parquet")}},
-            "targets": {"e": {**end, "path": str(tmp_path / "e.out.parquet")}},
-            "tables": [
-                {"name": "e", "columns": [{"name": c, **HASH} for c in ("org", "id", "boss")]}
-            ],
-            "relationships": [
-                {
-                    "parent": {"table": "e", "columns": ["org", "id"]},
-                    "children": [{"table": "e", "columns": ["org", "boss"]}],
-                    "orphan_policy": "fail",
-                    "namespace": "n",
-                }
-            ],
+    data = {n: pa.table({c: v for c, (v, _) in cols.items()}) for n, cols in tables.items()}
+    for name, source in data.items():
+        pq.write_table(source, tmp_path / f"{name}.parquet")
+    raw = {
+        "version": 2,
+        "global_settings": {"seed": 7, "unconfigured_column_policy": "warn"},
+        "sources": {n: {**end, "path": str(tmp_path / f"{n}.parquet")} for n in tables},
+        "targets": {n: {**end, "path": str(tmp_path / f"{n}.out.parquet")} for n in tables},
+        "tables": [
+            {"name": n, "columns": [{"name": c, **r} for c, (_, r) in cols.items() if r]}
+            for n, cols in tables.items()
+        ],
+        "relationships": [
+            {
+                "parent": {"table": parent, "columns": pcols.split(",")},
+                "children": [{"table": child, "columns": ccols.split(",")}],
+                "orphan_policy": "fail",
+                "namespace": "n",
+            }
+            for parent, pcols, child, ccols in links
+        ],
+    }
+    config = PipelineConfig.model_validate(raw).model_dump()
+    out = tmp_path / "published"
+    sink = _ForeignSink(out)
+    result = run_pipeline(config, data, engine_version="0.1.0", execution_mode=mode, sink=sink)
+    # The full-frame route returns its tables; the others write them to the sink.
+    returned = result.outputs
+    return {
+        n: returned[n] if n in returned else pq.read_table(out / f"{n}.parquet") for n in tables
+    }
+
+
+ONE, TWO, ORG = ["1", "2"], ["2", "1"], ["A", "A"]
+
+
+@pytest.mark.parametrize("mode", ["full_frame", "auto"])
+@pytest.mark.parametrize("shape", ["self", "swapped", "mutual"])
+def test_a_shared_member_is_not_published_under_a_declared_mask(
+    tmp_path: Path, shape: str, mode: str
+) -> None:
+    tables: Keyed
+    links: tuple[Link, ...]
+    if shape == "self":
+        tables = {"e": {"org": (ORG, HASH), "id": (ONE, HASH), "boss": (TWO, HASH)}}
+        links = (("e", "org,id", "e", "org,boss"),)
+    elif shape == "swapped":
+        both = {"org": (["X", "Y"], HASH), "alt": (["Y", "X"], HASH)}
+        tables = {"e": {**both, "id": (ONE, HASH), "boss": (TWO, HASH)}}
+        links = (("e", "org,alt,id", "e", "alt,org,boss"),)
+    else:
+        tables = {
+            "a": {"org": (ORG, HASH), "id": (["1", "2"], HASH), "ref": (["3", "4"], HASH)},
+            "b": {"org": (ORG, HASH), "id": (["3", "4"], HASH), "ref": (["1", "2"], HASH)},
         }
-    ).model_dump()
-    published: list[Any] = []
+        links = (("a", "org,id", "b", "org,ref"), ("b", "org,id", "a", "org,ref"))
+    published: set[str] = set()
     refusal = None
     try:
-        result = run_pipeline(config, {"e": table}, engine_version="0.1.0")
-        published = result.outputs["e"].column("org").to_pylist()
+        for name, out in _run_keyed(tmp_path, mode, tables, *links).items():
+            published |= set(out.column("org").to_pylist()) & set(tables[name]["org"][0])
     except PlanCompileError as exc:
         refusal = exc.code
-    assert "A" not in published, "source values published"
+    assert not published, "source values published"
     assert refusal == RULE
+
+
+def test_an_unmasked_tenant_id_shared_by_two_tables_still_runs(tmp_path: Path) -> None:
+    tables: Keyed = {
+        "a": {"org": (ORG, PASS), "id": (["1", "2"], HASH), "ref": (["3", "4"], HASH)},
+        "b": {"org": (ORG, PASS), "id": (["3", "4"], HASH), "ref": (["1", "2"], HASH)},
+    }
+    links = (("a", "org,id", "b", "org,ref"), ("b", "org,id", "a", "org,ref"))
+    out = _run_keyed(tmp_path, "full_frame", tables, *links)
+    assert out["b"].column("ref") == out["a"].column("id")
+    assert out["a"].column("ref") == out["b"].column("id")
+    assert out["a"].column("org").to_pylist() == ORG
+
+
+@pytest.mark.parametrize("mode", WIDE)
+@pytest.mark.parametrize("last", ["b0", "z9", "m"])
+@pytest.mark.parametrize("member", ["listed", "from_parent", "unlisted"])
+@pytest.mark.parametrize("read", ["k", "j,k"])
+def test_a_key_that_shares_a_column_with_a_composite_key_reads_it_masked(
+    tmp_path: Path, mode: str, last: str, member: str, read: str
+) -> None:
+    """`a.(k,j)` to `m.(k,j)`, then `m.k` or `m.(j,k)` to a last table, or a column of `m`."""
+    keys, others = ["k1", "k2"], ["j1", "j2"]
+    rule = {"listed": HASH, "from_parent": FOLLOW, "unlisted": None}[member]
+    tables: Keyed = {
+        "a": {"k": (keys, HASH), "j": (others, HASH)},
+        "m": {"k": (keys, rule), "j": (others, FOLLOW)},
+    }
+    values = {"k": keys, "j": others}
+    names = {c: f"last_{c}" for c in read.split(",")}
+    tables.setdefault(last, {}).update({names[c]: (values[c], HASH) for c in names})
+    links = (("a", "k,j", "m", "k,j"), ("m", read, last, ",".join(names.values())))
+    out = _run_keyed(tmp_path, mode, tables, *links)
+    for column, name in names.items():
+        assert not set(out[last].column(name).to_pylist()) & set(values[column])
+        assert out[last].column(name).to_pylist() == out["a"].column(column).to_pylist()
 
 
 ACCEPTED = [

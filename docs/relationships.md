@@ -80,8 +80,9 @@ A child that names a masking strategy is refused at plan compile with
 
 In a chain, the parent key means the key at the top of the chain. Under `orphan_policy: remap` the
 rule also applies to the strategy that the direct parent column declares, because that strategy
-masks the orphans. In a self-reference with a composite key, a column that is on both sides (a
-tenant id, for example) is not masked, so it cannot name a masking strategy.
+masks the orphans. A tenant id that is on both sides of a self-reference with a composite key, or
+in the keys of two tables that reference each other, is read before it is masked. It keeps its
+source value, so it cannot name a masking strategy as a child key.
 A single key column that its table does not list under `columns` ends a chain, because nothing
 masks it.
 
@@ -206,7 +207,8 @@ relationships:
 ```
 
 The engine builds an ordering over the tables so each parent is masked before
-its children, then runs them in that order. You do not order the tables
+its children, then runs them in that order. A parent key that shares a column with another child
+key, such as `(tenant, id)` above and `tenant` below, waits for that key too. You do not order the tables
 yourself; declaring the relationship is enough.
 
 When the parent table is generated, its key must be provably unique, or `decoy validate`

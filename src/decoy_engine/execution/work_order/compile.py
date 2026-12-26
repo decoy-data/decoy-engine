@@ -26,9 +26,8 @@ class WorkOrder:
 
 
 def compile_work_order(work: list[WorkNode], graph: RelationshipGraph) -> WorkOrder:
-    """Resolve every node once, then order with `_runner.order_work`, main's ordering unchanged.
-    A plan sorts here if and only if it sorts on main; `cyclic_work_ordering` and every other
-    ordering error propagate."""
+    """Resolve every node once, then order with `_runner.order_work`; `cyclic_work_ordering` and
+    every other ordering error propagate."""
     from decoy_engine.execution._runner import order_work
 
     return WorkOrder(tuple(order_work(work, graph)), resolve_operations(work, graph))

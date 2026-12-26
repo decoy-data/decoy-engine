@@ -35,6 +35,7 @@ from decoy_engine._config_text import (
 )
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.column_access import has_when
+from decoy_engine.relationships import key_order
 
 __all__ = ["MASKS_EVERY_VALUE", "MAY_KEEP_A_VALUE", "check_relationship_child_rules"]
 
@@ -77,6 +78,7 @@ _PASSTHROUGH = "passthrough"
 _FROM_PARENT = "from_parent"
 
 Column = tuple[str, str]
+KeyColumns = tuple[str, tuple[str, ...]]
 Entry = Mapping[str, Any]
 
 
@@ -88,8 +90,8 @@ class _Pair:
     parent: Column
     child: Column
     policy: Any
-    # The parent column is also a child column of the same self-reference (a tenant id, say). Its
-    # key is read before the relationship writes it, so the child gets the source value.
+    # No order lets the relationship read the parent column masked: a tenant id on both ends of a
+    # self-reference, or in two tables that reference each other. The child gets the source value.
     read_unmasked: bool
     composite: bool
 
@@ -99,27 +101,35 @@ def _list(owner: Mapping[str, Any], key: str) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
-def _key(end: Any) -> list[Column]:
+def _key(end: Any) -> KeyColumns | None:
     if not isinstance(end, Mapping) or not isinstance(end.get("table"), str):
-        return []
-    return [(end["table"], c) for c in _list(end, "columns") if isinstance(c, str)]
+        return None
+    return end["table"], tuple(c for c in _list(end, "columns") if isinstance(c, str))
 
 
-def _pairs(config: Mapping[str, Any]) -> list[_Pair]:
-    pairs: list[_Pair] = []
+def _edges(config: Mapping[str, Any]) -> Iterator[tuple[int, Any, KeyColumns, KeyColumns]]:
+    """`(relationship position, orphan policy, parent key, child key)` per child, in config order.
+    A shape the config model refuses is skipped."""
     for index, rel in enumerate(_list(config, "relationships")):
         if not isinstance(rel, Mapping):
             continue
         parent = _key(rel.get("parent"))
-        for child in _list(rel, "children"):
-            key = _key(child)
-            if len(key) != len(parent):
-                continue  # the config model refuses the shape
-            policy = rel.get("orphan_policy")
-            pairs += [
-                _Pair(index, p, c, policy, p in key, len(key) > 1)
-                for p, c in zip(parent, key, strict=True)
-            ]
+        for end in _list(rel, "children"):
+            child = _key(end)
+            if parent is not None and child is not None and len(parent[1]) == len(child[1]):
+                yield index, rel.get("orphan_policy"), parent, child
+
+
+def _pairs(config: Mapping[str, Any]) -> list[_Pair]:
+    edges = list(_edges(config))
+    unordered = key_order((parent, child) for _, _, parent, child in edges).unordered
+    pairs: list[_Pair] = []
+    for index, policy, parent, child in edges:
+        early = {(table, c) for table, columns in unordered[child] for c in columns}
+        for p, c in zip(parent[1], child[1], strict=True):
+            source = (parent[0], p)
+            composite = len(child[1]) > 1
+            pairs.append(_Pair(index, source, (child[0], c), policy, source in early, composite))
     return pairs
 
 
