@@ -81,17 +81,29 @@ def test_the_sentry_exempts_only_exported_function_names(tmp_path: Path) -> None
     assert _operator_id_literals(sample) == [(1, "native_redact")]
 
 
-def test_registry_imports_only_stdlib_and_pyarrow() -> None:
-    tree = ast.parse(REGISTRY.read_text(encoding="utf-8"))
-    stdlib = set(sys.stdlib_module_names) | {"__future__"}
-    roots: set[str] = set()
-    for node in ast.walk(tree):
+# The backend words sit below `execution` so the run record can check them; nothing else may join.
+VOCABULARY = "decoy_engine.run_result._backend_names"
+
+
+def _foreign_imports(path: Path) -> set[str]:
+    """Every module `path` imports from outside the standard library, by full name."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
-            roots |= {a.name.split(".")[0] for a in node.names}
+            names |= {a.name for a in node.names}
         elif isinstance(node, ast.ImportFrom):
-            assert node.level == 0, "relative import in the registry"
-            roots.add((node.module or "").split(".")[0])
-    assert roots <= stdlib | {"pyarrow"}, roots - stdlib - {"pyarrow"}
+            assert node.level == 0, f"relative import in {path.name}"
+            names.add(node.module or "")
+    return {n for n in names if n.split(".")[0] not in sys.stdlib_module_names}
+
+
+def test_registry_imports_only_stdlib_pyarrow_and_the_vocabulary() -> None:
+    assert _foreign_imports(REGISTRY) <= {"pyarrow", VOCABULARY}
+
+
+def test_the_vocabulary_imports_only_stdlib() -> None:
+    path = REPO_ROOT / "src" / Path(*VOCABULARY.split(".")).with_suffix(".py")
+    assert _foreign_imports(path) == set()
 
 
 def test_admission_import_does_not_pull_in_the_physical_seam() -> None:

@@ -390,9 +390,49 @@
     "Route": {
       "additionalProperties": false,
       "properties": {
+        "backend_mix": {
+          "anyOf": [
+            {
+              "enum": [
+                "compiled",
+                "arrow",
+                "mixed",
+                "python",
+                "not_observed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Backend Mix"
+        },
         "chunked": {
           "title": "Chunked",
           "type": "boolean"
+        },
+        "compiled_kernel_ran": {
+          "default": null,
+          "title": "Compiled Kernel Ran",
+          "type": "boolean"
+        },
+        "executed_backends": {
+          "default": null,
+          "items": {
+            "enum": [
+              "rust_companion",
+              "rust_pool_select",
+              "arrow_python",
+              "pandas_oracle",
+              "python_scalar",
+              "python_pandas"
+            ],
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Executed Backends",
+          "type": "array"
         },
         "execution_mode": {
           "anyOf": [

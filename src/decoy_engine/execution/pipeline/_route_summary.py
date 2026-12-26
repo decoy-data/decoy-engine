@@ -32,6 +32,7 @@ from decoy_engine.execution.pipeline._route_plan import (
     route_label,
 )
 from decoy_engine.run_result import ROUTE_NAMES, route_name
+from decoy_engine.run_result._backend_names import BackendMix
 from decoy_engine.run_result._route_names import ROUTE_AUTO_CHUNK, ROUTE_UNKNOWN
 
 NATIVE_ADMITTED = "admitted"
@@ -337,7 +338,7 @@ def _disposition_backends(metrics: Mapping[str, Any]) -> set[str]:
     }
 
 
-def _backend_mix(backends: set[str]) -> tuple[bool, str | None]:
+def _backend_mix(backends: set[str]) -> tuple[bool, BackendMix | None]:
     """`(compiled_kernel_ran, backend_mix)` over every executed backend any writer named."""
     compiled = bool(backends & COMPILED_BACKENDS) or MIXED_DISPOSITION in backends
     arrow = ARROW_PYTHON in backends
