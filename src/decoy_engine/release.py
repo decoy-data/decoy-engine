@@ -5,7 +5,7 @@ Several rules flip at general availability (engineering-best-practices section
 migration shim; post-GA we keep shims and the compatibility contract becomes
 binding; the cross-version compatibility corpus gate flips from capture/advisory
 to blocking. Rather than scatter that judgement across modules and CI, the gates
-read RELEASE_PHASE from here. Flipping it at launch is one reviewed change; the
+read RELEASE_PHASE from here. Flipping it with CLI 1.0 is one reviewed change; the
 gates that branch on it are wired ahead of time so the flip is the last step,
 not a scramble.
 

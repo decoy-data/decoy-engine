@@ -26,13 +26,17 @@ The one-sentence rule of thumb, which you can hand to any contributor:
 
 Today we are **pre-GA**, and engineering-best-practices **§8.1 ("pre-GA = hard
 delete")** is in force: breaking changes need no shims, no migration adapters,
-no deprecation horizons, because **nobody depends on anything yet.** That rule
-is correct right now.
+no deprecation horizons. That rule is correct right now.
 
-**The day we ship to a real user, §8.1 inverts for everything in §3 below.**
+**The first CLI release, 0.1.0, ships pre-GA, and so does every 0.1.x release after it (decided
+2026-12-26).** A break stays possible, and the changelog names it. The flip comes with CLI 1.0, when
+the product is stable. One rule does not wait: the vault is readable forever from the first vault that
+a user writes (§3.2), and that can happen with 0.1.0.
+
+**The day we reach GA, §8.1 inverts for everything in §3 below.**
 "Defensive code for users who don't exist" becomes "the product feature that
 keeps paying users working." There is no gradual transition. The single most
-important cultural event at launch is recognizing that the frozen surface is now
+important cultural event at GA is recognizing that the frozen surface is now
 frozen, and that the team's reflex of "just delete it and refresh the fixtures"
 is, for that surface, now a breaking change to a customer.
 
@@ -2021,7 +2025,7 @@ route and the pandas route disagree, the rule
 decides. If pandas is wrong and the fix is cheap, fix pandas. Otherwise list the difference
 in `tests/parity/SEMANTIC_DIFFERENCES.md`.
 
-Every change to output falls into one of four classes. GA is the first real user (section 1).
+Every change to output falls into one of four classes. GA comes with CLI 1.0 (section 1).
 
 | Class | Example | Before GA | After GA |
 |---|---|---|---|

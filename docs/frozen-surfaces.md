@@ -2,8 +2,9 @@
 
 Status: current
 
-This is the list of engine surfaces that freeze at the D-4 engine release that CLI 1.0.0 pins (see
-the REL-GATE plan). Each row names the code that owns a surface and the test or snapshot that turns red
+This is the list of engine surfaces that freeze at the engine release that CLI 1.0 pins. The first
+CLI release, 0.1.0, does not freeze them (decided 2026-12-26). Each row names
+the code that owns a surface and the test or snapshot that turns red
 when it changes. The rules for changing a frozen surface are in the
 [compatibility contract](compatibility-contract.md); a pull request that touches one carries its
 section-9 checklist.
