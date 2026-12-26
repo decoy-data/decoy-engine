@@ -15,6 +15,7 @@ read from a caller-supplied URL.
 
 from __future__ import annotations
 
+import http.client
 import urllib.request
 from urllib.parse import urlparse
 
@@ -51,8 +52,9 @@ def fetch_url(url: str, *, timeout: float = _DEFAULT_TIMEOUT_S) -> bytes:
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
             return response.read()
-    except OSError as exc:
-        # Covers urllib.error.URLError/HTTPError (both OSError subclasses)
+    except (OSError, http.client.HTTPException) as exc:
+        # HTTPException: a connection that closes early raises IncompleteRead, which is not an
+        # OSError. OSError covers urllib.error.URLError/HTTPError (both OSError subclasses)
         # and raw socket timeouts -- one typed, fail-closed error for every
         # network-layer failure mode instead of leaking urllib internals.
         raise CodesetFetchError(f"failed to fetch {url}: {exc}") from exc
