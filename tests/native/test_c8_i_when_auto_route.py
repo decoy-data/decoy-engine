@@ -170,17 +170,12 @@ def test_a_predicate_reading_an_earlier_masked_column_auto_chunks_and_reads_the_
 
 
 def test_one_declined_when_column_keeps_the_whole_table_full_frame(tmp_path: Path) -> None:
-    # `s` is a `text_redact` with a config the native route does not take, so its predicate
+    # `s` is a strategy the native route does not take under `when:`, so its predicate
     # declines; `p`'s own predicate is admitted. One declined column keeps the whole table
     # full-frame. (A predicate that reads an earlier-masked column is no longer a decline.)
     cfg = _config(
         [
-            {
-                "name": "s",
-                "strategy": "text_redact",
-                "provider_config": {"token": 7},
-                "when": "p == 'x'",
-            },
+            {**passthrough("s"), "when": "p == 'x'"},
             {**truncate("p"), "when": "p == 'x'"},
         ],
         tmp_path,

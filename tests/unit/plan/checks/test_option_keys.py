@@ -205,7 +205,8 @@ def test_the_accepted_keys_pass(strategy: str) -> None:
 
 @pytest.mark.parametrize("provider", sorted(_PROVIDERS))
 def test_a_faker_column_takes_its_provider_keys_and_no_other(provider: str) -> None:
-    options = dict.fromkeys([*_PROVIDERS[provider].split(), "pool_size", "locale"])
+    pool = [] if provider.startswith("composite_") else ["pool_size", "locale"]
+    options = dict.fromkeys([*_PROVIDERS[provider].split(), *pool])
     _check(_config(_column("faker", options, provider=provider)))
     error = _refused(_config(_column("faker", {"no_such_key": 1}, provider=provider)))
     assert all(key in str(error) for key in options)
@@ -322,14 +323,12 @@ def test_a_composite_provider_keys_pass_on_any_strategy() -> None:
     _refused(_config(_column("redact", {"keep": ["state"]}, provider="person_name")))
 
 
-def test_a_nested_member_of_a_composite_group_takes_the_composite_options() -> None:
-    options = {
-        "target": "$.a",
-        "strategy": "redact",
-        "bundle": [{"column": "c", "provider": "person_name"}],
-    }
-    _check(_config(_column("nested", options, provider="composite_custom")))
-    _refused(_config(_column("nested", {**options, "bundel": 1}, provider="composite_custom")))
+@pytest.mark.parametrize("provider", [p for p in sorted(_PROVIDERS) if p.startswith("composite_")])
+@pytest.mark.parametrize("setting", ["pool_size", "locale"])
+def test_a_composite_group_takes_no_pool_setting(provider: str, setting: str) -> None:
+    for strategy in ("faker", "redact"):
+        error = _refused(_config(_column(strategy, {setting: None}, provider=provider)))
+        assert setting not in str(error)
 
 
 def test_nested_single_form_checks_both_levels() -> None:

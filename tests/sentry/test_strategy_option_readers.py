@@ -21,7 +21,12 @@ from pathlib import Path
 
 from decoy_engine.config import PipelineConfig
 from decoy_engine.providers_v2.option_lists import BUNDLE_ITEM_KEYS, PROVIDER_OPTION_KEYS
-from decoy_engine.transforms.option_lists import DERIVED_BOUNDS_KEYS, STRATEGY_OPTION_KEYS
+from decoy_engine.transforms.option_lists import (
+    DERIVED_BOUNDS_KEYS,
+    NER_OPTION_KEYS,
+    STRATEGY_OPTION_KEYS,
+)
+from tests.sentry._keyed_reads import keyed_reads
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "decoy_engine"
 _SCOPE = (
@@ -90,7 +95,7 @@ _OWNERS: Mapping[str, tuple[str, ...]] = {
     "transforms/_windowed_sentinels.py": ("windowed_date",),
     "transforms/bucket_perturb.py": ("bucket_perturb",),
     "transforms/date_preserve.py": ("date_shift", "bucket_perturb", "windowed_date"),
-    "transforms/date_shift.py": ("date_shift",),
+    "transforms/date_shift.py": ("date_shift", "windowed_date"),
     "transforms/derived.py": ("derived",),
     "transforms/derived_aggregate.py": ("derived_aggregate",),
     "transforms/geo_generalize.py": ("geo_generalize",),
@@ -98,6 +103,7 @@ _OWNERS: Mapping[str, tuple[str, ...]] = {
     "transforms/grouped_series.py": ("grouped_series",),
     "transforms/joint_mask.py": ("joint_mask",),
     "transforms/text_mask.py": ("text_mask",),
+    "transforms/text_options/_rule.py": ("text_redact", "text_mask"),
     "transforms/windowed_date.py": ("windowed_date",),
 }
 # Listed options that a module without an owner row reads.
@@ -191,14 +197,10 @@ def _bound_names(tree: ast.AST, names: Mapping[str, tuple[str, ...]]) -> dict[st
 
 
 def _reads(tree: ast.AST) -> Iterator[tuple[ast.expr, ast.expr]]:
-    """`(receiver, key)` of every keyed read."""
+    """`(receiver, key)` of every keyed read and every membership test."""
+    yield from keyed_reads(tree)
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args:
-            if node.func.attr in {"get", "pop", "setdefault"}:
-                yield node.func.value, node.args[0]
-        elif isinstance(node, ast.Subscript) and not isinstance(node.slice, ast.Slice):
-            yield node.value, node.slice
-        elif isinstance(node, ast.Compare) and isinstance(node.ops[0], (ast.In, ast.NotIn)):
+        if isinstance(node, ast.Compare) and isinstance(node.ops[0], (ast.In, ast.NotIn)):
             yield node.comparators[0], node.left
 
 
@@ -273,7 +275,12 @@ def _is_pipeline_key(receiver: ast.expr, key: str) -> bool:
 
 def _options(name: str) -> set[str]:
     row = STRATEGY_OPTION_KEYS.get(name) or PROVIDER_OPTION_KEYS[name]
-    extra = {"derived": DERIVED_BOUNDS_KEYS, "composite_custom": BUNDLE_ITEM_KEYS}.get(name)
+    extra = {
+        "derived": DERIVED_BOUNDS_KEYS,
+        "composite_custom": BUNDLE_ITEM_KEYS,
+        "text_redact": NER_OPTION_KEYS,
+        "text_mask": NER_OPTION_KEYS,
+    }.get(name)
     return {*row.keys, *(extra.keys if extra is not None else ())}
 
 

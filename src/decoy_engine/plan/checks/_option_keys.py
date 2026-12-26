@@ -82,17 +82,19 @@ def _strategy_options(
     if site.strategy == "nested":
         # The `rules` form names the children there, and the single form uses the other keys.
         # Both take the pool size that a `faker` child draws with.
-        own = tuple(
+        return tuple(
             o for o in own if str(o) == "pool_size" or (str(o) == "rules") is site.has_rules
         )
-    # A composite's group reads the options of its members whatever strategy a member names.
     if site.strategy != "faker" and not composite:
         return own
     provider = _provider_row(site.provider, site.config.get("locale"), registry)
     if provider is None:
         return None
-    pool = STRATEGY_OPTION_KEYS["faker"].options
-    return tuple(dict.fromkeys((*own, *pool, *provider.options)))
+    if composite and site.strategy == "faker":
+        # A composite draws from its own tables or fixed pools, so no pool setting is read.
+        return provider.options
+    # A composite's group reads the options of its members whatever strategy a member names.
+    return (*own, *provider.options)
 
 
 def _reader(site: StrategySite, registry: Any) -> object:
@@ -116,8 +118,7 @@ def _segments(site: StrategySite) -> tuple[Any, ...]:
 
 def _bundle_mappings(site: StrategySite, registry: Any) -> Iterator[_Mapping]:
     """The items of a `composite_custom` bundle and the provider options each one holds."""
-    locale = site.config.get("locale")
-    if site.provider != "composite_custom" or not _provider_row(site.provider, locale, registry):
+    if site.provider != "composite_custom" or not _provider_row(site.provider, None, registry):
         return
     bundle = site.config.get("bundle")
     for index, item in enumerate(bundle if isinstance(bundle, list) else ()):
@@ -125,7 +126,7 @@ def _bundle_mappings(site: StrategySite, registry: Any) -> Iterator[_Mapping]:
             continue
         at = (*_segments(site), "bundle", index)
         yield _Mapping(item, at, BUNDLE_ITEM_KEYS.name, BUNDLE_ITEM_KEYS.options)
-        config, row = item.get("config"), _provider_row(item.get("provider"), locale, registry)
+        config, row = item.get("config"), _provider_row(item.get("provider"), None, registry)
         if isinstance(config, Mapping) and row is not None:
             reader = SafeText.literal_template("The {name} provider", texts={"name": row.name})
             yield _Mapping(config, (*at, "config"), reader, row.options)

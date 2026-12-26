@@ -225,3 +225,30 @@ def test_provider_checks_reach_a_faker_in_every_form(form: str, simple_profile: 
 def test_a_provider_site_is_pooled_only_for_faker() -> None:
     sites = list(provider_sites(_config("single", "hash", {}, provider="person_email")))
     assert [s.pooled for s in sites] == [False]
+
+
+@pytest.mark.parametrize("form", FORMS)
+@pytest.mark.parametrize(
+    ("strategy", "options", "tail"),
+    [
+        ("text_redact", {"token": 5}, ".token"),
+        ("text_redact", {"detectors": ["email", "emial"]}, ".detectors[1]"),
+        ("text_redact", {"ner_model": "m"}, ""),
+        ("text_mask", {"ner_model": "m"}, ""),
+        ("text_mask", {"ner": {"entities": ["PERSON"]}}, ".ner.entities[0]"),
+    ],
+)
+def test_the_text_option_check_reaches_every_form(
+    form: str,
+    strategy: str,
+    options: dict[str, Any],
+    tail: str,
+    ner_ready: pytest.MonkeyPatch,
+    simple_profile: Profile,
+) -> None:
+    config = _config(form, strategy, options)
+    for call in _entry_points(config, simple_profile):
+        with pytest.raises(PlanCompileError) as exc:
+            call()
+        assert exc.value.code == f"mask.{strategy}_option_invalid"
+        assert exc.value.path == _path_of(form) + tail

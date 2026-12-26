@@ -5,8 +5,8 @@ stays the reference and the declined path). For columns the compiled span kernel
 identically, the Group (b) adapter calls the SAME `splice_text_redact` the sequential and
 native-chunked routes call, so no detector, splice or replay logic is re-implemented here.
 
-Admission is the sequential route's predicate: `text_redact_config_rejection` (a truthy `ner`, a
-non-string `token`, malformed `detectors`) plus a source that is exactly `pa.string()`. The
+Admission is the sequential route's predicate: `text_redact_config_rejection` (`ner` on; an
+option the rule refuses raises there) plus a source that is exactly `pa.string()`. The
 decision is made once per table before the first batch and is immutable for the run; a native
 column is held to its pinned source type on every batch and aborts the run on drift.
 
@@ -36,13 +36,12 @@ from decoy_engine.execution._operator_registry import (
     Observed,
     record_observed,
 )
-from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN
+from decoy_engine.execution._strategies._text_redact import checked_options
 from decoy_engine.execution.native._kernels_scalar import splice_text_redact
 from decoy_engine.execution.native._operator_config_rejections import (
     text_redact_config_rejection,
 )
 from decoy_engine.execution.native._real_type_admission import string_source_type_rejection
-from decoy_engine.execution.out_of_core._mask_group_b import _text_redact_detector_ids
 
 if TYPE_CHECKING:
     from decoy_engine.plan._types import ColumnSeed
@@ -71,17 +70,8 @@ def decline_reason(
     rejection = string_source_type_rejection("text_redact", column, schema)
     if rejection is not None:
         return None, rejection
-    ids, ok = _text_redact_detector_ids(cfg.get("detectors"))
-    if not ok:  # pragma: no cover - the config predicate already declined a malformed selection
-        return None, f"text_redact_detectors_malformed:{column}"
-    return (
-        TextRedactConfig(
-            None if ids is None else tuple(ids),
-            cfg.get("token", _DEFAULT_TOKEN),
-            bool(cfg.get("label_token", False)),
-        ),
-        None,
-    )
+    token, label_token, ids = checked_options(cfg)
+    return TextRedactConfig(None if ids is None else tuple(ids), token, label_token), None
 
 
 @dataclass(frozen=True)

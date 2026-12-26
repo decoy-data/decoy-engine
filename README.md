@@ -128,6 +128,12 @@ The full public surface is `decoy_engine.__all__`. These are the entry points mo
 | `profile_columns(...)` | Profile source columns: distributions, PII detectors, sentinels. |
 | `validate_config(...)` (from `decoy_engine.validation`) | Return a `ValidationResult` without raising. |
 
+A config passed as a mapping holds lists (`list` or a subclass) for `tables`, `columns`,
+`generate_columns`, `transforms`, `relationships`, `children` and key `columns`, and mappings
+(`dict` or a subclass) for table, column and relationship entries. A YAML or JSON load and
+`PipelineConfig.model_dump()` give these types; anything else is refused with
+`plan/config_container_invalid`.
+
 Anything not in `__all__`, and anything under `decoy_engine.internal`, is private and can change
 without a version bump. `decoy_engine.sdk` is the public connector SDK (`FileSource`, `FileSink`).
 The engine has 24 mask strategies and many generate types. [docs/strategies.md](docs/strategies.md)

@@ -45,7 +45,7 @@ CASES = [
     ),
     (
         "bucket_perturb",
-        {"date_format": "%Y", "preserve_values": ["x"]},
+        {"date_format": "%Y-%m-%d", "preserve_values": ["x"]},
         "bucket_perturb_preserve_values_invalid",
         "strategy_config.preserve_values",
     ),
@@ -72,7 +72,7 @@ CASES = [
     ),
     (
         "date_shift",
-        {"min_days": 1.5},
+        {"min_days": 1},
         "date_shift_requires_date_format",
         "strategy_config.date_format",
     ),

@@ -179,7 +179,6 @@ def _composite_run(tmp_path: Path, mutate: _Mutate | None) -> pa.Table:
             "namespace": "ne",
             "coherent_with": others,
             "cardinality_mode": "reuse",
-            "provider_config": {"pool_size": 20},
         }
 
     names = ("first_name", "last_name", "email")

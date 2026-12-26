@@ -29,6 +29,7 @@ from decoy_engine import reasons
 from decoy_engine.detection.ner import NER_ENTITY_MAP, resolve_column_ner
 from decoy_engine.execution._adapter import StrategyOption, option
 from decoy_engine.execution._errors import StrategyError
+from decoy_engine.transforms.text_options import text_mask_option_finding
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -58,6 +59,13 @@ def resolve_ner_config(cfg: Mapping[str, Any]) -> tuple[str | None, list[str] | 
     long-standing fail-safe (never "find nothing").
     """
     return resolve_column_ner(cfg.get("ner"))
+
+
+def checked_text_mask_options(cfg: Mapping[str, Any]) -> None:
+    """Raise for a `text_mask` config with a key the strategy does not read or an `ner` option the
+    rule refuses. The plan check refuses these first; this is the run-time side."""
+    if text_mask_option_finding(cfg) is not None:
+        raise StrategyError(code=reasons.runtime.TEXT_OPTION_INVALID, strategy="text_mask")
 
 
 def enforce_ner_model_version(
@@ -102,4 +110,9 @@ def enforce_ner_model_version(
         )
 
 
-__all__ = ["NER_WIZARD_OPTIONS", "enforce_ner_model_version", "resolve_ner_config"]
+__all__ = [
+    "NER_WIZARD_OPTIONS",
+    "checked_text_mask_options",
+    "enforce_ner_model_version",
+    "resolve_ner_config",
+]

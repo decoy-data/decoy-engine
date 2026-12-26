@@ -15,7 +15,7 @@ from decoy_engine.contracts.option_row import OptionRow, option_row, option_tabl
 from decoy_engine.transforms._fpe_checksum import KEEP_BIN_NAME
 from decoy_engine.transforms.date_shift import WINDOW_BOUND_NAMES, WINDOW_OPTION_NAMES
 
-__all__ = ["DERIVED_BOUNDS_KEYS", "STRATEGY_OPTION_KEYS"]
+__all__ = ["DERIVED_BOUNDS_KEYS", "NER_OPTION_KEYS", "STRATEGY_OPTION_KEYS"]
 
 # The options of each mask strategy.
 STRATEGY_OPTION_KEYS: Mapping[str, OptionRow] = option_table(
@@ -155,6 +155,12 @@ STRATEGY_OPTION_KEYS: Mapping[str, OptionRow] = option_table(
     ),
     # The pool settings; the provider's own options are in `PROVIDER_OPTION_KEYS`.
     option_row(SafeText.const("faker"), SafeText.const("pool_size"), SafeText.const("locale")),
+)
+
+# The `ner` option of `text_redact` and `text_mask` is a mapping of its own. `transforms.text_options`
+# checks its keys and values.
+NER_OPTION_KEYS = option_row(
+    SafeText.const("The ner option"), SafeText.const("model"), SafeText.const("entities")
 )
 
 # The `bounds` option of `derived` is a mapping of its own.

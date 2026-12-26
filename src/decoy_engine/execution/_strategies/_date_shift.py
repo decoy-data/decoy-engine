@@ -114,7 +114,7 @@ def _required_format(
         return None
     fmt = cfg.get("date_format")
     if not requirement_missing(fmt):
-        if date_format_problem(fmt) is not None:
+        if date_format_problem(fmt, bucket=None) is not None:
             # Same rule as plan compile (`date_shift_date_format_unsupported`). It reuses the
             # runtime "needs a usable date_format" code, so the registry gains no runtime row.
             raise StrategyError(

@@ -127,6 +127,7 @@ __all__ = [
     "SITE_NOT_PARTITIONABLE",
     "SITE_NOT_REPRODUCIBLE",
     "SOURCE_COLUMN_UNREPRESENTABLE",
+    "TEXT_OPTION_INVALID",
     "TEXT_SPLICE_CATALOG_MISMATCH",
     "TEXT_SPLICE_CONTRACT_MISMATCH",
     "TEXT_SPLICE_OUTPUT_INVALID",
@@ -565,4 +566,13 @@ OWN_VALUE_NO_ALTERNATIVE = _d(
     "own_value_no_alternative",
     "A replacement set offers no alternative to the source value, so the draw was refused.",
     since="1.44.0",
+)
+
+_d = _catalog.runtime("StrategyError")
+
+# The run-time side of the text option rule: the plan check refuses these configs first.
+TEXT_OPTION_INVALID = _d(
+    "text_option_invalid",
+    "A text_redact or text_mask column reached its handler with an option the strategy does not run.",
+    since=UNRELEASED,
 )

@@ -292,7 +292,6 @@ def _composite_plan(tmp_path: Path) -> Any:
             "namespace": "ne",
             "coherent_with": others,
             "cardinality_mode": "reuse",
-            "provider_config": {"pool_size": 20},
         }
 
     table = pa.table(
