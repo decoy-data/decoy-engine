@@ -147,6 +147,7 @@ def test_serialized_code_values_are_pinned() -> None:
         "KERNEL_LESS_EXPRESSION": "kernel_less_expression",
         "KERNEL_LESS_MULTI_COLUMN": "kernel_less_multi_column",
         "KERNEL_LESS_VAULT": "kernel_less_vault",
+        "KERNEL_LESS_PER_ROW_TEXT": "kernel_less_per_row_text",
         "KERNEL_LESS_PER_ROW_FAKER": "kernel_less_per_row_faker",
         "NO_NATIVE_OPERATOR": "no_native_operator",
         "CATEGORICAL_NOT_DETERMINISTIC": "categorical_not_deterministic",

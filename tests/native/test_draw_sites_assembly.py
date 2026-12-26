@@ -17,6 +17,7 @@ from decoy_engine.execution.native._draw_sites_gen_pool import (
 from decoy_engine.execution.native._draw_sites_mask import MASK_DRAW_SITES, MASK_FORMULA_DRAW_SITE
 from decoy_engine.execution.native._draw_sites_provider_backed import PROVIDER_BACKED_DRAW_SITES
 from decoy_engine.execution.native._draw_sites_tokenize import TOKENIZE_DRAW_SITES
+from decoy_engine.execution.native.protocol.draw_sites_email_mask import EMAIL_MASK_DRAW_SITES
 
 _FAMILY_ORDER = (
     MASK_DRAW_SITES,
@@ -28,6 +29,7 @@ _FAMILY_ORDER = (
     TOKENIZE_DRAW_SITES,
     GEN_KIND_DRAW_SITES,
     COMPUTED_DRAW_SITES,
+    EMAIL_MASK_DRAW_SITES,
 )
 
 
@@ -40,7 +42,7 @@ def test_catalogue_is_the_family_modules_in_order() -> None:
 
 
 def test_family_sizes() -> None:
-    assert [len(family) for family in _FAMILY_ORDER] == [16, 14, 5, 1, 1, 3, 1, 2, 6]
+    assert [len(family) for family in _FAMILY_ORDER] == [16, 14, 5, 1, 1, 3, 1, 2, 6, 1]
 
 
 def test_protocol_reexports_the_record_type_and_enums() -> None:

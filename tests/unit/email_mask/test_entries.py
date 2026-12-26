@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
+from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine.execution import run_mask_pipeline_chunked, run_pipeline
 from decoy_engine.execution.native._chunked_entry import run_mask_chunked
 from decoy_engine.plan import PlanCompileError
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
-from tests.unit.email_mask._support import ENDS, REFUSED_JOBS
+from tests.unit.email_mask._support import ENDS, REFUSED_JOBS, column, job
 
 # The declared-cast boundary of a run reads these lone keys before the plan rules do.
 _CAST_CODE = {
@@ -127,3 +129,21 @@ def test_a_chunked_entry_refuses_before_any_output(
     )
     assert str(caught.value.code) == expected.removeprefix("plan.")
     assert chunks.read is (name == "parent hash")
+
+
+@pytest.mark.parametrize("mode", ["full_frame", "sequential", "auto"])
+def test_a_column_that_is_not_text_is_refused_by_shape(mode: str, tmp_path: Path) -> None:
+    source = pa.table({"email": pa.array([1, 2], type=pa.int64())})
+    path = tmp_path / "s.parquet"
+    pq.write_table(source, path)
+    config = job(column())
+    config["sources"]["users"] = {"type": "file", "format": "parquet", "path": str(path)}
+    with pytest.raises(PlanCompileError) as caught:
+        run_pipeline(
+            config,
+            {"users": source},
+            engine_version="t",
+            execution_mode=mode,
+            key_provider=THROWAWAY_KEY_PROVIDER,
+        )
+    assert str(caught.value.code) == "column_shape_mismatch"

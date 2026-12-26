@@ -10,6 +10,7 @@ __all__ = [
     "CARDINALITY_MATCH_DEVIATION",
     "CARDINALITY_NOT_CHECKED",
     "DRIFT_NOT_CHECKED",
+    "EMAIL_MASK_MALFORMED_VALUES",
     "FIT_JOINT_CELLS_TRUNCATED",
     "FORMAT_RULE_VIOLATION",
     "FPE_JOIN_GROUP_ACTIVE",
@@ -58,6 +59,11 @@ __all__ = [
 
 _d = _catalog.warning("QualityWarning")
 
+EMAIL_MASK_MALFORMED_VALUES = _d(
+    "email_mask_malformed_values",
+    "Cells of an email_mask column had no usable domain and were written at unknown.invalid.",
+    since=UNRELEASED,
+)
 LOCALITY_KEEP_UNKNOWN_VALUE = _d(
     "locality_keep_unknown_value",
     "Rows of an address group that keeps its state had a null or unknown state, so the address was drawn from the whole table.",

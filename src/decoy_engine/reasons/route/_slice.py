@@ -49,6 +49,7 @@ __all__ = [
     "KERNEL_LESS_EXPRESSION",
     "KERNEL_LESS_MULTI_COLUMN",
     "KERNEL_LESS_PER_ROW_FAKER",
+    "KERNEL_LESS_PER_ROW_TEXT",
     "KERNEL_LESS_VAULT",
     "KERNEL_LESS_WHOLE_COLUMN",
     "NATIVE_OFF_REQUESTED",
@@ -118,6 +119,11 @@ KERNEL_LESS_VAULT = _d(
     "kernel_less_vault",
     "The strategy writes to a vault and has no native kernel.",
     since="1.37.0",
+)
+KERNEL_LESS_PER_ROW_TEXT = _d(
+    "kernel_less_per_row_text",
+    "The strategy parses each cell as text in Python and has no native kernel.",
+    since=UNRELEASED,
 )
 KERNEL_LESS_PER_ROW_FAKER = _d(
     "kernel_less_per_row_faker",

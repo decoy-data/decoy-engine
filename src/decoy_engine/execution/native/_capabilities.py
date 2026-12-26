@@ -183,6 +183,16 @@ _MASK: dict[str, _Ortho] = {
             "per-cell vault callback, no compiled kernel."
         ),
     ),
+    # Keyed row-local address mask (Python only, no operator): one count warning per frame.
+    "email_mask": _Ortho(
+        True,
+        False,
+        False,
+        False,
+        True,
+        warning_codes=("email_mask_malformed_values",),
+        notes="Python-only: each cell is parsed as text; no compiled kernel.",
+    ),
     # -- keyed row-local, zero-diagnostic ------------------------------------
     "fpe": _Ortho(
         True,

@@ -15,6 +15,7 @@ __all__ = [
     "EMAIL_MASK_KEEP_INVALID",
     "EMAIL_MASK_OPTION_UNKNOWN",
     "EMAIL_MASK_RELATIONSHIP_ENDS_DIFFER",
+    "EMAIL_MASK_REQUIRES_NAMESPACE",
     "EMAIL_MASK_SETTING_UNSUPPORTED",
     "EMAIL_MASK_UNSUPPORTED_IN_NESTED",
     "FPE_KEEP_BIN_INVALID",
@@ -145,6 +146,11 @@ EMAIL_MASK_OPTION_UNKNOWN = _d(
 EMAIL_MASK_RELATIONSHIP_ENDS_DIFFER = _d(
     "email_mask_relationship_ends_differ",
     "A relationship key cannot run email_mask under these column settings or orphan policies.",
+    since=UNRELEASED,
+)
+EMAIL_MASK_REQUIRES_NAMESPACE = _d(
+    "email_mask_requires_namespace",
+    "An email_mask column needs a namespace.",
     since=UNRELEASED,
 )
 EMAIL_MASK_SETTING_UNSUPPORTED = _d(

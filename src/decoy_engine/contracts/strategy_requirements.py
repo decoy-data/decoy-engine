@@ -103,6 +103,7 @@ REQUIREMENTS_BY_STRATEGY: Mapping[str, tuple[StrategyRequirement, ...]] = Mappin
         "bucket_perturb": (_namespace("bucket_perturb"), _BUCKET_PERTURB_FORMAT),
         "categorical": (_namespace("categorical"),),
         "tokenize": (_namespace("tokenize"),),
+        "email_mask": (_namespace("email_mask"),),
         "shuffle": (_namespace("shuffle", when_path=("deterministic",), when_equals=True),),
         "code_set": (
             _namespace(
@@ -254,6 +255,13 @@ SHAPE_REQUIREMENTS_BY_STRATEGY: Mapping[str, ShapeRequirement] = MappingProxyTyp
             frozenset(),
             admitted=frozenset({ColumnShape.TEXT, ColumnShape.INTEGER, ColumnShape.UNKNOWN}),
             default_hint="fpe reads text or integers; cast the column to text or an integer.",
+        ),
+        "email_mask": ShapeRequirement(
+            "text",
+            None,
+            frozenset(),
+            admitted=frozenset({ColumnShape.TEXT, ColumnShape.UNKNOWN}),
+            default_hint="email_mask reads text addresses; cast the column to text.",
         ),
     }
 )

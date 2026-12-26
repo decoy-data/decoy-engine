@@ -353,6 +353,7 @@ _SCALAR_STRATEGIES: tuple[str, ...] = (
     "windowed_date",
     "group_key",
     "tokenize",
+    "email_mask",
 )
 _FIXED_COMPOSITES: tuple[str, ...] = tuple(
     name for name, descriptor in COMPOSITES.items() if not descriptor.variable_output

@@ -73,6 +73,7 @@ OPTION = "plan.email_mask_option_unknown"
 SETTING = "plan.email_mask_setting_unsupported"
 NESTED = "plan.email_mask_unsupported_in_nested"
 ENDS = "plan.email_mask_relationship_ends_differ"
+NAMESPACE_REQUIRED = "plan.email_mask_requires_namespace"
 AT = "tables.users.columns.email"
 
 
@@ -87,6 +88,12 @@ def _keep_cases() -> list[tuple[str, dict[str, Any], str, str]]:
     del no_key["provider_config"]
     cases.append(("no provider_config", job(no_key), KEEP, f"{AT}.provider_config"))
     return cases
+
+
+def _namespace_cases() -> list[tuple[str, dict[str, Any], str, str]]:
+    bare = column()
+    del bare["namespace"]
+    return [("no namespace", job(bare), NAMESPACE_REQUIRED, f"{AT}.namespace")]
 
 
 def _setting_cases() -> list[tuple[str, dict[str, Any], str, str]]:
@@ -235,6 +242,7 @@ ACCEPTED_JOBS: list[tuple[str, dict[str, Any]]] = [
 REFUSED_JOBS: list[tuple[str, dict[str, Any], str, str]] = [
     *_keep_cases(),
     *_setting_cases(),
+    *_namespace_cases(),
     *_nested_cases(),
     *_relationship_cases(),
 ]

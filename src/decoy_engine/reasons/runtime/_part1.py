@@ -30,6 +30,10 @@ __all__ = [
     "DATE_OUTSIDE_STRATEGY_RANGE",
     "DERIVED_EVALUATION_FAILED",
     "DERIVED_REF_MISSING",
+    "EMAIL_MASK_KEEP_INVALID",
+    "EMAIL_MASK_OPTION_UNKNOWN",
+    "EMAIL_MASK_REQUIRES_NAMESPACE",
+    "EMAIL_MASK_REQUIRES_TEXT",
     "FK_FULL_FRAME_OOM_RISK_REJECTED",
     "FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED",
     "FK_SEQUENTIAL_CAPACITY_EXCEEDED",
@@ -168,6 +172,26 @@ SITE_NOT_REPRODUCIBLE = _d("site_not_reproducible", "Site not reproducible.")
 
 _d = _catalog.runtime("ExecutionError")
 
+EMAIL_MASK_KEEP_INVALID = _d(
+    "email_mask_keep_invalid",
+    "An email_mask column needs provider_config.keep set to `domain` or `domain_class`.",
+    since=UNRELEASED,
+)
+EMAIL_MASK_OPTION_UNKNOWN = _d(
+    "email_mask_option_unknown",
+    "An email_mask column accepts no provider_config key other than `keep`.",
+    since=UNRELEASED,
+)
+EMAIL_MASK_REQUIRES_NAMESPACE = _d(
+    "email_mask_requires_namespace",
+    "An email_mask column needs a namespace.",
+    since=UNRELEASED,
+)
+EMAIL_MASK_REQUIRES_TEXT = _d(
+    "email_mask_requires_text",
+    "An email_mask column holds a cell that is not text.",
+    since=UNRELEASED,
+)
 CAPACITY_SOURCE_UNPROFILABLE = _d("capacity_source_unprofilable", "Capacity source unprofilable.")
 CHUNKED_FAKER_DETERMINISTIC_POOL_NOT_STRING = _d(
     "chunked_faker_deterministic_pool_not_string", "Chunked Faker deterministic pool not string."

@@ -8,4 +8,5 @@ from __future__ import annotations
 
 __all__ = ["KEY_LABEL"]
 
-KEY_LABEL = b"\xffemail-mask-key/v1"
+# Two parts, so the printable name is a literal the tag census reads (`DERIVATION_LABELS`).
+KEY_LABEL = b"\xff" + b"email-mask-key/v1"

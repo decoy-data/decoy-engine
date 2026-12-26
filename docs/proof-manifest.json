@@ -2,7 +2,7 @@
   "engine_version": "0.28.21",
   "generated_at": "2026-06-14",
   "surface": {
-    "mask": 25,
+    "mask": 26,
     "generate": 16,
     "providers": 36
   },

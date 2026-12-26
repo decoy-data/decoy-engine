@@ -852,7 +852,14 @@ decoy-publication-result/v1            decoy-resume-key-check/v1     decoy-vault
 decoy.shuffle.unkeyed/v1               fpe-sub-floor-synthetic/v1    joint_mask/gen_row/v1
 joint_mask/keyed_row/v1                joint_mask/null_fallback/v1   name_email/v1
 pinned-plan-fingerprint/v1             tokenize-key/v1               decoy-engine/positional-prf/v1
+email-mask-key/v1
 ```
+
+**`email_mask` output (frozen).** From the release that ships the strategy, these are part of the
+determinism guarantee: the key label (the byte `0xFF`, then `email-mask-key/v1`, then the length and
+text of `keep`), the token input (NFC, the domain's ASCII case fold), the 20-hex token width, the
+usable-domain and class rules, the three class domains, `unknown.invalid` and the free-mail list. A
+new list or rule ships under a new name.
 
 **Rules:**
 
