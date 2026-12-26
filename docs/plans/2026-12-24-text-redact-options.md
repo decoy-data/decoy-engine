@@ -4,9 +4,9 @@ Status: built
 
 Date: 2026-12-24. Base: engine `origin/main` `592fdd057`. CLI `origin/main` pins `decoy-engine==0.28.19`.
 
-Roadmap row: TEXT-REDACT-OPTIONS, a 1.0 row (engine first, then one CLI test). 1.0.0 is not released, so the pre-GA rule applies: a new refusal needs no migration and replaced behavior is deleted, not kept behind a switch.
+Roadmap row: TEXT-REDACT-OPTIONS, for release 0.1.0 (engine first, then one CLI test). The pre-GA rule applies: a new refusal needs no migration and replaced behavior is deleted, not kept behind a switch.
 
-Rules consulted: engine `CLAUDE.md` (validation never mutates, land the assertion test first, module size, package fan-out, pre-GA hard delete, use established methodology), dev-rules `reuse-first.md`.
+Rules consulted: the engine repository rules (validation never mutates, land the assertion test first, module size, package fan-out, pre-GA hard delete, use established methodology), dev-rules `reuse-first.md`.
 
 Anchors: a path with no prefix is under the engine `src/decoy_engine/`. `CLI:` is the CLI repo. Line numbers are at the base commit.
 
@@ -223,7 +223,7 @@ Each test names the mutation that must turn it red.
 
 Source (new): `transforms/text_options/__init__.py`, `transforms/text_options/_rule.py`, `plan/checks/_text_options.py`.
 
-Source (changed): `plan/checks/_required_settings.py`, `plan/checks/_nested_rules.py`, `reasons/config/_part1.py`, `reasons/plan/_nested_rules.py`, `reasons/runtime/_part1.py`, `execution/_strategies/_text_redact.py`, `execution/_strategies/_ner_config.py`, `execution/_strategies/_text_mask.py`, `execution/_chunked_group_key.py`, `execution/native/_operator_params.py`, `execution/native/_operator_config_rejections.py`, `execution/out_of_core/_mask_group_b.py`, `execution/out_of_core/_mask_group_c.py`, `execution/out_of_core/_text_redact_native.py`, `plan/checks/_strategy_sites.py` (`tables` as any sequence), `detection/ner.py` (`ner` as any mapping), `transforms/text_mask.py` (`DATE_BOUND_KEYS`); docstrings only in `execution/native/_chunked_schema_rule.py` and `execution/_sequential_native_ops.py`.
+Source (changed): `plan/checks/_required_settings.py`, `plan/checks/_nested_rules.py`, `reasons/config/_part1.py`, `reasons/plan/_nested_rules.py`, `reasons/runtime/_part1.py`, `execution/_strategies/_text_redact.py`, `execution/_strategies/_ner_config.py`, `execution/_strategies/_text_mask.py`, `execution/_chunked_group_key.py`, `execution/native/_operator_params.py`, `execution/native/_operator_config_rejections.py`, `execution/out_of_core/_mask_group_b.py`, `execution/out_of_core/_mask_group_c.py`, `execution/out_of_core/_text_redact_native.py`, `plan/checks/_strategy_sites.py` (`tables` as any sequence), `detection/ner.py` (`ner` as any mapping); docstrings only in `execution/native/_chunked_schema_rule.py` and `execution/_sequential_native_ops.py`.
 
 Docs: `docs/strategies.md` (the rule table under `text_redact`, the key list under `text_mask`), `docs/reasons.md` (one paragraph, placed before the GEN-REL E1 paragraph), `docs/compatibility-contract.md` (the `text_redact` route paragraph), `CODEMAP.md` (the Transforms row), `src/decoy_engine/_MAP.md`, `changelog.d/text-redact-options.md` (`### Changed`), this plan.
 

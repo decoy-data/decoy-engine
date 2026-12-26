@@ -4,7 +4,7 @@ Status: planned
 
 Date: 2026-12-25. Base: engine `origin/main` `15e3babf6`.
 
-Roadmap row: OPTION-VALUE-RULES, a 1.0 row (engine only). 1.0.0 is not released, so the pre-GA rule applies: a new refusal needs no migration and replaced behavior is deleted.
+Roadmap row: OPTION-VALUE-RULES, for release 0.1.0 (engine only). The pre-GA rule applies: a new refusal needs no migration and replaced behavior is deleted.
 
 Rules consulted: engine repository rules (validation never mutates, land the assertion test first, library code does not know its callers, module size, package fan-out, pre-GA hard delete, use established methodology), dev-rules `development-loop.md`, `risk-and-exceptions.md`, `proportionality.md`, `reuse-first.md`, `testing.md`, `api-and-compatibility.md`, `documentation.md`.
 

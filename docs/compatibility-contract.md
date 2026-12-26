@@ -2333,6 +2333,17 @@ or a subclass). Anything else is refused with `plan/config_container_invalid` by
 `estimate_job` returns an unpriceable estimate. A YAML or JSON load and `PipelineConfig.model_dump()` give these
 types. Re-check: configs built in Python with tuples, sets or iterators.
 
+**Pre-GA refusal added (free-text and nested options, TEXT-REDACT-OPTIONS, 2026-12-26).** A `text_redact` column or
+`nested` child holds only `token` (a string), `label_token` (`true` or `false`), `detectors` (null or a list of
+built-in span detector ids) and `ner` (null, `true`, `false`, or a non-empty mapping of `model` and `entities`). Types
+are exact. A `text_mask` column or child holds only the option keys it reads, and its `ner` follows the same rule. A
+`nested` `provider_config` holds only the keys of its form. The codes are `config/mask.text_redact_option_invalid`,
+`config/mask.text_mask_option_invalid` and `plan/nested_key_unknown` at plan compile, and `runtime/text_option_invalid`
+from a handler reached without compile. The route reasons `route/text_redact_token_not_string` and
+`route/text_redact_detectors_malformed` stay registered and are no longer produced. A config the rules accept keeps
+its output (class A, section 4.7). Re-check: every `text_redact` option value, and every unknown or misspelled key of a
+`text_redact`, `text_mask` or `nested` column.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering
