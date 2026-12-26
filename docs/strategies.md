@@ -38,7 +38,9 @@ A `faker` column takes `pool_size`, `locale` and the options of its provider:
 | `composite_custom` | `bundle` |
 | every other built-in provider | none |
 
-The `composite_` providers do not take `pool_size` or `locale`: their draws use a fixed pool size and locale.
+The `composite_` providers do not take `pool_size` or `locale`: their draws use a fixed pool size
+and locale. A composite writes its members, so a member takes the options of the composite only,
+whatever strategy it names.
 
 An item of a `composite_custom` bundle takes `column`, `provider` and `config`, and its `config`
 takes the options of the item's provider. The `bounds` of a `derived` column take `min` and `max`.
@@ -885,7 +887,8 @@ clinical notes or support tickets.
   `redact` and `passthrough` on any known detector ID.
   A date span that does not parse (for example `2024-02-30`) is replaced by
   `token`, never written through.
-- `unmatched_span_policy` (str, default `redact`): controls text in each cell
+- `unmatched_span_policy` (`redact`, `passthrough` or `replace_with_token`, default
+  `redact`): controls text in each cell
   not covered by any detector match. See the policy table below.
 - `token` (str, default `[REDACTED]`): replacement token for the `redact`
   unmatched policy and for per-span `redact` dispatch.
@@ -1764,7 +1767,7 @@ whether the batch meets its cardinality target.
 The keys of a nested `provider_config` are a closed set. The single-child form holds only `target`,
 `strategy`, `strategy_config`, `namespace` and `pool_size`. The rules form holds only `rules` and
 `pool_size`, and each rule holds only `target`, `strategy`, `strategy_config` and `namespace`.
-`pool_size` sizes the pool of every `faker` child of the column. Any other key is refused at
+`pool_size` sizes the pool of every `faker` child of the column, and needs one. Any other key is refused at
 compile (`plan.nested_key_unknown` on the column's mapping, `plan.nested_rule_key_unknown` on a
 rule).
 

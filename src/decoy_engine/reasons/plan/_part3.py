@@ -68,6 +68,7 @@ __all__ = [
     "STATISTICAL_SPEC_NOT_PINNED",
     "STATISTICAL_STATS_DEGENERATE",
     "STORED_SHAPE_UNKNOWN",
+    "POOL_SIZE_NOT_INTEGER",
     "STRATEGY_OPTION_UNKNOWN",
     "TOP_CODE_INVALID_FLOOR",
 ]
@@ -364,6 +365,12 @@ PINNED_RELATIONAL_OPTION_UNSUPPORTED = _d(
     "pinned_relational_option_unsupported",
     "Pinned generation does not support this relational generate option.",
     since="1.32.0",
+)
+POOL_SIZE_NOT_INTEGER = _d(
+    "pool_size_not_integer",
+    "The pool size of a column is not an integer.",
+    phases=(Phase.CONFIGURATION, Phase.COMPILE),
+    since=UNRELEASED,
 )
 STRATEGY_OPTION_UNKNOWN = _d(
     "strategy_option_unknown",

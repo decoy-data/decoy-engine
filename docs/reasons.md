@@ -98,7 +98,7 @@ OPTION-VALUE-RULES adds two pending identities (`since` unreleased) for `joint_m
 
 OPTION-VALUE-RULES adds one pending identity (`since` unreleased), `plan.config_container_invalid`: a `tables`, `columns`, `generate_columns`, `transforms`, `relationships`, `children` or key `columns` entry of the config is not a list, or one of its items is not a mapping. It is raised at plan compile and before the first read of the config on the execution and capacity entries. The message names the position and the expected type, never a value.
 
-CLOSED-OPTIONS adds one pending identity (`since` unreleased), `plan.strategy_option_unknown`: a mask column, a `nested` child, a `composite_custom` bundle item or the `bounds` of a `derived` column sets an option that nothing reads. The text lists the options that are read and suggests the closest one; the refusal `path` names the mapping that holds the key. No key or value the config wrote is in either.
+CLOSED-OPTIONS adds two pending identities (`since` unreleased): `plan.pool_size_not_integer` (a column's `pool_size` is not an integer) and `plan.strategy_option_unknown`: a mask column, a `nested` child, a `composite_custom` bundle item or the `bounds` of a `derived` column sets an option that nothing reads. The text lists the options that are read and suggests the closest one; the refusal `path` names the mapping that holds the key. No key or value the config wrote is in either.
 
 An older consumer that reads a record whose identity it does not know (same registry major) degrades to `decoy.unknown_reason_from_future`, keeping the original identity in an uninterpreted context field. An unsupported major becomes `decoy.unsupported_schema_version`. Neither is ever read as success or as retry advice.
 

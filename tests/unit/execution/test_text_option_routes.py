@@ -26,6 +26,7 @@ from decoy_engine.execution.native import _operator_config_rejections, _operator
 from decoy_engine.execution.native._chunked_entry import run_mask_chunked
 from decoy_engine.execution.out_of_core import _mask_group_b, _text_redact_native
 from decoy_engine.plan._types import ColumnSeed
+from decoy_engine.plan import _compile
 from decoy_engine.plan.checks import _required_settings
 from tests.native._chunked_entry_support import key_provider
 from tests.unit.execution import _auto_chunk_support as support
@@ -151,6 +152,7 @@ def test_the_given_ner_model_and_entities_are_applied_on_every_route(
 def check_off(monkeypatch: pytest.MonkeyPatch) -> None:
     """No option check at compile, and NER reads as installed so a compile reaches the run."""
     monkeypatch.setattr(_required_settings, "check_text_options", lambda config: None)
+    monkeypatch.setattr(_compile, "check_strategy_options", lambda config, bindings, registry: None)
     monkeypatch.setattr(ner, "ensure_ner_available", lambda model=None, surface=None: None)
 
 

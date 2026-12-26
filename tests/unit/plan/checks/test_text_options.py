@@ -70,6 +70,19 @@ def test_a_refused_text_mask_option_has_the_code_and_the_path(options: Any, path
     assert info.value.path == path
 
 
+@pytest.mark.parametrize("key", ["unmatched_span_policy", "sub_floor_span"])
+@pytest.mark.parametrize("value", [CANARY, "pasthrough", 5, ["redact"], True])
+def test_a_text_mask_policy_outside_its_choices_is_refused(key: str, value: Any) -> None:
+    with pytest.raises(PlanCompileError) as info:
+        check_text_options(_config("text_mask", {key: value}))
+    assert info.value.code == "mask.text_mask_option_invalid"
+    assert info.value.path == f"{BASE}.{key}"
+    with pytest.raises(StrategyError):
+        checked_text_mask_options({key: value})
+    check_text_options(_config("text_mask", {key: None}))
+    check_text_options(_config("text_mask", {key: "redact"}))
+
+
 @pytest.mark.parametrize("strategy", ["text_redact", "text_mask"])
 def test_validate_refuses_tables_given_as_a_tuple_before_their_options(strategy: str) -> None:
     config = _config(strategy, {"ner": {}})

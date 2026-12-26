@@ -72,12 +72,11 @@ def _check_column(pc: dict[str, Any], at: str, label: str, *, nested: bool = Fal
             detail(_shown(overrides)),
         )
     for det, strategy in (overrides or {}).items():
-        key = det if isinstance(det, str) and not nested else "?"
-        path = f"{at}.per_detector_strategy.{key}"
-        if nested:
-            path = f"{at}.per_detector_strategy"
+        path = f"{at}.per_detector_strategy"
         if not isinstance(det, str) or det not in TEXT_MASK_STRATEGY_DETECTORS:
+            # The key is config text, so the path stops at the mapping that holds it.
             raise _refuse(code_unknown, path, detail(_shown(det)))
+        path = path if nested else f"{path}.{det}"
         if not isinstance(strategy, str) or not strategy_supported(det, strategy):
             raise _refuse(
                 code_unsupported,

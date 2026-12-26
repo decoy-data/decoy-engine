@@ -28,8 +28,10 @@ from decoy_engine.plan.checks._strategy_sites import StrategySite, strategy_site
 from decoy_engine.transforms.text_options import (
     NER_ENTITY_IDS,
     NER_KEYS,
+    SUB_FLOOR_SPAN_POLICIES,
     TEXT_MASK_OPTION_KEYS,
     TEXT_REDACT_OPTION_KEYS,
+    UNMATCHED_SPAN_POLICIES,
     OptionFault,
     OptionFinding,
     text_mask_option_finding,
@@ -95,6 +97,20 @@ def _refusal(at: ConfigPosition, found: OptionFinding, strategy: str) -> Refusal
     if found.fault is OptionFault.UNKNOWN_ID and found.sub_key == "entities":
         return config_refusal(
             at, Problem.NOT_ALLOWED, expected=Expected.ONE_OF_CHOICES, choices=_ENTITY_CHOICES
+        )
+    if found.key == "unmatched_span_policy":
+        return config_refusal(
+            at,
+            Problem.NOT_ALLOWED,
+            expected=Expected.ONE_OF_CHOICES,
+            choices=UNMATCHED_SPAN_POLICIES,
+        )
+    if found.key == "sub_floor_span":
+        return config_refusal(
+            at,
+            Problem.NOT_ALLOWED,
+            expected=Expected.ONE_OF_CHOICES,
+            choices=SUB_FLOOR_SPAN_POLICIES,
         )
     if found.fault is OptionFault.UNKNOWN_ID:
         return config_refusal(

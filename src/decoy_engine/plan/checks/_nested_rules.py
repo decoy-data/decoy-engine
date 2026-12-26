@@ -109,7 +109,7 @@ def _check_column(where: str, label: str, pc: dict[str, Any], *, column_provider
         i = child.index
         for key in rule if isinstance(rule, dict) else ():
             if key not in _RULE_KEYS:
-                raise _refuse(reasons.plan.NESTED_RULE_KEY_UNKNOWN, f"{at}.{key}", label, i)
+                raise _refuse(reasons.plan.NESTED_RULE_KEY_UNKNOWN, at, label, i)
         _check_written_namespace(where, label, rule, child, i)
         if _blank(child.target):
             raise _refuse(reasons.plan.NESTED_TARGET_UNSET, f"{at}.target", label, i)

@@ -175,13 +175,13 @@ def test_a_valid_rules_column_passes_config_only_checks() -> None:
 
 class TestRuleKeysAreAClosedSet:
     @pytest.mark.parametrize("key", ["when", "namspace", "group_by"])
-    def test_an_unknown_rule_key_is_refused_at_its_own_path(
+    def test_an_unknown_rule_key_is_refused_at_its_rule(
         self, key: str, simple_profile: Profile
     ) -> None:
         config = _config({"rules": [_rule("$.a"), _rule("$.b", **{key: "x"})]})
         for error in _refused(config, simple_profile):
             assert error.code == "nested_rule_key_unknown"
-            assert error.path == f"{COL}.provider_config.rules[1].{key}"
+            assert error.path == f"{COL}.provider_config.rules[1]"
 
     @pytest.mark.parametrize("value", [5, "", "  ", ["ns"], {}])
     def test_a_namespace_that_is_not_a_non_blank_string_is_refused(

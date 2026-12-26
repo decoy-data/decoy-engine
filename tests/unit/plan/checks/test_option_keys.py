@@ -162,7 +162,9 @@ def test_an_unknown_key_is_refused_on_every_strategy(strategy: str) -> None:
     assert error.path == "tables.t.columns.c.provider_config"
     text = str(error)
     assert f"The {strategy} strategy" in text
-    assert all(key in text for key in _STRATEGIES[strategy].split() if key != "rules")
+    assert all(
+        key in text for key in _STRATEGIES[strategy].split() if key not in ("rules", "pool_size")
+    )
     assert "no_such_key" not in text and "zz-value" not in text
 
 
@@ -302,9 +304,46 @@ def test_the_derived_bounds_take_min_and_max_only() -> None:
     assert "min, max" in str(error)
 
 
-@pytest.mark.parametrize("options", [None, [], "text", 3])
-def test_options_that_are_not_a_mapping_are_left_to_their_own_check(options: Any) -> None:
-    _check(_config(_column("hash", options)))
+@pytest.mark.parametrize("options", [[], "zz-value", 3, [{"redact_with": "zz-value"}]])
+def test_options_that_are_not_a_mapping_are_refused(options: Any) -> None:
+    child = {"target": "$.a", "strategy": "redact", "strategy_config": options}
+    item = {"column": "c", "provider": "person_name", "config": options}
+    for config in (
+        _config(_column("hash", options)),
+        _config(_column("nested", child)),
+        _config(_column("nested", {"rules": [child]})),
+        _bundle(item),
+    ):
+        assert "zz-value" not in str(_refused(config))
+
+
+def test_null_options_are_absent() -> None:
+    _check(_config(_column("hash", None)))
+    _check(
+        _config(_column("nested", {"target": "$.a", "strategy": "redact", "strategy_config": None}))
+    )
+
+
+@pytest.mark.parametrize("size", ["zz-value", ["zz-value"], float("inf")])
+def test_a_pool_size_that_is_not_an_integer_is_refused(size: Any, simple_profile: Profile) -> None:
+    column = {**_column("faker", {"pool_size": size}, provider="person_name"), "name": "name"}
+    config = {"tables": [{"name": "customers", "columns": [column]}]}
+    profile = replace(simple_profile, relationships=())
+    for call in (
+        lambda: run_config_only_checks(config),
+        lambda: compile_plan(config, profile, decoy_engine_version="0.1.0", sources=NO_SOURCES),
+    ):
+        with pytest.raises(PlanCompileError) as exc:
+            call()
+        assert exc.value.code == "pool_size_not_integer"
+        assert exc.value.path == "tables.customers.columns.name.pool_size"
+        assert "zz-value" not in str(exc.value)
+
+
+def test_a_composite_member_does_not_take_the_options_of_its_strategy() -> None:
+    options = {"columns": ["c", "d"], "bundle": [{"column": "c", "provider": "person_name"}]}
+    _refused(_config(_column("joint_mask", options, provider="composite_custom")))
+    _refused(_config(_column("redact", {"redact_with": "x"}, provider="composite_address")))
 
 
 def test_every_starter_recommendation_is_accepted() -> None:
@@ -335,7 +374,9 @@ def test_nested_single_form_checks_both_levels() -> None:
     base = {"target": "$.a", "strategy": "redact"}
     ok = {**base, "strategy_config": {"redact_with": "x"}, "namespace": "n"}
     _check(_config(_column("nested", ok)))
-    _check(_config(_column("nested", {**ok, "pool_size": 50})))
+    _refused(_config(_column("nested", {**ok, "pool_size": 50})))
+    faker = {"target": "$.a", "strategy": "faker", "pool_size": 50}
+    _check(_config(_column("nested", faker, provider="person_name")))
     error = _refused(_config(_column("nested", {**base, "strategy_config": {"nope": 1}})))
     assert error.path == "tables.t.columns.c.provider_config.strategy_config"
     assert "redact" in str(error)
@@ -344,7 +385,9 @@ def test_nested_single_form_checks_both_levels() -> None:
 @pytest.mark.parametrize("extra", ["namespace", "strategy_config", "no_such_key"])
 def test_nested_rules_form_takes_rules_and_the_pool_size(extra: str) -> None:
     rules = [{"target": "$.a", "strategy": "redact"}]
-    _check(_config(_column("nested", {"rules": rules, "pool_size": 50})))
+    _refused(_config(_column("nested", {"rules": rules, "pool_size": 50})))
+    pooled = [*rules, {"target": "$.b", "strategy": "faker"}]
+    _check(_config(_column("nested", {"rules": pooled, "pool_size": 50}, provider="person_name")))
     _refused(_config(_column("nested", {"rules": rules, extra: "x"})))
 
 

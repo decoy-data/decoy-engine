@@ -2338,7 +2338,8 @@ types. Re-check: configs built in Python with tuples, sets or iterators.
 **Pre-GA refusal added (free-text and nested options, TEXT-REDACT-OPTIONS, 2026-12-26).** A `text_redact` column or
 `nested` child holds only `token` (a string), `label_token` (`true` or `false`), `detectors` (null or a list of
 built-in span detector ids) and `ner` (null, `true`, `false`, or a non-empty mapping of `model` and `entities`). Types
-are exact. A `text_mask` column or child holds only the option keys it reads, and its `ner` follows the same rule. A
+are exact. A `text_mask` column or child holds only the option keys it reads, its `ner` follows the same rule, and
+`unmatched_span_policy` and `sub_floor_span` hold one of their documented choices or null. A
 `nested` `provider_config` holds only the keys of its form. The codes are `config/mask.text_redact_option_invalid`,
 `config/mask.text_mask_option_invalid` and `plan/nested_key_unknown` at plan compile, and `runtime/text_option_invalid`
 from a handler reached without compile. The route reasons `route/text_redact_token_not_string` and
@@ -2352,7 +2353,9 @@ options of its provider, a `composite_custom` bundle item holds only `column`, `
 `bounds` of a `derived` column hold only `min` and `max`. Any other key is refused with `plan/strategy_option_unknown`
 by `run_config_only_checks`, `compile_plan` and `run_pipeline`, before any value is masked. The options of a provider the caller
 registered or rebound are not checked; `run_config_only_checks` gains an optional `registry` for them. `pool_size` and
-`locale` are not options of a composite provider: its generators use a fixed pool size and locale. Unknown keys of `text_redact`,
+`locale` are not options of a composite provider: its generators use a fixed pool size and locale. A
+composite member takes the options of its composite only. Options that are not a mapping are refused with the same
+code, and a `pool_size` that is not an integer with `plan/pool_size_not_integer`. Unknown keys of `text_redact`,
 `text_mask` and `nested` keep the codes of the entry above. A config the rule accepts keeps its output (class A,
 section 4.7), its plan hash and its artifacts. Re-check: every `provider_config` and `strategy_config` key against `docs/strategies.md`,
 "Unknown options" and the section of the strategy.

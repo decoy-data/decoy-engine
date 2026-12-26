@@ -15,7 +15,14 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine._config_text import (
+    Expected,
+    Name,
+    Problem,
+    config_refusal,
+    config_root_position,
+)
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
 
 
 def resolve_pool_size(col_entry: dict[str, Any], *, table_name: str, col_name: str) -> int | None:
@@ -49,4 +56,12 @@ def resolve_pool_size(col_entry: dict[str, Any], *, table_name: str, col_name: s
             ),
         )
     resolved = top_pool_size if top_pool_size is not None else provider_pool_size
-    return int(resolved) if resolved is not None else None
+    if resolved is None:
+        return None
+    try:
+        return int(resolved)
+    except (TypeError, ValueError, OverflowError):
+        pass  # the conversion error quotes the value; raise a closed one outside the handler
+    at = config_root_position("tables", Name(table_name), "columns", Name(col_name), "pool_size")
+    refusal = config_refusal(at, Problem.WRONG_TYPE, expected=Expected.INTEGER)
+    raise refusal_error(reasons.plan.POOL_SIZE_NOT_INTEGER, refusal)

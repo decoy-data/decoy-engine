@@ -33,6 +33,7 @@ from decoy_engine._config_text import (
 from decoy_engine._safe_text import SafeText
 from decoy_engine.contracts.option_row import OptionRow
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
+from decoy_engine.plan._pool_size import resolve_pool_size
 from decoy_engine.plan.checks._strategy_sites import StrategySite, strategy_sites
 from decoy_engine.plan.column_access import ProviderBindings
 from decoy_engine.providers_v2.option_lists import BUNDLE_ITEM_KEYS, PROVIDER_OPTION_KEYS
@@ -75,32 +76,33 @@ def _provider_row(provider: Any, locale: Any, registry: Any) -> OptionRow | None
 
 
 def _strategy_options(
-    site: StrategySite, composite: bool, registry: Any
+    site: StrategySite, composite: bool, pooled: bool, registry: Any
 ) -> tuple[SafeText, ...] | None:
     """The options `site` takes, or None when its provider's options are not known here."""
     own = STRATEGY_OPTION_KEYS[site.strategy].options
     if site.strategy == "nested":
         # The `rules` form names the children there, and the single form uses the other keys.
-        # Both take the pool size that a `faker` child draws with.
+        # Both take `pool_size` when a `faker` child draws with it.
         return tuple(
-            o for o in own if str(o) == "pool_size" or (str(o) == "rules") is site.has_rules
+            o
+            for o in own
+            if (pooled if str(o) == "pool_size" else (str(o) == "rules") is site.has_rules)
         )
     if site.strategy != "faker" and not composite:
         return own
     provider = _provider_row(site.provider, site.config.get("locale"), registry)
     if provider is None:
         return None
-    if composite and site.strategy == "faker":
-        # A composite draws from its own tables or fixed pools, so no pool setting is read.
-        return provider.options
-    # A composite's group reads the options of its members whatever strategy a member names.
-    return (*own, *provider.options)
+    # A composite writes its members whatever strategy they name, so that strategy's own options are
+    # not read. It draws from its own tables or fixed pools, so no pool setting is read either.
+    return provider.options if composite else (*own, *provider.options)
 
 
-def _reader(site: StrategySite, registry: Any) -> object:
+def _reader(site: StrategySite, composite: bool, registry: Any) -> object:
     name = STRATEGY_OPTION_KEYS[site.strategy].name
     locale = site.config.get("locale")
-    provider = _provider_row(site.provider, locale, registry) if site.strategy == "faker" else None
+    by_provider = composite or site.strategy == "faker"
+    provider = _provider_row(site.provider, locale, registry) if by_provider else None
     if provider is not None:
         return SafeText.literal_template(
             "The {name} strategy with provider {provider}",
@@ -127,6 +129,8 @@ def _bundle_mappings(site: StrategySite, registry: Any) -> Iterator[_Mapping]:
         at = (*_segments(site), "bundle", index)
         yield _Mapping(item, at, BUNDLE_ITEM_KEYS.name, BUNDLE_ITEM_KEYS.options)
         config, row = item.get("config"), _provider_row(item.get("provider"), None, registry)
+        if config is not None and not isinstance(config, Mapping):
+            raise _not_a_mapping(config_root_position(*at, "config"))
         if isinstance(config, Mapping) and row is not None:
             reader = SafeText.literal_template("The {name} provider", texts={"name": row.name})
             yield _Mapping(config, (*at, "config"), reader, row.options)
@@ -135,15 +139,25 @@ def _bundle_mappings(site: StrategySite, registry: Any) -> Iterator[_Mapping]:
 def _mappings(
     config: Mapping[str, Any], bindings: ProviderBindings, registry: Any
 ) -> Iterator[_Mapping]:
-    for site in strategy_sites(config):
-        if not isinstance(site.config, Mapping):
+    sites = tuple(strategy_sites(config))
+    # The columns with a `faker` child, which draws from a pool of the column's `pool_size`.
+    pooled = {id(site.entry) for site in sites if site.nested and site.strategy == "faker"}
+    for site in sites:
+        if site.config is None:
             continue
+        if not isinstance(site.config, Mapping):
+            raise _not_a_mapping(config_root_position(*_segments(site)))
+        if not site.nested:
+            # Compile reads the size here too, so validation refuses the same value.
+            resolve_pool_size(dict(site.entry), table_name=site.table, col_name=site.column)
         if not isinstance(site.strategy, str) or site.strategy not in STRATEGY_OPTION_KEYS:
             continue
         composite = not site.nested and bindings.is_composite(site.table, site.column)
-        options = _strategy_options(site, composite, registry)
+        options = _strategy_options(site, composite, id(site.entry) in pooled, registry)
         if options is not None:
-            yield _Mapping(site.config, _segments(site), _reader(site, registry), options)
+            yield _Mapping(
+                site.config, _segments(site), _reader(site, composite, registry), options
+            )
         yield from _bundle_mappings(site, registry)
         bounds = site.config.get("bounds") if site.strategy == "derived" else None
         if isinstance(bounds, Mapping):
@@ -186,6 +200,12 @@ def _text(found: _Mapping, close: SafeText | None) -> object:
     )
 
 
+def _not_a_mapping(at: ConfigPosition) -> PlanCompileError:
+    refusal = config_refusal(at, Problem.WRONG_TYPE, expected=Expected.MAPPING)
+    text = SafeText.const("The options of a strategy or provider are not a mapping of names.")
+    return refusal_error(reasons.plan.STRATEGY_OPTION_UNKNOWN, refusal, text=text)
+
+
 def _refusal(at: ConfigPosition, text: object) -> PlanCompileError:
     refusal = config_refusal(at, Problem.NOT_ALLOWED, expected=Expected.ONE_OF_CHOICES)
     return refusal_error(reasons.plan.STRATEGY_OPTION_UNKNOWN, refusal, text=text)
@@ -201,7 +221,7 @@ def check_strategy_options(
     provider that the caller registered or rebound are not checked.
 
     Raises:
-        PlanCompileError: `strategy_option_unknown`.
+        PlanCompileError: `strategy_option_unknown`, or a refusal of the column's `pool_size`.
     """
     for found in _mappings(config, bindings, registry):
         known = {str(option) for option in found.options}
