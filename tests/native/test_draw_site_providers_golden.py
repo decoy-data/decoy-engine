@@ -217,6 +217,11 @@ _SCENARIOS: dict[str, Callable[[], Any]] = {
     ),
     "mask.tokenize": lambda: provider_for("mask.tokenize").draw(_MK, _NS, b"alice").hex(),
     "mask.email_mask": lambda: provider_for("mask.email_mask").draw(_MK, _NS, b"alice").hex(),
+    "mask.ip_prefix": lambda: (
+        provider_for("mask.ip_prefix")
+        .draw(_MK, _NS, b"\xffip-prefix-table/v1\x04\x10\x0a\x00")
+        .hex()
+    ),
     "gen.computed_draw": lambda: provider_for("gen.computed_draw").partitioned_draw(_ctx(), 3, 4),
 }
 
@@ -306,6 +311,7 @@ _GOLDEN_OUTPUT: dict[str, str] = {
     "mask.text_mask_faker": "eef779676d353b92d67b9797c6b3c3b020185d961487ae78af44ca7981ab8489",
     "mask.tokenize": "b931e4cddb5420a92e65ac3c8a1368bcf04c2d1724787ff94053377dd97fd2be",
     "mask.email_mask": "b931e4cddb5420a92e65ac3c8a1368bcf04c2d1724787ff94053377dd97fd2be",
+    "mask.ip_prefix": "7735be7626b20f136f09aada3b75bc4f645fc2028793b5e87a7e441a219a3b76",
     "mask.windowed_date": "c00f0e9a8e266473107e648a8260ddf81dbd4ef5a59dc24ab8110cf72f16931f",
 }
 
@@ -314,4 +320,4 @@ _GOLDEN_OUTPUT: dict[str, str] = {
 # Re-captured for EXPR-ENGINE P1: mask.formula joins the per-row keyed group (its provider overrides partitioned_draw).
 # Re-captured for GEN-NONFAKER-DRAWS S3: the gen.computed_draw provider joins the registry.
 # Re-captured for NO-OWN-VALUE S3a: the gen.composite_member_draw provider joins the registry.
-_GOLDEN_REGISTRY = "0b9fcdb860e40f42599560357f0e733c8693738311cb28de85646b080071a0a9"
+_GOLDEN_REGISTRY = "22ef8951a65badd1b84e95a08ad6c3756e06be63619a11f73878797fa7e0b988"

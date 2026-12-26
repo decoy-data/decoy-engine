@@ -22,7 +22,7 @@ Layout: ``DrawSite`` and the allowed enums live in ``_draw_site_types.py``; the
 entries live in per-family data modules (``_draw_sites_mask.py``,
 ``_draw_sites_gen.py``, ``_draw_sites_provider_backed.py``,
 ``_draw_sites_gen_pool.py``, ``_draw_sites_tokenize.py``,
-``protocol/draw_sites_email_mask.py``). This module splices
+``protocol/draw_sites_email_mask.py``, ``protocol/draw_sites_ip_prefix.py``). This module splices
 them into ``DRAW_SITES`` in catalogue order, owns the coverage maps, and
 re-exports the whole protocol surface.
 """
@@ -49,6 +49,7 @@ from decoy_engine.execution.native._draw_sites_mask import MASK_DRAW_SITES, MASK
 from decoy_engine.execution.native._draw_sites_provider_backed import PROVIDER_BACKED_DRAW_SITES
 from decoy_engine.execution.native._draw_sites_tokenize import TOKENIZE_DRAW_SITES
 from decoy_engine.execution.native.protocol.draw_sites_email_mask import EMAIL_MASK_DRAW_SITES
+from decoy_engine.execution.native.protocol.draw_sites_ip_prefix import IP_PREFIX_DRAW_SITES
 
 # ---------------------------------------------------------------------------
 # The inventory. Grouped by family in the doc; here ordered mask sites first,
@@ -69,6 +70,7 @@ DRAW_SITES: tuple[DrawSite, ...] = (
     *GEN_KIND_DRAW_SITES,
     *COMPUTED_DRAW_SITES,
     *EMAIL_MASK_DRAW_SITES,
+    *IP_PREFIX_DRAW_SITES,
 )
 
 # ---------------------------------------------------------------------------
@@ -92,6 +94,7 @@ MASK_STRATEGY_TO_SITE: dict[str, str] = {
     "hash": "mask.hash",
     "tokenize": "mask.tokenize",
     "email_mask": "mask.email_mask",
+    "ip_prefix": "mask.ip_prefix",
     "shuffle": "mask.shuffle",
     "categorical": "mask.categorical_deterministic",  # + mask.categorical_nondeterministic (seeded)
     "fpe": "mask.fpe",

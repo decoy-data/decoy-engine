@@ -386,6 +386,20 @@ part of the address, as the `keep` option says:
 If organisation membership or country is itself sensitive, use `hash`, `redact`
 or `faker` on the whole column instead.
 
+## ip_prefix keeps the network of an address
+
+`ip_prefix` replaces the host part of an IP address and writes the first
+`keep_bits_v4` or `keep_bits_v6` bits as they are. This is a choice you make, and
+it publishes the network and the family of every row, with everything that follows
+from a prefix (an operator, a country, an organisation, a private or public
+range). A `/24` from a small site, or a `/48` or `/64` from one household or
+tenant, can identify that site. A kept IPv6 prefix can hold an IPv4 address, whole
+or in part. Equal addresses are written equal, so frequencies per network remain.
+Someone who can add rows to the source and read the output learns the map of a
+prefix from them. Keep the shortest prefix the use needs, and use `hash` when no
+part of the address may leave. The details are in
+[strategies.md](strategies.md#ip_prefix).
+
 ## It does not certify legal or regulatory compliance
 
 Decoy ships configuration bundles named after regulations (for example a HIPAA

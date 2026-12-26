@@ -99,7 +99,8 @@ def test_surface_counts_match_capability_matrix(manifest):
     # B-6 (2026-10-26): added tokenize (keyed vault substitution) -> 23 + 1 = 24.
     # MASK-VALUE-KEYED S6 (2026-12-21): nested is a user-set strategy -> 24 + 1 = 25.
     # MASK-KEEP.1 (2026-12-26): added email_mask -> 25 + 1 = 26.
-    assert surface["mask"] == 26
+    # MASK-KEEP.3 (2026-12-26): added ip_prefix -> 26 + 1 = 27.
+    assert surface["mask"] == 27
     # SP-10 remediation (2026-06-28): derived wired into generate path -> 7 + 1 = 8.
     # SP-10b (2026-06-28): derived_aggregate wired into generate path -> 8 + 1 = 9.
     # SP-10c (2026-06-29): grouped_series, windowed_date, group_key -> 9 + 3 = 12.

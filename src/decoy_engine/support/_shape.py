@@ -134,6 +134,7 @@ class StrategyKind(str, Enum):
     CATEGORICAL = "categorical"
     CODESET = "code_set"
     EMAIL_MASK = "email_mask"
+    IP_PREFIX = "ip_prefix"
     CONSTANT = "constant"
     DATE_SHIFT = "date_shift"
     DERIVED = "derived"

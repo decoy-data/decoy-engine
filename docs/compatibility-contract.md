@@ -870,6 +870,7 @@ decoy.shuffle.unkeyed/v1               fpe-sub-floor-synthetic/v1    joint_mask/
 joint_mask/keyed_row/v1                joint_mask/null_fallback/v1   name_email/v1
 pinned-plan-fingerprint/v1             tokenize-key/v1               decoy-engine/positional-prf/v1
 email-mask-key/v1
+ip-prefix-key/v1               ip-prefix-table/v1
 ```
 
 **`email_mask` output (frozen).** From the release that ships the strategy, these are part of the
@@ -877,6 +878,12 @@ determinism guarantee: the key label (the byte `0xFF`, then `email-mask-key/v1`,
 text of `keep`), the token input (NFC, the domain's ASCII case fold), the 20-hex token width, the
 usable-domain and class rules, the three class domains, `unknown.invalid` and the free-mail list. A
 new list or rule ships under a new name.
+
+**`ip_prefix` output (frozen).** From the release that ships the strategy, these are part of the
+determinism guarantee: the two key labels (each the byte `0xFF`, then the printable name), the
+scope bytes, the FF1 tweak and bit order, the AES block weights compared as 128-bit numbers, the
+boundary of 20 host bits, the step to the next host, the reading and writing rules of an address
+and `0.0.0.0`.
 
 **Rules:**
 

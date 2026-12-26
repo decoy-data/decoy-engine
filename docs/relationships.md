@@ -69,6 +69,15 @@ address. A column that can hold such an address cannot be the parent of an
 `email_mask` relationship under `remap` or `fail`, and that chain is refused with
 the same code. See `docs/strategies.md` for the strategy.
 
+### `ip_prefix` columns
+
+An `ip_prefix` column cannot be a parent key or a child key, in a single or a
+composite key (`ip_prefix_relationship_key_unsupported`). It can be a payload
+column of a table in a relationship. Two columns with one `namespace` and equal
+keep lengths write equal outputs for equal addresses in any tables, so a join on
+them holds with no declaration, and an address with no partner is masked like
+every other.
+
 ## Orphans
 
 An orphan is a child row whose key has no matching parent. The `orphan_policy`

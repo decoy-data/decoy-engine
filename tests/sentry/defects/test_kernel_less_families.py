@@ -84,6 +84,7 @@ def test_family_values_are_family_members() -> None:
         ("formula", RouteDeclineCode.KERNEL_LESS_EXPRESSION),
         ("nested", RouteDeclineCode.KERNEL_LESS_MULTI_COLUMN),
         ("tokenize", RouteDeclineCode.KERNEL_LESS_VAULT),
+        ("ip_prefix", RouteDeclineCode.KERNEL_LESS_PER_ROW_TEXT),
         ("<composite>", RouteDeclineCode.KERNEL_LESS_PER_ROW_FAKER),
         ("windowed_date", RouteDeclineCode.NO_NATIVE_OPERATOR),
         ("bucketize", RouteDeclineCode.NO_NATIVE_OPERATOR),

@@ -44,11 +44,11 @@ partitionable.
 
 ## Summary
 
-- 50 catalogued draw sites (plus 45 mirror call sites: the pandas substrate,
+- 51 catalogued draw sites (plus 45 mirror call sites: the pandas substrate,
   the out-of-core batched path, the delegation handlers, and the 9 identifier
   provider adapters).
-- 32 partitionable, 18 not.
-- Family breakdown: `source_keyed_hmac` 19, `numpy_pcg64` 11, `faker_seed_instance`
+- 33 partitionable, 18 not.
+- Family breakdown: `source_keyed_hmac` 20, `numpy_pcg64` 11, `faker_seed_instance`
   6, `python_mt19937` 6, `per_row_reseed` 3, `position_keyed_aes` 3,
   `per_group_stream` 1, `gen_derive_context` 1.
 - GP2 (2026-09-17) added `gen.faker_pool_build` / `gen.faker_pool_selection`: a
@@ -135,6 +135,15 @@ token_input(NFC(cell)))` under the per-`keep` subkey `K = derive(mask_key,
 namespace, b"\xffemail-mask-key/v1" || len(keep) || keep)`, emitted as
 `.hex()[:20]` followed by `@` and a domain that takes no draw. Null rows emit
 null and consume no derivation. No native operator, so catalogued for
+totality and audit.
+
+### mask.ip_prefix
+`execution/_strategies/_ip_prefix/_handler.py::_masked` (opt-in address mask).
+Text cells only (`ip_prefix_requires_text` otherwise). Per kept prefix with
+scope bytes `S`: a host part of 20 bits or more is FF1 under `derive(mask_key,
+namespace, b"\xffip-prefix-key/v1")`, a shorter one the rank of AES-256 blocks
+under `derive(mask_key, namespace, b"\xffip-prefix-table/v1" || S)`. Null rows
+emit null and consume no derivation. No native operator, so catalogued for
 totality and audit.
 
 ### mask.categorical_deterministic
@@ -698,7 +707,7 @@ The `unit_float_from_bits53(raw_u64)` primitive extracts the upper 53 bits of a
 FULL 64-bit value (`(raw_u64 >> 11) / 2**53`), matching NumPy's own `random()`
 construction and always `< 1.0` (the all-ones input maps to `(2**53 - 1) / 2**53`).
 
-Registry: exactly one provider per catalogued `draw_site_id` (50 sites; 32
+Registry: exactly one provider per catalogued `draw_site_id` (51 sites; 33
 partitionable, 18 not). An import-time invariant fails if the registry drifts
 from `DRAW_SITES`.
 
@@ -751,6 +760,7 @@ from `DRAW_SITES`.
 | mask.hash                         | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.tokenize                     | source_keyed_hmac   | yes           | seed_protocol_v7 (fresh token; vault reuse is external state) |
 | mask.email_mask                   | source_keyed_hmac   | yes           | seed_protocol_v7 |
+| mask.ip_prefix                    | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.joint_mask_keyed_row         | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.text_mask_date_shift         | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.windowed_date                | source_keyed_hmac   | yes           | seed_protocol_v7; windowed_date keyed index draws (2026-11-20) |

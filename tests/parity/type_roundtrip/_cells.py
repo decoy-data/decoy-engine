@@ -26,7 +26,16 @@ from tests.unit.execution import _auto_chunk_support as support
 
 CANARIES = ("9007199254740993", "9223372036854775813")  # 2**53 + 1 and 2**63 + 5
 NAN_OR_NULL = ("None", "nan")
-STRING_OUT = {"hash", "truncate", "text_redact", "text_mask", "redact", "formula", "email_mask"}
+STRING_OUT = {
+    "hash",
+    "truncate",
+    "text_redact",
+    "text_mask",
+    "redact",
+    "formula",
+    "email_mask",
+    "ip_prefix",
+}
 REDACT_TYPE = {"redact['X']": "string", "redact[0]": "int64", "redact[1.5]": "double"}
 
 # A source value this long is matched as a substring on every surface; a shorter one is matched

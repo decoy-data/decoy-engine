@@ -206,6 +206,10 @@ its own cells with no usable domain in an `email_mask_malformed_values` warning,
 warnings are reported once, so their counts need not add up to the column's total. A
 relationship key in this strategy stays off the chunked lane.
 
+`ip_prefix` is chunk-safe the same way: its handler runs once per chunk and the output equals
+the whole-frame output at every chunk size, with its `ip_prefix_malformed_values` warning
+counted per chunk. The work of a kept prefix is paid once in each chunk that holds it.
+
 `code_set` (mask mode, conditions in `_chunked_code_set.py`), `bucketize`, `top_code` and
 `windowed_date` are admitted to the chunked lane but have no native operator
 (`execution/_operator_registry.py` registers none of them; `_chunked.py` and
@@ -308,7 +312,8 @@ The codes fall in three families.
 - **Family codes** say the strategy has no native kernel: `kernel_less_whole_column` (`shuffle`,
   `geo_generalize`), `kernel_less_expression` (`formula`, `derived`, `derived_aggregate`,
   `grouped_series`), `kernel_less_multi_column` (`nested`, `joint_mask`), `kernel_less_vault`
-  (`tokenize`), `kernel_less_per_row_text` (`email_mask`), `kernel_less_per_row_faker` (a Faker
+  (`tokenize`), `kernel_less_per_row_text` (`email_mask`,
+  `ip_prefix`), `kernel_less_per_row_faker` (a Faker
   provider with no bounded pool, and composite bundles) and `no_native_operator` (any other strategy without an operator). A Faker provider
   outside the native allowlist keeps `faker_provider_not_native`, and `fpe` keeps
   `fpe_checksum_not_native` for a checksum scheme or charset the native path does not run (for

@@ -188,6 +188,7 @@ ALWAYS_KEYED_STRATEGIES = frozenset(
         "joint_mask",
         "tokenize",
         "email_mask",
+        "ip_prefix",
     }
 )
 # Strategies the config-only classifier positively knows are unkeyed absent `deterministic` /

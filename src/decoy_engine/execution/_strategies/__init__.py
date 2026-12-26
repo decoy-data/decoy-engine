@@ -51,6 +51,7 @@ from decoy_engine.execution._strategies._geo_generalize import GeoGeneralizeHand
 from decoy_engine.execution._strategies._group_key import GroupKeyStrategyHandler
 from decoy_engine.execution._strategies._grouped_series import GroupedSeriesStrategyHandler
 from decoy_engine.execution._strategies._hash import HashStrategyHandler
+from decoy_engine.execution._strategies._ip_prefix import IpPrefixStrategyHandler
 from decoy_engine.execution._strategies._joint_mask import JointMaskHandler
 from decoy_engine.execution._strategies._passthrough import PassthroughHandler
 from decoy_engine.execution._strategies._redact import RedactHandler, redact_output_type
@@ -103,6 +104,7 @@ SCALAR_HANDLERS: dict[str, StrategyHandler] = {
         GroupKeyStrategyHandler(),
         TokenizeStrategyHandler(),
         EmailMaskStrategyHandler(),
+        IpPrefixStrategyHandler(),
     )
 }
 
@@ -258,6 +260,7 @@ __all__ = [
     "GroupKeyStrategyHandler",
     "GroupedSeriesStrategyHandler",
     "HashStrategyHandler",
+    "IpPrefixStrategyHandler",
     "JointMaskHandler",
     "NestedStrategyHandler",
     "OutputDeclaration",

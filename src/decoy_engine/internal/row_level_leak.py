@@ -18,5 +18,6 @@ class LeakMode(Enum):
 
 ROW_LEVEL: dict[str, LeakMode] = {
     "faker": LeakMode.ROW_EQUAL,
+    "ip_prefix": LeakMode.ROW_EQUAL,
     "date_shift": LeakMode.ROW_EQUAL_ALLOW_ZERO,
 }

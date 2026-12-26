@@ -29,6 +29,7 @@ from decoy_engine.config._pipeline import PipelineConfig
 from decoy_engine.execution._pipeline import run_pipeline
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from proof_manifest.cards import IP_PREFIX_CARD, _nested_leaf_replaced_sibling_kept
 from proof_manifest.hero import (
     _CSV_IN,
     _INT_TEXT,
@@ -120,15 +121,6 @@ def _all_changed(col, i, o):
     return all(a[col] != b[col] for a, b in zip(i, o, strict=True))
 
 
-def _nested_leaf_replaced_sibling_kept(col, i, o):
-    """Each selected leaf is replaced and the untouched sibling is written back as it was."""
-    for a, b in zip(i, o, strict=True):
-        src, out = json.loads(a[col]), json.loads(b[col])
-        if out["note"] != src["note"] or out["name"] == src["name"]:
-            return False
-    return True
-
-
 # Strategies intentionally not given a standalone card. `passthrough` is the
 # no-op (shown in the hero instead). `tokenize` (B-6) masks through a
 # platform-supplied token vault, and the engine-only proof harness supplies
@@ -207,6 +199,7 @@ CAPABILITY_PROOFS: list[CapabilityProof] = [
         ),
         namespaces={"em": {"declared_by": ["t.email"]}},
     ),
+    _mask_proof(**IP_PREFIX_CARD),
     _mask_proof(
         "truncate",
         "Truncation",

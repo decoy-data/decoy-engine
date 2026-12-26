@@ -193,6 +193,15 @@ _MASK: dict[str, _Ortho] = {
         warning_codes=("email_mask_malformed_values",),
         notes="Python-only: each cell is parsed as text; no compiled kernel.",
     ),
+    "ip_prefix": _Ortho(
+        True,
+        False,
+        False,
+        False,
+        True,
+        warning_codes=("ip_prefix_malformed_values",),
+        notes="Python-only: each cell is parsed as an address; no compiled kernel.",
+    ),
     # -- keyed row-local, zero-diagnostic ------------------------------------
     "fpe": _Ortho(
         True,

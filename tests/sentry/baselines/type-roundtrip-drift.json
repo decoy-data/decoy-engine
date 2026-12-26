@@ -3248,6 +3248,222 @@
   "hash|c_ts_ns|null|full": {
    "reason": "observed refused:timezone_naive_datetime; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
+  "ip_prefix|c_binary|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_binary|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_binary|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_binary|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_bool|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_bool|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_bool|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_bool|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_date32|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_date32|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_date32|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_date32|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_date64|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_date64|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_date64|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_date64|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_dec12|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_dec12|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_dec12|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_dec12|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_dec256|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_dec256|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_dec256|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_dec256|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_f32|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_f32|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_f32|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_f32|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_f64|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_f64|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_f64|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_f64|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_i32|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_i32|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_i32|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_i32|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_i64_null|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_i64_null|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_i64_null|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_i64_null|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_i8|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_i8|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_i8|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_i8|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_list_null|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_list_null|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_list_null|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_list_null|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_list|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_list|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_list|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_list|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_struct|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_struct|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_struct|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_struct|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_ts_ms_utc|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_ts_ms_utc|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_ts_ms_utc|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_ts_ms_utc|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_ts_ns|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_ts_ns|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_ts_ns|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_ts_ns|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_u64_big|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_u64_big|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_u64_big|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_u64_big|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_u64|nonull|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_u64|nonull|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_u64|null|chunked": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
+  "ip_prefix|c_u64|null|full": {
+   "reason": "observed refused:column_shape_mismatch; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
   "joint_mask|c_binary|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected binary; V2 item TYPE-ROUNDTRIP-DRIFT"
   },

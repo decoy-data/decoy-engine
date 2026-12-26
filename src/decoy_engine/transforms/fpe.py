@@ -157,6 +157,7 @@ FF1_TWEAK_VERSION: Final[int] = 1
 FF1_TWEAK_SCOPE_COLUMN: Final[int] = 0x01
 FF1_TWEAK_SCOPE_JOIN_GROUP: Final[int] = 0x02
 FF1_TWEAK_SCOPE_TEXT_SPAN: Final[int] = 0x03
+FF1_TWEAK_SCOPE_IP_PREFIX: Final[int] = 0x04
 
 # The constant derive() source for the per-(mask_key, namespace) FF1 AES-256
 # key. Domain-separated from the retired Feistel-era `b"fpe-key/v1"` label so
