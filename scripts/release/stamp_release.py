@@ -54,6 +54,10 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from scripts.release.dp_rows import DpRequest
 
 FRAGMENT_DIR = "changelog.d"
 DP_PROVENANCE = "src/decoy_engine/quality/dp_certified_stacks.py"
@@ -110,17 +114,6 @@ def _valid_date(text: str) -> bool:
 
 class FragmentError(ValueError):
     """A refusal. The message names files, lines and rules only."""
-
-
-@dataclass(frozen=True)
-class DpRequest:
-    """The DP certified-row inputs of one release prep (see `dp_rows`)."""
-
-    base: Path
-    candidates: tuple[Path, ...]
-    cli_version: str
-    inputs: Path
-    allow_delta: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -504,16 +497,7 @@ def _dp_plan(root: Path, version: str, dp: DpRequest) -> dict[str, str]:
 
     try:
         text = _read(root, DP_PROVENANCE)
-        new = dp_rows.plan_rows(
-            root,
-            text,
-            version,
-            dp.cli_version,
-            dp.base,
-            list(dp.candidates),
-            list(dp.allow_delta),
-            dp.inputs,
-        )
+        new = dp_rows.plan_rows(root, text, version, dp)
     except dp_rows.DpRowError as err:
         raise FragmentError(f"dp rows: {err}") from None
     return {DP_PROVENANCE: new} if new != text else {}
@@ -567,7 +551,10 @@ def _dp_request(args: argparse.Namespace) -> DpRequest:
         raise FragmentError(f"missing {', '.join(missing)}")
     if _VERSION.fullmatch(args.cli_version) is None:
         raise FragmentError("--cli-version must look like X.Y.Z")
-    return DpRequest(
+    _tools()  # puts the repository root on sys.path for `scripts.release`
+    from scripts.release import dp_rows
+
+    return dp_rows.DpRequest(
         args.cli_pins_base,
         tuple(args.cli_pins),
         args.cli_version,
