@@ -215,14 +215,75 @@ def test_the_handler_refuses_without_the_plan_check(
         assert exc.value.path.endswith("joint_masks.columns")
 
 
-def test_the_handler_refuses_a_listed_column_the_frame_does_not_hold(
-    tmp_path: Path, no_plan_check: None
-) -> None:
-    cfg, table = _config(tmp_path, [_member("zip"), _entry("city")], without=("state",))
+def test_a_listed_column_the_source_lacks_is_created_by_the_group(tmp_path: Path) -> None:
+    columns = [
+        _entry("zip", "joint_mask", provider_config=_joint(["zip", "city"])),
+        _entry("city", "group_key", provider_config={"group_by": "zip"}),
+    ]
+    cfg, table = _config(tmp_path, columns, without=("city", "state"))
+    run_config_only_checks(cfg)
+    result = _enter("full_frame", cfg, table)
+    assert result.outputs["t"].column_names == ["patient_id", "zip", "city"]
+
+
+def _foreign_key_config(tmp_path: Path, listed: list[str]) -> tuple[dict[str, Any], dict[str, Any]]:
+    keys = ["02139", "10001", "94110"]
+    tables = {
+        "p": pa.table({"zip": keys}),
+        "c": pa.table({"zip": keys, "city": ["Cambridge", "New York", "San Francisco"]}),
+    }
+    for name, table in tables.items():
+        pq.write_table(table, tmp_path / f"{name}.parquet")
+    child = {
+        **_entry("zip", "joint_mask", provider_config={**_joint(listed), "key_by": "zip"}),
+        "namespace": "z",
+    }
+    raw = {
+        "version": 2,
+        "global_settings": {"seed": 7, "post_validation": False},
+        "sources": {
+            n: {"type": "file", "format": "parquet", "path": str(tmp_path / f"{n}.parquet")}
+            for n in tables
+        },
+        "targets": {n: {"type": "file", "format": "csv", "path": f"/dev/null.{n}"} for n in tables},
+        "tables": [
+            {"name": "p", "columns": [_entry("zip", "hash", namespace="z")]},
+            {"name": "c", "columns": [child, _entry("city")]},
+        ],
+        "relationships": [
+            {
+                "namespace": "z",
+                "orphan_policy": "remap",
+                "parent": {"table": "p", "columns": ["zip"]},
+                "children": [{"table": "c", "columns": ["zip"]}],
+            }
+        ],
+        "namespaces": {},
+    }
+    return PipelineConfig.model_validate(raw).model_dump(), tables
+
+
+@pytest.mark.parametrize("entry", ["config_only", "full_frame", "sequential"])
+def test_a_group_on_a_foreign_key_child_is_refused(tmp_path: Path, entry: str) -> None:
+    cfg, tables = _foreign_key_config(tmp_path, ["zip", "city"])
     with pytest.raises(PlanCompileError) as exc:
-        _enter("full_frame", cfg, table)
+        if entry == "config_only":
+            run_config_only_checks(cfg)
+        else:
+            run_pipeline(
+                cfg,
+                tables,
+                engine_version="joint-mask-groups",
+                execution_mode=entry,  # type: ignore[arg-type]
+                key_provider=key_provider(),
+            )
     assert exc.value.code == "joint_mask_columns_invalid"
-    assert exc.value.path.endswith("joint_masks.columns")
+    assert exc.value.path == "tables.c.columns.zip.provider_config.columns"
+
+
+def test_a_foreign_key_child_that_lists_only_itself_is_accepted(tmp_path: Path) -> None:
+    cfg, _ = _foreign_key_config(tmp_path, ["zip"])
+    run_config_only_checks(cfg)
 
 
 @pytest.mark.parametrize("columns", [["zip", "MARKER-9137"], ["MARKER-9137", "MARKER-9137"]])

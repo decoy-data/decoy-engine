@@ -294,7 +294,7 @@ JOINT_MASK_COLUMN_NOT_IN_REFERENCE = _d(
 JOINT_MASK_COLUMNS_INVALID = _d(
     "joint_mask_columns_invalid",
     "A joint_mask columns list must hold the column that declares it and other declared "
-    "columns of the table, each once.",
+    "columns of the table, each once. On a foreign key child it holds that column only.",
     since=UNRELEASED,
 )
 JOINT_MASK_UNSUPPORTED_IN_NESTED = _d(

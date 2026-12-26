@@ -1096,14 +1096,18 @@ where the source names the table, the reference and the target columns. Each
 `joint_mask` group therefore draws its own stream: two groups of one run never
 pick the same reference row index. `joint_mask` runs on the whole-frame route only.
 
-Rules for `columns`, checked at plan compile and again when the strategy runs:
+Rules for `columns`, checked at plan compile (the first two and the last again when the
+strategy runs):
 
 - it is a list of non-empty column names, each named once;
 - it names the column that declares the strategy;
 - every name is a declared column of the same table;
+- on a foreign key child it holds that column only. The child takes its values from the
+  parent, so the strategy would not write the other columns. Declare the group on a
+  column that is not a foreign key child;
 - `joint_mask` is not available as a `nested` child strategy.
 
-A list that breaks one of the first three rules is refused with
+A list that breaks one of the first four rules is refused with
 `joint_mask_columns_invalid`, and a nested child with
 `joint_mask_unsupported_in_nested`. A listed column may declare a strategy of its own.
 

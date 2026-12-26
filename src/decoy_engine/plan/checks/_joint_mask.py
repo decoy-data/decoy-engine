@@ -2,7 +2,9 @@
 
 `joint_mask` writes every column of `provider_config.columns` from one reference row. The rule
 for the list itself (`joint_mask_columns_problem`) lives with the transform, and the handler
-asks it again. This check adds what needs the table: every listed column is declared.
+asks it again. This check adds what needs the whole config: every listed column is declared, and
+a foreign key child lists no other column. The values of a foreign key child come from its parent,
+so its own strategy does not run and would write none of the other columns.
 """
 
 from __future__ import annotations
@@ -38,6 +40,17 @@ def _nested(at: ConfigPosition) -> PlanCompileError:
     return refusal_error(reasons.plan.JOINT_MASK_UNSUPPORTED_IN_NESTED, refusal)
 
 
+def _foreign_key_columns(config: Mapping[str, Any]) -> set[tuple[str, str]]:
+    """`(table, column)` of every foreign key child of the config."""
+    return {
+        (child["table"], column)
+        for relationship in config.get("relationships") or ()
+        for child in relationship.get("children") or ()
+        for column in child.get("columns") or ()
+        if isinstance(child.get("table"), str) and isinstance(column, str)
+    }
+
+
 def check_joint_mask_groups(config: Mapping[str, Any]) -> None:
     """Refuse a `joint_mask` column whose `columns` list breaks the group rule.
 
@@ -45,6 +58,7 @@ def check_joint_mask_groups(config: Mapping[str, Any]) -> None:
         PlanCompileError: `plan.joint_mask_columns_invalid` or
             `plan.joint_mask_unsupported_in_nested`.
     """
+    foreign_keys = _foreign_key_columns(config)
     for site in strategy_sites(config):
         if site.strategy != _JOINT:
             continue
@@ -63,4 +77,6 @@ def check_joint_mask_groups(config: Mapping[str, Any]) -> None:
             e.get("name") for e in site.table_entry.get("columns") or () if isinstance(e, Mapping)
         }
         if any(listed not in declared for listed in pc["columns"]):
+            raise _bad_columns(list_at)
+        if (site.table, site.column) in foreign_keys and len(pc["columns"]) > 1:
             raise _bad_columns(list_at)

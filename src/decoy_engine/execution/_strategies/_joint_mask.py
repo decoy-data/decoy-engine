@@ -22,7 +22,7 @@ from __future__ import annotations
 import pandas as pd
 
 from decoy_engine import fileaccess, reasons
-from decoy_engine._config_text import Expected, Problem, config_position, config_refusal
+from decoy_engine._config_text import Problem, config_position, config_refusal
 from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.execution._adapter import StrategyContext, StrategyOption, provider_config_to_dict
 from decoy_engine.execution._errors import StrategyError
@@ -68,16 +68,6 @@ class JointMaskHandler:
                     ),
                 )
             joint_cfg = JointMaskConfig.from_dict(cfg, own=column)
-            # Every listed column is a column of the frame: the group writes declared columns only.
-            if any(name not in df.columns for name in joint_cfg.columns):
-                raise refusal_error(
-                    reasons.plan.JOINT_MASK_COLUMNS_INVALID,
-                    config_refusal(
-                        config_position("joint_masks", "columns"),
-                        Problem.NOT_ALLOWED,
-                        expected=Expected.NON_EMPTY_LIST,
-                    ),
-                )
         # Cross-column V1: key_by is a SOURCE key (its docstring: "key_by: Source
         # column"; the FK-key identity analogy), so read its immutable pre-mask
         # value from ctx.group_anchor_snapshots -- the date_shift group-anchor
