@@ -361,6 +361,31 @@ If your use case requires a formal privacy guarantee over MASKED data, over
 generated JOINT or conditional structure, or over datetime or freetext
 columns, Decoy alone does not supply it.
 
+## email_mask keeps the domain or its class
+
+`email_mask` replaces the local part of an address with a keyed token and keeps
+part of the address, as the `keep` option says:
+
+- `keep: domain` writes the real domain of every row, and so the domain
+  frequencies. A domain with few mailboxes (a family domain, a ten-person
+  company) narrows a row to few people, and a personal domain
+  (`jane@janedoe.name`) or a domain that occurs once can identify one person.
+  Rare domains are neither counted nor suppressed. Whatever follows the last `@`
+  is written when it has the shape of a domain, so a damaged cell can carry other
+  text.
+- `keep: domain_class` writes which rows use a listed free-mail provider and
+  which one, and whether each other row matched the government pattern, the
+  education pattern or neither. A provider that serves one country (`orange.fr`,
+  `t-online.de`, `naver.com`) shows the likely country.
+- Both keep equality: the same address gets the same output within a namespace.
+- Both write addresses at real domains (`domain_class` for free-mail rows), so a
+  system that receives the output must not send mail to it.
+- Under `orphan_policy: preserve` or `warn`, a child key with no parent is
+  written as it is in the source.
+
+If organisation membership or country is itself sensitive, use `hash`, `redact`
+or `faker` on the whole column instead.
+
 ## It does not certify legal or regulatory compliance
 
 Decoy ships configuration bundles named after regulations (for example a HIPAA

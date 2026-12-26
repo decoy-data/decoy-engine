@@ -21,6 +21,7 @@ set is exactly those:
 | bucketize    | bin of the value |
 | passthrough  | identity |
 | text_mask    | per-span HMAC-keyed dispatch (fpe/faker/date_shift/redact) |
+| email_mask   | keyed token of the cell, plus the cell's own domain or class |
 
 Two of those rows carry whole-column caveats the per-value story hides:
 date_shift's offset is value-keyed, but its date FORMAT is detected from
@@ -42,8 +43,7 @@ than derived from the data:
   `pool_size` (top-level `ColumnConfig.pool_size` or
   `provider_config.pool_size`, rejecting the config at compile if both
   disagree) and an absent one resolves to the default through
-  `effective_pool_size`. The
-  deterministic sampler maps each value via
+  `effective_pool_size`. The deterministic sampler maps each value via
   `derive_index(job_seed, namespace, canonicalize(value), pool_size)`,
   independent of row position or chunk arrival, and the pool build is
   RNG-seeded by its identity, so a pre-built pool equals any rebuild.

@@ -55,6 +55,10 @@ if TYPE_CHECKING:
 # the current three jobs. Each entry has a specific, reviewable reason.
 # This is NOT a catch-all: every entry was deliberated.
 _STRATEGY_ALLOWLIST: dict[str, str] = {
+    "email_mask": (
+        "opt-in text address mask that no current job's columns ask for; its "
+        "behaviour is covered by tests/unit/email_mask"
+    ),
     "formula": (
         "superseded by the `derived` strategy (SP-10); all expression-based "
         "masking in the current jobs uses `derived` with the same closed-grammar "

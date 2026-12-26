@@ -44,11 +44,11 @@ partitionable.
 
 ## Summary
 
-- 49 catalogued draw sites (plus 45 mirror call sites: the pandas substrate,
+- 50 catalogued draw sites (plus 45 mirror call sites: the pandas substrate,
   the out-of-core batched path, the delegation handlers, and the 9 identifier
   provider adapters).
-- 31 partitionable, 18 not.
-- Family breakdown: `source_keyed_hmac` 18, `numpy_pcg64` 11, `faker_seed_instance`
+- 32 partitionable, 18 not.
+- Family breakdown: `source_keyed_hmac` 19, `numpy_pcg64` 11, `faker_seed_instance`
   6, `python_mt19937` 6, `per_row_reseed` 3, `position_keyed_aes` 3,
   `per_group_stream` 1, `gen_derive_context` 1.
 - GP2 (2026-09-17) added `gen.faker_pool_build` / `gen.faker_pool_selection`: a
@@ -93,7 +93,7 @@ both named honestly in the catalog's `entropy_root` field.
 
 ---
 
-## Family: source_keyed_hmac (20 sites)
+## Family: source_keyed_hmac (21 sites)
 
 The HMAC/HKDF digest IS the pseudo-randomness. There is no RNG object and no
 stream position. Every site keys on the source value (or, for `code_set` in
@@ -127,6 +127,15 @@ native-routed (no compiled kernel; per-cell vault callback), so this site is
 catalogued for totality/audit, not a native draw. Wiring the full per-value
 `_canonicalize_source` dispatch (lifting the string-only restriction) is a tracked
 V1 follow-up.
+
+### mask.email_mask
+`execution/_strategies/_email_mask/_handler.py::_token` (opt-in address mask).
+Text cells only (`email_mask_requires_text` otherwise). `derive(K, namespace,
+token_input(NFC(cell)))` under the per-`keep` subkey `K = derive(mask_key,
+namespace, b"\xffemail-mask-key/v1" || len(keep) || keep)`, emitted as
+`.hex()[:20]` followed by `@` and a domain that takes no draw. Null rows emit
+null and consume no derivation. No native operator, so catalogued for
+totality and audit.
 
 ### mask.categorical_deterministic
 `execution/_strategies/_categorical.py::keyed_categorical_picks`. The only mode of a masking
@@ -689,7 +698,7 @@ The `unit_float_from_bits53(raw_u64)` primitive extracts the upper 53 bits of a
 FULL 64-bit value (`(raw_u64 >> 11) / 2**53`), matching NumPy's own `random()`
 construction and always `< 1.0` (the all-ones input maps to `(2**53 - 1) / 2**53`).
 
-Registry: exactly one provider per catalogued `draw_site_id` (49 sites; 31
+Registry: exactly one provider per catalogued `draw_site_id` (50 sites; 32
 partitionable, 18 not). An import-time invariant fails if the registry drifts
 from `DRAW_SITES`.
 
@@ -741,6 +750,7 @@ from `DRAW_SITES`.
 | mask.group_key                    | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.hash                         | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.tokenize                     | source_keyed_hmac   | yes           | seed_protocol_v7 (fresh token; vault reuse is external state) |
+| mask.email_mask                   | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.joint_mask_keyed_row         | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.text_mask_date_shift         | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.windowed_date                | source_keyed_hmac   | yes           | seed_protocol_v7; windowed_date keyed index draws (2026-11-20) |

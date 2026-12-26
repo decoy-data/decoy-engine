@@ -68,6 +68,7 @@ class RouteDeclineCode(str, enum.Enum):
     KERNEL_LESS_MULTI_COLUMN = reasons.route.KERNEL_LESS_MULTI_COLUMN
     KERNEL_LESS_VAULT = reasons.route.KERNEL_LESS_VAULT
     KERNEL_LESS_PER_ROW_FAKER = reasons.route.KERNEL_LESS_PER_ROW_FAKER
+    KERNEL_LESS_PER_ROW_TEXT = reasons.route.KERNEL_LESS_PER_ROW_TEXT
     NO_NATIVE_OPERATOR = reasons.route.NO_NATIVE_OPERATOR
     # Config-rejection causes of the native operators.
     CATEGORICAL_NOT_DETERMINISTIC = reasons.route.CATEGORICAL_NOT_DETERMINISTIC
@@ -237,6 +238,7 @@ KERNEL_LESS_FAMILY: Mapping[str, RouteDeclineCode] = {
     "nested": RouteDeclineCode.KERNEL_LESS_MULTI_COLUMN,
     "joint_mask": RouteDeclineCode.KERNEL_LESS_MULTI_COLUMN,
     "tokenize": RouteDeclineCode.KERNEL_LESS_VAULT,
+    "email_mask": RouteDeclineCode.KERNEL_LESS_PER_ROW_TEXT,
 }
 
 # Provider classes (`_provider_class.classify_provider`) with no bounded pool and no kernel.

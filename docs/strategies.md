@@ -245,6 +245,64 @@ Python-only install and later mask new rows on a companion-present install (or
 the reverse), those rare values can fail to join across the two runs. To keep
 such values join-stable, mask the related data on the same path.
 
+### email_mask
+
+Replaces the local part of an email address with a keyed token and keeps the
+domain or its class. Needs a namespace and a mask secret. The init wizard does
+not offer it, and no default, disguise or starter config names it.
+
+```yaml
+- name: email
+  strategy: email_mask
+  namespace: user_email
+  provider_config:
+    keep: domain_class   # or: domain
+```
+
+- `keep`: required, `domain` or `domain_class`. It is the only option.
+- Output: 20 hex characters, `@`, then the domain. The token derives from the
+  mask key, the namespace, `keep`, and the cell after Unicode NFC normalization
+  with the domain in ASCII lower case. Equal inputs give equal outputs, the two
+  `keep` words give unrelated tokens, and no token equals a `hash` output.
+  Outputs are not collision-resolved.
+- A cell with a usable domain is one with a non-empty part before the last `@`
+  and, after it, two or more dot-separated labels of ASCII letters, digits and
+  inner hyphens, at most 63 characters each and 253 in total, with a last label
+  that is not all digits. Every other cell is written as
+  `<token>@unknown.invalid`, and the run carries one
+  `email_mask_malformed_values` warning with their count.
+- `keep: domain` writes the domain in ASCII lower case. Every row keeps its real
+  domain, so the domain frequencies stay, and a domain with few mailboxes, or a
+  personal or family domain, can identify one person. Rare domains are neither
+  counted nor suppressed. Whatever follows the last `@` is written when it has
+  the shape of a domain; top-level labels are not checked.
+- `keep: domain_class` writes a domain on the built-in list of large free-mail
+  providers as it is, and replaces any other with `gov.example`, `edu.example`
+  or `corporate.example`. The rule is a pattern. Government: a last label of
+  `gov` or `mil`, or `gov`, `gouv`, `govt`, `gob`, `go` or `mil` before a
+  two-letter last label in a domain of three or more labels. Education: a last
+  label of `edu`, or `ac` or `edu` in the same position. Everything else is
+  corporate. It shows which rows use which listed provider, and whether each
+  other row matched the government pattern, the education pattern or neither.
+  A provider that serves one country shows the likely country.
+- Both settings write addresses at real domains (`domain_class` for free-mail
+  rows), so a system that receives the output must not send mail to it. Use
+  `domain_class` unless the exact domain is needed, and `hash` or `faker` when
+  no part of the domain may leave.
+- Nulls stay null. Every other cell must be text.
+- A child key with no parent under `orphan_policy: preserve` or `warn` is left
+  unmasked; use `remap` for a column that must hold no source address. The two
+  ends of a relationship must declare the same `email_mask` column settings.
+
+Refused at plan: a `keep` other than the two words
+(`email_mask_keep_invalid`), another option (`email_mask_option_unknown`), a
+missing namespace (`email_mask_requires_namespace`), a column setting outside
+`name`, `strategy`, `namespace`, `provider_config`, `cardinality_mode` and
+`deterministic` (`email_mask_setting_unsupported`), use as a `nested` child
+(`email_mask_unsupported_in_nested`) and relationship ends that differ
+(`email_mask_relationship_ends_differ`). A cell that is not text stops the run
+with `email_mask_requires_text`.
+
 ### tokenize
 
 Reversible tokenization. Each distinct plaintext becomes an opaque token,

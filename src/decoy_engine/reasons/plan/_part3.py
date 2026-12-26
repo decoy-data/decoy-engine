@@ -13,6 +13,12 @@ __all__ = [
     "CONFIG_CONTAINER_INVALID",
     "CONFIG_VALUE_NOT_JSON",
     "DEDUPE_UNSUPPORTED_TYPE",
+    "EMAIL_MASK_KEEP_INVALID",
+    "EMAIL_MASK_OPTION_UNKNOWN",
+    "EMAIL_MASK_RELATIONSHIP_ENDS_DIFFER",
+    "EMAIL_MASK_REQUIRES_NAMESPACE",
+    "EMAIL_MASK_SETTING_UNSUPPORTED",
+    "EMAIL_MASK_UNSUPPORTED_IN_NESTED",
     "FPE_KEEP_BIN_INVALID",
     "FPE_KEEP_BIN_NON_FPE_STRATEGY",
     "FPE_KEEP_BIN_REQUIRES_LUHN",
@@ -126,6 +132,37 @@ PLAN_VERSION_UNSUPPORTED = _d(
     "plan_version_unsupported",
     "A stored plan has a plan_version this engine does not support.",
     since="1.33.0",
+)
+# email_mask plan rules. The refusal path names the table, the column and the key.
+EMAIL_MASK_KEEP_INVALID = _d(
+    "email_mask_keep_invalid",
+    "An email_mask column needs provider_config.keep set to `domain` or `domain_class`.",
+    since=UNRELEASED,
+)
+EMAIL_MASK_OPTION_UNKNOWN = _d(
+    "email_mask_option_unknown",
+    "An email_mask column accepts no provider_config key other than `keep`.",
+    since=UNRELEASED,
+)
+EMAIL_MASK_RELATIONSHIP_ENDS_DIFFER = _d(
+    "email_mask_relationship_ends_differ",
+    "A relationship key cannot run email_mask under these column settings or orphan policies.",
+    since=UNRELEASED,
+)
+EMAIL_MASK_REQUIRES_NAMESPACE = _d(
+    "email_mask_requires_namespace",
+    "An email_mask column needs a namespace.",
+    since=UNRELEASED,
+)
+EMAIL_MASK_SETTING_UNSUPPORTED = _d(
+    "email_mask_setting_unsupported",
+    "An email_mask column sets a column key that the strategy does not accept.",
+    since=UNRELEASED,
+)
+EMAIL_MASK_UNSUPPORTED_IN_NESTED = _d(
+    "email_mask_unsupported_in_nested",
+    "email_mask cannot run as a child of a nested column.",
+    since=UNRELEASED,
 )
 # GEO-KEEP K1 to K6. One summary for every rule: the refusal path names the table, the column and
 # the violated rule, and the text names no value.

@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 TRANSFORMATIVE: frozenset[str] = frozenset(
-    {"hash", "fpe", "tokenize", "redact", "text_redact", "faker", "code_set"}
+    {"hash", "fpe", "tokenize", "redact", "text_redact", "faker", "code_set", "email_mask"}
 )
 
 SHAPE_PRESERVING: frozenset[str] = frozenset(

@@ -72,6 +72,7 @@ def test_family_values_are_family_members() -> None:
         RouteDeclineCode.KERNEL_LESS_EXPRESSION,
         RouteDeclineCode.KERNEL_LESS_MULTI_COLUMN,
         RouteDeclineCode.KERNEL_LESS_VAULT,
+        RouteDeclineCode.KERNEL_LESS_PER_ROW_TEXT,
     }
     assert set(KERNEL_LESS_FAMILY.values()) <= allowed
 

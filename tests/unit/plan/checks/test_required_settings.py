@@ -49,6 +49,7 @@ SATISFIED: dict[str, dict[str, Any]] = {
     "bucket_perturb": {"namespace": "ns", "provider_config": {"date_format": "%Y-%m-%d"}},
     "categorical": {"namespace": "ns", "provider_config": {"categories": ["a", "b"]}},
     "tokenize": {"namespace": "ns"},
+    "email_mask": {"namespace": "ns", "provider_config": {"keep": "domain"}},
     "shuffle": {"namespace": "ns", "deterministic": True},
     "code_set": {"namespace": "ns", "provider_config": {"mode": "gen"}},
     "nested": {"provider_config": {"strategy": "redact", "target": "$.a"}},

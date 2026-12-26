@@ -200,6 +200,12 @@ when a batch spliced at least one cell in Rust. An admitted column whose cells a
 all declined, or a `text_mask` config that needs the Python splice (`fpe`, `faker`, `date_shift`
 or `replace_with_token`), reports `arrow_python`.
 
+`email_mask` is chunk-safe and has no native operator: the lane runs its handler once per
+chunk, and the output equals the whole-frame output at every chunk size. Each chunk counts
+its own cells with no usable domain in an `email_mask_malformed_values` warning, and equal
+warnings are reported once, so their counts need not add up to the column's total. A
+relationship key in this strategy stays off the chunked lane.
+
 `code_set` (mask mode, conditions in `_chunked_code_set.py`), `bucketize`, `top_code` and
 `windowed_date` are admitted to the chunked lane but have no native operator
 (`execution/_operator_registry.py` registers none of them; `_chunked.py` and
@@ -302,8 +308,8 @@ The codes fall in three families.
 - **Family codes** say the strategy has no native kernel: `kernel_less_whole_column` (`shuffle`,
   `geo_generalize`), `kernel_less_expression` (`formula`, `derived`, `derived_aggregate`,
   `grouped_series`), `kernel_less_multi_column` (`nested`, `joint_mask`), `kernel_less_vault`
-  (`tokenize`), `kernel_less_per_row_faker` (a Faker provider with no bounded pool, and composite
-  bundles) and `no_native_operator` (any other strategy without an operator). A Faker provider
+  (`tokenize`), `kernel_less_per_row_text` (`email_mask`), `kernel_less_per_row_faker` (a Faker
+  provider with no bounded pool, and composite bundles) and `no_native_operator` (any other strategy without an operator). A Faker provider
   outside the native allowlist keeps `faker_provider_not_native`, and `fpe` keeps
   `fpe_checksum_not_native` for a checksum scheme or charset the native path does not run (for
   example `iban`), for any `keep_bin`, and for the FK key context.

@@ -133,6 +133,7 @@ class StrategyKind(str, Enum):
     BUCKETIZE = "bucketize"
     CATEGORICAL = "categorical"
     CODESET = "code_set"
+    EMAIL_MASK = "email_mask"
     CONSTANT = "constant"
     DATE_SHIFT = "date_shift"
     DERIVED = "derived"

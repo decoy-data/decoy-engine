@@ -617,6 +617,7 @@ def test_rejection_for_the_node_kind_placeholders(kind: str, native: bool) -> No
         ("shuffle", C.KERNEL_LESS_WHOLE_COLUMN),
         ("formula", C.KERNEL_LESS_EXPRESSION),
         ("tokenize", C.KERNEL_LESS_VAULT),
+        ("email_mask", C.KERNEL_LESS_PER_ROW_TEXT),
         ("windowed_date", C.NO_NATIVE_OPERATOR),
         ("date_shift", C.DATE_SHIFT_REQUIRES_NAMESPACE),
         ("categorical", C.CATEGORICAL_NOT_DETERMINISTIC),

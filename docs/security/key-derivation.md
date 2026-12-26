@@ -188,6 +188,21 @@ rule over the primitive: an empty salt is refused on both `hkdf_extract` and the
 from the earlier stdlib implementation changed no derived byte: the RFC 5869 §A vectors and a
 corpus captured from the stdlib function (`tests/fixtures/hkdf/engine-vectors.json`) pin it.
 
+## Address token keys (email_mask)
+
+`email_mask` derives a per-`keep` subkey and then the per-value token under it
+(`execution/_strategies/_email_mask/`):
+
+```
+K = derive(mask_key, namespace, b"\xffemail-mask-key/v1" || len(keep) || keep)
+token = hex(derive(K, namespace, token_input(NFC(cell))))[:20]
+```
+
+`len(keep)` is four big-endian bytes. `token_input` is the address with its
+domain in ASCII lower case, or the whole cell when it has no usable domain. A key
+label starts with a byte that is not valid in UTF-8, so it is distinct from every
+text input. The label is purpose separation in the RFC 5869 §3.2 sense.
+
 ## Token keys (tokenize)
 
 The `tokenize` strategy does not use `derive(mask_key, namespace, ...)` directly,

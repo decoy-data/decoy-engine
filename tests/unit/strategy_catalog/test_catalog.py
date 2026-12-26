@@ -71,6 +71,7 @@ NOT_OFFERED = frozenset(
         "windowed_date",
         "group_key",
         "tokenize",
+        "email_mask",
     }
 )
 JOIN_SAFE = frozenset({"hash", "fpe"})
@@ -176,7 +177,7 @@ def test_one_row_per_handler_with_matching_names_sorted() -> None:
     names = [info.name for info in CATALOG]
     assert names == sorted(names)
     assert set(names) == set(SCALAR_HANDLERS)
-    assert len(names) == len(SCALAR_HANDLERS) == 25
+    assert len(names) == len(SCALAR_HANDLERS) == 26
 
 
 @pytest.mark.parametrize("info", CATALOG, ids=lambda i: i.name)
@@ -344,7 +345,7 @@ def test_an_option_moved_to_the_column_level_is_refused(name: str, moved: str) -
 
 def test_the_chunked_fk_namespace_set_is_the_namespace_required_chunk_safe_rows() -> None:
     expected = {i.name for i in CATALOG if i.namespace_required} & CHUNK_SAFE_STRATEGIES
-    assert expected == NAMESPACE_REQUIRING_STRATEGIES == {"hash", "fpe", "date_shift"}
+    assert expected == NAMESPACE_REQUIRING_STRATEGIES == {"hash", "fpe", "date_shift", "email_mask"}
 
 
 def test_the_native_key_strategies_are_the_join_safe_rows() -> None:
