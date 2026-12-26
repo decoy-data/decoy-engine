@@ -90,8 +90,8 @@ modules:
     source: NIST SP 800-38G (FF1, Algorithms 5/6); cryptography (PyCA, Apache-2.0/BSD)
 
   - path: src/decoy_engine/checksums.py
-    pattern: Check-digit validation (python-stdnum + NPPES + ISO 3779)
-    source: python-stdnum (LGPL); CMS NPPES NPI Check Digit Procedure; ISO 3779 / NHTSA 49 CFR 565
+    pattern: Check-digit validation (python-stdnum + NPPES + ISO 3779 + ISO 7064)
+    source: python-stdnum (LGPL); CMS NPPES NPI Check Digit Procedure; ISO 3779 / NHTSA 49 CFR 565; ISO 7064; Luhn; Verhoeff
 
   - path: src/decoy_engine/execution/_strategies/_date_shift.py
     pattern: HKDF-SHA256 then HMAC-SHA256 keyed deterministic offset

@@ -1,7 +1,8 @@
 """Check-digit registry for structured identifier schemes (SP-04 / P5.INFRA.1).
 
-Pattern: Check-digit validation (python-stdnum + NPPES + ISO 3779; ISO 7064,
-Luhn, Verhoeff and weighted modulus 11 for the national identifiers).
+Pattern: Check-digit validation (python-stdnum + NPPES + ISO 3779 + ISO 7064).
+National identifiers: modulus 11 (NHS), Luhn (SIN), Verhoeff (Aadhaar), weighted modulus 11
+(TFN), ISO 7064 mod 11,10 (IdNr) and each other scheme's own python-stdnum calculator.
 python-stdnum (LGPL) backs luhn/iban/ean/isbn/gtin; the CMS NPPES NPI Check
 Digit Procedure backs npi; ISO 3779 / NHTSA 49 CFR 565 Appendix B backs vin.
 
