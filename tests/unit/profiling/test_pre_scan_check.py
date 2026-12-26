@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import pickle
 import warnings
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import reasons, scan_set_to_dict, scan_sources
 from decoy_engine.profiling import (
     PreScanBlockedError,
     PreScanFailedError,
@@ -349,3 +350,40 @@ def test_effective_detectors_holds_no_regex_literal() -> None:
 
     tree = ast.parse(inspect.getsource(_check._effective_detectors))
     assert not [n for n in ast.walk(tree) if isinstance(n, ast.Constant) and n.value == "regex"]
+
+
+# QA-SCAN-SCORE-1: from the CSV file to the verdict, so that the score, the flag and the rule are
+# read together. The columns hold valid values of detectors that used to score 0.15.
+_PAYMENTS = {
+    "card_number": ["4111111111111111", "4012888888881881", "5555555555554444"],
+    "address": ["12 Oak Street", "9 Elm Road", "401 Pine Avenue"],
+    "note": ["paid", "open", "late"],
+}
+
+
+@pytest.fixture
+def payments_core(tmp_path: Path) -> dict[str, Any]:
+    path = tmp_path / "payments.csv"
+    rows = zip(*_PAYMENTS.values(), strict=True)
+    path.write_text("\n".join(",".join(r) for r in [tuple(_PAYMENTS), *rows]) + "\n")
+    source = {"type": "file", "format": "csv", "path": str(path), "has_header": True}
+    return scan_set_to_dict(scan_sources({"payments": source}), detail=False)
+
+
+@pytest.mark.parametrize("column", ["card_number", "address"])
+def test_an_unmasked_identifier_column_of_a_file_is_a_finding(
+    payments_core: dict[str, Any], column: str
+) -> None:
+    masked = [_rule(c, "redact") for c in ("card_number", "address") if c != column]
+    for rules in (masked, [*masked, _rule(column, "passthrough")]):
+        verdict = evaluate_pre_scan(
+            _config(rules, on_findings="fail", table="payments"), payments_core
+        )
+        assert verdict.findings == (PreScanFinding("payments", column, ("regex",), False),)
+        assert verdict.status == "failed"
+
+
+def test_masked_identifier_columns_of_a_file_are_covered(payments_core: dict[str, Any]) -> None:
+    rules = [_rule("card_number", "fpe"), _rule("address", "redact")]
+    verdict = evaluate_pre_scan(_config(rules, on_findings="fail", table="payments"), payments_core)
+    assert (verdict.findings, verdict.status, verdict.covered) == ((), "passed", 2)
