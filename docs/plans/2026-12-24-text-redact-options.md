@@ -249,6 +249,9 @@ These move to the rule in the same commit as the code they pin, and assert the r
 | `tests/unit/execution/test_group_key_chunked.py` | the two `text_redact` cells assert the compile refusal |
 | `tests/physical/test_c6c_i_text_redact_unified.py`, `tests/native/test_c6c_i_text_redact_chunked.py`, `tests/native/_c6c_i_support.py` | the rule refuses two detector-list shapes; the `REFUSED_CONFIGS` cells assert the compile refusal |
 | `tests/parity/test_phase_d_text_redact_seq.py` | the admit and T4b cells assert the raise |
+| `tests/parity/test_phase_d_text_redact_seq_real.py` | the T2 case with an unknown detector id is removed; T4b holds the refusal |
+| `tests/parity/test_ooc_text_redact_native_real.py` | the two cases with an unknown detector id are removed |
+| `tests/parity/native/test_bucket_topcode_native.py` | the misspelled `detect` key of a `text_mask` column is `detectors` |
 | `tests/parity/test_out_of_core_group_b_parity.py` | one test asserts the raise on both routes |
 | `tests/parity/test_ooc_text_redact_native_routing.py` | a config the rule refuses raises `runtime.text_option_invalid` on every mode and on `decline_reason`; those configs have no decline cell |
 | `tests/sentry/defects/test_config_rejection_codes.py` | the two decline rows become raise rows |
