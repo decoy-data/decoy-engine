@@ -191,6 +191,14 @@ def test_an_unlisted_column_ends_a_chain() -> None:
     refused(chain(HASH, None, HASH), RULE, "tables.c.columns.k.strategy")
 
 
+def test_an_unlisted_member_of_a_composite_key_in_the_middle_is_masked_with_the_key() -> None:
+    tables = [table("a", k=HASH, j=HASH), table("b", j=FOLLOW), table("c", k=HASH, j=HASH)]
+    links = (edge("a.k,j", "b.k,j"), edge("b.k,j", "c.k,j"))
+    check_relationship_child_rules(config(tables, *links))
+    tables[0] = table("a", k=PASS, j=HASH)
+    refused(config(tables, *links), RULE, "tables.c.columns.k.strategy")
+
+
 def test_every_parent_of_a_child_is_judged() -> None:
     tables = [table("a", k=HASH), table("z", k=PASS), table("b", k=HASH)]
     links = (edge("a.k", "b.k"), edge("z.k", "b.k"))

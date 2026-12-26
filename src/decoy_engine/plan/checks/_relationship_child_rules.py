@@ -91,6 +91,7 @@ class _Pair:
     # The parent column is also a child column of the same self-reference (a tenant id, say). Its
     # key is read before the relationship writes it, so the child gets the source value.
     read_unmasked: bool
+    composite: bool
 
 
 def _list(owner: Mapping[str, Any], key: str) -> list[Any]:
@@ -116,7 +117,8 @@ def _pairs(config: Mapping[str, Any]) -> list[_Pair]:
                 continue  # the config model refuses the shape
             policy = rel.get("orphan_policy")
             pairs += [
-                _Pair(index, p, c, policy, p in key) for p, c in zip(parent, key, strict=True)
+                _Pair(index, p, c, policy, p in key, len(key) > 1)
+                for p, c in zip(parent, key, strict=True)
             ]
     return pairs
 
@@ -173,10 +175,14 @@ class _Keys:
     def heads(self, above: list[_Pair]) -> Iterator[Entry | None]:
         """The rules at the top of the chain; `None` for a generated or unlisted column.
 
-        An unlisted column ends a chain wherever it is: no step of the run writes it."""
+        An unlisted column in the middle of a chain is written only as a member of a composite
+        key. A single-column key has no step of its own then, so its values are the source's."""
         for pair in above:
             entry = self.entries.get(pair.parent)
-            if entry is None or pair.parent not in self.by_child:
+            written = any(
+                entry is not None or p.composite for p in self.by_child.get(pair.parent, ())
+            )
+            if not written:
                 yield entry
 
     def takes_source_value(self, column: Column, child: Entry) -> bool:
