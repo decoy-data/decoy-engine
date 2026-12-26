@@ -32,6 +32,12 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.23", "The `route` block of a `decoy-run-result/v1` document now sa"): (
+        "the Breaking bullets on `RouteView` and on the new `route` keys cover it"
+    ),
+    ("0.28.23", "Without `names_later` the pointer rule is as before: a point"): (
+        "the refusals are the ones 0.28.22 already gave; `names_later` is new and optional"
+    ),
     ("0.28.22", "A failure while one of these streams is read now keeps its t"): (
         "the Breaking bullet on key stream failures covers it"
     ),

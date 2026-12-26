@@ -5,24 +5,21 @@ Plan: docs/plans/2026-12-14-route-output-agree.md, section 4.1 and slice E1.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import get_args
 
 import pytest
 
+from decoy_engine import route_summary
 from decoy_engine.run_result import ROUTE_NAMES, route_name
 from decoy_engine.run_result._build import _route
 from decoy_engine.run_result._model import ExecutionMode
 from decoy_engine.run_result._route_names import ROUTE_AUTO_CHUNK, ROUTE_UNKNOWN
 
 
-class _View:
-    def __init__(self, route: str) -> None:
-        self.route = route
-        self.reason_code = None
-
-
 def _run_record_mode(route: str) -> str | None:
-    return _route(_View(route), False, None, None).execution_mode
+    view = replace(route_summary({}), route=route)
+    return _route(view, False, None, None).execution_mode
 
 
 @pytest.mark.parametrize("name", sorted(ROUTE_NAMES))

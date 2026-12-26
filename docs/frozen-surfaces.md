@@ -2,8 +2,10 @@
 
 Status: current
 
-This is the list of engine surfaces that freeze at the D-4 engine release that CLI 1.0.0 pins (see
-the REL-GATE plan). Each row names the code that owns a surface and the test or snapshot that turns red
+This is the list of engine surfaces that freeze at the engine release that CLI 1.0 pins. The first
+CLI release, 0.1.0, does not freeze them (decided 2026-12-26). The vault formats are the exception: they stay readable
+from the first vault that a user writes (contract 3.2). Each row names
+the code that owns a surface and the test or snapshot that turns red
 when it changes. The rules for changing a frozen surface are in the
 [compatibility contract](compatibility-contract.md); a pull request that touches one carries its
 section-9 checklist.
@@ -84,6 +86,11 @@ pinning test says `accepted-known-limit: <id>`, and the id is listed under
 The `decoy-run-result/v1` row also covers the optional `/route/sink` field (RUN-STREAM E6). It is left out of
 the written payload while unset. `tests/snapshots/frozen_schemas/run-result.schema.json` and the next-minor
 corpus cell pin it.
+
+The row covers three more optional `/route` fields, the backend evidence `compiled_kernel_ran`,
+`executed_backends` and `backend_mix` (SYNTHEA-PRODSIM P0). They are left out of the payload of a run with no
+route summary. The same schema snapshot, `tests/unit/run_result/test_route_evidence.py` and the corpus cell
+`run-result-v1-backend-evidence.json` pin them.
 
 ## Public names (contract 3.4)
 

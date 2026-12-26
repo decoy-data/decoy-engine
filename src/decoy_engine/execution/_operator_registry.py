@@ -10,10 +10,11 @@ route-specific gates. Route-specific contracts (chunked source-type domains, deg
 output handling, the two evidence records, missing-companion handling, date_shift's error
 channel, group_key's sibling check) deliberately stay in their route modules.
 
-Leaf module: stdlib and pyarrow only. Cheap unified-slice admission imports this at process
-start and must never reach `execution.physical`, and the backend vocabulary lives here
-because `native/_chunked_evidence.py` (which imports the planner) cannot be imported back
-without a cycle. `native/_chunked_evidence.py` re-exports the vocabulary names.
+Leaf module of `execution`: it imports pyarrow and the backend vocabulary
+(`run_result/_backend_names.py`, below this package) and nothing else of `decoy_engine`. Cheap
+unified-slice admission imports this at process start and must never reach `execution.physical`.
+The vocabulary names are exported again here for the lanes; `native/_chunked_evidence.py` (which
+imports the planner, so it cannot be imported back without a cycle) re-exports them too.
 """
 
 from __future__ import annotations
@@ -24,6 +25,16 @@ from types import MappingProxyType
 from typing import Any, Final, Literal, Protocol
 
 import pyarrow as pa
+
+from decoy_engine.run_result._backend_names import (
+    ARROW_PYTHON,
+    NOT_OBSERVED,
+    PANDAS_ORACLE,
+    PYTHON_PANDAS,
+    PYTHON_SCALAR,
+    RUST_COMPANION,
+    RUST_POOL_SELECT,
+)
 
 __all__ = [
     "ARROW_PYTHON",
@@ -43,21 +54,6 @@ __all__ = [
     "record_observed",
     "strongest",
 ]
-
-# The backend vocabulary the chunked route's evidence and the unified slice share.
-RUST_COMPANION: Final = "rust_companion"
-RUST_POOL_SELECT: Final = "rust_pool_select"
-ARROW_PYTHON: Final = "arrow_python"
-PANDAS_ORACLE: Final = "pandas_oracle"
-# A masked column no lane observed running (sequential and streamed out-of-core publish no
-# dispatch evidence): the summary says so rather than imply a backend.
-NOT_OBSERVED: Final = "not_observed"
-# The out-of-core route's per-value Python kernels (`kernel/_scalar`): neither the pandas oracle nor
-# an Arrow-Python kernel, so its hash loop must not borrow either label in caller-visible evidence.
-PYTHON_SCALAR: Final = "python_scalar"
-# The out-of-core route's declined bucket_perturb path: `apply_bucket_perturb` over a pandas Series.
-# Not the whole-frame pandas oracle route, and not a per-value scalar loop either.
-PYTHON_PANDAS: Final = "python_pandas"
 
 Shape = Literal["kernel", "pool"]
 RequiredKernel = Literal["crypto", "index", "raw_hex", "fpe"]

@@ -10,7 +10,7 @@ Anchors: a path with no prefix is under `src/decoy_engine/`. `CLI:` is the CLI r
 
 Owner goal (2026-12-10): "Write down all the ways we can speed up each provider and strategy so the app is as fast as possible." Section 2 is the table that goal is measured against.
 
-Maintainer decision (2026-12-10, final): a lever that changes output for the same seed lands after 1.0, behind the BEHAVIOR-VERSION key. A config with no version key keeps its 1.0 bytes.
+Maintainer decision (2026-12-10, final): a lever that changes output for the same seed lands after 0.1.0, behind the BEHAVIOR-VERSION key. A config with no version key keeps its 0.1.0 bytes.
 
 ## 1. Summary
 
@@ -212,7 +212,7 @@ Rules for later slices:
 - LEG-only cases. Some configs can only run on LEG on main (for example `windowed_date` with `anchor_via`: admission always declines it, the held allowlist does not cover it, and dispatch picks LEG even with a bounded sink; `generation/_admission.py:409`, `generation/stream/_column_plan.py:46`, `generation/_streamed.py:339`). G0 saves the LEG digest for such a case with its observed route. Calling both public entries proves nothing there, because both run LEG. The slice that first admits the case must show a run whose observed route is the core and whose digest equals the saved LEG digest. The comparison test asserts the two observed routes differ; a test that compares LEG with itself fails.
 - A speed slice never adds, edits or deletes a scenario. A missing scenario is added on main first, in a tests-only PR.
 - A slice marked byte-safe has an empty budget for digests, schemas and errors. Its budget may name route fields (for example a decline code that goes away).
-- A gated slice adds scenarios under the new behavior version beside the 1.0 ones. The 1.0 records, the 1.0 goldens and `scripts/faker-determinism/output_lock.json` do not change.
+- A gated slice adds scenarios under the new behavior version beside the 0.1.0 ones. The 0.1.0 records, the 0.1.0 goldens and `scripts/faker-determinism/output_lock.json` do not change.
 
 ## 4. Speed levers
 
@@ -278,7 +278,7 @@ All are in `CLI:docs/roadmap/groups/generate.md` except KEYED-ID-NATIVE (`groups
 | GEN-VECTOR-DRAWS | L2, L3, L10 | Keep its text for now. It says the random draws change bytes. Its plan decides, against G0, which slices are byte-safe and which are gated |
 | GEN-EXPR-ENGINE | L11 | None. It needs the row-batch slice of GEN-PER-COLUMN-REST first |
 | KEYED-ID-NATIVE | L9 | None |
-| BEHAVIOR-VERSION (1.1) | none | Name it as the prerequisite of GEN-POOL-WIDEN and of every lever that fails its byte proof |
+| BEHAVIOR-VERSION (0.1.1) | none | Name it as the prerequisite of GEN-POOL-WIDEN and of every lever that fails its byte proof |
 
 ### 6.2 Proposed new rows
 
@@ -371,9 +371,9 @@ Proof first, then one draw per kind, then byte-safe levers by gain over effort, 
 | 12 | GEN-COMPOSITE-STREAM | | 67 | 0 |
 | 13 | GEN-VECTOR-DRAWS, statistical option A | needs step 5 | 69 | 0 |
 | | PIN cells that followed the streams through step 2 | counted once, here | 76 | 0 |
-| 14 | BEHAVIOR-VERSION (1.1 row, not planned) | prerequisite of step 15; moves no cell | 76 | 0 |
+| 14 | BEHAVIOR-VERSION (0.1.1 row, not planned) | prerequisite of step 15; moves no cell | 76 | 0 |
 | 15 | GEN-POOL-WIDEN | largest gain per column; only for a config that sets the key | 78 | 0 |
-| 16 | GEN-PER-COLUMN-REST S5: delete LEG | conditional: only if every held case proved equal bytes. Otherwise LEG stays as the 1.0 path | LEG column ends | 0 |
+| 16 | GEN-PER-COLUMN-REST S5: delete LEG | conditional: only if every held case proved equal bytes. Otherwise LEG stays as the 0.1.0 path | LEG column ends | 0 |
 
 Target at the end, by column: STR 29 of 48, RES 29 of 48, PIN 12 of 48 with 26 refused by design. What stays off the fast list on the core: per-row Faker that does not pool (rows 15 to 19), the custom callback (25), the held forms (11, 29, 30, 31, 34, 37, 38, 48), and the light loops that remain (2, 8, 9, 32, 39). Row 23 counts as fast only for a config that sets the version key.
 
@@ -431,13 +431,13 @@ No `src/` file is placed by this catalog. GEN-ONE-DRAW adds no module; it remove
 | GEN-ONE-DRAW finds legacy and stream copies that differ on main | G0 records two digests for one config | Keep both copies for that kind and list it; do not pick one |
 | BEHAVIOR-VERSION slips and pool widening slips with it | no plan for the row when step 13 ends | Plan it early (OQ-6). Until then GEN-ROW-PARALLEL is the answer for per-row Faker |
 | Worker processes cost more than they save | the spike shows less than 3 times on 8 workers | Drop the row at the spike |
-| LEG can never be deleted | one held case fails its proof | LEG stays as the 1.0 path for that case; the row plan prices keeping two routes |
+| LEG can never be deleted | one held case fails its proof | LEG stays as the 0.1.0 path for that case; the row plan prices keeping two routes |
 | Gains are estimates | a slice bench shows no gain | The slice does not merge on speed grounds; section 4 is corrected |
 
 ## 14. Frozen contracts and compatibility
 
-- Output for the same seed is a compatibility surface once 1.0 freezes (`docs/compatibility-contract.md`). No lever changes it for a config without a version key. L6, L7, L10 option B and L15 ship only as a new behavior version, with new records beside the 1.0 ones.
-- A held case whose stream bytes differ from LEG keeps LEG with no version key. LEG is then the 1.0 path and is not deleted.
+- Output for the same seed is a compatibility surface once 1.0 freezes (`docs/compatibility-contract.md`). No lever changes it for a config without a version key. L6, L7, L10 option B and L15 ship only as a new behavior version, with new records beside the 0.1.0 ones.
+- A held case whose stream bytes differ from LEG keeps LEG with no version key. LEG is then the 0.1.0 path and is not deleted.
 - The pool label strings `faker_pool_build` and `faker_pool_selection` (`generators/derivation.py:221`) do not change.
 - `quality_metrics["generation_route"]` and the `gen_legacy_*` reason codes are read by the CLI generation card. Rows may change which codes appear; none renames one.
 - This file changes no contract.
@@ -452,7 +452,7 @@ No `src/` file is placed by this catalog. GEN-ONE-DRAW adds no module; it remove
 
 ## 16. Maintainer questions
 
-Decided: byte-changing levers land after 1.0 behind BEHAVIOR-VERSION (decided 2026-12-10, final).
+Decided: byte-changing levers land after 0.1.0 behind BEHAVIOR-VERSION (decided 2026-12-10, final).
 
 | # | Question | Recommended answer |
 |---|---|---|
@@ -461,7 +461,7 @@ Decided: byte-changing levers land after 1.0 behind BEHAVIOR-VERSION (decided 20
 | OQ-3 | The statistical draw: exact replay, or a new generator behind the key? | Replay first. The new generator only if a bench after the replay shows fitted generation is still the slow part of a real job |
 | OQ-4 | Pinned mode refuses 26 cells by design. Count them as gaps? | No. Revisit when the platform is unparked |
 | OQ-5 | GEN-ROW-PARALLEL: accept the worker memory, and keep custom providers on one process? | Yes, with the worker count from the run's thread budget and a spike gate of 3 times on 8 workers |
-| OQ-6 | Plan BEHAVIOR-VERSION now, ahead of its 1.1 slot? | Yes, plan only. It gates the largest gain here |
+| OQ-6 | Plan BEHAVIOR-VERSION now, ahead of its 0.1.1 slot? | Yes, plan only. It gates the largest gain here |
 | OQ-7 | Add the seven new rows to the roadmap as 1.x NOT STARTED, GEN-POOL-WIDEN after BEHAVIOR-VERSION, GEN-POOL-CACHE as a candidate? | Yes |
 | OQ-8 | One boundary checker for routing and generation? | Yes. Whichever of routing C0 and G0 merges first ships it |
 
@@ -518,4 +518,4 @@ Decided: byte-changing levers land after 1.0 behind BEHAVIOR-VERSION (decided 20
 | 7 | Check then use on a path (TOCTOU) | N/A: no path is opened here. GEN-POOL-CACHE must key its file by every input, the pool size included (R13) | the row plan | the pool-size scenario | N/A: no code in this slice |
 | 8 | Weak tests and overclaimed evidence | the whole catalog | no sameness claim is made from reading code; each is a requirement with a named test case (section 5); gains are marked rough | section 11 | accept a slice with no corpus run: the review rejects it |
 | 9 | Behavior-preserving refactor drift | GEN-ONE-DRAW and every byte-safe lever | characterization first: G0 lands on main before any draw is edited | an empty digest budget | change one legacy copy only: a LEG scenario fails |
-| 10 | Frozen contract drift | L6, L7, L10 option B, L15 | the behavior version key: no key means 1.0 bytes; 1.0 records and `output_lock.json` are not regenerated | the output lock and the 1.0 corpus records | pool one more type with no version check: a 1.0 scenario fails |
+| 10 | Frozen contract drift | L6, L7, L10 option B, L15 | the behavior version key: no key means 0.1.0 bytes; 0.1.0 records and `output_lock.json` are not regenerated | the output lock and the 0.1.0 corpus records | pool one more type with no version check: a 0.1.0 scenario fails |
