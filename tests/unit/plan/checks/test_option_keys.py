@@ -13,11 +13,8 @@ from faker.config import AVAILABLE_LOCALES
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
 from decoy_engine.plan import PlanCompileError, compile_plan, run_config_only_checks
-from decoy_engine.plan.checks._option_keys import (
-    PROVIDER_OPTION_KEYS,
-    STRATEGY_OPTION_KEYS,
-    check_strategy_options,
-)
+from decoy_engine.plan.checks._option_keys import check_strategy_options
+from decoy_engine.plan.column_access import config_declarations, resolve_provider_bindings
 from decoy_engine.profile import Profile
 from decoy_engine.profiling.recommendations import DETECTOR_DESCRIPTORS
 from decoy_engine.providers_v2 import (
@@ -30,6 +27,9 @@ from decoy_engine.providers_v2._faker_adapter import (
     _FAKER_METHOD_MAP,
     _unregister_faker_provider_v2,
 )
+from decoy_engine.providers_v2._faker_draw_contracts import FAKER_DRAW_CONTRACTS
+from decoy_engine.providers_v2.option_lists import PROVIDER_OPTION_KEYS
+from decoy_engine.transforms.option_lists import STRATEGY_OPTION_KEYS
 
 CODE = "strategy_option_unknown"
 
@@ -52,7 +52,8 @@ _STRATEGIES = {
         "token detectors per_detector_strategy unmatched_span_policy sub_floor_span "
         "min_days max_days ner"
     ),
-    "nested": "target strategy strategy_config namespace rules",
+    "nested": "target strategy strategy_config namespace rules pool_size",
+    "from_parent": "",
     "joint_mask": "columns reference key_by mode",
     "geo_generalize": "type cascade k_threshold",
     "code_set": "code_set chapter_preserve corpus_source corpus_source_version mode",
@@ -94,13 +95,19 @@ def _column(strategy: str, options: dict[str, Any], **extra: Any) -> dict[str, A
     return {"name": "c", "strategy": strategy, "provider_config": options, **extra}
 
 
+def _check(config: dict[str, Any], registry: ProviderRegistry | None = None) -> None:
+    bound = registry if registry is not None else get_default_registry()
+    bindings = resolve_provider_bindings(config_declarations(config), bound)
+    check_strategy_options(config, bindings, registry)
+
+
 def _config(column: dict[str, Any]) -> dict[str, Any]:
     return {"tables": [{"name": "t", "columns": [column]}]}
 
 
 def _refused(config: dict[str, Any]) -> PlanCompileError:
     with pytest.raises(PlanCompileError) as exc:
-        check_strategy_options(config)
+        _check(config)
     assert exc.value.code == CODE
     return exc.value
 
@@ -115,7 +122,7 @@ def test_the_key_tables_are_exact() -> None:
 
 
 def test_every_registered_strategy_declares_its_keys() -> None:
-    assert set(STRATEGY_OPTION_KEYS) == set(SCALAR_HANDLERS)
+    assert set(STRATEGY_OPTION_KEYS) == {*SCALAR_HANDLERS, "from_parent"}
 
 
 def test_every_default_provider_declares_its_keys() -> None:
@@ -193,13 +200,13 @@ def test_a_column_name_that_is_not_printable_is_not_in_the_error() -> None:
 
 @pytest.mark.parametrize("strategy", sorted(set(_STRATEGIES) - {"nested"}))
 def test_the_accepted_keys_pass(strategy: str) -> None:
-    check_strategy_options(_config(_column(strategy, dict.fromkeys(_STRATEGIES[strategy].split()))))
+    _check(_config(_column(strategy, dict.fromkeys(_STRATEGIES[strategy].split()))))
 
 
 @pytest.mark.parametrize("provider", sorted(_PROVIDERS))
 def test_a_faker_column_takes_its_provider_keys_and_no_other(provider: str) -> None:
     options = dict.fromkeys([*_PROVIDERS[provider].split(), "pool_size", "locale"])
-    check_strategy_options(_config(_column("faker", options, provider=provider)))
+    _check(_config(_column("faker", options, provider=provider)))
     error = _refused(_config(_column("faker", {"no_such_key": 1}, provider=provider)))
     assert all(key in str(error) for key in options)
 
@@ -209,7 +216,7 @@ def test_a_provider_key_is_refused_under_another_provider() -> None:
 
 
 def test_a_provider_the_engine_does_not_register_is_not_checked() -> None:
-    check_strategy_options(_config(_column("faker", {"anything": 1}, provider="my_custom")))
+    _check(_config(_column("faker", {"anything": 1}, provider="my_custom")))
 
 
 def test_a_builtin_name_with_a_custom_function_is_not_checked() -> None:
@@ -217,7 +224,7 @@ def test_a_builtin_name_with_a_custom_function_is_not_checked() -> None:
     _refused(config)
     register_faker_provider_v2("person_name", lambda fake: "x")
     try:
-        check_strategy_options(config)
+        _check(config)
     finally:
         _unregister_faker_provider_v2("person_name")
     _refused(config)
@@ -229,15 +236,15 @@ def test_a_builtin_name_rebound_in_the_caller_registry_is_not_checked(provider: 
     adapter = _Plugin()
     rebound = default.override(provider, adapter, default.get_capabilities(provider))
     config = _config(_column("faker", {"anything": 1}, provider=provider))
-    check_strategy_options(config, rebound)
+    _check(config, rebound)
     with pytest.raises(PlanCompileError):
-        check_strategy_options(config, default)
+        _check(config, default)
     other = _config(_column("faker", {"anything": 1}, provider="person_email"))
     with pytest.raises(PlanCompileError):
-        check_strategy_options(other, rebound)
+        _check(other, rebound)
 
 
-def test_compile_reads_the_caller_registry(simple_profile: Profile) -> None:
+def test_both_entry_points_read_the_caller_registry(simple_profile: Profile) -> None:
     default = get_default_registry()
     rebound = default.override("person_name", _Plugin(), default.get_capabilities("person_name"))
     config = _compile_config("faker", provider="person_name")
@@ -248,10 +255,26 @@ def test_compile_reads_the_caller_registry(simple_profile: Profile) -> None:
             config, profile, decoy_engine_version="0.1.0", sources=NO_SOURCES, registry=registry
         )
 
-    compiled(rebound)
-    with pytest.raises(PlanCompileError) as exc:
-        compiled(default)
-    assert exc.value.code == CODE
+    for call in (compiled, lambda registry: run_config_only_checks(config, registry=registry)):
+        call(rebound)
+        with pytest.raises(PlanCompileError) as exc:
+            call(default)
+        assert exc.value.code == CODE
+
+
+def test_a_rebound_composite_name_keeps_a_scalar_strategy_closed() -> None:
+    default = get_default_registry()
+    scalar = default.get_capabilities("person_name")
+    rebound = default.override("composite_address", _Plugin(), scalar)
+    config = _config(_column("redact", {"redact_wth": "X"}, provider="composite_address"))
+    with pytest.raises(PlanCompileError):
+        _check(config, rebound)
+
+
+def test_the_computed_draw_rows_match_the_draw_contracts() -> None:
+    for contract in FAKER_DRAW_CONTRACTS:
+        assert str(contract.option_row.name) == contract.provider
+        assert contract.option_row.keys == contract.arguments
 
 
 def _bundle(item: dict[str, Any]) -> dict[str, Any]:
@@ -260,19 +283,19 @@ def _bundle(item: dict[str, Any]) -> dict[str, Any]:
 
 def test_a_custom_bundle_item_is_held_to_its_keys_and_its_provider() -> None:
     item = {"column": "c", "provider": "person_email"}
-    check_strategy_options(_bundle({**item, "config": {"domain": "x.test"}}))
+    _check(_bundle({**item, "config": {"domain": "x.test"}}))
     error = _refused(_bundle({**item, "confg": {}}))
     assert error.path == "tables.t.columns.c.provider_config.bundle[0]"
     assert "Did you mean config?" in str(error)
     error = _refused(_bundle({**item, "config": {"domian": "x.test"}}))
     assert error.path == "tables.t.columns.c.provider_config.bundle[0].config"
     assert "The person_email provider" in str(error) and "Did you mean domain?" in str(error)
-    check_strategy_options(_bundle({**item, "provider": "my_custom", "config": {"any": 1}}))
+    _check(_bundle({**item, "provider": "my_custom", "config": {"any": 1}}))
 
 
 def test_the_derived_bounds_take_min_and_max_only() -> None:
     options = {"expression": "a + 1", "bounds": {"min": 0, "max": 9}}
-    check_strategy_options(_config(_column("derived", options)))
+    _check(_config(_column("derived", options)))
     error = _refused(_config(_column("derived", {**options, "bounds": {"maximum": 9}})))
     assert error.path == "tables.t.columns.c.provider_config.bounds"
     assert "min, max" in str(error)
@@ -280,7 +303,7 @@ def test_the_derived_bounds_take_min_and_max_only() -> None:
 
 @pytest.mark.parametrize("options", [None, [], "text", 3])
 def test_options_that_are_not_a_mapping_are_left_to_their_own_check(options: Any) -> None:
-    check_strategy_options(_config(_column("hash", options)))
+    _check(_config(_column("hash", options)))
 
 
 def test_every_starter_recommendation_is_accepted() -> None:
@@ -290,28 +313,29 @@ def test_every_starter_recommendation_is_accepted() -> None:
         if choice.strategy is not None:
             extra = {} if choice.provider is None else {"provider": choice.provider}
             options = dict(choice.provider_config)
-            check_strategy_options(_config(_column(choice.strategy, options, **extra)))
+            _check(_config(_column(choice.strategy, options, **extra)))
 
 
 def test_a_composite_provider_keys_pass_on_any_strategy() -> None:
     column = _column("redact", {"keep": ["state"]}, provider="composite_address")
-    check_strategy_options(_config(column))
+    _check(_config(column))
     _refused(_config(_column("redact", {"keep": ["state"]}, provider="person_name")))
 
 
 def test_nested_single_form_checks_both_levels() -> None:
     base = {"target": "$.a", "strategy": "redact"}
     ok = {**base, "strategy_config": {"redact_with": "x"}, "namespace": "n"}
-    check_strategy_options(_config(_column("nested", ok)))
+    _check(_config(_column("nested", ok)))
+    _check(_config(_column("nested", {**ok, "pool_size": 50})))
     error = _refused(_config(_column("nested", {**base, "strategy_config": {"nope": 1}})))
     assert error.path == "tables.t.columns.c.provider_config.strategy_config"
     assert "redact" in str(error)
 
 
 @pytest.mark.parametrize("extra", ["namespace", "strategy_config", "no_such_key"])
-def test_nested_rules_form_takes_rules_alone(extra: str) -> None:
+def test_nested_rules_form_takes_rules_and_the_pool_size(extra: str) -> None:
     rules = [{"target": "$.a", "strategy": "redact"}]
-    check_strategy_options(_config(_column("nested", {"rules": rules})))
+    _check(_config(_column("nested", {"rules": rules, "pool_size": 50})))
     _refused(_config(_column("nested", {"rules": rules, extra: "x"})))
 
 
@@ -320,7 +344,7 @@ def test_a_nested_rule_child_is_held_to_its_strategy_and_provider() -> None:
         rule = {"target": "$.a", "strategy": "faker", "strategy_config": config}
         return _config(_column("nested", {"rules": [rule]}))
 
-    check_strategy_options(rules({"provider": "person_email", "domain": "x.test"}))
+    _check(rules({"provider": "person_email", "domain": "x.test"}))
     error = _refused(rules({"provider": "person_name", "domain": "x.test"}))
     assert error.path == "tables.t.columns.c.provider_config.rules[0].strategy_config"
 

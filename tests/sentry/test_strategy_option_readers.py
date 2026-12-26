@@ -1,9 +1,10 @@
 """Sentry: every option key the engine reads is in the one option list, and every listed key is read.
 
-`plan/checks/_option_keys.py` lists the options of each mask strategy, and plan compile refuses any
-other key. A handler that starts to read a new key would refuse the configs that use it, so this
+`transforms.option_lists` lists the options of each mask strategy and `providers_v2.option_lists`
+those of each built-in provider, and plan compile refuses any other key. A handler that starts to read a new key would refuse the configs that use it, so this
 scan fails first. It looks at reads of a string key (`get`, `pop`, `setdefault`, a subscript, `in`)
-on a name that holds an option mapping (`_RECEIVERS`).
+on a name that holds an option mapping: the usual ones (`_RECEIVERS`), and any name bound to a
+`provider_config` or `strategy_config`.
 
 - A module that belongs to some strategies or providers (`_OWNERS`) reads only their options, and
   each of their options is read in one of their modules. Every strategy handler and transform that
@@ -19,12 +20,8 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 from decoy_engine.config import PipelineConfig
-from decoy_engine.plan.checks._option_keys import (
-    BUNDLE_ITEM_KEYS,
-    DERIVED_BOUNDS_KEYS,
-    PROVIDER_OPTION_KEYS,
-    STRATEGY_OPTION_KEYS,
-)
+from decoy_engine.providers_v2.option_lists import BUNDLE_ITEM_KEYS, PROVIDER_OPTION_KEYS
+from decoy_engine.transforms.option_lists import DERIVED_BOUNDS_KEYS, STRATEGY_OPTION_KEYS
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "decoy_engine"
 _SCOPE = (
@@ -46,6 +43,7 @@ _RECEIVERS = frozenset(
         "_provider_config()",
         "bounds_raw",
         "cfg",
+        "provider_config_to_dict()",
         "config",
         "extra",
         "mapping",
@@ -57,6 +55,7 @@ _RECEIVERS = frozenset(
         "strategy_config",
     }
 )
+_OPTION_FIELDS = ("provider_config", "strategy_config")
 _HANDLERS = "execution/_strategies/"
 _OWNED_FOLDERS = (_HANDLERS, "transforms/", "providers_v2/identifiers/", "generation/composite/")
 _OWNERS: Mapping[str, tuple[str, ...]] = {
@@ -108,6 +107,8 @@ _READ_ELSEWHERE = {
     # `generation.composite._locality` compares each key with `KEEP_KEY`.
     ("composite_address", "keep"),
     ("composite_city_state_zip", "keep"),
+    # `plan/_pool_size.py` stamps it on the column, and a `faker` child draws with it.
+    ("nested", "pool_size"),
 }
 # Faker passes these to its own provider method, so no engine code names them.
 # `tests/unit/plan/checks/test_option_keys.py` compares them with the method signatures.
@@ -201,6 +202,36 @@ def _reads(tree: ast.AST) -> Iterator[tuple[ast.expr, ast.expr]]:
             yield node.comparators[0], node.left
 
 
+def _option_names(tree: ast.AST) -> set[str]:
+    """The names a module gives to a copy or a default of an option mapping it was handed."""
+    out: set[str] = set()
+    for node in ast.walk(tree):
+        for target, value in _bindings(node):
+            if isinstance(target, ast.Name) and value is not None and _is_option_mapping(value):
+                out.add(target.id)
+    return out
+
+
+def _is_option_mapping(value: ast.expr) -> bool:
+    if isinstance(value, ast.BoolOp):
+        return _is_option_mapping(value.values[0])
+    if isinstance(value, ast.IfExp):
+        return _is_option_mapping(value.body)
+    if isinstance(value, ast.Attribute):
+        return value.attr in _OPTION_FIELDS
+    if isinstance(value, ast.Subscript):
+        return isinstance(value.slice, ast.Constant) and value.slice.value in _OPTION_FIELDS
+    if isinstance(value, ast.Call):
+        name = _receiver(value.func)
+        if name in {"provider_config_to_dict", "_provider_config"}:
+            return True
+        first = value.args[0] if value.args else None
+        if name == "get":
+            return isinstance(first, ast.Constant) and first.value in _OPTION_FIELDS
+        return name == "dict" and first is not None and _is_option_mapping(first)
+    return False
+
+
 def _constants(root: Path) -> dict[str, tuple[str, ...]]:
     """Upper-case module constants of every module that hold strings, by name."""
     out: dict[str, tuple[str, ...]] = {}
@@ -223,8 +254,9 @@ def option_reads(root: Path = SRC) -> tuple[dict[str, set[str]], set[tuple[str, 
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         names = _bound_names(tree, imported)
+        receivers = _RECEIVERS | _option_names(tree)
         for receiver, key in _reads(tree):
-            if _receiver(receiver) not in _RECEIVERS:
+            if _receiver(receiver) not in receivers:
                 continue
             keys = _strings(key, names)
             if keys is None:
@@ -297,9 +329,13 @@ def test_the_scan_sees_each_form_of_a_read(tmp_path: Path) -> None:
         "    [cfg[k] for k in ('g', 'h')]\n"
         "    for k, d in (('i', 1), ('j', 2)):\n"
         "        cfg.get(k, d)\n"
-        "    cfg.get(node.name)\n",
+        "    cfg.get(node.name)\n"
+        "    own = provider_config_to_dict(node.options)\n"
+        "    own.get('k'), provider_config_to_dict(node).get('l')\n"
+        "    raw = node.get('provider_config') or {}\n"
+        "    raw['m']\n",
         encoding="utf-8",
     )
     reads, unresolved = option_reads(tmp_path)
-    assert reads == {"plan/m.py": set("abcdefghij")}
+    assert reads == {"plan/m.py": set("abcdefghijklm")}
     assert unresolved == {("plan/m.py", "node.name")}

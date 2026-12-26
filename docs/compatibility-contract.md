@@ -2295,9 +2295,9 @@ typed output helper for the CLI; both are additive. No frozen artifact shape cha
 and a `nested` child's `strategy_config` hold only the options the strategy reads. A `faker` column also takes the
 options of its provider, a `composite_custom` bundle item holds only `column`, `provider` and `config`, and the
 `bounds` of a `derived` column hold only `min` and `max`. Any other key is refused with `plan/strategy_option_unknown`
-by `run_config_only_checks`, `compile_plan` and `run_pipeline`, before any data is read. Before, most strategies
+by `run_config_only_checks`, `compile_plan` and `run_pipeline`, before any value is masked. Before, most strategies
 ignored the key, and some `faker` providers refused it during the run. The options of a provider the caller
-registered or rebound are not checked. A config the rule accepts keeps its output (class A, section 4.7), its plan
+registered or rebound are not checked; `run_config_only_checks` gains an optional `registry` for them. A config the rule accepts keeps its output (class A, section 4.7), its plan
 hash and its artifacts. Re-check: every `provider_config` and `strategy_config` key against `docs/strategies.md`,
 "Unknown options" and the section of the strategy.
 

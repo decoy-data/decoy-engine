@@ -15,7 +15,7 @@ what keeps masked values stable and joinable.
 
 A column's `provider_config`, and the `strategy_config` of a `nested` child, take only the options
 that the strategy reads. Any other key is refused at plan compile with `strategy_option_unknown`,
-before any data is read. `decoy validate`, `compile_plan` and `run_pipeline` refuse the same config.
+before any value is masked. `decoy validate`, `compile_plan` and `run_pipeline` refuse the same config.
 The message names the strategy, lists the options it takes and suggests the closest one. It does not
 repeat the key that was written. The path names the table, the column and the mapping that holds the
 key.
@@ -43,6 +43,7 @@ takes the options of the item's provider. The `bounds` of a `derived` column tak
 
 The options of a provider that you registered yourself are not checked, because the engine does not
 know them. This includes a built-in provider name that you bound to your own function or adapter.
+Pass the same `registry` to `run_config_only_checks` and to the run, so both know your adapter.
 
 ## Output rules
 

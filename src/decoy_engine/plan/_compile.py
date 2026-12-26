@@ -213,9 +213,7 @@ def compile_plan(
     check_text_mask_ner_available(config)
     check_text_mask_strategies(config)  # E-F0: detector ids and strategy pairs text_mask can run
     check_nested_columns(config)  # NESTED-FREEZE: rule types, then the one JSONPath subset
-    # Row 14 (deferred follow-up 1, 2026-06-12): vault: true needs a
-    # namespace and a one-way strategy. Config-only; both branches +
-    # run_config_only_checks.
+    # Row 14: vault: true needs a namespace and a one-way strategy.
     check_vault_columns(config)
     # Row 15 (SP-04 / P5.INFRA.1, 2026-06-27): reject unknown or unsupported FPE checksum
     # schemes at compile time. Config-only; both branches + run_config_only_checks.
@@ -239,13 +237,9 @@ def compile_plan(
     # length/keep/mask_char cannot mask the column (the primary silent-passthrough leak,
     # finding 0.4). Config-only; both branches + run_config_only_checks.
     check_truncate_config(config)
-    # Row 23 (Sprint 13 / coercion-13 S3, GATE-1 Q4, 2026-07-03): reject
-    # bucketize columns whose width cannot be resolved (sibling silent-
-    # passthrough leak). Config-only; both branches + run_config_only_checks.
+    # Row 23: a bucketize width that cannot be resolved (sibling silent-passthrough leak).
     check_bucketize_config(config, column_shapes)
-    # Row 28 (HC-3b, 2026-07-17): reject top_code columns with no resolvable
-    # bound (silent-passthrough leak). Config-only; both branches +
-    # run_config_only_checks.
+    # Row 28 (HC-3b): top_code columns with no resolvable bound (silent-passthrough leak).
     check_top_code_config(config)
     check_bucket_perturb_config(config, column_shapes)
     # Rows 24-26 (silent-passthrough leaks), then the required strategy settings.
@@ -274,7 +268,9 @@ def compile_plan(
     # Row 8 (S8): composite wiring. Structural (config + registry), so it runs
     # in both --no-profile and full modes, like row 9.
     composite_wiring_consistent(config, namespace_registry, bindings)
-    check_strategy_options(config, registry)  # after every check that owns a narrower code
+    check_strategy_options(
+        config, bindings, registry
+    )  # after every check that owns a narrower code
     orphan_policy_lookup = check_orphan_fk_policy_completeness(config, profile.relationships)
     relationship_graph = build_relationship_graph(
         profile.relationships,
@@ -495,11 +491,13 @@ def run_config_only_checks(
     file_access: FileAccess | None = None,
     base_dir: str | Path | None = None,
     instance_default_locale: str | None = None,
+    registry: Any = None,
 ) -> tuple[str, ...]:
     """Run the profile-free subset of plan-compile checks.
 
     `instance_default_locale` is the locale a faker column without `locale` generates in
-    (`None`: Faker's en_US, which is what `decoy validate` runs with).
+    (`None`: Faker's en_US, which is what `decoy validate` runs with). `registry` is the run's
+    provider registry, as in `compile_plan`.
 
     Audit H5 (2026-06-12): `decoy validate` only schema-checked configs,
     so configs guaranteed to crash at `run` (e.g. `strategy: faker` on a
@@ -524,7 +522,9 @@ def run_config_only_checks(
     """
     from decoy_engine.providers_v2.identifiers import deterministic_namespace_completeness
 
-    config_bindings(config, None).checked()  # first, so no other check masks a binding refusal
+    bindings = config_bindings(
+        config, registry
+    ).checked()  # first, so no other check masks a binding refusal
     check_unknown_provider(config)
     check_when_with_coherent_with(config)
     check_when_grammar(config)
@@ -577,7 +577,9 @@ def run_config_only_checks(
         if compile_declared_casting_contract(config) is not None
         else ()
     )
-    check_strategy_options(config)  # after every check that owns a narrower code
+    check_strategy_options(
+        config, bindings, registry
+    )  # after every check that owns a narrower code
     return (
         "unknown_provider",
         "when_with_coherent_with",

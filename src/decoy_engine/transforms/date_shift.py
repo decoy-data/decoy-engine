@@ -20,6 +20,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import CALENDAR_FIRST_DAY_NUMBER, CALENDAR_LAST_DAY_NUMBER
+from decoy_engine._safe_text import SafeText
 from decoy_engine.plan._errors import PlanCompileError
 
 if TYPE_CHECKING:  # `date_preserve` imports this module, so the import would be a cycle
@@ -36,6 +37,9 @@ MAX_ABS_SHIFT_DAYS = 106_751
 # The config keys that set a window. The native admission narrows the types of the first two
 # without spelling them, so the reader sentry sees one file that names them.
 WINDOW_BOUND_KEYS = ("min_days", "max_days")
+# The same keys as text for a message, for the option lists (`transforms.option_lists`).
+WINDOW_BOUND_NAMES = (SafeText.const("min_days"), SafeText.const("max_days"))
+WINDOW_OPTION_NAMES = (*WINDOW_BOUND_NAMES, SafeText.const("jitter_days"))
 
 # problem word -> (config key it concerns, fixed message). Messages carry no config value.
 WINDOW_PROBLEMS: dict[str, tuple[str, str]] = {
