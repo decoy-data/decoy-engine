@@ -258,9 +258,10 @@ def _unordered_edge(edges: list[_Edge], keys: _Keys) -> _Edge | None:
     relationship that reads only some of its columns. That matters when the reader's child is in
     the same table, or in a table that leads back to it.
 
-    A child in a later table is safe: the sequential route finishes a table before the next one,
-    and the full-frame route stops at the key check. So is a parent key that is the whole composite
-    key, which the relationship graph orders, and a member no rule masks.
+    A child in a later table is left to the route: the sequential route finishes a table before the
+    next one, and the full-frame route refuses the job when its order reads the member too early
+    (`execution/work_order/key_members.py`). A parent key that is the whole composite key is safe,
+    because the relationship graph orders it. So is a member no rule masks.
     """
     below = _tables_below(edges)
     written = dict.fromkeys(e.child for e in edges if len(e.child[1]) > 1)

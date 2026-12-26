@@ -6,6 +6,8 @@ because a source key is in the published child column.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 from typing import Any
 
@@ -14,10 +16,10 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import PipelineConfig
-from decoy_engine.execution import ParquetTransactionalSink
+from decoy_engine.execution import ParquetTransactionalSink, _pipeline_routing
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.plan import PlanCompileError
-from decoy_engine.verification.postmask import PostScanBlockedError
+from tests._routing_overrides import override_routing
 
 KEYS = ["alice1", "bobby2", "carol3", "davey4"]
 ORPHAN = "orpha9"
@@ -138,7 +140,15 @@ Keyed = dict[str, dict[str, tuple[list[str], dict[str, Any] | None]]]
 Link = tuple[str, str, str, str]
 
 
-def _run_keyed(tmp_path: Path, mode: str, tables: Keyed, *links: Link) -> dict[str, pa.Table]:
+def _run_keyed(
+    tmp_path: Path,
+    mode: str,
+    tables: Keyed,
+    *links: Link,
+    policy: str = "fail",
+    loader: bool = False,
+    **options: Any,
+) -> dict[str, pa.Table]:
     """Tables given as `{table: {column: (values, rule)}}`; links as `("a", "k,j", "m", "k,j")`."""
     end = {"type": "file", "format": "parquet"}
     data = {n: pa.table({c: v for c, (v, _) in cols.items()}) for n, cols in tables.items()}
@@ -157,7 +167,7 @@ def _run_keyed(tmp_path: Path, mode: str, tables: Keyed, *links: Link) -> dict[s
             {
                 "parent": {"table": parent, "columns": pcols.split(",")},
                 "children": [{"table": child, "columns": ccols.split(",")}],
-                "orphan_policy": "fail",
+                "orphan_policy": policy,
                 "namespace": "n",
             }
             for parent, pcols, child, ccols in links
@@ -166,7 +176,14 @@ def _run_keyed(tmp_path: Path, mode: str, tables: Keyed, *links: Link) -> dict[s
     config = PipelineConfig.model_validate(raw).model_dump()
     out = tmp_path / "published"
     sink = _ForeignSink(out)
-    result = run_pipeline(config, data, engine_version="0.1.0", execution_mode=mode, sink=sink)
+    sources: dict[str, pa.Table] = data
+    if loader:
+        sources = {}
+        options["source_loader"] = data.__getitem__
+        options["source_loader_schemas"] = {n: table.schema for n, table in data.items()}
+    result = run_pipeline(
+        config, sources, engine_version="0.1.0", execution_mode=mode, sink=sink, **options
+    )
     # The full-frame route returns its tables; the others write them to the sink.
     returned = result.outputs
     return {
@@ -255,8 +272,8 @@ def test_an_unmasked_member_read_in_a_ring_still_runs(tmp_path: Path, shape: str
 def test_a_later_table_never_gets_a_source_key(
     tmp_path: Path, mode: str, last: str, member: str, read: str
 ) -> None:
-    """`a.(k,j)` to `m.(k,j)`, then `m.k` or `m.(j,k)` to a last table. The full-frame route can
-    read `m` too early when the last table sorts first; the key check then stops the run."""
+    """`a.(k,j)` to `m.(k,j)`, then `m.k` or `m.(j,k)` to a last table. The full-frame order reads
+    `m` too early when the last table sorts first, and refuses the job."""
     rule = {"listed": HASH, "from_parent": FOLLOW, "unlisted": None}[member]
     values = {"k": KS, "j": JS}
     names = {c: f"last_{c}" for c in read.split(",")}
@@ -267,13 +284,166 @@ def test_a_later_table_never_gets_a_source_key(
     }
     links = (("a", "k,j", "m", "k,j"), ("m", read, last, ",".join(names.values())))
     if mode == "full_frame" and last == "b0":
-        with pytest.raises(PostScanBlockedError):
+        with pytest.raises(PlanCompileError) as err:
             _run_keyed(tmp_path, mode, tables, *links)
+        assert (err.value.code, err.value.path) == (ORDER, f"tables.m.columns.{min(names)}")
         return
     out = _run_keyed(tmp_path, mode, tables, *links)
     for column, name in names.items():
         assert not set(out[last].column(name).to_pylist()) & set(values[column])
         assert out[last].column(name).to_pylist() == out["a"].column(column).to_pylist()
+
+
+def _items(last: str, tenant: dict[str, Any] = HASH) -> tuple[Keyed, tuple[Link, ...]]:
+    """Users, orders and items that carry one tenant id; `last` names the items table."""
+    org = (["t1", "t2"], tenant)
+    tables: Keyed = {
+        "users": {"org": org, "id": (["u1", "u2"], HASH)},
+        "orders": {"org": org, "id": (["o1", "o2"], HASH), "user": (["u1", "u2"], HASH)},
+        last: {"org": org, "order": (["o1", "o2"], HASH)},
+    }
+    links = (("users", "org,id", "orders", "org,user"), ("orders", "org,id", last, "org,order"))
+    return tables, links
+
+
+@pytest.mark.parametrize("policy", ["fail", "preserve"])
+@pytest.mark.parametrize("last", ["items", "zitems"])
+@pytest.mark.parametrize("mode", ["sequential", "auto"])
+def test_a_masked_tenant_id_reaches_a_later_table_masked(
+    tmp_path: Path, mode: str, last: str, policy: str
+) -> None:
+    tables, links = _items(last)
+    out = _run_keyed(tmp_path, mode, tables, *links, policy=policy)
+    assert not _source_cells(tables, out)
+    assert out[last].column("org").to_pylist() == out["users"].column("org").to_pylist()
+    assert out[last].column("order").to_pylist() == out["orders"].column("id").to_pylist()
+
+
+@pytest.mark.parametrize("loader", [False, True], ids=["resident", "loader"])
+@pytest.mark.parametrize("policy", ["fail", "preserve"])
+def test_full_frame_refuses_a_later_table_it_would_run_too_early(
+    tmp_path: Path, policy: str, loader: bool
+) -> None:
+    tables, links = _items("items")
+    with pytest.raises(PlanCompileError) as err:
+        _run_keyed(tmp_path, "full_frame", tables, *links, policy=policy, loader=loader)
+    assert (err.value.code, err.value.path) == (ORDER, "tables.orders.columns.org")
+    assert not (tmp_path / "published").exists()
+
+
+@pytest.mark.parametrize(("last", "tenant"), [("zitems", HASH), ("items", PASS)])
+def test_full_frame_runs_a_later_table_in_a_safe_order(
+    tmp_path: Path, last: str, tenant: dict[str, Any]
+) -> None:
+    tables, links = _items(last, tenant)
+    out = _run_keyed(tmp_path, "full_frame", tables, *links)
+    assert out[last].column("order").to_pylist() == out["orders"].column("id").to_pylist()
+    assert _source_cells(tables, out) == (set() if tenant is HASH else {"t1", "t2"})
+
+
+def _star(
+    tenant: dict[str, Any], keys: int, *, swap: bool = False
+) -> tuple[Keyed, tuple[Link, ...]]:
+    """`orders` with `keys` composite foreign keys that share the tenant id."""
+    org = (["t1", "t2"], tenant)
+    tables: Keyed = {"orders": {"org": org}}
+    links: list[Link] = []
+    for i in range(keys):
+        values = ([f"u{i}1", f"u{i}2"], HASH)
+        tables[f"p{i}"] = {"org": org, "id": values}
+        tables["orders"][f"r{i}"] = values
+        odd = swap and i % 2 == 1
+        parent, child = ("id,org", f"r{i},org") if odd else ("org,id", f"org,r{i}")
+        links.append((f"p{i}", parent, "orders", child))
+    return tables, tuple(links)
+
+
+def _source_cells(tables: Keyed, out: dict[str, pa.Table]) -> set[str]:
+    return {
+        cell
+        for name, cols in tables.items()
+        for column, (values, _) in cols.items()
+        for cell in set(out[name].column(column).to_pylist()) & set(values)
+    }
+
+
+@pytest.mark.parametrize("policy", ["fail", "preserve", "warn", "remap"])
+@pytest.mark.parametrize(("keys", "swap"), [(2, False), (2, True), (3, False), (3, True)])
+@pytest.mark.parametrize("mode", ALL)
+def test_a_masked_member_of_several_composite_keys_is_masked_or_refused(
+    tmp_path: Path, mode: str, keys: int, swap: bool, policy: str
+) -> None:
+    tables, links = _star(HASH, keys, swap=swap)
+    if mode in ("full_frame", "sequential"):
+        with pytest.raises(PlanCompileError) as err:
+            _run_keyed(tmp_path, mode, tables, *links, policy=policy)
+        assert err.value.code == ORDER
+        assert err.value.path == "tables.orders.columns.org"
+        assert not (tmp_path / "published").exists()
+        return
+    out = _run_keyed(tmp_path, mode, tables, *links, policy=policy)
+    assert not _source_cells(tables, out)
+    for parent, pcols, child, ccols in links:
+        above, below = out[parent].select(pcols.split(",")), out[child].select(ccols.split(","))
+        assert [c.to_pylist() for c in below.columns] == [c.to_pylist() for c in above.columns]
+
+
+@pytest.mark.parametrize("policy", ["fail", "preserve"])
+@pytest.mark.parametrize("why", ["small input", "strategy", "full frame"])
+def test_auto_refuses_a_shared_masked_member_when_it_picks_a_pandas_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, why: str, policy: str
+) -> None:
+    tables, links = _star(HASH, 2)
+    options: dict[str, Any] = {}
+    if why == "strategy":  # the out-of-core route declines a `faker` parent key
+        for i in range(2):
+            tables[f"p{i}"]["id"] = (tables[f"p{i}"]["id"][0], FAKER)
+    elif why == "full frame":  # only the full-frame route computes the report
+        options["fidelity_report"] = True
+    routes: list[str] = []
+    real = _pipeline_routing.decide_execution_route
+
+    def record(*args: Any, **kwargs: Any) -> tuple[str, str]:
+        chosen = real(*args, **kwargs)
+        routes.append(chosen[0])
+        return chosen
+
+    monkeypatch.setattr(_pipeline_routing, "decide_execution_route", record)
+    with (
+        override_routing(byte_estimate=why != "small input"),
+        pytest.raises(PlanCompileError) as err,
+    ):
+        _run_keyed(tmp_path, "auto", tables, *links, policy=policy, **options)
+    assert err.value.code == ORDER
+    assert set(routes) == {"full_frame" if why == "full frame" else "sequential"}
+    assert not (tmp_path / "published").exists()
+
+
+@pytest.mark.parametrize("mode", ALL)
+def test_an_unmasked_member_of_several_composite_keys_runs_on_every_route(
+    tmp_path: Path, mode: str
+) -> None:
+    tables, links = _star(PASS, 3, swap=True)
+    out = _run_keyed(tmp_path, mode, tables, *links)
+    for i in range(3):
+        assert out["orders"].column(f"r{i}").to_pylist() == out[f"p{i}"].column("id").to_pylist()
+    assert _source_cells(tables, out) == {"t1", "t2"}
+
+
+# The published cells of the two-key job on the out-of-core route, recorded before the refusal
+# above was added.
+STAR_DIGEST = "fc9078fdc57e0ffea86ae8b4ae72d7eb1fd6dad07a04c1ecd524f8a7c235f2ea"
+
+
+@pytest.mark.parametrize("mode", ["auto", "out_of_core"])
+def test_the_out_of_core_output_of_a_shared_masked_member_does_not_move(
+    tmp_path: Path, mode: str
+) -> None:
+    tables, links = _star(HASH, 2)
+    out = _run_keyed(tmp_path, mode, tables, *links, policy="preserve")
+    cells = {n: [out[n].schema.to_string(), out[n].to_pydict()] for n in sorted(out)}
+    digest = hashlib.sha256(json.dumps(cells, sort_keys=True).encode()).hexdigest()
+    assert digest == STAR_DIGEST
 
 
 ACCEPTED = [

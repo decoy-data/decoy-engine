@@ -295,7 +295,8 @@ RELATIONSHIP_CHILD_RULE_MISMATCH = _d(
 RELATIONSHIP_KEY_ORDER_UNSUPPORTED = _d(
     "relationship_key_order_unsupported",
     "A relationship can read a masked column of a composite child key before it is masked. Leave "
-    "that column unmasked on every table, or remove one of the relationships.",
+    "that column unmasked on every table, or use execution_mode auto, which can pick a route that "
+    "runs the job.",
     since=UNRELEASED,
 )
 RELATIONSHIP_ORPHAN_POLICY_UNMASKED = _d(

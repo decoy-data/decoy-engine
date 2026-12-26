@@ -97,8 +97,17 @@ a parent key, that column has to be masked first, and the run cannot guarantee i
 one table or in tables that reference each other. An example is a tenant id on both sides of a
 self-reference: `(tenant, id)` to `(tenant, manager)`. If the column is masked, the config is
 refused at plan compile with `plan.relationship_key_order_unsupported`. Leave the shared column
-unmasked (`passthrough`) on every table that has it. A chain that goes on to a later table is
-accepted.
+unmasked (`passthrough`) on every table that has it.
+
+A chain that goes on to a later table, such as users, orders and items with one masked tenant id,
+is accepted, and the sequential route runs it. The full-frame route refuses it with the same code
+when its order would read the tenant id too early. That order depends on the table names.
+
+A table can also have two composite child keys that share a column, such as `(tenant, user)` and
+`(tenant, product)`. With an unmasked tenant id every route runs it. With a masked one only the
+out-of-core route does: use `execution_mode: auto`, which picks that route when it admits the job.
+The full-frame and sequential routes refuse the job before a table is masked, also when `auto`
+chose them.
 
 ## Orphans
 
