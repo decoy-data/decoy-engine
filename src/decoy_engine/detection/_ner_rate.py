@@ -41,11 +41,14 @@ with en_core_web_sm 3.8.0:
 0.211 was accepted (decided 2026-11-07). A free-text column is flagged when about 1 cell in 5 or
 more holds a span of that id; lower nonzero rates stay visible as rates.
 
-The rate is per model (`NER_MIN_RATES`). en_core_web_md is measured over the same corpus plus the
-clinical-vocabulary negatives in `_ner_clinical_corpus.py` (Synthea drug, vaccine, lab, procedure,
-condition and device terms), by the same rule, in `test_ner_md_rate.py`. Highest false-hit rate
-0.061 (`careplans.REASONDESCRIPTION`, person_name), highest 95% bound 0.0705, rule output 0.122.
-Stop value 0.2005: above it md would miss a notes column where 1 cell in 4 names a person.
+The rate is per model (`NER_MIN_RATES`). en_core_web_md has 0.122, the output of the same rule over
+the same corpus plus clinical-vocabulary negatives (drug, vaccine, lab, procedure, condition and
+device terms). It was measured in November 2026 on a Synthea sample that is no longer in this repo
+(decided 2026-12-26): highest false-hit rate 0.061, highest 95% bound 0.0705. `test_ner_md_rate.py`
+checks the value on another Synthea sample, downloaded by `_ner_clinical_corpus.py`. The highest rate
+there is 0.103 (`medications.DESCRIPTION`, location), so no column is a hit, but the margin on that
+sample is smaller than the 2x of the rule. Stop value 0.2005: above it md would miss a notes column
+where 1 cell in 4 names a person.
 """
 
 from __future__ import annotations
@@ -64,9 +67,9 @@ NER_SCAN_CELLS = 2_000
 # A column is free text when the median whitespace-token count of its sampled cells reaches this.
 FREE_TEXT_MIN_TOKENS = 3
 # Share of scanned cells at which a free-text column counts as a hit, per model. Each value is the
-# rule above over that model's own measurement (`test_ner_min_rate.py` for sm, `test_ner_md_rate.py`
-# for md, which adds the clinical-vocabulary negatives of `_ner_clinical_corpus.py`); a model has no
-# entry until it is measured, and a scan refuses a model with none (`load_detectors`).
+# rule above over that model's own measurement. `test_ner_min_rate.py` recomputes the sm value. The md
+# value is the recorded November 2026 result, which `test_ner_md_rate.py` checks but cannot recompute.
+# A model has no entry until it is measured, and a scan refuses a model with none (`load_detectors`).
 NER_MIN_RATES: Mapping[str, float] = MappingProxyType(
     {
         "en_core_web_sm": 0.211,

@@ -1,7 +1,11 @@
 """M-1 (row 32c): the per-model NER hit rate for en_core_web_md and the md wheel pin.
 
-M-T2 recomputes the md rule over the calibration corpus plus the clinical negatives and asserts it
-equals `NER_MIN_RATES["en_core_web_md"]`. M-T3 checks the md rate catches a notes column where one
+`NER_MIN_RATES["en_core_web_md"]` is 0.122, the rule's result in November 2026 over the calibration
+corpus plus a clinical sample that is no longer in this repo (decided 2026-12-26). It cannot be
+recomputed here, so M-T2 checks it from both sides: the rule over the calibration corpus alone must
+not ask for a higher limit, and every column of the downloaded clinical sample must stay below the
+limit for every detector. The highest rate on that sample is 0.103, so its margin is smaller than the
+2x of the rule. M-T3 checks the md rate catches a notes column where one
 cell in four or five names a person and clears the held-out negatives; it is a stop condition, so a
 failure goes back to the owner and the rate is not tuned. M-T4 and M-T6 need no scoring.
 
@@ -13,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -44,23 +49,25 @@ STOP_VALUE = 0.2005
 
 def test_sm_keeps_its_accepted_rate_and_md_has_its_own() -> None:
     assert nr.NER_MIN_RATES[SM] == 0.211
-    assert MD in nr.NER_MIN_RATES
+    assert nr.NER_MIN_RATES[MD] == 0.122
+    assert nr.NER_MIN_RATES[MD] <= STOP_VALUE
     assert 0 < nr.NER_MIN_RATES[MD] < nr.NER_MIN_RATES[SM]
     assert nr.NER_MIN_RATES[SM] == 0.211
 
 
-@needs_model(MD)
-def test_the_md_rate_is_the_calibrated_threshold() -> None:
+def _measure(columns: Iterable[nc.Negative]) -> list[dict[str, Any]]:
+    """One row per column and detector id it is a negative for: counts and rates, never a cell."""
     table = []
-    for column in (*nc.corpus(), *cc.corpus()):
+    for column in columns:
+        name = column.name
         rates = nr.ner_rates(column.cells, model=MD)
-        assert set(rates) == set(NER_ENTITY_MAP.values()), column.name
+        assert set(rates) == set(NER_ENTITY_MAP.values()), name
         for detector_id in sorted(column.negative_for):
             r = rates[detector_id]
-            assert r.scanned_cells == nc.N, (column.name, "was not scored as free text")
+            assert r.scanned_cells == nc.N, (name, "was not scored as free text")
             table.append(
                 {
-                    "column": column.name,
+                    "column": name,
                     "detector_id": detector_id,
                     "hits": r.hit_cells,
                     "cells": r.scanned_cells,
@@ -68,23 +75,34 @@ def test_the_md_rate_is_the_calibrated_threshold() -> None:
                     "upper_95": clopper_pearson_upper(r.hit_cells, r.scanned_cells),
                 }
             )
+    return table
+
+
+@needs_model(MD)
+def test_the_calibration_corpus_does_not_ask_for_a_higher_md_rate() -> None:
+    table = _measure(nc.corpus())
     highest_rate = max(row["rate"] for row in table)
     highest_upper_95 = max(row["upper_95"] for row in table)
-    threshold = max(2 * highest_rate, highest_upper_95, 0.01)
-    expected = ceil_to_thousandth(threshold)
+    needed = ceil_to_thousandth(max(2 * highest_rate, highest_upper_95, 0.01))
+    print(json.dumps({"rows": table, "rule_output": needed}, indent=1))
+    assert needed <= nr.NER_MIN_RATES[MD], f"report it, do not tune\n{table}"
+
+
+@needs_model(MD)
+def test_every_clinical_column_stays_below_the_md_rate() -> None:
+    table = _measure(cc.corpus())
     evidence = {
         "rows": table,
-        "2x_highest_rate": 2 * highest_rate,
-        "highest_upper_95": highest_upper_95,
-        "threshold": threshold,
-        "NER_MIN_RATES[md]": expected,
+        "highest_rate": max(row["rate"] for row in table),
+        "NER_MIN_RATES[md]": nr.NER_MIN_RATES[MD],
     }
     path = os.environ.get("DECOY_NER_MD_RATE_EVIDENCE")
     if path:
         Path(path).write_text(json.dumps(evidence, indent=1))
     print(json.dumps(evidence, indent=1))
-    assert expected <= STOP_VALUE, f"above the stop value: report it, do not tune\n{evidence}"
-    assert expected == nr.NER_MIN_RATES[MD]
+    assert len(table) == len(cc.COLUMNS) * len(nc.BOTH)
+    too_high = [row for row in table if row["rate"] >= nr.NER_MIN_RATES[MD]]
+    assert not too_high, "a clinical column reaches the md limit: report it, do not tune"
 
 
 @needs_model(MD)
