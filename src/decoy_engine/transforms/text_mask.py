@@ -124,7 +124,6 @@ from decoy_engine.transforms.fpe import (
 )
 
 _log = logging.getLogger(__name__)
-DATE_BOUND_KEYS: tuple[str, str] = ("min_days", "max_days")
 
 _DEFAULT_TOKEN: str = "[REDACTED]"  # noqa: S105 - redaction placeholder, not a credential
 
