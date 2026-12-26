@@ -2254,7 +2254,8 @@ baseline or artifact shape changes.
 **Scan scores count every identifier detector (QA-SCAN-SCORE-1, 2026-12-26).** `pii_score` counted
 only ten of the 25 built-in detectors, so a column of card numbers, addresses or IBANs scored at most
 0.15 and `pii_candidate` was false. Each detector now states an identifier class and the score reads
-it. The two values can rise in a new `scan-set/v1` or profile document; none falls. A drift check
+it. The two values can rise in a new `scan-set/v1` or profile document; none falls. An `icd10` match is
+still reported and does not raise the flag, because plain keys such as `C001` have the same form. A drift check
 against an older baseline can report the rise, and `pre_scan` with `on_findings: fail` can refuse a
 run that leaves such a column unmasked. Pre-GA, this is the dated entry for this change. No field,
 artifact shape, detector match, plan hash or reason code changes, and one test golden moves

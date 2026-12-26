@@ -60,7 +60,7 @@ def _score_pii(detector_matches: list[DetectorMatch], unique_rate: float) -> flo
     """Heuristic 0.0 - 1.0 likelihood the column is identifying.
 
     The strongest match counts, not the first: two detectors can match at the same rate, and a
-    quasi-identifier listed first must not hide a direct one.
+    weaker one listed first must not hide a direct one.
     """
     if not detector_matches:
         return 0.0

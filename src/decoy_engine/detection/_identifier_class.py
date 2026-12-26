@@ -3,7 +3,8 @@
 Each built-in detector states its class in its `@built_in_detector(...)` line, and that line is
 also what registers it, so a detector cannot run in a scan without a class. The PII score of a
 column reads the class. `mrn` is `QUASI` because its name hints also claim plain account, customer
-and employee ids.
+and employee ids. `icd10` is `NONE`: a diagnosis names no one, and plain keys such as `C001` have the
+form of a code. A `NONE` match is still reported; it adds no score.
 """
 
 from __future__ import annotations

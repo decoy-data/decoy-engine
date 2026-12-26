@@ -10,9 +10,9 @@ before a run gave no finding when the pipeline left it unmasked.
 Each built-in detector now states what a match identifies, and the score reads that:
 
 - A person, account or device on its own: email, SSN, phone, fax, first, last and full name, address, card number, card security code, IBAN, NPI, health plan id, license number, vehicle id, device id, biometric id and IPv4 address. Every match makes the column a PII candidate.
-- A person only together with other columns: ZIP code, date, ICD-10 code, medical record number and URL. A column where every value matches is a candidate; below that, it depends on the match rate and on how unique the values are. The medical record number is here because its column names include plain account and customer ids.
+- A person only together with other columns: ZIP code, date, medical record number and URL. A column where every value matches is a candidate; below that, it depends on the match rate and on how unique the values are. The medical record number is here because its column names include plain account and customer ids.
 
-Short codes such as `C001` have the form of an ICD-10 code, so a key column of such codes is now a
-candidate too. What the detectors match, the confidence they report and the rules `decoy init`
+The scan still reports an ICD-10 match, and the match does not raise the flag, as before: a diagnosis
+code names no one, and plain keys such as `C001` have the same form. What the detectors match, the confidence they report and the rules `decoy init`
 proposes do not change. The strongest match sets the score when several detectors match. A custom
 detector with an id of its own still adds no score.

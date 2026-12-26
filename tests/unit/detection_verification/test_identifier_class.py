@@ -35,7 +35,7 @@ EXPECTED = {
     "cvv": "direct",
     "iban": "direct",
     "ipv4": "direct",
-    "icd10": "quasi",
+    "icd10": "none",
     "npi": "direct",
     "mrn": "quasi",
     "url": "quasi",
@@ -87,7 +87,13 @@ def test_the_classes_and_the_registry_order() -> None:
 
 @pytest.mark.parametrize(
     ("rate", "identifies", "score"),
-    [(1.0, "direct", 1.0), (0.4, "direct", 0.76), (1.0, "quasi", 0.6), (0.9, "quasi", 0.57)],
+    [
+        (1.0, "direct", 1.0),
+        (0.4, "direct", 0.76),
+        (1.0, "quasi", 0.6),
+        (0.9, "quasi", 0.57),
+        (1.0, "none", 0.0),
+    ],
 )
 def test_the_score_follows_the_class(rate: float, identifies: str, score: float) -> None:
     for detector_id in (d for d, c in EXPECTED.items() if c == identifies):
@@ -108,7 +114,7 @@ def test_every_direct_match_is_a_pii_candidate() -> None:
     assert lowest >= PII_CANDIDATE_THRESHOLD
 
 
-def test_a_quasi_match_listed_first_does_not_hide_a_direct_one() -> None:
+def test_a_weaker_match_listed_first_does_not_hide_a_direct_one() -> None:
     # Nine codes with the form of an ICD-10 code: icd10 and device_id both match at 0.9.
     frame = pd.DataFrame({"device_id": ["C001"] * 9 + ["?"]})
     (field,) = profile_columns(frame, "t").fields
@@ -117,3 +123,10 @@ def test_a_quasi_match_listed_first_does_not_hide_a_direct_one() -> None:
         ("device_id", 0.9),
     ]
     assert field.pii_score == 0.96
+
+
+def test_an_icd10_match_is_reported_and_does_not_raise_the_flag() -> None:
+    frame = pd.DataFrame({"order_key": [f"C{i:03d}" for i in range(1, 21)]})
+    (field,) = profile_columns(frame, "t").fields
+    assert [(m.detector_id, m.match_rate) for m in field.detector_matches] == [("icd10", 1.0)]
+    assert field.pii_score < PII_CANDIDATE_THRESHOLD

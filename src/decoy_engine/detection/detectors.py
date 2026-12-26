@@ -491,7 +491,7 @@ def detect_ipv4(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
-@built_in_detector(IdentifierClass.QUASI)
+@built_in_detector(IdentifierClass.NONE)
 def detect_icd10(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """ICD-10-CM diagnosis codes. Regex matches the chapter-letter + 2-digit
     category structure; validator enforces minimal structural rules to reduce
