@@ -3,7 +3,8 @@
 Status: current
 
 This is the list of engine surfaces that freeze at the engine release that CLI 1.0 pins. The first
-CLI release, 0.1.0, does not freeze them (decided 2026-12-26). Each row names
+CLI release, 0.1.0, does not freeze them (decided 2026-12-26). The vault formats are the exception: they stay readable
+from the first vault that a user writes (contract 3.2). Each row names
 the code that owns a surface and the test or snapshot that turns red
 when it changes. The rules for changing a frozen surface are in the
 [compatibility contract](compatibility-contract.md); a pull request that touches one carries its

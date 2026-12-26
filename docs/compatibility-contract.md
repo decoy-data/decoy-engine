@@ -808,7 +808,7 @@ delete" exception for the vault once a real vault exists in the wild.
 **Pre-GA hard cutover to v2 (F13, 2026-06-26):** `decoy-vault/v1` was replaced
 by `decoy-vault/v2` without a v1 reader. This is legal only pre-GA because no
 vaults exist in the wild. The forever-readable rule begins at the first
-in-the-wild `decoy-vault/v2` vault. From that point forward, a v2 reader is
+in-the-wild vault. From that point forward, a v2 reader is
 permanent and any future format bump must add a v3 alongside a kept v2 reader.
 
 **Format bump to v3 (F09 E1, decided 2026-11-18):** `decoy-vault/v3` (libsodium
@@ -824,7 +824,7 @@ same preparation and give the same vault, and the writer owns a clone, closed by
 `bytes` form is the frozen call and has no removal date.
 
 **GA-flip checklist (vault key floor, 2026-11-12).** The section 3.2 forever-readable freeze takes effect
-at the first real `decoy-vault/v2` vault, which after slice 0 can only be written under a secret of at
+at the first real vault, in any format, which after slice 0 can only be written under a secret of at
 least 32 bytes; from that vault on, the v2 reader (kept, read-only, beside v3), the 32-byte vault key
 length and the vault key labels are permanent, per this contract's own pre-GA to GA rule (section 1).
 Before that vault, narrowing which keys open a v2 file was a legal pre-GA hard delete: seed-keyed
@@ -2104,16 +2104,15 @@ turns into "I can add X alongside the old X" with five more minutes of thought.
 
 ## 7. Versioning policy and the 0.x wrinkle
 
-Per-package independent semver (`decoy-engine` and `decoy` cut at `0.2.0`;
-`decoy-platform` stays `0.1.x`). The CLI pins the engine it ships with; the
+Per-package independent semver. The CLI pins the engine it ships with; the
 engine publishes before the CLI.
 
 **The wrinkle:** under semver, a `0.x` *minor* bump is technically allowed to
 break. Users do not read our semver philosophy; they just get broken.
-**Decision: freeze the data contracts (§3.1 artifacts, §3.2 vault, §3.3
-determinism) at 1.0-grade the day we have a real user, even while the Python API
-remains 0.x-fluid.** The API can churn behind deprecation shims; the things users
-*hold* cannot.
+**Decision: the data contracts (§3.1 artifacts, §3.3 determinism) freeze at GA,
+with CLI 1.0, and the vault (§3.2) from the first vault a user writes (decided
+2026-12-26; see §1).** Until GA a 0.1.x release may break an artifact format or an
+output, and the changelog names it.
 
 ## 8. When you genuinely must break something
 

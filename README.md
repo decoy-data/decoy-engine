@@ -18,7 +18,8 @@ The engine is at version 0.28.22. Each CLI release pins one exact engine version
 (`decoy-engine==X.Y.Z`). The first CLI release is 0.1.0. The surfaces listed in
 [docs/frozen-surfaces.md](docs/frozen-surfaces.md) freeze when the CLI reaches 1.0, under the rules
 in [docs/compatibility-contract.md](docs/compatibility-contract.md). Until then a release can change
-them, and `CHANGELOG.md` names each break. The roadmap is
+them, and `CHANGELOG.md` names each break. The vault is the exception: every vault that a user
+writes stays readable (contract section 3.2). The roadmap is
 [docs/ROADMAP.md in the CLI repository](https://github.com/decoy-data/decoy/blob/main/docs/ROADMAP.md).
 
 The engine is built for one user on one machine. The version 1 threat model is accidental leaks.
