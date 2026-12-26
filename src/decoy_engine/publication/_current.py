@@ -176,7 +176,7 @@ def read_value(raw: bytes | None, accept: Callable[[str], bool]) -> str | None:
     log one value-free warning). A valid value has exactly one trailing newline stripped."""
     if raw is None:
         return None
-    value = _decode(raw)
+    value = pointer_value(raw)
     if value is None or not accept(value):
         _logger.warning("the pointer file holds no valid value; it is ignored")
         return None
@@ -189,15 +189,16 @@ def is_pointer_value(value: object) -> bool:
 
 
 def pointer_bytes(value: str) -> bytes | None:
-    """The bytes `swap` writes, or `None` when the reader (`_decode`) would refuse them."""
+    """The bytes `swap` writes, or `None` when the reader (`pointer_value`) would refuse them."""
     try:
         payload = f"{value}\n".encode("ascii")
     except UnicodeEncodeError:
         return None
-    return payload if _decode(payload) is not None else None
+    return payload if pointer_value(payload) is not None else None
 
 
-def _decode(raw: bytes) -> str | None:
+def pointer_value(raw: bytes) -> str | None:
+    """The value a well-formed pointer holds, or `None`."""
     if len(raw) > POINTER_LIMIT or not raw.endswith(b"\n") or not raw.isascii():
         return None
     value = raw[:-1].decode("ascii")
@@ -213,5 +214,6 @@ __all__ = [
     "PointerStore",
     "PointerUnreadable",
     "pointer_bytes",
+    "pointer_value",
     "read_value",
 ]
