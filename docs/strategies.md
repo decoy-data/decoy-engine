@@ -344,20 +344,95 @@ A run that wrote `0.0.0.0` for such cells carries one
 
 The kept prefix is public by your choice. What is left to hide behind:
 
-| Keep | Hosts in a prefix | What a reader of the output knows |
-|---|---|---|
-| `keep_bits_v4: 24` | 256 | the source is one of 255 other addresses |
-| `keep_bits_v4: 16` | 65 536 | the source is one of 65 535 other addresses |
-| `keep_bits_v4: 25` or more | 128 or fewer | refused |
-| `keep_bits_v6: 64` | `2^64` | the network; the interface identifier is replaced |
-| `keep_bits_v6: 65` or more | below `2^64` | refused |
+| `keep_bits_v4` | Hosts in a prefix | Candidates for one output | Rule |
+|---|---|---|---|
+| 0 | 4 294 967 296 | 4 294 967 295 | accepted |
+| 8 | 16 777 216 | 16 777 215 | accepted |
+| 12 | 1 048 576 | 1 048 575 | accepted |
+| 16 | 65 536 | 65 535 | accepted |
+| 24 | 256 | 255 | accepted, the longest prefix |
+| 25 to 30 | 128 to 4 | 127 to 3 | refused |
+| 31 | 2 | 1: the output names its source | refused |
+| 32 | 1 | the output would be the source | refused |
 
-- The network of every row, the family of every row and the frequencies per
-  prefix stay visible.
-- The output can be an address another host uses. A system that receives it must
-  not connect to it or attribute traffic to it.
-- Keep the shortest prefix the use needs, and use `hash` when no part of the
-  address may leave.
+| `keep_bits_v6` | Hosts in a prefix | Rule |
+|---|---|---|
+| 0 to 64 | `2^128` to `2^64` | accepted |
+| 65 to 128 | below `2^64` | refused: the last 64 bits are the interface identifier (RFC 4291 section 2.5.1), which can hold a device's hardware address |
+
+No setting admits a longer prefix.
+
+**What this hides and what it does not**
+
+- A prefix with few hosts in use is a small hiding place. Under
+  `keep_bits_v4: 24` an output hides its source among 255 addresses; a reader who
+  knows which hosts of that network exist has fewer. The engine does not count the
+  hosts of a prefix or refuse a sparse one.
+- The map is a secret keyed permutation, so a reader without the mask key cannot
+  compute it. A reader who knows one source address and finds its row learns that
+  one pair and no other.
+- Equal addresses are written equal, so the most frequent output of a network is
+  its most frequent source, often a gateway or a resolver.
+- Distinct addresses of one family are written distinct, so counts of distinct
+  addresses per prefix are exact.
+- Chosen input. The map is deterministic, so someone who can put rows into the
+  source before it is masked, and can read the output, learns the output of every
+  address they put in. 255 such rows in one `/24` under `keep_bits_v4: 24` give
+  the whole map of that network, so every other output in it is then reversed;
+  `2^h - 1` rows do the same for any prefix with `h` host bits. The engine cannot
+  tell such rows from others. Do not give one party both a way to add source rows
+  and the masked output under the same mask key and namespace; where that cannot
+  be excluded, keep a shorter prefix (the rows needed double with each bit) or use
+  `hash`.
+
+**What the kept prefix discloses**
+
+- The kept prefix is written as it is: the network of every row, the family of
+  every row, and everything that follows from a prefix (an operator, a country,
+  an organisation, a private or public range).
+- A `/24` kept from a small site, or a `/48` or `/64` kept from one household or
+  one tenant, can identify that site with the host part masked.
+- A kept IPv6 prefix can hold an IPv4 address, whole or in part. A 6to4 address
+  (`2002::/16`, RFC 3056) carries one in bits 17 to 48. A Teredo address
+  (`2001::/32`, RFC 4380) carries its server's IPv4 address in bits 33 to 64. An
+  IPv4-embedded address under a network-specific prefix (RFC 6052 section 2.2)
+  carries the IPv4 address straight after a prefix of 32, 40, 48 or 56 bits, so
+  32, 24, 16 or 8 of its bits are inside the first 64. `keep_bits_v6: 32` or less
+  keeps none of a Teredo or RFC 6052 address's IPv4 bits; 16 or less keeps none of
+  a 6to4 address's. Under the well-known prefix `64:ff9b::/96`, and in an ISATAP
+  or IPv4-compatible address, the IPv4 address is in the last 32 bits and is
+  replaced.
+- The output is a real-looking address inside a real network. It can be an
+  address that another host uses, a network or broadcast address, or a reserved
+  address. A system that receives it must not connect to it or attribute traffic
+  to it.
+- A cell that is not an address is written as `0.0.0.0`, so rows that held no
+  address are visible as such, and one address per `0.0.0.0/k` prefix can receive
+  the same text.
+- Keep the shortest prefix the use needs: prefer `keep_bits_v4: 16` or less to 24,
+  and `keep_bits_v6: 48` or less to 64. Use `hash` when no part of the address may
+  leave.
+
+**Cost.** The work follows the distinct addresses of a frame, grouped by kept
+prefix; repeated addresses cost a lookup. The budget is 2 ms per distinct address
+and 32 MB beyond the frame, for one frame of 1 000 000 rows holding 100 000
+distinct IPv4 addresses spread evenly over the IPv4 space. Reference figures for
+that frame, one core:
+
+| `keep_bits_v4` | ms per distinct address | The frame |
+|---|---|---|
+| 24 | 0.03 | 3 s |
+| 16 | 0.51 | 51 s |
+| 13 | 1.30 | 130 s |
+
+`keep_bits_v4` 13 to 15 are the costly lengths. A frame whose addresses are each
+alone in their prefix costs more per address: up to 8.4 ms at 13. On the chunked
+lane each chunk is a frame, so a prefix present in several chunks is paid again in
+each. Keep lengths of 0 to 12, and every IPv6 length, cost under 0.5 ms per
+distinct address.
+
+The post-run reports show no sample of an `ip_prefix` column.
+
 - A column of text type, or of a type compile cannot see, is accepted. Every
   other type is refused.
 - An `ip_prefix` column cannot be a relationship key.

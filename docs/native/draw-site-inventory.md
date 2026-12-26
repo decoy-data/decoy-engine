@@ -137,6 +137,15 @@ namespace, b"\xffemail-mask-key/v1" || len(keep) || keep)`, emitted as
 null and consume no derivation. No native operator, so catalogued for
 totality and audit.
 
+### mask.ip_prefix
+`execution/_strategies/_ip_prefix/_handler.py::_masked` (opt-in address mask).
+Text cells only (`ip_prefix_requires_text` otherwise). Per kept prefix with
+scope bytes `S`: a host part of 20 bits or more is FF1 under `derive(mask_key,
+namespace, b"\xffip-prefix-key/v1")`, a shorter one the rank of AES-256 blocks
+under `derive(mask_key, namespace, b"\xffip-prefix-table/v1" || S)`. Null rows
+emit null and consume no derivation. No native operator, so catalogued for
+totality and audit.
+
 ### mask.categorical_deterministic
 `execution/_strategies/_categorical.py::keyed_categorical_picks`. The only mode of a masking
 categorical rule. Uniform path:
