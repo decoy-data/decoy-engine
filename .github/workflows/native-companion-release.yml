@@ -241,7 +241,7 @@ jobs:
       PUBKEY: .github/release-keys/decoy-release-key.pub.pem
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: release-wheel-*
           merge-multiple: true
