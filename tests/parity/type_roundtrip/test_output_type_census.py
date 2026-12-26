@@ -55,6 +55,7 @@ UNMOVED_COLUMN_KEYS = {
 COMPOSITE_COLUMN_KEYS = {"coherent_with"}
 GENERATE_TABLE_KEYS = {"generate_columns", "row_count", "unique_together"}
 UNMOVED_GLOBAL_KEYS = {
+    "behavior_version",
     "categorical_retention_warn_threshold",
     "dp",
     "fidelity_warn_threshold",
