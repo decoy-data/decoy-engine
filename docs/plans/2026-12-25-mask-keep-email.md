@@ -378,7 +378,7 @@ The malformed count is per frame, so the chunked lane returns one warning per ch
 | Namespace | Code | Kind | Module |
 |---|---|---|---|
 | `plan` | `email_mask_keep_invalid`, `email_mask_option_unknown`, `email_mask_setting_unsupported`, `email_mask_unsupported_in_nested`, `email_mask_relationship_ends_differ` (7.4), `email_mask_requires_namespace` | failure | `reasons/plan/_part3.py` |
-| `runtime` | `email_mask_keep_invalid`, `email_mask_option_unknown`, `email_mask_requires_namespace`, `email_mask_requires_text` | failure | `reasons/runtime/_part1.py` (568 lines; about 28 are added) |
+| `runtime` | `email_mask_keep_invalid`, `email_mask_option_unknown`, `email_mask_requires_namespace`, `email_mask_requires_text` | failure | `reasons/runtime/_email_mask.py` (new) |
 | `warning` | `email_mask_malformed_values` | warning | `reasons/warning/_part1.py` |
 | `route` | `kernel_less_per_row_text`: "The strategy parses each cell as text in Python and has no native kernel." | decision | `reasons/route/_slice.py` |
 
@@ -495,7 +495,7 @@ Each slice is merged only when its own state, with nothing of a later slice, pas
 | `tests/unit/execution/test_mixed_admission_core.py` | S3: the warning code is classified with the capability row |
 | `tests/parity/type_roundtrip/test_type_roundtrip_matrix.py`, `scripts/dev/ratchet_check.py` | S3: `STRING_OUT`, the drift rows and their approval rows. S5: the chunked text rows leave with their 4 approval rows and the chunked reasons change; no key is added |
 | `tests/unit/plan/checks/test_required_settings.py`, `tests/unit/strategy_catalog/test_catalog.py`, `tests/unit/support/test_bundle_fields.py` | S3: the mapping rows, the catalog row and the not-offered set, the `StrategyKind` member. S5: the chunked namespace set |
-| `tests/sentry/test_module_size.py` | every slice: no touched module passes its ceiling (`reasons/runtime/_part1.py` stays under 600) |
+| `tests/sentry/test_module_size.py` | every slice: no touched module passes its ceiling (the runtime codes have their own file) |
 
 S4 changes no source, so its state is S3's.
 
