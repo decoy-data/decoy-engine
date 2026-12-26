@@ -38,6 +38,7 @@ ALWAYS_KEYED = (
     "group_key",
     "joint_mask",
     "tokenize",
+    "email_mask",
 )
 KNOWN_UNKEYED = (
     "bucketize",
