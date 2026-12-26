@@ -174,7 +174,7 @@ stage reads only plain data, so `publication` never imports `delivery`: the call
   can claim files (see "Named limits"). An unreadable pointer (a link, a special file, over
   4 KiB), a stage that cannot open, or a failed probe raises `PublicationFailed`
   (`publication_failed`) before a writer runs. `run_id` must be a value the pointer reader
-  accepts.
+  accepts. The optional `names_later` turns on the later-run rule ("Runs that overlap", below).
 - `reserve(table, relpath, role="table")` returns a `StagedMember`. `table` is the table the
   file belongs to; `None` (the post-scan report) is always delivered. Nothing exists at the
   member's `path`: the unit's folders are made (a folder this stage already made is reused by
@@ -196,7 +196,8 @@ stage reads only plain data, so `publication` never imports `delivery`: the call
   the decision does not deliver is removed from the unit, then folders left empty. Only a
   claimed file is ever removed; a failed, omitted or pending reservation never authorizes a
   removal. A member of a delivered table that was never completed gives `nothing`. Then it takes
-  the pointer lock, compares the pointer with the state read at `open`, checks that every
+  the pointer lock, compares the pointer with the state read at `open` (or applies the later-run
+  rule), checks that every
   claimed member is still the same inode (one link, mode `0600`, no two members the same
   inode), calls `before_visible()`, binds the unit with `publish_unit`, then swaps the pointer
   with that same state. `reconcile(receipt)` runs under the lock with the final receipt and must
@@ -211,8 +212,9 @@ stage reads only plain data, so `publication` never imports `delivery`: the call
 - `abort()` removes both stages and never touches the pointer; it is a no-op after `delivered`. A
   `deliver` after `abort` raises `RuntimeError`.
 
-`DeliveryReceipt(state, cause)` has state `delivered`, `uncertain` (visible, durability unknown;
-counts as delivered) or `nothing`. Every F22 outcome and every pointer result maps to one state:
+`DeliveryReceipt(state, cause, superseded)` has state `delivered`, `uncertain` (visible, durability unknown;
+counts as delivered) or `nothing`. `superseded` is true only under the later-run rule, for a
+delivered or uncertain run that left the pointer on a later run. Every F22 outcome and every pointer result maps to one state:
 
 | Source | Value | State | Cause |
 |---|---|---|---|
@@ -221,11 +223,46 @@ counts as delivered) or `nothing`. Every F22 outcome and every pointer result ma
 | bind | `refused` | `nothing` | F22's code (target occupied, lock timeout or unavailable, vault mismatch or conflict) |
 | bind | `operation_conflict` | `nothing` | `publication_operation_conflict` |
 | bind | `failed` | `nothing` | `publication_failed` |
-| compare, before the bind | pointer moved | `nothing`, nothing bound | `delivery_pointer_moved` |
+| compare, before the bind | pointer moved | `nothing`, nothing bound (with `names_later`: see below) | `delivery_pointer_moved` |
+| bind, the pointer names a later run | `published`, `already_committed` | `delivered`, `superseded`, no swap | none |
+| bind, the pointer names a later run | `commit_uncertain` | `uncertain`, `superseded`, no swap | `publication_commit_uncertain` |
 | swap | `replaced` | `delivered` | none |
 | swap | `stale` | `nothing`; the bound run folder stays, not current | `delivery_pointer_moved` |
 | swap | `uncertain`, `unknown` | `uncertain` | `publication_commit_uncertain` |
 | swap | `failed`, `conflict` | `nothing` | `publication_failed` |
+
+### Runs that overlap
+
+Two runs of one pipeline can be open at the same time, each with its own run folder. By default the
+second to deliver is refused, because the pointer moved after it opened. A caller whose run ids have
+an order passes `names_later` to `open`, and then both deliver and the pointer ends on the later run.
+
+`names_later(value)` answers for a pointer value: `True` when it names a later run than this one,
+`False` when it does not (an earlier run, or this run), `None` when it is no run id. `deliver` reads
+the pointer once under the pointer lock and judges what it holds then, moved or not. A later run can
+deliver before this one opens, so an unmoved pointer can already name it.
+
+| The pointer holds | Without `names_later` | With `names_later` |
+|---|---|---|
+| nothing | refused if it held a value at `open`, otherwise bind and swap | bind and swap |
+| a later run | refused if it moved, otherwise bind and swap | bind, leave the pointer, `superseded` |
+| an earlier run, or this run | refused if it moved, otherwise bind and swap | bind, swap against the value just read |
+| no run id | refused if it moved, otherwise bind and swap | the same |
+| something unreadable | `nothing`, `publication_failed` | the same |
+
+"Refused" is `nothing` with `delivery_pointer_moved`, before the vault and before the bind. The swap
+keeps its own compare, so a writer that ignores the lock still ends in the `stale` row above.
+
+The pointer never names a superseded run, so an interrupt is judged by this attempt's own bind: it is
+`uncertain` when `publish_unit` had reported the unit bound, or when the run folder was empty before
+the call and is not empty, or cannot be read, after it. A run folder that cannot be read before the
+call gives `nothing` with `publication_failed`, before the bind. Otherwise it is `nothing`, also when an earlier attempt of the
+same run id had filled the folder. A process killed between the bind and the swap leaves a complete
+folder that the pointer does not name, as by default.
+
+`names_later` runs while the lock is held, so it must be quick, and an error it raises aborts the
+delivery. The wait for the lock covers the other run's hash, sync and bind: set `lock_timeout_s` for
+the largest output that can overlap.
 
 A vault published for a run that then does not deliver stays on disk. The next run that names
 the same `--vault` path refuses until it is deleted.

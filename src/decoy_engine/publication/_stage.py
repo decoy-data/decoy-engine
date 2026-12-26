@@ -2,8 +2,10 @@
 
 Pattern: Git commit then ref update (the object is written before the ref moves). The unit is bound first (`publish_unit`: vault, then the
 run folder), then the pointer moves with a compare-and-swap on the state read at `open`, all under
-the pointer lock. A run is visible only when `LATEST` names it, so a lost swap leaves a bound but
-unreferenced run folder, as an unreferenced Git commit is. The stage takes the decision as plain
+the pointer lock. By default a run is visible only when `LATEST` names it, so a lost swap leaves a bound
+but unreferenced run folder, as an unreferenced Git commit is. A caller that passes `names_later` lets
+overlapping runs all deliver: the pointer goes to the latest of them, and a run that finds a later one
+there is delivered in its own folder with the pointer left alone (`superseded`). The stage takes the decision as plain
 data: `publication` (tier 2) cannot import `delivery` (tier 1). Contract: `docs/publication.md`.
 
 Every refusal is a `DeliveryReceipt` or a fixed-text error: a reason code, never an exception's
@@ -12,10 +14,10 @@ text, a path or a table value.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from contextlib import ExitStack
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Final, Literal
+from dataclasses import replace
+from typing import TYPE_CHECKING, Literal
 
 from decoy_engine import reasons
 from decoy_engine.fileaccess import (
@@ -30,20 +32,27 @@ from decoy_engine.fileaccess import (
 from decoy_engine.publication._current import (
     CurrentPointer,
     HeldPointer,
-    PointerResult,
     PointerState,
     PointerUnreadable,
     is_pointer_value,
     pointer_bytes,
+    pointer_value,
 )
 from decoy_engine.publication._members import Member, check_member_paths, stage_file_path
 from decoy_engine.publication._publish import failed_receipt, publish_unit
+from decoy_engine.publication._stage_outcome import (
+    BIND_VERDICTS,
+    SWAP_VERDICTS,
+    DeliveryReceipt,
+    StageDecision,
+    Verdict,
+    combine,
+)
 from decoy_engine.publication._types import (
     DEFAULT_LOCK_TIMEOUT_S,
     LOCK_ERRORS,
     OPTIONAL_ROLES,
     CommitReceipt,
-    Outcome,
     PublicationFailed,
     PublicationRequest,
     Role,
@@ -52,16 +61,8 @@ from decoy_engine.publication._types import (
 )
 from decoy_engine.reasons import ReasonCode
 
-__all__ = [
-    "BIND_VERDICTS",
-    "SWAP_VERDICTS",
-    "DeliveryReceipt",
-    "DeliveryStage",
-    "StageDecision",
-    "StagedMember",
-]
+__all__ = ["DeliveryStage", "StagedMember"]
 
-DeliveryState = Literal["delivered", "uncertain", "nothing"]
 StageState = Literal["open", "delivering", "delivered", "aborted"]
 
 _FAILED = reasons.decoy.PUBLICATION_FAILED
@@ -75,55 +76,6 @@ _FS_ERRORS = (OSError, FileAccessDenied, FileAccessUnavailable)
 MemberState = Literal["reserved", "completed", "failed", "omitted"]
 
 
-@dataclass(frozen=True)
-class DeliveryReceipt:
-    """What `deliver` did. `uncertain` counts as delivered: the pointer moved, durability is
-    unknown. `cause` is the reason code behind `uncertain` and `nothing`."""
-
-    state: DeliveryState
-    cause: ReasonCode | None = None
-
-
-@dataclass(frozen=True)
-class StageDecision:
-    """The delivery decision as plain data: whether to deliver, and which tables go out."""
-
-    deliver: bool
-    delivered: frozenset[str] = frozenset()
-
-    def __post_init__(self) -> None:
-        if type(self.deliver) is not bool:
-            raise ValueError("invalid deliver")
-        if type(self.delivered) is not frozenset or not all(type(t) is str for t in self.delivered):
-            raise ValueError("invalid delivered")
-
-
-@dataclass(frozen=True)
-class _Verdict:
-    state: DeliveryState
-    cause: ReasonCode | None  # None on a refused bind: F22's own code, from the receipt
-
-
-# The outcome tables (plan 4.4): one row per `Outcome` and per `PointerResult`. A value with no
-# row is a KeyError at the lookup, never a silent state; the unit tests walk `get_args` of both.
-BIND_VERDICTS: Final[Mapping[Outcome, _Verdict]] = {
-    "published": _Verdict("delivered", None),
-    "already_committed": _Verdict("delivered", None),
-    "commit_uncertain": _Verdict("uncertain", _UNCERTAIN),
-    "refused": _Verdict("nothing", None),
-    "operation_conflict": _Verdict("nothing", reasons.decoy.PUBLICATION_OPERATION_CONFLICT),
-    "failed": _Verdict("nothing", _FAILED),
-}
-SWAP_VERDICTS: Final[Mapping[PointerResult, _Verdict]] = {
-    "replaced": _Verdict("delivered", None),
-    "stale": _Verdict("nothing", _MOVED),
-    "uncertain": _Verdict("uncertain", _UNCERTAIN),
-    "unknown": _Verdict("uncertain", _UNCERTAIN),  # a lost answer: visible or not, unknown
-    "failed": _Verdict("nothing", _FAILED),
-    "conflict": _Verdict("nothing", _FAILED),
-}
-
-
 def _acquire(
     stack: ExitStack, pointer: CurrentPointer, timeout_s: float
 ) -> tuple[HeldPointer | None, ReasonCode | None]:
@@ -135,14 +87,6 @@ def _acquire(
     except LOCK_ERRORS as exc:
         code = lock_reason(exc)
     return held, code
-
-
-def _combine(bind: _Verdict, swap: _Verdict) -> DeliveryReceipt:
-    if swap.state == "nothing":
-        return DeliveryReceipt("nothing", swap.cause)
-    if "uncertain" in (bind.state, swap.state):
-        return DeliveryReceipt("uncertain", _UNCERTAIN)
-    return DeliveryReceipt("delivered")
 
 
 def _refusal_code(commit: CommitReceipt) -> ReasonCode:
@@ -208,7 +152,9 @@ class DeliveryStage:
         expected: PointerState,
         run_id: str,
         request: PublicationRequest,
+        names_later: Callable[[str], bool | None] | None = None,
     ) -> None:
+        self._names_later = names_later
         self._out, self._txn, self._slots, self._pointer = out, txn, slots, pointer
         self._expected, self._run_id, self._request = expected, run_id, request
         self._members: list[StagedMember] = []
@@ -216,6 +162,9 @@ class DeliveryStage:
         self._next_slot = 1
         self._state: StageState = "open"
         self._crossed = False  # set once `publish_unit` may have bound the unit
+        self._bound = False  # set once `publish_unit` said the unit is bound
+        self._superseded = False  # the pointer names a later run and stays
+        self._was_empty = False  # superseded only: the run folder held nothing before the bind
         self._receipt: DeliveryReceipt | None = None
         self._reconciled = False
         self._delivered: frozenset[str] = frozenset()
@@ -229,13 +178,19 @@ class DeliveryStage:
         operation_id: str,
         *,
         lock_timeout_s: float = DEFAULT_LOCK_TIMEOUT_S,
+        names_later: Callable[[str], bool | None] | None = None,
     ) -> DeliveryStage:
         """Check the destination, read the pointer (the state `deliver` compares against), open
         the unit stage and the slots stage beside the run folder, and probe that the target can
         claim files. A destination that is not the run's folder is a `ValueError` before any
         read, lock or stage. An unreadable pointer, a stage that cannot open or a target that
         cannot hard-link (named limit `delivery_links_unsupported`) raises `PublicationFailed`
-        before a writer runs."""
+        before a writer runs.
+
+        `names_later` turns on the later-run rule for runs that overlap. `deliver` calls it under
+        the pointer lock with the value the pointer holds then: True when that names a later run
+        than this one, False when it does not, None when it is no run id. Without it a pointer that
+        moved since `open` refuses the run."""
         request = PublicationRequest(operation_id, lock_timeout_s=lock_timeout_s)
         if not is_pointer_value(run_id):
             raise ValueError("invalid run_id")
@@ -260,7 +215,7 @@ class DeliveryStage:
         if failed or expected is None or txn is None or slots is None:
             _abort_all(txn, slots)
             raise _stage_failure(request, os_errno)
-        return cls(out, txn, slots, pointer, expected, run_id, request)
+        return cls(out, txn, slots, pointer, expected, run_id, request, names_later)
 
     @property
     def state(self) -> StageState:
@@ -400,7 +355,7 @@ class DeliveryStage:
         before_visible: Callable[[], None],
         reconcile: Callable[[DeliveryReceipt], None] | None = None,
     ) -> DeliveryReceipt:
-        """Prune the tables `decision` does not deliver, then under the pointer lock: compare the
+        """Prune the tables `decision` does not deliver, then under the pointer lock: judge the
         pointer, check every claimed member, call `before_visible`, bind the unit, swap the
         pointer. `reconcile` gets the final receipt while the lock is still held and must not
         raise. A `BaseException` after the lock is held is judged and reconciled inside the lock,
@@ -432,26 +387,53 @@ class DeliveryStage:
         now = self._read()
         if now is None:
             return DeliveryReceipt("nothing", _FAILED)
-        if now.raw != self._expected.raw:
+        if not self._may_deliver_over(now):
             return DeliveryReceipt("nothing", _MOVED)
         if not self._sealed():
             return DeliveryReceipt("nothing", _FAILED)
         before_visible()
+        if self._superseded:  # read last: `before_visible` may change the folder
+            was_empty = self._holds_nothing()
+            if was_empty is None:  # an interrupt could not be judged without this answer
+                return DeliveryReceipt("nothing", _FAILED)
+            self._was_empty = was_empty
         self._crossed = True
         commit = publish_unit(self._out, self._txn, self._request, members=self._kept())
         bind = BIND_VERDICTS[commit.outcome]
         if bind.state == "nothing":
             return DeliveryReceipt("nothing", bind.cause or _refusal_code(commit))
-        swap = SWAP_VERDICTS[held.swap(self._expected, self._run_id)]
-        if swap.state == "nothing" and self._names_run(self._expected.raw):
+        self._bound = True
+        if self._superseded:  # the run folder is the whole delivery: no swap is due
+            return DeliveryReceipt(bind.state, bind.cause, superseded=True)
+        # The strict rule swaps against the whole state read at `open`: a store may compare more
+        # than the bytes. The later-run rule judged `now`, so it swaps against that.
+        base = self._expected if self._names_later is None else now
+        swap = SWAP_VERDICTS[held.swap(base, self._run_id)]
+        if swap.state == "nothing" and self._names_run(base.raw):
             # A replay (F23): the pointer already named this run, so a failed rewrite changes
             # nothing while it still does. The row assumes the folder is not current.
-            now = self._read()
-            if now is None:  # an unreadable pointer cannot say the run is not visible
-                swap = _Verdict("uncertain", _UNCERTAIN)
-            elif self._names_run(now.raw):
-                swap = _Verdict("delivered", None)
-        return _combine(bind, swap)
+            after = self._read()
+            if after is None:  # an unreadable pointer cannot say the run is not visible
+                swap = Verdict("uncertain", _UNCERTAIN)
+            elif self._names_run(after.raw):
+                swap = Verdict("delivered", None)
+        return combine(bind, swap)
+
+    def _may_deliver_over(self, now: PointerState) -> bool:
+        """Whether this run may deliver while the pointer holds `now`, read under the lock. Sets
+        `_superseded` when it names a later run. The later-run rule judges the value itself, moved
+        or not: a later run can deliver before this one opens, and `open` then already saw it."""
+        unmoved = now.raw == self._expected.raw
+        if self._names_later is None:
+            return unmoved
+        if now.raw is None:
+            return True
+        value = pointer_value(now.raw)
+        later = None if value is None else self._names_later(value)
+        if later is None:
+            return unmoved  # no run id: replaced as the strict rule does, never one that moved
+        self._superseded = later
+        return True
 
     def _names_run(self, raw: bytes | None) -> bool:
         return raw is not None and raw == pointer_bytes(self._run_id)
@@ -468,7 +450,10 @@ class DeliveryStage:
         """4.7 rule 2: under the held lock, `LATEST` naming this run means it is visible, with
         durability unknown. An unreadable pointer cannot prove it is not. Before the bind point
         the pointer is re-read only when it already named this run (a resume, plan 7.1). With no
-        lock held nothing is read: the run counts as visible only for a resume."""
+        lock held nothing is read: the run counts as visible only for a resume. A superseded run
+        is not judged by the pointer, which never names it, but by its own bind."""
+        if self._superseded:
+            return self._after_superseded_interrupt()
         named = pointer_bytes(self._run_id)
         if not self._crossed and self._expected.raw != named:
             return DeliveryReceipt("nothing")
@@ -478,6 +463,25 @@ class DeliveryStage:
         if now is None or now.raw == named:
             return DeliveryReceipt("uncertain", _UNCERTAIN)
         return DeliveryReceipt("nothing")
+
+    def _after_superseded_interrupt(self) -> DeliveryReceipt:
+        """Visible when this attempt's bind happened: `publish_unit` said so, or it filled a run
+        folder that was empty before the call. A folder an earlier attempt filled proves nothing
+        about this one."""
+        # `is not True`: a folder that cannot be read now cannot say the run is missing from it.
+        filled = self._crossed and self._was_empty and self._holds_nothing() is not True
+        if not self._bound and not filled:
+            return DeliveryReceipt("nothing")
+        return DeliveryReceipt("uncertain", _UNCERTAIN, superseded=True)
+
+    def _holds_nothing(self) -> bool | None:
+        """Whether the run folder is empty or absent, or None when it cannot be read."""
+        empty: bool | None = None
+        try:
+            empty = self._out.is_empty_or_absent()
+        except _FS_ERRORS:
+            pass
+        return empty
 
     def _settle(
         self, receipt: DeliveryReceipt, reconcile: Callable[[DeliveryReceipt], None] | None
