@@ -40,7 +40,6 @@ from decoy_engine.transforms.option_lists import DERIVED_BOUNDS_KEYS, STRATEGY_O
 
 __all__ = ["check_strategy_options"]
 
-
 _CLOSE_ENOUGH = 0.7
 _LONGEST_COMPARED = 64
 
@@ -141,7 +140,7 @@ def _mappings(
             continue
         if not isinstance(site.strategy, str) or site.strategy not in STRATEGY_OPTION_KEYS:
             continue
-        composite = bindings.is_composite(site.table, site.column)
+        composite = not site.nested and bindings.is_composite(site.table, site.column)
         options = _strategy_options(site, composite, registry)
         if options is not None:
             yield _Mapping(site.config, _segments(site), _reader(site, registry), options)
@@ -197,9 +196,9 @@ def check_strategy_options(
 ) -> None:
     """Refuse the first column, nested child or bundle item that sets an option nothing reads.
 
-    `registry` is the provider registry of the run (`None`: the default one) and `bindings` are the
-    config's bindings under it, which say what column is a composite member. An option of a provider the
-    caller registered or rebound is not checked.
+    `registry` is the provider registry of the run (`None`: the default one). `bindings` are the
+    config's bindings under it: they say which column is a composite member. The options of a
+    provider that the caller registered or rebound are not checked.
 
     Raises:
         PlanCompileError: `strategy_option_unknown`.

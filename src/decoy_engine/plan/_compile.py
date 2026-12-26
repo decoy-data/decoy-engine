@@ -268,9 +268,7 @@ def compile_plan(
     # Row 8 (S8): composite wiring. Structural (config + registry), so it runs
     # in both --no-profile and full modes, like row 9.
     composite_wiring_consistent(config, namespace_registry, bindings)
-    check_strategy_options(
-        config, bindings, registry
-    )  # after every check that owns a narrower code
+    check_strategy_options(config, bindings, registry)  # last: narrower codes win
     orphan_policy_lookup = check_orphan_fk_policy_completeness(config, profile.relationships)
     relationship_graph = build_relationship_graph(
         profile.relationships,
@@ -522,9 +520,7 @@ def run_config_only_checks(
     """
     from decoy_engine.providers_v2.identifiers import deterministic_namespace_completeness
 
-    bindings = config_bindings(
-        config, registry
-    ).checked()  # first, so no other check masks a binding refusal
+    bindings = config_bindings(config, registry).checked()  # first: no other check masks it
     check_unknown_provider(config)
     check_when_with_coherent_with(config)
     check_when_grammar(config)
@@ -577,9 +573,7 @@ def run_config_only_checks(
         if compile_declared_casting_contract(config) is not None
         else ()
     )
-    check_strategy_options(
-        config, bindings, registry
-    )  # after every check that owns a narrower code
+    check_strategy_options(config, bindings, registry)  # last: narrower codes win
     return (
         "unknown_provider",
         "when_with_coherent_with",
