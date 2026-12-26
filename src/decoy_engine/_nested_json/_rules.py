@@ -37,7 +37,8 @@ class NestedChild:
     namespace: Any
     references: tuple[Any, ...]
     config_path: str
-    # A rule's own `strategy_config.provider`, `UNSET` when the key is absent.
+    # The child's own `strategy_config.provider`, `UNSET` when the key is absent. The single form
+    # reads it for a faker child only; another strategy's config is left as written.
     provider: Any = UNSET
 
 
@@ -52,22 +53,30 @@ def nested_children(provider_config: Mapping[str, Any]) -> tuple[NestedChild, ..
         return (
             tuple(_rule_child(i, r) for i, r in enumerate(rules)) if isinstance(rules, list) else ()
         )
+    strategy = provider_config.get("strategy")
+    cfg = provider_config.get("strategy_config")
     return (
         NestedChild(
             index=None,
             target=provider_config.get("target"),
-            strategy=provider_config.get("strategy"),
-            strategy_config=provider_config.get("strategy_config"),
+            strategy=strategy,
+            strategy_config=cfg,
             namespace=provider_config.get("namespace"),
             references=(),
             config_path=SINGLE_FORM_PATH,
+            provider=_own_provider(cfg) if strategy == "faker" else UNSET,
         ),
     )
 
 
+def _own_provider(strategy_config: Any) -> Any:
+    if not isinstance(strategy_config, Mapping):
+        return UNSET
+    return strategy_config.get("provider", UNSET)
+
+
 def _rule_child(index: int, rule: Any) -> NestedChild:
     get = rule.get if isinstance(rule, Mapping) else (lambda _key: None)
-    cfg = get("strategy_config")
     return NestedChild(
         index=index,
         target=get("target"),
@@ -76,19 +85,18 @@ def _rule_child(index: int, rule: Any) -> NestedChild:
         namespace=get("namespace"),
         references=(),
         config_path=f"{SINGLE_FORM_PATH}.rules[{index}]",
-        provider=cfg.get("provider", UNSET) if isinstance(cfg, Mapping) else UNSET,
+        provider=_own_provider(get("strategy_config")),
     )
 
 
 def effective_provider(child: NestedChild, column_provider: str | None) -> str | None:
     """The provider a child runs with: the one precedence rule for plan checks and the handler.
 
-    A rule's own `strategy_config.provider` wins. When that key is present but is not a non-blank
-    string the answer is `None`, never the column's provider, so a bad value is not hidden. An
-    absent key, and the single form, use the column's provider.
+    The child's own `strategy_config.provider` wins (the plan refuses a single form whose column
+    names a different one). When that key is present but is not a non-blank string the answer is
+    `None`, never the column's provider, so a bad value is not hidden. An absent key uses the
+    column's provider.
     """
-    if child.index is None:
-        return column_provider
     if child.provider is UNSET:
         return column_provider if isinstance(column_provider, str) else None
     own = child.provider
@@ -110,12 +118,12 @@ def effective_child(
     """The one place a child's provider, config and cardinality mode are resolved.
 
     Execution builds the child seed from this and the plan checks read the same values from each
-    strategy site, so a check cannot accept a child that the run then refuses. A rule's
+    strategy site, so a check cannot accept a child that the run then refuses. A child's own
     `provider` key routes the provider and is not a setting the child passes on, so it is removed
     from the config. The cardinality mode is the column's: a child has no mode of its own.
     """
     config = child.strategy_config
-    if child.index is not None and isinstance(config, Mapping):
+    if (child.index is not None or child.provider is not UNSET) and isinstance(config, Mapping):
         config = {k: v for k, v in config.items() if k != "provider"}
     return EffectiveChild(
         effective_provider(child, column_provider), config, column_cardinality_mode

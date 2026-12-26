@@ -49,7 +49,7 @@ def check_nested_rules(config: dict[str, Any]) -> None:
             where = f"tables.{table.get('name', '?')}.columns.{col.get('name', '?')}"
             label = f"table {table.get('name', '?')!r}, column {col.get('name', '?')!r}"
             if "rules" not in pc:
-                _check_single_form(where, label, pc)
+                _check_single_form(where, label, pc, col.get("provider"))
                 continue
             _check_column(where, label, pc, column_provider=col.get("provider"))
 
@@ -82,10 +82,27 @@ def _check_keys(where: str, label: str, pc: dict[str, Any], allowed: frozenset[s
         raise _refuse(reasons.plan.NESTED_KEY_UNKNOWN, f"{where}.provider_config", label)
 
 
-def _check_single_form(where: str, label: str, pc: dict[str, Any]) -> None:
+def _check_single_form(where: str, label: str, pc: dict[str, Any], column_provider: Any) -> None:
     _check_keys(where, label, pc, _RULE_KEYS)
     [child] = nested_children(pc)
     _check_written_namespace(where, label, pc, child, None)
+    if child.strategy == "faker":
+        _check_single_form_provider(where, label, child, column_provider)
+
+
+def _check_single_form_provider(
+    where: str, label: str, child: NestedChild, column_provider: Any
+) -> None:
+    """A single-form faker child takes its provider from `strategy_config` or the column: one of
+    the two, or the same name in both."""
+    path = f"{where}.{child.config_path}.strategy_config.provider"
+    if child.provider is not UNSET:
+        if _blank(child.provider):
+            raise _refuse(reasons.plan.NESTED_RULE_PROVIDER_INVALID, path, label)
+        if column_provider and column_provider != child.provider:
+            raise _refuse(reasons.plan.NESTED_PROVIDER_DIFFERS, path, label)
+    if not effective_provider(child, column_provider):
+        raise _refuse(reasons.plan.FAKER_REQUIRES_PROVIDER, path, label)
 
 
 def _check_column(where: str, label: str, pc: dict[str, Any], *, column_provider: Any) -> None:

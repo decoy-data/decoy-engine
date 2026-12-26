@@ -8,6 +8,7 @@ from decoy_engine.reasons._types import Phase
 
 __all__ = [
     "NESTED_KEY_UNKNOWN",
+    "NESTED_PROVIDER_DIFFERS",
     "NESTED_RULES_AND_TARGET_BOTH_SET",
     "NESTED_RULES_CODE_SET_REPEATED",
     "NESTED_RULES_EMPTY",
@@ -73,6 +74,12 @@ NESTED_RULE_PROVIDER_INVALID = _d(
 NESTED_KEY_UNKNOWN = _d(
     "nested_key_unknown",
     "A nested column sets a key other than rules, or other than target, strategy, strategy_config or namespace.",
+    phases=_BOTH,
+    since=UNRELEASED,
+)
+NESTED_PROVIDER_DIFFERS = _d(
+    "nested_provider_differs",
+    "A nested column and its strategy_config name different providers; name one, or the same in both.",
     phases=_BOTH,
     since=UNRELEASED,
 )
