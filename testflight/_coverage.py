@@ -141,6 +141,21 @@ _CHECKSUM_SCHEME_ALLOWLIST: dict[str, str] = {
         "GTIN is a global trade item number; not present in the current test "
         "domains; will be added in a future supply-chain or product-catalog job"
     ),
+    **dict.fromkeys(
+        (
+            "au_tfn",
+            "ca_sin",
+            "de_idnr",
+            "es_dni",
+            "es_nie",
+            "fr_nir",
+            "gb_nhs",
+            "in_aadhaar",
+            "it_codice_fiscale",
+        ),
+        "a national identifier of a country none of the current jobs has people from; "
+        "will be added in a future international HR job",
+    ),
 }
 
 # Validator names from validators/_registry.py that are not exercised end-to-end.
