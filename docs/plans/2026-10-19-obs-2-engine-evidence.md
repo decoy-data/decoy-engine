@@ -310,5 +310,3 @@ Acceptance:
 - [ ] Commit D (2d): `kernel_calls` surfaced on route evidence with table/per-strategy snapshot semantics documented; idle/Faker absence asserted (not zero); per-column `calls` untouched.
 - [ ] Invariants: no output/determinism change (parity asserted per sub-slice); additive only; leak-safe (sentry + per-field hostile tests); sentries green (physical-seam allowlist updated for any new/changed module; module sizes under cap or censused).
 - [ ] CHANGELOG; release artifact cut + pin bump staged for the platform-consume PR. review and final review passed.
-
-cam

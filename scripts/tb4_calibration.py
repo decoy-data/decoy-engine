@@ -41,6 +41,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -477,8 +478,16 @@ def main() -> int:
     ap.add_argument("--smoke", action="store_true", help="tiny plumbing check")
     ap.add_argument("--budget-mb", type=int, default=2048)
     ap.add_argument("--out", type=str, default=None)
-    ap.add_argument("--work-dir", type=str, default="/tmp/claude-1000/-home-cam/scratch/tb4")
+    ap.add_argument(
+        "--work-dir",
+        type=str,
+        default=None,
+        help="folder for fixtures and outputs (default: a new private temp folder)",
+    )
     args = ap.parse_args()
+    if args.work_dir is None:
+        args.work_dir = tempfile.mkdtemp(prefix="decoy-tb4-")
+        print(f"work folder: {args.work_dir}", flush=True)
     if args.smoke:
         scale = {
             "pooled_fk": [5_000, 10_000],

@@ -218,5 +218,3 @@ the D4a record (established-methodology).
    (this patch's recorded gap, §0/§4).
 
 Record both as V2 roadmap entries.
-
-cam

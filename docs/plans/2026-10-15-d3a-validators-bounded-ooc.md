@@ -97,5 +97,3 @@ Any validated column failing 2b keeps the whole job on full-frame. The reviewed 
 - **Per-cell validator allowlist + route-stable-output column allowlist only.** Cross-row/cross-table validators decline. `no_orphan_children`, although row-local, is DEFERRED (needs post-FK-rewrite evaluation + relationship aggregation) -- a deliberate follow-on, not assumed in rev 2. A bounded streaming form of any declined validator is a V2 follow-on.
 - **Quarantine-on-OOC out of scope** (no channel) -- validator+quarantine jobs stay full-frame.
 - **Fit-gate inherited from D3b** as a conservative RAM-envelope restriction (NOT a proof of bounded findings residency; §4). D3a does not lift the reject ceiling; too-big validator jobs still reject. A bounded/spillable findings representation is a separate follow-on.
-
-cam

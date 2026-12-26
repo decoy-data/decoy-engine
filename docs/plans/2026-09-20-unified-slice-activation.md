@@ -259,7 +259,3 @@ coverage+mutation on the changed admission unit) → reviewer review → final s
 → **P1 D9 recert GREEN on the candidate commit** → the maintainer ack (already given) → merge.
 P2 and P3 land inside the build (they are test/inventory work); P1 is the last
 pre-merge gate.
-
-cam
-
-https://claude.ai/code/session_016uret1DdCHsDFC9ZeZ4XsH

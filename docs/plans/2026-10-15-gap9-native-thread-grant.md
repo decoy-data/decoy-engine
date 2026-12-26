@@ -91,5 +91,3 @@ Build GAP9 AFTER the reorder guard #265 merges, and rebase this branch onto that
 - [ ] `_runner.py` <= 700 (extract if needed, never census-exempt past 700); other census entries exact; physical-seam sentry allowlist updated.
 - [ ] Changed-lines coverage + mutation-proven; diff + evidence to Slack; PR CI green; merge; main CI green.
 - [ ] ROADMAP + RECENTLY-SHIPPED updated (GAP9 shipped); the deferred items (§8) recorded.
-
-cam
