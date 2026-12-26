@@ -361,6 +361,32 @@ def test_composite_keys_that_share_a_masked_column_need_policies_that_agree(
     check_relationship_child_rules(cfg(PASS, PASS))
 
 
+@pytest.mark.parametrize(("one", "two"), [("fail", "preserve"), ("warn", "remap")])
+@pytest.mark.parametrize("composite_first", [True, False])
+def test_a_key_of_its_own_and_a_composite_key_need_policies_that_agree(
+    one: str, two: str, composite_first: bool
+) -> None:
+    def cfg(first: str, second: str, tenant: Rule = HASH) -> dict[str, Any]:
+        tables = [table("tenants", id=tenant), table("users", org=tenant, id=HASH)]
+        tables.append(table("orders", org=tenant, user=HASH))
+        links = [edge("tenants.id", "orders.org"), edge("users.org,id", "orders.org,user")]
+        links = links[::-1] if composite_first else links
+        links[0]["orphan_policy"], links[1]["orphan_policy"] = first, second
+        return config(tables, *links)
+
+    refused(cfg(one, two), POLICY, "relationships[1].orphan_policy")
+    refused(cfg(two, one), POLICY, "relationships[1].orphan_policy")
+    check_relationship_child_rules(cfg(one, one))
+    check_relationship_child_rules(cfg(one, two, PASS))
+
+
+def test_two_single_column_keys_may_mix_policies() -> None:
+    tables = [table("a", k=HASH), table("b", k=HASH), table("c", k=HASH)]
+    check_relationship_child_rules(
+        config(tables, edge("a.k", "c.k", "fail"), edge("b.k", "c.k", "preserve"))
+    )
+
+
 @pytest.mark.parametrize("policy", [None, "bogus", ["remap"]])
 def test_a_policy_the_config_model_refuses_is_not_judged_here(policy: Any) -> None:
     cfg = chain(HASH, HASH, HASH, "preserve")

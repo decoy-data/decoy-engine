@@ -498,6 +498,51 @@ def test_a_shared_masked_member_under_policies_that_disagree_is_refused(
     assert refusal == (POLICY, "relationships[1].orphan_policy")
 
 
+def _own_key(composite_first: bool) -> tuple[Keyed, tuple[Link, ...]]:
+    """`orders.org` is a key of its own to `tenants` and a member of the key to `users`."""
+    org, user = (["t1", "t2"], HASH), (["u1", "u2"], HASH)
+    tables: Keyed = {
+        "tenants": {"id": org},
+        "users": {"org": org, "id": user},
+        "orders": {"org": org, "user": user},
+    }
+    links = (("tenants", "id", "orders", "org"), ("users", "org,id", "orders", "org,user"))
+    return tables, links[::-1] if composite_first else links
+
+
+# The published cells of that job, recorded before the rules above were added.
+OWN_KEY_DIGEST = "a54e2ef77543ac1e7c122f707cac69fd7a57b3bb773e7a5b90e0349fab010f33"
+
+
+@pytest.mark.parametrize("composite_first", [False, True])
+@pytest.mark.parametrize(
+    "policies",
+    [("fail", "fail"), ("preserve", "preserve"), ("preserve", "warn"), ("remap", "remap")],
+)
+@pytest.mark.parametrize("mode", ALL)
+def test_a_key_of_its_own_beside_a_composite_key_keeps_its_output(
+    tmp_path: Path, mode: str, policies: tuple[str, ...], composite_first: bool
+) -> None:
+    tables, links = _own_key(composite_first)
+    out = _run_keyed(tmp_path, mode, tables, *links, policy=policies)
+    assert not _source_cells(tables, out)
+    cells = json.dumps({n: out[n].to_pydict() for n in sorted(out)}, sort_keys=True)
+    assert hashlib.sha256(cells.encode()).hexdigest() == OWN_KEY_DIGEST
+
+
+@pytest.mark.parametrize("composite_first", [False, True])
+@pytest.mark.parametrize("policies", [("fail", "preserve"), ("preserve", "fail")])
+@pytest.mark.parametrize("mode", ALL)
+def test_a_key_of_its_own_under_a_policy_that_disagrees_is_refused(
+    tmp_path: Path, mode: str, policies: tuple[str, ...], composite_first: bool
+) -> None:
+    tables, links = _own_key(composite_first)
+    with pytest.raises(PlanCompileError) as err:
+        _run_keyed(tmp_path, mode, tables, *links, policy=policies)
+    assert (err.value.code, err.value.path) == (POLICY, "relationships[1].orphan_policy")
+    assert not (tmp_path / "published").exists()
+
+
 def _name_bundle() -> Keyed:
     """A parent key of two columns, and a child table where a lone `first_name` names a bundle."""
     names, ids = ["Smith", "Jones"], ["id1", "id2"]

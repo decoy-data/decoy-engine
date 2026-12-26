@@ -17,7 +17,8 @@ and with no `when`.
   key, and the run does not order the two.
 - `relationship_orphan_policy_unmasked`: the policy says an orphan key is masked or stops the run,
   and a key a relationship above kept, or one `remap` cannot change, still reaches the child. The
-  same reason covers two composite keys that share a masked column under policies that disagree.
+  same reason covers a masked member of a composite key that two relationships write under
+  policies that disagree.
 
 Config only: no source is read, and a refusal names tables and columns, never a value.
 """
@@ -284,19 +285,21 @@ def _unordered(edges: list[_Edge], keys: _Keys) -> set[int]:
 
 
 def _mixed_policies(edges: list[_Edge], keys: _Keys) -> set[int]:
-    """The relationships whose composite child key shares a masked column with another one, where
-    one policy keeps an orphan key and the other does not. The shared cell can hold one of the two."""
+    """The relationships that write a masked member of a composite child key under a policy that
+    disagrees with an earlier one on whether an orphan key is kept. The cell can hold one of the
+    two values only."""
+    members = {(e.child[0], c) for e in edges if len(e.child[1]) > 1 for c in e.child[1]}
     policies: dict[Column, set[bool]] = {}
     found: set[int] = set()
     for edge in edges:
-        if len(edge.child[1]) < 2 or edge.policy not in ("preserve", "warn", "remap", "fail"):
+        if edge.policy not in ("preserve", "warn", "remap", "fail"):
             continue
         kept = edge.policy in ("preserve", "warn")
         for name in edge.child[1]:
             column = (edge.child[0], name)
             seen = policies.setdefault(column, set())
             seen.add(kept)
-            if (not kept) in seen and keys.masked(column):
+            if column in members and (not kept) in seen and keys.masked(column):
                 found.add(edge.relationship)
     return found
 

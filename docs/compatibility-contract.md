@@ -365,8 +365,8 @@ a masking strategy is refused with `plan/relationship_child_rule_mismatch` when 
 `when`, or uses a strategy that can return a source value and the child does not repeat its `strategy` and
 `provider_config`. A `remap` or `fail` relationship whose child is declared masked is refused with
 `plan/relationship_orphan_policy_unmasked` when a relationship above it can pass on an unmasked orphan. The same code
-refuses a `remap` whose parent key strategy cannot mask an orphan, and two composite child keys that share a masked
-column where one policy keeps orphans and the other does not. A relationship is refused with
+refuses a `remap` whose parent key strategy cannot mask an orphan, and relationships that share a masked column of a
+composite child key where one policy keeps orphans and another does not. A relationship is refused with
 `plan/relationship_key_order_unsupported` when it reads a masked member of a composite child key and its child is in the
 same table or in a table that leads back to it. The full-frame and sequential routes refuse with that code, before a
 table is masked, a job where a masked member of a composite child key has a second writer or is read before the key is

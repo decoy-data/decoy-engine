@@ -143,9 +143,10 @@ its child is `from_parent` or repeats the `shuffle` rule. (A child with another 
 is refused by the rule above, with its code.) A `remap` or `fail` relationship further down is
 refused as it is below `preserve` or `warn`.
 
-Two composite child keys that share a masked column need policies that agree: `preserve` and `warn`
-go together, and so do `fail` and `remap`. A mix is refused with the same code, because the shared
-cell cannot be both kept and masked.
+A masked column of a composite child key can be in another child key too: a second composite key, or
+a key of its own such as `orders.tenant` to `tenants.id`. The policies of those relationships have
+to agree: `preserve` and `warn` go together, and so do `fail` and `remap`. A mix is refused with the
+same code, because the shared cell cannot be both kept and masked.
 
 ## Checked before anything is published
 
