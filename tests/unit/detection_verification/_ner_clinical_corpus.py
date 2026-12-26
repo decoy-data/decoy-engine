@@ -1,46 +1,93 @@
-"""The clinical-vocabulary negative corpus for the per-model NER rates (seeded, no network).
+"""The clinical-vocabulary negative corpus for the md NER rate check (seeded, downloaded).
 
-Cells are free-text description values from Synthea's sample CSV bundle (Apache-2.0; zip sha256
-`9ffed7cda683fb4a1eb9e39cfa01c53a5fc8fa957a935d293ed44f499740250d`): drugs, vaccines, lab and
-observation terms, procedures, conditions, devices, supplies and care plans. They are vocabulary,
-not PII. A column holds no person and no place, so it is a negative for every NER detector id.
+Cells are free-text description values from Synthea's April 2020 sample CSV bundle (Apache-2.0):
+drugs, vaccines, lab and observation terms, procedures, conditions, devices, encounters and care
+plans. They are vocabulary, not PII. A column holds no person and no place, so it is a negative for
+every NER detector id.
 
-The distinct values and how often each occurs are committed in `clinical_terms.tsv`
-(`table.COLUMN`, count, term). Each column draws `N` cells from them, weighted by count, with a
-seeded RNG, so the corpus keeps the real term frequencies without committing 28,000 cells. The
-digest is pinned by `test_ner_clinical_corpus_frozen.py` and was taken before any rate was
-measured. Like `_ner_corpus.py`, the corpus is never edited after a measurement. Nothing here reads
-the bundle: regenerating from it on load would let the corpus drift from its digest.
+Some of the terms come from licensed catalogues (SNOMED CT, LOINC, RxNorm), so none is committed
+(decided 2026-12-26). The bundle is downloaded from a fixed commit when a test asks for it, checked
+against its SHA-256 and read in memory; nothing is written to disk. Tests that use it must not put a
+cell in a failure message.
+
+Each column draws `N` cells from its distinct values, weighted by how often each occurs, with a
+seeded RNG. The digest of the cells is pinned by `test_ner_clinical_corpus_frozen.py`. Like
+`_ner_corpus.py`, the corpus is never edited after a measurement.
+
+This is not the sample that set `NER_MIN_RATES["en_core_web_md"]`: that one was measured in
+November 2026 and is no longer in this repo.
 """
 
 from __future__ import annotations
 
+import csv
+import hashlib
+import io
 import random
-from collections import defaultdict
-from pathlib import Path
+import zipfile
+from collections import Counter
+from functools import cache
 
+import pytest
+from scripts.codeset_etl._errors import CodesetFetchError
+from scripts.codeset_etl._fetch import fetch_url
+
+from tests._ner import REQUIRE_NER
 from tests.unit.detection_verification import _ner_corpus as nc
 
-TERMS_PATH = (
-    Path(__file__).resolve().parents[2] / "fixtures" / "ner_clinical" / "clinical_terms.tsv"
+SAMPLE_URL = (
+    "https://raw.githubusercontent.com/synthetichealth/synthea-sample-data/"
+    "84f59805d481b9f01f3141ef39e68bdbbeb80132/downloads/synthea_sample_data_csv_apr2020.zip"
 )
+SAMPLE_SHA256 = "4194b18c11eaedcf0d5d5dd448d8ac9661f14381e2ef9f109215dc42266cd38a"
 N = nc.N
 SEED = 20261116
+# `table.COLUMN` -> seed offset. The offsets are the column positions of the November 2026 corpus.
+# Its other four columns are absent because they cannot be scored here: `supplies` has no rows, and
+# the REASONDESCRIPTION of encounters (6), medications (9) and procedures (12) is not free text.
+COLUMNS = {
+    "allergies.DESCRIPTION": 0,
+    "careplans.DESCRIPTION": 1,
+    "careplans.REASONDESCRIPTION": 2,
+    "conditions.DESCRIPTION": 3,
+    "devices.DESCRIPTION": 4,
+    "encounters.DESCRIPTION": 5,
+    "immunizations.DESCRIPTION": 7,
+    "medications.DESCRIPTION": 8,
+    "observations.DESCRIPTION": 10,
+    "procedures.DESCRIPTION": 11,
+}
 
 
-def terms() -> dict[str, list[tuple[str, int]]]:
-    """Column name -> (term, count) rows, in file order."""
-    out: dict[str, list[tuple[str, int]]] = defaultdict(list)
-    for line in TERMS_PATH.read_text(encoding="ascii").splitlines():
-        column, count, term = line.split("\t")
-        out[column].append((term, int(count)))
-    return dict(out)
+def checked(data: bytes) -> bytes:
+    """`data`, or a failure when it is not the pinned bundle. A wrong hash is never a skip."""
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != SAMPLE_SHA256:
+        pytest.fail(f"the Synthea sample has SHA-256 {actual}, not {SAMPLE_SHA256}")
+    return data
 
 
-def corpus() -> list[nc.Negative]:
+def _download() -> bytes:
+    try:
+        data = fetch_url(SAMPLE_URL)
+    except CodesetFetchError:
+        # The same rule as a missing model: ner-gate must run the test, a dev machine may skip it.
+        if REQUIRE_NER:
+            raise
+        pytest.skip("the Synthea sample could not be downloaded")
+    return checked(data)
+
+
+@cache
+def corpus() -> tuple[nc.Negative, ...]:
     columns = []
-    for index, (column, rows) in enumerate(terms().items()):
-        rng = random.Random(SEED + index)
-        cells = rng.choices([t for t, _ in rows], weights=[c for _, c in rows], k=N)
-        columns.append(nc.Negative(f"clinical_{column}", nc.BOTH, tuple(cells)))
-    return columns
+    with zipfile.ZipFile(io.BytesIO(_download())) as bundle:
+        for name, offset in COLUMNS.items():
+            table, field = name.split(".")
+            with bundle.open(f"csv/{table}.csv") as raw:
+                rows = csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8", newline=""))
+                counts = sorted(Counter(row[field] for row in rows if row[field]).items())
+            rng = random.Random(SEED + offset)
+            cells = rng.choices([t for t, _ in counts], weights=[c for _, c in counts], k=N)
+            columns.append(nc.Negative(f"clinical_{name}", nc.BOTH, tuple(cells)))
+    return tuple(columns)
