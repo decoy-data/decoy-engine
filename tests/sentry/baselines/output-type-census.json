@@ -83,6 +83,15 @@
   "allnull-chunk|fpe|c_u64|entry": {
    "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
+  "allnull-chunk|ip_prefix|c_dict|entry": {
+   "reason": "first=chunks:dictionary<values=null, indices=int8, ordered=0>|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|dictionary<values=null, indices=int8, ordered=0>|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|dictionary<values=null, indices=int8, ordered=0> + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|ip_prefix|c_large_string|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|ip_prefix|c_str|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
   "allnull-chunk|top_code|c_f32|entry": {
    "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
@@ -1838,6 +1847,24 @@
   "matrix|hash|c_u64|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
+  "matrix|ip_prefix|c_dict|chunked": {
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=dictionary<values=null, indices=int8, ordered=0> + k=string & o=int64 & d=date32[day]; empty=dictionary<values=string, indices=int8, ordered=0> + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "matrix|ip_prefix|c_dict|full": {
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=dictionary<values=null, indices=int8, ordered=0> + k=string & o=int64 & d=date32[day]; empty=dictionary<values=string, indices=int8, ordered=0> + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "matrix|ip_prefix|c_large_string|chunked": {
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "matrix|ip_prefix|c_large_string|full": {
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "matrix|ip_prefix|c_str|chunked": {
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "matrix|ip_prefix|c_str|full": {
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
   "matrix|redact['X']|c_binary|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
@@ -2434,6 +2461,15 @@
   },
   "norows-chunk|fpe|c_u64|entry": {
    "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|ip_prefix|c_dict|entry": {
+   "reason": "first=chunks:dictionary<values=string, indices=int8, ordered=0>|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|dictionary<values=string, indices=int8, ordered=0>|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|dictionary<values=string, indices=int8, ordered=0> + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|ip_prefix|c_large_string|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|ip_prefix|c_str|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "norows-chunk|top_code|c_f32|entry": {
    "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"

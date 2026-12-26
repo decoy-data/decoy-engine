@@ -52,6 +52,7 @@ def _labels(*categories: Any) -> dict[str, Any]:
 _FPE = {"charset": "digits", "preserve_separators": False}
 _GROUP = _entry("group_key", {"group_by": ["k"]})
 _EMAIL = _entry("email_mask", {"keep": "domain_class"}, namespace="c")
+_IP = _entry("ip_prefix", {"keep_bits_v4": 24, "keep_bits_v6": 48}, namespace="c")
 
 DRAW = "computed draw not published on two routes for this source type"
 POOL = "no owner states the value type of a pool provider"
@@ -117,6 +118,10 @@ VECTORS: list[tuple[dict[str, Any], pa.DataType, pa.DataType | str]] = [
     (_EMAIL, pa.large_string(), CHUNK),
     (_EMAIL, pa.dictionary(pa.int32(), STRING), CHUNK),
     (_EMAIL, INT, CHUNK),
+    (_IP, STRING, CHUNK),
+    (_IP, pa.large_string(), CHUNK),
+    (_IP, pa.dictionary(pa.int32(), STRING), CHUNK),
+    (_IP, INT, CHUNK),
     (_faker("uuid"), DOUBLE, STRING),
     (_faker("random_choice"), STRING, STRING),
     (_faker("random_choice"), INT, STRING),

@@ -57,12 +57,12 @@ UNMEASURED_TYPES = (
 # fmt: off
 WITH_VALUES = {
     "without companion": {
-        "matrix": (1260, 462, 904, 20, 0), "variant": (252, 210, 400, 20, 0),
+        "matrix": (1302, 462, 904, 20, 0), "variant": (252, 210, 400, 20, 0),
         "gated": (420, 42, 84, 0, 0), "provider": (144, 8, 16, 0, 0),
         "declared": (24, 9, 18, 0, 0), "linked": (168, 96, 172, 20, 0),
         "joint_mask": (12, 0, 0, 0, 0), "transform": (126, 0, 0, 0, 0),
         "several": (90, 45, 87, 3, 0),
-        "allnull-chunk": (630, 231, 663, 30, 0), "norows-chunk": (630, 231, 693, 0, 0),
+        "allnull-chunk": (651, 231, 663, 30, 0), "norows-chunk": (651, 231, 693, 0, 0),
     },
 }
 # The all-null and zero-row cells of answered rows: (conform, drift, refused).
@@ -208,7 +208,7 @@ def test_no_cell_with_values_differs_from_its_declared_type() -> None:
         }
         assert counted == WITH_VALUES[token_set]
         total = sum(tally.values(), collections.Counter())
-        assert (total["jobs"], total["answered jobs"], total["rows"]) == (2424, 865, 3756)
+        assert (total["jobs"], total["answered jobs"], total["rows"]) == (2487, 865, 3840)
 
 
 def test_the_drift_cells_are_the_counted_ones() -> None:
@@ -257,7 +257,7 @@ def test_no_answered_column_differs_from_its_published_type() -> None:
                             if found != str(declared):
                                 differ.append((group, label, source, route, shape, key, found))
     assert differ == []
-    assert compared == 15804
+    assert compared == 15894
 
 
 # --- one step away from the census -----------------------------------------------------------
@@ -291,7 +291,7 @@ def test_no_answer_outside_the_census() -> None:
                 answered += 1
                 if str(source) not in own and not (name in SINGLE and (entry, str(source)) in ran):
                     outside.append((name, label, str(source)))
-    assert (asked, answered, outside) == (3810, 389, [])
+    assert (asked, answered, outside) == (3840, 389, [])
 
     changes = {key: {key: value} for key, value in UNVARIED.items()}
     changes["unknown option"] = {}
@@ -374,4 +374,4 @@ def test_one_added_element_leaves_no_column_answered() -> None:
             if any(isinstance(a, pa.DataType) for a in found.values()):
                 answered.append((added, name, label, source))
     assert (len(answered), answered[:5]) == (0, [])
-    assert (jobs, columns) == (7236, 38112)
+    assert (jobs, columns) == (7362, 38784)
