@@ -137,6 +137,7 @@ _PINNED_DISPATCH_CALLS = frozenset(
         "ExecutionError",
         "object.__setattr__",
         "compile_work_order",
+        "refuse_unordered_members",  # reads node kinds and column names, never a frame
         "self._resolve_fk_node",
         "timed_strategy",
         "self._composite_handler.run",
@@ -270,6 +271,7 @@ _PINNED_RUN_CALLS = frozenset(
         "key_error_rows.setdefault",
         "lossless_int_columns",
         "compile_work_order",
+        "refuse_unordered_members",  # reads node kinds and column names, never a frame
         "WorkOrderRun",
         "list",
         "table_from_pandas_keeping_source_types",
