@@ -22,7 +22,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from typing import Annotated, Any, Final, Literal
+from enum import Enum
+from typing import Annotated, Any, Final, Literal, cast
 
 from annotated_types import Ge, Le, MaxLen
 from packaging.version import InvalidVersion
@@ -56,6 +57,7 @@ from decoy_engine.reasons import (
     approve_ref,
     decoy,
 )
+from decoy_engine.run_result._backend_names import BackendMix, BackendName
 from decoy_engine.run_result._location import is_recordable_location
 
 RUN_RESULT_SCHEMA: Final = "decoy-run-result/v1"
@@ -292,6 +294,15 @@ class NativeRoute(_Model):
     state: NativeState | None
 
 
+class Unrecorded(Enum):
+    """Stands for a field its document never stated, where ``null`` is itself a stated value.
+
+    An enum member stays the same object through copy and pickle, so the identity test that keeps
+    the field out of a dump still holds."""
+
+    UNRECORDED = "unrecorded"
+
+
 class Route(_Model):
     execution_mode: ExecutionMode | None
     route_reason: SafeRef | None
@@ -299,6 +310,19 @@ class Route(_Model):
     native: NativeRoute | None
     # Optional under /v1: left out of every dump until set, so an old document keeps its wire form.
     sink: SafeRef | None = Field(default=None, exclude_if=lambda v: v is None)
+    # Backend evidence, also optional under /v1. The builder writes all three from one route summary
+    # or none, so ``compiled_kernel_ran is None`` says the document holds no evidence. ``None`` is
+    # only that default: a document that states ``null`` for one of the first two is refused, or a
+    # dump would drop the key and hide the evidence beside it.
+    compiled_kernel_ran: Flag = Field(default=cast(Any, None), exclude_if=lambda v: v is None)
+    executed_backends: Annotated[tuple[BackendName, ...], MaxLen(64)] = Field(
+        default=cast(Any, None), exclude_if=lambda v: v is None
+    )
+    # A stated ``null`` (no writer recorded a backend) must reach the wire, so it cannot be the default.
+    backend_mix: BackendMix | None = Field(
+        default_factory=lambda: cast(Any, Unrecorded.UNRECORDED),
+        exclude_if=lambda v: v is Unrecorded.UNRECORDED,
+    )
 
 
 class Delivery(_Model):

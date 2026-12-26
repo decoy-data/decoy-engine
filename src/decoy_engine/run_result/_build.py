@@ -65,6 +65,15 @@ class RouteView(Protocol):
     @property
     def reason_code(self) -> str | None: ...
 
+    @property
+    def compiled_kernel_ran(self) -> bool: ...
+
+    @property
+    def executed_backends(self) -> Sequence[str]: ...
+
+    @property
+    def backend_mix(self) -> str | None: ...
+
 
 @dataclass(frozen=True)
 class FailureInput:
@@ -101,12 +110,23 @@ def _route(
     if kind is not None:  # an observed route beats the caller's flag
         chunked = kind == "chunked"
     reason = None if view is None or view.reason_code is None else _registered(view.reason_code)
+    # ``Route`` checks the words: a backend it does not know is refused, never shown.
+    evidence: dict[str, Any] = (
+        {}
+        if view is None
+        else {
+            "compiled_kernel_ran": view.compiled_kernel_ran,
+            "executed_backends": tuple(view.executed_backends),
+            "backend_mix": view.backend_mix,
+        }
+    )
     return Route(
         execution_mode="chunked" if chunked else kind,
         route_reason=reason,
         chunked=chunked,
         native=native,
         sink=sink,
+        **evidence,
     )
 
 

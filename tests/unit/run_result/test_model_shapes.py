@@ -49,7 +49,7 @@ def test_the_value_free_kind_set_is_pinned() -> None:
 def test_run_result_samples_live_in_the_corpus_subfolder() -> None:
     root = Path(__file__).resolve().parents[2]
     assert root / "integration" / "compat_corpus" / "run_result" == FIXTURES
-    assert len(list(FIXTURES.glob("run-result-v1*.json"))) == 10
+    assert len(list(FIXTURES.glob("run-result-v1*.json"))) == 11
     assert not (root / "fixtures" / "compat").exists()
 
 
