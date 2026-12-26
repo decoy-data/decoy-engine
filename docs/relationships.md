@@ -82,6 +82,7 @@ In a chain, the parent key means the key at the top of the chain. Under `orphan_
 rule also applies to the strategy that the direct parent column declares, because that strategy
 masks the orphans. In a self-reference with a composite key, a column that is on both sides (a
 tenant id, for example) is not masked, so it cannot name a masking strategy.
+A column that its table does not list under `columns` ends a chain, because no rule writes it.
 
 To fix a refused config, mask the parent key, or write `from_parent` on the child. A date that the
 parent lists in `preserve_values` is kept in the child too, and is not refused.
@@ -114,9 +115,11 @@ relationship below that promises more is refused at plan compile with
 - `remap`, when the child is `from_parent` or names a masking strategy.
 - `fail`, when the child names a masking strategy.
 
-Give both relationships `preserve` or `warn`, or use `remap` or `fail` on the one above. The same
-code refuses `remap` when the parent key is `shuffle`, because one orphan shuffled alone keeps its
-value, and when the parent key is a child column declared `passthrough`.
+Give both relationships `preserve` or `warn`, or use `remap` or `fail` on the one above.
+
+`remap` cannot mask an orphan when the parent key is `shuffle` (one key shuffled alone keeps its
+value) or is itself a child key declared `passthrough`. The same code refuses such a `remap` when
+its child is `from_parent` or names a masking strategy, and a `remap` or `fail` below it.
 
 ## Checked before anything is published
 

@@ -293,7 +293,7 @@ RELATIONSHIP_CHILD_RULE_MISMATCH = _d(
 )
 RELATIONSHIP_ORPHAN_POLICY_UNMASKED = _d(
     "relationship_orphan_policy_unmasked",
-    "A remap or fail relationship can pass an unmasked orphan key to its child. Do not use preserve "
+    "A remap or fail relationship can pass an unmasked orphan key to a masked child. Do not use preserve "
     "or warn on a relationship above it, or a shuffle or passthrough parent key under remap.",
     since=UNRELEASED,
 )

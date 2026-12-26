@@ -115,17 +115,16 @@ def test_no_source_key_is_published_under_a_declared_mask(
 ) -> None:
     code, _, tables, links = REFUSED[name]
     child = list(tables)[-1]
+    source = tables[child][0]
+    published: list[Any] = []
+    refusal = None
     try:
         published = _run(tmp_path, mode, tables, *links)[child]
     except PlanCompileError as exc:
-        assert exc.code == code
-        return
-    kept = [
-        i
-        for i, (out, src) in enumerate(zip(published, tables[child][0], strict=True))
-        if out == src
-    ]
-    pytest.fail(f"source keys published in the masked child, rows {kept}")
+        refusal = exc.code
+    kept = [i for i, (out, src) in enumerate(zip(published, source, strict=False)) if out == src]
+    assert not kept, f"source keys published in the masked child, rows {kept}"
+    assert refusal == code
 
 
 def test_a_shared_member_of_a_self_reference_is_not_published_under_a_declared_mask(
@@ -153,12 +152,15 @@ def test_a_shared_member_of_a_self_reference_is_not_published_under_a_declared_m
             ],
         }
     ).model_dump()
+    published: list[Any] = []
+    refusal = None
     try:
         result = run_pipeline(config, {"e": table}, engine_version="0.1.0")
+        published = result.outputs["e"].column("org").to_pylist()
     except PlanCompileError as exc:
-        assert exc.code == RULE
-        return
-    assert result.outputs["e"].column("org").to_pylist() != ["A", "A"], "source values published"
+        refusal = exc.code
+    assert "A" not in published, "source values published"
+    assert refusal == RULE
 
 
 ACCEPTED = [

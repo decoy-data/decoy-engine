@@ -88,6 +88,9 @@ class _Pair:
     parent: Column
     child: Column
     policy: Any
+    # The parent column is also a child column of the same self-reference (a tenant id, say). Its
+    # key is read before the relationship writes it, so the child gets the source value.
+    read_unmasked: bool
 
 
 def _list(owner: Mapping[str, Any], key: str) -> list[Any]:
@@ -108,8 +111,13 @@ def _pairs(config: Mapping[str, Any]) -> list[_Pair]:
             continue
         parent = _key(rel.get("parent"))
         for child in _list(rel, "children"):
-            ends = zip(parent, _key(child), strict=False)
-            pairs += [_Pair(index, p, c, rel.get("orphan_policy")) for p, c in ends]
+            key = _key(child)
+            if len(key) != len(parent):
+                continue  # the config model refuses the shape
+            policy = rel.get("orphan_policy")
+            pairs += [
+                _Pair(index, p, c, policy, p in key) for p, c in zip(parent, key, strict=True)
+            ]
     return pairs
 
 
@@ -163,13 +171,18 @@ class _Keys:
     by_child: Mapping[Column, list[_Pair]]
 
     def heads(self, above: list[_Pair]) -> Iterator[Entry | None]:
-        """The rules at the top of the chain; `None` for a generated or unlisted column."""
-        return (self.entries.get(p.parent) for p in above if p.parent not in self.by_child)
+        """The rules at the top of the chain; `None` for a generated or unlisted column.
+
+        An unlisted column ends a chain wherever it is: no step of the run writes it."""
+        for pair in above:
+            entry = self.entries.get(pair.parent)
+            if entry is None or pair.parent not in self.by_child:
+                yield entry
 
     def takes_source_value(self, column: Column, child: Entry) -> bool:
         above = _pairs_above(column, self.by_child)
-        if any(p.parent == p.child for p in above):
-            return True  # a member shared by both ends of a self-reference is read unmasked
+        if any(p.read_unmasked for p in above):
+            return True
         if any(
             _keeps_values(h, child) or (h is not None and has_when(h)) for h in self.heads(above)
         ):
@@ -193,8 +206,13 @@ class _Keys:
             return False
         if not self.promises_a_mask(pair, _pairs_above(pair.child, self.by_child)):
             return False
-        if any(p.policy in ("preserve", "warn") for p in _pairs_above(pair.parent, self.by_child)):
-            return True
+        return self.mints_unmasked(pair) or any(
+            p.policy in ("preserve", "warn") or self.mints_unmasked(p)
+            for p in _pairs_above(pair.parent, self.by_child)
+        )
+
+    def mints_unmasked(self, pair: _Pair) -> bool:
+        """Whether `remap` can hand an orphan back as it was: one key shuffled alone stays put."""
         parent = self.entries.get(pair.parent)
         return (
             pair.policy == "remap"

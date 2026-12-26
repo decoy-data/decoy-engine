@@ -182,6 +182,15 @@ def test_a_member_on_both_ends_of_a_self_reference_cannot_declare_a_mask() -> No
     check_relationship_child_rules(config([table("e", org=PASS, id=HASH, boss=HASH)], link))
 
 
+def test_a_self_reference_that_swaps_its_shared_members_is_refused() -> None:
+    cfg = config([table("e", x=HASH, y=HASH, id=HASH, boss=HASH)], edge("e.x,y,id", "e.y,x,boss"))
+    refused(cfg, RULE, "tables.e.columns.y.strategy")
+
+
+def test_an_unlisted_column_ends_a_chain() -> None:
+    refused(chain(HASH, None, HASH), RULE, "tables.c.columns.k.strategy")
+
+
 def test_every_parent_of_a_child_is_judged() -> None:
     tables = [table("a", k=HASH), table("z", k=PASS), table("b", k=HASH)]
     links = (edge("a.k", "b.k"), edge("z.k", "b.k"))
@@ -277,6 +286,16 @@ def test_shuffle_cannot_mask_an_orphan(child: Rule) -> None:
     check_relationship_child_rules(pair(SHUFFLE, PASS, "remap"))
 
 
+def test_an_orphan_shuffled_alone_above_is_seen_below() -> None:
+    cfg = chain(SHUFFLE, PASS, SHUFFLE, "remap", "fail")
+    refused(cfg, POLICY, "relationships[1].orphan_policy")
+
+
+def test_keys_of_different_length_are_left_to_the_config_model() -> None:
+    tables = [table("a", k=PASS, j=PASS), table("b", k=HASH)]
+    check_relationship_child_rules(config(tables, edge("a.k,j", "b.k")))
+
+
 @pytest.mark.parametrize("policy", [None, "bogus", ["remap"]])
 def test_a_policy_the_config_model_refuses_is_not_judged_here(policy: Any) -> None:
     cfg = chain(HASH, HASH, HASH, "preserve")
@@ -335,7 +354,7 @@ def test_an_option_a_strategy_cannot_use_keeps_its_own_code(site: Any) -> None:
 def test_every_mask_strategy_is_in_one_list() -> None:
     scalar = {n.removeprefix("scalar:") for n in SURFACE_DECLARATIONS if n.startswith("scalar:")}
     assert not MASKS_EVERY_VALUE & MAY_KEEP_A_VALUE
-    assert MASKS_EVERY_VALUE | MAY_KEEP_A_VALUE == scalar - {"passthrough"}
+    assert scalar - {"passthrough"} == MASKS_EVERY_VALUE | MAY_KEEP_A_VALUE
 
 
 def _shipped() -> list[Any]:

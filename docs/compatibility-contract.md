@@ -363,9 +363,9 @@ F22 (atomic and idempotent publication, row 59) adds no public renames. The owne
 `compile_plan` (and `run_pipeline` through it) refuse two kinds of relationship config. A child key column that names a
 masking strategy is refused with `plan/relationship_child_rule_mismatch` when its parent key is unmasked or has a
 `when`, or uses a strategy that can return a source value and the child does not repeat its `strategy` and
-`provider_config`. A `remap` or `fail` relationship is refused with `plan/relationship_orphan_policy_unmasked` when a
-`preserve` or `warn` relationship above it can pass on an unmasked orphan, or when its parent key strategy cannot mask
-an orphan. The full rules are in `docs/relationships.md`. A config the rules accept keeps its output (class A,
+`provider_config`. A `remap` or `fail` relationship whose child is declared masked is refused with
+`plan/relationship_orphan_policy_unmasked` when a relationship above it can pass on an unmasked orphan. So is a
+`remap` whose parent key strategy cannot mask an orphan. The full rules are in `docs/relationships.md`. A config the rules accept keeps its output (class A,
 section 4.7); the refusal takes no class of that table. A `Plan` built before this change and handed to an adapter is
 not checked. Re-check: every child key column whose strategy is neither `from_parent` nor `passthrough`, and every
 chain that mixes orphan policies.

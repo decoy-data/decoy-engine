@@ -722,7 +722,8 @@ the table and column names. Both draw from the mask key, so both are byte-stable
 
 Use it to break the row-to-value linkage while keeping the column's exact value
 distribution. On the parent key of a relationship it cannot mask an orphan, so
-`orphan_policy: remap` is refused there (`relationship_orphan_policy_unmasked`).
+`orphan_policy: remap` is refused there (`relationship_orphan_policy_unmasked`) unless the child
+key is `passthrough`.
 
 On the pandas routes a flat column keeps the source Arrow type and its exact values: a null or
 NaN stays in its own row, an integer above 2**53 is not rounded, and decimal, date, time,
