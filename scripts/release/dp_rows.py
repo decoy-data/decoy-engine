@@ -165,18 +165,29 @@ def bundle_inputs(label: str, text: str, python_full: str) -> dict[str, str]:
         raise DpRowError(f"{label}: the bundle's python is not the certified {python_full}")
     if not all(isinstance(part, str) for pin in found for part in pin):
         raise DpRowError(f"{label}: a package name or version is not text")
-    # The lock's own pin rules, so a version is spelled as the installed metadata spells it.
+    if not all(_is_canonical_version(version) for _, version in found):
+        raise DpRowError(f"{label}: a version is not in its canonical form")
     pins = checked_pins(label, "".join(f"{n}=={v}\n" for n, v in found), python_full)
-    # Two spellings of one name would leave one package out of the row.
-    if len(pins) != len(found):
+    # Exactly the two packages: two spellings of one name would leave one out of the row.
+    if sorted(pins.items()) != sorted((_canonical(n), v) for n, v in found):
         raise DpRowError(f"{label}: the native companion and the NER model are not two packages")
     return pins
+
+
+def _is_canonical_version(version: str) -> bool:
+    """True when installed metadata spells the version the same way; the fingerprint hashes text."""
+    from packaging.version import InvalidVersion, Version
+
+    try:
+        return str(Version(version)) == version
+    except InvalidVersion:
+        return False
 
 
 def _check_lock_target(label: str, text: str, python_full: str) -> None:
     """Refuse a lock that was not resolved for the certified platform: its versions may differ."""
     if _LOCK_TARGET.findall(text) != [(TARGET_TRIPLE, python_full.rsplit(".", 1)[0])]:
-        raise DpRowError(f"{label}: is not a runtime lock for {TARGET_TRIPLE}")
+        raise DpRowError(f"{label}: is not a runtime lock for {TARGET_TRIPLE} and {python_full}")
 
 
 def checked_pins(label: str, text: str, python_full: str) -> dict[str, str]:

@@ -254,6 +254,14 @@ REFUSALS = {
         [],
     ),
     "inputs-version-not-canonical": lambda p: ({"inputs": INPUTS.replace("0.2.0", "00.2.0")}, []),
+    "inputs-local-version-not-canonical": lambda p: (
+        {"inputs": INPUTS.replace("0.2.0", "0.2.0+build.01")},
+        [],
+    ),
+    "inputs-version-holds-a-second-line": lambda p: (
+        {"inputs": INPUTS.replace("3.8.0", "3.8.0\\n# note")},
+        [],
+    ),
     "lock-for-another-platform": lambda p: ({"b": CAND_B.replace("x86_64-", "aarch64-")}, []),
     "lock-for-another-python": lambda p: (
         {"b": CAND_B.replace("version 3.12", "version 3.13")},
