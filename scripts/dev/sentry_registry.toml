@@ -39,6 +39,9 @@ approved_growth = [
 id = "secret-material-census"
 baseline = "tests/sentry/baselines/secret-material-census.json"
 approved_growth = [
+  { key = "decoy_engine/determinism/_block_weights.py::aes_block_weights::key", decision = "decided 2026-12-26 MASK-KEEP.3 S2: the AES block weight key, wiped on every exit" },
+  { key = "decoy_engine/execution/_strategies/_ip_prefix/_host_order.py::ff1_next::key", decision = "decided 2026-12-26 MASK-KEEP.3 S2: the FF1 key of the ip_prefix host order, wiped on every exit" },
+  { key = "decoy_engine/execution/_strategies/_ip_prefix/_host_order.py::table_next::key", decision = "decided 2026-12-26 MASK-KEEP.3 S2: the weight key of the ip_prefix host order, wiped on every exit" },
   { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::_insertion_order.<lambda>::key_bytes", decision = "decided 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
   { key = "decoy_engine/execution/_strategies/_categorical.py::keyed_categorical_picks::key", decision = "decided 2026-12-17 MVK-S2-CENSUS: shared keyed pick holds the key" },
   { key = "decoy_engine/_nested_json/_target.py::MatchPath.update::key", decision = "decided 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
