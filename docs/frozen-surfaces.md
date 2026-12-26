@@ -85,6 +85,11 @@ The `decoy-run-result/v1` row also covers the optional `/route/sink` field (RUN-
 the written payload while unset. `tests/snapshots/frozen_schemas/run-result.schema.json` and the next-minor
 corpus cell pin it.
 
+The row covers three more optional `/route` fields, the backend evidence `compiled_kernel_ran`,
+`executed_backends` and `backend_mix` (SYNTHEA-PRODSIM P0). They are left out of the payload of a run with no
+route summary. The same schema snapshot, `tests/unit/run_result/test_route_evidence.py` and the corpus cell
+`run-result-v1-backend-evidence.json` pin them.
+
 ## Public names (contract 3.4)
 
 `tests/sentry/release/test_root_surface.py` and its baseline `tests/sentry/baselines/root-surface.json`
