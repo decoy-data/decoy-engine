@@ -196,7 +196,7 @@ version bump, needs a new row. Release prep writes them; nobody edits
    CLI release (the base). For the first bundle row, no certified release exists,
    so the base is the candidate itself and only the engine requirement check
    can find a missing package.
-2. Run `scripts/release/stamp_release.py --version X.Y.Z --cli-version A.B.C
+2. Run `python scripts/release/stamp_release.py --version X.Y.Z --cli-version A.B.C
    --cli-pins-base <base lock> --cli-pins <candidate lock>
    --cli-inputs <release_inputs.toml>` (repeat `--cli-pins` for each candidate;
    `--allow-delta <name>` for a package the candidate may add or drop). In the
@@ -205,9 +205,9 @@ version bump, needs a new row. Release prep writes them; nobody edits
    `compute_lock_fingerprint`. It inserts them newest first and keeps older rows.
    The first row of an empty block goes under the comment of that block. It
    refuses with the tree unchanged on a missing flag, an unreadable or malformed
-   file, a pin that breaks the pin rules, a name pinned twice, a candidate that
-   lacks an engine requirement, a `release_inputs.toml` for another CPython, or a
-   candidate whose name set differs from the base beyond `--allow-delta`.
+   file, a pin that breaks the pin rules, a name pinned to two versions, a
+   candidate that lacks an engine requirement, a lock for another platform, a
+   `release_inputs.toml` for another CPython, or a candidate whose name set differs from the base beyond `--allow-delta`.
 3. Regenerate NOTICE with `scripts/dev/licenses_write.sh`.
 
 The bundle installs the native companion and the NER model beside its runtime
@@ -216,8 +216,8 @@ lock, so the row covers them too. `release_inputs.toml` pins both.
 A bundle row is computed from files, before the bundle exists. After the CLI
 pins the new engine, build the Linux x86_64 stage and compare: the fingerprint
 that `current_provenance()` returns under the stage's `python/bin/python3 -I -B`
-must be the row that was stamped. If the CLI lock, `release_inputs.toml` or the
-CLI version changes after the stamp, the row does not match, and `decoy fit
+must be the row that was stamped. If a locked version, the companion, the model or
+the CLI version changes after the stamp, the row does not match, and `decoy fit
 --epsilon` refuses with `dp_stack_uncertified`. That needs a new engine release
 with a new row.
 

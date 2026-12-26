@@ -28,8 +28,8 @@ NEED_UV = "uv is required on every gate host to check the lock against the certi
 ENGINE = "decoy-engine"
 CLI = "decoy-cli"
 NATIVE = "decoy-engine-native"
-_PLAIN_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")
-_PLAIN_VERSION = re.compile(r"\d+(?:\.\d+)+")
+_LOCK_TARGET = re.compile(r"--python-platform (\S+) --python-version (\S+)\)")
+TARGET_TRIPLE = "x86_64-unknown-linux-gnu"
 _HASH_LINE = re.compile(r'^(\s+)"([0-9a-f]{64})",\s*$')
 
 
@@ -163,12 +163,20 @@ def bundle_inputs(label: str, text: str, python_full: str) -> dict[str, str]:
         raise DpRowError(f"{label}: does not pin python, native_version and ner_model") from None
     if python != python_full:
         raise DpRowError(f"{label}: the bundle's python is not the certified {python_full}")
-    for name, version in found:
-        if not (isinstance(name, str) and _PLAIN_NAME.fullmatch(name)):
-            raise DpRowError(f"{label}: ner_model.name is not a package name")
-        if not (isinstance(version, str) and _PLAIN_VERSION.fullmatch(version)):
-            raise DpRowError(f"{label}: a pinned version is not a plain release version")
-    return {_canonical(name): version for name, version in found}
+    if not all(isinstance(part, str) for pin in found for part in pin):
+        raise DpRowError(f"{label}: a package name or version is not text")
+    # The lock's own pin rules, so a version is spelled as the installed metadata spells it.
+    pins = checked_pins(label, "".join(f"{n}=={v}\n" for n, v in found), python_full)
+    # Two spellings of one name would leave one package out of the row.
+    if len(pins) != len(found):
+        raise DpRowError(f"{label}: the native companion and the NER model are not two packages")
+    return pins
+
+
+def _check_lock_target(label: str, text: str, python_full: str) -> None:
+    """Refuse a lock that was not resolved for the certified platform: its versions may differ."""
+    if _LOCK_TARGET.findall(text) != [(TARGET_TRIPLE, python_full.rsplit(".", 1)[0])]:
+        raise DpRowError(f"{label}: is not a runtime lock for {TARGET_TRIPLE}")
 
 
 def checked_pins(label: str, text: str, python_full: str) -> dict[str, str]:
@@ -227,7 +235,9 @@ def cli_rows(
     rows: list[str] = []
     for i, path in enumerate(candidates, 1):
         label = f"--cli-pins #{i}"
-        pins = checked_pins(label, _read(label, path), python_full)
+        text = _read(label, path)
+        _check_lock_target(label, text, python_full)
+        pins = checked_pins(label, text, python_full)
         delta = sorted((reference ^ set(pins)) - allowed)
         if delta:
             raise DpRowError(f"{label}: package names differ from the base: {', '.join(delta)}")
@@ -243,7 +253,10 @@ def cli_rows(
 
 
 def _body(lines: list[str], key: str) -> tuple[int, int, int]:
-    """(first line of the set body, one past its last, line of the decoy-cli marker)."""
+    """(first line of the set body, one past its last, line of the decoy-cli marker).
+
+    Refuses a body that holds anything but rows and comments: a row without its comma would join
+    the next row into one string, and both would be lost."""
     head = f'"{key}": frozenset('
     starts = [i for i, ln in enumerate(lines) if ln.strip() == head]
     if len(starts) != 1:
@@ -253,6 +266,8 @@ def _body(lines: list[str], key: str) -> tuple[int, int, int]:
     marks = [i for i in range(begin, end) if lines[i].lstrip().startswith(CLI_BLOCK_MARK)]
     if end < 0 or len(marks) != 1:
         raise DpRowError(f"the {key} row set does not have exactly one decoy-cli block")
+    if any(not _HASH_LINE.match(ln) and ln.lstrip()[:1] != "#" for ln in lines[begin:end]):
+        raise DpRowError(f"the {key} row set holds a line that is not a row or a comment")
     return begin, end, marks[0]
 
 
@@ -263,24 +278,13 @@ def rows_in(text: str, key: str) -> list[str]:
     return [m[2] for ln in lines[begin:end] if (m := _HASH_LINE.match(ln))]
 
 
-def _insertion_point(lines: list[str], key: str, lo: int, hi: int) -> tuple[int, str]:
-    """(line index, indent) of the newest row of the block `lines[lo:hi]`: above its first row, or
-    under its comment when the block has no row yet. An empty block that holds anything but its
-    comment is refused."""
-    for i in range(lo, hi):
-        if row := _HASH_LINE.match(lines[i]):
-            return i, row.group(1)
-    if lo == hi or not all(ln.lstrip().startswith("#") for ln in lines[lo:hi]):
-        raise DpRowError(f"the {key} row set has a block with no row and no plain comment")
-    return hi, lines[lo][: -len(lines[lo].lstrip())]
-
-
 def insert_rows(text: str, key: str, dev: list[str], cli: list[str]) -> str:
     """`text` with the rows added at the top of their blocks, newest first; present rows are
-    skipped, so a second call adds nothing and no existing row is ever removed or reordered. A block
-    that gets no new row is left as it is."""
+    skipped, so a second call adds nothing and no existing row is ever removed or reordered. The
+    first row of an empty block goes under the block's comment."""
     lines = text.split("\n")
     begin, end, mark = _body(lines, key)
+    indent = lines[mark][: -len(lines[mark].lstrip())]
     have = {m[2] for ln in lines[begin:end] if (m := _HASH_LINE.match(ln))}
 
     def fresh(rows: list[str]) -> list[str]:
@@ -291,9 +295,7 @@ def insert_rows(text: str, key: str, dev: list[str], cli: list[str]) -> str:
         return out
 
     for rows, lo, hi in ((fresh(cli), mark, end), (fresh(dev), begin, mark)):
-        if not rows:
-            continue
-        top, indent = _insertion_point(lines, key, lo, hi)
+        top = next((i for i in range(lo, hi) if _HASH_LINE.match(lines[i])), hi)
         lines[top:top] = [f'{indent}"{row}",' for row in rows]
         have.update(rows)
     return "\n".join(lines)
