@@ -209,6 +209,7 @@ _UNDECLARED_STRATEGIES: dict[str, str] = {
     "top_code": _UNFIXED_CHUNK,
     "bucketize": _UNFIXED_CHUNK,
     "fpe": _UNFIXED_CHUNK,
+    "email_mask": _UNFIXED_CHUNK,
     "bucket_perturb": "a route publishes another type",
     "windowed_date": "no rule states its type",
     "code_set": "one route publishes",
