@@ -283,7 +283,6 @@ jobs:
             wheels/*.whl
             wheels/*.sig
             wheels/SHA256SUMS
-            wheels/SHA256SUMS.sig
           tag_name: ${{ env.RELEASE_VERSION }}
           fail_on_unmatched_files: true
           body: |
