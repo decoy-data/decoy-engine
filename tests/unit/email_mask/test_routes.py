@@ -10,7 +10,6 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import run_pipeline
-from decoy_engine.config import PipelineConfig
 from decoy_engine.errors import ConfigError
 from decoy_engine.execution import RunTuning, run_mask_pipeline_chunked
 from decoy_engine.execution._chunked_fk_vocab import CHUNK_SAFE_STRATEGIES
@@ -29,6 +28,7 @@ from decoy_engine.plan import PlanCompileError
 from decoy_engine.profile._readers import LazySource
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.unit.email_mask import _run as r
+from tests.unit.email_mask.test_fk_job import _fk_job
 
 VALUES = ["alice@acme.com", None, "Bob@Gmail.com", "bad", "alice@acme.com"] * 3
 
@@ -177,71 +177,6 @@ def test_a_chunk_of_another_type_stops_the_direct_entry(tmp_path: Path) -> None:
     assert caught.value.code == "email_mask_requires_text"
 
 
-def _fk_job(tmp_path: Path, keep: str) -> tuple[dict[str, Any], dict[str, pa.Table]]:
-    keys = [f"user{i}@acme.com" for i in range(12)]
-    parent = pa.table({"email": pa.array(keys), "contact": pa.array(keys[::-1])})
-    child = pa.table(
-        {"owner": pa.array(keys[::-1] + keys[:3]), "cc": pa.array(keys[::-1] + keys[:3])}
-    )
-    sources = {"parent": parent, "child": child}
-    raw = {
-        "version": 2,
-        "global_settings": {"seed": 7},
-        "sources": {
-            name: {
-                "type": "file",
-                "format": "parquet",
-                "path": r.write(table, tmp_path / f"{name}.parquet"),
-            }
-            for name, table in sources.items()
-        },
-        "targets": {
-            name: {"type": "file", "format": "parquet", "path": str(tmp_path / f"{name}.out")}
-            for name in sources
-        },
-        "tables": [
-            {"name": "parent", "columns": [r.column(keep), r.column(keep, "contact")]},
-            {"name": "child", "columns": [r.column(keep, "owner"), r.column(keep, "cc")]},
-        ],
-        "relationships": [
-            {
-                "parent": {"table": "parent", "columns": ["email"]},
-                "children": [{"table": "child", "columns": ["owner"]}],
-                "orphan_policy": "remap",
-                "namespace": r.NAMESPACE,
-            }
-        ],
-    }
-    return PipelineConfig.model_validate(raw).model_dump(), sources
-
-
-@pytest.mark.parametrize("keep", ["domain", "domain_class"])
-def test_an_fk_job_masks_key_and_payload_alike(keep: str, tmp_path: Path) -> None:
-    cfg, sources = _fk_job(tmp_path, keep)
-
-    def run(mode: str) -> Any:
-        return run_pipeline(
-            cfg, sources=sources, engine_version=r.ENGINE_VERSION, execution_mode=mode
-        )
-
-    full, seq = run("full_frame"), run("sequential")
-    assert seq.quality_metrics["execution"]["execution_mode"] == "sequential"
-    for name in ("parent", "child"):
-        assert full.outputs[name].equals(seq.outputs[name])
-    parent = dict(
-        zip(
-            sources["parent"]["email"].to_pylist(),
-            full.outputs["parent"]["email"].to_pylist(),
-            strict=True,
-        )
-    )
-    want = [parent[v] for v in sources["child"]["owner"].to_pylist()]
-    assert full.outputs["child"]["owner"].to_pylist() == want
-    assert full.outputs["child"]["cc"].to_pylist() == want
-    with pytest.raises(ConfigError, match="out_of_core_parent_strategy_unsupported"):
-        run("out_of_core")
-
-
 def test_the_chunked_relationship_gate_declines_an_email_mask_edge(tmp_path: Path) -> None:
     cfg, sources = _fk_job(tmp_path, "domain")
 
@@ -271,12 +206,18 @@ def test_the_chunked_relationship_gate_declines_an_email_mask_edge(tmp_path: Pat
         assert refused.value.code == "chunked_fk_parent_strategy_not_self_mask_safe"
 
 
-def test_stream_masks_a_payload_column_beside_hash_keys(tmp_path: Path) -> None:
+def _hash_keyed_job(tmp_path: Path) -> tuple[dict[str, Any], dict[str, pa.Table]]:
+    """The FK job with `hash` keys, so `email_mask` is on payload columns only."""
     cfg, sources = _fk_job(tmp_path, "domain")
     for table, column in (("parent", "email"), ("child", "owner")):
         entry = next(t for t in cfg["tables"] if t["name"] == table)["columns"][0]
         assert entry["name"] == column
         entry.update(strategy="hash", provider_config={}, dtype="string")
+    return cfg, sources
+
+
+def test_stream_masks_a_payload_column_beside_hash_keys(tmp_path: Path) -> None:
+    cfg, sources = _hash_keyed_job(tmp_path)
     target = tmp_path / "out"
     run_pipeline(
         cfg,
@@ -296,11 +237,7 @@ def test_stream_masks_a_payload_column_beside_hash_keys(tmp_path: Path) -> None:
 
 
 def test_forced_out_of_core_refuses_the_strategy_on_a_payload_column(tmp_path: Path) -> None:
-    cfg, sources = _fk_job(tmp_path, "domain")
-    for table, column in (("parent", "email"), ("child", "owner")):
-        entry = next(t for t in cfg["tables"] if t["name"] == table)["columns"][0]
-        assert entry["name"] == column
-        entry.update(strategy="hash", provider_config={})
+    cfg, sources = _hash_keyed_job(tmp_path)
     with pytest.raises(ConfigError, match="out_of_core_strategy_unsupported"):
         run_pipeline(
             cfg, sources=sources, engine_version=r.ENGINE_VERSION, execution_mode="out_of_core"

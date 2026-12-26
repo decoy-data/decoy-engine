@@ -63,22 +63,15 @@ def _columns(config: Mapping[str, Any]) -> Iterator[tuple[Any, Mapping[str, Any]
 def _check_nested(table: Any, col: Mapping[str, Any]) -> None:
     for site in column_sites(table, col):
         if site.nested and site.strategy == _STRATEGY:
-            name, column = Name(table), Name(site.column)
-            at = (
-                config_root_position(
-                    "tables", name, "columns", column, "provider_config", "strategy"
-                )
-                if site.rule is None
-                else config_root_position(
-                    "tables",
-                    name,
-                    "columns",
-                    column,
-                    "provider_config",
-                    "rules",
-                    site.rule,
-                    "strategy",
-                )
+            rule = () if site.rule is None else ("rules", site.rule)
+            at = config_root_position(
+                "tables",
+                Name(table),
+                "columns",
+                Name(site.column),
+                "provider_config",
+                *rule,
+                "strategy",
             )
             raise refusal_error(reasons.plan.EMAIL_MASK_UNSUPPORTED_IN_NESTED, _refusal(at))
 
