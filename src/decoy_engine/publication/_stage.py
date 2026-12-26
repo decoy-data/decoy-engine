@@ -391,12 +391,12 @@ class DeliveryStage:
             return DeliveryReceipt("nothing", _MOVED)
         if not self._sealed():
             return DeliveryReceipt("nothing", _FAILED)
-        if self._superseded:
+        before_visible()
+        if self._superseded:  # read last: `before_visible` may change the folder
             was_empty = self._holds_nothing()
             if was_empty is None:  # an interrupt could not be judged without this answer
                 return DeliveryReceipt("nothing", _FAILED)
             self._was_empty = was_empty
-        before_visible()
         self._crossed = True
         commit = publish_unit(self._out, self._txn, self._request, members=self._kept())
         bind = BIND_VERDICTS[commit.outcome]

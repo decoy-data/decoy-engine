@@ -240,10 +240,20 @@ def test_a_run_folder_that_cannot_be_read_before_the_bind_refuses(
         raise PermissionError(13, "/secret/path")
 
     monkeypatch.setattr(stage._out, "is_empty_or_absent", unreadable)
-    called: list[str] = []
-    receipt = deliver(stage, before=lambda: called.append("before"))
-    assert receipt == DeliveryReceipt("nothing", FAILED) and called == []
-    assert list((run.folder / "r1").iterdir()) == []
+    assert deliver(stage) == DeliveryReceipt("nothing", FAILED)
+    assert list((run.folder / "r1").iterdir()) == [] and run.litter() == []
+
+
+def test_an_interrupted_bind_is_judged_by_the_folder_as_it_was_just_before(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run.latest.write_bytes(b"r9\n")
+    stage = open_run(run, "r1")
+    marker = run.folder / "r1" / "marker"
+    marker.write_bytes(b"")
+    monkeypatch.setattr(stage_module, "publish_unit", _publish_then_stop)
+    assert _interrupted_deliver(stage, before=marker.unlink) == [DOUBTFUL]
+    assert bound(run, "r1") and run.latest.read_bytes() == b"r9\n"
 
 
 @pytest.mark.parametrize("rule", [False, True])
