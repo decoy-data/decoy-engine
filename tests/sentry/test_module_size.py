@@ -106,7 +106,7 @@ ALLOWLIST: dict[str, int] = {
     "src/decoy_engine/fileaccess/_scratch.py": 609,
     "src/decoy_engine/fileaccess/_local.py": 606,
     "src/decoy_engine/execution/native/_crypto_ext.py": 604,
-    "src/decoy_engine/detection/detectors.py": 920,
+    "src/decoy_engine/detection/detectors.py": 917,
     # monolithic train_and_evaluate; decompose into split/fit/calibrate/evaluate modules.
     "src/decoy_engine/profiling/model_pack/trainer.py": 711,
     # statistical-column check threading; same per-strategy-check decomposition target as _checks.py.

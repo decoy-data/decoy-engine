@@ -40,7 +40,7 @@
   },
   "src/decoy_engine/detection/detectors.py": {
    "reason": "initial X0a inventory of test_module_size.py; existing entry, reviewed by its own sentry",
-   "max": 920
+   "max": 917
   },
   "src/decoy_engine/execution/_pandas_adapter.py": {
    "reason": "initial X0a inventory of test_module_size.py; existing entry, reviewed by its own sentry",
