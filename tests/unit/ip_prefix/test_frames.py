@@ -19,8 +19,10 @@ from tests.unit.ip_prefix.test_handler import ADDRESSES, MALFORMED, NOT_ADDRESS,
 
 @pytest.mark.parametrize("dtype", ["float64", "object", "datetime64[ns]", "Int64"])
 def test_an_all_null_column_of_any_dtype_passes(dtype: str) -> None:
-    out, warnings = r.run_column(pd.Series([None, None], dtype=dtype))
-    assert all(pd.isna(v) for v in out)
+    frame = pd.DataFrame({"a": pd.Series([None, None], dtype=dtype)})
+    handler = r.SCALAR_HANDLERS["ip_prefix"]
+    out, warnings = handler.run(frame.copy(), "a", r.seed(r.KEEPS), r.context())
+    pd.testing.assert_frame_equal(out, frame)
     assert warnings == []
 
 
