@@ -73,11 +73,8 @@ Path | None = None)` is keyword-only (44 frozen parameters). Relative config pat
 the run-entry vault key-match guard refuse a key that is not the 32-byte mask root with
 `weak_mask_secret`, and `vault_writer_for_config` raises `keyed_strategy_requires_secret` when no secret
 is admitted, for every config. Seed-keyed vaults written by older engines no longer open and are
-regenerated with their masked output under a secret; there is no migration. The section 3.2
-forever-readable freeze takes effect at the first real `decoy-vault/v2` vault, which after slice 0 can
-only be written under a secret of at least 32 bytes; from that vault on, the v2 reader (kept, read-only,
-beside v3), the 32-byte vault key length and the vault key labels are permanent, per this contract's own
-pre-GA to GA rule (section 1).
+regenerated with their masked output under a secret; there is no migration. Section 3.2 says when a
+vault becomes readable forever and what is permanent from then on.
 
 **Pre-GA correction (freeze batch O1, `when:` on integer columns, 2026-11-18).** Breaking, no shim: a
 `when:` predicate over an integer column compares exactly beyond 2**53, for a value or an integer
@@ -825,7 +822,7 @@ same preparation and give the same vault, and the writer owns a clone, closed by
 
 **GA-flip checklist (vault key floor, 2026-11-12).** The section 3.2 forever-readable freeze takes effect
 at the first real vault, in any format, which after slice 0 can only be written under a secret of at
-least 32 bytes; from that vault on, the v2 reader (kept, read-only, beside v3), the 32-byte vault key
+least 32 bytes; from that vault on, the v3 reader, the v2 reader (kept, read-only), the 32-byte vault key
 length and the vault key labels are permanent, per this contract's own pre-GA to GA rule (section 1).
 Before that vault, narrowing which keys open a v2 file was a legal pre-GA hard delete: seed-keyed
 vaults stopped opening and are regenerated.
