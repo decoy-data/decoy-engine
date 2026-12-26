@@ -437,7 +437,11 @@ _FAKER_CHILD = {
     "strategy": "faker",
     "strategy_config": {"provider": "person_first_name"},
 }
-_FORMS: list[dict[str, Any]] = [_FAKER_CHILD, {"rules": [_FAKER_CHILD]}]
+# The single form takes its provider from the column.
+_FORMS: list[dict[str, Any]] = [
+    {"target": "$.a", "strategy": "faker"},
+    {"rules": [_FAKER_CHILD]},
+]
 
 
 def _masked_names(
