@@ -126,7 +126,7 @@ and `schema` in `validate_config()` for both ops. The validator enforces:
 
 This rejects double quotes, semicolons, spaces, dots, and other SQL
 metacharacters. The restriction is conservative -- table names with hyphens
-or non-ASCII characters are not supported in Release 1.0. If a customer
+or non-ASCII characters are not supported in release 0.1.0. If a customer
 needs such identifiers, this constraint should be revisited with an explicit
 escape-and-validate strategy.
 
