@@ -15,7 +15,8 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 - a hand-written `RouteView` passed to `build_run_result` as `route` must add `compiled_kernel_ran`, `executed_backends` and `backend_mix`; a `route_summary(...)` result already has them
 - the `route` block of a new `decoy-run-result/v1` document can hold three more keys: `compiled_kernel_ran`, `executed_backends` and `backend_mix`. A reader that refuses unknown keys refuses such a document; that includes `RunResult` of 0.28.22 and older and a saved copy of its JSON schema. Read documents with `RunResultRead`, which ignores keys it does not know, or allow the new keys
-- a scan now counts every direct identifier it recognizes (card number, address, IBAN and the others listed under QA-SCAN-SCORE-1), so `pii_score` can rise for such a column and `pii_candidate` can become true. A drift check against a baseline from an older engine can report `pii_bucket_increased`: review the column, then scan again and save a new baseline. `pre_scan` with `on_findings: fail` can refuse a run that passed before, because the pipeline leaves such a column unmasked: give the column a masking rule
+- a scan now counts more detector matches, so `pii_score` can rise and `pii_candidate` can become true. This covers every direct identifier it recognizes (card number, address, IBAN and the others listed under QA-SCAN-SCORE-1), URLs and medical record numbers at a lower weight, and a column with several matches, where the strongest match now counts and not the first one. A drift check against a baseline from an older engine can report `pii_bucket_increased` or `new_high_pii_field`, and `scan_baseline` with `on_drift: fail` then stops the run. Review the column, scan again and save a new baseline; if `scan_baseline.sha256` is set, change it to the SHA-256 of the new file in the same edit, or the run stops with `pre_scan.baseline_digest_mismatch`. `pre_scan` with `on_findings: fail` can refuse a run that passed before, when the pipeline leaves such a column unmasked: give the column a masking rule
+- `DeliveryReceipt` has a third field, `superseded`, which is false unless the stage was opened with `names_later`. Code that unpacks `dataclasses.astuple(receipt)` into two names, or that accepts only the keys `state` and `cause` from `dataclasses.asdict(receipt)`, must allow it; reading the fields by name needs no change
 
 ### Added (Backend evidence in the run result, SYNTHEA-PRODSIM P0, 2026-12-26)
 
@@ -26,11 +27,11 @@ The fields are optional under `/v1`. A run without a route summary has none of t
 ### Added (overlapping runs of one pipeline can all deliver, QA-RUN-PAR-1, 2026-12-26)
 
 `DeliveryStage.open` takes an optional `names_later`, a function that says whether a pointer value
-names a later run than this one. With it, runs that overlap all deliver to their own run folder and
+names a later run than this one: `True`, `False`, or `None` for a value that is no run id. With it, runs that overlap all deliver to their own run folder and
 the pointer ends on the latest of them. A run that finds a later run there binds its folder, leaves
 the pointer alone and returns a `DeliveryReceipt` with the new field `superseded` set to true.
 
-Without `names_later` nothing changes: a pointer that moved since `open` refuses the run with
+Without `names_later` the pointer rule is as before: a pointer that moved since `open` refuses the run with
 `delivery_pointer_moved`. An unreadable pointer, and a pointer that moved to something that is not a
 run id, stay refused in both cases. The rule and its outcomes are in `docs/publication.md`, "Runs that
 overlap".
@@ -39,7 +40,7 @@ overlap".
 
 The scan recognized card numbers, street addresses, IBANs and other identifiers, but its PII score
 counted only email, SSN, phone and name matches, plus ZIP codes and dates at a lower weight. A
-column of valid card numbers scored 0.15 and was not a PII candidate, and the `pre_scan` check
+column of valid card numbers scored at most 0.15 and was not a PII candidate, and the `pre_scan` check
 before a run gave no finding when the pipeline left it unmasked.
 
 Each built-in detector now states what a match identifies, and the score reads that:
@@ -50,7 +51,8 @@ Each built-in detector now states what a match identifies, and the score reads t
 The scan still reports an ICD-10 match, and the match does not set the flag, as before: a diagnosis
 code names no one, and plain keys such as `C001` have the same form. What the detectors match, the confidence they report and the rules `decoy init`
 proposes do not change. The strongest match sets the score when several detectors match. A custom
-detector with an id of its own still adds no score.
+detector with an id of its own still adds nothing for its match; a column with any match can still get
+up to 0.15 for unique values.
 
 ## [0.28.22] - 2026-12-25
 
