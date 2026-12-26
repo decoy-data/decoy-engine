@@ -52,6 +52,10 @@ STRATEGY_FIXTURES: dict[str, tuple[list[dict[str, Any]], dict[str, pa.Array]]] =
         [_col("val", "text_mask", namespace="tm_ns")],
         {"val": _s("contact user{i}@example.com or 123-45-6789 today")},
     ),
+    "email_mask": (
+        [_col("val", "email_mask", namespace="mail_ns", provider_config={"keep": "domain"})],
+        {"val": _s("user{i}@example.com")},
+    ),
     "date_shift:explicit_format": (
         [
             _col(
@@ -241,6 +245,7 @@ NEEDS_SPLICE_ENTRY = frozenset({"text_redact"})
 # B1's refusal reason (prefix) for the keys the native route does not run, as observed on main.
 REFUSAL: dict[str, str] = {
     "windowed_date": "fallback_policy_not_native:val",
+    "email_mask": "fallback_policy_not_native:val",
     "code_set:mask": "fallback_policy_not_native:val",
     "faker:deterministic": "faker_provider_not_native:val",
 }
