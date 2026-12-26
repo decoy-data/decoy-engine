@@ -47,6 +47,7 @@ def test_run_result_points_at_the_engine_models() -> None:
         "/payload/tables/*/delivery/output",
         "/payload/links/log/path",
         "/payload/sample/scratch",
+        "/payload/params/*/value",
     )
 
 
