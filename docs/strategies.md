@@ -1102,9 +1102,10 @@ strategy runs):
 - it is a list of non-empty column names, each named once;
 - it names the column that declares the strategy;
 - every name is a declared column of the same table;
-- on a foreign key child it holds that column only. The child takes its values from the
-  parent, so the strategy would not write the other columns. Declare the group on a
-  column that is not a foreign key child;
+- on a foreign key child, every other listed column is masked by a strategy of its own
+  with no `when`, by another group, or is a foreign key child too. The child takes its
+  values from the parent, so its own group does not write the other columns. To mask
+  them, declare the group on a column that is not a foreign key child;
 - `joint_mask` is not available as a `nested` child strategy.
 
 A list that breaks one of the first four rules is refused with

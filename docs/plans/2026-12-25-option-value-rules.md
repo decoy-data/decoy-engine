@@ -46,7 +46,7 @@ For a `joint_mask` column with `provider_config.columns`:
 2. `columns` names the column that declares the strategy.
 3. Every name in `columns` is a declared column of the same table.
 4. `joint_mask` is not a `nested` child strategy.
-5. On a foreign key child the list holds that column only: the child takes its values from the parent, so its own strategy does not run.
+5. On a foreign key child, every other listed column is masked by a strategy of its own with no `when`, by another group, or is a foreign key child too: the child takes its values from the parent, so its own strategy does not run.
 
 A listed column may declare a strategy of its own; the work order runs the writers of a column in order. A missing or empty `columns` keeps `joint_mask_columns_missing`. A listed name that is not a column of the reference table keeps `joint_mask_column_not_in_reference`.
 
@@ -325,7 +325,7 @@ Sentries that move with the change: `tests/sentry/test_date_shift_window_reader.
 | `tests/sentry/safe_output/test_legacy_refusal_messages.py`, `tests/sentry/baselines/sentry-limits.json` | A | `LEGACY_CALLS` 485 to 484 | 2 |
 | `transforms/joint_mask.py` | B | list rule | 449 to 483 |
 | `execution/_strategies/_joint_mask.py` | B | nested refusal, `own=` | +10 |
-| `plan/checks/_joint_mask.py` | B | new | 82 |
+| `plan/checks/_joint_mask.py` | B | new | 96 |
 | `plan/checks/_required_settings.py` | B | one call | +2 |
 | `plan/checks/_containers.py` | C | new | 99 |
 | `plan/checks/_provider_bindings.py`, `execution/_guards.py`, `execution/capacity.py`, `execution/_job_estimate.py` | C | one call each | +10 |

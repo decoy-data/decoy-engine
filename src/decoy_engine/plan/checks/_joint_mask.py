@@ -3,8 +3,9 @@
 `joint_mask` writes every column of `provider_config.columns` from one reference row. The rule
 for the list itself (`joint_mask_columns_problem`) lives with the transform, and the handler
 asks it again. This check adds what needs the whole config: every listed column is declared, and
-a foreign key child lists no other column. The values of a foreign key child come from its parent,
-so its own strategy does not run and would write none of the other columns.
+a group on a foreign key child lists no column that would stay as in the source. The values of a
+foreign key child come from its parent, so its own strategy does not run and writes none of the
+other columns.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from decoy_engine._config_text import (
 )
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.checks._strategy_sites import strategy_sites
+from decoy_engine.plan.column_access import config_child_keys, has_when
 from decoy_engine.transforms.joint_mask import joint_mask_columns_problem
 
 __all__ = ["check_joint_mask_groups"]
@@ -42,13 +44,24 @@ def _nested(at: ConfigPosition) -> PlanCompileError:
 
 def _foreign_key_columns(config: Mapping[str, Any]) -> set[tuple[str, str]]:
     """`(table, column)` of every foreign key child of the config."""
-    return {
-        (child["table"], column)
-        for relationship in config.get("relationships") or ()
-        for child in relationship.get("children") or ()
-        for column in child.get("columns") or ()
-        if isinstance(child.get("table"), str) and isinstance(column, str)
-    }
+    edges = config_child_keys(config) or ()
+    return {(edge.child_table, column) for edge in edges for column in edge.child_columns}
+
+
+def _masked_columns(
+    table: Any, entries: list[Mapping[str, Any]], foreign_keys: set[tuple[str, str]]
+) -> set[Any]:
+    """The columns of a table that a run writes on every row: a foreign key child, a column whose
+    own strategy runs with no `when`, and the columns such a `joint_mask` lists."""
+    masked: set[Any] = {column for child_table, column in foreign_keys if child_table == table}
+    for entry in entries:
+        name, strategy, pc = entry.get("name"), entry.get("strategy"), entry.get("provider_config")
+        if (table, name) in foreign_keys or strategy == "passthrough" or has_when(entry):
+            continue
+        masked.add(name)
+        if strategy == _JOINT and isinstance(pc, Mapping):
+            masked.update(pc.get("columns") or ())
+    return masked
 
 
 def check_joint_mask_groups(config: Mapping[str, Any]) -> None:
@@ -58,7 +71,6 @@ def check_joint_mask_groups(config: Mapping[str, Any]) -> None:
         PlanCompileError: `plan.joint_mask_columns_invalid` or
             `plan.joint_mask_unsupported_in_nested`.
     """
-    foreign_keys = _foreign_key_columns(config)
     for site in strategy_sites(config):
         if site.strategy != _JOINT:
             continue
@@ -73,10 +85,12 @@ def check_joint_mask_groups(config: Mapping[str, Any]) -> None:
         )
         if joint_mask_columns_problem(pc, own=site.column) is not None:
             raise _bad_columns(list_at)
-        declared = {
-            e.get("name") for e in site.table_entry.get("columns") or () if isinstance(e, Mapping)
-        }
+        entries = [e for e in site.table_entry.get("columns") or () if isinstance(e, Mapping)]
+        declared = {e.get("name") for e in entries}
         if any(listed not in declared for listed in pc["columns"]):
             raise _bad_columns(list_at)
-        if (site.table, site.column) in foreign_keys and len(pc["columns"]) > 1:
-            raise _bad_columns(list_at)
+        foreign_keys = _foreign_key_columns(config)
+        if (site.table, site.column) in foreign_keys:
+            masked = _masked_columns(site.table, entries, foreign_keys)
+            if any(listed not in masked for listed in pc["columns"]):
+                raise _bad_columns(list_at)

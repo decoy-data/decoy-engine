@@ -226,7 +226,9 @@ def test_a_listed_column_the_source_lacks_is_created_by_the_group(tmp_path: Path
     assert result.outputs["t"].column_names == ["patient_id", "zip", "city"]
 
 
-def _foreign_key_config(tmp_path: Path, listed: list[str]) -> tuple[dict[str, Any], dict[str, Any]]:
+def _foreign_key_config(
+    tmp_path: Path, listed: list[str], city: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
     keys = ["02139", "10001", "94110"]
     tables = {
         "p": pa.table({"zip": keys}),
@@ -248,7 +250,7 @@ def _foreign_key_config(tmp_path: Path, listed: list[str]) -> tuple[dict[str, An
         "targets": {n: {"type": "file", "format": "csv", "path": f"/dev/null.{n}"} for n in tables},
         "tables": [
             {"name": "p", "columns": [_entry("zip", "hash", namespace="z")]},
-            {"name": "c", "columns": [child, _entry("city")]},
+            {"name": "c", "columns": [child, city]},
         ],
         "relationships": [
             {
@@ -263,26 +265,52 @@ def _foreign_key_config(tmp_path: Path, listed: list[str]) -> tuple[dict[str, An
     return PipelineConfig.model_validate(raw).model_dump(), tables
 
 
+def _run(cfg: dict[str, Any], tables: dict[str, Any], mode: str) -> Any:
+    return run_pipeline(
+        cfg,
+        tables,
+        engine_version="joint-mask-groups",
+        execution_mode=mode,  # type: ignore[arg-type]
+        key_provider=key_provider(),
+    )
+
+
 @pytest.mark.parametrize("entry", ["config_only", "full_frame", "sequential"])
-def test_a_group_on_a_foreign_key_child_is_refused(tmp_path: Path, entry: str) -> None:
-    cfg, tables = _foreign_key_config(tmp_path, ["zip", "city"])
+@pytest.mark.parametrize(
+    "city",
+    [_entry("city"), _entry("city", "redact", when="city == 'Cambridge'")],
+    ids=["passthrough", "a gated strategy"],
+)
+def test_a_group_on_a_foreign_key_child_needs_its_columns_masked(
+    tmp_path: Path, entry: str, city: dict[str, Any]
+) -> None:
+    cfg, tables = _foreign_key_config(tmp_path, ["zip", "city"], city)
     with pytest.raises(PlanCompileError) as exc:
-        if entry == "config_only":
-            run_config_only_checks(cfg)
-        else:
-            run_pipeline(
-                cfg,
-                tables,
-                engine_version="joint-mask-groups",
-                execution_mode=entry,  # type: ignore[arg-type]
-                key_provider=key_provider(),
-            )
+        run_config_only_checks(cfg) if entry == "config_only" else _run(cfg, tables, entry)
     assert exc.value.code == "joint_mask_columns_invalid"
     assert exc.value.path == "tables.c.columns.zip.provider_config.columns"
 
 
+_CITY_GROUP = {**_joint(["city"]), "key_by": "zip"}
+
+
+@pytest.mark.parametrize("mode", ["full_frame", "sequential"])
+@pytest.mark.parametrize(
+    "city",
+    [_entry("city", "redact"), _entry("city", "joint_mask", provider_config=_CITY_GROUP)],
+    ids=["its own strategy", "a group of its own"],
+)
+def test_a_group_on_a_foreign_key_child_runs_when_its_columns_are_masked(
+    tmp_path: Path, mode: str, city: dict[str, Any]
+) -> None:
+    cfg, tables = _foreign_key_config(tmp_path, ["zip", "city"], city)
+    masked = _run(cfg, tables, mode).outputs["c"]
+    source = tables["c"].column("city").to_pylist()
+    assert not set(masked.column("city").to_pylist()) & set(source)
+
+
 def test_a_foreign_key_child_that_lists_only_itself_is_accepted(tmp_path: Path) -> None:
-    cfg, _ = _foreign_key_config(tmp_path, ["zip"])
+    cfg, _ = _foreign_key_config(tmp_path, ["zip"], _entry("city"))
     run_config_only_checks(cfg)
 
 
