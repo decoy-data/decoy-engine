@@ -13,14 +13,6 @@ A detector returns:
 
 Conservative thresholds keep the ranked FORECAST output clean: a column with
 30% email-like values shouldn't get tagged "email" - that's noise.
-
-Built-in detector set:
-  Core PII:  email, ssn, us_phone, us_zip, person_name,
-             iso_date, us_date, eu_date
-  PCI/GDPR (Item 31 phase 1):  pan, cvv, iban, ipv4
-  HIPAA Safe Harbor + clinical (Item 31 phase 3):
-    icd10, npi, mrn, url, fax_number, health_plan_id, license_num,
-    vehicle_id, device_id, biometric_id
 """
 
 from __future__ import annotations
@@ -30,6 +22,11 @@ from collections.abc import Callable
 
 import pandas as pd
 
+from decoy_engine.detection._identifier_class import (
+    IdentifierClass,
+    built_in_detector,
+    built_in_detectors,
+)
 from decoy_engine.detection._patterns import (
     _ADDRESS_RE,
     _BIOMETRIC_ID_RE,
@@ -282,6 +279,7 @@ _ICD10_VARIANTS = [
 # ── detectors (callables) ───────────────────────────────────────────────────────────────────
 
 
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_email(series: pd.Series, col_name: str) -> DetectorMatch | None:
     return _evaluate(
         "email",
@@ -292,6 +290,7 @@ def detect_email(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_ssn(series: pd.Series, col_name: str) -> DetectorMatch | None:
     return _evaluate(
         "ssn",
@@ -303,6 +302,7 @@ def detect_ssn(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_us_phone(series: pd.Series, col_name: str) -> DetectorMatch | None:
     return _evaluate(
         "us_phone",
@@ -314,6 +314,7 @@ def detect_us_phone(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.QUASI)
 def detect_us_zip(series: pd.Series, col_name: str) -> DetectorMatch | None:
     return _evaluate(
         "us_zip",
@@ -325,23 +326,7 @@ def detect_us_zip(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
-def detect_person_name(series: pd.Series, col_name: str) -> DetectorMatch | None:
-    """Heuristic: name-hinted column name + values look like proper-cased tokens.
-
-    Without a strong column-name hint, person_name is too noisy - most short
-    string columns happen to "look like names" by this regex. Require the hint.
-    """
-    if not _hits_name_hint("person_name", col_name):
-        return None
-    return _evaluate(
-        "person_name",
-        _series_str(series),
-        _PERSON_NAME_RE,
-        name_hint=True,
-        min_rate=DEFAULT_MIN_MATCH_RATE,
-    )
-
-
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_first_name(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """First-name columns (fn, f_name, firstname, mm_fn, cust_fn, ...).
 
@@ -361,6 +346,7 @@ def detect_first_name(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_last_name(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Last-name columns (ln, l_name, lastname, surname, mm_ln, cust_ln, ...).
 
@@ -378,6 +364,25 @@ def detect_last_name(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.DIRECT)
+def detect_person_name(series: pd.Series, col_name: str) -> DetectorMatch | None:
+    """Heuristic: name-hinted column name + values look like proper-cased tokens.
+
+    Without a strong column-name hint, person_name is too noisy - most short
+    string columns happen to "look like names" by this regex. Require the hint.
+    """
+    if not _hits_name_hint("person_name", col_name):
+        return None
+    return _evaluate(
+        "person_name",
+        _series_str(series),
+        _PERSON_NAME_RE,
+        name_hint=True,
+        min_rate=DEFAULT_MIN_MATCH_RATE,
+    )
+
+
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_address(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Street addresses (addr, addr1, line1, street_1, mailing_address, ...).
 
@@ -393,6 +398,7 @@ def detect_address(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.QUASI)
 def detect_iso_date(series: pd.Series, col_name: str) -> DetectorMatch | None:
     return _evaluate(
         "iso_date",
@@ -405,6 +411,7 @@ def detect_iso_date(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.QUASI)
 def detect_us_date(series: pd.Series, col_name: str) -> DetectorMatch | None:
     return _evaluate(
         "us_date",
@@ -416,6 +423,7 @@ def detect_us_date(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.QUASI)
 def detect_eu_date(series: pd.Series, col_name: str) -> DetectorMatch | None:
     return _evaluate(
         "eu_date",
@@ -427,6 +435,7 @@ def detect_eu_date(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_pan(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Credit-card PAN. Regex picks up 13-19-digit groups; Luhn checksum
     rejects random digit strings so a 16-digit phone stub or transaction
@@ -442,6 +451,7 @@ def detect_pan(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_cvv(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """CVV / CVC. Any 3-digit string matches the regex, so the detector
     only fires on a strong column-name hint - false-positive rate
@@ -453,6 +463,7 @@ def detect_cvv(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_iban(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """IBAN - country code + checksum + BBAN. Mod-97 validates the
     checksum so random alphanumeric strings don't false-positive."""
@@ -466,6 +477,7 @@ def detect_iban(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_ipv4(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """IPv4 dotted-quad. Validator clamps each octet to 0-255 so
     "999.1.1.1" is rejected even though it matches the regex."""
@@ -479,6 +491,7 @@ def detect_ipv4(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.QUASI)
 def detect_icd10(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """ICD-10-CM diagnosis codes. Regex matches the chapter-letter + 2-digit
     category structure; validator enforces minimal structural rules to reduce
@@ -495,6 +508,7 @@ def detect_icd10(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_npi(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """National Provider Identifier - 10-digit with CMS Luhn check digit."""
     return _evaluate(
@@ -507,6 +521,7 @@ def detect_npi(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.QUASI)
 def detect_mrn(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Medical Record Number - no universal format; fires on name hint only.
     The alphanumeric pattern guards against obviously non-identifier values
@@ -518,6 +533,7 @@ def detect_mrn(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.QUASI)
 def detect_url(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Web URLs - http/https scheme. Fires on value pattern alone (no
     name hint required) since the URL format is distinctive enough."""
@@ -530,6 +546,7 @@ def detect_url(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_fax_number(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Fax numbers - identical format to US phone; name hint is the only
     way to distinguish a fax column from a phone column."""
@@ -544,6 +561,7 @@ def detect_fax_number(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_health_plan_id(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Health-plan beneficiary / member / subscriber IDs - name hint only.
     No standard value format; meaning lives in the column name."""
@@ -558,6 +576,7 @@ def detect_health_plan_id(series: pd.Series, col_name: str) -> DetectorMatch | N
     )
 
 
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_license_num(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Certificate and license numbers - name hint only. Formats vary by
     state / regulatory body; the column name is the definitive signal."""
@@ -572,6 +591,7 @@ def detect_license_num(series: pd.Series, col_name: str) -> DetectorMatch | None
     )
 
 
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_vehicle_id(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Vehicle identifiers. The VIN format (17 alphanum, no I/O/Q per ISO 3779)
     fires without a name hint; name hint lowers the threshold for partial or
@@ -585,6 +605,7 @@ def detect_vehicle_id(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_device_id(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Device identifiers and serial numbers - name hint only. Medical device
     UDIs, implant serial numbers, and equipment IDs have no shared format."""
@@ -595,6 +616,7 @@ def detect_device_id(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+@built_in_detector(IdentifierClass.DIRECT)
 def detect_biometric_id(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Biometric identifiers (fingerprints, retina scans, etc.) - name hint only.
     Biometric data has no universal string format; the column name is definitive."""
@@ -609,41 +631,16 @@ def detect_biometric_id(series: pd.Series, col_name: str) -> DetectorMatch | Non
     )
 
 
+# ── run ──────────────────────────────────────────────────────────────────────────────────
+
+
 # ── registry ──────────────────────────────────────────────────────────────────────────────────
 
 DetectorFn = Callable[[pd.Series, str], DetectorMatch | None]
 
-REGISTERED_DETECTORS: list[DetectorFn] = [
-    detect_email,
-    detect_ssn,
-    detect_us_phone,
-    detect_us_zip,
-    # Specific name detectors before the generic person_name so the
-    # strategy table routes to faker.first_name / faker.last_name when the
-    # column header is specific.
-    detect_first_name,
-    detect_last_name,
-    detect_person_name,
-    detect_address,
-    detect_iso_date,
-    detect_us_date,
-    detect_eu_date,
-    detect_pan,
-    detect_cvv,
-    detect_iban,
-    detect_ipv4,
-    # Item 31 phase 3 - HIPAA Safe Harbor completers + clinical identifiers.
-    detect_icd10,
-    detect_npi,
-    detect_mrn,
-    detect_url,
-    detect_fax_number,
-    detect_health_plan_id,
-    detect_license_num,
-    detect_vehicle_id,
-    detect_device_id,
-    detect_biometric_id,
-]
+# In definition order: first_name and last_name stand before the generic person_name, so that the
+# strategy table routes to faker.first_name / faker.last_name when the header is specific.
+REGISTERED_DETECTORS: list[DetectorFn] = built_in_detectors()
 
 
 def run_all_detectors(

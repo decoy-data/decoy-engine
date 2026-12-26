@@ -1,0 +1,17 @@
+Breaking: a scan now flags a column that holds card numbers, addresses, IBANs or another identifier listed below, so `pii_score` and `pii_candidate` rise for it. A drift check against a baseline saved by an older engine can report `pii_bucket_increased` or `new_high_pii_field`, and `pre_scan` with `on_findings: fail` can refuse a run that passed before, when such a column is not masked. Mask the column, or scan again and save a new baseline
+
+### Fixed (a scan flags every identifier it recognizes, QA-SCAN-SCORE-1, 2026-12-26)
+
+The scan recognized card numbers, street addresses, IBANs and other identifiers, but its PII score
+counted only email, SSN, phone and name matches, plus ZIP codes and dates at a lower weight. A
+column of valid card numbers scored 0.15 and was not a PII candidate, and the `pre_scan` check
+before a run gave no finding when the pipeline left it unmasked.
+
+Each built-in detector now states what a match identifies, and the score reads that:
+
+- A person, account or device on its own: email, SSN, phone, fax, first, last and full name, address, card number, card security code, IBAN, NPI, health plan id, license number, vehicle id, device id, biometric id and IPv4 address. Every match makes the column a PII candidate.
+- A person only together with other columns: ZIP code, date, ICD-10 code, medical record number and URL. A column where every value matches is a candidate; below that, it depends on the match rate and on how unique the values are. The medical record number is here because its column names include plain account and customer ids.
+
+Short codes such as `C001` have the form of an ICD-10 code, so a key column of such codes is now a
+candidate too. What the detectors match, the confidence they report and the rules `decoy init`
+proposes do not change. A custom detector still adds no score.

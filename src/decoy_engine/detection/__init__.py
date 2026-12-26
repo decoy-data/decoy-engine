@@ -6,6 +6,7 @@ Detection is the base layer shared by the Pre-scan (profiling) and Post-scan
 
 from decoy_engine.detection._clipped_span import ClippedSpan
 from decoy_engine.detection._hint_gated import NAME_HINT_GATED_DETECTORS
+from decoy_engine.detection._identifier_class import IdentifierClass, identifier_class_for
 from decoy_engine.detection._model_status import (
     ModelStatus,
     ModelUnavailableError,
@@ -40,6 +41,7 @@ __all__ = [
     "DetectorMatch",
     "DetectorRun",
     "Domain",
+    "IdentifierClass",
     "ModelRef",
     "ModelStatus",
     "ModelUnavailableError",
@@ -48,6 +50,7 @@ __all__ = [
     "RateBucket",
     "Span",
     "domain_for",
+    "identifier_class_for",
     "load_name_hint_terms",
     "log_detector_models",
     "log_detector_run",
