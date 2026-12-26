@@ -42,6 +42,11 @@ __all__ = [
     "GENERATE_PROVIDER_UNKNOWN",
     "GENERATE_PROVIDER_UNSUPPORTED",
     "GROUPED_SERIES_GROUP_BY_EQUALS_ORDER_BY",
+    "IP_PREFIX_KEEP_INVALID",
+    "IP_PREFIX_OPTION_UNKNOWN",
+    "IP_PREFIX_RELATIONSHIP_KEY_UNSUPPORTED",
+    "IP_PREFIX_SETTING_UNSUPPORTED",
+    "IP_PREFIX_UNSUPPORTED_IN_NESTED",
     "LOOKUP_COLUMN_MISSING",
     "LOOKUP_FILE_EMPTY",
     "LOOKUP_FILE_FORMAT_UNSUPPORTED",
@@ -161,6 +166,34 @@ EMAIL_MASK_SETTING_UNSUPPORTED = _d(
 EMAIL_MASK_UNSUPPORTED_IN_NESTED = _d(
     "email_mask_unsupported_in_nested",
     "email_mask cannot run as a child of a nested column.",
+    since=UNRELEASED,
+)
+# ip_prefix plan rules. The refusal path names the table, the column and the key.
+IP_PREFIX_KEEP_INVALID = _d(
+    "ip_prefix_keep_invalid",
+    "An ip_prefix column needs provider_config.keep_bits_v4 (an integer from 0 to 24) and "
+    "provider_config.keep_bits_v6 (an integer from 0 to 64).",
+    since=UNRELEASED,
+)
+IP_PREFIX_OPTION_UNKNOWN = _d(
+    "ip_prefix_option_unknown",
+    "An ip_prefix column accepts no provider_config key other than `keep_bits_v4` and "
+    "`keep_bits_v6`.",
+    since=UNRELEASED,
+)
+IP_PREFIX_RELATIONSHIP_KEY_UNSUPPORTED = _d(
+    "ip_prefix_relationship_key_unsupported",
+    "An ip_prefix column cannot be a relationship key.",
+    since=UNRELEASED,
+)
+IP_PREFIX_SETTING_UNSUPPORTED = _d(
+    "ip_prefix_setting_unsupported",
+    "An ip_prefix column sets a column key that the strategy does not accept.",
+    since=UNRELEASED,
+)
+IP_PREFIX_UNSUPPORTED_IN_NESTED = _d(
+    "ip_prefix_unsupported_in_nested",
+    "ip_prefix cannot run as a child of a nested column.",
     since=UNRELEASED,
 )
 # GEO-KEEP K1 to K6. One summary for every rule: the refusal path names the table, the column and
