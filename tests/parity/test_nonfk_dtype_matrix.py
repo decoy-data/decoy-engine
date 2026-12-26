@@ -146,7 +146,12 @@ def test_at_a4_a_column_read_as_a_sibling_reference_stays_full_frame(tmp_path: P
     """`group_by` names `p`, so the read set keeps `p` out of the carried set and the dtype gate
     judges it. Without the read-set subtraction this job would route chunked."""
     table = source_table("int64_nulls", "later_mixed")
-    entry = {**support.redact_col("s"), "provider_config": {"group_by": "p"}}
+    entry = {
+        "name": "s",
+        "strategy": "group_key",
+        "namespace": "g",
+        "provider_config": {"group_by": "p"},
+    }
     cfg = _cfg(tmp_path, table, support.pass_col("p"), s_entry=entry)
     block = _run(table, cfg).quality_metrics["auto_chunk"]
     assert block["mode"] == "full_frame"
