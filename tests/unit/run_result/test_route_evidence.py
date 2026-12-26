@@ -133,7 +133,7 @@ def test_the_evidence_sample_round_trips() -> None:
     assert RunResultRead.model_validate(document).to_payload() == document
 
 
-@pytest.mark.parametrize("value", [1, 0, "true", "yes", ["x"]], ids=repr)
+@pytest.mark.parametrize("value", [1, 0, "true", "yes", ["x"], None], ids=repr)
 def test_the_kernel_flag_is_a_strict_boolean(value: Any) -> None:
     with pytest.raises(ValidationError):
         build(route=dataclasses.replace(route_summary({}), compiled_kernel_ran=value))
@@ -142,6 +142,14 @@ def test_the_kernel_flag_is_a_strict_boolean(value: Any) -> None:
     for model in (RunResult, RunResultRead):
         with pytest.raises(ValidationError):
             model.model_validate(document)
+
+
+@pytest.mark.parametrize("model", [RunResult, RunResultRead])
+def test_a_null_backend_list_is_refused(model: Any) -> None:
+    document = _load(EVIDENCE)
+    document["route"]["executed_backends"] = None
+    with pytest.raises(ValidationError):
+        model.model_validate(document)
 
 
 @pytest.mark.parametrize(

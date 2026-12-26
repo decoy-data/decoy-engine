@@ -413,40 +413,26 @@
           "type": "boolean"
         },
         "compiled_kernel_ran": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
           "default": null,
-          "title": "Compiled Kernel Ran"
+          "title": "Compiled Kernel Ran",
+          "type": "boolean"
         },
         "executed_backends": {
-          "anyOf": [
-            {
-              "items": {
-                "enum": [
-                  "rust_companion",
-                  "rust_pool_select",
-                  "arrow_python",
-                  "pandas_oracle",
-                  "python_scalar",
-                  "python_pandas"
-                ],
-                "type": "string"
-              },
-              "maxItems": 64,
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
           "default": null,
-          "title": "Executed Backends"
+          "items": {
+            "enum": [
+              "rust_companion",
+              "rust_pool_select",
+              "arrow_python",
+              "pandas_oracle",
+              "python_scalar",
+              "python_pandas"
+            ],
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Executed Backends",
+          "type": "array"
         },
         "execution_mode": {
           "anyOf": [

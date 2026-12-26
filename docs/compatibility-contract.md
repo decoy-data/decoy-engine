@@ -623,7 +623,7 @@ strict boolean. The other two hold only the fixed words of `run_result/_backend_
 backend that ran, and `compiled`, `arrow`, `mixed`, `python` or `not_observed` for the run. The write model
 refuses any other word. The builder writes all three or none: a run with no route summary, and a
 record from an older engine, has none of the keys. An empty `executed_backends` list and a `null`
-`backend_mix` are stated values and stay in the document. On a document without the evidence,
+`backend_mix` are stated values and stay in the document; a `null` in either of the other two fields is refused. On a document without the evidence,
 `RunResultRead` gives `None` for the first two and the marker `Unrecorded.UNRECORDED` for `backend_mix`, and
 writes none of them back; test `compiled_kernel_ran is None` to see that the evidence is absent. The
 `RouteView` protocol gains the same three members, which `RouteSummary` already has. Hand-authored corpus

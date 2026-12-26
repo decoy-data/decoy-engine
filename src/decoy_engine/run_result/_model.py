@@ -294,10 +294,12 @@ class Route(_Model):
     # Optional under /v1: left out of every dump until set, so an old document keeps its wire form.
     sink: SafeRef | None = Field(default=None, exclude_if=lambda v: v is None)
     # Backend evidence, also optional under /v1. The builder writes all three from one route summary
-    # or none, so ``compiled_kernel_ran is None`` says the document holds no evidence.
-    compiled_kernel_ran: Flag | None = Field(default=None, exclude_if=lambda v: v is None)
-    executed_backends: Annotated[tuple[BackendName, ...], MaxLen(64)] | None = Field(
-        default=None, exclude_if=lambda v: v is None
+    # or none, so ``compiled_kernel_ran is None`` says the document holds no evidence. ``None`` is
+    # only that default: a document that states ``null`` for one of the first two is refused, or a
+    # dump would drop the key and hide the evidence beside it.
+    compiled_kernel_ran: Flag = Field(default=cast(Any, None), exclude_if=lambda v: v is None)
+    executed_backends: Annotated[tuple[BackendName, ...], MaxLen(64)] = Field(
+        default=cast(Any, None), exclude_if=lambda v: v is None
     )
     # A stated ``null`` (no writer recorded a backend) must reach the wire, so it cannot be the default.
     backend_mix: BackendMix | None = Field(
