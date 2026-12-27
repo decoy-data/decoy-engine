@@ -5,7 +5,9 @@ A column has two notes. The long note is the full advice sentence a config has a
 `note_legend` explains each kind once. The main kind of a short note comes from
 `ColumnSuggestion.decided_by` in `main_part` and nowhere else, so the notes and a count of
 suggestions by rule cannot disagree. Four refinements say what `decided_by` cannot: `ambiguous`,
-`values_only`, `date_no_format` and `not_hashable`.
+`values_only`, `date_no_format` and `not_hashable`. The `schema_fit` part, last on a line, says
+what the rule changes about the column's type, length and uniqueness (`_fit`); the long note ends
+with the same facts as sentences.
 
 Every text here holds names, detector ids, strategy names and stored shapes, never a cell value,
 a model id, a version or a rate. Those stay in the long note.
@@ -20,6 +22,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine.profiling._starter_inference import confident_matches
+from decoy_engine.profiling.starter._fit import DATE, NUMBER, TRUE_FALSE, Fit
 
 if TYPE_CHECKING:
     from decoy_engine.profiling._model_pass import ModelHit
@@ -76,6 +79,10 @@ _LEADING_ZERO_NOTE = (
 )
 
 
+# The plural of what a column held before it became text.
+_HELD = {NUMBER: "numbers", DATE: "dates", TRUE_FALSE: "true/false values"}
+
+
 def one_line(text: str) -> str:
     return _CONTROL.sub(" ", text)
 
@@ -98,6 +105,7 @@ class NoteKind(str, Enum):
     LEADING_ZEROS = "leading_zeros"
     PLACEHOLDER = "placeholder"
     REJECTED = "rejected"
+    SCHEMA_FIT = "schema_fit"
     CLOUD = "cloud"
 
 
@@ -210,6 +218,40 @@ def _model_says(hits: Sequence[ModelHit], exclude: Iterable[str]) -> NotePart | 
     return _part(NoteKind.MODEL_SAYS, f"model says {', '.join(ids[:_SHOWN_MODEL_IDS])}")
 
 
+def _fit_short(fit: Fit) -> str:
+    parts = (
+        f"{fit.was} becomes text" if fit.was else "",
+        f"{fit.width} characters" if fit.width is not None else "",
+        f"{fit.limit} characters" if fit.limit is not None else "",
+        f"every value is {fit.word}" if fit.word else "",
+        "length can change" if fit.length_varies else "",
+        "values can repeat" if fit.repeats else "",
+    )
+    return ", ".join(p for p in parts if p)
+
+
+def _fit_long(fit: Fit) -> str:
+    if fit.width is not None:
+        first = f"After masking, this column holds text of {fit.width} characters."
+    elif fit.limit is not None:
+        first = f"After masking, this column holds text of at most {fit.limit} characters."
+    elif fit.word:
+        first = f"After masking, this column holds the text {fit.word} in every value."
+    elif fit.was:
+        first = "After masking, this column holds text."
+    else:
+        first = ""
+    sentences = [first]
+    if fit.was:
+        sentences.append(f"It held {_HELD[fit.was]} before.")
+    if fit.length_varies:
+        lead = "The" if first else "After masking, the"
+        sentences.append(f"{lead} length of a value can change.")
+    if fit.repeats:
+        sentences.append("Two different values can become the same.")
+    return " ".join(s for s in sentences if s)
+
+
 def _extras(
     hits: Sequence[ModelHit], exclude: Iterable[str], *, placeholder: bool, zeros: int
 ) -> tuple[NotePart, ...]:
@@ -235,9 +277,10 @@ def column_note(
     *,
     placeholder: bool,
     zeros: int,
+    fit: Fit | None = None,
 ) -> ColumnNote:
     """The short note of one column: the not-hashable warning, then the main part, then the
-    extras, in the order of the long note."""
+    extras, in the order of the long note, then what the rule changes (`fit`)."""
     slot = (suggestion.table, suggestion.column)
     regex_id = _regex_id(stats)
     parts: list[NotePart] = []
@@ -258,6 +301,8 @@ def column_note(
             )
         )
     parts += _extras(hits, (suggestion.detector_id, regex_id), placeholder=placeholder, zeros=zeros)
+    if fit is not None:
+        parts.append(_part(NoteKind.SCHEMA_FIT, _fit_short(fit)))
     return ColumnNote(tuple(parts), facts.group or facts.copies)
 
 
@@ -266,12 +311,12 @@ def with_join_claim(
 ) -> ColumnNote | None:
     """The note of a member of an inferred shared key group: the claim of the final `members`
     (empty when no group remains), then `body`, the parts the scan wrote after the claim. With
-    no claim and no body, a long note that still holds model evidence gets the neutral part, so
-    a slot with a long note always has a short one. None when nothing is left to say."""
+    no claim and nothing but the schema part, a long note that still has text gets the neutral
+    part first, so a slot with a long note always says why. None when nothing is left to say."""
     others = tuple(m for m in members if m != slot)
     parts = (*((_shared_key(others),) if members else ()), *body)
-    if not parts and has_evidence:
-        parts = (_part(NoteKind.FALLBACK, "check suggested rule"),)
+    if has_evidence and all(p.kind is NoteKind.SCHEMA_FIT for p in parts):
+        parts = (_part(NoteKind.FALLBACK, "check suggested rule"), *parts)
     return ColumnNote(parts, tuple(members)) if parts else None
 
 
@@ -282,7 +327,7 @@ NOTE_LEGEND: Mapping[NoteKind, str] = {
     NoteKind.VALUES_ONLY: "values look like X, name gives no hint: hash, which keeps different values apart.",
     NoteKind.DECLARED_KEY: "key of a declared relationship: hash in one namespace keeps the join.",
     NoteKind.SHARED_KEY: "shared key with X: the same key name is in other tables; hash in one namespace keeps the join.",
-    NoteKind.INTEGER_KEY: "unique whole numbers, likely a key: hash keeps joins; use keep to leave the values alone.",
+    NoteKind.INTEGER_KEY: "unique whole numbers, likely a key: to join, give the other column hash in the same namespace.",
     NoteKind.FALLBACK: "no PII found, redact for review: no usable match. check suggested rule: confirm the rule set.",
     NoteKind.DATE_NO_FORMAT: "model says date, no single format found: the column stays redact until you pick one.",
     NoteKind.NOT_HASHABLE: "key stored as X, hash cannot read it: store the key as text or a whole number, then scan again.",
@@ -290,6 +335,7 @@ NOTE_LEGEND: Mapping[NoteKind, str] = {
     NoteKind.LEADING_ZEROS: "leading zeros in sample: decoy run reads CSV as text; check that the rule keeps them.",
     NoteKind.PLACEHOLDER: "set the namespace: a declared key has a placeholder; set a real one before running.",
     NoteKind.REJECTED: "rejected, suggested X: a review turned down the suggested rule, so the column is redact.",
+    NoteKind.SCHEMA_FIT: "becomes X, X characters, can repeat: the output may not fit the old type, length or unique rule.",
     NoteKind.CLOUD: "S3 and GCS are not read or written yet: the target is a local masked/ directory.",
 }
 
@@ -307,6 +353,7 @@ def long_note(
     key: tuple[str, bool] | None,
     hits: Sequence[ModelHit],
     keyed: bool,
+    fit: Fit | None = None,
 ) -> str:
     parts = [lead]
     evidence = _evidence(stats, hits, keyed=keyed)
@@ -317,6 +364,8 @@ def long_note(
     zeros = table.leading_zero_counts.get(stats.name)
     if zeros:
         parts.append(_LEADING_ZERO_NOTE.format(count=zeros))
+    if fit is not None:
+        parts.append(_fit_long(fit))
     return " ".join(p for p in parts if p)
 
 
