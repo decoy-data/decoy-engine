@@ -149,6 +149,60 @@ def test_a_lost_composite_key_is_counted_beside_a_vault_outcome(held: bool, tmp_
     assert len(result.warnings) == 2
 
 
+def test_an_unlisted_key_of_a_masked_parent_says_it_may_hold_the_masked_value(
+    tmp_path: Path,
+) -> None:
+    """The out-of-core join writes the parent's masked value into the child key. A config that no
+    longer lists the key cannot say whether the run did that."""
+    case = Case(
+        {
+            "p": (pa.table({"id": [A, B]}), [other("id", "hash", namespace="ns")]),
+            "c": (pa.table({"fk": [B, A], "x": [A, B]}), [other("fk", "passthrough"), fpe("x")]),
+        },
+        {},
+        [edge("p", ["id"], "c", ["fk"], "fail")],
+    )
+    config, masked, _ = masked_and_unmasked(tmp_path, case, "out_of_core")
+    assert texts(masked["c"], "fk") == list(reversed(texts(masked["p"], "id")))
+    del config["tables"][1]["columns"][0]
+    result = unmask_pipeline(config, masked, key_provider=THROWAWAY_KEY_PROVIDER)
+    (report,) = [r for r in result.columns if r.column == "fk"]
+    assert report.status == UNTOUCHED
+    assert report.detail == (
+        "not listed in the config; left as it is. It is a foreign key, so it may still hold its "
+        "parent's masked value."
+    )
+    assert texts(result.outputs["c"], "fk") == texts(masked["c"], "fk")
+
+
+@pytest.mark.parametrize(
+    ("parent", "may_hold"),
+    [("hash", True), ("fpe", True), ("passthrough", False), (None, False)],
+)
+def test_the_masked_value_note_follows_what_the_parent_key_holds(
+    parent: str | None, may_hold: bool
+) -> None:
+    """A chain of unlisted keys carries the value down. A parent nothing masked has none."""
+    entry = [] if parent is None else [other("id", parent, namespace="ns")]
+    config = {
+        "global_settings": {"seed": 7},
+        "tables": [
+            {"name": "p", "columns": entry},
+            {"name": "c", "columns": []},
+            {"name": "g", "columns": []},
+        ],
+        "relationships": [
+            edge("p", ["id"], "c", ["fk"], "fail"),
+            edge("c", ["fk"], "g", ["fk"], "fail"),
+        ],
+    }
+    tables = {name: pa.table({"fk": [A]}) for name in ("c", "g")}
+    result = unmask_pipeline(config, tables, key_provider=THROWAWAY_KEY_PROVIDER)
+    for report in (r for r in result.columns if r.column == "fk"):
+        assert report.status == UNTOUCHED
+        assert ("parent's masked value" in report.detail) is may_hold, report
+
+
 def test_a_null_single_column_key_is_not_a_loss(tmp_path: Path) -> None:
     _, _, result = masked_and_unmasked(tmp_path, CASES["child_fail"], "full_frame")
     assert None in texts(result.outputs["c"], "fk")
