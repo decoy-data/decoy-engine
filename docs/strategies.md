@@ -1160,7 +1160,7 @@ under `rows_suppressed`.
 Large files: with `type: zip`, `zip3` as the only step before `suppress` and a `k_threshold` of
 20,000 or less, no count over the column is needed. Such a column runs in chunks, so the file does
 not have to fit into memory, and the output and the numbers in the warnings are the same. Every
-other cascade counts over the whole column and needs it in memory.
+other cascade or threshold needs the whole column in memory.
 
 Config validation runs at execution time, pre-mutation, fail-closed. Raises
 `PlanCompileError` on unsupported `type`, empty `cascade`, or missing

@@ -338,7 +338,8 @@ def cascade_zip_column(
     present = [None if null else v for v, null in zip(cells, cells.isna(), strict=True)]
     result_values, evidence = cascade_zip_cells(present, config)
     result_df = df.copy()
-    result_df[column] = result_values
+    # An empty list would become a float column, so a table without rows names its type.
+    result_df[column] = result_values or pd.Series([], index=df.index, dtype="string")
     return result_df, evidence
 
 
