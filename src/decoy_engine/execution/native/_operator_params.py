@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
@@ -77,18 +77,18 @@ __all__ = [
 
 @dataclass(frozen=True)
 class PassthroughParams:
-    strategy: ClassVar[str] = "passthrough"
+    strategy = "passthrough"
 
 
 @dataclass(frozen=True)
 class RedactParams:
-    strategy: ClassVar[str] = "redact"
+    strategy = "redact"
     redact_with: Any
 
 
 @dataclass(frozen=True)
 class TruncateParams:
-    strategy: ClassVar[str] = "truncate"
+    strategy = "truncate"
     length: int
     keep: str
     mask_char: Any
@@ -96,7 +96,7 @@ class TruncateParams:
 
 @dataclass(frozen=True)
 class TextRedactParams:
-    strategy: ClassVar[str] = "text_redact"
+    strategy = "text_redact"
     # None runs every detector. The empty-list-means-all rule is applied once, by the resolver.
     detectors: tuple[str, ...] | None
     token: str
@@ -105,7 +105,7 @@ class TextRedactParams:
 
 @dataclass(frozen=True)
 class TextMaskParams:
-    strategy: ClassVar[str] = "text_mask"
+    strategy = "text_mask"
     # The resolved config the shipped `TextMaskHandler` reads, carried so `native_text_mask`
     # reproduces the handler per cell (ner declines to the oracle at admission, so it is absent
     # here). `None` detectors runs every span detector; the empty-list-means-all rule is applied
@@ -126,14 +126,14 @@ class TextMaskParams:
 
 @dataclass(frozen=True)
 class HashParams:
-    strategy: ClassVar[str] = "hash"
+    strategy = "hash"
     namespace: str | None
     truncate: Any
 
 
 @dataclass(frozen=True)
 class FakerParams:
-    strategy: ClassVar[str] = "faker"
+    strategy = "faker"
     # The CONFIGURED namespace: the pool identity and the deterministic draw read it.
     namespace: str | None
     # A non-deterministic REUSE column draws by row position, keyed on `job_seed`, from the
@@ -153,14 +153,14 @@ class ComputedDrawSource:
 
 @dataclass(frozen=True)
 class CategoricalParams:
-    strategy: ClassVar[str] = "categorical"
+    strategy = "categorical"
     prepared: PreparedCategorical
     namespace: str | None
 
 
 @dataclass(frozen=True)
 class BucketPerturbParams:
-    strategy: ClassVar[str] = "bucket_perturb"
+    strategy = "bucket_perturb"
     bucket: str
     date_format: str
     namespace: str | None
@@ -175,7 +175,7 @@ class BucketPerturbParams:
 
 @dataclass(frozen=True)
 class GroupKeyParams:
-    strategy: ClassVar[str] = "group_key"
+    strategy = "group_key"
     group_by: str
     length: int
     prefix: str
@@ -188,7 +188,7 @@ class GroupKeyParams:
 
 @dataclass(frozen=True)
 class DateShiftParams:
-    strategy: ClassVar[str] = "date_shift"
+    strategy = "date_shift"
     min_days: int
     max_days: int
     namespace: str | None
@@ -202,7 +202,7 @@ class DateShiftParams:
 
 @dataclass(frozen=True)
 class FpeParams:
-    strategy: ClassVar[str] = "fpe"
+    strategy = "fpe"
     # The key derives one FF1 key per (mask_key, namespace); a None namespace fails closed at
     # the kernel the way the oracle handler does (`fpe_requires_namespace`).
     namespace: str | None
@@ -224,7 +224,7 @@ class FpeParams:
 
 @dataclass(frozen=True)
 class BucketizeParams:
-    strategy: ClassVar[str] = "bucketize"
+    strategy = "bucketize"
     # Copied field for field from `BucketizeSettings`, the one object the handler reads.
     width: int | float
     fmt: str
@@ -233,7 +233,7 @@ class BucketizeParams:
 
 @dataclass(frozen=True)
 class TopCodeParams:
-    strategy: ClassVar[str] = "top_code"
+    strategy = "top_code"
     # Copied field for field from `TopCodeSettings`, the one object the handler reads.
     cap: int | float
     over_label: str
