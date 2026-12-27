@@ -67,12 +67,6 @@ _SNAPSHOT: dict[str, Callable[[dict[str, Any]], Any]] = {
 _HOMOGENEITY_KEYS: tuple[str, ...] = tuple(_SNAPSHOT)
 
 
-def fpe_settings(provider_config: dict[str, Any]) -> tuple[Any, ...]:
-    """The settings that decide an fpe ciphertext, defaults applied. Under one key and one tweak,
-    equal settings encrypt a value alike."""
-    return tuple(read(provider_config) for read in _SNAPSHOT.values())
-
-
 def _refuse_nested_keep_bin(col_entry: dict[str, Any], table_name: Any) -> None:
     """A nested child never honours `keep_bin`: the outer strategy is not fpe, so unmask
     could not reverse it, and a non-fpe child would ignore it."""

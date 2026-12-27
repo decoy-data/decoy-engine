@@ -71,11 +71,14 @@ def key_pair(
     values = keys or ([A, C, A, None] if policy == "fail" else [A, C, ORPHAN, None])
     tables = {
         "p": (pa.table({"id": [A, B, C]}), [parent or fpe("id")]),
-        "c": (pa.table({"fk": pa.array(values, pa.string())}), [child]),
+        "c": (
+            pa.table({"fk": pa.array(values, pa.string()), "x": [A, B, C, D]}),
+            [child, fpe("x")],
+        ),
     }
     return Case(
         tables,
-        {"p.id": parent_status, "c.fk": status},
+        {"p.id": parent_status, "c.fk": status, "c.x": REVERSED},
         [edge("p", ["id"], "c", ["fk"], policy)],
     )
 
@@ -181,6 +184,7 @@ CASES: dict[str, Case] = {
     "composite_preserve": _composite("preserve", [A, ORPHAN], [C, ORPHAN], ORPHANS),
     "two_parents": _two_parents((MIXED, "several_parent_rules")),
     "two_parents_one_name": _two_parents(REVERSED, "id"),
+    "two_parents_one_alphabet": _two_parents(REVERSED, "id", "0123456789"),
     "two_parents_other_charset": _two_parents((MIXED, "several_parent_rules"), "id", "alphanum"),
     "two_parents_one_group": _two_parents(REVERSED, **GROUP),
 }

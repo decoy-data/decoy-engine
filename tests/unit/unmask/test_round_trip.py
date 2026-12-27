@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pyarrow as pa
 import pytest
@@ -142,6 +143,8 @@ def test_a_child_of_a_generated_parent_is_not_decrypted(tmp_path: Path) -> None:
         ).outputs
     )
     before = texts(masked["c"], "fk")
+    as_run = unmask_pipeline(dump, masked, key_provider=THROWAWAY_KEY_PROVIDER)
+    assert texts(as_run.outputs["c"], "x") == [A, B]
     dump["tables"][0]["columns"][0] = fpe("fk")
     result = unmask_pipeline(dump, masked, key_provider=THROWAWAY_KEY_PROVIDER)
     assert texts(result.outputs["c"], "fk") == before == ["1000001", "1000002"]
@@ -220,14 +223,15 @@ def test_a_vaulted_child_reverses_from_its_parent_without_the_vault(tmp_path: Pa
     config["relationships"][0]["orphan_policy"] = "preserve"
     left = unmask_pipeline(config, masked, key_provider=THROWAWAY_KEY_PROVIDER)
     (report,) = [r for r in left.columns if r.column == "fk"]
-    assert report.status == ONE_WAY
+    assert (report.status, report.cause) == (MIXED, "orphan_policy")
     assert "vault file" in report.detail
+    assert len(left.warnings) == 1
 
 
 def test_an_unlisted_key_follows_its_parent_only_as_a_composite_member() -> None:
     """A single-column key with no entry has no step in the run, so it keeps its source value. A
     member of a composite key is written with the rest of the key."""
-    config = {
+    config: dict[str, Any] = {
         "global_settings": {"seed": 7},
         "tables": [
             {"name": "p", "columns": [fpe("a"), fpe("b")]},
@@ -243,3 +247,6 @@ def test_an_unlisted_key_follows_its_parent_only_as_a_composite_member() -> None
 
     assert status_of_x(["a"], ["x"]) == UNTOUCHED
     assert status_of_x(["a", "b"], ["x", "y"]) == REVERSED
+    # The out-of-core route writes a single unlisted key too, and it runs one-way parent keys.
+    config["tables"][0]["columns"][0] = other("a", "hash", namespace="ns")
+    assert status_of_x(["a"], ["x"]) == ONE_WAY

@@ -22,7 +22,7 @@ What reverses and what does not:
 | fpe on some cells only | not_reversed_mixed | the config does not prove how every cell was made; see below |
 
 A column is reversed only when the config proves how every non-null cell in it was made
-(`plan/column_access/_value_origin.py`). A foreign key child holds its parent key's values, so it
+(`plan/column_access`). A foreign key child holds its parent key's values, so it
 reverses with the parent's name, namespace and settings, whatever the child declares. Where an fpe
 rule made some cells and something else may have made the rest (a `when:` gate, a kept orphan key, a
 `joint_mask` group), a cell does not say which, so the column is left as it is and reported as
@@ -62,7 +62,7 @@ from decoy_engine.execution._strategies._fpe import FF1_KEY_LABEL
 from decoy_engine.execution.keys import strategy_key
 from decoy_engine.fileaccess import FileAccess, FileHandle
 from decoy_engine.plan._seed import _normalize_job_seed
-from decoy_engine.plan.column_access._value_origin import (
+from decoy_engine.plan.column_access import (
     ORPHAN_POLICY,
     SEVERAL_PARENT_RULES,
     WHEN_GATE,
@@ -129,6 +129,7 @@ _MIXED_DETAIL = {
         "`fpe_join_group` before the next mask run to make the column reversible."
     ),
 }
+_VAULT_ALSO = " The column declares vault: true, so the mask run's vault file recovers it too."
 
 
 @dataclass(frozen=True)
@@ -142,7 +143,7 @@ class UnmaskColumnReport:
     # vault_reversed | vault_miss | irreversible | untouched | table_missing | not_reversed_mixed
     status: str
     detail: str = ""
-    # For `not_reversed_mixed`: one of `_value_origin.MIXED_CAUSES`. Empty for every other status.
+    # For `not_reversed_mixed`: one of `column_access.MIXED_CAUSES`. Empty for every other status.
     cause: str = ""
 
 
@@ -313,17 +314,17 @@ def _present_columns(table_cfg: dict[str, Any], table: pa.Table) -> list[dict[st
     return [*configured, *({"name": column} for column in others)]
 
 
-def _unmask_column(
+def _settle_column(
     table: pa.Table,
     table_name: str,
     col_cfg: dict[str, Any],
     origin: ValueOrigin,
     *,
-    mask_key: OpaqueBox,
     vault_map: dict[tuple[str, str], str] | None,
     vault_ambiguous: int,
-) -> tuple[pa.Table, UnmaskColumnReport, str]:
-    """Reverse one column when its origin is proven. Returns the table, its report and a warning."""
+) -> tuple[pa.Table, UnmaskColumnReport, str, FpeRule | None]:
+    """Decide one column. Returns the table (vault values restored), the column's report, a warning
+    or "", and the fpe rule the caller reverses the column with, which can be another column's."""
     col = col_cfg["name"]
     strategy = col_cfg.get("strategy")
     namespace = col_cfg.get("namespace")
@@ -346,18 +347,30 @@ def _unmask_column(
             vault_map=vault_map,
             vault_ambiguous=vault_ambiguous,
         )
-        return table, report, ""
+        return table, report, "", None
     if origin.fpe is not None:
         nulls = table.column(col).null_count if origin.null_loses_key else 0
-        table = _reverse_fpe(table, col, origin.fpe, mask_key=mask_key, table_name=table_name)
+        if not origin.fpe.namespace:
+            raise ExecutionError(
+                code=reasons.runtime.FPE_REQUIRES_NAMESPACE,
+                message=(
+                    f"column {name_repr(col)} in table {name_repr(table_name)} was masked with fpe "
+                    f"under column {name_repr(origin.fpe.column)}, which has no namespace; the "
+                    "decryption key cannot be derived."
+                ),
+            )
         detail = _fpe_detail(origin.fpe.provider_config)
         if not nulls:
-            return table, reported("reversed_unverified", detail), ""
+            return table, reported("reversed_unverified", detail), "", origin.fpe
         lost = (
             f"{nulls} row(s) have a null key and are not recoverable: masking writes a null to "
             "every column of a composite key when one of them is null."
         )
-        return table, reported("reversed_unverified", f"{lost} {detail}"), warned(lost)
+        return table, reported("reversed_unverified", f"{lost} {detail}"), warned(lost), origin.fpe
+    if origin.cause is not None:
+        detail = _MIXED_DETAIL[origin.cause] + (_VAULT_ALSO if vaulted else "")
+        report = reported("not_reversed_mixed", detail, origin.cause)
+        return table, report, warned(detail), None
     if vaulted:
         # check_vault_columns rejects a missing namespace at compile; a raw-dict caller lands here.
         detail = (
@@ -365,52 +378,23 @@ def _unmask_column(
             if namespace
             else "vault: true without a namespace cannot be looked up"
         )
-        return table, reported("irreversible", detail), ""
-    if origin.cause is not None:
-        detail = _MIXED_DETAIL[origin.cause]
-        report = reported("not_reversed_mixed", detail, origin.cause)
-        return table, report, warned(detail)
+        return table, reported("irreversible", detail), "", None
     if strategy is None and origin.kept:
-        return table, reported("untouched", "column not in the pipeline config"), ""
+        return table, reported("untouched", "column not in the pipeline config"), "", None
     if strategy == "fpe" and origin.kept:
-        return (
-            table,
-            reported("untouched", "the parent key was not masked, so neither was this"),
-            "",
-        )
+        detail = "the parent key was not masked, so neither was this"
+        return table, reported("untouched", detail), "", None
     if strategy in (None, "fpe"):
-        detail = "the values were made by a rule that cannot be inverted, not by this column's own"
-        return table, reported("irreversible", detail), ""
+        detail = "the column can hold its parent key's values, which were made by a one-way rule"
+        return table, reported("irreversible", detail), "", None
     detail = f"{strategy} does not retain the information needed to invert"
-    return table, reported("irreversible", detail), ""
+    return table, reported("irreversible", detail), "", None
 
 
-def _reverse_fpe(
-    table: pa.Table, column: str, rule: FpeRule, *, mask_key: OpaqueBox, table_name: str
-) -> pa.Table:
-    """Invert `column` with the rule that made it, which can be another column's."""
-    if not rule.namespace:
-        raise ExecutionError(
-            code=reasons.runtime.FPE_REQUIRES_NAMESPACE,
-            message=(
-                f"column {name_repr(column)} in table {name_repr(table_name)} was masked with fpe "
-                f"under column {name_repr(rule.column)}, which has no namespace; the decryption key "
-                "cannot be derived."
-            ),
-        )
+def _rule_tweak(rule: FpeRule) -> bytes:
     kind, identity = rule.identity
-    scope = FF1_TWEAK_SCOPE_JOIN_GROUP if kind == "group" else FF1_TWEAK_SCOPE_COLUMN
-    return _decrypt_column(
-        table,
-        column,
-        key=derive(
-            strategy_key(mask_key.open()[0], "fpe", keyed=True, namespace=rule.namespace),
-            rule.namespace,
-            FF1_KEY_LABEL,
-        ),
-        cfg=dict(rule.provider_config),
-        tweak=build_ff1_tweak(scope, identity),
-        table_name=table_name,
+    return build_ff1_tweak(
+        FF1_TWEAK_SCOPE_JOIN_GROUP if kind == "group" else FF1_TWEAK_SCOPE_COLUMN, identity
     )
 
 
@@ -543,15 +527,29 @@ def unmask_pipeline(
             continue
 
         for col_cfg in _present_columns(table_cfg, table):
-            table, report, warning = _unmask_column(
+            table, report, warning, rule = _settle_column(
                 table,
                 name,
                 col_cfg,
                 origins.of(name, col_cfg["name"]),
-                mask_key=mask_key,
                 vault_map=vault_map,
                 vault_ambiguous=vault_ambiguous,
             )
+            if rule is not None:
+                table = _decrypt_column(
+                    table,
+                    report.column,
+                    key=derive(
+                        strategy_key(
+                            mask_key.open()[0], "fpe", keyed=True, namespace=rule.namespace
+                        ),
+                        str(rule.namespace),
+                        FF1_KEY_LABEL,
+                    ),
+                    cfg=dict(rule.provider_config),
+                    tweak=_rule_tweak(rule),
+                    table_name=name,
+                )
             reports.append(report)
             if warning:
                 warnings.append(warning)

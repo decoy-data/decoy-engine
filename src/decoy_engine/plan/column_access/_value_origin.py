@@ -9,9 +9,6 @@ A `joint_mask` group writes columns beside its own.
 `value_origin` collects every way a non-null cell of a column can have been made. One `fpe` rule and
 nothing else is a proven origin, so the column can be reversed. An `fpe` rule beside anything else is
 mixed: a cell does not say which of the two made it, and `cause` names why.
-
-`decoy_engine.unmask` imports this module by name. The package init does not re-export it, because
-the fpe settings it compares live beside the plan checks, which import the package.
 """
 
 from __future__ import annotations
@@ -20,12 +17,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final
 
-from decoy_engine.plan._checks_fpe_join import fpe_settings
 from decoy_engine.plan.column_access._declarations import (
     column_access,
     has_when,
     provider_is_composite,
 )
+from decoy_engine.transforms._fpe_checksum import effective_fpe_settings
 
 WHEN_GATE: Final = "when_gate"
 ORPHAN_POLICY: Final = "orphan_policy"
@@ -135,8 +132,12 @@ class ValueOrigins:
             return _Makers(one_way=True)
         entry = self._entries.get(column)
         # A single-column key with no entry has no step in the run, so it keeps its value.
-        parents = [p for p in self._parents.get(column, ()) if entry is not None or p[2]]
+        declared = self._parents.get(column, [])
+        parents = [p for p in declared if entry is not None or p[2]]
         found = _Makers()
+        # The out-of-core route does write such a key. It runs one-way parent keys only.
+        for parent, _policy, _composite in declared if not parents else ():
+            found.one_way |= self._makers(parent, below | {column}).one_way
         for parent, policy, composite in parents:
             above = self._makers(parent, below | {column})
             if policy in ("preserve", "warn"):
@@ -171,15 +172,23 @@ class ValueOrigins:
         rule = FpeRule(
             identity=("group", group) if group else ("column", name),
             namespace=entry.get("namespace") or None,
-            settings=fpe_settings(cfg),
+            settings=effective_fpe_settings(cfg),
             column=name,
             provider_config=cfg,
         )
         return _Makers(fpe=[rule])
 
+    def _never_runs(self, column: Column, entry: Mapping[str, Any]) -> bool:
+        """A child key column's own strategy does not run, so it writes nothing beside the key. A
+        composite provider writes its columns as one bundle, so its members are not skipped."""
+        if provider_is_composite(entry.get("provider"), self._registry):
+            return False
+        return column in self._parents or entry.get("strategy") == "from_parent"
+
     def _add_other_writers(self, column: Column, found: _Makers) -> None:
         for entry in self._writers.get(column[0], ()):
-            if entry.get("name") == column[1]:
+            name = str(entry.get("name"))
+            if name == column[1] or self._never_runs((column[0], name), entry):
                 continue
             access = column_access(entry, self._registry)
             if column[1] in access.writes or access.writes_unknown:
