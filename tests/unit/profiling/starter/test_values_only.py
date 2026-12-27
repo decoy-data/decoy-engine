@@ -48,6 +48,7 @@ def _entry(result: StarterConfig, table: str, column: str) -> dict[str, Any]:
 ZIP_LIKE = [f"{10000 + i:05d}" for i in range(ROWS)]
 FEW_ZIP_LIKE = [f"{10000 + i % 30:05d}" for i in range(ROWS)]
 SALARY = [str(30000 + 351 * i) for i in range(ROWS)]
+NATIONAL_IDS = [f"123-45-{1000 + i}" for i in range(ROWS)]
 PATIENT_IDS = [f"P{i:06d}" for i in range(ROWS)]
 BATCH_CODES = [f"B{1001 + i}" for i in range(ROWS)]
 ADDRESSES = [f"10.0.{i // 250}.{i % 250 + 1}" for i in range(ROWS)]
@@ -64,6 +65,8 @@ LINKS = [f"https://example.com/item/{i}" for i in range(ROWS)]
         ("batch", BATCH_CODES),
         ("host", ADDRESSES),
         ("page", LINKS),
+        # Already `hash` for this match: the note must still say it was judged by values.
+        ("member_ref", NATIONAL_IDS),
     ],
 )
 def test_values_alone_give_hash(tmp_path: Path, column: str, values: list[str]) -> None:

@@ -421,7 +421,7 @@ def _classifier_suggestion(table: str, stats: Any, hit: ModelHit) -> _Decided | 
         stats, hit.detector_id, entry["strategy"], entry.get("provider_config", {})
     )
     if values_only:
-        note = values_only_review(hit.detector_id, entry["strategy"])
+        note = values_only_review(hit.detector_id)
         entry = dict(
             _sealed(_named(ColumnSuggestion(table, stats.name, VALUES_ONLY_STRATEGY))).entry
         )

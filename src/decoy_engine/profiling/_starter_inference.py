@@ -44,10 +44,11 @@ VALUES_ONLY_STRATEGY = "hash"
 _LOSES_VALUES = frozenset({"coarsens", "collapses"})
 _VALUES_ONLY_REVIEW = (
     "The scan recognised this column only by its values (as {looked_like}), and its name gives "
-    "no hint. {was} would cut, merge or blank different values, so hash is used: the same value "
-    "in the same namespace gets the same token, which keeps a join. To join a column with another "
-    "name, give both the same namespace. To change it, check what the column holds, then set the "
-    "strategy you want here, or rename the column to say what it holds and run decoy init again."
+    "no hint, so hash is used. It keeps different values apart, where cutting or blanking them "
+    "could merge them: the same value in the same namespace gets the same token, which keeps a "
+    "join. To join a column with another name, give both the same namespace. To change it, check "
+    "what the column holds, then set the strategy you want here, or rename the column to say "
+    "what it holds and run decoy init again."
 )
 
 _AMBIGUITY_WINDOW = 0.1
@@ -92,7 +93,7 @@ class StarterDecision:
     `confidence_bucket` is that match's bucket. Both are empty when no detector decided (the
     fallback and the integer-key rule), so a review can name what it is confirming. `signals`
     holds the detector ids the ambiguous review copy lists, and only then. `values_only` says
-    `values_only_match` replaced the detector's strategy with `hash`.
+    `values_only_match` decided the column: `hash` with its own review.
     """
 
     strategy: str
@@ -192,23 +193,25 @@ def values_only_match(
     strategy: str,
     provider_config: Mapping[str, Any],
 ) -> bool:
-    """Whether a match found by values alone must take `hash` in place of `strategy`.
+    """Whether a match found by values alone takes `hash` and the note that says why.
 
-    True when the column name gives no hint for `detector_id`, `strategy` makes different values
-    equal or removes them, and `hash` can read the column's stored shape. Uniqueness does not
-    enter, so the two sides of a join are decided the same way. The one place this is decided,
-    for a regex match and for a model suggestion.
+    True when the column name gives no hint for `detector_id`, `hash` can read the column's
+    stored shape, and `strategy` either makes different values equal, removes them, or is
+    already `hash`. Uniqueness does not enter, so the two sides of a join are decided the same
+    way. The one place this is decided, for a regex match and for a model suggestion.
     """
     if hits_name_hint(detector_id, getattr(field_stats, "name", "")):
         return False
     if getattr(field_stats, "shape", ColumnShape.UNKNOWN) in NOT_HASHABLE_SHAPES:
         return False
+    if strategy == VALUES_ONLY_STRATEGY:
+        return True
     label = distribution_behavior_for(strategy, tuple(provider_config.items()))
     return label in _LOSES_VALUES
 
 
-def values_only_review(looked_like: str, was: str) -> str:
-    return _VALUES_ONLY_REVIEW.format(looked_like=looked_like, was=was)
+def values_only_review(looked_like: str) -> str:
+    return _VALUES_ONLY_REVIEW.format(looked_like=looked_like)
 
 
 def infer_starter_strategy(field_stats: Any) -> StarterDecision:
@@ -221,7 +224,7 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
       2. No confident match and a likely-unique integer column: `hash` (a possible FK key).
       3. Otherwise `redact` with the louder review.
 
-    The choice of step 1 becomes `hash` when `values_only_match` says so.
+    The choice of step 1 becomes `hash`, with its own review, when `values_only_match` says so.
 
     Reads attributes only, so any object with `name`, `detector_matches`, `inferred_type` and
     `is_likely_unique` works.
@@ -248,7 +251,7 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
         if values_only_match(field_stats, top_id, base.strategy, base.provider_config):
             return StarterDecision(
                 strategy=VALUES_ONLY_STRATEGY,
-                review=values_only_review(joined or top_id, base.strategy),
+                review=values_only_review(joined or top_id),
                 detector_id=top_id,
                 confidence_bucket=bucket if isinstance(bucket, str) else None,
                 signals=signals,
