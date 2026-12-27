@@ -75,7 +75,7 @@ def strategy_box(key_box: OpaqueBox, strategy: str, *, namespace: str | None) ->
     Admission has refused a keyed column without a secret before a route resolves its key, so a
     short key here is a job seed and is handed on as it is.
     """
-    return OpaqueBox(strategy_key(key_box.open()[0], strategy, keyed=False, namespace=namespace))
+    return OpaqueBox(strategy_key(key_box.item(0), strategy, keyed=False, namespace=namespace))
 
 
 def strategy_context(
