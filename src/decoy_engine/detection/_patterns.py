@@ -58,6 +58,7 @@ _CVV_RE = re.compile(r"\d{3,4}")
 
 # IBAN - 2-letter country code + 2-digit checksum + 11-30 alphanumerics.
 # Spaces optional, often grouped in 4s. Final validity check is mod-97.
+# For whole column values; spans inside free text come from `_iban_spans`.
 _IBAN_RE = re.compile(r"[A-Z]{2}\d{2}[\sA-Z0-9]{11,34}")
 
 # IPv4 - four 1-3 digit octets separated by dots. Range check (each octet
