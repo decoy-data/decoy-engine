@@ -2233,11 +2233,12 @@ acceptable cost.
       `run_native_or_oracle_chunked` still convert every passthrough column.
 
 **Truncate reads whole numbers with empty cells (decided 2026-12-27).** A `truncate` column of
-whole numbers with an empty cell was refused with `null_bearing_int_unsupported`. It now runs: the
-empty cell stays empty and every other cell gives the text it gives without an empty cell.
-`categorical` keeps the refusal. A run that used to stop now writes output; output that was written
-before does not change. Pre-GA, this is the dated entry for this change. No golden baseline,
-artifact shape, plan hash or reason code changes.
+whole numbers may hold empty cells: `truncate(3)` on `[60601, 7, empty]` gives `"606"`, `"7"` and
+empty. `categorical` refuses such a column with `null_bearing_int_unsupported`. A `truncate` column
+with `when:` over an integer or float source is refused by the chunked oracle from the source
+schema, before the first chunk, with `gated_string_output_on_numeric_unsupported`, so the split
+into chunks does not change the verdict. Pre-GA, this is the dated entry for these changes. No
+golden baseline, artifact shape, plan hash or reason code changes.
 
 ---
 

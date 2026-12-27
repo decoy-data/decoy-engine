@@ -275,6 +275,36 @@ def reject_gated_hash_on_integer(
         )
 
 
+def reject_gated_truncate_on_number(
+    plan: Plan,
+    schemas: Mapping[str, pa.Schema],
+    registry: ProviderRegistry,
+    relationship_graph: RelationshipGraph,
+) -> None:
+    """Raise if a `when:`-gated truncate node masks an integer or float source column.
+
+    The same rule as the plan check `when_string_output_on_numeric_unsupported`, for a run
+    with no profile. Keyed on the Arrow schema, so the verdict does not depend on which rows
+    a chunk gates. FK children are exempt (resolved through the edge).
+    """
+    for node in gated_strategy_candidates(plan, registry, relationship_graph, "truncate"):
+        schema = schemas.get(node.table)
+        column = node.columns[0]
+        if schema is None or column not in schema.names:
+            continue
+        arrow_type = schema.field(column).type
+        if not (pa.types.is_integer(arrow_type) or pa.types.is_floating(arrow_type)):
+            continue
+        raise ExecutionError(
+            code=reasons.runtime.GATED_STRING_OUTPUT_ON_NUMERIC_UNSUPPORTED,
+            message=(
+                f"Column {name_text(node.table)}.{name_text(column)} is a number column truncated "
+                "under a `when:` condition, which would leave text beside numbers. Truncate the "
+                "whole column, or store it as text upstream."
+            ),
+        )
+
+
 def reject_gated_categorical_source_type(
     plan: Plan,
     schemas: Mapping[str, pa.Schema],
@@ -434,6 +464,7 @@ __all__ = [
     "refusing_source_loader",
     "reject_gated_categorical_source_type",
     "reject_gated_hash_on_integer",
+    "reject_gated_truncate_on_number",
     "reject_null_bearing_int",
     "resident_ingest_admits",
     "run_chunk_ingest_guards",

@@ -68,6 +68,10 @@ def _run(folder: Path, table: pa.Table, column: dict[str, Any], route: str) -> l
     return list(result.outputs["t"]["n"].to_pylist())
 
 
+def _named(name: str, column: dict[str, Any]) -> dict[str, Any]:
+    return {"name": name, **column}
+
+
 def _truncate(config: dict[str, Any], **extra: Any) -> dict[str, Any]:
     return {"strategy": "truncate", "provider_config": config, **extra}
 
@@ -230,3 +234,52 @@ def test_out_of_core_refuses_a_truncated_whole_number_key(
     with pytest.raises(Exception) as caught:
         _key_job(tmp_path, keys, route)
     assert getattr(caught.value, "code", None) == "out_of_core_fk_key_dtype_unsupported"
+
+
+@pytest.mark.parametrize("kind", [pa.int64(), pa.float64()], ids=["int", "float"])
+@pytest.mark.parametrize("empty", [True, False], ids=["with_empty", "full"])
+@pytest.mark.parametrize("size", [4, 2], ids=["one_chunk", "two_chunks"])
+def test_a_when_gate_on_a_number_column_is_refused_however_the_chunks_are_cut(
+    size: int, empty: bool, kind: pa.DataType
+) -> None:
+    """Every gated row sits in the first chunk, so the second holds only ungated numbers."""
+    last = None if empty else 7
+    data = pa.table(
+        {
+            "n": pa.array([60601, last, 12345, last], kind),
+            "tag": ["x", "x", "y", "y"],
+        }
+    )
+    config = make_config(
+        [
+            _named("n", _truncate(HEAD, when="tag == 'x'")),
+            {"name": "tag", "strategy": "passthrough"},
+        ]
+    )
+    chunks = [data.slice(start, size) for start in range(0, 4, size)]
+    out = run_mask_pipeline_chunked(
+        config,
+        iter(chunks),
+        table=TABLE,
+        source_schema=data.schema,
+        engine_version=ENGINE_VERSION,
+        key_provider=key_provider(),
+    )
+    with pytest.raises(Exception) as caught:
+        next(iter(out))
+    assert getattr(caught.value, "code", None) == "gated_string_output_on_numeric_unsupported"
+
+
+@pytest.mark.parametrize("route", ["full_frame", "default"])
+def test_the_largest_unsigned_number_beside_an_empty_one_in_a_document(
+    route: str, tmp_path: Path
+) -> None:
+    documents = [json.dumps({"n": v}) for v in (2**64 - 1, None)]
+    table = pa.table({"row": ["a", "b"], "n": documents})
+    rule = {"length": 4, "keep": "tail"}
+    column = {
+        "strategy": "nested",
+        "provider_config": {"target": "$.n", "strategy": "truncate", "strategy_config": rule},
+    }
+    out = _run(tmp_path, table, column, route)
+    assert [json.loads(doc)["n"] for doc in out] == ["1615", None]
