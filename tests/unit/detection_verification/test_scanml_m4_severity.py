@@ -7,7 +7,7 @@ The table runs once under `ner_findings: warn` and once under `fail`. A short-va
 person names is not free text: it gives no NER row and none of its cells reaches spaCy (spy on the
 one pipeline load seam, so a scorer that bypasses `ner_rates` is caught too).
 
-Mutations: M-M4b (ignore `ner_findings`), M-M4b2 (route NER findings through `_classify`),
+Mutations: M-M4b (ignore `ner_findings`), M-M4b2 (route NER findings through `base_grade`),
 M-M4b3 (score with `iter_ner_spans_batch` directly), M-M4f (classifier findings through
 `_escalate`).
 """

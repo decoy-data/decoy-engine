@@ -66,7 +66,7 @@ def test_a_dismissal_turns_the_warning_into_info_and_the_report_agrees_with_itse
     before = run_post_mask(
         {"t": frame.copy()},
         {"t": frame},
-        _config(_passthrough("ssn"), post_scan={"integrity": True}),
+        config=_config(_passthrough("ssn"), post_scan={"integrity": True}),
     )
     (finding,) = before["residual_pii"]
     (policy,) = before["policy_validation"]
@@ -78,7 +78,7 @@ def test_a_dismissal_turns_the_warning_into_info_and_the_report_agrees_with_itse
     after = run_post_mask(
         {"t": frame.copy()},
         {"t": frame},
-        _config(_passthrough("ssn"), post_scan={"integrity": True, "dismissed": dismissed}),
+        config=_config(_passthrough("ssn"), post_scan={"integrity": True, "dismissed": dismissed}),
     )
     (finding,) = after["residual_pii"]
     assert (finding["severity"], finding["dismissed"]) == ("info", True)
