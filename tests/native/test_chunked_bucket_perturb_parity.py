@@ -382,8 +382,8 @@ def test_output_bytes_do_not_depend_on_the_thread_count() -> None:
 
 # Chosen for the suite's `bucket_perturb` root and namespace `ns_d`: two rows are written as their own source cell
 # and two as each other's, so a count by position and a count by value differ.
-_MONTHS = ("2022-05", "2022-07", "2022-08", "2022-09")
-_WRITTEN = ("2022-05", "2022-08", "2022-07", "2022-09")
+_MONTHS = ("2001-02", "2001-05", "2001-06", "2001-03")
+_WRITTEN = ("2001-02", "2001-06", "2001-05", "2001-03")
 
 
 def test_the_post_count_reads_the_written_cell(tmp_path: Path) -> None:

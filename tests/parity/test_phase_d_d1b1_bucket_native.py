@@ -398,9 +398,9 @@ def test_native_selection_for_a_post_python_version_suffix_is_locked() -> None:
     # Native (Rust, newer tables) is canonical: this selection must not drift.
     got = _select_through_the_route(_SENSITIVE_DAYS, native=True)
     assert [v.split(" ")[0] for v in got if v is not None] == [
-        "2024-02-01",
-        "2024-02-08",
-        "2024-02-06",
+        "2024-02-16",
+        "2024-02-15",
+        "2024-02-22",
     ]
 
 

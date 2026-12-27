@@ -171,11 +171,11 @@ def test_row_error_index_is_the_frame_position_past_a_preserved_row() -> None:
         _no_marker(repr(record))
 
 
-# Recorded from origin/main before this slice: valid rows must not move.
+# The other days of each bucket, in order, picked by the keyed digest (rule of 2026-12-27).
 _CLEAN = ["2024-06-15", None, "2024-08-20", "2023-02-28"]
 _GOLDEN = {
-    "month": ["2024-06-26", None, "2024-08-18", "2023-02-14"],
-    "quarter": ["2024-04-19", None, "2024-09-04", "2023-01-22"],
+    "month": ["2024-06-17", None, "2024-08-31", "2023-02-22"],
+    "quarter": ["2024-06-26", None, "2024-09-22", "2023-03-06"],
 }
 
 

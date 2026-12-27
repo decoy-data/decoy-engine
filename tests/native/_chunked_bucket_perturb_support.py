@@ -85,8 +85,9 @@ def source(values: list[str | None], *, typ: pa.DataType | None = None) -> pa.Ta
 def expected_derive_sizes(
     values: list[str | None], bucket: str, fmt: str = "%Y-%m-%d"
 ) -> list[int]:
-    """The distinct bucket sizes among the PARSEABLE values of one chunk, computed from the
-    calendar alone (not through the code under test), sorted."""
+    """The distinct draw sizes among the PARSEABLE values of one chunk, sorted: the days of a
+    bucket less the source's own. Computed from the calendar alone (not through the code under
+    test)."""
     import datetime as dt
 
     sizes: set[int] = set()
@@ -104,7 +105,7 @@ def expected_derive_sizes(
         else:
             first = 3 * ((day.month - 1) // 3) + 1
             sizes.add(sum(calendar.monthrange(day.year, m)[1] for m in range(first, first + 3)))
-    return sorted(sizes)
+    return [size - 1 for size in sorted(sizes)]
 
 
 class _SpyKernel:

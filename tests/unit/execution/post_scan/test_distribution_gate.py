@@ -185,7 +185,11 @@ def test_the_same_job_without_the_scaling_handler_has_no_breach_row(tmp_path: Pa
         ("t", "x", "distinct_ratio"),
     }
     assert {r["severity"] for r in rows} == {"info"}
-    assert result.quality_metrics["post_scan_integrity"]["warning_count"] == 0
+    # The one warning is not a breach: the kept `k` values look like diagnosis codes.
+    report = result.quality_metrics["post_scan_integrity"]
+    (kept,) = [f for f in report["residual_pii"] if f["severity"] == "warning"]
+    assert (kept["column"], kept["configured_strategy"]) == ("k", "passthrough")
+    assert report["warning_count"] == 1
 
 
 def test_a_weighted_categorical_column_on_twenty_rows_gives_no_mean_or_distinct_row(

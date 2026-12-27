@@ -98,7 +98,7 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for NO-OWN-VALUE S3a: gen.composite_member_draw appended at the end of the catalogue (the
 # keyed composite member draw, previously only covered by file); no existing entry digest moves.
 # Re-pinned: the gen.faker_pool_selection note was reworded. Metadata only.
-_CATALOGUE_DIGEST = "eaaba99a0249bb1e9f33577be953be381411f09d83b5086426b8c3e26a53b95a"
+_CATALOGUE_DIGEST = "412e8df249c0d969ad07f3284724d75420c3244efbfa0f22587fff5eb6b6e7e4"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -157,20 +157,22 @@ _ORDERED_IDS = [
 # grouped_series_monotone_walk, windowed_date and formula entries.
 # Re-pinned for KEY-LABEL-SEPARATION: the faker, keyed pool build, computed faker and group_key
 # entries name their strategy root.
+# Re-pinned for DATE-NEVER-REAL: the date_shift, bucket_perturb and text_mask_date_shift entries state
+# the draw that leaves out the source's own day; with them the catalogue digest.
 _ENTRY_DIGESTS = [
     "b25bf18ba0b59a34f8744f0ee7c7143de92078dc38a9a93c2f642f369917d9e7",  # mask.shuffle
     "46f06d1dbc4e5d0fbdb0eeac203fbdba6d6d157c9b4b46f0971f48d66a284e5a",  # mask.hash
     "522afdc96fd7a63db0073a5d97c92e162ed86919102f1c251c725183b293cce0",  # mask.categorical_deterministic
     "3c8fd1a965decd649f0e5758a91604578ebf6c24ded6c398924a687d0820cd49",  # mask.categorical_nondeterministic
     "f959a7ee827b926ebef0f53559d1003afe31a134bf61e163bb86cbd920b73f4b",  # mask.fpe
-    "77d68ee130bf3fb8d1715ca118d90e78572da0b4d3cec26e5aa7522956e85049",  # mask.date_shift
-    "8942d10109583f28e20cdd9f7311d728369cb9c83bd8a5ba925c331475e88ca2",  # mask.bucket_perturb
+    "73b09db3da6c4c773f2d9feb41949fa7c5d453732aec2cf5e9f2d8dffe90b26e",  # mask.date_shift
+    "cc96879a30bcf01089e6081b2e577ce864349167c2aa3f56065c80882d09a4e2",  # mask.bucket_perturb
     "2534f37c8f0938f75d8dbfc9d77973eaf83164bc62ed6fb42d7281ecb5b91602",  # mask.group_key
     "82c3d956b3ba747fcbe8c907e5aae04a4cdf6fc4e7ecefd72ae8853b50e17e23",  # mask.code_set
     "09d13be807923f514e75652acceacf9fa95818caf7b06a75936b1f37425484b1",  # mask.joint_mask_keyed_row
     "7cc41351c24ae44457459116d260eb4318778cca29fbdc6446d19c8ff026c4b4",  # mask.joint_mask_null_fallback
     "7b0cd048c0b92ee84e860f77fe1719f416a3803ddfd8c7b51718bf5f612a562b",  # mask.joint_mask_gen_row
-    "5c7c46c040a961ee3681f4e73ed7336182cb00613b654b26b28a3910466fa34c",  # mask.text_mask_date_shift
+    "89b3b72cd5fac9f8ee15eae52013e3dc2ea3c1fd1015d1976946c1cd2d1ce48d",  # mask.text_mask_date_shift
     "2f3d9bfd025a0fe762a2dd0c7d6a9b892107046ada0878486c059a7053e4cf1d",  # mask.text_mask_faker
     "003bc14202d861dac1351184c2c0dceb53fb83edb49528d3dc9f855fcdcc8702",  # mask.grouped_series_monotone_walk
     "c1444192b3aa6eeee30ced7b0874fd541220a91e165fa871f0fcdb449626f5d0",  # mask.windowed_date

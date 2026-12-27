@@ -25,8 +25,8 @@ the plan and the aligned source (`_row_scope`):
 
 
 - faker: own-row matches above the same 0.02 ratio `validators/_leak_check.py` uses fail.
-- date_shift: a zero shift is allowed (its range includes 0); only a column where no eligible row
-  moved (at least 3 eligible rows, none shifted) fails.
+- date_shift: only a column where no eligible row moved (at least 3 eligible rows, none shifted)
+  fails. The strategy itself never shifts by 0 days.
 - A row-level column the scan cannot compare row by row (unequal row counts, unreadable
   sentinels, cells of no common identity) takes the value-set path, as it did before.
 - An FK child column is not row-judged at all: it takes the value-set path every non-row-level

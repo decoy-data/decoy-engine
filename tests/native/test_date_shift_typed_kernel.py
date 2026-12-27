@@ -1,7 +1,8 @@
 """DATE-SHIFT-TYPED T1: the typed `date_shift` kernel, its fast partition read and its invariant.
 
 The corpus in `tests/vectors/date_shift_typed_corpus.json` was recorded from the pandas oracle
-before the oracle moved onto the shared arithmetic. Both the oracle and the native kernel must
+before the oracle moved onto the shared arithmetic, and its expected dates were computed again
+from the rule of 2026-12-27 (never a shift of 0). Both the oracle and the native kernel must
 still equal it, compared as Arrow arrays with their type.
 """
 

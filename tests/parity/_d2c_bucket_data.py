@@ -1,7 +1,7 @@
 """Phase D / D2c-iii: shared fixtures and stand-in kernels for the SEQ bucket_perturb contract.
 
 Two stand-ins play the compiled INDEX kernel (`derive_index_batch`), and they answer different
-questions. `BucketMarkingKernel` always returns the LAST offset of the bucket, so a test can tell
+questions. `BucketMarkingKernel` always returns the LAST index of the draw, so a test can tell
 the kernel's output from the Python handler's keyed pick (consumption). `ReferenceBucketKernel`
 reproduces the real keyed draw in Python, so its output must equal the Python handler's
 (parity). Neither needs the companion.
@@ -113,7 +113,7 @@ class _RecordingKernel:
 
 @dataclass
 class BucketMarkingKernel(_RecordingKernel):
-    """A `derive_index_batch` stand-in that picks the LAST day of the bucket for every row."""
+    """A `derive_index_batch` stand-in that picks the LAST other day of the bucket for every row."""
 
     def derive_index_batch(
         self,
@@ -161,7 +161,8 @@ def expect_last_offset(
     *,
     skip: frozenset[str] = frozenset(),
 ) -> list[str | None]:
-    """What `BucketMarkingKernel` makes of `cells`: the last day of each parseable cell's bucket.
+    """What `BucketMarkingKernel` makes of `cells`: the last day of each parseable cell's bucket, or the
+    day before it when the cell holds the last day itself.
 
     Null, unparseable and `skip`ped cells come back unchanged. Computed from the calendar, not
     from any output under test."""
@@ -183,6 +184,8 @@ def expect_last_offset(
         else:
             end_month = (day.month - 1) // 3 * 3 + 3
             last = dt.date(day.year, end_month, calendar.monthrange(day.year, end_month)[1])
+        if last == day:
+            last -= dt.timedelta(days=1)
         out.append(last.strftime(date_format))
     return out
 

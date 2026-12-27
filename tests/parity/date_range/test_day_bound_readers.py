@@ -123,7 +123,7 @@ def test_integer_bounds_beside_other_keys_resolve_and_are_ordered() -> None:
     high_first = _text_cell({**other, "min_days": 30, "max_days": -30})
     low_first = _text_cell({**other, "min_days": -30, "max_days": 30})
     # The fixed vector of the ordered pair.
-    assert high_first == low_first == "[REDACTED]2024-02-29"
+    assert high_first == low_first == "[REDACTED]2024-02-28"
 
 
 _SHIFT_WINDOWS: list[dict[str, Any]] = [

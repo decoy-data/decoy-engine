@@ -476,10 +476,10 @@ class TestPerturbDateOffsetKnownAnswer:
         digest slice (`[:8]` -> `[:9]`) changes the offset and thus the output."""
         assert _perturb_date(
             datetime.date(2024, 6, 15), "month", _SEED, "dates", "2024-06-15"
-        ) == datetime.date(2024, 6, 12)
+        ) == datetime.date(2024, 6, 18)
         assert _perturb_date(
             datetime.date(2024, 6, 15), "quarter", _SEED, "dates", "2024-06-15"
-        ) == datetime.date(2024, 4, 8)
+        ) == datetime.date(2024, 4, 12)
 
 
 class TestApplyBucketPerturbCore:
@@ -493,7 +493,7 @@ class TestApplyBucketPerturbCore:
         out = apply_bucket_perturb(
             partition=bucket_partition(pd.Series(["2024-06-15"])), job_seed=_SEED, namespace="dates"
         )
-        assert list(out) == ["2024-06-12"]
+        assert list(out) == ["2024-06-18"]
 
     def test_extension_array_dtype_input_is_processed(self):
         """An extension-dtype (pandas `string`) column is materialized and bucketed;
@@ -503,7 +503,7 @@ class TestApplyBucketPerturbCore:
             job_seed=_SEED,
             namespace="dates",
         )
-        assert list(out) == ["2024-06-12"]
+        assert list(out) == ["2024-06-18"]
 
     def test_no_detection_when_date_format_is_none(self):
         """COLUMN-SHAPE E2, plan 2026-11-21-column-shape-rule section 3.2 (detection removed,
@@ -528,7 +528,7 @@ class TestApplyBucketPerturbCore:
             namespace="dates",
             format_errors=errors,
         )
-        assert list(out) == ["2024-06-12", "not-a-date", "2024-08-11"]
+        assert list(out) == ["2024-06-18", "not-a-date", "2024-08-06"]
         assert errors == [1]
 
     def test_value_after_a_null_is_still_bucketed(self):
@@ -539,9 +539,9 @@ class TestApplyBucketPerturbCore:
             job_seed=_SEED,
             namespace="dates",
         )
-        assert out.iloc[0] == "2024-06-12"
+        assert out.iloc[0] == "2024-06-18"
         assert out.iloc[1] is None
-        assert out.iloc[2] == "2024-08-11"
+        assert out.iloc[2] == "2024-08-06"
 
 
 class TestValidateConfigCore:

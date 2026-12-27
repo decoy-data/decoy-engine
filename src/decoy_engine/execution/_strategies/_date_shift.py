@@ -1,42 +1,36 @@
 """date_shift strategy (engine-v2 S9): shift each date by a keyed offset.
 
-Re-keyed onto S3 (S9 spec §4 row 5): the per-value offset in
-``[min_days, max_days]`` is `min_days + (int.from_bytes(derive(mask_key,
-namespace, _canonicalize_source(value))[:8], "big") % range_size)`. The mask
+Re-keyed onto S3 (S9 spec §4 row 5): the per-value offset is a day of
+``[min_days, max_days]`` other than 0, picked by `offset_from_index` from
+`int.from_bytes(derive(mask_key, namespace, _canonicalize_source(value))[:8],
+"big") % draw_size(min_days, max_days)` (`transforms/date_shift.py`). The mask
 key is the admitted secret (at least 32 bytes); there is no key-free path. Same
 source date -> same shift within a namespace; byte-stable across runs. The
 format is required: plan compile refuses a column without
 `provider_config.date_format`, and the handler refuses it too (a column whose own declared
 parse format supplies the shape is the one exception). Nothing guesses it from the cells.
-Null + parse-failed positions restore the original value.
+Null + parse-failed positions keep their source cell in the frame.
 
 Pattern: HKDF-SHA256 then HMAC-SHA256 keyed deterministic offset (HKDF RFC 5869; HMAC RFC 2104).
 
-Sprint 2 honesty pack (2026-07-04, D7/D8, discovery 0.1): a non-null cell
-that fails `pd.to_datetime` parsing used to silently keep the ORIGINAL
-source value in the output -- the same per-value leak class as bucketize
-(#13). `run` now records a `RowError` (trigger "format_error") for such
-cells via `_row_errors.py`'s shared channel; it does NOT null or rewrite the
-cell (trap T4). Source-null cells are unaffected (null passthrough is not a
-leak); only a NON-null cell that fails to parse is a format error.
+Row errors: a non-null cell that does not parse as a date is a `RowError`
+(trigger "format_error") on `_row_errors.py`'s shared channel. The handler
+leaves the cell as it is in the frame, and the run's row-error policy fails the
+run or quarantines the row. A source null stays null and is not an error.
 
 HC-3(a) (2026-07-17): optional `group_by` config names an ENTITY column
 (e.g. `patient_id`). When set, the per-row digest input is the GROUP
 column's value instead of the date value, so every row sharing a group
 value gets the SAME offset and intra-entity intervals (e.g. admission ->
-discharge length-of-stay) survive the shift. This is the standard
-entity-anchored date-shift de-identification technique (cf. HIPAA Safe
-Harbor date-shift guidance: shift consistently per patient, not per
-event). `group_by` is None by default, and the digest input is then
+discharge length-of-stay) survive the shift: one shift per patient, not per
+event. `group_by` is None by default, and the digest input is then
 byte-identical to the pre-HC-3(a) behavior (the date value itself).
 
 Anchor source: the anchor value is read from a PRE-MASK
 snapshot threaded through `ctx.group_anchor_snapshots[(table, group_by)]`,
-NOT from the live frame. Reading `df[group_by]` directly was wrong: if the
-group column masks before this node (node order is lexicographic) or is
-when-gated so only some of an entity's rows are rewritten, two rows of one
-patient would anchor on different values (one masked, one raw) and shift
-apart -- exactly the interval the feature preserves. Each adapter copies the
+NOT from the live frame, so rows that share a source group value keep one
+offset whether or not the group column itself is masked, before this node or
+only in the rows its `when` selects. Each adapter copies the
 column pre-mask; the same requirement (immutable source value + lossless
 int-with-null typing) as an FK parent key, so the same `fk_columns_for_table`
 / snapshot machinery carries it. On every SUPPORTED path a date_shift+group_by
@@ -49,15 +43,17 @@ loud fail-closed error, never a silent mis-anchor. FAIL CLOSED likewise if a
 configured `group_by` has no snapshot, rather than falling back to the live
 (mutable) frame.
 
-Null group-by value policy: `_canonicalize_source` hard-errors on a raw
+Missing group-by value policy (`_no_group_value`: a null, or a text that is
+empty or only blanks): `_canonicalize_source` hard-errors on a raw
 null (None) and on the float NaN sentinel pandas normally produces for a
 missing object-dtype cell (see generation/pool/_canonicalize.py), so
 feeding a null group value straight through would crash non-deterministically
-depending on column dtype. Instead, a row whose group value is null falls
-back to anchoring on ITS OWN date value (the no-`group_by` behavior for
-that one row): deterministic, no crash, and every null-group row is *not*
+depending on column dtype, and an empty text names no entity. Instead, a row
+with no group value falls back to anchoring on ITS OWN date value (the no-`group_by` behavior for
+that one row): deterministic, no crash, and such rows are *not*
 forced to collide on one shared offset (each keeps its own date-derived
-offset, same as an ungrouped column).
+offset, same as an ungrouped column). The run says so: one
+`date_shift_group_value_empty` warning per column counts the rows.
 """
 
 from __future__ import annotations
@@ -88,9 +84,15 @@ from decoy_engine.execution.work_order.rows import snapshot_rows
 from decoy_engine.generation.pool import canonicalize_date_days
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.internal.pandas_missing import is_null_cell
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.date_preserve import DatePartition, date_domain_from_config
-from decoy_engine.transforms.date_shift import shift_typed_days, shift_window
+from decoy_engine.transforms.date_shift import (
+    draw_size,
+    offset_from_index,
+    shift_typed_days,
+    shift_window,
+)
 from decoy_engine.transforms.dates._format_rule import date_format_problem
 
 
@@ -140,7 +142,7 @@ def _required_format(
 
 
 class DateShiftStrategyHandler:
-    """Shift dates by a deterministic per-value offset within a bounded range.
+    """Shift dates by a deterministic per-value offset within a bounded range, never by 0 days.
 
     Optional `group_by` (HC-3a): anchor the offset to a sibling entity
     column instead of the date value itself, so every date belonging to
@@ -269,7 +271,29 @@ class DateShiftStrategyHandler:
             df[column] = pd.Series(out, index=col.index, dtype=source_dtype)
         else:
             df[column] = out
-        return df, []
+        return df, _empty_group_warnings(column, group_by, anchor_col, ctx)
+
+
+def _no_group_value(value: Any) -> bool:
+    """Whether a group cell names no entity: a null, or a text that is empty or only blanks."""
+    return not value.strip() if isinstance(value, str) else is_null_cell(value)
+
+
+def _empty_group_warnings(
+    column: str, group_by: Any, anchor_col: pd.Series | None, ctx: StrategyContext
+) -> list[QualityWarning]:
+    """One warning with the number of rows that have no group value, or none."""
+    rows = 0 if anchor_col is None else sum(map(_no_group_value, anchor_col))
+    if not rows:
+        return []
+    return [
+        QualityWarning(
+            code=reasons.warning.DATE_SHIFT_GROUP_VALUE_EMPTY,
+            provider="date_shift",
+            column=column,
+            detail={"table": ctx.current_table, "group_by": group_by, "rows": rows},
+        )
+    ]
 
 
 def _offsets(
@@ -278,8 +302,7 @@ def _offsets(
     anchor_col: pd.Series | None,
     ctx: StrategyContext,
     namespace: str,
-    min_days: int,
-    range_size: int,
+    window: tuple[int, int],
     *,
     sources: list[bytes] | None = None,
 ) -> list[int]:
@@ -297,11 +320,12 @@ def _offsets(
     # constant across rows, so only the per-row finish remains.
     shifts = [0] * len(values)
     if sources:
+        size = draw_size(*window)
         digests = DeriveContext.for_column(ctx.mask_key, namespace).derive_sources(
             namespace, sources
         )
         for i, d in zip(usable_idx, digests, strict=True):
-            shifts[i] = min_days + (int.from_bytes(d[:8], "big") % range_size)
+            shifts[i] = offset_from_index(int.from_bytes(d[:8], "big") % size, *window)
     return shifts
 
 
@@ -315,9 +339,9 @@ def _anchor_sources(
         value = values[i]
         if anchor_col is not None:
             group_value = anchor_col.iloc[i]
-            if pd.isna(group_value):
-                # Null group value: self-anchor on this row's own date
-                # value instead (see module docstring's null policy).
+            if _no_group_value(group_value):
+                # Self-anchor on this row's own date value instead (see the
+                # module docstring's missing group-by value policy).
                 anchor = value
             else:
                 # Normalize a numpy scalar (e.g. `numpy.bool_`/`numpy.int64`
@@ -372,7 +396,6 @@ def _shift_dates(
     cell that is not a date is a row error and keeps its value. Returns one cell per row in
     ``partition.compute_rows``, in that order.
     """
-    min_days, range_size = _window_of(partition)
     rows = partition.compute_rows
     col = partition.rest_source()
     cells = list(col)
@@ -389,7 +412,7 @@ def _shift_dates(
         for i in usable_idx:
             values[i] = cells[i].date() if isinstance(cells[i], datetime.datetime) else cells[i]
     shifts = _offsets(
-        values, usable_idx, anchor_col, ctx, namespace, min_days, range_size, sources=keyed
+        values, usable_idx, anchor_col, ctx, namespace, _window_of(partition), sources=keyed
     )
     moved = shift_typed_days(partition=partition, offsets=np.array(shifts, dtype=np.int64))
     shifted = moved.take(pa.array(rows)).to_pylist()
@@ -399,11 +422,11 @@ def _shift_dates(
 
 
 def _window_of(partition: DatePartition) -> tuple[int, int]:
-    """``(min_days, range_size)`` of the window the partition was resolved with."""
+    """The ordered ``(min_days, max_days)`` window the partition was resolved with."""
     window = partition.domain.window
     if window is None:  # pragma: no cover - a date_shift domain always carries its window
         raise AssertionError("a date_shift partition carries no shift window")
-    return window[0], window[1] - window[0] + 1
+    return window
 
 
 def _shift_text(
@@ -416,7 +439,6 @@ def _shift_text(
     """The text or zoned path over the partition's rows to compute."""
     domain = partition.domain
     col = partition.rest_source()
-    min_days, range_size = _window_of(partition)
     parsed = partition.rest_parsed()
     unusable = parsed.isna().to_numpy()  # null source OR unparseable date
     source_null = col.isna().to_numpy()
@@ -425,7 +447,7 @@ def _shift_text(
     # loop used, e.g. a Python int rather than numpy.int64 for numeric dtypes.
     values = list(col)
     shifts = _offsets(
-        values, np.flatnonzero(~unusable), anchor_col, ctx, namespace, min_days, range_size
+        values, np.flatnonzero(~unusable), anchor_col, ctx, namespace, _window_of(partition)
     )
 
     fmt = domain.date_format

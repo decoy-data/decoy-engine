@@ -162,7 +162,7 @@
      "unit": "immutable_directory/v1",
      "vault": null
     },
-    "t.parquet": "d5b55de774d9ce3ce85a6030dbf988de95caeeeedc96da2e658b8b469aa3bb73"
+    "t.parquet": "4ad0b3fbc31540f64325121e60ea7ce5ef5a6e92f8a8d84362db469dce65b650"
    },
    "row_errors": 0,
    "spilled": true
@@ -732,7 +732,7 @@
      "unit": "immutable_directory/v1",
      "vault": null
     },
-    "t.parquet": "d5b55de774d9ce3ce85a6030dbf988de95caeeeedc96da2e658b8b469aa3bb73"
+    "t.parquet": "4ad0b3fbc31540f64325121e60ea7ce5ef5a6e92f8a8d84362db469dce65b650"
    },
    "row_errors": 0,
    "spilled": true
