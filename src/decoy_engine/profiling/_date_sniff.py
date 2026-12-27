@@ -8,10 +8,9 @@ gets the full coercion, so its min, max and invalid counts cover every row.
 
 from __future__ import annotations
 
-import warnings
-
 import pandas as pd
 
+from decoy_engine.contracts.calendar_dates import parse_source_dates
 from decoy_engine.profiling.types import FieldStats
 
 _SAMPLE = 200
@@ -19,16 +18,9 @@ _PARSE_RATE_THRESHOLD = 0.7
 
 
 def _coerce(values: pd.Series) -> pd.Series:
-    # Format inference is the point here. pandas 2.x emits a chatty UserWarning
-    # when it falls back to dateutil; we probe for a date-shaped column without
-    # a format up front, so suppress it.
-    with warnings.catch_warnings():
-        warnings.filterwarnings(
-            "ignore",
-            message=".*Could not infer format.*",
-            category=UserWarning,
-        )
-        return pd.to_datetime(values, errors="coerce")
+    # No format up front: finding one is the point here.
+    parsed: pd.Series = parse_source_dates(values)
+    return parsed
 
 
 def sniff_dates(non_null: pd.Series, fs: FieldStats) -> None:

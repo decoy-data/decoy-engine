@@ -16,6 +16,8 @@ import pyarrow as pa
 from pandas.errors import OutOfBoundsDatetime
 from pytz.exceptions import InvalidTimeError  # type: ignore[import-untyped]
 
+from decoy_engine.contracts.calendar_dates import parse_source_dates
+
 # The day of a far cell whose calendar date strptime cannot read. No sentinel matches it, and it is
 # outside every range, so the cell is refused.
 FAR_UNKNOWN_DAY = int(np.iinfo(np.int64).max)
@@ -105,7 +107,7 @@ def _parse_text(source: pd.Series, date_format: str | None) -> pd.Series:
     if bool(clock.any()):
         source = source.mask(clock)
     try:
-        parsed = pd.to_datetime(source, format=date_format, errors="coerce")
+        parsed = parse_source_dates(source, format=date_format)
     except _MALFORMED:
         return _parse_each(source, date_format)
     if parsed.dtype == object:
@@ -117,9 +119,7 @@ def _parse_each(source: pd.Series, date_format: str | None) -> pd.Series:
     cells = []
     for cell in source.to_numpy(dtype=object):
         try:
-            cells.append(
-                pd.to_datetime(pd.Series([cell]), format=date_format, errors="coerce").iloc[0]
-            )
+            cells.append(parse_source_dates(pd.Series([cell]), format=date_format).iloc[0])
         except _MALFORMED:
             cells.append(pd.NaT)
     # Let pandas infer the dtype: one zone with NaT stays a zoned column the strategies read,
@@ -180,12 +180,12 @@ def _out_of_bounds(text: str, date_format: str) -> bool:
     The pandas exception is never chained or logged, because its message holds the cell text.
     """
     try:
-        pd.to_datetime(text, format=date_format)
+        parse_source_dates(text, format=date_format, errors="raise")
     except OutOfBoundsDatetime:
         return True
     except _MALFORMED:
         try:
-            pd.to_datetime(pd.Series([text]), format=date_format, errors="coerce")
+            parse_source_dates(pd.Series([text]), format=date_format)
         except ValueError:
             return True
         except InvalidTimeError:

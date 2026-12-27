@@ -19,6 +19,7 @@ from typing import NamedTuple
 import numpy as np
 import pandas as pd
 
+from decoy_engine.contracts.calendar_dates import parse_source_dates
 from decoy_engine.detection.domains import domain_for
 from decoy_engine.detection.types import DetectorMatch
 from decoy_engine.internal.cell_text import column_text, whole_number_digits
@@ -193,7 +194,7 @@ def _every_hit_parses(
     """
     if len(raw_hits) == 0 or not bool(stripped_hits.str.fullmatch(pattern).all()):
         return False
-    return not bool(pd.to_datetime(raw_hits, format=label, errors="coerce").isna().any())
+    return not bool(parse_source_dates(raw_hits, format=label).isna().any())
 
 
 def _evaluate(

@@ -4,17 +4,39 @@ A `datetime.date` cell that pandas cannot hold (9999-12-31) turns into NaT under
 so a fit that parses first drops the row without a word. The fit and the profiler read these
 columns here instead: the year, month and day of each cell, taken from the cell itself.
 
+Text cells become dates through `parse_source_dates`, the only caller of `pd.to_datetime` on source
+cells: a pandas warning about a date quotes the whole cell.
+
 A column counts as calendar dates when it is an object column whose cells are all exactly
 `datetime.date` (a `datetime.datetime` is a timestamp and keeps the pandas path).
 """
 
 from __future__ import annotations
 
+import threading
+import warnings
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
+
+# `warnings.catch_warnings` swaps process-wide state, so two parses at once could restore each
+# other's filters too early.
+_PARSING = threading.RLock()
+
+
+def parse_source_dates(
+    values: Any, *, format: str | None = None, errors: Literal["raise", "coerce"] = "coerce"
+) -> Any:
+    """`pd.to_datetime` over source cells, with every library warning dropped.
+
+    pandas has no switch for its warnings, so a filter is the only way. Calls from any number of
+    threads are safe among each other. A thread that changes the warning filters by itself during
+    a parse can still undo the filter; Python shares them between threads."""
+    with _PARSING, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return pd.to_datetime(values, format=format, errors=errors)
 
 
 def holds_calendar_dates(non_null: pd.Series) -> bool:
