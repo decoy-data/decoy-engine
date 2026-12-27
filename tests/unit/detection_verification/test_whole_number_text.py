@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from decoy_engine.detection.detectors import counting_scope, run_all_detectors
+from decoy_engine.detection.detectors import PreparedValues, counting_scope, run_all_detectors
 from decoy_engine.internal.cell_text import column_text, detector_text
 
 FLOATS = ["float32", "float64", "Float64", "double[pyarrow]"]
@@ -134,3 +134,80 @@ def test_amounts_with_cents_match_nothing() -> None:
     rng = np.random.default_rng(3)
     amounts: Any = pd.Series((rng.random(5_000) * 90_000 + 10_000).round(2))
     assert _ids(amounts, "amount") == []
+
+
+# An export of a float column writes the `.0`, or an exponent, into the file itself.
+
+
+@pytest.mark.parametrize(
+    ("written", "read"),
+    [
+        ("123456789.0", "123456789"),
+        ("078291952.0", "078291952"),
+        (" 123456789.0 ", "123456789"),
+        ("-5.0", "-5"),
+        ("9007199254740993.0", "9007199254740993"),
+        ("1.23456789E+08", "123456789"),
+        ("1.23456789e8", "123456789"),
+        ("4.111111111111111E+15", "4111111111111111"),
+        ("9.007199254740993E+15", "9007199254740993"),
+        ("1.2345678900E+08", "123456789"),
+        # The digits after the written ones are unknown, so the cell stays as it is.
+        ("1.23457E+08", "1.23457E+08"),
+        ("1.0E+999", "1.0E+999"),
+        ("1.5E+0", "1.5E+0"),
+        ("1.5E-3", "1.5E-3"),
+        ("1e9", "1e9"),
+        ("1234E5", "1234E5"),
+        # Money and other text.
+        ("1234567890.00", "1234567890.00"),
+        ("12.50", "12.50"),
+        ("10.0.0.1", "10.0.0.1"),
+        ("v1.0", "v1.0"),
+        ("inf", "inf"),
+    ],
+)
+def test_the_text_a_detector_reads_for_one_written_cell(written: str, read: str) -> None:
+    values = PreparedValues(pd.Series([written, None], dtype=object))
+    assert values.uniques.tolist() == [read]
+    assert values.raw_uniques.tolist() == [written], "lengths and date parsing see the cell itself"
+
+
+_KINDS["npi"] = ("npi", [1234567893, 1245319599, 1003000126])
+
+
+@pytest.mark.parametrize("empty", [False, True])
+@pytest.mark.parametrize("detector_id", list(_KINDS))
+def test_an_exported_point_zero_hides_no_kind(detector_id: str, empty: bool) -> None:
+    name, values = _KINDS[detector_id]
+    plain = run_all_detectors(pd.Series([str(v) for v in values * 10]), name)
+    cells: list[str | None] = [f"{v}.0" for v in values * 10]
+    exported = run_all_detectors(pd.Series([*cells, None] if empty else cells), name)
+    assert detector_id in [m.detector_id for m in exported]
+    assert [(m.detector_id, m.match_rate) for m in exported] == [
+        (m.detector_id, m.match_rate) for m in plain
+    ]
+
+
+def test_an_exponent_column_and_a_mixed_column_are_found() -> None:
+    ssns = [123456789 + 11 * i for i in range(40)]
+    exponent = pd.Series([f"{n // 10**8}.{n % 10**8:08d}E+08" for n in ssns])
+    assert "ssn" in _ids(exponent, "ssn")
+    forms = ["{}", "{}.0"]
+    mixed = pd.Series([forms[i % 2].format(n) for i, n in enumerate(ssns)])
+    match = next(m for m in run_all_detectors(mixed, "ssn") if m.detector_id == "ssn")
+    assert match.match_rate == 1.0
+
+
+@pytest.mark.parametrize("name", ["amount", "phone"])
+@pytest.mark.parametrize(("suffix", "found"), [(".0", True), (".00", False), ("", True)])
+def test_the_border_between_an_export_and_money(name: str, suffix: str, found: bool) -> None:
+    """One zero is how a float column is exported; two are how money is written."""
+    cells = pd.Series([f"{2125550100 + i}{suffix}" for i in range(50)])
+    assert ("us_phone" in _ids(cells, name)) is found
+
+
+def test_a_yyyymmdd_date_with_point_zero_is_found_but_has_no_complete_format() -> None:
+    """`date_shift` parses the cell as written, and `19800131.0` does not parse."""
+    (match,) = run_all_detectors(pd.Series(["19800131.0", "19751224.0"]), "birth_date")
+    assert (match.detector_id, match.format_pattern_complete) == ("iso_date", False)

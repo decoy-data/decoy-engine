@@ -211,6 +211,20 @@ def test_amounts_written_with_two_places_stay_amounts(tmp_path: Path) -> None:
         assert (_ids(field), field.inferred_type, field.pii_score) == ([], "float", 0.0)
 
 
+@pytest.mark.parametrize("empty", [False, True])
+@pytest.mark.parametrize("column", ["ssn", "phone", "card_number", "npi", "zip", "mrn"])
+def test_a_file_exported_with_point_zero_names_the_same_kind(
+    tmp_path: Path, column: str, empty: bool
+) -> None:
+    exported = [f"{v}.0" for v in COLUMNS[column]]
+    if empty:
+        exported[7] = ""
+    plain = scan_sources(_source(tmp_path, "t", {column: COLUMNS[column]}))
+    scan = scan_sources(_source(tmp_path, "t", {column: exported}))
+    assert FOUND[column] in _ids(scan.tables[0].profile.fields[0])
+    assert starter_config(scan).config["tables"] == starter_config(plain).config["tables"]
+
+
 def test_mixed_writing_counts_only_the_cells_written_as_whole_numbers(tmp_path: Path) -> None:
     def amounts(whole: int) -> list[str]:
         return [f"{2125550100 + i}" + ("" if i < whole else ".50") for i in range(100)]
