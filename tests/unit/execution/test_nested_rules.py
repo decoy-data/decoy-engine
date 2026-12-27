@@ -18,6 +18,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import reasons
+from decoy_engine.determinism import strategy_root
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._hash import HashStrategyHandler
@@ -26,6 +27,7 @@ from decoy_engine.execution._strategies.nested import NestedStrategyHandler
 from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.unit.execution._nested_strategy_support import _seed
 
 JOB = (0x0123456789).to_bytes(8, "big")
@@ -38,6 +40,7 @@ def _ctx(table: str = "t") -> StrategyContext:
         relationship_graph=RelationshipGraph(edges=(), ordering=()),
         namespace_registry=NamespaceRegistry(bindings=()),
         job_seed=JOB,
+        mask_key=THROWAWAY_KEY_PROVIDER.mask_key(),
         current_table=table,
     )
 
@@ -242,6 +245,8 @@ class TestDrawIdentityPerRule:
         """A flat shuffle of `column`; with `rule`, as the handler runs rule `rule` of `column`."""
         seed = dataclasses.replace(_seed({}, "events"), strategy="shuffle", provider_config=())
         ctx = _ctx()
+        # The handler is called directly, so it is given the key the dispatcher would hand it.
+        object.__setattr__(ctx, "mask_key", strategy_root(ctx.mask_key, "shuffle"))
         if rule is not None:
             object.__setattr__(ctx, "nested_outer_column", column)
             object.__setattr__(ctx, "nested_rule_index", rule)
@@ -484,7 +489,11 @@ class TestNestedFakerDefaultScope:
             namespace=default_namespace("t", {"provider": provider, "pool_size": pool_size}),
         )
         scalar_out, _ = FakerStrategyHandler().run(
-            pd.DataFrame({"n": ["alpha", "beta", "gamma", "delta"]}), "n", scalar, ctx
+            pd.DataFrame({"n": ["alpha", "beta", "gamma", "delta"]}),
+            "n",
+            scalar,
+            # A route hands the scalar rule the faker root, as `nested` does for its child.
+            dataclasses.replace(ctx, mask_key=strategy_root(ctx.mask_key, "faker")),
         )
         return ctx, nested, scalar_out["n"].tolist()
 

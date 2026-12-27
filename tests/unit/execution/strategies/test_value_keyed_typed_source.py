@@ -14,6 +14,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine.determinism import strategy_root
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._exact_int_sources import keys_on_source_value, scalar_reads_live
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
@@ -292,18 +293,19 @@ def test_code_set_gen_column_ingests_exact() -> None:
 
 
 def test_code_set_mask_neighbor_null() -> None:
-    """A mask over `7` beside a null keys on "7", not the widened "7.0"."""
+    """A mask over `9` beside a null keys on "9", not the widened "9.0"."""
     from decoy_engine.transforms.code_set import CodeSetConfig, apply_code_set
 
     cfg = CodeSetConfig.from_dict({"code_set": "icd10", "mode": "mask"})
 
     def reference(text: str) -> str:
-        return apply_code_set(text, cfg, mode="mask", job_seed=_KEY, namespace="ns")
+        root = strategy_root(_KEY, "code_set")
+        return apply_code_set(text, cfg, mode="mask", job_seed=root, namespace="ns")
 
-    assert reference("7") != reference("7.0")  # guard: the widened text is distinguishable
-    _, with_null = _code_set_run("mask", [7, None])
-    _, alone = _code_set_run("mask", [7])
-    assert with_null["x"].iloc[0] == alone["x"].iloc[0] == reference("7")
+    assert reference("9") != reference("9.0")  # guard: the widened text is distinguishable
+    _, with_null = _code_set_run("mask", [9, None])
+    _, alone = _code_set_run("mask", [9])
+    assert with_null["x"].iloc[0] == alone["x"].iloc[0] == reference("9")
     assert pd.isna(with_null["x"].iloc[1])
 
 

@@ -319,7 +319,8 @@ class FakerPoolBuildProvider(DrawSiteProvider):
 class FakerKeyedPoolBuildProvider(DrawSiteProvider):
     """``gen.pool_build_faker_keyed``: the pool build seed of a value-keyed rule.
 
-    ``derive(mask_key, "faker/pool-build", b"")[:8]``. The provider calls the production helper
+    ``derive(mask_key, "faker/pool-build", purpose_source("faker/pool-build/v1"))[:8]``, with the
+    ``faker`` strategy root as the key. The provider calls the production helper
     on the key holder, so it never binds the raw key and cannot drift from it.
     """
 

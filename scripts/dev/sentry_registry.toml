@@ -39,6 +39,9 @@ approved_growth = [
 id = "secret-material-census"
 baseline = "tests/sentry/baselines/secret-material-census.json"
 approved_growth = [
+  { key = "decoy_engine/determinism/_purpose.py::strategy_root::mask_root", decision = "decided 2026-12-26 KEY-LABEL-SEPARATION: census row for the mask root a strategy root is derived from; wiped or hidden" },
+  { key = "decoy_engine/execution/_adapter.py::StrategyContext::mask_root", decision = "decided 2026-12-26 KEY-LABEL-SEPARATION: census row for the mask root a strategy root is derived from; wiped or hidden" },
+  { key = "decoy_engine/execution/keys/_strategy.py::strategy_key::mask_root", decision = "decided 2026-12-26 KEY-LABEL-SEPARATION: census row for the mask root a strategy root is derived from; wiped or hidden" },
   { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::_insertion_order.<lambda>::key_bytes", decision = "decided 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
   { key = "decoy_engine/execution/_strategies/_categorical.py::keyed_categorical_picks::key", decision = "decided 2026-12-17 MVK-S2-CENSUS: shared keyed pick holds the key" },
   { key = "decoy_engine/_nested_json/_target.py::MatchPath.update::key", decision = "decided 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },

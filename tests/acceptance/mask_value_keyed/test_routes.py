@@ -160,11 +160,12 @@ _AT18_POOL = 64
 
 def _colliding_pair() -> tuple[str, str]:
     """Two raw text keys whose home slot is the same slot of the 64-slot pool (scalar oracle)."""
+    from decoy_engine.determinism import strategy_root
     from decoy_engine.determinism._derive import derive_index
     from decoy_engine.generation.pool import faker_key_bytes
     from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 
-    mask_key = THROWAWAY_KEY_PROVIDER.mask_key()
+    mask_key = strategy_root(THROWAWAY_KEY_PROVIDER.mask_key(), "faker")
     seen: dict[int, str] = {}
     for i in range(10_000):
         key = f"Zq{i:04d}k"

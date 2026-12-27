@@ -52,6 +52,7 @@ from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests._remap_pairing import pairing_for
 
 _REG = get_default_registry()
@@ -875,7 +876,9 @@ class TestNestedFaker:
 
     def _run_nested(self, column: str, cells: list[Any] | None = None) -> list[str | None]:
         df = pd.DataFrame({column: list(self.CELLS if cells is None else cells)})
-        out, _ = NestedStrategyHandler().run(df, column, self._nested(), _ctx())
+        out, _ = NestedStrategyHandler().run(
+            df, column, self._nested(), _ctx(mask_key=THROWAWAY_KEY_PROVIDER.mask_key())
+        )
         leaves: list[str | None] = []
         for cell in out[column].tolist():
             if cell is None:

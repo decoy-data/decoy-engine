@@ -53,6 +53,7 @@ __all__ = [
     "MIXED_KEY_PAYLOAD_MISALIGNED",
     "MULTI_TABLE_RESULT_HAS_NO_SINGLE_OUTPUT",
     "NAMESPACE_EMPTY",
+    "NAMESPACE_RESERVED",
     "NULL_BEARING_INT_UNSUPPORTED",
     "ORPHAN_FK_VIOLATION",
     "ORPHAN_POLICY_CONFLICT",
@@ -169,6 +170,9 @@ SITE_NOT_REPRODUCIBLE = _d("site_not_reproducible", "Site not reproducible.")
 
 _d = _catalog.runtime("ExecutionError")
 
+NAMESPACE_RESERVED = _d(
+    "namespace_reserved", "A namespace is reserved for the engine.", since=UNRELEASED
+)
 CAPACITY_SOURCE_UNPROFILABLE = _d("capacity_source_unprofilable", "Capacity source unprofilable.")
 CHUNKED_FAKER_DETERMINISTIC_POOL_NOT_STRING = _d(
     "chunked_faker_deterministic_pool_not_string", "Chunked Faker deterministic pool not string."

@@ -20,6 +20,7 @@ import pytest
 from decoy_engine.contracts.value_keyed import category_output_type, gated_source_admitted
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.plan import PlanCompileError
+from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.native._chunked_entry_support import NEEDS_COMPANION
 from tests.unit.execution.test_gated_string_on_numeric import _CODE, _run_two
 
@@ -310,7 +311,13 @@ def _gate(df: pd.DataFrame, when: str, labels: list[str] | None = None) -> pd.Da
     from tests.unit.execution.test_categorical_seeded_nondet import _Ctx, _seed
 
     plan = _seed({"categories": labels or ["X"]}, deterministic=True, when=when)
-    out, _ = run_with_when_gate(CategoricalStrategyHandler(), df, "c", plan, _Ctx())
+    out, _ = run_with_when_gate(
+        CategoricalStrategyHandler(),
+        df,
+        "c",
+        plan,
+        _Ctx(mask_root=THROWAWAY_KEY_PROVIDER.mask_key()),
+    )
     return out
 
 

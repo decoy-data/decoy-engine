@@ -22,7 +22,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from decoy_engine import reasons
-from decoy_engine.determinism import derive
+from decoy_engine.determinism import derive, strategy_root
 from decoy_engine.execution import ExecutionError, PandasExecutionAdapter
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._strategies._formula import FormulaStrategyHandler
@@ -60,14 +60,14 @@ HANDLER_A = [
     141133,
 ]  # NOISE over 0..7, key A
 PIPE_A = [
-    392685,
-    891797,
-    374880,
-    141284,
-    529030,
-    726160,
-    887866,
-    272683,
+    911819,
+    188775,
+    120787,
+    828527,
+    52138,
+    639255,
+    505890,
+    616854,
 ]  # NOISE over 0..7, SECRET_A
 CAT_A = ["a344224", "a344224", None, "b628017", "a344224"]  # AT-16 under key A
 
@@ -170,7 +170,8 @@ def test_one_value_gets_one_draw_in_every_row() -> None:
 
 
 def sup_mask_key() -> bytes:
-    return _provider(SECRET_A).mask_key()
+    """The key the pipeline hands `formula`: its root of SECRET_A's mask key."""
+    return strategy_root(_provider(SECRET_A).mask_key(), "formula")
 
 
 def test_the_draw_keys_on_the_value_not_the_row() -> None:
@@ -549,7 +550,7 @@ class _Provider:
 
 
 # The mask root is reduced to 32 bytes with HMAC-SHA256 keyed by the root over a fixed label.
-ROOT64_VECTOR = [660945, 501825, 427651, 936321, 521850]
+ROOT64_VECTOR = [66409, 663780, 514210, 905687, 36473]
 
 
 @pytest.mark.no_default_secret
@@ -565,6 +566,10 @@ def test_a_custom_provider_with_a_64_byte_root_runs() -> None:
         key_provider=_Provider(b"K" * 64),
     )
     assert sup.column(result, "c", "t") == ROOT64_VECTOR
+    # The long root becomes the 32-byte `formula` root, and the draw uses it as it is.
+    root = strategy_root(b"K" * 64, "formula")
+    assert len(root) == 32
+    assert [i + _rng(root, i).randint(0, 10**6) for i in cells] == ROOT64_VECTOR
 
 
 @pytest.mark.parametrize("width", [8, 31])

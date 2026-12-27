@@ -24,6 +24,7 @@ from decoy_engine.execution._operator_registry import (
     RUST_COMPANION,
     RUST_POOL_SELECT,
 )
+from decoy_engine.execution.keys import step_is_keyed, strategy_key
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
 from decoy_engine.execution.native._categorical_ext import (
     native_categorical,
@@ -167,6 +168,12 @@ def run_kernel_step(
     bucket_perturb only chunks with a parseable value.
     """
     try:
+        if mask_key is not None:
+            name = params.strategy
+            keyed = step_is_keyed(name, positional=getattr(params, "positional", False))
+            # The namespace the config bound; group_key's own draw namespace is built here.
+            configured = getattr(params, "configured_namespace", getattr(params, "namespace", None))
+            mask_key = strategy_key(mask_key, name, keyed=keyed, namespace=configured)
         if isinstance(params, PassthroughParams):
             return StepResult(native_passthrough(source), None)
         if isinstance(params, BucketizeParams):

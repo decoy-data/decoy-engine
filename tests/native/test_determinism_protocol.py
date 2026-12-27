@@ -25,6 +25,7 @@ from decoy_engine.determinism import (
     derive_index,
     derive_positional_indices,
     derive_value,
+    purpose_source,
 )
 from decoy_engine.execution.native._determinism_protocol import (
     DRAW_SITES,
@@ -390,7 +391,7 @@ class TestKeyedPoolBuildEmulation:
 
         key = bytes(range(32))
         got = provider_for("gen.pool_build_faker_keyed").build_seed(OpaqueBox(key))
-        assert got == derive(key, "faker/pool-build", b"")[:8]
+        assert got == derive(key, "faker/pool-build", purpose_source("faker/pool-build/v1"))[:8]
         assert provider_for("gen.pool_build_faker_keyed").entropy_root == "mask_key"
 
 

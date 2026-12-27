@@ -762,10 +762,10 @@ class TestOuterColumnCtxLifecycle:
         import decoy_engine.execution._strategies as strat
 
         spy = _SpyChild()
-        monkeypatch.setitem(strat.SCALAR_HANDLERS, "spy", spy)
+        monkeypatch.setitem(strat.SCALAR_HANDLERS, "redact", spy)
         df = pd.DataFrame({"data": [json.dumps({"a": "v1"})]})
         NestedStrategyHandler().run(
-            df, "data", _seed({"target": "$.a", "strategy": "spy"}), _FakeCtx()
+            df, "data", _seed({"target": "$.a", "strategy": "redact"}), _FakeCtx()
         )
         # Kills stamp=None, wrong stamp attr name, and ctx=None passed to child.
         assert spy.seen_outer_column == "data"
@@ -780,7 +780,7 @@ class TestChildBatchMapping:
     def test_each_leaf_maps_to_its_own_masked_value(self, monkeypatch):
         import decoy_engine.execution._strategies as strat
 
-        monkeypatch.setitem(strat.SCALAR_HANDLERS, "spy", _SpyChild())
+        monkeypatch.setitem(strat.SCALAR_HANDLERS, "redact", _SpyChild())
         df = pd.DataFrame(
             {
                 "data": [
@@ -790,7 +790,7 @@ class TestChildBatchMapping:
             }
         )
         out, _ = NestedStrategyHandler().run(
-            df, "data", _seed({"target": "$.*", "strategy": "spy"}), _FakeCtx()
+            df, "data", _seed({"target": "$.*", "strategy": "redact"}), _FakeCtx()
         )
         row0 = json.loads(out["data"].iloc[0])
         row1 = json.loads(out["data"].iloc[1])

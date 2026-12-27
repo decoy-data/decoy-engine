@@ -20,10 +20,10 @@ PROVIDER_BACKED_DRAW_SITES: tuple[DrawSite, ...] = (
         call_site="execution/_strategies/_faker.py::FakerStrategyHandler.run#2",
         entropy_root="mask_key",
         seed_derivation=(
-            "home slot = derive_index(mask_key, namespace, faker_key_bytes(source), pool.size) "
+            "home slot = derive_index(faker_root, namespace, faker_key_bytes(source), pool.size) "
             "per distinct source (derive_pool_indices); reuse and scale keep it; unique and "
             "match_source_cardinality place the distinct set one to one with place_one_to_one, "
-            "in the order derive(mask_key, 'faker/one-to-one-order', key bytes); scale first "
+            "in the order derive(faker_root, 'faker/one-to-one-order', purpose source + namespace + key bytes); scale first "
             "checks the whole set of fixed draws"
         ),
         api_operation=(
@@ -42,7 +42,7 @@ PROVIDER_BACKED_DRAW_SITES: tuple[DrawSite, ...] = (
         config_fingerprint_source=(
             "namespace_registry(namespace)+provider+pool build config+cardinality_mode+scale"
         ),
-        provider_version=_V6,
+        provider_version=f"{_V6}; faker strategy root (2026-12-26)",
         notes=(
             "The masking 'faker' strategy, the only mode of a value-replacing pool provider: "
             "deterministic false is refused. The draw is the pool SELECTION; the pool BUILD is "
@@ -56,6 +56,9 @@ PROVIDER_BACKED_DRAW_SITES: tuple[DrawSite, ...] = (
             "under the OWN_SUFFIX namespace over the allowed slots. The native route reaches it "
             "through run_kernel_step. The protocol provider for this site emulates the first "
             "draw only."
+            " Key: the faker strategy root of the mask key, where it was the mask key; output "
+            "changed once pre-GA with SEED_PROTOCOL_VERSION unchanged (see the compatibility "
+            "contract)."
         ),
         mirror_call_sites=(
             "generation/pool/_sampler.py::PoolSampler.sample#2",
@@ -102,7 +105,7 @@ PROVIDER_BACKED_DRAW_SITES: tuple[DrawSite, ...] = (
         call_site="generation/pool/_builder.py::mask_key_build_seed",
         entropy_root="mask_key",
         seed_derivation=(
-            "pool_seed = derive(mask_key, 'faker/pool-build', b'')[:8]  # mask_key_build_seed"
+            "pool_seed = derive(faker_root, 'faker/pool-build', purpose_source('faker/pool-build/v1'))[:8]"
         ),
         api_operation="adapter.generate_batch(spec=ProviderSpec(seed=pool_seed))",
         call_shape="build 'size' fresh values via a pool_seed-seeded Faker/provider batch",
@@ -111,13 +114,16 @@ PROVIDER_BACKED_DRAW_SITES: tuple[DrawSite, ...] = (
         null_draw_behavior="build-time; the pool is filled before any output row is drawn",
         partitionable=True,
         config_fingerprint_source="PoolBuilder.identity_for(provider, seed, locale, config, namespace)",
-        provider_version=f"{_V6} (pool_seed via derive); Faker/provider adapter",
+        provider_version=f"{_V6} (pool_seed via derive); Faker/provider adapter; faker strategy root (2026-12-26)",
         notes=(
             "The pool build of a value-keyed rule (deterministic selection). The build seed is "
-            "one fixed derivation of the mask key, shared by every namespace, so "
+            "one fixed derivation of the faker root, shared by every namespace, so "
             "global_settings.seed never moves a value-keyed output. Any other rule builds under "
             "gen.pool_build_faker, from job_seed. The physical seeding is the adapters' "
             "(mirrored by gen.pool_build_faker)."
+            " Key: the faker strategy root of the mask key, where it was the mask key; output "
+            "changed once pre-GA with SEED_PROTOCOL_VERSION unchanged (see the compatibility "
+            "contract)."
         ),
     ),
     # -- Providers_v2: synthetic-identifier adapters -------------------------
