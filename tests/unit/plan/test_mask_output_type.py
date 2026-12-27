@@ -227,8 +227,7 @@ def test_an_unvaried_key_or_option_declares_nothing() -> None:
 # fmt: off
 _PAIRS = [
     ("hash", "passthrough"), ("hash", "hash"), ("hash", "redact[int]"), ("hash", "redact[str]"),
-    ("hash", "truncate"), ("passthrough", "passthrough"), ("passthrough", "hash"),
-    ("passthrough", "redact[int]"),
+    ("hash", "truncate"), ("passthrough", "passthrough"),
 ]
 # fmt: on
 _CHILDREN = {
@@ -422,6 +421,8 @@ _OUTSIDE = {
     "joint-mask-parent-key": joint_on_key(0, 0), "joint-mask-child-key": joint_on_key(1, 1),
     "transform-parent": _transform_on(0), "transform-child": _transform_on(1),
     "second-mask-table": _second_mask_table, "generate-table": generate_table,
+    "passthrough>hash": _pair(_PLAIN, _CHILDREN["hash"]),
+    "passthrough>redact[int]": _pair(_PLAIN, _CHILDREN["redact[int]"]),
     "passthrough>truncate": _pair(_PLAIN, _CHILDREN["truncate"]),
     "passthrough>redact[str]": _pair(_PLAIN, _CHILDREN["redact[str]"]),
     "passthrough>redact[bool]": _pair(_PLAIN, _entry("redact", {"redact_with": True})),

@@ -51,7 +51,7 @@
    "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "allnull-chunk|faker|c_large_string|entry": {
-   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: first=string + k=string & o=int64 & d=date32[day]; middle=string + k=string & o=int64 & d=date32[day]; last=string + k=string & o=int64 & d=date32[day]"
   },
   "allnull-chunk|faker|c_list_null|entry": {
    "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
@@ -63,7 +63,7 @@
    "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "allnull-chunk|faker|c_str|entry": {
-   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: first=string + k=string & o=int64 & d=date32[day]; middle=string + k=string & o=int64 & d=date32[day]; last=string + k=string & o=int64 & d=date32[day]"
   },
   "allnull-chunk|faker|c_ts_ms_utc|entry": {
    "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
@@ -932,36 +932,6 @@
   "linked|hash>truncate|string|sequential": {
    "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>null + parent.k=string & child.cid=string; empty=double>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
   },
-  "linked|passthrough>hash|date32|auto": {
-   "reason": "nonull=date32[day]>date32[day] + parent.k=string & child.cid=string; null=date32[day]>date32[day] + parent.k=string & child.cid=string; allnull=date32[day]>null + parent.k=string & child.cid=string; empty=date32[day]>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>hash|date32|full_frame": {
-   "reason": "nonull=date32[day]>date32[day] + parent.k=string & child.cid=string; null=date32[day]>date32[day] + parent.k=string & child.cid=string; allnull=date32[day]>null + parent.k=string & child.cid=string; empty=date32[day]>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>hash|date32|out_of_core": {
-   "reason": "nonull=date32[day]>date32[day] + parent.k=string & child.cid=string; null=date32[day]>date32[day] + parent.k=string & child.cid=string; allnull=date32[day]>null + parent.k=string & child.cid=string; empty=date32[day]>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>hash|date32|sequential": {
-   "reason": "nonull=date32[day]>date32[day] + parent.k=string & child.cid=string; null=date32[day]>date32[day] + parent.k=string & child.cid=string; allnull=date32[day]>null + parent.k=string & child.cid=string; empty=date32[day]>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>hash|int64|auto": {
-   "reason": "nonull=int64>int64 + parent.k=string & child.cid=string; null=int64>int64 + parent.k=string & child.cid=string; allnull=int64>null + parent.k=string & child.cid=string; empty=int64>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>hash|int64|out_of_core": {
-   "reason": "nonull=int64>int64 + parent.k=string & child.cid=string; null=int64>int64 + parent.k=string & child.cid=string; allnull=int64>null + parent.k=string & child.cid=string; empty=int64>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>hash|string|auto": {
-   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>hash|string|full_frame": {
-   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>hash|string|out_of_core": {
-   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>hash|string|sequential": {
-   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
   "linked|passthrough>passthrough+hash|date32|auto": {
    "reason": "nonull=date32[day]>date32[day] + parent.k=string & child.cid=string; null=date32[day]>date32[day] + parent.k=string & child.cid=string; allnull=date32[day]>null + parent.k=string & child.cid=string; empty=date32[day]>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
   },
@@ -1056,36 +1026,6 @@
    "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
   },
   "linked|passthrough>passthrough|string|sequential": {
-   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>redact[0]|date32|auto": {
-   "reason": "nonull=date32[day]>date32[day] + parent.k=string & child.cid=string; null=date32[day]>date32[day] + parent.k=string & child.cid=string; allnull=date32[day]>null + parent.k=string & child.cid=string; empty=date32[day]>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>redact[0]|date32|full_frame": {
-   "reason": "nonull=date32[day]>date32[day] + parent.k=string & child.cid=string; null=date32[day]>date32[day] + parent.k=string & child.cid=string; allnull=date32[day]>null + parent.k=string & child.cid=string; empty=date32[day]>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>redact[0]|date32|out_of_core": {
-   "reason": "nonull=date32[day]>date32[day] + parent.k=string & child.cid=string; null=date32[day]>date32[day] + parent.k=string & child.cid=string; allnull=date32[day]>null + parent.k=string & child.cid=string; empty=date32[day]>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>redact[0]|date32|sequential": {
-   "reason": "nonull=date32[day]>date32[day] + parent.k=string & child.cid=string; null=date32[day]>date32[day] + parent.k=string & child.cid=string; allnull=date32[day]>null + parent.k=string & child.cid=string; empty=date32[day]>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>redact[0]|int64|auto": {
-   "reason": "nonull=int64>int64 + parent.k=string & child.cid=string; null=int64>int64 + parent.k=string & child.cid=string; allnull=int64>null + parent.k=string & child.cid=string; empty=int64>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>redact[0]|int64|out_of_core": {
-   "reason": "nonull=int64>int64 + parent.k=string & child.cid=string; null=int64>int64 + parent.k=string & child.cid=string; allnull=int64>null + parent.k=string & child.cid=string; empty=int64>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>redact[0]|string|auto": {
-   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>redact[0]|string|full_frame": {
-   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>redact[0]|string|out_of_core": {
-   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
-  },
-  "linked|passthrough>redact[0]|string|sequential": {
    "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
   },
   "linked|redact[0]>passthrough|date32|auto": {
@@ -1497,7 +1437,7 @@
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "matrix|faker|c_large_string|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "matrix|faker|c_large_string|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
@@ -1521,7 +1461,7 @@
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "matrix|faker|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "matrix|faker|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
@@ -2430,7 +2370,7 @@
    "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "norows-chunk|faker|c_large_string|entry": {
-   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: first=string + k=string & o=int64 & d=date32[day]; middle=string + k=string & o=int64 & d=date32[day]; last=string + k=string & o=int64 & d=date32[day]"
   },
   "norows-chunk|faker|c_list_null|entry": {
    "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
@@ -2442,7 +2382,7 @@
    "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "norows-chunk|faker|c_str|entry": {
-   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: first=string + k=string & o=int64 & d=date32[day]; middle=string + k=string & o=int64 & d=date32[day]; last=string + k=string & o=int64 & d=date32[day]"
   },
   "norows-chunk|faker|c_ts_ms_utc|entry": {
    "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
@@ -2556,31 +2496,31 @@
    "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[address_city]|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "provider|faker[address_city]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[address_state]|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "provider|faker[address_state]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[address_street]|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "provider|faker[address_street]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[address_zip]|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "provider|faker[address_zip]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[lorem_text]|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "provider|faker[lorem_text]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
@@ -2598,67 +2538,67 @@
    "reason": "nonull=date32[day] + k=string & o=int64 & d=date32[day]; null=date32[day] + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[person_email]|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "provider|faker[person_email]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[person_first_name]|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "provider|faker[person_first_name]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[person_first_name_female]|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "provider|faker[person_first_name_female]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[person_first_name_male]|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "provider|faker[person_first_name_male]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[person_full_name]|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "provider|faker[person_full_name]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[person_last_name]|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "provider|faker[person_last_name]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[person_name]|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "provider|faker[person_name]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[person_phone]|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "provider|faker[person_phone]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[synthetic_account_number]|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "provider|faker[synthetic_account_number]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[synthetic_member_id]|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "provider|faker[synthetic_member_id]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[synthetic_plan_id]|c_str|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA; with companion: nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=string + k=string & o=int64 & d=date32[day]"
   },
   "provider|faker[synthetic_plan_id]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
@@ -2682,13 +2622,13 @@
    "reason": "nonull=string/string + o=int64; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=string/string + o=int64@full-frame; retired by OUTPUT-SCHEMA"
   },
   "several|categorical+faker|string|entry": {
-   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=string/null + o=int64; empty=string/double + o=int64; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=string/null + o=int64; empty=string/double + o=int64; retired by OUTPUT-SCHEMA; with companion: nonull=string/string + o=int64; null=string/string + o=int64; allnull=string/string + o=int64; empty=string/string + o=int64"
   },
   "several|categorical+faker|string|full": {
    "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=string/null + o=int64; empty=string/double + o=int64; retired by OUTPUT-SCHEMA"
   },
   "several|categorical+faker|string|lane": {
-   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=string/null + o=int64; empty=string/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=string/null + o=int64; empty=string/double + o=int64@full-frame; retired by OUTPUT-SCHEMA; with companion: nonull=string/string + o=int64; null=string/string + o=int64; allnull=string/string + o=int64; empty=string/double + o=int64@full-frame"
   },
   "several|date_shift+redact[0]|date32|entry": {
    "reason": "nonull=date32[day]/int64 + o=int64; null=date32[day]/int64 + o=int64; allnull=date32[day]/int64 + o=int64; empty=double/int64 + o=int64; retired by OUTPUT-SCHEMA"

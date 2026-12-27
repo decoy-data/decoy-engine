@@ -294,8 +294,7 @@ _CHILD = frozenset({"passthrough", "hash", "redact", "truncate"})
 _LINKS = frozenset(
     {
         ("hash", "passthrough"), ("hash", "hash"), ("hash", "redact[int]"), ("hash", "redact[str]"),
-        ("hash", "truncate"), ("passthrough", "passthrough"), ("passthrough", "hash"),
-        ("passthrough", "redact[int]"),
+        ("hash", "truncate"), ("passthrough", "passthrough"),
     }
 )  # fmt: skip
 _Key = tuple[str, str]
