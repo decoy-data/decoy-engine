@@ -170,8 +170,11 @@ class GroupKeyParams:
     group_by: str
     length: int
     prefix: str
-    # The oracle ignores the plan namespace and keys on the TARGET column's own name.
+    # The draw namespace: the oracle ignores the plan namespace and keys on the TARGET column's
+    # own name. It is the engine's own, so the reserved-name check does not read it.
     namespace: str
+    # The namespace the plan carries, which that check reads.
+    configured_namespace: str | None = None
 
 
 @dataclass(frozen=True)
@@ -355,6 +358,7 @@ def resolve_operator_params(
             # The oracle and the full-frame binding both str() the prefix: None -> "None".
             str(cfg.get("prefix", "")),
             f"group_key/{target}",
+            configured_namespace=namespace,
         )
     if strategy == "date_shift":
         min_days, max_days = shift_window(cfg)
