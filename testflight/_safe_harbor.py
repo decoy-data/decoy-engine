@@ -31,28 +31,149 @@ from typing import Any
 
 from ._spec import SafeHarborSpec
 
-# HHS-restricted ZIP3 prefixes (HIPAA Safe Harbor; populations < 20,000).
-_RESTRICTED_ZIP3_PREFIXES: frozenset[str] = frozenset(
-    {
+# ZIP3 prefixes that must never be written: 20,000 people or fewer in the 2020 Census (first
+# row), on the earlier list from 2000 Census data (second row), or without a census count.
+# Written out here and not read from the engine, so the check does not depend on what it checks.
+RESTRICTED_ZIP3_PREFIXES: frozenset[str] = frozenset(
+    [
         "036",
         "059",
-        "063",
         "102",
+        "202",
         "203",
+        "204",
+        "205",
+        "369",
         "556",
         "692",
-        "790",
+        "753",
+        "772",
         "821",
         "823",
-        "830",
-        "831",
         "878",
         "879",
         "884",
-        "890",
         "893",
-    }
+        "063",
+        "790",
+        "830",
+        "831",
+        "890",
+        "000",
+        "001",
+        "002",
+        "003",
+        "004",
+        "005",
+        "008",
+        "055",
+        "090",
+        "091",
+        "092",
+        "093",
+        "094",
+        "095",
+        "096",
+        "097",
+        "098",
+        "099",
+        "192",
+        "213",
+        "269",
+        "311",
+        "332",
+        "340",
+        "343",
+        "345",
+        "348",
+        "353",
+        "375",
+        "399",
+        "419",
+        "428",
+        "429",
+        "459",
+        "509",
+        "517",
+        "518",
+        "519",
+        "529",
+        "533",
+        "536",
+        "552",
+        "555",
+        "568",
+        "569",
+        "578",
+        "579",
+        "589",
+        "621",
+        "632",
+        "642",
+        "643",
+        "649",
+        "659",
+        "663",
+        "682",
+        "694",
+        "695",
+        "696",
+        "697",
+        "698",
+        "699",
+        "702",
+        "709",
+        "715",
+        "732",
+        "733",
+        "742",
+        "771",
+        "817",
+        "818",
+        "819",
+        "839",
+        "842",
+        "848",
+        "849",
+        "854",
+        "858",
+        "861",
+        "862",
+        "866",
+        "867",
+        "868",
+        "869",
+        "872",
+        "876",
+        "885",
+        "886",
+        "887",
+        "888",
+        "889",
+        "892",
+        "896",
+        "899",
+        "901",
+        "909",
+        "929",
+        "938",
+        "942",
+        "962",
+        "963",
+        "964",
+        "965",
+        "966",
+        "969",
+        "987",
+    ]
 )
+
+
+def next_unrestricted_zip3(prefix: str) -> str:
+    """`prefix`, or the next higher prefix that may be written. Draws no random number."""
+    while prefix in RESTRICTED_ZIP3_PREFIXES:
+        prefix = f"{int(prefix) + 1:03d}"
+    return prefix
 
 
 def check_safe_harbor(
@@ -97,7 +218,7 @@ def check_safe_harbor(
         leaked = [
             v
             for v in out_values
-            if isinstance(v, str) and len(v) >= 3 and v[:3] in _RESTRICTED_ZIP3_PREFIXES
+            if isinstance(v, str) and len(v) >= 3 and v[:3] in RESTRICTED_ZIP3_PREFIXES
         ]
         assert len(leaked) == 0, (
             f"[{job_name}] safe_harbor: {sh.table}.{sh.column}: "

@@ -74,6 +74,7 @@ import pandas as pd
 import stdnum.luhn as _luhn
 
 from testflight._fixtures import make_rng, verify_fingerprint
+from testflight._safe_harbor import next_unrestricted_zip3
 
 # ---------------------------------------------------------------------------
 # Constants (match manifest.yaml exactly)
@@ -93,7 +94,7 @@ QUARANTINE_MEMBER_COUNT = INVALID_LUHN_COUNT  # alias for clarity
 # fixture output fails loudly with a re-baseline instruction.
 # Re-baseline deliberately by running compute_fingerprint() on the new output
 # and updating these constants + the manifest.yaml comment block.
-_MEMBERS_FINGERPRINT = "f0a05c63ddfd74c9625f44800ffa87f26cfe8e9e6927cb8ad6907b3b8032c281"
+_MEMBERS_FINGERPRINT = "3c58d7bb08e8c21117eeeef860e610cd51bb7ed53fe52de4bfc9224f0cf1c007"
 _CLAIMS_FINGERPRINT = "cdd55a057c1537482c614941f09533f561021f5bb38e8d392bb058e5978ca3a3"
 _CLAIM_LINES_FINGERPRINT = "3678e5ce5ac37add2d3bf66fc274875282297f038a4a6ebec246ed79b6ecb0f3"
 
@@ -110,8 +111,8 @@ SENTINEL_SSN = "8880088888"
 SENTINEL_EMAIL = "sentinel.leak.test@example-decoy-testflight.invalid"
 SENTINEL_MEMBER_IDX = 0  # planted in the FIRST member row
 
-# The 17 HHS-restricted ZIP3 prefixes (from geo_generalize._load_restricted_zip3).
-# These are the prefixes with population < 20,000 under HIPAA Safe Harbor.
+# Restricted ZIP3 prefixes to plant (the earlier list, from 2000 Census data). All other rows
+# avoid the whole restricted set through next_unrestricted_zip3.
 _RESTRICTED_ZIP3_PREFIXES = [
     "036",
     "059",
@@ -263,7 +264,7 @@ def build_members(seed: int = 42) -> pd.DataFrame:
             z3 = str(int(rng.integers(100, 900)))
             while z3 in _RESTRICTED_ZIP3_PREFIXES:
                 z3 = str(int(rng.integers(100, 900)))
-            zip5 = z3 + str(rng.integers(0, 100)).zfill(2)
+            zip5 = next_unrestricted_zip3(z3) + str(rng.integers(0, 100)).zfill(2)
 
         # plan_tier correlated with age
         plan_tier = _age_to_plan_tier(age, rng)
@@ -329,7 +330,7 @@ def build_members(seed: int = 42) -> pd.DataFrame:
         z3 = str(int(rng.integers(100, 900)))
         while z3 in _RESTRICTED_ZIP3_PREFIXES:
             z3 = str(int(rng.integers(100, 900)))
-        zip5 = z3 + str(rng.integers(0, 100)).zfill(2)
+        zip5 = next_unrestricted_zip3(z3) + str(rng.integers(0, 100)).zfill(2)
 
         dob_year = 2026 - age - int(rng.integers(0, 2))
         dob_month = int(rng.integers(1, 13))
