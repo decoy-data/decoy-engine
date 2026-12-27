@@ -464,7 +464,8 @@ float column, and a text cell written as `123456789.0` or `1.23456789E+08`, as i
 kinds must add it. No schema tag, key or masked output changes (class A, section 4.7).
 
 **Pre-GA addition (text for detection in a fit, FIT-DETECTION-TEXT, 2026-12-27).** `distribution_snapshot_document`
-gains the optional `detection_text`, the table with every cell as text. The detectors read only it and the statistics
+gains the optional `detection_text`, the table with every cell as text. A column is withheld when a detector knows its
+text or its typed form, except a number written with two or more decimals, which its text decides. The statistics read
 only `df`. A frame whose columns, row count or filled cells do not match `df` raises `ValueError`; anything but a frame
 raises `TypeError`. Without the argument nothing changes, and the schema tag and keys stay (class A, section 4.7).
 

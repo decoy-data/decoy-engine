@@ -18,7 +18,7 @@ no pandas read of their own.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -26,6 +26,7 @@ import pandas as pd
 
 from decoy_engine._execution_error import lazy_source_changed, source_column_unrepresentable
 from decoy_engine.detection.detectors import run_all_detectors
+from decoy_engine.internal.cell_text import column_text
 from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
 from decoy_engine.profiling.cell_format import leading_zero_mask
 
@@ -34,6 +35,7 @@ from decoy_engine.profiling.cell_format import leading_zero_mask
 # header such as `Name,City` can never trip a hint. Those detectors are absent on purpose.
 GUARD_DETECTORS = frozenset({"email", "ssn", "us_phone", "pan", "iban", "ipv4"})
 _FLOAT_EXACT = 2**53  # every integer below it has its own float64
+_AMOUNT = r"[+-]?[0-9]*\.[0-9]{2,}"
 _DATE_DETECTORS = frozenset({"iso_date", "us_date", "eu_date"})
 
 
@@ -137,7 +139,8 @@ def read_source_text(
 def detection_text_for(
     frame: pd.DataFrame, text: pd.DataFrame | None, rows: int | None
 ) -> pd.DataFrame | None:
-    """The first `rows` of the caller's `text` for `frame`, refused when the two do not pair. No
+    """The first `rows` of the caller's `text` for `frame`, refused when the two do not pair. Text of a cell that is empty
+    in `frame` (`NA`, or one the caller dropped) is left out, so both count the same cells. No
     message names a column or holds a cell."""
     if text is None:
         return None
@@ -148,10 +151,37 @@ def detection_text_for(
         raise ValueError("detection_text must hold the same columns as the frame, each once")
     if len(text) != len(frame):
         raise ValueError("detection_text must hold the same number of rows as the frame")
-    text = text.reset_index(drop=True)
-    if text_is_missing(frame.reset_index(drop=True), text):
+    paired = text.reset_index(drop=True)
+    if text_is_missing(frame.reset_index(drop=True), paired):
         raise ValueError("detection_text has no text for a filled cell of the frame")
-    return text if rows is None else text.head(rows)
+    for column in paired.columns:
+        empty = frame[column].isna().to_numpy(dtype=bool)
+        if bool(paired[column].notna().to_numpy(dtype=bool)[empty].any()):
+            paired[column] = paired[column].mask(empty)
+    return paired if rows is None else paired.head(rows)
+
+
+def with_typed_finds(
+    frame: pd.DataFrame, text: pd.DataFrame, flagged: Collection[str]
+) -> list[str]:
+    """`flagged` plus the columns that a detector knows by their typed form alone, in frame order.
+
+    One case is left out: a number whose text has two or more decimals is an amount, and its typed
+    form (`30387.0`) has lost what says so. Such a cell is read from its text here too."""
+    found = set(flagged)
+    frame = frame.reset_index(drop=True)
+    for column in frame.columns:
+        typed, written = frame[column], text[column]
+        if str(column) in found or typed.equals(written):
+            continue
+        if _holds_numbers(typed):
+            amount = written.str.strip().str.fullmatch(_AMOUNT).fillna(False).to_numpy(dtype=bool)
+            typed = typed.astype(object).where(~amount, written.to_numpy())
+        if not column_text(typed).equals(column_text(written)) and run_all_detectors(
+            typed, str(column)
+        ):
+            found.add(str(column))
+    return [str(c) for c in frame.columns if str(c) in found]
 
 
 def stored_integers(table: str, reader: Any, schema: Any, frame: pd.DataFrame) -> pd.DataFrame:
