@@ -299,6 +299,7 @@ Known-answer vectors that feed a transform or a kernel a literal key keep their 
 | `tests/unit/execution/strategies/test_value_keyed_typed_source.py` | 1 | 1 | searched fixture: `test_code_set_mask_neighbor_null` takes the integer 9, where `7` and `7.0` now draw one code; guard and assertions unchanged |
 | `tests/unit/execution/test_nested_rules.py` | 5 | 1 | the direct shuffle the tests compare with is given the `shuffle` root |
 | `tests/parity/test_phase_d_d1b1_bucket_baseline.py` | 26 | 2 | pipeline pins of `_d1b1_bucket_expected.py` regenerated from the Python route |
+| `tests/fileaccess/route_corpus_golden.json` | 1 | 2 | the output digest of `holdback_spill`, a `bucket_perturb` job, in both sections |
 | `tests/parity/test_phase_d_d1b1_bucket_native.py` | 20 | 2 | the same pins; the pipeline reference is given the `bucket_perturb` root; one locked native selection re-locked |
 | `tests/parity/test_phase_d_d1b1_bucket_pinning.py` | 23 | 2 | the same pins |
 | `tests/parity/test_phase_d_d1b2_categorical_baseline.py` | 10 | 2 | pipeline pins of `_d1b2_categorical_data.py` regenerated from the Python route |
