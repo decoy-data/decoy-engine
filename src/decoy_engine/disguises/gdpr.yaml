@@ -19,7 +19,7 @@
 # Sprint A · Item 31 phase 1 from forge-platform/ROADMAP.md.
 
 id: gdpr
-version: "2026-06-12"
+version: "2026-12-27"
 name: "GDPR Disguise"
 summary: "EU GDPR pseudonymisation defaults: direct identifiers replaced, quasi-identifiers generalised."
 regulation: "EU GDPR - Article 4(5) pseudonymisation, Article 32 security of processing, Recital 26 anonymisation"
@@ -108,7 +108,7 @@ field_rules:
     mask: truncate
     params:
       length: 3
-    why: "Quasi-identifier: ZIP-3 generalisation. Mirrors HIPAA Safe Harbor's geographic rule; reduces re-identification risk by aggregating to ~thousands of records per bucket."
+    why: "Keeps the first 3 digits, so a row shows an area and not an address. Small areas stay visible."
 
   - detectors: [iso_date, us_date, eu_date]
     mask: date_shift

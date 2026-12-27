@@ -463,6 +463,10 @@ expected fields and the other field rules are those of `2026-06-29`. The engine 
 nothing looks up an older one, because a config holds the rules themselves. An existing `hipaa` config keeps the cascade
 it holds and gets the ZIP behaviour of the entry above from the engine. A tool that compares a recorded version with the shipped one, such as a template check, sees the new date.
 
+**Pre-GA change (`gdpr` disguise text, 2026-12-27).** The `gdpr` disguise is version `2026-12-27`. The `why` text of its
+ZIP rule says that the first 3 digits stay and that small areas stay visible. Every rule, trigger and expected field is
+that of `2026-06-12`, so masked output does not change.
+
 **Pre-GA change (optional seed, KEY-ONE E1, 2026-12-09).** `global_settings.seed` is optional: the frozen config
 schema drops it from `required` and types it `integer` or `null`, default `null`. A config with no seed, or `seed: null`,
 runs as seed 0, as it did in the plan compiler already. `decoy_engine.contracts.job_seed.DEFAULT_SEED` (0) is the one
