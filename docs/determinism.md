@@ -78,6 +78,9 @@ for the full model.
 - Keyed mask strategies in deterministic mode: `faker`, `hash`, `fpe`,
   `date_shift`, `categorical`, `shuffle`. Same source value plus same namespace
   yields the same masked value.
+- `date_shift` never shifts by 0 days, and `bucket_perturb` never draws the source's own day, so
+  the masked date is never the real date of its row (decided 2026-12-27). The keyed digest is
+  reduced by the number of allowed days, and the index picks one of them in order.
 - A keyed masking `faker` pick from a set (a pooled provider, `random_choice` or
   `random_int_range`) never delivers the row's own source value (NO-OWN-VALUE S2, decided
   2026-12-21). Composite members (`first_name`, `last_name`, `dob`, `provider_name`,
