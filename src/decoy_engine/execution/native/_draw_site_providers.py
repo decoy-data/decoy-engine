@@ -106,7 +106,12 @@ from decoy_engine.execution.native.protocol.providers_mask import (
     _hmac_hex,  # noqa: F401
     _hole_resolve,  # noqa: F401
 )
-from decoy_engine.transforms.date_shift import draw_size, offset_from_index
+from decoy_engine.transforms.date_shift import (
+    WINDOW_BOUND_KEYS,
+    draw_size,
+    offset_from_index,
+    shift_window,
+)
 
 
 def _span_key(mask_key: bytes, matched_text: str) -> bytes:
@@ -134,8 +139,9 @@ class TextMaskDateShiftProvider(DrawSiteProvider):
     def shift_days(self, mask_key: bytes, matched_text: str, min_days: int, max_days: int) -> int:
         try:
             offset_seed = int.from_bytes(_span_key(mask_key, matched_text)[:8], "big")
-            index = offset_seed % draw_size(min_days, max_days)
-            return int(offset_from_index(index, min_days, max_days))
+            bounds = zip(WINDOW_BOUND_KEYS, (min_days, max_days), strict=True)
+            low, high = shift_window(dict(bounds))
+            return int(offset_from_index(offset_seed % draw_size(low, high), low, high))
         except BaseException:
             del mask_key
             raise
