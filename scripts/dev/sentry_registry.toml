@@ -235,6 +235,7 @@ approved_growth = [
 id = "pandas-imports"
 baseline = "tests/sentry/baselines/pandas-imports.json"
 approved_growth = [
+  { key = "decoy_engine/detection/cell_scan.py::None::import pandas", decision = "decided 2026-12-27 CELL-SCAN: the cell count reads the pandas Series the scan already holds" },
   { key = "decoy_engine/internal/arrow_meta_prep.py::None::import pandas", decision = "decided 2026-11-25 standing tech-growth rule: EXACT-READ-E0 split of existing pandas-path code out of pandas_compat; retired by the 1.x pandas-removal rows" },
   { key = "decoy_engine/internal/exact_values/_read.py::None::import pandas", decision = "decided 2026-11-25 standing tech-growth rule: EXACT-READ-E0 split of existing pandas-path code out of pandas_compat; retired by the 1.x pandas-removal rows" },
 ]
@@ -427,6 +428,7 @@ baseline = "tests/sentry/baselines/config-rejection-codes.json"
 id = "locator-grammar"
 baseline = "tests/sentry/baselines/locator-grammar.json"
 approved_growth = [
+  { key = "detection/cell_scan.py::<module>::regex", decision = "decided 2026-12-27 CELL-SCAN: the cell count reads email addresses, not a locator" },
   { key = "execution/native/protocol/text_splice_kat.py::<module>::marker-literal", decision = "decided 2026-12-08 QA-MASK-2 moved the known-answer probe cells out of _text_redact_kernel.py; same entry, net zero" },
   { key = "execution/_strategies/_email_mask/_address.py::_parse::marker-call", decision = "decided 2026-12-26 MASK-KEEP.1: the email_mask cell rule reads an email address, not a locator" },
   { key = "execution/_strategies/_email_mask/_address.py::masked_address::marker-literal", decision = "decided 2026-12-26 MASK-KEEP.1: the email_mask cell rule reads an email address, not a locator" },

@@ -32,6 +32,9 @@
   "connectors/sftp.py::_open_sftp::url-attr": {
    "reason": "passes typed hostname and username config fields to paramiko; no locator is parsed"
   },
+  "detection/cell_scan.py::<module>::regex": {
+   "reason": "the email pattern that counts addresses in cells; it classifies data, not a configured locator"
+  },
   "detection/_patterns.py::<module>::regex": {
    "reason": "email and http URL value detectors for profiling cells; they classify data, not a configured locator"
   },
