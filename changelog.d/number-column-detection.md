@@ -8,5 +8,5 @@ column also when a cell is empty.
 Whole amounts in a float column can look like ZIP codes or phone numbers, as whole-number columns can.
 A kind is reported when enough of the non-empty cells match it.
 
-For a floating-point Parquet column that matches a kind, `starter_config` writes `redact`, and the note
-names the kind: `found ssn, stored as decimal numbers` (note kind `stored_decimal`).
+A floating-point Parquet column gets `redact` from `starter_config` when the usual strategy of its kind
+cannot read decimals. The note says so: `found ssn, stored as decimal numbers` (note kind `stored_decimal`).

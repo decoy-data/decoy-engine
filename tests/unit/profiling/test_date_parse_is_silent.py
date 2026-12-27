@@ -136,3 +136,20 @@ def test_two_threads_do_not_undo_each_others_filter() -> None:
         for t in threads:
             t.join()
     assert (seen, len(parsed)) == ([], 480)
+
+
+@pytest.mark.parametrize(
+    ("cell", "date_format", "kind"),
+    [
+        ("SYNTHETIC BAD DATE", "%Y-%m-%d", ValueError),
+        ("SYNTHETIC BAD DATE", None, ValueError),
+        ("9999-12-31", "%Y-%m-%d", pd.errors.OutOfBoundsDatetime),
+    ],
+)
+def test_a_parse_error_keeps_its_class_and_no_cell(
+    cell: str, date_format: str | None, kind: type[Exception]
+) -> None:
+    with pytest.raises(kind) as caught:
+        calendar_dates.parse_source_dates(pd.Series([cell]), format=date_format, errors="raise")
+    assert str(caught.value) == "a source cell cannot be read as a date"
+    assert (caught.value.__cause__, caught.value.__context__) == (None, None)
