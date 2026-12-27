@@ -57,6 +57,7 @@ Pattern: H3 geospatial indexing (Uber, Apache-2.0, h3-py library).
 from __future__ import annotations
 
 import logging
+import math
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
@@ -186,6 +187,7 @@ class CascadeEvidence:
             or ``"suppressed"``. Immutable after construction.
         unreadable: Number of non-blank cells of a ZIP column that are not a ZIP code. Each one
             has the decision ``"suppressed"``.
+        blank: Number of blank or null cells of a ZIP column, also ``"suppressed"``.
 
     Evidence is frozen: this dataclass uses ``frozen=True`` so Python raises
     ``FrozenInstanceError`` (a ``TypeError``) on any attempted mutation.
@@ -195,6 +197,19 @@ class CascadeEvidence:
 
     decisions: tuple[str, ...]
     unreadable: int = 0
+    blank: int = 0
+
+
+def rows_below_first_step(evidence: CascadeEvidence, cascade: tuple[str, ...]) -> dict[str, int]:
+    """Rows per decision, for the rows that did not stay at the first step of ``cascade``.
+
+    A ZIP cell that is no ZIP code, or that is blank, took no step, so it does not count.
+    """
+    first = _SUPPRESS_LABEL if cascade[0] == "suppress" else cascade[0]
+    counts = Counter(evidence.decisions)
+    counts[_SUPPRESS_LABEL] -= evidence.unreadable + evidence.blank
+    del counts[first]
+    return {decision: rows for decision, rows in counts.items() if rows}
 
 
 def validate_geo_generalize_config(cfg: dict[str, Any]) -> None:
@@ -327,7 +342,7 @@ def cascade_zip_column(
 
     cells = df[column]
     parsed = ["" if null else read_zip5(v) for v, null in zip(cells, cells.isna(), strict=True)]
-    unreadable = sum(z5 is None for z5 in parsed)
+    unreadable, blank = parsed.count(None), parsed.count("")
     zip5_values = [z5 or "" for z5 in parsed]
 
     # In-dataset counts, once, before any generalization. Only ZIP codes count.
@@ -366,7 +381,7 @@ def cascade_zip_column(
     result_df = df.copy()
     result_df[column] = result_values
 
-    evidence = CascadeEvidence(decisions=tuple(decisions), unreadable=unreadable)
+    evidence = CascadeEvidence(tuple(decisions), unreadable, blank)
     return result_df, evidence
 
 
@@ -446,12 +461,14 @@ def _require_h3() -> Any:
 
 
 def _parse_latlng(value: str) -> tuple[float, float] | None:
-    """Parse a 'lat,lng' string into (lat, lng) floats; return None on failure."""
+    """Parse a 'lat,lng' string into (lat, lng) floats; None for anything else, `nan` and `inf`
+    included: H3 raises on a coordinate that is not finite."""
     try:
         parts = value.strip().split(",", 1)
         if len(parts) != 2:
             return None
-        return float(parts[0].strip()), float(parts[1].strip())
+        lat, lng = float(parts[0].strip()), float(parts[1].strip())
+        return (lat, lng) if math.isfinite(lat) and math.isfinite(lng) else None
     except (ValueError, AttributeError):
         return None
 

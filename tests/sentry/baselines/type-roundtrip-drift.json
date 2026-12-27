@@ -4724,36 +4724,6 @@
   "top_code|c_u64|null|full": {
    "reason": "observed string; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
-  "truncate|c_i32|null|chunked": {
-   "reason": "observed refused:null_bearing_int_unsupported; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_i32|null|full": {
-   "reason": "observed refused:null_bearing_int_unsupported; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_i64_null|null|chunked": {
-   "reason": "observed refused:null_bearing_int_unsupported; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_i64_null|null|full": {
-   "reason": "observed refused:null_bearing_int_unsupported; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_i8|null|chunked": {
-   "reason": "observed refused:null_bearing_int_unsupported; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_i8|null|full": {
-   "reason": "observed refused:null_bearing_int_unsupported; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_u64_big|null|chunked": {
-   "reason": "observed refused:null_bearing_int_unsupported; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_u64_big|null|full": {
-   "reason": "observed refused:null_bearing_int_unsupported; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_u64|null|chunked": {
-   "reason": "observed refused:null_bearing_int_unsupported; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
-  "truncate|c_u64|null|full": {
-   "reason": "observed refused:null_bearing_int_unsupported; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
-  },
   "windowed_date|c_binary|nonull|chunked": {
    "reason": "observed string; expected binary; V2 item TYPE-ROUNDTRIP-DRIFT"
   },

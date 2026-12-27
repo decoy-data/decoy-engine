@@ -32,6 +32,60 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.24", "A `truncate` rule runs on a column of whole numbers with emp"): (
+        "the column was refused before and runs now; the Breaking bullet on error types covers the chunked entry"
+    ),
+    ("0.28.24", "`scripts/release/stamp_release.py` refused to add the first "): (
+        "a fix of the release tool; the installed package does not hold it"
+    ),
+    ("0.28.24", "A text cell that cannot be encoded (a lone surrogate) under "): (
+        "the Breaking bullet on error types covers it"
+    ),
+    ("0.28.24", "`date_shift` `group_by` is now described in `docs/strategies"): (
+        "the refusal of a missing column is older, only its text changed; the Breaking bullet on `group_by` covers the blank group values"
+    ),
+    ("0.28.24", "`unmask_pipeline` fills in the same default namespaces the m"): (
+        "the Breaking bullet on `unmask_pipeline` names the `PipelineConfigError`"
+    ),
+    ("0.28.24", "To compare or join old and new masked dates, mask the source"): (
+        "the Breaking bullets on day bounds and `date_format` cover it"
+    ),
+    ("0.28.24", "Each mask strategy and each `nested` child takes only the op"): (
+        "the Breaking bullet on unknown options covers it"
+    ),
+    ("0.28.24", "The `date_format` of a `date_shift` column (and of a `date_s"): (
+        "the Breaking bullet on `date_format` covers it"
+    ),
+    ("0.28.24", "The `date_format` of a `bucket_perturb` column is fine enoug"): (
+        "the Breaking bullet on `date_format` covers it"
+    ),
+    ("0.28.24", "Both strategies refuse a week form the parser refuses: `%U` "): (
+        "the Breaking bullet on `date_format` covers it"
+    ),
+    ("0.28.24", "A config passed as a mapping holds lists (`list` or a subcla"): (
+        "the Breaking bullet on config lists covers it"
+    ),
+    ("0.28.24", "`min_days`, `max_days` and `jitter_days` of `date_shift`, `m"): (
+        "the Breaking bullet on day bounds covers it"
+    ),
+    ("0.28.24", "`provider_config.columns` of a `joint_mask` column is a list"): (
+        "the Breaking bullet on `joint_mask` covers it"
+    ),
+    ("0.28.24", "A relationship child key column takes the value of its paren"): (
+        "the Breaking bullet on relationship child keys covers it"
+    ),
+    ("0.28.24", "A `remap` or `fail` relationship below a `preserve` or `warn"): (
+        "the Breaking bullet on relationship child keys covers it"
+    ),
+    ("0.28.24", "A relationship that reads a masked member of a composite chi"): (
+        "the Breaking bullet on relationship child keys covers it"
+    ),
+    ("0.28.24", "The full-frame and sequential routes refuse a job where two "): (
+        "the Breaking bullet on relationship child keys names the route refusals"
+    ),
+    ("0.28.24", "`decoy validate` and `decoy run` refuse a `text_redact` colu"): (
+        "the Breaking bullet on `text_redact`, `text_mask` and `nested` options covers it"
+    ),
     ("0.28.23", "The `route` block of a `decoy-run-result/v1` document now sa"): (
         "the Breaking bullets on `RouteView` and on the new `route` keys cover it"
     ),

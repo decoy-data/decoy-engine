@@ -14,9 +14,10 @@ derive(seed, namespace, source) -> 32 bytes (HMAC-SHA256)
 
 The same `(seed, namespace, source)` produces byte-identical output across processes
 and across days. A masked value also depends on the key its strategy derives from
-(`docs/security/key-derivation.md`, Strategy roots). Across engine versions a masked
-value is stable while the seed-protocol version is unchanged and the compatibility
-contract lists no change for its strategy. The current `SEED_PROTOCOL_VERSION` is
+(`docs/security/key-derivation.md`, Strategy roots). This holds within one
+engine release. Until 1.0 another release may give other masked values, also with the same
+seed-protocol version; the changelog and the compatibility contract name each such change.
+To join old and new masked rows, mask both with one release. The current `SEED_PROTOCOL_VERSION` is
 exposed as `decoy_engine.SEED_PROTOCOL_VERSION`; a bump re-keys every keyed value and
 is release-noted.
 

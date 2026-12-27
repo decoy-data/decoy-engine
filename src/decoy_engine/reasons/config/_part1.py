@@ -376,14 +376,14 @@ MASK_TEXT_REDACT_OPTION_INVALID = _d(
     "mask.text_redact_option_invalid",
     "A text_redact option is not one of token (a string), label_token (true or false), "
     "detectors (a list of detector ids) or ner (true, false, or a mapping of model and entities).",
-    since=UNRELEASED,
+    since="1.48.0",
 )
 MASK_TEXT_MASK_OPTION_INVALID = _d(
     "mask.text_mask_option_invalid",
     "A text_mask option is not one of token, detectors, per_detector_strategy, "
     "unmatched_span_policy, sub_floor_span, min_days, max_days or ner, or its ner option is not "
     "true, false, or a mapping of model and entities.",
-    since=UNRELEASED,
+    since="1.48.0",
 )
 
 # mask formula: text that does not parse, or syntax the evaluator cannot run. The text names the

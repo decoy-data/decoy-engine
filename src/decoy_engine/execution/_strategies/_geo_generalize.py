@@ -21,8 +21,6 @@ Requires the optional [geo] extra (h3 library) when type="lat_lng".
 
 from __future__ import annotations
 
-from collections import Counter
-
 import pandas as pd
 
 from decoy_engine import reasons
@@ -41,6 +39,7 @@ from decoy_engine.transforms.geo_generalize import (
     GeoGeneralizeConfig,
     cascade_latlng_column,
     cascade_zip_column,
+    rows_below_first_step,
 )
 
 
@@ -88,30 +87,21 @@ class GeoGeneralizeHandler:
 
         if geo_cfg.type == "lat_lng":
             updated_df, evidence = cascade_latlng_column(df, column, geo_cfg)
-            # Derive the top (finest) cascade level from the configured cascade.
-            # Hardcoding "h3_resolution_9" mislabels cascades that start coarser
-            # (e.g. [h3_resolution_7, h3_resolution_5, suppress]): retained
-            # h3_resolution_7 rows would be spuriously flagged in the warning.
-            h3_levels = [lvl for lvl in geo_cfg.cascade if lvl != "suppress"]
-            non_top_label = h3_levels[0] if h3_levels else "h3_resolution_9"
         else:
             updated_df, evidence = cascade_zip_column(df, column, geo_cfg)
-            non_top_label = "zip5"
 
         warnings: list[QualityWarning] = []
-        if any(d != non_top_label for d in evidence.decisions):
-            # Surface the cascade decisions as counts per decision (scalars only; a per-row map
-            # would carry row positions).
-            # Only emit when at least one row was generalized past the highest level.
-            cascaded = Counter(d for d in evidence.decisions if d != non_top_label)
+        # Counts per decision, scalars only: a per-row map would carry row positions.
+        below = rows_below_first_step(evidence, geo_cfg.cascade)
+        if below:
             warnings.append(
                 QualityWarning(
                     code=reasons.warning.GEO_GENERALIZE_CASCADE,
                     provider="geo_generalize",
                     column=column,
                     detail={
-                        "rows_generalized": sum(cascaded.values()),
-                        **{f"rows_{decision}": count for decision, count in cascaded.items()},
+                        "rows_generalized": sum(below.values()),
+                        **{f"rows_{decision}": count for decision, count in below.items()},
                     },
                 )
             )

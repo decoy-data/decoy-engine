@@ -96,7 +96,7 @@ DATE_SHIFT_GROUP_VALUE_EMPTY = _d(
     "date_shift_group_value_empty",
     "Rows of a date_shift column with group_by have an empty group value, so a date in such a row "
     "shifts on its own and not with a group.",
-    since=UNRELEASED,
+    since="1.48.0",
 )
 DRIFT_NOT_CHECKED = _d(
     "drift_not_checked",
@@ -127,7 +127,7 @@ GEO_GENERALIZE_ZIP_UNREADABLE = _d(
     "geo_generalize_zip_unreadable",
     "Cells of a geo_generalize ZIP column are not a ZIP code of 5 or 9 digits, so they come out "
     "empty. A ZIP that lost its leading zeros is one cause; repair it in the source.",
-    since=UNRELEASED,
+    since="1.48.0",
 )
 LEAK_CHECK_COLUMN_NOT_CHECKED = _d(
     "leak_check_column_not_checked",

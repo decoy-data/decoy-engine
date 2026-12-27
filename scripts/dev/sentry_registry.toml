@@ -441,6 +441,7 @@ id = "config-refusal-text"
 baseline = "tests/sentry/baselines/config-refusal-text.json"
 approved_growth = [
   { key = "io/source_refusals.py::source_refusal::c02e36b407", decision = "decided 2026-12-24 standing: re-home after moving the helper to io; same site, count stays 1" },
+  { key = "plan/_checks.py::check_null_bearing_int_unsupported::25b83da5f5", decision = "decided 2026-12-27 standing: same site, text corrected (truncate now reads these columns)" },
   { key = "transforms/derived.py::DerivedConfig.from_dict::28f53c7834", decision = "decided 2026-11-24 standing: re-home after value-free bound messages; same site, count stays 1" },
   { key = "transforms/derived.py::DerivedConfig.from_dict::9a800f6e34", decision = "decided 2026-11-24 standing: re-home after value-free bound messages; same site, count stays 1" },
   { key = "config/_pipeline.py::PipelineConfig._subset_stage_constraints::63b8b5c469", decision = "decided 2026-12-07 F31-AE1B3-REFUSAL-REKEY Approve: re-key the one site, count stays 1" },

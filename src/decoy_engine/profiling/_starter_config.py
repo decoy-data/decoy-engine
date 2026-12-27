@@ -39,12 +39,14 @@ from decoy_engine.profiling._model_pass import ModelHit
 from decoy_engine.profiling._starter_inference import (
     VALUES_ONLY_STRATEGY,
     StarterDecision,
+    after_model_hits,
+    complete_date_format,
     confident_matches,
-    detected_date_config,
     format_needed,
     infer_starter_strategy,
     values_only_match,
     values_only_review,
+    without_name_rule,
 )
 from decoy_engine.profiling._starter_targets import (
     allocate_targets,
@@ -62,7 +64,9 @@ from decoy_engine.profiling.starter import (
     NotePart,
     SharedKey,
     cloud_note,
+    column_fit,
     column_note,
+    formats_allowed,
     key_rules,
     long_note,
     one_line,
@@ -88,10 +92,22 @@ _CHECK_NAMESPACE = "starter-check"
 
 
 DecidedBy = Literal[
-    "regex", "classifier", "declared_key", "shared_key", "unique_key", "integer_key", "fallback"
+    "regex",
+    "classifier",
+    "declared_key",
+    "shared_key",
+    "unique_key",
+    "integer_key",
+    "name_key",
+    "fallback",
 ]
 # The one list of `decided_by` values, for a caller that counts suggestions by rule.
 DECIDED_BY: tuple[DecidedBy, ...] = typing.get_args(DecidedBy)
+
+
+_KEY_WORDS: Mapping[str, DecidedBy] = MappingProxyType(
+    {"shared": "shared_key", "unique": "unique_key", "name": "name_key"}
+)
 
 
 def _empty_entry() -> Mapping[str, Any]:
@@ -111,7 +127,8 @@ class ColumnSuggestion:
     suggestion and stay `None` for a regex one. `entry` is the column entry `starter_config`
     wrote to the config. `live` says a deterministic rule decided it (regex, declared key,
     integer-unique hash, fallback), and is false when a model chose it. `decided_by` names the rule.
-    `inferred_key` says a name rule made this a key (`shared`: one name in two or more tables).
+    `inferred_key` says a name rule made this a key (`shared`: one name in two or more tables; `name`: this
+    column's name alone).
     """
 
     table: str
@@ -129,14 +146,14 @@ class ColumnSuggestion:
     confidence_bucket: str | None = None
     entry: Mapping[str, Any] = field(default_factory=_empty_entry)
     live: bool = True
-    inferred_key: Literal["shared", "unique"] | None = None
+    inferred_key: Literal["shared", "unique", "name"] | None = None
 
     @property
     def decided_by(self) -> DecidedBy:
         if self.is_key:
             return "declared_key"
         if self.inferred_key is not None:
-            return "shared_key" if self.inferred_key == "shared" else "unique_key"
+            return _KEY_WORDS[self.inferred_key]
         if self.source == "classifier":
             return "classifier"
         if self.detector_id:
@@ -218,6 +235,8 @@ def starter_config(
         columns = []
         for stats in table.profile.fields:
             decision = infer_starter_strategy(stats)
+            if decision.name_key and not formats_allowed(table.descriptor, allocated[table.name]):
+                decision = without_name_rule()
             key = keys.get((table.name, stats.name))
             hits = table.model_hits.get(stats.name, ())
             suggestion, lead, noted = _decide(table.name, stats, decision, key, hits, rules)
@@ -226,14 +245,15 @@ def starter_config(
             keyed = key is not None or suggestion.inferred_key is not None
             slot = (table.name, stats.name)
             zeros = table.leading_zero_counts.get(stats.name) or 0
-            notes[slot] = long_note(table, stats, lead, key, hits, keyed)
+            fit = column_fit(suggestion.entry, stats)
+            notes[slot] = long_note(table, stats, lead, key, hits, keyed, fit)
             placeholder = key is not None and key[1]
             short[slot] = column_note(
-                suggestion, noted, stats, hits, placeholder=placeholder, zeros=zeros
+                suggestion, noted, stats, hits, placeholder=placeholder, zeros=zeros, fit=fit
             )
             if suggestion.inferred_key == "shared":
                 was = _decide_alone(table.name, stats, decision, key, hits)[0].strategy
-                body = long_note(table, stats, "", key, hits, keyed)
+                body = long_note(table, stats, "", key, hits, keyed, fit)
                 facts[slot] = (body, was, bool(stats.is_likely_unique))
                 body_parts[slot] = short[slot].parts[1:]  # after the claim, as first shown
         tables.append({"name": table.name, "columns": columns})
@@ -374,6 +394,7 @@ def _decide_alone(
             chosen = _classifier_suggestion(table, stats, hit)
             if chosen is not None:
                 return chosen
+        decision = after_model_hits(decision, hits)
     bare = ColumnSuggestion(
         table,
         stats.name,
@@ -383,8 +404,13 @@ def _decide_alone(
         deterministic=decision.deterministic,
         detector_id=decision.detector_id,
         confidence_bucket=decision.confidence_bucket,
+        inferred_key="name" if decision.name_key else None,
     )
-    facts = NoteFacts(signals=decision.signals, values_only=decision.values_only)
+    facts = NoteFacts(
+        signals=decision.signals,
+        values_only=decision.values_only,
+        for_review=decision.for_review,
+    )
     return _Decided(_sealed(_named(bare)), decision.review, facts)
 
 
@@ -405,7 +431,7 @@ def _classifier_suggestion(table: str, stats: Any, hit: ModelHit) -> _Decided | 
     choice = recommendations.starter_choice(hit.detector_id)
     if choice is None:
         return None
-    date_format = _complete_date_format(stats, hit.detector_id, choice)
+    date_format = complete_date_format(stats, hit.detector_id, choice)
     no_format = choice.detected_date_format and date_format is None
     if no_format:
         # The hit says date but the scan read no complete format. Falling through would let the
@@ -441,21 +467,6 @@ def _classifier_suggestion(table: str, stats: Any, hit: ModelHit) -> _Decided | 
     )
     facts = NoteFacts(date_no_format=no_format, values_only=values_only)
     return _Decided(suggestion, note, facts)
-
-
-def _complete_date_format(
-    stats: Any, detector_id: str, choice: recommendations.StarterChoice
-) -> str | None:
-    """The date format a regex match of `detector_id` read completely, or None."""
-    if not choice.detected_date_format:
-        return None
-    for match in getattr(stats, "detector_matches", None) or []:
-        if getattr(match, "detector_id", "") != detector_id:
-            continue
-        config = detected_date_config(choice, match)
-        if config is not None:
-            return str(config["date_format"])
-    return None
 
 
 def detector_entry(

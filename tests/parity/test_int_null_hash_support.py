@@ -207,12 +207,6 @@ def test_chunked_routes_are_partition_invariant_and_match_the_null_free_tokens(
 # ---------------------------------------------------------------------------
 
 
-def _truncate_seed() -> Any:
-    from tests.parity._d1a_hash_data import column_seed
-
-    return column_seed("truncate", namespace=None, provider_config=(("length", 3),))
-
-
 def _categorical_seed() -> Any:
     from tests.parity._d1a_hash_data import column_seed
 
@@ -221,18 +215,13 @@ def _categorical_seed() -> Any:
     )
 
 
-@pytest.mark.parametrize(
-    "seed", [_truncate_seed, _categorical_seed], ids=["truncate", "categorical"]
-)
 @pytest.mark.parametrize("run", [run_full, run_seq], ids=["full", "seq"])
-def test_truncate_and_categorical_over_integer_with_null_are_still_rejected(
-    seed: Any, run: Any
-) -> None:
+def test_categorical_over_integer_with_null_is_still_rejected(run: Any) -> None:
     from decoy_engine.execution._errors import ExecutionError
 
     payload = pa.table({"n": pa.array([1, None, 3], pa.int64())})
     with pytest.raises(ExecutionError) as exc:
-        run(payload, (("n", seed()),))
+        run(payload, (("n", _categorical_seed()),))
     assert exc.value.code == "null_bearing_int_unsupported"
     assert str(exc.value) == reasons.get("runtime", "null_bearing_int_unsupported").summary
     assert "hash" not in str(exc.value)

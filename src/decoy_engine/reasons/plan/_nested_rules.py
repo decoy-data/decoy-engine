@@ -76,7 +76,7 @@ NESTED_KEY_UNKNOWN = _d(
     "A nested column sets a key other than rules and pool_size, or other than target, strategy, "
     "strategy_config, namespace and pool_size.",
     phases=_BOTH,
-    since=UNRELEASED,
+    since="1.48.0",
 )
 NESTED_PROVIDER_DIFFERS = _d(
     "nested_provider_differs",
