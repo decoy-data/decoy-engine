@@ -15,7 +15,7 @@ import pyarrow as pa
 import pyarrow.csv as pacsv
 
 from decoy_engine.config import PipelineConfig
-from decoy_engine.determinism import derive
+from decoy_engine.determinism import derive, strategy_root
 from decoy_engine.execution import run_pipeline
 from decoy_engine.generation.pool import faker_key_bytes
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
@@ -25,7 +25,8 @@ VALUES = ["alpha", "beta", "gamma", "alpha", "delta"]
 
 
 def _expected(value: str, namespace: str) -> int:
-    seed = derive(THROWAWAY_KEY_PROVIDER.mask_key(), namespace, faker_key_bytes(value))
+    root = strategy_root(THROWAWAY_KEY_PROVIDER.mask_key(), "formula")
+    seed = derive(root, namespace, faker_key_bytes(value))
     return random.Random(int.from_bytes(seed, "big")).randint(0, 1_000_000_000)
 
 

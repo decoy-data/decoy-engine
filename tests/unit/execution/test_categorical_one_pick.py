@@ -16,7 +16,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine.determinism import derive_index
+from decoy_engine.determinism import derive_index, strategy_root
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._strategies._categorical import (
     _WEIGHTED_CDF_RES,
@@ -36,6 +36,7 @@ CATS = ["A", "B", "C", "D"]
 @dataclass(frozen=True)
 class _Ctx:
     mask_key: bytes = MK
+    mask_root: bytes = MK
     row_offset: int = 0
     job_seed: bytes = MK
     current_table: str = "t"
@@ -137,6 +138,9 @@ _NESTED_NS = "k"
 _NESTED_CATS = ["A", "B", "C", "D"]
 _PINNED_LABEL = "A"
 _ROUNDED_LABEL = "D"
+# The nested child is keyed, so it needs a 32-byte root: this one was searched so the exact and
+# the rounded integer still draw the two pinned labels.
+_NESTED_ROOT = (46).to_bytes(32, "big")
 
 
 def _nested_labels(cells: list[Any]) -> list[Any]:
@@ -149,14 +153,17 @@ def _nested_labels(cells: list[Any]) -> list[Any]:
         strategy="nested",
         namespace=_NESTED_NS,
     )
-    out, _ = NestedStrategyHandler().run(pd.DataFrame({"data": cells}), "data", seed, _Ctx())
+    out, _ = NestedStrategyHandler().run(
+        pd.DataFrame({"data": cells}), "data", seed, _Ctx(mask_root=_NESTED_ROOT)
+    )
     return [None if c is None else json.loads(c)["items"][0]["k"] for c in out["data"]]
 
 
 def test_the_fixture_keys_exact_and_rounded_integers_to_different_labels() -> None:
-    exact = derive_index(MK, _NESTED_NS, faker_key_bytes(_BIG), pool_size=len(_NESTED_CATS))
+    root = strategy_root(_NESTED_ROOT, "categorical")  # the key the leaf draws under
+    exact = derive_index(root, _NESTED_NS, faker_key_bytes(_BIG), pool_size=len(_NESTED_CATS))
     rounded = derive_index(
-        MK, _NESTED_NS, faker_key_bytes(float(_BIG)), pool_size=len(_NESTED_CATS)
+        root, _NESTED_NS, faker_key_bytes(float(_BIG)), pool_size=len(_NESTED_CATS)
     )
     assert _NESTED_CATS[exact] == _PINNED_LABEL
     assert _NESTED_CATS[rounded] == _ROUNDED_LABEL

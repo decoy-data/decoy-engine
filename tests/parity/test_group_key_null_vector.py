@@ -21,12 +21,14 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import RunTuning, run_pipeline
+from decoy_engine.determinism import strategy_root
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
 from decoy_engine.execution.native._companion_status import native_companion_status
 from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
 from decoy_engine.io.bounded_reader import ChunkBudget, iter_csv_chunks
 from tests.native._chunked_group_key_support import (
     GB,
+    MASK_KEY,
     TARGET,
     columns,
     expected_key,
@@ -105,7 +107,8 @@ def _assert_vector(got: list[Any]) -> None:
 
 
 def test_the_recorded_keys_are_the_scalar_formula() -> None:
-    assert KEYS[1:] == [expected_key(v) for v in INPUTS[1:]]
+    root = strategy_root(MASK_KEY, "group_key")
+    assert KEYS[1:] == [expected_key(v, mask_key=root) for v in INPUTS[1:]]
 
 
 def _chunked(table: pa.Table) -> list[Any]:

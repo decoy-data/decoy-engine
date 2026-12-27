@@ -46,7 +46,7 @@ def test_a_gated_group_key_absent_from_the_source_matches_main(route: str) -> No
     out = _run(route, ws.plan([("gk", seed)]))
     assert out.column_names == ["flag", "g", "gk"]
     assert out.schema.field("gk").type == pa.string()
-    assert out.column("gk").to_pylist() == ["335fdb386ac7e514", None, "35371bf110f7307c", None]
+    assert out.column("gk").to_pylist() == ["be3673970769e5dd", None, "6a6d48688bd94cc9", None]
 
 
 _WIDE = pa.table(
@@ -160,6 +160,7 @@ def _ctx() -> Any:
     return SimpleNamespace(
         row_errors=[],
         current_table="t",
+        mask_root=b"",
         source_snapshot_columns={},
         group_anchor_snapshots={},
     )

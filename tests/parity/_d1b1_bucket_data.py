@@ -9,6 +9,9 @@ versions is deliberately NOT here: it is the one accepted divergence and has its
 
 The literals were re-pinned under F13 (job_seed keying was removed): captured from the pandas
 oracle keyed on `THROWAWAY_KEY_PROVIDER`, the key `run_chain` passes.
+
+Re-pinned 2026-12-26: a route draws `bucket_perturb` under its strategy root of that key; the values come
+from the Python route, and the native and out-of-core routes are compared with them.
 """
 
 from __future__ import annotations

@@ -19,6 +19,7 @@ import pytest
 
 from decoy_engine import run_pipeline
 from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.determinism import strategy_root
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution._chunked import check_chunked_compatibility
 from decoy_engine.execution._chunked_output_sink import OutputEvidenceAccumulator
@@ -478,7 +479,7 @@ def test_the_branch_passes_exact_config_and_reuses_the_preflight_index_kernel(
     for kwargs in seen:
         # The resolved caller key, not a constant: a hard-coded key would survive every
         # other assertion here.
-        assert kwargs["mask_key"] == key_provider().mask_key()
+        assert kwargs["mask_key"] == strategy_root(key_provider().mask_key(), "date_shift")
         domain = kwargs["partition"].domain
         assert domain.window == (-5, 9)
         assert domain.date_format == "%Y-%m-%d"

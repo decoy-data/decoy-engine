@@ -20,7 +20,7 @@ one) cannot hide behind three callers that all happen to pass the same one.
 from __future__ import annotations
 
 from decoy_engine._opaque import OpaqueBox
-from decoy_engine.determinism import derive
+from decoy_engine.determinism import derive, purpose_source
 from decoy_engine.generation.pool._builder import PoolBuilder
 from decoy_engine.generation.pool._identity import resolve_faker_pool_identity
 from decoy_engine.generation.pool._runtime_pool_size import DEFAULT_POOL_SIZE
@@ -284,13 +284,17 @@ def _full(*, job_seed: bytes, key: bytes, deterministic: bool) -> tuple:
 
 
 def test_a_value_keyed_rule_builds_from_the_mask_key_not_the_job_seed() -> None:
-    """The build seed is `derive(mask_key, "faker/pool-build", b"")[:8]`: the job seed never
+    """The build seed is derived from the mask key under `faker/pool-build`: the job seed never
     reaches the pool identity or the pool values of a value-keyed rule."""
     one = _full(job_seed=(1).to_bytes(8, "big"), key=_MASK_KEY, deterministic=True)
     two = _full(job_seed=(2).to_bytes(8, "big"), key=_MASK_KEY, deterministic=True)
     other_key = _full(job_seed=(1).to_bytes(8, "big"), key=bytes(32), deterministic=True)
     assert one[3] == two[3]
-    assert one[4].open()[0] == two[4].open()[0] == derive(_MASK_KEY, "faker/pool-build", b"")[:8]
+    assert (
+        one[4].open()[0]
+        == two[4].open()[0]
+        == derive(_MASK_KEY, "faker/pool-build", purpose_source("faker/pool-build/v1"))[:8]
+    )
     assert one[3] != other_key[3]
 
 

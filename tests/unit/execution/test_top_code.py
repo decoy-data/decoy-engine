@@ -55,6 +55,7 @@ from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
 from tests._column_shapes import CTX_SHAPE_ATTRS, integer_shapes
 from tests._declared_schema import declared_schema
+from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 
 _REG = get_default_registry()
 _GRAPH = RelationshipGraph(edges=(), ordering=())
@@ -100,7 +101,8 @@ class _FakeCtx:
     mutable `row_errors` sink since top_code appends to it)."""
 
     job_seed = _SEED
-    mask_key = _SEED
+    mask_key = THROWAWAY_KEY_PROVIDER.mask_key()
+    mask_root = mask_key
     column_shapes = CTX_SHAPE_ATTRS["column_shapes"]
     current_table = "t"
     nested_outer_column = ""

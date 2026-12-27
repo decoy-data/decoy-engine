@@ -18,6 +18,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.determinism import strategy_root
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
 from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailableError
@@ -78,7 +79,7 @@ _SENSITIVE = "a̖ࢗ"
 # Chosen so the two canonicalizations select DIFFERENT categories: with only two categories a
 # reduction can map different derived indices to the same pool slot and hide the divergence.
 _DIVERGENCE_KEY = bytes(range(32))
-_DIVERGENCE_NS = "n"
+_DIVERGENCE_NS = "n5"
 _DIVERGENCE_POOL = ("0", "1")
 
 
@@ -114,6 +115,7 @@ def test_native_output_is_the_pinned_baseline_and_is_consumed(
 
 
 def _reference(values: pa.Array, seed: Any, key: bytes = MASK_KEY) -> list[str | None]:
+    key = strategy_root(key, "categorical")  # what the route hands the draw
     cfg = dict(seed.provider_config)
     return categorical_array(
         values, job_seed=key, namespace=seed.namespace, deterministic=True, cfg=cfg

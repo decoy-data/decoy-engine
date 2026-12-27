@@ -12,7 +12,7 @@ for the finding and the migration (excluded from the built docs site; see
 ## The mask_key model (DE-02)
 
 Every keyed strategy handler -- `fpe`, `hash`, `date_shift`, `code_set`,
-`joint_mask`, deterministic `faker`/`categorical`/composites, and the token
+`joint_mask`, `categorical`, deterministic `faker`/composites, and the token
 vault's stream key -- consumes a single per-job value: `StrategyContext.mask_key`
 (bytes). Handlers draw from `mask_key`, **never** from `job_seed` (the
 8-byte generation-reproducibility seed). This is a one-slot substitution: the
@@ -53,6 +53,25 @@ refused with `faker_requires_value_key`. A composite member with `deterministic:
 needs no secret, unless it also sets `allow_collisions: true` or `vault: true`.
 `allow_collisions: true` draws by value, so it needs the mask secret. `vault: true` needs
 the mask secret on its own.
+
+### Strategy roots
+
+A strategy does not derive from the mask key itself. It derives from its own root:
+
+```
+root = HKDF-SHA256(mask_key, salt="decoy-engine/strategy-root/v1", info="mask-strategy/<name>/v1", 32)
+```
+
+`hash` is the one exception: its tokens are the join keys of a namespace, so it derives from the mask
+key. Every other strategy, a composite group and a composite foreign-key group derive from a root of
+their own. A `nested` leaf uses the root of the leaf's strategy, a foreign-key child uses the root of
+its parent's strategy, and a pool built ahead of the draw is built under the `faker` root. In the rest of this document and in the strategy
+reference and `docs/determinism.md`, the `mask_key` of a strategy is the key that strategy is handed: its root.
+
+A keyed column with a mask key shorter than 32 bytes is refused with
+`keyed_strategy_requires_secret`.
+
+The namespace `vault` and a namespace that holds `/computed:` are reserved for the engine.
 
 ### The seed note
 
@@ -198,6 +217,8 @@ per-value token under it (`execution/_strategies/_tokenize.py`):
 K_tok = derive(mask_key, namespace, b"tokenize-key/v1" || len(scope) || scope)
 token = "tok_" + hex(derive(K_tok, namespace, NFC(plaintext))[:16])
 ```
+
+`mask_key` here is the `tokenize` strategy root (see Strategy roots above).
 
 `scope` is the vault's own `derivation_scope` (non-secret, vault-unique, 16-64
 bytes). The label is purpose separation in the RFC 5869 §3.2 sense, carried in

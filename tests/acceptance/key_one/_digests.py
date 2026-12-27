@@ -28,20 +28,24 @@ from decoy_engine.execution import run_pipeline
 
 POSITION_K = "76ab096d30a4b126532fbe9240ebf7f63fdb7ca9bd75dc92a05994a5215ca2ae"
 # Re-recorded 2026-12-16 (MASK-VALUE-KEYED S2): unique, match and scale are keyed one-to-one, so on
-# the `people` fixture all three deliver the same rows.
-UNIQUE = "5812c24d027ab51e0dfa1c6458ab6ef0d11509541c1b79953716cc97bf849584"
+# the `people` fixture all three deliver the same rows. Recorded again 2026-12-26
+# (KEY-LABEL-SEPARATION): the faker root draws, and the fourth first name is one under which the
+# four names take four home slots, which `scale` needs.
+UNIQUE = "3616cd647c20cc314dc21b6a567b2d7fd1c9c42b4ebf9659549fbc51e220ff42"
 MATCH = UNIQUE
 SCALE = UNIQUE
 # Re-recorded 2026-12-18 for MASK-VALUE-KEYED S3 (decided 2026-12-11, plan section 14, Q6): the
 # group now keys on the whole source tuple from the mask key. The S2 value was d685d504...625e.
-COMPOSITE = "e8b10c5a119587d923d88b6e0ebdc7e9308f1fe2323a8580d1648e6667a83ee0"
-# Re-recorded 2026-12-16 (MASK-VALUE-KEYED S2): a nested faker child is value-keyed.
-NESTED = "7a2b8633dcf5f610b01761dfcf8c5f2c93e2a723887602079f530964b3293e30"
+# Recorded again 2026-12-26 for the composite root.
+COMPOSITE = "8952c3eb930dae4193c56466a3a7156ac731816bff0c80603735130620329b61"
+# Re-recorded 2026-12-16 (MASK-VALUE-KEYED S2): a nested faker child is value-keyed. Recorded
+# again 2026-12-26 for the faker root.
+NESTED = "56b18b4ec1aa5fefd0e4bbc7ab49cba587b107fd2f0679c3f12051e96380626b"
 
 # The plan's shared `people` fixture.
 PEOPLE: dict[str, list[Any]] = {
     "id": ["1", "2", "3", "4", "5"],
-    "first_name": ["Ann", "Bob", "Ann", "Cy", "Dee"],
+    "first_name": ["Ann", "Bob", "Ann", "Cy", "Eve"],
     "city": ["Oslo", "Rome", "Oslo", None, "Lima"],
 }
 COMPOSITE_TABLE: dict[str, list[Any]] = {
