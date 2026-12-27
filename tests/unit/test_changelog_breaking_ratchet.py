@@ -42,10 +42,13 @@ TRIAGED: dict[tuple[str, str], str] = {
         "the Breaking bullet on error types covers it"
     ),
     ("0.28.24", "`date_shift` `group_by` is now described in `docs/strategies"): (
-        "the refusal exists since before 0.28.23; only its text changed"
+        "the refusal of a missing column is older, only its text changed; the Breaking bullet on `group_by` covers the blank group values"
     ),
     ("0.28.24", "`unmask_pipeline` fills in the same default namespaces the m"): (
         "the Breaking bullet on `unmask_pipeline` names the `PipelineConfigError`"
+    ),
+    ("0.28.24", "To compare or join old and new masked dates, mask the source"): (
+        "the Breaking bullets on day bounds and `date_format` cover it"
     ),
     ("0.28.24", "Each mask strategy and each `nested` child takes only the op"): (
         "the Breaking bullet on unknown options covers it"
