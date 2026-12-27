@@ -499,7 +499,8 @@ output as it came in. Needs a namespace.
 Use it when a date must move but stay lengths and the order of dates must survive. Set
 `group_by` to the column with the patient or person ID, so that all dates of one person move
 by the same number of days. A shifted date keeps a day and a month, so it does not meet the
-date rule of HIPAA Safe Harbor, which allows the year only.
+date rule of HIPAA Safe Harbor: for dates directly related to a person that rule keeps a year
+only, and for people over 89 not even that.
 
 ### bucket_perturb
 
@@ -1036,20 +1037,19 @@ columns:
 ### geo_generalize
 
 Geographic generalization via configurable cascade levels. Two types are
-supported: HIPAA Safe Harbor ZIP cascade (`type: zip`, SP-08) and H3 hex-cell
+supported: a ZIP cascade on record counts (`type: zip`, SP-08) and H3 hex-cell
 lat/lng generalization (`type: lat_lng`, SP-08b). For each row, the strategy
 attempts cascade levels in order and retains the most specific level whose
 in-dataset count meets the k-threshold. If no level satisfies the threshold,
 the value is suppressed.
 
-- `type` (str, required): `zip` (HIPAA Safe Harbor cascade) or `lat_lng` (H3
+- `type` (str, required): `zip` (ZIP cascade) or `lat_lng` (H3
   geospatial generalization, requires the `[geo]` extra: `pip install
   'decoy-engine[geo]'`).
 - `cascade` (list, required): ordered list of generalization levels to attempt.
   Must include `suppress` as a terminator.
 - `k_threshold` (int, default `20000`): minimum in-dataset record count for a
-  generalization level to be retained. The default matches the HIPAA Safe
-  Harbor population threshold per 45 CFR 164.514(b)(2)(i)(B). For `type:
+  generalization level to be retained. It counts rows, not people. For `type:
   lat_lng`, a lower threshold is typical because H3 resolution-9 cells cover
   only ~0.1 km2; a threshold of 5-20 is common.
 
@@ -1091,8 +1091,9 @@ Small areas: the shipped table `us_zip3_population` holds the 2020 Census popula
 each 3-digit prefix, which is the sum over all ZIP Code Tabulation Areas (ZCTAs) with the
 same first three digits (U.S. Census Bureau, 2020 Census Demographic and Housing
 Characteristics File, 33,774 ZCTAs of the 50 states, DC and Puerto Rico, read on
-2026-12-27). `scripts/reference_tables/build_us_zip3.py` builds it. A prefix is never
-written when one of these is true:
+2026-12-27). `scripts/reference_tables/build_us_zip3.py` builds it. The `zip3` step never
+writes a prefix when one of these is true (`zip5` counts rows only, so it can keep a full
+ZIP of a small area):
 
 - It has 20,000 people or fewer (45 CFR 164.514(b)(2)(i)(B)): 036, 059, 102, 202, 203,
   204, 205, 369, 556, 692, 753, 772, 821, 823, 878, 879, 884 and 893.
@@ -1137,7 +1138,7 @@ Config validation runs at execution time, pre-mutation, fail-closed. Raises
 `geo_generalize_invalid_cascade`, `geo_generalize_missing_suppress`.
 
 ```yaml
-# ZIP Safe Harbor cascade.
+# ZIP cascade on record counts. `zip5` keeps a full ZIP that 20,000 rows share.
 columns:
   - name: zipcode
     strategy: geo_generalize

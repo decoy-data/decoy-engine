@@ -49,8 +49,7 @@ SNAPSHOT_DATE = "2026-12-27"
 TABLE_VERSION = "2.0"
 
 # The 17 prefixes of table version 1.0, a list made from 2000 Census data. The 2020 count is above
-# 20,000 for five of them (063, 790, 830, 831, 890). They stay marked, so a prefix that was
-# withheld before is not written now.
+# 20,000 for five of them (063, 790, 830, 831, 890). They are marked and stay withheld.
 SMALL_2000 = frozenset(
     [
         "036",

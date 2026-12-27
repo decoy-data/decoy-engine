@@ -365,7 +365,7 @@ columns, Decoy alone does not supply it.
 
 Decoy ships configuration bundles named after regulations (for example a HIPAA
 bundle with rules for 17 of the 18 identifier categories of 45 CFR 164.514(b)(2),
-which shifts dates instead of reducing them to the year). These are
+which shifts dates and does not reduce them to the year). These are
 engineering aids that encode a common interpretation of an identifier set. They
 are not a compliance certification, not legal advice, and not a determination
 that any given output meets a regulation as applied to your data. Whether a

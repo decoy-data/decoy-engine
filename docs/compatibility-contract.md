@@ -449,17 +449,17 @@ other row of the section and the report tag stays `v3`.
 
 **Pre-GA change (ZIP cells and small areas, GEO-ZIP-FORMS, 2026-12-27).** Breaking, no shim. A `geo_generalize` column
 with `type: zip` reads a cell as a ZIP only when it has 5 or 9 digits (see `docs/strategies.md` for the forms). Every
-other non-blank cell now comes out empty and is counted in the new warning `geo_generalize_zip_unreadable`; before, its
-first digits were written. The shipped table `us_zip3_population` is version 2.0: 2020 Census population per 3-digit
+other non-blank cell comes out empty and is counted in the new warning `geo_generalize_zip_unreadable`. The shipped table `us_zip3_population` is version 2.0: 2020 Census population per 3-digit
 prefix, with the columns `population` and `small_2000`. A prefix with 20,000 people or fewer, a prefix of the earlier
-list, and a prefix without a census count are not written. No config key, plan hash or artifact shape changes. Pin the
+list, and a prefix without a census count are not written by the `zip3` step. No config key, plan hash or artifact shape changes. Pin the
 engine version to keep the old output.
 
 **Pre-GA change (`hipaa` disguise texts, 2026-12-27).** The `hipaa` disguise is version `2026-12-27`, named "HIPAA
 identifiers". Its name, summary, regulation line and `why` texts say what the rules cover. Triggers, expected fields and
-field rules are those of `2026-06-29`, so a config made from either version masks the same way. The engine ships one
-version of each disguise and nothing looks up an older one: a config holds the rules themselves, so it keeps its output.
-A tool that compares a recorded version with the shipped one, such as a template check, sees the new date.
+field rules are those of `2026-06-29`: this entry changes names and texts only. The engine ships one version of each
+disguise and nothing looks up an older one, because a config holds the rules themselves. An existing `hipaa` config gets
+the ZIP behaviour of the entry above from the engine, whichever version it was made from. A tool that
+compares a recorded version with the shipped one, such as a template check, sees the new date.
 
 **Pre-GA change (optional seed, KEY-ONE E1, 2026-12-09).** `global_settings.seed` is optional: the frozen config
 schema drops it from `required` and types it `integer` or `null`, default `null`. A config with no seed, or `seed: null`,

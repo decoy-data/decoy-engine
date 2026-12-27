@@ -5,7 +5,8 @@
 # identifiers listed in 45 CFR 164.514(b)(2).
 #
 # What the output keeps, so that it does not meet Safe Harbor as written:
-#   - Dates move by up to 30 days and keep a day and a month. The rule allows the year only.
+#   - Dates move by up to 30 days and keep a day and a month. For dates directly related to a
+#     person the rule keeps a year only, and for people over 89 not even that.
 #   - Ages over 89 are not grouped. Add top_code with preset hipaa_age to an age column.
 #   - A full ZIP stays when 20,000 rows of the column share it. The rule allows no full ZIP.
 #   - City and county columns have no detector. Street addresses and ZIP codes do.
@@ -38,31 +39,27 @@
 #  ICD-10-CM diagnosis codes -> icd10 -> code_set icd10, chapter_preserve: true
 #  National Provider IDs     -> npi   -> fpe (digits, checksum: npi)
 #
-# ── SP-11 tightened posture ──────────────────────────────────────────────────
+# ── Rules with a real-world shape ────────────────────────────────────────────
 #
-# Four previously-weak strategies replaced (SP-11 / 2026-06-28):
+#  1. NPI: fpe + checksum: npi. Masked NPIs are valid by construction per the
+#     CMS NPPES check-digit spec, so downstream NPI validation accepts them.
 #
-#  1. NPI (was: fpe digits, no checksum): now fpe + checksum: npi.
-#     Masked NPIs are valid by construction per the CMS NPPES check-digit
-#     spec. This matters when masked data feeds downstream NPI validation.
+#  2. ICD-10: code_set icd10 with chapter_preserve. Output is always a real
+#     ICD-10-CM code in the same chapter (first letter). A cardiovascular
+#     I-code masks to another I-code.
 #
-#  2. ICD-10 (was: truncate to 3 chars): now code_set icd10 with chapter_preserve.
-#     Output is always a real ICD-10-CM code in the same chapter (first letter).
-#     A cardiovascular I-code masks to another I-code, not a random truncation.
+#  3. ZIP / us_zip: geo_generalize, a cascade on record counts. zip5 keeps a
+#     ZIP that k_threshold rows share. The zip3 step is skipped for areas of
+#     20,000 people or fewer (Census counts). Then state, then suppress. A cell
+#     that is no ZIP comes out empty.
 #
-#  3. ZIP / us_zip (was: truncate to 3 digits): now geo_generalize.
-#     Cascade: zip5 -> zip3 (skipping areas of 20,000 people or fewer, 45 CFR
-#     164.514(b)(2)(i)(B)) -> state -> suppress. A cell that is no ZIP comes out empty.
-#     k_threshold: 20000 is the population limit of that rule.
+#  4. Address: faker street_address for standalone address columns. When
+#     address, zip, city, and state appear together, use joint_mask:
+#     us_zip5_city_state in the recipe YAML for geographic consistency (real
+#     zip+city+state tuples). joint_mask requires a key_by column name that is
+#     dataset-specific and cannot be set pack-wide.
 #
-#  4. Address (was: faker street_address - unchanged in pack field_rule):
-#     The pack's address field_rule continues to use faker for standalone
-#     address columns. When address, zip, city, and state appear together,
-#     use joint_mask: us_zip5_city_state in the recipe YAML for geographic
-#     consistency (real zip+city+state tuples). joint_mask requires a key_by
-#     column name that is dataset-specific and cannot be set pack-wide.
-#
-# ── Honest coverage notes (SP-11) ────────────────────────────────────────────
+# ── Coverage notes ────────────────────────────────────────────
 #
 #  FREE-TEXT (clinical_notes, claim_description, etc.):
 #    No 'clinical_notes' or 'claim_description' detector is registered in Pre-scan.
@@ -95,7 +92,7 @@
 #  LOINC laboratory codes:
 #    The LOINC code_set corpus is NOT shipped (SP-09 carry-forward). Configure
 #    LOINC columns with a customer corpus or a passthrough with manual review.
-#    Truncating a LOINC code does not meet Safe Harbor.
+#    These rules leave LOINC columns alone: no detector routes them.
 #
 #  DIFFERENTIAL PRIVACY (M11):
 #    No strategy in this pack provides differential-privacy-grade guarantees.
@@ -183,20 +180,19 @@ field_rules:
     why: "Identifier category A: full names -> realistic fake name."
 
   # B: Geographic data (ZIP -> geo_generalize cascade)
-  # ZIP3 prefixes with 20,000 people or fewer (45 CFR 164.514(b)(2)(i)(B))
-  # cascade to state or suppress. k_threshold=20000 is the same limit.
+  # k_threshold counts rows. The zip3 step is skipped for a prefix with 20,000
+  # people or fewer, by Census counts.
   - detectors: [us_zip]
     mask: geo_generalize
     params:
       type: zip
       cascade: [zip5, zip3, state, suppress]
       k_threshold: 20000
-    why: "Identifier category B: ZIP -> 3-digit prefix. A prefix with 20,000 people or fewer goes to the state or comes out empty (45 CFR 164.514(b)(2)(i)(B)). A full ZIP stays only when 20,000 rows share it; remove zip5 from the cascade to never keep one."
+    why: "Identifier category B: ZIP -> a cascade on record counts. zip5 keeps a full ZIP that 20,000 rows share, in a small area too; remove zip5 from the cascade to never keep one. The zip3 step writes no prefix of an area with 20,000 people or fewer; such a row goes on to the state or comes out empty."
 
   # B (street): street-address columns get a realistic fake street address.
   # Complements the us_zip rule above; together they cover
-  # street and ZIP, not city or county. Closes the gap where `address` was an
-  # expected_field with no field_rule, so streets passed through unmasked.
+  # street and ZIP, not city or county.
   #
   # NOTE: For datasets where address, city, zip, and state appear together,
   # use joint_mask: us_zip5_city_state in the recipe YAML instead. joint_mask
@@ -215,7 +211,7 @@ field_rules:
     mask: date_shift
     params:
       jitter_days: 30
-    why: "Identifier category C: dates shift by up to 30 days. The rule allows the year only, so this does not meet it. Set group_by to a patient ID column to keep the time between the dates of one patient."
+    why: "Identifier category C: dates shift by up to 30 days. For dates directly related to a person the rule keeps a year only, and for people over 89 not even that, so this does not meet it. Set group_by to a patient ID column to keep the time between the dates of one patient."
 
   # D: Telephone numbers
   - detectors: [us_phone]
@@ -240,8 +236,7 @@ field_rules:
 
   # G: Social Security Numbers - FPE keeps the 9-digit + dash shape;
   # determinism is provided by the instance master key so FK joins
-  # survive masking. (Pre-V1 hashed; FPE strictly upgrades both shape
-  # and join behavior.)
+  # survive masking.
   - detectors: [ssn]
     mask: fpe
     params:
@@ -254,17 +249,13 @@ field_rules:
   # category H identifies MRNs as identifiers without specifying a format).
   # Formats range from purely numeric (e.g. "0001234567" in many Epic deployments) to
   # uppercase-containing alphanumeric (e.g. "MRN12345A", "A1234567890B").
-  # charset=alphanum (0-9+a-z, no uppercase A-Z) leaks any uppercase letter in the
-  # source value verbatim: FPE's preserve_separators mode (default: true) leaves
-  # characters outside the charset in place unchanged.  Using ALPHANUM ensures every
-  # alphanumeric character -- including uppercase -- is inside the charset and is
-  # therefore permuted, not passed through.  Conservative fix: only the charset is
-  # widened; strategy, namespace, and checksum are unchanged.
+  # FPE's preserve_separators mode (default: true) leaves characters outside the
+  # charset in place, so the charset holds every letter and digit an MRN can have.
   - detectors: [mrn]
     mask: fpe
     params:
       charset: ALPHANUM
-    why: "Identifier category H: medical record numbers -> format-preserving alphanumeric (ALPHANUM: 0-9+A-Z+a-z); joins survive. ALPHANUM covers the full alphanumeric superset so no character in any plausible MRN value passes through verbatim (FPE passthrough leak class, 2026-06-29). alphanum (0-9+a-z) was under-covering: uppercase letters present in the source would have been passed through in clear."
+    why: "Identifier category H: medical record numbers -> format-preserving alphanumeric (ALPHANUM: 0-9+A-Z+a-z); joins survive. ALPHANUM covers the full alphanumeric superset, so every letter and digit of an MRN is masked. Separators such as a hyphen stay in place."
 
   # I: Health-plan beneficiary numbers (no universal format: redact)
   - detectors: [health_plan_id]
@@ -329,7 +320,6 @@ field_rules:
     why: "Identifier category P biometric identifiers and category Q full-face photo path/URL columns -> redacted. Biometrics are permanent; any exposure is irreversible. Category Q limitation: only column-stored references are masked, never image file content."
 
   # Clinical: ICD-10-CM diagnosis codes -> code_set with chapter preservation.
-  # SP-11: replaced truncate(3) with code_set icd10 + chapter_preserve: true.
   # Output is always a real ICD-10-CM code (CMS FY2024, US public domain) in
   # the same chapter as the input. A cardiovascular I-code masks to another
   # I-chapter code; a respiratory J-code stays in J; etc.
@@ -339,17 +329,17 @@ field_rules:
   # HCPCS and NDC: shipped corpora exist but no detectors are registered
   # for these code types. Configure code_set: hcpcs or code_set: ndc manually
   # in the recipe YAML for procedure and drug code columns.
-  # LOINC: corpus NOT shipped (SP-09 carry-forward). Review LOINC
-  # columns by hand.
+  # LOINC: corpus NOT shipped (SP-09 carry-forward). No rule here
+  # covers LOINC columns.
   - detectors: [icd10]
     mask: code_set
     params:
       code_set: icd10
       chapter_preserve: true
-    why: "ICD-10-CM codes -> code_set icd10 with chapter_preserve: true (SP-11). Output is always a real CMS ICD-10-CM code in the same chapter as the input. Replaces the prior truncate(3) strategy, which produced 3-char prefixes rather than valid codes."
+    why: "ICD-10-CM codes -> code_set icd10 with chapter_preserve: true. Output is always a real CMS ICD-10-CM code in the same chapter as the input."
 
   # Clinical: National Provider Identifiers -> FPE with NPI checksum.
-  # SP-11: added checksum: npi so masked NPIs are valid by construction.
+  # checksum: npi makes masked NPIs valid by construction.
   # The FF1 permutation rewrites the 9-digit body and then recomputes
   # the check digit per the CMS NPPES spec (Luhn applied to prefix 80840 +
   # 9-digit body). Masked NPIs pass NPI validators used in downstream systems.
@@ -360,4 +350,4 @@ field_rules:
     params:
       charset: digits
       checksum: npi
-    why: "National Provider Identifiers -> FPE digits with checksum: npi (SP-11). Masked NPIs are valid by construction per the CMS NPPES check-digit spec. Deterministic so provider-level joins survive masking."
+    why: "National Provider Identifiers -> FPE digits with checksum: npi. Masked NPIs are valid by construction per the CMS NPPES check-digit spec. Deterministic so provider-level joins survive masking."
