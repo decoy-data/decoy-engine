@@ -150,6 +150,10 @@ def test_amounts_with_cents_match_nothing() -> None:
         ("1.23456789E+08", "123456789"),
         ("1.23456789e+08", "123456789"),
         ("-1.5E+01", "-15"),
+        # Java and Spark write no plus and no leading zero.
+        ("1.23456789E8", "123456789"),
+        ("1.23456789e8", "123456789"),
+        ("4.111111111111111E15", "4111111111111111"),
         ("4.111111111111111E+15", "4111111111111111"),
         ("9.007199254740993E+15", "9007199254740993"),
         ("1.2345678900E+08", "123456789"),
@@ -160,7 +164,11 @@ def test_amounts_with_cents_match_nothing() -> None:
         ("0.0120E+0", "0.0120E+0"),
         ("0.0120E+04", "0.0120E+04"),
         ("1.5E+00", "1.5E+00"),
-        ("1.23456789e8", "1.23456789e8"),
+        ("1.0E0", "1.0E0"),
+        ("1.0E+00", "1.0E+00"),
+        ("1.0E10", "1.0E10"),
+        ("5.0E7", "5.0E7"),
+        ("1.23456789E008", "1.23456789E008"),
         ("12.3456789E+07", "12.3456789E+07"),
         ("123456789E+00", "123456789E+00"),
         ("1.5E-3", "1.5E-3"),
@@ -204,6 +212,26 @@ def test_an_exponent_column_and_a_mixed_column_are_found() -> None:
     mixed = pd.Series([forms[i % 2].format(n) for i, n in enumerate(ssns)])
     match = next(m for m in run_all_detectors(mixed, "ssn") if m.detector_id == "ssn")
     assert match.match_rate == 1.0
+
+
+def _java(n: int) -> str:
+    """A whole number as Java's `Double.toString` writes one of ten million or more."""
+    digits = str(n)
+    return f"{digits[0]}.{digits[1:].rstrip('0') or '0'}E{len(digits) - 1}"
+
+
+@pytest.mark.parametrize("empty", [False, True])
+@pytest.mark.parametrize("detector_id", ["ssn", "us_phone", "pan"])
+def test_a_java_or_spark_export_hides_no_kind(detector_id: str, empty: bool) -> None:
+    name, values = _KINDS[detector_id]
+    cells: list[str | None] = [_java(v) for v in values * 10]
+    assert detector_id in _ids(pd.Series([*cells, None] if empty else cells), name)
+
+
+def test_round_amounts_in_exponent_form_match_nothing() -> None:
+    amounts = [_java(n * 5_000_000) for n in range(10, 60)]
+    assert amounts[0] == "5.0E7"
+    assert _ids(pd.Series(amounts), "amount") == []
 
 
 @pytest.mark.parametrize("name", ["amount", "phone"])
