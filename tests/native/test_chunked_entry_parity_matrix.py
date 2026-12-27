@@ -38,6 +38,7 @@ from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
     NEEDS_COMPANION,
     TABLE,
+    categorical,
     faker_col,
     force_oracle,
     force_whole_oracle,
@@ -46,7 +47,6 @@ from tests.native._chunked_entry_support import (
     make_config,
     passthrough,
     redact,
-    categorical,
     truncate,
     vault_key,
 )

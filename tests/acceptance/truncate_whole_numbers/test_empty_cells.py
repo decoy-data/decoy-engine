@@ -117,9 +117,7 @@ def test_large_whole_numbers_keep_every_digit(
 
 @pytest.mark.parametrize("route", ROUTES)
 @pytest.mark.parametrize("count", [1, 5])
-def test_a_column_with_only_empty_cells_stays_empty(
-    count: int, route: str, tmp_path: Path
-) -> None:
+def test_a_column_with_only_empty_cells_stays_empty(count: int, route: str, tmp_path: Path) -> None:
     table = _read(tmp_path, "parquet", [None] * count, pa.int64())
     assert _run(tmp_path, table, _truncate(HEAD), route) == [None] * count
 

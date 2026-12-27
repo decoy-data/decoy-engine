@@ -18,7 +18,6 @@ from tests.native._chunked_entry_support import (
     key_provider,
     make_config,
     passthrough,
-    truncate,
     vault_key,
 )
 from tests.native._chunked_entry_support import mask_chunked_in_job as _run_mask_chunked

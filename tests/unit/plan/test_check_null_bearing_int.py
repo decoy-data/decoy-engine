@@ -80,7 +80,9 @@ class TestNullBearingIntCompileCheck:
         profile = _profile(_col("c", dtype=dtype, null_count=3))
         check_null_bearing_int_unsupported(_config("hash"), profile)  # no raise
 
-    @pytest.mark.parametrize("strategy", ["redact", "passthrough", "faker", "fpe", "hash", "truncate"])
+    @pytest.mark.parametrize(
+        "strategy", ["redact", "passthrough", "faker", "fpe", "hash", "truncate"]
+    )
     def test_other_strategies_not_rejected(self, strategy: str) -> None:
         # Hash is keyed on the exact integer, so it is supported; only categorical hits the substrate divergence.
         profile = _profile(_col("c", dtype="int64", null_count=2))
