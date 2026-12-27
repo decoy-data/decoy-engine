@@ -136,7 +136,7 @@ def test_the_note_names_the_rule(tmp_path: Path) -> None:
     note = result.reasons[slot]
     assert note.kinds == (NoteKind.NAME_KEY, NoteKind.SCHEMA_FIT)
     assert note.short == f"{SHORT}; 64 characters"
-    assert "the name of this column says it is a key" in result.notes[slot]
+    assert "The name of this column says it is a key" in result.notes[slot]
     assert NOTE_LEGEND[NoteKind.NAME_KEY] == (
         "key by its name: hash keeps equal values equal; a join needs the same namespace and type."
     )
