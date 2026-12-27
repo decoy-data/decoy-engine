@@ -21,9 +21,6 @@ from decoy_engine.profiling.eval.fixtures import _luhn_check_digit, make_iban, m
 STARTERS = tuple(
     d for d in recommendations.DETECTOR_DESCRIPTORS if recommendations.starter_choice(d) is not None
 )
-# The date strategies join this contract with their own change, which removes the entry.
-NOT_YET_HELD = {"date_shift": "joins with the date strategies"}
-HELD = tuple(d for d in STARTERS if recommendations.starter_choice(d).strategy not in NOT_YET_HELD)
 _DAYS = [date(1950, 1, 1) + timedelta(days=i) for i in range(3000)]
 _DATE_FORMATS = {"iso_date": "%Y-%m-%d", "us_date": "%m/%d/%Y", "eu_date": "%d.%m.%Y"}
 _FIRST = ["James", "Mary", "Robert", "Maria", "John", "Linda"]
@@ -62,7 +59,7 @@ def test_every_starter_has_sample_values() -> None:
     assert set(SAMPLES) == set(STARTERS)
 
 
-@pytest.mark.parametrize("detector_id", HELD)
+@pytest.mark.parametrize("detector_id", STARTERS)
 def test_no_sensitive_cell_stays_as_it_was(detector_id: str, tmp_path: Path) -> None:
     entry = detector_entry(detector_id, "c", date_format=_DATE_FORMATS.get(detector_id))
     assert entry is not None
