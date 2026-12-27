@@ -457,10 +457,8 @@ def _mask_date_shift(
 ) -> str:
     """Shift a date span by a keyed deterministic offset in [min_days, max_days], never by 0 days.
 
-    The shift is picked by the first 8 bytes of the HMAC span key reduced mod
-    ``draw_size``, so the same real date always shifts by the same number of
-    days. The detected format string is preserved: "1990-01-15" reformats to
-    "YYYY-MM-DD"; "01/15/1990" reformats to "MM/DD/YYYY".
+    The first 8 bytes of the HMAC span key pick the shift, so the same real date always
+    shifts by the same number of days. The detected format is kept ("01/15/1990" stays MM/DD/YYYY).
 
     A span that does not parse (an unrecognised format, or a date such as 2024-02-30) comes
     back as ``token``, never as its real text. So does a span shifted past year 1 or 9999.

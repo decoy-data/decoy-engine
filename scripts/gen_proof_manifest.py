@@ -284,8 +284,7 @@ CAPABILITY_PROOFS: list[CapabilityProof] = [
         (
             "Each date moves to a deterministic other day of its calendar month. "
             "The output is always a valid date in the same month as the input, never the input date; "
-            "exact day is derived from (job_seed, namespace, value) so the same input "
-            "always produces the same output across runs."
+            "exact day is derived from the key, namespace and value, so it is the same across runs."
         ),
         # Output is ISO-formatted, stays within the same year-month as input and is never the input.
         lambda col, i, o: (
