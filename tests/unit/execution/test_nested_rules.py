@@ -489,7 +489,11 @@ class TestNestedFakerDefaultScope:
             namespace=default_namespace("t", {"provider": provider, "pool_size": pool_size}),
         )
         scalar_out, _ = FakerStrategyHandler().run(
-            pd.DataFrame({"n": ["alpha", "beta", "gamma", "delta"]}), "n", scalar, ctx
+            pd.DataFrame({"n": ["alpha", "beta", "gamma", "delta"]}),
+            "n",
+            scalar,
+            # A route hands the scalar rule the faker root, as `nested` does for its child.
+            dataclasses.replace(ctx, mask_key=strategy_root(ctx.mask_key, "faker")),
         )
         return ctx, nested, scalar_out["n"].tolist()
 
