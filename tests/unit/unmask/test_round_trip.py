@@ -11,6 +11,8 @@ import pytest
 from decoy_engine import unmask_pipeline
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
+from decoy_engine.plan.column_access import ValueOrigins
+from decoy_engine.providers_v2 import get_default_registry
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.acceptance.key_purposes._run import build_config
 from tests.unit.unmask._cases import (
@@ -247,6 +249,43 @@ def test_an_unlisted_key_follows_its_parent_only_as_a_composite_member() -> None
 
     assert status_of_x(["a"], ["x"]) == UNTOUCHED
     assert status_of_x(["a", "b"], ["x", "y"]) == REVERSED
-    # The out-of-core route writes a single unlisted key too, and it runs one-way parent keys.
+    # The config holds no rule for the column, so a one-way parent key claims nothing about it.
     config["tables"][0]["columns"][0] = other("a", "hash", namespace="ns")
-    assert status_of_x(["a"], ["x"]) == ONE_WAY
+    assert status_of_x(["a"], ["x"]) == UNTOUCHED
+
+
+@pytest.mark.parametrize("strategy", ["hash", "fpe"])
+def test_an_unlisted_self_reference_is_left_with_a_neutral_report(strategy: str) -> None:
+    config = {
+        "global_settings": {"seed": 7},
+        "tables": [{"name": "e", "columns": [other("id", strategy, namespace="ns")]}],
+        "relationships": [edge("e", ["id"], "e", ["manager"], "fail")],
+    }
+    table = pa.table({"id": [A, B], "manager": [None, A]})
+    result = unmask_pipeline(config, {"e": table}, key_provider=THROWAWAY_KEY_PROVIDER)
+    (report,) = [r for r in result.columns if r.column == "manager"]
+    assert (report.status, report.detail) == (UNTOUCHED, "not listed in the config; left as it is")
+    assert texts(result.outputs["e"], "manager") == [None, A]
+
+
+def _long_chain(listed: bool) -> ValueOrigins:
+    tables = [{"name": f"t{i}", "columns": [other("id", "from_parent")]} for i in range(1500)]
+    tables[0]["columns"] = [fpe("id")]
+    if not listed:
+        tables[1:] = [{"name": f"t{i}", "columns": []} for i in range(1, 1500)]
+    edges = {(f"t{i}", ("id",), f"t{i + 1}", ("id",)): "fail" for i in range(1499)}
+    return ValueOrigins({"tables": tables}, edges, get_default_registry())
+
+
+def test_a_long_chain_of_keys_is_settled() -> None:
+    origin = _long_chain(listed=True).of("t1499", "id")
+    assert origin.fpe is not None
+    assert origin.fpe.column == "id"
+    assert _long_chain(listed=False).of("t1499", "id").fpe is None
+
+
+def test_a_key_that_leads_back_to_itself_is_not_reversed() -> None:
+    config = {"tables": [{"name": t, "columns": [fpe("id")]} for t in ("a", "b")]}
+    edges = {("a", ("id",), "b", ("id",)): "fail", ("b", ("id",), "a", ("id",)): "fail"}
+    origins = ValueOrigins(config, edges, get_default_registry())
+    assert [origins.of(t, "id").fpe for t in ("a", "b")] == [None, None]

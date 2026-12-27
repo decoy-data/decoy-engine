@@ -416,6 +416,7 @@ column that fpe made only in part is left as it is, and the report gives it the 
 | child of an fpe parent key, `remap` | reversed; left, `orphan_policy`, when an orphan got another rule than the matched keys (a chain with no shared `fpe_join_group`) |
 | child of an fpe parent key, `preserve` or `warn` | left, `orphan_policy`. If the mask run had no orphans, set `orphan_policy: fail` in the config you unmask with |
 | child of a one-way parent key | `irreversible` |
+| not listed under `columns` | `untouched`: the config holds no rule for it, so it is left as it is. A member of a composite key follows its parent key |
 | child of parent keys with different fpe rules | left, `several_parent_rules` |
 | also written by a `joint_mask` group, or by another column's rule | left, `written_by_joint_mask` or `written_by_another_rule` |
 

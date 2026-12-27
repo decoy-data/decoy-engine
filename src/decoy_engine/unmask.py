@@ -45,7 +45,6 @@ normalized; the per-column report carries this caveat.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -74,7 +73,6 @@ from decoy_engine.plan.column_access import (
 )
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships import normalize_orphan_policy_lookup
-from decoy_engine.transforms._fpe_checksum import keep_bin_value
 from decoy_engine.transforms.fpe import (
     FF1_TWEAK_SCOPE_COLUMN,
     FF1_TWEAK_SCOPE_JOIN_GROUP,
@@ -82,8 +80,8 @@ from decoy_engine.transforms.fpe import (
     build_ff1_tweak,
     check_charset_unique,
     fpe_decrypt_value,
-    resolve_fpe_charset,
 )
+from decoy_engine.transforms.fpe_options import FpeSettings
 
 if TYPE_CHECKING:
     from decoy_engine.keyprovider import KeyProvider
@@ -180,13 +178,12 @@ def _decrypt_column(
     column: str,
     *,
     key: bytes,
-    cfg: dict[str, Any],
+    settings: FpeSettings,
     tweak: bytes,
     table_name: str,
 ) -> pa.Table:
     try:
-        charset_spec = cfg.get("charset", "digits")
-        charset = resolve_fpe_charset(charset_spec)
+        charset, checksum = settings.charset, settings.checksum
         # A duplicate-symbol or degenerate charset can
         # never have produced a masked value in the first place (the mask-side
         # `FpeStrategyHandler.run` / OOC `fpe_array` fail closed on both, codes
@@ -198,7 +195,7 @@ def _decrypt_column(
         # the mask side's codes exactly, so a config edited after the mask run
         # (or a hand-written unmask config) cannot produce a false reversal claim.
         try:
-            check_charset_unique(charset_spec, charset)
+            check_charset_unique(charset, charset)
         except FpeUnencryptableError as exc:
             raise ExecutionError(
                 code=reasons.runtime.FPE_CHARSET_DUPLICATE_SYMBOLS,
@@ -214,25 +211,10 @@ def _decrypt_column(
                     "over, so this column cannot be reversed."
                 ),
             )
-        preserve_sep = bool(cfg.get("preserve_separators", True))
-        # (2026-07-14) Forward `checksum` and mirror the
-        # encrypt-side resolution EXACTLY (checksum takes priority over validate_luhn).
-        # Pre-existing bug (since the 2026-06-12 checksum landing, 07d85368): decrypt
-        # forwarded validate_luhn but NOT checksum, so a checksum-mode fpe column ran
-        # the plain inverse and silently returned WRONG plaintext (e.g. npi
-        # 1234567893 -> 1770507352 -> 5577387655), still reported `reversed`.
-        checksum: str | None = cfg.get("checksum") or None
         # Refuse an unrecognized scheme before any row work or report text: an empty or
         # all-null column never reaches the per-value check, and the report quotes the scheme.
         if checksum is not None:
             _require_known_checksum_scheme(checksum, column, table_name)
-        # Raises the value-free FpeChecksumError a decrypt-time checksum fault raises.
-        keep_bin = keep_bin_value(cfg)
-        validate_luhn = (
-            checksum is None
-            and bool(cfg.get("validate_luhn", False))
-            and all(c in "0123456789" for c in charset)
-        )
 
         def _decrypt_one(v: object) -> object:
             if v is None:
@@ -246,7 +228,14 @@ def _decrypt_column(
                 # here instead of calling `fpe_decrypt_value` on it.
                 return s
             return fpe_decrypt_value(
-                s, key, charset, tweak, preserve_sep, validate_luhn, checksum, keep_bin=keep_bin
+                s,
+                key,
+                charset,
+                tweak,
+                settings.preserve_separators,
+                settings.validate_luhn,
+                checksum,
+                keep_bin=settings.keep_bin,
             )
 
         values = table.column(column).to_pylist()
@@ -359,7 +348,7 @@ def _settle_column(
                     "decryption key cannot be derived."
                 ),
             )
-        detail = _fpe_detail(origin.fpe.provider_config)
+        detail = _fpe_detail(origin.fpe.settings)
         if not nulls:
             return table, reported("reversed_unverified", detail), "", origin.fpe
         lost = (
@@ -379,14 +368,11 @@ def _settle_column(
             else "vault: true without a namespace cannot be looked up"
         )
         return table, reported("irreversible", detail), "", None
-    if strategy is None and origin.kept:
-        return table, reported("untouched", "column not in the pipeline config"), "", None
-    if strategy == "fpe" and origin.kept:
-        detail = "the parent key was not masked, so neither was this"
-        return table, reported("untouched", detail), "", None
-    if strategy in (None, "fpe"):
-        detail = "the column can hold its parent key's values, which were made by a one-way rule"
-        return table, reported("irreversible", detail), "", None
+    if strategy is None:
+        return table, reported("untouched", "not listed in the config; left as it is"), "", None
+    if strategy == "fpe":
+        status = "untouched" if origin.kept else "irreversible"
+        return table, reported(status, "the column holds no fpe output; left as it is"), "", None
     detail = f"{strategy} does not retain the information needed to invert"
     return table, reported("irreversible", detail), "", None
 
@@ -398,14 +384,13 @@ def _rule_tweak(rule: FpeRule) -> bytes:
     )
 
 
-def _fpe_detail(cfg: Mapping[str, Any]) -> str:
+def _fpe_detail(settings: FpeSettings) -> str:
     """The caveats of an fpe reversal. FF1 is unauthenticated, so a wrong key gives plausible but
     wrong text with no signal, with or without a secret: the status is never a plain `reversed`.
     A check digit is recomputed, not stored, so it is exact only for a source that was valid."""
-    checksum = cfg.get("checksum") or None
-    if checksum is not None:
-        return f"{_CHECKSUM_CAVEAT.format(scheme=checksum)} {_FPE_UNVERIFIED_CAVEAT}"
-    if cfg.get("validate_luhn", False):
+    if settings.checksum is not None:
+        return f"{_CHECKSUM_CAVEAT.format(scheme=settings.checksum)} {_FPE_UNVERIFIED_CAVEAT}"
+    if settings.validate_luhn:
         return f"{_LUHN_CAVEAT} {_FPE_UNVERIFIED_CAVEAT}"
     return _FPE_UNVERIFIED_CAVEAT
 
@@ -546,7 +531,7 @@ def unmask_pipeline(
                         str(rule.namespace),
                         FF1_KEY_LABEL,
                     ),
-                    cfg=dict(rule.provider_config),
+                    settings=rule.settings,
                     tweak=_rule_tweak(rule),
                     table_name=name,
                 )

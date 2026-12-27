@@ -22,7 +22,7 @@ from decoy_engine.plan.column_access._declarations import (
     has_when,
     provider_is_composite,
 )
-from decoy_engine.transforms._fpe_checksum import effective_fpe_settings
+from decoy_engine.transforms.fpe_options import FpeSettings, resolve_fpe_settings
 
 WHEN_GATE: Final = "when_gate"
 ORPHAN_POLICY: Final = "orphan_policy"
@@ -50,9 +50,8 @@ class FpeRule:
 
     identity: tuple[str, str]  # what the tweak names: a join group or the column
     namespace: str | None
-    settings: tuple[Any, ...]
+    settings: FpeSettings
     column: str = field(compare=False)
-    provider_config: Mapping[str, Any] = field(compare=False)
 
 
 @dataclass(frozen=True)
@@ -108,6 +107,7 @@ class ValueOrigins:
             for entry in table.get("columns") or []:
                 self._entries[(table.get("name"), entry.get("name"))] = entry
                 self._writers.setdefault(table.get("name"), []).append(entry)
+        self._settled: dict[Column, _Makers] = {}
         # child column -> (parent column, policy, whether the key has several columns)
         self._parents: dict[Column, list[tuple[Column, str, bool]]] = {}
         for (ptable, pcols, ctable, ccols), policy in policies.items():
@@ -117,7 +117,7 @@ class ValueOrigins:
                 )
 
     def of(self, table: str, column: str) -> ValueOrigin:
-        makers = self._makers((table, column), frozenset())
+        makers = self._makers((table, column))
         mixed = bool(makers.fpe) and (len(makers.fpe) > 1 or makers.one_way or makers.raw)
         cause = next((c for c in MIXED_CAUSES if c in makers.causes), SEVERAL_PARENT_RULES)
         return ValueOrigin(
@@ -127,19 +127,38 @@ class ValueOrigins:
             null_loses_key=makers.composite,
         )
 
-    def _makers(self, column: Column, below: frozenset[Column]) -> _Makers:
-        if column in below:  # a key that leads back to itself: nothing proves its first value
-            return _Makers(one_way=True)
+    def _makers(self, column: Column) -> _Makers:
+        """Settle `column` after every key above it, with no recursion: a chain has any length."""
+        waiting = [column]
+        open_: set[Column] = set()
+        while waiting:
+            current = waiting[-1]
+            above = [
+                p for p, _, _ in self._steps(current) if p not in self._settled and p not in open_
+            ]
+            if current in self._settled or not above:
+                if current not in self._settled:
+                    self._settled[current] = self._settle(current)
+                open_.discard(waiting.pop())
+                continue
+            open_.add(current)
+            waiting += above
+        return self._settled[column]
+
+    def _steps(self, column: Column) -> list[tuple[Column, str, bool]]:
+        """The parent keys the run copies into `column`. A single-column key with no entry has no
+        step of its own, so the config proves no write to it."""
+        listed = column in self._entries
+        return [step for step in self._parents.get(column, ()) if listed or step[2]]
+
+    def _settle(self, column: Column) -> _Makers:
         entry = self._entries.get(column)
-        # A single-column key with no entry has no step in the run, so it keeps its value.
-        declared = self._parents.get(column, [])
-        parents = [p for p in declared if entry is not None or p[2]]
+        parents = self._steps(column)
         found = _Makers()
-        # The out-of-core route does write such a key. It runs one-way parent keys only.
-        for parent, _policy, _composite in declared if not parents else ():
-            found.one_way |= self._makers(parent, below | {column}).one_way
         for parent, policy, composite in parents:
-            above = self._makers(parent, below | {column})
+            above = _Makers()
+            # A key that leads back to itself is not settled yet: nothing proves its first value.
+            above.add(self._settled.get(parent) or _Makers(one_way=True))
             if policy in ("preserve", "warn"):
                 above.raw = True
                 above.causes.add(ORPHAN_POLICY)
@@ -172,9 +191,8 @@ class ValueOrigins:
         rule = FpeRule(
             identity=("group", group) if group else ("column", name),
             namespace=entry.get("namespace") or None,
-            settings=effective_fpe_settings(cfg),
+            settings=resolve_fpe_settings(cfg),
             column=name,
-            provider_config=cfg,
         )
         return _Makers(fpe=[rule])
 

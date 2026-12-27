@@ -118,17 +118,6 @@ def raw_keep_bin(cfg: Mapping[str, Any]) -> Any:
     return cfg.get(_KEEP_BIN)
 
 
-def effective_fpe_settings(cfg: Mapping[str, Any]) -> tuple[Any, ...]:
-    """The settings an fpe config masks with, resolved as the handler resolves them. Under one key
-    and one tweak, two configs with equal settings encrypt every value alike."""
-    charset = resolve_fpe_charset(cfg.get("charset", "digits"))
-    checksum = cfg.get("checksum") or None
-    luhn = (
-        checksum is None and bool(cfg.get("validate_luhn", False)) and set(charset) <= set(_DIGITS)
-    )
-    return charset, bool(cfg.get("preserve_separators", True)), checksum, luhn, keep_bin_value(cfg)
-
-
 def check_keep_bin_call(keep_bin: int | None, checksum: str | None, charset: str, val: str) -> None:
     """Value-layer admission: refuse a ``keep_bin`` call the value path cannot honour.
 
