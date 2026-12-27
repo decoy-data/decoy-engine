@@ -578,7 +578,7 @@ def test_drift_in_an_unconfigured_column_raises_on_both_routes(kind: str) -> Non
     assert issubclass(NativeChunkSchemaDriftError, ExecutionError)
 
 
-def test_null_bearing_int_is_carried_when_unconfigured_and_refused_when_truncated() -> None:
+def test_null_bearing_int_is_carried_when_unconfigured_and_truncated_when_configured() -> None:
     ints = [pa.array([1, None, 3, 4], pa.int64()), pa.array([5, 6, None, 8], pa.int64())]
     chunks = [_chunk(4, i, ncol=ints[i]).select(["r", "ncol"]) for i in range(2)]
     # unconfigured: carried, no refusal, on both routes
@@ -586,22 +586,12 @@ def test_null_bearing_int_is_carried_when_unconfigured_and_refused_when_truncate
     assert_same_as_oracle(native, forced)
     for out, src in zip(native.out, chunks, strict=True):
         assert out.column("ncol").equals(src.column("ncol"))
-    # configured truncate: refused as B1 pins, on both routes
-    config = make_config(
-        [redact("r"), truncate("ncol")], global_settings=policy_settings(UNDECLARED_ON_PURPOSE)
-    )
-    with pytest.raises(Exception) as native_exc:
-        run_one(config, chunks)
-    with pytest.raises(Exception) as oracle_exc:
-        run_one(
-            make_config(
-                [redact("r"), truncate("ncol"), force_oracle(FORCE)],
-                global_settings=policy_settings(UNDECLARED_ON_PURPOSE),
-            ),
-            [with_force(c) for c in chunks],
-        )
-    assert type(native_exc.value) is type(oracle_exc.value)
-    assert getattr(native_exc.value, "code", None) == getattr(oracle_exc.value, "code", None)
+    # configured truncate: the empty cells stay empty, on both routes
+    native, forced = run_pair([redact("r"), truncate("ncol")], chunks)
+    assert_same_as_oracle(native, forced)
+    for out, src in zip(native.out, chunks, strict=True):
+        expected = [None if v is None else str(v) for v in src.column("ncol").to_pylist()]
+        assert out.column("ncol").to_pylist() == expected
 
 
 @pytest.mark.parametrize("name", ["list_view", "ree_string"])

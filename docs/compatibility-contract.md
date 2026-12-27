@@ -1034,7 +1034,7 @@ integer widths) and the same accepted Unicode nuance above apply, and its output
 byte-identical to the Python handler otherwise. Admission sits behind the existing ingest
 guards. An integer hash column that holds a null is hashed, not rejected: the token is
 keyed on the exact integer, so it matches the other routes. `null_bearing_int_unsupported`
-covers only `truncate` and `categorical`, for parent and payload columns alike. A matched child key
+covers only `categorical`, for parent and payload columns alike. A matched child key
 inherits the parent's masked value and never calls the kernel. REMAP orphan keys are minted
 on the companion only when their parent column ran there, and each orphan batch is admitted
 on its own inferred type; so the parent-key derivation is single-normalization, while a native
@@ -2235,6 +2235,16 @@ acceptable cost.
       in §3.4 (what a carried column returns that the oracle alters or refuses)
       and the read-set rule still match the code, and the public oracle and
       `run_native_or_oracle_chunked` still convert every passthrough column.
+
+**Truncate reads whole numbers with empty cells (decided 2026-12-27).** A `truncate` column of
+whole numbers may hold empty cells: `truncate(3)` on `[60601, 7, empty]` gives `"606"`, `"7"` and
+empty. `categorical` refuses such a column with `null_bearing_int_unsupported`. A `truncate` column
+with `when:` over an integer or float source is refused by the chunked oracle from the source
+schema, before the first chunk, with `gated_string_output_on_numeric_unsupported`, so the split
+into chunks does not change the verdict. `run_mask_chunked` raises the same `ExecutionError` with
+that code for a source with rows; it raised `PlanCompileError` with
+`when_string_output_on_numeric_unsupported`. Pre-GA, this is the dated entry for these changes. No
+golden baseline, artifact shape, plan hash or reason code changes.
 
 ---
 

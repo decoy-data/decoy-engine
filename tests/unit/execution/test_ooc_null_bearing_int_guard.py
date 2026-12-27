@@ -1,7 +1,7 @@
 """Out-of-core parity for the `null_bearing_int_unsupported` ingest guard.
 
 Every other route rejects a masked integer column that holds a null under
-truncate/categorical (hash is supported on every route). The out-of-core FK route
+categorical (hash and truncate are supported on every route). The out-of-core FK route
 must reject the same input with the same code, on resident and lazy (Parquet)
 sources, and must not publish anything when it rejects.
 """
@@ -27,7 +27,7 @@ from decoy_engine.relationships._namespace import NamespaceRegistry
 
 _REG = get_default_registry()
 _CODE = "null_bearing_int_unsupported"
-_REJECTED = ("truncate", "categorical")
+_REJECTED = ("categorical",)
 
 
 def _seed(strategy: str, namespace: str | None = None) -> ColumnSeed:
@@ -111,7 +111,7 @@ def _ooc_code(plan: Any, sources: Any, graph: Any, **kw: Any) -> str | None:
 def test_t1_direct_runner_rejects_and_matches_full_frame_and_publishes_nothing(
     tmp_path: Path,
 ) -> None:
-    plan, graph = _job("truncate")
+    plan, graph = _job("categorical")
     sources = _sources([12, None, 34], pa.int64())
     with pytest.raises(ExecutionError) as full:
         PandasExecutionAdapter().run(
@@ -157,7 +157,7 @@ def test_t2_typed_all_null_integer_rejected(strategy: str) -> None:
     assert _ooc_code(plan, _sources([None, None], pa.int64()), graph) == _CODE
 
 
-@pytest.mark.parametrize("strategy", ["redact", "passthrough"])
+@pytest.mark.parametrize("strategy", ["redact", "passthrough", "truncate"])
 def test_t2_non_rejected_strategies_not_rejected_by_guard(strategy: str) -> None:
     plan, graph = _job(strategy)
     assert _ooc_code(plan, _sources([1, None, 3], pa.int64()), graph) != _CODE
@@ -199,7 +199,7 @@ def test_t2_fk_child_integer_with_null_is_exempt() -> None:
 
 
 def test_t2_parent_side_non_fk_payload_also_rejected() -> None:
-    plan, graph = _job("truncate", payload_in="parent")
+    plan, graph = _job("categorical", payload_in="parent")
     sources = {
         "parent": pa.table(
             {
@@ -213,7 +213,7 @@ def test_t2_parent_side_non_fk_payload_also_rejected() -> None:
 
 
 def test_t4_clean_job_still_runs() -> None:
-    plan, graph = _job("truncate")
+    plan, graph = _job("categorical")
     res = run_fk_out_of_core(
         plan, _sources([12, 33, 34], pa.int64()), config={}, registry=_REG, relationship_graph=graph
     )
@@ -245,7 +245,7 @@ def _lazy(
 
 
 def test_t5a_lazy_with_footer_stats_rejects(tmp_path: Path) -> None:
-    plan, graph = _job("truncate")
+    plan, graph = _job("categorical")
     sources = _lazy(tmp_path, [1, 2, None, 4, 5, 6], stats=True)
     assert sources["child"].column_null_counts()["n"] == 1
     assert _ooc_code(plan, sources, graph) == _CODE
@@ -269,7 +269,7 @@ def test_t5b_stats_disabled_late_null_beyond_first_batch_rejects(
 
     monkeypatch.setattr(pq.ParquetFile, "iter_batches", counting_iter)
 
-    plan, graph = _job("truncate")
+    plan, graph = _job("categorical")
     values: list[Any] = list(range(40))
     values[37] = None  # 5th batch of 8 rows: well beyond the first batch
     sources = _lazy(tmp_path, values, stats=False)
@@ -279,7 +279,7 @@ def test_t5b_stats_disabled_late_null_beyond_first_batch_rejects(
 
 
 def test_t5c_stats_disabled_null_free_control_is_not_rejected(tmp_path: Path) -> None:
-    plan, graph = _job("truncate")
+    plan, graph = _job("categorical")
     sources = _lazy(tmp_path, list(range(40)), stats=False)
     assert sources["child"].column_null_counts()["n"] is None
     assert _ooc_code(plan, sources, graph) is None
@@ -288,7 +288,7 @@ def test_t5c_stats_disabled_null_free_control_is_not_rejected(tmp_path: Path) ->
 def test_t5_unknown_stats_scan_never_materializes_the_table(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    plan, graph = _job("truncate")
+    plan, graph = _job("categorical")
     values: list[Any] = list(range(40))
     values[37] = None
     sources = _lazy(tmp_path, values, stats=False)
@@ -306,8 +306,8 @@ def test_t5_unknown_stats_scan_never_materializes_the_table(
 
 
 def test_t2_hash_over_integer_with_null_is_not_rejected() -> None:
-    # Hash is keyed on the exact integer, so int+null is supported; only truncate and
-    # categorical stay rejected.
+    # Hash is keyed on the exact integer, so int+null is supported; only categorical
+    # stays rejected.
     plan, graph = _job("hash")
     assert _ooc_code(plan, _sources([1, None, 3], pa.int64()), graph) != _CODE
     assert _ooc_code(plan, _sources([None, None], pa.int64()), graph) != _CODE
