@@ -491,7 +491,7 @@ def test_messages_value_free(tmp_path: Path) -> None:
         _compile(_cfg(tmp_path, text), text)
     dates = _table(DATES, pa.date32())
     warnings = _compile(
-        _cfg(tmp_path, dates, provider_config={"date_format": "%Y"}), dates
+        _cfg(tmp_path, dates, provider_config={"date_format": "%d/%m/%Y"}), dates
     ).plan_compile.warnings
     bad = pa.table({"d": ["2031-07-19", "2024-02-03"], "p": pa.array([1, 2], pa.int64())})
     with pytest.raises(RowErrorsFailedError) as rows:

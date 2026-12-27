@@ -187,7 +187,7 @@ def _fk_config(*, when: str | None = None) -> dict[str, Any]:
             {"name": "customers", "columns": [{"name": "id", "strategy": "passthrough"}, name_col]},
             {
                 "name": "orders",
-                "columns": [{"name": "customer_id", "strategy": "hash", "namespace": "ns"}],
+                "columns": [{"name": "customer_id", "strategy": "passthrough"}],
             },
         ],
         "relationships": [

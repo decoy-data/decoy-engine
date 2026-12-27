@@ -190,7 +190,6 @@ _VARIANTS: dict[str, dict[str, Any]] = {
     "subset_email": {"detectors": ["email"]},
     "subset_lookaround_only": {"detectors": ["ssn", "us_zip", "street_address"]},
     "subset_mixed_order": {"detectors": ["url", "ssn", "email", "us_phone"]},
-    "unknown_detector": {"detectors": ["email", "no_such_detector"]},
     "empty_selection": {"detectors": []},
     "null_selection": {"detectors": None},
     "token": {"token": "###"},
@@ -243,9 +242,8 @@ def test_an_empty_or_absent_selection_sends_every_supported_detector_to_the_spli
         (["url", "email"], ("url", "email")),
         # ssn is Rust-supported now (the lookaround port), so it reaches the splice call.
         (["email", "ssn", "us_phone"], ("email", "ssn", "us_phone")),
-        (["email", "no_such_detector"], ("email",)),
     ],
-    ids=["one", "ordered", "lookaround-now-rust", "unknown-dropped"],
+    ids=["one", "ordered", "lookaround-now-rust"],
 )
 def test_a_subset_reaches_the_splice_call_as_its_supported_ids(
     detectors: list[str], sent: tuple[str, ...], monkeypatch: pytest.MonkeyPatch

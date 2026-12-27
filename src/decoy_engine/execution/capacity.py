@@ -286,6 +286,7 @@ def estimate_job_capacity(
     from decoy_engine.execution._guards import prepare_declared_execution_sources
     from decoy_engine.plan import compile_plan
     from decoy_engine.plan._seed import _normalize_job_seed_int
+    from decoy_engine.plan.checks._containers import check_config_containers
     from decoy_engine.profile import DeclarationRequest, profile_source
     from decoy_engine.providers_v2 import get_default_registry
     from decoy_engine.relationships import (
@@ -297,6 +298,7 @@ def estimate_job_capacity(
 
     base_dir_path = Path(base_dir)
     config = _resolved_config_copy(config_dump, base_dir_path)
+    check_config_containers(config)
     if config.get("subset") is not None:
         return _not_applicable(
             "subset", "this job has a subset: block; the capacity check does not price it."

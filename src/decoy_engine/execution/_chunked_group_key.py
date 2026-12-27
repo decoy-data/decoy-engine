@@ -74,7 +74,7 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._strategies._redact import redact_output_type
-from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN
+from decoy_engine.execution._strategies._text_redact import checked_options
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.plan.column_access import group_by_sibling
@@ -154,24 +154,9 @@ def _static_group_by_source_type(node: WorkNode, source_type: pa.DataType) -> pa
     if strategy in ("hash", "fpe", "truncate"):
         return pa.string()
     if strategy == "text_redact":
-        # text_redact is a no-op passthrough that keeps the source value + type
-        # under EITHER of `TextRedactHandler.run`'s two early returns: a
-        # non-string `token` (`_strategies/_text_redact.py:82`) OR a malformed
-        # `detectors` that is not None / list / tuple (line 125). provider_config
-        # is free-form, so `detectors: 123` survives model_validate and reaches
-        # the handler. Mirror BOTH conditions, fail-closed (a superset of the
-        # OOC map, which checks the token alone and would miss the detectors
-        # case). When text_redact actually runs it stringifies every cell into
-        # an object column, so a float 0.0/-0.0 becomes the DISTINCT strings
-        # "0.0"/"-0.0" (no cache collision); only a passthrough of an unsafe
-        # (float/decimal) source is dangerous, and that is what returning
-        # source_type here correctly rejects. Keep in sync with the handler.
-        token = cfg.get("token", _DEFAULT_TOKEN)
-        detectors = cfg.get("detectors")
-        if not isinstance(token, str) or (
-            detectors is not None and not isinstance(detectors, (list, tuple))
-        ):
-            return source_type
+        # text_redact stringifies every cell, so a float 0.0/-0.0 becomes the distinct strings
+        # "0.0"/"-0.0". A config the option rule refuses raises, as in the handler.
+        checked_options(cfg)
         return pa.string()
     if strategy in ("group_key", "windowed_date"):
         # apply_group_key / apply_windowed_date always yield string-typed output (windowed_date

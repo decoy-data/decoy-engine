@@ -39,9 +39,6 @@
   "transforms/date_shift.py::None": {
    "reason": "the date_shift resolver and validator"
   },
-  "transforms/text_mask.py::None": {
-   "reason": "text_mask per-span bounds (TEXT-MASK-DATE-BOUNDS)"
-  },
   "transforms/windowed_date.py::None": {
    "reason": "windowed_date config, a different strategy"
   }

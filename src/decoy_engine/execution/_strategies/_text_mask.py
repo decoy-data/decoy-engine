@@ -52,6 +52,7 @@ from decoy_engine.execution._errors import (
 )
 from decoy_engine.execution._strategies._ner_config import (
     NER_WIZARD_OPTIONS,
+    checked_text_mask_options,
     enforce_ner_model_version,
     resolve_ner_config,
 )
@@ -122,6 +123,7 @@ class TextMaskHandler:
         ctx: StrategyContext,
     ) -> tuple[pd.DataFrame, list[QualityWarning]]:
         cfg = provider_config_to_dict(plan.provider_config)
+        checked_text_mask_options(cfg)
 
         # Resolve detector list (None = all built-in span detectors).
         detectors_raw = cfg.get("detectors")

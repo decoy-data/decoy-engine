@@ -9,14 +9,21 @@ non-null value is `string`).
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._chunked import concat_masked_chunks
+from decoy_engine.transforms.bucket_perturb import _perturb_date
+from decoy_engine.validation.post._checks._leakage import _positional_counts
+from tests._declared_schema import declare_rest
 from tests.native._b8_support import identical
 from tests.native._chunked_bucket_perturb_support import (
     FORCE,
@@ -33,13 +40,16 @@ from tests.native._chunked_bucket_perturb_support import (
     with_force,
 )
 from tests.native._chunked_entry_support import (
+    ENGINE_VERSION,
     NEEDS_COMPANION,
     TABLE,
     column_values,
     force_oracle,
     force_whole_oracle,
     forced_reason,
+    key_provider,
     split,
+    vault_key,
 )
 from tests.native.test_chunked_entry_values_schema import _full_frame
 
@@ -363,3 +373,47 @@ def test_output_bytes_do_not_depend_on_the_thread_count() -> None:
         other = run_one(config, chunks, native_threads=threads).out
         assert len(other) == len(first.out)
         assert all(identical(a, b) for a, b in zip(first.out, other, strict=True)), threads
+
+
+# ---------------------------------------------------------------------------
+# Post checks judge the written cell.
+# ---------------------------------------------------------------------------
+
+# Chosen for the suite's key and namespace `ns_d`: two rows are written as their own source cell
+# and two as each other's, so a count by position and a count by value differ.
+_MONTHS = ("2018-03", "2018-05", "2018-06", "2018-08")
+_WRITTEN = ("2018-03", "2018-06", "2018-05", "2018-08")
+
+
+def test_the_post_count_reads_the_written_cell(tmp_path: Path) -> None:
+    """The count is read from the written cell, by position against its source cell."""
+    config = make_config([bp_col(bucket="quarter", date_format="%Y-%m"), passthrough("p")])
+    parsed = [dt.datetime.strptime(v, "%Y-%m").date() for v in _MONTHS]
+    drawn = [
+        _perturb_date(d, "quarter", vault_key(), "ns_d", v)
+        for d, v in zip(parsed, _MONTHS, strict=True)
+    ]
+    assert all(a != b for a, b in zip(drawn, parsed, strict=True))
+    table = source(list(_MONTHS))
+    path = str(tmp_path / "source.parquet")
+    pq.write_table(table, path)
+    config["sources"][TABLE] = {"type": "file", "format": "parquet", "path": path}
+    config["targets"][TABLE] = {"type": "file", "format": "parquet", "path": path + ".out"}
+    declare_rest(config, {TABLE: table})
+    result = run_pipeline(
+        config,
+        {TABLE: table},
+        engine_version=ENGINE_VERSION,
+        execution_mode="full_frame",
+        auto_chunk=False,
+        key_provider=key_provider(),
+        post_validation=True,
+    )
+    out = result.outputs[TABLE]
+    assert out.column("d").to_pylist() == list(_WRITTEN)
+    counts = _positional_counts(SimpleNamespace(declared_casting=None), table, out, TABLE, "d")
+    assert counts == (4, 2)
+    summary = result.quality_metrics["quality_summary"]
+    assert "leakage" in summary["failed_checks"]
+    leaks = [w for w in summary["quality_warnings"] if w["code"] == "source_value_leak"]
+    assert [w["column"] for w in leaks] == ["d"]

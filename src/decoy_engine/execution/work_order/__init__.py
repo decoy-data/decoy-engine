@@ -2,7 +2,7 @@
 
 `operations` resolves every node once (the one write authority), `compile` makes the one ordering
 decision every entry point shares (main's `order_work`), `commits` is the gated write-back and
-per-run state, and `rows` reads and takes the pre-mask snapshots by row position (and refuses a
+per-run state, `key_members` refuses the key shapes the pandas routes cannot run, and `rows` reads and takes the pre-mask snapshots by row position (and refuses a
 `when:` on a column the input lacks).
 
 Exports resolve lazily (PEP 562). `rows` is imported by strategies, and `operations` imports

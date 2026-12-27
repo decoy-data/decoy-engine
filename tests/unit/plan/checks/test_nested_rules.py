@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.contracts.strategy_requirements import requirement_applies, requirements_for
+from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.plan import PlanCompileError, compile_plan, run_config_only_checks
 from decoy_engine.plan.checks import check_required_strategy_settings
 from decoy_engine.profile import Profile
 from decoy_engine.secret_providers._requirements import column_is_keyed
 from tests._refusal_text import assert_summary_text
+from tests.native._chunked_entry_support import key_provider
 
 COL = "tables.customers.columns.name"
 
@@ -169,13 +175,13 @@ def test_a_valid_rules_column_passes_config_only_checks() -> None:
 
 class TestRuleKeysAreAClosedSet:
     @pytest.mark.parametrize("key", ["when", "namspace", "group_by"])
-    def test_an_unknown_rule_key_is_refused_at_its_own_path(
+    def test_an_unknown_rule_key_is_refused_at_its_rule(
         self, key: str, simple_profile: Profile
     ) -> None:
         config = _config({"rules": [_rule("$.a"), _rule("$.b", **{key: "x"})]})
         for error in _refused(config, simple_profile):
             assert error.code == "nested_rule_key_unknown"
-            assert error.path == f"{COL}.provider_config.rules[1].{key}"
+            assert error.path == f"{COL}.provider_config.rules[1]"
 
     @pytest.mark.parametrize("value", [5, "", "  ", ["ns"], {}])
     def test_a_namespace_that_is_not_a_non_blank_string_is_refused(
@@ -379,3 +385,113 @@ class TestMalformedRuleTypesAreRefusedBeforeShapes:
         for error in _refused(_config({"rules": [rule]}), simple_profile):
             assert error.code == "nested_strategy_unset"
             assert error.path == f"{COL}.provider_config.rules[0].strategy"
+
+
+class TestNestedKeysAreClosed:
+    """Each form of a nested column holds a closed key set: a key outside it is refused, such as
+    an `ner` beside `strategy` or a misspelt `strategy_config`."""
+
+    @pytest.mark.parametrize(
+        "provider_config",
+        [
+            {"target": "$.a", "strategy": "text_redact", "ner": True},
+            {"target": "$.a", "strategy": "text_redact", "provider_config": {"ner": True}},
+            {"target": "$.a", "strategy": "text_redact", "strategy_confg": {"ner": True}},
+            {"target": "$.a", "strategy": "redact", "sk-live-canary": 1},
+            {"rules": [_rule("$.a", "text_redact")], "strategy_config": {"ner": True}},
+            {"rules": [_rule("$.a", "text_redact")], "namespace": "customer"},
+        ],
+        ids=[
+            "flat",
+            "provider_config",
+            "misspelt",
+            "other",
+            "beside_rules",
+            "namespace_beside_rules",
+        ],
+    )
+    def test_a_key_outside_the_form_is_refused_at_the_mapping(
+        self, provider_config: dict[str, Any], simple_profile: Profile
+    ) -> None:
+        for error in _refused(_config(provider_config), simple_profile):
+            assert error.code == "nested_key_unknown"
+            assert error.path == f"{COL}.provider_config"
+            assert "canary" not in repr(error) + str(error.path)
+            assert_summary_text(error)
+
+    def test_the_four_child_keys_pass_on_the_single_form(self) -> None:
+        run_config_only_checks(
+            _config(
+                {
+                    "target": "$.a",
+                    "strategy": "text_redact",
+                    "strategy_config": {"token": "T"},
+                    "namespace": "customer",
+                }
+            )
+        )
+
+
+_FAKER_CHILD = {
+    "target": "$.a",
+    "strategy": "faker",
+    "strategy_config": {"provider": "person_first_name"},
+}
+# The single form takes its provider from the column.
+_FORMS: list[dict[str, Any]] = [
+    {"target": "$.a", "strategy": "faker"},
+    {"rules": [_FAKER_CHILD]},
+]
+
+
+def _masked_names(
+    tmp_path: Path, form: dict[str, Any], *, inside: int | None = None, beside: int | None = None
+) -> list[str]:
+    table = pa.table({"name": [f'{{"a": "person {i}"}}' for i in range(40)]})
+    path = tmp_path / "customers.parquet"
+    pq.write_table(table, path)
+    provider_config = {**form} if inside is None else {**form, "pool_size": inside}
+    column: dict[str, Any] = {"provider": "person_first_name"}
+    if beside is not None:
+        column["pool_size"] = beside
+    raw = {
+        "version": 2,
+        "global_settings": {"seed": 7, "post_validation": False},
+        "sources": {"customers": {"type": "file", "format": "parquet", "path": str(path)}},
+        "targets": {"customers": {"type": "file", "format": "csv", "path": "/dev/null.c"}},
+        **_config(provider_config, **column),
+        "relationships": [],
+        "namespaces": {},
+    }
+    result = run_pipeline(
+        PipelineConfig.model_validate(raw).model_dump(),
+        {"customers": table},
+        engine_version="nested-pool-size",
+        execution_mode="full_frame",
+        key_provider=key_provider(),
+    )
+    out: list[str] = result.outputs["customers"].column("name").to_pylist()
+    return out
+
+
+@pytest.mark.parametrize("form", _FORMS, ids=["single", "rules"])
+class TestPoolSizeOfTheColumn:
+    def test_it_sizes_the_pool_of_the_child_and_changes_nothing_else(
+        self, tmp_path: Path, form: dict[str, Any]
+    ) -> None:
+        inside = _masked_names(tmp_path, form, inside=3)
+        assert len(set(inside)) <= 3
+        assert inside == _masked_names(tmp_path, form, beside=3)
+        assert len(set(_masked_names(tmp_path, form))) > 3
+
+    def test_a_misspelled_key_beside_it_is_refused(
+        self, form: dict[str, Any], simple_profile: Profile
+    ) -> None:
+        for error in _refused(_config({**form, "pool_size": 3, "pol_size": 3}), simple_profile):
+            assert error.code == "nested_key_unknown"
+
+
+def test_a_pool_size_on_one_rule_is_refused(simple_profile: Profile) -> None:
+    config = _config({"rules": [{**_FAKER_CHILD, "pool_size": 3}]})
+    for error in _refused(config, simple_profile):
+        assert error.code == "nested_rule_key_unknown"

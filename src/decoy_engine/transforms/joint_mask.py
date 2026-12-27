@@ -90,6 +90,28 @@ _LOG = logging.getLogger(__name__)
 _KNOWN_TABLES = JOINT_MASK_TABLES
 _KNOWN_TABLE_NAMES: tuple[str, ...] = tuple(sorted(JOINT_MASK_TABLES))
 
+
+def joint_mask_columns_problem(cfg: Any, *, own: str | None) -> str | None:
+    """A fixed problem word when a present `columns` list breaks the list rule, else None.
+
+    The list holds column names (non-empty strings), no name twice, and `own`: the column that
+    declares the strategy is one of the columns it writes. `own=None` skips the last clause, for
+    a caller that judges the list alone. A missing or empty list is not judged here.
+    """
+    columns = cfg.get("columns")
+    if not columns:
+        return None
+    if not isinstance(columns, list):
+        return "not_a_list"
+    if any(not isinstance(name, str) or not name for name in columns):
+        return "not_names"
+    if len(set(columns)) != len(columns):
+        return "duplicate"
+    if own is not None and own not in columns:
+        return "own_unlisted"
+    return None
+
+
 # Prefix that identifies a customer-provided reference table path (SP-08b).
 _CUSTOMER_PREFIX = "customer:"
 
@@ -117,7 +139,7 @@ class JointMaskConfig:
     _table: ReferenceTable = field(compare=False, repr=False, hash=False)
 
     @classmethod
-    def from_dict(cls, cfg: dict[str, Any]) -> JointMaskConfig:
+    def from_dict(cls, cfg: dict[str, Any], *, own: str | None = None) -> JointMaskConfig:
         """Parse and validate a config dict; raise PlanCompileError on failure.
 
         Supports shipped table names (e.g. ``"us_zip5_city_state"``) and
@@ -130,7 +152,7 @@ class JointMaskConfig:
             PlanCompileError: Missing or invalid fields detected at execution
                 time, before any data is mutated (fail-closed).
         """
-        validate_joint_mask_config(cfg)
+        validate_joint_mask_config(cfg, own=own)
         name = cfg["reference"]
         # load_table handles the customer: prefix internally (SP-08b).
         tbl = load_table(name)
@@ -149,7 +171,7 @@ class JointMaskConfig:
 
 @entry_point
 def validate_joint_mask_config(
-    cfg: dict[str, Any], *, file_access: FileAccess | None = None
+    cfg: dict[str, Any], *, file_access: FileAccess | None = None, own: str | None = None
 ) -> None:
     """Validate a joint_mask config dict; raise PlanCompileError on any failure.
 
@@ -177,6 +199,18 @@ def validate_joint_mask_config(
                     Problem.MISSING,
                     expected=Expected.NON_EMPTY_LIST,
                     hint="Example: columns: [zip, city, state]",
+                ),
+            )
+        )
+
+    if joint_mask_columns_problem(cfg, own=own) is not None:
+        raise_bare(
+            refusal_error(
+                reasons.plan.JOINT_MASK_COLUMNS_INVALID,
+                config_refusal(
+                    config_position("joint_masks", "columns"),
+                    Problem.NOT_ALLOWED,
+                    expected=Expected.NON_EMPTY_LIST,
                 ),
             )
         )

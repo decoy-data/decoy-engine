@@ -82,12 +82,12 @@ def test_pandas_special_names_keep_the_earlier_special_format_decline(fmt: str) 
     assert _native(fmt) == "bucket_perturb_special_date_format:c"
 
 
-@pytest.mark.parametrize("fmt", ["foo", "%Q", "%H:%M:%S"])
+@pytest.mark.parametrize("fmt", ["foo", "%Q", "%H:%M:%S", "%Y", "100%% %Y"])
 def test_the_native_reason_is_the_shared_rule_code(fmt: str) -> None:
     assert _native(fmt) == "bucket_perturb_date_format_unsupported:c"
 
 
-@pytest.mark.parametrize("fmt", ["%Y-%m-%d", "%d/%m/%Y", "%Y", "100%% %Y", "%Y-%m-%d %f"])
+@pytest.mark.parametrize("fmt", ["%Y-%m-%d", "%d/%m/%Y", "100%% %Y-%m-%d", "%Y-%m-%d %f"])
 def test_a_writable_format_is_still_admitted(fmt: str) -> None:
     assert not _compile_rejects(fmt)
     assert _native(fmt) is None
