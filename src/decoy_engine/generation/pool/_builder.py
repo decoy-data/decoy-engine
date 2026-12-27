@@ -31,8 +31,9 @@ import numpy as np
 from decoy_engine import reasons
 from decoy_engine._canonical import seed_fingerprint_bytes
 from decoy_engine._opaque import OpaqueBox
+from decoy_engine.contracts.letter_case import apply_letter_case, split_letter_case
 from decoy_engine.determinism import derive, purpose_source
-from decoy_engine.generation.pool._errors import PoolCapacityError
+from decoy_engine.generation.pool._errors import GenerationError, PoolCapacityError
 from decoy_engine.generation.pool._value_pool import ValuePool, _freeze_array
 from decoy_engine.providers_v2 import ProviderRegistry, ProviderSpec
 
@@ -88,6 +89,17 @@ def _binding_token(registry: ProviderRegistry, provider: str) -> str:
         return "unbound"
     cls = type(adapter)
     return f"{cls.__module__}.{cls.__qualname__}#{_adapter_serial(adapter)}"
+
+
+def _cased(value: Any, word: str) -> Any:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise GenerationError(
+            code=reasons.runtime.LETTER_CASE_REQUIRES_TEXT,
+            message="A provider of a column with letter_case returned a value that is not text.",
+        )
+    return apply_letter_case(value, word)
 
 
 def _derive_pool_seed(
@@ -163,16 +175,23 @@ class PoolBuilder:
         """
         try:
             effective_locale = locale or "default"
+            config, letter_case = split_letter_case(config)
             cfg_hash = _config_hash(config)
             pool_seed = _derive_pool_seed(job_seed, provider, effective_locale, namespace, cfg_hash)
             # The binding token rides in the identity's config field only. The pool
             # seed above stays derived from the bare config hash, so pool values do
             # not depend on which adapter object served them.
-            keyed_hash = f"{cfg_hash}|{_binding_token(self._registry, provider)}"
+            keyed_hash = self._identity_config(provider, cfg_hash, letter_case)
             return (provider, effective_locale, keyed_hash, pool_seed, size)
         except BaseException:
             del job_seed
             raise
+
+    def _identity_config(self, provider: str, cfg_hash: str, letter_case: str | None) -> str:
+        """The config field of a pool identity: the config hash, the adapter and, when the pool
+        is cased, the word, so pools that differ in case alone never share a cache entry."""
+        keyed = f"{cfg_hash}|{_binding_token(self._registry, provider)}"
+        return keyed if letter_case is None else f"{keyed}|{letter_case}"
 
     def build(
         self,
@@ -212,6 +231,7 @@ class PoolBuilder:
                 )
             adapter = self._registry.get_adapter(provider)
             effective_locale = locale or "default"
+            config, letter_case = split_letter_case(config)
             cfg_hash = _config_hash(config)
             pool_seed = _derive_pool_seed(job_seed, provider, effective_locale, namespace, cfg_hash)
 
@@ -229,13 +249,17 @@ class PoolBuilder:
                 deterministic=False,
                 namespace=None,
                 seed=pool_seed,
-                extra=dict(config or {}),
+                extra=config,
             )
 
             start = time.monotonic()
             raw_values = adapter.generate_batch(provider, spec=spec, count=size)
             build_time_ms = (time.monotonic() - start) * 1000.0
 
+            if letter_case is not None:
+                # Cased before the pool is frozen and counted, so every draw and every
+                # uniqueness mode works on the text that is delivered.
+                raw_values = [_cased(value, letter_case) for value in raw_values]
             values = np.array(list(raw_values), dtype=object)
             values = _freeze_array(values)
 
@@ -249,7 +273,7 @@ class PoolBuilder:
                 values=values,
                 provider=provider,
                 locale=effective_locale,
-                config_hash=f"{cfg_hash}|{_binding_token(self._registry, provider)}",
+                config_hash=self._identity_config(provider, cfg_hash, letter_case),
                 seed=pool_seed,
                 size=size,
                 build_time_ms=build_time_ms,

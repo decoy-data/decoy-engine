@@ -22,6 +22,7 @@ from decoy_engine.generation.pool import (
 )
 from decoy_engine.plan._checks import check_non_poolable_provider_with_pool_backend
 from decoy_engine.plan.checks._generate_columns import _located
+from decoy_engine.plan.checks._letter_case import check_letter_case
 from decoy_engine.plan.checks._strategy_sites import strategy_sites
 
 __all__ = ["check_computed_draws", "check_pool_routing"]
@@ -101,5 +102,6 @@ def check_computed_draws(config: dict[str, Any]) -> None:
 
 def check_pool_routing(config: dict[str, Any]) -> None:
     """The pool-routing refusals as one group, so both compile entry points run the same order."""
+    check_letter_case(config)  # before the computed and pool codes: the narrower refusal
     check_non_poolable_provider_with_pool_backend(config)
     check_computed_draws(config)

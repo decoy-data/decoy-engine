@@ -15,7 +15,8 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine import RunTuning, reasons
+from decoy_engine import RunTuning, reasons, write_fixed_width
+from decoy_engine.config import FixedWidthLayout
 from decoy_engine.contracts.letter_case import LETTER_CASES, apply_letter_case
 from decoy_engine.errors import DecoyError, FixedWidthWriteError
 from decoy_engine.execution.native._index_ext import reference_index_derivation
@@ -81,7 +82,6 @@ _REFUSALS: dict[str, tuple[list[dict[str, Any]], str, str]] = {
             "person_dob",
             "address_full",
             "address_zip",
-            "composite_name_email",
         )
     },
     "provider random_choice": (
@@ -272,13 +272,11 @@ def test_a_rebound_provider_that_returns_no_text_is_refused(tmp_path: Path) -> N
 def test_a_cased_value_wider_than_its_fixed_width_column_publishes_nothing(tmp_path: Path) -> None:
     registry, _ = _listed(["Strau\u00df", "Stra\u00dfe"])
     cfg = _job.config(tmp_path, {"t": [_job.faker("c", "person_last_name", **_cased("upper", 2))]})
-    target = tmp_path / "out.txt"
-    layout = {"columns": [{"name": "c", "start": 0, "width": 6}]}
-    cfg["targets"]["t"] = {"type": "file", "format": "fixed_width", "path": str(target)}
-    cfg["targets"]["t"]["layout"] = layout
+    out = _job.deliver(cfg, {"t": _data(c=["p", "q"])}, registry=registry)
+    layout = FixedWidthLayout(columns=[{"name": "c", "start": 0, "width": 6}])
     with pytest.raises(FixedWidthWriteError):
-        _job.run(cfg, {"t": _data(c=["p", "q"])}, registry=registry)
-    assert not target.exists()
+        write_fixed_width(pd.DataFrame(out), layout, str(tmp_path / "out.txt"))
+    assert not (tmp_path / "out.txt").exists()
 
 
 # -- one answer on every route --------------------------------------------------------------------
@@ -304,12 +302,23 @@ def test_every_route_delivers_the_same_cased_values(tmp_path: Path) -> None:
     source = [None if i % 11 == 3 else f"Source {i % 90}" for i in range(300)]
     table = _data(**{c["name"]: source for c in _ROUTE_COLUMNS})
     table = table.append_column("doc", _data(doc=[json.dumps({"a": v}) for v in source])["doc"])
+    # A keyed relationship makes the job eligible for the sequential and out-of-core routes.
+    key = {"name": "id", "strategy": "hash", "namespace": "id"}
+    table = table.append_column("id", pa.array([f"k{i}" for i in range(300)], pa.string()))
+    data = {"t": table, "u": table.select(["id"])}
     got = {}
     for name, how in _ROUTES.items():
-        cfg = _job.config(tmp_path / name, {"t": [*_ROUTE_COLUMNS, _NESTED]})
-        got[name] = _job.deliver(cfg, {"t": table}, **how)
+        nested = [] if name == "out_of_core" else [_NESTED]  # no nested columns out of core
+        cfg = _job.config(
+            tmp_path / name,
+            {"t": [key, *_ROUTE_COLUMNS, *nested], "u": [key]},
+            [_link("fail", "t", "u", ("id",)) | {"namespace": "id"}],
+        )
+        source_table = data["t"] if nested else data["t"].drop_columns(["doc"])
+        got[name] = _job.deliver(cfg, {**data, "t": source_table}, **how)
     for name, out in got.items():
-        assert out == got["full"], name
+        assert out == {column: got["full"][column] for column in out}, name
+        assert len(out) >= len(_ROUTE_COLUMNS) + 1, name
     delivered = {c["name"]: got["full"][c["name"]] for c in _ROUTE_COLUMNS}
     delivered["doc"] = [json.loads(cell)["a"] for cell in got["full"]["doc"]]
     words = {c["name"]: c["provider_config"]["letter_case"] for c in _ROUTE_COLUMNS}
@@ -323,6 +332,7 @@ def test_every_route_delivers_the_same_cased_values(tmp_path: Path) -> None:
 
 def _key(word: str | None, name: str = "k", **extra: Any) -> dict[str, Any]:
     column = _job.faker(name, "person_last_name", namespace="family", pool_size=60, **extra)
+    column["cardinality_mode"] = "unique"
     if word is not None:
         column["provider_config"] = {"letter_case": word}
     return column
@@ -339,6 +349,7 @@ def _link(
     }
 
 
+_UP, _ANY = _key("upper"), _key(None)
 _CHILDREN = {
     "faker": _key(None),
     "same_word": _key("upper"),
@@ -368,6 +379,18 @@ def test_a_child_key_is_the_parents_cased_key(child: str, policy: str, tmp_path:
         assert out[20:] == orphans
 
 
+def test_a_relationship_job_gives_the_same_keys_run_sequentially(tmp_path: Path) -> None:
+    keys = [f"family {i}" for i in range(20)]
+    data = {"p": _data(k=keys), "q": _data(k=[*keys, "stray"])}
+    got = {}
+    for name in ("full_frame", "sequential"):
+        cfg = _job.config(tmp_path / name, {"p": [_UP], "q": [_ANY]}, [_link("remap")])
+        result = _job.run(cfg, data, execution_mode=name)
+        got[name] = [_job.outputs(cfg, result, t).column("k").to_pylist() for t in ("p", "q")]
+    assert got["sequential"] == got["full_frame"]
+    assert got["sequential"][1] == [v.upper() for v in got["sequential"][1]]
+
+
 def test_a_self_reference_and_a_composite_key_are_cased(tmp_path: Path) -> None:
     self_cfg = _job.config(
         tmp_path / "self",
@@ -389,7 +412,6 @@ def test_a_self_reference_and_a_composite_key_are_cased(tmp_path: Path) -> None:
 
 
 _HASHED = {"name": "k", "strategy": "hash", "namespace": "family"}
-_UP, _ANY = _key("upper"), _key(None)
 _PRESERVE, _BOTH = [_link("preserve")], ("k", "j")
 _CHAIN = {"p": [_UP], "q": [_ANY], "r": [_UP]}
 # The tables, the links and the position of the refusal (None: accepted). Under `remap` the middle

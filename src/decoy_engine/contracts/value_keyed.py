@@ -35,6 +35,7 @@ from decoy_engine import reasons
 from decoy_engine._arrow_types import array_chunks, is_text, split_narrow_text
 from decoy_engine._canonical import canonical_json_bytes
 from decoy_engine._execution_error import ExecutionError
+from decoy_engine.contracts.letter_case import split_letter_case
 from decoy_engine.expressions import formula_config_draws
 
 __all__ = [
@@ -239,9 +240,8 @@ def own_scope_namespace(table: str, column: str) -> str:
 
 
 def _config_digest(build_config: Mapping[str, Any]) -> str:
-    if not build_config:
-        return _NO_BUILD_CONFIG
-    return hashlib.sha256(canonical_json_bytes(dict(build_config))).hexdigest()[:16]
+    kept = split_letter_case(build_config)[0]
+    return hashlib.sha256(canonical_json_bytes(kept)).hexdigest()[:16] if kept else _NO_BUILD_CONFIG
 
 
 def _kind_scope(scope: PoolScope) -> str:

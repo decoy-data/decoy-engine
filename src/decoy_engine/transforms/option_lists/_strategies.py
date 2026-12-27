@@ -158,7 +158,12 @@ STRATEGY_OPTION_KEYS: Mapping[str, OptionRow] = option_table(
         SafeText.const("prefix"),
     ),
     # The pool settings; the provider's own options are in `PROVIDER_OPTION_KEYS`.
-    option_row(SafeText.const("faker"), SafeText.const("pool_size"), SafeText.const("locale")),
+    option_row(
+        SafeText.const("faker"),
+        SafeText.const("pool_size"),
+        SafeText.const("locale"),
+        SafeText.const("letter_case"),
+    ),
 )
 
 # The `ner` option of `text_redact` and `text_mask` is a mapping of its own. `transforms.text_options`
