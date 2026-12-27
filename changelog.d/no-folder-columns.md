@@ -1,4 +1,4 @@
-Breaking: a Parquet source in a `key=value` folder such as `dt=2026-01-01` no longer delivers a column named after the folder
+Breaking: a Parquet source delivers only the columns of its file; a `key=value` folder such as `dt=2026-01-01` adds none
 
 ### Fixed (a folder name adds no column, NO-FOLDER-COLUMNS, 2026-12-27)
 
