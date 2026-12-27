@@ -15,7 +15,8 @@ change with a CHANGELOG line, and the parity fixture moves with it.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
@@ -28,18 +29,30 @@ from decoy_engine.contracts.strategy_requirements import (
 )
 from decoy_engine.detection.detectors import hits_name_hint
 from decoy_engine.profiling import recommendations
+from decoy_engine.profiling.features import tokenize_header
 
 __all__ = [
+    "ELIGIBLE_SHAPES",
     "VALUES_ONLY_STRATEGY",
     "StarterDecision",
+    "after_model_hits",
+    "complete_date_format",
     "confident_matches",
     "detected_date_config",
     "infer_starter_strategy",
+    "joined_name",
+    "key_named",
     "values_only_match",
     "values_only_review",
+    "without_name_rule",
 ]
 
 VALUES_ONLY_STRATEGY = "hash"
+# A column whose last word is one of these is named as a key.
+KEY_WORD = re.compile(r"id|key|uuid|guid")
+# The shapes a key is hashed from, by name and in a shared group. `hash` reads text and integers,
+# and a 64-character token fits a csv or parquet target. An allowlist, never an exclusion.
+ELIGIBLE_SHAPES = frozenset({ColumnShape.TEXT, ColumnShape.INTEGER})
 # The behaviour labels of a strategy that makes different values equal or removes them.
 _LOSES_VALUES = frozenset({"coarsens", "collapses"})
 _VALUES_ONLY_REVIEW = (
@@ -82,6 +95,28 @@ _INTEGER_KEY_REVIEW = (
 )
 
 
+_NAME_KEY_REVIEW = (
+    "The name of this column says it is a key, and no detector decided it. hash keeps equal "
+    "values equal, so a join holds when both sides have the same namespace and stored type. "
+    "Replace with redact if the column is not a key."
+)
+
+
+# A column named like a key that a detector or a model partly recognised: not hashed by its name.
+_WEAK_MATCH_REVIEW = (
+    "A detector matched too few values of this column to decide it, so it stays redact. Check "
+    "what the column holds before you run."
+)
+_NO_STARTER_REVIEW = (
+    "A model suggested {kind}, a kind that has no starter rule, so this column stays redact. "
+    "Check what it holds before you run."
+)
+_MUST_REMOVE_REVIEW = (
+    "A model suggested {kind}, a kind that may not be kept in any form, so this column stays "
+    "redact. Check what it holds before you run."
+)
+
+
 def _empty_mapping() -> Mapping[str, Any]:
     # A dataclass default must be hashable on 3.11+; a mappingproxy is not, so build one per instance.
     return MappingProxyType({})
@@ -98,7 +133,9 @@ class StarterDecision:
     `confidence_bucket` is that match's bucket. Both are empty when no detector decided (the
     fallback and the integer-key rule), so a review can name what it is confirming. `signals`
     holds the detector ids the ambiguous review copy lists, and only then. `values_only` says
-    `values_only_match` decided the column: `hash` with its own review. `stored_decimal` says a
+    `values_only_match` decided the column: `hash` with its own review. `name_key` says no
+    detector matched and the column's name alone made it `hash`. `for_review` says `redact` was
+    kept although something was recognised, so the note asks for a look. `stored_decimal` says a
     detector matched whole numbers stored as decimals, so the column is `redact`.
     """
 
@@ -111,10 +148,38 @@ class StarterDecision:
     confidence_bucket: str | None = None
     signals: tuple[str, ...] = ()
     values_only: bool = False
+    name_key: bool = False
+    for_review: bool = False
     stored_decimal: bool = False
 
 
 _FALLBACK = StarterDecision(strategy="redact", review=_FALLBACK_REVIEW)
+
+
+def after_model_hits(decision: StarterDecision, model_hits: Sequence[Any]) -> StarterDecision:
+    """`decision`, or `redact` where a classifier hit of any band forbids its `hash`: a kind that
+    must be removed stops any `hash` no detector decided, a kind with no starter stops the name
+    rule."""
+    if decision.strategy != VALUES_ONLY_STRATEGY or decision.detector_id:
+        return decision
+    for hit in model_hits:
+        if hit.source != "classifier":
+            continue
+        # Not every `redact` starter: a weak hint of an IP address must not break a join.
+        if must_remove(hit.detector_id):
+            return _kept_for_review(_MUST_REMOVE_REVIEW.format(kind=hit.detector_id))
+        if decision.name_key and recommendations.starter_choice(hit.detector_id) is None:
+            return _kept_for_review(_NO_STARTER_REVIEW.format(kind=hit.detector_id))
+    return decision
+
+
+def _kept_for_review(review: str) -> StarterDecision:
+    return StarterDecision(strategy="redact", review=review, for_review=True)
+
+
+def without_name_rule() -> StarterDecision:
+    """The choice for a key-named column whose files cannot hold the token."""
+    return _FALLBACK
 
 
 def detected_date_config(
@@ -130,6 +195,21 @@ def detected_date_config(
     if not isinstance(fmt, str) or getattr(match, "format_pattern_complete", False) is not True:
         return None
     return {**choice.provider_config, "date_format": fmt}
+
+
+def complete_date_format(
+    stats: Any, detector_id: str, choice: recommendations.StarterChoice
+) -> str | None:
+    """The date format a regex match of `detector_id` read completely, or None."""
+    if not choice.detected_date_format:
+        return None
+    for match in getattr(stats, "detector_matches", None) or []:
+        if getattr(match, "detector_id", "") != detector_id:
+            continue
+        config = detected_date_config(choice, match)
+        if config is not None:
+            return str(config["date_format"])
+    return None
 
 
 def format_needed(strategy: str, shape: ColumnShape) -> bool | None:
@@ -246,6 +326,19 @@ def values_only_review(looked_like: str) -> str:
     return _VALUES_ONLY_REVIEW.format(looked_like=looked_like)
 
 
+def joined_name(name: str) -> str | None:
+    """The name's words joined and lower-cased, or None for a name with a `.` or `/`."""
+    if "." in name or "/" in name:
+        return None
+    return "".join(tokenize_header(name)) or None
+
+
+def key_named(name: str) -> bool:
+    """Whether the name says key: its last word is id, key, uuid or guid."""
+    words = tokenize_header(name)
+    return bool(words) and bool(KEY_WORD.fullmatch(words[-1])) and joined_name(name) is not None
+
+
 def infer_starter_strategy(field_stats: Any) -> StarterDecision:
     """Pick a strategy for one column from its `FieldStats`.
 
@@ -254,13 +347,15 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
          more): take the starter choice of the highest-rate one. When a second confident match
          is within 0.1 of it, the review names up to three candidates and the top choice stays.
       2. No confident match and a likely-unique integer column: `hash` (a possible FK key).
-      3. Otherwise `redact` with the louder review.
+      3. No detector match of any strength, a name that says key and a stored type of text or
+         whole number: `hash`, unique or not, so two files scanned apart still join.
+      4. Otherwise `redact` with the louder review.
 
     The choice of step 1 becomes `hash`, with its own review, when `values_only_match` says so.
     It becomes `redact`, with its own review, when the source stores the column as decimal numbers.
 
-    Reads attributes only, so any object with `name`, `detector_matches`, `inferred_type` and
-    `is_likely_unique` works.
+    Reads attributes only, so any object with `name`, `detector_matches`, `inferred_type`,
+    `is_likely_unique` and `shape` works.
     """
     confident = confident_matches(field_stats)
     if confident:
@@ -317,5 +412,12 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
         field_stats, "is_likely_unique", False
     ):
         return StarterDecision(strategy="hash", review=_INTEGER_KEY_REVIEW)
+
+    if getattr(field_stats, "shape", ColumnShape.UNKNOWN) in ELIGIBLE_SHAPES and key_named(
+        getattr(field_stats, "name", "")
+    ):
+        if getattr(field_stats, "detector_matches", None):
+            return _kept_for_review(_WEAK_MATCH_REVIEW)
+        return StarterDecision(strategy="hash", review=_NAME_KEY_REVIEW, name_key=True)
 
     return _FALLBACK

@@ -23,14 +23,12 @@ from decoy_engine.reasons._types import (
     Severity,
 )
 
-REGISTRY_VERSION = "1.47.0"
+REGISTRY_VERSION = "1.48.0"
 REASON_SCHEMA_VERSION = 1
 EVENT_SCHEMA_VERSION = 1
 # Released identities whose summary carries an editorial correction the next release ships as a
 # patch. Release prep empties the set when it stamps the registry.
-PENDING_SUMMARY_EDITS: frozenset[tuple[str, str]] = frozenset(
-    {("plan", "date_shift_missing_group_by_ref")}
-)
+PENDING_SUMMARY_EDITS: frozenset[tuple[str, str]] = frozenset()
 
 _SPECS: dict[tuple[str, str], ReasonSpec] = {}
 _BY_CODE: dict[str, list[ReasonSpec]] = {}

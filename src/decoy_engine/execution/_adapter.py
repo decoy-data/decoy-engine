@@ -588,6 +588,7 @@ def pandas_column_to_kernel_input(column: pd.Series) -> pa.Array | list[Any]:
     """
     try:
         return pa.array(column, from_pandas=True)
-    except pa.ArrowException:
+    except (pa.ArrowException, OverflowError):
+        # OverflowError: exact integers past int64 in an object column.
         na_mask = column.isna().to_numpy()
         return [None if is_na else value for is_na, value in zip(na_mask, column, strict=True)]

@@ -444,6 +444,19 @@ suggestion, which `hash` cannot read. The `icd10` starter is `hash`. `NoteKind` 
 `date_no_format` and `not_hashable`. A consumer that lists the note kinds must add it. The suggestion is a starter
 output: a config already written keeps its output, its plan hash and its artifacts.
 
+**Pre-GA change (starter hashes a column named like a key, INIT-STARTERS, 2026-12-27).** `starter_config` now writes
+`hash`, in a namespace named after the column, where it wrote `redact` and all of these hold: no detector matched the
+column at any rate, no classifier named a kind without a starter or one that must be removed, its last word is `id`, `key`, `uuid` or `guid`, its
+source and target are `csv` or `parquet`, and it is stored as text or a whole number. `DECIDED_BY` gains `name_key` (before `fallback`), `ColumnSuggestion.inferred_key` gains the value
+`name`, and `NoteKind` gains `name_key` with its `NOTE_LEGEND` line. A consumer that indexes by `decided_by` must read
+`DECIDED_BY`. A unique whole number column that a classifier calls a card security code gets `redact`. A config already written keeps its output, its plan hash and its artifacts.
+
+**Pre-GA change (starter notes name a column that no longer fits, INIT-STARTERS, 2026-12-27).** `NoteKind` gains
+`schema_fit` with its `NOTE_LEGEND` line. It is the last part of a short note whose rule can change the column's type,
+longest value or uniqueness, and the long note in `notes` ends with the same facts as sentences. A front end that
+prints or lists kinds sees one new word, and a note that was one part can now be two. The `integer_key` legend line
+changes its wording. `StarterConfig` fields, the config, its plan hash and masked output do not change.
+
 **Pre-GA change (number columns, NUMBER-COLUMN-DETECTION, 2026-12-27).** The detectors read a whole number in a
 float column, and a text cell written as `123456789.0` or `1.23456789E+08`, as its written digits. The rule holds in
 `scan_sources`, `profile_columns`, `distribution_snapshot_document` and `run_post_mask`. `NoteKind` gains
@@ -469,12 +482,16 @@ prefix, with the columns `population` and `small_2000`. A prefix with 20,000 peo
 list, and a prefix without a census count are not written by the `zip3` step. No config key, plan hash or artifact shape changes. Pin the
 engine version to keep the old output.
 
-**Pre-GA change (`hipaa` disguise texts, 2026-12-27).** The `hipaa` disguise is version `2026-12-27`, named "HIPAA
-identifiers". Its name, summary, regulation line and `why` texts say what the rules cover. Triggers, expected fields and
-field rules are those of `2026-06-29`: this entry changes names and texts only. The engine ships one version of each
-disguise and nothing looks up an older one, because a config holds the rules themselves. An existing `hipaa` config gets
-the ZIP behaviour of the entry above from the engine, whichever version it was made from. A tool that
-compares a recorded version with the shipped one, such as a template check, sees the new date.
+**Pre-GA change (`hipaa` disguise, 2026-12-27).** The `hipaa` disguise is version `2026-12-27`, named "HIPAA
+identifiers". Its name, summary, regulation line and `why` texts say what the rules cover. The ZIP rule
+starts at three digits (`cascade: [zip3, state, suppress]`), so a config made from it writes no full ZIP. Triggers,
+expected fields and the other field rules are those of `2026-06-29`. The engine ships one version of each disguise and
+nothing looks up an older one, because a config holds the rules themselves. An existing `hipaa` config keeps the cascade
+it holds and gets the ZIP behaviour of the entry above from the engine. A tool that compares a recorded version with the shipped one, such as a template check, sees the new date.
+
+**Pre-GA change (`gdpr` disguise text, 2026-12-27).** The `gdpr` disguise is version `2026-12-27`. The `why` text of its
+ZIP rule says that the first 3 digits stay and that small areas stay visible. Every rule, trigger and expected field is
+that of `2026-06-12`, so masked output does not change.
 
 **Pre-GA change (optional seed, KEY-ONE E1, 2026-12-09).** `global_settings.seed` is optional: the frozen config
 schema drops it from `required` and types it `integer` or `null`, default `null`. A config with no seed, or `seed: null`,
@@ -1043,7 +1060,7 @@ integer widths) and the same accepted Unicode nuance above apply, and its output
 byte-identical to the Python handler otherwise. Admission sits behind the existing ingest
 guards. An integer hash column that holds a null is hashed, not rejected: the token is
 keyed on the exact integer, so it matches the other routes. `null_bearing_int_unsupported`
-covers only `truncate` and `categorical`, for parent and payload columns alike. A matched child key
+covers only `categorical`, for parent and payload columns alike. A matched child key
 inherits the parent's masked value and never calls the kernel. REMAP orphan keys are minted
 on the companion only when their parent column ran there, and each orphan batch is admitted
 on its own inferred type; so the parent-key derivation is single-normalization, while a native
@@ -2244,6 +2261,16 @@ acceptable cost.
       in §3.4 (what a carried column returns that the oracle alters or refuses)
       and the read-set rule still match the code, and the public oracle and
       `run_native_or_oracle_chunked` still convert every passthrough column.
+
+**Truncate reads whole numbers with empty cells (decided 2026-12-27).** A `truncate` column of
+whole numbers may hold empty cells: `truncate(3)` on `[60601, 7, empty]` gives `"606"`, `"7"` and
+empty. `categorical` refuses such a column with `null_bearing_int_unsupported`. A `truncate` column
+with `when:` over an integer or float source is refused by the chunked oracle from the source
+schema, before the first chunk, with `gated_string_output_on_numeric_unsupported`, so the split
+into chunks does not change the verdict. `run_mask_chunked` raises the same `ExecutionError` with
+that code for a source with rows; it raised `PlanCompileError` with
+`when_string_output_on_numeric_unsupported`. Pre-GA, this is the dated entry for these changes. No
+golden baseline, artifact shape, plan hash or reason code changes.
 
 ---
 

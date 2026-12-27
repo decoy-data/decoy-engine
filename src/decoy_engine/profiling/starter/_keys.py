@@ -16,20 +16,17 @@ from types import MappingProxyType
 from typing import Any
 
 from decoy_engine.config import NAMESPACE_PLACEHOLDER_PREFIX
-from decoy_engine.contracts.column_shape import NOT_HASHABLE_SHAPES, ColumnShape
-from decoy_engine.profiling.features import tokenize_header
+from decoy_engine.contracts.column_shape import NOT_HASHABLE_SHAPES
+from decoy_engine.profiling._starter_inference import ELIGIBLE_SHAPES, joined_name, key_named
 from decoy_engine.profiling.scan_set import ScanSet
 
-__all__ = ["KeyRules", "SharedKey", "join_claim", "key_rules"]
+__all__ = ["KeyRules", "SharedKey", "formats_allowed", "join_claim", "key_rules"]
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-KEY_WORD = re.compile(r"id|key|uuid|guid")
 # These name each table's own key, so they are never one shared key.
 GENERIC_NAME = re.compile(r"id|key|uuid|guid|pk|rowid")
-# `hash` reads text and integers, and a 64-character token fits a csv or parquet target. Text
-# digits and the same integer get different tokens, so `key_rules` also needs one stored type per
-# group. A member is eligible only on this allowlist, never by exclusion.
-ELIGIBLE_SHAPES = frozenset({ColumnShape.TEXT, ColumnShape.INTEGER})
+# A member needs a shape on `ELIGIBLE_SHAPES`, and a group one stored type: text digits and the
+# same integer get different tokens.
 ALLOWED_FORMATS = frozenset({"csv", "parquet"})
 _FALLBACK_PREFIX = "key-"
 _LISTED = 4
@@ -96,14 +93,12 @@ def key_rules(
     """
     declared_slots = set(declared)
     eligible = {
-        t.name
-        for t in scan.tables
-        if _allowed(t.descriptor.get("format")) and _allowed(targets.get(t.name, {}).get("format"))
+        t.name for t in scan.tables if formats_allowed(t.descriptor, targets.get(t.name, {}))
     }
     names: dict[str, list[tuple[str, Any]]] = {}
     for scanned in scan.tables:
         for stats in scanned.profile.fields:
-            name = _joined(stats.name)
+            name = joined_name(stats.name)
             if name is not None and not GENERIC_NAME.fullmatch(name):
                 names.setdefault(name, []).append((scanned.name, stats))
     spaces = _Namespaces(
@@ -115,7 +110,7 @@ def key_rules(
         slots = [(t, s.name) for t, s in members]
         if (
             len({t for t, _ in members}) < 2
-            or not any(_key_named(s.name) for _, s in members)
+            or not any(key_named(s.name) for _, s in members)
             or declared_slots.intersection(slots)
         ):
             continue
@@ -131,7 +126,7 @@ def key_rules(
         if (
             len({t for t, _ in usable}) < 2
             or len({s.shape for _, s in usable}) != 1
-            or not any(_key_named(s.name) for _, s in usable)
+            or not any(key_named(s.name) for _, s in usable)
         ):
             continue
         used = [(t, s.name) for t, s in usable]
@@ -159,21 +154,14 @@ def join_claim(members: list[tuple[str, str]], unique_in: list[str], suggested: 
     return _CONTROL.sub(" ", f"{head}{suggested}{tail}")
 
 
+def formats_allowed(source: Mapping[str, Any], target: Mapping[str, Any]) -> bool:
+    """Whether a key read from `source` and written to `target` can be hashed."""
+    return _allowed(source.get("format")) and _allowed(target.get("format"))
+
+
 def _allowed(fmt: object) -> bool:
     # A malformed format is not a string; config validation reports it, so it is not eligible.
     return isinstance(fmt, str) and fmt in ALLOWED_FORMATS
-
-
-def _joined(name: str) -> str | None:
-    """The name's words joined and lower-cased, or None for a name with a `.` or `/`."""
-    if "." in name or "/" in name:
-        return None
-    return "".join(tokenize_header(name)) or None
-
-
-def _key_named(name: str) -> bool:
-    words = tokenize_header(name)
-    return bool(words) and bool(KEY_WORD.fullmatch(words[-1])) and _joined(name) is not None
 
 
 def _listed(names: list[str]) -> str:

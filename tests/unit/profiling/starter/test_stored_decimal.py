@@ -56,9 +56,9 @@ def test_a_found_kind_keeps_redact_and_says_why(tmp_path: Path, detector_id: str
     result = _starter(tmp_path, {"t": {column: [*values, None]}})
     assert _entry(result, column) == {"name": column, "strategy": "redact"}
     short = result.reasons[("t", column)]
-    assert short.short == f"found {detector_id}, stored as decimal numbers"
-    assert short.kinds == (NoteKind.STORED_DECIMAL,)
-    assert result.notes[("t", column)] == LONG.format(kind=detector_id)
+    assert short.parts[0].text == f"found {detector_id}, stored as decimal numbers"
+    assert short.kinds == (NoteKind.STORED_DECIMAL, NoteKind.SCHEMA_FIT)
+    assert result.notes[("t", column)].startswith(LONG.format(kind=detector_id))
     assert [s.decided_by for s in result.suggestions] == ["regex"]
     assert "redact" in NOTE_LEGEND[NoteKind.STORED_DECIMAL]
 
@@ -66,7 +66,7 @@ def test_a_found_kind_keeps_redact_and_says_why(tmp_path: Path, detector_id: str
 def test_a_kind_that_is_always_removed_keeps_its_own_note(tmp_path: Path) -> None:
     result = _starter(tmp_path, {"t": {"cvv": [101 + 7 * i for i in range(ROWS)]}})
     assert _entry(result, "cvv") == {"name": "cvv", "strategy": "redact"}
-    assert result.reasons[("t", "cvv")].short == "found cvv"
+    assert result.reasons[("t", "cvv")].parts[0].text == "found cvv"
 
 
 def test_a_number_that_matches_nothing_keeps_the_safe_default(tmp_path: Path) -> None:
@@ -76,14 +76,14 @@ def test_a_number_that_matches_nothing_keeps_the_safe_default(tmp_path: Path) ->
     )
     for column in ("price", "visits"):
         assert _entry(result, column)["strategy"] == "redact"
-        assert result.reasons[("t", column)].short == "no PII found, safe default"
+        assert result.reasons[("t", column)].parts[0].text == "no PII found, safe default"
 
 
 def test_a_key_in_two_files_keeps_the_key_warning(tmp_path: Path) -> None:
     ids = [float(v) for v in SSNS]
     result = _starter(tmp_path, {"a": {"person_id": ids}, "b": {"person_id": ids}})
     short = result.reasons[("a", "person_id")]
-    assert short.kinds == (NoteKind.NOT_HASHABLE, NoteKind.STORED_DECIMAL)
+    assert short.kinds == (NoteKind.NOT_HASHABLE, NoteKind.STORED_DECIMAL, NoteKind.SCHEMA_FIT)
     assert _entry(result, "person_id")["strategy"] == "redact"
 
 

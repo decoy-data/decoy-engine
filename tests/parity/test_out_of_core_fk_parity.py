@@ -1835,8 +1835,7 @@ def test_multi_table_fk_cycle_gate_rejects() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Non-FK integer payload with nulls: truncate is rejected on every route, never just
-# the oracle; ungated hash is supported and byte-identical across routes
+# Non-FK integer payload with nulls: truncate and ungated hash are supported and byte-identical across routes
 # ---------------------------------------------------------------------------
 
 
@@ -1853,16 +1852,15 @@ def test_non_fk_int_payload_reject_parity(strategy: str, payload: list[int | Non
         parent_nan_row=None,
         int_payload=payload,
     )
-    reject = None in payload and strategy == "truncate"
     outcome = _assert_parity_or_faithful_rejection(
         plan,
         sources,
         graph,
         f"{strategy}:{payload}",
-        expect_reject_code="null_bearing_int_unsupported" if reject else None,
+        expect_reject_code=None,
         unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
     )
-    assert outcome == ("both-raised" if reject else "parity")
+    assert outcome == "parity"
 
 
 # ---------------------------------------------------------------------------

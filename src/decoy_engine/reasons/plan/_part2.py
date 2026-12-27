@@ -296,12 +296,12 @@ JOINT_MASK_COLUMNS_INVALID = _d(
     "A joint_mask columns list must hold the column that declares it and other declared "
     "columns of the table, each once. On a foreign key child, every other column it holds "
     "must be masked by an entry of its own or by another group.",
-    since=UNRELEASED,
+    since="1.48.0",
 )
 JOINT_MASK_UNSUPPORTED_IN_NESTED = _d(
     "joint_mask_unsupported_in_nested",
     "joint_mask is not available as a nested child strategy.",
-    since=UNRELEASED,
+    since="1.48.0",
 )
 JOINT_MASK_COLUMNS_MISSING = _d("joint_mask_columns_missing", "Joint mask columns missing.")
 JOINT_MASK_KEY_BY_MISSING = _d("joint_mask_key_by_missing", "Joint mask key by missing.")
@@ -390,12 +390,12 @@ WINDOWED_DATE_ANCHOR_MISSING = _d("windowed_date_anchor_missing", "Windowed date
 WINDOWED_DATE_SELF_ANCHOR_WINDOW_ZERO = _d(
     "windowed_date_self_anchor_window_zero",
     "A windowed_date column that is its own anchor cannot use the window min_days 0, max_days 0.",
-    since=UNRELEASED,
+    since="1.48.0",
 )
 WINDOWED_DATE_DAYS_NOT_INT = _d(
     "windowed_date_days_not_int",
     "A windowed_date min_days or max_days is not an integer number of days.",
-    since=UNRELEASED,
+    since="1.48.0",
 )
 WINDOWED_DATE_DISTRIBUTION_INVALID = _d(
     "windowed_date_distribution_invalid", "Windowed date distribution invalid."

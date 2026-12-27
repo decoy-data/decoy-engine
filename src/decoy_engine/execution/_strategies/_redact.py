@@ -14,6 +14,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine._execution_error import source_column_unrepresentable
+from decoy_engine.contracts.output_width import redact_width, redact_with_of
 from decoy_engine.execution._adapter import (
     StrategyContext,
     StrategyOption,
@@ -27,16 +28,9 @@ from decoy_engine.internal.pandas_compat import arrow_to_series
 from decoy_engine.kernel import redact_array
 from decoy_engine.plan._types import ColumnSeed
 
-_DEFAULT_REDACT_WITH = "REDACTED"
-
 # Arrow type to the nullable pandas dtype the frame holds. A float literal stays NumPy float64,
 # which already carries its nulls as NaN.
 _FRAME_DTYPES = {pa.int64(): pd.Int64Dtype(), pa.bool_(): pd.BooleanDtype()}
-
-
-def redact_with_of(cfg: dict[str, Any]) -> Any:
-    """The replacement value `run` writes: `redact_with`, else the default."""
-    return cfg.get("redact_with", _DEFAULT_REDACT_WITH)
 
 
 def redact_with_is_string(cfg: dict[str, Any]) -> bool:
@@ -74,8 +68,7 @@ class RedactHandler:
 
     def output_string_width(self, provider_config: Sequence[tuple[str, Any]]) -> int | None:
         """The UTF-8 width of every non-null cell `run` writes, None when it is not a str."""
-        value = redact_with_of(provider_config_to_dict(provider_config))
-        return len(value.encode("utf-8")) if isinstance(value, str) else None
+        return redact_width(provider_config_to_dict(provider_config))
 
     def run(
         self,

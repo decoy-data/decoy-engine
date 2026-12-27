@@ -512,6 +512,7 @@ def test_decided_by_values_are_published_once() -> None:
         "shared_key",
         "unique_key",
         "integer_key",
+        "name_key",
         "fallback",
     )
 
@@ -605,7 +606,7 @@ def test_an_integer_fixed_width_key_and_a_csv_text_key_form_no_group(tmp_path: P
     }
     result = starter_config(scan_sources(sources))
     assert result.shared_keys == ()
-    assert all(s.inferred_key is None for s in result.suggestions)
+    assert all(s.inferred_key != "shared" for s in result.suggestions)
     for table, source in sources.items():
         assert _entry(result, table, "customer_id") == _entry(
             _alone(source, table), table, "customer_id"
