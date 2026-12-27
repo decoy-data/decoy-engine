@@ -42,12 +42,12 @@ def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return slept
 
 
-def _serve(monkeypatch: pytest.MonkeyPatch, *results: bytes | Exception) -> list[int]:
-    """Answer the calls in order; the last result repeats. Returns a list that grows per call."""
-    calls: list[int] = []
+def _serve(monkeypatch: pytest.MonkeyPatch, *results: bytes | Exception) -> list[object]:
+    """Answer the calls in order; the last result repeats. Returns the request of each call."""
+    calls: list[object] = []
 
-    def urlopen(*_a: object, **_k: object) -> _Answer:
-        calls.append(1)
+    def urlopen(request: object, **_k: object) -> _Answer:
+        calls.append(request)
         return _Answer(results[min(len(calls), len(results)) - 1])
 
     monkeypatch.setattr(_fetch.urllib.request, "urlopen", urlopen)
@@ -65,7 +65,8 @@ def test_a_lasting_network_failure_is_a_codeset_fetch_error(
     with pytest.raises(CodesetFetchError):
         _fetch.fetch_url(URL)
     assert waits == list(_fetch._RETRY_WAITS_S)
-    assert len(calls) == len(waits) + 1
+    # Kept in the list, so no two objects can share an id: each try has a request of its own.
+    assert len({id(request) for request in calls}) == len(waits) + 1
 
 
 @pytest.mark.parametrize("failure", [_http(503), _http(429), TimeoutError("slow")])

@@ -61,9 +61,11 @@ def fetch_url(url: str, *, timeout: float = _DEFAULT_TIMEOUT_S) -> bytes:
     if scheme != "https":
         raise CodesetFetchError(f"refusing to fetch non-https URL (scheme {scheme!r}): {url}")
 
-    request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})  # noqa: S310
     waits = iter(_RETRY_WAITS_S)
     while True:
+        # A new request for each try: a proxy handler changes the one it gets, and a used one can
+        # go out without TLS.
+        request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})  # noqa: S310
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
                 return response.read()
