@@ -76,11 +76,12 @@ from decoy_engine.profiling._scan_core import (
 from decoy_engine.profiling._scan_integrity import RelationshipFacts
 from decoy_engine.profiling._scan_text_checks import (
     SourceText,
+    frame_for_models,
     header_looks_like_data,
     number_columns,
     read_source_text,
     restore_whole_numbers,
-    with_leading_zeros,
+    text_is_missing,
 )
 from decoy_engine.profiling.profiler import profile_columns
 from decoy_engine.profiling.types import ColumnProfile, FieldStats
@@ -345,7 +346,7 @@ def _read_and_profile(
     whole = strategy == "full" or sample_rows is None
     positions: pd.Index | None = None
     if sample_rows is None or whole or strategy == "random":
-        frame = reader.to_frame()
+        frame, extra_fields = _by_position(reader.to_frame())
         total, exact = len(frame), True
         # A random read keeps everything when the source fits the cap: no sampling happened.
         reached_end = sample_rows is None or whole or len(frame) <= sample_rows
@@ -357,7 +358,7 @@ def _read_and_profile(
         # One row past the cap: under the `sample_frame` contract a short read is the end of the
         # source, so a frame of `cap + 1` rows proves the table is larger than the sample.
         count = reader.row_count()
-        frame = reader.sample_frame(sample_rows + 1)
+        frame, extra_fields = _by_position(reader.sample_frame(sample_rows + 1))
         reached_end = len(frame) <= sample_rows
         if reached_end:
             total, exact = len(frame), True
@@ -369,6 +370,7 @@ def _read_and_profile(
     is_csv = descriptor["type"] == "file" and descriptor["format"] == "csv"
     warned: list[reasons.ReasonRef] = []
     text: SourceText | None = None
+    count_zeros = is_csv and (whole or strategy == "head")
     if is_csv:
         dialect = src.resolve_csv_dialect(descriptor)
         key = f"sources.{name}.path"
@@ -381,17 +383,19 @@ def _read_and_profile(
             del header
         head_rows = None if whole or strategy == "random" else sample_rows
         numbers = number_columns(frame)
-        # A random scan counts no leading zeros, so it reads the number columns only.
-        columns = numbers if strategy == "random" and not whole else None
-        if columns is None or columns:
+        # A random scan counts no leading zeros, so it reads the number columns only. With extra
+        # fields it reads them all, because a projected read maps the fields another way.
+        columns = None if count_zeros or extra_fields else numbers
+        if count_zeros or numbers:
             text = read_source_text(
                 _text_frames(src, descriptor, dialect, name, key, head_rows, columns),
                 numbers,
                 positions,
-                count_zeros=columns is None,
+                count_zeros=count_zeros,
             )
-            if text.rows != (len(frame) if positions is None else total):
-                raise lazy_source_changed(name, "the scan read it twice and the row counts differ")
+            rows = len(frame) if positions is None else total
+            if text.rows != rows or text_is_missing(frame, text.numbers):
+                raise lazy_source_changed(name, "the scan read it twice and the rows differ")
             frame = restore_whole_numbers(frame, text.numbers)
 
     row_cap = None if whole else sample_rows
@@ -408,12 +412,19 @@ def _read_and_profile(
     models, position = model_pass
     hits: Mapping[str, tuple[ModelHit, ...]] = {}
     if models is not None:
-        shown = frame if text is None else with_leading_zeros(frame, text.numbers)
+        shown = frame if text is None else frame_for_models(frame, text.numbers)
         hits = models.run(shown, name, position)
         del shown
-    zero_counts = None if text is None or columns is not None else text.leading_zeros
+    zero_counts = text.leading_zeros if text is not None and count_zeros else None
     del frame, text
     return _table_scan(name, descriptor, profile, tuple(warned), total, exact, zero_counts, hits)
+
+
+def _by_position(frame: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
+    """`frame` with its rows numbered from 0, and whether they were labelled: pandas makes an index
+    of cells when each record has more fields than the header."""
+    labelled = not isinstance(frame.index, pd.RangeIndex)
+    return (frame.reset_index(drop=True) if labelled else frame), labelled
 
 
 def _column_shapes(

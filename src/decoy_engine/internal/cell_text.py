@@ -76,15 +76,16 @@ def detector_text(series: pd.Series) -> list[str | None]:
     return [None if is_null(c) else _detector_cell(c) for c in _cells(series)]
 
 
-# What an export of a float column writes for a whole number: one zero after the point, or an
-# exponent. Two zeros are how money is written, so `30387.00` is no match.
-_EXPORTED_WHOLE = re.compile(r"([+-]?[0-9]+)\.0|[+-]?[0-9]+\.[0-9]+[eE]\+?[0-9]{1,3}")
+# The two forms an export of a float column gives a whole number: one zero after the point, or
+# `1.23456789E+08`. Two zeros are how money is written, so `30387.00` is no match.
+_EXPORTED_WHOLE = re.compile(
+    r"(?P<plain>[+-]?[0-9]+)\.0|(?P<lead>[+-]?[1-9])\.(?P<rest>[0-9]+)[eE]\+(?P<exp>[0-9]{2})"
+)
 
 
 def whole_number_digits(texts: pd.Series) -> pd.Series:
-    """`texts` (stripped cells) with each exported whole number as its plain digits. Leading zeros
-    of a `.0` cell stay. Only the written digits are used: `1.23457E+08` does not say its last
-    digits, so it stays as it is."""
+    """`texts` (stripped cells) with each exported whole number as its written digits; leading
+    zeros stay. `1.23457E+08` does not hold its last digits, so it stays as it is."""
     exported = texts.str.fullmatch(_EXPORTED_WHOLE).to_numpy(dtype=bool)
     if not exported.any():
         return texts
@@ -95,14 +96,12 @@ def whole_number_digits(texts: pd.Series) -> pd.Series:
 
 def _exported_digits(text: str) -> str:
     match = _EXPORTED_WHOLE.fullmatch(text)
-    if match is not None and match.group(1) is not None:
-        return match.group(1)
-    sign, digits, exponent = Decimal(text).as_tuple()
-    places = -int(exponent)  # finite, so an int; below 0 when the text leaves digits out
-    if places < 0 or any(digits[len(digits) - places :]):
+    if match is None or match["plain"] is not None:
+        return text if match is None else match["plain"]
+    rest, places = match["rest"], int(match["exp"])
+    if len(rest) < places or rest[places:].strip("0"):
         return text
-    whole = "".join(map(str, digits[: len(digits) - places]))
-    return ("-" if sign else "") + (whole or "0")
+    return f"{match['lead']}{rest[:places]}"
 
 
 def _cells(series: pd.Series) -> list[object]:

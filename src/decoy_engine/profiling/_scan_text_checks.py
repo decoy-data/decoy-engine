@@ -7,7 +7,7 @@ Two checks, both counts or booleans and never a cell value:
 - the leading-zero count reads the sampled rows as text, because type inference turns `007`
   into the integer 7 and the zero is gone by the time anything downstream could notice.
 
-And the text of the number columns (`SourceText.numbers`), which the detectors read in place of the
+And the text of the columns that hold numbers (`SourceText.numbers`), which the detectors read in place of the
 typed cells: `078291952` is an SSN and its integer is not, and one empty cell turns a column of whole
 numbers into decimals.
 
@@ -77,7 +77,7 @@ def count_leading_zeros(frames: Iterable[pd.DataFrame]) -> dict[str, int]:
 
 class SourceText(NamedTuple):
     """The sampled rows read again as text: the leading zeros of every column read, the text of the
-    number columns (one row per sampled row), and how many rows the text read found."""
+    columns that hold numbers (one row per sampled row), and how many rows the text read found."""
 
     leading_zeros: dict[str, int]
     numbers: pd.DataFrame
@@ -85,12 +85,21 @@ class SourceText(NamedTuple):
 
 
 def number_columns(frame: pd.DataFrame) -> list[str]:
-    """The columns type inference read as numbers."""
-    return [
-        str(name)
-        for name, dtype in frame.dtypes.items()
-        if pd.api.types.is_numeric_dtype(dtype) and not pd.api.types.is_bool_dtype(dtype)
-    ]
+    """The columns that hold numbers, alone or mixed with words: pandas types a large file part by
+    part, so one late word leaves the earlier cells numbers in an object column."""
+    return [str(name) for name in frame.columns if _holds_numbers(frame[name])]
+
+
+def _holds_numbers(series: pd.Series) -> bool:
+    if series.dtype == object:
+        kind = pd.api.types.infer_dtype(series, skipna=True)
+        return kind not in ("string", "boolean", "empty")
+    return pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series)
+
+
+def text_is_missing(frame: pd.DataFrame, text: pd.DataFrame) -> bool:
+    """True when a cell the typed read filled has no text: the two reads do not pair."""
+    return any(bool((text[c].isna() & frame[c].notna()).any()) for c in text.columns)
 
 
 def read_source_text(
@@ -143,11 +152,11 @@ def restore_whole_numbers(frame: pd.DataFrame, text: pd.DataFrame) -> pd.DataFra
     return restored
 
 
-def with_leading_zeros(frame: pd.DataFrame, text: pd.DataFrame) -> pd.DataFrame:
-    """`frame` for a model detector: a number column that holds a leading zero as its text. Any
-    other number reads the same from its type, so its column stays typed."""
-    padded = [c for c in text.columns if bool(leading_zero_mask(text[c]).any())]
+def frame_for_models(frame: pd.DataFrame, text: pd.DataFrame) -> pd.DataFrame:
+    """`frame` for a model detector: a mixed column, or one that holds a leading zero, as its text.
+    Any other number reads the same from its type, so its column stays typed."""
     shown = frame.copy(deep=False)
-    for column in padded:
-        shown[column] = text[column]
+    for column in text.columns:
+        if frame[column].dtype == object or bool(leading_zero_mask(text[column]).any()):
+            shown[column] = text[column]
     return shown
