@@ -449,8 +449,7 @@ output: a config already written keeps its output, its plan hash and its artifac
 column at any rate, no classifier named a kind without a starter or one that must be removed, its last word is `id`, `key`, `uuid` or `guid`, its
 source and target are `csv` or `parquet`, and it is stored as text or a whole number. `DECIDED_BY` gains `name_key` (before `fallback`), `ColumnSuggestion.inferred_key` gains the value
 `name`, and `NoteKind` gains `name_key` with its `NOTE_LEGEND` line. A consumer that indexes by `decided_by` must read
-`DECIDED_BY`. A unique whole number column that a classifier calls a card security code is now `redact`, where it was
-`hash`. A config already written keeps its output, its plan hash and its artifacts.
+`DECIDED_BY`. A unique whole number column that a classifier calls a card security code gets `redact`. A config already written keeps its output, its plan hash and its artifacts.
 
 **Pre-GA change (starter notes name a column that no longer fits, INIT-STARTERS, 2026-12-27).** `NoteKind` gains
 `schema_fit` with its `NOTE_LEGEND` line. It is the last part of a short note whose rule can change the column's type,

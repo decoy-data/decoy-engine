@@ -91,7 +91,7 @@ _INTEGER_KEY_REVIEW = (
 
 
 _NAME_KEY_REVIEW = (
-    "No PII detector fired, but the name of this column says it is a key. hash keeps equal "
+    "The name of this column says it is a key, and no detector decided it. hash keeps equal "
     "values equal, so a join holds when both sides have the same namespace and stored type. "
     "Replace with redact if the column is not a key."
 )
