@@ -172,7 +172,7 @@ def test_a_classifier_hit_on_a_kept_column_is_a_warning_until_dismissed() -> Non
     entry = {"name": "email", "strategy": "passthrough"}
     (finding,) = s.rows(_run([], columns=[entry]), "classifier", column="email")
     assert (finding["severity"], finding["dismissed"]) == ("warning", False)
-    assert "confirm it with a post_scan.dismissed entry" in finding["message"]
+    assert "add a post_scan.dismissed entry" in finding["message"]
     kept = {**CLASSIFIER, "strategy": "passthrough"}
     (finding,) = s.rows(_run([kept], columns=[entry]), "classifier", column="email")
     assert (finding["severity"], finding["dismissed"]) == ("info", True)

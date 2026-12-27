@@ -22,7 +22,7 @@ from decoy_engine.verification.postmask.types import ResidualPIIFinding
 _EMAILS = [f"user{i}@realmail.com" for i in range(100)]
 _SSNS = [f"{501 + i % 100}-22-{3000 + i}" for i in range(100)]
 _DATES = [f"19{50 + i % 40}-0{1 + i % 9}-1{i % 10}" for i in range(100)]
-_CONFIRM = "confirm it with a post_scan.dismissed entry"
+_CONFIRM = "add a post_scan.dismissed entry"
 
 
 def _config(*columns: dict[str, Any], **extra: Any) -> dict[str, Any]:
