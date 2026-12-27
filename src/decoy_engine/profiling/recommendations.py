@@ -209,13 +209,15 @@ _DESCRIPTORS: tuple[DetectorDescriptor, ...] = (
         detector_id="us_zip",
         default=("fpe", {"charset": "digits"}),
         starter=StarterChoice(
-            strategy="truncate",
-            provider_config={"length": 3},
+            # The ZIP reader takes 5 or 9 digits, as text or number, and pads nothing.
+            strategy="geo_generalize",
+            provider_config={"type": "zip", "cascade": ["zip3", "suppress"]},
             review=(
-                "The scan detected US ZIP codes. truncate keeps the first 3 digits. HIPAA "
-                "Safe Harbor allows 3 digits only where the area they cover has more than "
-                "20,000 people, and 000 otherwise; truncate does not write 000 for you. If "
-                "your downstream needs full ZIP, use faker + provider: address_zip instead."
+                "The scan detected US ZIP codes. geo_generalize keeps the first 3 digits. A cell "
+                "comes out empty when it is not a 5 or 9 digit ZIP code, or when its area has "
+                "20,000 people or fewer or is not known. A ZIP code that lost its leading zero is "
+                "not repaired: store ZIP codes as text with all their digits. If you need a full "
+                "ZIP code, use faker with provider: address_zip."
             ),
         ),
     ),

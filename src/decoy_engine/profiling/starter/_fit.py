@@ -1,7 +1,8 @@
 """What a starter rule changes about a column's type, length and uniqueness.
 
 The facts come from the strategy's own contracts (`contracts.distribution_behavior`,
-`contracts.output_width`), the column's rule and the scan. The new type is the one fact no
+`contracts.output_width`), the column's rule and the scan. `geo_generalize` here is the ZIP
+cascade, the one the starter writes. The new type is the one fact no
 contract holds: every rule here writes text, while `date_shift` keeps the type and so is not
 here. `fpe` and `truncate` keep digits, so a number the source already holds as text (CSV) stays
 a number under them. `tests/unit/profiling/starter/test_fit_against_run.py` compares each rule
@@ -24,8 +25,8 @@ NUMBER = "number"
 DATE = "date"
 TRUE_FALSE = "true/false"
 
-_TEXT_WRITERS = frozenset({"hash", "redact", "faker", "fpe", "truncate"})
-_KEEP_DIGITS = frozenset({"fpe", "truncate"})
+_TEXT_WRITERS = frozenset({"hash", "redact", "faker", "fpe", "truncate", "geo_generalize"})
+_KEEP_DIGITS = frozenset({"fpe", "truncate", "geo_generalize"})
 # The behaviour labels under which two different values can come out the same, apart from
 # `redact`, whose own words already say it.
 _CAN_REPEAT = frozenset({"coarsens", "destroys_frequency"})
@@ -46,7 +47,8 @@ _READ = {"integer": NUMBER, "float": NUMBER, "date": DATE, "boolean": TRUE_FALSE
 @dataclass(frozen=True)
 class Fit:
     """`was` is what the column held when it becomes text. `width`: every value gets that many
-    characters. `limit`: a value keeps at most that many. `word`: every value becomes it."""
+    characters. `limit`: a value keeps at most that many. `word`: every value becomes it.
+    `empties`: a value the rule cannot read, or must not show, comes out empty."""
 
     was: str = ""
     width: int | None = None
@@ -54,6 +56,7 @@ class Fit:
     word: str = ""
     length_varies: bool = False
     repeats: bool = False
+    empties: bool = False
 
 
 def column_fit(entry: Mapping[str, Any], stats: Any) -> Fit | None:
@@ -74,9 +77,12 @@ def column_fit(entry: Mapping[str, Any], stats: Any) -> Fit | None:
     width = limit = None
     if strategy == "hash" and not shortest == longest == hash_width(cfg):
         width = hash_width(cfg)
-    cuts = strategy == "truncate" and (longest is None or longest > cfg["length"])
+    # The level name says how many digits of a ZIP code it keeps.
+    zip3 = strategy == "geo_generalize" and cfg["cascade"][0] == "zip3"
+    keeps = cfg.get("length") if strategy == "truncate" else 3 if zip3 else None
+    cuts = keeps is not None and (longest is None or longest > keeps)
     if cuts:
-        limit = cfg["length"]
+        limit = keeps
     label = distribution_behavior_for(strategy, tuple(cfg.items()))
     fit = Fit(
         was=was,
@@ -86,6 +92,7 @@ def column_fit(entry: Mapping[str, Any], stats: Any) -> Fit | None:
         length_varies=strategy == "faker",
         repeats=bool(getattr(stats, "is_likely_unique", False))
         and label in _CAN_REPEAT
-        and (strategy != "truncate" or cuts),
+        and (keeps is None or cuts),
+        empties=strategy == "geo_generalize",
     )
     return None if fit == Fit() else fit

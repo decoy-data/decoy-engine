@@ -137,13 +137,17 @@
         }
       ],
       "expected": {
-        "strategy": "truncate",
+        "strategy": "geo_generalize",
         "provider": null,
         "provider_config": {
-          "length": 3
+          "type": "zip",
+          "cascade": [
+            "zip3",
+            "suppress"
+          ]
         },
         "deterministic": false,
-        "review": "The scan detected US ZIP codes. truncate keeps the first 3 digits. HIPAA Safe Harbor allows 3 digits only where the area they cover has more than 20,000 people, and 000 otherwise; truncate does not write 000 for you. If your downstream needs full ZIP, use faker + provider: address_zip instead."
+        "review": "The scan detected US ZIP codes. geo_generalize keeps the first 3 digits. A cell comes out empty when it is not a 5 or 9 digit ZIP code, or when its area has 20,000 people or fewer or is not known. A ZIP code that lost its leading zero is not repaired: store ZIP codes as text with all their digits. If you need a full ZIP code, use faker with provider: address_zip."
       }
     },
     {

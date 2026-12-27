@@ -37,7 +37,15 @@ LGBM = ModelRef("lgbm-v1", "0.1.0")
 SPACY = ModelRef("en_core_web_sm", "3.8.0")
 IDS = [f"C{i:03d}" for i in range(1, 31)]
 K = NoteKind
-EXTRAS = {K.MODEL_SAYS, K.LEADING_ZEROS, K.PLACEHOLDER, K.REJECTED, K.CLOUD, K.SCHEMA_FIT}
+EXTRAS = {
+    K.MODEL_SAYS,
+    K.LEADING_ZEROS,
+    K.PLACEHOLDER,
+    K.REJECTED,
+    K.CLOUD,
+    K.CAN_BE_EMPTY,
+    K.SCHEMA_FIT,
+}
 REFINEMENTS = {"ambiguous", "values_only", "date_no_format", "not_hashable"}
 EMAIL = DetectorMatch(detector_id="email", match_rate=0.95)
 PHONE = DetectorMatch(detector_id="us_phone", match_rate=0.9)

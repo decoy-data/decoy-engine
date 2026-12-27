@@ -60,12 +60,16 @@ _REFUSED = {
     ("hash", "float", "parquet"),
     ("hash", "timestamp", "parquet"),
 }
+# The ZIP rule reads the text of a ZIP code, so only these types are ever written with it: the
+# detector sees no ZIP code in a float, a date or a boolean.
+_ZIP_TYPES = ("text", "integer")
 CASES = [
     (label, kind, fmt)
     for label, entry in sorted(STARTERS.items())
     for kind in TYPES
     for fmt in FORMATS
     if (entry["strategy"], kind, fmt) not in _REFUSED
+    and (entry["strategy"] != "geo_generalize" or kind in _ZIP_TYPES)
 ]
 REFUSED_CASES = [
     (label, kind, fmt)
@@ -88,6 +92,10 @@ def _column(kind: str, strategy: str, fmt: str) -> pa.Array:
     values: list[Any]
     if kind == "text" and strategy == "date_shift":
         values, arrow_type = [d.isoformat() for d in days], pa.string()
+    elif strategy == "geo_generalize":
+        codes = [f"{area}{i:02d}" for area in ("606", "100") for i in range(ROWS // 2)]
+        values = codes if kind == "text" else [int(c) for c in codes]
+        arrow_type = pa.string() if kind == "text" else pa.int64()
     elif kind == "text":
         values, arrow_type = [str(_luhn(400000000000000 + i)) for i in range(ROWS)], pa.string()
     elif kind == "integer":
@@ -181,6 +189,8 @@ def test_the_note_matches_the_real_output(tmp_path: Path, label: str, kind: str,
     stats, before, after = _run(tmp_path, entry, kind, fmt)
     fit = column_fit(entry, stats)
     old_cells, new_cells = _cells(before), _cells(after)
+    if fit and fit.empties:
+        new_cells = [c or None for c in new_cells]  # an emptied cell is "" in Parquet
     old = [c for c in old_cells if c is not None]
     new = [c for c in new_cells if c is not None]
     assert [c is None for c in new_cells] == [c is None for c in old_cells]
@@ -201,10 +211,11 @@ def test_the_note_matches_the_real_output(tmp_path: Path, label: str, kind: str,
     if lost:
         assert fit and (fit.repeats or fit.word)
     if fit and fit.repeats:
-        assert entry["strategy"] in {"faker", "truncate"}
+        assert entry["strategy"] in {"faker", "truncate", "geo_generalize"}
         assert len(set(old)) == len(old)
 
 
 def test_no_starter_writes_a_blank_where_the_source_had_none() -> None:
-    """The note has no text for added or removed blanks; a starter that needs one fails here."""
-    assert not {e["strategy"] for e in STARTERS.values()} & NULLS_NOT_PRESERVED
+    """A starter whose blanks may differ from the source says so; a new one fails here."""
+    assert {e["strategy"] for e in STARTERS.values()} & NULLS_NOT_PRESERVED == {"geo_generalize"}
+    assert column_fit(STARTERS["geo_generalize"], None).empties
