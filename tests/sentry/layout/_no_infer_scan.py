@@ -58,7 +58,13 @@ ALWAYS_INFERS = frozenset(
 )
 MIXED_FORMATS = frozenset({"mixed", "iso8601"})
 # Names that infer or can infer. Passed as a value they carry no ``format=`` or ``dtype=``.
-REFERENCE_NAMES = ALWAYS_INFERS | {"to_datetime", "read_csv", "read_table", "from_pandas"}
+REFERENCE_NAMES = ALWAYS_INFERS | {
+    "to_datetime",
+    "parse_source_dates",
+    "read_csv",
+    "read_table",
+    "from_pandas",
+}
 # A keyword that chooses to infer when it is a literal None.
 NONE_KEYWORDS = ("dtype", "column_types")
 
@@ -187,6 +193,7 @@ def _from_pandas_ops(call: ast.Call, qualified: str) -> list[str]:
 
 _CALL_RULES: dict[str, Callable[[ast.Call, str], list[str]]] = {
     "to_datetime": _to_datetime_ops,
+    "parse_source_dates": _to_datetime_ops,  # the engine's reader over it: the caller guesses
     "read_csv": _read_csv_ops,
     "read_table": _read_table_ops,
     "open_csv": _open_csv_ops,

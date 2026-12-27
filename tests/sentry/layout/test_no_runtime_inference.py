@@ -6,7 +6,7 @@ the count can only shrink. It scans all of ``src/`` except the exact files in ``
 
 - ``to_numeric``, ``infer_dtype``, ``guess_datetime_format``, ``infer_objects``,
   ``convert_dtypes`` and ``csv.Sniffer``;
-- ``to_datetime`` without a ``format=`` keyword, and any call with ``format="mixed"`` or
+- ``to_datetime``, or the engine's ``parse_source_dates`` over it, without a ``format=`` keyword, and any call with ``format="mixed"`` or
   ``"ISO8601"``;
 - ``read_csv`` and ``read_table`` without ``dtype=`` or ``column_types=``, ``open_csv`` without
   ``convert_options``;
@@ -77,6 +77,13 @@ def _seed(tmp_path: Path, body: str, prelude: str = PRELUDE) -> dict[str, int]:
 def test_a_new_to_datetime_without_format_is_red(tmp_path: Path) -> None:
     seeded = _seed(tmp_path, "pd.to_datetime(frame.a)")
     assert verdict(seeded, {}) == [f"new site: {SITE}to_datetime:no-format x1"]
+
+
+def test_the_engine_date_reader_counts_as_to_datetime(tmp_path: Path) -> None:
+    prelude = PRELUDE + "from decoy_engine.contracts.calendar_dates import parse_source_dates\n"
+    guessed = _seed(tmp_path, "parse_source_dates(frame.a)", prelude)
+    assert guessed == {SITE + "to_datetime:no-format": 1}
+    assert _seed(tmp_path, "parse_source_dates(frame.a, format='%Y-%m-%d')", prelude) == {}
 
 
 def test_to_datetime_with_a_declared_format_is_green(tmp_path: Path) -> None:
