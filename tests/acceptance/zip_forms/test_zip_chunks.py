@@ -6,6 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -235,9 +236,11 @@ def test_a_threshold_above_the_limit_reads_the_column(tmp_path: Path) -> None:
         assert set(result.outputs["t"]["zip"].to_pylist()) == {expected}
 
 
+@pytest.mark.parametrize("storage", ["python", "pyarrow"])
 @pytest.mark.parametrize("route", ["full_frame", "out_of_core"])
-def test_a_zip_column_without_rows_is_text(route: str, tmp_path: Path) -> None:
+def test_a_zip_column_without_rows_is_text(route: str, storage: str, tmp_path: Path) -> None:
     columns = [{"name": "zip", "strategy": "geo_generalize", "provider_config": SIMPLE}]
     table = pa.table({"zip": pa.array([], pa.string())})
-    out = run(tmp_path, {"t": (table, columns)}, **ROUTE_KWARGS[route]).outputs["t"]["zip"]
+    with pd.option_context("mode.string_storage", storage):
+        out = run(tmp_path, {"t": (table, columns)}, **ROUTE_KWARGS[route]).outputs["t"]["zip"]
     assert (out.type, len(out)) == (pa.string(), 0)

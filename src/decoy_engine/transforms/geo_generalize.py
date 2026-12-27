@@ -63,6 +63,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
+import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
@@ -340,7 +341,9 @@ def cascade_zip_column(
     result_values, evidence = cascade_zip_cells(present, config)
     result_df = df.copy()
     # An empty list would become a float column, so a table without rows names its type.
-    result_df[column] = result_values or pd.Series([], index=df.index, dtype="string")
+    result_df[column] = result_values or pd.Series(
+        [], index=df.index, dtype=pd.ArrowDtype(pa.string())
+    )
     return result_df, evidence
 
 

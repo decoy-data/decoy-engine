@@ -167,7 +167,7 @@ stream and are not a near-term wiring gap:
 - `geo_generalize` (`out_of_core_whole_column_aggregation_unsupported`): its k-anonymity cascade
   thresholds each row's generalization level on whole-dataset counts (ZIP5/ZIP3/state or H3
   resolutions), which a single chunk cannot see. One form needs no count and runs on this route and
-  on the chunked route: `type: zip`, `zip3` as the only step before `suppress`, and a `k_threshold`
+  on the chunked route: `type: zip`, no step but `zip3` before `suppress`, and a `k_threshold`
   of 20,000 or less. `zip_codes.reads_own_cell_only` is the one place that decides it. The row
   counts of its warnings add up over the batches, so the run gives at most one
   warning of each kind per column, with the numbers of a full-frame run. With `when:`, or as a `nested` child, the rule stays on the
