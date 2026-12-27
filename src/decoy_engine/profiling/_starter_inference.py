@@ -15,6 +15,7 @@ change with a CHANGELOG line, and the parity fixture moves with it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -28,18 +29,28 @@ from decoy_engine.contracts.strategy_requirements import (
 )
 from decoy_engine.detection.detectors import hits_name_hint
 from decoy_engine.profiling import recommendations
+from decoy_engine.profiling.features import tokenize_header
 
 __all__ = [
+    "ELIGIBLE_SHAPES",
     "VALUES_ONLY_STRATEGY",
     "StarterDecision",
     "confident_matches",
     "detected_date_config",
+    "fallback_decision",
     "infer_starter_strategy",
+    "joined_name",
+    "key_named",
     "values_only_match",
     "values_only_review",
 ]
 
 VALUES_ONLY_STRATEGY = "hash"
+# A column whose last word is one of these is named as a key.
+KEY_WORD = re.compile(r"id|key|uuid|guid")
+# The shapes a key is hashed from, by name and in a shared group. `hash` reads text and integers,
+# and a 64-character token fits a csv or parquet target. An allowlist, never an exclusion.
+ELIGIBLE_SHAPES = frozenset({ColumnShape.TEXT, ColumnShape.INTEGER})
 # The behaviour labels of a strategy that makes different values equal or removes them.
 _LOSES_VALUES = frozenset({"coarsens", "collapses"})
 _VALUES_ONLY_REVIEW = (
@@ -77,6 +88,13 @@ _INTEGER_KEY_REVIEW = (
 )
 
 
+_NAME_KEY_REVIEW = (
+    "No PII detector fired, but the name of this column says it is a key. hash keeps equal "
+    "values equal, so a join holds when both sides have the same namespace and stored type. "
+    "Replace with redact if the column is not a key."
+)
+
+
 def _empty_mapping() -> Mapping[str, Any]:
     # A dataclass default must be hashable on 3.11+; a mappingproxy is not, so build one per instance.
     return MappingProxyType({})
@@ -93,7 +111,8 @@ class StarterDecision:
     `confidence_bucket` is that match's bucket. Both are empty when no detector decided (the
     fallback and the integer-key rule), so a review can name what it is confirming. `signals`
     holds the detector ids the ambiguous review copy lists, and only then. `values_only` says
-    `values_only_match` decided the column: `hash` with its own review.
+    `values_only_match` decided the column: `hash` with its own review. `name_key` says no
+    detector matched and the column's name alone made it `hash`.
     """
 
     strategy: str
@@ -105,9 +124,15 @@ class StarterDecision:
     confidence_bucket: str | None = None
     signals: tuple[str, ...] = ()
     values_only: bool = False
+    name_key: bool = False
 
 
 _FALLBACK = StarterDecision(strategy="redact", review=_FALLBACK_REVIEW)
+
+
+def fallback_decision() -> StarterDecision:
+    """The choice for a column nothing decides."""
+    return _FALLBACK
 
 
 def detected_date_config(
@@ -230,6 +255,19 @@ def values_only_review(looked_like: str) -> str:
     return _VALUES_ONLY_REVIEW.format(looked_like=looked_like)
 
 
+def joined_name(name: str) -> str | None:
+    """The name's words joined and lower-cased, or None for a name with a `.` or `/`."""
+    if "." in name or "/" in name:
+        return None
+    return "".join(tokenize_header(name)) or None
+
+
+def key_named(name: str) -> bool:
+    """Whether the name says key: its last word is id, key, uuid or guid."""
+    words = tokenize_header(name)
+    return bool(words) and bool(KEY_WORD.fullmatch(words[-1])) and joined_name(name) is not None
+
+
 def infer_starter_strategy(field_stats: Any) -> StarterDecision:
     """Pick a strategy for one column from its `FieldStats`.
 
@@ -238,12 +276,14 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
          more): take the starter choice of the highest-rate one. When a second confident match
          is within 0.1 of it, the review names up to three candidates and the top choice stays.
       2. No confident match and a likely-unique integer column: `hash` (a possible FK key).
-      3. Otherwise `redact` with the louder review.
+      3. No confident match, a name that says key and a stored type of text or whole number:
+         `hash`, unique or not, so two files scanned apart still join.
+      4. Otherwise `redact` with the louder review.
 
     The choice of step 1 becomes `hash`, with its own review, when `values_only_match` says so.
 
-    Reads attributes only, so any object with `name`, `detector_matches`, `inferred_type` and
-    `is_likely_unique` works.
+    Reads attributes only, so any object with `name`, `detector_matches`, `inferred_type`,
+    `is_likely_unique` and `shape` works.
     """
     confident = confident_matches(field_stats)
     if confident:
@@ -291,5 +331,10 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
         field_stats, "is_likely_unique", False
     ):
         return StarterDecision(strategy="hash", review=_INTEGER_KEY_REVIEW)
+
+    if getattr(field_stats, "shape", ColumnShape.UNKNOWN) in ELIGIBLE_SHAPES and key_named(
+        getattr(field_stats, "name", "")
+    ):
+        return StarterDecision(strategy="hash", review=_NAME_KEY_REVIEW, name_key=True)
 
     return _FALLBACK

@@ -98,6 +98,7 @@ class NoteKind(str, Enum):
     DECLARED_KEY = "declared_key"
     SHARED_KEY = "shared_key"
     INTEGER_KEY = "integer_key"
+    NAME_KEY = "name_key"
     FALLBACK = "fallback"
     DATE_NO_FORMAT = "date_no_format"
     NOT_HASHABLE = "not_hashable"
@@ -195,6 +196,8 @@ def main_part(
         return _shared_key(others)
     if by == "integer_key":
         return _part(NoteKind.INTEGER_KEY, "unique whole numbers, likely a key")
+    if by == "name_key":
+        return _part(NoteKind.NAME_KEY, "key by its name, hash keeps equal values equal")
     if by == "fallback":
         # A confident detector can still end here when its shape or format is unusable.
         text = "redact for review" if has_evidence else "no PII found, safe default"
@@ -337,6 +340,7 @@ NOTE_LEGEND: Mapping[NoteKind, str] = {
     NoteKind.DECLARED_KEY: "key of a declared relationship: hash in one namespace keeps the join.",
     NoteKind.SHARED_KEY: "shared key with X: the same key name is in other tables; hash in one namespace keeps the join.",
     NoteKind.INTEGER_KEY: "unique whole numbers, likely a key: a join needs hash, one namespace and the same stored type.",
+    NoteKind.NAME_KEY: "key by its name: hash keeps equal values equal; a join needs the same namespace and type.",
     NoteKind.FALLBACK: "no PII found, redact for review: no usable match. check suggested rule: confirm the rule set.",
     NoteKind.DATE_NO_FORMAT: "model says date, no single format found: the column stays redact until you pick one.",
     NoteKind.NOT_HASHABLE: "key stored as X, hash cannot read it: store the key as text or a whole number, then scan again.",

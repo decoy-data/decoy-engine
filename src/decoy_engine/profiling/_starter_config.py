@@ -41,6 +41,7 @@ from decoy_engine.profiling._starter_inference import (
     StarterDecision,
     confident_matches,
     detected_date_config,
+    fallback_decision,
     format_needed,
     infer_starter_strategy,
     values_only_match,
@@ -53,6 +54,7 @@ from decoy_engine.profiling._starter_targets import (
 )
 from decoy_engine.profiling.scan_set import SCAN_SET_SCHEMA, ScanSet
 from decoy_engine.profiling.starter import (
+    ALLOWED_FORMATS,
     CLOUD_LEAD,
     DATE_NO_FORMAT_LEAD,
     KEY_LEAD,
@@ -89,10 +91,22 @@ _CHECK_NAMESPACE = "starter-check"
 
 
 DecidedBy = Literal[
-    "regex", "classifier", "declared_key", "shared_key", "unique_key", "integer_key", "fallback"
+    "regex",
+    "classifier",
+    "declared_key",
+    "shared_key",
+    "unique_key",
+    "integer_key",
+    "name_key",
+    "fallback",
 ]
 # The one list of `decided_by` values, for a caller that counts suggestions by rule.
 DECIDED_BY: tuple[DecidedBy, ...] = typing.get_args(DecidedBy)
+
+
+_KEY_WORDS: Mapping[str, DecidedBy] = MappingProxyType(
+    {"shared": "shared_key", "unique": "unique_key", "name": "name_key"}
+)
 
 
 def _empty_entry() -> Mapping[str, Any]:
@@ -112,7 +126,8 @@ class ColumnSuggestion:
     suggestion and stay `None` for a regex one. `entry` is the column entry `starter_config`
     wrote to the config. `live` says a deterministic rule decided it (regex, declared key,
     integer-unique hash, fallback), and is false when a model chose it. `decided_by` names the rule.
-    `inferred_key` says a name rule made this a key (`shared`: one name in two or more tables).
+    `inferred_key` says a name rule made this a key (`shared`: one name in two or more tables; `name`: this
+    column's name alone).
     """
 
     table: str
@@ -130,14 +145,14 @@ class ColumnSuggestion:
     confidence_bucket: str | None = None
     entry: Mapping[str, Any] = field(default_factory=_empty_entry)
     live: bool = True
-    inferred_key: Literal["shared", "unique"] | None = None
+    inferred_key: Literal["shared", "unique", "name"] | None = None
 
     @property
     def decided_by(self) -> DecidedBy:
         if self.is_key:
             return "declared_key"
         if self.inferred_key is not None:
-            return "shared_key" if self.inferred_key == "shared" else "unique_key"
+            return _KEY_WORDS[self.inferred_key]
         if self.source == "classifier":
             return "classifier"
         if self.detector_id:
@@ -219,6 +234,9 @@ def starter_config(
         columns = []
         for stats in table.profile.fields:
             decision = infer_starter_strategy(stats)
+            # Only a csv or parquet scan says what type a key is stored as, as for shared keys.
+            if decision.name_key and table.descriptor.get("format") not in ALLOWED_FORMATS:
+                decision = fallback_decision()
             key = keys.get((table.name, stats.name))
             hits = table.model_hits.get(stats.name, ())
             suggestion, lead, noted = _decide(table.name, stats, decision, key, hits, rules)
@@ -376,6 +394,9 @@ def _decide_alone(
             chosen = _classifier_suggestion(table, stats, hit)
             if chosen is not None:
                 return chosen
+        # A model named a kind that has no starter: the column name does not decide it.
+        if decision.name_key and any(h.source == "classifier" and h.band == "high" for h in hits):
+            decision = fallback_decision()
     bare = ColumnSuggestion(
         table,
         stats.name,
@@ -385,6 +406,7 @@ def _decide_alone(
         deterministic=decision.deterministic,
         detector_id=decision.detector_id,
         confidence_bucket=decision.confidence_bucket,
+        inferred_key="name" if decision.name_key else None,
     )
     facts = NoteFacts(signals=decision.signals, values_only=decision.values_only)
     return _Decided(_sealed(_named(bare)), decision.review, facts)

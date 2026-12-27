@@ -355,6 +355,7 @@ def test_main_part_takes_every_decided_by_word_without_raising() -> None:
         "shared_key": ColumnSuggestion("t", "c", "hash", inferred_key="shared"),
         "unique_key": ColumnSuggestion("t", "c", "hash", inferred_key="unique"),
         "integer_key": ColumnSuggestion("t", "c", "hash"),
+        "name_key": ColumnSuggestion("t", "c", "hash", inferred_key="name"),
         "fallback": ColumnSuggestion("t", "c", "redact"),
     }
     assert set(made) == set(DECIDED_BY)
