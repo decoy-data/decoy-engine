@@ -176,6 +176,10 @@ reads `info` with `dismissed: true`. The `policy_validation` section still lists
 their source cannot be dismissed. `post_scan.ner_findings: fail` does not turn the warning on a
 `passthrough` column into a `fail`.
 
+The check before a run (`decoy_engine.verification.check_unmasked_columns`) reads the same entries,
+also without `post_scan.integrity`. It names a key column that a parent link leaves as it is, such
+as a child of a kept parent or an orphan under `preserve` or `warn`.
+
 A sink the engine cannot read back (anything but its own staged Parquet sink) keeps its route and
 receives the output when only relationships are declared; the gate is then deferred and the result
 carries `quality_metrics["post_scan_gate_deferred"]`. An explicit `post_scan.integrity: true` is

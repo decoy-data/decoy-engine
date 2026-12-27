@@ -34,8 +34,7 @@ UNCONFIGURED_CLAUSE = {
 
 # How to confirm a kept column, shared with the model findings.
 CONFIRM_KEPT = (
-    "If this is meant, set post_scan.integrity to true and add a post_scan.dismissed entry "
-    "for this column and detector."
+    "If this is meant, add a post_scan.dismissed entry for this column and detector."
 )
 
 
