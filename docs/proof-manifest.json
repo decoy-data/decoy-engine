@@ -68,52 +68,52 @@
           {
             "member_id": "703990407",
             "ssn": "227-93-1113",
-            "first_name": "James",
-            "last_name": "Logan",
-            "email": "james.logan@example.net",
-            "city": "Waskom",
+            "first_name": "Elizabeth",
+            "last_name": "Owens",
+            "email": "elizabeth.owens@example.net",
+            "city": "Gunter",
             "state": "TX",
-            "zip": "75692"
+            "zip": "75058"
           },
           {
             "member_id": "135670654",
             "ssn": "064-67-2295",
-            "first_name": "Katie",
-            "last_name": "Cisneros",
-            "email": "katie.cisneros@example.com",
-            "city": "Richardson",
+            "first_name": "Margaret",
+            "last_name": "Schneider",
+            "email": "margaret.schneider@example.net",
+            "city": "Waco",
             "state": "TX",
-            "zip": "75082"
+            "zip": "76708"
           },
           {
             "member_id": "461074333",
             "ssn": "630-91-0646",
-            "first_name": "Jimmy",
-            "last_name": "Cooper",
-            "email": "jimmy.cooper@example.org",
-            "city": "El Paso",
+            "first_name": "Gloria",
+            "last_name": "Bush",
+            "email": "gloria.bush@example.com",
+            "city": "Houston",
             "state": "TX",
-            "zip": "88565"
+            "zip": "77234"
           },
           {
             "member_id": "112646918",
             "ssn": "330-00-8653",
-            "first_name": "Dawn",
-            "last_name": "Perez",
-            "email": "dawn.perez@example.org",
-            "city": "Houston",
+            "first_name": "Mike",
+            "last_name": "Greene",
+            "email": "mike.greene@example.com",
+            "city": "San Antonio",
             "state": "TX",
-            "zip": "77059"
+            "zip": "78207"
           },
           {
             "member_id": "171560322",
             "ssn": "005-24-3878",
-            "first_name": "Julie",
-            "last_name": "Hester",
-            "email": "julie.hester@mail.example.com",
-            "city": "Irving",
+            "first_name": "Justin",
+            "last_name": "Reyes",
+            "email": "justin.reyes@example.net",
+            "city": "Tyler",
             "state": "TX",
-            "zip": "75016"
+            "zip": "75703"
           }
         ]
       },
@@ -276,13 +276,13 @@
       ],
       "output": [
         {
-          "profile": "{\"name\": \"Andrea\", \"note\": \"kept\"}"
+          "profile": "{\"name\": \"Gregory\", \"note\": \"kept\"}"
         },
         {
-          "profile": "{\"name\": \"Gabriel\", \"note\": \"kept\"}"
+          "profile": "{\"name\": \"Patricia\", \"note\": \"kept\"}"
         },
         {
-          "profile": "{\"name\": \"Andrea\", \"note\": \"kept\"}"
+          "profile": "{\"name\": \"Gregory\", \"note\": \"kept\"}"
         }
       ],
       "invariant": "The selected field of each JSON document is replaced by a synthetic value, and every other field is written back exactly as it was."
@@ -606,13 +606,13 @@
       ],
       "output": [
         {
-          "first_name": "Kimberly"
+          "first_name": "Katelyn"
         },
         {
-          "first_name": "Duane"
+          "first_name": "Tina"
         },
         {
-          "first_name": "Mary"
+          "first_name": "Miranda"
         }
       ],
       "invariant": "Values are replaced with synthetic provider output drawn from a value pool, not the originals."
@@ -1042,23 +1042,23 @@
       "output": [
         {
           "cluster_id": "X",
-          "key": "GK-fdbc907eea38f89d"
+          "key": "GK-2c8038c1215a4216"
         },
         {
           "cluster_id": "X",
-          "key": "GK-fdbc907eea38f89d"
+          "key": "GK-2c8038c1215a4216"
         },
         {
           "cluster_id": "Y",
-          "key": "GK-376814e62dd1b65c"
+          "key": "GK-cd7f636314c7ddb2"
         },
         {
           "cluster_id": "Y",
-          "key": "GK-376814e62dd1b65c"
+          "key": "GK-cd7f636314c7ddb2"
         },
         {
           "cluster_id": "Z",
-          "key": "GK-fba0ea3066c6f4cd"
+          "key": "GK-fb3047e96d3bac10"
         }
       ],
       "invariant": "Every row sharing the same group_by value receives the same HKDF-SHA256 derived hex key. Distinct group_by values produce distinct keys (collision probability negligible under 32-byte HMAC output). The original column value is not preserved. Deterministic: same seed + same group_by -> same key on every run."

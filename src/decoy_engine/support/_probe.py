@@ -19,13 +19,17 @@ from typing import Final, Literal
 
 from decoy_engine import reasons
 from decoy_engine._canonical import canonical_json_bytes
-from decoy_engine.determinism import SEED_PROTOCOL_VERSION
+from decoy_engine._opaque import OpaqueBox
+from decoy_engine.determinism import SEED_PROTOCOL_VERSION, strategy_root
 from decoy_engine.errors import DecoyError
+from decoy_engine.generation.pool import mask_key_build_seed
 
 __all__ = ["PROBE_GOLDEN", "ProbeError", "probe_status", "run_probe"]
 
 PROBE_KEY: Final = hashlib.sha256(b"decoy-probe/v1").digest()
-PROBE_JOB_SEED: Final = PROBE_KEY[:8]
+# The seed the pool part is built from: the pool build seed of a value-keyed `faker` rule, which
+# draws under the `faker` strategy root of `PROBE_KEY`. `PoolBuilder.build` takes it as job seed.
+PROBE_JOB_SEED: Final = mask_key_build_seed(OpaqueBox(strategy_root(PROBE_KEY, "faker")))
 HASH_NAMESPACE: Final = "probe/hash"
 FPE_NAMESPACE: Final = "probe/fpe"
 FPE_TWEAK_IDENTITY: Final = "probe.fpe"
@@ -49,7 +53,7 @@ _FPE_INPUTS: Final = ("123456", "9876543", "00000000", "4111111111")
 # One row per seed protocol. Changed only in a PR that bumps the protocol, repins Faker or changes
 # the derivation of a strategy the probe runs, and that PR's changelog fragment names the change.
 PROBE_GOLDEN: Final[Mapping[int, str]] = {
-    7: "21304b73cf5a1b1aa0221f0499de9d879a53966d12b47c97f21e7a3eca8333cc",
+    7: "9c8d1c78d41f3bee845ecaf04331876759c213cbac6c7d5ca090f7666848394b",
 }
 
 _MESSAGE: Final = reasons.get_reason("runtime", "probe_failed").summary
@@ -76,7 +80,7 @@ def _hash_part() -> list[str]:
 
 
 def _fpe_part() -> list[str]:
-    from decoy_engine.determinism import derive, strategy_root
+    from decoy_engine.determinism import derive
     from decoy_engine.transforms.fpe import (
         FF1_KEY_LABEL,
         FF1_TWEAK_SCOPE_COLUMN,

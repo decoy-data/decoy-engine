@@ -62,11 +62,10 @@ A strategy does not derive from the mask key itself. It derives from its own roo
 root = HKDF-SHA256(mask_key, salt="decoy-engine/strategy-root/v1", info="mask-strategy/<name>/v1", 32)
 ```
 
-`hash` is the exception: its tokens are the join keys of a namespace, so it derives from the mask
-key. The strategies that move to their own root are `fpe`, `text_mask`, `tokenize`, `code_set`,
-`joint_mask`, `shuffle`, `date_shift`, `bucket_perturb`, `formula`, `grouped_series`,
-`windowed_date` and `categorical`. A `nested` leaf uses the root of the leaf's strategy, and a foreign-key
-child uses the root of its parent's strategy. In the rest of this document and in the strategy
+`hash` is the one exception: its tokens are the join keys of a namespace, so it derives from the mask
+key. Every other strategy, a composite group and a composite foreign-key group derive from a root of
+their own. A `nested` leaf uses the root of the leaf's strategy, a foreign-key child uses the root of
+its parent's strategy, and a pool built ahead of the draw is built under the `faker` root. In the rest of this document and in the strategy
 reference and `docs/determinism.md`, the `mask_key` of a strategy is the key that strategy is handed: its root.
 
 A keyed column with a mask key shorter than 32 bytes is refused with

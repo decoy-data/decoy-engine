@@ -29,7 +29,8 @@ def homes_for(kb: list[bytes], m: int, key: bytes = KEY) -> np.ndarray:
 
 
 def tag(kb: bytes) -> tuple[bytes, bytes]:
-    return derive(KEY, ORDER_NAMESPACE, _frame(NS) + kb), kb
+    source = b"\xff\x10faker/one-to-one-order/v1" + _frame(NS) + kb
+    return derive(KEY, ORDER_NAMESPACE, source), kb
 
 
 def run(kb, ids, homes=None, **kw):

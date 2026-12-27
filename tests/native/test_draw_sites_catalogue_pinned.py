@@ -98,7 +98,7 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for NO-OWN-VALUE S3a: gen.composite_member_draw appended at the end of the catalogue (the
 # keyed composite member draw, previously only covered by file); no existing entry digest moves.
 # Re-pinned: the gen.faker_pool_selection note was reworded. Metadata only.
-_CATALOGUE_DIGEST = "a7cf76089b208fac9218aba19a336f517e336a7770d152185ba11045c36761bd"
+_CATALOGUE_DIGEST = "eaaba99a0249bb1e9f33577be953be381411f09d83b5086426b8c3e26a53b95a"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -155,6 +155,8 @@ _ORDERED_IDS = [
 # Re-pinned for KEY-LABEL-SEPARATION: the shuffle, fpe, code_set, joint_mask, text_mask and tokenize
 # entries name their strategy root; then the categorical_deterministic, date_shift, bucket_perturb,
 # grouped_series_monotone_walk, windowed_date and formula entries.
+# Re-pinned for KEY-LABEL-SEPARATION: the faker, keyed pool build, computed faker and group_key
+# entries name their strategy root.
 _ENTRY_DIGESTS = [
     "b25bf18ba0b59a34f8744f0ee7c7143de92078dc38a9a93c2f642f369917d9e7",  # mask.shuffle
     "46f06d1dbc4e5d0fbdb0eeac203fbdba6d6d157c9b4b46f0971f48d66a284e5a",  # mask.hash
@@ -163,7 +165,7 @@ _ENTRY_DIGESTS = [
     "f959a7ee827b926ebef0f53559d1003afe31a134bf61e163bb86cbd920b73f4b",  # mask.fpe
     "77d68ee130bf3fb8d1715ca118d90e78572da0b4d3cec26e5aa7522956e85049",  # mask.date_shift
     "8942d10109583f28e20cdd9f7311d728369cb9c83bd8a5ba925c331475e88ca2",  # mask.bucket_perturb
-    "be0d33334a0efdd646507ec6e9f691a8c268785af8764f079e1a84c6377c75de",  # mask.group_key
+    "2534f37c8f0938f75d8dbfc9d77973eaf83164bc62ed6fb42d7281ecb5b91602",  # mask.group_key
     "82c3d956b3ba747fcbe8c907e5aae04a4cdf6fc4e7ecefd72ae8853b50e17e23",  # mask.code_set
     "09d13be807923f514e75652acceacf9fa95818caf7b06a75936b1f37425484b1",  # mask.joint_mask_keyed_row
     "7cc41351c24ae44457459116d260eb4318778cca29fbdc6446d19c8ff026c4b4",  # mask.joint_mask_null_fallback
@@ -187,9 +189,9 @@ _ENTRY_DIGESTS = [
     "931a64ec2c34e8a8fba15a40515bfd857eee935fd30dc23c5cc2f2db6c1c7694",  # gen.categorical_unique
     "60d3a8236357b837990a978b3b84fa9681dfca409cf1896d13a3cc9e30d6079e",  # gen.reference_unique
     "81257af1bd65184ee366d01bd5f28e89bb58d7c09ab47e0c0543776a945453ba",  # gen.unique_pair
-    "4afa18f4a02f5b212c7ef922bb867697d5cbee3ae97ce6e6b777d0d2642c303f",  # mask.faker
+    "6734fa7f7661ea38f4f79d52512954ec013438a0f384c7deb7b183fbc540740d",  # mask.faker
     "4ce1e1128d0aba6dfdb1d4d2b6f2082638e3ecdebcd6cb6cfd26670fb8cf4e07",  # gen.pool_build_faker
-    "aa602773b489504a72d63b9d19670fd513f9ccd658a6c2ea6e9756e1278557ae",  # gen.pool_build_faker_keyed
+    "1940b5ee58624625774ee7f646b4909f509e1b9bfec59caf23d08a04a5dfff84",  # gen.pool_build_faker_keyed
     "e5e15c7f6cf521636920a2d6c4141e63ff8a49bb8256385c4a5230c577376146",  # gen.identifier_deterministic
     "c175f6bbb2e582aff8d45beee43466397a3c29ed6b0b5e8986d7863cf6909f57",  # gen.identifier_nondeterministic
     "5e6fa8311c566b1ffeb9e2d8496d76ee0bb91b37827e074b587384b90b9c3328",  # gen.derive_context
@@ -200,9 +202,9 @@ _ENTRY_DIGESTS = [
     "bf4dc18417862669a02eef1b21496edc93d674dd997ca7e85542d2fdf80087eb",  # mask.tokenize
     "448b2f19f340635c8e5ae9505271bcf521b1f1a1e08dd48c2392847d20b88cb5",  # gen.distribution
     "853a020843acba06217afc3f99579ab0118fe54ca0b08b5316744425376a95c2",  # gen.lookup
-    "ee99477cefc32818a450ec1199ce6b7c7533659a8a2e64e3bb853771818660ec",  # mask.faker_computed_value
+    "8ba6a3f9ebc361eedc1b9c7bd519f1277e1cd98e1eef309542346fbce9fd0535",  # mask.faker_computed_value
     "517dcf8a4f9afb03a8dbc3897674594fa2537821a807d8d31a03669fb0783513",  # mask.faker_computed_position
-    "b4389c0f85b4922068f795798b8b68386f469f30336e3fa46c376cec9f5d2576",  # mask.faker_computed_uuid_value
+    "65c51b7c098e85723e963e377037062141927eec3950fcb3bd069dabaa2579fe",  # mask.faker_computed_uuid_value
     "e1056e7c7ef8f58361c8ff9fe8c03e3f76aaa956e5f386f0ec2a92d6d3eb5bb0",  # mask.faker_computed_uuid_position
     "5245c72798c2787408831e878434dbfe100f64013efaee5bcb7d66208369c1d9",  # gen.computed_draw
     "a80cc3152e0f3803b6f9c3e69e46b2e7a5b29e3e7a20489b31aa0ad0164f2584",  # gen.composite_member_draw

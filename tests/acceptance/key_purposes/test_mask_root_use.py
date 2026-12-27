@@ -24,23 +24,12 @@ from tests.acceptance.key_purposes._run import (
 )
 
 JOBS = {**CASES, **EXTRA_CASES}
-# Names still on the mask root: a job that uses one cannot yet meet the promise.
-PENDING = frozenset(
-    {
-        "<composite>", "faker", "group_key",
-    }
-)  # fmt: skip
 
 
 def _route_cases() -> Iterator[Any]:
     for name, case in JOBS.items():
-        marks = (
-            [pytest.mark.xfail(strict=True, reason="its root is the mask root")]
-            if PENDING & set(case.labels)
-            else []
-        )
         for route in case.routes:
-            yield pytest.param(route, name, marks=marks, id=f"{route}-{name}")
+            yield pytest.param(route, name, id=f"{route}-{name}")
 
 
 def _strategies(case: Case) -> set[str]:
@@ -83,8 +72,6 @@ FROZEN_PREFIXES = {
     b"joint_mask/gen_row/v1": "the joint_mask root derives no value-keyed source",
 }
 FROZEN_IN_NAMESPACE = {
-    "faker/pool-build": (re.compile(rb""), "becomes a purpose source"),
-    "faker/one-to-one-order": (re.compile(rb"(?s).+"), "becomes a purpose source"),
     "decoy.shuffle.unkeyed/v1": (
         re.compile(rb"\d{16}/\d+:.+/\d+:.+"),
         "the shuffle column identity; the shuffle root derives no value-keyed source",

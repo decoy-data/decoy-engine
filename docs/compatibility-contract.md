@@ -421,6 +421,8 @@ config valid before stays valid and keeps its output. `pipeline_config_hash` tre
 
 **Changed (strategy roots for dates, formula, series and categories, KEY-LABEL-SEPARATION, 2026-12-26).** Breaking, no shim. `date_shift`, `bucket_perturb`, `formula`, `grouped_series`, `windowed_date` and `categorical` derive from their own root, by the formula of the entry above, so their keyed output changes once. `categorical` with `deterministic: false` draws by position from the job seed and does not change. `hash` tokens, vault files and vault-backed reversal do not change, and `SEED_PROTOCOL_VERSION` does not change. Fixed vector: with the mask key `SHA-256("decoy-probe/v1")`, namespace `probe/date_shift`, `min_days: -30` and `max_days: 30`, `date_shift` moves `2024-01-15` to `2024-01-10`. A strategy root is 32 bytes, so the reduction of a longer key inside `formula` and its label `decoy-engine/formula-root/v1` are removed, and `transforms.formula.value_seeds` takes a 32-byte root only.
 
+**Changed (strategy roots for faker, groups and every remaining strategy, KEY-LABEL-SEPARATION, 2026-12-26).** Breaking, no shim. `faker`, `group_key`, composite groups, composite foreign-key group nodes and every other strategy derive from their own root, by the formula of the entry above; `hash` is the one strategy on the mask key. The keyed output of `faker`, composites and `group_key` changes once, also inside `nested`. A `faker` position draw (`deterministic: false`) is keyed on the job seed and does not change. `hash` tokens, vault files and vault-backed reversal do not change, and `SEED_PROTOCOL_VERSION` does not change. The two fixed sources of the `faker` root are purpose sources (bytes `FF 10`, then the label): the pool build seed of a value-keyed rule is `derive(faker_root, "faker/pool-build", purpose_source("faker/pool-build/v1"))[:8]`, and every source of the one-to-one order in `faker/one-to-one-order` is `purpose_source("faker/one-to-one-order/v1")`, then the length-prefixed namespace, then the value's key bytes. Fixed vector: with the mask key `SHA-256("decoy-probe/v1")`, the pool build seed is `1f7d874d79e0db4b`, and a `faker` rule with provider `person_first_name`, namespace `ns` and no other option masks `alice` to `Lindsey`. The support probe builds its pool from that seed. This entry is the dated pre-GA record for the one draw-site provider golden that moves: the `gen.pool_build_faker_keyed` digest in `tests/native/test_draw_site_providers_golden.py`, re-pinned because the fixed source of the build seed is a purpose source.
+
 **Pre-GA correction (COLUMN-SHAPE E1a, 2026-11-21).** Breaking for stored artifacts, no shim. A profile
 column now carries `shape` (`text`, `date`, `timestamp_tz`, `timestamp_naive`, `integer`, `float`, `decimal`,
 `decimal_wide`, `boolean`, `other`, `unknown`). Profile JSON gains the field and `schema_version` stays 1: a
@@ -878,7 +880,7 @@ mask-strategy/joint_mask/v1   mask-strategy/geo_generalize/v1   mask-strategy/co
 mask-strategy/derived/v1   mask-strategy/bucket_perturb/v1   mask-strategy/derived_aggregate/v1
 mask-strategy/grouped_series/v1   mask-strategy/windowed_date/v1   mask-strategy/group_key/v1
 mask-strategy/tokenize/v1   mask-strategy/composite/v1   mask-strategy/group/v1
-code_set/keyed-access/v1
+code_set/keyed-access/v1   faker/pool-build/v1   faker/one-to-one-order/v1
 ```
 
 **Rules:**

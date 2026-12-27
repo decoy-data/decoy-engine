@@ -1553,8 +1553,8 @@ column).
 
 Gives every row that shares a group value the same opaque key, so a group such
 as a household stays linked without exposing the real group identifier. The key
-is the group value passed through the keyed derivation under the mask key, in the
-namespace `group_key/<column>`. Two `group_key` columns therefore derive
+is the group value passed through the keyed derivation under the `group_key` strategy root
+of the mask key, in the namespace `group_key/<column>`. Two `group_key` columns therefore derive
 independent keys. The column needs no `namespace` of its own, and it is refused
 when the run has no mask secret.
 

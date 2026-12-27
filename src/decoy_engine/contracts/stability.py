@@ -193,6 +193,8 @@ DERIVATION_LABELS: Final[dict[str, str]] = {
     "decoy-resume-key-check/v1": "internal/crypto.py",
     "decoy-vault-key-check/v1": "internal/crypto.py",
     "decoy.shuffle.unkeyed/v1": "execution/_strategies/_shuffle.py",
+    "faker/one-to-one-order/v1": "generation/pool/_modes/_one_to_one.py",
+    "faker/pool-build/v1": "generation/pool/_builder.py",
     "fpe-sub-floor-synthetic/v1": "transforms/_text_mask_synthetic.py",
     "joint_mask/gen_row/v1": "transforms/joint_mask.py",
     "joint_mask/keyed_row/v1": "transforms/joint_mask.py",

@@ -274,7 +274,7 @@ _GOLDEN_OUTPUT: dict[str, str] = {
     "gen.identifier_deterministic": "81a00a6fdfd16336fdc5364bf6eb4412dcd8b450fbab27ff544462b38d20902e",
     "gen.identifier_nondeterministic": "f45f9e4a39ae8d18062a4e51187b3ca9a58f706ce2380c2bb57bd2c86d5887b6",
     "gen.null_probability": "b73024fefa1fe793af5aee4905dc07f9d8d48930cb3f3854f04531e6579b20ad",
-    "gen.pool_build_faker_keyed": "0ddfdfa6d0115365a158d722dfce7d93151dfc98c8770df6338c83663877ca1e",
+    "gen.pool_build_faker_keyed": "022a5d1fd867735ef0c5a64427c0f8067280509e16ed6e482bbaf936a7fabb61",
     "gen.pool_build_faker": "5647a06090b261df876dbeb77d0318bcf2638877dc76093c6806fd69c117873f",
     "gen.pool_deterministic": "19581e27de7ced00ff1ce50b2047e7a567c76b1cbaebabe5ef03f7c3017bb5b7",
     "gen.composite_member_draw": "bba5d80bf450c450003214968c8a445e09526a7d560eba862a646cddd44f6cc5",

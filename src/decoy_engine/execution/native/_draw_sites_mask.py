@@ -195,7 +195,7 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         family="source_keyed_hmac",
         call_site="transforms/group_key.py::apply_group_key",
         entropy_root="mask_key",
-        seed_derivation="derive(seed, namespace, source)  # per group-by source bytes",
+        seed_derivation="derive(group_key_root, namespace, source)  # per group-by source bytes",
         api_operation="determinism.derive -> 32-byte group key",
         call_shape="raw_bytes = derive(...); per distinct group source",
         consumes_variable_draws=False,
@@ -203,7 +203,12 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         null_draw_behavior="deterministic on source bytes; nulls encode as their source form",
         partitionable=True,
         config_fingerprint_source="namespace_registry(namespace)",
-        provider_version=_V6,
+        provider_version=f"{_V6}; group_key strategy root (2026-12-26)",
+        notes=(
+            "Key: the group_key strategy root of the mask key, where it was the mask key; "
+            "output changed once pre-GA with SEED_PROTOCOL_VERSION unchanged (see the "
+            "compatibility contract)."
+        ),
     ),
     DrawSite(
         draw_site_id="mask.code_set",

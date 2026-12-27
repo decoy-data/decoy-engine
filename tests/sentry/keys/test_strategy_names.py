@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import typing
 
-import pytest
-
 from decoy_engine.contracts.stability import DERIVATION_LABELS
 from decoy_engine.determinism import ROOT_STRATEGIES, STRATEGY_NAMES, strategy_label
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
@@ -36,6 +34,5 @@ def test_every_native_step_names_its_strategy() -> None:
     assert set(_STRATEGY_OF.values()) <= STRATEGY_NAMES
 
 
-@pytest.mark.xfail(strict=True, reason="strategies still derive on the mask root")
 def test_root_strategies_is_hash_only() -> None:
     assert {"hash"} == ROOT_STRATEGIES

@@ -59,15 +59,9 @@ _STRATEGY_LABELS: Final = {
     "<group>": "mask-strategy/group/v1",
 }
 STRATEGY_NAMES: Final = frozenset(_STRATEGY_LABELS)
-# Strategies that derive on the mask root itself. This set only shrinks, so it is written out:
-# a new name enters `STRATEGY_NAMES` alone and derives from its own root.
-ROOT_STRATEGIES: Final = frozenset(
-    {
-        "passthrough", "redact", "truncate", "faker", "hash", "bucketize", "top_code",
-        "text_redact", "nested", "geo_generalize", "derived", "derived_aggregate",
-        "group_key", "<composite>", "<group>",
-    }
-)  # fmt: skip
+# Strategies that derive on the mask root itself: `hash`, whose token is the join key of a
+# namespace. Every other name in `STRATEGY_NAMES` derives from its own root.
+ROOT_STRATEGIES: Final = frozenset({"hash"})
 # The first two bytes of every purpose source. 0xFF 0x01 and 0xFF 0x02 are value domains.
 PURPOSE_LEAD: Final = b"\xff\x10"
 _LABEL_MAX = 255

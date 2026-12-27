@@ -13,7 +13,6 @@ from tests.acceptance.key_purposes._cases import CASES
 from tests.acceptance.key_purposes._run import MASK_ROOT, ROUTE_KWARGS, run
 
 
-@pytest.mark.xfail(strict=True, reason="faker derives on the mask root")
 @pytest.mark.parametrize("route", ["chunked", "chunked native", "out_of_core"])
 def test_a_pool_built_ahead_is_the_pool_the_draw_uses(
     route: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
