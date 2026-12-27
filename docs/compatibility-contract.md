@@ -30,7 +30,9 @@ no deprecation horizons. That rule is correct right now.
 
 **The first CLI release, 0.1.0, ships pre-GA, and so does every 0.1.x release after it (decided
 2026-12-26).** A break stays possible, and the changelog names it. The flip comes with CLI 1.0, when
-the product is stable. One rule does not wait: the vault is readable forever from the first vault that
+the product is stable. Until then two releases may write different bytes for the same input, secret
+and config, and the changelog names each change of masked values. One release is deterministic on
+every route. One rule does not wait: the vault is readable forever from the first vault that
 a user writes (§3.2), and that can happen with 0.1.0.
 
 **The day we reach GA, §8.1 inverts for everything in §3 below.**
@@ -921,7 +923,8 @@ have had no reader since the V1 graph runner was deleted; they are known limit
 `RGF1-KL-2` in [frozen surfaces](frozen-surfaces.md).
 
 The guarantee: **same input + same seed → byte-identical output, forever, within
-a major version.** A user who masked with one version and later masks *new rows*
+a major version.** It starts with 1.0 (decided 2026-12-26). Before that it holds within one release,
+and the changelog names each change of masked values. A user who masked with one version and later masks *new rows*
 with an update — expecting the new rows to join to the old output (same person →
 same pseudonym across runs) — is relying on the derivation (HKDF-SHA256 `derive`,
 FPE keying, Faker seeding) being unchanged. Change any of it and you break that
@@ -2073,7 +2076,7 @@ over a version bump when old readers can safely ignore it.
 
 ### 4.3 Determinism is sacred within a major
 
-See §3.3. If a feature *needs* to change derivation (e.g. a better KDF), it is a
+This rule starts with 1.0; section 3.3 says what holds before it. If a feature *needs* to change derivation (e.g. a better KDF), it is a
 major-version project with a migration story, not a feature PR.
 
 ### 4.4 Deprecation mechanics (when you must change CLI/API)
