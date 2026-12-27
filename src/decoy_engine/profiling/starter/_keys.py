@@ -16,7 +16,7 @@ from types import MappingProxyType
 from typing import Any
 
 from decoy_engine.config import NAMESPACE_PLACEHOLDER_PREFIX
-from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.contracts.column_shape import NOT_HASHABLE_SHAPES, ColumnShape
 from decoy_engine.profiling.features import tokenize_header
 from decoy_engine.profiling.scan_set import ScanSet
 
@@ -30,8 +30,6 @@ GENERIC_NAME = re.compile(r"id|key|uuid|guid|pk|rowid")
 # a csv or parquet target. A member is eligible only on this allowlist, never by exclusion.
 ELIGIBLE_SHAPES = frozenset({ColumnShape.TEXT, ColumnShape.INTEGER})
 ALLOWED_FORMATS = frozenset({"csv", "parquet"})
-# The canonicalizer raises on both, so `hash` fails the run.
-NOT_HASHABLE_SHAPES = frozenset({ColumnShape.FLOAT, ColumnShape.TIMESTAMP_NAIVE})
 _FALLBACK_PREFIX = "key-"
 _LISTED = 4
 
