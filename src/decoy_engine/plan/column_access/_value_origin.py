@@ -1,0 +1,188 @@
+"""Which rule made the values of a masked column, read from the config alone.
+
+Reversal needs the rule that produced each cell, and that is not always the rule the column
+declares. A foreign key child takes the value its parent key column received, and its own strategy
+does not run. A `when:` gate leaves some rows as they were. An orphan key follows the relationship's
+`orphan_policy`: `preserve` and `warn` keep it, `remap` masks it with the parent column's own rule.
+A `joint_mask` group writes columns beside its own.
+
+`value_origin` collects every way a non-null cell of a column can have been made. One `fpe` rule and
+nothing else is a proven origin, so the column can be reversed. An `fpe` rule beside anything else is
+mixed: a cell does not say which of the two made it, and `cause` names why.
+
+`decoy_engine.unmask` imports this module by name. The package init does not re-export it, because
+the fpe settings it compares live beside the plan checks, which import the package.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any, Final
+
+from decoy_engine.plan._checks_fpe_join import fpe_settings
+from decoy_engine.plan.column_access._declarations import (
+    column_access,
+    has_when,
+    provider_is_composite,
+)
+
+WHEN_GATE: Final = "when_gate"
+ORPHAN_POLICY: Final = "orphan_policy"
+WRITTEN_BY_JOINT_MASK: Final = "written_by_joint_mask"
+WRITTEN_BY_ANOTHER_RULE: Final = "written_by_another_rule"
+SEVERAL_PARENT_RULES: Final = "several_parent_rules"
+# The order a mixed column's cause is chosen in when more than one applies.
+MIXED_CAUSES: Final = (
+    WHEN_GATE,
+    ORPHAN_POLICY,
+    WRITTEN_BY_JOINT_MASK,
+    WRITTEN_BY_ANOTHER_RULE,
+    SEVERAL_PARENT_RULES,
+)
+
+Column = tuple[str, str]
+# `relationships.normalize_orphan_policy_lookup` keys: parent table and columns, child table and
+# columns. The value is the policy word.
+EdgeKey = tuple[str, tuple[str, ...], str, tuple[str, ...]]
+
+
+@dataclass(frozen=True)
+class FpeRule:
+    """The `fpe` rule of one column. Two rules are equal when they encrypt a value alike."""
+
+    identity: tuple[str, str]  # what the tweak names: a join group or the column
+    namespace: str | None
+    settings: tuple[Any, ...]
+    column: str = field(compare=False)
+    provider_config: Mapping[str, Any] = field(compare=False)
+
+
+@dataclass(frozen=True)
+class ValueOrigin:
+    """How the non-null cells of one column were made.
+
+    `fpe` is set only when that one rule made all of them. `cause` is set only when an `fpe` rule
+    made some and something else may have made the rest. With neither, `kept` says no rule changed
+    the column. `null_loses_key` says a null may stand for a key of which only one part was null:
+    masking writes a null to every column of such a key."""
+
+    fpe: FpeRule | None
+    cause: str | None
+    kept: bool
+    null_loses_key: bool
+
+
+@dataclass
+class _Makers:
+    """The rules that can have made a column's cells. `raw` is a cell no rule changed."""
+
+    fpe: list[FpeRule] = field(default_factory=list)
+    one_way: bool = False
+    raw: bool = False
+    composite: bool = False
+    causes: set[str] = field(default_factory=set)
+
+    def add(self, other: _Makers) -> None:
+        self.fpe += [rule for rule in other.fpe if rule not in self.fpe]
+        self.one_way |= other.one_way
+        self.raw |= other.raw
+        self.composite |= other.composite
+        self.causes |= other.causes
+
+    def covers(self, other: _Makers) -> bool:
+        return (
+            all(rule in self.fpe for rule in other.fpe)
+            and self.one_way >= other.one_way
+            and self.raw >= other.raw
+        )
+
+
+class ValueOrigins:
+    """The value origins of every column of `config`."""
+
+    def __init__(
+        self, config: Mapping[str, Any], policies: Mapping[EdgeKey, str], registry: Any
+    ) -> None:
+        self._registry = registry
+        self._entries: dict[Column, Mapping[str, Any]] = {}
+        self._writers: dict[str, list[Mapping[str, Any]]] = {}
+        for table in config.get("tables") or []:
+            for entry in table.get("columns") or []:
+                self._entries[(table.get("name"), entry.get("name"))] = entry
+                self._writers.setdefault(table.get("name"), []).append(entry)
+        # child column -> (parent column, policy, whether the key has several columns)
+        self._parents: dict[Column, list[tuple[Column, str, bool]]] = {}
+        for (ptable, pcols, ctable, ccols), policy in policies.items():
+            for pcol, ccol in zip(pcols, ccols, strict=True):
+                self._parents.setdefault((ctable, ccol), []).append(
+                    ((ptable, pcol), policy, len(ccols) > 1)
+                )
+
+    def of(self, table: str, column: str) -> ValueOrigin:
+        makers = self._makers((table, column), frozenset())
+        mixed = bool(makers.fpe) and (len(makers.fpe) > 1 or makers.one_way or makers.raw)
+        cause = next((c for c in MIXED_CAUSES if c in makers.causes), SEVERAL_PARENT_RULES)
+        return ValueOrigin(
+            fpe=makers.fpe[0] if makers.fpe and not mixed else None,
+            cause=cause if mixed else None,
+            kept=not makers.fpe and not makers.one_way,
+            null_loses_key=makers.composite,
+        )
+
+    def _makers(self, column: Column, below: frozenset[Column]) -> _Makers:
+        if column in below:  # a key that leads back to itself: nothing proves its first value
+            return _Makers(one_way=True)
+        entry = self._entries.get(column)
+        # A single-column key with no entry has no step in the run, so it keeps its value.
+        parents = [p for p in self._parents.get(column, ()) if entry is not None or p[2]]
+        found = _Makers()
+        for parent, policy, composite in parents:
+            above = self._makers(parent, below | {column})
+            if policy in ("preserve", "warn"):
+                above.raw = True
+                above.causes.add(ORPHAN_POLICY)
+            elif policy == "remap":
+                # The run masks an orphan with the rule the parent column declares, ungated.
+                minted = self._declared(self._entries.get(parent))
+                if not above.covers(minted):
+                    above.causes.add(ORPHAN_POLICY)
+                    above.add(minted)
+            above.composite |= composite
+            found.add(above)
+        if not parents:
+            found.add(self._declared(entry))
+            if entry is not None and has_when(entry):
+                found.raw = True
+                found.causes.add(WHEN_GATE)
+        self._add_other_writers(column, found)
+        return found
+
+    def _declared(self, entry: Mapping[str, Any] | None) -> _Makers:
+        """What the column's own rule makes, on the rows it runs on."""
+        strategy = None if entry is None else entry.get("strategy")
+        if entry is None or strategy in (None, "passthrough"):
+            return _Makers(raw=True)
+        if strategy != "fpe" or provider_is_composite(entry.get("provider"), self._registry):
+            return _Makers(one_way=True)
+        cfg = entry.get("provider_config") or {}
+        name = str(entry.get("name"))
+        group = cfg.get("fpe_join_group") or None
+        rule = FpeRule(
+            identity=("group", group) if group else ("column", name),
+            namespace=entry.get("namespace") or None,
+            settings=fpe_settings(cfg),
+            column=name,
+            provider_config=cfg,
+        )
+        return _Makers(fpe=[rule])
+
+    def _add_other_writers(self, column: Column, found: _Makers) -> None:
+        for entry in self._writers.get(column[0], ()):
+            if entry.get("name") == column[1]:
+                continue
+            access = column_access(entry, self._registry)
+            if column[1] in access.writes or access.writes_unknown:
+                found.one_way = True
+                joint = entry.get("strategy") == "joint_mask"
+                found.causes.add(WRITTEN_BY_JOINT_MASK if joint else WRITTEN_BY_ANOTHER_RULE)

@@ -26,7 +26,9 @@ reversible.
 - `unmask_pipeline` takes the same config the mask run used. It reports a status per
   column: `reversed_unverified` for `fpe`, `vault_reversed` or `vault_miss` for vaulted
   columns, `irreversible` for one-way columns with no vault, `untouched` for unmasked
-  columns.
+  columns, `not_reversed_mixed` for a column that fpe made only in part.
+- An fpe column is reversed only when the config proves how every non-null cell was made. A
+  child key reverses with its parent's rule. A mixed column keeps its masked values.
 - Where two source values masked to the same output, that entry is dropped and counted
   in `ambiguous_dropped`. Exact round trips are guaranteed only for collision-free
   maskings such as `hash` under a namespace.
@@ -48,6 +50,9 @@ reversible.
 | VAULT-09 | `faker` column with `allow_collisions: true` and `vault: true` where two sources share a masked value. | Those entries are dropped. `ambiguous_dropped` is non-zero in the header and in the unmask report. No value is recovered wrongly. |
 | VAULT-10 | Search the vault file's bytes for a known source value. | Absent. Only the JSON header is readable, and it holds no values. |
 | VAULT-11 | `fpe` with `validate_luhn: true` on a column where one source value fails Luhn, then unmask. | Luhn-valid sources round-trip exactly. The invalid one returns with its body exact and last digit normalised, and the report carries the caveat. |
+| VAULT-12 | Unmask a table with an `fpe` column behind a `when:` and a second plain `fpe` column. | The gated column keeps its masked values: `not_reversed_mixed`, cause `when_gate`. The second column round-trips. |
+| VAULT-13 | Unmask an `fpe` child key under each `orphan_policy`. | `fail` and `remap` round-trip. `preserve` and `warn` give `not_reversed_mixed`, cause `orphan_policy`, and the values stay masked. |
+| VAULT-14 | Unmask a two-column `fpe` child key where one row had one null part. | The full keys round-trip. Both columns report one row with a null key as not recoverable. |
 
 ## Open points
 

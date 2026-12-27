@@ -403,6 +403,26 @@ with the prefix appended to the tweak, and the Luhn digit is recomputed:
 
 `4539 5787 6362 1486` becomes `4539 57xx xxxx xxxc`: same first six digits,
 same spaces, a valid Luhn digit. Separators do not count toward the prefix.
+`unmask` reverses a column only when the config proves how every non-null cell in it was made. A
+column that fpe made only in part is left as it is, and the report gives it the status
+`not_reversed_mixed` with a cause word. The other columns of the table are still reversed, and
+`UnmaskResult.warnings` holds one line for each column that was left.
+
+| Column | `unmask` |
+|---|---|
+| fpe on every row | reversed |
+| fpe behind a `when:` | left, `when_gate`. Unmask the rows of the gate on their own, with a config that has no `when:` on the column |
+| child of an fpe parent key, `orphan_policy: fail` | reversed with the parent's rule, also when the child says `from_parent` |
+| child of an fpe parent key, `remap` | reversed; left, `orphan_policy`, when an orphan got another rule than the matched keys (a chain with no shared `fpe_join_group`) |
+| child of an fpe parent key, `preserve` or `warn` | left, `orphan_policy`. If the mask run had no orphans, set `orphan_policy: fail` in the config you unmask with |
+| child of a one-way parent key | `irreversible` |
+| child of parent keys with different fpe rules | left, `several_parent_rules` |
+| also written by a `joint_mask` group, or by another column's rule | left, `written_by_joint_mask` or `written_by_another_rule` |
+
+A child comes back in the parent key's spelling: a float key `7654321.0` that matched the integer
+`7654321` comes back as `7654321`. A composite key with one null part is masked to nulls in every
+part, so the other parts are not recoverable, and the report counts the rows whose key is null.
+
 The output is deterministic and reverses with `unmask`. An `fpe` column is reversed by the
 build that masked it: `unmask` has no way to tell which build that was, and an `fpe` column masked
 by another build can come back wrong with status `reversed_unverified`. Within a column,
