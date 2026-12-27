@@ -472,7 +472,9 @@ output as it came in. Needs a namespace.
   chunk keeps the source type), and a zoned timestamp keeps its unit and its zone. A zoned
   timestamp moves by whole calendar days in its own zone, so its wall-clock time holds across a
   DST change, as with PostgreSQL `timestamptz + interval '1 day'`. A local time that does not
-  exist moves forward, and one that occurs twice keeps the source row's DST flag. A zoned text cell (`%z` or `%Z`) keeps the UTC
+  exist moves forward, and one that occurs twice keeps the source row's DST flag. A few zones
+  skipped a whole calendar day (`Pacific/Apia` skipped 2011-12-30): a shift that lands on such a
+  day can return the source day. A zoned text cell (`%z` or `%Z`) keeps the UTC
   offset it was written with, whatever the other cells hold, and the literals `now` and `today`
   are format errors, not the current time. A typed date
   shifts as a calendar date, so `0001` and `9999` dates shift like any other; a date within the
