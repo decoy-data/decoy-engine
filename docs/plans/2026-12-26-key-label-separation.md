@@ -26,7 +26,7 @@ Goal: each keyed strategy derives its keys, seeds and draws from its own root (S
 | every other strategy `<name>`, and the `<composite>` and `<group>` nodes | `strategy_root(mask_root, "<name>")` |
 | vault keys and key-check values | the mask root, in the engine namespace `vault` and as a direct HMAC key |
 | a non-deterministic `faker` position draw | the job seed, through the positional PRF; it reads no secret and no root |
-| a non-deterministic `categorical` column | the positional PRF under the `categorical` root, so it needs the mask secret |
+| a non-deterministic `categorical` column | the positional PRF under the `categorical` root, so it needs the mask secret, on every entry point |
 
 Two columns of one strategy in one namespace agree as before. A foreign-key child and its parent use the parent's strategy root. A `nested` leaf uses the root of the leaf's strategy. A pool that a route builds ahead of the draw is built under the `faker` root, the root the draw uses.
 
@@ -269,6 +269,8 @@ Known-answer vectors that feed a transform or a kernel a literal key keep their 
 | `tests/unit/execution/test_c8_iii_c_boundaries.py` | 1 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |
 | `tests/unit/execution/test_categorical_one_pick.py` | 2 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |
 | `tests/unit/execution/test_categorical_seeded_nondet.py` | 7 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |
+| `tests/unit/execution/test_categorical_seeded_nondet.py` (categorical always keyed) | 5 | 3 | the four `when` gate cases and the orphan remap, `TestHandlerFrameOrdinal`: the context carries a 32-byte root and the pinned positions are those of its `categorical` root |
+| `tests/secret_providers/test_keyed_columns.py` | 2 | 3 | `categorical` moves from the unkeyed list to the always keyed list; the oracle follows the classification |
 | `tests/unit/execution/test_dgrn_windowed_date.py` | 1 | 1 to 3 | pinned value or expected key regenerated in the slice of its strategy |
 | `tests/unit/execution/test_expression_log_redaction.py` | 1 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |
 | `tests/unit/execution/test_faker_positional_nondet.py` | 3 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |

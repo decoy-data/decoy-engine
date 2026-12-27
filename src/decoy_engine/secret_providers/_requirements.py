@@ -175,6 +175,7 @@ def _legacy_or_none(box: OpaqueBox) -> bytes | None:
 # keyed unconditionally: a seed-derived token is dictionary-attackable without vault access.
 ALWAYS_KEYED_STRATEGIES = frozenset(
     {
+        "categorical",
         "fpe",
         "hash",
         "date_shift",
@@ -194,7 +195,6 @@ ALWAYS_KEYED_STRATEGIES = frozenset(
 KNOWN_UNKEYED_STRATEGIES = frozenset(
     {
         "bucketize",
-        "categorical",
         "derived",
         "derived_aggregate",
         "faker",

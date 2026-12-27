@@ -7,7 +7,9 @@ Each of `faker`, `categorical`, `shuffle`, `date_shift`, `formula`, `fpe`, `text
 multi-column group derives from its own root,
 `HKDF-SHA256(mask_key, "mask-strategy/<name>/v1")`, also inside `nested`. `hash` tokens, vault files
 and vault-backed reversal are unchanged. `categorical` with `deterministic: false` changes once too; a
-`faker` position draw is unchanged. To join old and new rows,
+`faker` position draw is unchanged.
+Breaking: a `categorical` column needs a mask secret on every entry point
+(`keyed_strategy_requires_secret`). To join old and new rows,
 mask the source again with this build, parents and children together. Reverse an `fpe` column with
 the build that masked it, before upgrading. No config or secret change is needed.
 
