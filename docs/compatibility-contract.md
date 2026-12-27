@@ -442,6 +442,12 @@ suggestion, which `hash` cannot read. The `icd10` starter is `hash`. `NoteKind` 
 `date_no_format` and `not_hashable`. A consumer that lists the note kinds must add it. The suggestion is a starter
 output: a config already written keeps its output, its plan hash and its artifacts.
 
+**Pre-GA change (starter notes name a column that no longer fits, INIT-STARTERS, 2026-12-27).** `NoteKind` gains
+`schema_fit` with its `NOTE_LEGEND` line. It is the last part of a short note whose rule can change the column's type,
+longest value or uniqueness, and the long note in `notes` ends with the same facts as sentences. A front end that
+prints or lists kinds sees one new word, and a note that was one part can now be two. The `integer_key` legend line
+changes its wording. `StarterConfig` fields, the config, its plan hash and masked output do not change.
+
 With `post_scan.distribution`, a column under a `coarsens` strategy (such as `truncate` or `bucketize`) that is 90%
 distinct or more and comes out with fewer distinct values now adds one `distinct_ratio` row of severity `warning`.
 Strategies whose output nulls do not follow their source nulls are not reported. The row has the fields of every
