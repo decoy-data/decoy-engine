@@ -39,13 +39,14 @@ from decoy_engine.profiling._model_pass import ModelHit
 from decoy_engine.profiling._starter_inference import (
     VALUES_ONLY_STRATEGY,
     StarterDecision,
+    after_model_hits,
     complete_date_format,
     confident_matches,
-    fallback_decision,
     format_needed,
     infer_starter_strategy,
     values_only_match,
     values_only_review,
+    without_name_rule,
 )
 from decoy_engine.profiling._starter_targets import (
     allocate_targets,
@@ -54,7 +55,6 @@ from decoy_engine.profiling._starter_targets import (
 )
 from decoy_engine.profiling.scan_set import SCAN_SET_SCHEMA, ScanSet
 from decoy_engine.profiling.starter import (
-    ALLOWED_FORMATS,
     CLOUD_LEAD,
     DATE_NO_FORMAT_LEAD,
     KEY_LEAD,
@@ -66,6 +66,7 @@ from decoy_engine.profiling.starter import (
     cloud_note,
     column_fit,
     column_note,
+    formats_allowed,
     key_rules,
     long_note,
     one_line,
@@ -234,9 +235,8 @@ def starter_config(
         columns = []
         for stats in table.profile.fields:
             decision = infer_starter_strategy(stats)
-            # Only a csv or parquet scan says what type a key is stored as, as for shared keys.
-            if decision.name_key and table.descriptor.get("format") not in ALLOWED_FORMATS:
-                decision = fallback_decision()
+            if decision.name_key and not formats_allowed(table.descriptor, allocated[table.name]):
+                decision = without_name_rule()
             key = keys.get((table.name, stats.name))
             hits = table.model_hits.get(stats.name, ())
             suggestion, lead, noted = _decide(table.name, stats, decision, key, hits, rules)
@@ -394,9 +394,7 @@ def _decide_alone(
             chosen = _classifier_suggestion(table, stats, hit)
             if chosen is not None:
                 return chosen
-        # A model named a kind that has no starter: the column name does not decide it.
-        if decision.name_key and any(h.source == "classifier" and h.band == "high" for h in hits):
-            decision = fallback_decision()
+        decision = after_model_hits(decision, hits)
     bare = ColumnSuggestion(
         table,
         stats.name,
@@ -408,7 +406,11 @@ def _decide_alone(
         confidence_bucket=decision.confidence_bucket,
         inferred_key="name" if decision.name_key else None,
     )
-    facts = NoteFacts(signals=decision.signals, values_only=decision.values_only)
+    facts = NoteFacts(
+        signals=decision.signals,
+        values_only=decision.values_only,
+        for_review=decision.for_review,
+    )
     return _Decided(_sealed(_named(bare)), decision.review, facts)
 
 

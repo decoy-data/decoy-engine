@@ -147,6 +147,7 @@ class NoteFacts:
     copies: tuple[Slot, ...] = ()
     shape: str = ""
     replaced: bool = False
+    for_review: bool = False
 
 
 def _part(kind: NoteKind, text: str) -> NotePart:
@@ -311,7 +312,7 @@ def column_note(
                 values_only=facts.values_only,
                 date_no_format=facts.date_no_format,
                 others=others,
-                has_evidence=bool(hits or confident_matches(stats)),
+                has_evidence=facts.for_review or bool(hits or confident_matches(stats)),
             )
         )
     if fit is not None and fit.empties:
