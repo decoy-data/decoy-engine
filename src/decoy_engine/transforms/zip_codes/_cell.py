@@ -30,9 +30,12 @@ def read_zip5(value: Any) -> str | None:
     if isinstance(value, _NUMBER):
         if value != value:  # a NaN holds no value
             return ""
-        if not 0 <= value < 10**9 or value % 1:
+        if not 0 <= value < 10**9:
             return None
-        value = str(int(value))
+        whole = int(value)
+        if whole != value:
+            return None
+        value = str(whole)
     if not isinstance(value, str):
         return None
     text = value.strip()

@@ -10,6 +10,7 @@ a nested path.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -23,6 +24,7 @@ __all__ = [
     "LEAF_COLUMN",
     "RuleOutput",
     "match_path",
+    "name_outer_column",
     "refuse_corrupting_write",
     "refuse_rule_overlap",
     "remap_row_errors",
@@ -109,6 +111,11 @@ class RuleOutput:
     values: list[Any]
     non_finite_positions: set[int]
     warnings: list[QualityWarning]
+
+
+def name_outer_column(warnings: Iterable[QualityWarning], column: str) -> list[QualityWarning]:
+    """The child's warnings with the real column in place of the synthetic leaf column."""
+    return [replace(w, column=column) if w.column == LEAF_COLUMN else w for w in warnings]
 
 
 def remap_row_errors(

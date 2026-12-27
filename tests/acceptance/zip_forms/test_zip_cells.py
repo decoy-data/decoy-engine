@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,7 @@ import pytest
 from decoy_engine import PlanCompileError
 from decoy_engine.execution import check_chunked_compatibility
 from decoy_engine.providers_v2 import get_default_registry
+from decoy_engine.transforms.zip_codes import read_zip5
 from tests.acceptance.key_purposes._run import ROUTE_KWARGS, run
 
 ROUTES = ("full_frame", "sequential")
@@ -130,6 +131,38 @@ def test_nested_child_follows_the_same_rule(tmp_path: Path) -> None:
     out = [json.loads(doc)["zip"] for doc in result.outputs["t"]["doc"].to_pylist()]
     assert dict(zip(TEXT_CELLS, out, strict=True)) == TEXT_CELLS
     assert sum(detail["rows"] for _, detail in _counted(result)) == len(UNREADABLE)
+
+
+def test_a_nested_warning_names_its_own_column(tmp_path: Path) -> None:
+    """Every child warning, here the ZIP count and the cascade count, for two nested columns."""
+    source = pa.table(
+        {
+            "home": [json.dumps({"zip": z}) for z in ("bad", "60601", "60602")],
+            "work": [json.dumps({"zip": z}) for z in ("bad", "12", "60602")],
+        }
+    )
+    config = {"target": "$.zip", "strategy": "geo_generalize", "strategy_config": CONFIG}
+    columns = [
+        {"name": name, "strategy": "nested", "provider_config": config} for name in ("home", "work")
+    ]
+    result = run(tmp_path, {"t": (source, columns)}, **dict(ROUTE_KWARGS["full_frame"]))
+    assert _counted(result) == [
+        ("home", {"table": "t", "rows": 1}),
+        ("work", {"table": "t", "rows": 2}),
+    ]
+    cascade = {
+        w.column: w.detail["rows_suppressed"]
+        for w in result.warnings
+        if w.code == "geo_generalize_cascade"
+    }
+    assert cascade == {"home": 1, "work": 2}
+
+
+def test_a_decimal_zip_does_not_depend_on_the_decimal_context() -> None:
+    with localcontext() as context:
+        context.prec = 4
+        assert read_zip5(Decimal("60601")) == "60601"
+        assert read_zip5(Decimal("60601.5")) is None
 
 
 def test_the_chunked_route_refuses_the_strategy(tmp_path: Path) -> None:

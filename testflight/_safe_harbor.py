@@ -223,7 +223,7 @@ def check_safe_harbor(
         assert len(leaked) == 0, (
             f"[{job_name}] safe_harbor: {sh.table}.{sh.column}: "
             f"{len(leaked)} restricted-prefix value(s) leaked into output (checked "
-            f"at any length >= 3, not only full ZIP5): {leaked[:5]}. "
+            f"at any length >= 3, not only full ZIP5). "
             f"geo_generalize should have generalized past zip3 or suppressed all "
             f"restricted-prefix rows."
         )
