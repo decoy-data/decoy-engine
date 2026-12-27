@@ -64,7 +64,7 @@ _STRATEGIES = {
     "grouped_series": "generator group_by order_by start step max_step",
     "windowed_date": "anchor min_days max_days distribution preserve_values",
     "group_key": "group_by length prefix",
-    "faker": "pool_size locale",
+    "faker": "pool_size locale letter_case",
 }
 
 _PROVIDERS = {

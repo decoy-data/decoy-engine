@@ -1,8 +1,4 @@
-"""`letter_case` on a masked `faker` column: refusals, the own-value rule, counting, routes, keys.
-
-The option names the case of the fakes a column delivers. The pool holds the cased values, so
-every draw, uniqueness mode and relationship works on the text that is written.
-"""
+"""`letter_case` on a masked `faker` column: refusals, the own-value rule, counting, routes, keys."""
 
 from __future__ import annotations
 
