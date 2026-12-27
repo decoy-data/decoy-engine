@@ -37,6 +37,7 @@ from pydantic import TypeAdapter
 from pydantic import ValidationError as _PydanticValidationError
 
 from decoy_engine import reason_adapter, reasons
+from decoy_engine._execution_error import lazy_source_changed
 from decoy_engine._field_names import repeated_names
 from decoy_engine.config import PipelineConfigError, SourceDescriptor
 from decoy_engine.config._pre_scan import PreScanConfig
@@ -73,7 +74,14 @@ from decoy_engine.profiling._scan_core import (
     WarningRefCore,
 )
 from decoy_engine.profiling._scan_integrity import RelationshipFacts
-from decoy_engine.profiling._scan_text_checks import count_leading_zeros, header_looks_like_data
+from decoy_engine.profiling._scan_text_checks import (
+    SourceText,
+    header_looks_like_data,
+    number_columns,
+    read_source_text,
+    restore_whole_numbers,
+    with_leading_zeros,
+)
 from decoy_engine.profiling.profiler import profile_columns
 from decoy_engine.profiling.types import ColumnProfile, FieldStats
 from decoy_engine.safe_output import safe_error_type
@@ -335,13 +343,16 @@ def _read_and_profile(
 
     reader = src.build_declared_source(name, descriptor)
     whole = strategy == "full" or sample_rows is None
+    positions: pd.Index | None = None
     if sample_rows is None or whole or strategy == "random":
         frame = reader.to_frame()
         total, exact = len(frame), True
         # A random read keeps everything when the source fits the cap: no sampling happened.
         reached_end = sample_rows is None or whole or len(frame) <= sample_rows
         if not whole and sample_rows is not None and len(frame) > sample_rows:
-            frame = frame.sample(n=sample_rows, random_state=_RANDOM_SEED).reset_index(drop=True)
+            frame = frame.sample(n=sample_rows, random_state=_RANDOM_SEED)
+            positions = frame.index
+            frame = frame.reset_index(drop=True)
     else:
         # One row past the cap: under the `sample_frame` contract a short read is the end of the
         # source, so a frame of `cap + 1` rows proves the table is larger than the sample.
@@ -357,7 +368,7 @@ def _read_and_profile(
 
     is_csv = descriptor["type"] == "file" and descriptor["format"] == "csv"
     warned: list[reasons.ReasonRef] = []
-    zero_counts: dict[str, int] | None = None
+    text: SourceText | None = None
     if is_csv:
         dialect = src.resolve_csv_dialect(descriptor)
         key = f"sources.{name}.path"
@@ -368,10 +379,19 @@ def _read_and_profile(
             if header_looks_like_data([str(c) for c in header.columns]):
                 warned.append(reasons.warning.SCAN_HEADER_SUSPECT.spec.ref)
             del header
-        if whole or strategy == "head":
-            zero_counts = count_leading_zeros(
-                _text_frames(src, descriptor, dialect, name, key, None if whole else sample_rows)
+        head_rows = None if whole or strategy == "random" else sample_rows
+        numbers = number_columns(frame)
+        # A random scan counts no leading zeros, so it reads the number columns only.
+        columns = numbers if strategy == "random" and not whole else None
+        if columns is None or columns:
+            text = read_source_text(
+                _text_frames(src, descriptor, dialect, name, key, head_rows, columns),
+                numbers,
+                positions,
             )
+            if text.rows != (len(frame) if positions is None else total):
+                raise lazy_source_changed(name, "the scan read it twice and the row counts differ")
+            frame = restore_whole_numbers(frame, text.numbers)
 
     row_cap = None if whole else sample_rows
     profile = profile_columns(
@@ -381,11 +401,17 @@ def _read_and_profile(
         sample_row_cap=row_cap,
         file_access=file_access,
         shapes=_column_shapes(src, reader, descriptor, [str(c) for c in frame.columns]),
+        text=None if text is None else text.numbers,
     )
     profile = replace(profile, basis=read_basis(profile.sample_strategy, row_cap, reached_end))
     models, position = model_pass
-    hits = {} if models is None else models.run(frame, name, position)
-    del frame
+    hits: Mapping[str, tuple[ModelHit, ...]] = {}
+    if models is not None:
+        shown = frame if text is None else with_leading_zeros(frame, text.numbers)
+        hits = models.run(shown, name, position)
+        del shown
+    zero_counts = None if text is None or columns is not None else text.leading_zeros
+    del frame, text
     return _table_scan(name, descriptor, profile, tuple(warned), total, exact, zero_counts, hits)
 
 
@@ -408,12 +434,19 @@ def _text_frames(
     name: str,
     key: str,
     head_rows: int | None,
+    columns: Sequence[str] | None,
 ) -> Iterator[pd.DataFrame]:
-    """The sampled rows again, as text. A head sample is one bounded read; a whole table is
-    read in chunks so only one is alive at a time."""
+    """The source again, as text; `columns` limits what is parsed. A head sample is one bounded
+    read; anything else is read in chunks so only one is alive at a time."""
     if head_rows is not None:
         yield src.read_csv_source(
-            descriptor["path"], dialect, table=name, dtype=str, nrows=head_rows, field_key=key
+            descriptor["path"],
+            dialect,
+            table=name,
+            dtype=str,
+            nrows=head_rows,
+            field_key=key,
+            columns=columns,
         )
         return
     yield from src.read_csv_source(
@@ -423,6 +456,7 @@ def _text_frames(
         dtype=str,
         chunksize=_LEADING_ZERO_CHUNK_ROWS,
         field_key=key,
+        columns=columns,
     )
 
 

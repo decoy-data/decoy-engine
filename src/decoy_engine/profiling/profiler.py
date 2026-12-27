@@ -200,11 +200,13 @@ def _profile_column(
     total_rows: int,
     custom_detectors: list[CustomDetectorSpec] | None = None,
     shape: ColumnShape = ColumnShape.UNKNOWN,
+    text: pd.Series | None = None,
 ) -> FieldStats:
     # One stringify + factorize per column, shared by the length stats, the
     # detectors and the sentinel scan.
-    with prepared_scope(series):
-        return _profile_column_stats(series, total_rows, custom_detectors, shape)
+    seen = series if text is None else text
+    with prepared_scope(seen):
+        return _profile_column_stats(series, total_rows, custom_detectors, shape, seen)
 
 
 def _profile_column_stats(
@@ -212,6 +214,7 @@ def _profile_column_stats(
     total_rows: int,
     custom_detectors: list[CustomDetectorSpec] | None,
     shape: ColumnShape,
+    seen: pd.Series,
 ) -> FieldStats:
     name = str(series.name)
     dtype_raw = str(series.dtype)
@@ -275,7 +278,7 @@ def _profile_column_stats(
         sniff_dates(non_null, fs)
 
     # Detectors.
-    fs.detector_matches = run_all_detectors(series, name, custom=custom_detectors)
+    fs.detector_matches = run_all_detectors(seen, name, custom=custom_detectors)
     # Gap-closure item 1: stamp the winning detector's semantic domain for
     # convenience grouping/filtering. run_all_detectors sorts by descending
     # match_rate, so [0] is the winner; None when nothing fired.
@@ -331,11 +334,15 @@ def profile_columns(
     ctx: ExecutionContext | None = None,
     file_access: FileAccess | None = None,
     shapes: Mapping[str, ColumnShape] | None = None,
+    text: pd.DataFrame | None = None,
 ) -> ColumnProfile:
     """Scan a DataFrame and produce a ColumnProfile.
 
     `shapes` maps a column name to what the source says it holds (`FieldStats.shape`); a column
     with no entry reads `unknown`, so the starter fails closed.
+
+    `text` holds columns of `df` as the source writes them, row for row. The detectors read a column
+    from it when it is there; every count and number still comes from `df`.
 
     `basis` on the result is `whole` when the strategy is `full`, there is no cap, or the frame
     is shorter than the cap. Two edges are the caller's statement: a frame that is already a
@@ -395,6 +402,8 @@ def profile_columns(
         and len(df) > sample_row_cap
     ):
         df = df.sample(n=sample_row_cap, random_state=42).reset_index(drop=True)
+        if text is not None:
+            text = text.sample(n=sample_row_cap, random_state=42).reset_index(drop=True)
 
     # Install per-scan extras for the lifetime of this call. The
     # context manager is a no-op when extras is None or empty.
@@ -409,6 +418,7 @@ def profile_columns(
             custom_detectors=custom_detectors,
             logger=logger,
             shapes=shapes or {},
+            text=text,
         )
 
 
@@ -421,6 +431,7 @@ def _profile_columns_inner(
     custom_detectors: list[CustomDetectorSpec] | None,
     logger: Any,
     shapes: Mapping[str, ColumnShape],
+    text: pd.DataFrame | None,
 ) -> ColumnProfile:
     """The original profiling body. Split out so profile_columns() can wrap
     it in the name_hint_extras() context manager without indenting
@@ -442,7 +453,11 @@ def _profile_columns_inner(
         widened = widened_columns(df)
         for col in df.columns:
             f = _profile_column(
-                df[col], total, custom_detectors, shapes.get(str(col), ColumnShape.UNKNOWN)
+                df[col],
+                total,
+                custom_detectors,
+                shapes.get(str(col), ColumnShape.UNKNOWN),
+                text[col] if text is not None and col in text.columns else None,
             )
             f.source_arrow_type = widened.get(col)
             fields.append(f)

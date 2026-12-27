@@ -451,6 +451,15 @@ masked output changes. `NoteKind` gains `stored_decimal` with its `NOTE_LEGEND` 
 kind: a Parquet column stored as `float` that matches a kind is `redact` in a new starter config, with the kind in its
 note. A consumer that lists the note kinds must add it. A config already written keeps its output (class A, section 4.7).
 
+**Pre-GA change (scan reads text, SCAN-READS-TEXT, 2026-12-27).** `scan_sources` gives the detectors the text of the
+number columns of a local CSV. In `scan-set/v1`, `dtype` is `integer`, not `float`, for a CSV column whose filled cells
+are all written as whole numbers, whatever cells are empty; `distinct_count` is exact there. `detector_hits`,
+`pii_score` and `pii_candidate` can name a kind an earlier scan of the same file does not hold, so `diff_scan_documents`
+can report drift against it; `dtype` is not compared. The tag, the fields and the reader stay: an older record reads as
+before. The scan refuses a file whose row count differs between its two reads with `runtime/lazy_source_changed`.
+`profile_columns` gains the optional `text`. A new starter config can hold another rule for such a column; a config
+already written, its plan hash and its output stay (class A, section 4.7).
+
 With `post_scan.distribution`, a column under a `coarsens` strategy (such as `truncate` or `bucketize`) that is 90%
 distinct or more and comes out with fewer distinct values now adds one `distinct_ratio` row of severity `warning`.
 Strategies whose output nulls do not follow their source nulls are not reported. The row has the fields of every
