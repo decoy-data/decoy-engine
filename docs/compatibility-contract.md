@@ -2237,7 +2237,9 @@ whole numbers may hold empty cells: `truncate(3)` on `[60601, 7, empty]` gives `
 empty. `categorical` refuses such a column with `null_bearing_int_unsupported`. A `truncate` column
 with `when:` over an integer or float source is refused by the chunked oracle from the source
 schema, before the first chunk, with `gated_string_output_on_numeric_unsupported`, so the split
-into chunks does not change the verdict. Pre-GA, this is the dated entry for these changes. No
+into chunks does not change the verdict. `run_mask_chunked` raises the same `ExecutionError` with
+that code for a source with rows; it raised `PlanCompileError` with
+`when_string_output_on_numeric_unsupported`. Pre-GA, this is the dated entry for these changes. No
 golden baseline, artifact shape, plan hash or reason code changes.
 
 ---
