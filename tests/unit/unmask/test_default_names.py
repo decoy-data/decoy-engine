@@ -137,6 +137,15 @@ def test_a_column_model_the_caller_holds_is_not_stamped() -> None:
     assert (column.namespace, column.deterministic) == (None, False)
 
 
+def test_validating_the_tables_does_not_write_into_a_column_the_caller_holds() -> None:
+    column = ColumnConfig(name="x", strategy="passthrough")
+    column.logical_type = "integer"
+    column.parse_format = {"id": "integer/ascii/v1", "signed": True, "bit_width": 64}
+    stamped = with_stamped_mask_tables({"tables": [{"name": "t", "columns": [column]}]})
+    assert stamped["tables"][0]["columns"][0]["error_policy"] == "fail"
+    assert column.error_policy is None
+
+
 @pytest.mark.parametrize(
     ("labels", "status"),
     [([7], "vault_miss"), (list(range(10, 13)), "vault_reversed")],
