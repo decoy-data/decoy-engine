@@ -444,6 +444,19 @@ suggestion, which `hash` cannot read. The `icd10` starter is `hash`. `NoteKind` 
 `date_no_format` and `not_hashable`. A consumer that lists the note kinds must add it. The suggestion is a starter
 output: a config already written keeps its output, its plan hash and its artifacts.
 
+**Pre-GA change (starter hashes a column named like a key, INIT-STARTERS, 2026-12-27).** `starter_config` now writes
+`hash`, in a namespace named after the column, where it wrote `redact` and all of these hold: no detector matched the
+column at any rate, no classifier named a kind without a starter or one that must be removed, its last word is `id`, `key`, `uuid` or `guid`, its
+source and target are `csv` or `parquet`, and it is stored as text or a whole number. `DECIDED_BY` gains `name_key` (before `fallback`), `ColumnSuggestion.inferred_key` gains the value
+`name`, and `NoteKind` gains `name_key` with its `NOTE_LEGEND` line. A consumer that indexes by `decided_by` must read
+`DECIDED_BY`. A unique whole number column that a classifier calls a card security code gets `redact`. A config already written keeps its output, its plan hash and its artifacts.
+
+**Pre-GA change (starter notes name a column that no longer fits, INIT-STARTERS, 2026-12-27).** `NoteKind` gains
+`schema_fit` with its `NOTE_LEGEND` line. It is the last part of a short note whose rule can change the column's type,
+longest value or uniqueness, and the long note in `notes` ends with the same facts as sentences. A front end that
+prints or lists kinds sees one new word, and a note that was one part can now be two. The `integer_key` legend line
+changes its wording. `StarterConfig` fields, the config, its plan hash and masked output do not change.
+
 With `post_scan.distribution`, a column under a `coarsens` strategy (such as `truncate` or `bucketize`) that is 90%
 distinct or more and comes out with fewer distinct values now adds one `distinct_ratio` row of severity `warning`.
 Strategies whose output nulls do not follow their source nulls are not reported. The row has the fields of every
