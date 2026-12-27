@@ -431,6 +431,20 @@ type is `float` or `timestamp_naive`, which the hash canonicalizer refuses.
 the `decided_by` word, refined only for `ambiguous`, `date_no_format` and `not_hashable`. The long text in `notes` does
 not change. All additions are additive.
 
+**Pre-GA change (starter strategies for values-only matches, INIT-STARTERS, 2026-12-27).** `starter_config` now writes
+`hash` for a column that a detector or classifier recognised by its values alone, with no hint in the column name,
+where it wrote a strategy that cuts or blanks values (`truncate`, `redact`) before, and it gives such a column a note
+that says so also when `hash` was already the choice. A column stored as `float` or `timestamp_naive` keeps the earlier
+suggestion, which `hash` cannot read. The `icd10` starter is `hash` where it was `truncate`. `NoteKind` gains
+`values_only` with its `NOTE_LEGEND` line, and the main kind of a note is now refined for `ambiguous`, `values_only`,
+`date_no_format` and `not_hashable`. A consumer that lists the note kinds must add it. The suggestion is a starter
+output: a config already written keeps its output, its plan hash and its artifacts.
+
+With `post_scan.distribution`, a column under a `coarsens` strategy (such as `truncate` or `bucketize`) that is 90%
+distinct or more and comes out with fewer distinct values now adds one `distinct_ratio` row of severity `warning`.
+Strategies whose output nulls do not follow their source nulls are not reported. The row has the fields of every
+other row of the section and the report tag stays `v3`.
+
 **Pre-GA change (optional seed, KEY-ONE E1, 2026-12-09).** `global_settings.seed` is optional: the frozen config
 schema drops it from `required` and types it `integer` or `null`, default `null`. A config with no seed, or `seed: null`,
 runs as seed 0, as it did in the plan compiler already. `decoy_engine.contracts.job_seed.DEFAULT_SEED` (0) is the one
