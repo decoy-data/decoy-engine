@@ -10,7 +10,6 @@
 #   - Ages over 89 are not grouped. The rule wants them, and date parts that show such an age
 #     (a birth year, for example), removed or put into one category of 90 or older.
 #     Add top_code with preset hipaa_age to an age column.
-#   - A full ZIP stays when 20,000 rows of the column share it. The rule allows no full ZIP.
 #   - City and county columns have no detector. Street addresses and ZIP codes do.
 #
 #  A  Names                       -> person_name -> faker
@@ -50,10 +49,10 @@
 #     ICD-10-CM code in the same chapter (first letter). A cardiovascular
 #     I-code masks to another I-code.
 #
-#  3. ZIP / us_zip: geo_generalize, a cascade on record counts. zip5 keeps a
-#     ZIP that k_threshold rows share. The zip3 step is skipped for areas of
-#     20,000 people or fewer (Census counts). Then state, then suppress. A cell
-#     that is no ZIP comes out empty.
+#  3. ZIP / us_zip: geo_generalize, a cascade that starts at three digits.
+#     The zip3 step writes the first 3 digits of areas with more than 20,000
+#     people (Census counts). Other rows get the state when k_threshold rows
+#     share it, else an empty cell. A cell that is no ZIP comes out empty.
 #
 #  4. Address: faker street_address for standalone address columns. When
 #     address, zip, city, and state appear together, use joint_mask:
@@ -182,15 +181,15 @@ field_rules:
     why: "Identifier category A: full names -> realistic fake name."
 
   # B: Geographic data (ZIP -> geo_generalize cascade)
-  # k_threshold counts rows. The zip3 step is skipped for a prefix with 20,000
-  # people or fewer, by Census counts.
+  # The cascade starts at zip3, so no full ZIP is written. The zip3 step is skipped
+  # for a prefix with 20,000 people or fewer, by Census counts. k_threshold counts rows.
   - detectors: [us_zip]
     mask: geo_generalize
     params:
       type: zip
-      cascade: [zip5, zip3, state, suppress]
+      cascade: [zip3, state, suppress]
       k_threshold: 20000
-    why: "Identifier category B: ZIP -> a cascade on record counts. zip5 keeps a full ZIP that 20,000 rows share, in a small area too; remove zip5 from the cascade to never keep one. The zip3 step writes no prefix of an area with 20,000 people or fewer; such a row goes on to the state or comes out empty."
+    why: "Identifier category B: ZIP -> the first 3 digits for an area with more than 20,000 people. A row of a smaller area gets the state when 20,000 rows share that state, else it comes out empty."
 
   # B (street): street-address columns get a realistic fake street address.
   # Complements the us_zip rule above; together they cover

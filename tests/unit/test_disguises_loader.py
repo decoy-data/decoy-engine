@@ -111,6 +111,17 @@ class TestLoaderShipsBundles:
                     f"the column is left unmasked."
                 )
 
+    def test_gdpr_zip_text_says_that_small_areas_stay_visible(self):
+        """The rule is a plain cut to 3 digits; it knows nothing about the size of an area."""
+        gdpr = next(d for d in load_disguises() if d.id == "gdpr")
+        assert gdpr.version == "2026-12-27"
+        (rule,) = [r for r in gdpr.field_rules if "us_zip" in r.detectors]
+        assert (rule.mask, rule.params) == ("truncate", {"length": 3})
+        assert rule.why == (
+            "Keeps the first 3 digits, so a row shows an area and not an address. "
+            "Small areas stay visible."
+        )
+
     def test_expected_field_groups_normalises_singletons(self):
         """expected_field_groups() should turn 'email' into ['email']
         and pass through ['first_name', 'last_name', 'person_name']."""

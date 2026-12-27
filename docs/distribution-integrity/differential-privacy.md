@@ -178,8 +178,8 @@ certifies rows of `(platform, cpython_full_version, lock_fingerprint)` in
 
 | Profile | Used by | How it is built |
 |---|---|---|
-| Engine dev and CI | `dp-certified-gate` job, local dev | `uv sync --frozen --extra dev --extra lint --extra vault --extra cloud` on CPython 3.10.20 |
-| CLI runtime | End users running `decoy fit --epsilon` | `decoy-engine` and `decoy-cli` plus `requirements-certified.txt` from the `decoy` repo (70 third-party pins) on CPython 3.10.20 |
+| Engine dev and CI | `dp-certified-gate` job, local dev | `uv sync --frozen --extra dev --extra lint --extra vault --extra cloud` on CPython 3.12.16 |
+| CLI bundle | End users running `decoy fit --epsilon` | The Linux x86_64 release bundle on CPython 3.12.16: the `decoy` repo's `packaging_tools/locks/runtime-linux-x86_64.lock`, `decoy-engine`, `decoy-cli`, `decoy-engine-native` and the `en_core_web_sm` model |
 
 Prior releases' rows are kept from engine 0.18.0 on, so their artifacts still
 compile.
@@ -190,23 +190,41 @@ Any change to `uv.lock` that moves the certified profile, and any engine
 version bump, needs a new row. Release prep writes them; nobody edits
 `quality/dp_certified_stacks.py` by hand.
 
-1. In the `decoy` repo, re-derive `requirements-certified.txt` for the new
-   release and keep the last certified file as the base.
-2. Run `scripts/release/stamp_release.py --version X.Y.Z --cli-version A.B.C
-   --cli-pins-base <base file> --cli-pins <candidate file>` (repeat
-   `--cli-pins` for each candidate; `--allow-delta <name>` for a package the
-   candidate may add or drop). In the same transaction as the changelog it
-   computes the engine dev and CI row from `uv.lock` and one CLI runtime row
-   per candidate through `compute_lock_fingerprint`, and inserts them newest
-   first, keeping older rows. It refuses with the tree unchanged on a missing
-   flag, an unreadable or malformed pin file, a pin that breaks the pin rules,
-   a name pinned twice, or a candidate whose name set differs from the base
-   beyond `--allow-delta`.
+1. Take three files from the `decoy` repo, at the commit that will be released:
+   `packaging_tools/locks/runtime-linux-x86_64.lock` (the candidate),
+   `packaging_tools/release_inputs.toml`, and the same lock at the last certified
+   CLI release (the base). For the first bundle row, no certified release exists,
+   so the base is the candidate itself and only the engine requirement check
+   can find a missing package.
+2. Run `python scripts/release/stamp_release.py --version X.Y.Z --cli-version A.B.C
+   --cli-pins-base <base lock> --cli-pins <candidate lock>
+   --cli-inputs <release_inputs.toml>` (repeat `--cli-pins` for each candidate;
+   `--allow-delta <name>` for a package the candidate may add or drop). In the
+   same transaction as the changelog it computes the engine dev and CI row from
+   `uv.lock` and one bundle row per candidate through
+   `compute_lock_fingerprint`. It inserts them newest first and keeps older rows.
+   The first row of an empty block goes under the comment of that block. It
+   refuses with the tree unchanged on a missing flag, an unreadable or malformed
+   file, a pin that breaks the pin rules, a name pinned to two versions, a
+   candidate that lacks an engine requirement, a lock for another platform, a
+   `release_inputs.toml` for another CPython, or a candidate whose name set differs from the base beyond `--allow-delta`.
 3. Regenerate NOTICE with `scripts/dev/licenses_write.sh`.
 
-The `3.12.16.final` rows name the release bundle's CPython and the engine version of the day
-(the bundle row also names the CLI version). Re-stamp them at every release with step 2; the
-rows for an earlier version stay.
+The bundle installs the native companion and the NER model beside its runtime
+lock, so the row covers them too. `release_inputs.toml` pins both.
+
+A bundle row is computed from files, before the bundle exists. After the CLI
+pins the new engine, build the Linux x86_64 stage and compare: the fingerprint
+that `current_provenance()` returns under the stage's `python/bin/python3 -I -B`
+must be the row that was stamped. If a locked version, the companion, the model or
+the CLI version changes after the stamp, the row does not match, and `decoy fit
+--epsilon` refuses with `dp_stack_uncertified`. That needs a new engine release
+with a new row.
+
+The `3.12.16.final` rows are for the lock profile's CPython, which is also the
+bundle's. Each row names one engine version, and a bundle row also names one CLI
+version. Stamp them again at every release with step 2; the rows for an earlier
+version stay.
 
 `tests/sentry/test_dp_lock_row.py` recomputes the fingerprint from `uv.lock`
 alone and fails when it is not a member. It never skips, so a forgotten re-pin

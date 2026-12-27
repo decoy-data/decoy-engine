@@ -883,14 +883,17 @@ def test_reject_writes_a_rejected_reason(starter: StarterConfig, keyed: StarterC
 
 def test_a_group_that_shrinks_or_dissolves_names_only_its_final_members(tmp_path: Path) -> None:
     built = _grouped(tmp_path, ("customers", "orders", "invoices"))
-    assert built.reasons[CUSTOMER].short == "shared key with orders.CustomerID, invoices.CustomerID"
+    claim = "shared key with orders.CustomerID, invoices.CustomerID"
+    assert built.reasons[CUSTOMER].short == f"{claim}; 64 characters"
     edit = {"strategy": "truncate", "length": 4}
     result = _review(built, ReviewDecision(*ORDERS, V.EDIT, entry=edit))
-    assert result.reasons[CUSTOMER].short == "shared key with invoices.CustomerID"
+    assert result.reasons[CUSTOMER].short == "shared key with invoices.CustomerID; 64 characters"
     assert result.reasons[CUSTOMER].names == (CUSTOMER, ("invoices", "CustomerID"))
     assert ORDERS not in result.reasons
     pair = _review(_grouped(tmp_path), ReviewDecision(*ORDERS, V.REJECT))
-    assert CUSTOMER not in pair.reasons
+    # No claim is left; the column is still `hash`, so its note still says what changes.
+    assert pair.reasons[CUSTOMER].short == "check suggested rule; 64 characters"
+    assert "shared key" not in pair.notes[CUSTOMER].lower()
 
 
 def test_a_confirmed_member_regains_its_claim_and_a_second_review_shrinks_it(
@@ -898,7 +901,7 @@ def test_a_confirmed_member_regains_its_claim_and_a_second_review_shrinks_it(
 ) -> None:
     hit = ModelHit("ner", "person_name", ModelRef("m", "1"), None, ">=50%")
     built = _grouped(tmp_path, ("customers", "orders", "invoices"), hit)
-    extras = "model says person_name; leading zeros in sample"
+    extras = "model says person_name; leading zeros in sample; 64 characters"
     short = built.reasons[CUSTOMER].short
     assert short == f"shared key with orders.CustomerID, invoices.CustomerID; {extras}"
     confirm = ReviewDecision(*CUSTOMER, V.CONFIRM, confirmed=_ref(_suggestion(built, *CUSTOMER)))
@@ -908,5 +911,9 @@ def test_a_confirmed_member_regains_its_claim_and_a_second_review_shrinks_it(
     assert shrunk.reasons[CUSTOMER].short == f"shared key with invoices.CustomerID; {extras}"
     assert shrunk.reasons[CUSTOMER].names == (CUSTOMER, ("invoices", "CustomerID"))
     gone = _review(shrunk, ReviewDecision("invoices", "CustomerID", V.DROP))
-    assert gone.reasons[CUSTOMER].kinds == (NoteKind.MODEL_SAYS, NoteKind.LEADING_ZEROS)
+    assert gone.reasons[CUSTOMER].kinds == (
+        NoteKind.MODEL_SAYS,
+        NoteKind.LEADING_ZEROS,
+        NoteKind.SCHEMA_FIT,
+    )
     assert gone.reasons[CUSTOMER].names == ()
