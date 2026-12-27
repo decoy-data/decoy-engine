@@ -1,7 +1,7 @@
 ### Changed (detectors read whole numbers as digits, NUMBER-COLUMN-DETECTION, 2026-12-27)
 
 The detectors read a whole number in a float column as its plain digits, without `.0`. A text cell
-written as `123456789.0` or `1.23456789E+08` reads as its written digits; `1234567890.00` stays an
+written as `123456789.0`, `1.23456789E+08` or `1.23456789E8` reads as its written digits; `1234567890.00` stays an
 amount. The rule holds in a scan, a fit and the post-scan. `decoy fit` withholds a sensitive number
 column also when a cell is empty.
 

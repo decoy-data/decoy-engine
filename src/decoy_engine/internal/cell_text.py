@@ -77,9 +77,9 @@ def detector_text(series: pd.Series) -> list[str | None]:
 
 
 # The two forms an export of a float column gives a whole number: one zero after the point, or
-# `1.23456789E+08`. Two zeros are how money is written, so `30387.00` is no match.
+# `1.23456789E+08` (`1.23456789E8` in Java and Spark). Two zeros are how money is written, so `30387.00` is no match.
 _EXPORTED_WHOLE = re.compile(
-    r"(?P<plain>[+-]?[0-9]+)\.0|(?P<lead>[+-]?[1-9])\.(?P<rest>[0-9]+)[eE]\+(?P<exp>[0-9]{2})"
+    r"(?P<plain>[+-]?[0-9]+)\.0|(?P<lead>[+-]?[1-9])\.(?P<rest>[0-9]+)[eE]\+?(?P<exp>[0-9]{1,2})"
 )
 
 
@@ -99,7 +99,7 @@ def _exported_digits(text: str) -> str:
     if match is None or match["plain"] is not None:
         return text if match is None else match["plain"]
     rest, places = match["rest"], int(match["exp"])
-    if len(rest) < places or rest[places:].strip("0"):
+    if not places or len(rest) < places or rest[places:].strip("0"):
         return text
     return f"{match['lead']}{rest[:places]}"
 
