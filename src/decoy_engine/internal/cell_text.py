@@ -62,7 +62,8 @@ def cell_text(value: object) -> str:
 
 
 def column_text(series: pd.Series) -> pd.Series:
-    """The non-null cells of `series` as text, whatever its dtype, index kept."""
+    """The non-null cells of `series` as text, whatever its dtype, index kept. A whole number held
+    as a float reads as its exact digits: the `.0` comes from the storage, not from the data."""
     series = _bytes_as_objects(series)
     return _text(series[series.notna().to_numpy(dtype=bool)])
 
@@ -94,10 +95,35 @@ def _text(values: pd.Series) -> pd.Series:
             # which `factorize` depends on, is inferred the same way on every pandas version.
             # A `str` subclass may override `__str__`, so it keeps `cell_text`.
             return values.map(str)
-        return values.map(cell_text)
+        return values.map(_object_cell)
+    if pd.api.types.is_float_dtype(values.dtype):
+        return _float_text(values)
     # A bytes dtype arrives as objects (`_bytes_as_objects`), so this one holds no bytes: numbers,
     # dates and strings keep the vectorised text pandas gives them.
     return values.astype(str)
+
+
+def _object_cell(value: object) -> str:
+    whole = isinstance(value, (float, np.floating)) and value.is_integer()
+    return _detector_cell(value) if whole else cell_text(value)
+
+
+def _float_text(values: pd.Series) -> pd.Series:
+    """Float cells as text, decided cell by cell, so a batch reads a cell as the whole column does."""
+    native = isinstance(values.dtype, np.dtype)
+    numbers = values.to_numpy() if native else values.to_numpy(np.float64, na_value=np.nan)
+    whole = np.isfinite(numbers)
+    whole[whole] = numbers[whole] % 1 == 0
+    if not whole.any():
+        return values.astype(str)
+    text = np.empty(len(values), dtype=object)
+    text[~whole] = values[~whole].astype(str).to_numpy(dtype=object)
+    # The int64 cast is exact below 2**63 and many times faster than the per-cell rule.
+    small = whole & (np.abs(numbers) < 2.0**63)
+    text[small] = np.array([str(n) for n in numbers[small].astype(np.int64).tolist()], dtype=object)
+    large = whole & ~small
+    text[large] = np.array([_detector_cell(n) for n in numbers[large]], dtype=object)
+    return pd.Series(text, index=values.index, dtype=object)
 
 
 def numpy_bytes_as_objects(series: pd.Series) -> pd.Series:

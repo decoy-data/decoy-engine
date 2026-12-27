@@ -384,7 +384,11 @@ def _decide_alone(
         detector_id=decision.detector_id,
         confidence_bucket=decision.confidence_bucket,
     )
-    facts = NoteFacts(signals=decision.signals, values_only=decision.values_only)
+    facts = NoteFacts(
+        signals=decision.signals,
+        values_only=decision.values_only,
+        stored_decimal=decision.stored_decimal,
+    )
     return _Decided(_sealed(_named(bare)), decision.review, facts)
 
 

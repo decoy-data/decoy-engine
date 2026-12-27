@@ -4,8 +4,8 @@ A column has two notes. The long note is the full advice sentence a config has a
 (`long_note`). The short note (`ColumnNote`) is a few words a front end prints beside the column;
 `note_legend` explains each kind once. The main kind of a short note comes from
 `ColumnSuggestion.decided_by` in `main_part` and nowhere else, so the notes and a count of
-suggestions by rule cannot disagree. Four refinements say what `decided_by` cannot: `ambiguous`,
-`values_only`, `date_no_format` and `not_hashable`.
+suggestions by rule cannot disagree. Five refinements say what `decided_by` cannot: `ambiguous`,
+`values_only`, `stored_decimal`, `date_no_format` and `not_hashable`.
 
 Every text here holds names, detector ids, strategy names and stored shapes, never a cell value,
 a model id, a version or a rate. Those stay in the long note.
@@ -82,12 +82,13 @@ def one_line(text: str) -> str:
 
 class NoteKind(str, Enum):
     """The kinds of short note, in legend order. The main kinds are `decided_by` words and the
-    four refinements; the rest add to a main kind or stand alone (`cloud`)."""
+    five refinements; the rest add to a main kind or stand alone (`cloud`)."""
 
     REGEX = "regex"
     CLASSIFIER = "classifier"
     AMBIGUOUS = "ambiguous"
     VALUES_ONLY = "values_only"
+    STORED_DECIMAL = "stored_decimal"
     DECLARED_KEY = "declared_key"
     SHARED_KEY = "shared_key"
     INTEGER_KEY = "integer_key"
@@ -132,6 +133,7 @@ class NoteFacts:
 
     signals: tuple[str, ...] = ()
     values_only: bool = False
+    stored_decimal: bool = False
     date_no_format: bool = False
     group: tuple[Slot, ...] = ()
     copies: tuple[Slot, ...] = ()
@@ -163,6 +165,7 @@ def main_part(
     *,
     signals: Sequence[str] = (),
     values_only: bool = False,
+    stored_decimal: bool = False,
     date_no_format: bool = False,
     others: Sequence[Slot] = (),
     has_evidence: bool = False,
@@ -173,6 +176,9 @@ def main_part(
     if values_only:
         found = _either(signals) if signals else suggestion.detector_id
         return _part(NoteKind.VALUES_ONLY, f"values look like {found}, name gives no hint")
+    if stored_decimal:
+        found = _either(signals) if signals else suggestion.detector_id
+        return _part(NoteKind.STORED_DECIMAL, f"found {found}, stored as decimal numbers")
     if by == "regex":
         if signals:
             return _part(NoteKind.AMBIGUOUS, f"found {_either(signals)}")
@@ -252,6 +258,7 @@ def column_note(
                 suggestion,
                 signals=facts.signals,
                 values_only=facts.values_only,
+                stored_decimal=facts.stored_decimal,
                 date_no_format=facts.date_no_format,
                 others=others,
                 has_evidence=bool(hits or confident_matches(stats)),
@@ -280,6 +287,7 @@ NOTE_LEGEND: Mapping[NoteKind, str] = {
     NoteKind.CLASSIFIER: "model found X: an optional model read the column as X; the rule is its default.",
     NoteKind.AMBIGUOUS: "found X or Y: two detectors fit about equally; the rule follows the first one.",
     NoteKind.VALUES_ONLY: "values look like X, name gives no hint: hash, which keeps different values apart.",
+    NoteKind.STORED_DECIMAL: "found X, stored as decimal numbers: redact, because hash and fpe cannot read decimals.",
     NoteKind.DECLARED_KEY: "key of a declared relationship: hash in one namespace keeps the join.",
     NoteKind.SHARED_KEY: "shared key with X: the same key name is in other tables; hash in one namespace keeps the join.",
     NoteKind.INTEGER_KEY: "unique whole numbers, likely a key: hash keeps joins; use keep to leave the values alone.",
