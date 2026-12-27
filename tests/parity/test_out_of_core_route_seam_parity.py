@@ -512,6 +512,21 @@ def _payload_column_seed(strategy: str) -> tuple[ColumnSeed, list[str | None]]:
             ),
             ["12345", "67890", "11111", None, "22222"],
         )
+    if strategy == "geo_generalize":
+        return (
+            ColumnSeed(
+                namespace=None,
+                strategy=strategy,
+                provider=strategy,
+                backend_type="faker",
+                backend_version="v",
+                cardinality_mode="reuse",
+                deterministic=False,
+                provider_config=(("cascade", ("zip3", "suppress")), ("type", "zip")),
+                coherent_with=(),
+            ),
+            ["60601", "03601", "2134", None, "10001-1234"],
+        )
     if strategy == "text_mask":
         return (
             ColumnSeed(
