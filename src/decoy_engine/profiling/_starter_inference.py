@@ -35,6 +35,7 @@ __all__ = [
     "ELIGIBLE_SHAPES",
     "VALUES_ONLY_STRATEGY",
     "StarterDecision",
+    "complete_date_format",
     "confident_matches",
     "detected_date_config",
     "fallback_decision",
@@ -148,6 +149,21 @@ def detected_date_config(
     if not isinstance(fmt, str) or getattr(match, "format_pattern_complete", False) is not True:
         return None
     return {**choice.provider_config, "date_format": fmt}
+
+
+def complete_date_format(
+    stats: Any, detector_id: str, choice: recommendations.StarterChoice
+) -> str | None:
+    """The date format a regex match of `detector_id` read completely, or None."""
+    if not choice.detected_date_format:
+        return None
+    for match in getattr(stats, "detector_matches", None) or []:
+        if getattr(match, "detector_id", "") != detector_id:
+            continue
+        config = detected_date_config(choice, match)
+        if config is not None:
+            return str(config["date_format"])
+    return None
 
 
 def format_needed(strategy: str, shape: ColumnShape) -> bool | None:

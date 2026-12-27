@@ -39,8 +39,8 @@ from decoy_engine.profiling._model_pass import ModelHit
 from decoy_engine.profiling._starter_inference import (
     VALUES_ONLY_STRATEGY,
     StarterDecision,
+    complete_date_format,
     confident_matches,
-    detected_date_config,
     fallback_decision,
     format_needed,
     infer_starter_strategy,
@@ -429,7 +429,7 @@ def _classifier_suggestion(table: str, stats: Any, hit: ModelHit) -> _Decided | 
     choice = recommendations.starter_choice(hit.detector_id)
     if choice is None:
         return None
-    date_format = _complete_date_format(stats, hit.detector_id, choice)
+    date_format = complete_date_format(stats, hit.detector_id, choice)
     no_format = choice.detected_date_format and date_format is None
     if no_format:
         # The hit says date but the scan read no complete format. Falling through would let the
@@ -465,21 +465,6 @@ def _classifier_suggestion(table: str, stats: Any, hit: ModelHit) -> _Decided | 
     )
     facts = NoteFacts(date_no_format=no_format, values_only=values_only)
     return _Decided(suggestion, note, facts)
-
-
-def _complete_date_format(
-    stats: Any, detector_id: str, choice: recommendations.StarterChoice
-) -> str | None:
-    """The date format a regex match of `detector_id` read completely, or None."""
-    if not choice.detected_date_format:
-        return None
-    for match in getattr(stats, "detector_matches", None) or []:
-        if getattr(match, "detector_id", "") != detector_id:
-            continue
-        config = detected_date_config(choice, match)
-        if config is not None:
-            return str(config["date_format"])
-    return None
 
 
 def detector_entry(
