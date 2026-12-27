@@ -70,7 +70,6 @@ CHUNK_SAFE for the FK reason). See `_chunked_group_key.py`.
 Own-value-keyed (Phase 4 slice 3): `text_mask` joins `CHUNK_SAFE_STRATEGIES`
 directly (each span masked by its OWN text under `ctx.mask_key`; FK-self-mask
 eligible). Its only new gate is the `when:` rejection in `_chunked_text_mask.py`.
-
 Conditionally admitted, non-key (Phase 4 slice 4): `code_set` mask mode
 (no `chapter_preserve`, chunk-stable string source, no `when:`, and no
 participation as an FK key column in either orientation). Stays OUT of
@@ -86,6 +85,7 @@ participation as an FK key column in either orientation). Same CONDITIONAL
 treatment as code_set -- autodetect is a whole-column reduction, so it stays
 OUT of CHUNK_SAFE_STRATEGIES -- but simpler: no corpus, no evidence, so
 there is no pinning/aggregation counterpart. See `_chunked_bucket_perturb.py`.
+`geo_generalize`: only a ZIP rule that counts nothing over the column (`is_own_cell_zip_rule`).
 
 Rejected at compile time (`check_chunked_compatibility`):
 
@@ -189,7 +189,7 @@ from . import _chunked_text_mask as text_mask_gate
 from ._chunked_aggregate import aggregate_chunk_timings as aggregate_chunk_timings
 from ._chunked_aggregate import aggregate_chunk_warnings as aggregate_chunk_warnings
 from ._chunked_fk import gate_fk_child_edges
-from ._chunked_fk_vocab import CHUNK_SAFE_STRATEGIES
+from ._chunked_fk_vocab import CHUNK_SAFE_STRATEGIES, is_own_cell_zip_rule
 from ._errors import name_repr, names_text, vault_requires_resident_output
 from ._transforms_gate import reject_per_table_transforms
 from .native import _faker_positional_admission as faker_gate
@@ -340,7 +340,7 @@ def check_chunked_compatibility(config: dict[str, Any], *, table: str, registry:
         if str(col_entry.get("name", "?")) in dict(offending):
             continue
         strategy = col_entry.get("strategy")
-        if strategy is None or strategy in _CHUNK_ADMITTED_STRATEGIES:
+        if strategy in {None, *_CHUNK_ADMITTED_STRATEGIES} or is_own_cell_zip_rule(col_entry):
             continue
         if strategy in CHUNK_CONDITIONAL_STRATEGIES:
             if strategy == "categorical" and categorical_gate.rejects_nondeterministic(col_entry):

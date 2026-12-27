@@ -36,6 +36,7 @@ from decoy_engine import fileaccess, reasons
 from decoy_engine._execution_error import name_repr
 from decoy_engine._lexeme import lexeme_columns_by_table
 from decoy_engine.execution._adapter import ExecutionResult
+from decoy_engine.execution._chunked_aggregate import fold_warnings
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._publication_observer import observed_abort, observed_commit
 from decoy_engine.execution._transactional_sink import TransactionalSink
@@ -193,13 +194,6 @@ def fold_timings(
         key = (record.strategy_type, record.column)
         elapsed[key] = elapsed.get(key, 0.0) + record.elapsed_ms
         peak[key] = max(peak.get(key, 0), record.peak_memory_delta_kb)
-
-
-def fold_warnings(seen: list[Any], result: Any) -> None:
-    """Order-stable union by equality (a warning carries an unhashable dict detail)."""
-    for warning in result.warnings:
-        if warning not in seen:
-            seen.append(warning)
 
 
 def fold_corpora(seen: dict[tuple[Any, Any], dict[str, Any]], result: Any) -> None:

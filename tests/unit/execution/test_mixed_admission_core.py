@@ -296,7 +296,7 @@ def _cols(*pairs: tuple[str, str]) -> list[dict[str, str]]:
     return [{"name": n, "strategy": s} for n, s in pairs]
 
 
-@pytest.mark.parametrize("strategy", ["top_code", "geo_generalize", "nested"])
+@pytest.mark.parametrize("strategy", ["top_code", "nested"])
 def test_row_index_warning_strategies_are_never_chunk_stable(strategy: str) -> None:
     # Their warning codes carry counts or row indices and the native route has no reducer.
     assert core.chunk_unstable_warning_column(_cols(("a", "hash"), ("v", strategy))) == (
@@ -315,6 +315,7 @@ def test_count_warning_strategies_decline(strategy: str) -> None:
 
 
 def test_every_declared_warning_code_is_classified_exactly_once() -> None:
+    from decoy_engine.execution._chunked_aggregate import CHUNK_SUMMED_WARNING_CODES
     from decoy_engine.execution._operator_registry import OPERATORS
     from decoy_engine.execution.native._capabilities import (
         capabilities_for,
@@ -329,9 +330,18 @@ def test_every_declared_warning_code_is_classified_exactly_once() -> None:
         for d in spec.routed_diagnostics
         if d.startswith("reduce_warning:")
     }
-    invariant, variant = core.CHUNK_INVARIANT_WARNING_CODES, core.CHUNK_VARIANT_WARNING_CODES
-    assert not invariant & variant
-    assert declared == invariant | variant, "classify a newly declared warning code"
+    classes = (
+        core.CHUNK_INVARIANT_WARNING_CODES,
+        core.CHUNK_VARIANT_WARNING_CODES,
+        CHUNK_SUMMED_WARNING_CODES,
+    )
+    assert sum(map(len, classes)) == len(frozenset().union(*classes)), "a code is in two classes"
+    assert declared == frozenset().union(*classes), "classify a newly declared warning code"
+
+
+def test_counts_that_add_up_over_chunks_keep_a_column() -> None:
+    # Whether the config of the column fits a chunk is the chunked gate's question.
+    assert core.chunk_unstable_warning_column(_cols(("v", "geo_generalize"))) is None
 
 
 @pytest.mark.parametrize(

@@ -13,8 +13,12 @@ docs/relationships-memory-scaling.md §2 for the design.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+from typing import Any
 
 from decoy_engine.contracts.declared_dtype import STRING_FAMILY_PREFIXES
+from decoy_engine.plan.column_access import has_when
+from decoy_engine.transforms.zip_codes import reads_own_cell_only
 
 # Matches a decimal dtype string that carries explicit (precision, scale), in
 # either PyArrow's own `str()` form (`str(pa.decimal128(2, 1))` ==
@@ -59,6 +63,21 @@ CHUNK_SAFE_STRATEGIES: frozenset[str] = frozenset(
         "text_mask",
     }
 )
+
+
+def is_own_cell_zip_rule(entry: Mapping[str, Any]) -> bool:
+    """True for a `geo_generalize` column that masks each cell alone, so a chunk is enough.
+
+    Not a member of `CHUNK_SAFE_STRATEGIES`, because most cascades count over the column. A `when:`
+    column stays on the whole-frame routes."""
+    config = entry.get("provider_config")
+    return (
+        entry.get("strategy") == "geo_generalize"
+        and isinstance(config, Mapping)
+        and not has_when(entry)
+        and reads_own_cell_only(config)
+    )
+
 
 # Subset of CHUNK_SAFE_STRATEGIES whose handlers call derive(job_seed, namespace, ...)
 # and raise at execution when plan.namespace is None. Each raises a typed error code

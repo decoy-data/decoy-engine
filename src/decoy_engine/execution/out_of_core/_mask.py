@@ -28,6 +28,8 @@ from decoy_engine._arrow_types import TextWidthState, narrow_passthrough
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._strategies import redact_output_type, truncate_params
+from decoy_engine.execution._strategies._geo_generalize import geo_generalize_warnings
+from decoy_engine.execution._strategies._text_mask import text_mask_sub_floor_warning
 from decoy_engine.execution.keys import seed_is_keyed, strategy_key
 from decoy_engine.execution.native._provider_class import computed_mask_spec
 from decoy_engine.execution.out_of_core._categorical_native import native_categorical_array
@@ -57,8 +59,12 @@ if TYPE_CHECKING:
     from decoy_engine.execution.out_of_core._hash_run import TableHashPlan
     from decoy_engine.execution.out_of_core._text_mask_native import NativeTextMask
     from decoy_engine.execution.out_of_core._text_redact_native import NativeTextRedact
+    from decoy_engine.generation.pool._events import QualityWarning
     from decoy_engine.plan._types import ColumnSeed, Plan, TableSeed
     from decoy_engine.transforms._codeset_loader import _CorpusRecord
+
+# Strategies whose kernel adds to the per-column counter, for one warning over the stream.
+_COUNTING_STRATEGIES = frozenset({"text_mask", "geo_generalize"})
 
 
 def table_seed(plan: Plan, table_name: str) -> TableSeed | None:
@@ -273,6 +279,28 @@ def _required_source_type(source_type: pa.DataType | None, strategy: str) -> pa.
     return source_type
 
 
+def counted_warnings(
+    plan: Plan, table_name: str, totals: Mapping[str, dict[str, int]]
+) -> list[QualityWarning]:
+    """The warnings of the columns that count, from the totals of the whole stream."""
+    seed = table_seed(plan, table_name)
+    warnings: list[QualityWarning] = []
+    for column, column_seed in seed.per_column if seed is not None else ():
+        counts = totals.get(column)
+        if not counts:
+            continue
+        if column_seed.strategy == "geo_generalize":
+            warnings.extend(geo_generalize_warnings(counts, table=table_name, column=column))
+            continue
+        policy = provider_config_to_dict(column_seed.provider_config).get("sub_floor_span")
+        warnings.append(
+            text_mask_sub_floor_warning(
+                counts, policy=None if policy is None else str(policy), column=column
+            )
+        )
+    return warnings
+
+
 def mask_table(
     plan: Plan,
     table_name: str,
@@ -324,7 +352,7 @@ def mask_table(
                 continue
             notices = (
                 sub_floor_totals.setdefault(column, {})
-                if sub_floor_totals is not None and column_seed.strategy == "text_mask"
+                if sub_floor_totals is not None and column_seed.strategy in _COUNTING_STRATEGIES
                 else None
             )
             masked = mask_column(
@@ -526,7 +554,7 @@ def mask_batch(
                 continue
             notices = (
                 sub_floor_totals.setdefault(column, {})
-                if sub_floor_totals is not None and column_seed.strategy == "text_mask"
+                if sub_floor_totals is not None and column_seed.strategy in _COUNTING_STRATEGIES
                 else None
             )
             masked = mask_column(
