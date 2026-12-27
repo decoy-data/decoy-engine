@@ -23,10 +23,10 @@ from decoy_engine.profiling import (
     read_scan_set,
     scan_diff_to_dict,
 )
-from tests.unit.records._helpers import make, raw_of
+from tests.unit.records._helpers import PRODUCER, T0, make, raw_of
 
 _SSN = "219-09-9999"
-_MAIL = "jane.roe@example.com"
+_MAIL = "qzvk.wxj@bvkq.org"
 _NOTES = ["all fine", f"SSN {_SSN}", "", f"{_MAIL} and {_SSN}", "nothing", f"later {_MAIL}"]
 _NOTES_SCAN = {
     "cells_checked": 5,
@@ -71,11 +71,13 @@ def test_a_text_column_with_empty_cells_is_checked(tmp_path: Path) -> None:
 
 def test_a_text_column_that_parses_partly_as_numbers_is_checked(tmp_path: Path) -> None:
     # A large CSV is parsed in chunks, so digits early in a text column arrive as numbers.
-    values = [str(i) for i in range(400_000)] + [f"SSN {_SSN}"]
-    doc = _doc(_csv(tmp_path, {"ref": values}), sample_rows=None)
+    # The wide table makes a parser chunk small.
+    values = [str(i) for i in range(40_000)] + [f"SSN {_SSN}"]
+    columns = {"ref": values} | {f"n{i}": [1] * len(values) for i in range(63)}
+    doc = _doc(_csv(tmp_path, columns), sample_rows=None)
     assert doc["tables"][0]["fields"][0]["dtype"] == "mixed"
     assert _cells(doc)["ref"] == {
-        "cells_checked": 400_001,
+        "cells_checked": 40_001,
         "cells_hit": 1,
         "detectors": [{"detector_id": "ssn", "cells": 1}],
     }
@@ -122,7 +124,8 @@ def test_a_random_sample_counts_the_sampled_rows(tmp_path: Path) -> None:
 
 def test_counts_sit_under_the_column_names_the_record_writes(tmp_path: Path) -> None:
     headerless = _csv(tmp_path, {"a": [1], "b": [_SSN]}, header=False)
-    assert [n for n, scan in _cells(_doc(headerless)).items() if scan] == ["col_1"]
+    named = {**headerless, "column_names": ["number", "note"]}
+    assert [n for n, scan in _cells(_doc(named)).items() if scan] == ["note"]
     suspect = _csv(tmp_path, {_MAIL: [_SSN, "x"], "987-65-4321": ["y", "z"]})
     cells = _cells(_doc(suspect))
     assert list(cells) == ["c0", "c1"]
@@ -159,7 +162,7 @@ def test_cell_hits_change_no_column_decision(tmp_path: Path) -> None:
     old, new = before["tables"][0]["fields"][0], after["tables"][0]["fields"][0]
     assert new["cell_scan"]["cells_hit"] == 1
     assert {**old, "cell_scan": None} == {**new, "cell_scan": None}
-    assert not diff_scan_documents(before, after).drifted
+    assert not diff_scan_documents(before, after).drift
 
 
 def _record_doc(tmp_path: Path) -> dict[str, Any]:
@@ -183,7 +186,15 @@ def test_a_record_without_cell_counts_loads_shows_and_diffs(tmp_path: Path) -> N
     assert records.decode(json.dumps(stored).encode()).raw["payload"] == stored["payload"]
     for pair in ((old, doc), (doc, old)):
         diff = diff_scan_documents(read_scan_set(pair[0]), read_scan_set(pair[1]))
-        assert scan_diff_to_dict(diff)["drifted"] is False
+        assert scan_diff_to_dict(diff)["drift"] is False
+
+
+def test_a_default_export_keeps_the_cell_counts(tmp_path: Path) -> None:
+    stored = raw_of(make("scan-set", _record_doc(tmp_path), labels={}))
+    lines = list(records.export_lines([stored], producer=PRODUCER, exported_at=T0))
+    header, item = list(records.read_export(lines))
+    assert header.withheld_records == ()
+    assert item.record.raw["payload"]["tables"][0]["fields"][0]["cell_scan"] == _NOTES_SCAN
 
 
 def test_a_reader_ignores_members_a_later_writer_adds(tmp_path: Path) -> None:
