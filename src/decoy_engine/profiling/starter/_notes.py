@@ -222,7 +222,7 @@ def _fit_short(fit: Fit) -> str:
     parts = (
         f"{fit.was} becomes text" if fit.was else "",
         f"{fit.width} characters" if fit.width is not None else "",
-        f"{fit.limit} characters" if fit.limit is not None else "",
+        f"at most {fit.limit} characters" if fit.limit is not None else "",
         f"every value is {fit.word}" if fit.word else "",
         "length can change" if fit.length_varies else "",
         "values can repeat" if fit.repeats else "",
@@ -231,14 +231,23 @@ def _fit_short(fit: Fit) -> str:
 
 
 def _fit_long(fit: Fit) -> str:
+    # "holds text" is a claim about the type, so only a column that changes type gets it.
+    text, each = "After masking, this column holds", "After masking, every value in this column"
     if fit.width is not None:
-        first = f"After masking, this column holds text of {fit.width} characters."
+        size = f"{fit.width} characters"
+        first = f"{text} text of {size}." if fit.was else f"{each} has {size}."
     elif fit.limit is not None:
-        first = f"After masking, this column holds text of at most {fit.limit} characters."
+        size = f"at most {fit.limit} characters"
+        first = (
+            f"{text} text of {size}."
+            if fit.was
+            else f"After masking, a value in this column has {size}."
+        )
     elif fit.word:
-        first = f"After masking, this column holds the text {fit.word} in every value."
+        word = fit.word
+        first = f"{text} the text {word} in every value." if fit.was else f"{each} is {word}."
     elif fit.was:
-        first = "After masking, this column holds text."
+        first = f"{text} text."
     else:
         first = ""
     sentences = [first]
@@ -327,7 +336,7 @@ NOTE_LEGEND: Mapping[NoteKind, str] = {
     NoteKind.VALUES_ONLY: "values look like X, name gives no hint: hash, which keeps different values apart.",
     NoteKind.DECLARED_KEY: "key of a declared relationship: hash in one namespace keeps the join.",
     NoteKind.SHARED_KEY: "shared key with X: the same key name is in other tables; hash in one namespace keeps the join.",
-    NoteKind.INTEGER_KEY: "unique whole numbers, likely a key: to join, give the other column hash in the same namespace.",
+    NoteKind.INTEGER_KEY: "unique whole numbers, likely a key: a join needs hash, one namespace and the same stored type.",
     NoteKind.FALLBACK: "no PII found, redact for review: no usable match. check suggested rule: confirm the rule set.",
     NoteKind.DATE_NO_FORMAT: "model says date, no single format found: the column stays redact until you pick one.",
     NoteKind.NOT_HASHABLE: "key stored as X, hash cannot read it: store the key as text or a whole number, then scan again.",

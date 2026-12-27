@@ -64,6 +64,9 @@ def column_fit(entry: Mapping[str, Any], stats: Any) -> Fit | None:
     cfg = dict(entry.get("provider_config") or {})
     shape = getattr(stats, "shape", ColumnShape.UNKNOWN)
     was = _STORED.get(shape) or _READ.get(getattr(stats, "inferred_type", ""), "")
+    # A column with no value held nothing: the reader's type for it says nothing about the data.
+    if getattr(stats, "distinct_count", None) == 0:
+        was = ""
     if strategy in _KEEP_DIGITS and shape is ColumnShape.TEXT and was == NUMBER:
         was = ""
     shortest = getattr(stats, "min_length", None)

@@ -55,7 +55,7 @@ EXPECTED = {
     ),
     "state": (
         "no PII found, safe default; every value is REDACTED",
-        "After masking, this column holds the text REDACTED in every value.",
+        "After masking, every value in this column is REDACTED.",
     ),
     "active": (
         "no PII found, safe default; true/false becomes text, every value is REDACTED",
@@ -67,8 +67,8 @@ EXPECTED = {
         "After masking, the length of a value can change. Two different values can become the same.",
     ),
     "zip": (
-        "found us_zip; 3 characters, values can repeat",
-        "After masking, this column holds text of at most 3 characters. "
+        "found us_zip; at most 3 characters, values can repeat",
+        "After masking, a value in this column has at most 3 characters. "
         "Two different values can become the same.",
     ),
 }
@@ -100,9 +100,24 @@ def test_the_legend_explains_the_part_and_states_the_join_fact() -> None:
         "unique rule."
     )
     assert NOTE_LEGEND[NoteKind.INTEGER_KEY] == (
-        "unique whole numbers, likely a key: to join, give the other column hash in the same "
-        "namespace."
+        "unique whole numbers, likely a key: a join needs hash, one namespace and the same "
+        "stored type."
     )
+
+
+def test_a_shorter_value_keeps_the_cut_length_a_limit(tmp_path: Path) -> None:
+    zips = [f"{10000 + i:05d}" for i in range(ROWS - 1)] + ["42"]
+    result = _build(tmp_path, {"zip": zips})
+    assert result.reasons[("t", "zip")].short == (
+        "found us_zip; at most 3 characters, values can repeat"
+    )
+
+
+def test_a_column_with_no_value_claims_no_old_type(tmp_path: Path) -> None:
+    result = _build(tmp_path, {"memo": [None] * ROWS, "n": list(range(ROWS))})
+    slot = ("t", "memo")
+    assert result.reasons[slot].short == "no PII found, safe default; every value is REDACTED"
+    assert result.notes[slot].endswith(" After masking, every value in this column is REDACTED.")
 
 
 def test_no_value_of_the_data_is_in_a_note_or_the_legend(tmp_path: Path) -> None:
@@ -156,5 +171,5 @@ def test_a_review_that_dissolves_a_shared_key_keeps_the_schema_part(tmp_path: Pa
     assert built.reasons[slot].short == "shared key with b.customer_id; 64 characters"
     result = apply_review(built, [ReviewDecision("b", "customer_id", ReviewVerdict.DROP)])
     assert result.reasons[slot].short == "check suggested rule; 64 characters"
-    assert result.notes[slot].endswith("this column holds text of 64 characters.")
+    assert result.notes[slot].endswith("every value in this column has 64 characters.")
     assert result.reasons.keys() == result.notes.keys()
