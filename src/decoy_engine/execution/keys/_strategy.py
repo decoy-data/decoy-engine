@@ -27,11 +27,11 @@ def seed_is_keyed(seed: Any) -> bool:
 
 
 def step_is_keyed(strategy: str, *, positional: bool) -> bool:
-    """`seed_is_keyed` for a chunked native step, which carries parameters and no seed: a faker or
-    categorical step draws by value unless it is positional."""
+    """`seed_is_keyed` for a chunked native step, which carries parameters and no seed: a faker
+    step draws by value unless it is positional. `categorical` is keyed either way."""
     from decoy_engine.secret_providers._requirements import column_is_keyed
 
-    by_value = strategy in ("faker", "categorical") and not positional
+    by_value = strategy == "faker" and not positional
     return column_is_keyed(strategy, deterministic=by_value, vault=False, provider_config={})
 
 
