@@ -12,7 +12,7 @@ for the finding and the migration (excluded from the built docs site; see
 ## The mask_key model (DE-02)
 
 Every keyed strategy handler -- `fpe`, `hash`, `date_shift`, `code_set`,
-`joint_mask`, deterministic `faker`/`categorical`/composites, and the token
+`joint_mask`, `categorical`, deterministic `faker`/composites, and the token
 vault's stream key -- consumes a single per-job value: `StrategyContext.mask_key`
 (bytes). Handlers draw from `mask_key`, **never** from `job_seed` (the
 8-byte generation-reproducibility seed). This is a one-slot substitution: the

@@ -66,10 +66,24 @@ PATHS = {
 COMPILE_SITES = ("decoy_engine.plan.checks._computed_draw.engine_namespace",)
 
 
-@pytest.mark.parametrize("checks", ["on", "off"])
-@pytest.mark.parametrize("route", list(ROUTE_KWARGS))
-@pytest.mark.parametrize("name", list(NAMES))
-@pytest.mark.parametrize("path", list(PATHS))
+def _reaches_the_check(path: str, route: str, checks: str) -> bool:
+    """With the compile check off, only a run that reaches the column can refuse. `nested` does not
+    run out of core, and neither does the `faker` parent key of the relationship case."""
+    unreached = path.startswith("nested") or path == "relationship"
+    return checks == "on" or route != "out_of_core" or not unreached
+
+
+RUNS = [
+    (path, name, route, checks)
+    for path in PATHS
+    for name in NAMES
+    for route in ROUTE_KWARGS
+    for checks in ("on", "off")
+    if _reaches_the_check(path, route, checks)
+]
+
+
+@pytest.mark.parametrize(("path", "name", "route", "checks"), RUNS)
 def test_an_engine_namespace_is_refused(
     path: str,
     name: str,
@@ -79,10 +93,6 @@ def test_an_engine_namespace_is_refused(
     tmp_path: Path,
 ) -> None:
     tables, extra = PATHS[path](NAMES[name])
-    if route == "out_of_core" and path.startswith("nested"):
-        pytest.skip("nested does not run out of core")
-    if route == "out_of_core" and path == "relationship" and checks == "off":
-        pytest.skip("a faker parent key does not run out of core, so no column is reached")
     if checks == "off":
         for site in COMPILE_SITES:
             monkeypatch.setattr(site, lambda _value: False)

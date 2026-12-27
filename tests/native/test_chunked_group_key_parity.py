@@ -34,6 +34,7 @@ from tests.native._chunked_entry_support import (
 from tests.native._chunked_group_key_support import (
     FORCE,
     GB,
+    GROUP_KEY_ROOT,
     MASK_KEY,
     TARGET,
     assert_native_equals_oracle,
@@ -41,6 +42,7 @@ from tests.native._chunked_group_key_support import (
     expected_key,
     gk_col,
     gk_source,
+    group_key_root,
     make_config,
     passthrough,
     redact,
@@ -180,13 +182,13 @@ def test_native_equals_the_full_frame_run(tmp_path: Path) -> None:
 # 2. Value-keyed known-answer vectors (frozen), differentials and the branch arguments.
 # ---------------------------------------------------------------------------
 
-_ALICE = "088e11ec1a338fe6"
-_BOB = "75c1be3c3e7c7854"
-_NONE = "48c35de5fbcb10f5"
-_NA = "c5e7e87aa79ff4ce"
-_FORTY_TWO = "e8f22cd51e106615"
-_TRUE = "8a87d50e00262dc9"
-_FALSE = "f8de89be6b051dcd"
+_ALICE = "ceda85bdc7c7e269"
+_BOB = "1fa8a020d52ae6db"
+_NONE = "128df76f1aaf4626"
+_NA = "ea37609940e5b689"
+_FORTY_TWO = "04adbef903205b11"
+_TRUE = "68096943c4af0624"
+_FALSE = "89bdb19a83d9f007"
 
 
 @NEEDS_COMPANION
@@ -237,7 +239,8 @@ def test_a_different_mask_key_changes_every_key_and_matches_the_formula() -> Non
     changed = _run_keys(columns(), table, secret=other)
     assert base == [_ALICE, _BOB, _ALICE]
     assert changed == [
-        expected_key(v, mask_key=key_provider(other).mask_key()) for v in ("alice", "bob", "alice")
+        expected_key(v, mask_key=group_key_root(key_provider(other).mask_key()))
+        for v in ("alice", "bob", "alice")
     ]
     assert all(a != b for a, b in zip(base, changed, strict=True))
 
@@ -299,7 +302,8 @@ def test_the_branch_receives_the_resolved_mask_key_namespace_and_sibling_slice(
     for args, kwargs in calls:
         sibling = args[0]
         assert isinstance(sibling, pa.Table) and sibling.column_names == [GB]
-        assert kwargs["mask_key"] == key_provider().mask_key() == MASK_KEY
+        assert key_provider().mask_key() == MASK_KEY
+        assert kwargs["mask_key"] == GROUP_KEY_ROOT
         assert kwargs["namespace"] == f"group_key/{TARGET}"
         assert kwargs["length"] == 24 and kwargs["prefix"] == "HH-"
         assert kwargs["raw_hex_kernel"] is not None, "the preflight kernel is threaded in"

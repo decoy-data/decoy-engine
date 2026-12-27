@@ -22,7 +22,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine import kernel
-from decoy_engine.determinism import derive_index, derive_positional_indices
+from decoy_engine.determinism import derive_index, derive_positional_indices, strategy_root
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies import SCALAR_HANDLERS, _categorical
@@ -49,6 +49,11 @@ from tests._remap_pairing import pairing_for
 MK = (0x0123456789).to_bytes(8, "big")
 MK_OTHER = (0x77).to_bytes(8, "big")
 CATS = ["A", "B", "C", "D"]
+# What the `when` gate and the orphan remap hand the handler: they scope the key from the mask
+# root, so the root is a secret key and the handler draws under its `categorical` root.
+ROOT = THROWAWAY_KEY_PROVIDER.mask_key()
+# positional PRF (site 2, that `categorical` root, "ns", pool_size=4) for g in 0..11
+KAT_UNIFORM_SCOPED = [2, 1, 0, 1, 3, 3, 1, 3, 3, 0, 2, 3]
 
 # positional PRF (site 2, MK, "ns", pool_size=4) for g in 0..11
 KAT_UNIFORM_NS = [3, 2, 2, 1, 2, 3, 1, 2, 0, 0, 2, 3]
@@ -74,6 +79,10 @@ class _Ctx:
     gate_positions: Any = None
     source_snapshot_columns: Any = field(default_factory=dict)
     row_errors: list[Any] = field(default_factory=list)
+
+
+def _scoped_ctx(**kwargs: Any) -> _Ctx:
+    return _Ctx(mask_key=strategy_root(ROOT, "categorical"), mask_root=ROOT, **kwargs)
 
 
 def _seed(
@@ -348,20 +357,22 @@ class TestNestedWholeFrame:
 class TestHandlerFrameOrdinal:
     def test_when_gate_keys_by_full_table_row_and_is_reproducible(self) -> None:
         # C8-iii-d: a `when:`-selected row keys on its full-table row, so its value equals the
-        # same row's value in an ungated run (not the match ordinal). KAT_UNIFORM_NS[p] is the
+        # same row's value in an ungated run (not the match ordinal). KAT_UNIFORM_SCOPED[p] is the
         # ungated value at row p.
         def go() -> pd.DataFrame:
             df = pd.DataFrame({"col": [f"v{i}" for i in range(6)], "keep": [0, 1, 0, 1, 1, 0]})
             plan = _seed({"categories": CATS}, when="keep == 1")
-            out, _ = run_with_when_gate(CategoricalStrategyHandler(), df, "col", plan, _Ctx())
+            out, _ = run_with_when_gate(
+                CategoricalStrategyHandler(), df, "col", plan, _scoped_ctx()
+            )
             return out
 
         out = go()
         assert out.equals(go())
         # Rows {1,3,4} are keyed on their full-table rows {1,3,4}; unmatched rows are untouched.
-        assert out["col"].tolist()[1] == CATS[KAT_UNIFORM_NS[1]]
-        assert out["col"].tolist()[3] == CATS[KAT_UNIFORM_NS[3]]
-        assert out["col"].tolist()[4] == CATS[KAT_UNIFORM_NS[4]]
+        assert out["col"].tolist()[1] == CATS[KAT_UNIFORM_SCOPED[1]]
+        assert out["col"].tolist()[3] == CATS[KAT_UNIFORM_SCOPED[3]]
+        assert out["col"].tolist()[4] == CATS[KAT_UNIFORM_SCOPED[4]]
         assert [out["col"].tolist()[i] for i in (0, 2, 5)] == ["v0", "v2", "v5"]
 
     def test_when_gate_selected_rows_equal_the_ungated_run(self) -> None:
@@ -369,7 +380,7 @@ class TestHandlerFrameOrdinal:
         src = [f"v{i}" for i in range(6)]
         base_df = pd.DataFrame({"col": list(src)})
         base, _ = CategoricalStrategyHandler().run(
-            base_df, "col", _seed({"categories": CATS}), _Ctx()
+            base_df, "col", _seed({"categories": CATS}), _scoped_ctx()
         )
         baseline = base["col"].tolist()
         df = pd.DataFrame({"col": list(src), "keep": [0, 1, 0, 1, 1, 0]})
@@ -378,7 +389,7 @@ class TestHandlerFrameOrdinal:
             df,
             "col",
             _seed({"categories": CATS}, when="keep == 1"),
-            _Ctx(),
+            _scoped_ctx(),
         )
         got = gated["col"].tolist()
         for i in (1, 3, 4):
@@ -388,28 +399,28 @@ class TestHandlerFrameOrdinal:
 
     def test_when_gate_composes_with_a_nonzero_row_offset(self) -> None:
         # row_offset + gate_positions: a chunk starting at global row 4, gate selects local rows
-        # {0,2}, so full-table rows 4 and 6. Values equal KAT_UNIFORM_NS at 4 and 6.
+        # {0,2}, so full-table rows 4 and 6. Values equal KAT_UNIFORM_SCOPED at 4 and 6.
         df = pd.DataFrame({"col": ["a", "b", "c", "d"], "keep": [1, 0, 1, 0]})
         plan = _seed({"categories": CATS}, when="keep == 1")
         out, _ = run_with_when_gate(
-            CategoricalStrategyHandler(), df, "col", plan, _Ctx(row_offset=4)
+            CategoricalStrategyHandler(), df, "col", plan, _scoped_ctx(row_offset=4)
         )
         got = out["col"].tolist()
-        assert got[0] == CATS[KAT_UNIFORM_NS[4]]
-        assert got[2] == CATS[KAT_UNIFORM_NS[6]]
+        assert got[0] == CATS[KAT_UNIFORM_SCOPED[4]]
+        assert got[2] == CATS[KAT_UNIFORM_SCOPED[6]]
         assert [got[1], got[3]] == ["b", "d"]
 
     def test_when_gate_with_nulls_in_the_matched_subset(self) -> None:
         # Selected rows {0,1,3}; row 1 is null and stays null. Keys are full-table rows 0 and 3.
         df = pd.DataFrame({"col": ["a", None, "c", "d"], "keep": [1, 1, 0, 1]})
         plan = _seed({"categories": CATS}, when="keep == 1")
-        out, _ = run_with_when_gate(CategoricalStrategyHandler(), df, "col", plan, _Ctx())
+        out, _ = run_with_when_gate(CategoricalStrategyHandler(), df, "col", plan, _scoped_ctx())
         got = out["col"].tolist()
-        assert got[0] == CATS[KAT_UNIFORM_NS[0]]
+        assert got[0] == CATS[KAT_UNIFORM_SCOPED[0]]
         # The gated text column leaves as an Arrow `string` column, whose missing value is `pd.NA`.
         assert pd.isna(got[1])
         assert got[2] == "c"
-        assert got[3] == CATS[KAT_UNIFORM_NS[3]]
+        assert got[3] == CATS[KAT_UNIFORM_SCOPED[3]]
 
     def test_orphan_remap_frame_keys_by_synthetic_frame_ordinal(self) -> None:
         pseed = _seed({"categories": CATS})
@@ -419,13 +430,13 @@ class TestHandlerFrameOrdinal:
             pairing_for(edge),
             edge,  # type: ignore[arg-type]
             {("p", ("pk",)): node},  # type: ignore[dict-item]
-            _Ctx(),  # type: ignore[arg-type]
+            _scoped_ctx(),  # type: ignore[arg-type]
             {"categorical": CategoricalStrategyHandler()},
         )
         keys = [("o1",), ("o2",), ("o3",), ("o4",)]
         out = remap(keys)
         assert out == remap(keys)
-        assert [k[0] for k in out] == _cats(KAT_UNIFORM_NS[:4])
+        assert [k[0] for k in out] == _cats(KAT_UNIFORM_SCOPED[:4])
 
     def test_pipeline_when_and_unmatched_rows_are_reproducible(self, tmp_path: Any) -> None:
         from decoy_engine.execution import run_pipeline

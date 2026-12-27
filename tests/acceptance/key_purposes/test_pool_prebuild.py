@@ -13,14 +13,9 @@ from tests.acceptance.key_purposes._cases import CASES
 from tests.acceptance.key_purposes._run import MASK_ROOT, ROUTE_KWARGS, run
 
 
-@pytest.mark.parametrize("route", ["chunked", "chunked native", "out_of_core"])
-def test_a_pool_built_ahead_is_the_pool_the_draw_uses(
-    route: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def check_a_pool_built_ahead(route: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     faker_root = strategy_root(MASK_ROOT, "faker")
     assert faker_root != MASK_ROOT
-    if route == "chunked native":
-        pytest.importorskip("decoy_engine_native")
     keys: set[bytes] = set()
     builds: list[str] = []
     real_seed, real_build = _identity._build_seed, PoolBuilder.build
@@ -35,6 +30,13 @@ def test_a_pool_built_ahead_is_the_pool_the_draw_uses(
 
     monkeypatch.setattr(_identity, "_build_seed", seed)
     monkeypatch.setattr(PoolBuilder, "build", build)
-    run(tmp_path, CASES["faker"].tables, **ROUTE_KWARGS[route.split()[0]])
+    run(tmp_path, CASES["faker"].tables, **ROUTE_KWARGS[route])
     assert keys == {faker_root}
     assert builds == ["person_first_name"]
+
+
+@pytest.mark.parametrize("route", ["chunked", "out_of_core"])
+def test_a_pool_built_ahead_is_the_pool_the_draw_uses(
+    route: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    check_a_pool_built_ahead(route, monkeypatch, tmp_path)

@@ -26,7 +26,7 @@ Goal: each keyed strategy derives its keys, seeds and draws from its own root (S
 | every other strategy `<name>`, and the `<composite>` and `<group>` nodes | `strategy_root(mask_root, "<name>")` |
 | vault keys and key-check values | the mask root, in the engine namespace `vault` and as a direct HMAC key |
 | a non-deterministic `faker` position draw | the job seed, through the positional PRF; it reads no secret and no root |
-| a non-deterministic `categorical` column | the positional PRF under the `categorical` root, so it needs the mask secret |
+| a non-deterministic `categorical` column | the positional PRF under the `categorical` root, so it needs the mask secret, on every entry point |
 
 Two columns of one strategy in one namespace agree as before. A foreign-key child and its parent use the parent's strategy root. A `nested` leaf uses the root of the leaf's strategy. A pool that a route builds ahead of the draw is built under the `faker` root, the root the draw uses.
 
@@ -88,7 +88,7 @@ A fixed source added by this row is a purpose source; frozen tags keep their byt
 - No change in the companion: no label enters or leaves the kernel.
 - No change to generation (`gen:` roots), subset sampling, the key provider, quarantine keys or pack signing: each has its own root or salt.
 - No change to the faker position draw: it reads the job seed.
-- No reader for values masked by an earlier build (pre-GA hard delete). The release note says: "Masked values of every keyed strategy except `hash` differ from earlier builds (`faker`, `categorical`, `shuffle`, `date_shift`, `formula`, `fpe`, `text_mask`, `tokenize`, `code_set`, `joint_mask`, `bucket_perturb`, `grouped_series`, `windowed_date`, `group_key`, multi-column groups, and these strategies inside `nested`). `hash` tokens, vault files and vault-backed reversal are unchanged; `categorical` with `deterministic: false` changes once too; a faker position draw is unchanged. To join old and new rows, mask the source again with this build, parents and children together. Reverse an `fpe` column with the build that masked it, before upgrading. No config or secret change is needed."
+- No reader for values masked by an earlier build (pre-GA hard delete). The release note says: "Masked values of every keyed strategy except `hash` differ from earlier builds (`faker`, `categorical`, `shuffle`, `date_shift`, `formula`, `fpe`, `text_mask`, `tokenize`, `code_set`, `joint_mask`, `bucket_perturb`, `grouped_series`, `windowed_date`, `group_key`, multi-column groups, and these strategies inside `nested`). `hash` tokens, vault files and vault-backed reversal are unchanged; `categorical` with `deterministic: false` changes once too; a faker position draw is unchanged. To join old and new rows, mask the source again with this build, parents and children together. Reverse an `fpe` column with the build that masked it, before upgrading. No config change is needed, and an existing mask secret stays in use. A caller that ran `categorical` without a mask secret must supply one."
 - No per-namespace or per-column roots: a root is per strategy; the namespace stays the HKDF `info` of `derive`.
 
 ## 3. Established solutions
@@ -269,6 +269,11 @@ Known-answer vectors that feed a transform or a kernel a literal key keep their 
 | `tests/unit/execution/test_c8_iii_c_boundaries.py` | 1 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |
 | `tests/unit/execution/test_categorical_one_pick.py` | 2 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |
 | `tests/unit/execution/test_categorical_seeded_nondet.py` | 7 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |
+| `tests/unit/execution/test_categorical_seeded_nondet.py` (categorical always keyed) | 5 | 3 | the four `when` gate cases and the orphan remap, `TestHandlerFrameOrdinal`: the context carries a 32-byte root and the pinned positions are those of its `categorical` root |
+| `tests/secret_providers/test_keyed_columns.py` | 2 | 3 | `categorical` moves from the unkeyed list to the always keyed list; the oracle follows the classification |
+| `tests/native/test_chunked_bucket_perturb_parity.py` (post count) | 1 | 2 | reference side: the draw takes the `bucket_perturb` root; searched fixture: months found again so that two rows are written as their own source and two as each other's |
+| `tests/parity/test_phase_d_audit_no_legacy.py` | 1 | 3 | reference side: the expected cell is drawn under the root of its strategy |
+| `testflight/golden_fingerprints.json` | 6 jobs | 2 and 3 | pipeline pin: recorded once on the finished row; only the columns of moved strategies and their `from_parent` children differ |
 | `tests/unit/execution/test_dgrn_windowed_date.py` | 1 | 1 to 3 | pinned value or expected key regenerated in the slice of its strategy |
 | `tests/unit/execution/test_expression_log_redaction.py` | 1 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |
 | `tests/unit/execution/test_faker_positional_nondet.py` | 3 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |
@@ -294,6 +299,9 @@ Known-answer vectors that feed a transform or a kernel a literal key keep their 
 | `tests/unit/execution/strategies/test_value_keyed_typed_source.py` | 1 | 1 | searched fixture: `test_code_set_mask_neighbor_null` takes the integer 9, where `7` and `7.0` now draw one code; guard and assertions unchanged |
 | `tests/unit/execution/test_nested_rules.py` | 5 | 1 | the direct shuffle the tests compare with is given the `shuffle` root |
 | `tests/parity/test_phase_d_d1b1_bucket_baseline.py` | 26 | 2 | pipeline pins of `_d1b1_bucket_expected.py` regenerated from the Python route |
+| `tests/fileaccess/route_corpus_golden.json` | 1 | 2 | the output digest of `holdback_spill`, a `bucket_perturb` job, in both sections |
+| `scripts/faker-determinism/output_lock.json` | 78 | 3 | only the `mask_pool` cells move: a masking pool is built and drawn under the `faker` root |
+| `tests/fixtures/scanml_m4/regex_only_reports.json` | 1 | 3 | `output_distinct` of the `faker` name column: two of the 40 sources draw one name from the pool |
 | `tests/parity/test_phase_d_d1b1_bucket_native.py` | 20 | 2 | the same pins; the pipeline reference is given the `bucket_perturb` root; one locked native selection re-locked |
 | `tests/parity/test_phase_d_d1b1_bucket_pinning.py` | 23 | 2 | the same pins |
 | `tests/parity/test_phase_d_d1b2_categorical_baseline.py` | 10 | 2 | pipeline pins of `_d1b2_categorical_data.py` regenerated from the Python route |
@@ -320,6 +328,18 @@ Known-answer vectors that feed a transform or a kernel a literal key keep their 
 | `tests/native/test_column_access_surfaces.py` | 1 | 0 | a pinned call inventory that names the new call |
 | `tests/sentry/defects/test_resolved_operation_writes.py` | 2 | 0 | `test_gated_stitch_and_exact_selection_cover_the_secondary_output`, `test_the_compiled_record_carries_the_secondary_output`: a test-only strategy declares its root name in the test |
 | `tests/parity/test_phase_d_d1b1_bucket_native.py` | 2 | 0, 2 | input key changed; labels recorded on the base with the new key: `test_native_selection_for_a_post_python_version_suffix_is_locked`, `test_post_python_version_suffix_selects_the_same_on_both_paths` |
+| `tests/acceptance/no_own_value/test_composite.py` | 4 | 3 | `test_at_c2_name_email_pipeline_delivers_no_own_row` (2), `test_at_c2_provider_practice_address_pipeline_delivers_no_own_row` and `test_at_c9_the_sequential_route_delivers_the_whole_frame_bytes`: green before, and their searched pins and pool sources follow the composite root so the guard stays live |
+| `tests/acceptance/no_own_value/test_leak_guard.py`, `test_refusals.py` | 6 | 3 | the pipeline pins of `test_at_n15*`, `test_at_n18*` and `test_at_n17*` are searched under the faker root; `ZIP_NAMESPACE` is searched again |
+| `tests/acceptance/key_one/_digests.py` | 3 | 3 | one first name of `PEOPLE` changes: under the faker root two of the four names share a home slot, which `scale` refuses |
+| `tests/unit/generation/pool/_modes/test_one_to_one.py` | 6 | 3 | the order oracle `tag()` builds the purpose source from literal bytes: `test_duplicate_pool_values_are_never_shared_and_free_homes_match_reuse`, `test_forbidden_values_are_never_given_and_the_map_is_one_to_one_and_order_free` (3), `test_pool_with_two_spellings_swaps_the_earlier_key_to_a_free_alias`, `test_last_key_with_only_its_own_value_left_swaps_with_the_key_before_it` |
+| `tests/unit/generation/pool/test_identity.py`, `tests/native/test_determinism_protocol.py` | 2 | 3 | `test_a_value_keyed_rule_builds_from_the_mask_key_not_the_job_seed` and `TestKeyedPoolBuildEmulation::test_build_seed_is_the_mask_key_derivation`: the source of rule 3 |
+| `tests/native/test_draw_site_providers_golden.py` | 1 | 3 | the `gen.pool_build_faker_keyed` digest: the source of rule 3 |
+| `tests/native/test_draw_sites_catalogue_pinned.py` | 2 | 3 | five entry digests and the catalogue digest: the entries name their strategy root |
+| `tests/parity/test_group_key_null_vector.py`, `support/rule_vectors.py` | 10 | 3 | the pinned keys are recorded again from the full-frame route; the formula is given the `group_key` root |
+| `tests/native/test_chunked_group_key_parity.py`, `_chunked_group_key_support.py` | 137 | 3 | `expected_key` defaults to the `group_key` root; the frozen answers are recorded again |
+| `tests/native/test_chunked_nondet_faker_step.py` | 1 | 3 | `test_the_deterministic_step_path_is_unchanged`: the direct draw is given the faker root |
+| `tests/unit/execution/test_nested_rules.py` | 2 | 3 | `test_the_child_scope_and_output_equal_the_scalar_rules`: the direct scalar rule is given the faker root |
+| `tests/unit/execution/test_group_key_chunked.py`, `test_c5c_a_unchanged_jobs.py`, `when/test_gated_write_back.py`, `when/test_main_order.py` | 2, 4, 4, 4 | 3 | pinned values recorded again (ids counted per parameter) |
 
 Six kinds of rewrite:
 

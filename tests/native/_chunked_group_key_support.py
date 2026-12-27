@@ -16,6 +16,8 @@ from collections.abc import Sequence
 from typing import Any
 
 import pyarrow as pa
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from decoy_engine.determinism._derive import derive
 from tests.native._b8_support import (
@@ -109,16 +111,30 @@ def gk_source(
     )
 
 
+def group_key_root(mask_key: bytes) -> bytes:
+    """The key a run hands `group_key`: its strategy root of the run's mask key, spelled out here
+    so the oracle does not take it from the code under test."""
+    return HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=b"decoy-engine/strategy-root/v1",
+        info=b"mask-strategy/group_key/v1",
+    ).derive(mask_key)
+
+
+GROUP_KEY_ROOT = group_key_root(MASK_KEY)
+
+
 def expected_key(
     value: Any,
     *,
     column: str = TARGET,
     length: int = 16,
     prefix: str = "",
-    mask_key: bytes = MASK_KEY,
+    mask_key: bytes = GROUP_KEY_ROOT,
 ) -> str:
     """The scalar definition of one key: `prefix + derive(mask_key, "group_key/<col>",
-    str(value))[:length//2].hex()`, computed here and not through the code under test."""
+    str(value))[:length//2].hex()`, with the `group_key` root as `mask_key`, computed here and not through the code under test."""
     raw = derive(mask_key, f"group_key/{column}", str(value).encode("utf-8"))
     return prefix + raw[: length // 2].hex()
 
