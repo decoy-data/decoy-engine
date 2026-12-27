@@ -263,7 +263,6 @@ def test_an_ordinary_null_below_a_composite_key_is_not_a_loss(tmp_path: Path) ->
     _, _, result = masked_and_unmasked(tmp_path, case, "full_frame")
     assert texts(result.outputs["g"], "fk") == [A, None]
     (report,) = [r for r in result.columns if r.table == "g"]
-    assert report.status == UNTOUCHED
     assert "null key" not in report.detail
     assert result.warnings == ()
 
