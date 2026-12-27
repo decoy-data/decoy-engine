@@ -25,7 +25,8 @@ Goal: each keyed strategy derives its keys, seeds and draws from its own root (S
 | `hash` (the join token of a namespace) | the mask root |
 | every other strategy `<name>`, and the `<composite>` and `<group>` nodes | `strategy_root(mask_root, "<name>")` |
 | vault keys and key-check values | the mask root, in the engine namespace `vault` and as a direct HMAC key |
-| a positional draw (a non-deterministic `faker` or `categorical` column) | the job seed, through the positional PRF; it reads no secret and no root |
+| a non-deterministic `faker` position draw | the job seed, through the positional PRF; it reads no secret and no root |
+| a non-deterministic `categorical` column | the positional PRF under the `categorical` root, so it needs the mask secret |
 
 Two columns of one strategy in one namespace agree as before. A foreign-key child and its parent use the parent's strategy root. A `nested` leaf uses the root of the leaf's strategy. A pool that a route builds ahead of the draw is built under the `faker` root, the root the draw uses.
 
@@ -86,8 +87,8 @@ A fixed source added by this row is a purpose source; frozen tags keep their byt
 - No change to a vault format, a vault label or the key-check labels.
 - No change in the companion: no label enters or leaves the kernel.
 - No change to generation (`gen:` roots), subset sampling, the key provider, quarantine keys or pack signing: each has its own root or salt.
-- No change to positional draws: they read the job seed.
-- No reader for values masked by an earlier build (pre-GA hard delete). The release note says: "Masked values of every keyed strategy except `hash` differ from earlier builds (`faker`, `categorical`, `shuffle`, `date_shift`, `formula`, `fpe`, `text_mask`, `tokenize`, `code_set`, `joint_mask`, `bucket_perturb`, `grouped_series`, `windowed_date`, `group_key`, multi-column groups, and these strategies inside `nested`). `hash` tokens, vault files and vault-backed reversal are unchanged; position draws (`deterministic: false`) are unchanged. To join old and new rows, mask the source again with this build, parents and children together. Reverse an `fpe` column with the build that masked it, before upgrading. No config or secret change is needed."
+- No change to the faker position draw: it reads the job seed.
+- No reader for values masked by an earlier build (pre-GA hard delete). The release note says: "Masked values of every keyed strategy except `hash` differ from earlier builds (`faker`, `categorical`, `shuffle`, `date_shift`, `formula`, `fpe`, `text_mask`, `tokenize`, `code_set`, `joint_mask`, `bucket_perturb`, `grouped_series`, `windowed_date`, `group_key`, multi-column groups, and these strategies inside `nested`). `hash` tokens, vault files and vault-backed reversal are unchanged; `categorical` with `deterministic: false` changes once too; a faker position draw is unchanged. To join old and new rows, mask the source again with this build, parents and children together. Reverse an `fpe` column with the build that masked it, before upgrading. No config or secret change is needed."
 - No per-namespace or per-column roots: a root is per strategy; the namespace stays the HKDF `info` of `derive`.
 
 ## 3. Established solutions

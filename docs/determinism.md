@@ -101,9 +101,12 @@ for the full model.
   job seed instead.
 - A `when:` selects rows by the original source values of the columns it names, so output does
   not depend on column order or names, whichever column the job masks first.
-- Non-deterministic `categorical`: seeded by the job seed and the row's position
-  in the frame being masked, so the same seed and input give the same output. It
-  is keyed by position, not by source value, so it does not preserve joins.
+- Non-deterministic `categorical`: a validated config reads every `categorical`
+  rule as keyed by source value. A config passed unvalidated keeps a written or
+  default `deterministic: false` and draws from the `categorical` root of the mask
+  key and the row's position in the frame being masked, so the same mask secret
+  and input give the same output and the job seed does not change it. That draw
+  does not preserve joins.
 - Non-deterministic `shuffle` (the default when `deterministic` is not set): the
   permutation is drawn from the mask key with the job seed and the table and column
   names bound in, so the same config, seed and secret give the same output. It needs no namespace,
