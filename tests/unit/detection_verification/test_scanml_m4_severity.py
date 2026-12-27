@@ -7,7 +7,7 @@ The table runs once under `ner_findings: warn` and once under `fail`. A short-va
 person names is not free text: it gives no NER row and none of its cells reaches spaCy (spy on the
 one pipeline load seam, so a scorer that bypasses `ner_rates` is caught too).
 
-Mutations: M-M4b (ignore `ner_findings`), M-M4b2 (route NER findings through `_classify`),
+Mutations: M-M4b (ignore `ner_findings`), M-M4b2 (route NER findings through `base_grade`),
 M-M4b3 (score with `iter_ner_spans_batch` directly), M-M4f (classifier findings through
 `_escalate`).
 """
@@ -32,7 +32,7 @@ def _columns() -> dict[str, tuple[dict[str, Any] | None, list[str], str | None]]
     return {
         "notes_none": (None, many, "warning"),
         "notes_low": (None, few, "info"),
-        "notes_pass": ({"strategy": "passthrough"}, many, "info"),
+        "notes_pass": ({"strategy": "passthrough"}, many, "warning"),
         "notes_tr": ({"strategy": "text_redact"}, many, "warning"),
         "notes_hash": ({"strategy": "hash", "namespace": "h"}, many, "warning"),
         "notes_trn_clean": (
@@ -110,7 +110,8 @@ def test_fail_mode_promotes_only_standing_ner_warnings() -> None:
             assert found == [], column
             continue
         (finding,) = found
-        if want == "warning":
+        # A kept column is the operator's choice, so fail mode leaves its warning standing.
+        if want == "warning" and column != "notes_pass":
             assert (finding["severity"], finding["promoted"]) == ("fail", True), column
         else:
             assert (finding["severity"], finding["promoted"]) == (want, False), column

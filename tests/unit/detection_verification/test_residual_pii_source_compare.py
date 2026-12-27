@@ -191,7 +191,8 @@ class TestNonComparablePathsDegrade:
     def test_passthrough_never_compared(self):
         source, output = _frames(_EMAILS, _EMAILS)
         finding = _one(check_residual_pii(output, _cfg("passthrough"), source_frames=source))
-        assert finding.severity == "info"
+        assert finding.severity == "warning"
+        assert finding.source_compared is False
 
     def test_destroys_pattern_strategies_unchanged(self):
         # hash already fails on any surviving hit; source comparison
