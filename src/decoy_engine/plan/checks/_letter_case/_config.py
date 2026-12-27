@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine._config_text import Name, config_root_position
+from decoy_engine._config_text import Name, Refusal, config_root_position
 from decoy_engine.contracts.letter_case import (
     LETTER_CASE_KEY,
     LETTER_CASE_PROVIDERS,
@@ -23,7 +23,7 @@ from decoy_engine.contracts.letter_case import (
     LETTER_CASES,
 )
 from decoy_engine.contracts.value_keyed import composite_member_names
-from decoy_engine.plan._errors import PlanCompileError, refusal_error
+from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan.checks._column_rules import columns, key_pairs, refusal
 from decoy_engine.plan.checks._strategy_sites import StrategySite, column_sites, strategy_sites
 
@@ -33,17 +33,18 @@ _ColumnKey = tuple[str, str]
 _Words = list[tuple[int | None, Any]]
 
 
-def _refused(code: Any, table: Any, column: Any, *below: Any) -> PlanCompileError:
-    at = config_root_position(
-        "tables",
-        Name(table),
-        "columns",
-        Name(column),
-        "provider_config",
-        *below,
-        Name(LETTER_CASE_KEY),
+def _at(table: Any, column: Any, *below: Any) -> Refusal:
+    return refusal(
+        config_root_position(
+            "tables",
+            Name(table),
+            "columns",
+            Name(column),
+            "provider_config",
+            *below,
+            Name(LETTER_CASE_KEY),
+        )
     )
-    return refusal_error(code, refusal(at))
 
 
 def _names_word(site: StrategySite) -> bool:
@@ -64,9 +65,11 @@ def _check_site(site: StrategySite) -> None:
     if site.nested:
         below = (*(() if site.rule is None else ("rules", site.rule)), "strategy_config")
     if not _takes_word(site):
-        raise _refused(reasons.plan.LETTER_CASE_UNSUPPORTED, site.table, site.column, *below)
+        at = _at(site.table, site.column, *below)
+        raise refusal_error(reasons.plan.LETTER_CASE_UNSUPPORTED, at)
     if site.config[LETTER_CASE_KEY] not in LETTER_CASES:
-        raise _refused(reasons.plan.LETTER_CASE_INVALID, site.table, site.column, *below)
+        at = _at(site.table, site.column, *below)
+        raise refusal_error(reasons.plan.LETTER_CASE_INVALID, at)
 
 
 def _heads(column: _ColumnKey, parents: Mapping[_ColumnKey, list[_ColumnKey]]) -> list[_ColumnKey]:
@@ -104,7 +107,7 @@ def _check_relationships(config: Mapping[str, Any]) -> None:
         if policy == "remap":
             sources.append(parent)
         if any(words.get(source) != wanted for source in sources):
-            raise _refused(reasons.plan.LETTER_CASE_RELATIONSHIP_DIFFERS, *child)
+            raise refusal_error(reasons.plan.LETTER_CASE_RELATIONSHIP_DIFFERS, _at(*child))
 
 
 def check_letter_case(config: Mapping[str, Any]) -> None:

@@ -64,7 +64,7 @@ A `faker` column in a coherent group (`coherent_with`) is also refused. Six comp
 | `plan.letter_case_relationship_differs` | plan | a child key column names a `letter_case` that is not its parent key's (section 6) |
 | `runtime.letter_case_requires_text` | run | an accepted name was overridden by the user and gave a non-text value |
 
-The position names the table, the column and the key. `plan/checks/_letter_case.py` is one function called from `check_required_strategy_settings`, beside `check_email_mask`; it walks `strategy_sites`, so nested children in both forms are held to it. A refusal is a `config_refusal` at the key's position, raised with `refusal_error`, and the codes are `since=UNRELEASED`. `letter_case` joins the `faker` row of `transforms/option_lists`, so `strategy_option_unknown`, which runs later, accepts it there and `plan.letter_case_unsupported` is the code for every other place.
+The position names the table, the column and the key. `plan/checks/_letter_case/` is one function called from `check_required_strategy_settings`, beside `check_email_mask`; it walks `strategy_sites`, so nested children in both forms are held to it. A refusal is a `config_refusal` at the key's position, raised with `refusal_error`, and the codes are `since=UNRELEASED`. `letter_case` joins the `faker` row of `transforms/option_lists`, so `strategy_option_unknown`, which runs later, accepts it there and `plan.letter_case_unsupported` is the code for every other place.
 
 ## 3. The map
 
@@ -169,7 +169,7 @@ Order: engine first, then the CLI after an engine release with S1 and S2. Each s
 
 ### S1. Engine: masked text (730: 230 source, 440 test, 60 docs and changelog)
 
-`contracts/letter_case.py` (90: the words, the map, the two mask lists, the value rule); `plan/checks/_letter_case.py` (70) and its call; four reason symbols (30); pool build, pool identity, digest, option list (30). Docs: `docs/strategies.md` (`faker`), `docs/determinism.md`, `docs/relationships.md`, one compatibility note. `contracts/value_keyed.py` is at 600 lines: the digest edit must be net zero or bring its size entry. Tests T1 to T8.
+`contracts/letter_case.py` (90: the words, the map, the two mask lists, the value rule); `plan/checks/_letter_case/` (70) and its call; four reason symbols (30); pool build, pool identity, digest, option list (30). Docs: `docs/strategies.md` (`faker`), `docs/determinism.md`, `docs/relationships.md`, one compatibility note. `contracts/value_keyed.py` is at 600 lines: the digest edit must be net zero or bring its size entry. Tests T1 to T8.
 
 Stop if: a route needs its own map; `ColumnConfig` or the pipeline schema snapshot moves; a pinned output, plan hash or pool identity moves for a config without the key; `title` over 1,000,000 distinct values adds more than 5 s (a plain loop measured 3.9 s, `upper` 0.13 s). The map runs over the pool, not over the rows.
 

@@ -51,6 +51,7 @@ EXCLUDED: dict[str, str] = {
 
 # Files whose provider-name sets answer another question than faker-operator admission.
 OTHER_PROVIDER_SETS = {
+    "contracts/letter_case.py": "which providers take the letter_case option",
     "providers_v2/mimesis/_adoption_matrix.py": "which providers the Mimesis backend serves",
 }
 

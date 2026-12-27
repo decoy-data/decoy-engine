@@ -102,5 +102,5 @@ def split_letter_case(config: Mapping[str, Any] | None) -> tuple[dict[str, Any],
     The word changes how a drawn value is written, never which value is drawn, so the pool build
     seed, the namespace digest and every provider call read the config without it.
     """
-    rest = dict(config or {})
-    return rest, rest.pop(LETTER_CASE_KEY, None)
+    config = dict(config or {})
+    return config, config.pop(LETTER_CASE_KEY, None)

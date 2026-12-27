@@ -68,6 +68,7 @@ _OWNERS: Mapping[str, tuple[str, ...]] = {
     "contracts/bucketize_width.py": ("bucketize",),
     "contracts/email_keep.py": ("email_mask",),
     "contracts/ip_keep.py": ("ip_prefix",),
+    "contracts/letter_case.py": ("faker",),
     "contracts/output_width.py": ("hash", "redact"),
     "contracts/value_keyed.py": ("faker", "composite_custom"),
     f"{_HANDLERS}_bucket_perturb.py": ("bucket_perturb",),
