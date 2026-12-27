@@ -778,7 +778,9 @@ the nested `ColumnProfile` dict; it is additive-only within `/v1` and is not par
 Each field also holds `cell_scan`: `null`, or `cells_checked` (the non-empty cells read in that column), `cells_hit`
 (those that hold a value of an exact form) and `detectors`, a list of `{detector_id, cells}` for the kinds found, in
 the order `email`, `ssn`, `pan`, `iban`, `us_phone`. A column is checked when it has at least one text cell, whatever
-its `dtype`; `null` means not checked, or a record written before the member. The counts cover the same rows as the
+its `dtype`; `null` means not checked (no text cell: a number, date, boolean, binary, nested or empty column), or a
+record written before the member. A scan is refused, and so writes no `null`, when a column holds bytes that are not
+UTF-8 beside text, or when two column names are equal as text; a name that is not text is written as its `str`. The counts cover the same rows as the
 other field counts (`basis`, `scanned_rows`). A cell of two kinds counts once in `cells_hit` and once under each
 kind. The forms are stricter than the column detectors of the same id, so the two can differ, and no score,
 candidate flag or drift kind reads the counts. The write model refuses counts that do not fit together or exceed the
