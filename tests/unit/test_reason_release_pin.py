@@ -246,6 +246,7 @@ REGISTRY = "src/decoy_engine/reasons/_registry.py"
 IMPORT_ANCHOR = "from decoy_engine.reasons import _catalog\n"
 TYPES_IMPORT = "from decoy_engine.reasons._types import UNRELEASED\n"
 UNTAGGED = '"A validation failure with no registered code."'
+EMPTY_MARKERS = "PENDING_SUMMARY_EDITS: frozenset[tuple[str, str]] = frozenset()"
 MARKED = re.compile(r"(PENDING_SUMMARY_EDITS: [^\n]* = frozenset\()(?:\s*\{([^}]*)\}\s*)?\)")
 
 
