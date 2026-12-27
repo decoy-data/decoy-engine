@@ -33,12 +33,19 @@ from __future__ import annotations
 from pathlib import Path
 
 from tests.sentry._allowlist import load_allowlist
+from tests.sentry.layout import _no_infer_scan
 from tests.sentry.layout._no_infer_scan import inference_tree, verdict
 
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src"
 PACKAGE = "decoy_engine"
 SETUP_TIME: tuple[str, ...] = ()
+
+# The engine's reader over `to_datetime`: a caller that gives no format guesses, so it counts the
+# same. Added here because the scan file is shared byte for byte with the CLI, which has no such name.
+DATE_READER = "parse_source_dates"
+_no_infer_scan._CALL_RULES[DATE_READER] = _no_infer_scan._CALL_RULES["to_datetime"]
+_no_infer_scan.REFERENCE_NAMES |= {DATE_READER}
 
 
 def baseline() -> dict[str, int]:
@@ -84,6 +91,9 @@ def test_the_engine_date_reader_counts_as_to_datetime(tmp_path: Path) -> None:
     guessed = _seed(tmp_path, "parse_source_dates(frame.a)", prelude)
     assert guessed == {SITE + "to_datetime:no-format": 1}
     assert _seed(tmp_path, "parse_source_dates(frame.a, format='%Y-%m-%d')", prelude) == {}
+    assert _seed(tmp_path, "frame.a.pipe(parse_source_dates)", prelude) == {
+        SITE + "parse_source_dates:by-reference": 1
+    }
 
 
 def test_to_datetime_with_a_declared_format_is_green(tmp_path: Path) -> None:

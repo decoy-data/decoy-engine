@@ -97,8 +97,8 @@ def number_columns(frame: pd.DataFrame) -> list[str]:
 
 def _holds_numbers(series: pd.Series) -> bool:
     if series.dtype == object:
-        kind = pd.api.types.infer_dtype(series, skipna=True)
-        return kind not in ("string", "boolean", "empty")
+        filled = series[series.notna().to_numpy(dtype=bool)]
+        return any(not isinstance(cell, (str, bool)) for cell in filled)
     return pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series)
 
 
