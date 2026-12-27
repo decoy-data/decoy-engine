@@ -230,7 +230,7 @@ def check_null_bearing_int_unsupported(config: dict[str, Any], profile: Profile)
                 message=(
                     f"Column {table_name}.{col_name} is an integer column with nulls "
                     f"masked under {col_entry.get('strategy')!r}. Integer-with-null is "
-                    "not supported under categorical: the masked value is "
+                    "not supported under truncate/categorical: the masked value is "
                     "ambiguous across execution substrates (int widens to float on one "
                     "path, stays integer on the other). Stringify or bin this column "
                     "upstream. This mirrors the float-canonicalization hard error."
