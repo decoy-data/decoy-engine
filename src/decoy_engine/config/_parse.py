@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Mapping
 from typing import Any
 
@@ -45,8 +46,9 @@ def with_stamped_mask_tables(config: Mapping[str, Any]) -> dict[str, Any]:
     at = [i for i, t in enumerate(tables) if isinstance(t, Mapping) and t.get("columns")]
     problems: tuple[ConfigProblem, ...] = ()
     try:
-        # A deep copy: a caller may hold column models, and the stamp writes into them.
-        parsed = [TableConfig.model_validate(tables[i]).model_copy(deep=True) for i in at]
+        # Copied first: a caller may hold column models, and both validation and the stamp write
+        # into them.
+        parsed = [TableConfig.model_validate(copy.deepcopy(dict(tables[i]))) for i in at]
         stamp_value_keyed_faker(parsed)
     except ValidationError as exc:
         problems = validation_problems(exc)
