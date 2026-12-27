@@ -453,8 +453,8 @@ source and target are `csv` or `parquet`, and it is stored as text or a whole nu
 
 **Pre-GA change (starter ZIP rule, INIT-STARTERS, 2026-12-27).** `starter_config` and the starter review now write
 `geo_generalize` with `type: zip` and `cascade: [zip3, suppress]` for a ZIP column, where they wrote `truncate` with
-`length: 3`. A cell that is not a 5 or 9 digit ZIP code comes out empty, and so does one whose 3-digit area is small or
-unknown. In Parquet an empty (null) cell becomes empty text. `NoteKind` gains `can_be_empty` with its `NOTE_LEGEND`
+`length: 3`. A cell that is not a 5 or 9 digit ZIP code comes out empty, and so does one whose 3-digit area is
+withheld. In Parquet an empty (null) cell becomes empty text. `NoteKind` gains `can_be_empty` with its `NOTE_LEGEND`
 line. A config already written keeps its output, its plan hash and its artifacts.
 
 **Pre-GA change (starter notes name a column that no longer fits, INIT-STARTERS, 2026-12-27).** `NoteKind` gains
