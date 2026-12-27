@@ -79,6 +79,33 @@ _DetectorRunCore = Annotated[Union[RegexRunCore, ModelRunCore], Field(discrimina
 _RUN_CORE: TypeAdapter[Any] = TypeAdapter(_DetectorRunCore)
 
 
+class CellHitCore(_Core):
+    detector_id: str
+    cells: int
+
+
+class _CellCountRules(WriteRules):
+    @model_validator(mode="after")
+    def _counts_fit(self) -> _CellCountRules:
+        c: Any = self
+        kinds = [hit.cells for hit in c.detectors]
+        # A cell of a kind is a hit cell, and every hit cell is of some kind.
+        if not (
+            0 <= c.cells_hit <= min(c.cells_checked, sum(kinds))
+            and all(0 <= n <= c.cells_hit for n in kinds)
+        ):
+            raise _refuse("cell_scan counts do not fit together")
+        return self
+
+
+class CellScanCore(_Core, _CellCountRules):
+    """The cells of a text column that hold a value of an exact form (`detection/cell_scan.py`)."""
+
+    cells_checked: int
+    cells_hit: int
+    detectors: list[CellHitCore]
+
+
 class FieldCore(_Core):
     name: str
     dtype: str
@@ -91,6 +118,8 @@ class FieldCore(_Core):
     leading_zero_count: int | None
     # Defaults keep a record written before M3a readable and valid.
     model_hits: list[ModelHitCore] = Field(default_factory=list)
+    # None: the column was not checked, or the record was written before the counts.
+    cell_scan: CellScanCore | None = None
 
 
 def _refuse(text: str) -> PydanticCustomError:
@@ -145,7 +174,17 @@ class _KeyRules(WriteRules):
         return self
 
 
-class TableCore(_Core, _TableCoreRules, _KeyRules):
+class _CellsFitRows(WriteRules):
+    @model_validator(mode="after")
+    def _checked_within_rows(self) -> _CellsFitRows:
+        t: Any = self
+        rows = t.row_count if t.scanned_rows is None else t.scanned_rows
+        if any(f.cell_scan and f.cell_scan.cells_checked > rows for f in t.fields):
+            raise _refuse("cell_scan checked more cells than the rows scanned")
+        return self
+
+
+class TableCore(_Core, _TableCoreRules, _KeyRules, _CellsFitRows):
     name: str
     descriptor: dict[str, Any]
     row_count: int

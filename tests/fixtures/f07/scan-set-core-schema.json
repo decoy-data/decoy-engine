@@ -1,6 +1,53 @@
 {
   "ScanSetCore": {
     "$defs": {
+      "CellHitCore": {
+        "additionalProperties": false,
+        "properties": {
+          "cells": {
+            "title": "Cells",
+            "type": "integer"
+          },
+          "detector_id": {
+            "title": "Detector Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detector_id",
+          "cells"
+        ],
+        "title": "CellHitCore",
+        "type": "object"
+      },
+      "CellScanCore": {
+        "additionalProperties": false,
+        "description": "The cells of a text column that hold a value of an exact form (`detection/cell_scan.py`).",
+        "properties": {
+          "cells_checked": {
+            "title": "Cells Checked",
+            "type": "integer"
+          },
+          "cells_hit": {
+            "title": "Cells Hit",
+            "type": "integer"
+          },
+          "detectors": {
+            "items": {
+              "$ref": "#/$defs/CellHitCore"
+            },
+            "title": "Detectors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cells_checked",
+          "cells_hit",
+          "detectors"
+        ],
+        "title": "CellScanCore",
+        "type": "object"
+      },
       "ChildFactsCore": {
         "additionalProperties": false,
         "properties": {
@@ -74,6 +121,17 @@
       "FieldCore": {
         "additionalProperties": false,
         "properties": {
+          "cell_scan": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CellScanCore"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "detector_hits": {
             "items": {
               "type": "string"
@@ -575,6 +633,50 @@
   },
   "ScanSetCoreRead": {
     "$defs": {
+      "CellHitCoreRead": {
+        "properties": {
+          "cells": {
+            "title": "Cells",
+            "type": "integer"
+          },
+          "detector_id": {
+            "title": "Detector Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detector_id",
+          "cells"
+        ],
+        "title": "CellHitCoreRead",
+        "type": "object"
+      },
+      "CellScanCoreRead": {
+        "properties": {
+          "cells_checked": {
+            "title": "Cells Checked",
+            "type": "integer"
+          },
+          "cells_hit": {
+            "title": "Cells Hit",
+            "type": "integer"
+          },
+          "detectors": {
+            "items": {
+              "$ref": "#/$defs/CellHitCoreRead"
+            },
+            "title": "Detectors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cells_checked",
+          "cells_hit",
+          "detectors"
+        ],
+        "title": "CellScanCoreRead",
+        "type": "object"
+      },
       "ChildFactsCoreRead": {
         "properties": {
           "columns": {
@@ -646,6 +748,17 @@
       },
       "FieldCoreRead": {
         "properties": {
+          "cell_scan": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CellScanCoreRead"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "detector_hits": {
             "items": {
               "type": "string"
