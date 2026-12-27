@@ -27,6 +27,7 @@ from decoy_engine.reasons import ReasonCode
 from decoy_engine.verification.postmask.distribution import (
     ROW_ONLY,
     DistributionInput,
+    cuts_values,
     preserved_facts,
 )
 
@@ -122,10 +123,12 @@ class DistributionState:
         in `tables`. A table the run's declared cast reads may drop quarantined rows on read."""
         wanted = set(tables)
         columns: dict[str, dict[str, frozenset[Any]]] = {}
+        cut: dict[str, frozenset[str]] = {}
         for entry in config.get("tables") or ():
             if not isinstance(entry, Mapping) or entry.get("name") not in wanted:
                 continue
             checked: dict[str, frozenset[Any]] = {}
+            cutting: set[str] = set()
             for column in entry.get("columns") or ():
                 if not isinstance(column, Mapping) or not isinstance(column.get("name"), str):
                     continue
@@ -134,7 +137,10 @@ class DistributionState:
                 )
                 if facts != ROW_ONLY:
                     checked[column["name"]] = facts
+                    if cuts_values(column.get("strategy"), _provider_config(column)):
+                        cutting.add(column["name"])
             columns[str(entry["name"])] = checked
+            cut[str(entry["name"])] = frozenset(cutting)
         return DistributionInput(
             tolerance_pct=self.tolerance_pct,
             columns=columns,
@@ -142,4 +148,5 @@ class DistributionState:
             quarantined=dict(self._quarantined),
             cast_tables=frozenset(cast_run.quarantine_tables() if cast_run is not None else ())
             & columns.keys(),
+            cut=cut,
         )

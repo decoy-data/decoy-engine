@@ -56,8 +56,8 @@ def _scan(tmp_path: Path, columns: dict[str, list[str]], *, table: str = "t") ->
     return scan_sources({table: source})
 
 
-def _plain(tmp_path: Path) -> ScanSet:
-    return _scan(tmp_path, {COLUMN: [f"word{i}" for i in range(20)]})
+def _plain(tmp_path: Path, column: str = COLUMN) -> ScanSet:
+    return _scan(tmp_path, {column: [f"word{i}" for i in range(20)]})
 
 
 def _patched(
@@ -166,9 +166,10 @@ def test_at_e2d_an_ner_hit_adds_evidence_and_never_an_entry(tmp_path: Path) -> N
 def test_at_e2e_a_date_hit_without_a_complete_format_writes_redact(tmp_path: Path) -> None:
     control = starter_config(_patched(_plain(tmp_path), hits=(_classifier("email"),)))
     assert _entry_of(control)["strategy"] == "faker"
-    result = starter_config(_patched(_plain(tmp_path), hits=(_classifier("iso_date"),)))
-    assert _entry_of(result) == {"name": COLUMN, "strategy": "redact"}
-    assert "classifier lgbm-v1 0.1.0: iso_date (band high)" in _note(result)
+    dated = _patched(_plain(tmp_path, "dob"), hits=(_classifier("iso_date"),), column="dob")
+    result = starter_config(dated)
+    assert _entry_of(result, "dob") == {"name": "dob", "strategy": "redact"}
+    assert "classifier lgbm-v1 0.1.0: iso_date (band high)" in _note(result, "dob")
 
 
 def test_a_date_hit_takes_the_complete_format_a_weak_regex_match_found(tmp_path: Path) -> None:
@@ -202,23 +203,23 @@ def test_at_e2i_decided_by_names_the_rule_that_chose_each_entry(tmp_path: Path) 
     mixed = DetectorMatch(detector_id="iso_date", match_rate=0.9)  # confident, no format
     ipv4 = DetectorMatch(detector_id="ipv4", match_rate=0.9)
     cols = {
-        "mixed": [f"2024-01-{i:02d}" for i in range(1, 21)],
-        "ip": [f"10.0.0.{i}" for i in range(1, 21)],
+        "mixed_date": [f"2024-01-{i:02d}" for i in range(1, 21)],
+        "ip_address": [f"10.0.0.{i}" for i in range(1, 21)],
         "cvv": [f"word{i}" for i in range(20)],
         "num": [str(i) for i in range(1, 21)],
         "plain": [f"word{i}" for i in range(20)],
     }
     scan = _scan(tmp_path, cols)
-    scan = _patched(scan, matches=[mixed], hits=(_classifier("email"),), column="mixed")
-    scan = _patched(scan, matches=[ipv4], column="ip")
+    scan = _patched(scan, matches=[mixed], hits=(_classifier("email"),), column="mixed_date")
+    scan = _patched(scan, matches=[ipv4], column="ip_address")
     scan = _patched(scan, hits=(_classifier("cvv"),), column="cvv")
     result = starter_config(scan)
-    assert _entry_of(result, "mixed") == {"name": "mixed", "strategy": "redact"}
-    assert _suggestion(result, "mixed").decided_by == "fallback"
-    note = _note(result, "mixed")
+    assert _entry_of(result, "mixed_date") == {"name": "mixed_date", "strategy": "redact"}
+    assert _suggestion(result, "mixed_date").decided_by == "fallback"
+    note = _note(result, "mixed_date")
     assert "email" in note and "iso_date" in note and "regex kept" in note
-    assert _entry_of(result, "ip")["strategy"] == "redact"
-    assert _suggestion(result, "ip").decided_by == "regex"
+    assert _entry_of(result, "ip_address")["strategy"] == "redact"
+    assert _suggestion(result, "ip_address").decided_by == "regex"
     assert _entry_of(result, "cvv")["strategy"] == "redact"
     assert _suggestion(result, "cvv").decided_by == "classifier"
     assert _suggestion(result, "num").decided_by == "integer_key"
@@ -335,11 +336,11 @@ def test_a_complete_date_format_writes_date_shift_and_a_mixed_one_writes_redact(
 ) -> None:
     iso = [f"2024-01-{i:02d}" for i in range(1, 21)]
     mixed = [f"2024-01-{i:02d}" if i % 2 else f"{i:02d}/01/2024" for i in range(1, 21)]
-    result = starter_config(_scan(tmp_path, {"iso": iso, "mixed": mixed}))
+    result = starter_config(_scan(tmp_path, {"iso": iso, "mixed_date": mixed}))
     by_name = {c["name"]: c for c in result.config["tables"][0]["columns"]}
     assert by_name["iso"]["strategy"] == "date_shift"
     assert by_name["iso"]["provider_config"]["date_format"] == "%Y-%m-%d"
-    assert by_name["mixed"]["strategy"] == "redact"
+    assert by_name["mixed_date"]["strategy"] == "redact"
 
 
 # The 19 detectors the CLI scaffolder had a default for (its table, pinned at exactly 19 rows).
@@ -387,13 +388,13 @@ def test_the_pan_entry_carries_the_fpe_namespace_and_luhn_settings() -> None:
 
 
 def test_a_date_hit_on_a_unique_integer_column_writes_redact_not_hash(tmp_path: Path) -> None:
-    scan = _scan(tmp_path, {COLUMN: [str(i) for i in range(1, 21)]})
+    scan = _scan(tmp_path, {"dob": [str(i) for i in range(1, 21)]})
     control = starter_config(scan)
-    assert _entry_of(control)["strategy"] == "hash"
-    result = starter_config(_patched(scan, hits=(_classifier("iso_date"),)))
-    assert _entry_of(result) == {"name": COLUMN, "strategy": "redact"}
-    assert _suggestion(result).decided_by == "classifier"
-    note = _note(result)
+    assert _entry_of(control, "dob")["strategy"] == "hash"
+    result = starter_config(_patched(scan, hits=(_classifier("iso_date"),), column="dob"))
+    assert _entry_of(result, "dob") == {"name": "dob", "strategy": "redact"}
+    assert _suggestion(result, "dob").decided_by == "classifier"
+    note = _note(result, "dob")
     assert "no single complete date format" in note
     assert "Hash preserves" not in note and "No PII detector" not in note
     assert "classifier lgbm-v1 0.1.0: iso_date (band high)" in note
@@ -433,8 +434,8 @@ def test_the_first_eligible_hit_decides_when_an_earlier_date_hit_has_no_format(
     tmp_path: Path,
 ) -> None:
     hits = (_classifier("iso_date"), _classifier("email"))
-    result = starter_config(_patched(_plain(tmp_path), hits=hits))
-    assert _entry_of(result) == {"name": COLUMN, "strategy": "redact"}
+    result = starter_config(_patched(_plain(tmp_path, "dob"), hits=hits, column="dob"))
+    assert _entry_of(result, "dob") == {"name": "dob", "strategy": "redact"}
 
 
 def test_a_declared_key_note_does_not_claim_the_regex_won(tmp_path: Path) -> None:
