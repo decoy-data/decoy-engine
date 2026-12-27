@@ -17,6 +17,8 @@ import pandas as pd
 
 # ASCII digits only: `\d` also matches digits of other scripts.
 _ZIP_TEXT = re.compile(r"([0-9]{5})(?:[- ]?[0-9]{4})?")
+# NumPy numbers are `Real`; a Decimal is not.
+_NUMBER: tuple[type, ...] = (Real, Decimal)
 
 
 def read_zip5(value: Any) -> str | None:
@@ -27,7 +29,7 @@ def read_zip5(value: Any) -> str | None:
     """
     if isinstance(value, bool):
         return None
-    if isinstance(value, (Real, Decimal)):
+    if isinstance(value, _NUMBER):
         if value != value:  # NaN is how pandas writes a null
             return ""
         if not 0 <= value < 10**9 or value % 1:
