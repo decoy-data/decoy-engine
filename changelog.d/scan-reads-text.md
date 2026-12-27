@@ -4,5 +4,7 @@
 leading zeros and written decimals count. A float column whose non-empty cells are all written as whole
 64-bit numbers has the type `integer` and an exact count of different values in the scanned rows.
 
+An integer column of a Parquet file is scanned as whole numbers, exactly, also when it holds a null.
+
 The scan stops with `runtime/lazy_source_changed` when the rows it reads the second time do not match
 the first. `profile_columns` takes the optional `text`, the columns as the source writes them.

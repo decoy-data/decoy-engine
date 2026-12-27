@@ -37,7 +37,7 @@ from pydantic import TypeAdapter
 from pydantic import ValidationError as _PydanticValidationError
 
 from decoy_engine import reason_adapter, reasons
-from decoy_engine._execution_error import lazy_source_changed
+from decoy_engine._execution_error import lazy_source_changed, source_column_unrepresentable
 from decoy_engine._field_names import repeated_names
 from decoy_engine.config import PipelineConfigError, SourceDescriptor
 from decoy_engine.config._pre_scan import PreScanConfig
@@ -53,6 +53,7 @@ from decoy_engine.fileaccess import (
 )
 from decoy_engine.internal.cell_atoms import CellNotComparableError
 from decoy_engine.internal.cell_text import UnreadableCellError
+from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
 from decoy_engine.profiling import _scan_integrity
 from decoy_engine.profiling._basis import claim_keys, read_basis
 from decoy_engine.profiling._model_pass import (
@@ -93,6 +94,7 @@ SCAN_SET_SCHEMA: Final = "scan-set/v1"
 PII_CANDIDATE_THRESHOLD: Final = 0.6
 _LEADING_ZERO_CHUNK_ROWS: Final = 50_000
 _RANDOM_SEED: Final = 42
+_FLOAT_EXACT: Final = 2**53  # every integer below it has its own float64
 _LOG = logging.getLogger(__name__)
 _DESCRIPTOR: TypeAdapter[Any] = TypeAdapter(SourceDescriptor)
 
@@ -347,6 +349,7 @@ def _read_and_profile(
     positions: pd.Index | None = None
     if sample_rows is None or whole or strategy == "random":
         frame, extra_fields = _by_position(reader.to_frame())
+        frame = _stored_integers(src, name, reader, frame)
         total, exact = len(frame), True
         # A random read keeps everything when the source fits the cap: no sampling happened.
         reached_end = sample_rows is None or whole or len(frame) <= sample_rows
@@ -359,6 +362,7 @@ def _read_and_profile(
         # source, so a frame of `cap + 1` rows proves the table is larger than the sample.
         count = reader.row_count()
         frame, extra_fields = _by_position(reader.sample_frame(sample_rows + 1))
+        frame = _stored_integers(src, name, reader, frame)
         reached_end = len(frame) <= sample_rows
         if reached_end:
             total, exact = len(frame), True
@@ -425,6 +429,33 @@ def _by_position(frame: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
     of cells when each record has more fields than the header."""
     labelled = not isinstance(frame.index, pd.RangeIndex)
     return (frame.reset_index(drop=True) if labelled else frame), labelled
+
+
+def _stored_integers(src: Any, name: str, reader: Any, frame: pd.DataFrame) -> pd.DataFrame:
+    """`frame` with each column the file stores as integers held as integers. pandas makes one with
+    a null a float column, which is exact below 2**53; a larger number is read from the file again."""
+    schema = src.source_schema(reader)
+    if schema is None or not frame.columns.is_unique:  # a repeated name is refused by the caller
+        return frame
+    table = None
+    stored = frame.copy(deep=False)
+    for field_ in schema:
+        dtype = exact_int_types_mapper(field_.type)
+        if dtype is None or field_.name not in frame or frame[field_.name].dtype.kind != "f":
+            continue
+        column = frame[field_.name]
+        if column.abs().max() >= _FLOAT_EXACT:
+            table = reader.sample_table(len(frame)) if table is None else table
+            if table.num_rows != len(frame):
+                raise lazy_source_changed(name, "the scan read it twice and the rows differ")
+            column = arrow_to_series(
+                table.column(field_.name),
+                on_unrepresentable=source_column_unrepresentable(),
+                types_mapper=exact_int_types_mapper,
+                name=field_.name,
+            )
+        stored[field_.name] = column.astype(dtype).array
+    return stored
 
 
 def _column_shapes(

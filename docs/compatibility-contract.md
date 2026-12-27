@@ -465,7 +465,7 @@ kinds must add it. No schema tag, key or masked output changes (class A, section
 
 **Pre-GA change (scan reads text, SCAN-READS-TEXT, 2026-12-27).** `scan_sources` gives the detectors the text of the
 columns that hold numbers in a local CSV. In `scan-set/v1`, `dtype` is `integer` for a float column whose non-empty
-scanned cells are all written as whole 64-bit numbers. The tag, the fields and the reader stay. `diff_scan_documents`
+scanned cells are all written as whole 64-bit numbers, and for an integer column of a Parquet file with a null. The tag, the fields and the reader stay. `diff_scan_documents`
 does not compare `dtype`; a comparison of records from two engine versions can report drift. The scan refuses a file whose
 scanned rows differ between its two reads with `runtime/lazy_source_changed`. `profile_columns` gains the optional
 `text`. A config already written keeps its plan hash and its output (class A, section 4.7).
