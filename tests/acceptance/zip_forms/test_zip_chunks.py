@@ -217,7 +217,6 @@ def test_a_chunk_without_rows_has_the_type_of_the_others(tmp_path: Path) -> None
             chunks,
             table="t",
             engine_version="zip-chunks",
-            source_schema=source.schema,
             key_provider=THROWAWAY_KEY_PROVIDER,
         )
     )
