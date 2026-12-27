@@ -53,7 +53,6 @@ TEXT_CELLS: dict[str, str] = {
     "\uff16\uff10\uff16\uff10\uff11": "",  # full-width digits
     "\u0666\u0660\u0666\u0660\u0661": "",  # Arabic-Indic digits
 }
-SHOWN = [text for text, out in TEXT_CELLS.items() if out]
 # `03601` is a ZIP code in a small area: empty, but not counted as unreadable.
 UNREADABLE = [text for text, out in TEXT_CELLS.items() if not out and text != "03601"]
 

@@ -8,10 +8,8 @@ ZIP (type="zip"):
   is generalized to the most specific level whose in-dataset count satisfies the
   k-threshold; if no level satisfies the threshold, the value is suppressed.
 
-  Input: a cell is a ZIP only as 5 digits, 9 digits, or 5 and 4 digits with a hyphen or a space
-  between them (blanks around it are ignored), or as a number whose whole value has 5 or 9
-  digits. Any other non-blank cell is suppressed and counted. A shorter number is not padded with
-  zeros: 606 can be the prefix 606 or the ZIP 00606, and only the source can tell.
+  Input: `zip_codes.read_zip5` says which cells are a ZIP code. Any other non-blank cell is
+  suppressed and counted.
 
   Cascade levels (ZIP type):
     zip5      -- retain the full 5-digit ZIP (satisfies threshold when >= k records
@@ -59,11 +57,8 @@ Pattern: H3 geospatial indexing (Uber, Apache-2.0, h3-py library).
 from __future__ import annotations
 
 import logging
-import re
 from collections import Counter
 from dataclasses import dataclass
-from decimal import Decimal
-from numbers import Real
 from typing import Any
 
 import pandas as pd
@@ -72,6 +67,7 @@ from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.reference_tables import load_table
+from decoy_engine.transforms.zip_codes import read_zip5
 
 _LOG = logging.getLogger(__name__)
 
@@ -92,9 +88,6 @@ _H3_LEVELS = frozenset(_H3_LEVEL_TO_RESOLUTION) | {"suppress"}
 # Default HIPAA Safe Harbor population threshold: a geographic unit of 20,000 persons or fewer
 # must be generalised to a coarser level (45 CFR 164.514(b)(2)(i)(B)).
 HIPAA_K_THRESHOLD: int = 20_000
-
-# The text forms of a ZIP code. ASCII digits only: `\d` also matches digits of other scripts.
-_ZIP_TEXT = re.compile(r"([0-9]{5})(?:[- ]?[0-9]{4})?")
 
 # Cascade level label for suppressed rows (no cascade level satisfied the threshold).
 _SUPPRESS_LABEL = "suppressed"
@@ -272,33 +265,6 @@ def validate_geo_generalize_config(cfg: dict[str, Any]) -> None:
 # ── ZIP5 -> ZIP3 -> state helper ──────────────────────────────────────────────
 
 
-def _read_zip5(value: Any) -> str | None:
-    """The 5-digit ZIP a cell holds, ``""`` for a blank cell, or None for a cell that is no ZIP.
-
-    A number is read as the whole number it holds, because a null in the column makes 60601 a
-    float. A bool, a fraction and an infinity are no ZIP. See the module docstring for the forms.
-    """
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (Real, Decimal)):
-        if value != value:  # NaN is how pandas writes a null
-            return ""
-        try:
-            whole = int(value)
-        except OverflowError:  # an infinity
-            return None
-        if whole != value or not 0 <= whole < 10**9:
-            return None
-        value = str(whole)
-    if not isinstance(value, str):
-        return "" if value is None or value is pd.NA or value is pd.NaT else None
-    text = value.strip()
-    if not text:
-        return ""
-    match = _ZIP_TEXT.fullmatch(text)
-    return match[1] if match else None
-
-
 def _build_state_map() -> dict[str, str]:
     """Build a zip5 -> state-abbreviation map from a ZIP reference table column.
 
@@ -341,7 +307,7 @@ def cascade_zip_column(
     see ``_load_restricted_zip3``) even when the in-dataset count would satisfy
     the threshold.
 
-    A cell that is no ZIP code (see ``_read_zip5``) is suppressed and never counts
+    A cell that is no ZIP code (see ``read_zip5``) is suppressed and never counts
     toward a level. A blank or null cell comes out empty.
 
     Args:
@@ -359,7 +325,7 @@ def cascade_zip_column(
     """
     restricted = _load_restricted_zip3()
 
-    parsed = [_read_zip5(v) for v in df[column]]
+    parsed = [read_zip5(v) for v in df[column]]
     unreadable = sum(z5 is None for z5 in parsed)
     zip5_values = [z5 or "" for z5 in parsed]
 
