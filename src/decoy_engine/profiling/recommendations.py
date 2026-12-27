@@ -60,6 +60,9 @@ class StarterChoice:
     # descriptor with this set never carries one; without a complete detected variant the starter
     # falls back to redact.
     detected_date_format: bool = False
+    # A rule outside Decoy says that the value may not be kept in any form, so no other starter may
+    # replace this `redact`: not even a keyed token.
+    must_remove: bool = False
 
 
 @dataclass(frozen=True)
@@ -280,6 +283,7 @@ _DESCRIPTORS: tuple[DetectorDescriptor, ...] = (
                 "The scan detected CVV. PCI DSS 3.3 requires CVV not be stored post-"
                 "authorization; redact removes the value entirely."
             ),
+            must_remove=True,
         ),
     ),
     DetectorDescriptor(

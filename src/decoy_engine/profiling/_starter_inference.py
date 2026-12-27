@@ -197,9 +197,13 @@ def values_only_match(
 
     True when the column name gives no hint for `detector_id`, `hash` can read the column's
     stored shape, and `strategy` either makes different values equal, removes them, or is
-    already `hash`. Uniqueness does not enter, so the two sides of a join are decided the same
+    already `hash`. A kind whose value may not be kept (`StarterChoice.must_remove`) stays removed.
+    Uniqueness does not enter, so the two sides of a join are decided the same
     way. The one place this is decided, for a regex match and for a model suggestion.
     """
+    choice = recommendations.starter_choice(detector_id)
+    if choice is not None and choice.must_remove:
+        return False
     if hits_name_hint(detector_id, getattr(field_stats, "name", "")):
         return False
     if getattr(field_stats, "shape", ColumnShape.UNKNOWN) in NOT_HASHABLE_SHAPES:

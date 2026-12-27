@@ -157,13 +157,24 @@ def _hit(detector_id: str) -> ModelHit:
     return ModelHit("classifier", detector_id, ModelRef("m", "1"), "high", None)
 
 
-@pytest.mark.parametrize("detector_id", ["icd10", "cvv", "iso_date"])
+@pytest.mark.parametrize("detector_id", ["icd10", "iso_date"])
 def test_a_model_suggestion_without_a_name_hint_is_hashed(detector_id: str) -> None:
     stats = _stats(ColumnShape.TEXT, detector_matches=[])
     decided = _classifier_suggestion("t", stats, _hit(detector_id))
     assert decided is not None
     assert dict(decided.suggestion.entry) == {"name": "c", "strategy": "hash", "namespace": "c"}
     assert WHY in decided.lead
+
+
+@pytest.mark.parametrize("name", ["c", "cvv"])
+def test_a_security_code_is_always_removed(name: str) -> None:
+    """The code may not be kept in any form, so a keyed token is no replacement for `redact`."""
+    stats = _stats(ColumnShape.TEXT, detector_matches=[], name=name)
+    decided = _classifier_suggestion("t", stats, _hit("cvv"))
+    assert decided is not None
+    assert decided.suggestion.strategy == "redact"
+    assert "PCI DSS" in decided.lead
+    assert WHY not in decided.lead
 
 
 def test_a_model_suggestion_with_a_name_hint_keeps_its_choice() -> None:
