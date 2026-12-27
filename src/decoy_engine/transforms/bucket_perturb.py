@@ -28,9 +28,7 @@ transform appends the position; the cell is left as it was in the frame and the 
 row-error policy decides fail or quarantine. With no format at all the transform refuses.
 
 Pattern: ISO 8601 calendar period partitioning (ISO 8601, https://www.iso.org/iso-8601-date-and-time-format.html).
-  Time-bucket perturbation follows the general principle of k-anonymity temporal
-  generalization: dates within the same bucket are indistinguishable at the bucket
-  granularity (Sweeney 2002, "k-anonymity: A Model for Protecting Privacy").
+  The output shows the bucket of the source date, and the source day is another day of it.
 """
 
 from __future__ import annotations

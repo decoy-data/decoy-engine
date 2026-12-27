@@ -48,7 +48,7 @@ class QualityWarning:
       `detail` carries `table`, `snapshot_index`, `rows_scored`, `overall_score`, `threshold`, `trigger`,
       `worst_columns` and `below_columns` (each `name=score` pairs joined with ", "); scores and names only, never a cell value.
     - `date_shift_group_value_empty` (a `date_shift` column with `group_by`): some rows have no
-      group value, so each of their dates shifts on its own. `detail` carries `table`,
+      group value (null, empty or blank), so each of their dates shifts on its own. `detail` carries `table`,
       `group_by` and `rows`; names and counts only.
     - `generation_condition_parent_unseen` (conditional statistical column, or a categorical
       column with `condition_on` and `by`; `provider` says which): some rows had a `condition_on`

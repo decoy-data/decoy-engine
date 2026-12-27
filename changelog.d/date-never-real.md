@@ -16,5 +16,5 @@ is needed.
 
 `date_shift` `group_by` is now described in `docs/strategies.md`. A `group_by` that names no column of
 the table is refused with a text that says what to do (`plan/date_shift_missing_group_by_ref`). A run
-with rows that have no group value reports their number in the new warning
+with rows that have no group value (null, empty or blank) reports their number in the new warning
 `warning/date_shift_group_value_empty`: a date in such a row shifts on its own.

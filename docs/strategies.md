@@ -474,7 +474,7 @@ output as it came in. Needs a namespace.
   patient the same `group_by`, the same `namespace` and the same window. Somebody who
   knows one real date of a patient then knows all of them. A value written in two ways
   counts as two values. The offset comes from the source value of the column, also
-  when that column is masked. A row with no value there shifts by its own date, and the
+  when that column is masked. A row with no value there (a null, or a text that is empty or only blanks) shifts by its own date, and the
   warning `date_shift_group_value_empty` counts such rows. A name that is not a column
   of the table is refused at plan compile (`date_shift_missing_group_by_ref`). So is
   `group_by` together with `when`, in a `nested` child, and on a foreign key column.

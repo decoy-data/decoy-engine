@@ -9,17 +9,14 @@ source date -> same shift within a namespace; byte-stable across runs. The
 format is required: plan compile refuses a column without
 `provider_config.date_format`, and the handler refuses it too (a column whose own declared
 parse format supplies the shape is the one exception). Nothing guesses it from the cells.
-Null + parse-failed positions restore the original value.
+Null + parse-failed positions keep their source cell in the frame.
 
 Pattern: HKDF-SHA256 then HMAC-SHA256 keyed deterministic offset (HKDF RFC 5869; HMAC RFC 2104).
 
-Sprint 2 honesty pack (2026-07-04, D7/D8, discovery 0.1): a non-null cell
-that fails `pd.to_datetime` parsing used to silently keep the ORIGINAL
-source value in the output -- the same per-value leak class as bucketize
-(#13). `run` now records a `RowError` (trigger "format_error") for such
-cells via `_row_errors.py`'s shared channel; it does NOT null or rewrite the
-cell (trap T4). Source-null cells are unaffected (null passthrough is not a
-leak); only a NON-null cell that fails to parse is a format error.
+Row errors: a non-null cell that does not parse as a date is a `RowError`
+(trigger "format_error") on `_row_errors.py`'s shared channel. The handler
+leaves the cell as it is in the frame, and the run's row-error policy fails the
+run or quarantines the row. A source null stays null and is not an error.
 
 HC-3(a) (2026-07-17): optional `group_by` config names an ENTITY column
 (e.g. `patient_id`). When set, the per-row digest input is the GROUP
@@ -48,13 +45,14 @@ loud fail-closed error, never a silent mis-anchor. FAIL CLOSED likewise if a
 configured `group_by` has no snapshot, rather than falling back to the live
 (mutable) frame.
 
-Null group-by value policy: `_canonicalize_source` hard-errors on a raw
+Missing group-by value policy (`_no_group_value`: a null, or a text that is
+empty or only blanks): `_canonicalize_source` hard-errors on a raw
 null (None) and on the float NaN sentinel pandas normally produces for a
 missing object-dtype cell (see generation/pool/_canonicalize.py), so
 feeding a null group value straight through would crash non-deterministically
-depending on column dtype. Instead, a row whose group value is null falls
-back to anchoring on ITS OWN date value (the no-`group_by` behavior for
-that one row): deterministic, no crash, and every null-group row is *not*
+depending on column dtype, and an empty text names no entity. Instead, a row
+with no group value falls back to anchoring on ITS OWN date value (the no-`group_by` behavior for
+that one row): deterministic, no crash, and such rows are *not*
 forced to collide on one shared offset (each keeps its own date-derived
 offset, same as an ungrouped column). The run says so: one
 `date_shift_group_value_empty` warning per column counts the rows.
@@ -277,11 +275,16 @@ class DateShiftStrategyHandler:
         return df, _empty_group_warnings(column, group_by, anchor_col, ctx)
 
 
+def _no_group_value(value: Any) -> bool:
+    """Whether a group cell names no entity: a null, or a text that is empty or only blanks."""
+    return not value.strip() if isinstance(value, str) else bool(pd.isna(value))
+
+
 def _empty_group_warnings(
     column: str, group_by: Any, anchor_col: pd.Series | None, ctx: StrategyContext
 ) -> list[QualityWarning]:
     """One warning with the number of rows that have no group value, or none."""
-    rows = 0 if anchor_col is None else int(anchor_col.isna().sum())
+    rows = 0 if anchor_col is None else sum(map(_no_group_value, anchor_col))
     if not rows:
         return []
     return [
@@ -337,9 +340,9 @@ def _anchor_sources(
         value = values[i]
         if anchor_col is not None:
             group_value = anchor_col.iloc[i]
-            if pd.isna(group_value):
-                # Null group value: self-anchor on this row's own date
-                # value instead (see module docstring's null policy).
+            if _no_group_value(group_value):
+                # Self-anchor on this row's own date value instead (see the
+                # module docstring's missing group-by value policy).
                 anchor = value
             else:
                 # Normalize a numpy scalar (e.g. `numpy.bool_`/`numpy.int64`
