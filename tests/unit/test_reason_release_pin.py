@@ -246,7 +246,16 @@ REGISTRY = "src/decoy_engine/reasons/_registry.py"
 IMPORT_ANCHOR = "from decoy_engine.reasons import _catalog\n"
 TYPES_IMPORT = "from decoy_engine.reasons._types import UNRELEASED\n"
 UNTAGGED = '"A validation failure with no registered code."'
-EMPTY_MARKERS = "PENDING_SUMMARY_EDITS: frozenset[tuple[str, str]] = frozenset()"
+MARKED = re.compile(r"(PENDING_SUMMARY_EDITS: [^\n]* = frozenset\()(?:\s*\{([^}]*)\}\s*)?\)")
+
+
+def mark_summary(text: str, entry: str) -> str:
+    """The registry source with `entry` added to its set of pending summary edits."""
+    out, count = MARKED.subn(
+        lambda m: f"{m[1]}{{{', '.join(filter(None, (entry, m[2])))}}})", text, count=1
+    )
+    assert count == 1
+    return out
 
 
 def _ensure_import(tree: Path) -> None:
@@ -271,11 +280,9 @@ def add_pending_deprecation(tree: Path) -> None:
 
 def add_pending_summary(tree: Path) -> None:
     edit_file(tree / CONFIG1, UNTAGGED, '"A validation failure that carries no registered code."')
-    edit_file(
-        tree / REGISTRY,
-        EMPTY_MARKERS,
-        EMPTY_MARKERS.replace("frozenset()", 'frozenset({("config", "untagged")})'),
-    )
+    registry = tree / REGISTRY
+    marked = mark_summary(registry.read_text(encoding="utf-8"), '("config", "untagged")')
+    registry.write_text(marked, encoding="utf-8")
 
 
 PENDING_CLASSES = {

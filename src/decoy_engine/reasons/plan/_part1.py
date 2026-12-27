@@ -375,7 +375,9 @@ DATE_SHIFT_GROUP_BY_WITH_WHEN_UNSUPPORTED = _d(
     "date_shift_group_by_with_when_unsupported", "Date shift group by with when unsupported."
 )
 DATE_SHIFT_MISSING_GROUP_BY_REF = _d(
-    "date_shift_missing_group_by_ref", "Date shift missing group by ref."
+    "date_shift_missing_group_by_ref",
+    "group_by must name a column of the same table. Add that column to the table, or remove "
+    "group_by.",
 )
 DATE_SHIFT_PRESERVE_VALUES_INVALID = _d(
     "date_shift_preserve_values_invalid", "Date shift preserve values invalid."

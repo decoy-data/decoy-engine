@@ -56,7 +56,8 @@ depending on column dtype. Instead, a row whose group value is null falls
 back to anchoring on ITS OWN date value (the no-`group_by` behavior for
 that one row): deterministic, no crash, and every null-group row is *not*
 forced to collide on one shared offset (each keeps its own date-derived
-offset, same as an ungrouped column).
+offset, same as an ungrouped column). The run says so: one
+`date_shift_group_value_empty` warning per column counts the rows.
 """
 
 from __future__ import annotations
@@ -273,7 +274,24 @@ class DateShiftStrategyHandler:
             df[column] = pd.Series(out, index=col.index, dtype=source_dtype)
         else:
             df[column] = out
-        return df, []
+        return df, _empty_group_warnings(column, group_by, anchor_col, ctx)
+
+
+def _empty_group_warnings(
+    column: str, group_by: Any, anchor_col: pd.Series | None, ctx: StrategyContext
+) -> list[QualityWarning]:
+    """One warning with the number of rows that have no group value, or none."""
+    rows = 0 if anchor_col is None else int(anchor_col.isna().sum())
+    if not rows:
+        return []
+    return [
+        QualityWarning(
+            code=reasons.warning.DATE_SHIFT_GROUP_VALUE_EMPTY,
+            provider="date_shift",
+            column=column,
+            detail={"table": ctx.current_table, "group_by": group_by, "rows": rows},
+        )
+    ]
 
 
 def _offsets(

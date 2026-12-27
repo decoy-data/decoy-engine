@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from scripts.release.reason_manifest_policy import entries_since
 from tests.unit import test_registry_renumber as base
+from tests.unit.test_reason_release_pin import mark_summary
 from tests.unit.test_registry_renumber import (
     CONTRACT,
     F29,
@@ -37,7 +38,6 @@ repo = base.repo
 CONF2 = "src/decoy_engine/reasons/config/_part2.py"
 CONTRACT_PY = "tests/unit/progress/test_consumer_contract.py"
 NO_REASON = '"an_old_engine_with_no_reason": None,'
-MARKERS = "PENDING_SUMMARY_EDITS: frozenset[tuple[str, str]] = frozenset()"
 
 
 def _claimed_branch(repo: Path, v: str) -> str:
@@ -143,7 +143,7 @@ def _marked_summary(repo: Path, m0: str) -> None:
         PLAT,
         lambda t: t.replace("Job complete: failed. The server log has the details.", "Changed."),
     )
-    edit(repo, REG, lambda t: t.replace(MARKERS, MARKERS[:-2] + '({("platform", "job_failed")})'))
+    edit(repo, REG, lambda t: mark_summary(t, '("platform", "job_failed")'))
     edit(
         repo,
         REG,

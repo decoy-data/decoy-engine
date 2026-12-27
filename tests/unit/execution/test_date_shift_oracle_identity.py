@@ -142,7 +142,10 @@ def _compare(
     ref_ctx, new_ctx = _ctx(snapshot), _ctx(snapshot, declared=declared)
     ref = _ReferenceDateShift().run(df.copy(), "d", plan, ref_ctx)
     new, warnings = DateShiftStrategyHandler().run(df.copy(), "d", plan, new_ctx)
-    assert warnings == []
+    empty = 0 if snapshot is None else sum(pd.isna(value) for value in snapshot)
+    assert [(w.code, w.detail["rows"]) for w in warnings] == (
+        [("date_shift_group_value_empty", empty)] if empty else []
+    )
     pd.testing.assert_frame_equal(ref, new, check_dtype=True)
     assert ref["d"].dtype == new["d"].dtype
     assert list(ref["d"].index) == list(new["d"].index)
