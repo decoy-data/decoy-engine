@@ -67,7 +67,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
-from decoy_engine.internal.latlng_cell import parse_latlng
+from decoy_engine.internal.cell_text import parse_latlng
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.reference_tables import load_table
 from decoy_engine.transforms.zip_codes import LARGE_AREA_PEOPLE, read_zip5
