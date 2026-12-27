@@ -529,10 +529,8 @@ def _geo_generalize_array(
 
     `counts` is the column's counter over the stream, in the form `cascade_counts` gives."""
     if not reads_own_cell_only(cfg):
-        raise ExecutionError(
-            code=reasons.runtime.OUT_OF_CORE_WHOLE_COLUMN_AGGREGATION_UNSUPPORTED,
-            message="geo_generalize counts over the whole column (gate should reject).",
-        )
+        # The gate refuses such a config; a caller past it gets the same reason.
+        raise ExecutionError(code=reasons.runtime.OUT_OF_CORE_WHOLE_COLUMN_AGGREGATION_UNSUPPORTED)
     config = GeoGeneralizeConfig.from_dict(cfg)
     out, evidence = cascade_zip_cells(values.to_pylist(), config)
     if counts is not None:

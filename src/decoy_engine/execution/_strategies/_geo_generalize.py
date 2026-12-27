@@ -32,7 +32,7 @@ from decoy_engine.execution._adapter import (
     option,
     provider_config_to_dict,
 )
-from decoy_engine.generation.pool._events import DetailInput, QualityWarning
+from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.geo_generalize import (
     CASCADE_LEVELS,
@@ -118,14 +118,13 @@ def geo_generalize_warnings(
     warnings: list[QualityWarning] = []
     if below:
         # Scalars only: a per-row map would carry row positions.
-        detail: dict[str, DetailInput] = {"rows_generalized": sum(below.values())}
-        detail.update((f"rows_{decision}", rows) for decision, rows in below.items())
+        detail = {f"rows_{decision}": rows for decision, rows in below.items()}
         warnings.append(
             QualityWarning(
                 code=reasons.warning.GEO_GENERALIZE_CASCADE,
                 provider="geo_generalize",
                 column=column,
-                detail=detail,
+                detail={"rows_generalized": sum(below.values()), **detail},
             )
         )
     if counts.get(_UNREADABLE):
