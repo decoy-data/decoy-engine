@@ -57,9 +57,33 @@ CLI_DETECTORS = [
 ]
 
 
+# The column name of a case whose recorded choice holds only when the name hints the detector: the
+# engine gives a column recognised by its values alone `hash` (test_values_only.py). The two
+# custom-detector cases and the `ndc` case cannot be hinted (no name hint exists for them), so their
+# recorded values are the engine's, not the CLI's.
+NAMES = {
+    "detector-us_zip": "zip",
+    "detector-icd10": "diagnosis",
+    "detector-cvv": "cvv",
+    "detector-ipv4": "ip_address",
+    "registered-but-not-in-cli-table": "first_name",
+    "detector-iso_date-incomplete-format": "dob",
+    "detector-us_date-incomplete-format": "dob",
+    "detector-ssn": "ssn",
+    "detector-mrn": "mrn",
+    "detector-npi": "npi",
+    "detector-iban": "iban",
+    "confident-with-integer-unique": "npi",
+    "low-bucket-high-rate": "ssn",
+    "ambiguous-three": "ssn",
+    "ambiguous-four-names-three": "ssn",
+}
+
+
 def _case(case_id, matches=(), inferred_type="string", unique=False):
     return {
         "id": case_id,
+        **({"name": NAMES[case_id]} if case_id in NAMES else {}),
         "inferred_type": inferred_type,
         "is_likely_unique": unique,
         "matches": [

@@ -29,7 +29,7 @@ BASE_DEFAULTS = json.loads((FIXTURES / "default_strategy_by_detector_base.json")
 
 def _stats(case: dict) -> SimpleNamespace:
     return SimpleNamespace(
-        name="c",
+        name=case.get("name", "c"),
         inferred_type=case["inferred_type"],
         is_likely_unique=case["is_likely_unique"],
         detector_matches=[SimpleNamespace(**m) for m in case["matches"]],

@@ -22,6 +22,11 @@ no second per-strategy table here. The facts derive from the behaviour contract:
 it only reads the source side (`value_facts`, `distinct_counts`) and takes the output side from the
 column facts the suite already computed.
 
+One warning is not a preserved fact. A cutting strategy (`cuts_values`) changes the distinct ratio
+by design, so it is not checked on it; but a column 90% distinct or more that comes out of one with
+fewer distinct values has likely lost a key, and gets a `distinct_ratio` warning whatever the
+tolerance. `redact` removes values on purpose and is not reported.
+
 Established practice for the tolerance model: Deequ
 `RelativeRateOfChangeStrategy` and Great Expectations `expect_column_mean_to_be_between` and
 `expect_column_proportion_of_unique_values_to_be_between` (a tolerance on a named summary
@@ -32,7 +37,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, get_args
 
@@ -58,6 +63,17 @@ _CARDINALITY: frozenset[_Fact] = frozenset({"row_count", "null_rate", "distinct_
 _ALL: frozenset[_Fact] = frozenset(FACTS)
 # Strategies whose label claims more than the five facts can show; see the module docstring.
 _VALUES_REMAPPED = frozenset({"categorical"})
+# A column with this share of distinct values or more is taken for a key.
+_MOSTLY_DISTINCT = 0.9
+
+
+def cuts_values(
+    strategy: str | None, provider_config: tuple[tuple[str, Any], ...] | None = None
+) -> bool:
+    """Whether `strategy` keeps part of each value, so different values can come out equal. A
+    strategy whose output does not follow its own source cell is left out."""
+    label = distribution_behavior_for(strategy, provider_config)
+    return label == "coarsens" and strategy not in NULLS_NOT_PRESERVED
 
 
 def preserved_facts(
@@ -123,6 +139,7 @@ class ColumnSides:
     output: ValueFacts
     source_distinct: int | None
     output_distinct: int | None
+    cut: bool = False
 
 
 def _finding(
@@ -236,6 +253,22 @@ def _moment_facts(table: str, c: ColumnSides, tolerance_pct: float) -> list[Dist
     return rows
 
 
+def _lost_distinct(table: str, c: ColumnSides, quarantined: int) -> list[DistributionFinding]:
+    """The warning for a mostly distinct column that a cutting strategy merged, else nothing.
+
+    Quarantined rows are not in the output, so up to that many distinct values may be missing
+    without a merge."""
+    if c.source_distinct is None or c.output_distinct is None or c.source.error:
+        return [_finding(table, c.column, "distinct_ratio", "error", None)]
+    values = c.source.non_null
+    if values == 0 or c.source_distinct / values < _MOSTLY_DISTINCT:
+        return []
+    lost = c.source_distinct - c.output_distinct
+    if lost <= quarantined:
+        return []
+    return [_finding(table, c.column, "distinct_ratio", "warning", lost / values * 100.0)]
+
+
 def distribution_findings(
     table: str,
     *,
@@ -257,6 +290,8 @@ def distribution_findings(
         if "distinct_ratio" in c.facts:
             rows.append(_distinct_ratio(table, c, tolerance_pct))
         rows.extend(_moment_facts(table, c, tolerance_pct))
+        if c.cut:
+            rows.extend(_lost_distinct(table, c, quarantined))
     return tuple(rows)
 
 
@@ -275,13 +310,14 @@ class DistributionInput:
     the facts each keeps (`preserved_facts`, without the row count alone). `sources` is each mask
     table's masking input as the run reads it, and `quarantined` the rows D8 quarantine removed
     from it. A table in `cast_tables` may drop rows on read, so its source count is read, not
-    taken from the footer."""
+    taken from the footer. `cut` names the checked columns under a cutting strategy."""
 
     tolerance_pct: float
     columns: Mapping[str, Mapping[str, frozenset[_Fact]]]
     sources: Mapping[str, TableBatches]
     quarantined: Mapping[str, int]
     cast_tables: frozenset[str] = frozenset()
+    cut: Mapping[str, frozenset[str]] = field(default_factory=dict)
 
 
 _VALUE_FACTS = frozenset({"null_rate", "mean", "std"})
@@ -318,9 +354,10 @@ def _table_findings(
     read = list(value_cols) or ([src.schema.names[0]] if name in plan.cast_tables else [])
     measured = value_facts(src, read) if read else {}
     source_rows = next(iter(measured.values())).rows if measured else src.num_rows
+    cut = plan.cut.get(name, frozenset())
     distinct = distinct_counts(
         src,
-        [c for c, f in wanted.items() if "distinct_ratio" in f],
+        [c for c, f in wanted.items() if "distinct_ratio" in f or c in cut],
         scratch=scratch,
         memory_limit=memory_limit,
     )
@@ -337,6 +374,7 @@ def _table_findings(
                 out_values if out_values is not None else _UNMEASURED,
                 distinct.get(column),
                 out_distinct,
+                cut=column in cut,
             )
         )
     return distribution_findings(
