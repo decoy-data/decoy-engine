@@ -84,6 +84,7 @@ from decoy_engine.execution.work_order.rows import snapshot_rows
 from decoy_engine.generation.pool import canonicalize_date_days
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.internal.pandas_missing import is_null_cell
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.date_preserve import DatePartition, date_domain_from_config
 from decoy_engine.transforms.date_shift import (
@@ -275,10 +276,7 @@ class DateShiftStrategyHandler:
 
 def _no_group_value(value: Any) -> bool:
     """Whether a group cell names no entity: a null, or a text that is empty or only blanks."""
-    if isinstance(value, str):
-        return not value.strip()
-    # `pd.isna` answers per element for a list or an array, and such a cell is a value.
-    return bool(pd.api.types.is_scalar(value) and pd.isna(value))
+    return not value.strip() if isinstance(value, str) else is_null_cell(value)
 
 
 def _empty_group_warnings(
