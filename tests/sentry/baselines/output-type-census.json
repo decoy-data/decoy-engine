@@ -1589,69 +1589,6 @@
   "matrix|fpe|c_u64|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
-  "matrix|geo_generalize|c_binary|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_bool|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_date32|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_date64|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_dec12|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_dec256|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_dict|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_f32|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_f64|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_i32|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_i64_null|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_i8|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_large_string|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_list_null|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_list|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_struct|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_str|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_ts_ms_utc|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_ts_ns|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_u64_big|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|geo_generalize|c_u64|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
   "matrix|group_key|c_binary|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
