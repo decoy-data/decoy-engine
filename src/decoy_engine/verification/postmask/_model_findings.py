@@ -11,12 +11,13 @@ recognizers. The NER rate is the share of scanned cells holding a span of a dete
 `ThresholdFraction` has the same shape), and a classifier label carries the band of the strictly
 loaded pack (`classify_frame`, the one classifier inference).
 
-Model findings never pass through `residual_pii._classify` or `_escalate`: those read a regex
+Model findings never pass through `base_grade` or `residual_pii._escalate`: those read a regex
 detector confidence and a positional identity rate, which a model finding does not have. Each
 column with at least one hit gets one row per detector id; severity comes from `_ner_severity`
-and `_classifier_severity`. Order (decided, Q6): warn-mode severity, then dismissals (a
+and `_classifier_severity`. A `passthrough` column with a hit is a warning that says how to
+dismiss it, and `ner_findings: fail` leaves that warning standing. Order (decided, Q6): warn-mode severity, then dismissals (a
 matching `warning` becomes `info` with `dismissed`), then, under `ner_findings: fail`, each NER
-`warning` still standing becomes `fail` with `promoted`. A dismissal never lowers a `fail`, an
+`warning` still standing (kept columns aside) becomes `fail` with `promoted`. A dismissal never lowers a `fail`, an
 `error` or a source-identity finding.
 
 Each model pass runs in its own `try`: a coded engine error propagates unchanged
@@ -41,17 +42,20 @@ from decoy_engine.detection.ner import NerSurface, pipeline_version, resolve_ner
 from decoy_engine.detection.types import DetectorSource, ModelRef
 from decoy_engine.profiling import passes_through
 from decoy_engine.profiling.model_pack import DetectorSet, classify_frame, load_detectors
+from decoy_engine.verification.postmask._base_grade import (
+    CONFIRM_KEPT,
+    NO_OP_BY_DESIGN,
+    PRODUCES_PII_LIKE_VALUES,
+    REUSES_SOURCE_VALUES,
+)
 from decoy_engine.verification.postmask.residual_pii import (
-    _NO_OP_BY_DESIGN,
-    _PRODUCES_PII_LIKE_VALUES,
-    _REUSES_SOURCE_VALUES,
     configured_columns,
     dismissible,
 )
 from decoy_engine.verification.postmask.types import ResidualPIIFinding, Severity
 
-# Strategies that keep the value or emit a realistic one by design: a model hit there is expected.
-_EXPECTED_HIT = _NO_OP_BY_DESIGN | _PRODUCES_PII_LIKE_VALUES | _REUSES_SOURCE_VALUES
+# Strategies that emit a realistic value by design: a model hit there is expected.
+_EXPECTED_HIT = PRODUCES_PII_LIKE_VALUES | REUSES_SOURCE_VALUES
 _NER_TEXT_STRATEGIES = frozenset({"text_redact", "text_mask"})
 _CLASSIFIER_BANDS = frozenset({"high", "review"})
 
@@ -91,6 +95,15 @@ class _Pass:
 
 def _strategy(entry: Mapping[str, Any] | None) -> str | None:
     return entry.get("strategy") if entry is not None else None
+
+
+def _message(found: str, entry: Mapping[str, Any] | None, severity: Severity) -> str:
+    """`found`, plus how to confirm a `passthrough` column that warns."""
+    if severity != "warning" or _strategy(entry) not in NO_OP_BY_DESIGN:
+        return found
+    return f"{found} The column's strategy is 'passthrough', so no mask of its own ran. " + (
+        CONFIRM_KEPT
+    )
 
 
 def _ner_on(entry: Mapping[str, Any] | None) -> bool:
@@ -133,16 +146,18 @@ def _ner_pass(
                 # The version of the pipeline that scored, not the one the run start saw.
                 version = version or pipeline_version(ref.id)
                 entry = columns.get((run.table, str(column)))
+                severity = _ner_severity(entry, rate.hit)
+                found = f"ner found {detector_id} in {rate.bucket} of the scanned cells."
                 run.findings.append(
                     ResidualPIIFinding(
                         table=run.table,
                         column=str(column),
                         detector_id=detector_id,
                         match_rate=rate.rate,
-                        severity=_ner_severity(entry, rate.hit),
+                        severity=severity,
                         configured_strategy=_strategy(entry),
                         sample_match_count=rate.hit_cells,
-                        message=f"ner found {detector_id} in {rate.bucket} of the scanned cells.",
+                        message=_message(found, entry, severity),
                         source="ner",
                         model=ModelRef(ref.id, version),
                     )
@@ -161,15 +176,17 @@ def _classifier_pass(
             if hit["label"] is None or hit["band"] not in _CLASSIFIER_BANDS:
                 continue
             entry = columns.get((run.table, column))
+            severity = _classifier_severity(entry)
+            found = f"classifier labelled the column {hit['label']} ({hit['band']} band)."
             run.findings.append(
                 ResidualPIIFinding(
                     table=run.table,
                     column=column,
                     detector_id=str(hit["label"]),
                     match_rate=None,
-                    severity=_classifier_severity(entry),
+                    severity=severity,
                     configured_strategy=_strategy(entry),
-                    message=f"classifier labelled the column {hit['label']} ({hit['band']} band).",
+                    message=_message(found, entry, severity),
                     source="classifier",
                     model=ModelRef(str(hit["model_pack_id"]), str(hit["model_pack_version"])),
                     band=str(hit["band"]),
@@ -252,7 +269,8 @@ def review(
             if hits:
                 used |= set(hits)
                 finding = replace(finding, severity="info", dismissed=True)
-        if promote and finding.source == "ner" and finding.severity == "warning":
+        kept = finding.configured_strategy in NO_OP_BY_DESIGN
+        if promote and finding.source == "ner" and finding.severity == "warning" and not kept:
             finding = replace(finding, severity="fail", promoted=True)
         out.append(finding)
     stale = Counter(str(d.get("table")) for i, d in enumerate(dismissals) if i not in used)
