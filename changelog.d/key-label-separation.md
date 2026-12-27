@@ -11,7 +11,9 @@ and vault-backed reversal are unchanged. `categorical` with `deterministic: fals
 Breaking: a `categorical` column needs a mask secret on every entry point
 (`keyed_strategy_requires_secret`). To join old and new rows,
 mask the source again with this build, parents and children together. Reverse an `fpe` column with
-the build that masked it, before upgrading. No config or secret change is needed.
+the build that masked it, before upgrading.
+No config change is needed, and an existing mask secret stays in use. A caller that ran
+`categorical` without a mask secret must supply one.
 
 The namespace `vault` and a namespace that holds `/computed:` are reserved for the engine on every
 path a config writes a namespace: `plan/namespace_reserved` or
