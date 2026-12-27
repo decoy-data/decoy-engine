@@ -27,6 +27,8 @@ References: 45 CFR 164.514(b)(2) HIPAA Safe Harbor de-identification.
 
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 
 import decoy_engine.checksums as checksums
@@ -437,6 +439,30 @@ class TestHonestCoverageClaims:
     These assertions prevent documentation drift where YAML comments or the
     summary over-claim coverage not backed by shipped code.
     """
+
+    def test_the_texts_claim_no_safe_harbor(self):
+        """Dates keep a day and a month and ages are not grouped, so the output is not Safe Harbor."""
+        pack = _hipaa_pack()
+        assert pack.name == "HIPAA identifiers"
+        assert pack.version == "2026-12-27"
+        assert "Not a Safe Harbor certification" in pack.summary
+        assert (
+            "Review your data for additional identifiers listed in 45 CFR 164.514(b)(2)"
+            in pack.summary
+        )
+        others = [pack.name, pack.regulation, *(rule.why for rule in pack.field_rules)]
+        assert not [text for text in others if "Safe Harbor" in text]
+
+    def test_the_number_of_categories_is_the_number_with_a_rule(self):
+        """Each rule text names its category of 45 CFR 164.514(b)(2)(i); R has no general rule."""
+        pack = _hipaa_pack()
+        named = {
+            letter
+            for rule in pack.field_rules
+            for letter in re.findall(r"category ([A-R])\b", rule.why)
+        }
+        assert named == set("ABCDEFGHIJKLMNOPQ")
+        assert f"{len(named)} of the 18 HIPAA identifier categories (A to Q)" in pack.summary
 
     def test_H5_loinc_not_in_field_rules(self):
         """LOINC code_set corpus is not shipped (SP-09 carry-forward).

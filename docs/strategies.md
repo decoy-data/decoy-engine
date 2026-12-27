@@ -496,8 +496,10 @@ output as it came in. Needs a namespace.
   downstream logic tests with `date = <sentinel>`. See
   [Sentinel dates](#sentinel-dates-preserve-values).
 
-Use it for HIPAA-style date generalization where relative spacing matters but
-the absolute date must move.
+Use it when a date must move but stay lengths and the order of dates must survive. Set
+`group_by` to the column with the patient or person ID, so that all dates of one person move
+by the same number of days. A shifted date keeps a day and a month, so it does not meet the
+date rule of HIPAA Safe Harbor, which allows the year only.
 
 ### bucket_perturb
 
