@@ -57,7 +57,13 @@ WORKER_PATH = HERE / "bench_worker_unified.py"
 # own reasoning): a worktree checkout has no fixed venv path, so hardcoding one
 # would break the first worker spawn on a fresh host.
 VENV_PY = Path(sys.executable)
-_WORKER_ENV_BASE = {**os.environ, "PYTHONPATH": str(ENGINE / "src")}
+# `src` comes first. The caller's PYTHONPATH follows it, so a worker finds what this process finds.
+_WORKER_ENV_BASE = {
+    **os.environ,
+    "PYTHONPATH": os.pathsep.join(
+        filter(None, (str(ENGINE / "src"), os.environ.get("PYTHONPATH")))
+    ),
+}
 
 HARNESS_VERSION = "2.0.0"
 # Fixed default seed: the bootstrap CI must be reproducible run-to-run, never
