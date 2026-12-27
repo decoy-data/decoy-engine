@@ -219,7 +219,7 @@ _SCENARIOS: dict[str, Callable[[], Any]] = {
     "mask.email_mask": lambda: provider_for("mask.email_mask").draw(_MK, _NS, b"alice").hex(),
     "mask.ip_prefix": lambda: (
         provider_for("mask.ip_prefix")
-        .draw(_MK, _NS, b"\xffip-prefix-table/v1\x04\x10\x0a\x00")
+        .draw(_MK, _NS, b"\xff\x10ip_prefix/table/v1\x04\x10\x0a\x00")
         .hex()
     ),
     "gen.computed_draw": lambda: provider_for("gen.computed_draw").partitioned_draw(_ctx(), 3, 4),
@@ -311,7 +311,7 @@ _GOLDEN_OUTPUT: dict[str, str] = {
     "mask.text_mask_faker": "eef779676d353b92d67b9797c6b3c3b020185d961487ae78af44ca7981ab8489",
     "mask.tokenize": "b931e4cddb5420a92e65ac3c8a1368bcf04c2d1724787ff94053377dd97fd2be",
     "mask.email_mask": "b931e4cddb5420a92e65ac3c8a1368bcf04c2d1724787ff94053377dd97fd2be",
-    "mask.ip_prefix": "7735be7626b20f136f09aada3b75bc4f645fc2028793b5e87a7e441a219a3b76",
+    "mask.ip_prefix": "1793ff513e8bba3c5d1ac8cbb21ee6b224977f261a8c575ca00b9c7ab2a425bd",
     "mask.windowed_date": "c00f0e9a8e266473107e648a8260ddf81dbd4ef5a59dc24ab8110cf72f16931f",
 }
 

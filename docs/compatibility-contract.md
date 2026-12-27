@@ -959,19 +959,20 @@ mask-strategy/joint_mask/v1   mask-strategy/geo_generalize/v1   mask-strategy/co
 mask-strategy/derived/v1   mask-strategy/bucket_perturb/v1   mask-strategy/derived_aggregate/v1
 mask-strategy/grouped_series/v1   mask-strategy/windowed_date/v1   mask-strategy/group_key/v1
 mask-strategy/tokenize/v1   mask-strategy/composite/v1   mask-strategy/group/v1
+mask-strategy/email_mask/v1   mask-strategy/ip_prefix/v1
 code_set/keyed-access/v1   faker/pool-build/v1   faker/one-to-one-order/v1
-email-mask-key/v1
-ip-prefix-key/v1               ip-prefix-table/v1
+email_mask/key/v1   ip_prefix/key/v1   ip_prefix/table/v1
 ```
 
 **`email_mask` output (frozen).** From the release that ships the strategy, these are part of the
-determinism guarantee: the key label (the byte `0xFF`, then `email-mask-key/v1`, then the length and
-text of `keep`), the token input (NFC, the domain's ASCII case fold), the 20-hex token width, the
+determinism guarantee: the `email_mask` strategy root, the key source (the purpose source
+`email_mask/key/v1`, the bytes `0xFF 0x10` then the label, then the length and text of `keep`), the token input (NFC, the domain's ASCII case fold), the 20-hex token width, the
 usable-domain and class rules, the three class domains, `unknown.invalid` and the free-mail list. A
 new list or rule ships under a new name.
 
 **`ip_prefix` output (frozen).** From the release that ships the strategy, these are part of the
-determinism guarantee: the two key labels (each the byte `0xFF`, then the printable name), the
+determinism guarantee: the `ip_prefix` strategy root, the two key sources (the purpose sources
+`ip_prefix/key/v1` and `ip_prefix/table/v1`, the second followed by the scope bytes), the
 scope bytes, the FF1 tweak and bit order, the AES block weights compared as 128-bit numbers, the
 boundary of 20 host bits, the step to the next host, the reading and writing rules of an address
 and `0.0.0.0`.

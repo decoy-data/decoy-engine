@@ -8,8 +8,9 @@ Each non-null cell is written as `token@domain` (`_address` owns what is read an
 Pattern: HKDF purpose separation (RFC 5869 section 3.2 `info`; NIST SP 800-108r1 section 4 Label
 and Context) through the engine's `derive` envelope, the same shape as the `tokenize` subkey.
 
-The handler applies the option, namespace, secret and cell-type rules itself, before it writes a
-cell, so a hand-built plan or context is refused like a compiled one. Refusal text is the code's
+`mask_key` is the `email_mask` strategy root (`execution.keys`), which also refuses a keyed column
+with no mask secret. The handler applies the option, namespace and cell-type rules itself, before it
+writes a cell, so a hand-built plan is refused like a compiled one. Refusal text is the code's
 summary: no cell, column setting or key material is in it.
 """
 
@@ -40,11 +41,6 @@ from decoy_engine.execution._strategies._email_mask._address import (
 )
 from decoy_engine.execution._strategies._email_mask._label import KEY_LABEL
 from decoy_engine.generation.pool._events import QualityWarning
-from decoy_engine.keyprovider import (
-    KEY_REQUIRED_GUIDANCE,
-    MIN_SECRET_BYTES,
-    KeyedStrategyRequiresSecret,
-)
 from decoy_engine.plan._types import ColumnSeed
 
 __all__ = ["EmailMaskStrategyHandler"]
@@ -105,9 +101,6 @@ class EmailMaskStrategyHandler:
         ctx: StrategyContext,
     ) -> tuple[Any, list[QualityWarning]]:
         keep, namespace = _settings(plan)
-        # The run path admits a secret first; this fires when the handler is driven directly.
-        if len(ctx.mask_key) < MIN_SECRET_BYTES:
-            raise KeyedStrategyRequiresSecret(KEY_REQUIRED_GUIDANCE)
         col = df[column]
         cells, nulls = col.tolist(), col.isna().tolist()
         if all(nulls):

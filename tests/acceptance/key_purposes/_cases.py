@@ -13,6 +13,9 @@ DATES = ["2020-01-10", "2021-03-04", "1999-12-31", "2020-02-01"]
 ENDS = ["2020-01-20", "2021-03-09", "2000-01-09", "2020-02-11"]
 ICD = ["A000", "E119", "I10", "A000"]
 NOTES = ["call 555-0101", "mail a@example.com", "plain", "call 555-0101"]
+EMAILS = ["a@acme.com", "b@gmail.com", "no-at-sign", "a@acme.com"]
+# One address in a prefix of 20 or more host bits and one in a shorter one: both host orders.
+IPS = ["198.51.100.23", "10.1.2.3", "2001:db8::1", "198.51.100.23"]
 JSON_DOCS = ['{"a":"alice"}', '{"a":"bob"}', '{"a":"alice"}', '{"a":"carol"}']
 
 
@@ -126,6 +129,22 @@ CASES: dict[str, Case] = {
     "hash": Case(_one(NAMES, _column("v", "hash", namespace="ns")), ()),
     "fpe": _single("v", CARDS, "fpe", ALL, namespace="ns", provider_config=FPE),
     "tokenize": _single("v", NAMES, "tokenize", IN_MEMORY, namespace="ns"),
+    "email_mask": _single(
+        "v",
+        EMAILS,
+        "email_mask",
+        NOT_OUT_OF_CORE,
+        namespace="ns",
+        provider_config={"keep": "domain"},
+    ),
+    "ip_prefix": _single(
+        "v",
+        IPS,
+        "ip_prefix",
+        NOT_OUT_OF_CORE,
+        namespace="ns",
+        provider_config={"keep_bits_v4": 24, "keep_bits_v6": 48},
+    ),
     "shuffle": _single("v", NAMES, "shuffle", NOT_OUT_OF_CORE, namespace="ns"),
     "categorical": _single(
         "v", NAMES, "categorical", ALL, namespace="ns", provider_config={"categories": ["x", "y"]}

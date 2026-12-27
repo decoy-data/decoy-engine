@@ -14,7 +14,7 @@ from decoy_engine.execution import run_mask_pipeline_chunked, run_pipeline
 from decoy_engine.execution.native._chunked_entry import run_mask_chunked
 from decoy_engine.plan import PlanCompileError
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
-from tests.unit.email_mask._support import REFUSED_JOBS, column, job
+from tests.unit.email_mask._support import CONTAINER, REFUSED_JOBS, column, job
 
 # The declared-cast boundary of a run reads these lone keys before the plan rules do.
 _CAST_CODE = {
@@ -124,6 +124,8 @@ def test_a_chunked_entry_refuses_before_any_output(
     # A gate or the cast boundary refuses with no chunk pulled. Every other config is compiled
     # against the first chunk, where the plan rule applies before any output.
     early = _GATE_CODE.get(name, _CAST_CODE.get(name))
+    if code == CONTAINER:  # read before the first chunk is pulled
+        early = code
     assert str(caught.value.code) == (early or code).removeprefix("plan.")
     assert chunks.read is (early is None)
 

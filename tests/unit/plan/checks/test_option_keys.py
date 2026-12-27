@@ -37,6 +37,8 @@ _STRATEGIES = {
     "passthrough": "",
     "shuffle": "",
     "tokenize": "",
+    "email_mask": "keep",
+    "ip_prefix": "keep_bits_v4 keep_bits_v6",
     "redact": "redact_with",
     "truncate": "length keep from_end mask_char",
     "hash": "truncate",

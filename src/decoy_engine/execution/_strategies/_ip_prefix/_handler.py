@@ -11,8 +11,10 @@ Pattern: HKDF purpose separation (RFC 5869 section 3.2 `info`; NIST SP 800-108r1
 and Context) through the engine's `derive` envelope.
 
 A frame is handled by its distinct addresses, grouped by kept prefix. The handler applies the
-option, namespace, secret and cell-type rules itself, before it writes a cell, so a hand-built
-plan or context is refused like a compiled one. Refusal text is the code's summary: no cell,
+option, namespace and cell-type rules itself, before it writes a cell, so a hand-built plan is
+refused like a compiled one. `mask_key` is the `ip_prefix` strategy root (`execution.keys`), which
+also refuses a keyed column with no mask secret; each label is a purpose source
+(`determinism._purpose`, rule 3). Refusal text is the code's summary: no cell,
 column setting or key material is in it.
 """
 
@@ -27,7 +29,7 @@ from decoy_engine.contracts.ip_keep import (
     keep_bits,
     keep_problem,
 )
-from decoy_engine.determinism import derive
+from decoy_engine.determinism import derive, purpose_source
 from decoy_engine.execution._adapter import (
     StrategyContext,
     StrategyOption,
@@ -48,19 +50,12 @@ from decoy_engine.execution._strategies._ip_prefix._host_order import (
     uses_ff1,
 )
 from decoy_engine.generation.pool._events import QualityWarning
-from decoy_engine.keyprovider import (
-    KEY_REQUIRED_GUIDANCE,
-    MIN_SECRET_BYTES,
-    KeyedStrategyRequiresSecret,
-)
 from decoy_engine.plan._types import ColumnSeed
 
 __all__ = ["IpPrefixStrategyHandler"]
 
-# Each label is two literals, so the printable name is one the tag census reads
-# (`DERIVATION_LABELS`). The leading 0xFF byte is in no UTF-8 text.
-KEY_LABEL = b"\xff" + b"ip-prefix-key/v1"
-TABLE_LABEL = b"\xff" + b"ip-prefix-table/v1"
+KEY_LABEL = purpose_source("ip_prefix/key/v1")
+TABLE_LABEL = purpose_source("ip_prefix/table/v1")
 
 _WIDTH = {4: 32, 6: 128}
 
@@ -124,9 +119,6 @@ class IpPrefixStrategyHandler:
         ctx: StrategyContext,
     ) -> tuple[Any, list[QualityWarning]]:
         keeps, namespace = _settings(plan)
-        # The run path admits a secret first; this fires when the handler is driven directly.
-        if len(ctx.mask_key) < MIN_SECRET_BYTES:
-            raise KeyedStrategyRequiresSecret(KEY_REQUIRED_GUIDANCE)
         col = df[column]
         cells, nulls = col.tolist(), col.isna().tolist()
         if all(nulls):

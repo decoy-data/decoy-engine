@@ -41,6 +41,8 @@ SETTING = "plan.ip_prefix_setting_unsupported"
 NESTED = "plan.ip_prefix_unsupported_in_nested"
 RELATIONSHIP = "plan.ip_prefix_relationship_key_unsupported"
 NAMESPACE_REQUIRED = "plan.ip_prefix_requires_namespace"
+CONTAINER = "plan.config_container_invalid"
+CONTAINER_AT = "tables[0].columns[0].provider_config"
 AT = "tables.users.columns.ip"
 POLICIES = ("preserve", "warn", "remap", "fail")
 
@@ -92,6 +94,8 @@ def _keep_cases() -> list[Case]:
         code = KEEP if fault == "keep_invalid" else OPTION
         named = fault == "keep_invalid" and key is not None
         path = f"{AT}.provider_config.{key}" if named else f"{AT}.provider_config"
+        if config is not None and type(config) is not dict:
+            code, path = CONTAINER, CONTAINER_AT  # the container rule reads the config first
         cases.append((f"option {config!r}", job(column(provider_config=config)), code, path))
     no_options = column()
     del no_options["provider_config"]
