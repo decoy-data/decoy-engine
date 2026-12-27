@@ -113,7 +113,7 @@ from decoy_engine.errors import FpeChecksumError, FpeUnencryptableError, Pipelin
 from decoy_engine.transforms._faker_span import shared_faker
 from decoy_engine.transforms._text_mask_splice import splice_spans, warn_passthrough_unmatched
 from decoy_engine.transforms._text_mask_synthetic import _synthetic_span_value
-from decoy_engine.transforms.date_shift import _COMMON_FORMATS
+from decoy_engine.transforms.date_shift import _COMMON_FORMATS, bounds_only, shift_window
 from decoy_engine.transforms.dates._days import shift_date_text
 from decoy_engine.transforms.fpe import (
     _CHARSETS,
@@ -122,6 +122,7 @@ from decoy_engine.transforms.fpe import (
     build_ff1_tweak,
     fpe_encrypt_value,
 )
+from decoy_engine.transforms.text_options import SUB_FLOOR_SPAN_POLICIES
 
 _log = logging.getLogger(__name__)
 
@@ -305,7 +306,7 @@ def _apply_sub_floor_span_policy(
                 "silently choose a fallback; set sub_floor_span on this column.",
                 code=reasons.runtime.FPE__UNENCRYPTABLE_DOMAIN,
             )
-        if sub_floor_span_policy not in ("redact", "synthetic"):
+        if sub_floor_span_policy not in SUB_FLOOR_SPAN_POLICIES:
             raise FpeUnencryptableError(
                 f"unknown sub_floor_span policy {sub_floor_span_policy!r} for detector "
                 f"{detector_id!r}; expected 'redact' or 'synthetic'.",
@@ -514,8 +515,7 @@ def _mask_span(
         if strategy == "faker":
             return _mask_faker(span.matched_text, span_key_box.open()[0], span.detector_id)
         if strategy == "date_shift":
-            min_days = int(cfg.get("min_days", -365))
-            max_days = int(cfg.get("max_days", 365))
+            min_days, max_days = shift_window(bounds_only(cfg))
             token = str(cfg.get("token", _DEFAULT_TOKEN))
             return _mask_date_shift(
                 span.matched_text, span_key_box.open()[0], min_days, max_days, token

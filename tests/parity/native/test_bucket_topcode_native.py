@@ -283,7 +283,7 @@ def test_at_a5_7_each_yield_has_the_oracles_type(case: str) -> None:
 def test_at_a5_9_text_yields_stay_string(strategy: str) -> None:
     col: dict[str, Any] = {"name": "t", "strategy": strategy}
     if strategy == "text_mask":
-        col["provider_config"] = {"detect": ["email"]}
+        col["provider_config"] = {"detectors": ["email"]}
     chunks = [
         pa.table({"t": pa.array(["a@b.com", None, "x"], pa.string())}),
         pa.table({"t": pa.array([None], pa.string())}),

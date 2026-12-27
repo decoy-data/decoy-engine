@@ -321,8 +321,8 @@ base removal, the public renames, and the `when:`, compressed-CSV and pass-throu
 `jitter_days: N` as the window `[-N, N]` on every route. Before, no route read the key and a config with it shifted by
 up to a year. Output changes for every config that sets `jitter_days` (the shipped disguises when a client applies
 them, the recommendations default, platform fixtures). `jitter_days` together with `min_days` or `max_days` is refused
-at plan compile, as is a `jitter_days` that is not an integer, is negative or exceeds 106,751, and any `min_days` or
-`max_days` that `int()` coerces to a value outside [-106751, 106751]. Configs that set `min_days` and `max_days` keep
+at plan compile, as is a `jitter_days` that is not an integer, is negative or is past the day-bound limit, and any `min_days` or
+`max_days` past that limit (see the 2026-12-25 day-bounds paragraph). Configs that set `min_days` and `max_days` keep
 today's `int()` coercion and window. One new plan reason, `date_shift_window_invalid`. Re-pin checklist: the platform
 fixtures that use `jitter_days` (`fixtures/build_hr.py`, `build_logistics.py`, `build_retail.py`, `build_energy.py`,
 `build_mortgage_credit.py`, `build_insurance.py`) and any stored date_shift output made from a `jitter_days` config.
@@ -359,6 +359,40 @@ F22 (atomic and idempotent publication, row 59) adds no public renames. The owne
 **Pre-GA output contract (date_shift typed column on the unified slice, DATE-SHIFT-TYPED T3a, 2026-12-04).** The compiled output field of a `date_shift` column over a `date32` source is `date32`, where every other masked column is text. Output values and the pandas schema metadata equal the pandas path, so no stored output changes. A zero-row typed column is `double`, as on the pandas path. A `date64` source, a typed `when:` and a declared-format column stay on the pandas path. No frozen snapshot holds the compiled field.
 
 **Pre-GA output contract (date_shift typed column on the chunked route, DATE-SHIFT-TYPED T3b, 2026-12-06).** A `date32` `date_shift` column runs natively on the chunked route and is not pinned to `string`. Its chunks are `date32`, an empty chunk is `double`, and a later chunk that arrives as an Arrow `null` column stays `null`, each as on the pandas path.
+
+**Pre-GA refusal added (date formats, DATE-FORMAT-RULES, 2026-12-26).** The `date_format` of a `date_shift` column
+writes a full date: a year (`%Y`, `%y`, or `%G` with `%V` and a weekday) and a day of that year (`%j`, a month with
+`%d`, or a week number with a weekday), or `%x` or `%c`. The `date_format` of a `bucket_perturb` column is fine enough
+for its bucket: a `week` or `month` bucket needs a format that writes a day (`%d`, `%j`, a weekday, `%x`, `%c`), a
+`quarter` bucket one that writes a month or a day, and a format that writes only a year is refused with every bucket.
+Both strategies refuse a week form the parser refuses: `%U` or `%W` without a year and one of `%a`, `%A`, `%w`, and,
+in a format without `%U` or `%W`, `%G` or `%V` outside the form `%G` with `%V` and a weekday (or beside `%Y` or
+`%j`). The rules hold for a column, a `nested` child and every column type. The codes are the existing
+`plan/date_shift_date_format_unsupported` and `plan/bucket_perturb_date_format_unsupported`; a handler reached
+without compile refuses with `runtime/date_shift_requires_date_format` and `runtime/bucket_perturb_invalid_config`,
+and native admission declines with `route/date_shift_requires_date_format` and
+`route/bucket_perturb_date_format_unsupported`. This paragraph replaces two things in
+the 2026-10-07 `bucket_perturb` format plan: its line that a year-only format is accepted, and, of the formats it
+lists under "Compile cleanly", the entries `%Y`, `100%% %Y`, `%%%Y` and `%%Q %Y`, which are refused; the other
+entries of that list stay accepted. A config the rules accept keeps its output (class A, section 4.7); the refusal
+takes no class of that table. Re-check: every `date_shift` `date_format` that is not a full date and every
+`bucket_perturb` `date_format` without a day.
+
+**Pre-GA refusal added (relationship child keys, FK-CHILD-STRATEGY, 2026-12-26).** `run_config_only_checks` and
+`compile_plan` (and `run_pipeline` through it) refuse three kinds of relationship config. A child key column that names
+a masking strategy is refused with `plan/relationship_child_rule_mismatch` when its parent key is unmasked or has a
+`when`, or uses a strategy that can return a source value and the child does not repeat its `strategy` and
+`provider_config`. A `remap` or `fail` relationship whose child is declared masked is refused with
+`plan/relationship_orphan_policy_unmasked` when a relationship above it can pass on an unmasked orphan. The same code
+refuses a `remap` whose parent key strategy cannot mask an orphan, and relationships that share a masked column of a
+composite child key where one policy keeps orphans and another does not. A relationship is refused with
+`plan/relationship_key_order_unsupported` when it reads a masked member of a composite child key and its child is in the
+same table or in a table that leads back to it. The full-frame and sequential routes refuse with that code, before a
+table is masked, a job where a masked member of a composite child key has a second writer or is read before the key is
+written. The out-of-core route runs composite child keys that share a masked column. The full rules are in
+`docs/relationships.md`. A config the rules accept keeps its output (class A, section 4.7); the refusal takes no class of
+that table. Re-check: every child key column whose strategy is neither `from_parent` nor `passthrough`, every chain that
+mixes orphan policies, and every self-reference with a composite key.
 
 **Pre-GA refusal added (date_shift `date_format` required, DATE-SHIFT-FORMAT, 2026-11-20).** A `date_shift` column
 without `provider_config.date_format` is refused at plan compile with `date_shift_requires_date_format`, in both
@@ -1080,7 +1114,7 @@ is part of the source, not of the namespace. Output dates change for the same se
 and no flag: regenerate stored `windowed_date` output. The window, null-anchor, determinism and
 partitioning guarantees are unchanged. Global row numbers must now be below `2**62` (before:
 below `2**64`); a negative or larger row number raises `windowed_date_row_number_out_of_range`.
-A window with `min_days` or `max_days` more than 106751 days from zero is refused at parse with
+A window with `min_days` or `max_days` past the day-bound limit (see the 2026-12-25 day-bounds paragraph) is refused at parse with
 `plan/windowed_date_window_out_of_range`.
 The draw-site entry `mask.windowed_date` moves to family `source_keyed_hmac` and the catalogue
 pin, provider golden and `TestWindowedDateGolden` are re-baselined with it.
@@ -1347,15 +1381,14 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   entry, or the checked legacy splice); candidates alone and the hybrid FF1 path report `arrow_python`. Its chunked output type is pinned to `string`
   on both chunked legs, with or without the companion. Under ROUTE-OUTPUT-CONTRACT the unified
   full-frame route still resolves an empty or all-null column to `null`, while the chunked route
-  yields `string`; values are unchanged. `ner`, a non-string `token` and a `detectors` value that
-  is neither null, a list nor a tuple (the oracle leaves the source column unchanged for the last
-  two), a non-`string` source and `when:` keep their oracle path; the first three report
-  `text_redact_ner_not_native`, `text_redact_token_not_string` and
-  `text_redact_detectors_malformed` on the eligibility report, and a non-`string` chunked source
-  reports `text_redact_source_type_not_string`. A table that was already declined to the oracle
-  chunked leg by one of these now gets the `string` pin only when its text_redact config is
-  native-admissible, so an oracle-routed degenerate chunk of such a column is `string` where it
-  was `null` or `double` before.
+  yields `string`; values are unchanged. `ner`, a non-`string` source and `when:` keep their oracle
+  path; `ner` reports `text_redact_ner_not_native` on the eligibility report, and a non-`string`
+  chunked source reports `text_redact_source_type_not_string`. An option key or value outside the
+  `text_redact` rule (docs/strategies.md) is refused at compile with
+  `mask.text_redact_option_invalid` and reaches no route; the route reasons
+  `text_redact_token_not_string` and `text_redact_detectors_malformed` are not produced. The
+  `string` pin applies only to a native-admissible text_redact config; a column with `ner` keeps
+  the type its route produces.
   Non-deterministic `reuse` Faker joined the chunked route on 2026-10-06 (slice C5b-ii). It
   keeps the position-keyed draw of slice C5b-i, taken at the chunk's global row offset, so
   chunked output equals the whole-frame run for any chunk size. A column is admitted when it
@@ -2307,6 +2340,58 @@ output-type change. No golden baseline, artifact shape, plan hash or reason code
 reason beside its earlier phases. The message text, the code and the exit status do not change.
 `tag_exception` gains an optional `context` keyword and `SafeCount.memory_fit_counts` is a new
 typed output helper for the CLI; both are additive. No frozen artifact shape changes.
+
+**Pre-GA refusal added (day bounds, OPTION-VALUE-RULES, 2026-12-25).** `min_days`, `max_days` and `jitter_days` of
+`date_shift`, `min_days` and `max_days` of `text_mask`, and `min_days` and `max_days` of `windowed_date` are exact
+integers of at most 36,500 days from zero. A boolean, a float, a string, a null bound and an `int` subclass are
+refused; a null `jitter_days` means absent. A `date_shift` or `text_mask` window of (0, 0) is refused, `jitter_days` is at least 1, and a `windowed_date`
+column that is its own anchor refuses the window (0, 0). The codes are `plan/date_shift_window_invalid`,
+`plan/windowed_date_days_not_int`, `plan/windowed_date_window_out_of_range`,
+`plan/windowed_date_self_anchor_window_zero` and, at native admission, `route/date_shift_window_zero`. This paragraph
+replaces the sentences of the 2026-11-19 `DATE-SHIFT-JITTER` paragraph on bound conversion and on the bound
+limit, and the 2026-11-20 sentence on the `windowed_date` bound limit. Re-check: every config that writes
+a day bound as anything but a plain integer, or past 36,500, or a window of (0, 0), and every `text_mask` pair written
+high first: a reversed pair is swapped (change class C, section 4.7).
+
+**Pre-GA refusal added (joint_mask columns, OPTION-VALUE-RULES, 2026-12-25).** A `joint_mask` `columns` list holds
+non-empty column names, each once, includes the column that declares the strategy and names only declared columns of
+that table; on a foreign key child it holds no column that nothing else masks, and a second child key column counts as masked only when its parent key is (`plan/joint_mask_columns_invalid`). `joint_mask` as a `nested` child is refused
+(`plan/joint_mask_unsupported_in_nested`). `run_config_only_checks`, `compile_plan` and `run_pipeline` refuse both.
+Re-check: every `joint_mask` entry whose list names a column the table does not declare or omits its own column, and
+every `joint_mask` group declared on a foreign key child.
+
+**Pre-GA refusal added (config containers, OPTION-VALUE-RULES, 2026-12-25).** In a config passed as a mapping,
+`tables`, a table's `columns`, `generate_columns` and `transforms`, `relationships`, a relationship's `children` and
+each key `columns` are lists (`list` or a subclass), and table, column and relationship entries are mappings (`dict`
+or a subclass). A `provider_config` is a mapping. A null container means absent. Anything else is refused with `plan/config_container_invalid` by `run_config_only_checks`,
+`compile_plan`, `run_pipeline`, `run_mask_chunked`, `run_mask_pipeline_chunked` and `estimate_job_capacity`;
+`estimate_job` returns an unpriceable estimate. A YAML or JSON load and `PipelineConfig.model_dump()` give these
+types. Re-check: configs built in Python with tuples, sets or iterators.
+
+**Pre-GA refusal added (free-text and nested options, TEXT-REDACT-OPTIONS, 2026-12-26).** A `text_redact` column or
+`nested` child holds only `token` (a string), `label_token` (`true` or `false`), `detectors` (null or a list of
+built-in span detector ids) and `ner` (null, `true`, `false`, or a non-empty mapping of `model` and `entities`). Types
+are exact. A `text_mask` column or child holds only the option keys it reads, its `ner` follows the same rule, and
+`unmatched_span_policy` and `sub_floor_span` hold one of their documented choices or null. A
+`nested` `provider_config` holds only the keys of its form. The codes are `config/mask.text_redact_option_invalid`,
+`config/mask.text_mask_option_invalid` and `plan/nested_key_unknown` at plan compile, and `runtime/text_option_invalid`
+from a handler reached without compile. The route reasons `route/text_redact_token_not_string` and
+`route/text_redact_detectors_malformed` stay registered and are no longer produced. A config the rules accept keeps
+its output (class A, section 4.7). Re-check: every `text_redact` option value, and every unknown or misspelled key of a
+`text_redact`, `text_mask` or `nested` column.
+
+**Pre-GA refusal added (unknown strategy options, CLOSED-OPTIONS, 2026-12-26).** A mask column's `provider_config`
+and a `nested` child's `strategy_config` hold only the options the strategy reads. A `faker` column also takes the
+options of its provider, a `composite_custom` bundle item holds only `column`, `provider` and `config`, and the
+`bounds` of a `derived` column hold only `min` and `max`. Any other key is refused with `plan/strategy_option_unknown`
+by `run_config_only_checks`, `compile_plan` and `run_pipeline`, before any value is masked. The options of a provider the caller
+registered or rebound are not checked; `run_config_only_checks` gains an optional `registry` for them. `pool_size` and
+`locale` are not options of a composite provider: its generators use a fixed pool size and locale. A
+composite member takes the options of its composite only. Options that are not a mapping are refused with the same
+code, and a `pool_size` that is not an integer with `plan/pool_size_not_integer`. Unknown keys of `text_redact`,
+`text_mask` and `nested` keep the codes of the entry above. A config the rule accepts keeps its output (class A,
+section 4.7), its plan hash and its artifacts. Re-check: every `provider_config` and `strategy_config` key against `docs/strategies.md`,
+"Unknown options" and the section of the strategy.
 
 ## Pre-GA corpus action item
 

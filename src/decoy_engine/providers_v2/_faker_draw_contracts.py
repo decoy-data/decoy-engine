@@ -17,6 +17,9 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Final, Literal
 
+from decoy_engine._safe_text import SafeText
+from decoy_engine.contracts.option_row import OptionRow, option_row
+
 __all__ = [
     "FAKER_DRAW_CONTRACTS",
     "FAMILY_CHOICE",
@@ -49,6 +52,8 @@ class FakerDrawContract:
     arguments: tuple[str, ...]
     defaults: Mapping[str, Any]
     adapter_defaults: Mapping[str, Any]
+    # The provider and its arguments as text for a message, for `providers_v2.option_lists`.
+    option_row: OptionRow
 
 
 def _frozen(items: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -63,6 +68,7 @@ FAKER_DRAW_CONTRACTS: Final[tuple[FakerDrawContract, ...]] = (
         arguments=(),
         defaults=_frozen({}),
         adapter_defaults=_frozen({}),
+        option_row=option_row(SafeText.const("uuid")),
     ),
     FakerDrawContract(
         provider="random_int_range",
@@ -71,6 +77,12 @@ FAKER_DRAW_CONTRACTS: Final[tuple[FakerDrawContract, ...]] = (
         arguments=("min", "max", "step"),
         defaults=_frozen({"min": 0, "max": 9999, "step": 1}),
         adapter_defaults=_frozen({}),
+        option_row=option_row(
+            SafeText.const("random_int_range"),
+            SafeText.const("min"),
+            SafeText.const("max"),
+            SafeText.const("step"),
+        ),
     ),
     FakerDrawContract(
         provider="random_choice",
@@ -79,6 +91,7 @@ FAKER_DRAW_CONTRACTS: Final[tuple[FakerDrawContract, ...]] = (
         arguments=("elements",),
         defaults=_frozen({"elements": ("a", "b", "c")}),
         adapter_defaults=_frozen({"elements": ("a", "b", "c")}),
+        option_row=option_row(SafeText.const("random_choice"), SafeText.const("elements")),
     ),
 )
 

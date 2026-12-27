@@ -11,6 +11,44 @@ the run (the one-bad-rule-does-not-abort contract carried from V1). Strategies
 marked "needs namespace" require a `namespace` on the column; that namespace is
 what keeps masked values stable and joinable.
 
+## Unknown options
+
+A column's `provider_config`, and the `strategy_config` of a `nested` child, take only the options
+that the strategy reads. Any other key is refused at plan compile with `strategy_option_unknown`
+(`text_redact`, `text_mask` and `nested` have their own codes, given in their sections), before any value is masked. `decoy validate`, `compile_plan` and `run_pipeline` refuse the same config.
+The message names the strategy, lists the options it takes and suggests the closest one. It does not
+repeat the key that was written. The path names the table, the column and the mapping that holds the
+key.
+
+A `faker` column takes `pool_size`, `locale` and the options of its provider:
+
+| Provider | Options |
+|---|---|
+| `person_email` | `domain`, `safe` |
+| `person_dob` | `minimum_age`, `maximum_age`, `tzinfo` |
+| `address_zip` | `formatted` (locale `pt_BR` only) |
+| `lorem_text` | `max_nb_chars`, `ext_word_list` |
+| `random_int_range` | `min`, `max`, `step` |
+| `random_choice` | `elements` |
+| `synthetic_member_id`, `synthetic_plan_id` | `text` |
+| `synthetic_mrn` | `mrn_digit_count`, `mrn_alpha_prefix`, `allow_leading_zero` |
+| `synthetic_ndc` | `ndc_segment_layout` |
+| `composite_name_email`, `composite_person` | `email_format`, `domain_pool` |
+| `composite_city_state_zip`, `composite_address` | `keep` |
+| `composite_custom` | `bundle` |
+| every other built-in provider | none |
+
+The `composite_` providers do not take `pool_size` or `locale`: their draws use a fixed pool size
+and locale. A composite writes its members, so a member takes the options of the composite only,
+whatever strategy it names.
+
+An item of a `composite_custom` bundle takes `column`, `provider` and `config`, and its `config`
+takes the options of the item's provider. The `bounds` of a `derived` column take `min` and `max`.
+
+The options of a provider that you registered yourself are not checked, because the engine does not
+know them. This includes a built-in provider name that you bound to your own function or adapter.
+Pass the same `registry` to `run_config_only_checks` and to the run, so both know your adapter.
+
 ## Output rules
 
 This section is the written rule for what a mask strategy outputs. The rule defines
@@ -399,18 +437,22 @@ parse as a date records a `format_error` row error and is never written to the
 output as it came in. Needs a namespace.
 
 - `min_days` / `max_days`: the offset range (defaults -365 and 365). If
-  reversed, they are swapped. Each must be a whole number of days within
-  +/- 106,751.
-- `jitter_days`: `N` means the range `[-N, N]`. A non-negative integer up to
-  106,751. It cannot be combined with `min_days` or `max_days`; the plan is
-  refused (`date_shift_window_invalid`) if it is.
+  reversed, they are swapped. Each must be an integer from -36,500 to 36,500.
+  A boolean, a float (`1.0` included), a string and a null are refused. The
+  window `min_days: 0, max_days: 0` is refused; a window with one bound at 0, or
+  with one day such as `min_days: 5, max_days: 5`, is accepted.
+- `jitter_days`: `N` means the range `[-N, N]`. An integer from 1 to 36,500. It
+  cannot be combined with `min_days` or `max_days`. A window that breaks a rule
+  is refused at plan compile (`date_shift_window_invalid`).
 - `date_format`: a strftime format. Required on a text column: a `date_shift` column of text
   without one is refused at plan compile (`date_shift_requires_date_format`), and nothing guesses
-  it from the cells. It must be an explicit pattern with a date directive, such as `%Y-%m-%d`.
-  `mixed`, `ISO8601` and a pattern with no date directive (`foo`, `%H:%M:%S`) are refused at plan
-  compile (`date_shift_date_format_unsupported`), at the top level and in a `nested` child. On
-  earlier releases they wrote the format name over every date. `bucket_perturb` applies the same
-  rule. A source column that is already a date (Parquet, DuckDB, a database or an
+  it from the cells. It must be an explicit pattern that writes a full date, such as `%Y-%m-%d`:
+  a year (`%Y`, `%y`, or `%G` in the ISO form) and a day of that year (`%j`; a month with `%d`;
+  `%U` or `%W` with a weekday; `%G` with `%V` and a weekday), or `%x` or `%c`. A format without a
+  full date (`%Y-%m`, `%Y`, `%m-%d`, `%d`), `mixed`, `ISO8601`, a pattern with no date directive
+  (`foo`, `%H:%M:%S`) and a week form the parser refuses (see `bucket_perturb` below) are
+  refused at plan compile (`date_shift_date_format_unsupported`), at the top level and in a
+  `nested` child, for every column type. A source column that is already a date (Parquet, DuckDB, a database or an
   Arrow table) or a zoned timestamp needs none. The column's type comes from the source schema,
   and the output keeps it: a date stays a date (a `date64` source stays `date64`, and an all-null
   chunk keeps the source type), and a zoned timestamp keeps its unit and its zone. A zoned
@@ -462,6 +504,21 @@ secret.
   `bucket_perturb_invalid_config`. Write a concrete pattern such as `%Y-%m-%d`.
   Time, fractional-second and timezone directives are allowed but write midnight,
   zero or nothing, since the strategy perturbs the calendar date.
+  The format must also be fine enough for the bucket: a `week` or `month` bucket needs a format
+  that writes a day, and a `quarter` bucket one that writes a month or a day.
+
+  | The format writes | `week` | `month` | `quarter` |
+  |---|---|---|---|
+  | a day (`%d`, `%j`, a weekday, `%x`, `%c`) | accepted | accepted | accepted |
+  | a month and no day (`%Y-%m`, `%B %Y`, `%m`) | refused | refused | accepted |
+  | a year only (`%Y`, `%y`) | refused | refused | refused |
+
+  A week form the parser refuses is refused with every bucket, and by `date_shift`: `%U` or
+  `%W` without a year and one of the weekdays `%a`, `%A`, `%w` (`%Y-W%W`, `%Y %U %u`); and,
+  in a format without `%U` or `%W`, `%G` or `%V` outside the form `%G` with `%V` and a weekday,
+  or beside `%Y` or `%j` (`%G-%m-%d`, `%G-W%V`, `%Y-W%V-%u`). The same rules apply to a `nested`
+  child and to every column type. The code is `bucket_perturb_date_format_unsupported` at
+  compile.
 
 Bucket semantics:
 
@@ -472,7 +529,10 @@ Bucket semantics:
   same calendar month stay in that month.
 - `quarter`: calendar quarter (Q1 = Jan-Mar, Q2 = Apr-Jun, Q3 = Jul-Sep, Q4 =
   Oct-Dec). Output day in `[1, days_in_quarter]`. Dates in the same quarter
-  stay in that quarter.
+  stay in that quarter. With a month-only format (`%Y-%m`) a quarter draw keeps
+  the month about one time in three, and the draw is the same for equal source
+  texts, so a column with few distinct months should use a format that writes a
+  day, or another strategy.
 
 Determinism keying: uses `derive(mask_key, namespace, value)` (HKDF-SHA256,
 S3 contract) to derive a per-value offset within `[0, bucket_size - 1]` days
@@ -723,7 +783,9 @@ needs one. Non-deterministic mode (the default) seeds it from the job seed and
 the table and column names. Both draw from the mask key, so both are byte-stable across runs.
 
 Use it to break the row-to-value linkage while keeping the column's exact value
-distribution.
+distribution. On the parent key of a relationship it cannot mask an orphan, so
+`orphan_policy: remap` is refused there when the child key is declared masked. See
+[relationships](relationships.md#orphans).
 
 On the pandas routes a flat column keeps the source Arrow type and its exact values: a null or
 NaN stays in its own row, an integer above 2**53 is not rounded, and decimal, date, time,
@@ -773,7 +835,27 @@ intact. Deterministic by construction. This is what lets you sanitize a
   NER output is deterministic per model version, and the compiled plan stamps
   the installed version (`ner_model_version`) for the audit trail.
 
+Option values are validated at compile; a key the strategy does not read and a
+value of the wrong type are refused by `decoy validate` and `decoy run` with
+`mask.text_redact_option_invalid`. The path names the option, never its value.
+
+| Key | Accepted |
+|---|---|
+| `token` | a string (the empty string deletes each matched span) |
+| `label_token` | `true` or `false` |
+| `detectors` | null, or a list of built-in span detector ids (`email`, `iban`, `icd10`, `ipv4`, `npi`, `pan`, `ssn`, `street_address`, `url`, `us_phone`, `us_zip`); null and an empty list run every detector |
+| `ner` | null, `true`, `false`, or a non-empty mapping with only `model` (a string) and `entities` (a list of `person_name` and `location`; null or empty means both) |
+
+Types are exact: `"false"` is not `false`, `1` is not `true`, and a string is not
+a one-item list. The same rule holds for a `text_redact` child of a `nested`
+column (`strategy_config`).
+
 ### text_mask
+
+`text_mask` reads `token`, `detectors`, `per_detector_strategy`,
+`unmatched_span_policy`, `sub_floor_span`, `min_days`, `max_days` and `ner`. Any
+other key, and an `ner` value outside the `text_redact` rule above, is refused at
+compile with `mask.text_mask_option_invalid`.
 
 Span-level PII masking for free-text columns: scans each cell with the detector library
 (`iter_spans`) and masks only the PII-bearing spans,
@@ -789,6 +871,13 @@ clinical notes or support tickets.
   (`email`, `ssn`, `us_phone`, `us_zip`, `pan`, `iban`, `ipv4`, `icd10`, `npi`,
   `url`, `street_address`). Any other ID is refused at compile and in
   `decoy validate` with `mask.text_mask_detector_unknown`.
+- `min_days` / `max_days` (int, defaults -365 / 365): the offset range of a span
+  masked with `date_shift`, under the `date_shift` bound and window rules: integers
+  from -36,500 to 36,500, not both 0. If reversed, they are swapped. A value outside
+  them is refused at plan compile (`date_shift_window_invalid`). A date span the
+  shift would carry past year 1 or year 9999 (for example `9999-12-31` with a
+  positive offset) is replaced by `token`, as an unparseable date span is. The run
+  does not stop, and the output holds no part of the source date.
 - `per_detector_strategy` (dict): per-detector strategy overrides. Keys are
   detector IDs; values are `fpe`, `faker`, `date_shift`, `redact`, or
   `passthrough`. Unspecified detectors fall back to the built-in
@@ -802,15 +891,11 @@ clinical notes or support tickets.
   `redact` and `passthrough` on any known detector ID.
   A date span that does not parse (for example `2024-02-30`) is replaced by
   `token`, never written through.
-- `unmatched_span_policy` (str, default `redact`): controls text in each cell
+- `unmatched_span_policy` (`redact`, `passthrough` or `replace_with_token`, default
+  `redact`): controls text in each cell
   not covered by any detector match. See the policy table below.
 - `token` (str, default `[REDACTED]`): replacement token for the `redact`
   unmatched policy and for per-span `redact` dispatch.
-- `min_days` / `max_days` (int, defaults -365 / 365): date-shift offset range
-  for spans dispatched to `date_shift`.
-  A date span the shift would carry past year 1 or year 9999 (for example `9999-12-31`
-  with a positive offset) is replaced by `token`, as an unparseable date span is. The run
-  does not stop, and the output holds no part of the source date.
 - `sub_floor_span` (str, `"redact"` or `"synthetic"`, no default): required
   whenever the configured detectors can produce an `fpe`-dispatched span
   below FF1's minimum admissible domain (a bare 5-digit ZIP match is the
@@ -1055,12 +1140,29 @@ under the `joint_mask` strategy root, where the source names the table, the refe
 `joint_mask` group therefore draws its own stream: two groups of one run never
 pick the same reference row index. `joint_mask` runs on the whole-frame route only.
 
-Config validation runs at execution time, before any data is mutated
+Rules for `columns`, checked at plan compile (the first two and the last again when the
+strategy runs):
+
+- it is a list of non-empty column names, each named once;
+- it names the column that declares the strategy;
+- every name is a declared column of the same table;
+- on a foreign key child, every other listed column is masked by a strategy of its own
+  with no `when`, by another group, or is a foreign key child whose parent key is masked. The child takes its
+  values from the parent, so its own group does not write the other columns. To mask
+  them, declare the group on a column that is not a foreign key child;
+- `joint_mask` is not available as a `nested` child strategy.
+
+A list that breaks one of the first four rules is refused with
+`joint_mask_columns_invalid`, and a nested child with
+`joint_mask_unsupported_in_nested`. A listed column may declare a strategy of its own.
+
+Config validation also runs at execution time, before any data is mutated
 (fail-closed). Raises `PlanCompileError` on missing `columns`, missing
 `key_by`, unknown `reference`, or a column name absent from the reference table.
 Error codes: `joint_mask_columns_missing`, `joint_mask_key_by_missing`,
 `joint_mask_reference_missing`, `joint_mask_reference_not_found`,
-`joint_mask_reference_invalid`, `joint_mask_column_not_in_reference`.
+`joint_mask_reference_invalid`, `joint_mask_column_not_in_reference`,
+`joint_mask_columns_invalid`, `joint_mask_unsupported_in_nested`.
 
 **Cross-version keyed-access caveat (inherited from SP-06
 `ReferenceTable.keyed_row`).** `keyed_row` selects at position
@@ -1077,6 +1179,10 @@ columns:
       columns: [zip, city, state]
       reference: us_zip5_city_state
       key_by: patient_id
+  - name: city
+    strategy: passthrough
+  - name: state
+    strategy: passthrough
 ```
 
 Use it when a group of columns must stay internally consistent after masking
@@ -1602,9 +1708,12 @@ Writes a date inside a window around an anchor date in another column of the
 same row, for example a discharge date a few days after an admission date.
 
 - `anchor` (required): the column that holds the anchor date.
-- `max_days` (required): the largest offset in days.
-- `min_days`: the smallest offset in days. Default 0. It may be negative and must
-  not exceed `max_days`.
+- `max_days` (required): the largest offset in days, an integer from -36,500 to
+  36,500.
+- `min_days`: the smallest offset in days, an integer in the same range. Default 0.
+  It may be negative and must not exceed `max_days`.
+- A column whose `anchor`, read as text, is its own name refuses the window
+  `min_days: 0` (or absent), `max_days: 0`.
 - `distribution`: `uniform` (default), `early` (offsets near `min_days` are more
   likely) or `late` (offsets near `max_days` are more likely).
 - `preserve_values`: a list of ISO dates (`YYYY-MM-DD`) that are sentinels when they
@@ -1637,6 +1746,7 @@ clamped. The column is refused when the run has no mask secret.
 
 Refusals at compile time: `windowed_date_anchor_missing`,
 `windowed_date_max_days_missing`, `windowed_date_min_exceeds_max`, `windowed_date_window_out_of_range`,
+`windowed_date_days_not_int`, `windowed_date_self_anchor_window_zero`,
 `windowed_date_distribution_invalid` and `windowed_date_missing_anchor_ref`.
 At run time `windowed_date_position_out_of_domain` refuses a row position it
 cannot encode, and `windowed_date_row_number_out_of_range` refuses a global row number below 0 or at
@@ -1659,6 +1769,13 @@ fractional numbers. Each rule collects its matches across the column before appl
 Faker unique and match place distinct values across that batch. Scale keeps fixed draws and checks
 whether the batch meets its cardinality target.
 
+The keys of a nested `provider_config` are a closed set. The single-child form holds only `target`,
+`strategy`, `strategy_config`, `namespace` and `pool_size`. The rules form holds only `rules` and
+`pool_size`, and each rule holds only `target`, `strategy`, `strategy_config` and `namespace`.
+`pool_size` sizes the pool of every `faker` child of the column, and needs one. Any other key is refused at
+compile (`plan.nested_key_unknown` on the column's mapping, `plan.nested_rule_key_unknown` on a
+rule).
+
 A cell that is not valid JSON, repeats an object key, or is over the size or depth limit records a
 `format_error` row error. The cell is not written to the output: the run fails, or the row is
 quarantined when quarantine covers `format_error`.
@@ -1667,6 +1784,9 @@ quarantined when quarantine covers `format_error`.
 
 - `passthrough`: leaves the column untouched. Use it to make an unmasked column
   explicit in the config.
+- `from_parent`: for the child key column of a relationship. The column takes the value its parent
+  key column received, so an unmasked parent key gives an unmasked child. See
+  [relationships](relationships.md#what-the-two-key-columns-declare).
 - composite: not a `strategy` you set. A group of `faker` columns that list each other in
   `coherent_with` selects one of the generation composite providers (name-plus-email,
   city-state-zip and so on).

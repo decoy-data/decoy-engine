@@ -14,6 +14,7 @@ from decoy_engine.plan.checks._provider_bindings import (
     admit_provider_bindings,
     config_bindings,
 )
+from decoy_engine.plan.checks._relationship_child_rules import check_relationship_child_rules
 from decoy_engine.plan.checks._required_settings import (
     REQUIREMENTS_BY_STRATEGY,
     StrategyRequirement,
@@ -36,6 +37,7 @@ __all__ = [
     "check_nested_columns",
     "check_nested_targets",
     "check_pool_routing",
+    "check_relationship_child_rules",
     "check_required_strategy_settings",
     "column_shape_warnings",
     "config_bindings",

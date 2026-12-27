@@ -850,7 +850,7 @@ def _dupwhen_config(tmp_path: Path) -> dict[str, Any]:
                         {"name": "keep", "strategy": "passthrough"},
                     ],
                 },
-                {"name": "child", "columns": [_faker_col("parent_id", "dup_ns")]},
+                {"name": "child", "columns": [{"name": "parent_id", "strategy": "from_parent"}]},
             ],
             "relationships": [
                 {
