@@ -59,7 +59,7 @@ def fold_text(value: str) -> str:
     and the dotless i are one letter, which joins the default and the Turkic (status T) mappings
     of `CaseFolding.txt`. Accents and punctuation are kept. Never written to an output."""
     text = _WHITESPACE.sub(" ", value.strip())
-    if text.isascii():  # no normal form or i rule can apply
+    if text.isascii():  # no other normal form and no i rule can apply
         return text.casefold()
     folded = unicodedata2.normalize("NFD", text).casefold().replace(_DOTLESS_I, "i")
     return unicodedata2.normalize("NFC", _DOTTED_I.sub("i", folded))

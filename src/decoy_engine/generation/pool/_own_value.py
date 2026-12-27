@@ -232,7 +232,8 @@ class _SlotAnalysis:
             return runs_of_slots(domain.slots[domain.keys[at]]) if at >= 0 else EMPTY
         text = self.cells[code]
         if type(text) is str and self.values.all_text:
-            # Two texts are own exactly when their canonical keys agree: the index has every slot.
+            # Two texts are own exactly when their keys agree: the identity scan compares texts by
+            # equality, the validator by equality or by number, and each gives one key.
             slots = domain.slots.get(canonical_key(text))
             return EMPTY if slots is None else runs_of_slots(slots)
         if self.source_rows is not None and code < self.n_source:
