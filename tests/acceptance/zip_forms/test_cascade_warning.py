@@ -61,6 +61,15 @@ def test_only_rows_below_the_first_grid_step_count(tmp_path: Path) -> None:
     assert _counts(tmp_path / "first", [HERE, HERE], **config) == []
 
 
+@pytest.mark.parametrize("cell", ["NaN,0", "0,inf", "somewhere"])
+def test_a_cell_that_is_no_coordinate_is_suppressed_and_counted(tmp_path: Path, cell: str) -> None:
+    pytest.importorskip("h3")
+    config = {"type": "lat_lng", "cascade": ["h3_resolution_7", "suppress"], "k_threshold": 2}
+    assert _counts(tmp_path, [HERE, HERE, cell], **config) == [
+        {"rows_generalized": 1, "rows_suppressed": 1}
+    ]
+
+
 def test_a_cascade_of_suppress_alone_has_nothing_below_it(tmp_path: Path) -> None:
     assert _counts(tmp_path, [LARGE, SMALL], type="zip", cascade=["suppress"]) == []
 
