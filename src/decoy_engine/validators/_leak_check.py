@@ -11,8 +11,8 @@ asserts "every cell must differ": legitimate masking produces occasional
 coincidences (Faker can emit the source value; FPE is a permutation and
 permutations have fixed points, non-trivially likely on small domains;
 bucketize's lower/range/midpoint format returns the source value for cells
-already on a bucket boundary; date_shift with `min_days <= 0 <= max_days` can
-legitimately shift by zero). A naive per-cell equality assert WILL
+already on a bucket boundary; bucket_perturb with a quarter bucket and a
+month-only format can write the month it read). A naive per-cell equality assert WILL
 false-positive on legitimately-masked data (trap T1); this module uses a
 threshold-per-column design instead.
 

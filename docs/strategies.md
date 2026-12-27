@@ -449,22 +449,36 @@ What the kept prefix reveals is in
 
 ### date_shift
 
-Shifts each date by a keyed per-value offset within a bounded range. The offset
+Shifts each date by a keyed per-value offset within a bounded range. The offset is
+never 0 days, so a masked date is never the real date of its row. The offset
 derives from the mask key (the admitted mask secret, at least 32 bytes), so a
 run with no mask secret is refused before any source is read. Same source date
-maps to the same shifted date within a namespace; byte-stable across runs for
-the same secret. Null values are left as-is. A non-null value that does not
+maps to the same shifted date within a namespace (without `group_by`); byte-stable
+across runs for the same secret. Null values are left as-is. A non-null value that does not
 parse as a date records a `format_error` row error and is never written to the
 output as it came in. Needs a namespace.
 
 - `min_days` / `max_days`: the offset range (defaults -365 and 365). If
   reversed, they are swapped. Each must be an integer from -36,500 to 36,500.
-  A boolean, a float (`1.0` included), a string and a null are refused. The
-  window `min_days: 0, max_days: 0` is refused; a window with one bound at 0, or
-  with one day such as `min_days: 5, max_days: 5`, is accepted.
+  A boolean, a float (`1.0` included), a string and a null are refused. A
+  window that holds 0 uses its other days only, each with the same chance: `-30`
+  to `30` gives 60 possible shifts, and `0` to `1` always gives `+1`. The window
+  `min_days: 0, max_days: 0` is refused; a window with one bound at 0, or with
+  one day such as `min_days: 5, max_days: 5`, is accepted.
 - `jitter_days`: `N` means the range `[-N, N]`. An integer from 1 to 36,500. It
   cannot be combined with `min_days` or `max_days`. A window that breaks a rule
   is refused at plan compile (`date_shift_window_invalid`).
+- `group_by`: the name of a column of the same table, such as a patient number. All
+  dates of the rows with one value in that column move by the same number of days, so
+  the time between two dates of one patient stays exact. Give each date column of the
+  patient the same `group_by`, the same `namespace` and the same window. Somebody who
+  knows one real date of a patient then knows all of them. A value written in two ways
+  counts as two values. The offset comes from the source value of the column, also
+  when that column is masked. A row with no value there (a null, or a text that is empty or only blanks) shifts by its own date, and the
+  warning `date_shift_group_value_empty` counts such rows. A name that is not a column
+  of the table is refused at plan compile (`date_shift_missing_group_by_ref`). So is
+  `group_by` together with `when`, in a `nested` child, and on a foreign key column.
+  Chunked runs refuse it.
 - `date_format`: a strftime format. Required on a text column: a `date_shift` column of text
   without one is refused at plan compile (`date_shift_requires_date_format`), and nothing guesses
   it from the cells. It must be an explicit pattern that writes a full date, such as `%Y-%m-%d`:
@@ -479,7 +493,9 @@ output as it came in. Needs a namespace.
   chunk keeps the source type), and a zoned timestamp keeps its unit and its zone. A zoned
   timestamp moves by whole calendar days in its own zone, so its wall-clock time holds across a
   DST change, as with PostgreSQL `timestamptz + interval '1 day'`. A local time that does not
-  exist moves forward, and one that occurs twice keeps the source row's DST flag. A zoned text cell (`%z` or `%Z`) keeps the UTC
+  exist moves forward, and one that occurs twice keeps the source row's DST flag. A few zones
+  skipped a whole calendar day (`Pacific/Apia` skipped 2011-12-30): a shift that lands on such a
+  day can return the source day. A zoned text cell (`%z` or `%Z`) keeps the UTC
   offset it was written with, whatever the other cells hold, and the literals `now` and `today`
   are format errors, not the current time. A typed date
   shifts as a calendar date, so `0001` and `9999` dates shift like any other; a date within the
@@ -501,12 +517,13 @@ the absolute date must move.
 
 ### bucket_perturb
 
-Coarse time-bucket generalization: snaps each date to a deterministic position
-within its ISO week, calendar month, or calendar quarter. The bucket boundary
-is determined by the input date; the position within the bucket is derived
+Coarse time-bucket generalization: moves each date to a deterministic other day
+of its ISO week, calendar month, or calendar quarter. The bucket boundary
+is determined by the input date; the day within the bucket is derived
 deterministically from `derive(mask_key, namespace, value)`, so the same input
-value always maps to the same output position. Needs a namespace and a mask
-secret.
+value always maps to the same output day. The output is never the source's own
+day, and every other day of the bucket has the same chance. Needs a namespace
+and a mask secret.
 
 - `bucket` (str, required): one of `week`, `month`, or `quarter`. An invalid
   or misspelled value raises `StrategyError(bucket_perturb_invalid_config)` at
@@ -540,24 +557,26 @@ secret.
   or beside `%Y` or `%j` (`%G-%m-%d`, `%G-W%V`, `%Y-W%V-%u`). The same rules apply to a `nested`
   child and to every column type. The code is `bucket_perturb_date_format_unsupported` at
   compile.
+  A format that does not write the full date can still write the source's own text,
+  because two days of the bucket read the same in it. `%Y-%m` in a `quarter` bucket is
+  one case (see `quarter` below). `%d` alone in a `quarter` bucket and a weekday alone in
+  any bucket are others. Use a format that writes the full date when each cell must change.
 
 Bucket semantics:
 
-- `week`: ISO 8601 week (Monday = day 0, Sunday = day 6). Output day falls in
-  `[0, 6]` from the ISO week start. Dates in the same ISO week map to positions
-  within that week.
-- `month`: calendar month. Output day in `[1, days_in_month]`. Dates in the
-  same calendar month stay in that month.
+- `week`: ISO 8601 week (Monday = day 0, Sunday = day 6). The output is one of the
+  6 other days of that week.
+- `month`: calendar month. The output is one of the 27 to 30 other days of that month.
 - `quarter`: calendar quarter (Q1 = Jan-Mar, Q2 = Apr-Jun, Q3 = Jul-Sep, Q4 =
-  Oct-Dec). Output day in `[1, days_in_quarter]`. Dates in the same quarter
-  stay in that quarter. With a month-only format (`%Y-%m`) a quarter draw keeps
+  Oct-Dec). The output is one of the 89 to 91 other days of that quarter. With a
+  month-only format (`%Y-%m`) a quarter draw keeps
   the month about one time in three, and the draw is the same for equal source
   texts, so a column with few distinct months should use a format that writes a
   day, or another strategy.
 
 Determinism keying: uses `derive(mask_key, namespace, value)` (HKDF-SHA256,
-S3 contract) to derive a per-value offset within `[0, bucket_size - 1]` days
-from the bucket start. Namespace-bound: two columns with different namespaces
+S3 contract) to pick one of the `bucket_size - 1` other days of the bucket per
+value. Namespace-bound: two columns with different namespaces
 sharing the same mask key produce independent offsets. Same `(mask_key,
 namespace, value)` always produces the same output, byte-stable across runs
 and processes.
@@ -893,7 +912,7 @@ clinical notes or support tickets.
   `url`, `street_address`). Any other ID is refused at compile and in
   `decoy validate` with `mask.text_mask_detector_unknown`.
 - `min_days` / `max_days` (int, defaults -365 / 365): the offset range of a span
-  masked with `date_shift`, under the `date_shift` bound and window rules: integers
+  masked with `date_shift` (never by 0 days), under the `date_shift` bound and window rules: integers
   from -36,500 to 36,500, not both 0. If reversed, they are swapped. A value outside
   them is refused at plan compile (`date_shift_window_invalid`). A date span the
   shift would carry past year 1 or year 9999 (for example `9999-12-31` with a

@@ -99,27 +99,27 @@ def test_3_an_empty_compute_range_refuses_an_ordinary_date(
 
 EDGE = "2262-04-11 23:00 -1000"
 EDGE_FORMAT = "%Y-%m-%d %H:%M %z"
-# A window that holds 0 and reaches only downwards, under which the edge date draws 0.
+# A window that reaches only downwards, so no shift of it leaves the range above the edge date.
 AT_EDGE = {"min_days": -10, "max_days": 0, "date_format": EDGE_FORMAT}
 
 
-def assert_the_edge_date_draws_zero() -> None:
+def assert_the_edge_date_draws_a_day_below_it() -> None:
     ctx = SimpleNamespace(mask_key=key_provider().mask_key())
-    low, high = AT_EDGE["min_days"], AT_EDGE["max_days"]
-    drawn = _offsets([EDGE], np.array([0]), None, ctx, NS, low, high - low + 1)
-    assert list(drawn) == [0]
+    window = (AT_EDGE["min_days"], AT_EDGE["max_days"])
+    [drawn] = _offsets([EDGE], np.array([0]), None, ctx, NS, window)
+    assert -10 <= drawn <= -1
 
 
 @pytest.mark.parametrize("route", ROUTES)
 def test_4_a_declared_offset_edge_date_is_returned_as_written(tmp_path: Path, route: str) -> None:
-    assert_the_edge_date_draws_zero()
+    assert_the_edge_date_draws_a_day_below_it()
     cfg, table = _job(tmp_path, [EDGE], {**AT_EDGE, "preserve_values": ["2262-04-11"]})
     assert column(run_route(route, cfg, table)) == [EDGE]
 
 
 @pytest.mark.parametrize("route", ROUTES)
 def test_4_an_undeclared_offset_edge_date_is_refused_value_free(tmp_path: Path, route: str) -> None:
-    assert_the_edge_date_draws_zero()
+    assert_the_edge_date_draws_a_day_below_it()
     cfg, table = _job(tmp_path, [EDGE], AT_EDGE)
     exc = refusal(route, cfg, table)
     assert_refused(exc, strategy="date_shift")

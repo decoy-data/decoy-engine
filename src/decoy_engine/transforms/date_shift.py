@@ -7,7 +7,8 @@ could be reversed by search, was deleted (roadmap row 24zb). What stays is the c
 (``_COMMON_FORMATS``), imported by ``text_mask`` for date spans in free text (no column strategy
 detects a format: it is required), and the one shift-window resolver
 (``shift_window``, ``shift_window_problem``) that every date_shift route reads its bounds from.
-It also holds the one arithmetic of a typed date, ``shift_typed_days``.
+It also holds the one arithmetic of a typed date, ``shift_typed_days``, and the one rule that turns
+a keyed draw into a day offset that is never 0, ``draw_size`` with ``offset_from_index``.
 """
 
 from __future__ import annotations
@@ -122,6 +123,33 @@ def _resolve(cfg: Mapping[str, Any]) -> tuple[int, int] | str:
     if low == 0 and high == 0:
         return "window_zero"
     return (low, high)
+
+
+def draw_size(low: Any, high: Any) -> Any:
+    """How many shifts a draw over the ordered window `[low, high]` picks from: every day but 0.
+
+    A masked date is never the real date, so a window that holds 0 has one shift less than it has
+    days. Takes whole numbers or numpy integer arrays. A window of only 0 days has no shift to
+    draw: `shift_window` refuses it.
+    """
+    return high - low + 1 - _holds_zero(low, high)
+
+
+def offset_from_index(index: Any, low: Any, high: Any) -> Any:
+    """The shift in days for a draw `index` in `[0, draw_size(low, high))`. It is never 0.
+
+    The shifts are the days of the window in order, with 0 left out, so each has the same chance.
+    With `draw_size` the one place that knows the rule: every draw of a date offset, in Python or
+    through the compiled index kernel, goes through both. `bucket_perturb` calls them with the
+    window its bucket leaves around the source day. Signed integers only (`index` is cast first
+    when a kernel returns `uint64`).
+    """
+    offset = low + index
+    return offset + (_holds_zero(low, high) & (offset >= 0))
+
+
+def _holds_zero(low: Any, high: Any) -> Any:
+    return (low <= 0) & (high >= 0)
 
 
 def bounds_only(cfg: Mapping[str, Any]) -> dict[str, Any]:

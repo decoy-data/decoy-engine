@@ -9,6 +9,7 @@ __all__ = [
     "CARDINALITY_COLLISIONS",
     "CARDINALITY_MATCH_DEVIATION",
     "CARDINALITY_NOT_CHECKED",
+    "DATE_SHIFT_GROUP_VALUE_EMPTY",
     "DRIFT_NOT_CHECKED",
     "FIT_JOINT_CELLS_TRUNCATED",
     "FORMAT_RULE_VIOLATION",
@@ -75,6 +76,12 @@ CARDINALITY_NOT_CHECKED = _d(
     "A unique or match_source_cardinality column was not checked after the run, so the check "
     "says nothing about it.",
     since="1.45.0",
+)
+DATE_SHIFT_GROUP_VALUE_EMPTY = _d(
+    "date_shift_group_value_empty",
+    "Rows of a date_shift column with group_by have an empty group value, so a date in such a row "
+    "shifts on its own and not with a group.",
+    since=UNRELEASED,
 )
 DRIFT_NOT_CHECKED = _d(
     "drift_not_checked",

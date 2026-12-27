@@ -345,6 +345,7 @@ from tests.unit.test_reason_release_pin import (  # noqa: E402
     add_pending_identity,
     add_pending_summary,
     edit_file,
+    mark_summary,
     pin_cli,
 )
 
@@ -564,11 +565,9 @@ def test_at8_a_patch_release_moves_the_registry_and_keeps_the_ceiling(
     _both_gates_pass(r)
     r.commit({}, "chore: release 0.29.0")
     edit_file(r.path / CONFIG1, '"Top level bad mode."', '"Top-level mode is not supported."')
-    edit_file(
-        r.path / REGISTRY,
-        EMPTY_MARKERS,
-        EMPTY_MARKERS.replace("frozenset()", 'frozenset({("config", "top_level.bad_mode")})'),
-    )
+    registry = r.path / REGISTRY
+    marked = mark_summary(registry.read_text(encoding="utf-8"), '("config", "top_level.bad_mode")')
+    registry.write_text(marked, encoding="utf-8")
     r.commit({}, "fix: correct another summary")
     assert _stamp(r, "0.30.0") == v.patch2
     pin = _pin(r.path)

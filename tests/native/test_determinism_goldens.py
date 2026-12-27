@@ -520,8 +520,10 @@ class TestBucketPerturbGolden:
             date = datetime.strptime(value_str, "%Y-%m-%d").date()
             bucket_start, bucket_size = _bucket_start_and_size(date, "month")
             digest = p.draw(_MASK_KEY, ns, _canonicalize_source(value_str))
-            offset = int.from_bytes(digest[:8], "big") % bucket_size
-            reproduced.append((bucket_start + timedelta(days=offset)).strftime("%Y-%m-%d"))
+            days = [bucket_start + timedelta(days=i) for i in range(bucket_size)]
+            days.remove(date)
+            picked = days[int.from_bytes(digest[:8], "big") % len(days)]
+            reproduced.append(picked.strftime("%Y-%m-%d"))
         assert reproduced == shipped
         _record("mask.bucket_perturb")
 
@@ -541,11 +543,11 @@ class TestDateShiftGolden:
 
         p = provider_for("mask.date_shift")
         min_days, max_days = -45, 45
-        range_size = max_days - min_days + 1
+        shifts = [day for day in range(min_days, max_days + 1) if day != 0]
         reproduced = []
         for value_str in dates:
             digest = p.draw(_MASK_KEY, ns, _canonicalize_source(value_str))
-            shift = min_days + (int.from_bytes(digest[:8], "big") % range_size)
+            shift = shifts[int.from_bytes(digest[:8], "big") % len(shifts)]
             reproduced.append(
                 (pd.Timestamp(value_str) + timedelta(days=shift)).strftime("%Y-%m-%d")
             )
