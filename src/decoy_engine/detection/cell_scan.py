@@ -161,7 +161,8 @@ _CHECKS: tuple[tuple[str, Callable[[str], bool]], ...] = (
 def _could_match(cells: list[str]) -> Iterable[str]:
     """The cells the check rules have to read."""
     try:
-        passed = pc.match_substring_regex(pa.array(cells, pa.large_string()), _FIRST_STEP)
+        array = pa.array(cells, pa.large_string())
+        passed = pc.match_substring_regex(array, _FIRST_STEP)  # type: ignore[attr-defined, unused-ignore]
     except (UnicodeError, pa.ArrowException):
         return cells  # Arrow cannot hold every str (a lone surrogate), so each cell is read
     return itertools.compress(cells, passed.to_pylist())
