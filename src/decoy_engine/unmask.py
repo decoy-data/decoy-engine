@@ -269,7 +269,7 @@ def _vault_recover_column(
         total += 1
         source = vault_map.get((namespace, str(v)))
         if source is None:
-            recovered.append(v)
+            recovered.append(str(v))  # the restored values are text, so the column is
         else:
             recovered.append(source)
             hits += 1
@@ -288,8 +288,9 @@ def _vault_recover_column(
                 "(conflicting sources for one masked value)"
             )
         detail = "; ".join(parts)
-    idx = table.schema.get_field_index(column)
-    table = table.set_column(idx, column, pa.array(recovered, type=pa.string()))
+    if hits:
+        idx = table.schema.get_field_index(column)
+        table = table.set_column(idx, column, pa.array(recovered, type=pa.string()))
     return table, UnmaskColumnReport(
         table=table_name, column=column, strategy=strategy, status=status, detail=detail
     )

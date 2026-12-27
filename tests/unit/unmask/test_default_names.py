@@ -10,7 +10,12 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine import unmask_pipeline
-from decoy_engine.config import PipelineConfig, PipelineConfigError, with_stamped_mask_tables
+from decoy_engine.config import (
+    ColumnConfig,
+    PipelineConfig,
+    PipelineConfigError,
+    with_stamped_mask_tables,
+)
 from decoy_engine.execution import run_pipeline
 from decoy_engine.plan import PlanCompileError
 from decoy_engine.vault import VaultWriter
@@ -115,3 +120,42 @@ def test_a_table_no_run_accepts_is_refused_without_its_text() -> None:
         unmask_pipeline(config, {"t": SOURCE}, key_provider=THROWAWAY_KEY_PROVIDER)
     assert "hunter2" not in str(refused.value)
     assert refused.value.__context__ is None
+
+
+def test_an_option_the_default_name_cannot_read_is_a_config_error() -> None:
+    column = {**FAKER, "provider_config": {"pool_size": "hunter2"}}
+    with pytest.raises(PipelineConfigError) as refused:
+        with_stamped_mask_tables({"tables": [{"name": "t", "columns": [column]}]})
+    assert "hunter2" not in str(refused.value)
+    assert refused.value.__context__ is None
+
+
+def test_a_column_model_the_caller_holds_is_not_stamped() -> None:
+    column = ColumnConfig(**DEFAULTED["categorical"])
+    stamped = with_stamped_mask_tables({"tables": [{"name": "t", "columns": [column]}]})
+    assert stamped["tables"][0]["columns"][0]["namespace"]
+    assert (column.namespace, column.deterministic) == (None, False)
+
+
+@pytest.mark.parametrize(
+    ("labels", "status"),
+    [([7], "vault_miss"), (list(range(10, 13)), "vault_reversed")],
+    ids=["all_missed", "some_missed"],
+)
+def test_a_numeric_value_the_vault_does_not_hold_stays(
+    labels: list[int], status: str, tmp_path: Path
+) -> None:
+    """Two sources under one label are ambiguous, so the vault drops the label."""
+    source = pa.table({"x": [f"person {i}" for i in range(len(labels) + 1)]})
+    column = other("x", "categorical", vault=True, provider_config={"categories": labels})
+    raw = build_config(tmp_path, {"t": (source, [column])})
+    masked = _mask(raw, source, tmp_path / "v.bin")
+    drawn = texts(masked["t"], "x")
+    assert len(set(drawn)) < len(drawn)
+    assert (status == "vault_miss") == all(drawn.count(v) > 1 for v in drawn)
+    result = unmask_pipeline(
+        raw, masked, vault_path=str(tmp_path / "v.bin"), key_provider=THROWAWAY_KEY_PROVIDER
+    )
+    assert [r.status for r in result.columns] == [status]
+    want = [s if drawn.count(v) == 1 else v for s, v in zip(texts(source, "x"), drawn, strict=True)]
+    assert texts(result.outputs["t"], "x") == want
