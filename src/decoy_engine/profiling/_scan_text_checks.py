@@ -111,7 +111,8 @@ def read_source_text(
     rows = 0
     for frame in frames:
         if count_zeros:
-            zeros.update(count_leading_zeros([frame]))
+            for column, hits in count_leading_zeros([frame]).items():
+                zeros[column] += hits
         part = frame[list(numbers)].set_axis(range(rows, rows + len(frame)), axis=0)
         kept.append(part if positions is None else part[part.index.isin(positions)])
         rows += len(frame)
