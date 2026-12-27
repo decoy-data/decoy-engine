@@ -67,11 +67,10 @@ COMPILE_SITES = ("decoy_engine.plan.checks._computed_draw.engine_namespace",)
 
 
 def _reaches_the_check(path: str, route: str, checks: str) -> bool:
-    """`nested` does not run out of core, and neither does the `faker` parent key of the
-    relationship case, so there the run check is never reached."""
-    if route != "out_of_core":
-        return True
-    return not path.startswith("nested") and not (path == "relationship" and checks == "off")
+    """With the compile check off, only a run that reaches the column can refuse. `nested` does not
+    run out of core, and neither does the `faker` parent key of the relationship case."""
+    unreached = path.startswith("nested") or path == "relationship"
+    return checks == "on" or route != "out_of_core" or not unreached
 
 
 RUNS = [
