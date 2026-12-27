@@ -456,12 +456,12 @@ prefix, with the columns `population` and `small_2000`. A prefix with 20,000 peo
 list, and a prefix without a census count are not written by the `zip3` step. No config key, plan hash or artifact shape changes. Pin the
 engine version to keep the old output.
 
-**Pre-GA change (`hipaa` disguise texts, 2026-12-27).** The `hipaa` disguise is version `2026-12-27`, named "HIPAA
-identifiers". Its name, summary, regulation line and `why` texts say what the rules cover. Triggers, expected fields and
-field rules are those of `2026-06-29`: this entry changes names and texts only. The engine ships one version of each
-disguise and nothing looks up an older one, because a config holds the rules themselves. An existing `hipaa` config gets
-the ZIP behaviour of the entry above from the engine, whichever version it was made from. A tool that
-compares a recorded version with the shipped one, such as a template check, sees the new date.
+**Pre-GA change (`hipaa` disguise, 2026-12-27).** The `hipaa` disguise is version `2026-12-27`, named "HIPAA
+identifiers". Its name, summary, regulation line and `why` texts say what the rules cover. The ZIP rule
+starts at three digits (`cascade: [zip3, state, suppress]`), so a config made from it writes no full ZIP. Triggers,
+expected fields and the other field rules are those of `2026-06-29`. The engine ships one version of each disguise and
+nothing looks up an older one, because a config holds the rules themselves. An existing `hipaa` config keeps the cascade
+it holds and gets the ZIP behaviour of the entry above from the engine. A tool that compares a recorded version with the shipped one, such as a template check, sees the new date.
 
 **Pre-GA change (optional seed, KEY-ONE E1, 2026-12-09).** `global_settings.seed` is optional: the frozen config
 schema drops it from `required` and types it `integer` or `null`, default `null`. A config with no seed, or `seed: null`,

@@ -1180,7 +1180,7 @@ columns:
 
 Use `type: zip` for ZIP code columns. The ZIP rule of HIPAA Safe Harbor allows no full
 ZIP code, so leave `zip5` out of the cascade when you need that rule: with it, a ZIP that
-`k_threshold` rows share stays as it is. Use `type: lat_lng` for coordinate-level geospatial
+`k_threshold` rows share stays as it is. The `hipaa` disguise starts at `zip3`. Use `type: lat_lng` for coordinate-level geospatial
 generalization where sub-kilometer precision must be suppressed.
 
 ### joint_mask

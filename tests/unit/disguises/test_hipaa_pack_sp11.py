@@ -452,6 +452,7 @@ class TestHonestCoverageClaims:
         )
         others = [pack.name, pack.regulation, *(rule.why for rule in pack.field_rules)]
         assert not [text for text in others if "Safe Harbor" in text]
+        assert not [text for text in others if "full ZIP" in text or "zip5" in text]
 
     def test_the_number_of_categories_is_the_number_with_a_rule(self):
         """Each rule text names its category of 45 CFR 164.514(b)(2)(i); R has no general rule."""
@@ -662,6 +663,17 @@ class TestPackParamDriven:
                 f"Non-restricted ZIP3 '981' should generalize to '981'; got {val!r}. "
                 f"Loaded zip_rule.params={zip_rule.params!r}."
             )
+
+    def test_P3_the_pack_never_writes_a_full_zip(self):
+        """Also when 20,000 rows share the ZIP, in a large area and in a small one."""
+        from decoy_engine.transforms.geo_generalize import GeoGeneralizeConfig, cascade_zip_column
+
+        cfg = GeoGeneralizeConfig.from_dict(self._rule("us_zip").params)
+        assert cfg.cascade == ("zip3", "state", "suppress")
+        df = pd.DataFrame({"zipcode": ["60601"] * 20_000 + ["03601"] * 20_000})
+        result_df, _ = cascade_zip_column(df, "zipcode", cfg)
+        assert set(result_df["zipcode"][:20_000]) == {"606"}
+        assert set(result_df["zipcode"][20_000:]) == {"NH"}
 
     def test_P3_zip_pack_params_k_threshold_is_safe_harbor_floor(self):
         """The k_threshold extracted from rule.params is 20000 (HIPAA Safe Harbor floor).
