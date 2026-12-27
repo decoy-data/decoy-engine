@@ -57,7 +57,6 @@ Pattern: H3 geospatial indexing (Uber, Apache-2.0, h3-py library).
 from __future__ import annotations
 
 import logging
-import math
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -69,6 +68,7 @@ from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.reference_tables import load_table
+from decoy_engine.transforms._latlng_cell import parse_latlng
 from decoy_engine.transforms.zip_codes import LARGE_AREA_PEOPLE, read_zip5
 
 _LOG = logging.getLogger(__name__)
@@ -466,19 +466,6 @@ def _require_h3() -> Any:
         )
 
 
-def _parse_latlng(value: str) -> tuple[float, float] | None:
-    """Parse a 'lat,lng' string into (lat, lng) floats; None for anything else, `nan` and `inf`
-    included: H3 raises on a coordinate that is not finite."""
-    try:
-        parts = value.strip().split(",", 1)
-        if len(parts) != 2:
-            return None
-        lat, lng = float(parts[0].strip()), float(parts[1].strip())
-        return (lat, lng) if math.isfinite(lat) and math.isfinite(lng) else None
-    except (ValueError, AttributeError):
-        return None
-
-
 def cascade_latlng_column(
     df: pd.DataFrame,
     column: str,
@@ -521,7 +508,7 @@ def cascade_latlng_column(
 
     raw_col = df[column].astype(str)
     # Parse (lat, lng) pairs once; None for unparseable values.
-    parsed_coords: list[tuple[float, float] | None] = [_parse_latlng(v) for v in raw_col]
+    parsed_coords: list[tuple[float, float] | None] = [parse_latlng(v) for v in raw_col]
 
     # For each cascade H3 resolution, compute the cell index per row and
     # count how many rows share that cell (in-dataset aggregator).
