@@ -157,5 +157,7 @@ def test_a_numeric_value_the_vault_does_not_hold_stays(
         raw, masked, vault_path=str(tmp_path / "v.bin"), key_provider=THROWAWAY_KEY_PROVIDER
     )
     assert [r.status for r in result.columns] == [status]
+    if status == "vault_miss":
+        assert result.outputs["t"].schema == masked["t"].schema
     want = [s if drawn.count(v) == 1 else v for s, v in zip(texts(source, "x"), drawn, strict=True)]
     assert texts(result.outputs["t"], "x") == want
