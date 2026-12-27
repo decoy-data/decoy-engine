@@ -477,7 +477,7 @@ nothing looks up an older one, because a config holds the rules themselves. An e
 it holds and gets the ZIP behaviour of the entry above from the engine. A tool that compares a recorded version with the shipped one, such as a template check, sees the new date.
 
 **Pre-GA change (ZIP rule in chunks, ZIP-CHUNKS, 2026-12-27).** Additive. A `geo_generalize` column with `type: zip`,
-`zip3` as the only step before `suppress` and a `k_threshold` of 20,000 or less is admitted by `run_mask_chunked`,
+no step but `zip3` before `suppress` and a `k_threshold` of 20,000 or less is admitted by `run_mask_chunked`,
 `run_mask_pipeline_chunked`, the automatic chunked route, the mixed route and the out-of-core route. Every other cascade
 keeps its refusal. Masked values and warning counts are those of the full-frame route. The chunked routes write the column
 as `string`, also for a chunk without rows. `OUT_OF_CORE_SUPPORTED_STRATEGIES` gains `geo_generalize`; as for `code_set`,
