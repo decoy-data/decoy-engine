@@ -20,6 +20,7 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import name_repr
+from decoy_engine.contracts.output_width import hash_truncate, hash_width
 from decoy_engine.determinism import derive
 from decoy_engine.execution._adapter import (
     StrategyContext,
@@ -31,15 +32,6 @@ from decoy_engine.execution._errors import StrategyError
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.kernel import hash_array
 from decoy_engine.plan._types import ColumnSeed
-
-# The hex length of the HMAC-SHA256 digest `derive` returns: no token is longer.
-_DIGEST_HEX_LENGTH = 64
-
-
-def hash_truncate(cfg: dict[str, Any]) -> int | None:
-    """The positive `truncate` the kernel slices tokens to, or None for the full digest."""
-    raw = cfg.get("truncate")
-    return raw if isinstance(raw, int) and raw > 0 else None
 
 
 class HashStrategyHandler:
@@ -53,8 +45,7 @@ class HashStrategyHandler:
 
     def output_string_width(self, provider_config: Sequence[tuple[str, Any]]) -> int | None:
         """The UTF-8 width of every non-null token `run` writes (the lifecycle estimate)."""
-        truncate = hash_truncate(provider_config_to_dict(provider_config))
-        return _DIGEST_HEX_LENGTH if truncate is None else min(truncate, _DIGEST_HEX_LENGTH)
+        return hash_width(provider_config_to_dict(provider_config))
 
     def run(
         self,

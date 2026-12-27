@@ -66,6 +66,7 @@ _OWNED_FOLDERS = (_HANDLERS, "transforms/", "providers_v2/identifiers/", "genera
 _OWNERS: Mapping[str, tuple[str, ...]] = {
     "_nested_json/_rules.py": ("nested", "faker"),
     "contracts/bucketize_width.py": ("bucketize",),
+    "contracts/output_width.py": ("hash", "redact"),
     "contracts/value_keyed.py": ("faker", "composite_custom"),
     f"{_HANDLERS}_bucket_perturb.py": ("bucket_perturb",),
     f"{_HANDLERS}_bucketize.py": ("bucketize",),
