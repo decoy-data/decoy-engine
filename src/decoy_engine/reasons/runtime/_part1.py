@@ -171,7 +171,7 @@ SITE_NOT_REPRODUCIBLE = _d("site_not_reproducible", "Site not reproducible.")
 _d = _catalog.runtime("ExecutionError")
 
 NAMESPACE_RESERVED = _d(
-    "namespace_reserved", "A namespace is reserved for the engine.", since=UNRELEASED
+    "namespace_reserved", "A namespace is reserved for the engine.", since="1.48.0"
 )
 CAPACITY_SOURCE_UNPROFILABLE = _d("capacity_source_unprofilable", "Capacity source unprofilable.")
 CHUNKED_FAKER_DETERMINISTIC_POOL_NOT_STRING = _d(
@@ -578,5 +578,5 @@ _d = _catalog.runtime("StrategyError")
 TEXT_OPTION_INVALID = _d(
     "text_option_invalid",
     "A text_redact or text_mask column reached its handler with an option the strategy does not run.",
-    since=UNRELEASED,
+    since="1.48.0",
 )
