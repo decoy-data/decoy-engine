@@ -76,6 +76,10 @@ for the full model.
 
 ## What is deterministic
 
+- `letter_case` on a masked `faker` column changes how a fake is written, never which is drawn. It
+  enters no key derivation, pool build seed or default namespace, so two columns that share a
+  namespace agree on the fake and each writes it in its own case. The map follows the Unicode tables
+  of the running Python.
 - Keyed mask strategies in deterministic mode: `faker`, `hash`, `fpe`,
   `date_shift`, `categorical`, `shuffle`. Same source value plus same namespace
   yields the same masked value.
