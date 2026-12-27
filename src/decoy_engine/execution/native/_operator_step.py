@@ -130,25 +130,6 @@ def _faker_result(
     return StepResult(out, None, idle=True, nothing_owed=True)
 
 
-# The strategy each operator's parameters belong to: the name its key is chosen by.
-_STRATEGY_OF: dict[type, str] = {
-    PassthroughParams: "passthrough",
-    RedactParams: "redact",
-    TruncateParams: "truncate",
-    TextRedactParams: "text_redact",
-    TextMaskParams: "text_mask",
-    HashParams: "hash",
-    FakerParams: "faker",
-    CategoricalParams: "categorical",
-    BucketPerturbParams: "bucket_perturb",
-    GroupKeyParams: "group_key",
-    DateShiftParams: "date_shift",
-    FpeParams: "fpe",
-    BucketizeParams: "bucketize",
-    TopCodeParams: "top_code",
-}
-
-
 def run_kernel_step(
     params: OperatorParams,
     source: pa.Array | pa.ChunkedArray,
@@ -188,11 +169,11 @@ def run_kernel_step(
     """
     try:
         if mask_key is not None:
-            name = _STRATEGY_OF[type(params)]
+            name = params.strategy
             keyed = step_is_keyed(name, positional=getattr(params, "positional", False))
-            mask_key = strategy_key(
-                mask_key, name, keyed=keyed, namespace=getattr(params, "namespace", None)
-            )
+            # The namespace the config bound; group_key's own draw namespace is built here.
+            configured = getattr(params, "configured_namespace", getattr(params, "namespace", None))
+            mask_key = strategy_key(mask_key, name, keyed=keyed, namespace=configured)
         if isinstance(params, PassthroughParams):
             return StepResult(native_passthrough(source), None)
         if isinstance(params, BucketizeParams):

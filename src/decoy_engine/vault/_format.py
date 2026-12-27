@@ -29,6 +29,7 @@ from decoy_engine._canonical import (
     Spec,
     VersionSpec,
 )
+from decoy_engine.config._namespaces import VAULT_NAMESPACE
 from decoy_engine.determinism import SEED_PROTOCOL_VERSION, derive
 from decoy_engine.errors import DecoyError
 from decoy_engine.internal.crypto import KEY_CHECK_PATTERN
@@ -36,7 +37,6 @@ from decoy_engine.io.parquet_memory import read_parquet_bytes
 from decoy_engine.keyprovider import KEY_VERSION_PATTERN, is_key_version_label
 
 VAULT_FORMAT_VERSION = "decoy-vault/v3"
-VAULT_NAMESPACE = "vault"
 # The per-vault key label. `_stream_key_context` appends `vault_id`, so `v2` names "one key per
 # vault", where `v1` was "one key per secret".
 VAULT_KEY_LABEL: bytes = b"vault-key/v2"

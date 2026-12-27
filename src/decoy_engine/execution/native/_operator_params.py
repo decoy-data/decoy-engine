@@ -77,16 +77,18 @@ __all__ = [
 
 @dataclass(frozen=True)
 class PassthroughParams:
-    pass
+    strategy = "passthrough"
 
 
 @dataclass(frozen=True)
 class RedactParams:
+    strategy = "redact"
     redact_with: Any
 
 
 @dataclass(frozen=True)
 class TruncateParams:
+    strategy = "truncate"
     length: int
     keep: str
     mask_char: Any
@@ -94,6 +96,7 @@ class TruncateParams:
 
 @dataclass(frozen=True)
 class TextRedactParams:
+    strategy = "text_redact"
     # None runs every detector. The empty-list-means-all rule is applied once, by the resolver.
     detectors: tuple[str, ...] | None
     token: str
@@ -102,6 +105,7 @@ class TextRedactParams:
 
 @dataclass(frozen=True)
 class TextMaskParams:
+    strategy = "text_mask"
     # The resolved config the shipped `TextMaskHandler` reads, carried so `native_text_mask`
     # reproduces the handler per cell (ner declines to the oracle at admission, so it is absent
     # here). `None` detectors runs every span detector; the empty-list-means-all rule is applied
@@ -122,12 +126,14 @@ class TextMaskParams:
 
 @dataclass(frozen=True)
 class HashParams:
+    strategy = "hash"
     namespace: str | None
     truncate: Any
 
 
 @dataclass(frozen=True)
 class FakerParams:
+    strategy = "faker"
     # The CONFIGURED namespace: the pool identity and the deterministic draw read it.
     namespace: str | None
     # A non-deterministic REUSE column draws by row position, keyed on `job_seed`, from the
@@ -147,12 +153,14 @@ class ComputedDrawSource:
 
 @dataclass(frozen=True)
 class CategoricalParams:
+    strategy = "categorical"
     prepared: PreparedCategorical
     namespace: str | None
 
 
 @dataclass(frozen=True)
 class BucketPerturbParams:
+    strategy = "bucket_perturb"
     bucket: str
     date_format: str
     namespace: str | None
@@ -167,15 +175,20 @@ class BucketPerturbParams:
 
 @dataclass(frozen=True)
 class GroupKeyParams:
+    strategy = "group_key"
     group_by: str
     length: int
     prefix: str
-    # The oracle ignores the plan namespace and keys on the TARGET column's own name.
+    # The draw namespace: the oracle ignores the plan namespace and keys on the TARGET column's
+    # own name. It is the engine's own, so the reserved-name check does not read it.
     namespace: str
+    # The namespace the plan carries, which that check reads.
+    configured_namespace: str | None = None
 
 
 @dataclass(frozen=True)
 class DateShiftParams:
+    strategy = "date_shift"
     min_days: int
     max_days: int
     namespace: str | None
@@ -189,6 +202,7 @@ class DateShiftParams:
 
 @dataclass(frozen=True)
 class FpeParams:
+    strategy = "fpe"
     # The key derives one FF1 key per (mask_key, namespace); a None namespace fails closed at
     # the kernel the way the oracle handler does (`fpe_requires_namespace`).
     namespace: str | None
@@ -210,6 +224,7 @@ class FpeParams:
 
 @dataclass(frozen=True)
 class BucketizeParams:
+    strategy = "bucketize"
     # Copied field for field from `BucketizeSettings`, the one object the handler reads.
     width: int | float
     fmt: str
@@ -218,6 +233,7 @@ class BucketizeParams:
 
 @dataclass(frozen=True)
 class TopCodeParams:
+    strategy = "top_code"
     # Copied field for field from `TopCodeSettings`, the one object the handler reads.
     cap: int | float
     over_label: str
@@ -277,11 +293,11 @@ def resolve_operator_params(
     `date_shape` is the plan's native date shape of a date_shift column (`None` for text).
     """
     cfg = provider_config
-    if strategy == "passthrough":
+    if strategy == PassthroughParams.strategy:
         return PassthroughParams()
-    if strategy == "redact":
+    if strategy == RedactParams.strategy:
         return RedactParams(cfg.get("redact_with", "REDACTED"))
-    if strategy == "truncate":
+    if strategy == TruncateParams.strategy:
         # Admission proved `length` a positive int; `native_truncate` re-validates it anyway.
         length = cfg.get("length")
         return TruncateParams(
@@ -289,7 +305,7 @@ def resolve_operator_params(
             _resolve_truncate_keep(cfg),
             cfg.get("mask_char"),
         )
-    if strategy == "text_redact":
+    if strategy == TextRedactParams.strategy:
         # The oracle's normalization (`TextRedactHandler.run`): an empty list means every
         # detector, never none, and a value that is not a list or tuple means every detector
         # too (admission excludes it, so only the all-detectors reading is reachable).
@@ -298,7 +314,7 @@ def resolve_operator_params(
         return TextRedactParams(
             detectors, cfg.get("token", _DEFAULT_TOKEN), bool(cfg.get("label_token", False))
         )
-    if strategy == "text_mask":
+    if strategy == TextMaskParams.strategy:
         # Mirrors `TextMaskHandler.run`'s cfg reading: detectors normalize as text_redact's do
         # (empty list / non-list means every detector), the token and unmatched policy coerce to
         # str with the shipped defaults, the per-detector overrides pass through unchanged, and
@@ -317,9 +333,9 @@ def resolve_operator_params(
             sub_floor_span_policy=str(sub_floor) if sub_floor is not None else None,
             column=target,
         )
-    if strategy == "hash":
+    if strategy == HashParams.strategy:
         return HashParams(namespace, cfg.get("truncate"))
-    if strategy == "fpe":
+    if strategy == FpeParams.strategy:
         # The same defaults `FpeConfig.from_mapping` / the shipped handler read.
         return FpeParams(
             namespace=namespace,
@@ -331,16 +347,16 @@ def resolve_operator_params(
             tweak_column=target,
             keep_bin=raw_keep_bin(cfg),
         )
-    if strategy == "faker":
+    if strategy == FakerParams.strategy:
         return FakerParams(namespace)
-    if strategy == "categorical":
+    if strategy == CategoricalParams.strategy:
         if prepared_categorical is None:  # pragma: no cover - callers hold it by admission
             raise AssertionError(
                 f"categorical column {target!r} reached the parameter resolver with no "
                 "prepared categories; the caller must pass the prepare_categorical artifact."
             )
         return CategoricalParams(prepared_categorical, namespace)
-    if strategy == "bucket_perturb":
+    if strategy == BucketPerturbParams.strategy:
         # Admission declined an invalid `preserve_values`, so this only ever sees a valid one.
         return BucketPerturbParams(
             str(cfg.get("bucket", "month")),
@@ -348,15 +364,16 @@ def resolve_operator_params(
             namespace,
             date_domain_from_config(cfg, strategy="bucket_perturb"),
         )
-    if strategy == "group_key":
+    if strategy == GroupKeyParams.strategy:
         return GroupKeyParams(
             cfg["group_by"],
             cfg.get("length", 16),
             # The oracle and the full-frame binding both str() the prefix: None -> "None".
             str(cfg.get("prefix", "")),
             f"group_key/{target}",
+            configured_namespace=namespace,
         )
-    if strategy == "date_shift":
+    if strategy == DateShiftParams.strategy:
         min_days, max_days = shift_window(cfg)
         return DateShiftParams(
             min_days,
@@ -364,12 +381,12 @@ def resolve_operator_params(
             namespace,
             date_domain_from_config(cfg, strategy="date_shift", shape=date_shape),
         )
-    if strategy == "bucketize":
+    if strategy == BucketizeParams.strategy:
         # Admission declined an oversized width and a declared integer output, so the settings
         # resolve here exactly as the handler resolves them.
         bucketize = resolve_bucketize_settings(cfg, target)
         return BucketizeParams(bucketize.width, bucketize.fmt, bucketize.declared_integer_output)
-    if strategy == "top_code":
+    if strategy == TopCodeParams.strategy:
         top_code = resolve_top_code_settings(cfg, target)
         return TopCodeParams(
             top_code.cap, top_code.over_label, top_code.floor, top_code.under_label
