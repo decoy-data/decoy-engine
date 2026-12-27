@@ -106,6 +106,7 @@ from decoy_engine.execution.native.protocol.providers_mask import (
     _hmac_hex,  # noqa: F401
     _hole_resolve,  # noqa: F401
 )
+from decoy_engine.transforms.date_shift import draw_size, offset_from_index
 
 
 def _span_key(mask_key: bytes, matched_text: str) -> bytes:
@@ -124,18 +125,17 @@ def _span_key(mask_key: bytes, matched_text: str) -> bytes:
 class TextMaskDateShiftProvider(DrawSiteProvider):
     """``mask.text_mask_date_shift``: a detected date span shifts by a keyed offset.
 
-    ``span_key = HMAC(mask_key, matched_text)``; the shift is
-    ``min_days + (int.from_bytes(span_key[:8], "big") % range_size)``. Keyed on
-    the span text, so partitionable.
+    ``span_key = HMAC(mask_key, matched_text)``; ``int.from_bytes(span_key[:8], "big")``
+    picks one day of the window other than 0. Keyed on the span text, so partitionable.
     """
 
     draw_site_id = "mask.text_mask_date_shift"
 
     def shift_days(self, mask_key: bytes, matched_text: str, min_days: int, max_days: int) -> int:
         try:
-            range_size = max_days - min_days + 1
             offset_seed = int.from_bytes(_span_key(mask_key, matched_text)[:8], "big")
-            return min_days + (offset_seed % range_size)
+            index = offset_seed % draw_size(min_days, max_days)
+            return int(offset_from_index(index, min_days, max_days))
         except BaseException:
             del mask_key
             raise

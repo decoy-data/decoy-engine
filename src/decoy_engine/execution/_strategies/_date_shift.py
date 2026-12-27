@@ -1,8 +1,9 @@
 """date_shift strategy (engine-v2 S9): shift each date by a keyed offset.
 
-Re-keyed onto S3 (S9 spec §4 row 5): the per-value offset in
-``[min_days, max_days]`` is `min_days + (int.from_bytes(derive(mask_key,
-namespace, _canonicalize_source(value))[:8], "big") % range_size)`. The mask
+Re-keyed onto S3 (S9 spec §4 row 5): the per-value offset is a day of
+``[min_days, max_days]`` other than 0, picked by `offset_from_index` from
+`int.from_bytes(derive(mask_key, namespace, _canonicalize_source(value))[:8],
+"big") % draw_size(min_days, max_days)` (`transforms/date_shift.py`). The mask
 key is the admitted secret (at least 32 bytes); there is no key-free path. Same
 source date -> same shift within a namespace; byte-stable across runs. The
 format is required: plan compile refuses a column without
@@ -24,10 +25,8 @@ HC-3(a) (2026-07-17): optional `group_by` config names an ENTITY column
 (e.g. `patient_id`). When set, the per-row digest input is the GROUP
 column's value instead of the date value, so every row sharing a group
 value gets the SAME offset and intra-entity intervals (e.g. admission ->
-discharge length-of-stay) survive the shift. This is the standard
-entity-anchored date-shift de-identification technique (cf. HIPAA Safe
-Harbor date-shift guidance: shift consistently per patient, not per
-event). `group_by` is None by default, and the digest input is then
+discharge length-of-stay) survive the shift: one shift per patient, not per
+event. `group_by` is None by default, and the digest input is then
 byte-identical to the pre-HC-3(a) behavior (the date value itself).
 
 Anchor source: the anchor value is read from a PRE-MASK
@@ -90,7 +89,12 @@ from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.date_preserve import DatePartition, date_domain_from_config
-from decoy_engine.transforms.date_shift import shift_typed_days, shift_window
+from decoy_engine.transforms.date_shift import (
+    draw_size,
+    offset_from_index,
+    shift_typed_days,
+    shift_window,
+)
 from decoy_engine.transforms.dates._format_rule import date_format_problem
 
 
@@ -140,7 +144,7 @@ def _required_format(
 
 
 class DateShiftStrategyHandler:
-    """Shift dates by a deterministic per-value offset within a bounded range.
+    """Shift dates by a deterministic per-value offset within a bounded range, never by 0 days.
 
     Optional `group_by` (HC-3a): anchor the offset to a sibling entity
     column instead of the date value itself, so every date belonging to
@@ -278,8 +282,7 @@ def _offsets(
     anchor_col: pd.Series | None,
     ctx: StrategyContext,
     namespace: str,
-    min_days: int,
-    range_size: int,
+    window: tuple[int, int],
     *,
     sources: list[bytes] | None = None,
 ) -> list[int]:
@@ -297,11 +300,12 @@ def _offsets(
     # constant across rows, so only the per-row finish remains.
     shifts = [0] * len(values)
     if sources:
+        size = draw_size(*window)
         digests = DeriveContext.for_column(ctx.mask_key, namespace).derive_sources(
             namespace, sources
         )
         for i, d in zip(usable_idx, digests, strict=True):
-            shifts[i] = min_days + (int.from_bytes(d[:8], "big") % range_size)
+            shifts[i] = offset_from_index(int.from_bytes(d[:8], "big") % size, *window)
     return shifts
 
 
@@ -372,7 +376,6 @@ def _shift_dates(
     cell that is not a date is a row error and keeps its value. Returns one cell per row in
     ``partition.compute_rows``, in that order.
     """
-    min_days, range_size = _window_of(partition)
     rows = partition.compute_rows
     col = partition.rest_source()
     cells = list(col)
@@ -389,7 +392,7 @@ def _shift_dates(
         for i in usable_idx:
             values[i] = cells[i].date() if isinstance(cells[i], datetime.datetime) else cells[i]
     shifts = _offsets(
-        values, usable_idx, anchor_col, ctx, namespace, min_days, range_size, sources=keyed
+        values, usable_idx, anchor_col, ctx, namespace, _window_of(partition), sources=keyed
     )
     moved = shift_typed_days(partition=partition, offsets=np.array(shifts, dtype=np.int64))
     shifted = moved.take(pa.array(rows)).to_pylist()
@@ -399,11 +402,11 @@ def _shift_dates(
 
 
 def _window_of(partition: DatePartition) -> tuple[int, int]:
-    """``(min_days, range_size)`` of the window the partition was resolved with."""
+    """The ordered ``(min_days, max_days)`` window the partition was resolved with."""
     window = partition.domain.window
     if window is None:  # pragma: no cover - a date_shift domain always carries its window
         raise AssertionError("a date_shift partition carries no shift window")
-    return window[0], window[1] - window[0] + 1
+    return window
 
 
 def _shift_text(
@@ -416,7 +419,6 @@ def _shift_text(
     """The text or zoned path over the partition's rows to compute."""
     domain = partition.domain
     col = partition.rest_source()
-    min_days, range_size = _window_of(partition)
     parsed = partition.rest_parsed()
     unusable = parsed.isna().to_numpy()  # null source OR unparseable date
     source_null = col.isna().to_numpy()
@@ -425,7 +427,7 @@ def _shift_text(
     # loop used, e.g. a Python int rather than numpy.int64 for numeric dtypes.
     values = list(col)
     shifts = _offsets(
-        values, np.flatnonzero(~unusable), anchor_col, ctx, namespace, min_days, range_size
+        values, np.flatnonzero(~unusable), anchor_col, ctx, namespace, _window_of(partition)
     )
 
     fmt = domain.date_format

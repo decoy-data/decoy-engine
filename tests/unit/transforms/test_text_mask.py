@@ -933,7 +933,7 @@ class TestDetectDateFormat:
 
 
 class TestMaskDateShift:
-    """`_mask_date_shift` shifts by min_days + (span_key[:8] % range_size) days.
+    """`_mask_date_shift` shifts by one day of the window other than 0, picked by span_key[:8].
 
     KAT parameters chosen so every arithmetic/boundary/seed mutant lands on a
     different date than the pinned answer.
@@ -941,7 +941,7 @@ class TestMaskDateShift:
 
     def test_shift_known_answer(self) -> None:
         d = "2001-09-11"
-        assert _mask_date_shift(d, _span_key(_SEED, d), -365, 365) == "2001-02-22"
+        assert _mask_date_shift(d, _span_key(_SEED, d), -365, 365) == "2002-06-28"
 
     def test_unparseable_date_becomes_the_token(self) -> None:
         """E-F0: an unparseable span comes back as the token, never its real text."""
@@ -1009,7 +1009,7 @@ class TestMaskSpanDispatch:
     def test_date_shift_defaults_when_bounds_absent(self) -> None:
         """No min/max in cfg -> defaults -365/365 (kills int(None) and shifted defaults)."""
         sp = Span("iso_date", 0, 10, "1990-01-15")
-        assert _mask_span(sp, _SEED, "date_shift", {}) == "1989-01-30"
+        assert _mask_span(sp, _SEED, "date_shift", {}) == "1989-09-21"
 
 
 class TestMaskCellReassembly:

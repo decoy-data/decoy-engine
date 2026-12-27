@@ -172,7 +172,7 @@ def test_the_kernel_receives_the_handlers_namespace_and_pool(
     kernel = install_date_shift(monkeypatch, DateShiftMarkingKernel())
     run_seq(date_payload_shape({"d": (strs(PARSEABLE[:1] * 3), date_shift_seed(-5, 10))}))
     [call] = [c for c in kernel.calls if c.namespace == DS_NS]
-    assert call.pool_size == 16 and call.arrow_type == pa.string() and call.rows == 3
+    assert call.pool_size == 15 and call.arrow_type == pa.string() and call.rows == 3
 
 
 def test_disposition_reports_every_native_date_shift_column_under_its_own_key(

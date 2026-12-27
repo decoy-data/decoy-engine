@@ -1,7 +1,8 @@
 """R0 item 4: the vectorised date_shift oracle is byte- and dtype-identical.
 
 ``_ReferenceDateShift`` is a frozen copy of the pre-R0 handler body (per-row
-``derive`` loop and the list comprehension that assembles the output). The new
+``derive`` loop and the list comprehension that assembles the output). Its draw states the
+rule of 2026-12-27 on its own: one of the days of the window other than 0. The new
 handler is compared with it on the pandas FRAME (dtype included) and cell by
 cell, because pandas infers the output dtype from the exact scalar objects in
 the assigned list and a vectorised assembly can silently change it.
@@ -42,7 +43,7 @@ class _ReferenceDateShift:
         max_days = int(cfg.get("max_days", 365))
         if min_days > max_days:
             min_days, max_days = max_days, min_days
-        range_size = max_days - min_days + 1
+        choices = [day for day in range(min_days, max_days + 1) if day != 0]
         col = df[column]
         if pd.api.types.is_extension_array_dtype(col.dtype):
             col = col.astype(object)
@@ -70,7 +71,7 @@ class _ReferenceDateShift:
             else:
                 anchor = value
             digest = derive(ctx.mask_key, plan.namespace, _canonicalize_source(anchor))
-            shifts.append(min_days + (int.from_bytes(digest[:8], "big") % range_size))
+            shifts.append(choices[int.from_bytes(digest[:8], "big") % len(choices)])
         shifted = parsed + pd.to_timedelta(shifts, unit="D")
         formatted = shifted.dt.strftime(fmt) if fmt else shifted.astype(str)
         out = [col.iloc[i] if unusable[i] else formatted.iloc[i] for i in range(len(col))]
