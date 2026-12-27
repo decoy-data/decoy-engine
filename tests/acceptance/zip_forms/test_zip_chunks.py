@@ -10,11 +10,17 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine.execution import ParquetTransactionalSink, check_chunked_compatibility
+from decoy_engine.config import PipelineConfig
+from decoy_engine.execution import (
+    ParquetTransactionalSink,
+    check_chunked_compatibility,
+    run_mask_chunked,
+)
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.transforms.zip_codes import reads_own_cell_only
-from tests.acceptance.key_purposes._run import ROUTE_KWARGS, run
+from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+from tests.acceptance.key_purposes._run import ROUTE_KWARGS, build_config, run
 
 SIMPLE = {"type": "zip", "cascade": ["zip3", "suppress"]}
 TEXT = [
@@ -190,6 +196,33 @@ def test_every_other_rule_keeps_the_refusal(config: dict[str, Any]) -> None:
     with pytest.raises(PlanCompileError) as caught:
         check_chunked_compatibility(job, table="t", registry=get_default_registry())
     assert caught.value.code == "strategy_not_chunk_safe"
+
+
+def test_a_gated_rule_is_refused_by_the_chunked_entry() -> None:
+    job = {"tables": [{"name": "t", "columns": _columns(when="id != 'k3'")}]}
+    with pytest.raises(PlanCompileError) as caught:
+        check_chunked_compatibility(job, table="t", registry=get_default_registry())
+    assert caught.value.code == "strategy_not_chunk_safe"
+
+
+def test_a_chunk_without_rows_has_the_type_of_the_others(tmp_path: Path) -> None:
+    source = _table(COLUMNS["text"])
+    config = PipelineConfig.model_validate(
+        build_config(tmp_path, {"t": (source, _columns())})
+    ).model_dump()
+    chunks = [source.slice(0, 5), source.slice(5, 0), source.slice(5)]
+    out = list(
+        run_mask_chunked(
+            config,
+            chunks,
+            table="t",
+            engine_version="zip-chunks",
+            source_schema=source.schema,
+            key_provider=THROWAWAY_KEY_PROVIDER,
+        )
+    )
+    assert [part.num_rows for part in out] == [5, 0, 36]
+    assert {part.schema.field("zip").type for part in out} == {pa.string()}
 
 
 def test_a_threshold_above_the_limit_reads_the_column(tmp_path: Path) -> None:
