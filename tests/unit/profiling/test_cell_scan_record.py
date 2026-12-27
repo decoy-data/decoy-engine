@@ -221,7 +221,7 @@ def _hit(cells: int) -> list[dict[str, Any]]:
         {"cells_checked": 5, "cells_hit": 1, "detectors": []},
         {"cells_checked": -1, "cells_hit": 0, "detectors": []},
         {"cells_checked": 5, "cells_hit": -1, "detectors": []},
-        {"cells_checked": 5, "cells_hit": 0, "detectors": _hit(-1)},
+        {"cells_checked": 5, "cells_hit": 1, "detectors": _hit(1) + _hit(1) + _hit(-1)},
         {"cells_checked": 7, "cells_hit": 0, "detectors": []},
         {"cells_checked": 5, "cells_hit": 0, "detectors": [], "cells": ["x"]},
     ],
