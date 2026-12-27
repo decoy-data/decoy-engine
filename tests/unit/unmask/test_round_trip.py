@@ -13,6 +13,7 @@ from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
 from decoy_engine.plan.column_access import ValueOrigins
 from decoy_engine.providers_v2 import get_default_registry
+from decoy_engine.vault import VaultWriter
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.acceptance.key_purposes._run import build_config
 from tests.unit.unmask._cases import (
@@ -74,6 +75,78 @@ def test_a_partly_null_composite_key_is_counted_and_the_rest_reversed(tmp_path: 
             assert reports[column].detail.startswith("1 row(s) have a null key")
         assert len(result.warnings) == 2
         assert D not in " ".join(result.warnings)
+
+
+@pytest.mark.parametrize(
+    ("parent", "child", "status"),
+    [
+        ("passthrough", "fpe", "irreversible"),
+        ("passthrough", "passthrough", "irreversible"),
+        ("passthrough", "from_parent", "irreversible"),
+        ("hash", "fpe", ONE_WAY),
+    ],
+)
+def test_a_lost_composite_key_is_counted_whatever_the_column_rule(
+    parent: str, child: str, status: str, tmp_path: Path
+) -> None:
+    """A key with one null part is nulls in every part, also when nothing else masks the key."""
+
+    def rule(name: str, strategy: str) -> dict[str, Any]:
+        if strategy == "fpe":
+            return fpe(name)
+        return other(name, strategy, namespace="ns")
+
+    as_masked = "passthrough" if (parent, child) == ("passthrough", "fpe") else child
+    case = Case(
+        {
+            "p": (pa.table({"a": [A, B], "b": [C, D]}), [rule("a", parent), rule("b", parent)]),
+            "c": (
+                pa.table({"x": [A, None], "y": [C, D]}),
+                [rule("x", as_masked), rule("y", as_masked)],
+            ),
+        },
+        {},
+        [edge("p", ["a", "b"], "c", ["x", "y"], "fail")],
+    )
+    config, masked, result = masked_and_unmasked(tmp_path, case, "full_frame")
+    if as_masked != child:
+        # A mask run refuses fpe under an unmasked parent; a hand-written config can still say it.
+        config["tables"][1]["columns"] = [rule("x", child), rule("y", child)]
+        result = unmask_pipeline(config, masked, key_provider=THROWAWAY_KEY_PROVIDER)
+    assert texts(masked["c"], "y")[1] is None
+    reports = {r.column: r for r in result.columns if r.table == "c"}
+    for column in ("x", "y"):
+        assert reports[column].status == status
+        assert reports[column].detail.startswith("1 row(s) have a null key")
+    assert len(result.warnings) == 2
+    assert all("1 row(s) have a null key" in line for line in result.warnings)
+    assert D not in " ".join(result.warnings)
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["vault_hit", "vault_miss"])
+def test_a_lost_composite_key_is_counted_beside_a_vault_outcome(held: bool, tmp_path: Path) -> None:
+    """The vault branch settles a column without the rule, and the loss still has to show."""
+    names = ("x", "y")
+    columns = [other(n, "hash", namespace="ns", vault=True) for n in names]
+    config: dict[str, Any] = {
+        "global_settings": {"seed": 7},
+        "tables": [{"name": "p", "columns": []}, {"name": "c", "columns": columns}],
+        "relationships": [edge("p", ["a", "b"], "c", list(names), "fail")],
+    }
+    writer = VaultWriter(THROWAWAY_KEY_PROVIDER.mask_key())
+    writer.add([("ns", "masked" if held else "other", "source")])
+    writer.write(tmp_path / "v.bin")
+    table = pa.table({"x": ["masked", None], "y": ["masked", None]})
+    result = unmask_pipeline(
+        config,
+        {"c": table},
+        vault_path=str(tmp_path / "v.bin"),
+        key_provider=THROWAWAY_KEY_PROVIDER,
+    )
+    for report in (r for r in result.columns if r.table == "c"):
+        assert report.status == ("vault_reversed" if held else "vault_miss")
+        assert report.detail.startswith("1 row(s) have a null key")
+    assert len(result.warnings) == 2
 
 
 def test_a_null_single_column_key_is_not_a_loss(tmp_path: Path) -> None:
