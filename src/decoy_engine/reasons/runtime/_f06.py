@@ -76,7 +76,9 @@ DECLARED_DATE_INVALID = _d(
 DECLARED_TIMESTAMP_INVALID = _d(
     "declared_timestamp_invalid",
     "A value is not a valid timestamp under the declared format.",
-    **{**_VALUE, "since": UNRELEASED},
+    retry=_VALUE["retry"],
+    phases=_VALUE["phases"],
+    since=UNRELEASED,
 )
 DECLARED_CURRENCY_INVALID = _d(
     "declared_currency_invalid", "A value does not match the declared currency format.", **_VALUE
