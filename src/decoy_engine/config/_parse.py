@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import copy
 from collections.abc import Mapping
 from typing import Any
 
+from pydantic import BaseModel
 from pydantic_core import ValidationError
 
 from decoy_engine.config._delivery import DeliveryConfig
@@ -34,16 +34,23 @@ def parse_pipeline_config(raw: Any) -> PipelineConfig:
     raise PipelineConfigError.from_problems(problems)
 
 
-def _owned(value: Any) -> Any:
-    """A copy of ``value`` that shares nothing with the caller. Mappings become dicts, because a
-    read-only mapping cannot be deep-copied; column models and other values are deep-copied."""
-    if isinstance(value, Mapping):
-        return {key: _owned(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_owned(item) for item in value]
-    if isinstance(value, tuple):
-        return tuple(_owned(item) for item in value)
-    return copy.deepcopy(value)
+def _with_own_columns(table: Mapping[str, Any]) -> dict[str, Any]:
+    """``table`` with a copy of each column model in it: validation writes into a model it is
+    given, and the caller may hold that model. It copies raw mappings by itself."""
+    columns = table["columns"]
+    if not isinstance(columns, list | tuple):
+        return dict(table)
+    return {**table, "columns": [_own_column(column) for column in columns]}
+
+
+def _own_column(column: Any) -> Any:
+    if not isinstance(column, BaseModel):
+        return column
+    own = column.model_copy()
+    held = own.__dict__.get("provider_config")
+    if isinstance(held, Mapping):
+        own.__dict__["provider_config"] = dict(held)
+    return own
 
 
 def with_stamped_mask_tables(config: Mapping[str, Any]) -> dict[str, Any]:
@@ -58,9 +65,11 @@ def with_stamped_mask_tables(config: Mapping[str, Any]) -> dict[str, Any]:
     at = [i for i, t in enumerate(tables) if isinstance(t, Mapping) and t.get("columns")]
     problems: tuple[ConfigProblem, ...] = ()
     try:
-        # Copied first: a caller may hold column models, and both validation and the stamp write
-        # into them.
-        parsed = [TableConfig.model_validate(_owned(tables[i])) for i in at]
+        # The deep copy: the stamp writes into option values that the parsed table shares.
+        parsed = [
+            TableConfig.model_validate(_with_own_columns(tables[i])).model_copy(deep=True)
+            for i in at
+        ]
         stamp_value_keyed_faker(parsed)
     except ValidationError as exc:
         problems = validation_problems(exc)

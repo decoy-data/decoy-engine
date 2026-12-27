@@ -159,6 +159,13 @@ def test_a_table_with_read_only_mappings_is_stamped_and_left_as_it_was() -> None
     assert isinstance(raw["provider_config"], MappingProxyType)
 
 
+def test_a_table_that_holds_itself_is_refused_as_invalid() -> None:
+    table: dict[str, Any] = {"name": "t", "columns": [other("y", "passthrough")]}
+    table["unknown"] = table
+    with pytest.raises(PipelineConfigError):
+        with_stamped_mask_tables({"tables": [table]})
+
+
 @pytest.mark.parametrize(
     ("labels", "status"),
     [([7], "vault_miss"), (list(range(10, 13)), "vault_reversed")],
