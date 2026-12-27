@@ -170,11 +170,18 @@ def _from_descriptor(
     )
 
 
+def must_remove(detector_id: str) -> bool:
+    """Whether a value of this kind may not be kept in any form."""
+    choice = recommendations.starter_choice(detector_id)
+    return choice is not None and choice.must_remove
+
+
 def confident_matches(field_stats: Any) -> list[Any]:
     """The detector matches that decide a starter column, highest match rate first.
 
     The one rule for "confident regex": a bucket of high or medium, or a match rate of 0.5 or
     more. `starter_config` asks it too, so a model hit never overrides a column this rule keeps.
+    A kind that must be removed decides at any reported rate, before every other match.
     """
     matches = getattr(field_stats, "detector_matches", None) or []
     confident = [
@@ -182,8 +189,14 @@ def confident_matches(field_stats: Any) -> list[Any]:
         for m in matches
         if getattr(m, "confidence_bucket", None) in _CONFIDENT_BUCKETS
         or getattr(m, "match_rate", 0.0) >= _CONFIDENT_RATE
+        or must_remove(getattr(m, "detector_id", ""))
     ]
-    confident.sort(key=lambda m: -getattr(m, "match_rate", 0.0))
+    confident.sort(
+        key=lambda m: (
+            not must_remove(getattr(m, "detector_id", "")),
+            -getattr(m, "match_rate", 0.0),
+        )
+    )
     return confident
 
 
@@ -201,8 +214,7 @@ def values_only_match(
     Uniqueness does not enter, so the two sides of a join are decided the same
     way. The one place this is decided, for a regex match and for a model suggestion.
     """
-    choice = recommendations.starter_choice(detector_id)
-    if choice is not None and choice.must_remove:
+    if must_remove(detector_id):
         return False
     if hits_name_hint(detector_id, getattr(field_stats, "name", "")):
         return False
@@ -247,6 +259,7 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
         )
         ambiguous = (
             len(confident) > 1
+            and not must_remove(top_id)
             and getattr(top, "match_rate", 0.0) - getattr(confident[1], "match_rate", 0.0)
             < _AMBIGUITY_WINDOW
         )

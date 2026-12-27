@@ -177,6 +177,22 @@ def test_a_security_code_is_always_removed(name: str) -> None:
     assert WHY not in decided.lead
 
 
+@pytest.mark.parametrize(
+    "values",
+    [
+        # Below half of the values: the name decides, and unique whole numbers are no key here.
+        [str(100 + i) if i < 45 else str(i - 35) for i in range(100)],
+        # Another kind matches as often: the security code still decides.
+        [f"a{i}@example.com" if i % 2 else str(100 + i) for i in range(ROWS)],
+    ],
+    ids=["few-match", "tie"],
+)
+def test_a_security_code_decides_before_every_other_rule(tmp_path: Path, values: list[str]) -> None:
+    result = _build(tmp_path, "cvv", values)
+    assert _entry(result, "t", "cvv")["strategy"] == "redact"
+    assert "PCI DSS" in result.notes[("t", "cvv")]
+
+
 def test_a_model_suggestion_with_a_name_hint_keeps_its_choice() -> None:
     stats = _stats(ColumnShape.TEXT, detector_matches=[], name="cvv")
     decided = _classifier_suggestion("t", stats, _hit("cvv"))
