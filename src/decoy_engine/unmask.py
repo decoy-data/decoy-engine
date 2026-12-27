@@ -45,7 +45,7 @@ normalized; the per-column report carries this caveat.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
@@ -304,6 +304,26 @@ def _present_columns(table_cfg: dict[str, Any], table: pa.Table) -> list[dict[st
     return [*configured, *({"name": column} for column in others)]
 
 
+def _with_lost_keys(
+    report: UnmaskColumnReport, warning: str, rows: int, total: int
+) -> tuple[UnmaskColumnReport, str]:
+    """Add `rows` null composite keys to a settled column, whatever settled it. A column that lost
+    values is not `untouched`, and one that lost all `total` rows was not reversed at all."""
+    lost = (
+        f"{rows} row(s) have a null key and are not recoverable: masking writes a null to every "
+        "column of a composite key when one of them is null."
+    )
+    if rows == total:
+        report = replace(report, status="irreversible", cause="")
+    elif report.status == "untouched":
+        report = replace(report, status="irreversible")
+    named = f"column {name_repr(report.column)} in table {name_repr(report.table)}:"
+    return (
+        replace(report, detail=f"{lost} {report.detail}".strip()),
+        f"{warning} {lost}" if warning else f"{named} {lost}",
+    )
+
+
 def _settle_column(
     table: pa.Table,
     table_name: str,
@@ -315,6 +335,30 @@ def _settle_column(
 ) -> tuple[pa.Table, UnmaskColumnReport, str, FpeRule | None]:
     """Decide one column. Returns the table (vault values restored), the column's report, a warning
     or "", and the fpe rule the caller reverses the column with, which can be another column's."""
+    nulls = table.column(col_cfg["name"]).null_count if origin.null_loses_key else 0
+    table, report, warning, rule = _decide_column(
+        table,
+        table_name,
+        col_cfg,
+        origin,
+        vault_map=vault_map,
+        vault_ambiguous=vault_ambiguous,
+    )
+    if nulls:
+        report, warning = _with_lost_keys(report, warning, nulls, table.num_rows)
+    return table, report, warning, rule
+
+
+def _decide_column(
+    table: pa.Table,
+    table_name: str,
+    col_cfg: dict[str, Any],
+    origin: ValueOrigin,
+    *,
+    vault_map: dict[tuple[str, str], str] | None,
+    vault_ambiguous: int,
+) -> tuple[pa.Table, UnmaskColumnReport, str, FpeRule | None]:
+    """The verdict of the column's own rule, before the keys a composite key lost are added."""
     col = col_cfg["name"]
     strategy = col_cfg.get("strategy")
     namespace = col_cfg.get("namespace")
@@ -339,7 +383,6 @@ def _settle_column(
         )
         return table, report, "", None
     if origin.fpe is not None:
-        nulls = table.column(col).null_count if origin.null_loses_key else 0
         if not origin.fpe.namespace:
             raise ExecutionError(
                 code=reasons.runtime.FPE_REQUIRES_NAMESPACE,
@@ -350,13 +393,7 @@ def _settle_column(
                 ),
             )
         detail = _fpe_detail(origin.fpe.settings)
-        if not nulls:
-            return table, reported("reversed_unverified", detail), "", origin.fpe
-        lost = (
-            f"{nulls} row(s) have a null key and are not recoverable: masking writes a null to "
-            "every column of a composite key when one of them is null."
-        )
-        return table, reported("reversed_unverified", f"{lost} {detail}"), warned(lost), origin.fpe
+        return table, reported("reversed_unverified", detail), "", origin.fpe
     if origin.cause is not None:
         detail = _MIXED_DETAIL[origin.cause] + (_VAULT_ALSO if vaulted else "")
         report = reported("not_reversed_mixed", detail, origin.cause)
@@ -370,7 +407,10 @@ def _settle_column(
         )
         return table, reported("irreversible", detail), "", None
     if strategy is None and origin.kept:
-        return table, reported("untouched", "not listed in the config; left as it is"), "", None
+        detail = "not listed in the config; left as it is"
+        if origin.may_hold_parent_value:
+            detail += ". It is a foreign key, so it may still hold its parent's masked value."
+        return table, reported("untouched", detail), "", None
     if strategy in (None, "fpe"):
         status = "untouched" if origin.kept else "irreversible"
         return table, reported(status, "the column holds no fpe output; left as it is"), "", None

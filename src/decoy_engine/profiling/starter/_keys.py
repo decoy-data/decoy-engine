@@ -26,8 +26,9 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 KEY_WORD = re.compile(r"id|key|uuid|guid")
 # These name each table's own key, so they are never one shared key.
 GENERIC_NAME = re.compile(r"id|key|uuid|guid|pk|rowid")
-# `hash` encodes text and integers of any width to the same bytes, and a 64-character token fits
-# a csv or parquet target. A member is eligible only on this allowlist, never by exclusion.
+# `hash` reads text and integers, and a 64-character token fits a csv or parquet target. Text
+# digits and the same integer get different tokens, so `key_rules` also needs one stored type per
+# group. A member is eligible only on this allowlist, never by exclusion.
 ELIGIBLE_SHAPES = frozenset({ColumnShape.TEXT, ColumnShape.INTEGER})
 ALLOWED_FORMATS = frozenset({"csv", "parquet"})
 _FALLBACK_PREFIX = "key-"

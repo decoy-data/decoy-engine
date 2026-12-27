@@ -67,7 +67,7 @@ ROUTE_TABLE: dict[str, RouteSpec] = {
         {"execution_mode": "sequential"},
         ({"route": "sequential"},),
         {
-            "R": Evidence("sequential_faker", POOL_SELECT, PYTHON_SCALAR),
+            "R": Evidence("sequential_faker", COMPANION_KERNEL, PYTHON_SCALAR),
             "CAT": Evidence("sequential_categorical", COMPANION_KERNEL, PYTHON_SCALAR),
         },
     ),

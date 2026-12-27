@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from pydantic import BaseModel
 from pydantic_core import ValidationError
 
 from decoy_engine.config._delivery import DeliveryConfig
@@ -33,6 +34,25 @@ def parse_pipeline_config(raw: Any) -> PipelineConfig:
     raise PipelineConfigError.from_problems(problems)
 
 
+def _with_own_columns(table: Mapping[str, Any]) -> dict[str, Any]:
+    """``table`` with a copy of each column model in it: validation writes into a model it is
+    given, and the caller may hold that model. It copies raw mappings by itself."""
+    columns = table["columns"]
+    if not isinstance(columns, list | tuple):
+        return dict(table)
+    return {**table, "columns": [_own_column(column) for column in columns]}
+
+
+def _own_column(column: Any) -> Any:
+    if not isinstance(column, BaseModel):
+        return column
+    own = column.model_copy()
+    held = own.__dict__.get("provider_config")
+    if isinstance(held, Mapping):
+        own.__dict__["provider_config"] = dict(held)
+    return own
+
+
 def with_stamped_mask_tables(config: Mapping[str, Any]) -> dict[str, Any]:
     """A copy of ``config`` whose mask tables hold the defaults validation writes into a dump.
 
@@ -45,8 +65,11 @@ def with_stamped_mask_tables(config: Mapping[str, Any]) -> dict[str, Any]:
     at = [i for i, t in enumerate(tables) if isinstance(t, Mapping) and t.get("columns")]
     problems: tuple[ConfigProblem, ...] = ()
     try:
-        # A deep copy: a caller may hold column models, and the stamp writes into them.
-        parsed = [TableConfig.model_validate(tables[i]).model_copy(deep=True) for i in at]
+        # The deep copy: the stamp writes into option values that the parsed table shares.
+        parsed = [
+            TableConfig.model_validate(_with_own_columns(tables[i])).model_copy(deep=True)
+            for i in at
+        ]
         stamp_value_keyed_faker(parsed)
     except ValidationError as exc:
         problems = validation_problems(exc)

@@ -152,7 +152,8 @@ modules:
     source: RFC 2104 (HMAC); apache/arrow (Apache-2.0)
 
   # SP-08 (2026-06-28): geo_generalize ZIP Safe Harbor cascade.
-  # HIPAA Safe Harbor restricted-ZIP3 list per 45 CFR 164.514(b)(2)(i)(B).
+  # ZIP3 prefixes with 20,000 people or fewer per 45 CFR 164.514(b)(2)(i)(B), from 2020 Census
+  # ZCTA counts (scripts/reference_tables/build_us_zip3.py).
   - path: src/decoy_engine/transforms/geo_generalize.py
     pattern: HIPAA Safe Harbor ZIP cascade
     source: 45 CFR 164.514(b)(2) HHS HIPAA Privacy Rule

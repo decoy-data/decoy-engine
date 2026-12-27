@@ -90,6 +90,7 @@ from decoy_engine.execution._strategies.nested._apply import (
     LEAF_COLUMN,
     RuleOutput,
     match_path,
+    name_outer_column,
     refuse_corrupting_write,
     refuse_rule_overlap,
     remap_row_errors,
@@ -130,7 +131,8 @@ def run_rule_child(
     The child sees the synthetic `_nested_leaves` column, so the real outer column and the rule's
     rule index are stamped on `ctx` for the call and restored after (the prior values are
     saved: nested dispatch can itself run inside another node). Row errors the child records at a
-    leaf position are remapped to the outer row, or the job fails when one cannot be placed.
+    leaf position are remapped to the outer row, or the job fails when one cannot be placed. Its
+    warnings name the outer column.
     """
     # The child keys on the exact value it is given when the top-level rule would (one predicate).
     keyed = is_always_value_keyed({"strategy": seed.strategy}) or scalar_reads_live(seed)
@@ -166,7 +168,7 @@ def run_rule_child(
         values.append(out)
         if not finite:
             non_finite.add(leaf_pos)
-    return RuleOutput(values, non_finite, list(child_warnings))
+    return RuleOutput(values, non_finite, name_outer_column(child_warnings, column))
 
 
 @dataclass(frozen=True)

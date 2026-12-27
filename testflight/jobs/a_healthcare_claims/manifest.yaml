@@ -24,7 +24,7 @@
 #
 # Source fingerprints (SHA-256 of canonical CSV; verified by verify_fingerprint
 # inside each fixture build_* function -- update all three after any fixture change):
-#   members:     f0a05c63ddfd74c9625f44800ffa87f26cfe8e9e6927cb8ad6907b3b8032c281
+#   members:     3c58d7bb08e8c21117eeeef860e610cd51bb7ed53fe52de4bfc9224f0cf1c007
 #   claims:      cdd55a057c1537482c614941f09533f561021f5bb38e8d392bb058e5978ca3a3
 #   claim_lines: 3678e5ce5ac37add2d3bf66fc274875282297f038a4a6ebec246ed79b6ecb0f3
 #   (TH-3.4: claims re-fingerprinted after adding the diagnosis_secondary column)

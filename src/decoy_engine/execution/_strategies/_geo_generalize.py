@@ -6,7 +6,8 @@ generalization, per-row evidence) lives in the transforms module for testability
 
 Per-row cascade decisions are surfaced as a ``QualityWarning`` with
 code ``"geo_generalize_cascade"`` so the execution result carries an
-auditable record of which rows were generalized and to what level.
+auditable record of which rows were generalized and to what level. A ZIP column with cells that
+are not a ZIP code adds a ``"geo_generalize_zip_unreadable"`` warning with their number.
 
 Config keys accepted via ``plan.provider_config``:
   type         str       ``"zip"`` (SP-08) or ``"lat_lng"`` (SP-08b, requires [geo] extra).
@@ -112,6 +113,15 @@ class GeoGeneralizeHandler:
                         "rows_generalized": sum(cascaded.values()),
                         **{f"rows_{decision}": count for decision, count in cascaded.items()},
                     },
+                )
+            )
+        if evidence.unreadable:
+            warnings.append(
+                QualityWarning(
+                    code=reasons.warning.GEO_GENERALIZE_ZIP_UNREADABLE,
+                    provider="geo_generalize",
+                    column=column,
+                    detail={"table": ctx.current_table, "rows": evidence.unreadable},
                 )
             )
 

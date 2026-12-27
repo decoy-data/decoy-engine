@@ -403,7 +403,8 @@ part of the address may leave. The details are in
 ## It does not certify legal or regulatory compliance
 
 Decoy ships configuration bundles named after regulations (for example a HIPAA
-Safe Harbor bundle that targets the 18 identifier categories). These are
+bundle with rules for 17 of the 18 identifier categories of 45 CFR 164.514(b)(2),
+which shifts dates and does not reduce them to the year). These are
 engineering aids that encode a common interpretation of an identifier set. They
 are not a compliance certification, not legal advice, and not a determination
 that any given output meets a regulation as applied to your data. Whether a
