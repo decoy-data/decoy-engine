@@ -23,6 +23,8 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.detection import detectors as detection_detectors
+from decoy_engine.detection._iban_spans import _MAX_GAP
+from decoy_engine.detection._patterns import _IBAN_RE
 from decoy_engine.detection._validators import (
     _iban_valid,
     _icd10_valid,
@@ -719,10 +721,10 @@ def test_corpus_round_trips_identically_on_whichever_path_is_active() -> None:
 # condition, so a loaded kernel here means none of those tests skipped.
 _REQUIRE_TR_KERNEL = os.environ.get("DECOY_REQUIRE_TR_KERNEL") == "1"
 
-# The plan's frozen catalog surface (CATALOG_VERSION 1->2; SUPPORTED_IDS 8->11, appended so the
+# The plan's frozen catalog surface (CATALOG_VERSION 4; SUPPORTED_IDS 8->11, appended so the
 # original eight keep their indices). Pinned as literals so the preflight catches a one-sided drift
 # in the Python-side constants too, not only Python<->Rust disagreement.
-_EXPECTED_CATALOG_VERSION = 2
+_EXPECTED_CATALOG_VERSION = 4
 _EXPECTED_SUPPORTED_IDS = (
     "email",
     "us_phone",
@@ -786,7 +788,8 @@ def test_preflight_companion_present_kernel_loads_with_expected_catalog() -> Non
 # random differential corpus draws mostly from fixed examples. So pin the oracle contract here.
 #
 # These frozen literals ARE the scanner contract. They were copied from the live `_SPAN_DETECTORS`
-# at CATALOG_VERSION 2. A failure means an oracle pattern/flag drifted from what the Rust kernel was
+# at CATALOG_VERSION 4 ("iban" is the head of `_iban_spans`, whose other two inputs are pinned in
+# the test below). A failure means an oracle pattern/flag drifted from what the Rust kernel was
 # built against; the fix is NOT to re-snapshot in isolation but, in ONE change (plan section 6): (a)
 # re-review the affected Rust scanner/translation in text_redact.rs, (b) extend the differential
 # corpus to cover the change, (c) bump CATALOG_VERSION in BOTH text_redact.rs and
@@ -799,7 +802,7 @@ _FROZEN_ORACLE_PATTERNS: dict[str, tuple[str, int]] = {
     "us_phone": ("(?:\\+?1[\\s.-]?)?\\(?[2-9]\\d{2}\\)?[\\s.-]?[2-9]\\d{2}[\\s.-]?\\d{4}", _U),
     "us_zip": ("(?<!\\w)\\d{5}(?:-\\d{4})?(?!\\w)(?!\\.\\d)", _U),
     "pan": ("\\d{4}[\\s-]?\\d{4}[\\s-]?\\d{4}[\\s-]?\\d{1,7}", _U),
-    "iban": ("[A-Z]{2}\\d{2}[\\sA-Z0-9]{11,34}", _U),
+    "iban": ("[A-Za-z]{2}\\d{2}", _U),
     "ipv4": ("(?:\\d{1,3}\\.){3}\\d{1,3}", _U),
     "icd10": ("[A-Z]\\d{2}(?:\\.?[A-Z0-9]{1,4})?", _UI),
     "npi": ("\\d{10}", _U),
@@ -813,6 +816,10 @@ _FROZEN_ORACLE_PATTERNS: dict[str, tuple[str, int]] = {
         _UI,
     ),
 }
+
+
+def test_the_iban_capital_run_and_whitespace_bound_match_the_pinned_contract() -> None:
+    assert (_IBAN_RE.pattern, _MAX_GAP) == ("[A-Z]{2}\\d{2}[\\sA-Z0-9]{11,34}", 30)
 
 
 def test_the_oracle_patterns_and_flags_match_the_pinned_scanner_contract() -> None:

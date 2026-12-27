@@ -145,3 +145,45 @@ fn street_address_anchors_on_a_house_number_and_usps_suffix() {
     );
     assert!(spans_of("just some prose here", "street_address").is_empty());
 }
+
+fn iban_spans(text: &str) -> Vec<&str> {
+    candidates_for_cell(text, &[index_of("iban")])
+        .into_iter()
+        .map(|(_, start, end)| &text[start as usize..end as usize])
+        .collect()
+}
+
+#[test]
+fn an_iban_is_found_whatever_stands_around_it() {
+    let compact = "DE89370400440532013000";
+    let grouped = "DE89 3704 0044 0532 0130 00";
+    for number in [compact, grouped, "de89370400440532013000"] {
+        for before in ["", "IBAN", "iban", "7", "x_", "AB12"] {
+            for after in ["", "eur", "EUR", "1", " Rent", " 1234 5678", "\nTOTAL 5"] {
+                assert_eq!(iban_spans(&format!("{before}{number}{after}")), [number]);
+            }
+        }
+    }
+}
+
+#[test]
+fn any_short_run_of_whitespace_may_split_an_iban() {
+    for gap in ["  ", "\t", "\n", "\r\n", "\x0b", "\x0c", &" ".repeat(30)] {
+        let number = "de89 3704 0044 0532 0130 00".replace(' ', gap);
+        assert_eq!(iban_spans(&format!("x {number}eur")), [number.as_str()]);
+    }
+    let too_far = "de89 3704 0044 0532 0130 00".replace(' ', &" ".repeat(31));
+    assert!(iban_spans(&too_far).is_empty());
+}
+
+#[test]
+fn glued_ibans_are_two_spans_and_a_capital_run_is_kept() {
+    let de = "DE89370400440532013000";
+    let gb = "gb82west12345698765432";
+    assert_eq!(iban_spans(&format!("{de}{gb}")), [de, gb]);
+    // Mod 97 holds, but not the country's length or structure.
+    for number in ["DE6437040044053201", "DE86ABCD00440532013000"] {
+        assert_eq!(iban_spans(&format!("x {number} y")), [number]);
+    }
+    assert!(iban_spans("DE88370400440532013000 ZZ89370400440532013000").is_empty());
+}
