@@ -204,7 +204,8 @@ def _profile_column(
 ) -> FieldStats:
     # One stringify + factorize per column, shared by the length stats, the
     # detectors and the sentinel scan.
-    seen = series if text is None else text
+    # Text that is the column itself needs no second stringify.
+    seen = series if text is None or text.equals(series) else text
     with prepared_scope(seen):
         return _profile_column_stats(series, total_rows, custom_detectors, shape, seen)
 

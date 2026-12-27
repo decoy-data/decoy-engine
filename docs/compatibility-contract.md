@@ -463,6 +463,11 @@ float column, and a text cell written as `123456789.0` or `1.23456789E+08`, as i
 `stored_decimal` with its `NOTE_LEGEND` line, one more refinement of the main kind; a consumer that lists the note
 kinds must add it. No schema tag, key or masked output changes (class A, section 4.7).
 
+**Pre-GA addition (text for detection in a fit, FIT-DETECTION-TEXT, 2026-12-27).** `distribution_snapshot_document`
+gains the optional `detection_text`, the table with every cell as text. The detectors read only it and the statistics
+only `df`. A frame whose columns, row count or filled cells do not match `df` raises `ValueError`; anything but a frame
+raises `TypeError`. Without the argument nothing changes, and the schema tag and keys stay (class A, section 4.7).
+
 **Pre-GA change (scan reads text, SCAN-READS-TEXT, 2026-12-27).** `scan_sources` gives the detectors the text of the
 columns that hold numbers in a local CSV. In `scan-set/v1`, `dtype` is `integer` for a float column whose non-empty
 scanned cells are all written as whole 64-bit numbers, and for an integer column of a Parquet file with a null. The tag, the fields and the reader stay. `diff_scan_documents`

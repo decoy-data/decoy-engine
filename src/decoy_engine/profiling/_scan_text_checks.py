@@ -134,6 +134,26 @@ def read_source_text(
     return SourceText(dict(zeros), text.reset_index(drop=True), rows)
 
 
+def detection_text_for(
+    frame: pd.DataFrame, text: pd.DataFrame | None, rows: int | None
+) -> pd.DataFrame | None:
+    """The first `rows` of the caller's `text` for `frame`, refused when the two do not pair. No
+    message names a column or holds a cell."""
+    if text is None:
+        return None
+    if not isinstance(text, pd.DataFrame):
+        raise TypeError(f"detection_text must be a DataFrame, not {type(text).__name__}")
+    once = text.columns.is_unique and frame.columns.is_unique
+    if not once or set(text.columns) != set(frame.columns):
+        raise ValueError("detection_text must hold the same columns as the frame, each once")
+    if len(text) != len(frame):
+        raise ValueError("detection_text must hold the same number of rows as the frame")
+    text = text.reset_index(drop=True)
+    if text_is_missing(frame.reset_index(drop=True), text):
+        raise ValueError("detection_text has no text for a filled cell of the frame")
+    return text if rows is None else text.head(rows)
+
+
 def stored_integers(table: str, reader: Any, schema: Any, frame: pd.DataFrame) -> pd.DataFrame:
     """The scanned `frame` with its rows numbered from 0 and each column the file stores as integers
     held as integers.
