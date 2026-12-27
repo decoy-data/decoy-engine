@@ -32,6 +32,7 @@ import pytest
 from decoy_engine import reasons, run_mask_pipeline_chunked, run_pipeline
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.determinism import strategy_root
 from decoy_engine.execution import _chunked_oracle
 from decoy_engine.execution._chunked import check_chunked_compatibility
 from decoy_engine.execution._chunked_fk_vocab import CHUNK_SAFE_STRATEGIES
@@ -234,8 +235,9 @@ class TestLiteralPinnedKey:
     _EXPECTED_KEY = "a95d6cece5608252"
     # The run routes are keyed by the shared throwaway secret (F13 removed the job_seed key), so
     # they pin this literal instead: re-pinned under F13, the same `derive(...)[:8].hex()` over
-    # the throwaway mask key, reproduced independently by the direct handler below.
-    _EXPECTED_KEY_UNDER_SECRET = "d43ace1cde2799fe"
+    # the `group_key` strategy root of the throwaway mask key (KEY-LABEL-SEPARATION), reproduced
+    # independently by the direct handler below.
+    _EXPECTED_KEY_UNDER_SECRET = "0b6d1dd7e7b2ee54"
 
     def test_direct_handler_matches_pinned_literal(self) -> None:
         config = GroupKeyConfig.from_dict({"group_by": "household_id"})
@@ -249,7 +251,7 @@ class TestLiteralPinnedKey:
         keys = apply_group_key(
             config,
             df,
-            seed=THROWAWAY_KEY_PROVIDER.mask_key(),
+            seed=strategy_root(THROWAWAY_KEY_PROVIDER.mask_key(), "group_key"),
             namespace="group_key/household_key",
         )
         assert keys == [self._EXPECTED_KEY_UNDER_SECRET]
@@ -357,7 +359,7 @@ class TestIntNullGroupBy:
         oracle_keys = apply_group_key(
             oracle_cfg,
             oracle_df,
-            seed=THROWAWAY_KEY_PROVIDER.mask_key(),
+            seed=strategy_root(THROWAWAY_KEY_PROVIDER.mask_key(), "group_key"),
             namespace="group_key/household_key",
         )
         assert chunked.column("household_key").to_pylist() == oracle_keys
@@ -367,7 +369,9 @@ class TestIntNullGroupBy:
         from decoy_engine.determinism._derive import derive
 
         expected0 = derive(
-            THROWAWAY_KEY_PROVIDER.mask_key(), "group_key/household_key", str(large).encode()
+            strategy_root(THROWAWAY_KEY_PROVIDER.mask_key(), "group_key"),
+            "group_key/household_key",
+            str(large).encode(),
         )[:8].hex()
         assert oracle_keys[0] == expected0
 

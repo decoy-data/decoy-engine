@@ -320,6 +320,18 @@ Known-answer vectors that feed a transform or a kernel a literal key keep their 
 | `tests/native/test_column_access_surfaces.py` | 1 | 0 | a pinned call inventory that names the new call |
 | `tests/sentry/defects/test_resolved_operation_writes.py` | 2 | 0 | `test_gated_stitch_and_exact_selection_cover_the_secondary_output`, `test_the_compiled_record_carries_the_secondary_output`: a test-only strategy declares its root name in the test |
 | `tests/parity/test_phase_d_d1b1_bucket_native.py` | 2 | 0, 2 | input key changed; labels recorded on the base with the new key: `test_native_selection_for_a_post_python_version_suffix_is_locked`, `test_post_python_version_suffix_selects_the_same_on_both_paths` |
+| `tests/acceptance/no_own_value/test_composite.py` | 4 | 3 | `test_at_c2_name_email_pipeline_delivers_no_own_row` (2), `test_at_c2_provider_practice_address_pipeline_delivers_no_own_row` and `test_at_c9_the_sequential_route_delivers_the_whole_frame_bytes`: green before, and their searched pins and pool sources follow the composite root so the guard stays live |
+| `tests/acceptance/no_own_value/test_leak_guard.py`, `test_refusals.py` | 6 | 3 | the pipeline pins of `test_at_n15*`, `test_at_n18*` and `test_at_n17*` are searched under the faker root; `ZIP_NAMESPACE` is searched again |
+| `tests/acceptance/key_one/_digests.py` | 3 | 3 | one first name of `PEOPLE` changes: under the faker root two of the four names share a home slot, which `scale` refuses |
+| `tests/unit/generation/pool/_modes/test_one_to_one.py` | 6 | 3 | the order oracle `tag()` builds the purpose source from literal bytes: `test_duplicate_pool_values_are_never_shared_and_free_homes_match_reuse`, `test_forbidden_values_are_never_given_and_the_map_is_one_to_one_and_order_free` (3), `test_pool_with_two_spellings_swaps_the_earlier_key_to_a_free_alias`, `test_last_key_with_only_its_own_value_left_swaps_with_the_key_before_it` |
+| `tests/unit/generation/pool/test_identity.py`, `tests/native/test_determinism_protocol.py` | 2 | 3 | `test_a_value_keyed_rule_builds_from_the_mask_key_not_the_job_seed` and `TestKeyedPoolBuildEmulation::test_build_seed_is_the_mask_key_derivation`: the source of rule 3 |
+| `tests/native/test_draw_site_providers_golden.py` | 1 | 3 | the `gen.pool_build_faker_keyed` digest: the source of rule 3 |
+| `tests/native/test_draw_sites_catalogue_pinned.py` | 2 | 3 | five entry digests and the catalogue digest: the entries name their strategy root |
+| `tests/parity/test_group_key_null_vector.py`, `support/rule_vectors.py` | 10 | 3 | the pinned keys are recorded again from the full-frame route; the formula is given the `group_key` root |
+| `tests/native/test_chunked_group_key_parity.py`, `_chunked_group_key_support.py` | 137 | 3 | `expected_key` defaults to the `group_key` root; the frozen answers are recorded again |
+| `tests/native/test_chunked_nondet_faker_step.py` | 1 | 3 | `test_the_deterministic_step_path_is_unchanged`: the direct draw is given the faker root |
+| `tests/unit/execution/test_nested_rules.py` | 2 | 3 | `test_the_child_scope_and_output_equal_the_scalar_rules`: the direct scalar rule is given the faker root |
+| `tests/unit/execution/test_group_key_chunked.py`, `test_c5c_a_unchanged_jobs.py`, `when/test_gated_write_back.py`, `when/test_main_order.py` | 2, 4, 4, 4 | 3 | pinned values recorded again (ids counted per parameter) |
 
 Six kinds of rewrite:
 

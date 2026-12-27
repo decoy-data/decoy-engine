@@ -14,7 +14,7 @@ import numpy as np
 import pyarrow as pa
 import pytest
 
-from decoy_engine.determinism import derive_positional_indices
+from decoy_engine.determinism import derive_positional_indices, strategy_root
 from decoy_engine.execution.native._index_ext import reference_index_derivation
 from decoy_engine.execution.native._operator_params import FakerParams
 from decoy_engine.execution.native._operator_step import run_kernel_step
@@ -236,7 +236,12 @@ def test_the_deterministic_step_path_is_unchanged() -> None:
         pool=pool,
     )
     direct = sample_faker_array(
-        source, pool=pool, namespace="ns_f", mask_key=MASK, index_kernel=ref, native_threads=None
+        source,
+        pool=pool,
+        namespace="ns_f",
+        mask_key=strategy_root(MASK, "faker"),
+        index_kernel=ref,
+        native_threads=None,
     )
     assert result.ran is True
     assert result.out.equals(direct)
