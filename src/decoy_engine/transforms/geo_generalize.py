@@ -325,7 +325,8 @@ def cascade_zip_column(
     """
     restricted = _load_restricted_zip3()
 
-    parsed = [read_zip5(v) for v in df[column]]
+    cells = df[column]
+    parsed = ["" if null else read_zip5(v) for v, null in zip(cells, cells.isna(), strict=True)]
     unreadable = sum(z5 is None for z5 in parsed)
     zip5_values = [z5 or "" for z5 in parsed]
 
