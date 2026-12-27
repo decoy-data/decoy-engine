@@ -32,7 +32,7 @@ def _columns() -> dict[str, tuple[dict[str, Any] | None, list[str], str | None]]
     return {
         "notes_none": (None, many, "warning"),
         "notes_low": (None, few, "info"),
-        "notes_pass": ({"strategy": "passthrough"}, many, "info"),
+        "notes_pass": ({"strategy": "passthrough"}, many, "warning"),
         "notes_tr": ({"strategy": "text_redact"}, many, "warning"),
         "notes_hash": ({"strategy": "hash", "namespace": "h"}, many, "warning"),
         "notes_trn_clean": (
@@ -110,7 +110,8 @@ def test_fail_mode_promotes_only_standing_ner_warnings() -> None:
             assert found == [], column
             continue
         (finding,) = found
-        if want == "warning":
+        # A kept column is the operator's choice, so fail mode leaves its warning standing.
+        if want == "warning" and column != "notes_pass":
             assert (finding["severity"], finding["promoted"]) == ("fail", True), column
         else:
             assert (finding["severity"], finding["promoted"]) == (want, False), column
