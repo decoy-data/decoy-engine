@@ -87,3 +87,20 @@ def test_object_aware_ns_keys_stay_distinct(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(_sampler, "compiled_index_kernel", lambda: None)
     assert _draw(_NS_APART, pool_size=10**6) == expected.tolist()
     assert expected[0] != expected[1]
+
+
+def test_a_text_arrow_cannot_hold_is_refused_by_the_reference_kernel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A lone surrogate has no Arrow form, so the compiled kernel is not offered the column and
+    the reference refuses the cell with the same coded error as a run without the companion."""
+    from decoy_engine.generation.pool._keyed_draw import native_key_array
+    from decoy_engine.internal.cell_text import UnreadableCellError
+
+    keys = pd.Series(["\ud800"], dtype=object)
+    assert native_key_array(keys) is None
+    monkeypatch.setattr(_sampler, "compiled_index_kernel", lambda: object())
+    with pytest.raises(UnreadableCellError) as refused:
+        _sampler.derive_pool_indices(keys, seed=SEED, namespace="ns.col", pool_size=7)
+    assert refused.value.__cause__ is None
+    assert refused.value.__context__ is None
