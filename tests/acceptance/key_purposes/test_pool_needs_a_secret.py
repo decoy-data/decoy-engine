@@ -26,16 +26,18 @@ def _no_pool_is_built(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(PoolBuilder, "build", build)
 
 
-@pytest.mark.parametrize("route", ["chunked", "chunked native", "out_of_core"])
+def check_the_route_refuses(route: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _no_pool_is_built(monkeypatch)
+    with pytest.raises(KeyedStrategyRequiresSecret):
+        run(tmp_path, CASES["faker"].tables, key_provider=None, **ROUTE_KWARGS[route])
+    assert not list(tmp_path.glob("*.out.parquet"))
+
+
+@pytest.mark.parametrize("route", ["chunked", "out_of_core"])
 def test_the_route_refuses_before_a_pool_or_an_output(
     route: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    if route == "chunked native":
-        pytest.importorskip("decoy_engine_native")
-    _no_pool_is_built(monkeypatch)
-    with pytest.raises(KeyedStrategyRequiresSecret):
-        run(tmp_path, CASES["faker"].tables, key_provider=None, **ROUTE_KWARGS[route.split()[0]])
-    assert not list(tmp_path.glob("*.out.parquet"))
+    check_the_route_refuses(route, monkeypatch, tmp_path)
 
 
 def test_the_physical_shadow_context_refuses_before_a_pool(

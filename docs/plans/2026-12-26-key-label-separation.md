@@ -300,6 +300,8 @@ Known-answer vectors that feed a transform or a kernel a literal key keep their 
 | `tests/unit/execution/test_nested_rules.py` | 5 | 1 | the direct shuffle the tests compare with is given the `shuffle` root |
 | `tests/parity/test_phase_d_d1b1_bucket_baseline.py` | 26 | 2 | pipeline pins of `_d1b1_bucket_expected.py` regenerated from the Python route |
 | `tests/fileaccess/route_corpus_golden.json` | 1 | 2 | the output digest of `holdback_spill`, a `bucket_perturb` job, in both sections |
+| `scripts/faker-determinism/output_lock.json` | 78 | 3 | only the `mask_pool` cells move: a masking pool is built and drawn under the `faker` root |
+| `tests/fixtures/scanml_m4/regex_only_reports.json` | 1 | 3 | `output_distinct` of the `faker` name column: two of the 40 sources draw one name from the pool |
 | `tests/parity/test_phase_d_d1b1_bucket_native.py` | 20 | 2 | the same pins; the pipeline reference is given the `bucket_perturb` root; one locked native selection re-locked |
 | `tests/parity/test_phase_d_d1b1_bucket_pinning.py` | 23 | 2 | the same pins |
 | `tests/parity/test_phase_d_d1b2_categorical_baseline.py` | 10 | 2 | pipeline pins of `_d1b2_categorical_data.py` regenerated from the Python route |
