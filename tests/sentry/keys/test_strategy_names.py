@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import typing
 
 import pytest
@@ -14,7 +15,6 @@ from decoy_engine.execution.native._determinism_protocol import (
     MASK_STRATEGY_TO_SITE,
 )
 from decoy_engine.execution.native._operator_params import OperatorParams
-from decoy_engine.execution.native._operator_step import _STRATEGY_OF
 from tests.acceptance.key_purposes._cases import CASES
 
 
@@ -32,8 +32,11 @@ def test_every_root_label_is_a_registered_derivation_label() -> None:
 
 
 def test_every_native_step_names_its_strategy() -> None:
-    assert set(_STRATEGY_OF) == set(typing.get_args(OperatorParams))
-    assert set(_STRATEGY_OF.values()) <= STRATEGY_NAMES
+    """Each parameter class declares its strategy once; the resolver and the step read it there."""
+    for params in typing.get_args(OperatorParams):
+        stem = params.__name__.removesuffix("Params")
+        assert params.strategy == re.sub(r"(?<!^)(?=[A-Z])", "_", stem).lower(), params
+        assert params.strategy in STRATEGY_NAMES
 
 
 @pytest.mark.xfail(strict=True, reason="strategies still derive on the mask root")
