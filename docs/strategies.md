@@ -1151,7 +1151,11 @@ generalized past the top configured cascade level, the handler surfaces a
 `QualityWarning` with code `geo_generalize_cascade` in
 `ExecutionResult.warnings`. The warning's `rows_generalized` counts the rows that cascaded below
 the top level, and one `rows_<decision>` key per decision holds its count (for example
-`rows_suppressed: 2`, `rows_zip3: 5`). Neither holds a row position.
+`rows_suppressed: 2`, `rows_zip3: 5`). Neither holds a row position. The top level is the first one of
+the configured cascade, so a run in which every row stays there gives no such warning. A cell of a ZIP
+column that is not a ZIP code, or that is blank, took no level and does not count here: the first has
+its own warning, `geo_generalize_zip_unreadable`. A `lat_lng` cell that is not a coordinate counts
+under `rows_suppressed`.
 
 Config validation runs at execution time, pre-mutation, fail-closed. Raises
 `PlanCompileError` on unsupported `type`, empty `cascade`, or missing
