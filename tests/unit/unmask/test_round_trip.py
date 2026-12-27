@@ -203,6 +203,71 @@ def test_the_masked_value_note_follows_what_the_parent_key_holds(
         assert ("parent's masked value" in report.detail) is may_hold, report
 
 
+def test_a_column_whose_every_key_was_lost_is_irreversible(tmp_path: Path) -> None:
+    case = Case(
+        {
+            "p": (pa.table({"a": [A, B], "b": [C, D]}), [fpe("a"), fpe("b")]),
+            "c": (pa.table({"x": pa.array([None], pa.string()), "y": [C]}), [fpe("x"), fpe("y")]),
+        },
+        {},
+        [edge("p", ["a", "b"], "c", ["x", "y"], "fail")],
+    )
+    _, _, result = masked_and_unmasked(tmp_path, case, "full_frame")
+    for report in (r for r in result.columns if r.table == "c"):
+        assert (report.status, report.cause) == (ONE_WAY, "")
+        assert report.detail.startswith("1 row(s) have a null key")
+    assert len(result.warnings) == 2
+
+
+def test_a_vaulted_column_whose_every_key_was_lost_is_irreversible(tmp_path: Path) -> None:
+    columns = [other(n, "hash", namespace="ns", vault=True) for n in ("x", "y")]
+    config: dict[str, Any] = {
+        "global_settings": {"seed": 7},
+        "tables": [{"name": "p", "columns": []}, {"name": "c", "columns": columns}],
+        "relationships": [edge("p", ["a", "b"], "c", ["x", "y"], "fail")],
+    }
+    writer = VaultWriter(THROWAWAY_KEY_PROVIDER.mask_key())
+    writer.add([("ns", "masked", "source")])
+    writer.write(tmp_path / "v.bin")
+    empty = pa.array([None, None], pa.string())
+    result = unmask_pipeline(
+        config,
+        {"c": pa.table({"x": empty, "y": empty})},
+        vault_path=str(tmp_path / "v.bin"),
+        key_provider=THROWAWAY_KEY_PROVIDER,
+    )
+    for report in (r for r in result.columns if r.table == "c"):
+        assert report.status == ONE_WAY
+        assert report.detail.startswith("2 row(s) have a null key")
+
+
+def test_an_ordinary_null_below_a_composite_key_is_not_a_loss(tmp_path: Path) -> None:
+    """Only the relationship that writes a column decides what its null means. The keys are not
+    masked: a mask run refuses a masked composite key that a second relationship reads."""
+
+    def kept(*names: str) -> list[dict[str, Any]]:
+        return [other(name, "passthrough") for name in names]
+
+    case = Case(
+        {
+            "p": (pa.table({"a": [A, B], "b": [C, D]}), kept("a", "b")),
+            "c": (pa.table({"x": [A, B], "y": [C, D]}), kept("x", "y")),
+            "g": (pa.table({"fk": [A, None]}), kept("fk")),
+        },
+        {},
+        [
+            edge("p", ["a", "b"], "c", ["x", "y"], "fail"),
+            edge("c", ["x"], "g", ["fk"], "fail"),
+        ],
+    )
+    _, _, result = masked_and_unmasked(tmp_path, case, "full_frame")
+    assert texts(result.outputs["g"], "fk") == [A, None]
+    (report,) = [r for r in result.columns if r.table == "g"]
+    assert report.status == UNTOUCHED
+    assert "null key" not in report.detail
+    assert result.warnings == ()
+
+
 def test_a_null_single_column_key_is_not_a_loss(tmp_path: Path) -> None:
     _, _, result = masked_and_unmasked(tmp_path, CASES["child_fail"], "full_frame")
     assert None in texts(result.outputs["c"], "fk")

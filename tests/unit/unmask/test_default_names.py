@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pyarrow as pa
@@ -144,6 +145,18 @@ def test_validating_the_tables_does_not_write_into_a_column_the_caller_holds() -
     stamped = with_stamped_mask_tables({"tables": [{"name": "t", "columns": [column]}]})
     assert stamped["tables"][0]["columns"][0]["error_policy"] == "fail"
     assert column.error_policy is None
+
+
+def test_a_table_with_read_only_mappings_is_stamped_and_left_as_it_was() -> None:
+    column = ColumnConfig(**DEFAULTED["categorical"])
+    raw = MappingProxyType({**other("y", "passthrough"), "provider_config": MappingProxyType({})})
+    table = MappingProxyType({"name": "t", "columns": [column, raw]})
+    stamped = with_stamped_mask_tables({"tables": [table]})["tables"][0]["columns"]
+    assert stamped[0]["namespace"]
+    assert stamped[1]["provider_config"] == {}
+    assert (column.namespace, column.deterministic) == (None, False)
+    assert table["columns"] == [column, raw]
+    assert isinstance(raw["provider_config"], MappingProxyType)
 
 
 @pytest.mark.parametrize(
