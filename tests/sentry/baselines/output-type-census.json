@@ -2138,23 +2138,14 @@
   "matrix|truncate|c_f64|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
-  "matrix|truncate|c_i32|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=string + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
   "matrix|truncate|c_i32|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|truncate|c_i64_null|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=string + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "matrix|truncate|c_i64_null|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|truncate|c_i8|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=string + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "matrix|truncate|c_i8|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "matrix|truncate|c_large_string|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
@@ -2177,17 +2168,11 @@
   "matrix|truncate|c_ts_ns|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
-  "matrix|truncate|c_u64_big|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=string + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
   "matrix|truncate|c_u64_big|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
-  },
-  "matrix|truncate|c_u64|chunked": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=string + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "matrix|truncate|c_u64|full": {
-   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "matrix|windowed_date|c_binary|chunked": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
@@ -2708,14 +2693,11 @@
   "several|hash+truncate+redact['X']|date32|lane": {
    "reason": "nonull=string/string/string + o=int64; null=string/string/string + o=int64; allnull=string/string/string + o=int64; empty=double/double/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
   },
-  "several|hash+truncate+redact['X']|int64|entry": {
-   "reason": "nonull=string/string/string + o=int64; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=string/string/string + o=int64; retired by OUTPUT-SCHEMA"
-  },
   "several|hash+truncate+redact['X']|int64|full": {
-   "reason": "nonull=string/string/string + o=int64; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=double/double/double + o=int64; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string/string/string + o=int64; null=string/string/string + o=int64; allnull=null/null/null + o=int64; empty=double/double/double + o=int64; retired by OUTPUT-SCHEMA"
   },
   "several|hash+truncate+redact['X']|int64|lane": {
-   "reason": "nonull=string/string/string + o=int64; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=double/double/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+   "reason": "nonull=string/string/string + o=int64; null=string/string/string + o=int64@full-frame; allnull=null/null/null + o=int64@full-frame; empty=double/double/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
   },
   "several|hash+truncate+redact['X']|string|full": {
    "reason": "nonull=string/string/string + o=int64; null=string/string/string + o=int64; allnull=null/null/null + o=int64; empty=double/double/double + o=int64; retired by OUTPUT-SCHEMA"
