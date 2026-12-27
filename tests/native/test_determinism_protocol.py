@@ -375,6 +375,11 @@ class TestTextMaskEmulation:
         )
         assert got == expected
 
+    @pytest.mark.parametrize(("bounds", "shift"), [((1, 0), 1), ((0, -1), -1)])
+    def test_date_shift_orders_a_reversed_window(self, bounds: tuple[int, int], shift: int) -> None:
+        provider = provider_for("mask.text_mask_date_shift")
+        assert provider.shift_days(_MASK_KEY, "1990-01-15", *bounds) == shift
+
 
 class TestPoolBuildFakerEmulation:
     def test_pool_seed_matches_shipped_derive_pool_seed(self) -> None:

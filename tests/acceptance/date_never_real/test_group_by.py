@@ -53,6 +53,23 @@ def test_rows_with_an_empty_group_value_are_counted(route: str, tmp_path: Path) 
     assert 0 not in shifts
 
 
+@pytest.mark.parametrize("empty", ["", " ", "\t "])
+@pytest.mark.parametrize("route", ["full_frame", "sequential"])
+def test_an_empty_or_blank_text_is_no_group_value(route: str, empty: str, tmp_path: Path) -> None:
+    """Such a row shifts as a row with a null group value does, by its own date, and is counted."""
+    days = [f"2024-05-{number:02}" for number in range(1, 21)]
+    outputs = {}
+    for name, value in (("null", None), ("text", empty)):
+        table = pa.table({"mrn": pa.array(["M1", "M1", *[value] * 18], pa.string()), "in": days})
+        run = result(tmp_path / name, table, [MRN, _shift("in", group_by="mrn")], route)
+        assert [w.detail["rows"] for w in _warnings(run)] == [18]
+        outputs[name] = run.outputs["t"]["in"].to_pylist()
+    assert outputs["text"] == outputs["null"]
+    shifts = moved(days, outputs["text"])
+    assert shifts[0] == shifts[1]
+    assert len(set(shifts[2:])) > 1
+
+
 def test_no_warning_when_each_row_has_a_group_value(tmp_path: Path) -> None:
     full = VISITS.set_column(0, "mrn", pa.array(["M1", "M1", "M2", "M2", "M3"]))
     assert _warnings(result(tmp_path, full, [MRN, _shift("in", group_by="mrn")])) == []
