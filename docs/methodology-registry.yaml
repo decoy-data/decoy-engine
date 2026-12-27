@@ -89,6 +89,10 @@ modules:
     pattern: NIST SP 800-38G FF1
     source: NIST SP 800-38G (FF1, Algorithms 5/6); cryptography (PyCA, Apache-2.0/BSD)
 
+  - path: src/decoy_engine/detection/cell_scan.py
+    pattern: exact forms with check rules
+    source: Microsoft Presidio recognizers (MIT); python-stdnum (LGPL); RFC 5321/5322; ISO 13616; Luhn
+
   - path: src/decoy_engine/checksums.py
     pattern: Check-digit validation (python-stdnum + NPPES + ISO 3779 + ISO 7064)
     source: python-stdnum (LGPL); CMS NPPES NPI Check Digit Procedure; ISO 3779 / NHTSA 49 CFR 565; ISO 7064; Luhn; Verhoeff

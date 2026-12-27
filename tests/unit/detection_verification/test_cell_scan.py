@@ -10,11 +10,11 @@ import warnings
 import pandas as pd
 import pyarrow as pa
 import pytest
-from decoy_engine.detection.cell_scan import count_cells
 from stdnum import luhn
 from stdnum.iso7064 import mod_97_10
 
 from decoy_engine.detection import cell_scan
+from decoy_engine.detection.cell_scan import count_cells
 
 _KINDS = ("email", "ssn", "pan", "iban", "us_phone")
 
