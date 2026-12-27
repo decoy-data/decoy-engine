@@ -257,16 +257,16 @@ def test_a_when_gate_on_a_number_column_is_refused_however_the_chunks_are_cut(
         ]
     )
     chunks = [data.slice(start, size) for start in range(0, 4, size)]
-    out = run_mask_pipeline_chunked(
-        config,
-        iter(chunks),
-        table=TABLE,
-        source_schema=data.schema,
-        engine_version=ENGINE_VERSION,
-        key_provider=key_provider(),
-    )
+    # The call itself refuses, so no chunk is ever handed out.
     with pytest.raises(Exception) as caught:
-        next(iter(out))
+        run_mask_pipeline_chunked(
+            config,
+            iter(chunks),
+            table=TABLE,
+            source_schema=data.schema,
+            engine_version=ENGINE_VERSION,
+            key_provider=key_provider(),
+        )
     assert getattr(caught.value, "code", None) == "gated_string_output_on_numeric_unsupported"
 
 

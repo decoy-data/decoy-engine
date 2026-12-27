@@ -161,16 +161,14 @@ def test_a_non_string_target_declines_with_the_legacy_code() -> None:
     assert when_native_rejection("n", entries, REG, table=TABLE, schema=None) == (
         "when_predicate_not_native:n"
     )
-    # §WHEN-NUMERIC: the config itself stays rejected, fail-closed, on both routes. The
-    # profiled entry point now rejects it at compile, before the native decline is reached
-    # (the decline rule above is still asserted directly). The profile-less oracle skips
-    # that check, so an execution guard rejects instead.
+    # §WHEN-NUMERIC: the config itself stays rejected, fail-closed, on both routes: the
+    # shared preflight refuses a gated truncate of a number column from its schema.
     assert _outcome(
         lambda: run_native_below_gate(config, chunk_by_sizes(source_table(), [11]))[0]
     ) == (
         "error",
-        "PlanCompileError",
-        "when_string_output_on_numeric_unsupported",
+        "ExecutionError",
+        "gated_string_output_on_numeric_unsupported",
     )
     assert _outcome(
         lambda: run_public_oracle_below_gate(config, chunk_by_sizes(source_table(), [11]))

@@ -205,7 +205,7 @@ _COMPILE_REJECT = (PlanCompileError, "when_string_output_on_numeric_unsupported"
         (
             truncate("n"),
             (ExecutionError, "gated_string_output_on_numeric_unsupported"),
-            _COMPILE_REJECT,
+            (ExecutionError, "gated_string_output_on_numeric_unsupported"),
         ),
         (
             hash_col("n"),
@@ -224,7 +224,8 @@ def test_string_output_strategy_with_when_on_numeric_column_is_rejected_on_both_
     Arrow type, so both entry points reject the config with a coded error (fail-closed).
     The stage differs by route. The profiled entry point rejects at compile
     (`PlanCompileError`); the oracle runs without a profile, so that check is skipped and
-    an execution guard rejects instead. A silent success or an uncoded Arrow type error
+    an execution guard rejects instead. `truncate` and `hash` are refused from the schema by
+    the preflight both entry points share. A silent success or an uncoded Arrow type error
     fails the test."""
     config = _when_config(column)
     chunks = split(_WHEN_SOURCE, 3)

@@ -295,14 +295,7 @@ def reject_gated_truncate_on_number(
         arrow_type = schema.field(column).type
         if not (pa.types.is_integer(arrow_type) or pa.types.is_floating(arrow_type)):
             continue
-        raise ExecutionError(
-            code=reasons.runtime.GATED_STRING_OUTPUT_ON_NUMERIC_UNSUPPORTED,
-            message=(
-                f"Column {name_text(node.table)}.{name_text(column)} is a number column truncated "
-                "under a `when:` condition, which would leave text beside numbers. Truncate the "
-                "whole column, or store it as text upstream."
-            ),
-        )
+        raise ExecutionError(code=reasons.runtime.GATED_STRING_OUTPUT_ON_NUMERIC_UNSUPPORTED)
 
 
 def reject_gated_categorical_source_type(
