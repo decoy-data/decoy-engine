@@ -26,7 +26,7 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 - `run_config_only_checks`, `compile_plan`, `run_pipeline`, `run_mask_chunked`, `run_mask_pipeline_chunked` and `estimate_job_capacity` refuse a config whose `tables`, `columns`, `generate_columns`, `transforms`, `relationships`, `children` or key `columns` is not a list
 - a `geo_generalize` column with `type: zip` writes an empty cell for a value that is not a ZIP code of 5 or 9 digits, and no longer writes 112 more 3-digit prefixes: their rows take the next step of the cascade. The detail counts of `geo_generalize_cascade` change: they leave out cells that are blank or not a ZIP code, and rows at the first step of the configured cascade. The reference table `us_zip3_population` is version 2.0: it has a row for each prefix with a census count, not only for the restricted ones, and the new columns `population` and `small_2000`. Code that read its rows as the restricted list must change
 - `unmask_pipeline` leaves a column masked when `fpe` made only some of its values, and reports it with the new status `not_reversed_mixed`. A foreign key child is settled by its parent key's rule, and a column that lost composite keys is `irreversible` where it was `untouched`. Read a status you do not know as not reversed, and read the `detail` and `UnmaskResult.warnings` too: a column with the status `reversed_unverified` can have rows whose key was lost. A table with `columns` that table validation refuses now raises `PipelineConfigError`
-- a post-scan report holds more warnings. A detector match on a `passthrough` column is a `warning` where it was `info`, so `warning_count` rises and `pass_count` falls. With `post_scan.distribution`, a column whose non-null values were 90% distinct or more adds a `distinct_ratio` warning when a cutting strategy such as `truncate` lost more distinct values than there are quarantined rows. A tool that stops on any warning can stop now. The message of each finding says what to do: confirm a kept column with a `post_scan.dismissed` entry, or check the output when another rule also writes the column
+- a post-scan report holds more warnings. A detector match on a `passthrough` column is by default a `warning` where it was `info`, so `warning_count` rises and `pass_count` falls. With `post_scan.distribution`, a column whose non-null values were 90% distinct or more adds a `distinct_ratio` warning when a cutting strategy such as `truncate` lost more distinct values than there are quarantined rows. A tool that stops on any warning can stop now. The message of a finding about a kept column says what to do next
 - `date_shift` with `group_by`: rows with the same empty or blank text as group value no longer share one shift. Each date in such a row shifts on its own, as with a null, and the new warning `warning/date_shift_group_value_empty` counts the rows. Put a real group value in rows that must move together
 - two error types change. `run_mask_chunked` raises `ExecutionError` with `gated_string_output_on_numeric_unsupported` for a `truncate` rule with `when:` on a number column; it raised `PlanCompileError` with `when_string_output_on_numeric_unsupported`. A text cell with a lone surrogate under `faker` is refused with `cell_unreadable` also when the native companion is installed
 - the starter config of `decoy init` picks other rules for some columns, and its results hold new words: the note kinds `values_only`, `name_key` and `schema_fit`, the `decided_by` word `name_key` and the `inferred_key` value `name`. A note can have one more part. Code that lists these words must add them. A config you already have does not change
@@ -82,11 +82,11 @@ A text cell that cannot be encoded (a lone surrogate) under `faker` is refused w
 
 ### Changed (post-scan warns about kept columns, POSTSCAN-KEPT, 2026-12-27)
 
-With `post_scan.integrity: true`, a `passthrough` column that still matches a detector is now a
+With `post_scan.integrity: true`, a `passthrough` column that still matches a detector is now by default a
 `warning` in the report, not `info`. The message says how to confirm the choice with a
 `post_scan.dismissed` entry, which turns the finding back into `info`. When another
-rule also writes the column, the message asks you to check the output, and a finding raised because too
-many values equal their source cannot be dismissed. A warning does not block a
+rule also writes the column, the message of a regex finding asks you to check the output. A finding
+raised because too many values equal their source keeps its own severity and cannot be dismissed. A warning does not block a
 run, and `post_scan.ner_findings: fail` does not fail a `passthrough` column. Exit codes and the
 report tag do not change.
 
