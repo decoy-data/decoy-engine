@@ -17,7 +17,6 @@ import pytest
 
 from decoy_engine import run_pipeline
 from decoy_engine.contracts.column_shape import NO_SOURCES
-from decoy_engine.execution._planner import _whole_column_state_rejections
 from decoy_engine.execution.native._chunked_entry import aggregate_chunked_route_evidence
 from decoy_engine.execution.native._chunked_evidence import plan_column_backends
 from decoy_engine.execution.native._chunked_schema_rule import build_schema_rule
@@ -28,7 +27,7 @@ from tests.native._c6c_i_support import (
     ADMITTED_CONFIGS,
     CORPUS,
     EXCLUDED_CONFIGS,
-    PASS_THROUGH_CONFIGS,
+    REFUSED_CONFIGS,
     SHAPES,
     tr_col,
 )
@@ -96,9 +95,7 @@ def test_native_chunked_equals_oracle_chunked(config: str, shape: str, size: int
     chunks = split(source(SHAPES[shape]), size) or [source([])]
     native, forced = run_pair([tr_col(**ADMITTED_CONFIGS[config]), passthrough("p")], chunks)
     assert_same_as_oracle(native, forced)
-    # No requested detector has a Rust implementation, so nothing can splice there.
-    ran_in_rust = [] if config == "detectors_unknown_is_noop" else SHAPES[shape]
-    _assert_span_evidence(native, ran_in_rust, rows=SHAPES[shape])
+    _assert_span_evidence(native, SHAPES[shape], rows=SHAPES[shape])
     # Explicitly string-typed on every chunk, whatever the chunk holds.
     assert all(chunk.schema.field("s").type == pa.string() for chunk in native.out)
 
@@ -215,25 +212,17 @@ def test_the_evidence_planner_plans_the_companion_for_text_redact() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 3. Excluded configs stay on the oracle and produce today's output.
+# 3. A config the option rule refuses is refused at compile, on the native and the oracle run.
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", sorted(PASS_THROUGH_CONFIGS))
-def test_excluded_configs_stay_on_the_oracle_and_leave_the_column_unchanged(name: str) -> None:
-    cfg, _code = PASS_THROUGH_CONFIGS[name]
-    table = source(CORPUS)
-    chunks = split(table, 7)
-    native, forced = run_pair([tr_col(**cfg), passthrough("p")], chunks)
-    evidence = native.ev[0]
-    assert evidence.native_admitted is False
-    assert "fallback_policy_not_native:s:python_only" in (evidence.reroute_reason or "")
-    assert evidence.kernel_calls == {}
-    assert_same_as_oracle(native, forced, expect_native=False)
-    # These configs are silent pass-through in the oracle: the source value and type survive.
-    got = [v for chunk in native.out for v in chunk.column("s").to_pylist()]
-    assert got == CORPUS
-    assert {chunk.schema.field("s").type for chunk in native.out} == {pa.string()}
+@pytest.mark.parametrize("name", sorted(REFUSED_CONFIGS))
+def test_refused_configs_are_refused_at_compile(name: str) -> None:
+    from decoy_engine.plan._errors import PlanCompileError
+
+    with pytest.raises(PlanCompileError) as info:
+        run_pair([tr_col(**REFUSED_CONFIGS[name]), passthrough("p")], split(source(CORPUS), 7))
+    assert info.value.code == "mask.text_redact_option_invalid"
 
 
 # ---------------------------------------------------------------------------
@@ -326,20 +315,14 @@ def test_the_auto_router_equals_the_full_frame_run_for_string_and_non_string_sou
 # ---------------------------------------------------------------------------
 
 
-def test_a_when_predicate_keeps_a_rejected_text_redact_config_off_the_native_route() -> None:
-    # A non-string token is a config the native gate declines, so `when:` cannot admit it.
+def test_a_when_predicate_does_not_admit_a_refused_text_redact_config() -> None:
+    from decoy_engine.plan._errors import PlanCompileError
+
     config = make_config([tr_col(token=7), passthrough("p")])
     config["tables"][0]["columns"][0]["when"] = "s != ''"
-    chunks = split(source(CORPUS), 6)
-    run = run_one(config, chunks)
-    assert run.ev[0].native_admitted is False
-    assert "when_predicate_not_native" in (run.ev[0].reroute_reason or "")
-    plain = run_one(make_config([tr_col(token=7), passthrough("p")]), chunks)
-    assert [t.column("s").to_pylist() for t in run.out] == [
-        t.column("s").to_pylist() for t in plain.out
-    ]
-    joined = "; ".join(_whole_column_state_rejections(config, table=TABLE))
-    assert "when_predicate_not_chunk_stable" in joined
+    with pytest.raises(PlanCompileError) as info:
+        run_one(config, split(source(CORPUS), 6))
+    assert info.value.code == "mask.text_redact_option_invalid"
 
 
 # ---------------------------------------------------------------------------
@@ -429,16 +412,15 @@ def test_an_admitted_text_redact_column_with_a_when_predicate_is_string_pinned()
     assert "s" in rule.string_columns
 
 
-def test_a_rejected_config_over_an_int64_source_keeps_the_oracle_type_when_chunked() -> None:
-    """A non-string token is a silent pass-through in the oracle, so the int64 column comes
-    back int64. A pin that admitted the rejected config would cast it to string."""
+def test_a_refused_config_over_an_int64_source_is_refused_when_chunked() -> None:
+    from decoy_engine.plan._errors import PlanCompileError
+
     table = pa.table(
         {"s": pa.array([1, 2, 3, 4, 5, 6], pa.int64()), "p": pa.array(range(6), pa.int64())}
     )
-    run = run_one(make_config([tr_col(token=7), passthrough("p")]), split(table, 4))
-    assert run.ev[0].native_admitted is False
-    assert {chunk.schema.field("s").type for chunk in run.out} == {pa.int64()}
-    assert [v for c in run.out for v in c.column("s").to_pylist()] == [1, 2, 3, 4, 5, 6]
+    with pytest.raises(PlanCompileError) as info:
+        run_one(make_config([tr_col(token=7), passthrough("p")]), split(table, 4))
+    assert info.value.code == "mask.text_redact_option_invalid"
 
 
 def test_a_string_source_all_null_column_is_a_string_on_the_chunked_route() -> None:

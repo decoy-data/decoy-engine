@@ -72,10 +72,11 @@ class PlanCompileError(DecoyError):
         return refusal_reduce(self)
 
 
-def refusal_error(code: str, refusal: Refusal) -> PlanCompileError:
-    """The compile error for a built refusal: its key as the path, the code's summary as the text.
+def refusal_error(code: str, refusal: Refusal, *, text: object = None) -> PlanCompileError:
+    """The compile error for a built refusal: its key as the path, the code's summary, or the
+    `SafeText` given as ``text``, as the text.
 
     The one mapping from `config_refusal` output to `PlanCompileError`. Pass the registered symbol
     as ``code`` so its namespace survives when it is not a plan reason. The detail is passed as
     the legacy message, which the summary-only core drops."""
-    return PlanCompileError(code=code, path=refusal.key, message=refusal.detail)
+    return PlanCompileError(code=code, path=refusal.key, message=refusal.detail, text=text)

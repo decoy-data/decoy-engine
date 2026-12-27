@@ -251,7 +251,6 @@ def _composite_job_config(tmp_path) -> tuple[dict, dict[str, pa.Table]]:
             "namespace": "ne",
             "coherent_with": others,
             "cardinality_mode": "reuse",
-            "provider_config": {"pool_size": 20},
         }
 
     cfg = _config(

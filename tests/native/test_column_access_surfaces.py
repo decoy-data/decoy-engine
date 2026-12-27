@@ -273,6 +273,7 @@ _PINNED_RUN_CALLS = frozenset(
         "key_error_rows.setdefault",
         "lossless_int_columns",
         "compile_work_order",
+        "refuse_unordered_members",  # reads node kinds and column names, never a frame
         "WorkOrderRun",
         "list",
         "table_from_pandas_keeping_source_types",

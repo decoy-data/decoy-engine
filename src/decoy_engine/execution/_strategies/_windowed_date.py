@@ -60,7 +60,7 @@ class WindowedDateStrategyHandler:
         ctx: StrategyContext,
     ) -> tuple[pd.DataFrame, list[QualityWarning]]:
         cfg_dict = provider_config_to_dict(plan.provider_config)
-        config = WindowedDateConfig.from_dict(cfg_dict)
+        config = WindowedDateConfig.from_dict(cfg_dict, own=column)
         namespace = f"windowed_date/{column}"
         # Phase 4 slice 1 (DGRN): `ctx.row_offset` is the durable global row number of this
         # call's first row (0 on every full-frame / non-chunked call). C8-iii-d: under a `when:`

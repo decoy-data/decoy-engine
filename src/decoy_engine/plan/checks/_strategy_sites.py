@@ -13,7 +13,7 @@ nested children or `rules` on its own.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -50,6 +50,11 @@ class StrategySite:
         """The config path of the strategy name this site runs."""
         suffix = ".strategy_config" if self.nested else ".provider_config"
         return self.config_path.removesuffix(suffix) + ".strategy"
+
+    @property
+    def has_rules(self) -> bool:
+        """Whether a `nested` column is written in the `rules` form."""
+        return isinstance(self.config, Mapping) and "rules" in self.config
 
     @property
     def label(self) -> str:
@@ -112,7 +117,7 @@ def column_sites(
 def strategy_sites(config: Mapping[str, Any]) -> Iterator[StrategySite]:
     """Every strategy site of a config, in config order."""
     tables = config.get("tables")
-    for table in tables if isinstance(tables, list) else ():
+    for table in tables if isinstance(tables, Sequence) else ():
         if not isinstance(table, Mapping):
             continue
         for col in table.get("columns") or ():

@@ -33,7 +33,6 @@ CENSUS: dict[tuple[str, str | None], str] = {
         "execution/_strategies/_text_mask.py",
         None,
     ): "text_mask per-span bounds (TEXT-MASK-DATE-BOUNDS)",
-    ("transforms/text_mask.py", None): "text_mask per-span bounds (TEXT-MASK-DATE-BOUNDS)",
     ("execution/out_of_core/_text_mask_native.py", None): "text_mask per-span bounds",
     ("execution/out_of_core/_mask_group_c.py", "_text_mask_array"): "text_mask per-span bounds",
     (

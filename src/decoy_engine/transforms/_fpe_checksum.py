@@ -28,12 +28,15 @@ from collections.abc import Mapping
 from typing import Any, Final, Literal
 
 from decoy_engine import reasons
+from decoy_engine._safe_text import SafeText
 from decoy_engine.checksums import EXACT_LENGTHS, MIN_LENGTHS, scheme_length_ok
 from decoy_engine.errors import FpeChecksumError, FpeUnencryptableError
 from decoy_engine.transforms import _ff1
 from decoy_engine.transforms.fpe import _permute, resolve_fpe_charset
 
 _KEEP_BIN: Final = "keep_bin"
+# The same key as text for a message, for the option lists (`transforms.option_lists`).
+KEEP_BIN_NAME: Final = SafeText.const("keep_bin")
 KEEP_BIN_LENGTHS: Final[frozenset[int]] = frozenset({6, 8})
 # ISO/IEC 7812-1: a PAN has at most 19 digits.
 PAN_MAX_DIGITS: Final = 19

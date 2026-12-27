@@ -10,6 +10,7 @@ column, `truncate keep: head` included, and it changes no neighbouring column.
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from typing import Any
 
@@ -249,12 +250,27 @@ def test_a_rebound_scalar_truncate_keeps_its_head(tmp_path: Path) -> None:
     assert result.outputs["t"].column("s").to_pylist() == ["ab", "uv"]
 
 
+class _OwnOptions:
+    """A caller's adapter with options of its own, over a scalar backend."""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    def generate_batch(self, provider: str, *, spec: Any, count: int) -> Any:
+        plain = dataclasses.replace(spec, extra={})
+        return self._inner.generate_batch("person_first_name", spec=plain, count=count)
+
+
 def _address_rebound_registry() -> Any:
     base = get_default_registry()
     caps = base.get_capabilities("person_first_name").model_copy(
         update={"provider": "composite_address"}
     )
-    return base.override("composite_address", base.get_adapter("person_first_name"), caps)
+    adapter = _OwnOptions(base.get_adapter("person_first_name"))
+    return base.override("composite_address", adapter, caps)
 
 
 def test_a_rebound_scalar_leaves_its_neighbour_an_ordinary_passthrough(tmp_path: Path) -> None:
@@ -272,7 +288,7 @@ def test_a_rebound_scalar_leaves_its_neighbour_an_ordinary_passthrough(tmp_path:
     columns = [
         {
             "name": "note",
-            "strategy": "redact",
+            "strategy": "faker",
             "provider": "composite_address",
             "provider_config": {"keep": ["state"]},
         },

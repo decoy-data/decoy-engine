@@ -210,12 +210,7 @@ CASES: dict[str, Case] = {
                     _column(
                         "v",
                         "grouped_series",
-                        provider_config={
-                            "group_by": "g",
-                            "order_by": "o",
-                            "mode": "monotonic",
-                            "base": 10,
-                        },
+                        provider_config={"group_by": "g", "order_by": "o"},
                     ),
                 ],
             )

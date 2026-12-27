@@ -20,6 +20,8 @@ from decoy_engine.contracts.bucketize_width import is_oversized_integer_width
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.contracts.value_keyed import resolve_deterministic
 from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._strategies._ner_config import checked_text_mask_options
+from decoy_engine.execution._strategies._text_redact import checked_options
 from decoy_engine.execution.native._capabilities import StrategyCapabilities
 from decoy_engine.execution.native._categorical_prepared import prepare_categorical
 from decoy_engine.execution.native._requirements import resolve_input_arrow_type
@@ -125,7 +127,7 @@ def bucket_perturb_config_rejection(
         return _reject(Decline.BUCKET_PERTURB_SPECIAL_DATE_FORMAT, name)
     # The shared rule compile and the handlers apply, so compile rejection
     # implies native rejection; the declines above stay native-only.
-    if date_format_problem(date_format) is not None:
+    if date_format_problem(date_format, bucket=bucket) is not None:
         return _reject(Decline.BUCKET_PERTURB_DATE_FORMAT_UNSUPPORTED, name)
     # An invalid `preserve_values` declines so the oracle raises its coded config error; a valid
     # one is admitted (the wrapper carves the sentinel rows out around the kernel).
@@ -262,6 +264,12 @@ def date_shift_config_rejection(
 
         if has_timezone_directive(date_format):
             return _reject(Decline.DATE_SHIFT_TIMEZONE_DIRECTIVE, name)
+        # The rule plan compile and the handler apply: the column goes to the handler, which
+        # refuses it. Imported lazily, as below.
+        from decoy_engine.transforms.dates._format_rule import date_format_problem
+
+        if date_format_problem(date_format, bucket=None) is not None:
+            return _reject(Decline.DATE_SHIFT_REQUIRES_DATE_FORMAT, name)
     from decoy_engine.transforms.date_preserve import preserve_config_problem
 
     if preserve_config_problem(provider_config, shape) is not None:
@@ -392,18 +400,13 @@ def text_redact_config_rejection(
 ) -> ConfigRejection | None:
     """The rejection of a `text_redact` column that cannot run natively, or None.
 
-    The native operator is the plain configuration: no `ner` (a model load per run), a string
-    `token`, and `detectors` absent, null, a list or a tuple. The oracle leaves the source
-    column untouched for a non-string token or a malformed `detectors`, so admitting either
-    would stringify cells it never touches. Both config dispatchers call this ONE predicate.
+    The native operator is the plain configuration: no `ner` (a model load per run). A config
+    the option rule refuses raises here, as it does in every handler, so no route is chosen for
+    it. Both config dispatchers call this ONE predicate.
     """
+    checked_options(provider_config)
     if provider_config.get("ner"):
         return _reject(Decline.TEXT_REDACT_NER_NOT_NATIVE, name)
-    if "token" in provider_config and not isinstance(provider_config["token"], str):
-        return _reject(Decline.TEXT_REDACT_TOKEN_NOT_STRING, name)
-    detectors = provider_config.get("detectors")
-    if detectors is not None and not isinstance(detectors, (list, tuple)):
-        return _reject(Decline.TEXT_REDACT_DETECTORS_MALFORMED, name)
     return None
 
 
@@ -472,10 +475,11 @@ def text_mask_config_rejection(
     The native ARROW_PYTHON wrapper runs the FULL shipped handler per cell, including the faker,
     date_shift, fpe and sub-floor span branches, so the only config that declines is a TRUTHY
     `ner`: only the `ner` branch loads a spaCy model and supplies `extra_spans`, which the native
-    wrapper does not reproduce (C6b-ii territory). Unlike text_redact, a non-string token or a
-    malformed `detectors` does NOT decline here: text_mask normalizes a non-list `detectors` to
-    "all detectors" and `str()`-coerces the token, the same as the oracle, so admitting them keeps
-    byte parity. Both config dispatchers call this ONE predicate."""
+    wrapper does not reproduce (C6b-ii territory). The values of `token` and `detectors` are not
+    tested here: the handler reads a non-list `detectors` as "all detectors" and `str()`-coerces
+    the token, on the native wrapper as on the oracle. A key the strategy does not read, or an
+    `ner` option the rule refuses, raises. Both config dispatchers call this ONE predicate."""
+    checked_text_mask_options(provider_config)
     if provider_config.get("ner"):
         return _reject(Decline.TEXT_MASK_NER_NOT_NATIVE, name)
     return None

@@ -15,6 +15,7 @@ from decoy_engine import reasons
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan.checks._generate_columns import _located
 from decoy_engine.plan.checks._strategy_sites import strategy_sites
+from decoy_engine.transforms.date_shift import WINDOW_PROBLEMS, bounds_only, shift_window_problem
 from decoy_engine.transforms.text_mask import (
     SELECTABLE_TEXT_MASK_DETECTORS,
     TEXT_MASK_STRATEGY_DETECTORS,
@@ -57,6 +58,12 @@ def _check_column(pc: dict[str, Any], at: str, label: str, *, nested: bool = Fal
     for det in selectors or ():
         if not isinstance(det, str) or det not in SELECTABLE_TEXT_MASK_DETECTORS:
             raise _refuse(code_unknown, f"{at}.detectors", detail(_shown(det)))
+    # The date-span window is the date_shift window: the same resolver judges it.
+    problem = shift_window_problem(bounds_only(pc))
+    if problem is not None:
+        raise _refuse(
+            reasons.plan.DATE_SHIFT_WINDOW_INVALID, f"{at}.{WINDOW_PROBLEMS[problem][0]}", label
+        )
     overrides = pc.get("per_detector_strategy")
     if overrides is not None and not isinstance(overrides, dict):
         raise _refuse(
@@ -65,12 +72,11 @@ def _check_column(pc: dict[str, Any], at: str, label: str, *, nested: bool = Fal
             detail(_shown(overrides)),
         )
     for det, strategy in (overrides or {}).items():
-        key = det if isinstance(det, str) and not nested else "?"
-        path = f"{at}.per_detector_strategy.{key}"
-        if nested:
-            path = f"{at}.per_detector_strategy"
+        path = f"{at}.per_detector_strategy"
         if not isinstance(det, str) or det not in TEXT_MASK_STRATEGY_DETECTORS:
+            # The key is config text, so the path stops at the mapping that holds it.
             raise _refuse(code_unknown, path, detail(_shown(det)))
+        path = path if nested else f"{path}.{det}"
         if not isinstance(strategy, str) or not strategy_supported(det, strategy):
             raise _refuse(
                 code_unsupported,

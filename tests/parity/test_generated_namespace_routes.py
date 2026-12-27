@@ -33,7 +33,7 @@ def _group_key(name: str) -> tuple[pa.Table, list[dict[str, Any]]]:
 
 
 def _grouped_series(name: str) -> tuple[pa.Table, list[dict[str, Any]]]:
-    config = {"group_by": "g", "order_by": "o", "mode": "monotonic", "base": 10}
+    config = {"group_by": "g", "order_by": "o"}
     columns = [
         {"name": "g", "strategy": "passthrough"},
         {"name": "o", "strategy": "passthrough"},
