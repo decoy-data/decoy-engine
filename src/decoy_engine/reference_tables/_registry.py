@@ -40,12 +40,13 @@ SHIPPED_TABLES: dict[str, ShippedTable] = {
             "1.0",
             "97b0ffdb97e33d9a317f6727a0bde6bf26283493219eee7d6622b7538d45f4bf",
         ),
-        # Restricted ZIP3 prefix list for the geo_generalize Safe Harbor cascade
-        # (45 CFR 164.514(b)(2)(i)(B)); not a joint_mask reference.
+        # 2020 Census population per 3-digit ZIP prefix, for the geo_generalize ZIP cascade
+        # (45 CFR 164.514(b)(2)(i)(B)); not a joint_mask reference. Source and method:
+        # scripts/reference_tables/build_us_zip3.py.
         ShippedTable(
             "us_zip3_population",
-            "1.0",
-            "f3bfc690af0a5a0da9adb7ae2479a8482bb53a5ce0ba324e59cc5411b516ab4d",
+            "2.0",
+            "6a5f4a0b826ae206a174fb62ced0fc3d04cabe9f415285a25a222a53de943779",
             joint_mask=False,
         ),
         # FDA NDC Database (public domain), abbreviated seed set; operators swap in a full

@@ -447,6 +447,14 @@ distinct or more and comes out with fewer distinct values now adds one `distinct
 Strategies whose output nulls do not follow their source nulls are not reported. The row has the fields of every
 other row of the section and the report tag stays `v3`.
 
+**Pre-GA change (ZIP cells and small areas, GEO-ZIP-FORMS, 2026-12-27).** Breaking, no shim. A `geo_generalize` column
+with `type: zip` reads a cell as a ZIP only when it has 5 or 9 digits (see `docs/strategies.md` for the forms). Every
+other non-blank cell now comes out empty and is counted in the new warning `geo_generalize_zip_unreadable`; before, its
+first digits were written. The shipped table `us_zip3_population` is version 2.0: 2020 Census population per 3-digit
+prefix, with the columns `population` and `small_2000`. A prefix with 20,000 people or fewer, a prefix of the earlier
+list, and a prefix without a census count are not written. No config key, plan hash or artifact shape changes. Pin the
+engine version to keep the old output.
+
 **Pre-GA change (optional seed, KEY-ONE E1, 2026-12-09).** `global_settings.seed` is optional: the frozen config
 schema drops it from `required` and types it `integer` or `null`, default `null`. A config with no seed, or `seed: null`,
 runs as seed 0, as it did in the plan compiler already. `decoy_engine.contracts.job_seed.DEFAULT_SEED` (0) is the one

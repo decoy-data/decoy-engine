@@ -17,6 +17,7 @@ __all__ = [
     "GENERATION_CONDITION_PARENT_UNSEEN",
     "GENERATION_FIDELITY_BELOW_THRESHOLD",
     "GEO_GENERALIZE_CASCADE",
+    "GEO_GENERALIZE_ZIP_UNREADABLE",
     "JOB_LOG_WRITE_FAILED",
     "LEAK_CHECK_COLUMN_NOT_CHECKED",
     "LEAK_CHECK_SKIP_BELOW_MIN_ROWS",
@@ -101,6 +102,12 @@ GENERATION_FIDELITY_BELOW_THRESHOLD = _d(
     since="1.22.0",
 )
 GEO_GENERALIZE_CASCADE = _d("geo_generalize_cascade", "Geo generalize cascade.")
+GEO_GENERALIZE_ZIP_UNREADABLE = _d(
+    "geo_generalize_zip_unreadable",
+    "Cells of a geo_generalize ZIP column are not a ZIP code of 5 or 9 digits, so they come out "
+    "empty. A ZIP that lost its leading zeros is one cause; repair it in the source.",
+    since=UNRELEASED,
+)
 LEAK_CHECK_COLUMN_NOT_CHECKED = _d(
     "leak_check_column_not_checked",
     "A column that leak_check names was not checked, so the check says nothing about it.",
