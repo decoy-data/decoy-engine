@@ -18,6 +18,9 @@ from decoy_engine.execution import run_pipeline
 from decoy_engine.profiling import detector_entry, recommendations
 from decoy_engine.profiling.eval.fixtures import _luhn_check_digit, make_iban, make_npi
 
+STARTERS = tuple(
+    d for d in recommendations.DETECTOR_DESCRIPTORS if recommendations.starter_choice(d) is not None
+)
 # The date strategies join this contract with their own change, which removes the entry.
 NOT_YET_HELD = {"date_shift": "joins with the date strategies"}
 HELD = tuple(d for d in STARTERS if recommendations.starter_choice(d).strategy not in NOT_YET_HELD)
