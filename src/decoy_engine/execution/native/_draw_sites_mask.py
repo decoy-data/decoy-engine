@@ -149,17 +149,17 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         call_site="execution/_strategies/_date_shift.py::_offsets",
         entropy_root="mask_key",
         seed_derivation=(
-            "min_days + (int.from_bytes(derive(date_shift_root, namespace, value)[:8], "
-            '"big") % range_size)'
+            "offset_from_index(int.from_bytes(derive(date_shift_root, namespace, value)[:8], "
+            '"big") % draw_size)  # the days of the window other than 0, in order'
         ),
-        api_operation="HMAC-SHA256(column_key, value) reduced mod range_size",
-        call_shape="per-value integer day offset in [min_days, max_days]",
+        api_operation="HMAC-SHA256(column_key, value) reduced mod draw_size",
+        call_shape="per-value integer day offset in [min_days, max_days], never 0",
         consumes_variable_draws=False,
         identity="source_value",
         null_draw_behavior="null dates unchanged; unparseable cells record a format_error row error; no draw",
         partitionable=True,
         config_fingerprint_source="namespace_registry(namespace)+min_days+max_days",
-        provider_version=f"{_V6}; date_shift strategy root (2026-12-26)",
+        provider_version=f"{_V6}; date_shift strategy root (2026-12-26); no zero shift (2026-12-27)",
         notes=(
             "Execution handler derives the offset via derive(mask_key, namespace, "
             "value) (execution/_strategies/_date_shift.py::_offsets). The mask key is the "
@@ -175,15 +175,18 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         family="source_keyed_hmac",
         call_site="transforms/bucket_perturb.py::_perturb_date",
         entropy_root="mask_key",
-        seed_derivation="derive(bucket_perturb_root, namespace, _canonicalize_source(value_str))",
-        api_operation="determinism.derive -> within-bucket offset",
-        call_shape="per-value bucket position from the derived digest",
+        seed_derivation=(
+            "offset_from_index(int.from_bytes(derive(bucket_perturb_root, namespace, "
+            '_canonicalize_source(value_str))[:8], "big") % (bucket_size - 1))'
+        ),
+        api_operation="determinism.derive -> shift inside the bucket",
+        call_shape="per-value shift to a day of the bucket other than the source's own",
         consumes_variable_draws=False,
         identity="source_value",
         null_draw_behavior="null rows emit null; no derivation",
         partitionable=True,
         config_fingerprint_source="namespace_registry(namespace)+bucket_size",
-        provider_version=f"{_V6}; bucket_perturb strategy root (2026-12-26)",
+        provider_version=f"{_V6}; bucket_perturb strategy root (2026-12-26); never the own day (2026-12-27)",
         notes=(
             "Key: the bucket_perturb strategy root of the mask key, where it was the mask "
             "key; output changed once pre-GA with SEED_PROTOCOL_VERSION unchanged (see the "
@@ -340,17 +343,17 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         call_site="transforms/text_mask.py::_span_key",
         entropy_root="mask_key",
         seed_derivation=(
-            'min_days + (int.from_bytes(span_key[:8], "big") % range_size); '
+            'offset_from_index(int.from_bytes(span_key[:8], "big") % draw_size); '
             "span_key = HMAC-SHA256(text_mask_root, matched_text)"
         ),
-        api_operation="HMAC span key reduced mod range_size",
-        call_shape="per-detected-span date offset",
+        api_operation="HMAC span key reduced mod draw_size",
+        call_shape="per-detected-span date offset, never 0",
         consumes_variable_draws=False,
         identity="source_value",
         null_draw_behavior="unparseable spans become the redaction token; no draw",
         partitionable=True,
         config_fingerprint_source="namespace_registry(namespace)+detector+min/max_days",
-        provider_version=f"{_V6}; text_mask strategy root (2026-12-26)",
+        provider_version=f"{_V6}; text_mask strategy root (2026-12-26); no zero shift (2026-12-27)",
         notes=(
             "Free-text detector spans; the span text keys the shift."
             " Key: the text_mask strategy root of the mask key, where it was the mask"
