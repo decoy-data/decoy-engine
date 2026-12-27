@@ -264,3 +264,12 @@ def test_a_weak_hint_of_an_address_does_not_break_a_join() -> None:
         "t", stats, infer_starter_strategy(stats), None, [_hit("ipv4", "review")]
     )
     assert decided.suggestion.strategy == "hash"
+
+
+def test_a_unique_number_column_a_model_calls_a_security_code_keeps_redact() -> None:
+    stats = _stats("card_no", inferred_type="integer", is_likely_unique=True)
+    decided = _decide_alone(
+        "t", stats, infer_starter_strategy(stats), None, [_hit("cvv", "review")]
+    )
+    assert decided.suggestion.strategy == "redact"
+    assert "may not be kept" in decided.lead

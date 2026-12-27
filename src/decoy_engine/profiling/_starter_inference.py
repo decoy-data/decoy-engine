@@ -35,6 +35,7 @@ __all__ = [
     "ELIGIBLE_SHAPES",
     "VALUES_ONLY_STRATEGY",
     "StarterDecision",
+    "after_model_hits",
     "complete_date_format",
     "confident_matches",
     "detected_date_config",
@@ -43,7 +44,6 @@ __all__ = [
     "key_named",
     "values_only_match",
     "values_only_review",
-    "without_name_key",
     "without_name_rule",
 ]
 
@@ -149,19 +149,20 @@ class StarterDecision:
 _FALLBACK = StarterDecision(strategy="redact", review=_FALLBACK_REVIEW)
 
 
-def without_name_key(decision: StarterDecision, model_hits: Sequence[Any]) -> StarterDecision:
-    """`decision`, or `redact` when the name rule made it and a classifier named, in any band, a
-    kind that has no starter or must be removed."""
-    if not decision.name_key:
+def after_model_hits(decision: StarterDecision, model_hits: Sequence[Any]) -> StarterDecision:
+    """`decision`, or `redact` where a classifier hit of any band forbids its `hash`: a kind that
+    must be removed stops any `hash` no detector decided, a kind with no starter stops the name
+    rule."""
+    if decision.strategy != VALUES_ONLY_STRATEGY or decision.detector_id:
         return decision
     for hit in model_hits:
         if hit.source != "classifier":
             continue
-        if recommendations.starter_choice(hit.detector_id) is None:
-            return _kept_for_review(_NO_STARTER_REVIEW.format(kind=hit.detector_id))
         # Not every `redact` starter: a weak hint of an IP address must not break a join.
         if must_remove(hit.detector_id):
             return _kept_for_review(_MUST_REMOVE_REVIEW.format(kind=hit.detector_id))
+        if decision.name_key and recommendations.starter_choice(hit.detector_id) is None:
+            return _kept_for_review(_NO_STARTER_REVIEW.format(kind=hit.detector_id))
     return decision
 
 

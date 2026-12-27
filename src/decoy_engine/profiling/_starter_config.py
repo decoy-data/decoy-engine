@@ -39,13 +39,13 @@ from decoy_engine.profiling._model_pass import ModelHit
 from decoy_engine.profiling._starter_inference import (
     VALUES_ONLY_STRATEGY,
     StarterDecision,
+    after_model_hits,
     complete_date_format,
     confident_matches,
     format_needed,
     infer_starter_strategy,
     values_only_match,
     values_only_review,
-    without_name_key,
     without_name_rule,
 )
 from decoy_engine.profiling._starter_targets import (
@@ -394,7 +394,7 @@ def _decide_alone(
             chosen = _classifier_suggestion(table, stats, hit)
             if chosen is not None:
                 return chosen
-        decision = without_name_key(decision, hits)
+        decision = after_model_hits(decision, hits)
     bare = ColumnSuggestion(
         table,
         stats.name,
