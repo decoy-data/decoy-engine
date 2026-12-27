@@ -170,7 +170,7 @@ def main_part(
     """The one place a main kind is chosen, from `decided_by`. A word with no main kind (the
     legacy `unique_key`) gets a neutral part and never raises."""
     by = suggestion.decided_by
-    if values_only and by in ("regex", "classifier"):
+    if values_only:
         found = _either(signals) if signals else suggestion.detector_id
         return _part(NoteKind.VALUES_ONLY, f"values look like {found}, name gives no hint")
     if by == "regex":
