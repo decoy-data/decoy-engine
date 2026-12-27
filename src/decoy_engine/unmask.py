@@ -305,18 +305,21 @@ def _present_columns(table_cfg: dict[str, Any], table: pa.Table) -> list[dict[st
 
 
 def _with_lost_keys(
-    report: UnmaskColumnReport, warning: str, rows: int
+    report: UnmaskColumnReport, warning: str, rows: int, total: int
 ) -> tuple[UnmaskColumnReport, str]:
     """Add `rows` null composite keys to a settled column, whatever settled it. A column that lost
-    values is not `untouched`."""
+    values is not `untouched`, and one that lost all `total` rows was not reversed at all."""
     lost = (
         f"{rows} row(s) have a null key and are not recoverable: masking writes a null to every "
         "column of a composite key when one of them is null."
     )
-    status = "irreversible" if report.status == "untouched" else report.status
+    if rows == total:
+        report = replace(report, status="irreversible", cause="")
+    elif report.status == "untouched":
+        report = replace(report, status="irreversible")
     named = f"column {name_repr(report.column)} in table {name_repr(report.table)}:"
     return (
-        replace(report, status=status, detail=f"{lost} {report.detail}".strip()),
+        replace(report, detail=f"{lost} {report.detail}".strip()),
         f"{warning} {lost}" if warning else f"{named} {lost}",
     )
 
@@ -342,7 +345,7 @@ def _settle_column(
         vault_ambiguous=vault_ambiguous,
     )
     if nulls:
-        report, warning = _with_lost_keys(report, warning, nulls)
+        report, warning = _with_lost_keys(report, warning, nulls, table.num_rows)
     return table, report, warning, rule
 
 

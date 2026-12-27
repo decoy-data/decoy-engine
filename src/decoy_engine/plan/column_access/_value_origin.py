@@ -79,14 +79,12 @@ class _Makers:
     fpe: list[FpeRule] = field(default_factory=list)
     one_way: bool = False
     raw: bool = False
-    composite: bool = False
     causes: set[str] = field(default_factory=set)
 
     def add(self, other: _Makers) -> None:
         self.fpe += [rule for rule in other.fpe if rule not in self.fpe]
         self.one_way |= other.one_way
         self.raw |= other.raw
-        self.composite |= other.composite
         self.causes |= other.causes
 
     def covers(self, other: _Makers) -> bool:
@@ -127,7 +125,8 @@ class ValueOrigins:
             fpe=makers.fpe[0] if makers.fpe and not mixed else None,
             cause=cause if mixed else None,
             kept=not makers.fpe and not makers.one_way,
-            null_loses_key=makers.composite,
+            # Only the key that writes this column counts, not a composite key further up.
+            null_loses_key=any(composite for _, _, composite in self._steps((table, column))),
             may_hold_parent_value=self._below_a_masked_key((table, column)),
         )
 
@@ -178,7 +177,7 @@ class ValueOrigins:
         entry = self._entries.get(column)
         parents = self._steps(column)
         found = _Makers()
-        for parent, policy, composite in parents:
+        for parent, policy, _ in parents:
             above = _Makers()
             # A key that leads back to itself is not settled yet: nothing proves its first value.
             above.add(self._settled.get(parent) or _Makers(one_way=True))
@@ -191,7 +190,6 @@ class ValueOrigins:
                 if not above.covers(minted):
                     above.causes.add(ORPHAN_POLICY)
                     above.add(minted)
-            above.composite |= composite
             found.add(above)
         if not parents:
             found.add(self._declared(entry))

@@ -34,6 +34,18 @@ def parse_pipeline_config(raw: Any) -> PipelineConfig:
     raise PipelineConfigError.from_problems(problems)
 
 
+def _owned(value: Any) -> Any:
+    """A copy of ``value`` that shares nothing with the caller. Mappings become dicts, because a
+    read-only mapping cannot be deep-copied; column models and other values are deep-copied."""
+    if isinstance(value, Mapping):
+        return {key: _owned(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_owned(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_owned(item) for item in value)
+    return copy.deepcopy(value)
+
+
 def with_stamped_mask_tables(config: Mapping[str, Any]) -> dict[str, Any]:
     """A copy of ``config`` whose mask tables hold the defaults validation writes into a dump.
 
@@ -48,7 +60,7 @@ def with_stamped_mask_tables(config: Mapping[str, Any]) -> dict[str, Any]:
     try:
         # Copied first: a caller may hold column models, and both validation and the stamp write
         # into them.
-        parsed = [TableConfig.model_validate(copy.deepcopy(dict(tables[i]))) for i in at]
+        parsed = [TableConfig.model_validate(_owned(tables[i])) for i in at]
         stamp_value_keyed_faker(parsed)
     except ValidationError as exc:
         problems = validation_problems(exc)
