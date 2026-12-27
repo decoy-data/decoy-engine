@@ -8,7 +8,8 @@
 #   - Dates move by up to 30 days and keep a day and a month. For dates directly related to a
 #     person, only the year may remain.
 #   - Ages over 89 are not grouped. The rule wants them, and date parts that show such an age
-#     (a birth year, for example), removed or put into one category of 90 or older. Add top_code with preset hipaa_age to an age column.
+#     (a birth year, for example), removed or put into one category of 90 or older.
+#     Add top_code with preset hipaa_age to an age column.
 #   - A full ZIP stays when 20,000 rows of the column share it. The rule allows no full ZIP.
 #   - City and county columns have no detector. Street addresses and ZIP codes do.
 #
