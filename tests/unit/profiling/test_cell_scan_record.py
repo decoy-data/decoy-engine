@@ -15,6 +15,7 @@ import pyarrow.parquet as pq
 import pytest
 from pydantic import ValidationError
 
+from decoy_engine import profile as profile_sources
 from decoy_engine import records, scan_set_to_dict, scan_sources
 from decoy_engine.profiling import (
     ScanSetCore,
@@ -252,3 +253,61 @@ def test_the_read_model_accepts_counts_the_writer_refuses(tmp_path: Path) -> Non
     doc = _record_doc(tmp_path)
     doc["tables"][0]["fields"][0]["cell_scan"]["cells_hit"] = 99
     assert ScanSetCoreRead.model_validate(doc).tables[0].fields[0].cell_scan.cells_hit == 99
+
+
+_BAD = b"\xff " + _SSN.encode()
+
+
+def _objects(*cells: Any) -> pd.DataFrame:
+    return pd.DataFrame({"c": pd.Series(cells, dtype=object)})
+
+
+def _named(*names: Any) -> pd.DataFrame:
+    return pd.DataFrame([[_SSN, "x"]], columns=pd.Index(names, tupleize_cols=False))
+
+
+# A frame a source can hand the scan, and what comes of it: the counts by column, or the class
+# that refuses the scan. A frame that is refused was refused before the counts existed.
+_FRAMES: dict[str, tuple[pd.DataFrame, dict[str, int] | str]] = {
+    "bytes-not-utf8": (_objects("a", _BAD, _SSN), "UnreadableCellError"),
+    "bytearray-not-utf8": (_objects("a", bytearray(_BAD)), "UnreadableCellError"),
+    "memoryview-not-utf8": (_objects("a", memoryview(_BAD)), "UnreadableCellError"),
+    "rare-bytes-not-utf8": (_objects(*["a"] * 50, _BAD), "UnreadableCellError"),
+    "one-name-twice": (_named("c", "c"), "TransformError"),
+    "names-equal-as-text": (_named(1, "1"), "TransformError"),
+    "number-names": (_named(0, 1), {"0": 1, "1": 0}),
+    "tuple-names": (_named((1, 2), 3), {"(1, 2)": 1, "3": 0}),
+    "bool-names": (_named(True, False), {"True": 1, "False": 0}),
+    "nan-name": (_named(float("nan"), "b"), {"nan": 1, "b": 0}),
+    "multi-level-names": (
+        pd.DataFrame([[_SSN, "x"]], columns=pd.MultiIndex.from_tuples([("a", "x"), ("a", "y")])),
+        {"('a', 'x')": 1, "('a', 'y')": 0},
+    ),
+}
+
+
+@pytest.mark.parametrize(("frame", "outcome"), _FRAMES.values(), ids=_FRAMES.keys())
+def test_the_counts_refuse_no_frame_and_name_each_column_as_text(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    frame: pd.DataFrame,
+    outcome: dict[str, int] | str,
+) -> None:
+    class Source:
+        def to_frame(self) -> pd.DataFrame:
+            return frame
+
+    monkeypatch.setattr(profile_sources, "build_declared_source", lambda *_: Source())
+    source = {"type": "file", "format": "parquet", "path": "unread.parquet"}
+    with caplog.at_level(logging.DEBUG):
+        if isinstance(outcome, str):
+            with pytest.raises(Exception) as refused:
+                scan_sources({"t": source}, sample_rows=None)
+            error = refused.value
+            assert getattr(error, "cause_class", type(error).__name__) == outcome
+            assert error.__cause__ is None and error.__context__ is None
+            assert _SSN not in f"{error!r} {error} {caplog.text}"
+        else:
+            doc = _doc(source, sample_rows=None)
+            assert {n: scan["cells_hit"] for n, scan in _cells(doc).items()} == outcome
+            assert _SSN not in json.dumps(doc) + caplog.text
