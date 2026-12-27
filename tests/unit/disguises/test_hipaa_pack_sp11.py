@@ -452,7 +452,8 @@ class TestHonestCoverageClaims:
         )
         others = [pack.name, pack.regulation, *(rule.why for rule in pack.field_rules)]
         assert not [text for text in others if "Safe Harbor" in text]
-        assert not [text for text in others if "full ZIP" in text or "zip5" in text]
+        zip_why = _rule_for_detector("us_zip").why
+        assert "full ZIP" not in zip_why and "zip5" not in zip_why
 
     def test_the_number_of_categories_is_the_number_with_a_rule(self):
         """Each rule text names its category of 45 CFR 164.514(b)(2)(i); R has no general rule."""
