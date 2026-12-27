@@ -1,0 +1,73 @@
+"""`ValueOrigins` answers `unmask` (`of`) and the check before a run (`masked_rows`) alike."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from decoy_engine.plan.column_access import ValueOrigins
+from decoy_engine.providers_v2 import get_default_registry
+
+
+def _config(parent: dict[str, Any], child: list[dict[str, Any]], policy: str) -> dict[str, Any]:
+    return {
+        "tables": [
+            {"name": "p", "columns": [{"name": "id", **parent}]},
+            {"name": "c", "columns": child},
+        ],
+        "relationships": [
+            {
+                "parent": {"table": "p", "columns": ["id"]},
+                "children": [{"table": "c", "columns": ["ref"]}],
+                "orphan_policy": policy,
+            }
+        ],
+    }
+
+
+_KEEP = {"strategy": "passthrough"}
+_FPE = {"strategy": "fpe", "namespace": "ids"}
+_HASH = {"strategy": "hash", "namespace": "ids"}
+_GATED = {**_FPE, "when": "id != ''"}
+_CHILD = [{"name": "ref", **_KEEP}]
+
+
+@pytest.mark.parametrize(
+    ("parent", "child", "policy", "rows", "reversible", "kept"),
+    [
+        (_FPE, _CHILD, "fail", "all", True, False),
+        (_FPE, _CHILD, "remap", "all", True, False),
+        (_FPE, _CHILD, "preserve", "some", False, False),
+        (_FPE, _CHILD, "warn", "some", False, False),
+        (_HASH, _CHILD, "fail", "all", False, False),
+        (_GATED, _CHILD, "fail", "some", False, False),
+        (_KEEP, _CHILD, "fail", "none", False, True),
+        (_FPE, [], "fail", "none", False, True),
+    ],
+)
+def test_the_two_questions_agree(
+    parent: dict[str, Any],
+    child: list[dict[str, Any]],
+    policy: str,
+    rows: str,
+    reversible: bool,
+    kept: bool,
+) -> None:
+    origins = ValueOrigins.from_config(_config(parent, child, policy), get_default_registry())
+    origin = origins.of("c", "ref")
+    assert origins.masked_rows("c", "ref") == rows
+    assert (origin.fpe is not None, origin.kept) == (reversible, kept)
+
+
+def test_a_column_overwritten_by_a_grouped_rule_holds_no_source() -> None:
+    group = {
+        "name": "city",
+        "strategy": "faker",
+        "provider": "composite_city_state_zip",
+        "coherent_with": ["state", "zip"],
+    }
+    config = {"tables": [{"name": "t", "columns": [group, {"name": "state", **_KEEP}]}]}
+    origins = ValueOrigins.from_config(config, get_default_registry())
+    assert [origins.masked_rows("t", c) for c in ("city", "state", "zip")] == ["all"] * 3
+    assert not origins.of("t", "state").kept

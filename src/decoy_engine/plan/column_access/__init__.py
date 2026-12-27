@@ -52,6 +52,7 @@ from decoy_engine.plan.column_access._value_origin import (
     WRITTEN_BY_ANOTHER_RULE,
     WRITTEN_BY_JOINT_MASK,
     FpeRule,
+    MaskedRows,
     ValueOrigin,
     ValueOrigins,
 )
@@ -84,6 +85,7 @@ __all__ = [
     "FpeRule",
     "KnownEmpty",
     "KnownSet",
+    "MaskedRows",
     "ProviderBindings",
     "TableWrites",
     "Unknown",

@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from decoy_engine.plan import PlanCompileError
 from decoy_engine.verification import check_unmasked_columns
 
 
@@ -74,7 +75,7 @@ def _linked(parent: dict[str, Any], policy: str = "fail") -> dict[str, Any]:
         "tables": [
             {"name": "people", "columns": [parent]},
             {"name": "orders", "columns": [_rule("owner")]},
-            {"name": "lines", "columns": []},
+            {"name": "lines", "columns": [_rule("buyer")]},
         ],
         "relationships": [
             {
@@ -119,16 +120,17 @@ def test_child_keys_that_can_keep_source_values_are_partial(linked: dict[str, An
     assert named["orders.owner"] is True and named["lines.buyer"] is True
 
 
-def test_a_writer_query_that_fails_names_more_and_never_less(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    uneven = {
-        "parent": {"table": "people", "columns": ["a", "b"]},
-        "children": [{"table": "people", "columns": ["c"]}],
-    }
-    config = {
-        "tables": [{"name": "people", "columns": [_group(), _rule("state")]}],
-        "relationships": [uneven],
-    }
-    assert _named(config, _core(people=["state"])) == {"people.state": False}
-    assert "ValueError" in caplog.text
+def test_an_unlisted_child_key_is_named() -> None:
+    config = _linked(_rule("id", "hash"))
+    config["tables"][1]["columns"] = []
+    assert _named(config, _LINKED_CORE) == {"orders.owner": False, "lines.buyer": False}
+
+
+def test_a_walk_that_fails_is_not_run_when_report_only(caplog: pytest.LogCaptureFixture) -> None:
+    config = _linked(_rule("id", "hash"))
+    del config["relationships"][0]["orphan_policy"]
+    verdict = check_unmasked_columns(config, _LINKED_CORE, report_only=True)
+    assert (verdict.status, verdict.findings) == ("not_run", ())
+    assert "PlanCompileError" in caplog.text
+    with pytest.raises(PlanCompileError):
+        check_unmasked_columns(config, _LINKED_CORE)

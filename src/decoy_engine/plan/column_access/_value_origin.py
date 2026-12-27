@@ -9,14 +9,18 @@ A `joint_mask` group writes columns beside its own.
 `value_origin` collects every way a non-null cell of a column can have been made. One `fpe` rule and
 nothing else is a proven origin, so the column can be reversed. An `fpe` rule beside anything else is
 mixed: a cell does not say which of the two made it, and `cause` names why.
+
+`masked_rows` answers the other question a caller asks of the same walk: whether a cell can still
+hold its source value. `unmask` reverses by `of`; the check before a run reads `masked_rows`.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Final
+from typing import Any, Final, Literal
 
+from decoy_engine.config import classify_table_kinds
 from decoy_engine.plan.column_access._declarations import (
     column_access,
     has_when,
@@ -39,6 +43,8 @@ MIXED_CAUSES: Final = (
 )
 
 Column = tuple[str, str]
+# In how many rows a rule replaces the source value.
+MaskedRows = Literal["all", "some", "none"]
 # `relationships.normalize_orphan_policy_lookup` keys: parent table and columns, child table and
 # columns. The value is the policy word.
 EdgeKey = tuple[str, tuple[str, ...], str, tuple[str, ...]]
@@ -74,17 +80,21 @@ class ValueOrigin:
 
 @dataclass
 class _Makers:
-    """The rules that can have made a column's cells. `raw` is a cell no rule changed."""
+    """The rules that can have made a column's cells. `raw` is a cell no rule changed, and
+    `source` says a cell may still hold its source value: unlike `raw`, it is false for a column
+    that another rule overwrites in every row."""
 
     fpe: list[FpeRule] = field(default_factory=list)
     one_way: bool = False
     raw: bool = False
+    source: bool = False
     causes: set[str] = field(default_factory=set)
 
     def add(self, other: _Makers) -> None:
         self.fpe += [rule for rule in other.fpe if rule not in self.fpe]
         self.one_way |= other.one_way
         self.raw |= other.raw
+        self.source |= other.source
         self.causes |= other.causes
 
     def covers(self, other: _Makers) -> bool:
@@ -102,6 +112,8 @@ class ValueOrigins:
         self, config: Mapping[str, Any], policies: Mapping[EdgeKey, str], registry: Any
     ) -> None:
         self._registry = registry
+        kinds = classify_table_kinds(dict(config))
+        self._generated = {name for name, kind in kinds.items() if kind == "generate"}
         self._entries: dict[Column, Mapping[str, Any]] = {}
         self._writers: dict[str, list[Mapping[str, Any]]] = {}
         for table in config.get("tables") or []:
@@ -116,6 +128,22 @@ class ValueOrigins:
                 self._parents.setdefault((ctable, ccol), []).append(
                     ((ptable, pcol), policy, len(ccols) > 1)
                 )
+
+    @classmethod
+    def from_config(cls, config: Mapping[str, Any], registry: Any) -> ValueOrigins:
+        """The origins of a config dict, its orphan policies read by the one parser."""
+        from decoy_engine.relationships import normalize_orphan_policy_lookup
+
+        lookup = normalize_orphan_policy_lookup(dict(config))
+        return cls(config, {key: policy.value for key, policy in lookup.items()}, registry)
+
+    def masked_rows(self, table: str, column: str) -> MaskedRows:
+        """In which rows the run replaces the column's source value. What nothing proves
+        replaced counts as kept."""
+        makers = self._makers((table, column))
+        if not makers.source:
+            return "all"
+        return "some" if makers.fpe or makers.one_way else "none"
 
     def of(self, table: str, column: str) -> ValueOrigin:
         makers = self._makers((table, column))
@@ -180,13 +208,14 @@ class ValueOrigins:
         for parent, policy, _ in parents:
             above = _Makers()
             # A key that leads back to itself is not settled yet: nothing proves its first value.
-            above.add(self._settled.get(parent) or _Makers(one_way=True))
+            above.add(self._settled.get(parent) or _Makers(one_way=True, source=True))
             if policy in ("preserve", "warn"):
-                above.raw = True
+                above.raw = above.source = True
                 above.causes.add(ORPHAN_POLICY)
             elif policy == "remap":
                 # The run masks an orphan with the rule the parent column declares, ungated.
                 minted = self._declared(self._entries.get(parent))
+                above.source |= minted.source
                 if not above.covers(minted):
                     above.causes.add(ORPHAN_POLICY)
                     above.add(minted)
@@ -194,16 +223,32 @@ class ValueOrigins:
         if not parents:
             found.add(self._declared(entry))
             if entry is not None and has_when(entry):
-                found.raw = True
+                found.raw = found.source = True
                 found.causes.add(WHEN_GATE)
         self._add_other_writers(column, found)
+        if not parents and (column[0] in self._generated or self._overwritten(column)):
+            found.source = False
         return found
+
+    def _overwritten(self, column: Column) -> bool:
+        """Whether a rule of another column is known to write this one in every row. A
+        composite runs without its `when:`."""
+        return any(
+            column[1] in column_access(entry, self._registry).writes
+            and (
+                not has_when(entry) or provider_is_composite(entry.get("provider"), self._registry)
+            )
+            for entry in self._other_writers(column)
+        )
 
     def _declared(self, entry: Mapping[str, Any] | None) -> _Makers:
         """What the column's own rule makes, on the rows it runs on."""
         strategy = None if entry is None else entry.get("strategy")
         if entry is None or strategy in (None, "passthrough"):
-            return _Makers(raw=True)
+            return _Makers(raw=True, source=True)
+        if strategy == "from_parent":
+            # It names no rule of its own: without a parent link nothing is proven replaced.
+            return _Makers(one_way=True, source=True)
         if strategy != "fpe" or provider_is_composite(entry.get("provider"), self._registry):
             return _Makers(one_way=True)
         cfg = entry.get("provider_config") or {}
@@ -224,11 +269,17 @@ class ValueOrigins:
             return False
         return column in self._parents or entry.get("strategy") == "from_parent"
 
+    def _other_writers(self, column: Column) -> list[Mapping[str, Any]]:
+        """The entries of the table that run and can write beside their own column."""
+        return [
+            entry
+            for entry in self._writers.get(column[0], ())
+            if str(entry.get("name")) != column[1]
+            and not self._never_runs((column[0], str(entry.get("name"))), entry)
+        ]
+
     def _add_other_writers(self, column: Column, found: _Makers) -> None:
-        for entry in self._writers.get(column[0], ()):
-            name = str(entry.get("name"))
-            if name == column[1] or self._never_runs((column[0], name), entry):
-                continue
+        for entry in self._other_writers(column):
             access = column_access(entry, self._registry)
             if column[1] in access.writes or access.writes_unknown:
                 found.one_way = True
