@@ -433,9 +433,9 @@ not change. All additions are additive.
 
 **Pre-GA change (starter strategies for values-only matches, INIT-STARTERS, 2026-12-27).** `starter_config` now writes
 `hash` for a column that a detector or classifier recognised by its values alone, with no hint in the column name,
-where it wrote a strategy that cuts or blanks values (`truncate`, `redact`) before, and it gives such a column a note
+and it gives such a column a note
 that says so also when `hash` was already the choice. A column stored as `float` or `timestamp_naive` keeps the earlier
-suggestion, which `hash` cannot read. The `icd10` starter is `hash` where it was `truncate`. `NoteKind` gains
+suggestion, which `hash` cannot read. The `icd10` starter is `hash`. `NoteKind` gains
 `values_only` with its `NOTE_LEGEND` line, and the main kind of a note is now refined for `ambiguous`, `values_only`,
 `date_no_format` and `not_hashable`. A consumer that lists the note kinds must add it. The suggestion is a starter
 output: a config already written keeps its output, its plan hash and its artifacts.

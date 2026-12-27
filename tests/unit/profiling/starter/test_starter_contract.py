@@ -18,12 +18,8 @@ from decoy_engine.execution import run_pipeline
 from decoy_engine.profiling import detector_entry, recommendations
 from decoy_engine.profiling.eval.fixtures import _luhn_check_digit, make_iban, make_npi
 
-STARTERS = tuple(
-    d for d in recommendations.DETECTOR_DESCRIPTORS if recommendations.starter_choice(d) is not None
-)
-# Strategies whose starters are not held to the contract yet, with the reason. `date_shift` can
-# draw a shift of 0 days, which leaves that date as it was: remove the entry when issue 68 is fixed.
-NOT_YET_HELD = {"date_shift": "issue 68"}
+# The date strategies join this contract with their own change, which removes the entry.
+NOT_YET_HELD = {"date_shift": "joins with the date strategies"}
 HELD = tuple(d for d in STARTERS if recommendations.starter_choice(d).strategy not in NOT_YET_HELD)
 # Enough distinct days that a window holding offset 0 draws it for some of them.
 _DAYS = [date(1950, 1, 1) + timedelta(days=i) for i in range(3000)]
