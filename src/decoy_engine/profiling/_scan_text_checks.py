@@ -24,13 +24,16 @@ from typing import Any, NamedTuple
 import numpy as np
 import pandas as pd
 
+from decoy_engine._execution_error import lazy_source_changed, source_column_unrepresentable
 from decoy_engine.detection.detectors import run_all_detectors
+from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
 from decoy_engine.profiling.cell_format import leading_zero_mask
 
 # Detectors that recognise a value by its own shape. A name-hinted detector (person name,
 # address, first name) needs a column label to fire, and the guard labels its cells c0..cn so a
 # header such as `Name,City` can never trip a hint. Those detectors are absent on purpose.
 GUARD_DETECTORS = frozenset({"email", "ssn", "us_phone", "pan", "iban", "ipv4"})
+_FLOAT_EXACT = 2**53  # every integer below it has its own float64
 _DATE_DETECTORS = frozenset({"iso_date", "us_date", "eu_date"})
 
 
@@ -129,6 +132,38 @@ def read_source_text(
     if positions is not None:
         text = text.reindex(positions)
     return SourceText(dict(zeros), text.reset_index(drop=True), rows)
+
+
+def stored_integers(table: str, reader: Any, schema: Any, frame: pd.DataFrame) -> pd.DataFrame:
+    """The scanned `frame` with its rows numbered from 0 and each column the file stores as integers
+    held as integers.
+
+    pandas labels the rows with cells when each record has more fields than the header, and makes
+    an integer column with a null a float one. That is exact below 2**53; a larger number is read
+    from the file again."""
+    if not isinstance(frame.index, pd.RangeIndex):
+        frame = frame.reset_index(drop=True)
+    if schema is None or not frame.columns.is_unique:  # a repeated name is refused by the caller
+        return frame
+    again = None
+    stored = frame.copy(deep=False)
+    for field in schema:
+        dtype = exact_int_types_mapper(field.type)
+        if dtype is None or field.name not in frame or frame[field.name].dtype.kind != "f":
+            continue
+        column = frame[field.name]
+        if column.abs().max() >= _FLOAT_EXACT:
+            again = reader.sample_table(len(frame)) if again is None else again
+            if again.num_rows != len(frame):
+                raise lazy_source_changed(table, "the scan read it twice and the rows differ")
+            column = arrow_to_series(
+                again.column(field.name),
+                on_unrepresentable=source_column_unrepresentable(),
+                types_mapper=exact_int_types_mapper,
+                name=field.name,
+            )
+        stored[field.name] = column.astype(dtype).array
+    return stored
 
 
 def restore_whole_numbers(frame: pd.DataFrame, text: pd.DataFrame) -> pd.DataFrame:
