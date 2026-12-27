@@ -70,6 +70,13 @@ def test_an_empty_or_blank_text_is_no_group_value(route: str, empty: str, tmp_pa
     assert len(set(shifts[2:])) > 1
 
 
+def test_a_list_in_the_group_column_is_a_value(tmp_path: Path) -> None:
+    table = pa.table({"mrn": [["a", "b"]], "in": pa.array([None], pa.string())})
+    run = result(tmp_path, table, [MRN, _shift("in", group_by="mrn")])
+    assert run.outputs["t"]["in"].to_pylist() == [None]
+    assert _warnings(run) == []
+
+
 def test_no_warning_when_each_row_has_a_group_value(tmp_path: Path) -> None:
     full = VISITS.set_column(0, "mrn", pa.array(["M1", "M1", "M2", "M2", "M3"]))
     assert _warnings(result(tmp_path, full, [MRN, _shift("in", group_by="mrn")])) == []

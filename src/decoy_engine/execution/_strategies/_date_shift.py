@@ -28,11 +28,9 @@ byte-identical to the pre-HC-3(a) behavior (the date value itself).
 
 Anchor source: the anchor value is read from a PRE-MASK
 snapshot threaded through `ctx.group_anchor_snapshots[(table, group_by)]`,
-NOT from the live frame. Reading `df[group_by]` directly was wrong: if the
-group column masks before this node (node order is lexicographic) or is
-when-gated so only some of an entity's rows are rewritten, two rows of one
-patient would anchor on different values (one masked, one raw) and shift
-apart -- exactly the interval the feature preserves. Each adapter copies the
+NOT from the live frame, so rows that share a source group value keep one
+offset whether or not the group column itself is masked, before this node or
+only in the rows its `when` selects. Each adapter copies the
 column pre-mask; the same requirement (immutable source value + lossless
 int-with-null typing) as an FK parent key, so the same `fk_columns_for_table`
 / snapshot machinery carries it. On every SUPPORTED path a date_shift+group_by
@@ -277,7 +275,10 @@ class DateShiftStrategyHandler:
 
 def _no_group_value(value: Any) -> bool:
     """Whether a group cell names no entity: a null, or a text that is empty or only blanks."""
-    return not value.strip() if isinstance(value, str) else bool(pd.isna(value))
+    if isinstance(value, str):
+        return not value.strip()
+    # `pd.isna` answers per element for a list or an array, and such a cell is a value.
+    return bool(pd.api.types.is_scalar(value) and pd.isna(value))
 
 
 def _empty_group_warnings(
