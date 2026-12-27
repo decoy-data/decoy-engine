@@ -5,7 +5,8 @@ that slot holds the row's own value, `keyed_slots` takes a second keyed draw ove
 are left and maps it past the excluded ones (`nth_allowed_slot`). A slot that was already allowed
 keeps its first index, so a row that was never at risk keeps its output.
 
-"Own value" is `internal.own_value.own_value_rows`, the union of both leak checks. A small
+"Own value" is `internal.own_value.own_value_rows`: both leak checks, and one text in another
+letter case or spacing. A small
 replacement set (at most `SMALL_DOMAIN_MAX` canonical keys) is first checked against the keys:
 the union is not transitive, so a set where key equality and the checks disagree is refused before
 anything is drawn. A large set excludes pair by pair. Whatever the candidates were, every pick is
@@ -127,6 +128,10 @@ class SlotSet:
         return {key: i for i, key in enumerate(self.domain.keys)}
 
     @cached_property
+    def all_text(self) -> bool:
+        return all(type(label) is str for label in self.labels)
+
+    @cached_property
     def slot_key(self) -> Ints:
         out = np.full(self.domain.size, -1, dtype=np.int64)
         for i, key in enumerate(self.domain.keys):
@@ -225,6 +230,11 @@ class _SlotAnalysis:
         if self.values.small:
             at = int(self.cls[code])
             return runs_of_slots(domain.slots[domain.keys[at]]) if at >= 0 else EMPTY
+        text = self.cells[code]
+        if type(text) is str and self.values.all_text:
+            # Two texts are own exactly when their canonical keys agree: the index has every slot.
+            slots = domain.slots.get(canonical_key(text))
+            return EMPTY if slots is None else runs_of_slots(slots)
         if self.source_rows is not None and code < self.n_source:
             cell: Column = self.source_rows(code, domain.size)
         else:
