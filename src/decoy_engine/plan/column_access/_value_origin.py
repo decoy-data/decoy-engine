@@ -132,7 +132,7 @@ class ValueOrigins:
         )
 
     def _below_a_masked_key(self, column: Column) -> bool:
-        """Whether an unlisted single-column key leads up to a key that a rule changed. A
+        """Whether an unlisted foreign key leads up to a key that a rule changed. A
         self-reference is excluded: the out-of-core route, the only writer of an unlisted key,
         refuses it."""
         waiting, seen = [column], set()
@@ -141,8 +141,8 @@ class ValueOrigins:
             if current in seen or current in self._entries:
                 continue
             seen.add(current)
-            for parent, _, composite in self._parents.get(current, ()):
-                if composite or parent[0] == current[0]:
+            for parent, _, _ in self._parents.get(current, ()):
+                if parent[0] == current[0]:
                     continue
                 above = self._makers(parent)
                 if above.fpe or above.one_way:
