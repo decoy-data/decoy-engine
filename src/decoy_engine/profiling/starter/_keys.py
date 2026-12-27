@@ -20,7 +20,7 @@ from decoy_engine.contracts.column_shape import NOT_HASHABLE_SHAPES
 from decoy_engine.profiling._starter_inference import ELIGIBLE_SHAPES, joined_name, key_named
 from decoy_engine.profiling.scan_set import ScanSet
 
-__all__ = ["KeyRules", "SharedKey", "join_claim", "key_rules"]
+__all__ = ["KeyRules", "SharedKey", "formats_allowed", "join_claim", "key_rules"]
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 # These name each table's own key, so they are never one shared key.
@@ -93,9 +93,7 @@ def key_rules(
     """
     declared_slots = set(declared)
     eligible = {
-        t.name
-        for t in scan.tables
-        if _allowed(t.descriptor.get("format")) and _allowed(targets.get(t.name, {}).get("format"))
+        t.name for t in scan.tables if formats_allowed(t.descriptor, targets.get(t.name, {}))
     }
     names: dict[str, list[tuple[str, Any]]] = {}
     for scanned in scan.tables:
@@ -154,6 +152,11 @@ def join_claim(members: list[tuple[str, str]], unique_in: list[str], suggested: 
     membership without editing any other note text."""
     head, tail = _claim_parts(members, unique_in)
     return _CONTROL.sub(" ", f"{head}{suggested}{tail}")
+
+
+def formats_allowed(source: Mapping[str, Any], target: Mapping[str, Any]) -> bool:
+    """Whether a key read from `source` and written to `target` can be hashed."""
+    return _allowed(source.get("format")) and _allowed(target.get("format"))
 
 
 def _allowed(fmt: object) -> bool:

@@ -16,7 +16,7 @@ change with a CHANGELOG line, and the parity fixture moves with it.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
@@ -38,12 +38,13 @@ __all__ = [
     "complete_date_format",
     "confident_matches",
     "detected_date_config",
-    "fallback_decision",
     "infer_starter_strategy",
     "joined_name",
     "key_named",
     "values_only_match",
     "values_only_review",
+    "without_name_key",
+    "without_name_rule",
 ]
 
 VALUES_ONLY_STRATEGY = "hash"
@@ -96,6 +97,17 @@ _NAME_KEY_REVIEW = (
 )
 
 
+# A column named like a key that a detector or a model partly recognised: not hashed by its name.
+_WEAK_MATCH_REVIEW = (
+    "A detector matched too few values of this column to decide it, so it stays redact. Check "
+    "what the column holds before you run."
+)
+_NO_STARTER_REVIEW = (
+    "A model suggested {kind}, a kind that has no starter rule, so this column stays redact. "
+    "Check what it holds before you run."
+)
+
+
 def _empty_mapping() -> Mapping[str, Any]:
     # A dataclass default must be hashable on 3.11+; a mappingproxy is not, so build one per instance.
     return MappingProxyType({})
@@ -113,7 +125,8 @@ class StarterDecision:
     fallback and the integer-key rule), so a review can name what it is confirming. `signals`
     holds the detector ids the ambiguous review copy lists, and only then. `values_only` says
     `values_only_match` decided the column: `hash` with its own review. `name_key` says no
-    detector matched and the column's name alone made it `hash`.
+    detector matched and the column's name alone made it `hash`. `for_review` says `redact` was
+    kept although something was recognised, so the note asks for a look.
     """
 
     strategy: str
@@ -126,13 +139,29 @@ class StarterDecision:
     signals: tuple[str, ...] = ()
     values_only: bool = False
     name_key: bool = False
+    for_review: bool = False
 
 
 _FALLBACK = StarterDecision(strategy="redact", review=_FALLBACK_REVIEW)
 
 
-def fallback_decision() -> StarterDecision:
-    """The choice for a column nothing decides."""
+def without_name_key(decision: StarterDecision, model_hits: Sequence[Any]) -> StarterDecision:
+    """`decision`, or `redact` when the name rule made it and a classifier named a kind that has
+    no starter, in any band."""
+    if not decision.name_key:
+        return decision
+    for hit in model_hits:
+        if hit.source == "classifier" and recommendations.starter_choice(hit.detector_id) is None:
+            return _kept_for_review(_NO_STARTER_REVIEW.format(kind=hit.detector_id))
+    return decision
+
+
+def _kept_for_review(review: str) -> StarterDecision:
+    return StarterDecision(strategy="redact", review=review, for_review=True)
+
+
+def without_name_rule() -> StarterDecision:
+    """The choice for a key-named column whose files cannot hold the token."""
     return _FALLBACK
 
 
@@ -292,8 +321,8 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
          more): take the starter choice of the highest-rate one. When a second confident match
          is within 0.1 of it, the review names up to three candidates and the top choice stays.
       2. No confident match and a likely-unique integer column: `hash` (a possible FK key).
-      3. No confident match, a name that says key and a stored type of text or whole number:
-         `hash`, unique or not, so two files scanned apart still join.
+      3. No detector match of any strength, a name that says key and a stored type of text or
+         whole number: `hash`, unique or not, so two files scanned apart still join.
       4. Otherwise `redact` with the louder review.
 
     The choice of step 1 becomes `hash`, with its own review, when `values_only_match` says so.
@@ -351,6 +380,8 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
     if getattr(field_stats, "shape", ColumnShape.UNKNOWN) in ELIGIBLE_SHAPES and key_named(
         getattr(field_stats, "name", "")
     ):
+        if getattr(field_stats, "detector_matches", None):
+            return _kept_for_review(_WEAK_MATCH_REVIEW)
         return StarterDecision(strategy="hash", review=_NAME_KEY_REVIEW, name_key=True)
 
     return _FALLBACK

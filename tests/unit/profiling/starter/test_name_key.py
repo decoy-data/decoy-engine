@@ -5,6 +5,7 @@ All values are made up.
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -187,3 +188,63 @@ def test_a_fixed_width_file_is_left_out(tmp_path: Path, kind: str) -> None:
     source = {"type": "file", "format": "fixed_width", "path": str(path), "layout": layout}
     (suggestion,) = starter_config(scan_sources({"t": source})).suggestions
     assert suggestion.decided_by != "name_key"
+
+
+@pytest.mark.parametrize("rate", [0.05, 0.45])
+def test_any_detector_match_blocks_the_name_rule(rate: float) -> None:
+    match = [DetectorMatch(detector_id="device_id", match_rate=rate, confidence="high")]
+    got = infer_starter_strategy(_stats("device_id", detector_matches=match))
+    assert (got.strategy, got.name_key) == ("redact", False)
+    assert "too few values" in got.review
+    assert "No PII detector fired" not in got.review
+
+
+def test_a_weak_match_column_is_marked_for_review(tmp_path: Path) -> None:
+    values = [f"ref {i % 7} x" for i in range(40)]
+    scan = _scan(tmp_path, {"t": {"order_id": values}})
+    (table,) = scan.tables
+    fields = [
+        dataclasses.replace(f, detector_matches=_match("email", 0.3)) for f in table.profile.fields
+    ]
+    patched = dataclasses.replace(table, profile=dataclasses.replace(table.profile, fields=fields))
+    result = starter_config(dataclasses.replace(scan, tables=(patched,)))
+    assert result.reasons[("t", "order_id")].short == ("redact for review; every value is REDACTED")
+
+
+@pytest.mark.parametrize("band", ["high", "review"])
+def test_a_model_kind_with_no_starter_keeps_redact_in_every_band(band: str) -> None:
+    stats = _stats("member_id")
+    decided = _decide_alone(
+        "t", stats, infer_starter_strategy(stats), None, [_hit("health_plan_id", band)]
+    )
+    assert decided.suggestion.strategy == "redact"
+    assert "A model suggested health_plan_id, a kind that has no starter" in decided.lead
+    assert "did not flag" not in decided.lead
+
+
+def test_a_review_band_kind_with_a_starter_does_not_block_the_name_rule() -> None:
+    stats = _stats("member_id")
+    decided = _decide_alone(
+        "t", stats, infer_starter_strategy(stats), None, [_hit("ssn", "review")]
+    )
+    assert decided.suggestion.strategy == "hash"
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        {
+            "type": "file",
+            "format": "fixed_width",
+            "layout": {"columns": [{"name": "order_id", "start": 0, "width": 12, "type": "str"}]},
+        }
+    ],
+    ids=["fixed-width"],
+)
+def test_a_target_that_cannot_hold_a_token_keeps_redact(
+    tmp_path: Path, target: dict[str, Any]
+) -> None:
+    scan = _scan(tmp_path, {"t": {"order_id": [f"ref {i % 9} x" for i in range(40)]}})
+    full = {**target, "path": str(tmp_path / "out.fwf")}
+    (suggestion,) = starter_config(scan, targets={"t": full}).suggestions
+    assert (suggestion.strategy, suggestion.decided_by) == ("redact", "fallback")
