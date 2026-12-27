@@ -1,10 +1,11 @@
 """bucket_perturb datetime strategy (SP-08b / P5.B.datetime): coarse time-bucket generalization.
 
-Generalises a date column by snapping each value to a random position within its
-time bucket (ISO week, calendar month, or calendar quarter). The bucket boundary is
-determined by the input date; the position within the bucket is derived
-deterministically from ``derive(job_seed, namespace, value)`` so the same input
-value always maps to the same output position.
+Generalises a date column by moving each value to another day of its time bucket (ISO
+week, calendar month, or calendar quarter). The bucket boundary is determined by the
+input date; the day within the bucket is derived deterministically from
+``derive(job_seed, namespace, value)`` so the same input value always maps to the same
+output day. The source's own day is never drawn, and every other day of the bucket has the
+same chance (``draw_size`` and ``offset_from_index`` of ``transforms.date_shift``).
 
 Intended use: break sub-bucket temporal precision while preserving coarse ordering
 and temporal density (values in Q3 stay in Q3; values in the same month stay in
@@ -47,6 +48,7 @@ from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.determinism import derive
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.transforms.date_preserve import DatePartition, preserve_config_problem
+from decoy_engine.transforms.date_shift import draw_size, offset_from_index
 from decoy_engine.transforms.dates._format_rule import date_format_problem
 
 # Supported bucket names and their corresponding date-truncation strategies.
@@ -111,11 +113,11 @@ def _perturb_date(
     namespace: str,
     value_str: str,
 ) -> datetime.date:
-    """Derive a deterministic position within the date's bucket.
+    """Derive a deterministic other day of the date's bucket.
 
-    Uses ``derive(job_seed, namespace, value_str)`` to produce a per-value offset
-    within ``[0, bucket_size - 1]`` days from the bucket start. Same inputs ->
-    same output (full determinism across runs and instances).
+    The bucket is a shift window around the date: from its first day (0 or fewer days away) to
+    its last. ``derive(job_seed, namespace, value_str)`` picks one shift of that window other
+    than 0. Same inputs -> same output (full determinism across runs and instances).
 
     Args:
         date: The input date.
@@ -125,13 +127,15 @@ def _perturb_date(
         value_str: Canonical string representation of the source value.
 
     Returns:
-        A date within the same bucket as ``date``.
+        A date within the same bucket as ``date``, and not ``date``.
     """
     try:
         bucket_start, bucket_size = _bucket_start_and_size(date, bucket)
+        low = (bucket_start - date).days
+        high = low + bucket_size - 1
         digest = derive(job_seed, namespace, _canonicalize_source(value_str))
-        offset = int.from_bytes(digest[:8], "big") % bucket_size
-        return bucket_start + datetime.timedelta(days=offset)
+        index = int.from_bytes(digest[:8], "big") % draw_size(low, high)
+        return date + datetime.timedelta(days=offset_from_index(index, low, high))
     except BaseException:
         del job_seed
         raise
@@ -196,7 +200,7 @@ def apply_bucket_perturb(
 ) -> pd.Series:
     """Apply bucket_perturb to the text dates a ``DatePartition`` cleared.
 
-    Each value is snapped to a deterministic position within its time bucket and reformatted.
+    Each value moves to a deterministic other day of its time bucket and is reformatted.
     Nulls stay null and sentinel rows come back as their rendered source. A non-null value that
     does not parse has its position (within the partitioned batch) appended to ``format_errors``;
     it is never perturbed and never silently kept. The bucket, the format and the parse come from

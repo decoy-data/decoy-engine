@@ -1,13 +1,13 @@
 """Native deterministic bucket_perturb, reusing `derive_index_batch`.
 
 Phase 5 S-slate operator #1. The oracle (`transforms/bucket_perturb.py`)
-snaps each parseable date to a deterministic position inside its time bucket
+moves each parseable date to a deterministic other day of its time bucket
 (ISO week / calendar month / calendar quarter): parse the string, find the
-bucket start and size, draw a keyed within-bucket offset, add it, and
-strftime back; null rows stay null and a non-null row that does not parse is a
+bucket start and size, draw a keyed shift inside the bucket that is never 0,
+add it, and strftime back; null rows stay null and a non-null row that does not parse is a
 `format_error` row error (its text stays in the frame). The keyed
-offset is `int.from_bytes(derive(job_seed, namespace, canon(value))[:8],
-"big") % bucket_size`, which is exactly what the compiled `derive_index_batch`
+index is `int.from_bytes(derive(job_seed, namespace, canon(value))[:8],
+"big") % (bucket_size - 1)`, which is exactly what the compiled `derive_index_batch`
 kernel computes byte-for-byte (KAT-pinned, `_index_ext.py`; canonicalization
 shared via `generation.pool._canonicalize._canonicalize_source`), so this
 operator reuses that kernel and adds NO new Rust.
@@ -24,10 +24,9 @@ Two parity facts drive the design (both proven by the acceptance differential):
 - The bucket size VARIES per row (leap years): week is always 7; month is
   28/29/30/31; quarter is 90/91/92 (leap Q1). `derive_index_batch` takes a
   scalar `pool_size`, so the parseable rows are GROUPED by their distinct
-  bucket_size and one batch call is made per size, then the offsets are
-  scattered back order-preservingly. Each row's offset is therefore drawn with
-  `pool_size == its own bucket_size`, identical to the oracle's per-row `%
-  bucket_size`.
+  draw size (`bucket_size - 1`) and one batch call is made per size, then the
+  indexes are scattered back order-preservingly and mapped to a shift by
+  `offset_from_index`, the oracle's own rule.
 
 Scope (docs/plans/2026-09-21-native-bucket-perturb.md, widened to the chunked
 route by docs/plans/2026-10-04-c2-chunked-bucket-perturb.md): STRING source,
@@ -50,6 +49,7 @@ import pyarrow.compute as pc
 from decoy_engine import reasons
 from decoy_engine.generation.pool import GenerationError
 from decoy_engine.transforms.date_preserve import DatePartition
+from decoy_engine.transforms.date_shift import draw_size, offset_from_index
 
 if TYPE_CHECKING:
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
@@ -151,23 +151,24 @@ def _bucket_start_and_size(
 
 def _grouped_offsets(
     valid_values: pa.Array,
-    size: np.ndarray,
+    low: np.ndarray,
+    high: np.ndarray,
     *,
     mask_key: bytes,
     namespace: str,
     index_kernel: IndexDerivationKernel,
     native_threads: int | None,
 ) -> np.ndarray:
-    """The keyed within-bucket offset per parseable row.
+    """The keyed shift in days per parseable row, never 0.
 
-    Groups rows by their distinct `bucket_size` and calls `derive_index_batch`
-    once per size with `pool_size == size`, scattering each group's uint64
-    offsets back to their original positions. Byte-identical to the oracle's
-    per-row `int.from_bytes(derive(...)[:8], "big") % bucket_size`.
+    `low` and `high` are the days from each row's date to the first and the last day of its
+    bucket. Groups rows by their distinct draw size and calls `derive_index_batch` once per
+    size, scattering each group's uint64 indexes back to their original positions.
+    Byte-identical to the oracle's per-row draw.
     """
     try:
-        n = len(size)
-        offsets = np.empty(n, dtype=np.uint64)
+        size = draw_size(low, high)
+        indexes = np.empty(len(size), dtype=np.int64)
         for s in np.unique(size):
             group_mask = size == s
             subset = valid_values.filter(pa.array(group_mask))
@@ -203,9 +204,10 @@ def _grouped_offsets(
             if idx_np.size and int(idx_np.max()) >= int(s):
                 raise GenerationError(
                     code=reasons.runtime.INDEX_BATCH_OUT_OF_BOUNDS,
-                    message=f"derive_index_batch returned an offset >= bucket_size {int(s)}",
+                    message=f"derive_index_batch returned an index >= draw size {int(s)}",
                 )
-            offsets[group_mask] = idx_np
+            indexes[group_mask] = idx_np
+        offsets: np.ndarray = offset_from_index(indexes, low, high)
         return offsets
     except BaseException:
         del mask_key
@@ -227,8 +229,8 @@ def native_bucket_perturb(
     format, holds the parse, the sentinel rows and the Arrow cells (`partition.arrow`). Sentinel
     rows are left out before anything is derived, so they never reach the kernel or the bucket
     arithmetic, and their source text is put back untouched. An all-sentinel batch makes no
-    kernel call. Parses with pandas (the parse authority) in the partition, snaps parseable rows
-    to a keyed within-bucket position via the compiled index kernel, and strftimes back with
+    kernel call. Parses with pandas (the parse authority) in the partition, moves parseable rows
+    to a keyed other day of their bucket via the compiled index kernel, and strftimes back with
     pandas (the format authority). Null rows keep their null; an unparseable non-null row keeps
     its original string (never re-formatted) and its position is returned, so the caller must
     route it as a row error. Output is pinned `pa.string()` per batch; the null-shape
@@ -274,15 +276,18 @@ def native_bucket_perturb(
         if valid.any():
             parsed_valid = pd.DatetimeIndex(parsed[valid].to_numpy())
             start, size = _bucket_start_and_size(parsed_valid, bucket)
+            day = parsed_valid.normalize()
+            low = (start - day).days.to_numpy().astype(np.int64)
             offsets = _grouped_offsets(
                 rest.filter(pa.array(valid)),
-                size,
+                low,
+                low + size - 1,
                 mask_key=mask_key,
                 namespace=namespace,
                 index_kernel=index_kernel,
                 native_threads=native_threads,
             )
-            perturbed = start + pd.to_timedelta(offsets.astype(np.int64), unit="D")
+            perturbed = day + pd.to_timedelta(offsets, unit="D")
             # pandas strftime (the format authority) over the perturbed dates, same
             # directive semantics as the oracle's per-row `perturbed.strftime(fmt)`.
             formatted = pd.DatetimeIndex(perturbed).strftime(date_format)

@@ -114,7 +114,7 @@ class TestOracle:
     def test_a_valid_format_is_unchanged(self) -> None:
         out = _oracle(_bp("%Y-%m-%d"), ["2024-06-15"])
         # The offset under the `bucket_perturb` strategy root of the test mask key.
-        assert out.output.column("d").to_pylist() == ["2024-06-17"]
+        assert out.output.column("d").to_pylist() == ["2024-06-05"]
 
 
 # ── nested child, run time ───────────────────────────────────────────────────
@@ -179,7 +179,7 @@ class TestNestedChildAtRunTime:
     def test_a_valid_child_still_masks(self) -> None:
         df = pd.DataFrame({"data": [json.dumps({"seen": "2024-06-15"})]})
         out, _ = NestedStrategyHandler().run(df, "data", _nested_seed("%Y-%m-%d"), _Ctx())
-        assert json.loads(out["data"].iloc[0])["seen"] == "2024-06-17"  # under the strategy root
+        assert json.loads(out["data"].iloc[0])["seen"] == "2024-06-05"  # under the strategy root
 
 
 # ── out-of-core kernel and schema resolution ─────────────────────────────────
