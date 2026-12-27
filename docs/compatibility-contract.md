@@ -801,6 +801,11 @@ assumes a number needs a `null` case. The report gains `detectors` (the runs), `
 (every output table the residual-PII check read, clean tables included) and `config_sha256`
 (`null` unless the caller sets it). A regex-only report keeps every earlier key and value.
 
+**Pre-GA severity change (kept columns, 2026-12-27).** In a `post-scan-integrity/v3` report, a detector hit on a
+`passthrough` column is `warning` where it was `info`, for `regex`, `classifier` and `ner` findings, so
+`warning_count` rises and `pass_count` falls. A matching `post_scan.dismissed` entry gives `info` with
+`dismissed: true`. The tag, the keys, the `fail` and `error` rules and what blocks a run do not change.
+
 **Rules:**
 
 - **Never mutate the shape under an existing tag.** If you change what

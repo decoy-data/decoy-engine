@@ -163,6 +163,15 @@ of severity `fail` withholds the run as a failed key check does. A model detecto
 `post_scan.ner_findings: fail`, needs the values resident: those runs stay on the resident route
 with the reason `route.post_scan_models_resident`, and `execution_mode: stream` refuses them.
 
+A `passthrough` column that still matches a detector is a `warning` in the report, for every kind
+of sensitive value. A warning does not withhold the run. If the column is meant to stay unmasked,
+add a `post_scan.dismissed` entry that names its `table`, `column`, `detector_id`, `source` and
+`strategy: passthrough` (and `model_id` and `model_version` for a model finding). The finding then
+reads `info` with `dismissed: true`. The `policy_validation` section still lists the column as
+`info`, because `passthrough` has no mask to check. A finding raised because output values equal
+their source cannot be dismissed. `post_scan.ner_findings: fail` does not turn the warning on a
+`passthrough` column into a `fail`.
+
 A sink the engine cannot read back (anything but its own staged Parquet sink) keeps its route and
 receives the output when only relationships are declared; the gate is then deferred and the result
 carries `quality_metrics["post_scan_gate_deferred"]`. An explicit `post_scan.integrity: true` is
