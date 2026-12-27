@@ -6,8 +6,9 @@
 #
 # What the output keeps, so that it does not meet Safe Harbor as written:
 #   - Dates move by up to 30 days and keep a day and a month. For dates directly related to a
-#     person the rule keeps a year only, and for people over 89 not even that.
-#   - Ages over 89 are not grouped. Add top_code with preset hipaa_age to an age column.
+#     person, only the year may remain.
+#   - Ages over 89 are not grouped. The rule wants them, and date parts that show such an age
+#     (a birth year, for example), removed or put into one category of 90 or older. Add top_code with preset hipaa_age to an age column.
 #   - A full ZIP stays when 20,000 rows of the column share it. The rule allows no full ZIP.
 #   - City and county columns have no detector. Street addresses and ZIP codes do.
 #
@@ -211,7 +212,7 @@ field_rules:
     mask: date_shift
     params:
       jitter_days: 30
-    why: "Identifier category C: dates shift by up to 30 days. For dates directly related to a person the rule keeps a year only, and for people over 89 not even that, so this does not meet it. Set group_by to a patient ID column to keep the time between the dates of one patient."
+    why: "Identifier category C: dates shift by up to 30 days. For dates directly related to a person only the year may remain, and not even that where it shows an age over 89, so this does not meet the rule. Set group_by to a patient ID column to keep the time between the dates of one patient."
 
   # D: Telephone numbers
   - detectors: [us_phone]

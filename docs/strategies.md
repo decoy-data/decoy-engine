@@ -499,8 +499,9 @@ output as it came in. Needs a namespace.
 Use it when a date must move but stay lengths and the order of dates must survive. Set
 `group_by` to the column with the patient or person ID, so that all dates of one person move
 by the same number of days. A shifted date keeps a day and a month, so it does not meet the
-date rule of HIPAA Safe Harbor: for dates directly related to a person that rule keeps a year
-only, and for people over 89 not even that.
+date rule of HIPAA Safe Harbor: for dates directly related to a person, only the year may
+remain. An age over 89, and a date part that shows such an age (a birth year, for example), must
+be removed or grouped into one category of 90 or older.
 
 ### bucket_perturb
 
