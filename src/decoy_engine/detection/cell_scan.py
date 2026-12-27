@@ -11,7 +11,7 @@ Google Sensitive Data Protection count findings:
 - us_phone: the North American Numbering Plan layout, written with separators.
 
 Digits and letters are ASCII, so a value beside text in another script is still found. No pattern
-nests or overlaps its repeats. These forms are stricter than the column detectors of the same id
+has two repeats that can share text, so the time for a cell is linear in its length. These forms are stricter than the column detectors of the same id
 and are separate from the span patterns that masking uses.
 
 The result holds counts and fixed ids only. No cell text is kept, raised or logged.
@@ -103,10 +103,10 @@ def _is_address(local: str, domain: str) -> bool:
         return False
     # The address may stop at any label of letters; what follows it starts with a dot.
     for index, label in enumerate(domain.split(".")):
-        if index and len(label) >= 2 and label.isalpha():
-            return True
         if not label or len(label) > 63 or label.startswith("-") or label.endswith("-"):
             break
+        if index and len(label) >= 2 and label.isalpha():
+            return True
     return False
 
 

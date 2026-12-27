@@ -123,6 +123,7 @@ _REFUSED = {
         "a@b.co1",
         "a@b.co-x",
         f"a@{'b' * 64}.co",
+        f"a@b.{'c' * 64}",
     ],
     "ssn": [
         "000-12-3456",
@@ -308,6 +309,7 @@ _HOSTILE = {
 }
 
 
+@pytest.mark.serial
 @pytest.mark.parametrize("cell", _HOSTILE.values(), ids=_HOSTILE.keys())
 def test_a_hostile_cell_is_checked_in_bounded_time(cell: str) -> None:
     start = time.perf_counter()
