@@ -90,6 +90,7 @@ CHUNK_VARIANT_WARNING_CODES: frozenset[str] = frozenset(
         reasons.warning.TEXT_MASK_SUB_FLOOR_SPAN_HANDLED,
         reasons.warning.TOP_CODE_GENERALIZED,
         reasons.warning.GEO_GENERALIZE_CASCADE,
+        reasons.warning.GEO_GENERALIZE_ZIP_UNREADABLE,
         reasons.warning.NESTED_CELL_JSON_PARSE_ERROR,
         reasons.warning.NESTED_JSONPATH_PATH_OVERLAP,
         reasons.warning.NESTED_CELL_OVERSIZED,

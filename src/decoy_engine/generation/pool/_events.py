@@ -50,6 +50,8 @@ class QualityWarning:
     - `date_shift_group_value_empty` (a `date_shift` column with `group_by`): some rows have no
       group value (null, empty or blank), so each of their dates shifts on its own. `detail` carries `table`,
       `group_by` and `rows`; names and counts only.
+    - `geo_generalize_zip_unreadable` (a `geo_generalize` column with `type: zip`): some non-blank
+      cells are not a ZIP code and come out empty. `detail` carries `table` and `rows`.
     - `generation_condition_parent_unseen` (conditional statistical column, or a categorical
       column with `condition_on` and `by`; `provider` says which): some rows had a `condition_on`
       parent with no fitted combination or `by` entry and drew from the column's overall mix.

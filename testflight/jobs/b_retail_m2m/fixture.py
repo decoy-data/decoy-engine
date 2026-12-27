@@ -91,6 +91,7 @@ import pandas as pd
 import stdnum.luhn as _luhn
 
 from testflight._fixtures import make_rng, verify_fingerprint
+from testflight._safe_harbor import next_unrestricted_zip3
 
 # ---------------------------------------------------------------------------
 # Constants (match manifest.yaml exactly)
@@ -114,11 +115,11 @@ SENTINEL_CUSTOMER_IDX = 0  # planted in the FIRST customer row
 
 # Source fingerprints (SHA-256 of canonical CSV; computed on first run).
 # Re-baseline deliberately when the fixture generator changes.
-_CUSTOMERS_FINGERPRINT = "6b11e1006c1ea29a2573aab31e0c0dc939078ddc400a1844f735211f924a5cb2"
+_CUSTOMERS_FINGERPRINT = "070f167675cdd1b84c837dc7210957d1e4857c353dabb66175434edda27b5ba9"
 _PRODUCTS_FINGERPRINT = "2ca9fa3cc0e69b24ee0dd289199ccb2a6fc9f710065254d215ea46dc54fc6671"
 _ORDERS_FINGERPRINT = "a8a22450fd277dff0f03a96472db6d45eee52d97535f85328e60c0f813d2b5d3"
 
-# HHS-restricted ZIP3 prefixes (same set as Job A).
+# Restricted ZIP3 prefixes to plant (same set as Job A).
 _RESTRICTED_ZIP3_PREFIXES = [
     "036",
     "059",
@@ -406,7 +407,7 @@ def build_customers(seed: int = 43) -> pd.DataFrame:
             z3 = str(int(rng.integers(100, 900)))
             while z3 in _RESTRICTED_ZIP3_PREFIXES:
                 z3 = str(int(rng.integers(100, 900)))
-            zip5 = z3 + str(int(rng.integers(0, 100))).zfill(2)
+            zip5 = next_unrestricted_zip3(z3) + str(int(rng.integers(0, 100))).zfill(2)
             state = _US_STATES[int(rng.integers(0, len(_US_STATES)))]
 
         city = _US_CITIES[int(rng.integers(0, len(_US_CITIES)))]

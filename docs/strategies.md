@@ -416,13 +416,14 @@ column that fpe made only in part is left as it is, and the report gives it the 
 | child of an fpe parent key, `remap` | reversed; left, `orphan_policy`, when an orphan got another rule than the matched keys (a chain with no shared `fpe_join_group`) |
 | child of an fpe parent key, `preserve` or `warn` | left, `orphan_policy`. If the mask run had no orphans, set `orphan_policy: fail` in the config you unmask with |
 | child of a one-way parent key | `irreversible` |
-| not listed under `columns` | `untouched`: the config holds no rule for it, so it is left as it is. A member of a composite key follows its parent key |
+| not listed under `columns` | `untouched`: the config holds no rule for it, so it is left as it is. A member of a composite key follows its parent key. When a rule masked the parent key, the report says the column may still hold the parent's masked value (a self-reference does not) |
 | child of parent keys with different fpe rules | left, `several_parent_rules` |
 | also written by a `joint_mask` group, or by another column's rule | left, `written_by_joint_mask` or `written_by_another_rule` |
 
 A child comes back in the parent key's spelling: a float key `7654321.0` that matched the integer
 `7654321` comes back as `7654321`. A composite key with one null part is masked to nulls in every
-part, so the other parts are not recoverable, and the report counts the rows whose key is null.
+part, so the other parts are not recoverable. The report counts the rows whose key is null on every
+column of the key, and none of those columns is `untouched`.
 
 The output is deterministic and reverses with `unmask`. An `fpe` column is reversed by the
 build that masked it: `unmask` has no way to tell which build that was, and an `fpe` column masked
@@ -512,8 +513,12 @@ output as it came in. Needs a namespace.
   downstream logic tests with `date = <sentinel>`. See
   [Sentinel dates](#sentinel-dates-preserve-values).
 
-Use it for HIPAA-style date generalization where relative spacing matters but
-the absolute date must move.
+Use it when a date must move but stay lengths and the order of dates must survive. Set
+`group_by` to the column with the patient or person ID, so that all dates of one person move
+by the same number of days. A shifted date keeps a day and a month, so it does not meet the
+date rule of HIPAA Safe Harbor: for dates directly related to a person, only the year may
+remain. An age over 89, and a date part that shows such an age (a birth year, for example), must
+be removed or grouped into one category of 90 or older.
 
 ### bucket_perturb
 
@@ -1053,20 +1058,19 @@ columns:
 ### geo_generalize
 
 Geographic generalization via configurable cascade levels. Two types are
-supported: HIPAA Safe Harbor ZIP cascade (`type: zip`, SP-08) and H3 hex-cell
+supported: a ZIP cascade on record counts (`type: zip`, SP-08) and H3 hex-cell
 lat/lng generalization (`type: lat_lng`, SP-08b). For each row, the strategy
 attempts cascade levels in order and retains the most specific level whose
 in-dataset count meets the k-threshold. If no level satisfies the threshold,
 the value is suppressed.
 
-- `type` (str, required): `zip` (HIPAA Safe Harbor cascade) or `lat_lng` (H3
+- `type` (str, required): `zip` (ZIP cascade) or `lat_lng` (H3
   geospatial generalization, requires the `[geo]` extra: `pip install
   'decoy-engine[geo]'`).
 - `cascade` (list, required): ordered list of generalization levels to attempt.
   Must include `suppress` as a terminator.
 - `k_threshold` (int, default `20000`): minimum in-dataset record count for a
-  generalization level to be retained. The default matches the HIPAA Safe
-  Harbor population threshold per 45 CFR 164.514(b)(2)(i)(B). For `type:
+  generalization level to be retained. It counts rows, not people. For `type:
   lat_lng`, a lower threshold is typical because H3 resolution-9 cells cover
   only ~0.1 km2; a threshold of 5-20 is common.
 
@@ -1074,19 +1078,51 @@ Cascade levels for `type: zip`:
 
 - `zip5`: retain the full 5-digit ZIP when at least `k_threshold` records in
   the dataset share it.
-- `zip3`: generalize to the 3-digit prefix. This level is skipped entirely for
-  any prefix in the HHS-restricted list, regardless of the in-dataset count.
-  The restricted list is the regulatory lever: it covers every geographic unit
-  with population below 20,000 per the Census-based determination (45 CFR
-  164.514(b)(2)(i)(B)). The canonical 17 restricted 3-digit prefixes ship as
-  `reference_tables/data/us_zip3_population.parquet`, loaded via
-  `load_table("us_zip3_population")`.
+- `zip3`: generalize to the 3-digit prefix. This level is skipped for a small
+  area, regardless of the in-dataset count. See "Small areas" below.
 - `state`: generalize to the 2-letter state abbreviation derived from the ZIP5
   via the `us_zip5_city_state` reference table (any ZIP in its 40,977 rows maps to
   a state; a ZIP outside the table maps to an empty state). Retained when at least
   `k_threshold` records in the dataset share the same state.
 - `suppress`: emit an empty string (`""`). Required as the final level; omitting
   it raises `PlanCompileError(geo_generalize_missing_suppress)`.
+
+Which cells of a `type: zip` column are read as a ZIP code:
+
+| Cell | Example | Result |
+|---|---|---|
+| 5 digits | `60601` | read as a ZIP |
+| 9 digits, or 5 and 4 digits with a hyphen or one space | `606011234`, `60601-1234`, `60601 1234` | read as the ZIP `60601` |
+| the same with blanks around it | ` 60601 ` | read as a ZIP |
+| a number whose whole value has 5 or 9 digits | `60601` in an integer or float column | read as a ZIP |
+| fewer or other digits, as text or as a number | `2134`, `12`, `6065551234` | `suppress`, counted |
+| any other text, foreign postal codes included | `K1A 0B1`, `IL 60601`, `60601.0` | `suppress`, counted |
+| blank or null | | empty, not counted |
+
+A counted cell comes out as an empty string and never counts toward a level. The run
+adds one `geo_generalize_zip_unreadable` warning per column, with the table and the
+number of such rows (`rows`), and no value.
+
+A ZIP that lost its leading zeros, as a spreadsheet or an integer column does to `02134`,
+is not repaired: `606` can be the prefix 606 in Chicago or the ZIP `00606` in Puerto Rico,
+and only the source can tell. To keep these rows, store the ZIP as text, or pad it to 5
+digits before the run.
+
+Small areas: the shipped table `us_zip3_population` holds the 2020 Census population of
+each 3-digit prefix, which is the sum over all ZIP Code Tabulation Areas (ZCTAs) with the
+same first three digits (U.S. Census Bureau, 2020 Census Demographic and Housing
+Characteristics File, 33,774 ZCTAs of the 50 states, DC and Puerto Rico, read on
+2026-12-27). `scripts/reference_tables/build_us_zip3.py` builds it. The `zip3` step never
+writes a prefix when one of these is true (`zip5` counts rows only, so it can keep a full
+ZIP of a small area):
+
+- It has 20,000 people or fewer (45 CFR 164.514(b)(2)(i)(B)): 036, 059, 102, 202, 203,
+  204, 205, 369, 556, 692, 753, 772, 821, 823, 878, 879, 884 and 893.
+- It was on the earlier list, from 2000 Census data, and has more than 20,000 people
+  now: 063, 790, 830, 831 and 890.
+- The file has no ZCTA for it, so its population is not known. These are 106 prefixes:
+  prefixes not in use, military mail (such as 090 to 098, 340 and 962 to 966) and the
+  island areas (008 and 969).
 
 Cascade levels for `type: lat_lng` (H3 geospatial generalization):
 
@@ -1123,7 +1159,7 @@ Config validation runs at execution time, pre-mutation, fail-closed. Raises
 `geo_generalize_invalid_cascade`, `geo_generalize_missing_suppress`.
 
 ```yaml
-# ZIP Safe Harbor cascade.
+# ZIP cascade on record counts. `zip5` keeps a full ZIP that 20,000 rows share.
 columns:
   - name: zipcode
     strategy: geo_generalize
@@ -1142,8 +1178,9 @@ columns:
       k_threshold: 5
 ```
 
-Use `type: zip` for HIPAA Safe Harbor de-identification of ZIP-format
-geographic fields. Use `type: lat_lng` for coordinate-level geospatial
+Use `type: zip` for ZIP code columns. The ZIP rule of HIPAA Safe Harbor allows no full
+ZIP code, so leave `zip5` out of the cascade when you need that rule: with it, a ZIP that
+`k_threshold` rows share stays as it is. Use `type: lat_lng` for coordinate-level geospatial
 generalization where sub-kilometer precision must be suppressed.
 
 ### joint_mask

@@ -1244,7 +1244,7 @@ def test_child_lifecycle_exit_between_poll_and_kill_race_is_swallowed(
     reason="compiled decoy-engine-native companion unavailable",
 )
 @pytest.mark.serial
-def test_real_worker_tier_smoke(tmp_path: Path) -> None:
+def test_real_worker_tier_smoke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Acceptance smoke against the REAL frozen worker: `--tiers 20000 --reps 2
     --warmup 1`. The tier is large enough that the unified lane's wall-time
     lead (about 3x at 10k rows on the reference host) dominates timing noise on
@@ -1259,6 +1259,10 @@ def test_real_worker_tier_smoke(tmp_path: Path) -> None:
     instead of KiB) without pinning an exact figure this tiny pandas/pyarrow
     process could drift on.
     """
+    # The driver gives its workers `src` alone as PYTHONPATH. The caller's path follows it here, so
+    # a worker finds the companion this process found.
+    paths = (bc._WORKER_ENV_BASE["PYTHONPATH"], os.environ.get("PYTHONPATH"))
+    monkeypatch.setitem(bc._WORKER_ENV_BASE, "PYTHONPATH", os.pathsep.join(filter(None, paths)))
     out_path = tmp_path / "smoke.json"
     rc = bc.main(
         [

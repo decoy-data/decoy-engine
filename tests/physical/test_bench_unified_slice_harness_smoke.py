@@ -15,6 +15,7 @@ is a deferred manual run per the README.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -26,7 +27,14 @@ from decoy_engine.execution.native._companion_status import native_companion_sta
 ENGINE_ROOT = Path(__file__).resolve().parents[2]
 BENCH_DIR = ENGINE_ROOT / "scripts" / "bench-unified-slice"
 VENV_PY = Path(sys.executable)
-_WORKER_ENV = {**__import__("os").environ, "PYTHONPATH": str(ENGINE_ROOT / "src")}
+# `src` comes first. The caller's PYTHONPATH follows it, so the worker finds the companion this
+# process found.
+_WORKER_ENV = {
+    **os.environ,
+    "PYTHONPATH": os.pathsep.join(
+        filter(None, (str(ENGINE_ROOT / "src"), os.environ.get("PYTHONPATH")))
+    ),
+}
 
 _SMOKE_N_ROWS = 1_000
 

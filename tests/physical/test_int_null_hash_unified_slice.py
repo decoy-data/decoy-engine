@@ -1,9 +1,9 @@
 """Unified-slice lane over an integer hash column that holds nulls.
 
-A mixed-null column reconstructs as double in the lane's own pandas round trip, so admission
-declines it and the legacy route (which keys from the exact integers) produces the output. An
-all-null column cannot diverge and is admitted natively, giving all-null output. Either way the
-flag-on call must agree cell for cell with the flag-off call.
+The flag-on call must agree with the flag-off call cell for cell and in schema metadata, and both
+must hash the exact integers, whichever lane runs. With the native companion the lane admits a
+signed 64-bit column and an all-null column, and declines the other two widths. Without it the
+lane never runs.
 """
 
 from __future__ import annotations
@@ -25,10 +25,11 @@ _VALUES = {
 }
 
 
+_ADMITTED = {"int64"}
+
+
 @pytest.mark.parametrize("case", list(_VALUES))
-def test_mixed_null_integer_hash_declines_the_lane_and_matches_legacy(
-    tmp_path: Path, case: str
-) -> None:
+def test_mixed_null_integer_hash_matches_legacy_on_either_lane(tmp_path: Path, case: str) -> None:
     values, arrow_type = _VALUES[case]
     source = pa.table({"c": pa.array(values, arrow_type)})
     off, on = _run_both(tmp_path, "t", source, _HASH)
@@ -36,8 +37,15 @@ def test_mixed_null_integer_hash_declines_the_lane_and_matches_legacy(
     out = on.outputs["t"].column("c").to_pylist()
     assert [v is None for v in out] == [v is None for v in values]
     assert all(isinstance(v, str) and len(v) == 64 for v in out if v is not None)
-    # Declined: the lane stamps no completed-execution evidence for this table.
-    assert QUALITY_METRICS_KEY not in on.quality_metrics
+    # A null does not change what the other cells are keyed on: the same integers without one.
+    present = pa.table({"c": pa.array([v for v in values if v is not None], arrow_type)})
+    folder = tmp_path / "present"
+    folder.mkdir()
+    exact, _ = _run_both(folder, "t", present, _HASH)
+    assert [v for v in out if v is not None] == exact.outputs["t"].column("c").to_pylist()
+    # Only a completed lane stamps this evidence.
+    lane_ran = case in _ADMITTED and native_companion_status().ok
+    assert (QUALITY_METRICS_KEY in on.quality_metrics) is lane_ran
 
 
 @pytest.mark.skipif(

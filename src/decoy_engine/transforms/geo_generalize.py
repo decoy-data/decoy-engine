@@ -8,22 +8,25 @@ ZIP (type="zip"):
   is generalized to the most specific level whose in-dataset count satisfies the
   k-threshold; if no level satisfies the threshold, the value is suppressed.
 
+  Input: `zip_codes.read_zip5` says which cells are a ZIP code. Any other non-blank cell is
+  suppressed and counted.
+
   Cascade levels (ZIP type):
     zip5      -- retain the full 5-digit ZIP (satisfies threshold when >= k records
                  in the dataset share this ZIP5).
-    zip3      -- generalise to the 3-digit prefix, UNLESS that prefix is in the
-                 HHS-published restricted-prefix list (population < 20,000 per
-                 45 CFR 164.514(b)(2)(i)(B)), in which case this level is skipped.
+    zip3      -- generalise to the 3-digit prefix, only when the shipped census table
+                 shows more than 20,000 people for it (45 CFR 164.514(b)(2)(i)(B));
+                 otherwise this level is skipped.
     state     -- generalise to the 2-letter state abbreviation derived from the
                  ZIP5. Satisfies threshold when >= k records in the dataset share
                  the same state.
     suppress  -- replace with empty string ("") when no level satisfies the threshold.
 
-  HIPAA Safe Harbor restricted ZIP3 prefixes:
-    The set of 3-digit ZIP code prefixes representing geographic units with fewer than
-    20,000 persons per the Census-based determination is loaded from the shipped
-    ``us_zip3_population`` reference table (SP-08). Source: 45 CFR 164.514(b)(2)(i)(B).
-    See ``decoy_engine.reference_tables.data/us_zip3_population.parquet``.
+  Restricted ZIP3 prefixes:
+    The ``us_zip3_population`` reference table holds the 2020 Census population of each 3-digit
+    prefix (all ZCTAs with the same first three digits). A prefix is restricted when it has
+    20,000 people or fewer, when it was on the earlier list from 2000 Census data, or when the
+    table does not know it. Built by ``scripts/reference_tables/build_us_zip3.py``.
 
 Lat/Lng (type="lat_lng"):
   Implements H3 geospatial generalization (SP-08b / P5.S.geo_generalize.2). Each row
@@ -54,6 +57,7 @@ Pattern: H3 geospatial indexing (Uber, Apache-2.0, h3-py library).
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
@@ -63,6 +67,7 @@ from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.reference_tables import load_table
+from decoy_engine.transforms.zip_codes import read_zip5
 
 _LOG = logging.getLogger(__name__)
 
@@ -80,7 +85,7 @@ _H3_LEVEL_TO_RESOLUTION: dict[str, int] = {
 _ZIP_LEVELS = frozenset({"zip5", "zip3", "state", "suppress"})
 _H3_LEVELS = frozenset(_H3_LEVEL_TO_RESOLUTION) | {"suppress"}
 
-# Default HIPAA Safe Harbor population threshold: geographic units < 20,000 persons
+# Default HIPAA Safe Harbor population threshold: a geographic unit of 20,000 persons or fewer
 # must be generalised to a coarser level (45 CFR 164.514(b)(2)(i)(B)).
 HIPAA_K_THRESHOLD: int = 20_000
 
@@ -94,20 +99,18 @@ _RESTRICTED_ZIP3: frozenset[str] | None = None
 
 
 def _load_restricted_zip3() -> frozenset[str]:
-    """Load the HHS restricted ZIP3 prefix set from the shipped reference table.
+    """Every 3-digit prefix that must not be written, from the shipped census table.
 
-    Cached after the first call (module-level singleton). Thread-safety: in the
-    worst case the table is loaded twice by concurrent callers; both produce
-    identical frozensets so the race is harmless.
-
-    Source: 45 CFR 164.514(b)(2)(i)(B); us_zip3_population.parquet (SP-08).
+    The complement of the prefixes known to be large, so a prefix the table does not hold is
+    restricted too. Cached after the first call. Concurrent first calls build the same set.
     """
     global _RESTRICTED_ZIP3
     if _RESTRICTED_ZIP3 is not None:
         return _RESTRICTED_ZIP3
     tbl = load_table("us_zip3_population")
-    prefixes = [str(v) for v in tbl._table.column("zip3").to_pylist()]
-    _RESTRICTED_ZIP3 = frozenset(prefixes)
+    rows = zip(tbl.column("zip3"), tbl.column("population"), tbl.column("small_2000"), strict=True)
+    shown = {z3 for z3, population, small in rows if population > HIPAA_K_THRESHOLD and not small}
+    _RESTRICTED_ZIP3 = frozenset(f"{n:03d}" for n in range(1000)) - shown
     return _RESTRICTED_ZIP3
 
 
@@ -181,6 +184,8 @@ class CascadeEvidence:
         decisions: Tuple of cascade-level labels, one per input row.
             Labels are string level names: ``"zip5"``, ``"zip3"``, ``"state"``,
             or ``"suppressed"``. Immutable after construction.
+        unreadable: Number of non-blank cells of a ZIP column that are not a ZIP code. Each one
+            has the decision ``"suppressed"``.
 
     Evidence is frozen: this dataclass uses ``frozen=True`` so Python raises
     ``FrozenInstanceError`` (a ``TypeError``) on any attempted mutation.
@@ -189,6 +194,7 @@ class CascadeEvidence:
     """
 
     decisions: tuple[str, ...]
+    unreadable: int = 0
 
 
 def validate_geo_generalize_config(cfg: dict[str, Any]) -> None:
@@ -259,17 +265,6 @@ def validate_geo_generalize_config(cfg: dict[str, Any]) -> None:
 # ── ZIP5 -> ZIP3 -> state helper ──────────────────────────────────────────────
 
 
-def _extract_zip5(value: str) -> str:
-    """Return the first 5 digits of a ZIP value (strips hyphen extensions)."""
-    digits = "".join(c for c in str(value) if c.isdigit())
-    return digits[:5] if len(digits) >= 5 else digits
-
-
-def _zip5_to_zip3(zip5: str) -> str:
-    """Return the 3-digit prefix of a 5-digit ZIP."""
-    return zip5[:3] if len(zip5) >= 3 else zip5
-
-
 def _build_state_map() -> dict[str, str]:
     """Build a zip5 -> state-abbreviation map from a ZIP reference table column.
 
@@ -308,10 +303,12 @@ def cascade_zip_column(
     In-dataset counts are computed once before the cascade loop so the
     threshold check is applied consistently across all rows.
 
-    The ZIP3 level is skipped for prefixes in the HHS restricted-prefix list
-    (geographic units with < 20,000 persons per 45 CFR 164.514(b)(2)(i)(B))
-    even when the in-dataset count would satisfy the threshold; the restricted
-    set is the Safe Harbor upper bound.
+    The ZIP3 level is skipped for restricted prefixes (45 CFR 164.514(b)(2)(i)(B),
+    see ``_load_restricted_zip3``) even when the in-dataset count would satisfy
+    the threshold.
+
+    A cell that is no ZIP code (see ``read_zip5``) is suppressed and never counts
+    toward a level. A blank or null cell comes out empty.
 
     Args:
         df: Source DataFrame. Must contain ``column``.
@@ -328,39 +325,33 @@ def cascade_zip_column(
     """
     restricted = _load_restricted_zip3()
 
-    # Compute in-dataset value counts once (before any generalization).
-    raw_col = df[column].astype(str)
+    cells = df[column]
+    parsed = ["" if null else read_zip5(v) for v, null in zip(cells, cells.isna(), strict=True)]
+    unreadable = sum(z5 is None for z5 in parsed)
+    zip5_values = [z5 or "" for z5 in parsed]
 
-    # Precompute zip5 and zip3 for each row.
-    zip5_values = [_extract_zip5(v) for v in raw_col]
-    zip3_values = [_zip5_to_zip3(z5) for z5 in zip5_values]
-
-    # Build in-dataset count maps.
-    zip5_counts: dict[str, int] = {}
-    for z5 in zip5_values:
-        zip5_counts[z5] = zip5_counts.get(z5, 0) + 1
-
-    zip3_counts: dict[str, int] = {}
-    for z3 in zip3_values:
-        zip3_counts[z3] = zip3_counts.get(z3, 0) + 1
+    # In-dataset counts, once, before any generalization. Only ZIP codes count.
+    zip5_counts = Counter(z5 for z5 in zip5_values if z5)
+    zip3_counts = Counter(z5[:3] for z5 in zip5_values if z5)
 
     # State-level map (zip5 -> state abbreviation).
     # Loaded only when the cascade asks for state, so a run without it never needs the table.
     state_map = _build_state_map() if "state" in config.cascade else {}
     state_values = [state_map.get(z5, "") for z5 in zip5_values]
-    state_counts: dict[str, int] = {}
-    for s in state_values:
-        if s:
-            state_counts[s] = state_counts.get(s, 0) + 1
+    state_counts = Counter(s for s in state_values if s)
 
     k = config.k_threshold
     result_values: list[str] = []
     decisions: list[str] = []
 
-    for _i, (z5, z3, state) in enumerate(zip(zip5_values, zip3_values, state_values, strict=True)):
+    for z5, state in zip(zip5_values, state_values, strict=True):
+        if not z5:
+            result_values.append(_SUPPRESS_VALUE)
+            decisions.append(_SUPPRESS_LABEL)
+            continue
         level_out, decision = _cascade_one_row(
             z5=z5,
-            z3=z3,
+            z3=z5[:3],
             state=state,
             cascade=config.cascade,
             k=k,
@@ -375,7 +366,7 @@ def cascade_zip_column(
     result_df = df.copy()
     result_df[column] = result_values
 
-    evidence = CascadeEvidence(decisions=tuple(decisions))
+    evidence = CascadeEvidence(decisions=tuple(decisions), unreadable=unreadable)
     return result_df, evidence
 
 
@@ -398,19 +389,17 @@ def _cascade_one_row(
                 return z5, "zip5"
 
         elif level == "zip3":
-            # Skip this level for HHS-restricted prefixes regardless of count.
+            # Skip this level for restricted prefixes regardless of count.
             if z3 in restricted:
                 # Log the fact, not the prefix: a restricted zip3 is a quasi-identifier
                 # taken straight from the customer's rows.
                 _LOG.debug(
-                    "geo_generalize: a zip3 prefix is HHS-restricted "
+                    "geo_generalize: a zip3 prefix is restricted "
                     "(45 CFR 164.514(b)(2)(i)(B)); skipping zip3 level."
                 )
                 continue
-            # For non-restricted prefixes, population is >= 20000 per the HHS
-            # Safe Harbor definition (the restricted list captures ALL prefixes
-            # with population < 20000). We use the conservative HHS lower bound
-            # of 20000 as the effective population count for the threshold check.
+            # A prefix that is not restricted has more than 20000 people. We use
+            # that lower bound as the effective population count for the threshold check.
             # This means: if k_threshold <= 20000, any non-restricted prefix
             # passes; if k_threshold > 20000, fall back to the in-dataset count.
             effective_count = max(20000, zip3_counts.get(z3, 0))
