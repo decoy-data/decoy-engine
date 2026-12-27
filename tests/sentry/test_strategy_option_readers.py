@@ -102,6 +102,7 @@ _OWNERS: Mapping[str, tuple[str, ...]] = {
     "transforms/group_key.py": ("group_key",),
     "transforms/grouped_series.py": ("grouped_series",),
     "transforms/joint_mask.py": ("joint_mask",),
+    "transforms/fpe_options/_settings.py": ("fpe",),
     "transforms/text_mask.py": ("text_mask",),
     "transforms/text_options/_rule.py": ("text_redact", "text_mask"),
     "transforms/windowed_date.py": ("windowed_date",),

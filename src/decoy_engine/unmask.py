@@ -19,6 +19,17 @@ What reverses and what does not:
 | date_shift / shuffle | irreversible   | per-row offsets / permutation not stored |
 | text_redact          | irreversible   | span contents destroyed |
 | (no strategy)        | untouched      | passed through unchanged |
+| fpe on some cells only | not_reversed_mixed | the config does not prove how every cell was made; see below |
+
+A column is reversed only when the config proves how every non-null cell in it was made
+(`plan/column_access`). A foreign key child holds its parent key's values, so it
+reverses with the parent's name, namespace and settings, whatever the child declares. Where an fpe
+rule made some cells and something else may have made the rest (a `when:` gate, a kept orphan key, a
+`joint_mask` group), a cell does not say which, so the column is left as it is and reported as
+`not_reversed_mixed` with a fixed `cause` word. The other columns of the table are still reversed.
+
+A composite foreign key with one null part is masked to nulls in every part, so the other parts
+cannot come back. The report counts the rows whose key is null.
 
 Vault statuses: `vault_reversed` (at least one value recovered; the
 detail carries the miss count when partial) and `vault_miss` (zero
@@ -42,7 +53,7 @@ import pyarrow as pa
 from decoy_engine import fileaccess, reasons
 from decoy_engine._execution_error import name_repr
 from decoy_engine._opaque import OpaqueBox
-from decoy_engine.config import generate_columns_of
+from decoy_engine.config import generate_columns_of, with_stamped_mask_tables
 from decoy_engine.determinism import derive
 from decoy_engine.errors import FpeUnencryptableError
 from decoy_engine.execution._errors import ExecutionError
@@ -50,7 +61,18 @@ from decoy_engine.execution._strategies._fpe import FF1_KEY_LABEL
 from decoy_engine.execution.keys import strategy_key
 from decoy_engine.fileaccess import FileAccess, FileHandle
 from decoy_engine.plan._seed import _normalize_job_seed
-from decoy_engine.transforms._fpe_checksum import keep_bin_value
+from decoy_engine.plan.column_access import (
+    ORPHAN_POLICY,
+    SEVERAL_PARENT_RULES,
+    WHEN_GATE,
+    WRITTEN_BY_ANOTHER_RULE,
+    WRITTEN_BY_JOINT_MASK,
+    FpeRule,
+    ValueOrigin,
+    ValueOrigins,
+)
+from decoy_engine.providers_v2 import get_default_registry
+from decoy_engine.relationships import normalize_orphan_policy_lookup
 from decoy_engine.transforms.fpe import (
     FF1_TWEAK_SCOPE_COLUMN,
     FF1_TWEAK_SCOPE_JOIN_GROUP,
@@ -58,8 +80,8 @@ from decoy_engine.transforms.fpe import (
     build_ff1_tweak,
     check_charset_unique,
     fpe_decrypt_value,
-    resolve_fpe_charset,
 )
+from decoy_engine.transforms.fpe_options import FpeSettings
 
 if TYPE_CHECKING:
     from decoy_engine.keyprovider import KeyProvider
@@ -79,6 +101,34 @@ _FPE_UNVERIFIED_CAVEAT = (
     "no authenticated-reversal mode for FF1 today."
 )
 
+# Why a column stays as it is, and what the user can do. Fixed text: no config value, no cell.
+_MIXED_DETAIL = {
+    WHEN_GATE: (
+        "left as it is: a `when:` gate masked some rows only, and the masked data does not say "
+        "which. Unmask the rows of the gate on their own, with a config that has no `when:` on "
+        "the gated column."
+    ),
+    ORPHAN_POLICY: (
+        "left as it is: an orphan key did not get the rule the other keys got, and the masked "
+        "data does not say which rows held one. If the mask run had no orphan keys, set "
+        "`orphan_policy: fail` on the relationship in the config you unmask with."
+    ),
+    WRITTEN_BY_JOINT_MASK: (
+        "left as it is: a `joint_mask` group also writes this column, so its values are not "
+        "only fpe output. They cannot be recovered."
+    ),
+    WRITTEN_BY_ANOTHER_RULE: (
+        "left as it is: another column's rule also writes this column, so its values are not "
+        "only fpe output. They cannot be recovered."
+    ),
+    SEVERAL_PARENT_RULES: (
+        "left as it is: the column references parent keys that were masked with different rules, "
+        "and the masked data does not say which parent a row used. Give the parent keys one "
+        "`fpe_join_group` before the next mask run to make the column reversible."
+    ),
+}
+_VAULT_ALSO = " The column declares vault: true, so the mask run's vault file recovers it too."
+
 
 @dataclass(frozen=True)
 class UnmaskColumnReport:
@@ -88,9 +138,11 @@ class UnmaskColumnReport:
     column: str
     strategy: str | None
     # reversed | reversed_unverified (fpe under the non-secret fallback, DE-02) |
-    # vault_reversed | vault_miss | irreversible | untouched | table_missing
+    # vault_reversed | vault_miss | irreversible | untouched | table_missing | not_reversed_mixed
     status: str
     detail: str = ""
+    # For `not_reversed_mixed`: one of `column_access.MIXED_CAUSES`. Empty for every other status.
+    cause: str = ""
 
 
 @dataclass(frozen=True)
@@ -99,6 +151,8 @@ class UnmaskResult:
 
     outputs: dict[str, pa.Table]
     columns: tuple[UnmaskColumnReport, ...]
+    # One line per column that was left as it is or came back with null keys. Names and counts only.
+    warnings: tuple[str, ...] = ()
 
 
 def _require_known_checksum_scheme(scheme: object, column: str, table_name: str) -> None:
@@ -124,13 +178,12 @@ def _decrypt_column(
     column: str,
     *,
     key: bytes,
-    cfg: dict[str, Any],
+    settings: FpeSettings,
     tweak: bytes,
     table_name: str,
 ) -> pa.Table:
     try:
-        charset_spec = cfg.get("charset", "digits")
-        charset = resolve_fpe_charset(charset_spec)
+        charset, checksum = settings.charset, settings.checksum
         # A duplicate-symbol or degenerate charset can
         # never have produced a masked value in the first place (the mask-side
         # `FpeStrategyHandler.run` / OOC `fpe_array` fail closed on both, codes
@@ -142,7 +195,7 @@ def _decrypt_column(
         # the mask side's codes exactly, so a config edited after the mask run
         # (or a hand-written unmask config) cannot produce a false reversal claim.
         try:
-            check_charset_unique(charset_spec, charset)
+            check_charset_unique(charset, charset)
         except FpeUnencryptableError as exc:
             raise ExecutionError(
                 code=reasons.runtime.FPE_CHARSET_DUPLICATE_SYMBOLS,
@@ -158,25 +211,10 @@ def _decrypt_column(
                     "over, so this column cannot be reversed."
                 ),
             )
-        preserve_sep = bool(cfg.get("preserve_separators", True))
-        # (2026-07-14) Forward `checksum` and mirror the
-        # encrypt-side resolution EXACTLY (checksum takes priority over validate_luhn).
-        # Pre-existing bug (since the 2026-06-12 checksum landing, 07d85368): decrypt
-        # forwarded validate_luhn but NOT checksum, so a checksum-mode fpe column ran
-        # the plain inverse and silently returned WRONG plaintext (e.g. npi
-        # 1234567893 -> 1770507352 -> 5577387655), still reported `reversed`.
-        checksum: str | None = cfg.get("checksum") or None
         # Refuse an unrecognized scheme before any row work or report text: an empty or
         # all-null column never reaches the per-value check, and the report quotes the scheme.
         if checksum is not None:
             _require_known_checksum_scheme(checksum, column, table_name)
-        # Raises the value-free FpeChecksumError a decrypt-time checksum fault raises.
-        keep_bin = keep_bin_value(cfg)
-        validate_luhn = (
-            checksum is None
-            and bool(cfg.get("validate_luhn", False))
-            and all(c in "0123456789" for c in charset)
-        )
 
         def _decrypt_one(v: object) -> object:
             if v is None:
@@ -190,7 +228,14 @@ def _decrypt_column(
                 # here instead of calling `fpe_decrypt_value` on it.
                 return s
             return fpe_decrypt_value(
-                s, key, charset, tweak, preserve_sep, validate_luhn, checksum, keep_bin=keep_bin
+                s,
+                key,
+                charset,
+                tweak,
+                settings.preserve_separators,
+                settings.validate_luhn,
+                checksum,
+                keep_bin=settings.keep_bin,
             )
 
         values = table.column(column).to_pylist()
@@ -224,7 +269,7 @@ def _vault_recover_column(
         total += 1
         source = vault_map.get((namespace, str(v)))
         if source is None:
-            recovered.append(v)
+            recovered.append(str(v))  # the restored values are text, so the column is
         else:
             recovered.append(source)
             hits += 1
@@ -243,11 +288,112 @@ def _vault_recover_column(
                 "(conflicting sources for one masked value)"
             )
         detail = "; ".join(parts)
-    idx = table.schema.get_field_index(column)
-    table = table.set_column(idx, column, pa.array(recovered, type=pa.string()))
+    if hits:
+        idx = table.schema.get_field_index(column)
+        table = table.set_column(idx, column, pa.array(recovered, type=pa.string()))
     return table, UnmaskColumnReport(
         table=table_name, column=column, strategy=strategy, status=status, detail=detail
     )
+
+
+def _present_columns(table_cfg: dict[str, Any], table: pa.Table) -> list[dict[str, Any]]:
+    """The configured columns `table` holds, in config order, then a bare entry per other column."""
+    present = set(table.schema.names)
+    configured = [c for c in table_cfg.get("columns") or [] if c.get("name") in present]
+    others = sorted(present - {c["name"] for c in configured})
+    return [*configured, *({"name": column} for column in others)]
+
+
+def _settle_column(
+    table: pa.Table,
+    table_name: str,
+    col_cfg: dict[str, Any],
+    origin: ValueOrigin,
+    *,
+    vault_map: dict[tuple[str, str], str] | None,
+    vault_ambiguous: int,
+) -> tuple[pa.Table, UnmaskColumnReport, str, FpeRule | None]:
+    """Decide one column. Returns the table (vault values restored), the column's report, a warning
+    or "", and the fpe rule the caller reverses the column with, which can be another column's."""
+    col = col_cfg["name"]
+    strategy = col_cfg.get("strategy")
+    namespace = col_cfg.get("namespace")
+
+    def reported(status: str, detail: str = "", cause: str = "") -> UnmaskColumnReport:
+        return UnmaskColumnReport(table_name, col, strategy, status, detail, cause)
+
+    def warned(detail: str) -> str:
+        return f"column {name_repr(col)} in table {name_repr(table_name)}: {detail}"
+
+    vaulted = bool(col_cfg.get("vault")) and strategy not in (None, "fpe")
+    if vaulted and vault_map is not None and namespace:
+        # The vault holds the pairs the run recorded, so it needs no proof of the rule.
+        table, report = _vault_recover_column(
+            table,
+            col,
+            namespace=str(namespace),
+            strategy=strategy,
+            table_name=table_name,
+            vault_map=vault_map,
+            vault_ambiguous=vault_ambiguous,
+        )
+        return table, report, "", None
+    if origin.fpe is not None:
+        nulls = table.column(col).null_count if origin.null_loses_key else 0
+        if not origin.fpe.namespace:
+            raise ExecutionError(
+                code=reasons.runtime.FPE_REQUIRES_NAMESPACE,
+                message=(
+                    f"column {name_repr(col)} in table {name_repr(table_name)} was masked with fpe "
+                    f"under column {name_repr(origin.fpe.column)}, which has no namespace; the "
+                    "decryption key cannot be derived."
+                ),
+            )
+        detail = _fpe_detail(origin.fpe.settings)
+        if not nulls:
+            return table, reported("reversed_unverified", detail), "", origin.fpe
+        lost = (
+            f"{nulls} row(s) have a null key and are not recoverable: masking writes a null to "
+            "every column of a composite key when one of them is null."
+        )
+        return table, reported("reversed_unverified", f"{lost} {detail}"), warned(lost), origin.fpe
+    if origin.cause is not None:
+        detail = _MIXED_DETAIL[origin.cause] + (_VAULT_ALSO if vaulted else "")
+        report = reported("not_reversed_mixed", detail, origin.cause)
+        return table, report, warned(detail), None
+    if vaulted:
+        # check_vault_columns rejects a missing namespace at compile; a raw-dict caller lands here.
+        detail = (
+            "vault: true is declared on this column; supply the mask run's vault file to recover it"
+            if namespace
+            else "vault: true without a namespace cannot be looked up"
+        )
+        return table, reported("irreversible", detail), "", None
+    if strategy is None and origin.kept:
+        return table, reported("untouched", "not listed in the config; left as it is"), "", None
+    if strategy in (None, "fpe"):
+        status = "untouched" if origin.kept else "irreversible"
+        return table, reported(status, "the column holds no fpe output; left as it is"), "", None
+    detail = f"{strategy} does not retain the information needed to invert"
+    return table, reported("irreversible", detail), "", None
+
+
+def _rule_tweak(rule: FpeRule) -> bytes:
+    kind, identity = rule.identity
+    return build_ff1_tweak(
+        FF1_TWEAK_SCOPE_JOIN_GROUP if kind == "group" else FF1_TWEAK_SCOPE_COLUMN, identity
+    )
+
+
+def _fpe_detail(settings: FpeSettings) -> str:
+    """The caveats of an fpe reversal. FF1 is unauthenticated, so a wrong key gives plausible but
+    wrong text with no signal, with or without a secret: the status is never a plain `reversed`.
+    A check digit is recomputed, not stored, so it is exact only for a source that was valid."""
+    if settings.checksum is not None:
+        return f"{_CHECKSUM_CAVEAT.format(scheme=settings.checksum)} {_FPE_UNVERIFIED_CAVEAT}"
+    if settings.validate_luhn:
+        return f"{_LUHN_CAVEAT} {_FPE_UNVERIFIED_CAVEAT}"
+    return _FPE_UNVERIFIED_CAVEAT
 
 
 @fileaccess.entry_point
@@ -263,8 +409,8 @@ def unmask_pipeline(
     """Invert the fpe and vaulted columns of `masked_sources` under `config`.
 
     `config` is the pipeline config the mask run used (validated dump or
-    raw dict; only `global_settings.seed` and the per-table `columns`
-    entries are consulted). Tables in `masked_sources` that the config
+    raw dict; only `global_settings`, the per-table `columns` entries and
+    `relationships` are consulted). Tables in `masked_sources` that the config
     does not mention pass through unchanged; configured tables absent
     from `masked_sources` are reported `table_missing`, never invented.
     `vault_path` names the encrypted vault artifact the mask run wrote;
@@ -283,6 +429,9 @@ def unmask_pipeline(
             ``code='vault_key_mismatch'`` when the supplied vault cannot
             be opened under this config.
     """
+    # The names the run used: validation fills a default namespace before anything is masked, and a
+    # vault entry is stored under it. The caller's config is not changed.
+    config = with_stamped_mask_tables(config)
     job_seed = _normalize_job_seed(config)
     # DE-02: reverse the keyed surface under the SAME mask key the mask run used (a
     # programmatic key_provider wins over global_settings.mask_secret_ref). F13: the secret is
@@ -330,7 +479,10 @@ def unmask_pipeline(
             ) from exc
     reports: list[UnmaskColumnReport] = []
     outputs: dict[str, pa.Table] = {}
+    warnings: list[str] = []
     configured_tables: set[str] = set()
+    policies = {key: p.value for key, p in normalize_orphan_policy_lookup(config).items()}
+    origins = ValueOrigins(config, policies, get_default_registry())
 
     for table_cfg in config.get("tables") or []:
         name = table_cfg.get("name")
@@ -363,140 +515,33 @@ def unmask_pipeline(
             outputs[name] = table
             continue
 
-        present = set(table.schema.names)
-        configured_columns: set[str] = set()
-        for col_cfg in table_cfg.get("columns") or []:
-            col = col_cfg.get("name")
-            if not col or col not in present:
-                continue
-            configured_columns.add(col)
-            strategy = col_cfg.get("strategy")
-            if strategy is None:
-                reports.append(
-                    UnmaskColumnReport(table=name, column=col, strategy=None, status="untouched")
-                )
-                continue
-            if strategy != "fpe":
-                if col_cfg.get("vault"):
-                    if vault_map is None:
-                        reports.append(
-                            UnmaskColumnReport(
-                                table=name,
-                                column=col,
-                                strategy=strategy,
-                                status="irreversible",
-                                detail=(
-                                    "vault: true is declared on this column; supply "
-                                    "the mask run's vault file to recover it"
-                                ),
-                            )
-                        )
-                        continue
-                    namespace = col_cfg.get("namespace")
-                    if not namespace:
-                        # check_vault_columns rejects this at compile; raw-dict
-                        # callers fall through to plain irreversible.
-                        reports.append(
-                            UnmaskColumnReport(
-                                table=name,
-                                column=col,
-                                strategy=strategy,
-                                status="irreversible",
-                                detail="vault: true without a namespace cannot be looked up",
-                            )
-                        )
-                        continue
-                    table, report = _vault_recover_column(
-                        table,
-                        col,
-                        namespace=str(namespace),
-                        strategy=strategy,
-                        table_name=name,
-                        vault_map=vault_map,
-                        vault_ambiguous=vault_ambiguous,
-                    )
-                    reports.append(report)
-                    continue
-                reports.append(
-                    UnmaskColumnReport(
-                        table=name,
-                        column=col,
-                        strategy=strategy,
-                        status="irreversible",
-                        detail=f"{strategy} does not retain the information needed to invert",
-                    )
-                )
-                continue
-            namespace = col_cfg.get("namespace")
-            if not namespace:
-                raise ExecutionError(
-                    code=reasons.runtime.FPE_REQUIRES_NAMESPACE,
-                    message=(
-                        f"column {name_repr(col)} in table {name_repr(name)} uses fpe but has no "
-                        "namespace; the decryption key cannot be derived."
-                    ),
-                )
-            cfg = col_cfg.get("provider_config") or {}
-            # SP-46: mirror the join-group tweak resolution from _strategies/_fpe.py.
-            # When fpe_join_group is set the tweak is the group name, not the column
-            # name; using the wrong tweak produces incorrect decryption. The config
-            # carries the same fpe_join_group value the mask run used, so this
-            # lookup is always safe (same config -> same tweak resolution).
-            join_group: str | None = cfg.get("fpe_join_group") or None
-            fpe_tweak = build_ff1_tweak(
-                FF1_TWEAK_SCOPE_JOIN_GROUP if join_group else FF1_TWEAK_SCOPE_COLUMN,
-                join_group or col,
-            )
-            table = _decrypt_column(
+        for col_cfg in _present_columns(table_cfg, table):
+            table, report, warning, rule = _settle_column(
                 table,
-                col,
-                key=derive(
-                    strategy_key(mask_key.open()[0], "fpe", keyed=True, namespace=namespace),
-                    namespace,
-                    FF1_KEY_LABEL,
-                ),
-                cfg=cfg,
-                tweak=fpe_tweak,
-                table_name=name,
+                name,
+                col_cfg,
+                origins.of(name, col_cfg["name"]),
+                vault_map=vault_map,
+                vault_ambiguous=vault_ambiguous,
             )
-            # checksum takes priority over validate_luhn (same as encrypt). Both
-            # recompute the check digit on decrypt rather than store it, so the
-            # round trip is byte-exact iff the source was valid for the scheme.
-            checksum = cfg.get("checksum") or None
-            if checksum is not None:
-                detail = _CHECKSUM_CAVEAT.format(scheme=checksum)
-            elif bool(cfg.get("validate_luhn", False)):
-                detail = _LUHN_CAVEAT
-            else:
-                detail = ""
-            # Task 5.2 P4: FF1 is unauthenticated
-            # for every reversal, secret or not. A wrong key yields a plausible
-            # but WRONG plaintext with no signal that it is wrong. Pre-FF1, a
-            # real secret upgraded this to a plain `reversed` status; that
-            # distinction no longer holds, so EVERY fpe reversal now reports
-            # `reversed_unverified`, including the secret-keyed path.
-            fpe_status = "reversed_unverified"
-            caveat = _FPE_UNVERIFIED_CAVEAT
-            detail = f"{detail} {caveat}".strip() if detail else caveat
-            reports.append(
-                UnmaskColumnReport(
-                    table=name,
-                    column=col,
-                    strategy="fpe",
-                    status=fpe_status,
-                    detail=detail,
+            if rule is not None:
+                table = _decrypt_column(
+                    table,
+                    report.column,
+                    key=derive(
+                        strategy_key(
+                            mask_key.open()[0], "fpe", keyed=True, namespace=rule.namespace
+                        ),
+                        str(rule.namespace),
+                        FF1_KEY_LABEL,
+                    ),
+                    settings=rule.settings,
+                    tweak=_rule_tweak(rule),
+                    table_name=name,
                 )
-            )
-        for col in sorted(present - configured_columns):
-            reports.append(
-                UnmaskColumnReport(
-                    table=name,
-                    column=col,
-                    strategy=None,
-                    status="untouched",
-                    detail="column not in the pipeline config",
-                )
-            )
+            reports.append(report)
+            if warning:
+                warnings.append(warning)
         outputs[name] = table
 
     for name, table in masked_sources.items():
@@ -512,4 +557,4 @@ def unmask_pipeline(
                 )
             )
 
-    return UnmaskResult(outputs=outputs, columns=tuple(reports))
+    return UnmaskResult(outputs=outputs, columns=tuple(reports), warnings=tuple(warnings))
