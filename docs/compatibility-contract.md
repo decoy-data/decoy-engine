@@ -445,21 +445,17 @@ suggestion, which `hash` cannot read. The `icd10` starter is `hash`. `NoteKind` 
 output: a config already written keeps its output, its plan hash and its artifacts.
 
 **Pre-GA change (number columns, NUMBER-COLUMN-DETECTION, 2026-12-27).** The detectors read a whole number in a
-float column without `.0`, and a text cell written with `.0` or as an exponent that holds every digit as its plain
-digits, in `scan_sources`, `profile_columns`, `distribution_snapshot_document` and `run_post_mask`.
-A fit can name more columns in `redacted_columns`, and a post-scan report can hold more warnings. No schema tag, key or
-masked output changes. `NoteKind` gains `stored_decimal` with its `NOTE_LEGEND` line, one more refinement of the main
-kind: a Parquet column stored as `float` that matches a kind is `redact` in a new starter config, with the kind in its
-note. A consumer that lists the note kinds must add it. A config already written keeps its output (class A, section 4.7).
+float column, and a text cell written as `123456789.0` or `1.23456789E+08`, as its written digits. The rule holds in
+`scan_sources`, `profile_columns`, `distribution_snapshot_document` and `run_post_mask`. `NoteKind` gains
+`stored_decimal` with its `NOTE_LEGEND` line, one more refinement of the main kind; a consumer that lists the note
+kinds must add it. No schema tag, key or masked output changes (class A, section 4.7).
 
 **Pre-GA change (scan reads text, SCAN-READS-TEXT, 2026-12-27).** `scan_sources` gives the detectors the text of the
-number columns of a local CSV. In `scan-set/v1`, `dtype` is `integer`, not `float`, for a CSV column whose filled cells
-are all written as whole numbers, whatever cells are empty; `distinct_count` is exact there. `detector_hits`,
-`pii_score` and `pii_candidate` can name a kind an earlier scan of the same file does not hold, so `diff_scan_documents`
-can report drift against it; `dtype` is not compared. The tag, the fields and the reader stay: an older record reads as
-before. The scan refuses a file whose row count differs between its two reads with `runtime/lazy_source_changed`.
-`profile_columns` gains the optional `text`. A new starter config can hold another rule for such a column; a config
-already written, its plan hash and its output stay (class A, section 4.7).
+columns that hold numbers in a local CSV. In `scan-set/v1`, `dtype` is `integer` for a float column whose non-empty
+scanned cells are all written as whole 64-bit numbers. The tag, the fields and the reader stay. `diff_scan_documents`
+does not compare `dtype`; a comparison of records from two engine versions can report drift. The scan refuses a file whose
+scanned rows differ between its two reads with `runtime/lazy_source_changed`. `profile_columns` gains the optional
+`text`. A config already written keeps its plan hash and its output (class A, section 4.7).
 
 With `post_scan.distribution`, a column under a `coarsens` strategy (such as `truncate` or `bucketize`) that is 90%
 distinct or more and comes out with fewer distinct values now adds one `distinct_ratio` row of severity `warning`.
