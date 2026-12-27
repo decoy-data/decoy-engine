@@ -106,6 +106,10 @@ _NO_STARTER_REVIEW = (
     "A model suggested {kind}, a kind that has no starter rule, so this column stays redact. "
     "Check what it holds before you run."
 )
+_MUST_REMOVE_REVIEW = (
+    "A model suggested {kind}, a kind that may not be kept in any form, so this column stays "
+    "redact. Check what it holds before you run."
+)
 
 
 def _empty_mapping() -> Mapping[str, Any]:
@@ -146,13 +150,18 @@ _FALLBACK = StarterDecision(strategy="redact", review=_FALLBACK_REVIEW)
 
 
 def without_name_key(decision: StarterDecision, model_hits: Sequence[Any]) -> StarterDecision:
-    """`decision`, or `redact` when the name rule made it and a classifier named a kind that has
-    no starter, in any band."""
+    """`decision`, or `redact` when the name rule made it and a classifier named, in any band, a
+    kind that has no starter or must be removed."""
     if not decision.name_key:
         return decision
     for hit in model_hits:
-        if hit.source == "classifier" and recommendations.starter_choice(hit.detector_id) is None:
+        if hit.source != "classifier":
+            continue
+        if recommendations.starter_choice(hit.detector_id) is None:
             return _kept_for_review(_NO_STARTER_REVIEW.format(kind=hit.detector_id))
+        # Not every `redact` starter: a weak hint of an IP address must not break a join.
+        if must_remove(hit.detector_id):
+            return _kept_for_review(_MUST_REMOVE_REVIEW.format(kind=hit.detector_id))
     return decision
 
 

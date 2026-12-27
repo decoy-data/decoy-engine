@@ -248,3 +248,19 @@ def test_a_target_that_cannot_hold_a_token_keeps_redact(
     full = {**target, "path": str(tmp_path / "out.fwf")}
     (suggestion,) = starter_config(scan, targets={"t": full}).suggestions
     assert (suggestion.strategy, suggestion.decided_by) == ("redact", "fallback")
+
+
+@pytest.mark.parametrize("band", ["high", "review"])
+def test_a_model_hit_for_a_kind_that_must_be_removed_keeps_redact(band: str) -> None:
+    stats = _stats("card_key")
+    decided = _decide_alone("t", stats, infer_starter_strategy(stats), None, [_hit("cvv", band)])
+    assert decided.suggestion.strategy == "redact"
+    assert "No PII detector fired" not in decided.lead
+
+
+def test_a_weak_hint_of_an_address_does_not_break_a_join() -> None:
+    stats = _stats("host_id")
+    decided = _decide_alone(
+        "t", stats, infer_starter_strategy(stats), None, [_hit("ipv4", "review")]
+    )
+    assert decided.suggestion.strategy == "hash"

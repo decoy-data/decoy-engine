@@ -446,7 +446,7 @@ output: a config already written keeps its output, its plan hash and its artifac
 
 **Pre-GA change (starter hashes a column named like a key, INIT-STARTERS, 2026-12-27).** `starter_config` now writes
 `hash`, in a namespace named after the column, where it wrote `redact` and all of these hold: no detector matched the
-column at any rate, no classifier named a kind without a starter, its last word is `id`, `key`, `uuid` or `guid`, its
+column at any rate, no classifier named a kind without a starter or one that must be removed, its last word is `id`, `key`, `uuid` or `guid`, its
 source and target are `csv` or `parquet`, and it is stored as text or a whole number. `DECIDED_BY` gains `name_key` (before `fallback`), `ColumnSuggestion.inferred_key` gains the value
 `name`, and `NoteKind` gains `name_key` with its `NOTE_LEGEND` line. A consumer that indexes by `decided_by` must read
 `DECIDED_BY`. A config already written keeps its output, its plan hash and its artifacts.
