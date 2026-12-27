@@ -32,7 +32,6 @@ from decoy_engine.profiling.cell_format import leading_zero_mask
 # header such as `Name,City` can never trip a hint. Those detectors are absent on purpose.
 GUARD_DETECTORS = frozenset({"email", "ssn", "us_phone", "pan", "iban", "ipv4"})
 _DATE_DETECTORS = frozenset({"iso_date", "us_date", "eu_date"})
-_WHOLE_NUMBER = r"[+-]?[0-9]+"
 
 
 def _is_number(cell: str) -> bool:
@@ -130,13 +129,13 @@ def restore_whole_numbers(frame: pd.DataFrame, text: pd.DataFrame) -> pd.DataFra
     for column in text.columns:
         if not pd.api.types.is_float_dtype(frame[column].dtype):
             continue
-        cells = text[column].dropna().str.strip()
-        if cells.empty or not cells.str.fullmatch(_WHOLE_NUMBER).all():
+        filled = text[column].notna().to_numpy(dtype=bool)
+        if not filled.any():
             continue
         numbers = np.zeros(len(frame), dtype=np.int64)
-        filled = text[column].notna().to_numpy(dtype=bool)
         try:
-            numbers[filled] = cells.to_numpy(dtype=object).astype(np.int64)
+            # `int` of the text, cell by cell: it refuses `30387.00`, `1e9` and `inf`.
+            numbers[filled] = text[column].to_numpy(dtype=object)[filled].astype(np.int64)
         except (OverflowError, ValueError):
             continue
         restored[column] = pd.arrays.IntegerArray(numbers, ~filled)
