@@ -273,7 +273,7 @@ Known-answer vectors that feed a transform or a kernel a literal key keep their 
 | `tests/secret_providers/test_keyed_columns.py` | 2 | 3 | `categorical` moves from the unkeyed list to the always keyed list; the oracle follows the classification |
 | `tests/native/test_chunked_bucket_perturb_parity.py` (post count) | 1 | 2 | reference side: the draw takes the `bucket_perturb` root; searched fixture: months found again so that two rows are written as their own source and two as each other's |
 | `tests/parity/test_phase_d_audit_no_legacy.py` | 1 | 3 | reference side: the expected cell is drawn under the root of its strategy |
-| `testflight/goldens/fingerprints` | 6 jobs | 2 and 3 | pipeline pin: recorded once on the finished row; only the columns of moved strategies and their `from_parent` children differ |
+| `testflight/golden_fingerprints.json` | 6 jobs | 2 and 3 | pipeline pin: recorded once on the finished row; only the columns of moved strategies and their `from_parent` children differ |
 | `tests/unit/execution/test_dgrn_windowed_date.py` | 1 | 1 to 3 | pinned value or expected key regenerated in the slice of its strategy |
 | `tests/unit/execution/test_expression_log_redaction.py` | 1 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |
 | `tests/unit/execution/test_faker_positional_nondet.py` | 3 | 0 | the hand-built context gains `mask_root`; a keyed case is given a 32-byte root |
