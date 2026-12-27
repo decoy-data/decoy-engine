@@ -775,6 +775,15 @@ the guard cannot recognise (a person name, an address) is the stated limit. The 
 cell value. The optional per-table `detail` member of `scan_set_to_dict(detail=True)` is
 the nested `ColumnProfile` dict; it is additive-only within `/v1` and is not part of the core.
 
+Each field also holds `cell_scan`: `null`, or `cells_checked` (the non-empty cells read in that column), `cells_hit`
+(those that hold a value of an exact form) and `detectors`, a list of `{detector_id, cells}` for the kinds found, in
+the order `email`, `ssn`, `pan`, `iban`, `us_phone`. A column is checked when it has at least one text cell, whatever
+its `dtype`; `null` means not checked, or a record written before the member. The counts cover the same rows as the
+other field counts (`basis`, `scanned_rows`). A cell of two kinds counts once in `cells_hit` and once under each
+kind. The forms are stricter than the column detectors of the same id, so the two can differ, and no score,
+candidate flag or drift kind reads the counts. The write model refuses counts that do not fit together or exceed the
+scanned rows. A later minor may add a kind or make a form stricter; the meaning of the counts does not change.
+
 The root exports `RunResult`, `RunResultRead`, `RUN_RESULT_SCHEMA` and `ScanSetCore` as part of this artifact contract, so they stay at `decoy_engine` while the formats are frozen; `ScanSetCoreRead` stays at `decoy_engine.profiling`.
 
 Each table also holds `basis` (`whole` or `sample`) and `scanned_rows`, the rows the field counts were taken over
