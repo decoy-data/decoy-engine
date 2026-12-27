@@ -5,6 +5,8 @@ UTF-8, as pandas `astype(str)` decodes a bytes cell, so a byte-encoded email rea
 and never as Python's `b'...'` or `<memory at ...>` form. Bytes that are not UTF-8 raise
 `UnreadableCellError`, whose text is fixed: a decode error names the cell's bytes.
 
+`fold_text` is the one fold under which two texts are spellings of one value.
+
 This module is the only place the detectors and the runner turn a cell or a column into text
 (`tests/sentry/post_scan/test_cell_text_choke_point.py`).
 """
@@ -12,6 +14,7 @@ This module is the only place the detectors and the runner turn a cell or a colu
 from __future__ import annotations
 
 import json
+import re
 import warnings
 from collections.abc import Callable, Iterator
 from decimal import Decimal
@@ -20,6 +23,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pyarrow as pa
+import unicodedata2
 
 from decoy_engine._error_base import DecoyError
 from decoy_engine.internal.cell_atoms import (
@@ -37,6 +41,9 @@ from decoy_engine.internal.cell_atoms import (
 )
 
 _BYTES = (bytes, bytearray, memoryview)
+_WHITESPACE = re.compile(r"\s+")
+_DOTTED_I = re.compile("i\u0307+")
+_DOTLESS_I = "\u0131"
 
 
 class UnreadableCellError(DecoyError, ValueError):
@@ -45,6 +52,21 @@ class UnreadableCellError(DecoyError, ValueError):
 
     def __init__(self) -> None:
         super().__init__("a cell could not be read as text")
+
+
+def fold_text(value: str) -> str:
+    """The one text fold: two spellings of a value in letter case or spacing fold alike.
+
+    Outer spaces are removed and inner runs made one space. Then the canonical caseless match of
+    the Unicode Standard, section 3.13.5, D145 (`NFD`, `str.casefold`, a normal form; `NFC`
+    compares the same as `NFD`), with the pinned Unicode data that keys a text cell. The dotted
+    and the dotless i are one letter, which joins the default and the Turkic (status T) mappings
+    of `CaseFolding.txt`. Accents and punctuation are kept. Never written to an output."""
+    text = _WHITESPACE.sub(" ", value.strip())
+    if text.isascii():  # no other normal form and no i rule can apply
+        return text.casefold()
+    folded = unicodedata2.normalize("NFD", text).casefold().replace(_DOTLESS_I, "i")
+    return unicodedata2.normalize("NFC", _DOTTED_I.sub("i", folded))
 
 
 def cell_text(value: object) -> str:
