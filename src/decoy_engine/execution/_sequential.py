@@ -177,6 +177,7 @@ from decoy_engine.execution.pipeline.post_scan import note_quarantined, publish_
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.sequential._whole_table_sink import is_whole_table_sink
 from decoy_engine.execution.work_order import ExactOutputs, WorkOrderRun, compile_work_order
+from decoy_engine.execution.work_order.key_members import refuse_unordered_members
 from decoy_engine.execution.work_order.rows import take_source_snapshots
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.generation.pool._cache import PoolCache
@@ -300,6 +301,8 @@ def run_sequential(
         nodes_by_table.setdefault(node.table, []).append(node)
 
     table_order = table_topo_order(plan, graph)
+    dispatch = [n for t in table_order for n in nodes_by_table.get(t, [])]
+    refuse_unordered_members(dispatch, order.ops, graph)
 
     # HC-3a: per-table source reads (`source_snapshot_columns`): group_by anchors, key_by keys and
     # written `when:` reads. Unioned into the FK-safe column set at load, snapshotted pre-mask below.

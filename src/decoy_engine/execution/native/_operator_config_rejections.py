@@ -264,6 +264,12 @@ def date_shift_config_rejection(
 
         if has_timezone_directive(date_format):
             return _reject(Decline.DATE_SHIFT_TIMEZONE_DIRECTIVE, name)
+        # The rule plan compile and the handler apply: the column goes to the handler, which
+        # refuses it. Imported lazily, as below.
+        from decoy_engine.transforms.dates._format_rule import date_format_problem
+
+        if date_format_problem(date_format, bucket=None) is not None:
+            return _reject(Decline.DATE_SHIFT_REQUIRES_DATE_FORMAT, name)
     from decoy_engine.transforms.date_preserve import preserve_config_problem
 
     if preserve_config_problem(provider_config, shape) is not None:

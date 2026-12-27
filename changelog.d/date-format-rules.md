@@ -8,4 +8,4 @@ The `date_format` of a `bucket_perturb` column is fine enough for its bucket. A 
 
 Both strategies refuse a week form the parser refuses: `%U` or `%W` without a year and one of `%a`, `%A`, `%w` (`%Y-W%W`, `%Y %U %u`), and, in a format without `%U` or `%W`, `%G` or `%V` outside the form `%G` with `%V` and a weekday (`%G-%m-%d`, `%G-W%V`, `%Y-W%V-%u`).
 
-The rules hold for every column type. Reasons (existing): `plan/date_shift_date_format_unsupported` and `plan/bucket_perturb_date_format_unsupported` at plan compile; `runtime/date_shift_requires_date_format` and `runtime/bucket_perturb_invalid_config` from a handler reached without compile; `route/bucket_perturb_date_format_unsupported` at native admission.
+The rules hold for every column type. Reasons (existing): `plan/date_shift_date_format_unsupported` and `plan/bucket_perturb_date_format_unsupported` at plan compile; `runtime/date_shift_requires_date_format` and `runtime/bucket_perturb_invalid_config` from a handler reached without compile; `route/date_shift_requires_date_format` and `route/bucket_perturb_date_format_unsupported` at native admission.

@@ -58,6 +58,58 @@ out-of-core and full-frame. An eligible generate+mask config (one
 generate-parent to mask-child edge) can route `mixed`. See
 `docs/execution-backends.md`.
 
+## What the two key columns declare
+
+A child key column takes the value its parent key column received. Its own strategy does not run.
+Write one of these on the child:
+
+- `strategy: from_parent`. The child follows the parent. When the parent key is `passthrough`,
+  generated, or left unmasked by a `when`, the child holds the same unmasked value.
+- `strategy: passthrough`, or the same rule as the parent key.
+- another masking strategy. It states that the column is masked, and the value is still the parent's.
+
+A child that names a masking strategy is refused at plan compile with
+`plan.relationship_child_rule_mismatch` when the value it takes can be the source value:
+
+| Parent key | Child that names a masking strategy |
+|---|---|
+| `passthrough`, generated, or not listed under `columns` | refused |
+| any strategy with a `when` | refused, also when the child repeats the `when` |
+| `truncate`, `shuffle`, `formula`, `top_code`, `bucketize`, `geo_generalize`, `text_redact`, `text_mask`, `nested`, `joint_mask`, `derived` or `derived_aggregate`, which can return a source value | accepted only with the same `strategy` and `provider_config`, written the same way |
+| any other masking strategy | accepted |
+
+In a chain, the parent key means the key at the top of the chain. Under `orphan_policy: remap` the
+rule also applies to the strategy that the direct parent column declares, because that strategy
+masks the orphans.
+A single key column that its table does not list under `columns` ends a chain, because nothing
+masks it.
+
+To fix a refused config, mask the parent key, or write `from_parent` on the child. A date that the
+parent lists in `preserve_values` is kept in the child too, and is not refused.
+
+The check reads the config only. It refuses a config that can publish a source value, whether or not
+the data of the day would show it.
+
+### A column that two keys share
+
+A composite child key is masked as one unit. When another relationship reads one of its columns as
+a parent key, that column has to be masked first, and the run cannot guarantee it when both are in
+one table or in tables that reference each other. An example is a tenant id on both sides of a
+self-reference: `(tenant, id)` to `(tenant, manager)`. If the column is masked, the config is
+refused at plan compile with `plan.relationship_key_order_unsupported`. Leave the shared column
+unmasked (`passthrough`) on every table that has it.
+
+A chain that goes on to a later table, such as users, orders and items with one masked tenant id,
+is accepted, and the sequential route runs it. The full-frame route refuses it with the same code
+when its order would read the tenant id too early. That order depends on the table names.
+
+A table can also have two composite child keys that share a column, such as `(tenant, user)` and
+`(tenant, product)`. With an unmasked tenant id every route runs it. With a masked one only the
+out-of-core route does: use `execution_mode: auto`, which picks that route when it admits the job.
+The full-frame and sequential routes refuse the job before a table is masked, also when `auto`
+chose them. They also refuse a job where another rule writes a masked column of a composite child key. A
+`joint_mask` group and a composite provider such as `composite_name_email` are examples.
+
 ### `email_mask` keys
 
 A relationship child takes the parent key's output. So when either end of a key
@@ -95,6 +147,31 @@ on the relationship decides what happens:
 Every relationship must name one of these four policies; the config is rejected
 if a relationship omits it.
 
+A key that `preserve` or `warn` kept is a key of that table for the relationships below it. It
+matches there, so it is not an orphan again, and it stays unmasked in the tables below. A
+relationship below that promises more is refused at plan compile with
+`plan.relationship_orphan_policy_unmasked`:
+
+- `remap`, when the child is `from_parent` or names a masking strategy.
+- `fail`, when the child names a masking strategy.
+
+Give both relationships `preserve` or `warn`, or use `remap` or `fail` on the one above.
+
+`remap` cannot mask an orphan when the parent key is `shuffle` (one key shuffled alone keeps its
+value) or is itself a child key declared `passthrough`. The same code refuses such a `remap` when
+its child is `from_parent` or repeats the `shuffle` rule. (A child with another masking strategy
+is refused by the rule above, with its code.) A `remap` or `fail` relationship further down is
+refused as it is below `preserve` or `warn`.
+
+A masked column of a composite child key can be in another child key too: a second composite key, or
+a key of its own such as `orders.tenant` to `tenants.id`. The policies of those relationships have
+to agree: `preserve` and `warn` go together, and so do `fail` and `remap`. A mix is refused with the
+same code, because the shared cell cannot be both kept and masked.
+
+`unmask` reverses an fpe child key with the parent's rule under `fail` and `remap`. Under `preserve`
+and `warn` it leaves the child column masked, because a masked key and a kept orphan can look the
+same. See the `unmask` table in [strategies](strategies.md).
+
 ## Checked before anything is published
 
 Whenever relationships are declared, or `post_scan.integrity` is true, the post-scan gate
@@ -109,6 +186,15 @@ one row group at a time, so the check does not need the whole output in memory. 
 of severity `fail` withholds the run as a failed key check does. A model detector, or
 `post_scan.ner_findings: fail`, needs the values resident: those runs stay on the resident route
 with the reason `route.post_scan_models_resident`, and `execution_mode: stream` refuses them.
+
+A `passthrough` column that still matches a detector is a `warning` in the report, for every kind
+of sensitive value. A warning does not withhold the run. If the column is meant to stay unmasked,
+add a `post_scan.dismissed` entry that names its `table`, `column`, `detector_id`, `source` and
+`strategy: passthrough` (and `model_id` and `model_version` for a model finding). The finding then
+reads `info` with `dismissed: true`. The `policy_validation` section still lists the column as
+`info`, because `passthrough` has no mask to check. A finding raised because output values equal
+their source cannot be dismissed. `post_scan.ner_findings: fail` does not turn the warning on a
+`passthrough` column into a `fail`.
 
 A sink the engine cannot read back (anything but its own staged Parquet sink) keeps its route and
 receives the output when only relationships are declared; the gate is then deferred and the result

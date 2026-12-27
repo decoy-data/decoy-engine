@@ -137,7 +137,7 @@ COMPUTED_DRAW_SITES: tuple[DrawSite, ...] = (
         call_site="execution/_strategies/_faker_positional.py::computed_mask_draw#3",
         entropy_root="mask_key",
         seed_derivation=(
-            "derive_index(mask_key, selection_namespace + '/computed:' + provider, "
+            "derive_index(faker_root, selection_namespace + '/computed:' + provider, "
             "canonical(source), pool_size=count)"
         ),
         api_operation="determinism.derive_index -> index in [0, count)",
@@ -147,7 +147,7 @@ COMPUTED_DRAW_SITES: tuple[DrawSite, ...] = (
         null_draw_behavior="null source rows re-emit null and consume no derivation",
         partitionable=True,
         config_fingerprint_source="namespace_registry(namespace)+provider+min/max/step or elements",
-        provider_version=_V6,
+        provider_version=f"{_V6}; faker strategy root (2026-12-26)",
         notes=(
             "Deterministic mode of the masking faker strategy on random_int_range and "
             "random_choice. The namespace suffix keeps the draw apart from any pool selection "
@@ -155,6 +155,9 @@ COMPUTED_DRAW_SITES: tuple[DrawSite, ...] = (
             "is redrawn through keyed_slots under the OWN_SUFFIX namespace. The native route "
             "reaches it through deterministic_computed_array. The protocol provider for this "
             "site emulates the first draw only."
+            " Key: the faker strategy root of the mask key, where it was the mask key; output "
+            "changed once pre-GA with SEED_PROTOCOL_VERSION unchanged (see the compatibility "
+            "contract)."
         ),
         mirror_call_sites=(
             "execution/native/draw/_computed_batch.py::deterministic_computed_array",
@@ -189,7 +192,7 @@ COMPUTED_DRAW_SITES: tuple[DrawSite, ...] = (
         call_site="execution/_strategies/_faker_positional.py::computed_mask_draw#1",
         entropy_root="mask_key",
         seed_derivation=(
-            "derive(mask_key, selection_namespace + '/computed:uuid', canonical(source)).hex()[:32]"
+            "derive(faker_root, selection_namespace + '/computed:uuid', canonical(source)).hex()[:32]"
         ),
         api_operation="determinism.derive -> 16 bytes, formatted as an RFC 9562 version 4 uuid",
         call_shape="uuid: version and variant bits set on 16 derived bytes, 8-4-4-4-12 lowercase hex",
@@ -198,10 +201,13 @@ COMPUTED_DRAW_SITES: tuple[DrawSite, ...] = (
         null_draw_behavior="null source rows re-emit null and consume no derivation",
         partitionable=True,
         config_fingerprint_source="namespace_registry(namespace)+provider",
-        provider_version=_V6,
+        provider_version=f"{_V6}; faker strategy root (2026-12-26)",
         notes=(
             "Deterministic mode of the masking faker strategy on uuid. Equal sources give equal "
             "uuids under one mask key. The uuid is the keyed digest, not a random_bytes draw."
+            " Key: the faker strategy root of the mask key, where it was the mask key; output "
+            "changed once pre-GA with SEED_PROTOCOL_VERSION unchanged (see the compatibility "
+            "contract)."
         ),
     ),
     DrawSite(

@@ -192,14 +192,14 @@ def test_transform_does_not_detect() -> None:
 
 
 _PINNED_INPUT = ["2024-06-15", None, "2024-08-20", "2024-11-30"]
-_PINNED_MONTH = ["2024-06-23", None, "2024-08-09", "2024-11-27"]  # taken from main
+_PINNED_MONTH = ["2024-06-06", None, "2024-08-19", "2024-11-24"]  # rule of 2026-12-27
 _NEEDS_COMPANION = pytest.mark.skipif(
     not native_companion_status().ok, reason="compiled decoy-engine-native companion unavailable"
 )
 
 
 def test_native_parity_unchanged_for_explicit_format() -> None:
-    """Valid text input gives the bytes it gave before detection was removed."""
+    """Valid text input gives the pinned bytes, with no detection of the format."""
     partition = bucket_partition(pd.Series(_PINNED_INPUT))
     out = apply_bucket_perturb(partition=partition, job_seed=SEED, namespace="d")
     assert out.tolist() == _PINNED_MONTH

@@ -19,6 +19,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine.determinism import strategy_root
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._chunked import concat_masked_chunks
 from decoy_engine.transforms.bucket_perturb import _perturb_date
@@ -379,10 +380,10 @@ def test_output_bytes_do_not_depend_on_the_thread_count() -> None:
 # Post checks judge the written cell.
 # ---------------------------------------------------------------------------
 
-# Chosen for the suite's key and namespace `ns_d`: two rows are written as their own source cell
+# Chosen for the suite's `bucket_perturb` root and namespace `ns_d`: two rows are written as their own source cell
 # and two as each other's, so a count by position and a count by value differ.
-_MONTHS = ("2018-03", "2018-05", "2018-06", "2018-08")
-_WRITTEN = ("2018-03", "2018-06", "2018-05", "2018-08")
+_MONTHS = ("2001-02", "2001-05", "2001-06", "2001-03")
+_WRITTEN = ("2001-02", "2001-06", "2001-05", "2001-03")
 
 
 def test_the_post_count_reads_the_written_cell(tmp_path: Path) -> None:
@@ -390,7 +391,7 @@ def test_the_post_count_reads_the_written_cell(tmp_path: Path) -> None:
     config = make_config([bp_col(bucket="quarter", date_format="%Y-%m"), passthrough("p")])
     parsed = [dt.datetime.strptime(v, "%Y-%m").date() for v in _MONTHS]
     drawn = [
-        _perturb_date(d, "quarter", vault_key(), "ns_d", v)
+        _perturb_date(d, "quarter", strategy_root(vault_key(), "bucket_perturb"), "ns_d", v)
         for d, v in zip(parsed, _MONTHS, strict=True)
     ]
     assert all(a != b for a, b in zip(drawn, parsed, strict=True))

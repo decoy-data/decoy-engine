@@ -350,7 +350,7 @@ def test_date_shift_tables_are_complete_and_exact() -> None:
         assert member.value == f"date_shift_{key}"
     for key in date_shift_module.WINDOW_BOUND_KEYS:
         rejection = rejections.date_shift_config_rejection(
-            "c", "t", None, namespace="ns", provider_config={"date_format": "%Y", key: 1.5}
+            "c", "t", None, namespace="ns", provider_config={"date_format": "%Y-%m-%d", key: 1.5}
         )
         assert rejection is not None
         assert rejection.reason == f"date_shift_{key}_not_int:c"
@@ -361,7 +361,7 @@ def test_every_date_shift_problem_reaches_its_member(monkeypatch: pytest.MonkeyP
     for key, member in DATE_SHIFT_PROBLEM_CODES.items():
         monkeypatch.setattr(date_shift_module, "shift_window_problem", lambda _cfg, k=key: k)
         rejection = rejections.date_shift_config_rejection(
-            "c", "t", None, namespace="ns", provider_config={"date_format": "%Y"}
+            "c", "t", None, namespace="ns", provider_config={"date_format": "%Y-%m-%d"}
         )
         assert rejection == ConfigRejection(f"date_shift_{key}:c", member)
 
@@ -369,7 +369,7 @@ def test_every_date_shift_problem_reaches_its_member(monkeypatch: pytest.MonkeyP
 def test_an_unknown_problem_word_fails_closed_to_other(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(date_shift_module, "shift_window_problem", lambda _cfg: "unheard_of")
     rejection = rejections.date_shift_config_rejection(
-        "c", "t", None, namespace="ns", provider_config={"date_format": "%Y"}
+        "c", "t", None, namespace="ns", provider_config={"date_format": "%Y-%m-%d"}
     )
     assert rejection == ConfigRejection("date_shift_unheard_of:c", C.OTHER)
 

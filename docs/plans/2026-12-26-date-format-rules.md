@@ -1,10 +1,10 @@
-Status: record
+Status: planned
 
 # DATE-FORMAT-RULES: what a `date_format` writes for `date_shift` and `bucket_perturb`
 
 Date: 2026-12-26. Base: engine `origin/main` `83d44ff54` with slice A (day bounds) of OPTION-VALUE-RULES landed on it (section 10).
 
-Roadmap row: DATE-FORMAT-RULES, a 1.0 row (engine only). 1.0.0 is not released, so the pre-GA rule applies: a new refusal needs no migration and replaced behavior is deleted.
+Roadmap row: DATE-FORMAT-RULES, for release 0.1.0 (engine only). The pre-GA rule applies: a new refusal needs no migration and replaced behavior is deleted.
 
 Rules consulted: engine repository rules (validation never mutates, land the assertion test first, library code does not know its callers, module size, pre-GA hard delete, use established methodology), dev-rules `development-loop.md`, `risk-and-exceptions.md`, `proportionality.md`, `reuse-first.md`, `cross-cutting-concerns.md`, `testing.md`, `api-and-compatibility.md`, `documentation.md`.
 
@@ -88,7 +88,7 @@ Time, fraction and zone directives beside a full date are accepted (`%Y-%m-%d %H
 ### 1.5 What this row promises
 
 1. `run_config_only_checks`, `compile_plan`, `run_pipeline` (every execution mode) and `run_mask_chunked` refuse a `date_shift` format outside Rule R or Rule 1 with `plan.date_shift_date_format_unsupported`, and a `bucket_perturb` format outside Rule R or Rule 2 with `plan.bucket_perturb_date_format_unsupported`, for a column and for a `nested` child. The two chunked entries refuse a `nested` column as not chunk safe.
-2. The `date_shift` handler refuses the same formats on a text column when called without compile (`runtime.date_shift_requires_date_format`). The `bucket_perturb` handlers (in-memory, out-of-core) refuse them with `runtime.bucket_perturb_invalid_config`, and native admission declines them with `route.bucket_perturb_date_format_unsupported`.
+2. The `date_shift` handler refuses the same formats on a text column when called without compile (`runtime.date_shift_requires_date_format`). The `bucket_perturb` handlers (in-memory, out-of-core) refuse them with `runtime.bucket_perturb_invalid_config`, and native admission declines them with `route.date_shift_requires_date_format` and `route.bucket_perturb_date_format_unsupported`.
 3. A config the rules accept gets the output bytes it gets at the base commit. The pins are the existing suites, which pass apart from the rows of section 9: `tests/vectors/date_shift_kat.json`, `tests/parity/date_range/`, `tests/native/test_chunked_date_shift_parity.py`, `tests/parity/test_phase_d_d1b1_bucket_baseline.py`.
 4. The rules agree with the parser on every set of one to four date directives, in the three statements of test D4.
 5. A refusal text names the rule. It holds no cell, and no part of the config beyond a single unsupported directive letter (existing) and the bucket name `week` or `month` in the Rule 2 month text.
@@ -188,6 +188,7 @@ The `bucket_perturb` compile refusal carries the problem text. The `date_shift` 
 | `plan.bucket_perturb_date_format_unsupported` | no | compile | a `bucket_perturb` format breaks the scan, Rule R or Rule 2 |
 | `runtime.date_shift_requires_date_format` | no | handler | the same `date_shift` formats, without compile |
 | `runtime.bucket_perturb_invalid_config` | no | handler | the same `bucket_perturb` formats, without compile |
+| `route.date_shift_requires_date_format` | no | native admission | the same `date_shift` formats |
 | `route.bucket_perturb_date_format_unsupported` | no | native admission | the same `bucket_perturb` formats |
 
 No identity is added, so no registry version, fixture or `docs/reasons.md` line moves.

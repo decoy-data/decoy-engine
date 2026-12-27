@@ -109,7 +109,7 @@ def test_sequential_native_lane(monkeypatch: pytest.MonkeyPatch) -> None:
         [entry] = _disposition(run)
         assert entry["executed_backend"] == NATIVE
     assert kernel.calls
-    assert {c.pool_size for c in kernel.calls} == {2 * JITTER + 1}
+    assert {c.pool_size for c in kernel.calls} == {2 * JITTER}
     assert _column(jitter) == _column(bounds)
     assert _column(jitter) == _column(run_full(_shape(_jitter_seed())))
     _assert_inside_window(_column(jitter))

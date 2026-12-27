@@ -139,7 +139,7 @@ def test_the_kernel_receives_the_handlers_namespace_and_key(
     kernel = install_bucket(monkeypatch, BucketMarkingKernel())
     run_seq(bucket_payload_shape({"b": (strs(NEAR_BOUNDARY[:1] * 3), bucket_seed("week"))}))
     [call] = [c for c in kernel.calls if c.namespace == BUCKET_NS]
-    assert call.pool_size == 7 and call.arrow_type == pa.string() and call.rows == 3
+    assert call.pool_size == 6 and call.arrow_type == pa.string() and call.rows == 3
 
 
 def test_disposition_reports_every_native_bucket_column_under_its_own_key(

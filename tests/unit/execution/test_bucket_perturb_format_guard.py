@@ -113,8 +113,8 @@ class TestOracle:
 
     def test_a_valid_format_is_unchanged(self) -> None:
         out = _oracle(_bp("%Y-%m-%d"), ["2024-06-15"])
-        # Re-pinned under F13 because job_seed keying was removed (was 2024-06-12).
-        assert out.output.column("d").to_pylist() == ["2024-06-02"]
+        # The offset under the `bucket_perturb` strategy root of the test mask key.
+        assert out.output.column("d").to_pylist() == ["2024-06-05"]
 
 
 # ── nested child, run time ───────────────────────────────────────────────────
@@ -125,6 +125,7 @@ class _Ctx:
         self.row_errors: list = []
         self.job_seed = _SEED
         self.mask_key = THROWAWAY_KEY_PROVIDER.mask_key()
+        self.mask_root = self.mask_key
         self.row_offset = 0
         self.current_table = "t"
 
@@ -178,7 +179,7 @@ class TestNestedChildAtRunTime:
     def test_a_valid_child_still_masks(self) -> None:
         df = pd.DataFrame({"data": [json.dumps({"seen": "2024-06-15"})]})
         out, _ = NestedStrategyHandler().run(df, "data", _nested_seed("%Y-%m-%d"), _Ctx())
-        assert json.loads(out["data"].iloc[0])["seen"] == "2024-06-02"  # F13 re-pin
+        assert json.loads(out["data"].iloc[0])["seen"] == "2024-06-05"  # under the strategy root
 
 
 # ── out-of-core kernel and schema resolution ─────────────────────────────────
@@ -189,13 +190,18 @@ class TestOutOfCore:
     def test_mask_column_rejects(self, fmt: Any) -> None:
         values = pa.array(["2024-01-15"], type=pa.string())
         with pytest.raises(StrategyError) as exc:
-            mask_column(values, _bp(fmt), _SEED, column="d")
+            mask_column(values, _bp(fmt), THROWAWAY_KEY_PROVIDER.mask_key(), column="d")
         assert exc.value.code == CODE
 
     @pytest.mark.parametrize("fmt", _BAD, ids=[repr(f) for f in _BAD])
     def test_mask_column_rejects_an_empty_batch(self, fmt: Any) -> None:
         with pytest.raises(StrategyError) as exc:
-            mask_column(pa.array([], type=pa.string()), _bp(fmt), _SEED, column="d")
+            mask_column(
+                pa.array([], type=pa.string()),
+                _bp(fmt),
+                THROWAWAY_KEY_PROVIDER.mask_key(),
+                column="d",
+            )
         assert exc.value.code == CODE
 
     @pytest.mark.parametrize("fmt", _BAD, ids=[repr(f) for f in _BAD])

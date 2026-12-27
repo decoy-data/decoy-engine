@@ -1,10 +1,10 @@
-Status: record
+Status: planned
 
 # OPTION-VALUE-RULES: day bounds, joint_mask column lists and config containers
 
 Date: 2026-12-25. Base: engine `origin/main` `15e3babf6`.
 
-Roadmap row: OPTION-VALUE-RULES, a 1.0 row (engine only). 1.0.0 is not released, so the pre-GA rule applies: a new refusal needs no migration and replaced behavior is deleted.
+Roadmap row: OPTION-VALUE-RULES, for release 0.1.0 (engine only). The pre-GA rule applies: a new refusal needs no migration and replaced behavior is deleted.
 
 Rules consulted: engine repository rules (validation never mutates, land the assertion test first, library code does not know its callers, module size, package fan-out, pre-GA hard delete, use established methodology), dev-rules `development-loop.md`, `risk-and-exceptions.md`, `proportionality.md`, `reuse-first.md`, `testing.md`, `api-and-compatibility.md`, `documentation.md`.
 
@@ -46,6 +46,7 @@ For a `joint_mask` column with `provider_config.columns`:
 2. `columns` names the column that declares the strategy.
 3. Every name in `columns` is a declared column of the same table.
 4. `joint_mask` is not a `nested` child strategy.
+5. On a foreign key child, every other listed column is masked by a strategy of its own with no `when`, by another group, or is a foreign key child too: the child takes its values from the parent, so its own strategy does not run.
 
 A listed column may declare a strategy of its own; the work order runs the writers of a column in order. A missing or empty `columns` keeps `joint_mask_columns_missing`. A listed name that is not a column of the reference table keeps `joint_mask_column_not_in_reference`.
 
@@ -72,7 +73,7 @@ A list is a `list` or a subclass; a mapping is a `dict` or a subclass (`OrderedD
 4. A config the three rules accept gets the output bytes it gets at the base commit. The pins are the existing suites, which pass with the three slices apart from the rows of section 9: the `date_shift` known-answer vectors (`tests/vectors/date_shift_kat.json`, read by `tests/physical/test_shadow_date_shift.py`), `tests/parity/date_range/`, `tests/native/test_chunked_date_shift_parity.py`, `tests/unit/generation/test_windowed_date_offsets.py` and `tests/unit/transforms/test_joint_mask.py`. One exception: a `text_mask` pair written high first is read in order (compatibility contract change class C).
 5. `shift_window` (the `date_shift` handler, the native operator parameters, `date_preserve`, native admission, the `text_mask` span reader) refuses a Rule A value when called without compile.
 6. `WindowedDateConfig.from_dict` refuses a non-integer bound and a bound past the size limit when called without compile, and the own-anchor (0, 0) window when the caller passes `own`.
-7. The `joint_mask` handler refuses a list that breaks clauses 1, 2 or 4, and a listed column the frame does not hold, when called without compile.
+7. The `joint_mask` handler refuses a list that breaks clauses 1, 2 or 4 when called without compile.
 8. A refusal text names the position and the expected type or rule. It holds no option value.
 9. A day bound has one type test, `is_whole_days`, and one size limit, `MAX_ABS_SHIFT_DAYS`; the transform modules apply no `int()` to a bound.
 
@@ -179,10 +180,10 @@ Design note: the zero window is a resolver problem word because the resolver is 
 ### 5.4 Rule B
 
 - `transforms/joint_mask.py`: `joint_mask_columns_problem(cfg, *, own) -> str | None` for clauses 1 and 2. `validate_joint_mask_config(cfg, *, own=None)` and `JointMaskConfig.from_dict(cfg, *, own=None)` ask it and refuse with `plan.joint_mask_columns_invalid` at `joint_masks.columns`.
-- `execution/_strategies/_joint_mask.py`: a nested child is refused with `plan.joint_mask_unsupported_in_nested`; a top-level column passes `own=column`; a listed column the frame does not hold is refused with `plan.joint_mask_columns_invalid`.
-- New `plan/checks/_joint_mask.py` `check_joint_mask_groups(config)`: walks `strategy_sites`; refuses a nested site (clause 4), asks `joint_mask_columns_problem` (clauses 1 and 2), then checks clause 3 against the table's `columns`. Called from the end of `check_required_strategy_settings`.
+- `execution/_strategies/_joint_mask.py`: a nested child is refused with `plan.joint_mask_unsupported_in_nested`; a top-level column passes `own=column`. A listed column that the source lacks is created, as before.
+- New `plan/checks/_joint_mask.py` `check_joint_mask_groups(config)`: walks `strategy_sites`; refuses a nested site (clause 4), asks `joint_mask_columns_problem` (clauses 1 and 2), then checks clause 3 against the table's `columns` and clause 5 against `relationships`. Called from the end of `check_required_strategy_settings`.
 
-Design note: clause 3 needs the table, which the handler does not hold, so the plan check owns it and the handler's frame test is its reader.
+Design note: clauses 3 and 5 need the whole config, which the handler does not hold, so the plan check owns them.
 
 ### 5.5 Rule C
 
@@ -201,7 +202,7 @@ Design note: the check is a function of the config alone, so the same function s
 | `plan.windowed_date_days_not_int` | yes | compile and reader | a `windowed_date` bound is not an integer |
 | `plan.windowed_date_window_out_of_range` | no | compile and reader | a `windowed_date` bound is past 36,500 days |
 | `plan.windowed_date_self_anchor_window_zero` | yes | compile and reader | own-anchor (0, 0) window |
-| `plan.joint_mask_columns_invalid` | yes | compile and reader | Rule B clauses 1, 2, 3 |
+| `plan.joint_mask_columns_invalid` | yes | compile (all), reader (1, 2) | Rule B clauses 1, 2, 3, 5 |
 | `plan.joint_mask_unsupported_in_nested` | yes | compile and reader | Rule B clause 4 |
 | `plan.config_container_invalid` | yes | compile and the first read of each execution and estimate entry | Rule C |
 
@@ -260,8 +261,8 @@ Each test is landed red first. The mutation is the smallest source edit that mus
 | A11 | own anchor written as a number: a column named `2020` with `anchor: 2020` and (0, 0), or `max_days: 0` alone, is refused with `windowed_date_self_anchor_window_zero` by the plan check and by `from_dict(cfg, own="2020")`; the same column with `anchor: 2021` (a declared column) is accepted | compare `cfg.get("anchor") == own` without `str` |
 | A12 | size rule: `min_days: -36501`, `max_days: 36501` and `jitter_days: 36501` are refused for `date_shift` (`date_shift_window_invalid`, words `*_out_of_range`) on the four entries and by the handler without compile; the same two bounds for `text_mask` at compile and at the span reader; for `windowed_date` with `windowed_date_window_out_of_range` at compile, by `from_dict` and on the generate side; 36,500 and -36,500 are accepted for each | set `MAX_ABS_SHIFT_DAYS` to 36,501; give `windowed_date` its own limit |
 | B1 | `joint_mask_columns_problem` words for a string, a tuple, a non-string item, an empty-string item, a duplicate, the own column missing; a list subclass is judged as a list | drop a clause |
-| B2 | the three entries of promise 2 refuse each clause 1-4 config with the code of 5.6; the documented example with `passthrough` siblings, the same list declared on each member, and a listed column with its own `hash` or `faker` entry compile and run on full-frame and default | drop the declared-column test; skip nested sites |
-| B3 | with the plan check replaced by a no-op, the handler refuses clauses 1, 2, 4 and a listed column absent from the frame, at `joint_masks.columns` | drop `own=` at the handler call; drop the frame test |
+| B2 | the three entries of promise 2 refuse each clause 1-5 config with the code of 5.6; the documented example with `passthrough` siblings, the same list declared on each member, and a listed column with its own `hash` or `faker` entry compile and run on full-frame and default | drop the declared-column test; skip nested sites |
+| B3 | with the plan check replaced by a no-op, the handler refuses clauses 1, 2 and 4 at `joint_masks.columns`; a listed column the source lacks is created by the group | drop `own=` at the handler call; refuse a column the frame lacks |
 | C1 | each position of 1.3 given as a tuple, a dict (for a list), a list of pairs (for a mapping), an iterator and a string is refused with `config_container_invalid` at that position by the six raising entries of promise 3; `estimate_job` returns the estimate of promise 3; no entry raises an uncoded `TypeError` or `AttributeError` | remove one position from the check; remove one call site |
 | C2 | the same config in list form, with `list` and `dict` subclasses, after `model_validate(...).model_dump()`, and a table with `columns: []`, compiles and runs | refuse `None` for an optional container; use `type(x) is list` |
 | C3 | with the `config_bindings` call replaced by a no-op, `run_pipeline` (four modes), `run_mask_chunked` and `run_mask_pipeline_chunked` refuse a tuple `tables`, tuple `children` and tuple key `columns` with `config_container_invalid` | remove the call in `prepare_declared_execution_sources` |
@@ -323,8 +324,8 @@ Sentries that move with the change: `tests/sentry/test_date_shift_window_reader.
 | `tests/sentry/test_date_shift_window_reader.py`, `tests/sentry/baselines/date-shift-window-reader.json`, `tests/sentry/baselines/config-refusal-text.json` | A | one key removed from each | -8 |
 | `tests/sentry/safe_output/test_legacy_refusal_messages.py`, `tests/sentry/baselines/sentry-limits.json` | A | `LEGACY_CALLS` 485 to 484 | 2 |
 | `transforms/joint_mask.py` | B | list rule | 449 to 483 |
-| `execution/_strategies/_joint_mask.py` | B | nested refusal, `own=`, frame test | +19 |
-| `plan/checks/_joint_mask.py` | B | new | 66 |
+| `execution/_strategies/_joint_mask.py` | B | nested refusal, `own=` | +10 |
+| `plan/checks/_joint_mask.py` | B | new | 96 |
 | `plan/checks/_required_settings.py` | B | one call | +2 |
 | `plan/checks/_containers.py` | C | new | 99 |
 | `plan/checks/_provider_bindings.py`, `execution/_guards.py`, `execution/capacity.py`, `execution/_job_estimate.py` | C | one call each | +10 |

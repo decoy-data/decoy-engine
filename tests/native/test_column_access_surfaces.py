@@ -146,6 +146,9 @@ _PINNED_DISPATCH_CALLS = frozenset(
         # HANDLER-ROW-COUNT: compares the row index of the composite output with its input;
         # it reads no column values, so it is not a new column-access surface.
         "require_same_rows",
+        # KEY-LABEL-SEPARATION: takes `ctx` and `node.plan_slice`, never a frame, so it reads no
+        # column values; it is not a column-access surface.
+        "strategy_context",
         # F31: the refusal text of a node names its table and columns through these two helpers
         # (`message=` of the `ExecutionError` calls above, dropped from the public text); they
         # format names and read no column values, so they are not a column-access surface.
@@ -270,6 +273,7 @@ _PINNED_RUN_CALLS = frozenset(
         "key_error_rows.setdefault",
         "lossless_int_columns",
         "compile_work_order",
+        "refuse_unordered_members",  # reads node kinds and column names, never a frame
         "WorkOrderRun",
         "list",
         "table_from_pandas_keeping_source_types",

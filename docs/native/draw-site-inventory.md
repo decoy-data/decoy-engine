@@ -168,13 +168,14 @@ Out-of-core mirror at `_mask_group_b.py:132`.
 
 ### mask.date_shift
 `execution/_strategies/_date_shift.py:303`.
-`min_days + (derive(mask_key, namespace, value)[:8] % range_size)`, an
-HKDF-then-HMAC-SHA256 keyed offset. The mask key is the admitted secret; there
+`offset_from_index(derive(mask_key, namespace, value)[:8] % draw_size)`, an
+HKDF-then-HMAC-SHA256 keyed offset: the index picks one day of the window
+other than 0 (`transforms/date_shift.py`). The mask key is the admitted secret; there
 is no key-free path.
 
 ### mask.bucket_perturb
 `transforms/bucket_perturb.py:119`. `derive(job_seed, namespace, _canonicalize_source(value_str))`
-gives a within-bucket offset per value.
+reduced mod `bucket_size - 1` picks one day of the bucket other than the source's own.
 
 ### mask.group_key
 `transforms/group_key.py:171`. `derive(seed, namespace, source)` per distinct
@@ -215,8 +216,8 @@ version only: the modular index shifts if `row_count` changes.
 
 ### mask.text_mask_date_shift
 `transforms/text_mask.py:308`. A detected free-text date span shifts by
-`int.from_bytes(span_key[:8]) % range_size`, where the span key is
-`HMAC-SHA256(mask_key, matched_text)`. The span text keys the shift.
+`offset_from_index(int.from_bytes(span_key[:8]) % draw_size)`, never 0, where the
+span key is `HMAC-SHA256(mask_key, matched_text)`. The span text keys the shift.
 
 ### mask.faker
 `execution/_strategies/_faker.py::FakerStrategyHandler.run`. The masking `faker` strategy with a
@@ -227,7 +228,7 @@ pool.size)` through `derive_pool_indices`.
 
 - `reuse` delivers the home slot.
 - `unique` and `match_source_cardinality` place the whole distinct set one to one with
-  `place_one_to_one`, in the order `derive(mask_key, 'faker/one-to-one-order', key bytes)`, and
+  `place_one_to_one`, in the order `derive(faker_root, 'faker/one-to-one-order', purpose source + namespace + key bytes)`, and
   refuse with `uniqueness_impossible` when the pool holds fewer distinct values than sources.
 - `scale_source_cardinality` keeps the home slots and checks the whole set first.
 
@@ -550,7 +551,7 @@ adapter, a fresh `Generic(locale, seed=int.from_bytes(spec.seed))` per batch
 
 ### gen.pool_build_faker_keyed
 `generation/pool/_builder.py::mask_key_build_seed`. The pool build of a value-keyed rule. Seed:
-`derive(mask_key, "faker/pool-build", b"")[:8]`, one derivation shared by every namespace, so
+`derive(faker_root, "faker/pool-build", purpose_source("faker/pool-build/v1"))[:8]`, one derivation shared by every namespace, so
 `global_settings.seed` never moves the output. Entropy root `mask_key`; every other rule keeps
 building under `gen.pool_build_faker` from `job_seed`. The sentry reads both functions, so the
 keyed build cannot move back onto `job_seed` and a new `derive` call in `_builder.py` needs a row.

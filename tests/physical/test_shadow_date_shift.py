@@ -318,7 +318,7 @@ def test_operator_accepts_chunked_array() -> None:
     assert [i for i, _, _ in oracle_errors] == list(errors) == [2]
 
 
-# ── KAT: offset == derive_index_batch(source, range_size) + min_days ──
+# ── KAT: offset == the days of the window other than 0, picked by derive_index_batch ──
 
 
 def _kat() -> dict[str, Any]:
@@ -331,35 +331,47 @@ def _resolved(case: dict[str, Any]) -> tuple[int, int]:
     return (hi, lo) if lo > hi else (lo, hi)
 
 
+def _shifts(case: dict[str, Any]) -> list[int]:
+    """The shifts the rule allows, stated here: each day of the window but 0, in order."""
+    lo, hi = _resolved(case)
+    return [day for day in range(lo, hi + 1) if day != 0]
+
+
 def test_kat_reference_offsets_reproduce() -> None:
-    """Pure-Python: the pinned offsets are the oracle's own formula (no companion)."""
+    """Pure-Python: the pinned offsets are the oracle's own rule (no companion)."""
     kat = _kat()
     key = bytes.fromhex(kat["mask_key_hex"])
     for case in kat["cases"]:
-        lo, hi = _resolved(case)
+        shifts = _shifts(case)
+        if not shifts:  # the refused window (0, 0): see test_kat_native_output
+            assert case["expected_offsets"] == []
+            continue
         got = [
-            lo
-            + int.from_bytes(derive(key, kat["namespace"], _canonicalize_source(v))[:8], "big")
-            % (hi - lo + 1)
+            shifts[
+                int.from_bytes(derive(key, kat["namespace"], _canonicalize_source(v))[:8], "big")
+                % len(shifts)
+            ]
             for v in case["source"]
         ]
         assert got == case["expected_offsets"]
 
 
 @_NEEDS_COMPANION
-def test_kat_derive_index_batch_plus_min_days() -> None:
-    """The operator reduction: `derive_index_batch(source, range_size) + min_days`."""
+def test_kat_derive_index_batch_picks_the_pinned_shift() -> None:
+    """The operator reduction: `derive_index_batch` picks one of the allowed shifts."""
     kat = _kat()
     kernel = load_compiled_index_kernel()
     for case in kat["cases"]:
-        lo, hi = _resolved(case)
+        shifts = _shifts(case)
+        if not shifts:
+            continue
         idx = kernel.derive_index_batch(
             pa.array(case["source"], type=pa.string()),
             mask_key=bytes.fromhex(kat["mask_key_hex"]),
             namespace=kat["namespace"],
-            pool_size=hi - lo + 1,
+            pool_size=len(shifts),
         )
-        assert [i + lo for i in idx.to_pylist()] == case["expected_offsets"]
+        assert [shifts[i] for i in idx.to_pylist()] == case["expected_offsets"]
 
 
 _KAT_REFUSED_INDEX = 5
@@ -373,7 +385,7 @@ def test_kat_native_output() -> None:
         lo = -365 if case["min_days"] is None else case["min_days"]
         hi = 365 if case["max_days"] is None else case["max_days"]
         if (lo, hi) == (0, 0):
-            # The window (0, 0) is refused. The formula tests above assert this vector's offsets.
+            # The window (0, 0) is refused: it holds no shift to draw.
             with pytest.raises(DateShiftWindowError):
                 _partition(pa.array(case["source"], type=pa.string()), lo, hi, case["date_format"])
             with pytest.raises(DateShiftWindowError):

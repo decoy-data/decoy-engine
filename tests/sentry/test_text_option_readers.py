@@ -5,6 +5,11 @@ under `src/decoy_engine` that reads `token`, `label_token`, `detectors` or `ner`
 not it names a strategy. Each one is listed here with its number of reads of each key, so a new
 reader, and a new read inside a listed one, both fail. The `ner` key has its own resolver
 (`detection.ner.resolve_column_ner`).
+
+The key names come from the one option list, and the scan is shared with
+`test_strategy_option_readers.py`. The reader lists answer different questions: that sentry says
+which strategies a module belongs to, for the keys it may read; this one counts the reads of each
+function, so a second resolver fails even when it reads a listed key.
 """
 
 from __future__ import annotations
@@ -13,8 +18,11 @@ import ast
 from collections import Counter
 from pathlib import Path
 
+from decoy_engine.transforms.option_lists import STRATEGY_OPTION_KEYS
+from tests.sentry._keyed_reads import keyed_reads
+
 SRC = Path(__file__).resolve().parents[2] / "src" / "decoy_engine"
-VALUE_KEYS = ("token", "label_token", "detectors")
+VALUE_KEYS = tuple(key for key in STRATEGY_OPTION_KEYS["text_redact"].keys if key != "ner")
 
 # The `text_redact` rule and its one resolver.
 TEXT_REDACT_READERS = {
@@ -70,17 +78,8 @@ NER_READERS = {
 
 
 def _key_reads(fn: ast.AST) -> Counter[str]:
-    reads: Counter[str] = Counter()
-    for node in ast.walk(fn):
-        key = None
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args:
-            if node.func.attr in {"get", "pop", "setdefault"}:
-                key = node.args[0]
-        elif isinstance(node, ast.Subscript):
-            key = node.slice
-        if isinstance(key, ast.Constant) and key.value in (*VALUE_KEYS, "ner"):
-            reads[key.value] += 1
-    return reads
+    keys = (key for _, key in keyed_reads(fn) if isinstance(key, ast.Constant))
+    return Counter(key.value for key in keys if key.value in (*VALUE_KEYS, "ner"))
 
 
 def option_reads(root: Path = SRC) -> dict[tuple[str, str], Counter[str]]:

@@ -14,6 +14,7 @@ import pytest
 
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.plan import PlanCompileError, compile_plan, run_config_only_checks
+from decoy_engine.plan._checks_bucket_perturb import check_bucket_perturb_config
 from decoy_engine.profile import ColumnProfile, Profile, TableProfile
 from tests._refusal_text import assert_summary_text
 
@@ -213,4 +214,5 @@ class TestNestedChild:
             {"target": "$.x", "strategy": "redact", "strategy_config": {"date_format": "mixed"}},
             strategy="nested",
         )
-        run_config_only_checks(cfg)
+        # This check ignores the child; a full compile refuses the key `redact` does not read.
+        check_bucket_perturb_config(cfg)

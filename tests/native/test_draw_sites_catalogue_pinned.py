@@ -19,7 +19,7 @@ def _digest(value: object) -> str:
 
 
 def test_catalogue_length_and_order_are_unchanged() -> None:
-    assert len(protocol.DRAW_SITES) == len(_ORDERED_IDS) == 51
+    assert len(protocol.DRAW_SITES) == len(_ORDERED_IDS) == 49
     assert [site.draw_site_id for site in protocol.DRAW_SITES] == _ORDERED_IDS
 
 
@@ -56,8 +56,6 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for GEN-UNIQUE E2: four unique-draw sites, the moved synthesize.py call sites, and the shared attempt limit.
 # Re-pinned for GEN-TYPES E1: gen.distribution appended at the end of the catalogue.
 # Re-pinned for GEN-TYPES E3: gen.lookup appended after gen.distribution.
-# Re-pinned for MASK-KEEP.1: mask.email_mask appended at the end of the catalogue.
-# Re-pinned for MASK-KEEP.3: mask.ip_prefix appended at the end of the catalogue.
 # Re-pinned for COLUMN-SHAPE E1b: mask.date_shift call site moved to _date_shift.py::_offsets.
 # Re-pinned for GEN-STREAM-ALL S2b: gen.faker_pool_selection mirrors the streamed provider pool draw.
 # Re-pinned for B-6: mask.tokenize derives under the vault-scoped subkey (call site moved).
@@ -100,7 +98,7 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for NO-OWN-VALUE S3a: gen.composite_member_draw appended at the end of the catalogue (the
 # keyed composite member draw, previously only covered by file); no existing entry digest moves.
 # Re-pinned: the gen.faker_pool_selection note was reworded. Metadata only.
-_CATALOGUE_DIGEST = "adc5f8d1a06cfaa386c41dc1f8c4471a943325ada5146201433ea15433334ab1"
+_CATALOGUE_DIGEST = "412e8df249c0d969ad07f3284724d75420c3244efbfa0f22587fff5eb6b6e7e4"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -152,27 +150,32 @@ _ORDERED_IDS = [
     "mask.faker_computed_uuid_position",
     "gen.computed_draw",
     "gen.composite_member_draw",
-    "mask.email_mask",
-    "mask.ip_prefix",
 ]
 
+# Re-pinned for KEY-LABEL-SEPARATION: the shuffle, fpe, code_set, joint_mask, text_mask and tokenize
+# entries name their strategy root; then the categorical_deterministic, date_shift, bucket_perturb,
+# grouped_series_monotone_walk, windowed_date and formula entries.
+# Re-pinned for KEY-LABEL-SEPARATION: the faker, keyed pool build, computed faker and group_key
+# entries name their strategy root.
+# Re-pinned for DATE-NEVER-REAL: the date_shift, bucket_perturb and text_mask_date_shift entries state
+# the draw that leaves out the source's own day; with them the catalogue digest.
 _ENTRY_DIGESTS = [
-    "e20e8ee9afc564f34870205cabb2d7ce4da58b391e4d8c5cc754a77eca2185bf",  # mask.shuffle
+    "b25bf18ba0b59a34f8744f0ee7c7143de92078dc38a9a93c2f642f369917d9e7",  # mask.shuffle
     "46f06d1dbc4e5d0fbdb0eeac203fbdba6d6d157c9b4b46f0971f48d66a284e5a",  # mask.hash
-    "294676f9dd03e8c2a48720b0c384b28f1cb9ca6da7018a3187ba54492e8761e6",  # mask.categorical_deterministic
+    "522afdc96fd7a63db0073a5d97c92e162ed86919102f1c251c725183b293cce0",  # mask.categorical_deterministic
     "3c8fd1a965decd649f0e5758a91604578ebf6c24ded6c398924a687d0820cd49",  # mask.categorical_nondeterministic
-    "1250c6e03f61cdc000a73f7f8f76088402fb6f5407e40d8a31e58052130bc571",  # mask.fpe
-    "1de10f2dd7909f45a159bd3ba984bf69b7a1d62467d7dc9b7cf259af6498aba5",  # mask.date_shift
-    "cf19b2a7dc1493488a94dbedc1b93847dfabd350632c42e444ca53da16a02292",  # mask.bucket_perturb
-    "be0d33334a0efdd646507ec6e9f691a8c268785af8764f079e1a84c6377c75de",  # mask.group_key
-    "193a575c8118c4f6a931e047a15a45137cc39633a795b0f04be785713c938d67",  # mask.code_set
-    "dfa795f581a81ffc81d668aac8669215dd62c577df7cdf3be702a317b31ea758",  # mask.joint_mask_keyed_row
-    "71a6ecef1fb21899f869296e386b309004f2760a90ed24deb3c0b217c7385681",  # mask.joint_mask_null_fallback
-    "ded3f195ad06b5b96de97035e9386102fbcacd718b699a7a3a6256915a53d1e8",  # mask.joint_mask_gen_row
-    "05c78dbb9a24f8e6e60a356b45ca143b4f33af8f60638689a2ca92fd306ac65b",  # mask.text_mask_date_shift
-    "568b337638c888c7dfd5cc616c5924d9827319202d43382ea821a884efe401c4",  # mask.text_mask_faker
-    "2c7733e97f6e0dab2366a8d80b147025b26b19cf8c358fe51a0e815683476efc",  # mask.grouped_series_monotone_walk
-    "be681b808e8b20697ba82f1eca89d9b9e9973bb56c16fa54de62c35bdc5b664b",  # mask.windowed_date
+    "f959a7ee827b926ebef0f53559d1003afe31a134bf61e163bb86cbd920b73f4b",  # mask.fpe
+    "73b09db3da6c4c773f2d9feb41949fa7c5d453732aec2cf5e9f2d8dffe90b26e",  # mask.date_shift
+    "cc96879a30bcf01089e6081b2e577ce864349167c2aa3f56065c80882d09a4e2",  # mask.bucket_perturb
+    "2534f37c8f0938f75d8dbfc9d77973eaf83164bc62ed6fb42d7281ecb5b91602",  # mask.group_key
+    "82c3d956b3ba747fcbe8c907e5aae04a4cdf6fc4e7ecefd72ae8853b50e17e23",  # mask.code_set
+    "09d13be807923f514e75652acceacf9fa95818caf7b06a75936b1f37425484b1",  # mask.joint_mask_keyed_row
+    "7cc41351c24ae44457459116d260eb4318778cca29fbdc6446d19c8ff026c4b4",  # mask.joint_mask_null_fallback
+    "7b0cd048c0b92ee84e860f77fe1719f416a3803ddfd8c7b51718bf5f612a562b",  # mask.joint_mask_gen_row
+    "89b3b72cd5fac9f8ee15eae52013e3dc2ea3c1fd1015d1976946c1cd2d1ce48d",  # mask.text_mask_date_shift
+    "2f3d9bfd025a0fe762a2dd0c7d6a9b892107046ada0878486c059a7053e4cf1d",  # mask.text_mask_faker
+    "003bc14202d861dac1351184c2c0dceb53fb83edb49528d3dc9f855fcdcc8702",  # mask.grouped_series_monotone_walk
+    "c1444192b3aa6eeee30ced7b0874fd541220a91e165fa871f0fcdb449626f5d0",  # mask.windowed_date
     "b22ab37e973ad02b943c741bf53e598e9e213a56df6e184144ad95adeca516fd",  # gen.faker_per_row
     "c26b56c364cecf593b15abddab6bb7a4ca9ada7a578b0748f714e4637cd4c7fa",  # gen.categorical
     # gen.reference carries GEN-REL E1/E2 (relational repair, self-reference) in path::function form.
@@ -188,31 +191,29 @@ _ENTRY_DIGESTS = [
     "931a64ec2c34e8a8fba15a40515bfd857eee935fd30dc23c5cc2f2db6c1c7694",  # gen.categorical_unique
     "60d3a8236357b837990a978b3b84fa9681dfca409cf1896d13a3cc9e30d6079e",  # gen.reference_unique
     "81257af1bd65184ee366d01bd5f28e89bb58d7c09ab47e0c0543776a945453ba",  # gen.unique_pair
-    "4afa18f4a02f5b212c7ef922bb867697d5cbee3ae97ce6e6b777d0d2642c303f",  # mask.faker
+    "6734fa7f7661ea38f4f79d52512954ec013438a0f384c7deb7b183fbc540740d",  # mask.faker
     "4ce1e1128d0aba6dfdb1d4d2b6f2082638e3ecdebcd6cb6cfd26670fb8cf4e07",  # gen.pool_build_faker
-    "aa602773b489504a72d63b9d19670fd513f9ccd658a6c2ea6e9756e1278557ae",  # gen.pool_build_faker_keyed
+    "1940b5ee58624625774ee7f646b4909f509e1b9bfec59caf23d08a04a5dfff84",  # gen.pool_build_faker_keyed
     "e5e15c7f6cf521636920a2d6c4141e63ff8a49bb8256385c4a5230c577376146",  # gen.identifier_deterministic
     "c175f6bbb2e582aff8d45beee43466397a3c29ed6b0b5e8986d7863cf6909f57",  # gen.identifier_nondeterministic
     "5e6fa8311c566b1ffeb9e2d8496d76ee0bb91b37827e074b587384b90b9c3328",  # gen.derive_context
-    "8a640f17863708245f054bbb8a33240c7fae09f18d7c375d47b3c69ef0cabe96",  # mask.formula
+    "a983def99958c8b1a0bb248a4979815f88738b754feab05a6b2318cd2ab2b400",  # mask.formula
     "ab83162c11f2c4dbe9ca55d9c2e90f288f472fb41eb843b9284c4fa4ad71d609",  # gen.faker_pool_build
     "625536d7bea56f55aaff26e67c3fc16f0b421b7c26870e4d8db26a6c38096c15",  # gen.faker_pool_selection
     "ab21a79e571d91f55562d01fb9786b22bb28da6f0d37a4ba561bf0a1f31608fe",  # mask.faker_nondeterministic
-    "abea5ec5c7f29142ce8bf7c344245c68fa73d17eed4cc3633a9129b6a4a74c2c",  # mask.tokenize
+    "bf4dc18417862669a02eef1b21496edc93d674dd997ca7e85542d2fdf80087eb",  # mask.tokenize
     "448b2f19f340635c8e5ae9505271bcf521b1f1a1e08dd48c2392847d20b88cb5",  # gen.distribution
     "853a020843acba06217afc3f99579ab0118fe54ca0b08b5316744425376a95c2",  # gen.lookup
-    "ee99477cefc32818a450ec1199ce6b7c7533659a8a2e64e3bb853771818660ec",  # mask.faker_computed_value
+    "8ba6a3f9ebc361eedc1b9c7bd519f1277e1cd98e1eef309542346fbce9fd0535",  # mask.faker_computed_value
     "517dcf8a4f9afb03a8dbc3897674594fa2537821a807d8d31a03669fb0783513",  # mask.faker_computed_position
-    "b4389c0f85b4922068f795798b8b68386f469f30336e3fa46c376cec9f5d2576",  # mask.faker_computed_uuid_value
+    "65c51b7c098e85723e963e377037062141927eec3950fcb3bd069dabaa2579fe",  # mask.faker_computed_uuid_value
     "e1056e7c7ef8f58361c8ff9fe8c03e3f76aaa956e5f386f0ec2a92d6d3eb5bb0",  # mask.faker_computed_uuid_position
     "5245c72798c2787408831e878434dbfe100f64013efaee5bcb7d66208369c1d9",  # gen.computed_draw
     "a80cc3152e0f3803b6f9c3e69e46b2e7a5b29e3e7a20489b31aa0ad0164f2584",  # gen.composite_member_draw
-    "1dd97c78a15763ccb88833bfd47a0a53b3732cd27ae062f3e6ed454995dd6b32",  # mask.email_mask
-    "bec268983b9efe6aa56cc67df761527249a77f15e51f6d332a729a27fbbe66a3",  # mask.ip_prefix
 ]
 
 _MAP_DIGESTS = {
-    "MASK_STRATEGY_TO_SITE": "c276be109b9a8c2ee9b084e3575b1242f21da8642c9ccea2759b88f1645257e8",
+    "MASK_STRATEGY_TO_SITE": "e42b340fc017f0608c08ec988fb697bb52c84f5cbb657dfa99b9531cd56681e9",
     # GEN_KIND_TO_SITE re-pinned for GEN-TYPES E1 (constant, distribution), E3 (lookup),
     # GEN-PROVIDERS E1 (provider, mapped to the existing gen.derive_context) and GEN-INHERIT E1
     # (inherit, mapped to DETERMINISTIC_NO_DRAW).

@@ -25,6 +25,7 @@ from decoy_engine.determinism import (
     derive_index,
     derive_positional_indices,
     derive_value,
+    purpose_source,
 )
 from decoy_engine.execution.native._determinism_protocol import (
     DRAW_SITES,
@@ -367,12 +368,17 @@ class TestTextMaskEmulation:
         text = "1990-01-15"
         min_days, max_days = -365, 365
         span_key = _span_key(_MASK_KEY, text)
-        range_size = max_days - min_days + 1
-        expected = min_days + (int.from_bytes(span_key[:8], "big") % range_size)
+        shifts = [day for day in range(min_days, max_days + 1) if day != 0]
+        expected = shifts[int.from_bytes(span_key[:8], "big") % len(shifts)]
         got = provider_for("mask.text_mask_date_shift").shift_days(
             _MASK_KEY, text, min_days, max_days
         )
         assert got == expected
+
+    @pytest.mark.parametrize(("bounds", "shift"), [((1, 0), 1), ((0, -1), -1)])
+    def test_date_shift_orders_a_reversed_window(self, bounds: tuple[int, int], shift: int) -> None:
+        provider = provider_for("mask.text_mask_date_shift")
+        assert provider.shift_days(_MASK_KEY, "1990-01-15", *bounds) == shift
 
 
 class TestPoolBuildFakerEmulation:
@@ -390,7 +396,7 @@ class TestKeyedPoolBuildEmulation:
 
         key = bytes(range(32))
         got = provider_for("gen.pool_build_faker_keyed").build_seed(OpaqueBox(key))
-        assert got == derive(key, "faker/pool-build", b"")[:8]
+        assert got == derive(key, "faker/pool-build", purpose_source("faker/pool-build/v1"))[:8]
         assert provider_for("gen.pool_build_faker_keyed").entropy_root == "mask_key"
 
 

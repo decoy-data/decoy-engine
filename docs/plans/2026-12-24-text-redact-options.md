@@ -1,12 +1,12 @@
-Status: record
+Status: built
 
 # TEXT-REDACT-OPTIONS: text_redact and text_mask options are validated at compile
 
 Date: 2026-12-24. Base: engine `origin/main` `592fdd057`. CLI `origin/main` pins `decoy-engine==0.28.19`.
 
-Roadmap row: TEXT-REDACT-OPTIONS, a 1.0 row (engine first, then one CLI test). 1.0.0 is not released, so the pre-GA rule applies: a new refusal needs no migration and replaced behavior is deleted, not kept behind a switch.
+Roadmap row: TEXT-REDACT-OPTIONS, for release 0.1.0 (engine first, then one CLI test). The pre-GA rule applies: a new refusal needs no migration and replaced behavior is deleted, not kept behind a switch.
 
-Rules consulted: the engine guide (validation never mutates, land the assertion test first, module size, package fan-out, pre-GA hard delete, use established methodology), dev-rules `reuse-first.md`.
+Rules consulted: the engine repository rules (validation never mutates, land the assertion test first, module size, package fan-out, pre-GA hard delete, use established methodology), dev-rules `reuse-first.md`.
 
 Anchors: a path with no prefix is under the engine `src/decoy_engine/`. `CLI:` is the CLI repo. Line numbers are at the base commit.
 
@@ -40,7 +40,7 @@ For a `text_mask` column and nested child: the mapping holds only `token`, `dete
 
 ### 1.3 The nested key rule
 
-A `nested` column's `provider_config` is one of two closed forms: the single form holds only `target`, `strategy`, `strategy_config` and `namespace`; the rules form holds only `rules`. Any other key is refused, including `strategy_config` or `namespace` beside `rules`. Each rule's key set is already closed (`plan.nested_rule_key_unknown`).
+A `nested` column's `provider_config` is one of two closed forms: the single form holds only `target`, `strategy`, `strategy_config`, `namespace` and `pool_size`; the rules form holds only `rules` and `pool_size` (the column's pool size, which every `faker` child uses). Any other key is refused, including `strategy_config` or `namespace` beside `rules`. Each rule's key set is already closed (`plan.nested_rule_key_unknown`).
 
 ### 1.4 What this row promises
 
@@ -155,7 +155,7 @@ One compile-time order to know: `compile_plan` runs the NER model check before t
 
 ### 5.3 The nested key rule
 
-In `plan/checks/_nested_rules.py`: `_check_keys(where, label, pc, allowed)` refuses a `provider_config` key outside `allowed` with `plan.nested_key_unknown` at `<column>.provider_config` (the key is not named). The single form allows `target`, `strategy`, `strategy_config`, `namespace`. The rules form allows `rules`; `target` and `strategy` beside `rules` keep their existing code (`plan.nested_rules_and_target_both_set`).
+In `plan/checks/_nested_rules.py`: `_check_keys(where, label, pc, allowed)` refuses a `provider_config` key outside `allowed` with `plan.nested_key_unknown` at `<column>.provider_config` (the key is not named). The single form allows `target`, `strategy`, `strategy_config`, `namespace`, `pool_size`. The rules form allows `rules` and `pool_size`; `target` and `strategy` beside `rules` keep their existing code (`plan.nested_rules_and_target_both_set`).
 
 ### 5.4 Reason codes
 
@@ -223,7 +223,7 @@ Each test names the mutation that must turn it red.
 
 Source (new): `transforms/text_options/__init__.py`, `transforms/text_options/_rule.py`, `plan/checks/_text_options.py`.
 
-Source (changed): `plan/checks/_required_settings.py`, `plan/checks/_nested_rules.py`, `reasons/config/_part1.py`, `reasons/plan/_nested_rules.py`, `reasons/runtime/_part1.py`, `execution/_strategies/_text_redact.py`, `execution/_strategies/_ner_config.py`, `execution/_strategies/_text_mask.py`, `execution/_chunked_group_key.py`, `execution/native/_operator_params.py`, `execution/native/_operator_config_rejections.py`, `execution/out_of_core/_mask_group_b.py`, `execution/out_of_core/_mask_group_c.py`, `execution/out_of_core/_text_redact_native.py`, `plan/checks/_strategy_sites.py` (`tables` as any sequence), `detection/ner.py` (`ner` as any mapping), `transforms/text_mask.py` (`DATE_BOUND_KEYS`); docstrings only in `execution/native/_chunked_schema_rule.py` and `execution/_sequential_native_ops.py`.
+Source (changed): `plan/checks/_required_settings.py`, `plan/checks/_nested_rules.py`, `reasons/config/_part1.py`, `reasons/plan/_nested_rules.py`, `reasons/runtime/_part1.py`, `execution/_strategies/_text_redact.py`, `execution/_strategies/_ner_config.py`, `execution/_strategies/_text_mask.py`, `execution/_chunked_group_key.py`, `execution/native/_operator_params.py`, `execution/native/_operator_config_rejections.py`, `execution/out_of_core/_mask_group_b.py`, `execution/out_of_core/_mask_group_c.py`, `execution/out_of_core/_text_redact_native.py`, `plan/checks/_strategy_sites.py` (`tables` as any sequence), `detection/ner.py` (`ner` as any mapping); docstrings only in `execution/native/_chunked_schema_rule.py` and `execution/_sequential_native_ops.py`.
 
 Docs: `docs/strategies.md` (the rule table under `text_redact`, the key list under `text_mask`), `docs/reasons.md` (one paragraph, placed before the GEN-REL E1 paragraph), `docs/compatibility-contract.md` (the `text_redact` route paragraph), `CODEMAP.md` (the Transforms row), `src/decoy_engine/_MAP.md`, `changelog.d/text-redact-options.md` (`### Changed`), this plan.
 
@@ -249,6 +249,9 @@ These move to the rule in the same commit as the code they pin, and assert the r
 | `tests/unit/execution/test_group_key_chunked.py` | the two `text_redact` cells assert the compile refusal |
 | `tests/physical/test_c6c_i_text_redact_unified.py`, `tests/native/test_c6c_i_text_redact_chunked.py`, `tests/native/_c6c_i_support.py` | the rule refuses two detector-list shapes; the `REFUSED_CONFIGS` cells assert the compile refusal |
 | `tests/parity/test_phase_d_text_redact_seq.py` | the admit and T4b cells assert the raise |
+| `tests/parity/test_phase_d_text_redact_seq_real.py` | the T2 case with an unknown detector id is removed; T4b holds the refusal |
+| `tests/parity/test_ooc_text_redact_native_real.py` | the two cases with an unknown detector id are removed |
+| `tests/parity/native/test_bucket_topcode_native.py` | the misspelled `detect` key of a `text_mask` column is `detectors` |
 | `tests/parity/test_out_of_core_group_b_parity.py` | one test asserts the raise on both routes |
 | `tests/parity/test_ooc_text_redact_native_routing.py` | a config the rule refuses raises `runtime.text_option_invalid` on every mode and on `decline_reason`; those configs have no decline cell |
 | `tests/sentry/defects/test_config_rejection_codes.py` | the two decline rows become raise rows |

@@ -159,6 +159,16 @@ def test_each_clause_is_refused_on_each_entry(tmp_path: Path, entry: str, case: 
     assert exc.value.code == code
 
 
+@pytest.mark.parametrize("listed", [5, True, [["zip"]], [{"a": 1}], {"zip": 1}])
+def test_a_malformed_second_group_is_refused(tmp_path: Path, listed: Any) -> None:
+    """The group on the foreign key child is judged with the other groups of the table."""
+    second = _entry("city", "joint_mask", provider_config=_joint(listed))
+    cfg, _ = _foreign_key_config(tmp_path, ["zip", "city"], second)
+    with pytest.raises(PlanCompileError) as exc:
+        run_config_only_checks(cfg)
+    assert exc.value.code == "joint_mask_columns_invalid"
+
+
 def _member(name: str) -> dict[str, Any]:
     return _entry(name, "joint_mask", provider_config=_joint())
 
@@ -215,14 +225,167 @@ def test_the_handler_refuses_without_the_plan_check(
         assert exc.value.path.endswith("joint_masks.columns")
 
 
-def test_the_handler_refuses_a_listed_column_the_frame_does_not_hold(
-    tmp_path: Path, no_plan_check: None
+def test_a_listed_column_the_source_lacks_is_created_by_the_group(tmp_path: Path) -> None:
+    columns = [
+        _entry("zip", "joint_mask", provider_config=_joint(["zip", "city"])),
+        _entry("city", "group_key", provider_config={"group_by": "zip"}),
+    ]
+    cfg, table = _config(tmp_path, columns, without=("city", "state"))
+    run_config_only_checks(cfg)
+    result = _enter("full_frame", cfg, table)
+    assert result.outputs["t"].column_names == ["patient_id", "zip", "city"]
+
+
+def _foreign_key_config(
+    tmp_path: Path, listed: list[str], city: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    keys = ["02139", "10001", "94110"]
+    tables = {
+        "p": pa.table({"zip": keys}),
+        "c": pa.table({"zip": keys, "city": ["Cambridge", "New York", "San Francisco"]}),
+    }
+    for name, table in tables.items():
+        pq.write_table(table, tmp_path / f"{name}.parquet")
+    child = {
+        **_entry("zip", "joint_mask", provider_config={**_joint(listed), "key_by": "zip"}),
+        "namespace": "z",
+    }
+    raw = {
+        "version": 2,
+        "global_settings": {"seed": 7, "post_validation": False},
+        "sources": {
+            n: {"type": "file", "format": "parquet", "path": str(tmp_path / f"{n}.parquet")}
+            for n in tables
+        },
+        "targets": {n: {"type": "file", "format": "csv", "path": f"/dev/null.{n}"} for n in tables},
+        "tables": [
+            {"name": "p", "columns": [_entry("zip", "hash", namespace="z")]},
+            {"name": "c", "columns": [child, city]},
+        ],
+        "relationships": [
+            {
+                "namespace": "z",
+                "orphan_policy": "remap",
+                "parent": {"table": "p", "columns": ["zip"]},
+                "children": [{"table": "c", "columns": ["zip"]}],
+            }
+        ],
+        "namespaces": {},
+    }
+    return PipelineConfig.model_validate(raw).model_dump(), tables
+
+
+def _run(cfg: dict[str, Any], tables: dict[str, Any], mode: str) -> Any:
+    return run_pipeline(
+        cfg,
+        tables,
+        engine_version="joint-mask-groups",
+        execution_mode=mode,  # type: ignore[arg-type]
+        key_provider=key_provider(),
+    )
+
+
+@pytest.mark.parametrize("entry", ["config_only", "full_frame", "sequential"])
+@pytest.mark.parametrize(
+    "city",
+    [_entry("city"), _entry("city", "redact", when="city == 'Cambridge'")],
+    ids=["passthrough", "a gated strategy"],
+)
+def test_a_group_on_a_foreign_key_child_needs_its_columns_masked(
+    tmp_path: Path, entry: str, city: dict[str, Any]
 ) -> None:
-    cfg, table = _config(tmp_path, [_member("zip"), _entry("city")], without=("state",))
+    cfg, tables = _foreign_key_config(tmp_path, ["zip", "city"], city)
     with pytest.raises(PlanCompileError) as exc:
-        _enter("full_frame", cfg, table)
+        run_config_only_checks(cfg) if entry == "config_only" else _run(cfg, tables, entry)
     assert exc.value.code == "joint_mask_columns_invalid"
-    assert exc.value.path.endswith("joint_masks.columns")
+    assert exc.value.path == "tables.c.columns.zip.provider_config.columns"
+
+
+_CITY_GROUP = {**_joint(["city"]), "key_by": "zip"}
+
+
+@pytest.mark.parametrize("mode", ["full_frame", "sequential"])
+@pytest.mark.parametrize(
+    "city",
+    [_entry("city", "redact"), _entry("city", "joint_mask", provider_config=_CITY_GROUP)],
+    ids=["its own strategy", "a group of its own"],
+)
+def test_a_group_on_a_foreign_key_child_runs_when_its_columns_are_masked(
+    tmp_path: Path, mode: str, city: dict[str, Any]
+) -> None:
+    cfg, tables = _foreign_key_config(tmp_path, ["zip", "city"], city)
+    masked = _run(cfg, tables, mode).outputs["c"]
+    source = tables["c"].column("city").to_pylist()
+    assert not set(masked.column("city").to_pylist()) & set(source)
+
+
+def _two_keys(
+    tmp_path: Path, town: dict[str, Any], city: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A group on the child key `zip` that lists `city`, a second child key (parent `p.town`)."""
+    cfg, tables = _foreign_key_config(tmp_path, ["zip", "city"], city)
+    towns = ["Cambridge", "New York", "San Francisco"]
+    tables = {**tables, "p": tables["p"].append_column("town", pa.array(towns))}
+    pq.write_table(tables["p"], tmp_path / "p.parquet")
+    cfg["tables"][0]["columns"].append(town)
+    end = {"table": "p", "columns": ["town"]}
+    cfg["relationships"].append(
+        {
+            "namespace": "t",
+            "orphan_policy": "remap",
+            "parent": end,
+            "children": [{"table": "c", "columns": ["city"]}],
+        }
+    )
+    return PipelineConfig.model_validate(cfg).model_dump(), tables
+
+
+@pytest.mark.parametrize("entry", ["config_only", "full_frame", "sequential"])
+@pytest.mark.parametrize("strategy", ["passthrough", "from_parent"])
+@pytest.mark.parametrize(
+    "town",
+    [_entry("town"), _entry("town", "hash", namespace="t", when="town == 'Cambridge'")],
+    ids=["passthrough", "a gated strategy"],
+)
+def test_a_listed_foreign_key_column_needs_a_masked_parent(
+    tmp_path: Path, entry: str, strategy: str, town: dict[str, Any]
+) -> None:
+    cfg, tables = _two_keys(tmp_path, town, _entry("city", strategy))
+    with pytest.raises(PlanCompileError) as exc:
+        run_config_only_checks(cfg) if entry == "config_only" else _run(cfg, tables, entry)
+    assert exc.value.code == "joint_mask_columns_invalid"
+
+
+@pytest.mark.parametrize("mode", ["full_frame", "sequential"])
+def test_a_listed_foreign_key_column_with_a_masked_parent_runs(tmp_path: Path, mode: str) -> None:
+    town = _entry("town", "hash", namespace="t")
+    cfg, tables = _two_keys(tmp_path, town, _entry("city", "from_parent"))
+    run_config_only_checks(cfg)
+    masked = _run(cfg, tables, mode).outputs["c"]
+    source = tables["c"].column("city").to_pylist()
+    assert not set(masked.column("city").to_pylist()) & set(source)
+
+
+@pytest.mark.parametrize("strategy", ["joint_mask", "hash"])
+def test_a_config_with_two_faults_gets_the_narrower_refusal(tmp_path: Path, strategy: str) -> None:
+    """Validation and a run give the same one of the two codes."""
+    cfg, tables = _foreign_key_config(tmp_path, ["zip"], _entry("city"))
+    cfg["tables"][0]["columns"][0]["strategy"] = "passthrough"
+    child = cfg["tables"][1]["columns"][0]
+    child["strategy"] = strategy
+    child["provider_config"] = {
+        **(child["provider_config"] if strategy == "joint_mask" else {}),
+        "no_such_key": 1,
+    }
+    for call in (lambda: run_config_only_checks(cfg), lambda: _run(cfg, tables, "full_frame")):
+        with pytest.raises(PlanCompileError) as exc:
+            call()
+        assert exc.value.code == "strategy_option_unknown"
+
+
+def test_a_foreign_key_child_that_lists_only_itself_is_accepted(tmp_path: Path) -> None:
+    cfg, _ = _foreign_key_config(tmp_path, ["zip"], _entry("city"))
+    run_config_only_checks(cfg)
 
 
 @pytest.mark.parametrize("columns", [["zip", "MARKER-9137"], ["MARKER-9137", "MARKER-9137"]])

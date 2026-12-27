@@ -21,6 +21,7 @@ from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution.native._operator_config_rejections import (
     bucket_perturb_config_rejection,
+    date_shift_config_rejection,
 )
 from decoy_engine.execution.out_of_core._mask_group_c import (
     _bucket_perturb_array,
@@ -251,6 +252,15 @@ def test_native_admission_declines(provider_config: dict[str, Any]) -> None:
     )
     assert rejection is not None
     assert rejection.reason == "bucket_perturb_date_format_unsupported:d"
+
+
+@pytest.mark.parametrize("provider_config", [c for s, c in _REFUSED if s == "date_shift"])
+def test_native_admission_declines_a_date_shift_format(provider_config: dict[str, Any]) -> None:
+    rejection = date_shift_config_rejection(
+        "d", "t", None, namespace="ns", provider_config=provider_config
+    )
+    assert rejection is not None
+    assert rejection.reason == "date_shift_requires_date_format:d"
 
 
 def test_native_admission_accepts_a_month_format_with_a_quarter_bucket() -> None:

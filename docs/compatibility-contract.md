@@ -26,13 +26,17 @@ The one-sentence rule of thumb, which you can hand to any contributor:
 
 Today we are **pre-GA**, and engineering-best-practices **§8.1 ("pre-GA = hard
 delete")** is in force: breaking changes need no shims, no migration adapters,
-no deprecation horizons, because **nobody depends on anything yet.** That rule
-is correct right now.
+no deprecation horizons. That rule is correct right now.
 
-**The day we ship to a real user, §8.1 inverts for everything in §3 below.**
+**The first CLI release, 0.1.0, ships pre-GA, and so does every 0.1.x release after it (decided
+2026-12-26).** A break stays possible, and the changelog names it. The flip comes with CLI 1.0, when
+the product is stable. One rule does not wait: the vault is readable forever from the first vault that
+a user writes (§3.2), and that can happen with 0.1.0.
+
+**The day we reach GA, §8.1 inverts for everything in §3 below.**
 "Defensive code for users who don't exist" becomes "the product feature that
 keeps paying users working." There is no gradual transition. The single most
-important cultural event at launch is recognizing that the frozen surface is now
+important cultural event at GA is recognizing that the frozen surface is now
 frozen, and that the team's reflex of "just delete it and refresh the fixtures"
 is, for that surface, now a breaking change to a customer.
 
@@ -69,11 +73,8 @@ Path | None = None)` is keyword-only (44 frozen parameters). Relative config pat
 the run-entry vault key-match guard refuse a key that is not the 32-byte mask root with
 `weak_mask_secret`, and `vault_writer_for_config` raises `keyed_strategy_requires_secret` when no secret
 is admitted, for every config. Seed-keyed vaults written by older engines no longer open and are
-regenerated with their masked output under a secret; there is no migration. The section 3.2
-forever-readable freeze takes effect at the first real `decoy-vault/v2` vault, which after slice 0 can
-only be written under a secret of at least 32 bytes; from that vault on, the v2 reader (kept, read-only,
-beside v3), the 32-byte vault key length and the vault key labels are permanent, per this contract's own
-pre-GA to GA rule (section 1).
+regenerated with their masked output under a secret; there is no migration. Section 3.2 says when a
+vault becomes readable forever and what is permanent from then on.
 
 **Pre-GA correction (freeze batch O1, `when:` on integer columns, 2026-11-18).** Breaking, no shim: a
 `when:` predicate over an integer column compares exactly beyond 2**53, for a value or an integer
@@ -87,6 +88,8 @@ that passes through is written as `int64` instead of `double`.
 `group_by` value is null gets a null key on every route. It was keyed from the text "None", "<NA>"
 or "nan", so it shared a key with a real string of that spelling. Rows with a real "None", "<NA>" or
 "nan" string keep a key derived from that string.
+
+**Pre-GA additive fields with UNMASK-ORIGIN (2026-12-27).** `UnmaskColumnReport.cause: str = ""` and `UnmaskResult.warnings: tuple[str, ...] = ()` are new, each last and with a default. `UnmaskColumnReport.status` has a new value, `not_reversed_mixed`; `cause` is then one of `when_gate`, `orphan_policy`, `written_by_joint_mask`, `written_by_another_rule` or `several_parent_rules`. A reader of `status` treats a value it does not know as "not reversed". `decoy_engine.config.with_stamped_mask_tables(config) -> dict` is new: a copy of a config whose mask tables hold the defaults validation writes into a dump. `unmask_pipeline` reads its config through it, so it raises `PipelineConfigError` for a table with `columns` that `TableConfig` or the default-name rule refuses. No reason code, schema, config key or vault format changes.
 
 **Pre-GA additive name with VALIDATE-SUBSET-EDGES E1 (2026-11-24).** `decoy_engine.subset.drop_subset_block(config) -> dict` returns the run config with its `subset` block set to `None`, or the input dict itself when it has no block. `split_subset_config` now also refuses a bad `subset.edge_directions` entry (`subset_unknown_edge`, `subset_dangling_not_acknowledged`) before any read; no reason code, schema or config key changes, and a config that passed before passes now.
 
@@ -390,12 +393,29 @@ in a format without `%U` or `%W`, `%G` or `%V` outside the form `%G` with `%V` a
 day by two routes. The rules hold for a column, a `nested` child and every column type. The codes are the existing
 `plan/date_shift_date_format_unsupported` and `plan/bucket_perturb_date_format_unsupported`; a handler reached
 without compile refuses with `runtime/date_shift_requires_date_format` and `runtime/bucket_perturb_invalid_config`,
-and native admission declines with `route/bucket_perturb_date_format_unsupported`. This paragraph replaces two things in
+and native admission declines with `route/date_shift_requires_date_format` and
+`route/bucket_perturb_date_format_unsupported`. This paragraph replaces two things in
 the 2026-10-07 `bucket_perturb` format plan: its line that a year-only format is accepted, and, of the formats it
 lists under "Compile cleanly", the entries `%Y`, `100%% %Y`, `%%%Y` and `%%Q %Y`, which are refused; the other
 entries of that list stay accepted. A config the rules accept keeps its output (class A, section 4.7); the refusal
 takes no class of that table. Re-check: every `date_shift` `date_format` that is not a full date and every
 `bucket_perturb` `date_format` without a day.
+
+**Pre-GA refusal added (relationship child keys, FK-CHILD-STRATEGY, 2026-12-26).** `run_config_only_checks` and
+`compile_plan` (and `run_pipeline` through it) refuse three kinds of relationship config. A child key column that names
+a masking strategy is refused with `plan/relationship_child_rule_mismatch` when its parent key is unmasked or has a
+`when`, or uses a strategy that can return a source value and the child does not repeat its `strategy` and
+`provider_config`. A `remap` or `fail` relationship whose child is declared masked is refused with
+`plan/relationship_orphan_policy_unmasked` when a relationship above it can pass on an unmasked orphan. The same code
+refuses a `remap` whose parent key strategy cannot mask an orphan, and relationships that share a masked column of a
+composite child key where one policy keeps orphans and another does not. A relationship is refused with
+`plan/relationship_key_order_unsupported` when it reads a masked member of a composite child key and its child is in the
+same table or in a table that leads back to it. The full-frame and sequential routes refuse with that code, before a
+table is masked, a job where a masked member of a composite child key has a second writer or is read before the key is
+written. The out-of-core route runs composite child keys that share a masked column. The full rules are in
+`docs/relationships.md`. A config the rules accept keeps its output (class A, section 4.7); the refusal takes no class of
+that table. Re-check: every child key column whose strategy is neither `from_parent` nor `passthrough`, every chain that
+mixes orphan policies, and every self-reference with a composite key.
 
 **Pre-GA refusal added (date_shift `date_format` required, DATE-SHIFT-FORMAT, 2026-11-20).** A `date_shift` column
 without `provider_config.date_format` is refused at plan compile with `date_shift_requires_date_format`, in both
@@ -434,6 +454,20 @@ type is `float` or `timestamp_naive`, which the hash canonicalizer refuses.
 the `decided_by` word, refined only for `ambiguous`, `date_no_format` and `not_hashable`. The long text in `notes` does
 not change. All additions are additive.
 
+**Pre-GA change (starter strategies for values-only matches, INIT-STARTERS, 2026-12-27).** `starter_config` now writes
+`hash` for a column that a detector or classifier recognised by its values alone, with no hint in the column name,
+when the starter of that kind cuts, merges or removes values, and it gives such a column a note
+that says so also when `hash` was already the choice. A column stored as `float` or `timestamp_naive` keeps the earlier
+suggestion, which `hash` cannot read. The `icd10` starter is `hash`. `NoteKind` gains
+`values_only` with its `NOTE_LEGEND` line, and the main kind of a note is now refined for `ambiguous`, `values_only`,
+`date_no_format` and `not_hashable`. A consumer that lists the note kinds must add it. The suggestion is a starter
+output: a config already written keeps its output, its plan hash and its artifacts.
+
+With `post_scan.distribution`, a column under a `coarsens` strategy (such as `truncate` or `bucketize`) that is 90%
+distinct or more and comes out with fewer distinct values now adds one `distinct_ratio` row of severity `warning`.
+Strategies whose output nulls do not follow their source nulls are not reported. The row has the fields of every
+other row of the section and the report tag stays `v3`.
+
 **Pre-GA change (optional seed, KEY-ONE E1, 2026-12-09).** `global_settings.seed` is optional: the frozen config
 schema drops it from `required` and types it `integer` or `null`, default `null`. A config with no seed, or `seed: null`,
 runs as seed 0, as it did in the plan compiler already. `decoy_engine.contracts.job_seed.DEFAULT_SEED` (0) is the one
@@ -453,6 +487,14 @@ config valid before stays valid and keeps its output. `pipeline_config_hash` tre
 **Pre-GA change (address reference table, GEO-KEEP G0, 2026-12-21).** Breaking, no shim. The shipped table `us_zip5_city_state` is now version 2.0: 40,977 rows for 50 states and DC, from GeoNames postal codes (CC BY 4.0, credit in `NOTICE`). Its `population` column is gone and it gains `state_name`. `composite_city_state_zip`, `composite_address` and `composite_provider` read this table, and `us_localities.csv` is removed. Every masked and generated address changes, and so does every `joint_mask` output on this table. A `joint_mask` that lists `population` is refused with `joint_mask_column_not_in_reference`. `geo_generalize` now finds the state of any ZIP in the table; the 50-row table left most ZIPs without a state. The pool tag `locality/v1` does not change. A new GeoNames snapshot changes every masked address again, so pin the engine version to keep the old output. Reverting restores the CSV and the 50-row table.
 
 **Pre-GA change (address `keep` and own-value exclusion, GEO-KEEP G2, 2026-12-22).** Breaking, no shim. `composite_city_state_zip` and `composite_address` take `provider_config: {keep: [state]}` on the masked members, with `state` declared `passthrough` and every member declared `string` or `large_string` with no parsing or output contract. The kept column is delivered as the source had it. A wrong `keep` config is refused with `composite_keep_invalid` before any source is read. Every address draw now leaves out the rows of the source city and zip, a full mask leaves out the source state, and a masked street is never the source street, so masked addresses change again. A framed `generate_bundle` call on the two address generators needs `member_sources`. Two warnings count rows only: `locality_keep_unknown_value` and `locality_small_candidate_set`. Pin the engine version to keep the 0.28.19 output.
+
+**Changed (strategy roots, KEY-LABEL-SEPARATION, 2026-12-26).** Breaking, no shim. `fpe`, `text_mask`, `tokenize`, `code_set`, `joint_mask` and `shuffle` derive from their own root, `HKDF-SHA256(mask_key, salt "decoy-engine/strategy-root/v1", info "mask-strategy/<name>/v1", 32 bytes)`, so their output changes once. `hash` tokens, vault files and vault-backed reversal do not change, and `SEED_PROTOCOL_VERSION` does not change. Fixed vector: with the mask key `SHA-256("decoy-probe/v1")`, namespace `probe/fpe`, column tweak identity `probe.fpe` and alphabet `0123456789`, the `fpe` value `123456` encrypts to `320692`. An `fpe` column is reversed by the build that masked it. The fixed source of the `code_set` per-column key is now the purpose source `code_set/keyed-access/v1` (bytes `FF 10`, then the label). The namespace `vault` and a namespace that holds `/computed:` are reserved for the engine on every path: `namespace_reserved` or `computed_draw_namespace_reserved` at compile, `namespace_reserved` at run. This entry is the dated pre-GA record for the one draw-site provider golden that moves: the `mask.code_set` digest in `tests/native/test_draw_site_providers_golden.py`, re-pinned because the per-column key comes from the purpose source; the selection and hole-resolution values of that scenario are unchanged.
+
+**Changed (strategy roots for dates, formula, series and categories, KEY-LABEL-SEPARATION, 2026-12-26).** Breaking, no shim. `date_shift`, `bucket_perturb`, `formula`, `grouped_series`, `windowed_date` and `categorical` derive from their own root, by the formula of the entry above, so their keyed output changes once. `categorical` with `deterministic: false` changes once too: a validated config reads it as keyed, and a config passed unvalidated draws by row position under the `categorical` root (the draw needs the mask secret, not the job seed alone). A `categorical` column needs a mask secret on every entry point, a compiled plan handed to the adapter included: a run without one is refused with `keyed_strategy_requires_secret`. A faker position draw is keyed on the job seed and is unchanged. Fixed vector: with the mask key of the test suite's throwaway provider, namespace `probe/categorical`, categories `x`, `y`, `z`, the first four rows are `x`, `x`, `y`, `x`. `hash` tokens, vault files and vault-backed reversal do not change, and `SEED_PROTOCOL_VERSION` does not change. Fixed vector: with the mask key `SHA-256("decoy-probe/v1")`, namespace `probe/date_shift`, `min_days: -30` and `max_days: 30`, `date_shift` moves `2024-01-15` to `2024-01-10`. A strategy root is 32 bytes, so the reduction of a longer key inside `formula` and its label `decoy-engine/formula-root/v1` are removed, and `transforms.formula.value_seeds` takes a 32-byte root only.
+
+**Changed (strategy roots for faker, groups and every remaining strategy, KEY-LABEL-SEPARATION, 2026-12-26).** Breaking, no shim. `faker`, `group_key`, composite groups, composite foreign-key group nodes and every other strategy derive from their own root, by the formula of the entry above; `hash` is the one strategy on the mask key. The keyed output of `faker`, composites and `group_key` changes once, also inside `nested`. A `faker` position draw (`deterministic: false`) is keyed on the job seed and does not change. `hash` tokens, vault files and vault-backed reversal do not change, and `SEED_PROTOCOL_VERSION` does not change. The two fixed sources of the `faker` root are purpose sources (bytes `FF 10`, then the label): the pool build seed of a value-keyed rule is `derive(faker_root, "faker/pool-build", purpose_source("faker/pool-build/v1"))[:8]`, and every source of the one-to-one order in `faker/one-to-one-order` is `purpose_source("faker/one-to-one-order/v1")`, then the length-prefixed namespace, then the value's key bytes. Fixed vector: with the mask key `SHA-256("decoy-probe/v1")`, the pool build seed is `1f7d874d79e0db4b`, and a `faker` rule with provider `person_first_name`, namespace `ns` and no other option masks `alice` to `Lindsey`. The support probe builds its pool from that seed. This entry is the dated pre-GA record for the one draw-site provider golden that moves: the `gen.pool_build_faker_keyed` digest in `tests/native/test_draw_site_providers_golden.py`, re-pinned because the fixed source of the build seed is a purpose source.
+
+**Changed (a masked date is never the real date, DATE-NEVER-REAL, 2026-12-27).** Breaking, no shim. `date_shift` and a `text_mask` date span draw from the days of the window other than 0, in order, each with the same chance: with `n` such days, the keyed digest modulo `n` picks one. `bucket_perturb` draws in the same way from the days of the bucket other than the source's own. So the output of every `bucket_perturb` column, and of every `date_shift` column and date span whose window holds 0, changes once. A window without 0 keeps its output. The digest, the namespaces, the strategy roots, the compiled companion and `SEED_PROTOCOL_VERSION` do not change. Fixed vectors, which replace the `date_shift` vector of the 2026-12-26 entry above: with the mask key `SHA-256("decoy-probe/v1")`, `date_shift` in namespace `probe/date_shift` with `min_days: -30` and `max_days: 30` moves `2024-01-15` to `2024-01-28`, and `bucket_perturb` in namespace `probe/bucket_perturb` with `bucket: month` moves `2024-01-15` to `2024-01-04`. A `date_shift` column with `group_by` and rows without a group value adds the warning `date_shift_group_value_empty`. Re-pin: any stored output of these strategies.
 
 **Pre-GA correction (COLUMN-SHAPE E1a, 2026-11-21).** Breaking for stored artifacts, no shim. A profile
 column now carries `shape` (`text`, `date`, `timestamp_tz`, `timestamp_naive`, `integer`, `float`, `decimal`,
@@ -804,6 +846,11 @@ assumes a number needs a `null` case. The report gains `detectors` (the runs), `
 (every output table the residual-PII check read, clean tables included) and `config_sha256`
 (`null` unless the caller sets it). A regex-only report keeps every earlier key and value.
 
+**Pre-GA severity change (kept columns, 2026-12-27).** In a `post-scan-integrity/v3` report, a detector hit on a
+`passthrough` column is `warning` where it was `info`, for `regex`, `classifier` and `ner` findings, so
+`warning_count` rises and `pass_count` falls. A matching `post_scan.dismissed` entry gives `info` with
+`dismissed: true`. The tag, the keys, the `fail` and `error` rules and what blocks a run do not change.
+
 **Rules:**
 
 - **Never mutate the shape under an existing tag.** If you change what
@@ -842,7 +889,7 @@ delete" exception for the vault once a real vault exists in the wild.
 **Pre-GA hard cutover to v2 (F13, 2026-06-26):** `decoy-vault/v1` was replaced
 by `decoy-vault/v2` without a v1 reader. This is legal only pre-GA because no
 vaults exist in the wild. The forever-readable rule begins at the first
-in-the-wild `decoy-vault/v2` vault. From that point forward, a v2 reader is
+in-the-wild vault. From that point forward, a v2 reader is
 permanent and any future format bump must add a v3 alongside a kept v2 reader.
 
 **Format bump to v3 (F09 E1, decided 2026-11-18):** `decoy-vault/v3` (libsodium
@@ -858,8 +905,8 @@ same preparation and give the same vault, and the writer owns a clone, closed by
 `bytes` form is the frozen call and has no removal date.
 
 **GA-flip checklist (vault key floor, 2026-11-12).** The section 3.2 forever-readable freeze takes effect
-at the first real `decoy-vault/v2` vault, which after slice 0 can only be written under a secret of at
-least 32 bytes; from that vault on, the v2 reader (kept, read-only, beside v3), the 32-byte vault key
+at the first real vault, in any format, which after slice 0 can only be written under a secret of at
+least 32 bytes; from that vault on, the v3 reader, the v2 reader (kept, read-only), the 32-byte vault key
 length and the vault key labels are permanent, per this contract's own pre-GA to GA rule (section 1).
 Before that vault, narrowing which keys open a v2 file was a legal pre-GA hard delete: seed-keyed
 vaults stopped opening and are regenerated.
@@ -895,13 +942,24 @@ output bytes or a stored digest with no error, so each is part of the determinis
 `fpe-key/v1` is a retired label: no live code uses it, and `ff1-key/v1` replaced it. `ff1-key/v1` is the one label that 3.1 lists too. `vault-key/v1` (`derive(mask_key, "vault", b"vault-key/v1")`) is also a derivation label, but only 3.1 lists it, so it is not in the block below.
 
 ```
-canary-span-normalization/v1           decoy-engine/determinism/v1   decoy-engine/formula-root/v1
+canary-span-normalization/v1           decoy-engine/determinism/v1
 decoy-engine/keyprovider/v1            decoy-engine/protected-quarantine/v1   decoy-probe/v1
 decoy-publication-result/v1            decoy-resume-key-check/v1     decoy-vault-key-check/v1
 decoy-run-params/v1
 decoy.shuffle.unkeyed/v1               fpe-sub-floor-synthetic/v1    joint_mask/gen_row/v1
 joint_mask/keyed_row/v1                joint_mask/null_fallback/v1   name_email/v1
 pinned-plan-fingerprint/v1             tokenize-key/v1               decoy-engine/positional-prf/v1
+decoy-engine/strategy-root/v1
+mask-strategy/passthrough/v1   mask-strategy/redact/v1   mask-strategy/truncate/v1
+mask-strategy/faker/v1   mask-strategy/hash/v1   mask-strategy/bucketize/v1
+mask-strategy/top_code/v1   mask-strategy/shuffle/v1   mask-strategy/categorical/v1
+mask-strategy/date_shift/v1   mask-strategy/formula/v1   mask-strategy/fpe/v1
+mask-strategy/text_redact/v1   mask-strategy/text_mask/v1   mask-strategy/nested/v1
+mask-strategy/joint_mask/v1   mask-strategy/geo_generalize/v1   mask-strategy/code_set/v1
+mask-strategy/derived/v1   mask-strategy/bucket_perturb/v1   mask-strategy/derived_aggregate/v1
+mask-strategy/grouped_series/v1   mask-strategy/windowed_date/v1   mask-strategy/group_key/v1
+mask-strategy/tokenize/v1   mask-strategy/composite/v1   mask-strategy/group/v1
+code_set/keyed-access/v1   faker/pool-build/v1   faker/one-to-one-order/v1
 email-mask-key/v1
 ip-prefix-key/v1               ip-prefix-table/v1
 ```
@@ -2095,7 +2153,7 @@ route and the pandas route disagree, the rule
 decides. If pandas is wrong and the fix is cheap, fix pandas. Otherwise list the difference
 in `tests/parity/SEMANTIC_DIFFERENCES.md`.
 
-Every change to output falls into one of four classes. GA is the first real user (section 1).
+Every change to output falls into one of four classes. GA comes with CLI 1.0 (section 1).
 
 | Class | Example | Before GA | After GA |
 |---|---|---|---|
@@ -2174,16 +2232,15 @@ turns into "I can add X alongside the old X" with five more minutes of thought.
 
 ## 7. Versioning policy and the 0.x wrinkle
 
-Per-package independent semver (`decoy-engine` and `decoy` cut at `0.2.0`;
-`decoy-platform` stays `0.1.x`). The CLI pins the engine it ships with; the
+Per-package independent semver. The CLI pins the engine it ships with; the
 engine publishes before the CLI.
 
 **The wrinkle:** under semver, a `0.x` *minor* bump is technically allowed to
 break. Users do not read our semver philosophy; they just get broken.
-**Decision: freeze the data contracts (§3.1 artifacts, §3.2 vault, §3.3
-determinism) at 1.0-grade the day we have a real user, even while the Python API
-remains 0.x-fluid.** The API can churn behind deprecation shims; the things users
-*hold* cannot.
+**Decision: the data contracts (§3.1 artifacts, §3.3 determinism) freeze at GA,
+with CLI 1.0, and the vault (§3.2) from the first vault a user writes (decided
+2026-12-26; see §1).** Until GA a 0.1.x release may break an artifact format or an
+output, and the changelog names it.
 
 ## 8. When you genuinely must break something
 
@@ -2368,7 +2425,7 @@ typed output helper for the CLI; both are additive. No frozen artifact shape cha
 **Pre-GA refusal added (day bounds, OPTION-VALUE-RULES, 2026-12-25).** `min_days`, `max_days` and `jitter_days` of
 `date_shift`, `min_days` and `max_days` of `text_mask`, and `min_days` and `max_days` of `windowed_date` are exact
 integers of at most 36,500 days from zero. A boolean, a float, a string, a null bound and an `int` subclass are
-refused. A `date_shift` or `text_mask` window of (0, 0) is refused, `jitter_days` is at least 1, and a `windowed_date`
+refused; a null `jitter_days` means absent. A `date_shift` or `text_mask` window of (0, 0) is refused, `jitter_days` is at least 1, and a `windowed_date`
 column that is its own anchor refuses the window (0, 0). The codes are `plan/date_shift_window_invalid`,
 `plan/windowed_date_days_not_int`, `plan/windowed_date_window_out_of_range`,
 `plan/windowed_date_self_anchor_window_zero` and, at native admission, `route/date_shift_window_zero`. This paragraph
@@ -2379,17 +2436,43 @@ high first: a reversed pair is swapped (change class C, section 4.7).
 
 **Pre-GA refusal added (joint_mask columns, OPTION-VALUE-RULES, 2026-12-25).** A `joint_mask` `columns` list holds
 non-empty column names, each once, includes the column that declares the strategy and names only declared columns of
-that table (`plan/joint_mask_columns_invalid`). `joint_mask` as a `nested` child is refused
+that table; on a foreign key child it holds no column that nothing else masks, and a second child key column counts as masked only when its parent key is (`plan/joint_mask_columns_invalid`). `joint_mask` as a `nested` child is refused
 (`plan/joint_mask_unsupported_in_nested`). `run_config_only_checks`, `compile_plan` and `run_pipeline` refuse both.
-Re-check: every `joint_mask` entry whose list names a column the table does not declare or omits its own column.
+Re-check: every `joint_mask` entry whose list names a column the table does not declare or omits its own column, and
+every `joint_mask` group declared on a foreign key child.
 
 **Pre-GA refusal added (config containers, OPTION-VALUE-RULES, 2026-12-25).** In a config passed as a mapping,
 `tables`, a table's `columns`, `generate_columns` and `transforms`, `relationships`, a relationship's `children` and
 each key `columns` are lists (`list` or a subclass), and table, column and relationship entries are mappings (`dict`
-or a subclass). Anything else is refused with `plan/config_container_invalid` by `run_config_only_checks`,
+or a subclass). A `provider_config` is a mapping. A null container means absent. Anything else is refused with `plan/config_container_invalid` by `run_config_only_checks`,
 `compile_plan`, `run_pipeline`, `run_mask_chunked`, `run_mask_pipeline_chunked` and `estimate_job_capacity`;
 `estimate_job` returns an unpriceable estimate. A YAML or JSON load and `PipelineConfig.model_dump()` give these
 types. Re-check: configs built in Python with tuples, sets or iterators.
+
+**Pre-GA refusal added (free-text and nested options, TEXT-REDACT-OPTIONS, 2026-12-26).** A `text_redact` column or
+`nested` child holds only `token` (a string), `label_token` (`true` or `false`), `detectors` (null or a list of
+built-in span detector ids) and `ner` (null, `true`, `false`, or a non-empty mapping of `model` and `entities`). Types
+are exact. A `text_mask` column or child holds only the option keys it reads, its `ner` follows the same rule, and
+`unmatched_span_policy` and `sub_floor_span` hold one of their documented choices or null. A
+`nested` `provider_config` holds only the keys of its form. The codes are `config/mask.text_redact_option_invalid`,
+`config/mask.text_mask_option_invalid` and `plan/nested_key_unknown` at plan compile, and `runtime/text_option_invalid`
+from a handler reached without compile. The route reasons `route/text_redact_token_not_string` and
+`route/text_redact_detectors_malformed` stay registered and are no longer produced. A config the rules accept keeps
+its output (class A, section 4.7). Re-check: every `text_redact` option value, and every unknown or misspelled key of a
+`text_redact`, `text_mask` or `nested` column.
+
+**Pre-GA refusal added (unknown strategy options, CLOSED-OPTIONS, 2026-12-26).** A mask column's `provider_config`
+and a `nested` child's `strategy_config` hold only the options the strategy reads. A `faker` column also takes the
+options of its provider, a `composite_custom` bundle item holds only `column`, `provider` and `config`, and the
+`bounds` of a `derived` column hold only `min` and `max`. Any other key is refused with `plan/strategy_option_unknown`
+by `run_config_only_checks`, `compile_plan` and `run_pipeline`, before any value is masked. The options of a provider the caller
+registered or rebound are not checked; `run_config_only_checks` gains an optional `registry` for them. `pool_size` and
+`locale` are not options of a composite provider: its generators use a fixed pool size and locale. A
+composite member takes the options of its composite only. Options that are not a mapping are refused with the same
+code, and a `pool_size` that is not an integer with `plan/pool_size_not_integer`. Unknown keys of `text_redact`,
+`text_mask` and `nested` keep the codes of the entry above. A config the rule accepts keeps its output (class A,
+section 4.7), its plan hash and its artifacts. Re-check: every `provider_config` and `strategy_config` key against `docs/strategies.md`,
+"Unknown options" and the section of the strategy.
 
 ## Pre-GA corpus action item
 

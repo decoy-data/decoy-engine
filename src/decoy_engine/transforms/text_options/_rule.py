@@ -1,7 +1,8 @@
 """The option rule of `text_redact` and `text_mask`: which keys and values the strategies run.
 
 `text_redact` reads four keys of its options: `token`, `label_token`, `detectors` and `ner`.
-`text_mask` reads eight; this module holds its key set and the `ner` rule the two share. The plan
+`text_mask` reads eight. The key names are in `transforms.option_lists`; this module holds the value
+rule and the `ner` rule the two share. The plan
 checks (`plan/checks/_text_options.py`) and the handlers on every route ask this module, so a
 config a check admits is one the handlers run, and a handler reached with any other config raises
 instead of choosing a reading for it.
@@ -22,13 +23,15 @@ from typing import Any
 
 from decoy_engine.detection.detectors import SPAN_DETECTOR_IDS
 from decoy_engine.detection.ner import NER_ENTITY_MAP
-from decoy_engine.transforms.date_shift import WINDOW_BOUND_KEYS
+from decoy_engine.transforms.option_lists import NER_OPTION_KEYS, STRATEGY_OPTION_KEYS
 
 __all__ = [
     "NER_ENTITY_IDS",
     "NER_KEYS",
+    "SUB_FLOOR_SPAN_POLICIES",
     "TEXT_MASK_OPTION_KEYS",
     "TEXT_REDACT_OPTION_KEYS",
+    "UNMATCHED_SPAN_POLICIES",
     "OptionFault",
     "OptionFinding",
     "ner_option_finding",
@@ -36,17 +39,12 @@ __all__ = [
     "text_redact_option_finding",
 ]
 
-TEXT_REDACT_OPTION_KEYS: tuple[str, ...] = ("token", "label_token", "detectors", "ner")
-TEXT_MASK_OPTION_KEYS: tuple[str, ...] = (
-    "token",
-    "detectors",
-    "per_detector_strategy",
-    "unmatched_span_policy",
-    "sub_floor_span",
-    *WINDOW_BOUND_KEYS,
-    "ner",
-)
-NER_KEYS: tuple[str, ...] = ("model", "entities")
+# The names come from the one list, `transforms.option_lists`.
+TEXT_REDACT_OPTION_KEYS: tuple[str, ...] = STRATEGY_OPTION_KEYS["text_redact"].keys
+TEXT_MASK_OPTION_KEYS: tuple[str, ...] = STRATEGY_OPTION_KEYS["text_mask"].keys
+NER_KEYS: tuple[str, ...] = NER_OPTION_KEYS.keys
+UNMATCHED_SPAN_POLICIES: tuple[str, ...] = ("redact", "passthrough", "replace_with_token")
+SUB_FLOOR_SPAN_POLICIES: tuple[str, ...] = ("redact", "synthetic")
 NER_ENTITY_IDS: frozenset[str] = frozenset(NER_ENTITY_MAP.values())
 
 
@@ -122,12 +120,16 @@ def text_redact_option_finding(options: Any) -> OptionFinding | None:
 
 
 def text_mask_option_finding(options: Any) -> OptionFinding | None:
-    """The first refused key or `ner` part of a `text_mask` config, or None. The values of the
-    other keys are checked by the strategy's own plan check."""
+    """The first refused key, policy or `ner` part of a `text_mask` config, or None. The values of
+    the other keys are checked by the strategy's own plan check. A null policy means absent."""
     if options is None:
         return None
     if not isinstance(options, Mapping):
         return OptionFinding(OptionFault.NOT_A_MAPPING)
     if _unknown_key(options, TEXT_MASK_OPTION_KEYS):
         return OptionFinding(OptionFault.UNKNOWN_KEY)
+    if options.get("unmatched_span_policy") not in (None, *UNMATCHED_SPAN_POLICIES):
+        return OptionFinding(OptionFault.UNKNOWN_ID, "unmatched_span_policy")
+    if options.get("sub_floor_span") not in (None, *SUB_FLOOR_SPAN_POLICIES):
+        return OptionFinding(OptionFault.UNKNOWN_ID, "sub_floor_span")
     return ner_option_finding(options.get("ner"))

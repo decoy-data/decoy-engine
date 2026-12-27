@@ -25,6 +25,7 @@ import pytest
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.detection import detectors as detectors_mod
 from decoy_engine.detection import ner as ner_mod
+from decoy_engine.determinism import strategy_root
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution._sequential_native import _KEY_STRATEGIES, _OPS, SeqNativeRun
 from decoy_engine.execution._sequential_native_ops import FAKER
@@ -267,7 +268,7 @@ def _date_shift_cell(mp: pytest.MonkeyPatch) -> Cell:
 
 def _faker_cell(mp: pytest.MonkeyPatch) -> Cell:
     seed = faker_seed()
-    first = str(oracle_pool_for(seed, JOB_SEED, MASK_KEY).values[0])
+    first = str(oracle_pool_for(seed, JOB_SEED, strategy_root(MASK_KEY, "faker")).values[0])
     shape = payload_shape({"c": (strs(FAKER_SRC), seed)})
     expected = [None if v is None else first for v in FAKER_SRC]
     cell = Cell(FAKER, shape, "c", expected)

@@ -2,8 +2,10 @@
 
 Status: current
 
-This is the list of engine surfaces that freeze at the D-4 engine release that CLI 1.0.0 pins (see
-the REL-GATE plan). Each row names the code that owns a surface and the test or snapshot that turns red
+This is the list of engine surfaces that freeze at the engine release that CLI 1.0 pins. The first
+CLI release, 0.1.0, does not freeze them (decided 2026-12-26). The vault formats are the exception: they stay readable
+from the first vault that a user writes (contract 3.2). Each row names
+the code that owns a surface and the test or snapshot that turns red
 when it changes. The rules for changing a frozen surface are in the
 [compatibility contract](compatibility-contract.md); a pull request that touches one carries its
 section-9 checklist.
@@ -23,7 +25,7 @@ pinning test says `accepted-known-limit: <id>`, and the id is listed under
 | `decoy-vault/v2` (read-only) | contract 3.2 | `src/decoy_engine/vault/_v2_reader.py` | `tests/unit/vault/test_v2_compat_and_bytes.py`, `tests/integration/compat_corpus/test_compat_corpus.py` |
 | `vault-key/v1` (read-only) | contract 3.2 | `src/decoy_engine/vault/_v2_reader.py` | `tests/unit/vault/test_v2_compat_and_bytes.py`, `tests/integration/compat_corpus/test_compat_corpus.py` |
 | `vault-key/v2` | contract 3.1, 3.2 | `src/decoy_engine/vault/` | `tests/unit/vault/test_v3_known_answer.py`, `tests/integration/compat_corpus/test_compat_corpus.py` |
-| `ff1-key/v1` | contract 3.1 | `src/decoy_engine/transforms/fpe.py` | `tests/native/test_determinism_protocol.py`, `tests/unit/execution/test_fpe_strategy.py` |
+| `ff1-key/v1` (the key input is the FPE strategy root) | contract 3.1 | `src/decoy_engine/transforms/fpe.py` | `tests/native/test_determinism_protocol.py`, `tests/unit/execution/test_fpe_strategy.py` |
 | `quality-report/v1` | contract 3.1 | `src/decoy_engine/quality/report.py` | `tests/snapshots/test_quality_report_baseline.py` |
 | `synth-report/v1` | contract 3.1 | `src/decoy_engine/quality/synth_report.py` | `tests/unit/quality/test_synth_report_characterization.py` |
 | `quality-diagnostic/v1` | contract 3.1 | `src/decoy_engine/quality/diagnostic.py` | `tests/snapshots/test_quality_diagnostic_baseline.py` |

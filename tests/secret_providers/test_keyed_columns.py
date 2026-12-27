@@ -26,6 +26,7 @@ def _col(name, strategy, **kw):
 K = KeyedColumn
 
 ALWAYS_KEYED = (
+    "categorical",
     "fpe",
     "hash",
     "date_shift",
@@ -43,7 +44,6 @@ ALWAYS_KEYED = (
 )
 KNOWN_UNKEYED = (
     "bucketize",
-    "categorical",
     "derived",
     "derived_aggregate",
     "faker",
@@ -202,12 +202,8 @@ ORACLE = [
     ("relationship with no parent", {"relationships": [{"children": []}]}, ()),
     ("relationship that is not a mapping", {"relationships": ["x"]}, ()),
     *[(f"always keyed {s}", _cfg(_col("a", s)), (K("t", "a", s),)) for s in ALWAYS_KEYED],
-    # A bare faker or categorical rule is value-keyed (its own rows above), so it is not in this sweep.
-    *[
-        (f"known unkeyed {s}", _cfg(_col("a", s)), ())
-        for s in KNOWN_UNKEYED
-        if s not in ("faker", "categorical")
-    ],
+    # A bare faker rule is value-keyed (its own rows above), so it is not in this sweep.
+    *[(f"known unkeyed {s}", _cfg(_col("a", s)), ()) for s in KNOWN_UNKEYED if s != "faker"],
     *[
         (f"deterministic flips {s}", _cfg(_col("a", s, deterministic=True)), (K("t", "a", s),))
         for s in KNOWN_UNKEYED

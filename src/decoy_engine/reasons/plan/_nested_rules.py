@@ -73,7 +73,8 @@ NESTED_RULE_PROVIDER_INVALID = _d(
 )
 NESTED_KEY_UNKNOWN = _d(
     "nested_key_unknown",
-    "A nested column sets a key other than rules, or other than target, strategy, strategy_config or namespace.",
+    "A nested column sets a key other than rules and pool_size, or other than target, strategy, "
+    "strategy_config, namespace and pool_size.",
     phases=_BOTH,
     since=UNRELEASED,
 )

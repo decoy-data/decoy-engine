@@ -26,6 +26,7 @@ import pytest
 
 from decoy_engine import ExecutionError, reasons, run_mask_pipeline_chunked, run_pipeline
 from decoy_engine.config import PipelineConfig
+from decoy_engine.determinism import strategy_root
 from decoy_engine.determinism._derive import derive_index
 from decoy_engine.execution._chunked import check_chunked_compatibility
 from decoy_engine.execution._chunked_dgrn import (
@@ -197,12 +198,12 @@ class TestHandlerWritesRealValues:
         oracle_cfg = WindowedDateConfig.from_dict(
             {"anchor": "start_date", "min_days": -4, "max_days": 17}
         )
-        # The adapter keys windowed_date by the admitted mask key (not job_seed), so the oracle is
-        # derived under that same key.
+        # The adapter keys windowed_date by the `windowed_date` root of the admitted mask key (not
+        # job_seed), so the oracle is derived under that same root.
         expected = apply_windowed_date(
             oracle_cfg,
             df,
-            seed=THROWAWAY_KEY_PROVIDER.mask_key(),
+            seed=strategy_root(THROWAWAY_KEY_PROVIDER.mask_key(), "windowed_date"),
             namespace="windowed_date/end_date",
         )
         assert actual == expected

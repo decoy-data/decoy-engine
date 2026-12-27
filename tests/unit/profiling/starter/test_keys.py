@@ -180,7 +180,7 @@ def test_shared_note_names_the_columns_and_the_parent(tmp_path: Path) -> None:
     )
     for table in ("customers", "orders"):
         assert result.notes[(table, "customer_id")].startswith(lead)
-    assert "the scan suggested truncate" in result.notes[("customers", "customer_id")]
+    assert "the scan suggested hash" in result.notes[("customers", "customer_id")]
     assert "keeps the join after masking" in result.notes[("orders", "customer_id")]
 
 

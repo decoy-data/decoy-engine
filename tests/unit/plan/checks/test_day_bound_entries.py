@@ -182,7 +182,7 @@ def test_the_widest_date_shift_window_compiles(
 
 
 def _windowed(bounds: dict[str, Any], anchor: Any = "a") -> dict[str, Any]:
-    return {"anchor": anchor, "date_format": "%Y-%m-%d", **bounds}
+    return {"anchor": anchor, **bounds}
 
 
 @pytest.mark.parametrize("entry", _COMPILE_ENTRIES)

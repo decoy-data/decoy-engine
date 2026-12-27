@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 import pyarrow as pa
 
+from decoy_engine.config._namespaces import COMPUTED_NAMESPACE_MARKER
 from decoy_engine.generation.pool._identity import POOL_BUILD_KNOBS
 from decoy_engine.providers_v2 import (
     FAMILY_INT,
@@ -53,7 +54,6 @@ RefusalKind = Literal["range", "choice"]
 # int64 holds the top value; the pool-size limit of the index kernel is 2**56.
 _COUNT_MAX = 2**56
 INT64_MIN, INT64_MAX = -(2**63), 2**63 - 1
-COMPUTED_NAMESPACE_MARKER = "/computed:"
 _HEX = np.frombuffer(b"0123456789abcdef", dtype=np.uint8)
 
 

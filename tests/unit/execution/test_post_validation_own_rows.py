@@ -85,7 +85,13 @@ def _remap_job(
                     {"name": "g", "strategy": "passthrough"},
                 ],
             },
-            {"name": "child", "columns": [date_col("pid")]},
+            {
+                "name": "child",
+                # A child under a gated parent key has to say that it follows the parent.
+                "columns": [
+                    {"name": "pid", "strategy": "from_parent"} if parent_when else date_col("pid")
+                ],
+            },
         ],
         "relationships": [
             {

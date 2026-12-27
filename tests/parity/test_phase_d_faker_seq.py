@@ -19,6 +19,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine.determinism import strategy_root
 from decoy_engine.errors import ConfigError
 from decoy_engine.execution import _sequential_native
 from decoy_engine.execution._pipeline import run_pipeline
@@ -94,19 +95,24 @@ _SEQ_BACKEND = "rust_companion" if _companion_loads() else "python_scalar"
 _OOC_FAKER_BACKEND = "rust_pool_select" if _companion_loads() else "python_scalar"
 
 
+FAKER_ROOT = strategy_root(MASK_KEY, "faker")
+
+
 def _expected_value(seed: Any) -> str:
     """What the index-0 stand-in picks: the first value of the pool the handler builds.
 
-    The deterministic leg keys its pool on the mask key, the positional leg on the job seed, so
+    The deterministic leg keys its pool on the faker root, the positional leg on the job seed, so
     the oracle pool is built with the key the run uses. The pool still comes from the handler.
     """
-    return str(oracle_pool_for(seed, JOB_SEED, MASK_KEY if seed.deterministic else None).values[0])
+    return str(
+        oracle_pool_for(seed, JOB_SEED, FAKER_ROOT if seed.deterministic else None).values[0]
+    )
 
 
 # The native witness with a stand-in kernel: the pool, the keys and the evidence.
 
 
-def test_deterministic_leg_hands_the_kernel_the_source_keyed_on_the_mask_key(
+def test_deterministic_leg_hands_the_kernel_the_source_keyed_on_the_faker_root(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     kernel = install_cat(monkeypatch, CatMarkingKernel())
@@ -118,7 +124,7 @@ def test_deterministic_leg_hands_the_kernel_the_source_keyed_on_the_mask_key(
         sum(v is not None for v in SRC),
         pa.string(),
         POOL,
-        MASK_KEY,
+        FAKER_ROOT,
     )
     first = _expected_value(seed)
     assert out.outputs["P"].column("f").to_pylist() == [None if v is None else first for v in SRC]

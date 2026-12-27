@@ -107,6 +107,14 @@ tables:
           charset: digits          # 0-9, preserves a numeric ID
           preserve_separators: true
 
+      # --- Plan ID: the second part of the composite enrollment key ----------
+      # The enrollments child takes this column's masked value, so the rule is
+      # set here, on the parent.
+      - name: plan_id
+        strategy: fpe
+        namespace: plan_space
+        provider_config: { charset: ALPHANUM }
+
       # --- SSN: format-preserving, digits, separators (xxx-xx-xxxx) kept ------
       - name: ssn
         strategy: fpe
@@ -174,7 +182,7 @@ tables:
   # ===========================================================================
   # enrollments: COMPOSITE FK child. (member_id, plan_id) references the
   # member's composite enrollment key. member_id inherits member_identity
-  # from the relationship; plan_id is masked locally.
+  # from the relationship; plan_id repeats the rule of members.plan_id.
   # ===========================================================================
   - name: enrollments
     columns:

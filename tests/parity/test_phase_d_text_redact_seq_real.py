@@ -99,7 +99,7 @@ def test_t1_across_row_counts(n: int, monkeypatch: pytest.MonkeyPatch) -> None:
 # T2: lookaround detectors now run in the Rust kernel (ported); output still matches the oracle.
 
 
-@pytest.mark.parametrize("name", ["lookaround", "mixed", "dup_email", "unknown_id"])
+@pytest.mark.parametrize("name", ["lookaround", "mixed", "dup_email"])
 def test_t2_lookaround_and_odd_selections_match_the_oracle(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

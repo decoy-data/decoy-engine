@@ -208,7 +208,7 @@ def test_at14_a_gated_shuffle_keeps_the_integer_type(route: str) -> None:
 
 
 PIN_GATED_TYPE = "int64"
-PIN_GATED_VALUES = ["9007199254740993", "11", "None", "17", "7", "5", "19", "13"]
+PIN_GATED_VALUES = ["5", "11", "None", "9007199254740993", "7", "17", "19", "13"]
 
 
 # AT-19 a dictionary keeps today's path

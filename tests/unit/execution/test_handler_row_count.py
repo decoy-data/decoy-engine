@@ -179,7 +179,6 @@ def _composite_run(tmp_path: Path, mutate: _Mutate | None) -> pa.Table:
             "namespace": "ne",
             "coherent_with": others,
             "cardinality_mode": "reuse",
-            "provider_config": {"pool_size": 20},
         }
 
     names = ("first_name", "last_name", "email")
@@ -236,7 +235,7 @@ class TestNonZeroStartIndex:
     def _call(mutate: _Mutate) -> pd.DataFrame:
         df = pd.DataFrame({"c": ["a", "b", "c"]}, index=[1000, 1001, 1002])
         plan = SimpleNamespace(when=None, strategy="redact")
-        ctx = SimpleNamespace(current_table="t")
+        ctx = SimpleNamespace(current_table="t", mask_root=b"")
         out, _ = run_with_when_gate(_EchoHandler(mutate), df, "c", plan, ctx)  # type: ignore[arg-type]
         return out
 

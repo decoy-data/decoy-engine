@@ -113,7 +113,13 @@ from decoy_engine.errors import FpeChecksumError, FpeUnencryptableError, Pipelin
 from decoy_engine.transforms._faker_span import shared_faker
 from decoy_engine.transforms._text_mask_splice import splice_spans, warn_passthrough_unmatched
 from decoy_engine.transforms._text_mask_synthetic import _synthetic_span_value
-from decoy_engine.transforms.date_shift import _COMMON_FORMATS, bounds_only, shift_window
+from decoy_engine.transforms.date_shift import (
+    _COMMON_FORMATS,
+    bounds_only,
+    draw_size,
+    offset_from_index,
+    shift_window,
+)
 from decoy_engine.transforms.dates._days import shift_date_text
 from decoy_engine.transforms.fpe import (
     _CHARSETS,
@@ -122,6 +128,7 @@ from decoy_engine.transforms.fpe import (
     build_ff1_tweak,
     fpe_encrypt_value,
 )
+from decoy_engine.transforms.text_options import SUB_FLOOR_SPAN_POLICIES
 
 _log = logging.getLogger(__name__)
 
@@ -305,7 +312,7 @@ def _apply_sub_floor_span_policy(
                 "silently choose a fallback; set sub_floor_span on this column.",
                 code=reasons.runtime.FPE__UNENCRYPTABLE_DOMAIN,
             )
-        if sub_floor_span_policy not in ("redact", "synthetic"):
+        if sub_floor_span_policy not in SUB_FLOOR_SPAN_POLICIES:
             raise FpeUnencryptableError(
                 f"unknown sub_floor_span policy {sub_floor_span_policy!r} for detector "
                 f"{detector_id!r}; expected 'redact' or 'synthetic'.",
@@ -448,12 +455,10 @@ def _mask_date_shift(
     max_days: int,
     token: str = _DEFAULT_TOKEN,
 ) -> str:
-    """Shift a date span by a keyed deterministic offset in [min_days, max_days].
+    """Shift a date span by a keyed deterministic offset in [min_days, max_days], never by 0 days.
 
-    The shift is derived from the first 8 bytes of the HMAC span key reduced
-    mod range_size, so the same real date always shifts by the same number of
-    days. The detected format string is preserved: "1990-01-15" reformats to
-    "YYYY-MM-DD"; "01/15/1990" reformats to "MM/DD/YYYY".
+    The first 8 bytes of the HMAC span key pick the shift, so the same real date always
+    shifts by the same number of days. The detected format is kept ("01/15/1990" stays MM/DD/YYYY).
 
     A span that does not parse (an unrecognised format, or a date such as 2024-02-30) comes
     back as ``token``, never as its real text. So does a span shifted past year 1 or 9999.
@@ -463,9 +468,8 @@ def _mask_date_shift(
         if fmt is None:
             return token
         dt = datetime.strptime(matched_text, fmt)  # `_detect_date_format` found `fmt`, so it parses
-        range_size = max_days - min_days + 1
-        offset_seed = int.from_bytes(span_key[:8], "big")
-        shift = min_days + (offset_seed % range_size)
+        index = int.from_bytes(span_key[:8], "big") % draw_size(min_days, max_days)
+        shift = offset_from_index(index, min_days, max_days)
         shifted = shift_date_text(dt, shift, fmt)
         return token if shifted is None else shifted
     except BaseException:

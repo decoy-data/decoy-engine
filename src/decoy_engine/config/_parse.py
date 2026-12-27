@@ -12,6 +12,8 @@ from decoy_engine.config._errors import PipelineConfigError
 from decoy_engine.config._pipeline import PipelineConfig
 from decoy_engine.config._pre_scan import PreScanConfig, hash_input_of
 from decoy_engine.config._relationships import RelationshipConfig
+from decoy_engine.config._tables import TableConfig
+from decoy_engine.contracts.value_keyed import stamp_value_keyed_faker
 from decoy_engine.safe_output import ConfigProblem, validation_problems
 
 
@@ -29,6 +31,34 @@ def parse_pipeline_config(raw: Any) -> PipelineConfig:
         problems = validation_problems(exc)
     # Raised outside the handler so the Pydantic error is not implicit context.
     raise PipelineConfigError.from_problems(problems)
+
+
+def with_stamped_mask_tables(config: Mapping[str, Any]) -> dict[str, Any]:
+    """A copy of ``config`` whose mask tables hold the defaults validation writes into a dump.
+
+    For a reader that gets the config as written, after the run: a vault entry is stored under the
+    namespace `stamp_value_keyed_faker` filled in. Only the mask tables are parsed, so a caller
+    needs no `sources:` block and a later rule on another block cannot make old output unreadable.
+    Stamping a dump again changes nothing.
+    """
+    tables = list(config.get("tables") or [])
+    at = [i for i, t in enumerate(tables) if isinstance(t, Mapping) and t.get("columns")]
+    problems: tuple[ConfigProblem, ...] = ()
+    try:
+        # A deep copy: a caller may hold column models, and the stamp writes into them.
+        parsed = [TableConfig.model_validate(tables[i]).model_copy(deep=True) for i in at]
+        stamp_value_keyed_faker(parsed)
+    except ValidationError as exc:
+        problems = validation_problems(exc)
+    except ValueError:  # the stamp refuses an option of the default name, such as `pool_size`
+        problems = ()
+    else:
+        for i, table in zip(at, parsed, strict=True):
+            tables[i] = table.model_dump()
+        return {**config, "tables": tables}
+    if not problems:
+        raise PipelineConfigError("a table is invalid: an option of a column cannot be read")
+    raise PipelineConfigError.from_problems(problems, prefix="a table is invalid")
 
 
 def parse_relationship_config(raw: Any, *, prefix: str) -> RelationshipConfig:

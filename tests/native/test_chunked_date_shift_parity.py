@@ -13,7 +13,7 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
-from decoy_engine.determinism import derive
+from decoy_engine.determinism import derive, strategy_root
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from tests.native._b8_support import identical
 from tests.native._chunked_date_shift_support import (
@@ -47,7 +47,7 @@ _SHAPES: dict[str, list[str | None]] = {
     "null_block_then_valued": [None] * 7 + [date_value(i) for i in range(9)],
     "valued_then_null_block": [date_value(i) for i in range(9)] + [None] * 7,
 }
-_RANGES = {"default": (-30, 30), "one_day": (0, 0), "wide": (-365, 365), "inverted": (30, -30)}
+_RANGES = {"default": (-30, 30), "one_day": (1, 1), "wide": (-365, 365), "inverted": (30, -30)}
 
 
 @NEEDS_COMPANION
@@ -106,7 +106,9 @@ def test_two_namespaces_give_independent_output_and_both_match_the_oracle() -> N
 
 
 # ---------------------------------------------------------------------------
-# 2. Value-keyed known-answer vectors (frozen from the oracle, plus the formula).
+# 2. Value-keyed known-answer vectors (frozen from the oracle, plus the formula). Re-pinned
+# 2026-12-26: the route keys on the `date_shift` strategy root of the test mask key. Re-pinned
+# 2026-12-27: each window here holds 0, and a shift of 0 is never drawn.
 # ---------------------------------------------------------------------------
 
 _KAT_VALUES: list[str | None] = [
@@ -120,31 +122,31 @@ _KAT_VALUES: list[str | None] = [
 ]
 _KAT = {
     ("ns_a", -30, 30): [
-        "2019-12-24",
-        "2021-02-02",
-        "2024-03-30",
-        "2019-12-10",
-        "1960-02-15",
+        "2020-01-07",
+        "2021-02-23",
+        "2024-02-24",
+        "2020-01-13",
+        "1960-02-24",
         None,
-        "2019-12-24",
+        "2020-01-07",
     ],
     ("ns_b", -30, 30): [
-        "2019-12-23",
-        "2021-02-07",
-        "2024-02-16",
-        "2020-01-26",
-        "1960-02-03",
+        "2019-12-29",
+        "2021-03-04",
+        "2024-03-13",
+        "2019-12-16",
+        "1960-03-13",
         None,
-        "2019-12-23",
+        "2019-12-29",
     ],
     ("ns_a", 0, 3650): [
-        "2027-10-24",
-        "2025-05-27",
-        "2026-02-10",
-        "2022-11-01",
-        "1969-05-29",
+        "2022-05-07",
+        "2023-02-14",
+        "2026-07-24",
+        "2028-08-28",
+        "1963-07-19",
         None,
-        "2027-10-24",
+        "2022-05-07",
     ],
 }
 
@@ -152,14 +154,16 @@ _KAT = {
 def _expected_by_formula(
     value: str | None, ns: str, lo: int, hi: int, secret: bytes | None = None
 ) -> str | None:
-    """The oracle's documented offset, computed here from `derive` alone."""
+    """The documented rule, stated here from `derive` alone: one of the days other than 0."""
     if value is None:
         return None
     import datetime as dt
 
-    key = (key_provider() if secret is None else key_provider(secret)).mask_key()
+    mask_key = (key_provider() if secret is None else key_provider(secret)).mask_key()
+    key = strategy_root(mask_key, "date_shift")  # what the route hands the kernel
     digest = derive(key, ns, _canonicalize_source(value))
-    shift = lo + int.from_bytes(digest[:8], "big") % (hi - lo + 1)
+    shifts = [day for day in range(lo, hi + 1) if day != 0]
+    shift = shifts[int.from_bytes(digest[:8], "big") % len(shifts)]
     day = dt.datetime.strptime(value, "%Y-%m-%d") + dt.timedelta(days=shift)
     return day.strftime("%Y-%m-%d")
 

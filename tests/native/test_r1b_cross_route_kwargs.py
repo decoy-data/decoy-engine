@@ -20,6 +20,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from decoy_engine.determinism import strategy_root
 from tests.native._r1b_support import (
     MASK_KEY,
     NATIVE_THREADS,
@@ -182,6 +183,14 @@ def test_both_routes_pass_the_kernel_equal_arguments(operator: str, data: st.Dat
 # Expected kwargs, written out so a default changed identically on both routes still fails.
 _FMT_KW = {"date_format": _FMT}
 _KEYED = {"mask_key": MASK_KEY, "native_threads": NATIVE_THREADS}
+
+
+def _scoped(expected: dict[str, Any], strategy: str) -> dict[str, Any]:
+    """`expected` with the key a route hands `strategy`: its root of the mask key."""
+    if "mask_key" not in expected or strategy == "hash":
+        return expected
+    return {**expected, "mask_key": strategy_root(MASK_KEY, strategy)}
+
 
 SNAPSHOT: list[tuple[str, dict[str, Any], str, dict[str, Any]]] = [
     ("passthrough", _column("passthrough"), "native_passthrough", {}),
@@ -518,4 +527,4 @@ def test_each_route_passes_the_literal_kernel_arguments(
         assert calls[0].kernel == kernel, route
         assert calls[0].args == (), route
         kwargs = {k: v for k, v in calls[0].kwargs.items() if k != "raw_hex_kernel"}
-        assert kwargs == expected, route
+        assert kwargs == _scoped(expected, column["strategy"]), route

@@ -195,15 +195,14 @@ class TestPolicyValidationComparisonFailure:
         assert "row count mismatch" in f.message.lower()
 
 
-# ── M12: residual_pii passthrough is no-op-by-design ─────────────
+# ── M12: a passthrough hit is graded as the operator's to confirm ──
 
 
-class TestResidualPiiPassthroughIsNoOp:
-    """M12: a passthrough column that matches a detector previously
-    emitted severity='warning'. Passthrough is an explicit operator
-    decision; the hit must be classified 'info' instead."""
+class TestResidualPiiPassthroughIsAWarning:
+    """A passthrough column that still matches a detector is a `warning` that says how to
+    confirm it (`post_scan.dismissed`)."""
 
-    def test_passthrough_with_detector_hit_classifies_as_info(self):
+    def test_passthrough_with_detector_hit_classifies_as_warning(self):
         df = pd.DataFrame(
             {
                 "email": [
@@ -224,12 +223,9 @@ class TestResidualPiiPassthroughIsNoOp:
             ]
         }
         findings = check_residual_pii({"t": df}, cfg)
-        # If a detector ran + matched, the finding's severity must
-        # be 'info' (the explicit no-op opt-out path), not 'warning'.
-        for f in findings:
-            if f.column == "email":
-                assert f.severity == "info"
-                assert "no-op by design" in f.message
+        (finding,) = findings
+        assert finding.severity == "warning"
+        assert "stays unmasked" in finding.message
 
 
 # ── M23: generated_at on the engine payload ───────────────────────

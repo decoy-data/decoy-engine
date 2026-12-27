@@ -14,13 +14,18 @@ from decoy_engine import reasons
 from decoy_engine._nested_json import UNSET, NestedChild, effective_provider, nested_children
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan.checks._generate_columns import _located
+from decoy_engine.transforms.option_lists import STRATEGY_OPTION_KEYS
 
 __all__ = ["check_nested_rules"]
 
 
-_RULE_KEYS = frozenset({"target", "strategy", "strategy_config", "namespace"})
+# Every key of a `nested` `provider_config`, in either form.
+_NESTED_KEYS = frozenset(STRATEGY_OPTION_KEYS["nested"].keys)
+_RULE_KEYS = _NESTED_KEYS - {"rules", "pool_size"}
+# `pool_size` belongs to the column (`resolve_pool_size`): every faker child draws from that pool.
+_SINGLE_FORM_KEYS = _NESTED_KEYS - {"rules"}
 # The rules form holds its children in `rules`, so no child key belongs beside the list.
-_RULES_FORM_KEYS = frozenset({"rules", "target", "strategy"})
+_RULES_FORM_KEYS = _NESTED_KEYS - {"strategy_config", "namespace"}
 
 
 def _blank(value: Any) -> bool:
@@ -83,7 +88,7 @@ def _check_keys(where: str, label: str, pc: dict[str, Any], allowed: frozenset[s
 
 
 def _check_single_form(where: str, label: str, pc: dict[str, Any], column_provider: Any) -> None:
-    _check_keys(where, label, pc, _RULE_KEYS)
+    _check_keys(where, label, pc, _SINGLE_FORM_KEYS)
     [child] = nested_children(pc)
     _check_written_namespace(where, label, pc, child, None)
     if child.strategy == "faker":
@@ -121,7 +126,7 @@ def _check_column(where: str, label: str, pc: dict[str, Any], *, column_provider
         i = child.index
         for key in rule if isinstance(rule, dict) else ():
             if key not in _RULE_KEYS:
-                raise _refuse(reasons.plan.NESTED_RULE_KEY_UNKNOWN, f"{at}.{key}", label, i)
+                raise _refuse(reasons.plan.NESTED_RULE_KEY_UNKNOWN, at, label, i)
         _check_written_namespace(where, label, rule, child, i)
         if _blank(child.target):
             raise _refuse(reasons.plan.NESTED_TARGET_UNSET, f"{at}.target", label, i)

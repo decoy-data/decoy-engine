@@ -1,5 +1,5 @@
 {
-  "engine_version": "0.28.22",
+  "engine_version": "0.28.23",
   "generated_at": "2026-06-14",
   "surface": {
     "mask": 27,
@@ -66,54 +66,54 @@
         ],
         "output": [
           {
-            "member_id": "191244612",
-            "ssn": "708-05-5553",
-            "first_name": "James",
-            "last_name": "Logan",
-            "email": "james.logan@example.net",
-            "city": "Waskom",
+            "member_id": "703990407",
+            "ssn": "227-93-1113",
+            "first_name": "Elizabeth",
+            "last_name": "Owens",
+            "email": "elizabeth.owens@example.net",
+            "city": "Gunter",
             "state": "TX",
-            "zip": "75692"
+            "zip": "75058"
           },
           {
-            "member_id": "741802456",
-            "ssn": "927-48-8012",
-            "first_name": "Katie",
-            "last_name": "Cisneros",
-            "email": "katie.cisneros@example.com",
-            "city": "Richardson",
+            "member_id": "135670654",
+            "ssn": "064-67-2295",
+            "first_name": "Margaret",
+            "last_name": "Schneider",
+            "email": "margaret.schneider@example.net",
+            "city": "Waco",
             "state": "TX",
-            "zip": "75082"
+            "zip": "76708"
           },
           {
-            "member_id": "950023739",
-            "ssn": "287-88-8452",
-            "first_name": "Jimmy",
-            "last_name": "Cooper",
-            "email": "jimmy.cooper@example.org",
-            "city": "El Paso",
-            "state": "TX",
-            "zip": "88565"
-          },
-          {
-            "member_id": "276857948",
-            "ssn": "054-83-0675",
-            "first_name": "Dawn",
-            "last_name": "Perez",
-            "email": "dawn.perez@example.org",
+            "member_id": "461074333",
+            "ssn": "630-91-0646",
+            "first_name": "Gloria",
+            "last_name": "Bush",
+            "email": "gloria.bush@example.com",
             "city": "Houston",
             "state": "TX",
-            "zip": "77059"
+            "zip": "77234"
           },
           {
-            "member_id": "697618065",
-            "ssn": "741-24-5926",
-            "first_name": "Julie",
-            "last_name": "Hester",
-            "email": "julie.hester@mail.example.com",
-            "city": "Irving",
+            "member_id": "112646918",
+            "ssn": "330-00-8653",
+            "first_name": "Mike",
+            "last_name": "Greene",
+            "email": "mike.greene@example.com",
+            "city": "San Antonio",
             "state": "TX",
-            "zip": "75016"
+            "zip": "78207"
+          },
+          {
+            "member_id": "171560322",
+            "ssn": "005-24-3878",
+            "first_name": "Justin",
+            "last_name": "Reyes",
+            "email": "justin.reyes@example.net",
+            "city": "Tyler",
+            "state": "TX",
+            "zip": "75703"
           }
         ]
       },
@@ -148,28 +148,28 @@
         ],
         "output": [
           {
-            "member_id": "191244612",
-            "claim_id": "774570",
+            "member_id": "703990407",
+            "claim_id": "862061",
             "billed_amount": "100.0"
           },
           {
-            "member_id": "741802456",
-            "claim_id": "085726",
+            "member_id": "135670654",
+            "claim_id": "062754",
             "billed_amount": "113.5"
           },
           {
-            "member_id": "950023739",
-            "claim_id": "181351",
+            "member_id": "461074333",
+            "claim_id": "748291",
             "billed_amount": "127.0"
           },
           {
-            "member_id": "276857948",
-            "claim_id": "424073",
+            "member_id": "112646918",
+            "claim_id": "674294",
             "billed_amount": "140.5"
           },
           {
-            "member_id": "697618065",
-            "claim_id": "727719",
+            "member_id": "171560322",
+            "claim_id": "211222",
             "billed_amount": "154.0"
           }
         ]
@@ -200,24 +200,24 @@
         ],
         "output": [
           {
-            "npi": "7957758823",
-            "pan": "9452259261590711"
+            "npi": "9109129653",
+            "pan": "9198949569613392"
           },
           {
-            "npi": "2054245581",
-            "pan": "9452259261590711"
+            "npi": "8190058730",
+            "pan": "9198949569613392"
           },
           {
-            "npi": "9989234447",
-            "pan": "9452259261590711"
+            "npi": "7768855674",
+            "pan": "9198949569613392"
           },
           {
-            "npi": "7806952634",
-            "pan": "9452259261590711"
+            "npi": "6162896325",
+            "pan": "9198949569613392"
           },
           {
-            "npi": "4882011883",
-            "pan": "9452259261590711"
+            "npi": "1489826818",
+            "pan": "9198949569613392"
           }
         ]
       }
@@ -276,13 +276,13 @@
       ],
       "output": [
         {
-          "profile": "{\"name\": \"Andrea\", \"note\": \"kept\"}"
+          "profile": "{\"name\": \"Gregory\", \"note\": \"kept\"}"
         },
         {
-          "profile": "{\"name\": \"Gabriel\", \"note\": \"kept\"}"
+          "profile": "{\"name\": \"Patricia\", \"note\": \"kept\"}"
         },
         {
-          "profile": "{\"name\": \"Andrea\", \"note\": \"kept\"}"
+          "profile": "{\"name\": \"Gregory\", \"note\": \"kept\"}"
         }
       ],
       "invariant": "The selected field of each JSON document is replaced by a synthetic value, and every other field is written back exactly as it was."
@@ -306,13 +306,13 @@
       ],
       "output": [
         {
-          "account": "103273642"
+          "account": "611473257"
         },
         {
-          "account": "896044053"
+          "account": "259008937"
         },
         {
-          "account": "506179065"
+          "account": "392606580"
         }
       ],
       "invariant": "Output preserves the exact length and digit charset of the input, and is reversible with the key."
@@ -546,10 +546,10 @@
       ],
       "output": [
         {
-          "tier": "bronze"
+          "tier": "silver"
         },
         {
-          "tier": "bronze"
+          "tier": "silver"
         },
         {
           "tier": "bronze"
@@ -576,13 +576,13 @@
       ],
       "output": [
         {
-          "dob": "1980-02-24"
+          "dob": "1980-04-01"
         },
         {
-          "dob": "1991-08-07"
+          "dob": "1991-09-13"
         },
         {
-          "dob": "2004-01-11"
+          "dob": "2003-12-06"
         }
       ],
       "invariant": "Each date is shifted by a keyed offset inside the configured window, preserving the date format."
@@ -606,16 +606,16 @@
       ],
       "output": [
         {
-          "event_date": "2024-01-22"
+          "event_date": "2024-01-24"
         },
         {
-          "event_date": "2024-04-07"
+          "event_date": "2024-04-14"
         },
         {
-          "event_date": "2024-07-02"
+          "event_date": "2024-07-06"
         }
       ],
-      "invariant": "Each date is snapped to a deterministic position within its calendar month. The output is always a valid date in the same month as the input; exact day is derived from (job_seed, namespace, value) so the same input always produces the same output across runs."
+      "invariant": "Each date moves to a deterministic other day of its calendar month. The output is always a valid date in the same month as the input, never the input date; exact day is derived from the key, namespace and value, so it is the same across runs."
     },
     {
       "id": "mask.shuffle",
@@ -636,13 +636,13 @@
       ],
       "output": [
         {
-          "salary": "50000"
+          "salary": "92000"
         },
         {
           "salary": "75000"
         },
         {
-          "salary": "92000"
+          "salary": "50000"
         }
       ],
       "invariant": "Values are permuted within the column; the exact multiset of values is preserved."
@@ -666,13 +666,13 @@
       ],
       "output": [
         {
-          "first_name": "Kimberly"
+          "first_name": "Katelyn"
         },
         {
-          "first_name": "Duane"
+          "first_name": "Tina"
         },
         {
-          "first_name": "Mary"
+          "first_name": "Miranda"
         }
       ],
       "invariant": "Values are replaced with synthetic provider output drawn from a value pool, not the originals."
@@ -756,13 +756,13 @@
       ],
       "output": [
         {
-          "note": "Patient SSN 439-69-3371 on file"
+          "note": "Patient SSN 120-97-9316 on file"
         },
         {
-          "note": "SSN 728-60-5446 updated on record"
+          "note": "SSN 907-53-5823 updated on record"
         },
         {
-          "note": "Contact SSN 047-16-8517 verified"
+          "note": "Contact SSN 099-91-9303 verified"
         }
       ],
       "invariant": "PII spans are detected and masked per-detector (FPE for SSN by default); unmatched surrounding text is controlled by unmatched_span_policy."
@@ -816,13 +816,13 @@
       ],
       "output": [
         {
-          "diag_code": "C61"
+          "diag_code": "J06.9"
         },
         {
-          "diag_code": "H25.10"
+          "diag_code": "O80"
         },
         {
-          "diag_code": "P07.30"
+          "diag_code": "I48.91"
         }
       ],
       "invariant": "Each diagnosis code is replaced with a different real ICD-10 code drawn from the shipped corpus via HMAC-keyed selection. Output is always a valid corpus code and is always different from the input."
@@ -1058,15 +1058,15 @@
       "output": [
         {
           "anchor": "2024-01-15",
-          "event_date": "2024-02-08"
+          "event_date": "2024-02-12"
         },
         {
           "anchor": "2024-06-30",
-          "event_date": "2024-07-14"
+          "event_date": "2024-07-08"
         },
         {
           "anchor": "2024-11-02",
-          "event_date": "2024-11-20"
+          "event_date": "2024-11-15"
         }
       ],
       "invariant": "Each output date falls within [min_days, max_days] of the anchor column value in the same row. The exact offset is seeded per-row from the job seed; the same input always produces the same output across runs. The original column value is not preserved."
@@ -1102,23 +1102,23 @@
       "output": [
         {
           "cluster_id": "X",
-          "key": "GK-fdbc907eea38f89d"
+          "key": "GK-2c8038c1215a4216"
         },
         {
           "cluster_id": "X",
-          "key": "GK-fdbc907eea38f89d"
+          "key": "GK-2c8038c1215a4216"
         },
         {
           "cluster_id": "Y",
-          "key": "GK-376814e62dd1b65c"
+          "key": "GK-cd7f636314c7ddb2"
         },
         {
           "cluster_id": "Y",
-          "key": "GK-376814e62dd1b65c"
+          "key": "GK-cd7f636314c7ddb2"
         },
         {
           "cluster_id": "Z",
-          "key": "GK-fba0ea3066c6f4cd"
+          "key": "GK-fb3047e96d3bac10"
         }
       ],
       "invariant": "Every row sharing the same group_by value receives the same HKDF-SHA256 derived hex key. Distinct group_by values produce distinct keys (collision probability negligible under 32-byte HMAC output). The original column value is not preserved. Deterministic: same seed + same group_by -> same key on every run."

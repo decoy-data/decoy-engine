@@ -1,8 +1,8 @@
 """Plan check: the containers of a pipeline config are lists of mappings.
 
 `tables`, a table's `columns`, `generate_columns` and `transforms`, and `relationships` with
-its `children` and key `columns`, are lists; a table, a column and a relationship entry are
-mappings. A list is a `list` (a subclass included) and a mapping is a `dict` (a subclass
+its `children` and key `columns`, are lists; a table, a column, its `provider_config` and a
+relationship entry are mappings. A list is a `list` (a subclass included) and a mapping is a `dict` (a subclass
 included), which is what a YAML or JSON load and `PipelineConfig.model_dump()` produce. Any
 other container (a tuple, a set, an iterator, a string, a mapping where a list belongs) is
 refused with `plan.config_container_invalid` at the container's position.
@@ -78,6 +78,11 @@ def check_config_containers(config: Mapping[str, Any]) -> None:
                 continue
             for c, entry in enumerate(entries):
                 _mapping(entry, config_root_position("tables", t, key, c))
+                options = entry.get("provider_config") if key == "columns" else None
+                if options is not None and not isinstance(options, Mapping):
+                    raise _not_a_mapping(
+                        config_root_position("tables", t, key, c, "provider_config")
+                    )
     relationships = _entries(config.get("relationships"), config_root_position("relationships"))
     for r, rel in enumerate(relationships):
         _mapping(rel, config_root_position("relationships", r))

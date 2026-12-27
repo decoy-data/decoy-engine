@@ -9,6 +9,7 @@ import pytest
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.plan import PlanCompileError, compile_plan
 from decoy_engine.plan._compile import run_config_only_checks
+from decoy_engine.plan.checks import check_nested_columns
 from decoy_engine.profile import Profile
 from tests._refusal_text import assert_summary_text
 
@@ -189,4 +190,5 @@ def test_unset_or_non_text_target_keeps_its_own_refusal_path() -> None:
 def test_other_strategies_are_not_read() -> None:
     config = _config("$..a")
     config["tables"][0]["columns"][0]["strategy"] = "redact"
-    run_config_only_checks(config)
+    # This check ignores the column; a full compile refuses the keys `redact` does not read.
+    check_nested_columns(config)

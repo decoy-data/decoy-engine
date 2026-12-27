@@ -17,10 +17,6 @@ from decoy_engine.execution._strategies._text_redact import checked_options
 from decoy_engine.plan import PlanCompileError, compile_plan, run_config_only_checks
 from decoy_engine.plan.checks._text_options import check_text_options
 from decoy_engine.profile import Profile
-from decoy_engine.transforms.text_options import (
-    text_mask_option_finding,
-    text_redact_option_finding,
-)
 from tests._exception_surfaces import rendered_surfaces
 
 BASE = "tables.customers.columns.name.provider_config"
@@ -70,6 +66,19 @@ def test_a_refused_text_mask_option_has_the_code_and_the_path(options: Any, path
     assert info.value.path == path
 
 
+@pytest.mark.parametrize("key", ["unmatched_span_policy", "sub_floor_span"])
+@pytest.mark.parametrize("value", [CANARY, "pasthrough", 5, ["redact"], True])
+def test_a_text_mask_policy_outside_its_choices_is_refused(key: str, value: Any) -> None:
+    with pytest.raises(PlanCompileError) as info:
+        check_text_options(_config("text_mask", {key: value}))
+    assert info.value.code == "mask.text_mask_option_invalid"
+    assert info.value.path == f"{BASE}.{key}"
+    with pytest.raises(StrategyError):
+        checked_text_mask_options({key: value})
+    check_text_options(_config("text_mask", {key: None}))
+    check_text_options(_config("text_mask", {key: "redact"}))
+
+
 @pytest.mark.parametrize("strategy", ["text_redact", "text_mask"])
 def test_validate_refuses_tables_given_as_a_tuple_before_their_options(strategy: str) -> None:
     config = _config(strategy, {"ner": {}})
@@ -95,32 +104,35 @@ def test_compile_refuses_what_the_check_refuses(simple_profile: Profile) -> None
     assert info.value.path == f"{BASE}.detectors[0]"
 
 
-@pytest.mark.parametrize(
-    "options",
-    [
-        {"token": [CANARY]},
-        {"token": {CANARY: 1}},
-        {"detectors": CANARY},
-        {"detectors": [CANARY]},
-        {"detectors": ["email", CANARY]},
-        {CANARY: "x"},
-        {"label_token": CANARY},
-        {"ner": CANARY},
-        {"ner": {CANARY: 1}},
-        {"ner": {"model": [CANARY]}},
-        {"ner": {"entities": [CANARY]}},
-    ],
-    ids=lambda v: repr(v)[:40],
+# `text_mask` leaves `token` and `detectors` to its own checks.
+_REDACT_ONLY: tuple[dict[str, Any], ...] = (
+    {"token": [CANARY]},
+    {"token": {CANARY: 1}},
+    {"detectors": CANARY},
+    {"detectors": [CANARY]},
+    {"detectors": ["email", CANARY]},
 )
-@pytest.mark.parametrize("strategy", ["text_redact", "text_mask"])
+_BOTH: tuple[dict[str, Any], ...] = (
+    {CANARY: "x"},
+    {"label_token": CANARY},
+    {"ner": CANARY},
+    {"ner": {CANARY: 1}},
+    {"ner": {"model": [CANARY]}},
+    {"ner": {"entities": [CANARY]}},
+)
+
+
+@pytest.mark.parametrize(
+    ("strategy", "options"),
+    [
+        *(("text_redact", options) for options in (*_REDACT_ONLY, *_BOTH)),
+        *(("text_mask", options) for options in _BOTH),
+    ],
+    ids=lambda v: v if isinstance(v, str) else repr(v)[:40],
+)
 def test_no_surface_of_the_refusal_holds_a_value_or_a_written_key(
     strategy: str, options: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
-    finding = (
-        text_redact_option_finding if strategy == "text_redact" else text_mask_option_finding
-    )(options)
-    if finding is None:
-        pytest.skip("text_mask leaves this key to its own check")
     with pytest.raises(PlanCompileError) as info:
         check_text_options(_config(strategy, options))
     for name, text in rendered_surfaces(info.value, caplog).items():

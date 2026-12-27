@@ -43,12 +43,18 @@ class StrategySite:
     entry: Mapping[str, Any]
     table_entry: Mapping[str, Any]
     cardinality_mode: Any = None
+    namespace: Any = None
 
     @property
     def strategy_path(self) -> str:
         """The config path of the strategy name this site runs."""
         suffix = ".strategy_config" if self.nested else ".provider_config"
         return self.config_path.removesuffix(suffix) + ".strategy"
+
+    @property
+    def has_rules(self) -> bool:
+        """Whether a `nested` column is written in the `rules` form."""
+        return isinstance(self.config, Mapping) and "rules" in self.config
 
     @property
     def label(self) -> str:
@@ -83,6 +89,7 @@ def column_sites(
         col_entry,
         table_entry or {},
         col_entry.get("cardinality_mode"),
+        col_entry.get("namespace"),
     )
     if col_entry.get("strategy") != "nested" or not isinstance(pc, Mapping):
         return
@@ -103,6 +110,7 @@ def column_sites(
             col_entry,
             table_entry or {},
             effective.cardinality_mode,
+            namespace=child.namespace,
         )
 
 

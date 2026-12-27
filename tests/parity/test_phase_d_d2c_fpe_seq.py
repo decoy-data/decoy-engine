@@ -13,6 +13,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine.determinism import strategy_root
 from decoy_engine.execution import _sequential_native
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._errors import ExecutionError, StrategyError
@@ -87,7 +88,7 @@ def test_native_ciphertext_matches_python_ciphertext_through_the_kernel_argument
     run_seq(payload_shape())
     by_column = {c.tweak_column: c for c in kernel.calls}
     digits = by_column["f_digits"]
-    assert digits.namespace == "ns_fpe" and digits.mask_key == MASK_KEY
+    assert digits.namespace == "ns_fpe" and digits.mask_key == strategy_root(MASK_KEY, "fpe")
     assert digits.config == FpeConfig()
     assert digits.arrow_type == pa.string() and digits.rows == len(DIGITS)
     assert by_column["f_alnum"].config == FpeConfig(charset="alphanum")

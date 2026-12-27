@@ -21,6 +21,7 @@ from decoy_engine._arrow_types import is_text, type_kind
 
 __all__ = [
     "EXACT_FLOAT_DECIMAL_DIGITS",
+    "NOT_HASHABLE_SHAPES",
     "NO_SOURCES",
     "TEXT_SOURCE_FORMATS",
     "TYPED_DATE_SHAPES",
@@ -151,6 +152,9 @@ ColumnShapes = Mapping[tuple[str, str], ColumnShape]
 # The shapes a date strategy reads as dates with no parse format. Every site that asks "is this
 # column a native date" reads this set, and a sentry test fails if one keeps its own copy.
 TYPED_DATE_SHAPES = frozenset({ColumnShape.DATE, ColumnShape.TIMESTAMP_TZ})
+
+# The canonicalizer raises on both, so `hash` fails a run on a column of either shape.
+NOT_HASHABLE_SHAPES = frozenset({ColumnShape.FLOAT, ColumnShape.TIMESTAMP_NAIVE})
 
 
 def native_date_shapes(

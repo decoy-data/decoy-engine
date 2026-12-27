@@ -11,6 +11,44 @@ the run (the one-bad-rule-does-not-abort contract carried from V1). Strategies
 marked "needs namespace" require a `namespace` on the column; that namespace is
 what keeps masked values stable and joinable.
 
+## Unknown options
+
+A column's `provider_config`, and the `strategy_config` of a `nested` child, take only the options
+that the strategy reads. Any other key is refused at plan compile with `strategy_option_unknown`
+(`text_redact`, `text_mask` and `nested` have their own codes, given in their sections), before any value is masked. `decoy validate`, `compile_plan` and `run_pipeline` refuse the same config.
+The message names the strategy, lists the options it takes and suggests the closest one. It does not
+repeat the key that was written. The path names the table, the column and the mapping that holds the
+key.
+
+A `faker` column takes `pool_size`, `locale` and the options of its provider:
+
+| Provider | Options |
+|---|---|
+| `person_email` | `domain`, `safe` |
+| `person_dob` | `minimum_age`, `maximum_age`, `tzinfo` |
+| `address_zip` | `formatted` (locale `pt_BR` only) |
+| `lorem_text` | `max_nb_chars`, `ext_word_list` |
+| `random_int_range` | `min`, `max`, `step` |
+| `random_choice` | `elements` |
+| `synthetic_member_id`, `synthetic_plan_id` | `text` |
+| `synthetic_mrn` | `mrn_digit_count`, `mrn_alpha_prefix`, `allow_leading_zero` |
+| `synthetic_ndc` | `ndc_segment_layout` |
+| `composite_name_email`, `composite_person` | `email_format`, `domain_pool` |
+| `composite_city_state_zip`, `composite_address` | `keep` |
+| `composite_custom` | `bundle` |
+| every other built-in provider | none |
+
+The `composite_` providers do not take `pool_size` or `locale`: their draws use a fixed pool size
+and locale. A composite writes its members, so a member takes the options of the composite only,
+whatever strategy it names.
+
+An item of a `composite_custom` bundle takes `column`, `provider` and `config`, and its `config`
+takes the options of the item's provider. The `bounds` of a `derived` column take `min` and `max`.
+
+The options of a provider that you registered yourself are not checked, because the engine does not
+know them. This includes a built-in provider name that you bound to your own function or adapter.
+Pass the same `registry` to `run_config_only_checks` and to the run, so both know your adapter.
+
 ## Output rules
 
 This section is the written rule for what a mask strategy outputs. The rule defines
@@ -571,7 +609,30 @@ with the prefix appended to the tweak, and the Luhn digit is recomputed:
 
 `4539 5787 6362 1486` becomes `4539 57xx xxxx xxxc`: same first six digits,
 same spaces, a valid Luhn digit. Separators do not count toward the prefix.
-The output is deterministic and reverses with `unmask`. Within a column,
+`unmask` reverses a column only when the config proves how every non-null cell in it was made. A
+column that fpe made only in part is left as it is, and the report gives it the status
+`not_reversed_mixed` with a cause word. The other columns of the table are still reversed, and
+`UnmaskResult.warnings` holds one line for each column that was left.
+
+| Column | `unmask` |
+|---|---|
+| fpe on every row | reversed |
+| fpe behind a `when:` | left, `when_gate`. Unmask the rows of the gate on their own, with a config that has no `when:` on the column |
+| child of an fpe parent key, `orphan_policy: fail` | reversed with the parent's rule, also when the child says `from_parent` |
+| child of an fpe parent key, `remap` | reversed; left, `orphan_policy`, when an orphan got another rule than the matched keys (a chain with no shared `fpe_join_group`) |
+| child of an fpe parent key, `preserve` or `warn` | left, `orphan_policy`. If the mask run had no orphans, set `orphan_policy: fail` in the config you unmask with |
+| child of a one-way parent key | `irreversible` |
+| not listed under `columns` | `untouched`: the config holds no rule for it, so it is left as it is. A member of a composite key follows its parent key |
+| child of parent keys with different fpe rules | left, `several_parent_rules` |
+| also written by a `joint_mask` group, or by another column's rule | left, `written_by_joint_mask` or `written_by_another_rule` |
+
+A child comes back in the parent key's spelling: a float key `7654321.0` that matched the integer
+`7654321` comes back as `7654321`. A composite key with one null part is masked to nulls in every
+part, so the other parts are not recoverable, and the report counts the rows whose key is null.
+
+The output is deterministic and reverses with `unmask`. An `fpe` column is reversed by the
+build that masked it: `unmask` has no way to tell which build that was, and an `fpe` column masked
+by another build can come back wrong with status `reversed_unverified`. Within a column,
 different cards always get different masked numbers.
 
 - Only an absent key or `null` means off. Any other value than the integer 6
@@ -594,22 +655,36 @@ What the kept prefix reveals is in
 
 ### date_shift
 
-Shifts each date by a keyed per-value offset within a bounded range. The offset
+Shifts each date by a keyed per-value offset within a bounded range. The offset is
+never 0 days, so a masked date is never the real date of its row. The offset
 derives from the mask key (the admitted mask secret, at least 32 bytes), so a
 run with no mask secret is refused before any source is read. Same source date
-maps to the same shifted date within a namespace; byte-stable across runs for
-the same secret. Null values are left as-is. A non-null value that does not
+maps to the same shifted date within a namespace (without `group_by`); byte-stable
+across runs for the same secret. Null values are left as-is. A non-null value that does not
 parse as a date records a `format_error` row error and is never written to the
 output as it came in. Needs a namespace.
 
 - `min_days` / `max_days`: the offset range (defaults -365 and 365). If
   reversed, they are swapped. Each must be an integer from -36,500 to 36,500.
-  A boolean, a float (`1.0` included), a string and a null are refused. The
-  window `min_days: 0, max_days: 0` is refused; a window with one bound at 0, or
-  with one day such as `min_days: 5, max_days: 5`, is accepted.
+  A boolean, a float (`1.0` included), a string and a null are refused. A
+  window that holds 0 uses its other days only, each with the same chance: `-30`
+  to `30` gives 60 possible shifts, and `0` to `1` always gives `+1`. The window
+  `min_days: 0, max_days: 0` is refused; a window with one bound at 0, or with
+  one day such as `min_days: 5, max_days: 5`, is accepted.
 - `jitter_days`: `N` means the range `[-N, N]`. An integer from 1 to 36,500. It
   cannot be combined with `min_days` or `max_days`. A window that breaks a rule
   is refused at plan compile (`date_shift_window_invalid`).
+- `group_by`: the name of a column of the same table, such as a patient number. All
+  dates of the rows with one value in that column move by the same number of days, so
+  the time between two dates of one patient stays exact. Give each date column of the
+  patient the same `group_by`, the same `namespace` and the same window. Somebody who
+  knows one real date of a patient then knows all of them. A value written in two ways
+  counts as two values. The offset comes from the source value of the column, also
+  when that column is masked. A row with no value there (a null, or a text that is empty or only blanks) shifts by its own date, and the
+  warning `date_shift_group_value_empty` counts such rows. A name that is not a column
+  of the table is refused at plan compile (`date_shift_missing_group_by_ref`). So is
+  `group_by` together with `when`, in a `nested` child, and on a foreign key column.
+  Chunked runs refuse it.
 - `date_format`: a strftime format. Required on a text column: a `date_shift` column of text
   without one is refused at plan compile (`date_shift_requires_date_format`), and nothing guesses
   it from the cells. It must be an explicit pattern that writes a full date, such as `%Y-%m-%d`:
@@ -624,7 +699,9 @@ output as it came in. Needs a namespace.
   chunk keeps the source type), and a zoned timestamp keeps its unit and its zone. A zoned
   timestamp moves by whole calendar days in its own zone, so its wall-clock time holds across a
   DST change, as with PostgreSQL `timestamptz + interval '1 day'`. A local time that does not
-  exist moves forward, and one that occurs twice keeps the source row's DST flag. A zoned text cell (`%z` or `%Z`) keeps the UTC
+  exist moves forward, and one that occurs twice keeps the source row's DST flag. A few zones
+  skipped a whole calendar day (`Pacific/Apia` skipped 2011-12-30): a shift that lands on such a
+  day can return the source day. A zoned text cell (`%z` or `%Z`) keeps the UTC
   offset it was written with, whatever the other cells hold, and the literals `now` and `today`
   are format errors, not the current time. A typed date
   shifts as a calendar date, so `0001` and `9999` dates shift like any other; a date within the
@@ -646,12 +723,13 @@ the absolute date must move.
 
 ### bucket_perturb
 
-Coarse time-bucket generalization: snaps each date to a deterministic position
-within its ISO week, calendar month, or calendar quarter. The bucket boundary
-is determined by the input date; the position within the bucket is derived
+Coarse time-bucket generalization: moves each date to a deterministic other day
+of its ISO week, calendar month, or calendar quarter. The bucket boundary
+is determined by the input date; the day within the bucket is derived
 deterministically from `derive(mask_key, namespace, value)`, so the same input
-value always maps to the same output position. Needs a namespace and a mask
-secret.
+value always maps to the same output day. The output is never the source's own
+day, and every other day of the bucket has the same chance. Needs a namespace
+and a mask secret.
 
 - `bucket` (str, required): one of `week`, `month`, or `quarter`. An invalid
   or misspelled value raises `StrategyError(bucket_perturb_invalid_config)` at
@@ -685,24 +763,26 @@ secret.
   or beside `%Y` or `%j` (`%G-%m-%d`, `%G-W%V`, `%Y-W%V-%u`). The same rules apply to a `nested`
   child and to every column type. The code is `bucket_perturb_date_format_unsupported` at
   compile.
+  A format that does not write the full date can still write the source's own text,
+  because two days of the bucket read the same in it. `%Y-%m` in a `quarter` bucket is
+  one case (see `quarter` below). `%d` alone in a `quarter` bucket and a weekday alone in
+  any bucket are others. Use a format that writes the full date when each cell must change.
 
 Bucket semantics:
 
-- `week`: ISO 8601 week (Monday = day 0, Sunday = day 6). Output day falls in
-  `[0, 6]` from the ISO week start. Dates in the same ISO week map to positions
-  within that week.
-- `month`: calendar month. Output day in `[1, days_in_month]`. Dates in the
-  same calendar month stay in that month.
+- `week`: ISO 8601 week (Monday = day 0, Sunday = day 6). The output is one of the
+  6 other days of that week.
+- `month`: calendar month. The output is one of the 27 to 30 other days of that month.
 - `quarter`: calendar quarter (Q1 = Jan-Mar, Q2 = Apr-Jun, Q3 = Jul-Sep, Q4 =
-  Oct-Dec). Output day in `[1, days_in_quarter]`. Dates in the same quarter
-  stay in that quarter. With a month-only format (`%Y-%m`) a quarter draw keeps
+  Oct-Dec). The output is one of the 89 to 91 other days of that quarter. With a
+  month-only format (`%Y-%m`) a quarter draw keeps
   the month about one time in three, and the draw is the same for equal source
   texts, so a column with few distinct months should use a format that writes a
   day, or another strategy.
 
 Determinism keying: uses `derive(mask_key, namespace, value)` (HKDF-SHA256,
-S3 contract) to derive a per-value offset within `[0, bucket_size - 1]` days
-from the bucket start. Namespace-bound: two columns with different namespaces
+S3 contract) to pick one of the `bucket_size - 1` other days of the bucket per
+value. Namespace-bound: two columns with different namespaces
 sharing the same mask key produce independent offsets. Same `(mask_key,
 namespace, value)` always produces the same output, byte-stable across runs
 and processes.
@@ -949,7 +1029,9 @@ needs one. Non-deterministic mode (the default) seeds it from the job seed and
 the table and column names. Both draw from the mask key, so both are byte-stable across runs.
 
 Use it to break the row-to-value linkage while keeping the column's exact value
-distribution.
+distribution. On the parent key of a relationship it cannot mask an orphan, so
+`orphan_policy: remap` is refused there when the child key is declared masked. See
+[relationships](relationships.md#orphans).
 
 On the pandas routes a flat column keeps the source Arrow type and its exact values: a null or
 NaN stays in its own row, an integer above 2**53 is not rounded, and decimal, date, time,
@@ -1036,7 +1118,7 @@ clinical notes or support tickets.
   `url`, `street_address`). Any other ID is refused at compile and in
   `decoy validate` with `mask.text_mask_detector_unknown`.
 - `min_days` / `max_days` (int, defaults -365 / 365): the offset range of a span
-  masked with `date_shift`, under the `date_shift` bound and window rules: integers
+  masked with `date_shift` (never by 0 days), under the `date_shift` bound and window rules: integers
   from -36,500 to 36,500, not both 0. If reversed, they are swapped. A value outside
   them is refused at plan compile (`date_shift_window_invalid`). A date span the
   shift would carry past year 1 or year 9999 (for example `9999-12-31` with a
@@ -1055,7 +1137,8 @@ clinical notes or support tickets.
   `redact` and `passthrough` on any known detector ID.
   A date span that does not parse (for example `2024-02-30`) is replaced by
   `token`, never written through.
-- `unmatched_span_policy` (str, default `redact`): controls text in each cell
+- `unmatched_span_policy` (`redact`, `passthrough` or `replace_with_token`, default
+  `redact`): controls text in each cell
   not covered by any detector match. See the policy table below.
 - `token` (str, default `[REDACTED]`): replacement token for the `redact`
   unmatched policy and for per-span `redact` dispatch.
@@ -1106,13 +1189,14 @@ TIER-1 detector set may not cover all PII present.
 
 The `faker` and `date_shift` span strategies key each matched span by
 `HMAC-SHA256(mask_key, matched_text)` (RFC 2104), where `mask_key` is the
-admitted mask secret. The key depends only on the
+`text_mask` strategy root of the mask secret. The key depends only on the
 matched value, not on surrounding cell text, column name, or row index, so
 the same name or date in two different cells always produces the same
 synthetic replacement.
 
 The `fpe` span strategy (SSN, ZIP, phone, PAN) keys independently of the
-matched text: `derive(mask_key, f"text.{detector_id}", FF1_KEY_LABEL)`, the
+matched text: `derive(mask_key, f"text.{detector_id}", FF1_KEY_LABEL)` under the
+same `text_mask` root, the
 same model the column `fpe` strategy uses, with the FF1 tweak built from the
 detector id. It is still cross-cell deterministic (the key and tweak don't
 depend on the matched value, and the FF1 permutation itself does), but the
@@ -1297,19 +1381,24 @@ Two modes:
 - **Gen mode**: draws row indices from `numpy.default_rng`, independent of
   source column values. Deterministic for the same mask key and DataFrame length.
 
-The null-key fallback and gen mode seed from `derive(mask_key, namespace, source)`,
-where the source names the table, the reference and the target columns. Each
+The null-key fallback and gen mode seed from `derive(mask_key, namespace, source)`
+under the `joint_mask` strategy root, where the source names the table, the reference and the target columns. Each
 `joint_mask` group therefore draws its own stream: two groups of one run never
 pick the same reference row index. `joint_mask` runs on the whole-frame route only.
 
-Rules for `columns`, checked at plan compile and again when the strategy runs:
+Rules for `columns`, checked at plan compile (the first two and the last again when the
+strategy runs):
 
 - it is a list of non-empty column names, each named once;
 - it names the column that declares the strategy;
 - every name is a declared column of the same table;
+- on a foreign key child, every other listed column is masked by a strategy of its own
+  with no `when`, by another group, or is a foreign key child whose parent key is masked. The child takes its
+  values from the parent, so its own group does not write the other columns. To mask
+  them, declare the group on a column that is not a foreign key child;
 - `joint_mask` is not available as a `nested` child strategy.
 
-A list that breaks one of the first three rules is refused with
+A list that breaks one of the first four rules is refused with
 `joint_mask_columns_invalid`, and a nested child with
 `joint_mask_unsupported_in_nested`. A listed column may declare a strategy of its own.
 
@@ -1386,7 +1475,7 @@ Two modes:
   `joint_mask`). Same input, same mask key, same corpus version always produce
   the same output.
 - **GEN mode**: picks a code for each distinct source value via `derive_index`
-  keyed on the full mask key, the column namespace and the value's bytes
+  keyed on the `code_set` strategy root, the column namespace and the value's bytes
   (HKDF+HMAC, covered by `SEED_PROTOCOL_VERSION`). The row position plays no
   part: a value gets the same code in every row, order, subset and table that
   shares the key, namespace and corpus. A column with few distinct values gives
@@ -1816,8 +1905,8 @@ column).
 
 Gives every row that shares a group value the same opaque key, so a group such
 as a household stays linked without exposing the real group identifier. The key
-is the group value passed through the keyed derivation under the mask key, in the
-namespace `group_key/<column>`. Two `group_key` columns therefore derive
+is the group value passed through the keyed derivation under the `group_key` strategy root
+of the mask key, in the namespace `group_key/<column>`. Two `group_key` columns therefore derive
 independent keys. The column needs no `namespace` of its own, and it is refused
 when the run has no mask secret.
 
@@ -1927,8 +2016,9 @@ Faker unique and match place distinct values across that batch. Scale keeps fixe
 whether the batch meets its cardinality target.
 
 The keys of a nested `provider_config` are a closed set. The single-child form holds only `target`,
-`strategy`, `strategy_config` and `namespace`. The rules form holds only `rules`, and each rule
-holds only `target`, `strategy`, `strategy_config` and `namespace`. Any other key is refused at
+`strategy`, `strategy_config`, `namespace` and `pool_size`. The rules form holds only `rules` and
+`pool_size`, and each rule holds only `target`, `strategy`, `strategy_config` and `namespace`.
+`pool_size` sizes the pool of every `faker` child of the column, and needs one. Any other key is refused at
 compile (`plan.nested_key_unknown` on the column's mapping, `plan.nested_rule_key_unknown` on a
 rule).
 
@@ -1940,6 +2030,9 @@ quarantined when quarantine covers `format_error`.
 
 - `passthrough`: leaves the column untouched. Use it to make an unmasked column
   explicit in the config.
+- `from_parent`: for the child key column of a relationship. The column takes the value its parent
+  key column received, so an unmasked parent key gives an unmasked child. See
+  [relationships](relationships.md#what-the-two-key-columns-declare).
 - composite: not a `strategy` you set. A group of `faker` columns that list each other in
   `coherent_with` selects one of the generation composite providers (name-plus-email,
   city-state-zip and so on).

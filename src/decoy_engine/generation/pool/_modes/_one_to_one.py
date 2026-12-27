@@ -17,9 +17,13 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from decoy_engine.determinism._derive import DeriveContext, check_seed_and_namespace
+from decoy_engine.determinism._purpose import purpose_source
 from decoy_engine.generation.pool._errors import raise_uniqueness_impossible
 
 ORDER_NAMESPACE = "faker/one-to-one-order"
+# Every order source starts with this purpose source of the `faker` strategy root, so no order
+# source equals a value-keyed source under the same root.
+_ORDER_SOURCE = purpose_source("faker/one-to-one-order/v1")
 
 
 def _frame(namespace: str) -> bytes:
@@ -30,7 +34,7 @@ def _frame(namespace: str) -> bytes:
 def _insertion_order(mask_key: bytes, namespace: str, key_bytes: Sequence[bytes]) -> list[int]:
     # The key and the source bytes are dropped from this frame on any failure, as `derive` does.
     try:
-        prefix = _frame(namespace)
+        prefix = _ORDER_SOURCE + _frame(namespace)
         ctx = DeriveContext.for_column(mask_key, ORDER_NAMESPACE)
         tags = list(ctx.derive_sources(ORDER_NAMESPACE, (prefix + kb for kb in key_bytes)))
         return sorted(range(len(tags)), key=lambda i: (tags[i], key_bytes[i]))

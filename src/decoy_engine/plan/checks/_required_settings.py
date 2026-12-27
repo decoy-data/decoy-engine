@@ -272,7 +272,7 @@ def check_required_strategy_settings(
                 )
     # EXPR-ENGINE P2: a formula that is present still has to parse and be evaluable.
     check_mask_formulas(config)
-    check_text_options(config)  # text_redact and text_mask options are ones the strategy runs
     check_joint_mask_groups(config)
+    check_text_options(config)  # text_redact and text_mask options are ones the strategy runs
     check_email_mask(config)
     check_ip_prefix(config)

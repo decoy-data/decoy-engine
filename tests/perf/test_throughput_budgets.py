@@ -49,7 +49,7 @@ def _seed(
 
 
 class _FakeCtx:
-    pass
+    mask_root = b""  # redact derives nothing from a secret
 
 
 @pytest.mark.perf

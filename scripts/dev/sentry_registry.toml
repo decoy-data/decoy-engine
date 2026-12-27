@@ -39,6 +39,9 @@ approved_growth = [
 id = "secret-material-census"
 baseline = "tests/sentry/baselines/secret-material-census.json"
 approved_growth = [
+  { key = "decoy_engine/determinism/_purpose.py::strategy_root::mask_root", decision = "decided 2026-12-26 KEY-LABEL-SEPARATION: census row for the mask root a strategy root is derived from; wiped or hidden" },
+  { key = "decoy_engine/execution/_adapter.py::StrategyContext::mask_root", decision = "decided 2026-12-26 KEY-LABEL-SEPARATION: census row for the mask root a strategy root is derived from; wiped or hidden" },
+  { key = "decoy_engine/execution/keys/_strategy.py::strategy_key::mask_root", decision = "decided 2026-12-26 KEY-LABEL-SEPARATION: census row for the mask root a strategy root is derived from; wiped or hidden" },
   { key = "decoy_engine/determinism/_block_weights.py::aes_block_weights::key", decision = "decided 2026-12-26 MASK-KEEP.3 S2: the AES block weight key, wiped on every exit" },
   { key = "decoy_engine/execution/_strategies/_ip_prefix/_host_order.py::ff1_next::key", decision = "decided 2026-12-26 MASK-KEEP.3 S2: the FF1 key of the ip_prefix host order, wiped on every exit" },
   { key = "decoy_engine/execution/_strategies/_ip_prefix/_host_order.py::table_next::key", decision = "decided 2026-12-26 MASK-KEEP.3 S2: the weight key of the ip_prefix host order, wiped on every exit" },

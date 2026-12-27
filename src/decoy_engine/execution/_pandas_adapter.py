@@ -72,9 +72,11 @@ from decoy_engine.execution._strategies._fpe import FpeStrategyHandler
 from decoy_engine.execution._strategies._orphan import make_remap_fn
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution._when_gate import run_with_when_gate
+from decoy_engine.execution.keys import strategy_context
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.work_order import ExactOutputs, WorkOrderRun, compile_work_order
+from decoy_engine.execution.work_order.key_members import refuse_unordered_members
 from decoy_engine.execution.work_order.rows import take_source_snapshots
 from decoy_engine.expressions._when_parser import validate_plan_when
 from decoy_engine.generation.pool._cache import PoolCache
@@ -212,6 +214,7 @@ class PandasExecutionAdapter:
         # never widens it to float64 and rounds a value beyond 2**53.
         order = compile_work_order(build_work_list(plan, registry), relationship_graph)
         ordered = list(order.ordered)
+        refuse_unordered_members(ordered, order.ops, relationship_graph)
         group_anchor_cols = source_snapshot_columns(order)
         lossless = (
             lossless_int_columns(plan, registry, relationship_graph, ordered)
@@ -398,7 +401,11 @@ class PandasExecutionAdapter:
                 )
         if node.kind == "composite":
             with timed_strategy("composite", ",".join(node.columns)):
-                out, node_warnings = self._composite_handler.run(df, node, ctx)
+                out, node_warnings = self._composite_handler.run(
+                    df,
+                    node,
+                    strategy_context(ctx, node.plan_slice, strategy="<composite>"),
+                )
                 require_same_rows(
                     df.index,
                     out,

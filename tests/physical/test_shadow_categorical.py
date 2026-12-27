@@ -24,6 +24,7 @@ import pytest
 
 from decoy_engine import RunTuning
 from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.determinism import strategy_root
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._chunked_profile import first_chunk_profile
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
@@ -291,6 +292,12 @@ class _OracleCtx:
     row_offset = 0
 
 
+class _ScopedOracleCtx(_OracleCtx):
+    """What the dispatcher hands the handler: the `categorical` root of the same mask key."""
+
+    mask_key = strategy_root(_MASK_KEY, "categorical")
+
+
 @_NEEDS_COMPANION
 @pytest.mark.parametrize("offset", [0, 5], ids=["from_zero", "from_five"])
 def test_run_operator_draws_a_positional_categorical_by_global_position(offset: int) -> None:
@@ -342,7 +349,7 @@ def test_run_operator_draws_a_positional_categorical_by_global_position(offset: 
         pd.DataFrame({"c": ["x"] * (offset + len(values))}),
         "c",
         seed,
-        _OracleCtx(),  # type: ignore[arg-type]
+        _ScopedOracleCtx(),  # type: ignore[arg-type]
     )
     assert out.to_pylist() == list(frame["c"])[offset:]
     assert len(set(out.to_pylist())) > 1

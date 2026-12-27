@@ -416,6 +416,17 @@ class TestCompositeKeyHandling:
             "global_settings": {"seed": 1},
             "tables": [
                 {
+                    # The parent key declares the same rule, as the child key repeats it.
+                    "name": "enrollments",
+                    "columns": [
+                        {
+                            "name": "member_id",
+                            "strategy": "stub",
+                            "provider": "synthetic_member_id",
+                        },
+                    ],
+                },
+                {
                     "name": "claims",
                     "columns": [
                         # Declare strategies for both composite-member columns
@@ -432,7 +443,7 @@ class TestCompositeKeyHandling:
                             "provider": "uuid",
                         },
                     ],
-                }
+                },
             ],
             "relationships": [
                 {

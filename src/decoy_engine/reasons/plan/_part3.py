@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from decoy_engine.reasons import _catalog
 from decoy_engine.reasons._types import UNRELEASED as UNRELEASED
+from decoy_engine.reasons._types import Phase
 
 __all__ = [
     "COLUMN_SHAPE_FORMAT_UNUSED",
@@ -58,12 +59,17 @@ __all__ = [
     "LOOKUP_PINNED_DIGEST_MISMATCH",
     "LOOKUP_TOO_MANY_ENTRIES",
     "LOOKUP_WEIGHT_INVALID",
+    "NAMESPACE_RESERVED",
     "PINNED_LOOKUP_UNSUPPORTED",
     "PINNED_PROVIDER_UNSUPPORTED",
     "PINNED_RELATIONAL_OPTION_UNSUPPORTED",
     "PLAN_RECOMPILE_REQUIRED",
     "PLAN_VERSION_UNSUPPORTED",
+    "POOL_SIZE_NOT_INTEGER",
     "REFERENCE_WEIGHTS_LENGTH_MISMATCH",
+    "RELATIONSHIP_CHILD_RULE_MISMATCH",
+    "RELATIONSHIP_KEY_ORDER_UNSUPPORTED",
+    "RELATIONSHIP_ORPHAN_POLICY_UNMASKED",
     "RELATIONSHIP_PARENT_NOT_UNIQUE",
     "SORT_UNSUPPORTED_TYPE",
     "STATISTICAL_HIGH_CARDINALITY_REQUIRES_REAL_CATEGORIES",
@@ -79,6 +85,7 @@ __all__ = [
     "STATISTICAL_SPEC_NOT_PINNED",
     "STATISTICAL_STATS_DEGENERATE",
     "STORED_SHAPE_UNKNOWN",
+    "STRATEGY_OPTION_UNKNOWN",
     "TOP_CODE_INVALID_FLOOR",
 ]
 
@@ -129,6 +136,9 @@ TOP_CODE_INVALID_FLOOR = _d("top_code_invalid_floor", "Top code invalid floor.")
 # Summaries double as the refusal text plan checks show, so they never name a value.
 _d = _catalog.plan("PlanCompileError")
 
+NAMESPACE_RESERVED = _d(
+    "namespace_reserved", "A namespace is reserved for the engine.", since=UNRELEASED
+)
 PLAN_RECOMPILE_REQUIRED = _d(
     "plan_recompile_required",
     "A stored plan was written by an older engine; compile it again from its config.",
@@ -233,7 +243,7 @@ COLUMN_SHAPE_FORMAT_UNUSED = _d(
 CONFIG_CONTAINER_INVALID = _d(
     "config_container_invalid",
     "A tables, columns, generate_columns, transforms, relationships, children or key columns "
-    "entry of the config is not a list, or one of its items is not a mapping.",
+    "entry of the config is not a list, or one of its items or a provider_config is not a mapping.",
     since=UNRELEASED,
 )
 CONFIG_VALUE_NOT_JSON = _d(
@@ -366,6 +376,26 @@ REFERENCE_WEIGHTS_LENGTH_MISMATCH = _d(
     "Reference weights count does not match the parent sequence row count.",
     since="1.13.0",
 )
+RELATIONSHIP_CHILD_RULE_MISMATCH = _d(
+    "relationship_child_rule_mismatch",
+    "A relationship child key column declares a mask, but it takes its value from a parent key that "
+    "can stay unmasked. Mask the parent key, or use from_parent on the child.",
+    since=UNRELEASED,
+)
+RELATIONSHIP_KEY_ORDER_UNSUPPORTED = _d(
+    "relationship_key_order_unsupported",
+    "A masked column of a composite child key is also read by a relationship or written by another "
+    "rule, in an order the run cannot guarantee. Leave that column unmasked on every table, or use "
+    "execution_mode auto, which can pick a route that runs the job.",
+    since=UNRELEASED,
+)
+RELATIONSHIP_ORPHAN_POLICY_UNMASKED = _d(
+    "relationship_orphan_policy_unmasked",
+    "The orphan policy and the keys around it disagree on whether an orphan key stays unmasked. Do "
+    "not put remap or fail below or beside preserve or warn on a shared masked key, or use remap "
+    "with a shuffle or passthrough parent key.",
+    since=UNRELEASED,
+)
 RELATIONSHIP_PARENT_NOT_UNIQUE = _d(
     "relationship_parent_not_unique",
     "A generated relationship parent key is not provably unique.",
@@ -438,4 +468,16 @@ PINNED_RELATIONAL_OPTION_UNSUPPORTED = _d(
     "pinned_relational_option_unsupported",
     "Pinned generation does not support this relational generate option.",
     since="1.32.0",
+)
+POOL_SIZE_NOT_INTEGER = _d(
+    "pool_size_not_integer",
+    "The pool size of a column is not an integer.",
+    phases=(Phase.CONFIGURATION, Phase.COMPILE),
+    since=UNRELEASED,
+)
+STRATEGY_OPTION_UNKNOWN = _d(
+    "strategy_option_unknown",
+    "A column sets an option its mask strategy does not read.",
+    phases=(Phase.CONFIGURATION, Phase.COMPILE),
+    since=UNRELEASED,
 )

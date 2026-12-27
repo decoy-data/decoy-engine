@@ -15,7 +15,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from decoy_engine.determinism import derive
+from decoy_engine.determinism import derive, strategy_root
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution.native._determinism_protocol import provider_for
 from tests.native._chunked_entry_support import key_provider
@@ -28,7 +28,8 @@ NAN = float("nan")
 
 
 def mask_key() -> bytes:
-    return key_provider().mask_key()
+    """The key the shuffle handler is handed: the `shuffle` root of the job's mask key."""
+    return strategy_root(key_provider().mask_key(), "shuffle")
 
 
 def shuffle_seed(namespace: str = NS) -> Any:

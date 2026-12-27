@@ -1,6 +1,4 @@
 import ast
-import hashlib
-import hmac
 import random
 from collections.abc import Iterator, Sequence
 from typing import Any
@@ -18,9 +16,8 @@ from decoy_engine.internal.pandas_missing import is_null_cell
 from decoy_engine.keyprovider import KEY_REQUIRED_GUIDANCE, KeyedStrategyRequiresSecret
 from decoy_engine.transforms.derived import failure_reason, failure_text
 
-# A drawing formula needs the mask root (`MIN_SECRET_BYTES` or more), never the 8-byte job seed.
+# A drawing formula draws on its 32-byte strategy root, never on the 8-byte job seed.
 _DRAW_KEY_BYTES = 32
-_ROOT_LABEL = b"decoy-engine/formula-root/v1"
 
 
 def formula_namespace(namespace: str | None) -> str:
@@ -40,16 +37,9 @@ def value_seeds(
     value. The engine and the native protocol provider both call this, so there is one seed rule.
     """
     try:
-        if len(draw_key) < _DRAW_KEY_BYTES:
+        if len(draw_key) != _DRAW_KEY_BYTES:
             raise KeyedStrategyRequiresSecret(KEY_REQUIRED_GUIDANCE)
-        # A 32-byte root is used as it is; a longer one (a custom provider may return any length
-        # from 32) is reduced with HMAC-SHA256 keyed by it.
-        context = DeriveContext.for_column(
-            draw_key
-            if len(draw_key) == _DRAW_KEY_BYTES
-            else hmac.new(draw_key, _ROOT_LABEL, hashlib.sha256).digest(),
-            namespace,
-        )
+        context = DeriveContext.for_column(draw_key, namespace)
         return _digest_ints(context, namespace, canonical_sources)
     except BaseException:
         del draw_key
@@ -76,11 +66,11 @@ class FormulaStrategy:
       - ``re``, ``str``, ``int``, ``float``, ``bool``, ``len``, ``round``,
         ``abs``, ``min``, ``max`` -- common utilities.
       - ``randint``, ``choice``, ``random``, ``gauss`` -- bound to one ``random.Random`` that is
-        reseeded before every non-null row from the mask key, the draw namespace and the bytes of
+        reseeded before every non-null row from the `formula` strategy root, the draw namespace and the bytes of
         the row's source value (`faker_key_bytes`). A value's draws depend on no row, so nulls, a
         ``when:`` gate, the order of the rows and a split of them do not move them, and two cells
         with the same source value get the same draws and so the same output. A formula that names
-        one of these needs a 32-byte mask key (``draw_key``) and the namespace (``namespace``).
+        one of these needs the 32-byte root (``draw_key``) and the namespace (``namespace``).
 
     Cross-column ``references: [...]`` is NOT supported on the mask side
     yet; that lands in the F1 tier of plans/2026-05-08-formula-expansion.md.
@@ -136,8 +126,8 @@ class FormulaStrategy:
         """Run the rule's formula on each non-null cell.
 
         ``row_numbers`` holds the full-table row number of each cell, in order. It only names a
-        failing row; without it the position in *column* is used. ``draw_key`` (the mask root, at
-        least 32 bytes) and ``namespace`` are required only when the formula names a draw
+        failing row; without it the position in *column* is used. ``draw_key`` (the 32-byte
+        `formula` strategy root) and ``namespace`` are required only when the formula names a draw
         function; they seed each distinct source value once. ``prepared`` is the result of ``prepare(rule)`` when the caller has
         it, so the formula is parsed once.
         """

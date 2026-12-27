@@ -10,6 +10,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine.determinism import strategy_root
 from decoy_engine.execution import ExecutionError, ExecutionResult, PandasExecutionAdapter
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
@@ -64,7 +65,8 @@ class _Ctx:
     conversion the pipeline applies)."""
 
     job_seed = _SEED
-    mask_key = THROWAWAY_KEY_PROVIDER.mask_key()
+    # What the dispatcher hands the handler: the `shuffle` root of the job's mask key.
+    mask_key = strategy_root(THROWAWAY_KEY_PROVIDER.mask_key(), "shuffle")
     current_table = "t"
 
 
@@ -215,9 +217,8 @@ class TestShuffle:
             _plan("d", _col("shuffle", namespace="sh", deterministic=True)), src
         ).output.column("d")
         assert col.type == pa.timestamp("ns")
-        # Re-pinned under F13 because job_seed keying was removed (was 04-04, 05-05, 02-02,
-        # 01-01, 03-03); the direct handler under the same secret reproduces it.
-        expected = ["2024-05-05", "2024-04-04", "2024-03-03", "2024-01-01", "2024-02-02"]
+        # The order under the `shuffle` root; the direct handler given that root reproduces it.
+        expected = ["2024-03-03", "2024-04-04", "2024-02-02", "2024-01-01", "2024-05-05"]
         assert [str(pd.Timestamp(v).date()) for v in col.to_pylist()] == expected
         from decoy_engine.execution._strategies._shuffle import ShuffleStrategyHandler
 
