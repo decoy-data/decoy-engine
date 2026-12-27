@@ -58,6 +58,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -67,7 +68,8 @@ from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.reference_tables import load_table
-from decoy_engine.transforms.zip_codes import read_zip5
+from decoy_engine.transforms._latlng_cell import parse_latlng
+from decoy_engine.transforms.zip_codes import LARGE_AREA_PEOPLE, read_zip5
 
 _LOG = logging.getLogger(__name__)
 
@@ -87,7 +89,7 @@ _H3_LEVELS = frozenset(_H3_LEVEL_TO_RESOLUTION) | {"suppress"}
 
 # Default HIPAA Safe Harbor population threshold: a geographic unit of 20,000 persons or fewer
 # must be generalised to a coarser level (45 CFR 164.514(b)(2)(i)(B)).
-HIPAA_K_THRESHOLD: int = 20_000
+HIPAA_K_THRESHOLD: int = LARGE_AREA_PEOPLE
 
 # Cascade level label for suppressed rows (no cascade level satisfied the threshold).
 _SUPPRESS_LABEL = "suppressed"
@@ -109,7 +111,7 @@ def _load_restricted_zip3() -> frozenset[str]:
         return _RESTRICTED_ZIP3
     tbl = load_table("us_zip3_population")
     rows = zip(tbl.column("zip3"), tbl.column("population"), tbl.column("small_2000"), strict=True)
-    shown = {z3 for z3, population, small in rows if population > HIPAA_K_THRESHOLD and not small}
+    shown = {z3 for z3, population, small in rows if population > LARGE_AREA_PEOPLE and not small}
     _RESTRICTED_ZIP3 = frozenset(f"{n:03d}" for n in range(1000)) - shown
     return _RESTRICTED_ZIP3
 
@@ -186,15 +188,26 @@ class CascadeEvidence:
             or ``"suppressed"``. Immutable after construction.
         unreadable: Number of non-blank cells of a ZIP column that are not a ZIP code. Each one
             has the decision ``"suppressed"``.
+        blank: Number of blank or null cells of a ZIP column, also ``"suppressed"``.
 
-    Evidence is frozen: this dataclass uses ``frozen=True`` so Python raises
-    ``FrozenInstanceError`` (a ``TypeError``) on any attempted mutation.
-    Per engineering best-practices §2.1: evidence must not be mutated after
-    the masking pass completes.
+    Frozen: evidence does not change after the masking pass.
     """
 
     decisions: tuple[str, ...]
     unreadable: int = 0
+    blank: int = 0
+
+
+def rows_below_first_step(evidence: CascadeEvidence, cascade: tuple[str, ...]) -> dict[str, int]:
+    """Rows per decision, for the rows that did not stay at the first step of ``cascade``.
+
+    A ZIP cell that is no ZIP code, or that is blank, took no step, so it does not count.
+    """
+    first = _SUPPRESS_LABEL if cascade[0] == "suppress" else cascade[0]
+    counts = Counter(evidence.decisions)
+    counts[_SUPPRESS_LABEL] -= evidence.unreadable + evidence.blank
+    del counts[first]
+    return {decision: rows for decision, rows in counts.items() if rows}
 
 
 def validate_geo_generalize_config(cfg: dict[str, Any]) -> None:
@@ -300,8 +313,7 @@ def cascade_zip_column(
     k-threshold (count of records sharing that generalization >= k_threshold)
     or ``suppress`` is reached.
 
-    In-dataset counts are computed once before the cascade loop so the
-    threshold check is applied consistently across all rows.
+    In-dataset counts are computed once, before the first row.
 
     The ZIP3 level is skipped for restricted prefixes (45 CFR 164.514(b)(2)(i)(B),
     see ``_load_restricted_zip3``) even when the in-dataset count would satisfy
@@ -323,11 +335,26 @@ def cascade_zip_column(
     Note:
         Does NOT mutate ``df``. Returns a copy with only ``column`` modified.
     """
+    cells = df[column]
+    present = [None if null else v for v, null in zip(cells, cells.isna(), strict=True)]
+    result_values, evidence = cascade_zip_cells(present, config)
+    result_df = df.copy()
+    # An empty list would become a float column, so a table without rows names its type.
+    result_df[column] = result_values or pd.Series([], index=df.index, dtype="string")
+    return result_df, evidence
+
+
+def cascade_zip_cells(
+    cells: Iterable[Any], config: GeoGeneralizeConfig
+) -> tuple[list[str], CascadeEvidence]:
+    """`cascade_zip_column` on plain values, where None is a null: the output cells and evidence.
+
+    The counts are those of `cells`, so a caller with a part of a column passes only a config for
+    which `zip_codes.reads_own_cell_only` holds."""
     restricted = _load_restricted_zip3()
 
-    cells = df[column]
-    parsed = ["" if null else read_zip5(v) for v, null in zip(cells, cells.isna(), strict=True)]
-    unreadable = sum(z5 is None for z5 in parsed)
+    parsed = ["" if v is None else read_zip5(v) for v in cells]
+    unreadable, blank = parsed.count(None), parsed.count("")
     zip5_values = [z5 or "" for z5 in parsed]
 
     # In-dataset counts, once, before any generalization. Only ZIP codes count.
@@ -363,11 +390,7 @@ def cascade_zip_column(
         result_values.append(level_out)
         decisions.append(decision)
 
-    result_df = df.copy()
-    result_df[column] = result_values
-
-    evidence = CascadeEvidence(decisions=tuple(decisions), unreadable=unreadable)
-    return result_df, evidence
+    return result_values, CascadeEvidence(tuple(decisions), unreadable, blank)
 
 
 def _cascade_one_row(
@@ -398,11 +421,9 @@ def _cascade_one_row(
                     "(45 CFR 164.514(b)(2)(i)(B)); skipping zip3 level."
                 )
                 continue
-            # A prefix that is not restricted has more than 20000 people. We use
-            # that lower bound as the effective population count for the threshold check.
-            # This means: if k_threshold <= 20000, any non-restricted prefix
-            # passes; if k_threshold > 20000, fall back to the in-dataset count.
-            effective_count = max(20000, zip3_counts.get(z3, 0))
+            # A prefix that is not restricted has more than LARGE_AREA_PEOPLE people, so only a
+            # k_threshold above it reads the count (`zip_codes.reads_own_cell_only` relies on it).
+            effective_count = max(LARGE_AREA_PEOPLE, zip3_counts.get(z3, 0))
             if effective_count >= k:
                 return z3, "zip3"
 
@@ -443,17 +464,6 @@ def _require_h3() -> Any:
             "Install it with: pip install 'decoy-engine[geo]'  "
             "or: uv add 'decoy-engine[geo]'"
         )
-
-
-def _parse_latlng(value: str) -> tuple[float, float] | None:
-    """Parse a 'lat,lng' string into (lat, lng) floats; return None on failure."""
-    try:
-        parts = value.strip().split(",", 1)
-        if len(parts) != 2:
-            return None
-        return float(parts[0].strip()), float(parts[1].strip())
-    except (ValueError, AttributeError):
-        return None
 
 
 def cascade_latlng_column(
@@ -498,7 +508,7 @@ def cascade_latlng_column(
 
     raw_col = df[column].astype(str)
     # Parse (lat, lng) pairs once; None for unparseable values.
-    parsed_coords: list[tuple[float, float] | None] = [_parse_latlng(v) for v in raw_col]
+    parsed_coords: list[tuple[float, float] | None] = [parse_latlng(v) for v in raw_col]
 
     # For each cascade H3 resolution, compute the cell index per row and
     # count how many rows share that cell (in-dataset aggregator).

@@ -2,7 +2,7 @@
 
 `reject_null_bearing_int` is the B1 backstop for the `no_profile` path. The
 plan-compile check `null_bearing_int_unsupported` rejects integer + null-bearing
-columns under truncate/categorical when a profile is present; under
+columns under categorical when a profile is present; under
 `no_profile=True` that check lands in `checks_skipped` because dtype/null_count
 are unavailable at compile time. This guard re-checks at ingest, on the
 `pa.Table` sources BEFORE the `to_pandas` conversion (so the integer type is
@@ -194,7 +194,7 @@ def null_bearing_int_error(node: WorkNode) -> ExecutionError:
         message=(
             f"Column {name_text(node.table)}.{name_text(node.columns[0])} is an integer column with nulls "
             f"masked under {node.strategy!r}. Integer-with-null is not supported "
-            "under truncate/categorical (the masked value is ambiguous "
+            "under categorical (the masked value is ambiguous "
             "across execution substrates); stringify or bin the column upstream."
         ),
     )
@@ -206,7 +206,7 @@ def reject_null_bearing_int(
     registry: ProviderRegistry,
     relationship_graph: RelationshipGraph,
 ) -> None:
-    """Raise ExecutionError if a truncate/categorical node masks an integer
+    """Raise ExecutionError if a categorical node masks an integer
     source column that contains a null. Substrate-agnostic: operates on the Arrow
     sources before conversion, so both adapters reject the same input identically.
     """
@@ -273,6 +273,29 @@ def reject_gated_hash_on_integer(
                 "supported yet; hash the whole column, or stringify it upstream."
             ),
         )
+
+
+def reject_gated_truncate_on_number(
+    plan: Plan,
+    schemas: Mapping[str, pa.Schema],
+    registry: ProviderRegistry,
+    relationship_graph: RelationshipGraph,
+) -> None:
+    """Raise if a `when:`-gated truncate node masks an integer or float source column.
+
+    The same rule as the plan check `when_string_output_on_numeric_unsupported`, for a run
+    with no profile. Keyed on the Arrow schema, so the verdict does not depend on which rows
+    a chunk gates. FK children are exempt (resolved through the edge).
+    """
+    for node in gated_strategy_candidates(plan, registry, relationship_graph, "truncate"):
+        schema = schemas.get(node.table)
+        column = node.columns[0]
+        if schema is None or column not in schema.names:
+            continue
+        arrow_type = schema.field(column).type
+        if not (pa.types.is_integer(arrow_type) or pa.types.is_floating(arrow_type)):
+            continue
+        raise ExecutionError(code=reasons.runtime.GATED_STRING_OUTPUT_ON_NUMERIC_UNSUPPORTED)
 
 
 def reject_gated_categorical_source_type(
@@ -434,6 +457,7 @@ __all__ = [
     "refusing_source_loader",
     "reject_gated_categorical_source_type",
     "reject_gated_hash_on_integer",
+    "reject_gated_truncate_on_number",
     "reject_null_bearing_int",
     "resident_ingest_admits",
     "run_chunk_ingest_guards",

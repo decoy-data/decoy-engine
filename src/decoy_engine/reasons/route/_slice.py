@@ -288,7 +288,7 @@ DATE_SHIFT_MAX_DAYS_OUT_OF_RANGE = _d(
 DATE_SHIFT_WINDOW_ZERO = _d(
     "date_shift_window_zero",
     "A date_shift window must hold a shift other than 0 days.",
-    since=UNRELEASED,
+    since="1.48.0",
 )
 DATE_SHIFT_TYPED_TYPE_NOT_NATIVE = _d(
     "date_shift_typed_type_not_native",

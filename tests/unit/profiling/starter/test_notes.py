@@ -28,7 +28,7 @@ from decoy_engine.profiling import (
     scan_sources,
     starter_config,
 )
-from decoy_engine.profiling.starter import NOTE_LEGEND, NoteKind, note_legend
+from decoy_engine.profiling.starter import NOTE_LEGEND, NoteFacts, NoteKind, note_legend
 from decoy_engine.profiling.starter._notes import main_part
 from decoy_engine.validation.starter_review import ReviewDecision, ReviewVerdict, apply_review
 
@@ -491,3 +491,9 @@ def test_a_shared_member_whose_only_evidence_agrees_keeps_one_note_through_a_rev
     assert next(c for c in table["columns"] if c["name"] == "customer_id")["strategy"] == "hash"
     legend = note_legend(result.reasons[slot].kinds)
     assert legend and not any("rule is redact" in line for line in legend)
+
+
+def test_the_fields_of_note_facts_keep_their_positions() -> None:
+    """A caller may pass the facts by position, so a new field goes last."""
+    names = [f.name for f in dataclasses.fields(NoteFacts)]
+    assert names[:6] == ["signals", "date_no_format", "group", "copies", "shape", "replaced"]

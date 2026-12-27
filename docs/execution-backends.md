@@ -108,7 +108,8 @@ The FK key surface here is only `hash`, `redact`, `truncate`, `passthrough`.
 | `faker` (deterministic REUSE, exact-string, native allowlist provider or computed `uuid` / string `random_choice`) | compiled index selection | excluded (off the key surface) |
 | `date_shift`, `bucketize` | declined (`out_of_core_row_error_strategy_unsupported`) | excluded (off the key surface) |
 | `categorical` (non-deterministic) | declined (`out_of_core_categorical_nondeterministic_unsupported`) | excluded (off the key surface) |
-| `geo_generalize` | declined (`out_of_core_whole_column_aggregation_unsupported`) | excluded (off the key surface) |
+| `geo_generalize` with a ZIP rule that needs its own cell only (see below) | dedicated Python, per batch | excluded (off the key surface) |
+| `geo_generalize`, any other cascade | declined (`out_of_core_whole_column_aggregation_unsupported`) | excluded (off the key surface) |
 | `formula`, `derived` | declined (`out_of_core_dynamic_output_type_unsupported`) | excluded (off the key surface) |
 | `nested` | declined (`out_of_core_child_dispatch_unsupported`) | excluded (off the key surface) |
 | `grouped_series`, `windowed_date`, `derived_aggregate`, `group_key`, `joint_mask` | declined (`out_of_core_cross_row_strategy_unsupported`) | excluded (off the key surface) |
@@ -165,7 +166,12 @@ stream and are not a near-term wiring gap:
   keeps the sequential or full-frame route; it is never a silent no-op.
 - `geo_generalize` (`out_of_core_whole_column_aggregation_unsupported`): its k-anonymity cascade
   thresholds each row's generalization level on whole-dataset counts (ZIP5/ZIP3/state or H3
-  resolutions), which a single chunk cannot see.
+  resolutions), which a single chunk cannot see. One form needs no count and runs on this route and
+  on the chunked route: `type: zip`, `zip3` as the only step before `suppress`, and a `k_threshold`
+  of 20,000 or less. `zip_codes.reads_own_cell_only` is the one place that decides it. The row
+  counts of its warnings add up over the batches, so the run gives at most one
+  warning of each kind per column, with the numbers of a full-frame run. With `when:`, or as a `nested` child, the rule stays on the
+  whole-frame routes.
 - `group_key`, `windowed_date`, `grouped_series`, `derived_aggregate`, `joint_mask`
   (`out_of_core_cross_row_strategy_unsupported`): each needs state the per-column kernel does not
   receive -- other columns of the same row (`group_key`), a durable global row ordinal
@@ -225,7 +231,7 @@ Each cell is further qualified by the guards below.
 | `group_key` | SEQ runs the raw-hex kernel when `decide_group_key` admits the column: the `group_by` sibling is present, is not the column itself, is unmasked and not an FK key or FK child, and has Arrow type string, int64 or bool (`_sequential_native_group_key.py:106-130`); anything else keeps the shared Python handler. Native chunked requires an exact string/int64/bool sibling, an unmasked non-self sibling, and valid even length in [8,64]. Unified full-frame also has a native implementation. |
 | `redact` / `truncate` / `passthrough` | Keep the named-Arrow/no-op classifications, but do not promise arbitrary dtype/schema identity beyond each route's existing contract. |
 
-Masked nullable integer columns under `truncate` or `categorical` can fail with
+Masked nullable integer columns under `categorical` can fail with
 `null_bearing_int_unsupported`. FK children resolved through relationships are exempt.
 
 ### Value-keyed `faker` by route
@@ -300,10 +306,11 @@ ran, whatever the state.
 The codes fall in three families.
 
 - **Family codes** say the strategy has no native kernel: `kernel_less_whole_column` (`shuffle`,
-  `geo_generalize`), `kernel_less_expression` (`formula`, `derived`, `derived_aggregate`,
+  `geo_generalize` with a cascade that counts over the column), `kernel_less_expression` (`formula`, `derived`, `derived_aggregate`,
   `grouped_series`), `kernel_less_multi_column` (`nested`, `joint_mask`), `kernel_less_vault`
   (`tokenize`), `kernel_less_per_row_faker` (a Faker provider with no bounded pool, and composite
-  bundles) and `no_native_operator` (any other strategy without an operator). A Faker provider
+  bundles) and `no_native_operator` (any other strategy without an operator, and `geo_generalize`
+  with a rule that needs its own cell only). A Faker provider
   outside the native allowlist keeps `faker_provider_not_native`, and `fpe` keeps
   `fpe_checksum_not_native` for a checksum scheme or charset the native path does not run (for
   example `iban`), for any `keep_bin`, and for the FK key context.

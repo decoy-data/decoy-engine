@@ -141,12 +141,12 @@ class NoteFacts:
     stored `shape`; `replaced` says that warning stands alone because it replaced `hash`."""
 
     signals: tuple[str, ...] = ()
-    values_only: bool = False
     date_no_format: bool = False
     group: tuple[Slot, ...] = ()
     copies: tuple[Slot, ...] = ()
     shape: str = ""
     replaced: bool = False
+    values_only: bool = False
     for_review: bool = False
 
 

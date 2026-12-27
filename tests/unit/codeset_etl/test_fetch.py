@@ -9,7 +9,6 @@ import pytest
 from scripts.codeset_etl import _fetch
 from scripts.codeset_etl._errors import CodesetFetchError
 
-
 URL = "https://example.org/file.zip"
 
 

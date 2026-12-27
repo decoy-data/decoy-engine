@@ -1151,7 +1151,16 @@ generalized past the top configured cascade level, the handler surfaces a
 `QualityWarning` with code `geo_generalize_cascade` in
 `ExecutionResult.warnings`. The warning's `rows_generalized` counts the rows that cascaded below
 the top level, and one `rows_<decision>` key per decision holds its count (for example
-`rows_suppressed: 2`, `rows_zip3: 5`). Neither holds a row position.
+`rows_suppressed: 2`, `rows_zip3: 5`). Neither holds a row position. The top level is the first one of
+the configured cascade, so a run in which every row stays there gives no such warning. A cell of a ZIP
+column that is not a ZIP code, or that is blank, took no level and does not count here: the first has
+its own warning, `geo_generalize_zip_unreadable`. A `lat_lng` cell that is not a coordinate counts
+under `rows_suppressed`.
+
+Large files: with `type: zip`, `zip3` as the only step before `suppress` and a `k_threshold` of
+20,000 or less, no count over the column is needed. Such a column runs in chunks, so the file does
+not have to fit into memory, and the output and the numbers in the warnings are the same. Every
+other cascade or threshold needs the whole column in memory.
 
 Config validation runs at execution time, pre-mutation, fail-closed. Raises
 `PlanCompileError` on unsupported `type`, empty `cascade`, or missing
@@ -1180,7 +1189,7 @@ columns:
 
 Use `type: zip` for ZIP code columns. The ZIP rule of HIPAA Safe Harbor allows no full
 ZIP code, so leave `zip5` out of the cascade when you need that rule: with it, a ZIP that
-`k_threshold` rows share stays as it is. Use `type: lat_lng` for coordinate-level geospatial
+`k_threshold` rows share stays as it is. The `hipaa` disguise starts at `zip3`. Use `type: lat_lng` for coordinate-level geospatial
 generalization where sub-kilometer precision must be suppressed.
 
 ### joint_mask
@@ -1532,7 +1541,11 @@ Keeps the first (or last) N characters of each value; nulls preserved.
   character repeated (output length matches input); when unset, the dropped
   span is simply removed.
 
-Use it for ZIP-to-3-digits generalization or "keep last 4" identifier masking.
+A column of whole numbers can have empty cells. Each empty cell stays empty. The other cells are
+read as the whole number: `7` gives `7`, and a large number keeps every digit.
+
+Use it for "keep last 4" identifier masking and similar cuts of text. For US ZIP codes use
+`geo_generalize`. `truncate` cuts the text it gets, so the number `2134` gives `213`.
 
 ### formula
 

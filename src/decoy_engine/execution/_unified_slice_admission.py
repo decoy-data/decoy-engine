@@ -460,8 +460,8 @@ def resident_contract_admission(
 
     It also runs the checks that need real data or a host probe: the compiled companion kernel
     each operator names must be loadable here, a namespace must encode as strict UTF-8, and
-    no hash/truncate column may carry a null-bearing integer (the oracle rejects it, so the
-    slice must not hide that failure). A miss returns the `RouteDeclineRecord` of the first
+    the shared integer guards (`resident_ingest_admits`) must pass (the oracle rejects what
+    they reject, so the slice must not hide that failure). A miss returns the `RouteDeclineRecord` of the first
     failing check, in the order below. Nodes are visited in work order, so the column a
     decline names is the same on every run.
 

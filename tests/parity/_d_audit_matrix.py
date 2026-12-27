@@ -87,8 +87,8 @@ def _seq_key(strategy: str) -> str:
 # pure Arrow op: B6 selects each distinct non-null value once through `apply_code_set` and expands
 # with an Arrow dict-map + take (`kernel/_code_set.py`), so it is ARROW_DICT_MAP, not DEDICATED_
 # PYTHON (per-cell) and not COMPILED_RUST. text_mask joined the compiled span path here too (B5),
-# so this is the only hand-named OOC compute fact left; everything else admitted on this route has
-# a proven out-of-core kernel.
+# so this and geo_generalize (the handler's Python cascade on each batch) are the hand-named OOC
+# compute facts; everything else admitted on this route has a proven out-of-core kernel.
 
 
 def _ooc_payload(strategy: str) -> str:
@@ -105,6 +105,8 @@ def _ooc_payload(strategy: str) -> str:
         return COMPILED_SELECTION
     if strategy == "code_set":
         return ARROW_DICT_MAP
+    if strategy == "geo_generalize":
+        return DEDICATED_PYTHON  # the handler's own cascade, per batch
     if strategy in (
         _compat._INITIAL_SUPPORTED_STRATEGIES
         | _compat._GROUP_B_SUPPORTED_STRATEGIES

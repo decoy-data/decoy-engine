@@ -137,8 +137,8 @@ def test_a_nested_warning_names_its_own_column(tmp_path: Path) -> None:
     """Every child warning, here the ZIP count and the cascade count, for two nested columns."""
     source = pa.table(
         {
-            "home": [json.dumps({"zip": z}) for z in ("bad", "60601", "60602")],
-            "work": [json.dumps({"zip": z}) for z in ("bad", "12", "60602")],
+            "home": [json.dumps({"zip": z}) for z in ("bad", "60601", "60602", "03601")],
+            "work": [json.dumps({"zip": z}) for z in ("bad", "12", "03601", "05901")],
         }
     )
     config = {"target": "$.zip", "strategy": "geo_generalize", "strategy_config": CONFIG}
