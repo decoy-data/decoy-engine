@@ -69,6 +69,19 @@ def _check_site(site: StrategySite) -> None:
         raise _refused(reasons.plan.LETTER_CASE_INVALID, site.table, site.column, *below)
 
 
+def _heads(column: _ColumnKey, parents: Mapping[_ColumnKey, list[_ColumnKey]]) -> list[_ColumnKey]:
+    """The key columns at the top of every chain above `column`, itself when nothing is above it.
+    A cycle has no top, so then every column of the walk is one. Each column is visited once."""
+    walked = {column: None}
+    pending = [column]
+    while pending:
+        for above in parents.get(pending.pop(), []):
+            if above not in walked:
+                walked[above] = None
+                pending.append(above)
+    return [c for c in walked if c not in parents] or list(walked)
+
+
 def _check_relationships(config: Mapping[str, Any]) -> None:
     words: dict[_ColumnKey, _Words] = {}
     for table, col in columns(config):
@@ -83,17 +96,11 @@ def _check_relationships(config: Mapping[str, Any]) -> None:
     for _, _, parent, child in pairs:
         parents.setdefault(child, []).append(parent)
 
-    def heads(column: _ColumnKey, seen: frozenset[_ColumnKey]) -> list[_ColumnKey]:
-        above = [p for p in parents.get(column, []) if p not in seen]
-        if not above:
-            return [column]
-        return [head for p in above for head in heads(p, seen | {column})]
-
     for _, policy, parent, child in pairs:
         wanted = words.get(child)
         if not wanted:
             continue
-        sources = heads(parent, frozenset({child}))
+        sources = _heads(parent, parents)
         if policy == "remap":
             sources.append(parent)
         if any(words.get(source) != wanted for source in sources):

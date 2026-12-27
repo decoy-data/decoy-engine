@@ -17,14 +17,18 @@ import pytest
 
 from decoy_engine import RunTuning, reasons, write_fixed_width
 from decoy_engine.config import FixedWidthLayout
+from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.contracts.letter_case import LETTER_CASES, apply_letter_case
 from decoy_engine.errors import DecoyError, FixedWidthWriteError
+from decoy_engine.execution import run_pipeline
 from decoy_engine.execution.native._index_ext import reference_index_derivation
 from decoy_engine.execution.native.draw._faker_array import sample_faker_array
 from decoy_engine.generation.pool import PoolBuilder
 from decoy_engine.internal.cell_text import fold_text
-from decoy_engine.plan import run_config_only_checks
+from decoy_engine.plan import compile_plan, run_config_only_checks
+from decoy_engine.profile import Profile
 from decoy_engine.providers_v2 import ProviderRegistry, get_default_registry
+from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.acceptance.no_own_value._cases import CANDIDATE_KEYS, run_handler
 from tests.acceptance.output_case import _job
 
@@ -112,7 +116,7 @@ _REFUSALS: dict[str, tuple[list[dict[str, Any]], str, str]] = {
 }
 
 
-@pytest.mark.parametrize("entry", ["validate", "run"])
+@pytest.mark.parametrize("entry", ["validate", "compile", "run"])
 @pytest.mark.parametrize("case", sorted(_REFUSALS))
 def test_a_setting_without_a_meaning_is_refused(case: str, entry: str, tmp_path: Path) -> None:
     columns, code, key = _REFUSALS[case]
@@ -120,8 +124,12 @@ def test_a_setting_without_a_meaning_is_refused(case: str, entry: str, tmp_path:
     with pytest.raises(DecoyError) as caught:
         if entry == "validate":
             run_config_only_checks(cfg)
+        elif entry == "compile":
+            no_data = Profile(1, (), (), "2026-01-01T00:00:00Z", "test", None)
+            compile_plan(cfg, no_data, decoy_engine_version="x", sources=NO_SOURCES)
         else:
-            _job.run(cfg, {"t": _data(**{c["name"]: ["x"] for c in columns})})
+            # No source is supplied or on disk: the refusal is met before any is read.
+            run_pipeline(cfg, None, engine_version="x", key_provider=THROWAWAY_KEY_PROVIDER)
     assert caught.value.code == code
     assert caught.value.path.replace("[0]", ".0") == f"tables.t.columns.c.{key}"
     assert "capital-secret" not in str(caught.value)
@@ -413,6 +421,7 @@ def test_a_self_reference_and_a_composite_key_are_cased(tmp_path: Path) -> None:
 
 _HASHED = {"name": "k", "strategy": "hash", "namespace": "family"}
 _PRESERVE, _BOTH = [_link("preserve")], ("k", "j")
+_LOW = _key("lower")
 _CHAIN = {"p": [_UP], "q": [_ANY], "r": [_UP]}
 # The tables, the links and the position of the refusal (None: accepted). Under `remap` the middle
 # column of a chain draws the orphans by its own declaration, so a child word needs it there.
@@ -427,6 +436,16 @@ _PAIRS: dict[str, tuple[dict[str, Any], list[dict[str, Any]], str | None]] = {
     ),
     "chain, held keys": (_CHAIN, [*_PRESERVE, _link("preserve", "q", "r")], None),
     "chain, remap": (_CHAIN, [*_PRESERVE, _link("remap", "q", "r")], "r.columns.k"),
+    "two parents, two words": (
+        {"p": [_UP], "q": [_LOW], "r": [_UP]},
+        [_link("preserve", "p", "r"), _link("preserve", "q", "r")],
+        "r.columns.k",
+    ),
+    "cycle, two words": (
+        {"p": [_UP], "q": [_LOW]},
+        [_link("preserve"), _link("preserve", "q", "p")],
+        "q.columns.k",
+    ),
 }
 
 

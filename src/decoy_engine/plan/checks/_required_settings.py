@@ -277,4 +277,6 @@ def check_required_strategy_settings(
     check_text_options(config)  # text_redact and text_mask options are ones the strategy runs
     check_email_mask(config)
     check_ip_prefix(config)
+    # `run_pipeline` meets this call, before any source is read. `compile_plan` and
+    # `run_config_only_checks` meet the one in `check_pool_routing` first.
     check_letter_case(config)
