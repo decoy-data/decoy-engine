@@ -57,6 +57,7 @@ Pattern: H3 geospatial indexing (Uber, Apache-2.0, h3-py library).
 from __future__ import annotations
 
 import logging
+import math
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -466,12 +467,14 @@ def _require_h3() -> Any:
 
 
 def _parse_latlng(value: str) -> tuple[float, float] | None:
-    """Parse a 'lat,lng' string into (lat, lng) floats; return None on failure."""
+    """Parse a 'lat,lng' string into (lat, lng) floats; None for anything else, `nan` and `inf`
+    included: H3 raises on a coordinate that is not finite."""
     try:
         parts = value.strip().split(",", 1)
         if len(parts) != 2:
             return None
-        return float(parts[0].strip()), float(parts[1].strip())
+        lat, lng = float(parts[0].strip()), float(parts[1].strip())
+        return (lat, lng) if math.isfinite(lat) and math.isfinite(lng) else None
     except (ValueError, AttributeError):
         return None
 

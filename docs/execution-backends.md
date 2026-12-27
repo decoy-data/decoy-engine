@@ -231,7 +231,7 @@ Each cell is further qualified by the guards below.
 | `group_key` | SEQ runs the raw-hex kernel when `decide_group_key` admits the column: the `group_by` sibling is present, is not the column itself, is unmasked and not an FK key or FK child, and has Arrow type string, int64 or bool (`_sequential_native_group_key.py:106-130`); anything else keeps the shared Python handler. Native chunked requires an exact string/int64/bool sibling, an unmasked non-self sibling, and valid even length in [8,64]. Unified full-frame also has a native implementation. |
 | `redact` / `truncate` / `passthrough` | Keep the named-Arrow/no-op classifications, but do not promise arbitrary dtype/schema identity beyond each route's existing contract. |
 
-Masked nullable integer columns under `truncate` or `categorical` can fail with
+Masked nullable integer columns under `categorical` can fail with
 `null_bearing_int_unsupported`. FK children resolved through relationships are exempt.
 
 ### Value-keyed `faker` by route

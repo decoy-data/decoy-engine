@@ -14,10 +14,10 @@ from tests._declared_schema import declared_schema
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
     TABLE,
+    categorical,
     key_provider,
     make_config,
     passthrough,
-    truncate,
     vault_key,
 )
 from tests.native._chunked_entry_support import mask_chunked_in_job as _run_mask_chunked
@@ -53,7 +53,7 @@ def _start(route: str, config: dict[str, Any], chunks: list[pa.Table], **kw: Any
 
 @pytest.mark.parametrize("route", _ROUTES)
 def test_first_chunk_ingest_guard_raises_at_first_next_not_at_call(route: str) -> None:
-    config = make_config([truncate("n", 2)])
+    config = make_config([categorical("n")])
     first = pa.table({"n": pa.array([1, None, 3], pa.int64())})
     sink: list[Any] = []
     vault = vault_writer(vault_key())

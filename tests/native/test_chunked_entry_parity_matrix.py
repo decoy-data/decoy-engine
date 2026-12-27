@@ -38,6 +38,7 @@ from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
     NEEDS_COMPANION,
     TABLE,
+    categorical,
     faker_col,
     force_oracle,
     force_whole_oracle,
@@ -184,9 +185,8 @@ def test_entry_matches_oracle_for_every_strategy_and_source_type(
 
 
 @NEEDS_COMPANION
-@pytest.mark.parametrize("strategy", ["truncate"])
-def test_null_bearing_int_in_a_later_chunk_fails_like_the_oracle(strategy: str) -> None:
-    config = make_config([_STRATEGIES[strategy]])
+def test_null_bearing_int_in_a_later_chunk_fails_like_the_oracle() -> None:
+    config = make_config([categorical("c")])
     chunks = _SOURCES["int_null_in_chunk_2"]
     actual = _drive(_run_mask_chunked, config, chunks)
     assert actual.code == "null_bearing_int_unsupported"

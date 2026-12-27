@@ -1,0 +1,471 @@
+{
+  "entries": [
+    {
+      "code": "mask.text_mask_option_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "config",
+      "owner": "PipelineValidationError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "A text_mask option is not one of token, detectors, per_detector_strategy, unmatched_span_policy, sub_floor_span, min_days, max_days or ner, or its ner option is not true, false, or a mapping of model and entities.",
+      "symbol": "MASK_TEXT_MASK_OPTION_INVALID"
+    },
+    {
+      "code": "mask.text_redact_option_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "config",
+      "owner": "PipelineValidationError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "A text_redact option is not one of token (a string), label_token (true or false), detectors (a list of detector ids) or ner (true, false, or a mapping of model and entities).",
+      "symbol": "MASK_TEXT_REDACT_OPTION_INVALID"
+    },
+    {
+      "code": "config_container_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "A tables, columns, generate_columns, transforms, relationships, children or key columns entry of the config is not a list, or one of its items or a provider_config is not a mapping.",
+      "symbol": "CONFIG_CONTAINER_INVALID"
+    },
+    {
+      "code": "joint_mask_columns_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "A joint_mask columns list must hold the column that declares it and other declared columns of the table, each once. On a foreign key child, every other column it holds must be masked by an entry of its own or by another group.",
+      "symbol": "JOINT_MASK_COLUMNS_INVALID"
+    },
+    {
+      "code": "joint_mask_unsupported_in_nested",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "joint_mask is not available as a nested child strategy.",
+      "symbol": "JOINT_MASK_UNSUPPORTED_IN_NESTED"
+    },
+    {
+      "code": "namespace_reserved",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "A namespace is reserved for the engine.",
+      "symbol": "NAMESPACE_RESERVED"
+    },
+    {
+      "code": "nested_key_unknown",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "A nested column sets a key other than rules and pool_size, or other than target, strategy, strategy_config, namespace and pool_size.",
+      "symbol": "NESTED_KEY_UNKNOWN"
+    },
+    {
+      "code": "pool_size_not_integer",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PinnedModeError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "The pool size of a column is not an integer.",
+      "symbol": "POOL_SIZE_NOT_INTEGER"
+    },
+    {
+      "code": "relationship_child_rule_mismatch",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "A relationship child key column declares a mask, but it takes its value from a parent key that can stay unmasked. Mask the parent key, or use from_parent on the child.",
+      "symbol": "RELATIONSHIP_CHILD_RULE_MISMATCH"
+    },
+    {
+      "code": "relationship_key_order_unsupported",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "A masked column of a composite child key is also read by a relationship or written by another rule, in an order the run cannot guarantee. Leave that column unmasked on every table, or use execution_mode auto, which can pick a route that runs the job.",
+      "symbol": "RELATIONSHIP_KEY_ORDER_UNSUPPORTED"
+    },
+    {
+      "code": "relationship_orphan_policy_unmasked",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "The orphan policy and the keys around it disagree on whether an orphan key stays unmasked. Do not put remap or fail below or beside preserve or warn on a shared masked key, or use remap with a shuffle or passthrough parent key.",
+      "symbol": "RELATIONSHIP_ORPHAN_POLICY_UNMASKED"
+    },
+    {
+      "code": "strategy_option_unknown",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PinnedModeError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "A column sets an option its mask strategy does not read.",
+      "symbol": "STRATEGY_OPTION_UNKNOWN"
+    },
+    {
+      "code": "windowed_date_days_not_int",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "A windowed_date min_days or max_days is not an integer number of days.",
+      "symbol": "WINDOWED_DATE_DAYS_NOT_INT"
+    },
+    {
+      "code": "windowed_date_self_anchor_window_zero",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "A windowed_date column that is its own anchor cannot use the window min_days 0, max_days 0.",
+      "symbol": "WINDOWED_DATE_SELF_ANCHOR_WINDOW_ZERO"
+    },
+    {
+      "code": "date_shift_window_zero",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.native._route_decline_codes",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "A date_shift window must hold a shift other than 0 days.",
+      "symbol": "DATE_SHIFT_WINDOW_ZERO"
+    },
+    {
+      "code": "namespace_reserved",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "runtime",
+      "owner": "ExecutionError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "execution",
+          "phase": "mask",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "generate",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "finalize",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "unknown",
+          "retry": "unknown",
+          "severity": "error"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "A namespace is reserved for the engine.",
+      "symbol": "NAMESPACE_RESERVED"
+    },
+    {
+      "code": "text_option_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "runtime",
+      "owner": "StrategyError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "execution",
+          "phase": "mask",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "generate",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "finalize",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "unknown",
+          "retry": "unknown",
+          "severity": "error"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "A text_redact or text_mask column reached its handler with an option the strategy does not run.",
+      "symbol": "TEXT_OPTION_INVALID"
+    },
+    {
+      "code": "date_shift_group_value_empty",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "warning",
+      "namespace": "warning",
+      "owner": "QualityWarning",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "findings",
+          "phase": "mask",
+          "retry": "never",
+          "severity": "warning"
+        },
+        {
+          "outcome": "findings",
+          "phase": "generate",
+          "retry": "never",
+          "severity": "warning"
+        },
+        {
+          "outcome": "findings",
+          "phase": "finalize",
+          "retry": "never",
+          "severity": "warning"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "Rows of a date_shift column with group_by have an empty group value, so a date in such a row shifts on its own and not with a group.",
+      "symbol": "DATE_SHIFT_GROUP_VALUE_EMPTY"
+    },
+    {
+      "code": "geo_generalize_zip_unreadable",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "warning",
+      "namespace": "warning",
+      "owner": "QualityWarning",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "findings",
+          "phase": "mask",
+          "retry": "never",
+          "severity": "warning"
+        },
+        {
+          "outcome": "findings",
+          "phase": "generate",
+          "retry": "never",
+          "severity": "warning"
+        },
+        {
+          "outcome": "findings",
+          "phase": "finalize",
+          "retry": "never",
+          "severity": "warning"
+        }
+      ],
+      "since": "1.48.0",
+      "summary": "Cells of a geo_generalize ZIP column are not a ZIP code of 5 or 9 digits, so they come out empty. A ZIP that lost its leading zeros is one cause; repair it in the source.",
+      "symbol": "GEO_GENERALIZE_ZIP_UNREADABLE"
+    }
+  ],
+  "event_schema_version": 1,
+  "reason_schema_version": 1,
+  "registry_version": "1.48.0"
+}

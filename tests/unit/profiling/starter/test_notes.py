@@ -28,7 +28,7 @@ from decoy_engine.profiling import (
     scan_sources,
     starter_config,
 )
-from decoy_engine.profiling.starter import NOTE_LEGEND, NoteKind, note_legend
+from decoy_engine.profiling.starter import NOTE_LEGEND, NoteFacts, NoteKind, note_legend
 from decoy_engine.profiling.starter._notes import main_part
 from decoy_engine.validation.starter_review import ReviewDecision, ReviewVerdict, apply_review
 
@@ -37,7 +37,7 @@ LGBM = ModelRef("lgbm-v1", "0.1.0")
 SPACY = ModelRef("en_core_web_sm", "3.8.0")
 IDS = [f"C{i:03d}" for i in range(1, 31)]
 K = NoteKind
-EXTRAS = {K.MODEL_SAYS, K.LEADING_ZEROS, K.PLACEHOLDER, K.REJECTED, K.CLOUD}
+EXTRAS = {K.MODEL_SAYS, K.LEADING_ZEROS, K.PLACEHOLDER, K.REJECTED, K.CLOUD, K.SCHEMA_FIT}
 REFINEMENTS = {"ambiguous", "values_only", "date_no_format", "not_hashable"}
 EMAIL = DetectorMatch(detector_id="email", match_rate=0.95)
 PHONE = DetectorMatch(detector_id="us_phone", match_rate=0.9)
@@ -132,113 +132,129 @@ def _rows(tmp_path: Path) -> list[tuple[str, StarterConfig, tuple[str, str], tup
     t, c = ("t", "c")
     fallback = "no PII found, safe default"
     review = "redact for review; model says email"
+    cut = "every value is REDACTED"
+    wide = "64 characters"
+    made_up = "length can change, values can repeat"
+    number = f"number becomes text, {wide}"
     return [
-        ("fallback", _one(tmp_path / "r1"), (t, c), ("fallback",), fallback),
-        ("regex", _one(tmp_path / "r2", matches=[EMAIL]), (t, c), ("regex",), "found email"),
+        (
+            "fallback",
+            _one(tmp_path / "r1"),
+            (t, c),
+            ("fallback", "schema_fit"),
+            f"{fallback}; {cut}",
+        ),
+        (
+            "regex",
+            _one(tmp_path / "r2", matches=[EMAIL]),
+            (t, c),
+            ("regex", "schema_fit"),
+            f"found email; {made_up}",
+        ),
         (
             "ambiguous",
             _one(tmp_path / "r3", matches=[EMAIL, PHONE]),
             (t, c),
-            ("ambiguous",),
-            "found email or us_phone",
+            ("ambiguous", "schema_fit"),
+            f"found email or us_phone; {made_up}",
         ),
         (
             "integer key",
             starter_config(_scan(tmp_path / "in", {"t": {"c": ids}})),
             (t, c),
-            ("integer_key",),
-            "unique whole numbers, likely a key",
+            ("integer_key", "schema_fit"),
+            f"unique whole numbers, likely a key; {number}",
         ),
         (
             "declared key, placeholder",
             starter_config(pair, relationships=[rel]),
             ("p", "id"),
-            ("declared_key", "placeholder"),
-            "key of a declared relationship; set the namespace",
+            ("declared_key", "placeholder", "schema_fit"),
+            f"key of a declared relationship; set the namespace; {number}",
         ),
         (
             "declared key, namespace",
             starter_config(pair, relationships=[{**rel, "namespace": "ns"}]),
             ("p", "id"),
-            ("declared_key",),
-            "key of a declared relationship",
+            ("declared_key", "schema_fit"),
+            f"key of a declared relationship; {number}",
         ),
         (
             "shared key",
             starter_config(_scan(tmp_path / "sh", _keyed("customers", "orders", "invoices"))),
             ("customers", "customer_id"),
-            ("shared_key",),
-            "shared key with orders.customer_id, invoices.customer_id",
+            ("shared_key", "schema_fit"),
+            f"shared key with orders.customer_id, invoices.customer_id; {wide}",
         ),
         (
             "not hashable, strategy kept",
             starter_config(float_text),
             ("a", "customer_id"),
-            ("not_hashable", "regex"),
-            "key stored as float, hash cannot read it; found email",
+            ("not_hashable", "regex", "schema_fit"),
+            f"key stored as float, hash cannot read it; found email; number becomes text, {made_up}",
         ),
         (
             "not hashable, hash replaced",
             starter_config(float_int),
             ("a", "item_id"),
-            ("not_hashable",),
-            "key stored as float, hash cannot read it",
+            ("not_hashable", "schema_fit"),
+            f"key stored as float, hash cannot read it; number becomes text, {cut}",
         ),
         (
             "classifier",
             _one(tmp_path / "r4", hits=(_classifier("email"),)),
             (t, c),
-            ("classifier",),
-            "model found email",
+            ("classifier", "schema_fit"),
+            f"model found email; {made_up}",
         ),
         (
             "date without format",
             _one(tmp_path / "r5", "dob", hits=(_classifier("iso_date"),)),
             (t, "dob"),
-            ("date_no_format",),
-            "model says date, no single format found",
+            ("date_no_format", "schema_fit"),
+            f"model says date, no single format found; {cut}",
         ),
         (
             "values only",
             _one(tmp_path / "r11", hits=(_classifier("iso_date"),)),
             (t, c),
-            ("values_only",),
-            "values look like iso_date, name gives no hint",
+            ("values_only", "schema_fit"),
+            f"values look like iso_date, name gives no hint; {wide}",
         ),
         (
             "leading zeros",
             _one(tmp_path / "r6", zeros=3),
             (t, c),
-            ("fallback", "leading_zeros"),
-            f"{fallback}; leading zeros in sample",
+            ("fallback", "leading_zeros", "schema_fit"),
+            f"{fallback}; leading zeros in sample; {cut}",
         ),
         (
             "model agrees",
             _one(tmp_path / "r7", matches=[EMAIL], hits=(_classifier("email"),)),
             (t, c),
-            ("regex",),
-            "found email",
+            ("regex", "schema_fit"),
+            f"found email; {made_up}",
         ),
         (
             "model disagrees",
             _one(tmp_path / "r8", matches=[EMAIL], hits=(_classifier("person_name"), _ner("ssn"))),
             (t, c),
-            ("regex", "model_says"),
-            "found email; model says person_name, ssn",
+            ("regex", "model_says", "schema_fit"),
+            f"found email; model says person_name, ssn; {made_up}",
         ),
         (
             "unusable detector keeps evidence wording",
             _one(tmp_path / "r9", "dob", matches=[ISO], hits=(_classifier("email"),)),
             (t, "dob"),
-            ("fallback", "model_says"),
-            review,
+            ("fallback", "model_says", "schema_fit"),
+            f"{review}; {cut}",
         ),
         (
             "review-band hit on a fallback",
             _one(tmp_path / "r10", hits=(_classifier("email", "review"),)),
             (t, c),
-            ("fallback", "model_says"),
-            review,
+            ("fallback", "model_says", "schema_fit"),
+            f"{review}; {cut}",
         ),
         (
             "cloud table",
@@ -291,7 +307,7 @@ def test_a_shared_key_names_the_whole_group_even_when_the_long_note_abbreviates(
     assert "and 2 more" in long_note
     assert all(f"{t}.{c}" in long_note for t, c in group[:4])
     short = result.reasons[group[0]].short
-    assert short == "shared key with t2.customer_id, t3.customer_id and 3 more"
+    assert short == "shared key with t2.customer_id, t3.customer_id and 3 more; 64 characters"
 
 
 def test_not_hashable_names_the_other_copies(tmp_path: Path) -> None:
@@ -339,6 +355,7 @@ def test_main_part_takes_every_decided_by_word_without_raising() -> None:
         "shared_key": ColumnSuggestion("t", "c", "hash", inferred_key="shared"),
         "unique_key": ColumnSuggestion("t", "c", "hash", inferred_key="unique"),
         "integer_key": ColumnSuggestion("t", "c", "hash"),
+        "name_key": ColumnSuggestion("t", "c", "hash", inferred_key="name"),
         "fallback": ColumnSuggestion("t", "c", "redact"),
     }
     assert set(made) == set(DECIDED_BY)
@@ -452,7 +469,7 @@ def test_a_shared_member_whose_only_evidence_agrees_keeps_one_note_through_a_rev
     built = starter_config(scan)
     slot = ("a", "customer_id")
     assert "Model evidence" in built.shared_facts[slot][0]
-    assert built.reasons[slot].short == "shared key with b.customer_id"
+    assert built.reasons[slot].short == "shared key with b.customer_id; 64 characters"
     decisions = [ReviewDecision(*slot, ReviewVerdict.SKIP)]
     assert apply_review(built, []).reasons == built.reasons
     assert apply_review(built, decisions).reasons == built.reasons
@@ -466,3 +483,9 @@ def test_a_shared_member_whose_only_evidence_agrees_keeps_one_note_through_a_rev
     assert next(c for c in table["columns"] if c["name"] == "customer_id")["strategy"] == "hash"
     legend = note_legend(result.reasons[slot].kinds)
     assert legend and not any("rule is redact" in line for line in legend)
+
+
+def test_the_fields_of_note_facts_keep_their_positions() -> None:
+    """A caller may pass the facts by position, so a new field goes last."""
+    names = [f.name for f in dataclasses.fields(NoteFacts)]
+    assert names[:6] == ["signals", "date_no_format", "group", "copies", "shape", "replaced"]

@@ -125,7 +125,7 @@ TOP_CODE_INVALID_FLOOR = _d("top_code_invalid_floor", "Top code invalid floor.")
 _d = _catalog.plan("PlanCompileError")
 
 NAMESPACE_RESERVED = _d(
-    "namespace_reserved", "A namespace is reserved for the engine.", since=UNRELEASED
+    "namespace_reserved", "A namespace is reserved for the engine.", since="1.48.0"
 )
 PLAN_RECOMPILE_REQUIRED = _d(
     "plan_recompile_required",
@@ -168,7 +168,7 @@ CONFIG_CONTAINER_INVALID = _d(
     "config_container_invalid",
     "A tables, columns, generate_columns, transforms, relationships, children or key columns "
     "entry of the config is not a list, or one of its items or a provider_config is not a mapping.",
-    since=UNRELEASED,
+    since="1.48.0",
 )
 CONFIG_VALUE_NOT_JSON = _d(
     "config_value_not_json",
@@ -304,21 +304,21 @@ RELATIONSHIP_CHILD_RULE_MISMATCH = _d(
     "relationship_child_rule_mismatch",
     "A relationship child key column declares a mask, but it takes its value from a parent key that "
     "can stay unmasked. Mask the parent key, or use from_parent on the child.",
-    since=UNRELEASED,
+    since="1.48.0",
 )
 RELATIONSHIP_KEY_ORDER_UNSUPPORTED = _d(
     "relationship_key_order_unsupported",
     "A masked column of a composite child key is also read by a relationship or written by another "
     "rule, in an order the run cannot guarantee. Leave that column unmasked on every table, or use "
     "execution_mode auto, which can pick a route that runs the job.",
-    since=UNRELEASED,
+    since="1.48.0",
 )
 RELATIONSHIP_ORPHAN_POLICY_UNMASKED = _d(
     "relationship_orphan_policy_unmasked",
     "The orphan policy and the keys around it disagree on whether an orphan key stays unmasked. Do "
     "not put remap or fail below or beside preserve or warn on a shared masked key, or use remap "
     "with a shuffle or passthrough parent key.",
-    since=UNRELEASED,
+    since="1.48.0",
 )
 RELATIONSHIP_PARENT_NOT_UNIQUE = _d(
     "relationship_parent_not_unique",
@@ -397,11 +397,11 @@ POOL_SIZE_NOT_INTEGER = _d(
     "pool_size_not_integer",
     "The pool size of a column is not an integer.",
     phases=(Phase.CONFIGURATION, Phase.COMPILE),
-    since=UNRELEASED,
+    since="1.48.0",
 )
 STRATEGY_OPTION_UNKNOWN = _d(
     "strategy_option_unknown",
     "A column sets an option its mask strategy does not read.",
     phases=(Phase.CONFIGURATION, Phase.COMPILE),
-    since=UNRELEASED,
+    since="1.48.0",
 )

@@ -1541,7 +1541,11 @@ Keeps the first (or last) N characters of each value; nulls preserved.
   character repeated (output length matches input); when unset, the dropped
   span is simply removed.
 
-Use it for ZIP-to-3-digits generalization or "keep last 4" identifier masking.
+A column of whole numbers can have empty cells. Each empty cell stays empty. The other cells are
+read as the whole number: `7` gives `7`, and a large number keeps every digit.
+
+Use it for "keep last 4" identifier masking and similar cuts of text. For US ZIP codes use
+`geo_generalize`. `truncate` cuts the text it gets, so the number `2134` gives `213`.
 
 ### formula
 

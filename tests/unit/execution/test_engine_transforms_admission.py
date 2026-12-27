@@ -703,7 +703,14 @@ class TestCompileChecksOnRawSource:
             tmp_path,
             tbl,
             transforms=[{"op": "filter", "expression": "x > 0"}],
-            columns=[{"name": "x", "strategy": "truncate", "provider_config": {"length": 2}}],
+            columns=[
+                {
+                    "name": "x",
+                    "strategy": "categorical",
+                    "namespace": "n",
+                    "provider_config": {"categories": ["a", "b"]},
+                }
+            ],
         )
         with pytest.raises(PlanCompileError) as exc:
             _run(cfg, {"t": tbl})
