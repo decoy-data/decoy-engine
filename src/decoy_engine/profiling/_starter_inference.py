@@ -6,7 +6,7 @@ module holds only the decision order and the copy for the two cases no detector 
 keeps no detector table (`tests/unit/profiling/test_starter_inference.py` fails one).
 
 The review copy was renamed in the port (the retired product word became "The scan"); the
-decisions are ported exactly. The port keeps two CLI readings as they were, so the starter YAML does not move when the CLI
+decisions are ported exactly, with one later rule on top (`values_only_match`). The port keeps two CLI readings as they were, so the starter YAML does not move when the CLI
 hands this over. The confident-match filter reads `confidence_bucket` with a `None` default;
 the engine's `DetectorMatch` names that field `confidence`, so on a real match only the 0.5
 match-rate rule decides. The ambiguity window is 0.1, strict. A fix to either is its own
@@ -20,14 +20,36 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
-from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.contracts.column_shape import NOT_HASHABLE_SHAPES, ColumnShape
+from decoy_engine.contracts.distribution_behavior import distribution_behavior_for
 from decoy_engine.contracts.strategy_requirements import (
     SHAPE_REQUIREMENTS_BY_STRATEGY,
     shape_declaration_needed,
 )
+from decoy_engine.detection.detectors import hits_name_hint
 from decoy_engine.profiling import recommendations
 
-__all__ = ["StarterDecision", "confident_matches", "detected_date_config", "infer_starter_strategy"]
+__all__ = [
+    "VALUES_ONLY_STRATEGY",
+    "StarterDecision",
+    "confident_matches",
+    "detected_date_config",
+    "infer_starter_strategy",
+    "values_only_match",
+    "values_only_review",
+]
+
+VALUES_ONLY_STRATEGY = "hash"
+# The behaviour labels of a strategy that makes different values equal or removes them.
+_LOSES_VALUES = frozenset({"coarsens", "collapses"})
+_VALUES_ONLY_REVIEW = (
+    "The scan recognised this column only by its values (as {looked_like}), and its name gives "
+    "no hint, so hash is used. It keeps different values apart, where cutting or blanking them "
+    "could merge them: the same value in the same namespace gets the same token, which keeps a "
+    "join. To join a column with another name, give both the same namespace. To change it, check "
+    "what the column holds, then set the strategy you want here, or rename the column to say "
+    "what it holds and run decoy init again."
+)
 
 _AMBIGUITY_WINDOW = 0.1
 _CONFIDENT_BUCKETS = ("high", "medium")
@@ -70,7 +92,8 @@ class StarterDecision:
     `detector_id` names the detector whose descriptor chose the strategy, and
     `confidence_bucket` is that match's bucket. Both are empty when no detector decided (the
     fallback and the integer-key rule), so a review can name what it is confirming. `signals`
-    holds the detector ids the ambiguous review copy lists, and only then.
+    holds the detector ids the ambiguous review copy lists, and only then. `values_only` says
+    `values_only_match` decided the column: `hash` with its own review.
     """
 
     strategy: str
@@ -81,6 +104,7 @@ class StarterDecision:
     detector_id: str = ""
     confidence_bucket: str | None = None
     signals: tuple[str, ...] = ()
+    values_only: bool = False
 
 
 _FALLBACK = StarterDecision(strategy="redact", review=_FALLBACK_REVIEW)
@@ -163,6 +187,33 @@ def confident_matches(field_stats: Any) -> list[Any]:
     return confident
 
 
+def values_only_match(
+    field_stats: Any,
+    detector_id: str,
+    strategy: str,
+    provider_config: Mapping[str, Any],
+) -> bool:
+    """Whether a match found by values alone takes `hash` and the note that says why.
+
+    True when the column name gives no hint for `detector_id`, `hash` can read the column's
+    stored shape, and `strategy` either makes different values equal, removes them, or is
+    already `hash`. Uniqueness does not enter, so the two sides of a join are decided the same
+    way. The one place this is decided, for a regex match and for a model suggestion.
+    """
+    if hits_name_hint(detector_id, getattr(field_stats, "name", "")):
+        return False
+    if getattr(field_stats, "shape", ColumnShape.UNKNOWN) in NOT_HASHABLE_SHAPES:
+        return False
+    if strategy == VALUES_ONLY_STRATEGY:
+        return True
+    label = distribution_behavior_for(strategy, tuple(provider_config.items()))
+    return label in _LOSES_VALUES
+
+
+def values_only_review(looked_like: str) -> str:
+    return _VALUES_ONLY_REVIEW.format(looked_like=looked_like)
+
+
 def infer_starter_strategy(field_stats: Any) -> StarterDecision:
     """Pick a strategy for one column from its `FieldStats`.
 
@@ -173,7 +224,9 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
       2. No confident match and a likely-unique integer column: `hash` (a possible FK key).
       3. Otherwise `redact` with the louder review.
 
-    Reads attributes only, so any object with `detector_matches`, `inferred_type` and
+    The choice of step 1 becomes `hash`, with its own review, when `values_only_match` says so.
+
+    Reads attributes only, so any object with `name`, `detector_matches`, `inferred_type` and
     `is_likely_unique` works.
     """
     confident = confident_matches(field_stats)
@@ -181,8 +234,9 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
         top = confident[0]
         bucket = getattr(top, "confidence", None)
         shape = getattr(field_stats, "shape", ColumnShape.UNKNOWN)
+        top_id = getattr(top, "detector_id", "")
         base = _from_descriptor(
-            getattr(top, "detector_id", ""),
+            top_id,
             bucket if isinstance(bucket, str) else None,
             top,
             shape if isinstance(shape, ColumnShape) else ColumnShape.UNKNOWN,
@@ -192,10 +246,19 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
             and getattr(top, "match_rate", 0.0) - getattr(confident[1], "match_rate", 0.0)
             < _AMBIGUITY_WINDOW
         )
+        signals = tuple(getattr(m, "detector_id", "?") for m in confident[:3]) if ambiguous else ()
+        joined = ", ".join(signals)
+        if values_only_match(field_stats, top_id, base.strategy, base.provider_config):
+            return StarterDecision(
+                strategy=VALUES_ONLY_STRATEGY,
+                review=values_only_review(joined or top_id),
+                detector_id=top_id,
+                confidence_bucket=bucket if isinstance(bucket, str) else None,
+                signals=signals,
+                values_only=True,
+            )
         if not ambiguous:
             return base
-        signals = tuple(getattr(m, "detector_id", "?") for m in confident[:3])
-        joined = ", ".join(signals)
         return StarterDecision(
             strategy=base.strategy,
             provider=base.provider,

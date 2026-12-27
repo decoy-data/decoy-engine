@@ -38,7 +38,7 @@ SPACY = ModelRef("en_core_web_sm", "3.8.0")
 IDS = [f"C{i:03d}" for i in range(1, 31)]
 K = NoteKind
 EXTRAS = {K.MODEL_SAYS, K.LEADING_ZEROS, K.PLACEHOLDER, K.REJECTED, K.CLOUD}
-REFINEMENTS = {"ambiguous", "date_no_format", "not_hashable"}
+REFINEMENTS = {"ambiguous", "values_only", "date_no_format", "not_hashable"}
 EMAIL = DetectorMatch(detector_id="email", match_rate=0.95)
 PHONE = DetectorMatch(detector_id="us_phone", match_rate=0.9)
 ISO = DetectorMatch(detector_id="iso_date", match_rate=0.9)  # confident, no complete format
@@ -95,9 +95,9 @@ def _ner(detector_id: str) -> ModelHit:
     return ModelHit("ner", detector_id, SPACY, None, ">=50%")
 
 
-def _one(tmp_path: Path, **patch: Any) -> StarterConfig:
-    scan = _scan(tmp_path, {"t": {"c": [f"word{i}" for i in range(20)]}})
-    return starter_config(_patch(scan, "t", "c", **patch))
+def _one(tmp_path: Path, column: str = "c", **patch: Any) -> StarterConfig:
+    scan = _scan(tmp_path, {"t": {column: [f"word{i}" for i in range(20)]}})
+    return starter_config(_patch(scan, "t", column, **patch))
 
 
 def _keyed(*names: str) -> Tables:
@@ -193,10 +193,17 @@ def _rows(tmp_path: Path) -> list[tuple[str, StarterConfig, tuple[str, str], tup
         ),
         (
             "date without format",
-            _one(tmp_path / "r5", hits=(_classifier("iso_date"),)),
-            (t, c),
+            _one(tmp_path / "r5", "dob", hits=(_classifier("iso_date"),)),
+            (t, "dob"),
             ("date_no_format",),
             "model says date, no single format found",
+        ),
+        (
+            "values only",
+            _one(tmp_path / "r11", hits=(_classifier("iso_date"),)),
+            (t, c),
+            ("values_only",),
+            "values look like iso_date, name gives no hint",
         ),
         (
             "leading zeros",
@@ -221,8 +228,8 @@ def _rows(tmp_path: Path) -> list[tuple[str, StarterConfig, tuple[str, str], tup
         ),
         (
             "unusable detector keeps evidence wording",
-            _one(tmp_path / "r9", matches=[ISO], hits=(_classifier("email"),)),
-            (t, c),
+            _one(tmp_path / "r9", "dob", matches=[ISO], hits=(_classifier("email"),)),
+            (t, "dob"),
             ("fallback", "model_says"),
             review,
         ),
@@ -297,7 +304,7 @@ def test_not_hashable_names_the_other_copies(tmp_path: Path) -> None:
 # --- vocabulary: one list of main kinds, taken from decided_by ----------------------------------
 
 
-def test_the_main_kinds_are_decided_by_words_plus_three_refinements() -> None:
+def test_the_main_kinds_are_decided_by_words_plus_four_refinements() -> None:
     main = {k.value for k in NoteKind if k not in EXTRAS}
     assert main <= set(DECIDED_BY) | REFINEMENTS
     assert set(DECIDED_BY) - {"unique_key"} <= {k.value for k in NoteKind}
@@ -305,7 +312,10 @@ def test_the_main_kinds_are_decided_by_words_plus_three_refinements() -> None:
 
 
 def test_every_column_row_has_one_main_kind_taken_from_decided_by(rows: list[Any]) -> None:
-    refined = {"regex": {"ambiguous"}, "classifier": {"date_no_format"}}
+    refined = {
+        "regex": {"ambiguous", "values_only"},
+        "classifier": {"date_no_format", "values_only"},
+    }
     for label, result, slot, *_ in rows:
         if slot[1] == "":
             continue
