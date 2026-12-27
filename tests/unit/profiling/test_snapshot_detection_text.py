@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 from typing import Any
 
@@ -13,6 +14,7 @@ import pytest
 
 from decoy_engine.profiling import _snapshot_values as sv
 from decoy_engine.profiling import distribution_snapshot_document
+from decoy_engine.profiling.eval.corpus import build_extended_fixtures, build_ood_fixtures
 
 ROWS = 400
 TEXT = pd.DataFrame(
@@ -100,3 +102,54 @@ def test_the_detectors_run_once(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sv, "profile_columns", spy)
     distribution_snapshot_document(TYPED, detection_text=TEXT)
     assert len(calls) == 1 and calls[0] is not None
+
+
+def test_a_date_only_the_typed_read_knows_is_withheld() -> None:
+    days = [f"{1 + i % 20:02d} January 1980" for i in range(ROWS)]
+    text = pd.DataFrame({"event": days})
+    typed = pd.DataFrame({"event": pd.to_datetime(text["event"], format="%d %B %Y")})
+    assert distribution_snapshot_document(text)["redacted_columns"] == []
+    assert distribution_snapshot_document(typed)["redacted_columns"] == ["event"]
+    doc = distribution_snapshot_document(typed, detection_text=text)
+    assert doc["redacted_columns"] == ["event"]
+
+
+@pytest.mark.parametrize(
+    ("form", "withheld"),
+    [("+{}", True), ("{}", True), ("{}.0", True), ("{}.00", False), ("{}.000000", False)],
+)
+def test_only_a_number_written_with_decimals_is_kept_by_its_text(form: str, withheld: bool) -> None:
+    """Every form reads as the same number. Two or more written decimals say it is an amount."""
+    text = pd.DataFrame({"total": [form.format(30000 + 10 * (i % 20)) for i in range(ROWS)]})
+    typed = pd.DataFrame({"total": text["total"].astype("float64")})
+    assert distribution_snapshot_document(typed)["redacted_columns"] == ["total"]
+    doc = distribution_snapshot_document(typed, detection_text=text)
+    assert doc["redacted_columns"] == (["total"] if withheld else [])
+
+
+@pytest.mark.parametrize("missing", ["NA", "nan", "", "none given"])
+def test_the_text_of_an_empty_typed_cell_does_not_count(missing: str) -> None:
+    # 45 of 100 filled cells match; the text of the empty ones would move the rate over or under.
+    codes = [str(30000 + i % 9) if i % 20 < 9 else str(i % 9) for i in range(ROWS)]
+    empty = [i % 2 == 0 for i in range(ROWS)]
+    typed = pd.DataFrame({"total": pd.Series(codes).astype("float64").mask(pd.Series(empty))})
+    text = pd.DataFrame({"total": [missing if e else c for c, e in zip(codes, empty, strict=True)]})
+    other = pd.DataFrame({"total": [None if e else c for c, e in zip(codes, empty, strict=True)]})
+    zips = pd.DataFrame({"total": ["30001" if e else c for c, e in zip(codes, empty, strict=True)]})
+    expected = distribution_snapshot_document(typed, detection_text=other)
+    assert distribution_snapshot_document(typed, detection_text=text) == expected
+    assert distribution_snapshot_document(typed, detection_text=zips) == expected
+
+
+def test_text_only_adds_withheld_columns_over_the_detection_corpus() -> None:
+    fixtures = [*build_extended_fixtures()[::12], *build_ood_fixtures()]
+    checked = 0
+    for fixture in fixtures:
+        written = fixture.df.to_csv(index=False)
+        typed = pd.read_csv(io.StringIO(written))
+        text = pd.read_csv(io.StringIO(written), dtype=str)
+        alone = set(distribution_snapshot_document(typed)["redacted_columns"])
+        both = set(distribution_snapshot_document(typed, detection_text=text)["redacted_columns"])
+        assert alone <= both, fixture.name
+        checked += len(alone)
+    assert checked > 100

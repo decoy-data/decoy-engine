@@ -92,6 +92,33 @@ def test_the_reader_gives_what_pandas_gives() -> None:
         calendar_dates.parse_source_dates(cells, format="%Y-%m-%d", errors="raise")
 
 
+def test_a_second_parse_waits_for_the_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The filters are process-wide, so two parses at once could undo each other's."""
+    inside: list[str] = []
+    entered, leave = threading.Event(), threading.Event()
+
+    def slow(values: pd.Series, **_: object) -> pd.Series:
+        inside.append(str(values.iloc[0]))
+        entered.set()
+        assert leave.wait(10)
+        return values
+
+    monkeypatch.setattr(calendar_dates.pd, "to_datetime", slow)
+    first, second = (
+        threading.Thread(target=calendar_dates.parse_source_dates, args=(pd.Series([name]),))
+        for name in ("first", "second")
+    )
+    first.start()
+    assert entered.wait(10)
+    second.start()
+    second.join(0.3)
+    assert inside == ["first"]
+    leave.set()
+    first.join(10)
+    second.join(10)
+    assert inside == ["first", "second"]
+
+
 def test_two_threads_do_not_undo_each_others_filter() -> None:
     seen: list[str] = []
     parsed: list[int] = []
