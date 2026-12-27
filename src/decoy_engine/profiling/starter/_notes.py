@@ -107,6 +107,7 @@ class NoteKind(str, Enum):
     LEADING_ZEROS = "leading_zeros"
     PLACEHOLDER = "placeholder"
     REJECTED = "rejected"
+    CAN_BE_EMPTY = "can_be_empty"
     SCHEMA_FIT = "schema_fit"
     CLOUD = "cloud"
 
@@ -232,7 +233,8 @@ def _fit_short(fit: Fit) -> str:
     parts = (
         f"{fit.was} becomes text" if fit.was else "",
         f"{fit.width} characters" if fit.width is not None else "",
-        f"at most {fit.limit} characters" if fit.limit is not None else "",
+        # A rule that can empty a cell says that first; its note line has no room for the cut.
+        f"at most {fit.limit} characters" if fit.limit is not None and not fit.empties else "",
         f"every value is {fit.word}" if fit.word else "",
         "length can change" if fit.length_varies else "",
         "values can repeat" if fit.repeats else "",
@@ -320,9 +322,11 @@ def column_note(
                 has_evidence=facts.for_review or bool(hits or confident_matches(stats)),
             )
         )
+    if fit is not None and fit.empties:
+        parts.append(_part(NoteKind.CAN_BE_EMPTY, "a cell can come out empty"))
     parts += _extras(hits, (suggestion.detector_id, regex_id), placeholder=placeholder, zeros=zeros)
-    if fit is not None:
-        parts.append(_part(NoteKind.SCHEMA_FIT, _fit_short(fit)))
+    if fit is not None and (said := _fit_short(fit)):
+        parts.append(_part(NoteKind.SCHEMA_FIT, said))
     return ColumnNote(tuple(parts), facts.group or facts.copies)
 
 
@@ -357,6 +361,7 @@ NOTE_LEGEND: Mapping[NoteKind, str] = {
     NoteKind.LEADING_ZEROS: "leading zeros in sample: decoy run reads CSV as text; check that the rule keeps them.",
     NoteKind.PLACEHOLDER: "set the namespace: a declared key has a placeholder; set a real one before running.",
     NoteKind.REJECTED: "rejected, suggested X: a review turned down the suggested rule, so the column is redact.",
+    NoteKind.CAN_BE_EMPTY: "a cell can come out empty: not a 5 or 9 digit ZIP code, or its 3-digit area is withheld.",
     NoteKind.SCHEMA_FIT: "becomes X, X characters, can repeat: the output may not fit the old type, length or unique rule.",
     NoteKind.CLOUD: "S3 and GCS are not read or written yet: the target is a local masked/ directory.",
 }

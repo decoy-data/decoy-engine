@@ -27,6 +27,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._runner import build_work_list, order_work
 from decoy_engine.execution.out_of_core import run_fk_out_of_core
 from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
+from decoy_engine.execution.out_of_core._mask import counted_warnings, mask_batch
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
@@ -358,6 +359,50 @@ def test_deferred_group_c_is_documented_gate_miss(
     plan, _sources, graph = _payload_edge_job(seed, ["1", "2", "3"], policy=OrphanPolicy.PRESERVE)
     assert not _gate_admits(plan, graph)
     assert code in _gate_codes(plan, graph)
+
+
+_OWN_CELL_ZIP = (("cascade", ("zip3", "suppress")), ("type", "zip"))
+
+
+def test_a_zip_rule_that_needs_its_own_cell_is_admitted() -> None:
+    seed = _seed("geo_generalize", namespace=None, provider_config=_OWN_CELL_ZIP)
+    plan, _sources, graph = _payload_edge_job(seed, ["1", "2", "3"], policy=OrphanPolicy.PRESERVE)
+    assert _gate_admits(plan, graph)
+
+
+@pytest.mark.parametrize(
+    "provider_config",
+    [
+        (("cascade", ("zip3", "state", "suppress")), ("type", "zip")),
+        (*_OWN_CELL_ZIP, ("k_threshold", 20_001)),
+        (("cascade", ("h3_resolution_7", "suppress")), ("type", "lat_lng")),
+    ],
+)
+def test_a_cascade_that_counts_over_the_column_is_gate_miss(
+    provider_config: tuple[tuple[str, Any], ...],
+) -> None:
+    seed = _seed("geo_generalize", namespace=None, provider_config=provider_config)
+    plan, _sources, graph = _payload_edge_job(seed, ["1", "2", "3"], policy=OrphanPolicy.PRESERVE)
+    assert "out_of_core_whole_column_aggregation_unsupported" in _gate_codes(plan, graph)
+
+
+def test_zip_counts_add_up_over_the_batches() -> None:
+    seed = _seed("geo_generalize", namespace=None, provider_config=_OWN_CELL_ZIP)
+    plan = SimpleNamespace(
+        seed_envelope=SeedEnvelope(
+            job_seed=b"\x01" * 8,
+            per_table=(("t", TableSeed(per_column=(("zip", seed),), per_group=())),),
+        )
+    )
+    totals: dict[str, dict[str, int]] = {}
+    for cells in (["60601", "12"], ["03601", None], ["2134", "03601"]):
+        batch = pa.record_batch({"zip": pa.array(cells, pa.string())})
+        mask_batch(plan, "t", batch, mask_key=b"\x01" * 32, sub_floor_totals=totals)
+    found = {w.code: dict(w.detail) for w in counted_warnings(plan, "t", totals)}
+    assert found == {
+        "geo_generalize_cascade": {"rows_generalized": 2, "rows_suppressed": 2},
+        "geo_generalize_zip_unreadable": {"table": "t", "rows": 2},
+    }
 
 
 @pytest.mark.parametrize(

@@ -60,7 +60,12 @@ def test_a_null_changes_no_type_kind_or_rule(tmp_path: Path, mode: dict[str, Any
     one, two = starter_config(a), starter_config(b)
     assert two.config["tables"] == one.config["tables"]
     rules = {c["name"]: c["strategy"] for c in two.config["tables"][0]["columns"]}
-    assert rules == {"ssn": "hash", "zip": "truncate", "customer_id": "hash", "big_ref": "hash"}
+    assert rules == {
+        "ssn": "hash",
+        "zip": "geo_generalize",
+        "customer_id": "hash",
+        "big_ref": "hash",
+    }
     assert not [r for r in two.reasons.values() if NoteKind.STORED_DECIMAL in r.kinds]
 
     config = PipelineConfig.model_validate(two.config).model_dump()

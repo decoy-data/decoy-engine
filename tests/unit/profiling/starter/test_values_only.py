@@ -83,9 +83,9 @@ def test_values_alone_give_hash(tmp_path: Path, column: str, values: list[str]) 
 @pytest.mark.parametrize(
     ("column", "values", "strategy"),
     [
-        ("zip", ZIP_LIKE, "truncate"),
-        ("postal_code", FEW_ZIP_LIKE, "truncate"),
-        ("customer_zip", ZIP_LIKE, "truncate"),
+        ("zip", ZIP_LIKE, "geo_generalize"),
+        ("postal_code", FEW_ZIP_LIKE, "geo_generalize"),
+        ("customer_zip", ZIP_LIKE, "geo_generalize"),
         ("ip_address", ADDRESSES, "redact"),
         ("url", LINKS, "redact"),
     ],
@@ -143,7 +143,7 @@ def test_a_shape_hash_can_read_is_hashed(shape: ColumnShape) -> None:
 
 def test_a_shape_hash_cannot_read_keeps_the_masking_choice() -> None:
     got = infer_starter_strategy(_stats(ColumnShape.TIMESTAMP_NAIVE))
-    assert got.strategy == "truncate"
+    assert got.strategy == "geo_generalize"
     assert WHY not in got.review
 
 

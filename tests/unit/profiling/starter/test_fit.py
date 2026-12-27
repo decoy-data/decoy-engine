@@ -67,7 +67,7 @@ EXPECTED = {
         "After masking, the length of a value can change. Two different values can become the same.",
     ),
     "zip": (
-        "found us_zip; at most 3 characters, values can repeat",
+        "found us_zip; a cell can come out empty; values can repeat",
         "After masking, a value in this column has at most 3 characters. "
         "Two different values can become the same.",
     ),
@@ -108,8 +108,9 @@ def test_the_legend_explains_the_part_and_states_the_join_fact() -> None:
 def test_a_shorter_value_keeps_the_cut_length_a_limit(tmp_path: Path) -> None:
     zips = [f"{10000 + i:05d}" for i in range(ROWS - 1)] + ["42"]
     result = _build(tmp_path, {"zip": zips})
-    assert result.reasons[("t", "zip")].short == (
-        "found us_zip; at most 3 characters, values can repeat"
+    assert result.notes[("t", "zip")].endswith(
+        " After masking, a value in this column has at most 3 characters. "
+        "Two different values can become the same."
     )
 
 
