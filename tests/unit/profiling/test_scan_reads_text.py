@@ -246,6 +246,83 @@ def test_a_headerless_file_and_another_delimiter_read_alike(tmp_path: Path) -> N
         assert (field.inferred_type, "ssn" in _ids(field)) == ("integer", True)
 
 
+class _Models:
+    """Stands in for the loaded model detectors and keeps the frame they are given."""
+
+    frame: pd.DataFrame
+
+    def run(self, frame: pd.DataFrame, table: str, position: int) -> dict[str, Any]:
+        self.frame = frame
+        return {}
+
+
+def _implicit_index(root: Path, cells: list[str]) -> dict[str, dict[str, Any]]:
+    """A file with one more field per record than the header: pandas takes the first as the index."""
+    path = root / "x.csv"
+    path.write_text("zip,visits\n" + "".join(f"row{i},{c},{i % 9}\n" for i, c in enumerate(cells)))
+    return {"t": {"type": "file", "format": "csv", "path": str(path), "has_header": True}}
+
+
+@pytest.mark.parametrize("mode", [*MODES, {"sample_rows": 32, "strategy": "random"}])
+def test_an_extra_field_per_record_pairs_both_reads_by_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: dict[str, Any]
+) -> None:
+    models = _Models()
+    monkeypatch.setattr(scan_module, "load_pre_scan", lambda *_: (models, scan_module.REGEX_ONLY))
+    cells = [f"0{1000 + i}" for i in range(ROWS)]
+    seen: dict[str, Any] = {}
+    real = scan_module.profile_columns
+
+    def spy(frame: pd.DataFrame, *args: Any, **kwargs: Any) -> Any:
+        seen.update(frame=frame, text=kwargs["text"])
+        return real(frame, *args, **kwargs)
+
+    monkeypatch.setattr(scan_module, "profile_columns", spy)
+    field = scan_sources(_implicit_index(tmp_path, cells), **mode).tables[0].profile.fields[0]
+    assert (field.name, "us_zip" in _ids(field)) == ("zip", True)
+    assert seen["text"]["zip"].astype("int64").tolist() == seen["frame"]["zip"].tolist()
+    assert set(models.frame["zip"]) <= set(cells)
+
+
+@pytest.mark.parametrize("mode", MODES, ids=IDS)
+def test_a_text_read_with_empty_cells_for_read_numbers_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: dict[str, Any]
+) -> None:
+    real = scan_module._text_frames
+
+    def emptied(*args: Any, **kwargs: Any) -> Any:
+        for frame in real(*args, **kwargs):
+            yield frame.assign(ssn=None)
+
+    monkeypatch.setattr(scan_module, "_text_frames", emptied)
+    with pytest.raises(ExecutionError) as info:
+        scan_sources(_source(tmp_path, "t", {"ssn": COLUMNS["ssn"]}), **mode)
+    assert info.value.code == "lazy_source_changed"
+
+
+def _mixed_frame(monkeypatch: pytest.MonkeyPatch, cells: list[Any]) -> None:
+    """Make the typed read return `cells`, as pandas does for a large file whose parts differ."""
+    from decoy_engine.profile import _readers
+
+    typed = pd.DataFrame({"row": "r", "amount": pd.Series(cells, dtype=object)})
+    monkeypatch.setattr(_readers.CsvFileSource, "to_frame", lambda _: typed.copy())
+    monkeypatch.setattr(_readers.CsvFileSource, "sample_frame", lambda _, n: typed.head(n).copy())
+
+
+@pytest.mark.parametrize("mode", MODES[1:], ids=IDS[1:])
+@pytest.mark.parametrize(("suffix", "found"), [(".00", False), ("", True)])
+def test_a_column_of_numbers_and_a_word_is_read_as_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: dict[str, Any], suffix: str, found: bool
+) -> None:
+    models = _Models()
+    monkeypatch.setattr(scan_module, "load_pre_scan", lambda *_: (models, scan_module.REGEX_ONLY))
+    written = [f"{30000 + i}{suffix}" for i in range(ROWS - 1)] + ["pending"]
+    _mixed_frame(monkeypatch, [*(float(30000 + i) for i in range(ROWS - 1)), "pending"])
+    field = _one(tmp_path, "amount", written, **mode)
+    assert ("us_zip" in _ids(field)) is found
+    assert set(models.frame["amount"]) <= set(written)
+
+
 def test_a_column_name_that_is_a_python_word_is_converted(tmp_path: Path) -> None:
     for name in ("self", "text", "index"):
         assert _one(tmp_path, name, ["5", "", "7"]).inferred_type == "integer"
@@ -277,16 +354,6 @@ def test_a_file_that_changes_between_the_reads_is_refused(
         scan_sources(source, **mode)
     assert info.value.code == "lazy_source_changed"
     assert "123456789" not in str(info.value)
-
-
-class _Models:
-    """Stands in for the loaded model detectors and keeps the frame they are given."""
-
-    frame: pd.DataFrame
-
-    def run(self, frame: pd.DataFrame, table: str, position: int) -> dict[str, Any]:
-        self.frame = frame
-        return {}
 
 
 @pytest.mark.parametrize("mode", MODES, ids=IDS)
