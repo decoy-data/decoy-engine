@@ -533,7 +533,14 @@ MASKS: dict[str, MaskSpec] = {
             )
         ],
         {"v": [f"{10000 + i * 137:05d}" for i in range(N)]},
-        declines=True,
+        chunk_unsafe=True,  # `zip5` and `state` count over the column
+    ),
+    # The same strategy with a rule that needs its own cell only. Its row counts add up over the
+    # chunks; the data has small areas and cells that are no ZIP code in every part.
+    "geo_generalize:own_cell": MaskSpec(
+        [_col("geo_generalize", provider_config={"type": "zip", "cascade": ["zip3", "suppress"]})],
+        {"v": [("60601", "03601", "2134", "10001")[i % 4] for i in range(N)]},
+        native=False,
     ),
     "categorical": MaskSpec(
         [

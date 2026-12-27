@@ -21,6 +21,8 @@ Requires the optional [geo] extra (h3 library) when type="lat_lng".
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import pandas as pd
 
 from decoy_engine import reasons
@@ -30,12 +32,13 @@ from decoy_engine.execution._adapter import (
     option,
     provider_config_to_dict,
 )
-from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.generation.pool._events import DetailInput, QualityWarning
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.geo_generalize import (
     CASCADE_LEVELS,
     HIPAA_K_THRESHOLD,
     SUPPORTED_TYPES,
+    CascadeEvidence,
     GeoGeneralizeConfig,
     cascade_latlng_column,
     cascade_zip_column,
@@ -90,29 +93,48 @@ class GeoGeneralizeHandler:
         else:
             updated_df, evidence = cascade_zip_column(df, column, geo_cfg)
 
-        warnings: list[QualityWarning] = []
-        # Counts per decision, scalars only: a per-row map would carry row positions.
-        below = rows_below_first_step(evidence, geo_cfg.cascade)
-        if below:
-            warnings.append(
-                QualityWarning(
-                    code=reasons.warning.GEO_GENERALIZE_CASCADE,
-                    provider="geo_generalize",
-                    column=column,
-                    detail={
-                        "rows_generalized": sum(below.values()),
-                        **{f"rows_{decision}": count for decision, count in below.items()},
-                    },
-                )
-            )
-        if evidence.unreadable:
-            warnings.append(
-                QualityWarning(
-                    code=reasons.warning.GEO_GENERALIZE_ZIP_UNREADABLE,
-                    provider="geo_generalize",
-                    column=column,
-                    detail={"table": ctx.current_table, "rows": evidence.unreadable},
-                )
-            )
+        counts = cascade_counts(evidence, geo_cfg.cascade)
+        return updated_df, geo_generalize_warnings(counts, table=ctx.current_table, column=column)
 
-        return updated_df, warnings
+
+_UNREADABLE = "unreadable"
+
+
+def cascade_counts(evidence: CascadeEvidence, cascade: tuple[str, ...]) -> dict[str, int]:
+    """What the warnings count: rows per decision below the first step, and unreadable cells.
+
+    Counts only, so a route that works in parts adds them up per column."""
+    counts = rows_below_first_step(evidence, cascade)
+    if evidence.unreadable:
+        counts[_UNREADABLE] = evidence.unreadable
+    return counts
+
+
+def geo_generalize_warnings(
+    counts: Mapping[str, int], *, table: str, column: str
+) -> list[QualityWarning]:
+    """The warnings of one column. Every route builds them here."""
+    below = {decision: rows for decision, rows in counts.items() if decision != _UNREADABLE}
+    warnings: list[QualityWarning] = []
+    if below:
+        # Scalars only: a per-row map would carry row positions.
+        detail: dict[str, DetailInput] = {"rows_generalized": sum(below.values())}
+        detail.update((f"rows_{decision}", rows) for decision, rows in below.items())
+        warnings.append(
+            QualityWarning(
+                code=reasons.warning.GEO_GENERALIZE_CASCADE,
+                provider="geo_generalize",
+                column=column,
+                detail=detail,
+            )
+        )
+    if counts.get(_UNREADABLE):
+        warnings.append(
+            QualityWarning(
+                code=reasons.warning.GEO_GENERALIZE_ZIP_UNREADABLE,
+                provider="geo_generalize",
+                column=column,
+                detail={"table": table, "rows": counts[_UNREADABLE]},
+            )
+        )
+    return warnings

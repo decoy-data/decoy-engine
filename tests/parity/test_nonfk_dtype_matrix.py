@@ -298,6 +298,9 @@ def _masked_entry(strategy: str, name: str = "p") -> dict[str, Any]:
         return support.redact_col(name)
     if strategy == "faker":
         return support.faker_col(name)
+    if strategy == "geo_generalize":
+        config = {"type": "zip", "cascade": ["zip3", "suppress"]}
+        return {"name": name, "strategy": strategy, "provider_config": config}
     return {"name": name, "strategy": strategy}
 
 
@@ -352,7 +355,7 @@ def test_at_b2_a_pair_outside_the_table_stays_full_frame(tmp_path: Path) -> None
 def test_at_b2_the_table_does_not_name_numeric_strategies() -> None:
     from decoy_engine.execution.chunked._source_dtype_gate import CHUNK_STABLE_MASKED_SOURCE_TYPES
 
-    assert set(CHUNK_STABLE_MASKED_SOURCE_TYPES) == {"hash", "redact", "faker"}
+    assert set(CHUNK_STABLE_MASKED_SOURCE_TYPES) == {"hash", "redact", "faker", "geo_generalize"}
 
 
 def test_at_b3_a_masked_column_read_by_another_entry_stays_full_frame(tmp_path: Path) -> None:

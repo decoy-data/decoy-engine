@@ -16,6 +16,7 @@ import pyarrow as pa
 import pyarrow.types as pat
 
 from decoy_engine.execution._chunked_carry import read_set
+from decoy_engine.execution._chunked_fk_vocab import is_own_cell_zip_rule
 from decoy_engine.execution._strategies._redact import redact_with_is_string
 from decoy_engine.execution.native._faker_deterministic_admission import (
     is_keyed_reuse_faker_entry,
@@ -36,6 +37,7 @@ CHUNK_STABLE_MASKED_SOURCE_TYPES: Mapping[str, frozenset[str]] = {
     "hash": frozenset({INT_WITH_NULLS, DECIMAL, BINARY}),
     "redact": frozenset({INT_WITH_NULLS, DECIMAL, BINARY}),
     "faker": frozenset({INT_WITH_NULLS}),
+    "geo_generalize": frozenset({INT_WITH_NULLS, DECIMAL}),
 }
 
 # hash and redact pin their chunked output to Arrow `string`, while the full-frame route writes
@@ -62,7 +64,7 @@ def type_class(arrow_type: pa.DataType, null_count: int) -> str | None:
 
 def _config_admits(entry: Mapping[str, Any]) -> bool:
     """The configuration under which a table row holds: no `when:`, a string `redact_with`, a
-    deterministic faker (the shared faker predicate). Membership of the strategy in the table is checked by the caller."""
+    deterministic faker (the shared faker predicate), a ZIP rule that needs its own cell only. Membership of the strategy in the table is checked by the caller."""
     strategy = entry.get("strategy")
     if has_when(entry):
         return False  # a gated entry sees a per-chunk frame, and gated hash is not exact-int
@@ -70,6 +72,8 @@ def _config_admits(entry: Mapping[str, Any]) -> bool:
         return redact_with_is_string(entry.get("provider_config") or {})
     if strategy == "faker":
         return is_keyed_reuse_faker_entry(entry)
+    if strategy == "geo_generalize":
+        return is_own_cell_zip_rule(entry)
     return True
 
 

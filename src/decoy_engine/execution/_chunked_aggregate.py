@@ -5,13 +5,54 @@ Split out of `_chunked.py` (module-size budget); `_chunked` re-exports both name
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
-__all__ = ["aggregate_chunk_timings", "aggregate_chunk_warnings"]
+from decoy_engine import reasons
+
+__all__ = [
+    "CHUNK_SUMMED_WARNING_CODES",
+    "aggregate_chunk_timings",
+    "aggregate_chunk_warnings",
+    "fold_warnings",
+]
+
+# Warnings that count rows and whose counts add up over the chunks: every integer of the detail is
+# a number of rows. The merged warning is the one that a full-frame run gives.
+CHUNK_SUMMED_WARNING_CODES: frozenset[str] = frozenset(
+    {reasons.warning.GEO_GENERALIZE_CASCADE, reasons.warning.GEO_GENERALIZE_ZIP_UNREADABLE}
+)
+
+
+def _added(old: Any, new: Any) -> Any:
+    """`old` with the row counts of `new` added; `old` and `new` name the same column."""
+    detail = dict(old.detail)
+    for key, value in new.detail.items():
+        detail[key] = detail.get(key, 0) + value if type(value) is int else value
+    return dataclasses.replace(old, detail=detail)
+
+
+def fold_warnings(seen: list[Any], result: Any) -> None:
+    """Add one chunk's warnings of one table to `seen`, which keeps first-emission order.
+
+    An equal warning is kept once (equality, because a detail is unhashable); a counting one
+    (`CHUNK_SUMMED_WARNING_CODES`) adds its counts to the column's first."""
+    for warning in result.warnings:
+        if warning.code in CHUNK_SUMMED_WARNING_CODES:
+            same = [
+                i
+                for i, w in enumerate(seen)
+                if (w.code, w.column) == (warning.code, warning.column)
+            ]
+            if same:
+                seen[same[0]] = _added(seen[same[0]], warning)
+                continue
+        if warning not in seen:
+            seen.append(warning)
 
 
 def aggregate_chunk_warnings(chunk_results: list[Any]) -> tuple[Any, ...]:
-    """Order-stable union of per-chunk QualityWarnings.
+    """Order-stable union of per-chunk QualityWarnings (`fold_warnings`).
 
     The same warning re-emitted by every chunk (they all run the same
     plan) collapses to one, exactly what the full-frame run would have
@@ -21,9 +62,7 @@ def aggregate_chunk_warnings(chunk_results: list[Any]) -> tuple[Any, ...]:
     """
     seen: list[Any] = []
     for result in chunk_results:
-        for warning in result.warnings:
-            if warning not in seen:
-                seen.append(warning)
+        fold_warnings(seen, result)
     return tuple(seen)
 
 

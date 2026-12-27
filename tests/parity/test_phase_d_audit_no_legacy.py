@@ -152,6 +152,8 @@ def test_ooc_cells_match_the_support_sets() -> None:
         # B4: deterministic-REUSE person-name faker selects from its prepared pool
         # through the compiled index kernel; its parent-key surface stays excluded.
         ("faker", mx.PAYLOAD): mx.COMPILED_SELECTION,
+        # A ZIP rule that needs its own cell only; every other cascade declines.
+        ("geo_generalize", mx.PAYLOAD): mx.DEDICATED_PYTHON,
     }
     for strategy in ("date_shift", "bucketize", "group_key", "shuffle"):
         assert matrix[(mx.OOC, strategy, mx.PAYLOAD)] == mx.EXCLUDED, strategy
@@ -197,7 +199,7 @@ def test_ooc_gate_excludes_the_deferred_strategies_with_a_reason() -> None:
 
     for strategy in ("date_shift", "bucketize"):
         assert strategy in _compat._DEFERRED_GROUP_B
-    for strategy in ("geo_generalize", "formula", "derived", "nested"):
+    for strategy in ("formula", "derived", "nested"):
         assert strategy in _compat._DEFERRED_GROUP_C
     # B4: faker is no longer unconditionally deferred; it is admitted only for the
     # deterministic-REUSE allowlisted shape, and an unsupported faker shape still

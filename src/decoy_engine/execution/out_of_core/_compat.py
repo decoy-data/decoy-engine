@@ -20,6 +20,7 @@ from decoy_engine.execution.native._requirements import faker_pool_precondition_
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 from decoy_engine.execution.out_of_core._categorical_native import categorical_source_rejection
 from decoy_engine.execution.out_of_core._null_int_guard import code_set_source_rejection
+from decoy_engine.transforms.zip_codes import reads_own_cell_only
 
 if TYPE_CHECKING:
     from decoy_engine.execution._runner import WorkNode
@@ -54,7 +55,7 @@ _GROUP_B_SUPPORTED_STRATEGIES = frozenset({"fpe", "text_redact", "categorical"})
 # masked (payload) columns only; the PARENT-KEY surface (`_check_edge`) stays
 # `_INITIAL_SUPPORTED_STRATEGIES`, so a Group (c) FK key is a fail-closed MISS.
 _GROUP_C_ALWAYS_SUPPORTED = frozenset({"text_mask"})
-_GROUP_C_CONDITIONAL = frozenset({"code_set", "bucket_perturb"})
+_GROUP_C_CONDITIONAL = frozenset({"code_set", "bucket_perturb", "geo_generalize"})
 _GROUP_C_SUPPORTED_STRATEGIES = _GROUP_C_ALWAYS_SUPPORTED | _GROUP_C_CONDITIONAL
 # B4: `faker` is admitted only for the deterministic-REUSE variant, with an allowlisted string
 # provider, that the run-scoped pool context (B3) selects natively through the compiled index kernel
@@ -97,8 +98,7 @@ _DEFERRED_GROUP_B: dict[str, tuple[str, str]] = {
 # SC4 deferred Group (c): investigated and NOT ported, each for a concrete reason
 # that would otherwise cause a route-dependent divergence. A MISS here means the
 # job falls back to sequential/full-frame (which handle them), never a wrong
-# output. `geo_generalize`'s k-anonymity cascade thresholds each row on WHOLE-
-# DATASET counts, which a chunk cannot see. `formula` and `derived` emit a value
+# output. `formula` and `derived` emit a value
 # whose Arrow type is not analytically determinable from the plan (the expression
 # can change the column type), which the fixed-output-schema route cannot satisfy;
 # `derived` additionally needs same-row sibling-column context the per-column kernel does
@@ -106,12 +106,6 @@ _DEFERRED_GROUP_B: dict[str, tuple[str, str]] = {
 # per-cell JSON round-trip, an architectural port beyond dispatch-widening (like
 # SC3's faker). See docs/plans/2026-07-07-next-up-roadmap.md (SC4) + `_mask_group_c.py`.
 _DEFERRED_GROUP_C: dict[str, tuple[str, str]] = {
-    "geo_generalize": (
-        reasons.runtime.OUT_OF_CORE_WHOLE_COLUMN_AGGREGATION_UNSUPPORTED,
-        "geo_generalize thresholds each row's cascade level on whole-dataset "
-        "k-anonymity counts (ZIP5/ZIP3/state or H3 resolutions), which a chunk "
-        "cannot see; not batch-local. Falls back to sequential/full-frame.",
-    ),
     "formula": (
         reasons.runtime.OUT_OF_CORE_DYNAMIC_OUTPUT_TYPE_UNSUPPORTED,
         "formula emits a value whose Arrow type is not determinable from the plan "
@@ -419,6 +413,7 @@ def _group_c_conditional_rejection(node: WorkNode) -> OutOfCoreRejection | None:
     row index the streaming kernel has no offset for; chapter_preserve records
     per-value errors the route has no quarantine channel to remove). bucket_perturb:
     an explicit date_format only (whole-column format auto-detection does not chunk).
+    geo_generalize: a ZIP rule that counts nothing over the column.
     """
     cfg = dict(getattr(node.plan_slice, "provider_config", ()) or ())
     if node.strategy == "code_set":
@@ -437,6 +432,13 @@ def _group_c_conditional_rejection(node: WorkNode) -> OutOfCoreRejection | None:
             f"{node.table}.{node.columns}: out-of-core bucket_perturb requires an "
             "explicit date_format; whole-column format auto-detection does not chunk. "
             "Falls back to full-frame.",
+        )
+    elif node.strategy == "geo_generalize" and not reads_own_cell_only(cfg):
+        return OutOfCoreRejection(
+            reasons.runtime.OUT_OF_CORE_WHOLE_COLUMN_AGGREGATION_UNSUPPORTED,
+            f"{node.table}.{node.columns}: geo_generalize thresholds each row's cascade level on "
+            "whole-dataset k-anonymity counts (ZIP5/ZIP3/state or H3 resolutions), which a chunk "
+            "cannot see; not batch-local. Falls back to sequential/full-frame.",
         )
     return None
 
