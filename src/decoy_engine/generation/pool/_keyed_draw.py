@@ -34,9 +34,16 @@ def native_key_array(source: pd.Series) -> pa.Array | None:
         if source.dtype.kind == "O" and pa.types.is_temporal(array.type):
             return None
         return array
-    except (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError, OverflowError):
-        # A magnitude past int64 or a mixed-type object column cannot become one native
-        # Arrow array; the reference handles it over raw values.
+    except (
+        pa.ArrowInvalid,
+        pa.ArrowTypeError,
+        pa.ArrowNotImplementedError,
+        OverflowError,
+        UnicodeEncodeError,
+    ):
+        # A magnitude past int64, a mixed-type object column or a lone surrogate cannot become
+        # one native Arrow array; the reference handles it over raw values, and refuses the
+        # surrogate with the coded, value-free error.
         return None
 
 

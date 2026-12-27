@@ -30,7 +30,9 @@ no deprecation horizons. That rule is correct right now.
 
 **The first CLI release, 0.1.0, ships pre-GA, and so does every 0.1.x release after it (decided
 2026-12-26).** A break stays possible, and the changelog names it. The flip comes with CLI 1.0, when
-the product is stable. One rule does not wait: the vault is readable forever from the first vault that
+the product is stable. Until then two releases may write different bytes for the same input, secret
+and config, and the changelog names each change of masked values. One release is deterministic on
+every route. One rule does not wait: the vault is readable forever from the first vault that
 a user writes (§3.2), and that can happen with 0.1.0.
 
 **The day we reach GA, §8.1 inverts for everything in §3 below.**
@@ -453,6 +455,20 @@ distinct or more and comes out with fewer distinct values now adds one `distinct
 Strategies whose output nulls do not follow their source nulls are not reported. The row has the fields of every
 other row of the section and the report tag stays `v3`.
 
+**Pre-GA change (ZIP cells and small areas, GEO-ZIP-FORMS, 2026-12-27).** Breaking, no shim. A `geo_generalize` column
+with `type: zip` reads a cell as a ZIP only when it has 5 or 9 digits (see `docs/strategies.md` for the forms). Every
+other non-blank cell comes out empty and is counted in the new warning `geo_generalize_zip_unreadable`. The shipped table `us_zip3_population` is version 2.0: 2020 Census population per 3-digit
+prefix, with the columns `population` and `small_2000`. A prefix with 20,000 people or fewer, a prefix of the earlier
+list, and a prefix without a census count are not written by the `zip3` step. No config key, plan hash or artifact shape changes. Pin the
+engine version to keep the old output.
+
+**Pre-GA change (`hipaa` disguise texts, 2026-12-27).** The `hipaa` disguise is version `2026-12-27`, named "HIPAA
+identifiers". Its name, summary, regulation line and `why` texts say what the rules cover. Triggers, expected fields and
+field rules are those of `2026-06-29`: this entry changes names and texts only. The engine ships one version of each
+disguise and nothing looks up an older one, because a config holds the rules themselves. An existing `hipaa` config gets
+the ZIP behaviour of the entry above from the engine, whichever version it was made from. A tool that
+compares a recorded version with the shipped one, such as a template check, sees the new date.
+
 **Pre-GA change (optional seed, KEY-ONE E1, 2026-12-09).** `global_settings.seed` is optional: the frozen config
 schema drops it from `required` and types it `integer` or `null`, default `null`. A config with no seed, or `seed: null`,
 runs as seed 0, as it did in the plan compiler already. `decoy_engine.contracts.job_seed.DEFAULT_SEED` (0) is the one
@@ -478,6 +494,8 @@ config valid before stays valid and keeps its output. `pipeline_config_hash` tre
 **Changed (strategy roots for dates, formula, series and categories, KEY-LABEL-SEPARATION, 2026-12-26).** Breaking, no shim. `date_shift`, `bucket_perturb`, `formula`, `grouped_series`, `windowed_date` and `categorical` derive from their own root, by the formula of the entry above, so their keyed output changes once. `categorical` with `deterministic: false` changes once too: a validated config reads it as keyed, and a config passed unvalidated draws by row position under the `categorical` root (the draw needs the mask secret, not the job seed alone). A `categorical` column needs a mask secret on every entry point, a compiled plan handed to the adapter included: a run without one is refused with `keyed_strategy_requires_secret`. A faker position draw is keyed on the job seed and is unchanged. Fixed vector: with the mask key of the test suite's throwaway provider, namespace `probe/categorical`, categories `x`, `y`, `z`, the first four rows are `x`, `x`, `y`, `x`. `hash` tokens, vault files and vault-backed reversal do not change, and `SEED_PROTOCOL_VERSION` does not change. Fixed vector: with the mask key `SHA-256("decoy-probe/v1")`, namespace `probe/date_shift`, `min_days: -30` and `max_days: 30`, `date_shift` moves `2024-01-15` to `2024-01-10`. A strategy root is 32 bytes, so the reduction of a longer key inside `formula` and its label `decoy-engine/formula-root/v1` are removed, and `transforms.formula.value_seeds` takes a 32-byte root only.
 
 **Changed (strategy roots for faker, groups and every remaining strategy, KEY-LABEL-SEPARATION, 2026-12-26).** Breaking, no shim. `faker`, `group_key`, composite groups, composite foreign-key group nodes and every other strategy derive from their own root, by the formula of the entry above; `hash` is the one strategy on the mask key. The keyed output of `faker`, composites and `group_key` changes once, also inside `nested`. A `faker` position draw (`deterministic: false`) is keyed on the job seed and does not change. `hash` tokens, vault files and vault-backed reversal do not change, and `SEED_PROTOCOL_VERSION` does not change. The two fixed sources of the `faker` root are purpose sources (bytes `FF 10`, then the label): the pool build seed of a value-keyed rule is `derive(faker_root, "faker/pool-build", purpose_source("faker/pool-build/v1"))[:8]`, and every source of the one-to-one order in `faker/one-to-one-order` is `purpose_source("faker/one-to-one-order/v1")`, then the length-prefixed namespace, then the value's key bytes. Fixed vector: with the mask key `SHA-256("decoy-probe/v1")`, the pool build seed is `1f7d874d79e0db4b`, and a `faker` rule with provider `person_first_name`, namespace `ns` and no other option masks `alice` to `Lindsey`. The support probe builds its pool from that seed. This entry is the dated pre-GA record for the one draw-site provider golden that moves: the `gen.pool_build_faker_keyed` digest in `tests/native/test_draw_site_providers_golden.py`, re-pinned because the fixed source of the build seed is a purpose source.
+
+**Changed (a masked date is never the real date, DATE-NEVER-REAL, 2026-12-27).** Breaking, no shim. `date_shift` and a `text_mask` date span draw from the days of the window other than 0, in order, each with the same chance: with `n` such days, the keyed digest modulo `n` picks one. `bucket_perturb` draws in the same way from the days of the bucket other than the source's own. So the output of every `bucket_perturb` column, and of every `date_shift` column and date span whose window holds 0, changes once. A window without 0 keeps its output. The digest, the namespaces, the strategy roots, the compiled companion and `SEED_PROTOCOL_VERSION` do not change. Fixed vectors, which replace the `date_shift` vector of the 2026-12-26 entry above: with the mask key `SHA-256("decoy-probe/v1")`, `date_shift` in namespace `probe/date_shift` with `min_days: -30` and `max_days: 30` moves `2024-01-15` to `2024-01-28`, and `bucket_perturb` in namespace `probe/bucket_perturb` with `bucket: month` moves `2024-01-15` to `2024-01-04`. A `date_shift` column with `group_by` and rows without a group value adds the warning `date_shift_group_value_empty`. Re-pin: any stored output of these strategies.
 
 **Pre-GA correction (COLUMN-SHAPE E1a, 2026-11-21).** Breaking for stored artifacts, no shim. A profile
 column now carries `shape` (`text`, `date`, `timestamp_tz`, `timestamp_naive`, `integer`, `float`, `decimal`,
@@ -829,6 +847,11 @@ assumes a number needs a `null` case. The report gains `detectors` (the runs), `
 (every output table the residual-PII check read, clean tables included) and `config_sha256`
 (`null` unless the caller sets it). A regex-only report keeps every earlier key and value.
 
+**Pre-GA severity change (kept columns, 2026-12-27).** In a `post-scan-integrity/v3` report, a detector hit on a
+`passthrough` column is `warning` where it was `info`, for `regex`, `classifier` and `ner` findings, so
+`warning_count` rises and `pass_count` falls. A matching `post_scan.dismissed` entry gives `info` with
+`dismissed: true`. The tag, the keys, the `fail` and `error` rules and what blocks a run do not change.
+
 **Rules:**
 
 - **Never mutate the shape under an existing tag.** If you change what
@@ -906,7 +929,8 @@ have had no reader since the V1 graph runner was deleted; they are known limit
 `RGF1-KL-2` in [frozen surfaces](frozen-surfaces.md).
 
 The guarantee: **same input + same seed → byte-identical output, forever, within
-a major version.** A user who masked with one version and later masks *new rows*
+a major version.** It starts with 1.0 (decided 2026-12-26). Before that it holds within one release,
+and the changelog names each change of masked values. A user who masked with one version and later masks *new rows*
 with an update — expecting the new rows to join to the old output (same person →
 same pseudonym across runs) — is relying on the derivation (HKDF-SHA256 `derive`,
 FPE keying, Faker seeding) being unchanged. Change any of it and you break that
@@ -2058,7 +2082,7 @@ over a version bump when old readers can safely ignore it.
 
 ### 4.3 Determinism is sacred within a major
 
-See §3.3. If a feature *needs* to change derivation (e.g. a better KDF), it is a
+This rule starts with 1.0; section 3.3 says what holds before it. If a feature *needs* to change derivation (e.g. a better KDF), it is a
 major-version project with a migration story, not a feature PR.
 
 ### 4.4 Deprecation mechanics (when you must change CLI/API)

@@ -2,7 +2,7 @@
 
     python scripts/release/stamp_release.py --version X.Y.Z [--date YYYY-MM-DD] [--repo PATH]
         [--registry-minor auto|X.Y.0] --cli-pins-base PATH --cli-pins PATH [--cli-pins PATH ...]
-        --cli-version X.Y.Z [--allow-delta NAME ...]
+        --cli-inputs PATH --cli-version X.Y.Z [--allow-delta NAME ...]
 
 Run on the release prep branch, in a full clone. It reads every `changelog.d/<slug>.md` (not the
 README), orders them newest first by the commit that added each file, and writes one
@@ -20,11 +20,14 @@ only), rebuilds consumer-contract.json and recaptures the v2 release pin. `--reg
 only restate the automatic minor of an identity release.
 
 It also writes the DP certified rows (`scripts/release/dp_rows.py`) into `quality/dp_certified_stacks.py`: the
-dev/CI row from `uv.lock` at `--version`, and one CLI-profile row per `--cli-pins` file at
-`--version` and `--cli-version`, each at the top of its block. `--cli-pins-base` is the previous
-certified pin file: every pin file must parse as plain `name==version` lines, and every candidate
-must name the same packages as the base, except names listed in `--allow-delta`. Existing rows are
-never removed.
+dev/CI row from `uv.lock` at `--version`, and one CLI bundle row per `--cli-pins` file at
+`--version` and `--cli-version`, each at the top of its block. `--cli-pins` is the CLI's
+`packaging_tools/locks/runtime-linux-x86_64.lock` and `--cli-inputs` its
+`packaging_tools/release_inputs.toml`, which pins the native companion and the NER model.
+`--cli-pins-base` is the same lock at the last certified CLI release (for the first bundle row, the
+candidate itself): every pin file must parse as plain `name==version` lines, and every candidate must
+name the same packages as the base, except names listed in `--allow-delta`. Existing rows are never
+removed.
 
 `parse_fragment` is the one fragment grammar; `scripts/dev/check_fragment.py` calls it too.
 Every write is planned, applied to a candidate copy of HEAD and checked there first; only then is
@@ -51,6 +54,10 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from scripts.release.dp_rows import DpRequest
 
 FRAGMENT_DIR = "changelog.d"
 DP_PROVENANCE = "src/decoy_engine/quality/dp_certified_stacks.py"
@@ -107,16 +114,6 @@ def _valid_date(text: str) -> bool:
 
 class FragmentError(ValueError):
     """A refusal. The message names files, lines and rules only."""
-
-
-@dataclass(frozen=True)
-class DpRequest:
-    """The DP certified-row inputs of one release prep (see `dp_rows`)."""
-
-    base: Path
-    candidates: tuple[Path, ...]
-    cli_version: str
-    allow_delta: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -500,9 +497,7 @@ def _dp_plan(root: Path, version: str, dp: DpRequest) -> dict[str, str]:
 
     try:
         text = _read(root, DP_PROVENANCE)
-        new = dp_rows.plan_rows(
-            root, text, version, dp.cli_version, dp.base, list(dp.candidates), list(dp.allow_delta)
-        )
+        new = dp_rows.plan_rows(root, text, version, dp)
     except dp_rows.DpRowError as err:
         raise FragmentError(f"dp rows: {err}") from None
     return {DP_PROVENANCE: new} if new != text else {}
@@ -547,6 +542,7 @@ def _dp_request(args: argparse.Namespace) -> DpRequest:
         for flag, value in (
             ("--cli-pins-base", args.cli_pins_base),
             ("--cli-pins", args.cli_pins),
+            ("--cli-inputs", args.cli_inputs),
             ("--cli-version", args.cli_version),
         )
         if not value
@@ -555,8 +551,15 @@ def _dp_request(args: argparse.Namespace) -> DpRequest:
         raise FragmentError(f"missing {', '.join(missing)}")
     if _VERSION.fullmatch(args.cli_version) is None:
         raise FragmentError("--cli-version must look like X.Y.Z")
-    return DpRequest(
-        args.cli_pins_base, tuple(args.cli_pins), args.cli_version, tuple(args.allow_delta)
+    _tools()  # puts the repository root on sys.path for `scripts.release`
+    from scripts.release import dp_rows
+
+    return dp_rows.DpRequest(
+        args.cli_pins_base,
+        tuple(args.cli_pins),
+        args.cli_version,
+        args.cli_inputs,
+        tuple(args.allow_delta),
     )
 
 
@@ -566,8 +569,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--date", default=datetime.date.today().isoformat())
     ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2])
     ap.add_argument("--registry-minor", default="auto")
-    ap.add_argument("--cli-pins-base", type=Path, help="the previous certified pin file")
-    ap.add_argument("--cli-pins", type=Path, action="append", default=[], help="a candidate file")
+    ap.add_argument("--cli-pins-base", type=Path, help="the last certified CLI runtime lock")
+    ap.add_argument("--cli-pins", type=Path, action="append", default=[], help="a CLI runtime lock")
+    ap.add_argument("--cli-inputs", type=Path, help="the CLI's release_inputs.toml")
     ap.add_argument("--cli-version", help="the decoy-cli version the candidate rows are for")
     ap.add_argument(
         "--allow-delta", action="append", default=[], help="a package name that may differ"

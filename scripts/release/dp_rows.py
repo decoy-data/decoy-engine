@@ -5,8 +5,9 @@ profiles earn a row per engine release:
 
 * the dev/CI row, from `uv.lock` alone (`uv export`, PEP 508 markers evaluated for the certified
   platform) plus the engine version being released;
-* a CLI-profile row, from a `requirements-certified.txt`, the engine version and the CLI version
-  (the CLI's own distribution joins the set, as `scripts/cert_smoke.py` sees it).
+* the CLI bundle row, over every distribution the Linux x86_64 release bundle installs: the CLI's
+  `packaging_tools/locks/runtime-linux-x86_64.lock`, the engine and CLI versions, and the native
+  companion and NER model that the CLI's `packaging_tools/release_inputs.toml` pins outside the lock.
 
 `tests/sentry/test_dp_lock_row.py` uses the same functions to check the lock, and
 `scripts/release/stamp_release.py` uses them to write the rows at release prep. Every refusal is a
@@ -19,6 +20,7 @@ import re
 import shutil
 import subprocess
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 
 CLI_BLOCK_MARK = "# decoy-cli pristine RUNTIME profile"
@@ -26,11 +28,25 @@ _BOOTSTRAP = re.compile(r"EXTRAS=\((--extra \w+(?: --extra \w+)*)\)")
 NEED_UV = "uv is required on every gate host to check the lock against the certified DP rows"
 ENGINE = "decoy-engine"
 CLI = "decoy-cli"
+NATIVE = "decoy-engine-native"
+_LOCK_TARGET = re.compile(r"--python-platform (\S+) --python-version (\S+)\)")
+TARGET_TRIPLE = "x86_64-unknown-linux-gnu"
 _HASH_LINE = re.compile(r'^(\s+)"([0-9a-f]{64})",\s*$')
 
 
 class DpRowError(ValueError):
     """A refusal; the message carries no file content."""
+
+
+@dataclass(frozen=True)
+class DpRequest:
+    """The CLI side of one release prep: the runtime locks, `release_inputs.toml` and version."""
+
+    base: Path
+    candidates: tuple[Path, ...]
+    cli_version: str
+    inputs: Path
+    allow_delta: tuple[str, ...] = ()
 
 
 def target_env(python_full: str) -> dict[str, str]:
@@ -145,8 +161,49 @@ def _read(label: str, path: Path) -> str:
         raise DpRowError(f"{label}: cannot read the pin file") from None
 
 
+def bundle_inputs(label: str, text: str, python_full: str) -> dict[str, str]:
+    """canonical name -> version of what the bundle installs beside its lock, the engine and the CLI:
+    the native companion and the NER model, from the CLI's `release_inputs.toml`.
+
+    Refuses a file that does not pin both, or that bundles another CPython than the row is for.
+    """
+    try:
+        data = tomllib.loads(text)
+        python, model = data["python"], data["ner_model"]
+        found = [(NATIVE, data["native_version"]), (model["name"], model["version"])]
+    except (tomllib.TOMLDecodeError, KeyError, TypeError):
+        raise DpRowError(f"{label}: does not pin python, native_version and ner_model") from None
+    if python != python_full:
+        raise DpRowError(f"{label}: the bundle's python is not the certified {python_full}")
+    if not all(isinstance(part, str) for pin in found for part in pin):
+        raise DpRowError(f"{label}: a package name or version is not text")
+    if not all(_is_canonical_version(version) for _, version in found):
+        raise DpRowError(f"{label}: a version is not in its canonical form")
+    pins = checked_pins(label, "".join(f"{n}=={v}\n" for n, v in found), python_full)
+    # Exactly the two packages: two spellings of one name would leave one out of the row.
+    if sorted(pins.items()) != sorted((_canonical(n), v) for n, v in found):
+        raise DpRowError(f"{label}: the native companion and the NER model are not two packages")
+    return pins
+
+
+def _is_canonical_version(version: str) -> bool:
+    """True when installed metadata spells the version the same way; the fingerprint hashes text."""
+    from packaging.version import InvalidVersion, Version
+
+    try:
+        return str(Version(version)) == version
+    except InvalidVersion:
+        return False
+
+
+def _check_lock_target(label: str, text: str, python_full: str) -> None:
+    """Refuse a lock that was not resolved for the certified platform: its versions may differ."""
+    if _LOCK_TARGET.findall(text) != [(TARGET_TRIPLE, python_full.rsplit(".", 1)[0])]:
+        raise DpRowError(f"{label}: is not a runtime lock for {TARGET_TRIPLE} and {python_full}")
+
+
 def checked_pins(label: str, text: str, python_full: str) -> dict[str, str]:
-    """canonical name -> version of a certified pin file, for the certified platform.
+    """canonical name -> version of a CLI runtime lock, for the certified platform.
 
     Refuses a file `sbom_checks` does not read as plain `name==version [; marker]` lines, and a name
     that two applicable lines pin to different versions.
@@ -176,41 +233,44 @@ def checked_pins(label: str, text: str, python_full: str) -> dict[str, str]:
 def base_closure(root: Path, python_full: str, uv: str | None) -> set[str]:
     """Canonical names the engine installs with no extra: its base requirements and their closure.
 
-    A CLI runtime installs the engine plus these, so a certified CLI pin file that lacks one names
+    A CLI runtime installs the engine plus these, so a CLI pin file that lacks one names
     a set the real install never has (the 0.28.0 row was stamped without `joserfc` and `rfc8785`).
     """
     return {name for name, _ in profile_pins(root, [], python_full, uv)}
 
 
-def cli_rows(
-    base: Path,
-    candidates: list[Path],
-    engine_version: str,
-    cli_version: str,
-    python_full: str,
-    allow_delta: list[str],
-    closure: set[str],
-) -> list[str]:
-    """One row per candidate pin file, each refused unless its package names match `base` and it
-    covers `closure`, the engine's own base-requirements closure from `uv.lock`."""
-    reference = set(checked_pins("--cli-pins-base", _read("--cli-pins-base", base), python_full))
-    allowed = {_canonical(n) for n in allow_delta}
+def cli_rows(dp: DpRequest, engine_version: str, python_full: str, closure: set[str]) -> list[str]:
+    """One row per candidate pin file, each refused unless its package names match the base and it
+    covers `closure`, the engine's own base-requirements closure from `uv.lock`. Each row also
+    covers what `dp.inputs` pins (see `bundle_inputs`); a pin file that names one of those is refused."""
+    beside = bundle_inputs("--cli-inputs", _read("--cli-inputs", dp.inputs), python_full)
+    reference = set(checked_pins("--cli-pins-base", _read("--cli-pins-base", dp.base), python_full))
+    allowed = {_canonical(n) for n in dp.allow_delta}
     rows: list[str] = []
-    for i, path in enumerate(candidates, 1):
+    for i, path in enumerate(dp.candidates, 1):
         label = f"--cli-pins #{i}"
-        pins = checked_pins(label, _read(label, path), python_full)
+        text = _read(label, path)
+        _check_lock_target(label, text, python_full)
+        pins = checked_pins(label, text, python_full)
         delta = sorted((reference ^ set(pins)) - allowed)
         if delta:
             raise DpRowError(f"{label}: package names differ from the base: {', '.join(delta)}")
         missing = sorted(closure - set(pins))
         if missing:
             raise DpRowError(f"{label}: lacks the engine's base requirements: {', '.join(missing)}")
-        rows.append(_fingerprint({*pins.items(), (ENGINE, engine_version), (CLI, cli_version)}))
+        both = sorted(set(beside) & set(pins))
+        if both:
+            raise DpRowError(f"{label}: names {', '.join(both)}, which --cli-inputs adds")
+        own = ((ENGINE, engine_version), (CLI, dp.cli_version))
+        rows.append(_fingerprint({*pins.items(), *beside.items(), *own}))
     return rows
 
 
 def _body(lines: list[str], key: str) -> tuple[int, int, int]:
-    """(first line of the set body, one past its last, line of the decoy-cli marker)."""
+    """(first line of the set body, one past its last, line of the decoy-cli marker).
+
+    Refuses a body that holds anything but rows and comments: a row without its comma would join
+    the next row into one string, and both would be lost."""
     head = f'"{key}": frozenset('
     starts = [i for i, ln in enumerate(lines) if ln.strip() == head]
     if len(starts) != 1:
@@ -220,6 +280,8 @@ def _body(lines: list[str], key: str) -> tuple[int, int, int]:
     marks = [i for i in range(begin, end) if lines[i].lstrip().startswith(CLI_BLOCK_MARK)]
     if end < 0 or len(marks) != 1:
         raise DpRowError(f"the {key} row set does not have exactly one decoy-cli block")
+    if any(not _HASH_LINE.match(ln) and ln.lstrip()[:1] != "#" for ln in lines[begin:end]):
+        raise DpRowError(f"the {key} row set holds a line that is not a row or a comment")
     return begin, end, marks[0]
 
 
@@ -232,9 +294,11 @@ def rows_in(text: str, key: str) -> list[str]:
 
 def insert_rows(text: str, key: str, dev: list[str], cli: list[str]) -> str:
     """`text` with the rows added at the top of their blocks, newest first; present rows are
-    skipped, so a second call adds nothing and no existing row is ever removed or reordered."""
+    skipped, so a second call adds nothing and no existing row is ever removed or reordered. The
+    first row of an empty block goes under the block's comment."""
     lines = text.split("\n")
     begin, end, mark = _body(lines, key)
+    indent = lines[mark][: -len(lines[mark].lstrip())]
     have = {m[2] for ln in lines[begin:end] if (m := _HASH_LINE.match(ln))}
 
     def fresh(rows: list[str]) -> list[str]:
@@ -245,29 +309,18 @@ def insert_rows(text: str, key: str, dev: list[str], cli: list[str]) -> str:
         return out
 
     for rows, lo, hi in ((fresh(cli), mark, end), (fresh(dev), begin, mark)):
-        top = next((i for i in range(lo, hi) if _HASH_LINE.match(lines[i])), -1)
-        if top < 0:
-            raise DpRowError(f"the {key} row set has no row to insert above")
-        indent = _HASH_LINE.match(lines[top]).group(1)  # type: ignore[union-attr]
+        top = next((i for i in range(lo, hi) if _HASH_LINE.match(lines[i])), hi)
         lines[top:top] = [f'{indent}"{row}",' for row in rows]
         have.update(rows)
     return "\n".join(lines)
 
 
-def plan_rows(
-    root: Path,
-    text: str,
-    engine_version: str,
-    cli_version: str,
-    base: Path,
-    candidates: list[Path],
-    allow_delta: list[str],
-) -> str:
+def plan_rows(root: Path, text: str, engine_version: str, dp: DpRequest) -> str:
     """The new text of dp_certified_stacks.py with this release's rows, or a `DpRowError`."""
     py = lock_profile_python(root)
     key = f"{py}.final"
     closure = base_closure(root, py, shutil.which("uv"))
-    cli = cli_rows(base, candidates, engine_version, cli_version, py, allow_delta, closure)
+    cli = cli_rows(dp, engine_version, py, closure)
     new = insert_rows(text, key, [dev_row(root, engine_version)], cli)
     old_rows, new_rows = rows_in(text, key), rows_in(new, key)
     if [r for r in new_rows if r in old_rows] != old_rows:

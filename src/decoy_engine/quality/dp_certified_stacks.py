@@ -22,8 +22,9 @@ CERTIFIED_ROWS: dict[str, frozenset[str]] = {
             "29740bf4fa3c3cbb74f59a6e01c573deab5ab23ef8428fd96396f17c22b1ac20",
             "4e0a13e34c0bb910fd72013ed36abce33875dd5629fc3ae2fe858f460ecf5d88",
             "f16d90e0e4e24ccbd08c68f7d5ff8e7492ca8afe33fecdf863ece930769840f5",
-            # decoy-cli pristine RUNTIME profile: the release bundle on CPython 3.12.16. No row yet:
-            # the bundle row is stamped later, from the CLI runtime lock at a CLI release commit.
+            # decoy-cli pristine RUNTIME profile: the Linux x86_64 release bundle on CPython
+            # 3.12.16. Its set is the CLI runtime lock, the engine, the CLI, the native companion and the
+            # NER model. Release prep stamps one row per CLI release here, newest first.
         }
     ),
     "3.10.20.final": frozenset(

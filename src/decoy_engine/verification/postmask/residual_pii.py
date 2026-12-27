@@ -17,7 +17,10 @@ formula, categorical (when categories are realistic-looking), reference (when pa
 realistic), date_shift.
 
 Strategies that DESTROY the detector pattern: hash, redact, bucketize, truncate (when truncation
-depth is small enough that the pattern can no longer match). FPE is a special case -- it preserves
+depth is small enough that the pattern can no longer match).
+
+``passthrough`` keeps the value, so a hit is a warning until a ``post_scan.dismissed`` entry
+confirms that the column is meant to stay unmasked. FPE is a special case -- it preserves
 character class distribution but scrambles values, so it might or might not produce detector hits
 depending on the source's natural format.
 
@@ -48,6 +51,11 @@ from decoy_engine.detection.detectors import run_all_detectors
 from decoy_engine.internal.cell_identity import IdentityFailure
 from decoy_engine.plan.column_access import TableWrites, may_write
 from decoy_engine.profiling import passes_through
+from decoy_engine.verification.postmask._base_grade import (
+    NO_OP_BY_DESIGN,
+    UNCONFIGURED_CLAUSE,
+    base_grade,
+)
 from decoy_engine.verification.postmask._column_facts import (
     ColumnFacts,
     DetectorRate,
@@ -57,33 +65,16 @@ from decoy_engine.verification.postmask._column_facts import (
 )
 from decoy_engine.verification.postmask.types import ResidualPIIFinding, Severity
 
-# Strategies whose output is EXPECTED to look like real PII: a hit is informational.
-_PRODUCES_PII_LIKE_VALUES: frozenset[str] = frozenset(
-    {"faker", "formula", "categorical", "reference", "date_shift"}
-)
-
-# Strategies that DESTROY detector patterns: a surviving hit is a fail (the mask did not work).
-# QA-4 F1: text_redact belongs here, as a hit after it ran is a detector-coverage failure.
-_DESTROYS_PATTERN: frozenset[str] = frozenset({"hash", "redact", "text_redact", "bucketize"})
-
 # The destroying strategies that replace a whole cell. Not text_redact: it replaces matched spans,
 # and the name-hint-only detectors are not in its span set, so a cell can still hold a name.
 _WHOLE_CELL_DESTROYS: frozenset[str] = frozenset({"hash", "redact", "bucketize"})
 
-# Strategies that leave the column untouched: a hit is the operator's choice, graded 'info'.
-# The cell is the source cell only when no other writer owns the column (`may_write`).
-_NO_OP_BY_DESIGN: frozenset[str] = frozenset({"passthrough"})
 _NOT_INSPECTABLE = reasons.runtime.POSTMASK_COLUMN_NOT_INSPECTABLE
 _DISTINCT_LIMIT = reasons.quality.HIGH_CARDINALITY_DISTINCT_LIMIT_EXCEEDED
 
 # Strategies that REPLACE values per-cell: positional identity with the source at scale means the
 # mask did not fire. Mirrors the substitution side of validation/post/_checks/_leakage.py.
 _SUBSTITUTION_STRATEGIES: frozenset[str] = frozenset({"faker", "date_shift", "fpe"})
-
-# Strategies that legitimately re-emit source VALUES (in new positions / proportions): only FULL
-# positional identity is a failure signal. Mirrors _VALUE_REUSE_STRATEGIES in _leakage.py, plus
-# reference (parent domain == source FK domain by design).
-_REUSES_SOURCE_VALUES: frozenset[str] = frozenset({"shuffle", "categorical", "reference"})
 
 # Escalation thresholds for substitution strategies and unconfigured columns. Faker/FPE
 # positional self-maps are near-impossible at scale, so >=50% identity means the mask mostly
@@ -239,14 +230,6 @@ def _aligned_source(
     return src_col.reset_index(drop=True), out_col.reset_index(drop=True)
 
 
-# With no config entry for the table (no `--config`, or a table the config omits) the engine
-# cannot know whether the column was meant to be masked, so it says only what it knows.
-_UNCONFIGURED_CLAUSE = {
-    True: "was not configured to be masked",
-    False: "the config has no entry for its table, so its strategy is unknown",
-}
-
-
 def _escalate(
     *,
     configured: str | None,
@@ -280,7 +263,7 @@ def _escalate(
         ):
             return (
                 "fail",
-                f"column matched {detector_id!r}, {_UNCONFIGURED_CLAUSE[table_present]}, "
+                f"column matched {detector_id!r}, {UNCONFIGURED_CLAUSE[table_present]}, "
                 f"and is positionally identical to source for "
                 f"{identity_rate:.0%} of rows -- real values shipped to the "
                 "output unmasked.",
@@ -384,64 +367,6 @@ def _grade_gated(
     )
 
 
-def _classify(
-    detector_id: str, configured: str | None, table_present: bool = True
-) -> tuple[Severity, str]:
-    """Classify a detector hit + return (severity, human-readable message).
-
-    Three buckets per the module docstring:
-      - no strategy configured: warning (operator may have forgotten)
-      - PII-like-producer strategy: info (expected)
-      - pattern-destroying strategy: fail (mask didn't work)
-      - other strategy (passthrough, fpe, shuffle, etc.): warning
-        (might be a leak depending on context; let the operator decide)
-    """
-    if configured is None:
-        return (
-            "warning",
-            f"column matched {detector_id!r} but {_UNCONFIGURED_CLAUSE[table_present]}. "
-            "Verify whether this column should be sensitive.",
-        )
-    if configured in _NO_OP_BY_DESIGN:
-        # M12 fix: passthrough is an explicit operator decision
-        # to leave the column unchanged. A detector hit is expected.
-        return (
-            "info",
-            f"column matched {detector_id!r}; the configured strategy "
-            f"{configured!r} is a no-op by design, so the value survives "
-            "unchanged.",
-        )
-    if configured in _PRODUCES_PII_LIKE_VALUES:
-        return (
-            "info",
-            f"column matched {detector_id!r}; expected because the configured "
-            f"strategy {configured!r} produces realistic-looking values.",
-        )
-    if configured in _REUSES_SOURCE_VALUES:
-        # Shuffle re-emits the source value multiset by design, so a detector hit on shuffled real
-        # values is the expected outcome (categorical/reference already classify as info via
-        # _PRODUCES_PII_LIKE_VALUES). The source-identity backstop in _escalate fails the column if
-        # the shuffle moved nothing.
-        return (
-            "info",
-            f"column matched {detector_id!r}; expected because the configured "
-            f"strategy {configured!r} re-emits source values in new positions.",
-        )
-    if configured in _DESTROYS_PATTERN:
-        return (
-            "fail",
-            f"column matched {detector_id!r} but was configured for strategy "
-            f"{configured!r}, which should destroy the pattern. The mask "
-            "may not have fired -- inspect the output.",
-        )
-    return (
-        "warning",
-        f"column matched {detector_id!r}; configured strategy {configured!r} "
-        "does not have a documented residual-PII expectation. Verify the "
-        "output is acceptable.",
-    )
-
-
 def _compare_raised(detector_id: str | None, error_class: str) -> str:
     """The message of a failed source comparison: the class name only, as text can carry a value."""
     hit = f"column matched {detector_id!r} but the" if detector_id else "the"
@@ -487,7 +412,7 @@ def residual_pii_findings(
             configured = strategy_by_col.get((table_name, col_name))
             written = may_write(writes, table_name, col_name)
             # A passthrough leaves its cell alone only when nothing else writes the column.
-            exempt = configured in _NO_OP_BY_DESIGN and not written
+            exempt = configured in NO_OP_BY_DESIGN and not written
             # A column the check could not read or count is never clean: one error row, its code.
             failed = (fact.identity_error, fact.distinct_error)
             code = next((c for c in (_NOT_INSPECTABLE, _DISTINCT_LIMIT) if c in failed), None)
@@ -522,7 +447,7 @@ def residual_pii_findings(
             # Identity needs comparable rows; none means no source column or a row-count mismatch.
             compared = fact.comparable_rows > 0 and not exempt
             rate = fact.identical_rows / fact.comparable_rows if compared else None
-            grade = _Grade(fact, configured, table_name in config_tables, rate)
+            grade = _Grade(fact, configured, table_name in config_tables, rate, written)
             if rate is not None and fact.source_distinct_failed:
                 severity, message = grade.unknown_diversity()
             elif rate is None and fact.identity_error is not None and not exempt and not unread:
@@ -556,12 +481,23 @@ class _Grade:
     configured: str | None
     table_present: bool
     rate: float | None
+    written: bool
+
+    def base(self) -> tuple[Severity, str]:
+        """The grade from the hit and the strategy, before the source comparison."""
+        return base_grade(
+            self.fact.detectors[0].detector_id,
+            self.configured,
+            self.table_present,
+            written=self.written,
+            still_equal=self.rate is not None and _identity_evidence(self.rate, gated=False),
+        )
 
     def known(self, src_distinct: int) -> tuple[Severity, str]:
         """The final grade for a known source distinct count: the base class, the gated path,
         then an escalation that may only raise the severity."""
         fact, top = self.fact, self.fact.detectors[0]
-        base = _classify(top.detector_id, self.configured, self.table_present)
+        base = self.base()
         if self.rate is None:
             return base
         if self.configured in _WHOLE_CELL_DESTROYS and all(
@@ -596,5 +532,5 @@ class _Grade:
         if constant == varied:
             return constant
         if constant[0] == varied[0]:
-            return constant[0], _classify(top.detector_id, self.configured, self.table_present)[1]
+            return constant[0], self.base()[1]
         return "error", _compare_raised(top.detector_id, str(self.fact.distinct_error))

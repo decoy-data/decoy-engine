@@ -78,8 +78,8 @@ def _validated_config(
 
 
 class BucketPerturbStrategyHandler:
-    """Coarse time-bucket generalization: snap dates to a deterministic position
-    within their ISO week, calendar month, or calendar quarter.
+    """Coarse time-bucket generalization: move dates to a deterministic other day of
+    their ISO week, calendar month, or calendar quarter.
 
     Delegates to ``decoy_engine.transforms.bucket_perturb.apply_bucket_perturb``.
     Requires ``plan.namespace`` for per-column derive() isolation (same contract as

@@ -1,20 +1,18 @@
 """Native deterministic date_shift, reusing `derive_index_batch`.
 
 The oracle (`execution/_strategies/_date_shift.py`) shifts each parseable date
-by a keyed per-value offset in `[min_days, max_days]`:
-`min_days + (int.from_bytes(derive(mask_key, namespace, canon(value))[:8],
-"big") % range_size)`. With no `group_by` the digest input is the source value
-itself, so the offset is exactly `derive_index_batch(source, pool_size=
-range_size) + min_days`: the compiled kernel computes that reduction
+by a keyed per-value offset, a day of `[min_days, max_days]` other than 0:
+`offset_from_index` of `int.from_bytes(derive(mask_key, namespace, canon(value))[:8],
+"big") % draw_size`. With no `group_by` the digest input is the source value
+itself, so the index is exactly `derive_index_batch(source, pool_size=draw_size)`
+and the wrapper maps it to a day: the compiled kernel computes that reduction
 byte-for-byte (KAT-pinned, `_index_ext.py`; canonicalization shared via
 `generation.pool._canonicalize._canonicalize_source`). This operator therefore
 reuses the audited HKDF-SHA256 -> HMAC envelope (`decoy-engine-native/src/
 derive.rs`) and adds NO new Rust or crypto.
 
-Established methodology: per-value keyed date shifting is the standard
-de-identification technique (HIPAA Safe Harbor date-shift guidance: a
-consistent keyed offset preserves intervals for the same source value). Parse
-and format are delegated to pandas, the oracle's own authority, following the
+Methodology: per-value keyed date shifting, where one source value always gets
+one offset. Parse and format are delegated to pandas, the oracle's own authority, following the
 `_bucket_perturb_ext.py` template: Arrow's datetime parser/formatter differs
 from pandas on permissive input and unsupported directives, so the post-step
 calls the SAME `pd.to_datetime(errors="coerce")`, `+ pd.to_timedelta(unit="D")`
@@ -63,7 +61,12 @@ from decoy_engine.execution.native._bucket_perturb_ext import native_range_excee
 from decoy_engine.generation.pool import GenerationError, canonicalize_date_days
 from decoy_engine.internal.pandas_compat import arrow_to_series
 from decoy_engine.transforms.date_preserve import DatePartition
-from decoy_engine.transforms.date_shift import order_window, shift_typed_days
+from decoy_engine.transforms.date_shift import (
+    draw_size,
+    offset_from_index,
+    order_window,
+    shift_typed_days,
+)
 
 if TYPE_CHECKING:
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
@@ -107,32 +110,27 @@ def format_error_row_errors(
     ]
 
 
-def resolve_shift_range(min_days: int, max_days: int) -> tuple[int, int]:
-    """`(min_days, range_size)` for bounds `shift_window` resolved: the offset draw covers
-    `range_size` values from `min_days`. A reversed pair is ordered, so a caller that hands the
-    kernel raw bounds still gets the oracle's window."""
-    low, high = order_window(min_days, max_days)
-    return low, high - low + 1
-
-
 def _derive_offsets(
     values: pa.Array,
     *,
-    range_size: int,
+    window: tuple[int, int],
     mask_key: bytes,
     namespace: str,
     index_kernel: IndexDerivationKernel,
     native_threads: int | None,
 ) -> np.ndarray:
-    """The keyed `[0, range_size)` draw per (non-null, parseable) row, with the
-    same runtime invariants `native_bucket_perturb` applies to the kernel's own
-    result, so a malformed compiled kernel fails here, coded and fail-closed."""
+    """The keyed day offset per (non-null, parseable) row of `window`, never 0. The kernel
+    draws the index under the same runtime invariants `native_bucket_perturb` applies to its
+    result, so a malformed compiled kernel fails here, coded and fail-closed. A reversed window
+    is ordered, so a caller that hands raw bounds still gets the oracle's window."""
     try:
+        low, high = order_window(*window)
+        size = draw_size(low, high)
         idx = index_kernel.derive_index_batch(
             values,
             mask_key=mask_key,
             namespace=namespace,
-            pool_size=range_size,
+            pool_size=size,
             native_threads=native_threads,
         )
         # Type check FIRST so a non-`pa.Array` result cannot leak an uncoded
@@ -154,12 +152,13 @@ def _derive_offsets(
                 message="derive_index_batch returned a null offset for a non-null source row",
             )
         idx_np = idx.to_numpy(zero_copy_only=False)
-        if idx_np.size and int(idx_np.max()) >= range_size:
+        if idx_np.size and int(idx_np.max()) >= size:
             raise GenerationError(
                 code=reasons.runtime.INDEX_BATCH_OUT_OF_BOUNDS,
-                message=f"derive_index_batch returned an offset >= range_size {range_size}",
+                message=f"derive_index_batch returned an index >= draw size {size}",
             )
-        return idx_np
+        offsets: np.ndarray = offset_from_index(idx_np.astype(np.int64), low, high)
+        return offsets
     except BaseException:
         del mask_key
         raise
@@ -209,21 +208,17 @@ def native_date_shift(
             # `date32` array cannot carry the source cell: the caller puts it back.
             if domain.window is None:  # pragma: no cover - a date_shift domain carries its window
                 raise AssertionError("a date_shift partition carries no shift window")
-            typed_min, typed_range = resolve_shift_range(*domain.window)
             rows = partition.compute_rows
             live = partition.valid[rows]
             typed_offsets = np.zeros(len(rows), dtype=np.int64)
             if live.any():
-                typed_offsets[live] = (
-                    _derive_offsets(
-                        canonicalize_date_days(partition.days[rows[live]]),
-                        range_size=typed_range,
-                        mask_key=mask_key,
-                        namespace=namespace,
-                        index_kernel=index_kernel,
-                        native_threads=native_threads,
-                    ).astype(np.int64)
-                    + typed_min
+                typed_offsets[live] = _derive_offsets(
+                    canonicalize_date_days(partition.days[rows[live]]),
+                    window=domain.window,
+                    mask_key=mask_key,
+                    namespace=namespace,
+                    index_kernel=index_kernel,
+                    native_threads=native_threads,
                 )
             if derive_calls is not None:
                 derive_calls.append(int(live.any()))
@@ -235,7 +230,6 @@ def native_date_shift(
             domain.window is None or date_format is None or partition.arrow is None
         ):  # pragma: no cover
             raise AssertionError("date_shift reached the kernel with an incomplete partition.")
-        min_days, range_size = resolve_shift_range(*domain.window)
         col: pa.Array = partition.arrow
         rest = col if not partition.sentinel_count else col.filter(pa.array(~partition.sentinels))
 
@@ -250,15 +244,14 @@ def native_date_shift(
         shifts = np.zeros(len(series), dtype=np.int64)
         usable = ~unusable
         if usable.any():
-            offsets = _derive_offsets(
+            shifts[usable] = _derive_offsets(
                 rest.filter(pa.array(usable)),
-                range_size=range_size,
+                window=domain.window,
                 mask_key=mask_key,
                 namespace=namespace,
                 index_kernel=index_kernel,
                 native_threads=native_threads,
             )
-            shifts[usable] = offsets.astype(np.int64) + min_days
         if derive_calls is not None:
             derive_calls.append(int(usable.any()))
 
@@ -346,6 +339,5 @@ __all__ = [
     "format_error_row_errors",
     "native_date_shift",
     "partition_of_source",
-    "resolve_shift_range",
     "restore_source_cells",
 ]

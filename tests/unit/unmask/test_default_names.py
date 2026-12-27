@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pyarrow as pa
@@ -135,6 +136,34 @@ def test_a_column_model_the_caller_holds_is_not_stamped() -> None:
     stamped = with_stamped_mask_tables({"tables": [{"name": "t", "columns": [column]}]})
     assert stamped["tables"][0]["columns"][0]["namespace"]
     assert (column.namespace, column.deterministic) == (None, False)
+
+
+def test_validating_the_tables_does_not_write_into_a_column_the_caller_holds() -> None:
+    column = ColumnConfig(name="x", strategy="passthrough")
+    column.logical_type = "integer"
+    column.parse_format = {"id": "integer/ascii/v1", "signed": True, "bit_width": 64}
+    stamped = with_stamped_mask_tables({"tables": [{"name": "t", "columns": [column]}]})
+    assert stamped["tables"][0]["columns"][0]["error_policy"] == "fail"
+    assert column.error_policy is None
+
+
+def test_a_table_with_read_only_mappings_is_stamped_and_left_as_it_was() -> None:
+    column = ColumnConfig(**DEFAULTED["categorical"])
+    raw = MappingProxyType({**other("y", "passthrough"), "provider_config": MappingProxyType({})})
+    table = MappingProxyType({"name": "t", "columns": [column, raw]})
+    stamped = with_stamped_mask_tables({"tables": [table]})["tables"][0]["columns"]
+    assert stamped[0]["namespace"]
+    assert stamped[1]["provider_config"] == {}
+    assert (column.namespace, column.deterministic) == (None, False)
+    assert table["columns"] == [column, raw]
+    assert isinstance(raw["provider_config"], MappingProxyType)
+
+
+def test_a_table_that_holds_itself_is_refused_as_invalid() -> None:
+    table: dict[str, Any] = {"name": "t", "columns": [other("y", "passthrough")]}
+    table["unknown"] = table
+    with pytest.raises(PipelineConfigError):
+        with_stamped_mask_tables({"tables": [table]})
 
 
 @pytest.mark.parametrize(

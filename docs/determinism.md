@@ -14,9 +14,10 @@ derive(seed, namespace, source) -> 32 bytes (HMAC-SHA256)
 
 The same `(seed, namespace, source)` produces byte-identical output across processes
 and across days. A masked value also depends on the key its strategy derives from
-(`docs/security/key-derivation.md`, Strategy roots). Across engine versions a masked
-value is stable while the seed-protocol version is unchanged and the compatibility
-contract lists no change for its strategy. The current `SEED_PROTOCOL_VERSION` is
+(`docs/security/key-derivation.md`, Strategy roots). This holds within one
+engine release. Until 1.0 another release may give other masked values, also with the same
+seed-protocol version; the changelog and the compatibility contract name each such change.
+To join old and new masked rows, mask both with one release. The current `SEED_PROTOCOL_VERSION` is
 exposed as `decoy_engine.SEED_PROTOCOL_VERSION`; a bump re-keys every keyed value and
 is release-noted.
 
@@ -78,6 +79,9 @@ for the full model.
 - Keyed mask strategies in deterministic mode: `faker`, `hash`, `fpe`,
   `date_shift`, `categorical`, `shuffle`. Same source value plus same namespace
   yields the same masked value.
+- `date_shift` never shifts by 0 days, and `bucket_perturb` never draws the source's own day, so
+  the masked date is never the real date of its row (decided 2026-12-27). The keyed digest is
+  reduced by the number of allowed days, and the index picks one of them in order.
 - A keyed masking `faker` pick from a set (a pooled provider, `random_choice` or
   `random_int_range`) never delivers the row's own source value (NO-OWN-VALUE S2, decided
   2026-12-21). Composite members (`first_name`, `last_name`, `dob`, `provider_name`,

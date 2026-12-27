@@ -9,8 +9,8 @@ Tests cover:
   B.6 - Default HIPAA k_threshold = 20000.
 
 Methodology: HIPAA Safe Harbor cascade per 45 CFR 164.514(b)(2)(i)(B).
-Restricted 3-digit ZIP prefix list is the HHS-published set; loaded from
-the shipped us_zip3_population.parquet reference table.
+The restricted 3-digit prefixes come from the shipped us_zip3_population.parquet
+reference table (2020 Census).
 """
 
 from __future__ import annotations
@@ -240,11 +240,8 @@ class TestDefaultThreshold:
 
 # ── H1.A: Restricted-set completeness ────────────────────────────────────────
 
-
-# Canonical 17 HHS Safe Harbor restricted ZIP3 prefixes.
-# Source: 45 CFR 164.514(b)(2)(i)(B), geographic units with fewer than
-# 20,000 persons per the Census-based determination.
-_CANONICAL_RESTRICTED_17: frozenset[str] = frozenset(
+# The 17 prefixes of the earlier list, from 2000 Census data.
+_RESTRICTED_2000 = frozenset(
     [
         "036",
         "059",
@@ -265,49 +262,144 @@ _CANONICAL_RESTRICTED_17: frozenset[str] = frozenset(
         "893",
     ]
 )
+# 20,000 people or fewer in the 2020 Census, and not on the earlier list.
+_ADDED_2020 = frozenset(["202", "204", "205", "369", "753", "772"])
+# No ZCTA in the 2020 Census file: not assigned, military mail and island areas.
+_NO_CENSUS_COUNT = frozenset(
+    [
+        "000",
+        "001",
+        "002",
+        "003",
+        "004",
+        "005",
+        "008",
+        "055",
+        "090",
+        "091",
+        "092",
+        "093",
+        "094",
+        "095",
+        "096",
+        "097",
+        "098",
+        "099",
+        "192",
+        "213",
+        "269",
+        "311",
+        "332",
+        "340",
+        "343",
+        "345",
+        "348",
+        "353",
+        "375",
+        "399",
+        "419",
+        "428",
+        "429",
+        "459",
+        "509",
+        "517",
+        "518",
+        "519",
+        "529",
+        "533",
+        "536",
+        "552",
+        "555",
+        "568",
+        "569",
+        "578",
+        "579",
+        "589",
+        "621",
+        "632",
+        "642",
+        "643",
+        "649",
+        "659",
+        "663",
+        "682",
+        "694",
+        "695",
+        "696",
+        "697",
+        "698",
+        "699",
+        "702",
+        "709",
+        "715",
+        "732",
+        "733",
+        "742",
+        "771",
+        "817",
+        "818",
+        "819",
+        "839",
+        "842",
+        "848",
+        "849",
+        "854",
+        "858",
+        "861",
+        "862",
+        "866",
+        "867",
+        "868",
+        "869",
+        "872",
+        "876",
+        "885",
+        "886",
+        "887",
+        "888",
+        "889",
+        "892",
+        "896",
+        "899",
+        "901",
+        "909",
+        "929",
+        "938",
+        "942",
+        "962",
+        "963",
+        "964",
+        "965",
+        "966",
+        "969",
+        "987",
+    ]
+)
 
 
 class TestRestrictedZip3Completeness:
-    """H1.A: The shipped restricted-prefix set must equal the canonical 17 exactly.
+    """H1.A: the restricted set, in both directions: no prefix missing, no extra prefix."""
 
-    This test is the regulatory invariant that closes B1 against regression.
-    It verifies MEMBERSHIP EQUALITY in both directions: no prefix missing,
-    no extra prefix. It will fail if any of the 17 is dropped or a new one
-    is added without updating the canonical constant here.
-    """
-
-    def test_restricted_set_equals_canonical_17(self):
-        """_load_restricted_zip3() must return exactly the 17 canonical prefixes."""
+    def test_restricted_set_is_exact(self):
         loaded = _load_restricted_zip3()
-        assert loaded == _CANONICAL_RESTRICTED_17, (
+        expected = _RESTRICTED_2000 | _ADDED_2020 | _NO_CENSUS_COUNT
+        assert loaded == expected, (
             f"Restricted set mismatch.\n"
-            f"  Missing from shipped table: {sorted(_CANONICAL_RESTRICTED_17 - loaded)}\n"
-            f"  Extra in shipped table:     {sorted(loaded - _CANONICAL_RESTRICTED_17)}"
+            f"  Missing: {sorted(expected - loaded)}\n"
+            f"  Extra:   {sorted(loaded - expected)}"
         )
 
-    def test_restricted_set_count_is_17(self):
-        """Exactly 17 prefixes: no more, no fewer."""
-        loaded = _load_restricted_zip3()
-        assert len(loaded) == 17, (
-            f"Expected 17 restricted ZIP3 prefixes (45 CFR 164.514(b)(2)(i)(B)); "
-            f"got {len(loaded)}: {sorted(loaded)}"
-        )
-
-    def test_restricted_set_contains_890(self):
-        """890 (Nevada) must be in the restricted set (B1 regression guard)."""
-        loaded = _load_restricted_zip3()
-        assert "890" in loaded, (
-            "'890' is absent from the restricted set. "
-            "ZIP5s in the 890xx range would leak at zip3 level -- "
-            "45 CFR 164.514(b)(2)(i)(B) violation."
-        )
+    def test_restricted_set_count(self):
+        """17 of the earlier list, 6 new ones and 106 without a census count."""
+        assert (len(_RESTRICTED_2000), len(_ADDED_2020), len(_NO_CENSUS_COUNT)) == (17, 6, 106)
+        assert len(_load_restricted_zip3()) == 129
 
 
 # ── H1.B: Per-prefix cascade test ────────────────────────────────────────────
 
 
 class TestPerPrefixCascade:
-    """H1.B: For each of the 17 restricted prefixes, a ZIP in that range must not
+    """H1.B: For each of the 17 prefixes of the earlier list, a ZIP in that range must not
     survive at zip3 level (it must cascade to state or suppress).
 
     Includes an explicit test for 890 to lock B1 closed.

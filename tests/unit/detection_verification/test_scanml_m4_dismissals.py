@@ -166,3 +166,13 @@ def test_the_regex_only_hook_honours_dismissals() -> None:
     assert (after["severity"], after["dismissed"]) == ("info", True)
     assert not s.rows(report, "classifier") and not s.rows(report, "ner")
     assert report["detectors"] == [{"source": "regex", "model": None}]
+
+
+def test_a_classifier_hit_on_a_kept_column_is_a_warning_until_dismissed() -> None:
+    entry = {"name": "email", "strategy": "passthrough"}
+    (finding,) = s.rows(_run([], columns=[entry]), "classifier", column="email")
+    assert (finding["severity"], finding["dismissed"]) == ("warning", False)
+    assert "add a post_scan.dismissed entry" in finding["message"]
+    kept = {**CLASSIFIER, "strategy": "passthrough"}
+    (finding,) = s.rows(_run([kept], columns=[entry]), "classifier", column="email")
+    assert (finding["severity"], finding["dismissed"]) == ("info", True)

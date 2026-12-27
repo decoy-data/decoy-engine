@@ -98,7 +98,8 @@ def test_a_date_shift_offset_is_derived_from_the_date_shift_root(
     expected = []
     for anchor, source in zip(anchors, DATES, strict=True):
         draw = derive(root, NAMESPACE, canonicalize_derive_source(anchor))
-        offset = -300 + int.from_bytes(draw[:8], "big") % 601
+        shifts = [day for day in range(-300, 301) if day != 0]
+        offset = shifts[int.from_bytes(draw[:8], "big") % 600]
         moved = datetime.date.fromisoformat(source) + datetime.timedelta(days=offset)
         expected.append(moved.isoformat())
     assert [str(value)[:10] for value in out.column("day").to_pylist()] == expected

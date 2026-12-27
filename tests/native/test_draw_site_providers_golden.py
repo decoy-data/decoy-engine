@@ -301,7 +301,7 @@ _GOLDEN_OUTPUT: dict[str, str] = {
     "mask.joint_mask_null_fallback": "e4c12e3f90322cbca92d7869b74b1dc2f3c1fe4dc1ac643b1de55d97e077136d",
     "mask.joint_mask_gen_row": "c229b3842dcfa21d5ae28d89b2a15a6686a3295e6f220da57a1633fa4e906fb0",
     "mask.shuffle": "ec0fb76703bb6a80cc8ce607aefcca3941652855b79c73cad5d3b678235d0b57",
-    "mask.text_mask_date_shift": "4a44dc15364204a80fe80e9039455cc1608281820fe2b24f1e5233ade6af1dd5",
+    "mask.text_mask_date_shift": "5e37b37c842d8df7106ee92e2e45beefef71ca60f51f7bb5cb50cb1e81c355a8",
     "mask.text_mask_faker": "eef779676d353b92d67b9797c6b3c3b020185d961487ae78af44ca7981ab8489",
     "mask.tokenize": "b931e4cddb5420a92e65ac3c8a1368bcf04c2d1724787ff94053377dd97fd2be",
     "mask.windowed_date": "c00f0e9a8e266473107e648a8260ddf81dbd4ef5a59dc24ab8110cf72f16931f",

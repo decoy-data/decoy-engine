@@ -416,13 +416,14 @@ column that fpe made only in part is left as it is, and the report gives it the 
 | child of an fpe parent key, `remap` | reversed; left, `orphan_policy`, when an orphan got another rule than the matched keys (a chain with no shared `fpe_join_group`) |
 | child of an fpe parent key, `preserve` or `warn` | left, `orphan_policy`. If the mask run had no orphans, set `orphan_policy: fail` in the config you unmask with |
 | child of a one-way parent key | `irreversible` |
-| not listed under `columns` | `untouched`: the config holds no rule for it, so it is left as it is. A member of a composite key follows its parent key |
+| not listed under `columns` | `untouched`: the config holds no rule for it, so it is left as it is. A member of a composite key follows its parent key. When a rule masked the parent key, the report says the column may still hold the parent's masked value (a self-reference does not) |
 | child of parent keys with different fpe rules | left, `several_parent_rules` |
 | also written by a `joint_mask` group, or by another column's rule | left, `written_by_joint_mask` or `written_by_another_rule` |
 
 A child comes back in the parent key's spelling: a float key `7654321.0` that matched the integer
 `7654321` comes back as `7654321`. A composite key with one null part is masked to nulls in every
-part, so the other parts are not recoverable, and the report counts the rows whose key is null.
+part, so the other parts are not recoverable. The report counts the rows whose key is null on every
+column of the key, and none of those columns is `untouched`.
 
 The output is deterministic and reverses with `unmask`. An `fpe` column is reversed by the
 build that masked it: `unmask` has no way to tell which build that was, and an `fpe` column masked
@@ -449,22 +450,36 @@ What the kept prefix reveals is in
 
 ### date_shift
 
-Shifts each date by a keyed per-value offset within a bounded range. The offset
+Shifts each date by a keyed per-value offset within a bounded range. The offset is
+never 0 days, so a masked date is never the real date of its row. The offset
 derives from the mask key (the admitted mask secret, at least 32 bytes), so a
 run with no mask secret is refused before any source is read. Same source date
-maps to the same shifted date within a namespace; byte-stable across runs for
-the same secret. Null values are left as-is. A non-null value that does not
+maps to the same shifted date within a namespace (without `group_by`); byte-stable
+across runs for the same secret. Null values are left as-is. A non-null value that does not
 parse as a date records a `format_error` row error and is never written to the
 output as it came in. Needs a namespace.
 
 - `min_days` / `max_days`: the offset range (defaults -365 and 365). If
   reversed, they are swapped. Each must be an integer from -36,500 to 36,500.
-  A boolean, a float (`1.0` included), a string and a null are refused. The
-  window `min_days: 0, max_days: 0` is refused; a window with one bound at 0, or
-  with one day such as `min_days: 5, max_days: 5`, is accepted.
+  A boolean, a float (`1.0` included), a string and a null are refused. A
+  window that holds 0 uses its other days only, each with the same chance: `-30`
+  to `30` gives 60 possible shifts, and `0` to `1` always gives `+1`. The window
+  `min_days: 0, max_days: 0` is refused; a window with one bound at 0, or with
+  one day such as `min_days: 5, max_days: 5`, is accepted.
 - `jitter_days`: `N` means the range `[-N, N]`. An integer from 1 to 36,500. It
   cannot be combined with `min_days` or `max_days`. A window that breaks a rule
   is refused at plan compile (`date_shift_window_invalid`).
+- `group_by`: the name of a column of the same table, such as a patient number. All
+  dates of the rows with one value in that column move by the same number of days, so
+  the time between two dates of one patient stays exact. Give each date column of the
+  patient the same `group_by`, the same `namespace` and the same window. Somebody who
+  knows one real date of a patient then knows all of them. A value written in two ways
+  counts as two values. The offset comes from the source value of the column, also
+  when that column is masked. A row with no value there (a null, or a text that is empty or only blanks) shifts by its own date, and the
+  warning `date_shift_group_value_empty` counts such rows. A name that is not a column
+  of the table is refused at plan compile (`date_shift_missing_group_by_ref`). So is
+  `group_by` together with `when`, in a `nested` child, and on a foreign key column.
+  Chunked runs refuse it.
 - `date_format`: a strftime format. Required on a text column: a `date_shift` column of text
   without one is refused at plan compile (`date_shift_requires_date_format`), and nothing guesses
   it from the cells. It must be an explicit pattern that writes a full date, such as `%Y-%m-%d`:
@@ -479,7 +494,9 @@ output as it came in. Needs a namespace.
   chunk keeps the source type), and a zoned timestamp keeps its unit and its zone. A zoned
   timestamp moves by whole calendar days in its own zone, so its wall-clock time holds across a
   DST change, as with PostgreSQL `timestamptz + interval '1 day'`. A local time that does not
-  exist moves forward, and one that occurs twice keeps the source row's DST flag. A zoned text cell (`%z` or `%Z`) keeps the UTC
+  exist moves forward, and one that occurs twice keeps the source row's DST flag. A few zones
+  skipped a whole calendar day (`Pacific/Apia` skipped 2011-12-30): a shift that lands on such a
+  day can return the source day. A zoned text cell (`%z` or `%Z`) keeps the UTC
   offset it was written with, whatever the other cells hold, and the literals `now` and `today`
   are format errors, not the current time. A typed date
   shifts as a calendar date, so `0001` and `9999` dates shift like any other; a date within the
@@ -496,17 +513,22 @@ output as it came in. Needs a namespace.
   downstream logic tests with `date = <sentinel>`. See
   [Sentinel dates](#sentinel-dates-preserve-values).
 
-Use it for HIPAA-style date generalization where relative spacing matters but
-the absolute date must move.
+Use it when a date must move but stay lengths and the order of dates must survive. Set
+`group_by` to the column with the patient or person ID, so that all dates of one person move
+by the same number of days. A shifted date keeps a day and a month, so it does not meet the
+date rule of HIPAA Safe Harbor: for dates directly related to a person, only the year may
+remain. An age over 89, and a date part that shows such an age (a birth year, for example), must
+be removed or grouped into one category of 90 or older.
 
 ### bucket_perturb
 
-Coarse time-bucket generalization: snaps each date to a deterministic position
-within its ISO week, calendar month, or calendar quarter. The bucket boundary
-is determined by the input date; the position within the bucket is derived
+Coarse time-bucket generalization: moves each date to a deterministic other day
+of its ISO week, calendar month, or calendar quarter. The bucket boundary
+is determined by the input date; the day within the bucket is derived
 deterministically from `derive(mask_key, namespace, value)`, so the same input
-value always maps to the same output position. Needs a namespace and a mask
-secret.
+value always maps to the same output day. The output is never the source's own
+day, and every other day of the bucket has the same chance. Needs a namespace
+and a mask secret.
 
 - `bucket` (str, required): one of `week`, `month`, or `quarter`. An invalid
   or misspelled value raises `StrategyError(bucket_perturb_invalid_config)` at
@@ -540,24 +562,26 @@ secret.
   or beside `%Y` or `%j` (`%G-%m-%d`, `%G-W%V`, `%Y-W%V-%u`). The same rules apply to a `nested`
   child and to every column type. The code is `bucket_perturb_date_format_unsupported` at
   compile.
+  A format that does not write the full date can still write the source's own text,
+  because two days of the bucket read the same in it. `%Y-%m` in a `quarter` bucket is
+  one case (see `quarter` below). `%d` alone in a `quarter` bucket and a weekday alone in
+  any bucket are others. Use a format that writes the full date when each cell must change.
 
 Bucket semantics:
 
-- `week`: ISO 8601 week (Monday = day 0, Sunday = day 6). Output day falls in
-  `[0, 6]` from the ISO week start. Dates in the same ISO week map to positions
-  within that week.
-- `month`: calendar month. Output day in `[1, days_in_month]`. Dates in the
-  same calendar month stay in that month.
+- `week`: ISO 8601 week (Monday = day 0, Sunday = day 6). The output is one of the
+  6 other days of that week.
+- `month`: calendar month. The output is one of the 27 to 30 other days of that month.
 - `quarter`: calendar quarter (Q1 = Jan-Mar, Q2 = Apr-Jun, Q3 = Jul-Sep, Q4 =
-  Oct-Dec). Output day in `[1, days_in_quarter]`. Dates in the same quarter
-  stay in that quarter. With a month-only format (`%Y-%m`) a quarter draw keeps
+  Oct-Dec). The output is one of the 89 to 91 other days of that quarter. With a
+  month-only format (`%Y-%m`) a quarter draw keeps
   the month about one time in three, and the draw is the same for equal source
   texts, so a column with few distinct months should use a format that writes a
   day, or another strategy.
 
 Determinism keying: uses `derive(mask_key, namespace, value)` (HKDF-SHA256,
-S3 contract) to derive a per-value offset within `[0, bucket_size - 1]` days
-from the bucket start. Namespace-bound: two columns with different namespaces
+S3 contract) to pick one of the `bucket_size - 1` other days of the bucket per
+value. Namespace-bound: two columns with different namespaces
 sharing the same mask key produce independent offsets. Same `(mask_key,
 namespace, value)` always produces the same output, byte-stable across runs
 and processes.
@@ -893,7 +917,7 @@ clinical notes or support tickets.
   `url`, `street_address`). Any other ID is refused at compile and in
   `decoy validate` with `mask.text_mask_detector_unknown`.
 - `min_days` / `max_days` (int, defaults -365 / 365): the offset range of a span
-  masked with `date_shift`, under the `date_shift` bound and window rules: integers
+  masked with `date_shift` (never by 0 days), under the `date_shift` bound and window rules: integers
   from -36,500 to 36,500, not both 0. If reversed, they are swapped. A value outside
   them is refused at plan compile (`date_shift_window_invalid`). A date span the
   shift would carry past year 1 or year 9999 (for example `9999-12-31` with a
@@ -1034,20 +1058,19 @@ columns:
 ### geo_generalize
 
 Geographic generalization via configurable cascade levels. Two types are
-supported: HIPAA Safe Harbor ZIP cascade (`type: zip`, SP-08) and H3 hex-cell
+supported: a ZIP cascade on record counts (`type: zip`, SP-08) and H3 hex-cell
 lat/lng generalization (`type: lat_lng`, SP-08b). For each row, the strategy
 attempts cascade levels in order and retains the most specific level whose
 in-dataset count meets the k-threshold. If no level satisfies the threshold,
 the value is suppressed.
 
-- `type` (str, required): `zip` (HIPAA Safe Harbor cascade) or `lat_lng` (H3
+- `type` (str, required): `zip` (ZIP cascade) or `lat_lng` (H3
   geospatial generalization, requires the `[geo]` extra: `pip install
   'decoy-engine[geo]'`).
 - `cascade` (list, required): ordered list of generalization levels to attempt.
   Must include `suppress` as a terminator.
 - `k_threshold` (int, default `20000`): minimum in-dataset record count for a
-  generalization level to be retained. The default matches the HIPAA Safe
-  Harbor population threshold per 45 CFR 164.514(b)(2)(i)(B). For `type:
+  generalization level to be retained. It counts rows, not people. For `type:
   lat_lng`, a lower threshold is typical because H3 resolution-9 cells cover
   only ~0.1 km2; a threshold of 5-20 is common.
 
@@ -1055,19 +1078,51 @@ Cascade levels for `type: zip`:
 
 - `zip5`: retain the full 5-digit ZIP when at least `k_threshold` records in
   the dataset share it.
-- `zip3`: generalize to the 3-digit prefix. This level is skipped entirely for
-  any prefix in the HHS-restricted list, regardless of the in-dataset count.
-  The restricted list is the regulatory lever: it covers every geographic unit
-  with population below 20,000 per the Census-based determination (45 CFR
-  164.514(b)(2)(i)(B)). The canonical 17 restricted 3-digit prefixes ship as
-  `reference_tables/data/us_zip3_population.parquet`, loaded via
-  `load_table("us_zip3_population")`.
+- `zip3`: generalize to the 3-digit prefix. This level is skipped for a small
+  area, regardless of the in-dataset count. See "Small areas" below.
 - `state`: generalize to the 2-letter state abbreviation derived from the ZIP5
   via the `us_zip5_city_state` reference table (any ZIP in its 40,977 rows maps to
   a state; a ZIP outside the table maps to an empty state). Retained when at least
   `k_threshold` records in the dataset share the same state.
 - `suppress`: emit an empty string (`""`). Required as the final level; omitting
   it raises `PlanCompileError(geo_generalize_missing_suppress)`.
+
+Which cells of a `type: zip` column are read as a ZIP code:
+
+| Cell | Example | Result |
+|---|---|---|
+| 5 digits | `60601` | read as a ZIP |
+| 9 digits, or 5 and 4 digits with a hyphen or one space | `606011234`, `60601-1234`, `60601 1234` | read as the ZIP `60601` |
+| the same with blanks around it | ` 60601 ` | read as a ZIP |
+| a number whose whole value has 5 or 9 digits | `60601` in an integer or float column | read as a ZIP |
+| fewer or other digits, as text or as a number | `2134`, `12`, `6065551234` | `suppress`, counted |
+| any other text, foreign postal codes included | `K1A 0B1`, `IL 60601`, `60601.0` | `suppress`, counted |
+| blank or null | | empty, not counted |
+
+A counted cell comes out as an empty string and never counts toward a level. The run
+adds one `geo_generalize_zip_unreadable` warning per column, with the table and the
+number of such rows (`rows`), and no value.
+
+A ZIP that lost its leading zeros, as a spreadsheet or an integer column does to `02134`,
+is not repaired: `606` can be the prefix 606 in Chicago or the ZIP `00606` in Puerto Rico,
+and only the source can tell. To keep these rows, store the ZIP as text, or pad it to 5
+digits before the run.
+
+Small areas: the shipped table `us_zip3_population` holds the 2020 Census population of
+each 3-digit prefix, which is the sum over all ZIP Code Tabulation Areas (ZCTAs) with the
+same first three digits (U.S. Census Bureau, 2020 Census Demographic and Housing
+Characteristics File, 33,774 ZCTAs of the 50 states, DC and Puerto Rico, read on
+2026-12-27). `scripts/reference_tables/build_us_zip3.py` builds it. The `zip3` step never
+writes a prefix when one of these is true (`zip5` counts rows only, so it can keep a full
+ZIP of a small area):
+
+- It has 20,000 people or fewer (45 CFR 164.514(b)(2)(i)(B)): 036, 059, 102, 202, 203,
+  204, 205, 369, 556, 692, 753, 772, 821, 823, 878, 879, 884 and 893.
+- It was on the earlier list, from 2000 Census data, and has more than 20,000 people
+  now: 063, 790, 830, 831 and 890.
+- The file has no ZCTA for it, so its population is not known. These are 106 prefixes:
+  prefixes not in use, military mail (such as 090 to 098, 340 and 962 to 966) and the
+  island areas (008 and 969).
 
 Cascade levels for `type: lat_lng` (H3 geospatial generalization):
 
@@ -1104,7 +1159,7 @@ Config validation runs at execution time, pre-mutation, fail-closed. Raises
 `geo_generalize_invalid_cascade`, `geo_generalize_missing_suppress`.
 
 ```yaml
-# ZIP Safe Harbor cascade.
+# ZIP cascade on record counts. `zip5` keeps a full ZIP that 20,000 rows share.
 columns:
   - name: zipcode
     strategy: geo_generalize
@@ -1123,8 +1178,9 @@ columns:
       k_threshold: 5
 ```
 
-Use `type: zip` for HIPAA Safe Harbor de-identification of ZIP-format
-geographic fields. Use `type: lat_lng` for coordinate-level geospatial
+Use `type: zip` for ZIP code columns. The ZIP rule of HIPAA Safe Harbor allows no full
+ZIP code, so leave `zip5` out of the cascade when you need that rule: with it, a ZIP that
+`k_threshold` rows share stays as it is. Use `type: lat_lng` for coordinate-level geospatial
 generalization where sub-kilometer precision must be suppressed.
 
 ### joint_mask

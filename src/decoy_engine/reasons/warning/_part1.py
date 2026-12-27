@@ -9,6 +9,7 @@ __all__ = [
     "CARDINALITY_COLLISIONS",
     "CARDINALITY_MATCH_DEVIATION",
     "CARDINALITY_NOT_CHECKED",
+    "DATE_SHIFT_GROUP_VALUE_EMPTY",
     "DRIFT_NOT_CHECKED",
     "FIT_JOINT_CELLS_TRUNCATED",
     "FORMAT_RULE_VIOLATION",
@@ -17,6 +18,7 @@ __all__ = [
     "GENERATION_CONDITION_PARENT_UNSEEN",
     "GENERATION_FIDELITY_BELOW_THRESHOLD",
     "GEO_GENERALIZE_CASCADE",
+    "GEO_GENERALIZE_ZIP_UNREADABLE",
     "JOB_LOG_WRITE_FAILED",
     "LEAK_CHECK_COLUMN_NOT_CHECKED",
     "LEAK_CHECK_SKIP_BELOW_MIN_ROWS",
@@ -76,6 +78,12 @@ CARDINALITY_NOT_CHECKED = _d(
     "says nothing about it.",
     since="1.45.0",
 )
+DATE_SHIFT_GROUP_VALUE_EMPTY = _d(
+    "date_shift_group_value_empty",
+    "Rows of a date_shift column with group_by have an empty group value, so a date in such a row "
+    "shifts on its own and not with a group.",
+    since=UNRELEASED,
+)
 DRIFT_NOT_CHECKED = _d(
     "drift_not_checked",
     "scan_baseline.on_drift is not checked by decoy run yet; the run continues without a drift "
@@ -101,6 +109,12 @@ GENERATION_FIDELITY_BELOW_THRESHOLD = _d(
     since="1.22.0",
 )
 GEO_GENERALIZE_CASCADE = _d("geo_generalize_cascade", "Geo generalize cascade.")
+GEO_GENERALIZE_ZIP_UNREADABLE = _d(
+    "geo_generalize_zip_unreadable",
+    "Cells of a geo_generalize ZIP column are not a ZIP code of 5 or 9 digits, so they come out "
+    "empty. A ZIP that lost its leading zeros is one cause; repair it in the source.",
+    since=UNRELEASED,
+)
 LEAK_CHECK_COLUMN_NOT_CHECKED = _d(
     "leak_check_column_not_checked",
     "A column that leak_check names was not checked, so the check says nothing about it.",
