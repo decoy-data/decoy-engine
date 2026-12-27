@@ -214,8 +214,8 @@ _DESCRIPTORS: tuple[DetectorDescriptor, ...] = (
             provider_config={"type": "zip", "cascade": ["zip3", "suppress"]},
             review=(
                 "The scan detected US ZIP codes. geo_generalize keeps the first 3 digits. A cell "
-                "comes out empty when it is not a 5 or 9 digit ZIP code, or when its area has "
-                "20,000 people or fewer or is not known. A ZIP code that lost its leading zero is "
+                "comes out empty when it is not a 5 or 9 digit ZIP code, or when its 3-digit area "
+                "is withheld: 20,000 people or fewer in the 2000 or 2020 Census, or not known. A ZIP code that lost its leading zero is "
                 "not repaired: store ZIP codes as text with all their digits. If you need a full "
                 "ZIP code, use faker with provider: address_zip."
             ),

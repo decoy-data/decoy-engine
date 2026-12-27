@@ -103,4 +103,4 @@ def test_diagnosis_codes_are_hashed_and_the_note_names_code_set() -> None:
 def test_the_zip_note_says_the_whole_rule() -> None:
     note = _review("us_zip")
     assert "not a 5 or 9 digit ZIP code" in note
-    assert "20,000 people or fewer or is not known" in note
+    assert "20,000 people or fewer in the 2000 or 2020 Census, or not known" in note

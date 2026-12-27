@@ -66,13 +66,12 @@ def test_the_starter_entry_and_its_texts(tmp_path: Path) -> None:
     assert note.short == f"found us_zip; {EMPTY}"
     assert note.kinds == (NoteKind.REGEX, NoteKind.CAN_BE_EMPTY)
     assert NOTE_LEGEND[NoteKind.CAN_BE_EMPTY] == (
-        "a cell can come out empty: not a 5 or 9 digit ZIP code, or its 3-digit area is small "
-        "or unknown."
+        "a cell can come out empty: not a 5 or 9 digit ZIP code, or its 3-digit area is withheld."
     )
     assert built.notes[("t", "zip")].startswith(
         "The scan detected US ZIP codes. geo_generalize keeps the first 3 digits. A cell comes "
-        "out empty when it is not a 5 or 9 digit ZIP code, or when its area has 20,000 people "
-        "or fewer or is not known. A ZIP code that lost its leading zero is not repaired: store "
+        "out empty when it is not a 5 or 9 digit ZIP code, or when its 3-digit area is "
+        "withheld: 20,000 people or fewer in the 2000 or 2020 Census, or not known. A ZIP code that lost its leading zero is not repaired: store "
         "ZIP codes as text with all their digits. If you need a full ZIP code, use faker with "
         "provider: address_zip."
     )

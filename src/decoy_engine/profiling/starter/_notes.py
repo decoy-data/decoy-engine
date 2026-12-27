@@ -353,7 +353,7 @@ NOTE_LEGEND: Mapping[NoteKind, str] = {
     NoteKind.LEADING_ZEROS: "leading zeros in sample: decoy run reads CSV as text; check that the rule keeps them.",
     NoteKind.PLACEHOLDER: "set the namespace: a declared key has a placeholder; set a real one before running.",
     NoteKind.REJECTED: "rejected, suggested X: a review turned down the suggested rule, so the column is redact.",
-    NoteKind.CAN_BE_EMPTY: "a cell can come out empty: not a 5 or 9 digit ZIP code, or its 3-digit area is small or unknown.",
+    NoteKind.CAN_BE_EMPTY: "a cell can come out empty: not a 5 or 9 digit ZIP code, or its 3-digit area is withheld.",
     NoteKind.SCHEMA_FIT: "becomes X, X characters, can repeat: the output may not fit the old type, length or unique rule.",
     NoteKind.CLOUD: "S3 and GCS are not read or written yet: the target is a local masked/ directory.",
 }
