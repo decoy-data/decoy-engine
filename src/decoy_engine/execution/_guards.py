@@ -2,7 +2,7 @@
 
 `reject_null_bearing_int` is the B1 backstop for the `no_profile` path. The
 plan-compile check `null_bearing_int_unsupported` rejects integer + null-bearing
-columns under truncate/categorical when a profile is present; under
+columns under categorical when a profile is present; under
 `no_profile=True` that check lands in `checks_skipped` because dtype/null_count
 are unavailable at compile time. This guard re-checks at ingest, on the
 `pa.Table` sources BEFORE the `to_pandas` conversion (so the integer type is
@@ -194,7 +194,7 @@ def null_bearing_int_error(node: WorkNode) -> ExecutionError:
         message=(
             f"Column {name_text(node.table)}.{name_text(node.columns[0])} is an integer column with nulls "
             f"masked under {node.strategy!r}. Integer-with-null is not supported "
-            "under truncate/categorical (the masked value is ambiguous "
+            "under categorical (the masked value is ambiguous "
             "across execution substrates); stringify or bin the column upstream."
         ),
     )
@@ -206,7 +206,7 @@ def reject_null_bearing_int(
     registry: ProviderRegistry,
     relationship_graph: RelationshipGraph,
 ) -> None:
-    """Raise ExecutionError if a truncate/categorical node masks an integer
+    """Raise ExecutionError if a categorical node masks an integer
     source column that contains a null. Substrate-agnostic: operates on the Arrow
     sources before conversion, so both adapters reject the same input identically.
     """

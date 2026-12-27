@@ -11,12 +11,17 @@ import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import PlanCompileError, RunTuning
+from decoy_engine import (
+    PlanCompileError,
+    run_mask_chunked,
+    run_mask_pipeline_chunked,
+)
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution.out_of_core import LazySource
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.acceptance.key_purposes._run import ROUTE_KWARGS, build_config, with_an_edge
+from tests.native._chunked_entry_support import ENGINE_VERSION, TABLE, key_provider, make_config
 
 ROUTES: dict[str, dict[str, Any]] = {
     **ROUTE_KWARGS,
@@ -155,3 +160,75 @@ def test_a_when_gate_on_the_number_column_is_refused_in_words(route: str, tmp_pa
         _run(tmp_path, table, _truncate(HEAD, when="row != 'r1'"), route)
     assert getattr(caught.value, "code", None) == "when_string_output_on_numeric_unsupported"
     assert PlanCompileError is type(caught.value)
+
+
+@pytest.mark.parametrize("entry", [run_mask_pipeline_chunked, run_mask_chunked])
+def test_the_chunk_entries_give_one_text_column(entry: Any) -> None:
+    """One chunk with no empty cell, one with some, one with nothing but empty cells."""
+    values = [60601, 7, 7, None, None, None]
+    chunks = [pa.table({"n": pa.array(values[i : i + 2], pa.int64())}) for i in (0, 2, 4)]
+    config = make_config([{"name": "n", **_truncate(HEAD)}])
+    extra = {"source_schema": chunks[0].schema} if entry is run_mask_pipeline_chunked else {}
+    out = list(
+        entry(
+            config,
+            iter(chunks),
+            table=TABLE,
+            engine_version=ENGINE_VERSION,
+            key_provider=key_provider(),
+            **extra,
+        )
+    )
+    # The public oracle types each chunk on its own: a chunk of only empty cells is `null`
+    # there (compatibility contract). The native entry holds one type.
+    if entry is run_mask_chunked:
+        assert {table.schema.field("n").type for table in out} == {pa.string()}
+    joined = pa.concat_tables(out, promote_options="default")
+    assert joined["n"].to_pylist() == ["606", "7", "7", None, None, None]
+
+
+def _key_job(folder: Path, keys: list[Any], route: str) -> Any:
+    """A whole-number key, truncated on the parent and the child of one edge."""
+    parent = pa.table({"k": pa.array(keys, pa.int64())})
+    child = pa.table({"k": pa.array(keys[::-1], pa.int64())})
+    rule = _truncate(HEAD)
+    tables = {"p": (parent, [{"name": "k", **rule}]), "c": (child, [{"name": "k", **rule}])}
+    relationships = [
+        {
+            "parent": {"table": "p", "columns": ["k"]},
+            "children": [{"table": "c", "columns": ["k"]}],
+            "orphan_policy": "preserve",
+            "namespace": "ids",
+        }
+    ]
+    config = PipelineConfig.model_validate(
+        build_config(folder, tables, relationships=relationships)
+    ).model_dump()
+    sources: dict[str, Any] = {"p": parent, "c": child}
+    if route == "out_of_core_lazy":
+        sources = {name: LazySource(folder / f"{name}.parquet") for name in sources}
+    return run_pipeline(
+        config,
+        sources=sources,
+        engine_version="truncate-whole-numbers",
+        key_provider=THROWAWAY_KEY_PROVIDER,
+        **ROUTES[route],
+    )
+
+
+@pytest.mark.parametrize("route", ["full_frame", "sequential"])
+def test_a_truncated_key_with_empty_cells_stays_joined(route: str, tmp_path: Path) -> None:
+    result = _key_job(tmp_path, [60601, 7, None], route)
+    assert result.outputs["p"]["k"].to_pylist() == ["606", "7", None]
+    assert result.outputs["c"]["k"].to_pylist() == [None, "7", "606"]
+
+
+@pytest.mark.parametrize("route", ["out_of_core", "out_of_core_lazy"])
+@pytest.mark.parametrize("keys", [[60601, 7], [60601, 7, None]], ids=["full", "with_empty"])
+def test_out_of_core_refuses_a_truncated_whole_number_key(
+    keys: list[Any], route: str, tmp_path: Path
+) -> None:
+    """With or without empty cells: a refusal, never other digits."""
+    with pytest.raises(Exception) as caught:
+        _key_job(tmp_path, keys, route)
+    assert getattr(caught.value, "code", None) == "out_of_core_fk_key_dtype_unsupported"

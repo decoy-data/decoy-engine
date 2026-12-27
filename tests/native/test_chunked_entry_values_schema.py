@@ -202,7 +202,11 @@ _COMPILE_REJECT = (PlanCompileError, "when_string_output_on_numeric_unsupported"
             (ExecutionError, "gated_string_output_on_numeric_unsupported"),
             _COMPILE_REJECT,
         ),
-        (truncate("n"), (ExecutionError, "null_bearing_int_unsupported"), _COMPILE_REJECT),
+        (
+            truncate("n"),
+            (ExecutionError, "gated_string_output_on_numeric_unsupported"),
+            _COMPILE_REJECT,
+        ),
         (
             hash_col("n"),
             (ExecutionError, "gated_hash_on_integer_unsupported"),

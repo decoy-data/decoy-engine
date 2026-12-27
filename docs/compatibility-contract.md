@@ -1030,7 +1030,7 @@ integer widths) and the same accepted Unicode nuance above apply, and its output
 byte-identical to the Python handler otherwise. Admission sits behind the existing ingest
 guards. An integer hash column that holds a null is hashed, not rejected: the token is
 keyed on the exact integer, so it matches the other routes. `null_bearing_int_unsupported`
-covers only `truncate` and `categorical`, for parent and payload columns alike. A matched child key
+covers only `categorical`, for parent and payload columns alike. A matched child key
 inherits the parent's masked value and never calls the kernel. REMAP orphan keys are minted
 on the companion only when their parent column ran there, and each orphan batch is admitted
 on its own inferred type; so the parent-key derivation is single-normalization, while a native
@@ -2231,6 +2231,13 @@ acceptable cost.
       in §3.4 (what a carried column returns that the oracle alters or refuses)
       and the read-set rule still match the code, and the public oracle and
       `run_native_or_oracle_chunked` still convert every passthrough column.
+
+**Truncate reads whole numbers with empty cells (decided 2026-12-27).** A `truncate` column of
+whole numbers with an empty cell was refused with `null_bearing_int_unsupported`. It now runs: the
+empty cell stays empty and every other cell gives the text it gives without an empty cell.
+`categorical` keeps the refusal. A run that used to stop now writes output; output that was written
+before does not change. Pre-GA, this is the dated entry for this change. No golden baseline,
+artifact shape, plan hash or reason code changes.
 
 ---
 

@@ -177,7 +177,7 @@ def test_a_non_string_target_declines_with_the_legacy_code() -> None:
     ) == (
         "error",
         "ExecutionError",
-        "null_bearing_int_unsupported",
+        "gated_string_output_on_numeric_unsupported",
     )
 
 
