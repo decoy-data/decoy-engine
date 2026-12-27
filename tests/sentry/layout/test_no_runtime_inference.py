@@ -46,6 +46,13 @@ SETUP_TIME: tuple[str, ...] = ()
 DATE_READER = "parse_source_dates"
 _no_infer_scan._CALL_RULES[DATE_READER] = _no_infer_scan._CALL_RULES["to_datetime"]
 _no_infer_scan.REFERENCE_NAMES |= {DATE_READER}
+# The engine's reader over `to_numeric`: each of its callers guesses and counts as before. Its own
+# one call is taken out of the count, because it stands for those callers. (`numeric_cells` beside it
+# calls it by its bare name, which the scan does not resolve.)
+NUMBER_READER = "parse_source_numbers"
+NUMBER_READER_CALL = f"decoy_engine/internal/pandas_compat.py::{NUMBER_READER}::to_numeric"
+_no_infer_scan._CALL_RULES[NUMBER_READER] = lambda call, qualified: ["to_numeric"]
+_no_infer_scan.REFERENCE_NAMES |= {NUMBER_READER}
 
 
 def baseline() -> dict[str, int]:
@@ -53,7 +60,9 @@ def baseline() -> dict[str, int]:
 
 
 def test_runtime_inference_matches_the_baseline() -> None:
-    assert verdict(inference_tree(SRC, PACKAGE, SETUP_TIME), baseline()) == []
+    live = inference_tree(SRC, PACKAGE, SETUP_TIME)
+    assert live.pop(NUMBER_READER_CALL) == 1
+    assert verdict(live, baseline()) == []
 
 
 def test_the_setup_time_files_exist() -> None:
@@ -93,6 +102,14 @@ def test_the_engine_date_reader_counts_as_to_datetime(tmp_path: Path) -> None:
     assert _seed(tmp_path, "parse_source_dates(frame.a, format='%Y-%m-%d')", prelude) == {}
     assert _seed(tmp_path, "frame.a.pipe(parse_source_dates)", prelude) == {
         SITE + "parse_source_dates:by-reference": 1
+    }
+
+
+def test_the_engine_number_reader_counts_as_to_numeric(tmp_path: Path) -> None:
+    prelude = PRELUDE + "from decoy_engine.internal.pandas_compat import parse_source_numbers\n"
+    assert _seed(tmp_path, "parse_source_numbers(frame.a)", prelude) == {SITE + "to_numeric": 1}
+    assert _seed(tmp_path, "frame.a.pipe(parse_source_numbers)", prelude) == {
+        SITE + "parse_source_numbers:by-reference": 1
     }
 
 

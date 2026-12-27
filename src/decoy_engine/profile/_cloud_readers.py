@@ -33,14 +33,16 @@ from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
 from decoy_engine.fileaccess.adapters.memory import StreamHandle
 from decoy_engine.internal.pandas_compat import arrow_to_frame
-from decoy_engine.io.csv_bytes import ByteVet, GuardedBytes
+from decoy_engine.io.csv_bytes import ByteVet, GuardedBytes, Watch
+from decoy_engine.io.number_text import LongExponentWatch
 from decoy_engine.profile._cloud_ranges import (
     _RANGE_PIECE_BYTES,
     Fetch,
     _fetch_span,
     _RangeFileReader,
 )
-from decoy_engine.profile._csv_guard import is_byte_refusal
+from decoy_engine.profile._csv_guard import is_guard_signal
+from decoy_engine.profile._csv_numbers import text_columns, typed_frame
 from decoy_engine.profile._csv_reader import byte_refusals
 from decoy_engine.profile._readers import (
     PROOF_READ_ERRORS,
@@ -145,17 +147,35 @@ def _read_parquet_frame(size: int, fetch: Fetch, provider: str) -> pd.DataFrame:
     )
 
 
-def _read_csv_frame(size: int, fetch: Fetch, provider: str, lexeme_columns: Any) -> pd.DataFrame:
+def _read_csv_frame(
+    size: int,
+    fetch: Fetch,
+    provider: str,
+    lexeme_columns: Any,
+    watch: Watch | None = None,
+    **options: Any,
+) -> pd.DataFrame:
     raw = _RangeFileReader(size, fetch, provider, piece=_CSV_STREAM_PIECE_BYTES)
     guarded = GuardedBytes(
-        lambda: io.BufferedReader(raw, _CSV_STREAM_PIECE_BYTES), *byte_refusals(provider)
+        lambda: io.BufferedReader(raw, _CSV_STREAM_PIECE_BYTES), *byte_refusals(provider), watch
     )
+    options = {**pandas_lexeme_kwargs(lexeme_columns), **options}
     with StreamHandle(cast("BinaryIO", guarded), provider) as handle:
         # The strict handle turns any stream error into a read error; the two byte refusals
-        # are the coded answer for a bad object, so they cross it unchanged.
-        return pandas_adapter.read_csv(
-            handle, decoder_passthrough=is_byte_refusal, **pandas_lexeme_kwargs(lexeme_columns)
-        )
+        # are the coded answer for a bad object, so they cross it unchanged. So does the signal
+        # that a second read is needed.
+        return pandas_adapter.read_csv(handle, decoder_passthrough=is_guard_signal, **options)
+
+
+def _typed_csv_frame(size: int, fetch: Fetch, provider: str, lexeme_columns: Any) -> pd.DataFrame:
+    read = partial(_read_csv_frame, size, fetch, provider, lexeme_columns)
+    frame: pd.DataFrame = typed_frame(
+        lambda: read(LongExponentWatch().refuse),
+        lambda: [read(dtype=str, converters=None)],
+        lambda found: read(dtype=found),
+        exact=lexeme_columns or (),
+    )
+    return frame
 
 
 def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
@@ -224,12 +244,16 @@ def _csv_sample_from_window(
         # One copy up to the last newline (`BytesIO` shares a `bytes` object it is given).
         # Both callers hand over a prefix that holds a newline.
         window = window[: window.rfind(b"\n") + 1]
+    watch = LongExponentWatch()
+    watch.note(window)
+    typed: dict[str, Any] = pandas_lexeme_kwargs(lexeme_columns)
+    frame = pd.DataFrame()
     try:
-        return pd.read_csv(
-            io.BytesIO(window),
-            nrows=sample_rows,
-            **pandas_lexeme_kwargs(lexeme_columns),
-        )
+        for options in [{"dtype": str}, typed] if watch.found else [typed]:
+            frame = pd.read_csv(io.BytesIO(window), nrows=sample_rows, **options)
+            if options is not typed:
+                typed["dtype"] = text_columns([frame], lexeme_columns or ())
+        return frame
     except UnicodeDecodeError:
         pass
     raise UnicodeDecodeError("utf-8", b"", 0, 1, "invalid byte sequence in the CSV window")
@@ -457,7 +481,7 @@ class S3CsvSource:
 
     def to_frame(self) -> pd.DataFrame:
         size, fetch = _s3_bind(self._descriptor)
-        return _read_csv_frame(size, fetch, "S3", self._descriptor.get(LEXEME_KEY))
+        return _typed_csv_frame(size, fetch, "S3", self._descriptor.get(LEXEME_KEY))
 
 
 def build_s3_profile_source(descriptor: dict[str, Any]) -> ProfileSource:
@@ -562,7 +586,9 @@ class GcsCsvSource:
 
     def to_frame(self) -> pd.DataFrame:
         lexemes = self._descriptor.get(LEXEME_KEY)
-        return _with_gcs_reads(self._descriptor, lambda s, f: _read_csv_frame(s, f, "GCS", lexemes))
+        return _with_gcs_reads(
+            self._descriptor, lambda s, f: _typed_csv_frame(s, f, "GCS", lexemes)
+        )
 
 
 def build_gcs_profile_source(descriptor: dict[str, Any]) -> ProfileSource:

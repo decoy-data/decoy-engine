@@ -1301,7 +1301,9 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   columns=None, compression="infer")` reads
   a CSV source under its declared dialect. `compression` is pandas' argument; the default infers
   it from the declared file name. `dtype=str` with the default dialect
-  equals `pd.read_csv(path, dtype=str)`. A headerless file is width-checked and
+  equals `pd.read_csv(path, dtype=str)`. With `dtype=None` a column that holds a number with an
+  exponent of ten or more digits is text (2026-12-27); every other column has the type and the
+  values of `pd.read_csv(path)`. A headerless file is width-checked and
   a refusal is `PipelineValidationError` with `source_file.column_count_mismatch`,
   `source_file.nul_byte` or `source_file.lone_cr`; the message is
   `<code>: source <table> <detail>` and holds no value, path or file name. New

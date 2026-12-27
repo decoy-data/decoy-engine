@@ -67,6 +67,7 @@ from decoy_engine.execution._adapter import (
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.internal.pandas_compat import parse_source_numbers
 from decoy_engine.plan._types import ColumnSeed
 
 # Single source of truth for known presets, reused by the compile-time check
@@ -82,6 +83,11 @@ _PRESETS: dict[str, dict[str, Any]] = {
 # backstop. The limit itself is `contracts.bucketize_width.EXACT_INT_BOUND`; the old private
 # name stays as an alias for callers inside this module.
 _MAX_EXACT_INT: int = EXACT_INT_BOUND
+
+# Python writes an integer of at most this many digits as text. A longer number in a text cell is
+# past every cap and floor, so one stand-in value serves for all of them.
+_MAX_DIGITS = 4300
+_PAST_EVERY_BOUND = 10**_MAX_DIGITS
 
 
 def _is_usable_bound(value: Any) -> TypeGuard[int | float]:
@@ -132,7 +138,11 @@ def _parse_exact(value: Any) -> tuple[str, int]:
         return ("bad", 0)
     if not dec.is_finite():
         return ("bad", 0)
-    return ("int", int(dec)) if dec == dec.to_integral_value() else ("frac", 0)
+    if dec != dec.to_integral_value():
+        return ("frac", 0)
+    if dec.adjusted() >= _MAX_DIGITS:  # `int` of `1e2147483648` would not come back
+        return ("int", -_PAST_EVERY_BOUND if dec < 0 else _PAST_EVERY_BOUND)
+    return ("int", int(dec))
 
 
 @dataclass(frozen=True)
@@ -276,7 +286,7 @@ class TopCodeStrategyHandler:
                 col, column, cap, floor, under_label, ctx
             )
         else:
-            nums = pd.to_numeric(col, errors="coerce")
+            nums = parse_source_numbers(col)
 
             # A non-null cell that fails numeric coercion is a per-row format
             # error, NOT a silent keep-original (trap T4): the original value is
@@ -377,7 +387,9 @@ class TopCodeStrategyHandler:
             if pd.isna(value):
                 continue  # null passthrough, never a leak
             parsed = _parse_exact(value)
-            if parsed[0] == "bad":
+            # Below every bound with no floor to label it: too long to write out, so no number here.
+            unlabelled = parsed[1] == -_PAST_EVERY_BOUND and not do_under
+            if parsed[0] == "bad" or unlabelled:
                 ctx.row_errors.append(
                     RowError(
                         column=column,
