@@ -549,13 +549,13 @@
           "event_date": "2024-01-24"
         },
         {
-          "event_date": "2024-04-24"
+          "event_date": "2024-04-14"
         },
         {
-          "event_date": "2024-07-01"
+          "event_date": "2024-07-06"
         }
       ],
-      "invariant": "Each date is snapped to a deterministic position within its calendar month. The output is always a valid date in the same month as the input; exact day is derived from (job_seed, namespace, value) so the same input always produces the same output across runs."
+      "invariant": "Each date moves to a deterministic other day of its calendar month. The output is always a valid date in the same month as the input, never the input date; exact day is derived from (job_seed, namespace, value) so the same input always produces the same output across runs."
     },
     {
       "id": "mask.shuffle",

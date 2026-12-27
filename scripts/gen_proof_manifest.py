@@ -282,14 +282,15 @@ CAPABILITY_PROOFS: list[CapabilityProof] = [
             "provider_config": {"bucket": "month", "date_format": "%Y-%m-%d"},
         },
         (
-            "Each date is snapped to a deterministic position within its calendar month. "
-            "The output is always a valid date in the same month as the input; "
+            "Each date moves to a deterministic other day of its calendar month. "
+            "The output is always a valid date in the same month as the input, never the input date; "
             "exact day is derived from (job_seed, namespace, value) so the same input "
             "always produces the same output across runs."
         ),
-        # Output is ISO-formatted and stays within the same year-month as input.
+        # Output is ISO-formatted, stays within the same year-month as input and is never the input.
         lambda col, i, o: (
-            _same_length(col, i, o)
+            _all_changed(col, i, o)
+            and _same_length(col, i, o)
             and all(b[col].count("-") == 2 for b in o)
             and all(a[col][:7] == b[col][:7] for a, b in zip(i, o, strict=True))
         ),
