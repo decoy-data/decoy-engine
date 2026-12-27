@@ -24,7 +24,6 @@ STARTERS = tuple(
 # The date strategies join this contract with their own change, which removes the entry.
 NOT_YET_HELD = {"date_shift": "joins with the date strategies"}
 HELD = tuple(d for d in STARTERS if recommendations.starter_choice(d).strategy not in NOT_YET_HELD)
-# Enough distinct days that a window holding offset 0 draws it for some of them.
 _DAYS = [date(1950, 1, 1) + timedelta(days=i) for i in range(3000)]
 _DATE_FORMATS = {"iso_date": "%Y-%m-%d", "us_date": "%m/%d/%Y", "eu_date": "%d.%m.%Y"}
 _FIRST = ["James", "Mary", "Robert", "Maria", "John", "Linda"]
