@@ -10,6 +10,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine.config import PipelineConfig
+from decoy_engine.detection._iban_spans import IBAN_SPANS
 from decoy_engine.detection.detectors import iter_spans
 from decoy_engine.execution import run_pipeline
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
@@ -85,8 +86,6 @@ def test_two_ibans_in_a_row_are_each_replaced(tmp_path: Path, strategy: str) -> 
         "DE88370400440532013000 Rent",  # wrong check digits
         "ZZ89370400440532013000 Rent",  # unknown country
         "DE8937040044053201300 Rent",  # one short
-        "DE89370400440532013000X",  # a letter follows directly
-        "REFDE89370400440532013000",  # the head is inside a longer run
     ],
 )
 def test_no_iban_span_without_a_valid_number_at_the_country_length(cell: str) -> None:
@@ -109,6 +108,54 @@ def test_one_span_wins_over_the_shorter_matches_inside_it() -> None:
 @pytest.mark.parametrize("unit", ["DE89 ", "DE89", "A1 ", "de89 a"])
 def test_a_long_hostile_cell_takes_bounded_time(unit: str) -> None:
     cell = unit * (200_000 // len(unit))
+    start = time.perf_counter()
+    iter_spans(cell, ["iban"])
+    assert time.perf_counter() - start < 10
+
+
+_COMPACT = _IBANS["DE"]
+_SPACED = _grouped(_COMPACT)
+
+
+@pytest.mark.parametrize("before", ["IBAN", "iban", "REF", "7", "x_", "AB12"])
+@pytest.mark.parametrize("iban", [_COMPACT, _SPACED, _COMPACT.lower()])
+def test_an_iban_is_found_whatever_stands_directly_before_it(before: str, iban: str) -> None:
+    assert [m[0] for m in IBAN_SPANS.finditer(before + iban)] == [iban]
+
+
+@pytest.mark.parametrize("after", ["eur", "EUR", "1", "x", "_y"])
+@pytest.mark.parametrize("iban", [_COMPACT, _SPACED, _SPACED.lower()])
+def test_an_iban_is_found_whatever_stands_directly_after_it(after: str, iban: str) -> None:
+    assert [m[0] for m in IBAN_SPANS.finditer(iban + after)] == [iban]
+
+
+@pytest.mark.parametrize("gap", ["\u00a0", "\u2009", "\u202f", "  ", "\t", "\n", "\r\n", " " * 8])
+def test_any_run_of_whitespace_may_split_the_groups(tmp_path: Path, gap: str) -> None:
+    iban = _SPACED.replace(" ", gap)
+    cells = [f"IBAN {iban} Rent", f"{iban.lower()}eur"]
+    assert _run(tmp_path, "text_redact", cells) == [f"IBAN {_TOKEN} Rent", f"{_TOKEN}eur"]
+
+
+def test_two_glued_ibans_are_two_matches() -> None:
+    gb = _IBANS["GB"]
+    for first, second in [(_COMPACT, _COMPACT), (_COMPACT, gb), (gb.lower(), _SPACED)]:
+        assert [m[0] for m in IBAN_SPANS.finditer(first + second)] == [first, second]
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        "DE6437040044053201",  # mod 97 holds, shorter than the country's length
+        "DE86ABCD00440532013000",  # mod 97 holds, letters where the country has digits
+    ],
+)
+def test_a_number_that_passes_mod_97_in_capitals_is_still_found(number: str) -> None:
+    assert [m[0] for m in IBAN_SPANS.finditer(f"x {number} y")] == [number]
+
+
+@pytest.mark.parametrize("unit", [" ", "DE89" + " " * 30, "A" + "\n" * 29])
+def test_long_runs_of_whitespace_take_bounded_time(unit: str) -> None:
+    cell = "DE89" + unit * (200_000 // len(unit))
     start = time.perf_counter()
     iter_spans(cell, ["iban"])
     assert time.perf_counter() - start < 10
