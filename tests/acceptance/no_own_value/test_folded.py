@@ -623,5 +623,5 @@ def test_f10_code_set_and_categorical_bytes_are_unchanged(tmp_path: Path) -> Non
 def test_f11_there_is_one_text_fold() -> None:
     root = Path(own_value.__file__).parents[1]
     homes = [p for p in root.rglob("*.py") if "def fold_text" in p.read_text(encoding="utf-8")]
-    assert homes == [Path(own_value.__file__)]
+    assert homes == [Path(own_value.__file__).with_name("cell_text.py")]
     assert _locality.fold_text is own_value.fold_text

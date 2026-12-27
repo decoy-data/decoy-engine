@@ -40,7 +40,7 @@ For each site marked "folds" in section 3, in a run that ends with success:
 | `José`, `Jose` | different | accents are letters |
 | `O'Neill`, `ONeill`; `Smith-Jones`, `Smith Jones` | different | punctuation is kept |
 
-`fold_text` exists as `generation/composite/_locality.py::fold_text` (space and `casefold`, used for cities and states). It moves to `internal/own_value.py`, gains the normalization and the `i` step, and `_locality.py` imports it. One function, one home, no new module.
+`fold_text` exists as `generation/composite/_locality.py::fold_text` (space and `casefold`, used for cities and states). It moves to `internal/own_value.py`, gains the normalization and the `i` step, and `_locality.py` imports it. Its home is `internal/cell_text.py`, below both `internal/own_value.py` and the candidate keys of `internal/cell_codes.py`, which add the folded key. One function, one home, no new module.
 
 The form is the canonical caseless match of the Unicode Standard 17.0, section 3.13.5, definition D145: `NFD(toCasefold(NFD(X)))`, here composed with `NFC`, which compares the same. `NFD` before the fold matters for U+0345 and the letters that decompose to it. `NFC` and `NFD` come from the pinned `unicodedata2`; `casefold` follows the interpreter, and the one supported minor (3.12) fixes its data at Unicode 15.0. The `i` step joins the default and the Turkic (status T) mappings of `CaseFolding.txt`. It can also join two words that a Turkic reader keeps apart (3 pairs in the `tr_TR` sample). Joining too much only means one more redraw.
 
@@ -77,7 +77,7 @@ No provider list is needed. For an identifier provider (`synthetic_*`), folding 
 
 ## 4. The change
 
-1. `internal/own_value.py`: `fold_text`; `canonical_key` folds text; the text-key rule joins the pair rules inside `_validator_rows`, with a small memo of drawn texts. `validator_identical`, which `leak_check` imports, is not touched.
+1. `internal/cell_text.py`: `fold_text`. `internal/cell_codes.py`: the candidate keys of a cell include its folded text. `internal/own_value.py`: `canonical_key` folds text; the text-key rule joins the pair rules inside `_validator_rows`, with a small memo of drawn texts. `validator_identical`, which `leak_check` imports, is not touched.
 2. `generation/composite/_locality.py`: drops its copy and imports the shared one.
 3. `generation/pool/_own_value.py`: for a text source and a set of text values, the excluded slots of a large set (more than 64 keys) come from the index the set already holds, not from a comparison with every slot. This is required: the set modes ask for the excluded slots of every distinct source, and the fold would otherwise be paid for each source and slot pair. The claim it rests on (two texts that the pair rules call equal have equal keys) held for all 2,237 equal pairs among 303,185 built from awkward parts. If it failed, the final check on the delivered column would refuse the run.
 
