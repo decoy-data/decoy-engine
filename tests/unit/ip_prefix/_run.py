@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from decoy_engine import run_pipeline
 from decoy_engine.config import PipelineConfig
-from decoy_engine.determinism import derive
+from decoy_engine.determinism import derive, strategy_root
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
 from decoy_engine.generation.pool._cache import PoolCache
@@ -25,11 +25,13 @@ from decoy_engine.transforms.fpe import build_ff1_tweak, fpe_decrypt_value, fpe_
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 
 MASK_KEY = THROWAWAY_KEY_PROVIDER.mask_key()
+# What a route hands the handler for `MASK_KEY`.
+ROOT = strategy_root(MASK_KEY, "ip_prefix")
 NAMESPACE = "ns_ip"
 KEEPS = {"keep_bits_v4": 16, "keep_bits_v6": 48}
 
 
-def context(mask_key: bytes = MASK_KEY) -> StrategyContext:
+def context(mask_key: bytes = ROOT) -> StrategyContext:
     return StrategyContext(
         registry=get_default_registry(),
         pool_cache=PoolCache(),
@@ -56,7 +58,7 @@ def run_column(
     values: list[Any] | pd.Series,
     keeps: dict[str, Any] = KEEPS,
     *,
-    mask_key: bytes = MASK_KEY,
+    mask_key: bytes = ROOT,
     namespace: str = NAMESPACE,
 ) -> tuple[list[Any], list[Any]]:
     series = values if isinstance(values, pd.Series) else pd.Series(values, dtype=object)
@@ -78,13 +80,13 @@ def oracle(cell: str, keeps: dict[str, int] = KEEPS, *, namespace: str = NAMESPA
     length = (keep + 7) // 8
     scope = bytes([family, keep]) + (prefix << (8 * length - keep)).to_bytes(length, "big")
     if bits >= 20:
-        ff1_key = derive(MASK_KEY, namespace, b"\xffip-prefix-key/v1")
+        ff1_key = derive(ROOT, namespace, b"\xff\x10ip_prefix/key/v1")
         tweak = build_ff1_tweak(4, scope.hex())
         rank = int(fpe_encrypt_value(f"{host:0{bits}b}", ff1_key, "01", tweak), 2)
         after = f"{(rank + 1) % (1 << bits):0{bits}b}"
         written = int(fpe_decrypt_value(after, ff1_key, "01", tweak), 2)
     else:
-        table_key = derive(MASK_KEY, namespace, b"\xffip-prefix-table/v1" + scope)
+        table_key = derive(ROOT, namespace, b"\xff\x10ip_prefix/table/v1" + scope)
         encryptor = Cipher(algorithms.AES(table_key), modes.ECB()).encryptor()  # noqa: S305
         blocks = encryptor.update(b"".join(i.to_bytes(16, "big") for i in range(1 << bits)))
         order = sorted(range(1 << bits), key=lambda i: blocks[16 * i : 16 * i + 16])

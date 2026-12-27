@@ -79,6 +79,7 @@ def test_the_site_carries_the_provider_and_drops_it_from_the_child_config() -> N
 
 def test_another_strategy_keeps_its_strategy_config_as_written() -> None:
     config = _config("anything", strategy="redact")
-    run_config_only_checks(config)
     site = list(strategy_sites(config))[1]
     assert (site.provider, site.config) == (None, {"provider": "anything"})
+    # So the closed option list of the strategy judges the key: `redact` does not read it.
+    assert _refused(config).code == "strategy_option_unknown"

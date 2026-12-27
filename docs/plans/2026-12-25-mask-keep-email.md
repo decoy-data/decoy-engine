@@ -251,7 +251,7 @@ Why custom code remains: a last-`@` split, a label test, a four-rule classifier,
 
 ## 6. Determinism, keys and joins
 
-- Subkey: `K = derive(mask_key, namespace, b"\xffemail-mask-key/v1" || len(keep) || keep)`. A key label starts with a byte that is not valid in UTF-8, so it is distinct from every text input. It is read inside the call so no name in the frame holds the mask key (the `tokenize_context` shape). `mask_key` is the HKDF-SHA256 root every keyed strategy draws from.
+- Subkey: `K = derive(mask_key, namespace, b"\xff\x10email_mask/key/v1" || len(keep) || keep)`. A key label starts with a byte that is not valid in UTF-8, so it is distinct from every text input. It is read inside the call so no name in the frame holds the mask key (the `tokenize_context` shape). `mask_key` is the `email_mask` strategy root.
 - Token input: for a cell with a usable domain, the local part as written, `@`, and the domain in ASCII lower case; for a malformed cell, the whole NFC text. A usable input has a non-empty local part and a usable domain after its last `@`; a malformed cell never has both (`@acme.com` is malformed, its local part is empty), so the two forms cannot meet.
 - Token: `DeriveContext.for_column(K, namespace).derive_source(namespace, input.encode("utf-8", "surrogatepass")).hex()[:20]`. HMAC-SHA256, one HKDF expansion per column.
 - The label makes the token an HMAC under a different key from `hash`: the local part is not a prefix of the `hash` output of the same value in the same namespace, so the two columns cannot be linked by their bytes.
@@ -264,7 +264,7 @@ Why custom code remains: a last-`@` split, a label test, a four-rule classifier,
 
 | Registry | Row |
 |---|---|
-| `contracts/stability.py` `DERIVATION_LABELS`, compatibility contract 3.3, `docs/security/key-derivation.md` (a section beside "Token keys", with the two formulas above) | `\xffemail-mask-key/v1` |
+| `contracts/stability.py` `DERIVATION_LABELS`, compatibility contract 3.3, `docs/security/key-derivation.md` (a section beside "Token keys", with the two formulas above) | `\xff\x10email_mask/key/v1` |
 | draw-site catalogue | `mask.email_mask` (family `source_keyed_hmac`, root `mask_key`, identity `source_value`, partitionable), appended last in `DRAW_SITES`; `MASK_STRATEGY_TO_SITE`; the primitive association `derive`; `docs/native/draw-site-inventory.md`; the pinned catalogue test |
 | `secret_providers/_requirements.py` | `ALWAYS_KEYED_STRATEGIES` |
 | `tests/sentry/secret_material_census.json` | no new entry expected; regenerated if line numbers move |
@@ -549,6 +549,6 @@ Full suite:   on the head of S2, S3 and S5
 
 - Adding a strategy is additive (compatibility contract section 5). For every existing config this is class A: no output, plan, hash or warning changes.
 - New public facts, all additive: the strategy name, the option `keep` with its two words, eleven reason identities and one route decline code (`since=UNRELEASED` until release prep stamps them), one `StrategyKind` member, one derivation label.
-- From the release that ships the strategy, these are determinism surface (contract 3.3) and change only under class C: the label `\xffemail-mask-key/v1` and its `keep` framing, the token input (NFC, the domain's ASCII case fold), the 20-hex width, the label rule, the classifier rules, the three class domains, `unknown.invalid` and the free-mail list.
+- From the release that ships the strategy, these are determinism surface (contract 3.3) and change only under class C: the label `\xff\x10email_mask/key/v1` and its `keep` framing, the token input (NFC, the domain's ASCII case fold), the 20-hex width, the label rule, the classifier rules, the three class domains, `unknown.invalid` and the free-mail list.
 - A later relaxation is additive: admitting `when`, a nested child, a `from_parent` child, a kept non-ASCII domain through IDNA, a new list name, a chunked route for relationship keys.
 - If the general relationship rule of 7.4 replaces `plan.email_mask_relationship_ends_differ` before the release that ships the strategy, the code is never released; after that release the code is retired by the registry's retirement rule.

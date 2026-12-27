@@ -16,6 +16,7 @@ import pytest
 from decoy_engine import KeyedStrategyRequiresSecret, run_pipeline
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies import SCALAR_HANDLERS, strategy_catalog
+from decoy_engine.execution._when_gate import run_with_when_gate
 from decoy_engine.secret_providers._requirements import column_is_keyed
 from tests.unit.email_mask import _run as r
 
@@ -131,10 +132,12 @@ def test_well_formed_cells_give_no_warning() -> None:
 # --- the mask secret ---
 
 
-def test_the_handler_refuses_a_key_shorter_than_the_mask_root() -> None:
+def test_the_dispatcher_refuses_a_key_shorter_than_the_mask_root() -> None:
     frame = pd.DataFrame({"e": [SENTINEL]})
     with pytest.raises(KeyedStrategyRequiresSecret) as caught:
-        r.handler().run(frame, "e", r.seed({"keep": "domain"}), r.context((7).to_bytes(8, "big")))
+        run_with_when_gate(
+            r.handler(), frame, "e", r.seed({"keep": "domain"}), r.context((7).to_bytes(8, "big"))
+        )
     assert caught.value.code == "keyed_strategy_requires_secret"
     assert frame["e"].tolist() == [SENTINEL]
 

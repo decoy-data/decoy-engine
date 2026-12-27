@@ -14,6 +14,7 @@ import pytest
 from decoy_engine import KeyedStrategyRequiresSecret, run_pipeline
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._ip_prefix import _handler
+from decoy_engine.execution._when_gate import run_with_when_gate
 from decoy_engine.secret_providers._requirements import column_is_keyed
 from tests.unit.email_mask.test_entries import _Unread
 from tests.unit.ip_prefix import _run as r
@@ -45,7 +46,7 @@ def _refused(values: Any, provider_config: dict[str, Any], **seed: Any) -> Strat
 
 def _assert_value_free(error: BaseException, *values: str) -> None:
     text = "".join(traceback.format_exception(error)) + repr(error) + str(error.args)
-    for value in (*values, repr(r.MASK_KEY), r.MASK_KEY.hex()):
+    for value in (*values, repr(r.MASK_KEY), r.MASK_KEY.hex(), repr(r.ROOT), r.ROOT.hex()):
         assert value not in text
     assert error.__cause__ is None and error.__context__ is None
 
@@ -74,9 +75,12 @@ def test_a_missing_namespace_is_refused() -> None:
     _assert_value_free(error, SENTINEL)
 
 
-def test_a_short_mask_key_is_refused() -> None:
+def test_the_dispatcher_refuses_a_key_shorter_than_the_mask_root() -> None:
+    frame = pd.DataFrame({"a": [SENTINEL]})
+    handler = r.SCALAR_HANDLERS["ip_prefix"]
     with pytest.raises(KeyedStrategyRequiresSecret):
-        r.run_column([SENTINEL], mask_key=b"short")
+        run_with_when_gate(handler, frame, "a", r.seed(r.KEEPS), r.context(b"short"))
+    assert frame["a"].tolist() == [SENTINEL]
 
 
 @pytest.mark.parametrize(

@@ -132,7 +132,8 @@ V1 follow-up.
 `execution/_strategies/_email_mask/_handler.py::_token` (opt-in address mask).
 Text cells only (`email_mask_requires_text` otherwise). `derive(K, namespace,
 token_input(NFC(cell)))` under the per-`keep` subkey `K = derive(mask_key,
-namespace, b"\xffemail-mask-key/v1" || len(keep) || keep)`, emitted as
+namespace, b"\xff\x10email_mask/key/v1" || len(keep) || keep)` (`mask_key` is
+the `email_mask` strategy root), emitted as
 `.hex()[:20]` followed by `@` and a domain that takes no draw. Null rows emit
 null and consume no derivation. No native operator, so catalogued for
 totality and audit.
@@ -141,8 +142,9 @@ totality and audit.
 `execution/_strategies/_ip_prefix/_handler.py::_masked` (opt-in address mask).
 Text cells only (`ip_prefix_requires_text` otherwise). Per kept prefix with
 scope bytes `S`: a host part of 20 bits or more is FF1 under `derive(mask_key,
-namespace, b"\xffip-prefix-key/v1")`, a shorter one the rank of AES-256 blocks
-under `derive(mask_key, namespace, b"\xffip-prefix-table/v1" || S)`. Null rows
+namespace, b"\xff\x10ip_prefix/key/v1")`, a shorter one the rank of AES-256 blocks
+under `derive(mask_key, namespace, b"\xff\x10ip_prefix/table/v1" || S)`, where
+`mask_key` is the `ip_prefix` strategy root. Null rows
 emit null and consume no derivation. No native operator, so catalogued for
 totality and audit.
 

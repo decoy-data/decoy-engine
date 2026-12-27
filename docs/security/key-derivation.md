@@ -213,14 +213,15 @@ corpus captured from the stdlib function (`tests/fixtures/hkdf/engine-vectors.js
 (`execution/_strategies/_email_mask/`):
 
 ```
-K = derive(mask_key, namespace, b"\xffemail-mask-key/v1" || len(keep) || keep)
+K = derive(mask_key, namespace, b"\xff\x10email_mask/key/v1" || len(keep) || keep)
 token = hex(derive(K, namespace, token_input(NFC(cell))))[:20]
 ```
 
 `len(keep)` is four big-endian bytes. `token_input` is the address with its
-domain in ASCII lower case, or the whole cell when it has no usable domain. A key
-label starts with a byte that is not valid in UTF-8, so it is distinct from every
-text input. The label is purpose separation in the RFC 5869 §3.2 sense.
+domain in ASCII lower case, or the whole cell when it has no usable domain.
+`mask_key` here is the `email_mask` strategy root (see Strategy roots above). The
+key source is a purpose source: it starts with a byte that is not valid in UTF-8,
+so it is distinct from every text input. The label is purpose separation in the RFC 5869 §3.2 sense.
 
 ## Host order keys (ip_prefix)
 
@@ -230,18 +231,19 @@ keep length (one byte), then the kept prefix in `ceil(k / 8)` bytes, big-endian,
 unused low bits zero, and `h` the host bits:
 
 ```
-h >= 20:  K = derive(mask_key, namespace, b"\xffip-prefix-key/v1")
+h >= 20:  K = derive(mask_key, namespace, b"\xff\x10ip_prefix/key/v1")
           tweak = build_ff1_tweak(0x04, hex(S))
           E(x) = FF1-encrypt(K, tweak) over the h bits of x, charset "01"
-h < 20:   T = derive(mask_key, namespace, b"\xffip-prefix-table/v1" || S)
+h < 20:   T = derive(mask_key, namespace, b"\xff\x10ip_prefix/table/v1" || S)
           E(x) = the rank of AES-256(T, x as a 16-byte block) among all hosts
 written:  E^-1((E(x) + 1) mod 2^h)
 ```
 
 FF1 is used only for domains of at least 1 000 000 (NIST SP 800-38G Rev. 1
 second public draft). Below that the rank of a block cipher output is the prefix
-cipher of Black and Rogaway. Each key label starts with a byte that is not valid
-in UTF-8, so it is distinct from every text input.
+cipher of Black and Rogaway. `mask_key` here is the `ip_prefix` strategy root (see
+Strategy roots above). Each key source is a purpose source: it starts with a byte
+that is not valid in UTF-8, so it is distinct from every text input.
 
 ## Token keys (tokenize)
 

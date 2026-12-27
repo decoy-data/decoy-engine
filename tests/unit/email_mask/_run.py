@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 
 from decoy_engine import run_pipeline
 from decoy_engine.config import PipelineConfig
-from decoy_engine.determinism import derive
+from decoy_engine.determinism import derive, strategy_root
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
 from decoy_engine.generation.pool._cache import PoolCache
@@ -22,6 +22,8 @@ from decoy_engine.relationships._namespace import NamespaceRegistry
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 
 MASK_KEY = THROWAWAY_KEY_PROVIDER.mask_key()
+# What a route hands the handler for `MASK_KEY`.
+ROOT = strategy_root(MASK_KEY, "email_mask")
 OTHER_KEY = bytes(range(32))
 NAMESPACE = "ns_email"
 ENGINE_VERSION = "email-mask-test"
@@ -31,7 +33,7 @@ def handler() -> Any:
     return SCALAR_HANDLERS["email_mask"]
 
 
-def context(mask_key: bytes = MASK_KEY) -> StrategyContext:
+def context(mask_key: bytes = ROOT) -> StrategyContext:
     return StrategyContext(
         registry=get_default_registry(),
         pool_cache=PoolCache(),
@@ -58,7 +60,7 @@ def run_column(
     values: list[Any] | pd.Series,
     keep: str = "domain",
     *,
-    mask_key: bytes = MASK_KEY,
+    mask_key: bytes = ROOT,
     namespace: str = NAMESPACE,
 ) -> tuple[list[Any], list[Any]]:
     series = values if isinstance(values, pd.Series) else pd.Series(values, dtype=object)
@@ -72,11 +74,11 @@ def token(
     token_input: str,
     keep: str = "domain",
     *,
-    mask_key: bytes = MASK_KEY,
+    mask_key: bytes = ROOT,
     namespace: str = NAMESPACE,
 ) -> str:
     """The token computed without the handler, from the label, `keep` and `derive`."""
-    label = b"\xffemail-mask-key/v1" + len(keep).to_bytes(4, "big") + keep.encode()
+    label = b"\xff\x10email_mask/key/v1" + len(keep).to_bytes(4, "big") + keep.encode()
     subkey = derive(mask_key, namespace, label)
     return derive(subkey, namespace, token_input.encode("utf-8", "surrogatepass")).hex()[:20]
 

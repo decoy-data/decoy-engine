@@ -22,6 +22,10 @@ STRATEGY_OPTION_KEYS: Mapping[str, OptionRow] = option_table(
     option_row(SafeText.const("passthrough")),
     option_row(SafeText.const("shuffle")),
     option_row(SafeText.const("tokenize")),
+    option_row(SafeText.const("email_mask"), SafeText.const("keep")),
+    option_row(
+        SafeText.const("ip_prefix"), SafeText.const("keep_bits_v4"), SafeText.const("keep_bits_v6")
+    ),
     option_row(SafeText.const("redact"), SafeText.const("redact_with")),
     option_row(
         SafeText.const("truncate"),

@@ -55,6 +55,8 @@ _STRATEGY_LABELS: Final = {
     "windowed_date": "mask-strategy/windowed_date/v1",
     "group_key": "mask-strategy/group_key/v1",
     "tokenize": "mask-strategy/tokenize/v1",
+    "email_mask": "mask-strategy/email_mask/v1",
+    "ip_prefix": "mask-strategy/ip_prefix/v1",
     "<composite>": "mask-strategy/composite/v1",
     "<group>": "mask-strategy/group/v1",
 }

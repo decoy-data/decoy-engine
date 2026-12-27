@@ -396,13 +396,13 @@
       ],
       "output": [
         {
-          "email": "fffd97ac64bc6a763494@corporate.example"
+          "email": "abccdb9acc99373c1125@corporate.example"
         },
         {
-          "email": "c4cafd52f318c72e2322@gmail.com"
+          "email": "c529d1f2c572c97f7459@gmail.com"
         },
         {
-          "email": "4b5e69a1e58cd828c969@edu.example"
+          "email": "596040c792db7d4cea6c@edu.example"
         }
       ],
       "invariant": "The local part becomes a keyed token; a free-mail domain is kept and any other domain is replaced by a reserved class domain."
@@ -426,13 +426,13 @@
       ],
       "output": [
         {
-          "client_ip": "198.51.130.92"
+          "client_ip": "198.51.15.107"
         },
         {
-          "client_ip": "198.51.81.174"
+          "client_ip": "198.51.200.139"
         },
         {
-          "client_ip": "2001:db8:12:1431:274:c77:c554:cdc9"
+          "client_ip": "2001:db8:12:2d63:3194:1bbb:340e:2df1"
         }
       ],
       "invariant": "The first 16 bits of an IPv4 address and 48 of an IPv6 address are kept; the host is replaced by another host of the same network."

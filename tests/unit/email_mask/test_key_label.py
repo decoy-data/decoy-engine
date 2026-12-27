@@ -13,4 +13,4 @@ def test_the_key_label_does_not_decode_as_utf8() -> None:
 
 
 def test_the_key_label_is_pinned() -> None:
-    assert KEY_LABEL == b"\xffemail-mask-key/v1"
+    assert KEY_LABEL == b"\xff\x10email_mask/key/v1"

@@ -74,6 +74,8 @@ SETTING = "plan.email_mask_setting_unsupported"
 NESTED = "plan.email_mask_unsupported_in_nested"
 ENDS = "plan.email_mask_relationship_ends_differ"
 NAMESPACE_REQUIRED = "plan.email_mask_requires_namespace"
+CONTAINER = "plan.config_container_invalid"
+CONTAINER_AT = "tables[0].columns[0].provider_config"
 AT = "tables.users.columns.email"
 
 
@@ -83,6 +85,8 @@ def _keep_cases() -> list[tuple[str, dict[str, Any], str, str]]:
         code = KEEP if fault == "keep_invalid" else OPTION
         whole = fault == "option_unknown" or type(config) is not dict
         path = f"{AT}.provider_config" if whole else f"{AT}.provider_config.keep"
+        if config is not None and type(config) is not dict:
+            code, path = CONTAINER, CONTAINER_AT  # the container rule reads the config first
         cases.append((f"option {config!r}", job(column(provider_config=config)), code, path))
     no_key = column()
     del no_key["provider_config"]

@@ -15,7 +15,7 @@ from decoy_engine.determinism._derive import derive
 from decoy_engine.execution._strategies._ip_prefix import _host_order as order
 
 _MASK_KEY = bytes(range(32))
-_TABLE_LABEL = b"\xff" + b"ip-prefix-table/v1"
+_TABLE_LABEL = b"\xff\x10ip_prefix/table/v1"
 _FF1_BITS = [20, 24, 32, 64, 80, 128]
 _TABLE_BITS = range(8, 20)
 
@@ -25,7 +25,7 @@ def _table_key(scope: bytes, namespace: str = "ns") -> bytes:
 
 
 def _ff1_key(namespace: str = "ns") -> bytes:
-    return derive(_MASK_KEY, namespace, b"\xff" + b"ip-prefix-key/v1")
+    return derive(_MASK_KEY, namespace, b"\xff\x10ip_prefix/key/v1")
 
 
 def _limit(bits: int) -> int:
