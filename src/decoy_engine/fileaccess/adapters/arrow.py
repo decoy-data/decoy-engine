@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 from collections.abc import Callable, Iterator
@@ -116,7 +117,16 @@ def read_csv_text_piece(
 
 
 def read_table(handle: FileHandle, **kwargs: Any) -> pa.Table:
-    return guarded(handle.display, _strict(handle), pq.read_table, handle.library_path(), **kwargs)
+    # A source is one file, and its columns are the footer's. `pq.read_table` defaults to Hive
+    # partitioning (pyarrow.parquet.read_table), which makes a column of a `key=value` folder.
+    return guarded(
+        handle.display,
+        _strict(handle),
+        pq.read_table,
+        handle.library_path(),
+        partitioning=None,
+        **kwargs,
+    )
 
 
 _REPEATED_NAMES_REFUSAL = "the file has duplicate field names and cannot be read as a table"
@@ -147,7 +157,9 @@ def _read_unique_table(handle: FileHandle, columns: list[str] | None) -> pa.Tabl
     footer or a unique one leaves the original outcome as it is."""
     try:
         table = pq.read_table(
-            handle.library_path(), **({} if columns is None else {"columns": columns})
+            handle.library_path(),
+            partitioning=None,
+            **({} if columns is None else {"columns": columns}),
         )
     except pa.ArrowException as exc:
         failure = exc
@@ -187,7 +199,7 @@ def _read_single_file(handle: FileHandle, read: Callable[[pa.NativeFile], _T]) -
 
 def read_staged_table(handle: FileHandle) -> pa.Table:
     try:
-        return _read_single_file(handle, pq.read_table)
+        return _read_single_file(handle, functools.partial(pq.read_table, partitioning=None))
     except FileNotFoundError:
         # The path-based dataset reader reported a missing staged table by path alone.
         pass

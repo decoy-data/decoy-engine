@@ -51,7 +51,7 @@ from decoy_engine.execution.out_of_core._batch_join import (
     _cast_chunks,
     _resolve_output_types,
 )
-from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
+from decoy_engine.execution.out_of_core._duckdb import connect_duckdb, read_parquet_sql
 from decoy_engine.execution.out_of_core._external_sort import BoundedExternalSorter
 from decoy_engine.execution.out_of_core._join import (
     _append_output_batch,
@@ -553,7 +553,7 @@ class StreamFkJoiner:
             # spillable grace-hash build side -- the same shape `_join.py` uses.
             conn.execute(
                 "CREATE TEMP VIEW parent_keys AS SELECT * FROM "
-                f"read_parquet({_sql_string(str(self._relation.path))})"
+                f"{read_parquet_sql(_sql_string(str(self._relation.path)))}"
             )
         except BaseException:
             conn.close()

@@ -83,6 +83,12 @@ def current_duckdb_run() -> DuckDBRunRecorder | None:
     return _RUN.get()
 
 
+def read_parquet_sql(operand: str) -> str:
+    """The `read_parquet` call over `operand` (a quoted path or `?`), the one way the engine
+    writes it: a `key=value` folder of the path adds no column."""
+    return f"read_parquet({operand}, hive_partitioning = false)"
+
+
 def connect_duckdb(
     *, temp_dir: ScratchArena | ScratchDir | Win32Scratch | Path, memory_limit: str | None = None
 ):

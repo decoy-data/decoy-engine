@@ -31,4 +31,6 @@ def read_parquet_bytes(payload: bytes | bytearray | memoryview) -> pa.Table:
     raw = payload.tobytes() if isinstance(payload, memoryview) else payload
     owned = pa.allocate_buffer(len(raw))
     memoryview(owned).cast("B")[:] = raw
-    return pq.read_table(pa.BufferReader(owned), use_threads=False, pre_buffer=False)
+    return pq.read_table(
+        pa.BufferReader(owned), use_threads=False, pre_buffer=False, partitioning=None
+    )
