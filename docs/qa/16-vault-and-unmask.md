@@ -53,6 +53,7 @@ reversible.
 | VAULT-12 | Unmask a table with an `fpe` column behind a `when:` and a second plain `fpe` column. | The gated column keeps its masked values: `not_reversed_mixed`, cause `when_gate`. The second column round-trips. |
 | VAULT-13 | Unmask an `fpe` child key under each `orphan_policy`. | `fail` and `remap` round-trip. `preserve` and `warn` give `not_reversed_mixed`, cause `orphan_policy`, and the values stay masked. |
 | VAULT-14 | Unmask a two-column `fpe` child key where one row had one null part. | The full keys round-trip. Both columns report one row with a null key as not recoverable. |
+| VAULT-15 | Mask a `faker`, a `categorical` and a drawing `formula` column with `vault: true` and no `namespace`, then unmask with the config as written and the vault. | Every value recovered, `vault_reversed`. |
 
 ## Open points
 

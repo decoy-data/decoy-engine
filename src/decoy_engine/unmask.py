@@ -53,7 +53,7 @@ import pyarrow as pa
 from decoy_engine import fileaccess, reasons
 from decoy_engine._execution_error import name_repr
 from decoy_engine._opaque import OpaqueBox
-from decoy_engine.config import generate_columns_of
+from decoy_engine.config import generate_columns_of, with_stamped_mask_tables
 from decoy_engine.determinism import derive
 from decoy_engine.errors import FpeUnencryptableError
 from decoy_engine.execution._errors import ExecutionError
@@ -428,6 +428,9 @@ def unmask_pipeline(
             ``code='vault_key_mismatch'`` when the supplied vault cannot
             be opened under this config.
     """
+    # The names the run used: validation fills a default namespace before anything is masked, and a
+    # vault entry is stored under it. The caller's config is not changed.
+    config = with_stamped_mask_tables(config)
     job_seed = _normalize_job_seed(config)
     # DE-02: reverse the keyed surface under the SAME mask key the mask run used (a
     # programmatic key_provider wins over global_settings.mask_secret_ref). F13: the secret is
