@@ -404,7 +404,10 @@ def _decide_column(
         )
         return table, reported("irreversible", detail), "", None
     if strategy is None and origin.kept:
-        return table, reported("untouched", "not listed in the config; left as it is"), "", None
+        detail = "not listed in the config; left as it is"
+        if origin.may_hold_parent_value:
+            detail += ". It is a foreign key, so it may still hold its parent's masked value."
+        return table, reported("untouched", detail), "", None
     if strategy in (None, "fpe"):
         status = "untouched" if origin.kept else "irreversible"
         return table, reported(status, "the column holds no fpe output; left as it is"), "", None

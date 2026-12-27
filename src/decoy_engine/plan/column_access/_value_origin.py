@@ -61,12 +61,15 @@ class ValueOrigin:
     `fpe` is set only when that one rule made all of them. `cause` is set only when an `fpe` rule
     made some and something else may have made the rest. With neither, `kept` says no rule changed
     the column. `null_loses_key` says a null may stand for a key of which only one part was null:
-    masking writes a null to every column of such a key."""
+    masking writes a null to every column of such a key. `may_hold_parent_value` marks a foreign
+    key the config does not list: the out-of-core join can have written a masked parent value into
+    it."""
 
     fpe: FpeRule | None
     cause: str | None
     kept: bool
     null_loses_key: bool
+    may_hold_parent_value: bool
 
 
 @dataclass
@@ -125,7 +128,27 @@ class ValueOrigins:
             cause=cause if mixed else None,
             kept=not makers.fpe and not makers.one_way,
             null_loses_key=makers.composite,
+            may_hold_parent_value=self._below_a_masked_key((table, column)),
         )
+
+    def _below_a_masked_key(self, column: Column) -> bool:
+        """Whether an unlisted single-column key leads up to a key that a rule changed. A
+        self-reference is excluded: the out-of-core route, the only writer of an unlisted key,
+        refuses it."""
+        waiting, seen = [column], set()
+        while waiting:
+            current = waiting.pop()
+            if current in seen or current in self._entries:
+                continue
+            seen.add(current)
+            for parent, _, composite in self._parents.get(current, ()):
+                if composite or parent[0] == current[0]:
+                    continue
+                above = self._makers(parent)
+                if above.fpe or above.one_way:
+                    return True
+                waiting.append(parent)
+        return False
 
     def _makers(self, column: Column) -> _Makers:
         """Settle `column` after every key above it, with no recursion: a chain has any length."""
