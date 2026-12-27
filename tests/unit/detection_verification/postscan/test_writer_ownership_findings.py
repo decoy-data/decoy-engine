@@ -120,12 +120,13 @@ def _swap_column(config: Mapping[str, Any], old: str, new: str) -> dict[str, Any
     return swap(dict(config))
 
 
-def test_a_proven_passthrough_in_a_sibling_table_stays_quiet(tmp_path, monkeypatch):
-    """`u` sits beside the FK child `t`: its passthrough is the only writer, so it is exempt."""
+def test_a_proven_passthrough_in_a_sibling_table_is_not_compared(tmp_path, monkeypatch):
+    """`u` sits beside the FK child `t`: its passthrough is the only writer, so it is exempt from
+    the source comparison. A detector hit still warns, as nothing has dismissed it."""
     config = _fk_config("zip")
     config["tables"].append({"name": "u", "columns": [{"name": "zip", "strategy": "passthrough"}]})
     source = pd.DataFrame({"zip": [_RAISE] * 100})
-    for out, expected in ((_PLAIN, []), (_EMAILS, [("zip", "info")])):
+    for out, expected in ((_PLAIN, []), (_EMAILS, [("zip", "warning")])):
         findings = check_residual_pii(
             {"u": pd.DataFrame({"zip": out})}, config, source_frames={"u": source.copy()}
         )

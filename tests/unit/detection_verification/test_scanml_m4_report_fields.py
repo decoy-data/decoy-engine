@@ -96,10 +96,9 @@ def test_classifier_pass_on_the_real_pack_gives_a_band_and_no_rate() -> None:
     assert not s.rows(report, "classifier", table="clean")
 
 
-def test_classifier_findings_on_kept_or_fake_values_are_info() -> None:
+def test_classifier_findings_on_fake_or_reused_values_are_info() -> None:
     sources, outputs = _frames()
     for strategy in (
-        {"strategy": "passthrough"},
         {"strategy": "faker", "provider": "person_email"},
         {"strategy": "shuffle"},
     ):
