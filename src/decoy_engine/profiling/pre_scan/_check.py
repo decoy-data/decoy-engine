@@ -4,7 +4,9 @@
 decides one thing. A source column is flagged when its `pii_candidate` is set, or when a model
 detector named in `pre_scan.detectors` gave it a `high` band hit (`review` hits are not flagged).
 Its kinds are the detectors behind that flag. A column whose every kind has a matching
-`post_scan.dismissed` entry is confirmed as kept and passes. A column another rule of the table
+`post_scan.dismissed` entry is confirmed as kept and passes. A finding is about values that stay
+as they are, so the entry of a column with a rule names `passthrough`: an entry for the masking
+rule speaks about masked cells and confirms nothing here (`PreScanFinding.confirm_strategy`). A column another rule of the table
 masks passes too; the caller names those in `masked_elsewhere`.
 A flagged column is covered when its column rule has a strategy other than `passthrough` and no
 `when:` gate. Rows where `when` is false pass through unchanged, so a gated rule is partial
@@ -61,6 +63,10 @@ _NOT_SCANNED: Final = "not_scanned"
 _HIGH: Final = "high"
 
 
+def _confirm_strategy(strategy: str | None) -> str | None:
+    return None if strategy is None else _PASSTHROUGH
+
+
 class PreScanKind(NamedTuple):
     """One thing a column looks like. The fields are those of a `post_scan.dismissed` entry, so
     `model_id` and `model_version` are None for a regex detector."""
@@ -82,6 +88,11 @@ class PreScanFinding(NamedTuple):
     partial: bool
     kinds: tuple[PreScanKind, ...] = ()
     strategy: str | None = None
+
+    @property
+    def confirm_strategy(self) -> str | None:
+        """The `strategy` of the `post_scan.dismissed` entry that confirms this finding."""
+        return _confirm_strategy(self.strategy)
 
 
 @dataclass(frozen=True)
@@ -334,7 +345,7 @@ def _evaluate(
                 covered += 1
                 continue
             flagged = _kinds(field, detectors)
-            left = _unconfirmed(flagged, dismissals, name, column, strategy)
+            left = _unconfirmed(flagged, dismissals, name, column, _confirm_strategy(strategy))
             if flagged and not left:
                 covered += 1
                 continue

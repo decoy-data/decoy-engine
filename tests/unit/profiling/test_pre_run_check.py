@@ -94,7 +94,7 @@ def _entry(finding: Any, kind: Any) -> dict[str, Any]:
         "column": finding.column,
         "detector_id": kind.detector_id,
         "source": kind.source,
-        "strategy": finding.strategy,
+        "strategy": finding.confirm_strategy,
     }
     if kind.model_id is not None:
         entry |= {"model_id": kind.model_id, "model_version": kind.model_version}
@@ -186,26 +186,57 @@ def test_the_confirmation_is_accepted_by_the_check_after_the_run(tmp_path: Path)
     assert rows["email"]["severity"] == "warning"
 
 
-@pytest.mark.parametrize(
-    "changed",
-    [
-        _rule("ssn", "redact", when="country == 'US'"),
-        {"detector_id": "us_phone"},
-    ],
-    ids=["another strategy", "another kind"],
-)
-def test_a_changed_rule_or_kind_brings_the_notice_back(
-    tmp_path: Path, changed: dict[str, Any]
-) -> None:
+def test_a_confirmation_of_another_kind_leaves_the_column_named(tmp_path: Path) -> None:
     core = _scan(_FRAME, tmp_path)
     config = _all_kept()
     entries = _entries(check_unmasked_columns(config, core), "ssn")
-    if "detector_id" in changed:
-        entries = [{**e, **changed} for e in entries]
-    else:
-        config["tables"][0]["columns"][0] = changed
-    config["post_scan"] = {"dismissed": entries}
+    config["post_scan"] = {"dismissed": [{**e, "detector_id": "us_phone"} for e in entries]}
     assert "ssn" in _named(check_unmasked_columns(config, core))
+
+
+def test_a_removed_rule_brings_the_notice_back(tmp_path: Path) -> None:
+    core = _scan(_FRAME, tmp_path)
+    config = _all_kept()
+    config["post_scan"] = {"dismissed": _entries(check_unmasked_columns(config, core), "ssn")}
+    del config["tables"][0]["columns"][0]
+    assert "ssn" in _named(check_unmasked_columns(config, core))
+
+
+@pytest.mark.parametrize("on_findings", [None, "fail"])
+def test_only_a_passthrough_entry_confirms_a_column_with_when(
+    tmp_path: Path, on_findings: str | None
+) -> None:
+    """An entry for the masking rule speaks about masked cells, not the rows `when:` leaves."""
+    core = _scan(_FRAME, tmp_path)
+    extra = {} if on_findings is None else {"pre_scan": {"on_findings": on_findings}}
+    config = _config(_rule("ssn", "redact"), _rule("email", "redact"), _rule("card", "redact"))
+    config |= extra
+    redact_entry = {
+        "table": "people",
+        "column": "ssn",
+        "detector_id": "ssn",
+        "source": "regex",
+        "strategy": "redact",
+    }
+    config["post_scan"] = {"dismissed": [redact_entry]}
+    config["tables"][0]["columns"][0] = _rule("ssn", "redact", when="country == 'US'")
+    verdict = check_unmasked_columns(config, core)
+    (finding,) = verdict.findings
+    assert (finding.column, finding.strategy, finding.partial) == ("ssn", "redact", True)
+    assert finding.confirm_strategy == "passthrough"
+
+    config["post_scan"] = {"dismissed": [redact_entry, *_entries(verdict, "ssn")]}
+    assert {e["strategy"] for e in _entries(verdict, "ssn")} == {"passthrough"}
+    assert check_unmasked_columns(config, core).findings == ()
+
+
+def test_the_entry_of_an_ungated_column_names_its_own_strategy(tmp_path: Path) -> None:
+    verdict = check_unmasked_columns(_config(_rule("ssn", "passthrough")), _scan(_FRAME, tmp_path))
+    assert {f.column: f.confirm_strategy for f in verdict.findings} == {
+        "card": None,
+        "email": None,
+        "ssn": "passthrough",
+    }
 
 
 def test_a_confirmation_changes_no_masked_value_and_only_a_written_one_the_hash(
