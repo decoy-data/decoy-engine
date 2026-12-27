@@ -95,7 +95,11 @@ def number_columns(frame: pd.DataFrame) -> list[str]:
 
 
 def read_source_text(
-    frames: Iterable[pd.DataFrame], numbers: Sequence[str], positions: Any = None
+    frames: Iterable[pd.DataFrame],
+    numbers: Sequence[str],
+    positions: Any = None,
+    *,
+    count_zeros: bool = True,
 ) -> SourceText:
     """Consume a text read of the source. `positions` are the row numbers of a sample, in sample
     order; None keeps every row.
@@ -107,7 +111,8 @@ def read_source_text(
     kept: list[pd.DataFrame] = []
     rows = 0
     for frame in frames:
-        zeros.update(count_leading_zeros([frame]))
+        if count_zeros:
+            zeros.update(count_leading_zeros([frame]))
         part = frame[list(numbers)].set_axis(range(rows, rows + len(frame)), axis=0)
         kept.append(part if positions is None else part[part.index.isin(positions)])
         rows += len(frame)

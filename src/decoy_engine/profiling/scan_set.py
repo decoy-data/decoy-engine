@@ -388,6 +388,7 @@ def _read_and_profile(
                 _text_frames(src, descriptor, dialect, name, key, head_rows, columns),
                 numbers,
                 positions,
+                count_zeros=columns is None,
             )
             if text.rows != (len(frame) if positions is None else total):
                 raise lazy_source_changed(name, "the scan read it twice and the row counts differ")
