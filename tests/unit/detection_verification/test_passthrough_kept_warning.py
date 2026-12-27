@@ -7,6 +7,7 @@ hit that a source comparison shows cannot be dismissed; promote a passthrough NE
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pandas as pd
@@ -142,3 +143,20 @@ def test_ner_fail_mode_does_not_fail_a_kept_column(strategy, severity) -> None:
     config = {"post_scan": {"integrity": True, "ner_findings": "fail"}}
     (finding,), _ = _model_findings.review([_ner_row(strategy)], config)
     assert (finding.severity, finding.promoted) == (severity, severity == "fail")
+
+
+def test_an_ner_hit_on_a_kept_column_warns_and_says_how_to_confirm_it(monkeypatch) -> None:
+    """The NER score is stubbed, so the grade is checked without a spaCy model."""
+    score = SimpleNamespace(hit_cells=3, rate=0.6, bucket="most", hit=True)
+    monkeypatch.setattr(_model_findings, "ner_rates", lambda series, model: {"person_name": score})
+    monkeypatch.setattr(_model_findings, "pipeline_version", lambda model: "3.8.0")
+    ner = ModelRef("en_core_web_sm", "3.8.0")
+    detectors = SimpleNamespace(sources=("regex", "ner"), classifier_pack=None, ner=ner)
+    frame = pd.DataFrame({"notes": ["Ask Ada to confirm."] * 3})
+    (finding,) = _model_findings.model_findings(
+        {"t": frame}, _config(_passthrough("notes")), detectors
+    )
+    assert (finding.severity, finding.source) == ("warning", "ner")
+    assert finding.message.startswith("ner found person_name in most of the scanned cells.")
+    assert _CONFIRM in finding.message
+    assert "Ada" not in finding.message
