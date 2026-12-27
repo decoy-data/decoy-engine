@@ -368,9 +368,9 @@ def _settle_column(
             else "vault: true without a namespace cannot be looked up"
         )
         return table, reported("irreversible", detail), "", None
-    if strategy is None:
+    if strategy is None and origin.kept:
         return table, reported("untouched", "not listed in the config; left as it is"), "", None
-    if strategy == "fpe":
+    if strategy in (None, "fpe"):
         status = "untouched" if origin.kept else "irreversible"
         return table, reported(status, "the column holds no fpe output; left as it is"), "", None
     detail = f"{strategy} does not retain the information needed to invert"

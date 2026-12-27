@@ -252,6 +252,7 @@ def test_an_unlisted_key_follows_its_parent_only_as_a_composite_member() -> None
     # The config holds no rule for the column, so a one-way parent key claims nothing about it.
     config["tables"][0]["columns"][0] = other("a", "hash", namespace="ns")
     assert status_of_x(["a"], ["x"]) == UNTOUCHED
+    assert status_of_x(["a", "b"], ["x", "y"]) == ONE_WAY
 
 
 @pytest.mark.parametrize("strategy", ["hash", "fpe"])
