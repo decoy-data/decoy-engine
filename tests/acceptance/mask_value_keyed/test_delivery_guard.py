@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.execution._strategies._composite import CompositeHandler
 from decoy_engine.execution._strategies._faker import FakerStrategyHandler
 from decoy_engine.execution._strategies._formula import FormulaStrategyHandler
@@ -89,8 +90,17 @@ def test_a_source_value_written_into_a_target_fails_rule_a(
     case = CASES[case_id]
     _leak_row_two_into_row_one(monkeypatch, handler, pick)
     keys, arrow = case.keys("integer" if case_id == "FD" else "text", 4)
+    # The leak is planted in a Python handler, so the run must go through the handlers and not the
+    # native unified slice.
     with pytest.raises(DeliveryError, match="Rule A"):
-        run_case(case, "whole", tmp_path, keys=keys, key_type=arrow)
+        run_case(
+            case,
+            "whole",
+            tmp_path,
+            keys=keys,
+            key_type=arrow,
+            tuning=RunTuning(unified_slice=False),
+        )
 
 
 def _distinct(case: Case) -> list[Any]:
