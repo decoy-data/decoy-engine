@@ -865,6 +865,11 @@ intact. Deterministic by construction. This is what lets you sanitize a
   span detector (fail-safe: empty never means "redact nothing"). The built-in
   set includes `street_address` (house number + USPS Pub 28 C1 street suffix,
   pure regex, no model needed).
+  `iban` matches a number at its country's length, in either case, with any
+  run of up to 30 whitespace characters between two of its characters, and
+  whatever stands before or after it. A run of capitals, digits and whitespace
+  that passes mod 97 for an IBAN country also matches. National check digits
+  are not asked for.
 - `token`: replacement token (default `[REDACTED]`).
 - `label_token`: when true, emit `[REDACTED:<detector_id>]` per match (the
   `token` value is ignored).
