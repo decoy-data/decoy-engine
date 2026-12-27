@@ -445,7 +445,8 @@ suggestion, which `hash` cannot read. The `icd10` starter is `hash`. `NoteKind` 
 output: a config already written keeps its output, its plan hash and its artifacts.
 
 **Pre-GA change (number columns, NUMBER-COLUMN-DETECTION, 2026-12-27).** The detectors read a whole number in a
-float column without `.0`, in `scan_sources`, `profile_columns`, `distribution_snapshot_document` and `run_post_mask`.
+float column without `.0`, and a text cell written with `.0` or as an exponent that holds every digit as its plain
+digits, in `scan_sources`, `profile_columns`, `distribution_snapshot_document` and `run_post_mask`.
 A fit can name more columns in `redacted_columns`, and a post-scan report can hold more warnings. No schema tag, key or
 masked output changes. `NoteKind` gains `stored_decimal` with its `NOTE_LEGEND` line, one more refinement of the main
 kind: a Parquet column stored as `float` that matches a kind is `redact` in a new starter config, with the kind in its

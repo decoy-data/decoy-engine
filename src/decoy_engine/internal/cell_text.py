@@ -12,6 +12,7 @@ This module is the only place the detectors and the runner turn a cell or a colu
 from __future__ import annotations
 
 import json
+import re
 import warnings
 from collections.abc import Callable, Iterator
 from decimal import Decimal
@@ -73,6 +74,35 @@ def detector_text(series: pd.Series) -> list[str | None]:
     written, except that an integral number reads as its exact plain digits, so a PAN or phone
     kept as an int, float or `Decimal("4111111111111111.00")` stays visible."""
     return [None if is_null(c) else _detector_cell(c) for c in _cells(series)]
+
+
+# What an export of a float column writes for a whole number: one zero after the point, or an
+# exponent. Two zeros are how money is written, so `30387.00` is no match.
+_EXPORTED_WHOLE = re.compile(r"([+-]?[0-9]+)\.0|[+-]?[0-9]+\.[0-9]+[eE]\+?[0-9]{1,3}")
+
+
+def whole_number_digits(texts: pd.Series) -> pd.Series:
+    """`texts` (stripped cells) with each exported whole number as its plain digits. Leading zeros
+    of a `.0` cell stay. Only the written digits are used: `1.23457E+08` does not say its last
+    digits, so it stays as it is."""
+    exported = texts.str.fullmatch(_EXPORTED_WHOLE).to_numpy(dtype=bool)
+    if not exported.any():
+        return texts
+    read = texts.copy()
+    read[exported] = [_exported_digits(t) for t in texts[exported]]
+    return read
+
+
+def _exported_digits(text: str) -> str:
+    match = _EXPORTED_WHOLE.fullmatch(text)
+    if match is not None and match.group(1) is not None:
+        return match.group(1)
+    sign, digits, exponent = Decimal(text).as_tuple()
+    places = -int(exponent)  # finite, so an int; below 0 when the text leaves digits out
+    if places < 0 or any(digits[len(digits) - places :]):
+        return text
+    whole = "".join(map(str, digits[: len(digits) - places]))
+    return ("-" if sign else "") + (whole or "0")
 
 
 def _cells(series: pd.Series) -> list[object]:

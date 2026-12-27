@@ -21,7 +21,7 @@ import pandas as pd
 
 from decoy_engine.detection.domains import domain_for
 from decoy_engine.detection.types import DetectorMatch
-from decoy_engine.internal.cell_text import column_text
+from decoy_engine.internal.cell_text import column_text, whole_number_digits
 
 # ── thresholds ──
 #
@@ -56,7 +56,8 @@ class PreparedValues:
         self.codes: np.ndarray = codes
         self.raw_uniques: pd.Series = pd.Series(uniques.astype(object))
         # Stripping the distinct values is the same as stripping every cell.
-        self.uniques: pd.Series = self.raw_uniques.str.strip()
+        # `raw_uniques` keeps the cell as written, for the lengths and the date parse of a run.
+        self.uniques: pd.Series = whole_number_digits(self.raw_uniques.str.strip())
         self.counts: np.ndarray = np.bincount(codes, minlength=len(uniques))
 
     def length_stats(self) -> tuple[int, int, float]:
