@@ -9,9 +9,11 @@ Messages name the table, column and field and never the supplied bounds or eleme
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine.config._namespaces import engine_namespace
 from decoy_engine.generation.pool import (
     COMPUTED_NAMESPACE_MARKER,
     DrawRefusal,
@@ -36,22 +38,47 @@ def _is_computed(provider: Any) -> bool:
     )
 
 
+def _written_namespaces(config: dict[str, Any]) -> Iterator[tuple[str, str, Any]]:
+    """Every namespace the config writes, as ``(where, path, name)``; neither text holds it."""
+    for site in strategy_sites(config):
+        where = f"table {site.table!r}, column {site.column!r}"
+        if site.rule is not None:
+            where += f", rule {site.rule}"
+        base = site.config_path.rsplit(".", 1)[0]
+        yield where, f"{base}.namespace", site.namespace
+    block = config.get("namespaces")
+    for position, name in enumerate(block if isinstance(block, dict) else ()):
+        yield f"namespaces entry {position}", "namespaces", name
+    for index, edge in enumerate(config.get("relationships") or []):
+        if isinstance(edge, dict):
+            path = f"relationships.{index}.namespace"
+            yield f"relationship {index}", path, edge.get("namespace")
+
+
+def check_engine_namespaces(config: dict[str, Any]) -> None:
+    """Refuse a namespace reserved for the engine on every path that a config writes one."""
+    for where, path, name in _written_namespaces(config):
+        if not isinstance(name, str) or not engine_namespace(name):
+            continue
+        code = (
+            reasons.plan.COMPUTED_DRAW_NAMESPACE_RESERVED
+            if COMPUTED_NAMESPACE_MARKER in name
+            else reasons.plan.NAMESPACE_RESERVED
+        )
+        raise _located(str(code), path, where)
+
+
 def check_computed_draws(config: dict[str, Any]) -> None:
-    """Refuse a faker column or nested faker rule whose computed draw cannot run: a reserved
-    namespace (a faker column), a cardinality mode other than reuse (a faker column), or
-    arguments outside the contract (either)."""
+    """Refuse an engine namespace on any path, then a faker column or nested faker rule whose
+    computed draw cannot run: a cardinality mode other than reuse (a faker column), or arguments
+    outside the contract (either)."""
+    check_engine_namespaces(config)
     for site in strategy_sites(config):
         if site.strategy != "faker":
             continue
         where = f"table {site.table!r}, column {site.column!r}" + (
             f", rule {site.rule}" if site.rule is not None else ""
         )
-        col = site.entry
-        if not site.nested:
-            namespace = col.get("namespace")
-            if isinstance(namespace, str) and COMPUTED_NAMESPACE_MARKER in namespace:
-                path = f"tables.{site.table}.columns.{site.column}.namespace"
-                raise _located(str(reasons.plan.COMPUTED_DRAW_NAMESPACE_RESERVED), path, where)
         if not _is_computed(site.provider):
             continue
         if site.cardinality_mode not in (None, "reuse"):

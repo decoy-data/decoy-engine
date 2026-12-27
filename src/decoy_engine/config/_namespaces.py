@@ -22,6 +22,19 @@ from decoy_engine import reasons
 NAMESPACE_PLACEHOLDER_PREFIX = "decoy-set-namespace-"
 
 
+# Namespaces the engine derives under itself: the vault keys, and the computed faker draws, whose
+# namespace is the column's followed by this marker.
+VAULT_NAMESPACE = "vault"
+COMPUTED_NAMESPACE_MARKER = "/computed:"
+
+
+def engine_namespace(name: str | None) -> bool:
+    """Whether ``name`` is reserved for the engine: a config must not bind a column to it."""
+    if name is None:
+        return False
+    return name == VAULT_NAMESPACE or COMPUTED_NAMESPACE_MARKER in name
+
+
 def refuse_namespace_placeholder(value: str | None) -> str | None:
     """Pass a namespace through, or refuse one that still holds the starter placeholder.
 

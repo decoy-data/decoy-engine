@@ -13,6 +13,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine.determinism import strategy_root
 from decoy_engine.execution import _sequential_native
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._errors import StrategyError
@@ -93,7 +94,10 @@ def test_the_kernel_receives_the_handlers_pool_and_key(monkeypatch: pytest.Monke
     # uniform + nfc: len(categories); weighted and profile: the CDF resolution.
     assert pool_sizes == [len(CATS), len(CATS), 1_000_000, 1_000_000]
     assert all(
-        c.mask_key == MASK_KEY and c.arrow_type == pa.string() and c.rows == len(SRC) for c in by_ns
+        c.mask_key == strategy_root(MASK_KEY, "categorical")
+        and c.arrow_type == pa.string()
+        and c.rows == len(SRC)
+        for c in by_ns
     )
     assert [c.namespace for c in kernel.calls].count("ns_other") == 1
 

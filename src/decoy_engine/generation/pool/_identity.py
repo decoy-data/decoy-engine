@@ -70,9 +70,8 @@ def resolve_faker_pool_identity(
 
     `key_box` holds the mask key and `build_box` the seed the pool is built from, both in
     `OpaqueBox` holders so no frame keeps the bytes. Every caller passes `build_box.item(0)` on
-    to `PoolBuilder.build`. A value-keyed rule builds from the mask key
-    (`derive(mask_key, "faker/pool-build", b"")[:8]`), so `global_settings.seed` never moves its
-    output. Any other rule builds from `job_seed`, as before.
+    to `PoolBuilder.build`. A value-keyed rule builds from the key it draws under, the `faker`
+    strategy root (`mask_key_build_seed`), so `global_settings.seed` never moves its output. Any other rule builds from `job_seed`, as before.
     """
     try:
         pool_size, locale, build_config = split_pool_config(cfg, plan_pool_size)

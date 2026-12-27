@@ -27,6 +27,7 @@ from decoy_engine.contracts.value_keyed import (
     COMPOSITE_DOMAIN_POOL_DEFAULT,
     COMPOSITE_EMAIL_FORMAT_DEFAULT,
 )
+from decoy_engine.determinism import strategy_root
 from decoy_engine.execution import ExecutionError, WorkNode, check_chunked_compatibility
 from decoy_engine.execution._strategies._composite import CompositeHandler
 from decoy_engine.generation.composite import (
@@ -71,6 +72,8 @@ from tests.acceptance.no_own_value._cases import (
 from tests.acceptance.no_own_value._delivery import assert_delivered_clean, text_spelling
 
 KEY = PIPELINE_KEY
+# A pipeline run draws a composite group under the composite root of the mask key.
+PIPELINE_ROOT = strategy_root(PIPELINE_KEY, "<composite>")
 NS = "ns/cover"
 VALIDATE = {"validators": [{"name": "leak_check"}]}
 PRACTICE = tuple(f"{c}, {s} {z}" for c, s, z in load_locality_table())
@@ -251,12 +254,12 @@ def test_at_c1_the_pipeline_with_a_pinned_key_keeps_neither_slot(tmp_path: Path,
     columns = custom_columns(BUNDLE_STATE_FIRST, ("a", "b"))
     ns = group_namespace(columns, tmp_path, ("a", "b"))
     pools = [
-        stock_pool("address_state", KEY, ns + "#0"),
-        stock_pool("person_first_name", KEY, ns + "#1"),
+        stock_pool("address_state", PIPELINE_ROOT, ns + "#0"),
+        stock_pool("person_first_name", PIPELINE_ROOT, ns + "#1"),
     ]
     column = ("a", "b")[slot]
     pinned = self_picking_tuple(
-        KEY,
+        PIPELINE_ROOT,
         ns,
         varied_candidates(("a", "b"), column, pools[slot], _filler),
         [(slot, slot, pools[slot])],
@@ -267,7 +270,7 @@ def test_at_c1_the_pipeline_with_a_pinned_key_keeps_neither_slot(tmp_path: Path,
     assert_delivered_clean(
         table.column(column).to_pylist(), result.outputs[TABLE], column, text_spelling
     )
-    expected = member_oracle(KEY, ns, pinned, slot, slot, pools[slot])
+    expected = member_oracle(PIPELINE_ROOT, ns, pinned, slot, slot, pools[slot])
     assert delivered_column(result, column) == [expected] * n
     assert leak_report(columns, tmp_path / "v", result.outputs[TABLE], table).passed
 
@@ -281,10 +284,10 @@ def test_at_c2_name_email_pipeline_delivers_no_own_row(
 ) -> None:
     columns = fixed_columns("composite_name_email", NAME_EMAIL_ORDER)
     ns = group_namespace(columns, tmp_path, NAME_EMAIL_ORDER)
-    pool = stock_pool(provider, KEY, ns)
+    pool = stock_pool(provider, PIPELINE_ROOT, ns)
     position = NAME_EMAIL_ORDER.index(column)
     pinned = self_picking_tuple(
-        KEY,
+        PIPELINE_ROOT,
         ns,
         varied_candidates(NAME_EMAIL_ORDER, column, pool, _filler),
         [(position, part, pool)],
@@ -301,7 +304,7 @@ def test_at_c2_provider_practice_address_pipeline_delivers_no_own_row(tmp_path: 
     columns = fixed_columns("composite_provider", PROVIDER_ORDER)
     ns = group_namespace(columns, tmp_path, PROVIDER_ORDER)
     pinned = self_picking_tuple(
-        KEY,
+        PIPELINE_ROOT,
         ns,
         varied_candidates(PROVIDER_ORDER, "practice_address", PRACTICE, _filler),
         [(1, 2, PRACTICE)],
@@ -427,10 +430,10 @@ def test_at_c4_the_bundle_is_a_function_of_the_tuple_alone() -> None:
 def test_at_c4_the_pipeline_keeps_a_null_member_and_ignores_the_job_seed(tmp_path: Path) -> None:
     columns = custom_columns(BUNDLE_STATE_FIRST, ("a", "b"))
     ns = group_namespace(columns, tmp_path, ("a", "b"))
-    states = stock_pool("address_state", KEY, ns + "#0")
-    firsts = stock_pool("person_first_name", KEY, ns + "#1")
+    states = stock_pool("address_state", PIPELINE_ROOT, ns + "#0")
+    firsts = stock_pool("person_first_name", PIPELINE_ROOT, ns + "#1")
     pinned = self_picking_tuple(
-        KEY, ns, varied_candidates(("a", "b"), "a", states, _filler), [(0, 0, states)]
+        PIPELINE_ROOT, ns, varied_candidates(("a", "b"), "a", states, _filler), [(0, 0, states)]
     )
     a = [pinned[0], pinned[0], None, "Texas"]
     b = [pinned[1], None, firsts[0], firsts[1]]
@@ -438,8 +441,8 @@ def test_at_c4_the_pipeline_keeps_a_null_member_and_ignores_the_job_seed(tmp_pat
     out_a, out_b = delivered_column(result, "a"), delivered_column(result, "b")
     assert (out_a[2], out_b[1]) == (None, None)
     assert out_a[0] != pinned[0] and out_a[1] != pinned[0] and out_a[3] != "Texas"
-    assert out_a[0] == member_oracle(KEY, ns, (a[0], b[0]), 0, 0, states)
-    assert out_a[1] == member_oracle(KEY, ns, (a[1], None), 0, 0, states)
+    assert out_a[0] == member_oracle(PIPELINE_ROOT, ns, (a[0], b[0]), 0, 0, states)
+    assert out_a[1] == member_oracle(PIPELINE_ROOT, ns, (a[1], None), 0, 0, states)
     other_seed = deliver(
         columns, text_table(a=a, b=b), tmp_path / "r2", extras={"global_settings": {"seed": 99}}
     )
@@ -548,13 +551,16 @@ def test_at_c6_a_grouped_address_keeps_its_locality_and_redraws_a_self_picked_st
     columns = group_columns("composite_address", keep=False)
     order = ("city", "state", "street_address", "zip")
     ns = group_namespace(columns, tmp_path, order)
-    streets = stock_pool("address_street", KEY, ns)
+    streets = stock_pool("address_street", PIPELINE_ROOT, ns)
 
     def filler(column: str, j: int) -> str:
         return {"city": f"Town{j}", "state": "TX", "zip": f"{10000 + j}"}[column]
 
     pinned = self_picking_tuple(
-        KEY, ns, varied_candidates(order, "street_address", streets, filler), [(2, 0, streets)]
+        PIPELINE_ROOT,
+        ns,
+        varied_candidates(order, "street_address", streets, filler),
+        [(2, 0, streets)],
     )
     n = 40
     table = source_table([pinned[0]] * n, [pinned[1]] * n, [pinned[3]] * n, streets=[pinned[2]] * n)
@@ -562,9 +568,9 @@ def test_at_c6_a_grouped_address_keeps_its_locality_and_redraws_a_self_picked_st
     memo = CandidateMemo(locality(), keep=False).get(pinned[1], pinned[0], pinned[3])
     frame = row_frame(pinned)
     city, state, zip_ = load_locality_table()[
-        int(memo.rows(latent_word(KEY, ns, frame, 1) % memo.size))
+        int(memo.rows(latent_word(PIPELINE_ROOT, ns, frame, 1) % memo.size))
     ]
-    street = member_oracle(KEY, ns, pinned, 2, 0, streets)
+    street = member_oracle(PIPELINE_ROOT, ns, pinned, 2, 0, streets)
     assert street != pinned[2]
     assert all(
         (r["city"], r["state"], r["street_address"], r["zip"]) == (city, state, street, zip_)
@@ -605,7 +611,7 @@ def test_at_c9_the_sequential_route_delivers_the_whole_frame_bytes(tmp_path: Pat
         ],
         ("a", "b"),
     )
-    firsts = stock_pool("person_first_name", KEY, NS)
+    firsts = stock_pool("person_first_name", PIPELINE_ROOT, NS)
     table = text_table(a=[firsts[i] for i in range(40)], b=[f"Surname{i}" for i in range(40)])
     whole = deliver(columns, table, tmp_path / "w")
     sequential = deliver(columns, table, tmp_path / "s", route="sequential")
@@ -646,9 +652,11 @@ def _lone(provider: str, name: str, *rest: str) -> list[dict[str, Any]]:
 def test_at_c11_a_lone_name_email_head_redraws_an_off_group_last_name(tmp_path: Path) -> None:
     columns = _lone("composite_name_email", "first_name", "last_name", "email")
     ns = group_namespace(columns, tmp_path, ("first_name",), **LONE_SETTINGS)
-    lasts = stock_pool("person_last_name", KEY, ns)
+    lasts = stock_pool("person_last_name", PIPELINE_ROOT, ns)
     firsts = [f"Zq{i}" for i in range(60)]
-    own_last = [lasts[latent_word(KEY, ns, row_frame((f,)), 1) % len(lasts)] for f in firsts]
+    own_last = [
+        lasts[latent_word(PIPELINE_ROOT, ns, row_frame((f,)), 1) % len(lasts)] for f in firsts
+    ]
     table = text_table(
         first_name=firsts, last_name=own_last, email=[f"old{i}@x.test" for i in range(60)]
     )
@@ -656,7 +664,7 @@ def test_at_c11_a_lone_name_email_head_redraws_an_off_group_last_name(tmp_path: 
     delivered = delivered_column(result, "last_name")
     for i, f in enumerate(firsts):
         assert delivered[i] != own_last[i]
-        assert delivered[i] == member_oracle(KEY, ns, (f,), 0, 1, lasts, cell=own_last[i])
+        assert delivered[i] == member_oracle(PIPELINE_ROOT, ns, (f,), 0, 1, lasts, cell=own_last[i])
 
 
 def test_at_c11_a_custom_slot_outside_the_group_redraws_its_own_source(tmp_path: Path) -> None:
@@ -668,28 +676,30 @@ def test_at_c11_a_custom_slot_outside_the_group_redraws_its_own_source(tmp_path:
     columns = custom_columns(bundle, ("a", "b"))
     columns.append({"name": "c", "dtype": "string", "strategy": "passthrough"})
     ns = group_namespace(columns, tmp_path, ("a", "b"), **LONE_SETTINGS)
-    pool_c = stock_pool("person_first_name", KEY, ns + "#2")
+    pool_c = stock_pool("person_first_name", PIPELINE_ROOT, ns + "#2")
     a = [f"Ax{i}" for i in range(60)]
     b = [f"Bx{i}" for i in range(60)]
     c = [
-        pool_c[latent_word(KEY, ns, row_frame((x, y)), 2) % len(pool_c)]
+        pool_c[latent_word(PIPELINE_ROOT, ns, row_frame((x, y)), 2) % len(pool_c)]
         for x, y in zip(a, b, strict=True)
     ]
     result = deliver(columns, text_table(a=a, b=b, c=c), tmp_path / "run", extras=LONE_SETTINGS)
     delivered = delivered_column(result, "c")
     for i in range(60):
         assert delivered[i] != c[i]
-        assert delivered[i] == member_oracle(KEY, ns, (a[i], b[i]), 0, 2, pool_c, cell=c[i])
+        assert delivered[i] == member_oracle(
+            PIPELINE_ROOT, ns, (a[i], b[i]), 0, 2, pool_c, cell=c[i]
+        )
 
 
 def test_at_c11_a_lone_address_head_reads_every_off_group_source(tmp_path: Path) -> None:
     columns = _lone("composite_address", "city", "state", "zip", "street_address")
     ns = group_namespace(columns, tmp_path, ("city",), **LONE_SETTINGS)
-    streets = stock_pool("address_street", KEY, ns)
+    streets = stock_pool("address_street", PIPELINE_ROOT, ns)
     memo = CandidateMemo(locality(), keep=False)
     pinned_rows: list[tuple[str, str, str]] = []
     for city, state, zip_ in load_locality_table():
-        w = latent_word(KEY, ns, row_frame((city,)), 1)
+        w = latent_word(PIPELINE_ROOT, ns, row_frame((city,)), 1)
         full, part = memo.get(state, city, zip_), memo.get(None, city, None)
         # A row where the full source map and the city alone pick different localities.
         if int(full.rows(w % full.size)) != int(part.rows(w % part.size)):
@@ -698,7 +708,8 @@ def test_at_c11_a_lone_address_head_reads_every_off_group_source(tmp_path: Path)
             break
     assert len(pinned_rows) == 40
     own_street = [
-        streets[latent_word(KEY, ns, row_frame((c,)), 0) % len(streets)] for c, _, _ in pinned_rows
+        streets[latent_word(PIPELINE_ROOT, ns, row_frame((c,)), 0) % len(streets)]
+        for c, _, _ in pinned_rows
     ]
     table = pa.table(
         {
@@ -712,12 +723,12 @@ def test_at_c11_a_lone_address_head_reads_every_off_group_source(tmp_path: Path)
     got = rows(deliver(columns, table, tmp_path / "run", extras=LONE_SETTINGS))
     for i, (city, state, zip_) in enumerate(pinned_rows):
         full = memo.get(state, city, zip_)
-        index = int(full.rows(latent_word(KEY, ns, row_frame((city,)), 1) % full.size))
+        index = int(full.rows(latent_word(PIPELINE_ROOT, ns, row_frame((city,)), 1) % full.size))
         want = load_locality_table()[index]
         assert (got[i]["city"], got[i]["state"], got[i]["zip"]) == tuple(want)
         assert got[i]["street_address"] != own_street[i]
         assert got[i]["street_address"] == member_oracle(
-            KEY, ns, (city,), 0, 0, streets, cell=own_street[i]
+            PIPELINE_ROOT, ns, (city,), 0, 0, streets, cell=own_street[i]
         )
 
 

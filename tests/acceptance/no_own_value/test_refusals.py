@@ -16,6 +16,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import run_pipeline
+from decoy_engine.determinism import strategy_root
 from decoy_engine.execution._strategies._faker_positional import computed_mask_draw
 from decoy_engine.execution.native._index_ext import reference_index_derivation
 from decoy_engine.execution.native.draw._faker_array import sample_faker_array
@@ -51,13 +52,18 @@ def _choice_column(elements: list[str], **extra: Any) -> dict[str, Any]:
     }
 
 
+def faker_root() -> bytes:
+    """The key a pipeline run hands a faker draw."""
+    return strategy_root(vault_key(), "faker")
+
+
 def _choice_scope(name: str) -> str:
     return computed_selection_namespace(name, CHOICE)
 
 
 # Several of the five labels draw themselves on first pick, so a run without the rule keeps them.
 PINNED, _ = self_picking_namespace(
-    "n15", ELEMENTS, ELEMENTS, key=vault_key(), at_least=3, scope=_choice_scope
+    "n15", ELEMENTS, ELEMENTS, key=faker_root(), at_least=3, scope=_choice_scope
 )
 
 
@@ -206,7 +212,7 @@ def _expected(key: bytes, namespace: str, cell: bytes) -> str:
 
 
 def _n17_fixture() -> tuple[bytes, str, str, list[bytes], pa.Table]:
-    key = vault_key()
+    key = faker_root()
     column_namespace, selfs = self_picking_namespace(
         "n17",
         LABELS,

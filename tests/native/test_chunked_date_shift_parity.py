@@ -13,7 +13,7 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
-from decoy_engine.determinism import derive
+from decoy_engine.determinism import derive, strategy_root
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from tests.native._b8_support import identical
 from tests.native._chunked_date_shift_support import (
@@ -106,7 +106,8 @@ def test_two_namespaces_give_independent_output_and_both_match_the_oracle() -> N
 
 
 # ---------------------------------------------------------------------------
-# 2. Value-keyed known-answer vectors (frozen from the oracle, plus the formula).
+# 2. Value-keyed known-answer vectors (frozen from the oracle, plus the formula). Re-pinned
+# 2026-12-26: the route keys on the `date_shift` strategy root of the test mask key.
 # ---------------------------------------------------------------------------
 
 _KAT_VALUES: list[str | None] = [
@@ -120,31 +121,31 @@ _KAT_VALUES: list[str | None] = [
 ]
 _KAT = {
     ("ns_a", -30, 30): [
-        "2019-12-24",
-        "2021-02-02",
-        "2024-03-30",
-        "2019-12-10",
-        "1960-02-15",
+        "2019-12-29",
+        "2021-02-10",
+        "2024-02-26",
+        "2019-12-04",
+        "1960-03-12",
         None,
-        "2019-12-24",
+        "2019-12-29",
     ],
     ("ns_b", -30, 30): [
-        "2019-12-23",
-        "2021-02-07",
-        "2024-02-16",
-        "2020-01-26",
-        "1960-02-03",
+        "2019-12-17",
+        "2021-02-22",
+        "2024-02-14",
+        "2019-12-30",
+        "1960-02-18",
         None,
-        "2019-12-23",
+        "2019-12-17",
     ],
     ("ns_a", 0, 3650): [
-        "2027-10-24",
-        "2025-05-27",
-        "2026-02-10",
-        "2022-11-01",
-        "1969-05-29",
+        "2023-04-15",
+        "2026-04-25",
+        "2029-05-25",
+        "2022-07-27",
+        "1964-06-11",
         None,
-        "2027-10-24",
+        "2023-04-15",
     ],
 }
 
@@ -157,7 +158,8 @@ def _expected_by_formula(
         return None
     import datetime as dt
 
-    key = (key_provider() if secret is None else key_provider(secret)).mask_key()
+    mask_key = (key_provider() if secret is None else key_provider(secret)).mask_key()
+    key = strategy_root(mask_key, "date_shift")  # what the route hands the kernel
     digest = derive(key, ns, _canonicalize_source(value))
     shift = lo + int.from_bytes(digest[:8], "big") % (hi - lo + 1)
     day = dt.datetime.strptime(value, "%Y-%m-%d") + dt.timedelta(days=shift)

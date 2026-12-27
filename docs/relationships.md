@@ -148,6 +148,10 @@ a key of its own such as `orders.tenant` to `tenants.id`. The policies of those 
 to agree: `preserve` and `warn` go together, and so do `fail` and `remap`. A mix is refused with the
 same code, because the shared cell cannot be both kept and masked.
 
+`unmask` reverses an fpe child key with the parent's rule under `fail` and `remap`. Under `preserve`
+and `warn` it leaves the child column masked, because a masked key and a kept orphan can look the
+same. See the `unmask` table in [strategies](strategies.md).
+
 ## Checked before anything is published
 
 Whenever relationships are declared, or `post_scan.integrity` is true, the post-scan gate

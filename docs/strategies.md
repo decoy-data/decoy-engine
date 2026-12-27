@@ -403,7 +403,30 @@ with the prefix appended to the tweak, and the Luhn digit is recomputed:
 
 `4539 5787 6362 1486` becomes `4539 57xx xxxx xxxc`: same first six digits,
 same spaces, a valid Luhn digit. Separators do not count toward the prefix.
-The output is deterministic and reverses with `unmask`. Within a column,
+`unmask` reverses a column only when the config proves how every non-null cell in it was made. A
+column that fpe made only in part is left as it is, and the report gives it the status
+`not_reversed_mixed` with a cause word. The other columns of the table are still reversed, and
+`UnmaskResult.warnings` holds one line for each column that was left.
+
+| Column | `unmask` |
+|---|---|
+| fpe on every row | reversed |
+| fpe behind a `when:` | left, `when_gate`. Unmask the rows of the gate on their own, with a config that has no `when:` on the column |
+| child of an fpe parent key, `orphan_policy: fail` | reversed with the parent's rule, also when the child says `from_parent` |
+| child of an fpe parent key, `remap` | reversed; left, `orphan_policy`, when an orphan got another rule than the matched keys (a chain with no shared `fpe_join_group`) |
+| child of an fpe parent key, `preserve` or `warn` | left, `orphan_policy`. If the mask run had no orphans, set `orphan_policy: fail` in the config you unmask with |
+| child of a one-way parent key | `irreversible` |
+| not listed under `columns` | `untouched`: the config holds no rule for it, so it is left as it is. A member of a composite key follows its parent key |
+| child of parent keys with different fpe rules | left, `several_parent_rules` |
+| also written by a `joint_mask` group, or by another column's rule | left, `written_by_joint_mask` or `written_by_another_rule` |
+
+A child comes back in the parent key's spelling: a float key `7654321.0` that matched the integer
+`7654321` comes back as `7654321`. A composite key with one null part is masked to nulls in every
+part, so the other parts are not recoverable, and the report counts the rows whose key is null.
+
+The output is deterministic and reverses with `unmask`. An `fpe` column is reversed by the
+build that masked it: `unmask` has no way to tell which build that was, and an `fpe` column masked
+by another build can come back wrong with status `reversed_unverified`. Within a column,
 different cards always get different masked numbers.
 
 - Only an absent key or `null` means off. Any other value than the integer 6
@@ -941,13 +964,14 @@ TIER-1 detector set may not cover all PII present.
 
 The `faker` and `date_shift` span strategies key each matched span by
 `HMAC-SHA256(mask_key, matched_text)` (RFC 2104), where `mask_key` is the
-admitted mask secret. The key depends only on the
+`text_mask` strategy root of the mask secret. The key depends only on the
 matched value, not on surrounding cell text, column name, or row index, so
 the same name or date in two different cells always produces the same
 synthetic replacement.
 
 The `fpe` span strategy (SSN, ZIP, phone, PAN) keys independently of the
-matched text: `derive(mask_key, f"text.{detector_id}", FF1_KEY_LABEL)`, the
+matched text: `derive(mask_key, f"text.{detector_id}", FF1_KEY_LABEL)` under the
+same `text_mask` root, the
 same model the column `fpe` strategy uses, with the FF1 tweak built from the
 detector id. It is still cross-cell deterministic (the key and tweak don't
 depend on the matched value, and the FF1 permutation itself does), but the
@@ -1132,8 +1156,8 @@ Two modes:
 - **Gen mode**: draws row indices from `numpy.default_rng`, independent of
   source column values. Deterministic for the same mask key and DataFrame length.
 
-The null-key fallback and gen mode seed from `derive(mask_key, namespace, source)`,
-where the source names the table, the reference and the target columns. Each
+The null-key fallback and gen mode seed from `derive(mask_key, namespace, source)`
+under the `joint_mask` strategy root, where the source names the table, the reference and the target columns. Each
 `joint_mask` group therefore draws its own stream: two groups of one run never
 pick the same reference row index. `joint_mask` runs on the whole-frame route only.
 
@@ -1226,7 +1250,7 @@ Two modes:
   `joint_mask`). Same input, same mask key, same corpus version always produce
   the same output.
 - **GEN mode**: picks a code for each distinct source value via `derive_index`
-  keyed on the full mask key, the column namespace and the value's bytes
+  keyed on the `code_set` strategy root, the column namespace and the value's bytes
   (HKDF+HMAC, covered by `SEED_PROTOCOL_VERSION`). The row position plays no
   part: a value gets the same code in every row, order, subset and table that
   shares the key, namespace and corpus. A column with few distinct values gives
@@ -1656,8 +1680,8 @@ column).
 
 Gives every row that shares a group value the same opaque key, so a group such
 as a household stays linked without exposing the real group identifier. The key
-is the group value passed through the keyed derivation under the mask key, in the
-namespace `group_key/<column>`. Two `group_key` columns therefore derive
+is the group value passed through the keyed derivation under the `group_key` strategy root
+of the mask key, in the namespace `group_key/<column>`. Two `group_key` columns therefore derive
 independent keys. The column needs no `namespace` of its own, and it is refused
 when the run has no mask secret.
 

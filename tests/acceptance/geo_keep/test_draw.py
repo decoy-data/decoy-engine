@@ -37,7 +37,7 @@ from tests.acceptance.geo_keep._delivery import (
 ROWS = 2000
 # An unknown state spelling: the row draws from the whole table. With this key the unfiltered
 # draw of this exact source tuple is the tuple itself (found by running every table row).
-PIN_K5 = ("Sorrento", "Tex", "32776")
+PIN_K5 = ("Mcpherson", "Tex", "67460")
 STREET_POOL = ["Elm Road", "Oak Lane", "Elm Road", "Pine Court", "Elm Road", "Ash Way", "Elm Road"]
 OWN_STREET = "Elm Road"
 

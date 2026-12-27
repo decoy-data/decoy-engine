@@ -44,6 +44,17 @@ from decoy_engine.plan.column_access._declarations import (
     touched_columns,
 )
 from decoy_engine.plan.column_access._transform_ops import transform_op_writes
+from decoy_engine.plan.column_access._value_origin import (
+    MIXED_CAUSES,
+    ORPHAN_POLICY,
+    SEVERAL_PARENT_RULES,
+    WHEN_GATE,
+    WRITTEN_BY_ANOTHER_RULE,
+    WRITTEN_BY_JOINT_MASK,
+    FpeRule,
+    ValueOrigin,
+    ValueOrigins,
+)
 from decoy_engine.plan.column_access._writes import (
     ChildKey,
     KnownEmpty,
@@ -56,19 +67,28 @@ from decoy_engine.plan.column_access._writes import (
 )
 
 __all__ = [
+    "MIXED_CAUSES",
+    "ORPHAN_POLICY",
     "OWN_TARGET_CREATES",
     "OWN_TARGET_SOURCE",
     "PASSTHROUGH_OUTPUT_IS_INPUT",
+    "SEVERAL_PARENT_RULES",
     "SIBLING_REFERENCE_KEYS",
     "SURFACE_DECLARATIONS",
+    "WHEN_GATE",
+    "WRITTEN_BY_ANOTHER_RULE",
+    "WRITTEN_BY_JOINT_MASK",
     "ChildKey",
     "ColumnAccess",
     "ColumnBinding",
+    "FpeRule",
     "KnownEmpty",
     "KnownSet",
     "ProviderBindings",
     "TableWrites",
     "Unknown",
+    "ValueOrigin",
+    "ValueOrigins",
     "column_access",
     "composite_group",
     "composite_provider_offenders",

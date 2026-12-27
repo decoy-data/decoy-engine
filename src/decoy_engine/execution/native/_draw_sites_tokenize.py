@@ -21,7 +21,7 @@ TOKENIZE_DRAW_SITES: tuple[DrawSite, ...] = (
         entropy_root="mask_key",
         seed_derivation=(
             "derive(K_tok, namespace, nfc_normalize(str(value)).encode()); K_tok = "
-            "derive(mask_key, namespace, b'tokenize-key/v1' || len(scope) || scope)"
+            "derive(tokenize_root, namespace, b'tokenize-key/v1' || len(scope) || scope)"
         ),
         api_operation="determinism.derive -> HMAC-SHA256 digest hex",
         call_shape="'tok_' + derive(...).hex()[:32]  # per value, then vault-recorded",
@@ -30,7 +30,7 @@ TOKENIZE_DRAW_SITES: tuple[DrawSite, ...] = (
         null_draw_behavior="null/NaN rows emit null and consume no derivation",
         partitionable=True,
         config_fingerprint_source="namespace_registry(namespace)",
-        provider_version=_V6,
+        provider_version=f"{_V6}; tokenize strategy root (2026-12-26)",
         notes=(
             "V0 preflight restricts the source column to string/object dtype "
             "(tokenize_requires_string_dtype otherwise), sidestepping every other "
@@ -46,6 +46,9 @@ TOKENIZE_DRAW_SITES: tuple[DrawSite, ...] = (
             "stored one (the vault is the identity boundary). tokenize is never "
             "native-routed (no compiled kernel; per-cell vault callback), so this "
             "site is catalogued for totality/audit, not for a native draw."
+            " Key: the tokenize strategy root of the mask key, where it was the mask key;"
+            " output changed once pre-GA with SEED_PROTOCOL_VERSION unchanged (see the"
+            " compatibility contract)."
         ),
     ),
 )

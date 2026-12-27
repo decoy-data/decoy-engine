@@ -84,8 +84,8 @@ def test_at8_remap_through_a_shuffled_parent_is_unchanged(name: str, route: str)
 
 
 PIN_REMAP = {
-    "some_orphans": ["s3", "s5", "zz1", "zz2", "s2"],
-    "all_orphans": ["zz3", "zz2", "zz1"],
+    "some_orphans": ["s4", "s2", "zz1", "zz2", "s5"],
+    "all_orphans": ["zz2", "zz3", "zz1"],
 }
 
 

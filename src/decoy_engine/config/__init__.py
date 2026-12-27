@@ -80,6 +80,7 @@ from decoy_engine.config._global_settings import DpGenerateSettings, GlobalSetti
 from decoy_engine.config._namespaces import (
     NAMESPACE_PLACEHOLDER_PREFIX,
     NamespaceConfig,
+    engine_namespace,
     refuse_namespace_placeholder,
 )
 from decoy_engine.config._override import override_sources
@@ -88,6 +89,7 @@ from decoy_engine.config._parse import (
     parse_pipeline_config,
     parse_relationship_config,
     pre_scan_hash_input,
+    with_stamped_mask_tables,
 )
 from decoy_engine.config._pipeline import CONFIG_ROOT_KEYS, PipelineConfig
 from decoy_engine.config._post_scan import (
@@ -219,6 +221,7 @@ __all__ = [
     "declares_unique",
     "distinct_categories",
     "duplicate_target_groups",
+    "engine_namespace",
     "final_bindings",
     "generate_columns_of",
     "generate_option_catalog",
@@ -258,4 +261,5 @@ __all__ = [
     "same_batch_option",
     "self_reference_problems",
     "value_key",
+    "with_stamped_mask_tables",
 ]

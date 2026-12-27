@@ -47,6 +47,7 @@ __all__ = [
     "LOOKUP_PINNED_DIGEST_MISMATCH",
     "LOOKUP_TOO_MANY_ENTRIES",
     "LOOKUP_WEIGHT_INVALID",
+    "NAMESPACE_RESERVED",
     "PINNED_LOOKUP_UNSUPPORTED",
     "PINNED_PROVIDER_UNSUPPORTED",
     "PINNED_RELATIONAL_OPTION_UNSUPPORTED",
@@ -123,6 +124,9 @@ TOP_CODE_INVALID_FLOOR = _d("top_code_invalid_floor", "Top code invalid floor.")
 # Summaries double as the refusal text plan checks show, so they never name a value.
 _d = _catalog.plan("PlanCompileError")
 
+NAMESPACE_RESERVED = _d(
+    "namespace_reserved", "A namespace is reserved for the engine.", since=UNRELEASED
+)
 PLAN_RECOMPILE_REQUIRED = _d(
     "plan_recompile_required",
     "A stored plan was written by an older engine; compile it again from its config.",

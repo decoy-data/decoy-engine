@@ -21,7 +21,7 @@ import pytest
 
 from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
-from decoy_engine.determinism import seed_bytes_to_int
+from decoy_engine.determinism import seed_bytes_to_int, strategy_root
 from decoy_engine.errors import ValidatorFailedError
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._strategies._faker import FakerStrategyHandler
@@ -57,6 +57,11 @@ from tests.native._chunked_entry_support import (
 
 ELEMENTS = ["alpha", "bravo", "charlie", "delta", "echo"]
 ROWS = 200
+
+
+def faker_root() -> bytes:
+    """The key a pipeline run hands a faker draw."""
+    return strategy_root(vault_key(), "faker")
 
 
 def _source() -> pa.Table:
@@ -193,8 +198,8 @@ def test_at_n16_the_unkeyed_draw_ignores_the_source_values() -> None:
 WHOLE = {"execution_mode": "full_frame"}
 CHUNKED = {"auto_chunk_threshold_rows": 1, "chunk_size_rows": 5}
 GS = dict(UNDECLARED_ON_PURPOSE_SETTINGS)
-# Under this namespace the pool's leading-zero ZIP 09212 is the first pick of the integer 9212.
-ZIP_NAMESPACE = "zip_14"
+# Under this namespace the pool's leading-zero ZIP 05536 is the first pick of the integer 5536.
+ZIP_NAMESPACE = "zip_126"
 ZIP_POOL_SIZE = 40
 
 
@@ -239,7 +244,7 @@ def _choice_scope(name: str) -> str:
 
 
 CHOICE_NAMESPACE, CHOICE_SELF_PICKS = self_picking_namespace(
-    "n18", ELEMENTS, ELEMENTS, key=vault_key(), at_least=3, scope=_choice_scope
+    "n18", ELEMENTS, ELEMENTS, key=faker_root(), at_least=3, scope=_choice_scope
 )
 
 
@@ -302,7 +307,7 @@ def _ordered_zip_pool(tmp_path: Path) -> list[str]:
     out, _ = _job(_zip_column(), table, tmp_path / "learn", **WHOLE)
     slots: dict[int, str] = {}
     for source, delivered in zip(sources, out.column(COLUMN).to_pylist(), strict=True):
-        at = scalar_first(vault_key(), ZIP_NAMESPACE, source, ZIP_POOL_SIZE)
+        at = scalar_first(faker_root(), ZIP_NAMESPACE, source, ZIP_POOL_SIZE)
         assert slots.setdefault(at, delivered) == delivered, (at, slots[at], delivered)
     assert sorted(slots) == list(range(ZIP_POOL_SIZE))
     return [slots[i] for i in range(ZIP_POOL_SIZE)]
@@ -319,7 +324,7 @@ def _zip_int_cells(pool: list[str], nulls: bool) -> list[int | None]:
         c
         for c in cells
         if c is not None
-        and (first := pool[scalar_first(vault_key(), ZIP_NAMESPACE, c, len(pool))]).startswith("0")
+        and (first := pool[scalar_first(faker_root(), ZIP_NAMESPACE, c, len(pool))]).startswith("0")
         and zip_spelling(first) == c
     ]
     assert leading, "the pinned namespace no longer gives a leading-zero self-pick"
@@ -368,7 +373,7 @@ def test_at_n18_a_typed_python_pool_delivers_no_own_cell(
         f"n18_{kind}",
         values,
         [c for c in cells if c is not None],
-        key=vault_key(),
+        key=faker_root(),
         at_least=1,
         spelling=spelling,
     )

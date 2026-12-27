@@ -15,6 +15,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.determinism import strategy_root
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._operator_registry import RUST_COMPANION
 from decoy_engine.execution.native._fpe_ext import load_compiled_fpe_kernel
@@ -58,7 +59,9 @@ def _payload(values: list[Any] = SOURCE) -> pa.Table:
     return pa.table({"a": pa.array(values, pa.string())})
 
 
-def _reference(values: list[Any], seed: Any, key: bytes = MASK_KEY) -> list[str | None]:
+def _reference(
+    values: list[Any], seed: Any, key: bytes = strategy_root(MASK_KEY, "fpe")
+) -> list[str | None]:
     return fpe_array(
         pa.array(values, pa.string()),
         job_seed=key,

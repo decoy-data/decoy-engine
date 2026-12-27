@@ -25,7 +25,9 @@ from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 # carries `deterministic: true` and its rows follow the keyed pick.
 DUMP_DIGEST = "80dfb281449008731fa5efa505718fc22b4a0f7f451f671bab829ffd06614483"
 CONFIG_HASH = "3273d4a57a856fd41931e237c57e826c4a44411b179ff1b851f66737661b7790"
-OUTPUT_DIGEST = "fad4912df75cc45bc8f41b51d895e60e57bedaee3840f020d9e0e9ee29f1e036"
+# Re-recorded 2026-12-26 (strategy roots): the `categorical` rows follow the pick under the
+# `categorical` root; the `hash` and `redact` cells keep their bytes.
+OUTPUT_DIGEST = "fd59d268c751685d3843c617b64732e90fbf0b2a41f194398fe9c830f2f9295b"
 
 _CSV = "id,ssn,note,dept\n1,111,x,a\n2,222,y,b\n3,111,z,a\n"
 
