@@ -3,37 +3,55 @@
 `evaluate_pre_scan` takes a validated config dict and a `scan-set/v1` core (value-free) and
 decides one thing. A source column is flagged when its `pii_candidate` is set, or when a model
 detector named in `pre_scan.detectors` gave it a `high` band hit (`review` hits are not flagged).
+Its kinds are the detectors behind that flag. A column whose every kind has a matching
+`post_scan.dismissed` entry is confirmed as kept and passes. A column another rule of the table
+masks passes too; the caller names those in `masked_elsewhere`.
 A flagged column is covered when its column rule has a strategy other than `passthrough` and no
 `when:` gate. Rows where `when` is false pass through unchanged, so a gated rule is partial
 coverage and the column is a finding with `partial` set. A mask table the core does not hold is a
 `not_scanned` finding (fail closed). Generate tables have no source and are not scanned.
 
-A verdict, its `Check` and the two errors hold table names, column names and detector source
-names only. No cell value reaches them: the core carries none, and nothing here copies a field
+With `report_only` the verdict never blocks, and a check that itself raises gives `not_run`.
+
+A verdict, its `Check` and the two errors hold table names, column names, detector names and
+strategy names only. No cell value reaches them: the core carries none, and nothing here copies a field
 sample.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Any, Final, Literal, NamedTuple
 
 from decoy_engine import reasons
-from decoy_engine.config import PreScanConfig, classify_table_kinds, final_bindings, parse_ops
+from decoy_engine.config import (
+    PreScanConfig,
+    classify_table_kinds,
+    dismissal_matches,
+    final_bindings,
+    parse_ops,
+    post_scan_dismissals,
+)
 from decoy_engine.errors import DecoyError
+from decoy_engine.profiling._scan_text_checks import DATE_DETECTORS
 from decoy_engine.run_result import Check, CheckCounts
+from decoy_engine.safe_output import safe_error_type
 
 __all__ = [
     "PreScanBlockedError",
     "PreScanFailedError",
     "PreScanFinding",
+    "PreScanKind",
     "PreScanVerdict",
     "PreScanWarning",
     "evaluate_pre_scan",
 ]
 
-PreScanStatus = Literal["passed", "warned", "failed"]
+PreScanStatus = Literal["passed", "warned", "failed", "not_run"]
+
+_LOG = logging.getLogger(__name__)
 
 # The catalog name of the unmasked strategy (`support._shape.StrategyKind.PASSTHROUGH`). `support`
 # sits above `profiling` in the import layers, so the name is held here and a test pins it to the
@@ -43,23 +61,37 @@ _NOT_SCANNED: Final = "not_scanned"
 _HIGH: Final = "high"
 
 
+class PreScanKind(NamedTuple):
+    """One thing a column looks like. The fields are those of a `post_scan.dismissed` entry, so
+    `model_id` and `model_version` are None for a regex detector."""
+
+    detector_id: str
+    source: str
+    model_id: str | None = None
+    model_version: str | None = None
+
+
 class PreScanFinding(NamedTuple):
     """One uncovered column. `column` is empty and `sources` is `("not_scanned",)` for a mask
-    table the core does not hold. `partial` is set when a `when:` gate covers only some rows."""
+    table the core does not hold. `partial` is set when only some rows are masked (a `when:` gate).
+    `kinds` holds the unconfirmed kinds, and `strategy` the column rule's, None without a rule."""
 
     table: str
     column: str
     sources: tuple[str, ...]
     partial: bool
+    kinds: tuple[PreScanKind, ...] = ()
+    strategy: str | None = None
 
 
 @dataclass(frozen=True)
 class PreScanVerdict:
-    """The outcome of the coverage rule. `findings` is sorted by (table, column).
+    """The outcome of the coverage rule. `findings` is sorted by (table, column), with the
+    columns that only look like dates after all the others.
 
     `detectors` is the effective detector set (sorted, `regex` always present) and
     `tables_scanned` the sorted mask tables the core held, both set on every verdict.
-    `covered` counts flagged columns the pipeline masks.
+    `covered` counts flagged columns that pass: masked, or confirmed as kept.
     """
 
     status: PreScanStatus
@@ -68,6 +100,11 @@ class PreScanVerdict:
     detectors: tuple[str, ...]
     tables_scanned: tuple[str, ...]
 
+    @classmethod
+    def not_run(cls, detectors: tuple[str, ...] = ("regex",)) -> PreScanVerdict:
+        """The verdict of a check that did not complete. It names nothing and never blocks."""
+        return cls(status="not_run", findings=(), covered=0, detectors=detectors, tables_scanned=())
+
     @property
     def code(self) -> str | None:
         """The reason code, derived from `status` so the two cannot differ."""
@@ -75,6 +112,8 @@ class PreScanVerdict:
             return str(reasons.pre_scan.UNCOVERED_PII_BLOCKED)
         if self.status == "warned":
             return str(reasons.pre_scan.UNCOVERED_PII)
+        if self.status == "not_run":
+            return str(reasons.pre_scan.PROFILE_FAILED)
         return None
 
     @property
@@ -172,17 +211,93 @@ def _flag_sources(field: Mapping[str, Any], detectors: tuple[str, ...]) -> tuple
     return tuple(sorted(found))
 
 
-def evaluate_pre_scan(config: Mapping[str, Any], core: Mapping[str, Any]) -> PreScanVerdict:
+def _kinds(field: Mapping[str, Any], detectors: tuple[str, ...]) -> tuple[PreScanKind, ...]:
+    """Every detector behind the flag: the regex hits of a candidate column (strongest first,
+    so the first is the one the post-scan names) and the `high` model hits."""
+    found: list[PreScanKind] = []
+    if field.get("pii_candidate") is True:
+        found += [PreScanKind(str(d), "regex") for d in field.get("detector_hits") or ()]
+    for hit in field.get("model_hits") or ():
+        source = hit.get("source")
+        if hit.get("band") == _HIGH and source in detectors:
+            model = hit.get("model") or {}
+            found.append(
+                PreScanKind(
+                    str(hit.get("detector_id")), str(source), model.get("id"), model.get("version")
+                )
+            )
+    return tuple(dict.fromkeys(found))
+
+
+def _unconfirmed(
+    kinds: tuple[PreScanKind, ...],
+    dismissals: Sequence[Mapping[str, Any]],
+    table: str,
+    column: str,
+    strategy: str | None,
+) -> tuple[PreScanKind, ...]:
+    return tuple(
+        kind
+        for kind in kinds
+        if not any(
+            dismissal_matches(
+                d,
+                table=table,
+                column=column,
+                detector_id=kind.detector_id,
+                source=kind.source,
+                model=(kind.model_id, kind.model_version),
+                strategy=strategy,
+            )
+            for d in dismissals
+        )
+    )
+
+
+def _listing_order(finding: PreScanFinding) -> tuple[bool, str, str]:
+    """Columns that only look like dates come last: most of them are not about a person."""
+    dates = bool(finding.kinds) and all(k.detector_id in DATE_DETECTORS for k in finding.kinds)
+    return (dates, finding.table, finding.column)
+
+
+def evaluate_pre_scan(
+    config: Mapping[str, Any],
+    core: Mapping[str, Any],
+    *,
+    report_only: bool = False,
+    masked_elsewhere: Mapping[str, Mapping[str, bool]] | None = None,
+) -> PreScanVerdict:
     """Apply the coverage rule to `config` against the scan `core` and decide.
 
     `pre_scan.on_findings` picks the status of an uncovered result: `warn` (the default) gives
     `warned`, `fail` gives `failed`. Nothing uncovered gives `passed`.
+
+    `report_only` never gives `failed`, and turns any exception of the check into `not_run`.
+    `masked_elsewhere` maps table to the columns that another rule writes, each with whether that
+    rule reaches only some rows. `decoy_engine.verification.check_unmasked_columns` fills it.
     """
+    if not report_only:
+        return _evaluate(config, core, masked_elsewhere or {})
+    try:
+        verdict = _evaluate(config, core, masked_elsewhere or {})
+    except Exception as exc:
+        # The class name only: a message can quote a cell.
+        _LOG.warning("pre-run check did not run error=%s", safe_error_type(exc).value)
+        return PreScanVerdict.not_run()
+    return replace(verdict, status="warned") if verdict.status == "failed" else verdict
+
+
+def _evaluate(
+    config: Mapping[str, Any],
+    core: Mapping[str, Any],
+    masked_elsewhere: Mapping[str, Mapping[str, bool]],
+) -> PreScanVerdict:
     policy = config.get("pre_scan", {})
     if not isinstance(policy, Mapping):
         # A policy read as empty would turn `fail` into `warn`, so a bad shape is refused.
         raise TypeError("pre_scan must be a mapping")
     detectors = _effective_detectors(policy)
+    dismissals = post_scan_dismissals(config)
     core_tables = {t["name"]: t for t in core.get("tables") or ()}
     findings: list[PreScanFinding] = []
     covered = 0
@@ -199,23 +314,40 @@ def evaluate_pre_scan(config: Mapping[str, Any], core: Mapping[str, Any]) -> Pre
         scanned.append(name)
         rules = {c["name"]: c for c in table.get("columns") or ()}
         output = _output_names(table, scan)
+        elsewhere = masked_elsewhere.get(name, {})
         for field in scan.get("fields") or ():
+            column = field["name"]
             sources = _flag_sources(field, detectors)
-            if not sources or field["name"] not in output:
+            if not sources or column not in output:
                 continue
-            rule = rules.get(field["name"])
-            if rule is None or rule.get("strategy") == _PASSTHROUGH:
-                findings.append(PreScanFinding(name, field["name"], sources, False))
+            rule = rules.get(column)
+            strategy = None if rule is None else rule.get("strategy")
+            if rule is None or strategy == _PASSTHROUGH:
+                partial = elsewhere.get(column)
+                if partial is False:
+                    covered += 1
+                    continue
+                partial = partial is True
             elif _gated(rule):
-                findings.append(PreScanFinding(name, field["name"], sources, True))
+                partial = True
             else:
                 covered += 1
+                continue
+            flagged = _kinds(field, detectors)
+            left = _unconfirmed(flagged, dismissals, name, column, strategy)
+            if flagged and not left:
+                covered += 1
+                continue
+            # A source whose every kind is confirmed is no longer a reason.
+            gone = {k.source for k in flagged} - {k.source for k in left}
+            sources = tuple(s for s in sources if s not in gone)
+            findings.append(PreScanFinding(name, column, sources, partial, left, strategy))
     status: PreScanStatus = "passed"
     if findings:
         status = "failed" if policy.get("on_findings") == "fail" else "warned"
     return PreScanVerdict(
         status=status,
-        findings=tuple(sorted(findings, key=lambda f: (f.table, f.column))),
+        findings=tuple(sorted(findings, key=_listing_order)),
         covered=covered,
         detectors=detectors,
         tables_scanned=tuple(sorted(scanned)),

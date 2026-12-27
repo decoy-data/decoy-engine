@@ -18,6 +18,7 @@ from decoy_engine.verification.postmask import (
     Severity,
     run_post_mask,
 )
+from decoy_engine.verification.prerun import check_unmasked_columns
 
 __all__ = [
     "SCHEMA_VERSION",
@@ -26,5 +27,6 @@ __all__ = [
     "PostMaskReport",
     "ResidualPIIFinding",
     "Severity",
+    "check_unmasked_columns",
     "run_post_mask",
 ]
