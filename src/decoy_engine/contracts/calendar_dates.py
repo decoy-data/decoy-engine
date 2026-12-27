@@ -29,14 +29,21 @@ _PARSING = threading.RLock()
 def parse_source_dates(
     values: Any, *, format: str | None = None, errors: Literal["raise", "coerce"] = "coerce"
 ) -> Any:
-    """`pd.to_datetime` over source cells, with every library warning dropped.
+    """`pd.to_datetime` over source cells: no library warning, and no error text with a cell in it.
 
     pandas has no switch for its warnings, so a filter is the only way. Calls from any number of
-    threads are safe among each other. A thread that changes the warning filters by itself during
-    a parse can still undo the filter; Python shares them between threads."""
+    threads are safe among each other. Other code that changes the warning filters during a parse
+    can still disturb the filter; Python shares them between threads.
+
+    An error keeps its class, so a caller can tell a date out of range from a bad cell."""
     with _PARSING, warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return pd.to_datetime(values, format=format, errors=errors)
+        try:
+            return pd.to_datetime(values, format=format, errors=errors)
+        except Exception as exc:
+            failed = type(exc)
+    # Raised outside the handler: the pandas error, whose text holds the cell, is not its context.
+    raise failed("a source cell cannot be read as a date")
 
 
 def holds_calendar_dates(non_null: pd.Series) -> bool:
