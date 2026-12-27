@@ -175,6 +175,7 @@ New file `tests/acceptance/no_own_value/test_folded.py`, native cases in `tests/
 |---|---|
 | `tests/unit/internal/test_own_value.py`: the union, named cells, pandas and Arrow, text and NaN spelling, and canonical domain tests | expected values: `TX` and `tx` are one value; a text key is folded |
 | `tests/unit/generation/pool/test_cache.py`, the index charge test | the expected byte count includes the folded keys |
+| `tests/parity/test_faker_native_widen.py`, the fitting-pool budget test | its budget leaves room for the larger index: five construction floors, not four |
 | `tests/acceptance/no_own_value/test_routes.py::test_n12_a_two_key_set_over_unrelated_sources_delivers` | its source `y` is no longer unrelated to `Y`; use another letter |
 
 Any other test that fails is identified and explained before it is edited. A recorded value changes only where its row delivered its own value before, or where its claim moved in a set mode, shown row by row.
