@@ -22,6 +22,7 @@
     },
     {
       "id": "detector-ssn",
+      "name": "ssn",
       "inferred_type": "string",
       "is_likely_unique": false,
       "matches": [
@@ -125,6 +126,7 @@
     },
     {
       "id": "detector-us_zip",
+      "name": "zip",
       "inferred_type": "string",
       "is_likely_unique": false,
       "matches": [
@@ -141,7 +143,7 @@
           "length": 3
         },
         "deterministic": false,
-        "review": "The scan detected US ZIP codes. truncate to 3 digits matches HIPAA Safe Harbor; if your downstream needs full ZIP, use faker + provider: address_zip instead."
+        "review": "The scan detected US ZIP codes. truncate keeps the first 3 digits. HIPAA Safe Harbor allows 3 digits only where the area they cover has more than 20,000 people, and 000 otherwise; truncate does not write 000 for you. If your downstream needs full ZIP, use faker + provider: address_zip instead."
       }
     },
     {
@@ -184,6 +186,7 @@
     },
     {
       "id": "detector-mrn",
+      "name": "mrn",
       "inferred_type": "string",
       "is_likely_unique": false,
       "matches": [
@@ -203,6 +206,7 @@
     },
     {
       "id": "detector-npi",
+      "name": "npi",
       "inferred_type": "string",
       "is_likely_unique": false,
       "matches": [
@@ -236,11 +240,12 @@
         "provider": null,
         "provider_config": {},
         "deterministic": false,
-        "review": "The scan detected NDC codes. Hash preserves joinability. If you need real-shape output, use provider: synthetic_ndc."
+        "review": "The scan recognised this column only by its values (as ndc), and its name gives no hint, so hash is used. It keeps different values apart, where cutting or blanking them could merge them: the same value in the same namespace gets the same token, which keeps a join. To join a column with another name, give both the same namespace. To change it, check what the column holds, then set the strategy you want here, or rename the column to say what it holds and run decoy init again."
       }
     },
     {
       "id": "detector-icd10",
+      "name": "diagnosis",
       "inferred_type": "string",
       "is_likely_unique": false,
       "matches": [
@@ -251,13 +256,11 @@
         }
       ],
       "expected": {
-        "strategy": "truncate",
+        "strategy": "hash",
         "provider": null,
-        "provider_config": {
-          "length": 3
-        },
+        "provider_config": {},
         "deterministic": false,
-        "review": "The scan detected ICD-10 codes. truncate to 3 chars (category) matches HIPAA Safe Harbor."
+        "review": "The scan detected ICD-10 codes. hash replaces each code with a token, the same token for the same code. If you need output that still looks like ICD-10, use code_set with provider_config code_set: icd10 instead."
       }
     },
     {
@@ -284,6 +287,7 @@
     },
     {
       "id": "detector-cvv",
+      "name": "cvv",
       "inferred_type": "string",
       "is_likely_unique": false,
       "matches": [
@@ -303,6 +307,7 @@
     },
     {
       "id": "detector-iban",
+      "name": "iban",
       "inferred_type": "string",
       "is_likely_unique": false,
       "matches": [
@@ -341,6 +346,7 @@
     },
     {
       "id": "detector-ipv4",
+      "name": "ip_address",
       "inferred_type": "string",
       "is_likely_unique": false,
       "matches": [
@@ -370,15 +376,16 @@
         }
       ],
       "expected": {
-        "strategy": "redact",
+        "strategy": "hash",
         "provider": null,
         "provider_config": {},
         "deterministic": false,
-        "review": "The scan did not flag this column as a known PII type. redact is the safe default; replace with passthrough if this column is intentionally kept verbatim, or pick a more appropriate strategy if your data carries PII the detectors missed."
+        "review": "The scan recognised this column only by its values (as custom__uk_nhs_number), and its name gives no hint, so hash is used. It keeps different values apart, where cutting or blanking them could merge them: the same value in the same namespace gets the same token, which keeps a join. To join a column with another name, give both the same namespace. To change it, check what the column holds, then set the strategy you want here, or rename the column to say what it holds and run decoy init again."
       }
     },
     {
       "id": "registered-but-not-in-cli-table",
+      "name": "first_name",
       "inferred_type": "string",
       "is_likely_unique": false,
       "matches": [
@@ -520,6 +527,7 @@
     },
     {
       "id": "low-bucket-high-rate",
+      "name": "ssn",
       "inferred_type": "string",
       "is_likely_unique": false,
       "matches": [
@@ -596,6 +604,7 @@
     },
     {
       "id": "confident-with-integer-unique",
+      "name": "npi",
       "inferred_type": "integer",
       "is_likely_unique": true,
       "matches": [
@@ -778,6 +787,7 @@
     },
     {
       "id": "ambiguous-three",
+      "name": "ssn",
       "inferred_type": "string",
       "is_likely_unique": false,
       "matches": [
@@ -807,6 +817,7 @@
     },
     {
       "id": "ambiguous-four-names-three",
+      "name": "ssn",
       "inferred_type": "string",
       "is_likely_unique": false,
       "matches": [
@@ -880,11 +891,11 @@
         }
       ],
       "expected": {
-        "strategy": "redact",
+        "strategy": "hash",
         "provider": null,
         "provider_config": {},
         "deterministic": false,
-        "review": "The scan detected multiple candidate signals (custom__x, email). The scaffolder picked redact but the column may need a different strategy; review before running."
+        "review": "The scan recognised this column only by its values (as custom__x, email), and its name gives no hint, so hash is used. It keeps different values apart, where cutting or blanking them could merge them: the same value in the same namespace gets the same token, which keeps a join. To join a column with another name, give both the same namespace. To change it, check what the column holds, then set the strategy you want here, or rename the column to say what it holds and run decoy init again."
       }
     },
     {
@@ -937,6 +948,7 @@
     },
     {
       "id": "detector-iso_date-incomplete-format",
+      "name": "dob",
       "inferred_type": "string",
       "is_likely_unique": false,
       "matches": [
@@ -958,6 +970,7 @@
     },
     {
       "id": "detector-us_date-incomplete-format",
+      "name": "dob",
       "inferred_type": "string",
       "is_likely_unique": false,
       "matches": [

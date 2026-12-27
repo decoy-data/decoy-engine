@@ -281,9 +281,11 @@ _NOT_COMPLETE = {
 }
 
 
-def _starter(tmp_path: Path, values: list[str]) -> tuple[dict[str, Any], dict[str, Any]]:
+def _starter(
+    tmp_path: Path, values: list[str], column: str = "when"
+) -> tuple[dict[str, Any], dict[str, Any]]:
     path = tmp_path / "t.csv"
-    pd.DataFrame({"when": values}).to_csv(path, index=False)
+    pd.DataFrame({column: values}).to_csv(path, index=False)
     scan = scan_sources(
         {"t": {"type": "file", "format": "csv", "path": str(path), "has_header": True}}
     )
@@ -313,7 +315,8 @@ def test_starter_writes_detected_variant(tmp_path: Path, fmt: str, values: list[
 
 @pytest.mark.parametrize("name", list(_NOT_COMPLETE))
 def test_starter_redacts_when_no_complete_variant(tmp_path: Path, name: str) -> None:
-    entry, cfg = _starter(tmp_path, _NOT_COMPLETE[name])
+    # The name hints a date: a column judged by its values alone is hashed instead of blanked.
+    entry, cfg = _starter(tmp_path, _NOT_COMPLETE[name], "dob")
     assert entry["strategy"] == "redact", name
     _compiles(cfg)
 

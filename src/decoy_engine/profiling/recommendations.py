@@ -209,9 +209,10 @@ _DESCRIPTORS: tuple[DetectorDescriptor, ...] = (
             strategy="truncate",
             provider_config={"length": 3},
             review=(
-                "The scan detected US ZIP codes. truncate to 3 digits matches HIPAA Safe "
-                "Harbor; if your downstream needs full ZIP, use faker + provider: "
-                "address_zip instead."
+                "The scan detected US ZIP codes. truncate keeps the first 3 digits. HIPAA "
+                "Safe Harbor allows 3 digits only where the area they cover has more than "
+                "20,000 people, and 000 otherwise; truncate does not write 000 for you. If "
+                "your downstream needs full ZIP, use faker + provider: address_zip instead."
             ),
         ),
     ),
@@ -308,11 +309,11 @@ _DESCRIPTORS: tuple[DetectorDescriptor, ...] = (
         classifier_label="icd10",
         default=("redact", {"redact_with": "REDACTED"}),
         starter=StarterChoice(
-            strategy="truncate",
-            provider_config={"length": 3},
+            strategy="hash",
             review=(
-                "The scan detected ICD-10 codes. truncate to 3 chars (category) matches "
-                "HIPAA Safe Harbor."
+                "The scan detected ICD-10 codes. hash replaces each code with a token, the "
+                "same token for the same code. If you need output that still looks like "
+                "ICD-10, use code_set with provider_config code_set: icd10 instead."
             ),
         ),
     ),

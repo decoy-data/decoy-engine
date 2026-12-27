@@ -37,11 +37,14 @@ from decoy_engine.detection.types import DetectorSource, ModelRef
 from decoy_engine.profiling import recommendations
 from decoy_engine.profiling._model_pass import ModelHit
 from decoy_engine.profiling._starter_inference import (
+    VALUES_ONLY_STRATEGY,
     StarterDecision,
     confident_matches,
     detected_date_config,
     format_needed,
     infer_starter_strategy,
+    values_only_match,
+    values_only_review,
 )
 from decoy_engine.profiling._starter_targets import (
     allocate_targets,
@@ -381,8 +384,13 @@ def _decide_alone(
         detector_id=decision.detector_id,
         confidence_bucket=decision.confidence_bucket,
     )
-    named = dataclasses.replace(bare, namespace=stats.name) if _needs_namespace(bare) else bare
-    return _Decided(_sealed(named), decision.review, NoteFacts(signals=decision.signals))
+    facts = NoteFacts(signals=decision.signals, values_only=decision.values_only)
+    return _Decided(_sealed(_named(bare)), decision.review, facts)
+
+
+def _named(bare: ColumnSuggestion) -> ColumnSuggestion:
+    """`bare` with the column name as its namespace, where the strategy requires one."""
+    return dataclasses.replace(bare, namespace=bare.column) if _needs_namespace(bare) else bare
 
 
 def _classifier_suggestion(table: str, stats: Any, hit: ModelHit) -> _Decided | None:
@@ -409,6 +417,14 @@ def _classifier_suggestion(table: str, stats: Any, hit: ModelHit) -> _Decided | 
         note = choice.review
     if entry is None:
         return None
+    values_only = values_only_match(
+        stats, hit.detector_id, entry["strategy"], entry.get("provider_config", {})
+    )
+    if values_only:
+        note = values_only_review(hit.detector_id)
+        entry = dict(
+            _sealed(_named(ColumnSuggestion(table, stats.name, VALUES_ONLY_STRATEGY))).entry
+        )
     suggestion = ColumnSuggestion(
         table,
         stats.name,
@@ -423,7 +439,8 @@ def _classifier_suggestion(table: str, stats: Any, hit: ModelHit) -> _Decided | 
         entry=MappingProxyType(entry),
         live=False,
     )
-    return _Decided(suggestion, note, NoteFacts(date_no_format=no_format))
+    facts = NoteFacts(date_no_format=no_format, values_only=values_only)
+    return _Decided(suggestion, note, facts)
 
 
 def _complete_date_format(
@@ -475,7 +492,7 @@ def detector_entry(
         provider=choice.provider,
         provider_config=provider_config,
     )
-    return _entry(dataclasses.replace(bare, namespace=column) if _needs_namespace(bare) else bare)
+    return _entry(_named(bare))
 
 
 def _needs_namespace(s: ColumnSuggestion) -> bool:
