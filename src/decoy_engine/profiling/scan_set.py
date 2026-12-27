@@ -348,7 +348,7 @@ def _read_and_profile(
     whole = strategy == "full" or sample_rows is None
     positions: pd.Index | None = None
     if sample_rows is None or whole or strategy == "random":
-        frame, extra_fields = _by_position(reader.to_frame())
+        frame = _by_position(reader.to_frame())
         frame = _stored_integers(src, name, reader, frame)
         total, exact = len(frame), True
         # A random read keeps everything when the source fits the cap: no sampling happened.
@@ -361,7 +361,7 @@ def _read_and_profile(
         # One row past the cap: under the `sample_frame` contract a short read is the end of the
         # source, so a frame of `cap + 1` rows proves the table is larger than the sample.
         count = reader.row_count()
-        frame, extra_fields = _by_position(reader.sample_frame(sample_rows + 1))
+        frame = _by_position(reader.sample_frame(sample_rows + 1))
         frame = _stored_integers(src, name, reader, frame)
         reached_end = len(frame) <= sample_rows
         if reached_end:
@@ -387,9 +387,8 @@ def _read_and_profile(
             del header
         head_rows = None if whole or strategy == "random" else sample_rows
         numbers = number_columns(frame)
-        # A random scan counts no leading zeros, so it reads the number columns only. With extra
-        # fields it reads them all, because a projected read maps the fields another way.
-        columns = None if count_zeros or extra_fields else numbers
+        # A random scan counts no leading zeros, so it reads the number columns only.
+        columns = None if count_zeros else numbers
         if count_zeros or numbers:
             text = read_source_text(
                 _text_frames(src, descriptor, dialect, name, key, head_rows, columns),
@@ -424,11 +423,10 @@ def _read_and_profile(
     return _table_scan(name, descriptor, profile, tuple(warned), total, exact, zero_counts, hits)
 
 
-def _by_position(frame: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
-    """`frame` with its rows numbered from 0, and whether they were labelled: pandas makes an index
-    of cells when each record has more fields than the header."""
-    labelled = not isinstance(frame.index, pd.RangeIndex)
-    return (frame.reset_index(drop=True) if labelled else frame), labelled
+def _by_position(frame: pd.DataFrame) -> pd.DataFrame:
+    """`frame` with its rows numbered from 0: pandas labels them with cells when each record has
+    more fields than the header."""
+    return frame if isinstance(frame.index, pd.RangeIndex) else frame.reset_index(drop=True)
 
 
 def _stored_integers(src: Any, name: str, reader: Any, frame: pd.DataFrame) -> pd.DataFrame:

@@ -259,7 +259,9 @@ class _Models:
 def _implicit_index(root: Path, cells: list[str]) -> dict[str, dict[str, Any]]:
     """A file with one more field per record than the header: pandas takes the first as the index."""
     path = root / "x.csv"
-    path.write_text("zip,visits\n" + "".join(f"row{i},{c},{i % 9}\n" for i, c in enumerate(cells)))
+    path.write_text(
+        "note,zip,visits\n" + "".join(f"row{i},n{i},{c},{i % 9}\n" for i, c in enumerate(cells))
+    )
     return {"t": {"type": "file", "format": "csv", "path": str(path), "has_header": True}}
 
 
@@ -278,7 +280,7 @@ def test_an_extra_field_per_record_pairs_both_reads_by_row(
         return real(frame, *args, **kwargs)
 
     monkeypatch.setattr(scan_module, "profile_columns", spy)
-    field = scan_sources(_implicit_index(tmp_path, cells), **mode).tables[0].profile.fields[0]
+    field = scan_sources(_implicit_index(tmp_path, cells), **mode).tables[0].profile.fields[1]
     assert (field.name, "us_zip" in _ids(field)) == ("zip", True)
     assert seen["text"]["zip"].astype("int64").tolist() == seen["frame"]["zip"].tolist()
     assert set(models.frame["zip"]) <= set(cells)
