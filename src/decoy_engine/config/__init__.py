@@ -89,6 +89,7 @@ from decoy_engine.config._parse import (
     parse_pipeline_config,
     parse_relationship_config,
     pre_scan_hash_input,
+    with_stamped_mask_tables,
 )
 from decoy_engine.config._pipeline import CONFIG_ROOT_KEYS, PipelineConfig
 from decoy_engine.config._post_scan import (
@@ -260,4 +261,5 @@ __all__ = [
     "same_batch_option",
     "self_reference_problems",
     "value_key",
+    "with_stamped_mask_tables",
 ]
