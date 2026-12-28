@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 import math
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,7 +41,6 @@ from decoy_engine._execution_error import lazy_source_changed
 from decoy_engine._field_names import repeated_names
 from decoy_engine.config import PipelineConfigError, SourceDescriptor
 from decoy_engine.config._pre_scan import PreScanConfig
-from decoy_engine.contracts.column_shape import ColumnShape, classify_column, source_format_for
 from decoy_engine.detection.cell_scan import count_text_columns
 from decoy_engine.detection.types import CellScan, DetectorRun
 from decoy_engine.errors import DecoyError, PipelineValidationError
@@ -78,6 +77,8 @@ from decoy_engine.profiling._scan_core import (
 from decoy_engine.profiling._scan_integrity import RelationshipFacts
 from decoy_engine.profiling._scan_text_checks import (
     SourceText,
+    column_shapes,
+    file_check,
     frame_for_models,
     header_looks_like_data,
     number_columns,
@@ -348,7 +349,7 @@ def _read_and_profile(
     from decoy_engine.execution._guards import refuse_duplicate_field_names
 
     reader = src.build_declared_source(name, descriptor)
-    verify_unchanged = _file_check(name, reader, descriptor)
+    verify_unchanged = file_check(name, reader, descriptor)
     whole = strategy == "full" or sample_rows is None
     positions: pd.Index | None = None
     if sample_rows is None or whole or strategy == "random":
@@ -405,7 +406,7 @@ def _read_and_profile(
             frame = restore_whole_numbers(frame, text.numbers)
 
     row_cap = None if whole else sample_rows
-    shapes = _column_shapes(src, reader, descriptor, [str(c) for c in frame.columns])
+    shapes = column_shapes(src, reader, descriptor, [str(c) for c in frame.columns])
     verify_unchanged()  # after the last read of the file
     profile = profile_columns(
         frame,
@@ -428,31 +429,6 @@ def _read_and_profile(
     del frame, text
     table = _table_scan(name, descriptor, profile, tuple(warned), total, exact, zero_counts, hits)
     return replace(table, cell_scans=cells)
-
-
-def _file_check(name: str, reader: Any, descriptor: dict[str, Any]) -> Callable[[], None]:
-    """Asks `reader` to check that a CSV or Parquet file does not change between its reads."""
-    ask = getattr(reader, "unchanged_check", None)
-    if (
-        ask is None
-        or descriptor["type"] != "file"
-        or descriptor["format"] not in ("csv", "parquet")
-    ):
-        return lambda: None
-    verify: Callable[[], None] = ask(name, "the file changed while the scan read it")
-    return verify
-
-
-def _column_shapes(
-    src: Any, reader: Any, descriptor: dict[str, Any], columns: Sequence[str]
-) -> dict[str, ColumnShape]:
-    """What the source says each of ``columns`` holds: its descriptor format first, then the
-    reader's cheap schema (Parquet and resident only; `source_schema` is None for CSV and fixed
-    width, whose format already decides). The classifier is the one type-to-shape mapping."""
-    schema = src.source_schema(reader)
-    types = {f.name: f.type for f in schema} if schema is not None else {}
-    fmt = source_format_for({"t": descriptor}, "t")
-    return {c: classify_column(source_format=fmt, arrow_type=types.get(c)) for c in columns}
 
 
 def _text_frames(
