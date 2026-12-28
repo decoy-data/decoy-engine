@@ -50,7 +50,8 @@ OUTPUT_BOUND = (
     "execution/_chunked_output_sink.py",
 )
 # Read-side rebuilds (S5a-1a): a source table's own pandas blob, reduced to the fields the table
-# still holds, handed to `to_pandas` and never published. (path, function) -> reason. Shrink-only.
+# still holds, handed to `to_pandas` and never published. (path, function) -> reason. Shrink-only,
+# but for the owner-approved rows of `profile/parts/` (2026-12-28), the source read of a folder.
 READ_SIDE = {
     ("internal/arrow_meta_prep.py", "_projected_meta"): (
         "puts the reduced source blob of present_fields_meta on the table before to_pandas; the "
@@ -67,6 +68,22 @@ READ_SIDE = {
     ("_pandas_meta/_source_meta.py", "present_fields_meta"): (
         "drops the descriptors of absent fields from a source schema's blob; the schema is "
         "judged or converted in memory and never written"
+    ),
+    ("profile/parts/_agree.py", "_with_total_rows"): (
+        "states the total row count of a folder of parts in the pandas blob of the source schema; the "
+        "schema describes a read and is never written here"
+    ),
+    ("profile/parts/_source.py", "_retag_schema"): (
+        "puts the first part's schema and field metadata on a source read, as one file gives; the "
+        "schema describes a read and is never written here"
+    ),
+    ("profile/parts/_source.py", "_retag"): (
+        "puts the set's schema metadata on a source batch with no columns, as one file gives; the "
+        "batch is a read and is never written here"
+    ),
+    ("profile/parts/_source.py", "_no_columns"): (
+        "puts the set's schema metadata on a joined source batch with no columns; the "
+        "batch is a read and is never written here"
     ),
 }
 SANITIZED = frozenset({"output_schema", "attach_output_metadata"})
