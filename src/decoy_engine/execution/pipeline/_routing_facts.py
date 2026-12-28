@@ -102,8 +102,9 @@ def build_routing_facts(
     active_subset = subset_stage if subset_stage is not None and subset_stage.active else None
     selection = None
     if active_subset is not None:
-        caller_sources, selection = active_subset.apply(
-            caller_sources, config, source_facts_of(caller_sources, schemas=schemas)
+        facts = source_facts_of(caller_sources, schemas=schemas)
+        caller_sources, selection = active_subset.checked(config, facts).apply(
+            caller_sources, config
         )
     # The profile-path seed goes through the canonical int normalizer so a bool or float seed
     # is rejected here, before profiling seeds its RNG.

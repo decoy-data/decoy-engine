@@ -79,21 +79,19 @@ class SubsetStageScope:
     def __exit__(self, *exc: object) -> None:
         self._stack.close()
 
-    def _checked_request(self, facts: SourceFacts, config: dict[str, Any]) -> SubsetRequest:
-        """The request, once the key types can match: the refusal that validation gives comes
-        before the selection's own rules. Callers test `active` first, so a request is set."""
+    def checked(self, config: dict[str, Any], facts: SourceFacts) -> SubsetStageScope:
+        """This stage, once the key types can match: the refusal that validation gives comes
+        before the selection's own rules."""
         check_relationship_key_types(config, sources=facts)
-        return cast("SubsetRequest", self._request)
+        return self
 
     def apply(
-        self,
-        sources: Mapping[str, pa.Table | LazySource],
-        config: dict[str, Any],
-        facts: SourceFacts,
+        self, sources: Mapping[str, pa.Table | LazySource], config: dict[str, Any]
     ) -> tuple[dict[str, pa.Table | LazySource], SubsetSelection]:
         from decoy_engine.subset import SubsetInternalError, scope_for, select_subset
 
-        request = self._checked_request(facts, config)
+        # Callers test `active` first, so a request is set.
+        request = cast("SubsetRequest", self._request)
         sample = request.sample
         head: frozenset[str] = frozenset()
         inputs: Mapping[str, pa.Table | LazySource] = sources
