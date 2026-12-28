@@ -1331,9 +1331,22 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   columns=None, compression="infer")` reads
   a CSV source under its declared dialect. `compression` is pandas' argument; the default infers
   it from the declared file name. `dtype=str` with the default dialect
-  equals `pd.read_csv(path, dtype=str)`. With `dtype=None` a column that holds a number with an
-  exponent of ten or more digits is text (2026-12-27); every other column has the type and the
-  values of `pd.read_csv(path)`. A headerless file is width-checked and
+  equals `pd.read_csv(path, dtype=str)` when no record is wider than the header.
+  With `dtype=None` a column that holds a number with an exponent of ten or more digits
+  is text (2026-12-27); every other column has the type and the
+  values of `pd.read_csv(path)`. With a header, each value stands under the name
+  at its position and no field becomes a row label (2026-12-28, a pre-GA break). Extra fields at the
+  end of a record that are all empty (nothing between the delimiters, or `""`; a blank is a value) are
+  dropped; a record with an extra field that holds something is refused before its values are
+  returned. A shorter record has empty last columns. The text names the record, its first line and
+  both counts: the exact number of fields, or `at least N` when a quoted field of the record is
+  still open where the refusal falls. A bounded read (`nrows`), a head sample of a scan and a profile sample
+  are checked for the records they return. The cloud CSV readers and `read_csv_bytes` follow the
+  same rule. A CSV `lookup` file with such a record is refused at compile with
+  `plan/lookup_file_unreadable`, without the counts. The headerless read and `iter_csv_chunks` drop
+  nothing: they refuse a record with an empty extra field too. A run refuses before it publishes
+  through a `TransactionalSink`; a plain callable sink keeps the tables it got before the refusal,
+  as for every late failure. A headerless file is width-checked and
   a refusal is `PipelineValidationError` with `source_file.column_count_mismatch`,
   `source_file.nul_byte` or `source_file.lone_cr`; the message is
   `<code>: source <table> <detail>` and holds no value, path or file name. New
