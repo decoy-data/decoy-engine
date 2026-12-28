@@ -19,7 +19,8 @@ from decoy_engine.verification import check_unmasked_columns
 _SSNS = [f"{501 + i}-22-{3000 + i}" for i in range(30)]
 _PLAIN = [f"row {i}" for i in range(30)]
 # A derived copy reads a number: pandas eval does no arithmetic on text.
-_NUMBERS = [501_22_3000 + i for i in range(30)]
+# None sits on a bucket bound, where a bucket label would equal the number.
+_NUMBERS = [501_223_001 + i for i in range(30)]
 
 
 def _rule(name: str, strategy: str = "passthrough", /, **options: Any) -> dict[str, Any]:
@@ -38,6 +39,10 @@ def _text(strategy: str, **options: Any) -> tuple[dict[str, list[str]], dict[str
 
 def _column(strategy: str, **options: Any) -> tuple[dict[str, list[str]], dict[str, Any]]:
     return {"ssn": _SSNS}, {"columns": [_rule("ssn", strategy, **options)]}
+
+
+def _numbers(strategy: str, **options: Any) -> tuple[dict[str, list[Any]], dict[str, Any]]:
+    return {"ssn": _NUMBERS}, {"columns": [_rule("ssn", strategy, **options)]}
 
 
 def _nested(**options: Any) -> tuple[dict[str, list[str]], dict[str, Any]]:
@@ -75,6 +80,10 @@ _CASES: dict[str, tuple[dict[str, list[str]], dict[str, Any]]] = {
     "hash": _column("hash"),
     "redact": _column("redact"),
     "truncate": _column("truncate", length=3),
+    "truncate longer than the value": _column("truncate", length=20),
+    "truncate from the end, longer than the value": _column("truncate", length=20, from_end=True),
+    "bucketize of width 1": _numbers("bucketize", width=1),
+    "bucketize of a wide bucket": _numbers("bucketize", width=1000),
     "derived copy, original dropped": _derived(_DROP, copy=_rule("copy")),
     "derived copy, original masked": _derived(copy=_rule("copy")),
     "derived copy, masked itself": _derived(_DROP, copy=_rule("copy", "redact")),

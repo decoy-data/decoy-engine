@@ -4,8 +4,8 @@
 `removes_kind` answers the narrower question of the check before a run: does the rule take every
 detected value of one kind out of every cell it runs on? Only what the config proves counts, so
 an unknown strategy, a model finding under a span rule and a partly targeted document are no. A
-rule that keeps a part on purpose (`truncate`, `bucketize`, `fpe` `keep_first`) counts as
-masking: the config asks for it.
+rule that keeps a part on purpose counts only when a part is all it can keep: `truncate` shorter
+than the shortest value of the kind, `bucketize` with a width above 1.
 """
 
 from __future__ import annotations
@@ -13,6 +13,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from decoy_engine.contracts.bucketize_width import resolve_bucketize_width
+from decoy_engine.detection._value_lengths import MIN_VALUE_LENGTHS
 from decoy_engine.detection.detectors import SPAN_DETECTOR_IDS
 from decoy_engine.plan.column_access._declarations import column_access, provider_is_composite
 from decoy_engine.transforms.fpe_options import resolve_fpe_settings
@@ -55,8 +57,6 @@ MAY_KEEP_A_VALUE = frozenset(
         "truncate",
     }
 )
-# They keep a part of each value on purpose.
-_KEEPS_A_CHOSEN_PART = frozenset({"bucketize", "truncate"})
 # Kinds whose values are digits and separators, so an fpe over digits rewrites them.
 _DIGIT_KINDS = frozenset(
     {"cvv", "eu_date", "fax_number", "iso_date", "npi", "pan", "ssn", "us_date"}
@@ -81,8 +81,14 @@ def removes_kind(entry: Mapping[str, Any], kind: Kind | None, registry: Any) -> 
     if strategy == "categorical":
         # `from_profile` draws the replacements from the column's own values.
         return not options.get("from_profile")
-    if strategy in MASKS_EVERY_VALUE or strategy in _KEEPS_A_CHOSEN_PART:
+    if strategy in MASKS_EVERY_VALUE:
         return True
+    if strategy == "truncate":
+        return _cuts(options.get("length"), kind)
+    if strategy == "bucketize":
+        # A width of 1 or less gives each whole number, and each day, its own bucket.
+        width = resolve_bucketize_width(options)
+        return width is not None and width > 1
     if strategy == "geo_generalize":
         # A `zip5` step hands a common ZIP code back whole.
         return options.get("type") != "zip" or "zip5" not in (options.get("cascade") or ())
@@ -98,6 +104,12 @@ def removes_kind(entry: Mapping[str, Any], kind: Kind | None, registry: Any) -> 
     if strategy == "text_mask":
         return _text_mask_removes(options, kind)
     return False
+
+
+def _cuts(length: Any, kind: Kind | None) -> bool:
+    """Whether keeping `length` characters drops a part of every value of the kind."""
+    shortest = None if kind is None else MIN_VALUE_LENGTHS.get(kind[0])
+    return shortest is not None and isinstance(length, int) and length < shortest
 
 
 def _spans_cover(options: Mapping[str, Any], kind: Kind | None) -> bool:
