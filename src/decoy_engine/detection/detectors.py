@@ -22,6 +22,7 @@ from collections.abc import Callable
 
 import pandas as pd
 
+from decoy_engine.detection._iban_spans import IBAN_SPANS, IbanSpans
 from decoy_engine.detection._identifier_class import (
     IdentifierClass,
     built_in_detector,
@@ -465,8 +466,7 @@ def detect_cvv(series: pd.Series, col_name: str) -> DetectorMatch | None:
 
 @built_in_detector(IdentifierClass.DIRECT)
 def detect_iban(series: pd.Series, col_name: str) -> DetectorMatch | None:
-    """IBAN - country code + checksum + BBAN. Mod-97 validates the
-    checksum so random alphanumeric strings don't false-positive."""
+    """IBAN - country code + checksum + BBAN; mod-97 rejects random alphanumeric strings."""
     return _evaluate(
         "iban",
         _series_str(series),
@@ -836,13 +836,13 @@ _STREET_ADDRESS_RE = re.compile(
 # pass them via the `custom` kwarg with a tighter pattern.
 # `street_address` is the exception that proves the rule: the house-number
 # + USPS-suffix anchor makes it unambiguous without a column-name signal.
-_SPAN_DETECTORS: dict[str, tuple[re.Pattern[str], Callable[[str], bool] | None]] = {
+_SPAN_DETECTORS: dict[str, tuple[re.Pattern[str] | IbanSpans, Callable[[str], bool] | None]] = {
     "email": (_EMAIL_RE, None),
     "ssn": (_SSN_RE, None),
     "us_phone": (_US_PHONE_RE, None),
     "us_zip": (_US_ZIP_RE, None),
     "pan": (_PAN_RE, _luhn_valid),
-    "iban": (_IBAN_RE, _iban_valid),
+    "iban": (IBAN_SPANS, None),  # checks each match itself, see `_iban_spans`
     "ipv4": (_IPV4_RE, _ipv4_valid),
     "icd10": (_ICD10_RE, _icd10_valid),
     "npi": (_NPI_RE, _npi_valid),

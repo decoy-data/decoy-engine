@@ -1,6 +1,7 @@
 //! Per-cell eligibility and candidate detection over the requested detector indices.
 
 use super::catalog::{compiled, validator_for, Validator, LOOKAROUND_FREE_COUNT};
+use super::iban::scan_iban;
 use super::scanners::scan_lookaround;
 use super::validators::{iban_valid, icd10_valid, ipv4_valid, luhn_valid, npi_valid};
 
@@ -51,7 +52,10 @@ pub fn candidates_for_cell(text: &str, indices: &[usize]) -> Vec<(u32, u32, u32)
     let regexes = compiled();
     let mut out: Vec<(u32, u32, u32)> = Vec::new();
     for &idx in indices {
-        if idx < LOOKAROUND_FREE_COUNT {
+        // `iban` does not take its pattern's matches as they are, see `scan_iban`.
+        if idx < LOOKAROUND_FREE_COUNT && validator_for(idx) == Validator::Iban {
+            scan_iban(text, idx, &regexes[idx], &mut out);
+        } else if idx < LOOKAROUND_FREE_COUNT {
             let validator = validator_for(idx);
             for m in regexes[idx].find_iter(text) {
                 if validator != Validator::None && !run_validator(validator, m.as_str()) {

@@ -7,8 +7,9 @@ use std::sync::OnceLock;
 /// validator, OR supported flag changes (plan 4.6). The Python mirror
 /// (`_text_redact_kernel.CATALOG_VERSION`) must match, or the loader falls back to full Python.
 /// v2 adds `ssn`/`us_zip`/`street_address` to the supported set (the lookaround port).
-/// v3 was used only by unreleased branch heads, so they are rejected.
-pub const CATALOG_VERSION: i64 = 2;
+/// v3 was used only by unreleased branch heads, so they are rejected. v4 changes how `iban` spans
+/// are found (`iban.rs`).
+pub const CATALOG_VERSION: i64 = 4;
 
 /// The eleven supported detector ids, in catalog order. The returned `detector_index` is a
 /// position in this array; the Python merge maps it back to the id (and its `[REDACTED:<id>]`
