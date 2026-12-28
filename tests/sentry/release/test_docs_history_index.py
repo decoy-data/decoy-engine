@@ -292,3 +292,12 @@ def test_the_header_names_the_commit_of_an_annotated_tag(tmp_path: Path) -> None
     ).stdout.strip()
     text = history.build(repo, history.TAG)
     assert f"points at commit `{commit}`" in text
+
+
+def test_skip_reads_the_title_as_written_before_it_is_made_neutral(tmp_path: Path) -> None:
+    repo = _repo(
+        tmp_path, {"docs/plans/a-guide.md": "# Guide BLOCKER fix\n", "docs/plans/b.md": "# B\n"}
+    )
+    text = history.build(repo, "main", skip="BLOCKER")
+    assert "a-guide" not in text
+    assert "1 files are left out" in text
