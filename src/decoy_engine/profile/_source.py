@@ -167,7 +167,9 @@ def profile_source(
             "sample_rows": sample_rows,
             "rng": rng,
         }
-        reader = _reader_of(table_name, sources, supplied)
+        reader = _supplied_reader(table_name, sources, supplied) or build_declared_source(
+            table_name, sources[table_name]
+        )
         held = _hold_while_profiled(table_name, supplied.get(table_name), reader)
         fmt = source_format_for(sources, table_name, resident=supplied)
         tables.append(_profile_one_source(reader, residency=residency, source_format=fmt, **walk))
@@ -224,12 +226,12 @@ def _passes_through(exc: Exception) -> bool:
     )
 
 
-def _reader_of(
+def _supplied_reader(
     table: str,
     described: Mapping[str, Any],
     supplied: Mapping[str, pa.Table | LazySource],
-) -> ProfileSource:
-    """The reader a table is profiled through.
+) -> ProfileSource | None:
+    """The reader over the supplied source of a table, or None when its descriptor is read.
 
     A descriptor stays the source for its table: a resident table may be a pre-filtered view of
     that file, and routing cross-checks the two. A table with no descriptor has nothing else to be
@@ -239,7 +241,7 @@ def _reader_of(
     if table in described and not (
         isinstance(given, PartsLazySource) and given.reads(described[table])
     ):
-        return build_declared_source(table, described[table])
+        return None
     if isinstance(given, LazySource):
         return ParquetFileSource.from_lazy(given)
     return ResidentTableSource(given)
