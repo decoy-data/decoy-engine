@@ -125,7 +125,8 @@ _CATEGORICAL = option_row(
         null=NullMeans.NOT_SET,
         valid=SafeText.const(
             "a list with one number for each category. The numbers are finite and not negative, their "
-            "sum is finite and above 0, and each number above 0 is at least one millionth of the sum"
+            "sum is finite and above 0. A positive weight so small that it gets no slot of the draw, "
+            "below about one millionth of the total, is refused"
         ),
         rule=weights_problem,
         checked=Checked.ROW,

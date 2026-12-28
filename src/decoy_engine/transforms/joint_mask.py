@@ -316,12 +316,23 @@ def validate_joint_mask_config(
 
     at_reference = config_position("joint_masks", "reference")
     ref_name = cfg.get("reference")
-    ref_problem = joint_mask_reference_problem(cfg)
-    if ref_problem == reasons.plan.JOINT_MASK_REFERENCE_MISSING:
+    ref_problem = JOINT_MASK_REFERENCE_OPTION.problem(cfg)
+    if ref_problem is not None and ref_problem.reason == reasons.plan.JOINT_MASK_REFERENCE_MISSING:
         raise_bare(
             refusal_error(
                 reasons.plan.JOINT_MASK_REFERENCE_MISSING,
                 config_refusal(at_reference, Problem.MISSING, expected=Expected.REFERENCE_TABLE),
+            )
+        )
+
+    if (
+        ref_problem is not None
+        and ref_problem.reason != reasons.plan.JOINT_MASK_REFERENCE_NOT_FOUND
+    ):
+        raise_bare(
+            refusal_error(
+                reasons.plan.STRATEGY_OPTION_VALUE_INVALID,
+                config_refusal(at_reference, Problem.WRONG_TYPE, expected=Expected.REFERENCE_TABLE),
             )
         )
 

@@ -177,6 +177,9 @@ def validate_code_set_config(cfg: dict[str, Any]) -> None:
             )
         )
 
+    if problem == reasons.plan.CODE_SET_CORPUS_NOT_FOUND:
+        _refuse_unknown_shipped_name()
+
     if CHAPTER_PRESERVE_OPTION.problem(cfg) is not None:
         at_chapter = config_position("provider_config", "chapter_preserve")
         raise_bare(
@@ -185,9 +188,6 @@ def validate_code_set_config(cfg: dict[str, Any]) -> None:
                 config_refusal(at_chapter, Problem.WRONG_TYPE, expected=Expected.BOOLEAN),
             )
         )
-
-    if problem == reasons.plan.CODE_SET_CORPUS_NOT_FOUND:
-        _refuse_unknown_shipped_name()
 
 
 def _refuse_unknown_shipped_name() -> NoReturn:
