@@ -17,6 +17,7 @@ from typing import Any
 
 import pyarrow as pa
 
+from decoy_engine.contracts.category_weights import weights_shape_problem
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._categorical import _admit_weights, _build_cdf
@@ -64,7 +65,7 @@ def prepare_categorical(
     weights = provider_config.get("weights")
     cdf: tuple[int, ...] | None = None
     if weights is not None:
-        if not isinstance(weights, (list, tuple)) or len(weights) != len(categories):
+        if weights_shape_problem(weights, categories) is not None:
             return None, Decline.CATEGORICAL_WEIGHTS_SHAPE
         try:
             admitted = _admit_weights(weights)

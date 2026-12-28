@@ -86,6 +86,7 @@ __all__ = [
     "STATISTICAL_STATS_DEGENERATE",
     "STORED_SHAPE_UNKNOWN",
     "STRATEGY_OPTION_UNKNOWN",
+    "STRATEGY_OPTION_VALUE_INVALID",
     "TOP_CODE_INVALID_FLOOR",
 ]
 
@@ -480,4 +481,10 @@ STRATEGY_OPTION_UNKNOWN = _d(
     "A column sets an option its mask strategy does not read.",
     phases=(Phase.CONFIGURATION, Phase.COMPILE),
     since="1.48.0",
+)
+STRATEGY_OPTION_VALUE_INVALID = _d(
+    "strategy_option_value_invalid",
+    "A column sets an option of its mask strategy to a value the strategy cannot use.",
+    phases=(Phase.CONFIGURATION, Phase.COMPILE),
+    since=UNRELEASED,
 )

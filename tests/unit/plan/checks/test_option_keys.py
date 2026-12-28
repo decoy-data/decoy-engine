@@ -85,6 +85,15 @@ _PROVIDERS = {
     "composite_custom": "bundle",
 }
 
+# A value of each option that a null does not leave unset.
+_NOT_NULL: dict[str, dict[str, Any]] = {
+    "bucket_perturb": {"bucket": "month"},
+    "code_set": {"code_set": "icd10", "mode": "mask"},
+    "fpe": {"preserve_separators": True},
+    "geo_generalize": {"type": "zip", "cascade": ["zip3", "suppress"], "k_threshold": 2},
+    "joint_mask": {"columns": ["c"], "reference": "us_zip5_city_state", "key_by": "c"},
+}
+
 
 class _Plugin:
     """A caller's own backend adapter: the engine cannot know its options."""
@@ -204,7 +213,8 @@ def test_a_column_name_that_is_not_printable_is_not_in_the_error() -> None:
 
 @pytest.mark.parametrize("strategy", sorted(set(_STRATEGIES) - {"nested"}))
 def test_the_accepted_keys_pass(strategy: str) -> None:
-    _check(_config(_column(strategy, dict.fromkeys(_STRATEGIES[strategy].split()))))
+    options = {**dict.fromkeys(_STRATEGIES[strategy].split()), **_NOT_NULL.get(strategy, {})}
+    _check(_config(_column(strategy, options)))
 
 
 @pytest.mark.parametrize("provider", sorted(_PROVIDERS))

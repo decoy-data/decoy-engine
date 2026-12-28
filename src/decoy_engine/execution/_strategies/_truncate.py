@@ -26,7 +26,7 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._config_text import Problem, config_position, config_refusal
-from decoy_engine.contracts.label_text import is_mask_char
+from decoy_engine.contracts.label_text import KEEP_SIDES, is_mask_char
 from decoy_engine.execution._adapter import (
     StrategyContext,
     StrategyOption,
@@ -38,8 +38,6 @@ from decoy_engine.execution._errors import StrategyError
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.kernel import truncate_array
 from decoy_engine.plan._types import ColumnSeed
-
-_KEEP_SIDES = ("head", "tail")
 
 
 def truncate_params(cfg: dict[str, Any]) -> tuple[int, str, str | None]:
@@ -64,7 +62,7 @@ def validated_truncate_params(
         raise StrategyError(
             code=reasons.runtime.TRUNCATE_LENGTH_INVALID, strategy="truncate", message=refusal.text
         )
-    if keep not in _KEEP_SIDES:
+    if keep not in KEEP_SIDES:
         keep_refusal = config_refusal(
             config_position("provider_config", "keep"),
             Problem.NOT_ALLOWED,
@@ -110,7 +108,7 @@ class TruncateHandler:
     join_safe: bool = False
     wizard_options: tuple[StrategyOption, ...] = (
         option("length", "int", 3, required=True),
-        option("keep", "str", "tail", choices=_KEEP_SIDES),
+        option("keep", "str", "tail", choices=KEEP_SIDES),
         option("mask_char", "str", "*"),
     )
     offer_in_wizard: bool = True

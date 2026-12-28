@@ -16,7 +16,6 @@ from decoy_engine import run_mask_chunked
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution._chunked import check_chunked_compatibility
 from decoy_engine.execution._chunked_output_sink import OutputEvidenceAccumulator
-from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution.native import _dispatch, _operator_step
 from decoy_engine.execution.native._chunked_entry import aggregate_chunked_route_evidence
 from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailableError
@@ -265,15 +264,15 @@ def test_a_timezone_directive_declines_natively_and_the_oracle_runs() -> None:
         assert identical(got, want.drop_columns([FORCE]))
 
 
-def test_an_invalid_bucket_declines_natively_then_the_oracle_raises_its_coded_error() -> None:
+def test_an_invalid_bucket_declines_natively_and_is_refused_before_the_oracle_runs() -> None:
     config = make_config([bp_col(bucket="decade"), passthrough("p")])
     assert (
         "bucket_perturb_unsupported_bucket:d"
         in native_route_eligibility(config, table=TABLE).rejections
     )
-    with pytest.raises(StrategyError) as info:
+    with pytest.raises(PlanCompileError) as info:
         run_one(config, [_valued()])
-    assert info.value.code == "bucket_perturb_invalid_config"
+    assert info.value.code == "strategy_option_value_invalid"
 
 
 def test_missing_namespace_fails_eagerly_before_any_chunk_is_masked() -> None:

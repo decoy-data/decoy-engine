@@ -87,7 +87,7 @@ from decoy_engine.plan._checks_fpe_join import check_fpe_join_groups
 from decoy_engine.plan._checks_freetext_advisory import check_freetext_advisory
 from decoy_engine.plan._checks_top_code import check_top_code_config
 from decoy_engine.plan._checks_truncate import check_truncate_config
-from decoy_engine.plan._checks_when import check_when_grammar, check_when_with_coherent_with
+from decoy_engine.plan._checks_when import check_when, check_when_types
 from decoy_engine.plan._generation import (
     build_generation_plan,
     pin_and_check_snapshots,
@@ -259,12 +259,8 @@ def compile_plan(
     freetext_advisory_warnings += column_shape_warnings(config, column_shapes)
     check_composite_columns_length_match(profile)
     # MG-3 / M3 (2026-05-31): reject when + coherent_with combo early,
-    # before composite-wiring checks. A column carrying both fields is
-    # ill-defined (composite generators write the bundle, not the
-    # column), so the operator should see the typed when_with_coherent_
-    # with_unsupported error rather than a composite-wiring follow-on.
-    check_when_with_coherent_with(config)
-    check_when_grammar(config)
+    # before composite-wiring checks: composite generators write the bundle, not the column.
+    check_when(config)
     # Row 8 (S8): composite wiring. Structural (config + registry), so it runs
     # in both --no-profile and full modes, like row 9.
     composite_wiring_consistent(config, namespace_registry, bindings)
@@ -450,6 +446,8 @@ def compile_plan(
         dp_verification=_snapshots.dp_verification,
         lookups=_snapshots.lookups,
     )
+    declared_casting = compile_declared_casting_contract(config)
+    check_when_types(config, profile=profile, sources=sources)
 
     return Plan(
         plan_version=PLAN_VERSION,
@@ -470,7 +468,7 @@ def compile_plan(
             + freetext_advisory_warnings,
         ),
         generation=generation_plan,
-        declared_casting=compile_declared_casting_contract(config),
+        declared_casting=declared_casting,
         column_shapes=tuple(
             PlanColumnShape(table, column, shape)
             for (table, column), shape in column_shapes.items()
@@ -491,12 +489,14 @@ def run_config_only_checks(
     base_dir: str | Path | None = None,
     instance_default_locale: str | None = None,
     registry: Any = None,
+    sources: SourceFacts = NO_SOURCES,
 ) -> tuple[str, ...]:
     """Run the profile-free subset of plan-compile checks.
 
     `instance_default_locale` is the locale a faker column without `locale` generates in
     (`None`: Faker's en_US, which is what `decoy validate` runs with). `registry` is the run's
-    provider registry, as in `compile_plan`.
+    provider registry, as in `compile_plan`. `sources` gives the schemas a caller read without a
+    row (a Parquet footer); without it only the config types a column.
 
     Audit H5 (2026-06-12): `decoy validate` only schema-checked configs,
     so configs guaranteed to crash at `run` (e.g. `strategy: faker` on a
@@ -523,8 +523,7 @@ def run_config_only_checks(
 
     bindings = config_bindings(config, registry).checked()  # first: no other check masks it
     check_unknown_provider(config)
-    check_when_with_coherent_with(config)
-    check_when_grammar(config)
+    check_when(config)
     deterministic_namespace_completeness(config)
     check_pool_routing(config)
     # DPS Scope B (guide 4.7/5): same read-verify-validate order as above.
@@ -544,7 +543,7 @@ def run_config_only_checks(
     check_generate_columns(config, default_locale=instance_default_locale)
     # Row 27 (HC-3a): reject date_shift columns with a missing group_by column ref.
     check_date_shift_group_by_refs(config)
-    config_shapes = build_column_shapes(config, sources=NO_SOURCES)
+    config_shapes = build_column_shapes(config, sources=sources)
     check_date_preserve_values(config, config_shapes)
     check_date_shift_window(config)
     # Row 21 (SP-46 / fpe_join_group): validate fpe_join_group declarations.
@@ -563,7 +562,7 @@ def run_config_only_checks(
     check_categorical_categories(config)
     check_fpe_charset_config(config)
     check_faker_requires_provider(config)
-    check_required_strategy_settings(config, sources=NO_SOURCES)
+    check_required_strategy_settings(config, sources=sources)
     refuse_unlisted_generate_families(config)
     refuse_fixed_width_output_types(config)
     # F06: declared parsing/casting contracts. Reported only when a config declares any, so a
@@ -575,6 +574,7 @@ def run_config_only_checks(
     )
     check_strategy_options(config, bindings, registry)  # after the narrower codes, as above
     check_relationship_child_rules(config)
+    check_when_types(config, sources=sources)
     return (
         "unknown_provider",
         "when_with_coherent_with",
