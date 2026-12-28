@@ -525,7 +525,7 @@ def detect_npi(series: pd.Series, col_name: str) -> DetectorMatch | None:
 def detect_mrn(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Medical Record Number - no universal format; fires on name hint only.
     The alphanumeric pattern guards against obviously non-identifier values
-    (plain prose, floats, very short strings)."""
+    (plain prose, words without a digit, floats, very short strings)."""
     if not _hits_name_hint("mrn", col_name):
         return None
     return _evaluate(
