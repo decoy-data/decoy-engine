@@ -38,6 +38,7 @@
 
 mod catalog;
 mod detect;
+mod iban;
 #[cfg(feature = "extension-module")]
 mod pyboundary;
 mod scanners;

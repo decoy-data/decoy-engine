@@ -6,7 +6,9 @@ a wrapped u32. A wheel built with the test-only crate feature `test-detector-off
 the limit to 64 bytes, which lets a 65-byte email stand in for a 4 GiB cell.
 
 AT-3 (detector offsets, S0 part) calls both legacy exports of that wheel directly.
-AT-11 runs the core as it was before S0 (`OLD_CORE_SHA`) against the same wheel.
+AT-11 runs the core as it was before S0 (`OLD_CORE_SHA`) against the same wheel and against a
+production wheel. Its detector catalog is older than theirs, so it refuses both, and its Python
+path gives what it gives without a wheel.
 """
 
 from __future__ import annotations
@@ -52,50 +54,7 @@ def old_core_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
     root = tmp_path_factory.mktemp("old-core-tests")
     if export_old_core_src(root, include_tests=True) is None:
         pytest.skip("the pre-S0 commit is not in this checkout's history")
-    _expect_declined_partial_overlaps(root)
     return root
-
-
-_OLD_PYTHON_SPLICE_ASSERT = "    assert paths.python_splice_cells == 0\n"
-_PARTIAL_OVERLAP_COUNT = """\
-    from decoy_engine.detection.detectors import _SPAN_DETECTORS
-
-    def _partly_overlaps(cell: str) -> bool:
-        ids = cfg.get("detectors")
-        raw = []
-        for det_id in _SPAN_DETECTORS if ids is None else [i for i in ids if i in _SPAN_DETECTORS]:
-            regex, validator = _SPAN_DETECTORS[det_id]
-            raw += [
-                (m.start(), m.end())
-                for m in regex.finditer(cell)
-                if validator is None or validator(m.group(0))
-            ]
-        last = -1
-        for start, end in sorted(raw, key=lambda s: (s[0], s[0] - s[1])):
-            if start >= last:
-                last = end
-            elif end > last:
-                return True
-        return False
-
-    # A cell with a partly overlapping match is declined by the new wheel on purpose (QA-MASK-5),
-    # so it takes the Python splice. Every other cell must still splice in Rust.
-    assert paths.python_splice_cells == sum(_partly_overlaps(c) for c in CORPUS if c is not None)
-"""
-
-
-def _expect_declined_partial_overlaps(root: Path) -> None:
-    """Change only the old copy's Python-splice count for the old-core/new-wheel pair.
-
-    The old assertion says no cell takes the Python splice. The new wheel declines a cell with a
-    partly overlapping match, so the expected count is the number of such cells. Output equality
-    and the Rust-ran check in the old test stay as they are."""
-    path = root / "tests" / "native" / "test_c6b_ii_b_text_mask_splice.py"
-    text = path.read_text()
-    # The first one is `test_b1_eligible_configs_...`, the only test whose corpus overlaps; the
-    # second (a lookaround-detector cell) is left as it is.
-    assert text.count(_OLD_PYTHON_SPLICE_ASSERT) == 2
-    path.write_text(text.replace(_OLD_PYTHON_SPLICE_ASSERT, _PARTIAL_OVERLAP_COUNT, 1))
 
 
 _DIRECT_EXPORTS = f"""
@@ -121,36 +80,38 @@ def test_at3_both_legacy_exports_decline_an_oversized_cell(limit_wheel: Path) ->
 _OLD_CORE_CALLS = f"""
 from unittest import mock
 import pyarrow as pa
-from decoy_engine.execution.native import _kernels_scalar, _text_mask_native_splice as spl
+from decoy_engine.execution.native import _kernels_scalar as ks
 from decoy_engine.execution.native._text_redact_kernel import (
-    CATALOG_VERSION, load_text_redact_kernel, requested_rust_ids,
+    load_text_redact_kernel, requested_rust_ids,
 )
-from decoy_engine.execution._strategies._text_redact import _splice
 
 values = [{OVERSIZED_EMAIL!r}, None, {SHORT_EMAIL!r}]
-kernel = load_text_redact_kernel()
-assert kernel is not None, "the old core did not load the new wheel"
-ids = requested_rust_ids(["email"])
-declined = kernel.text_redact_candidates(values, ids, CATALOG_VERSION)[0] is None
+assert load_text_redact_kernel() is None, "the old core did not refuse the new wheel"
+declined = _k.text_redact_candidates(
+    values, requested_rust_ids(["email"]), _k.text_redact_catalog_version()
+)[0] is None
 
-with mock.patch.object(_kernels_scalar, "iter_spans", wraps=_kernels_scalar.iter_spans) as spy:
-    redact = _kernels_scalar.native_text_redact(
-        pa.array(values, type=pa.string()), detectors=("email",), token="<X>", label_token=False
-    ).to_pylist()
-redact_oracle_calls = spy.call_count
+def job():
+    with mock.patch.object(ks, "iter_spans", wraps=ks.iter_spans) as spy:
+        redact = ks.native_text_redact(
+            pa.array(values, type=pa.string()), detectors=("email",), token="<X>",
+            label_token=False,
+        ).to_pylist()
+    with mock.patch.object(ks, "mask_cell", wraps=ks.mask_cell) as cell:
+        mask, _notices = ks.native_text_mask(
+            pa.array(values, type=pa.string()), mask_key=bytes(32), column="s",
+            detectors=("email",), per_detector_strategy={{"email": "redact"}},
+            unmatched_span_policy="passthrough", token="<X>", date_shift_bounds=(),
+            sub_floor_span_policy=None,
+        )
+    return {{
+        "redact": redact, "redact_oracle_calls": spy.call_count,
+        "mask": mask.to_pylist(), "mask_oracle_calls": cell.call_count,
+    }}
 
-plan = spl.plan_native_splice(["email"], {{"email": "redact"}}, "passthrough", "<X>")
-splice_kernel = spl.load_splice_kernel()
-with mock.patch.object(spl, "iter_spans", wraps=spl.iter_spans) as spy:
-    mask = spl.splice_batch(
-        values, plan=plan, splice=splice_kernel, kernel=kernel, detector_ids=["email"],
-        rust_ids=ids, fallback=lambda text, spans: _splice(text, spans, "<X>", False),
-    )
-mask_oracle_calls = spy.call_count
-print(json.dumps({{
-    "declined": declined, "redact": redact, "redact_oracle_calls": redact_oracle_calls,
-    "mask": mask, "mask_oracle_calls": mask_oracle_calls,
-}}))
+got = job()
+sys.modules["decoy_engine_native"] = None  # the same core without a wheel
+print(json.dumps({{"declined": declined, "got": got, "bare": job()}}))
 """
 
 
@@ -160,28 +121,81 @@ def test_at11_old_core_with_new_wheel_keeps_oversized_email_redacted(
 ) -> None:
     got = run_snippet(_OLD_CORE_CALLS, wheel_dir=limit_wheel, core_src=old_core_src)
     assert got["declined"] is True
-    assert got["redact"] == ["<X>", None, "<X>"]
-    assert got["redact_oracle_calls"] == 1
-    assert got["mask"] == ["<X>", None, "<X>"]
-    assert got["mask_oracle_calls"] == 1
+    assert got["got"] == got["bare"]
+    assert got["got"] == {
+        "redact": ["<X>", None, "<X>"],
+        "redact_oracle_calls": 2,  # the refused wheel does neither cell
+        "mask": ["<X>", None, "<X>"],
+        "mask_oracle_calls": 2,
+    }
+
+
+def _old_suite_outputs(old_root: Path) -> str:
+    """The old core's text_redact and text_mask outputs over its own suites' cells, with the wheel
+    present and without it, and its oracle's outputs for the same cells."""
+    return f"""
+sys.path.insert(0, {str(old_root)!r})
+import pyarrow as pa
+from decoy_engine.execution.native import _kernels_scalar as ks
+from decoy_engine.execution.native._text_redact_kernel import load_text_redact_kernel
+from tests.native import _c6c_ii_support as redact_suite
+from tests.native import test_c6b_ii_b_text_mask_splice as mask_suite
+assert mask_suite.__file__.startswith({str(old_root)!r}), mask_suite.__file__
+assert load_text_redact_kernel() is None, "the old core did not refuse the new wheel"
+
+cases = [
+    (cells, detectors, label)
+    for cells in redact_suite.SHAPES.values()
+    for detectors in redact_suite.DETECTOR_SELECTIONS.values()
+    for label in (False, True)
+]
+
+def job():
+    redact = [
+        ks.native_text_redact(
+            pa.array(cells, pa.string()), detectors=d, token="[R]", label_token=label
+        ).to_pylist()
+        for cells, d, label in cases
+    ]
+    mask = [mask_suite._native(mask_suite.CORPUS, **cfg) for cfg in mask_suite.CONFIGS.values()]
+    return {{"redact": redact, "mask": mask}}
+
+got = job()
+oracle = {{
+    "redact": [
+        redact_suite.oracle_text_redact(cells, detectors=d, token="[R]", label_token=label)
+        for cells, d, label in cases
+    ],
+    "mask": [mask_suite._oracle(mask_suite.CORPUS, **c) for c in mask_suite.CONFIGS.values()],
+}}
+sys.modules["decoy_engine_native"] = None
+print(json.dumps({{"got": got, "bare": job(), "oracle": oracle}}))
+"""
 
 
 @_NEEDS_BUILD
 def test_at11_old_core_suites_pass_on_a_production_limit_wheel(
     tmp_path: Path, old_core_root: Path
 ) -> None:
-    """The production half of AT-11: ordinary cells behave the same under the featureless wheel."""
+    """The production half of AT-11: ordinary cells under the featureless wheel come out as they do
+    without a wheel, and the old span kernel suite passes beside it."""
     wheel = build_wheel_dir(tmp_path, features=None)
+    got = run_snippet(
+        _old_suite_outputs(old_core_root), wheel_dir=wheel, core_src=old_core_root / "src"
+    )
+    assert got["got"] == got["bare"] == got["oracle"]
+    suite = "tests/native/test_c6c_ii_text_redact_rust.py"
     done = run_old_suites(
         old_core_root,
         wheel_dir=wheel,
+        # The preflight says the old core loads the wheel, which it now refuses (asserted above).
         tests=[
-            "tests/native/test_c6c_ii_text_redact_rust.py",
-            "tests/native/test_c6b_ii_b_text_mask_splice.py",
+            suite,
+            f"--deselect={suite}::test_preflight_companion_present_kernel_loads_with_expected_catalog",
         ],
     )
     assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
-    assert "passed" in done.stdout and "skipped" not in done.stdout.splitlines()[-1]
+    assert "passed" in done.stdout and "skipped" in done.stdout.splitlines()[-1]
 
 
 @_NEEDS_BUILD
