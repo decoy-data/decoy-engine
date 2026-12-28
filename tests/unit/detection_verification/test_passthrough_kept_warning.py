@@ -46,6 +46,7 @@ def test_a_kept_column_that_matches_a_detector_is_a_warning(column, values) -> N
         assert finding.severity == "warning"
         assert "stays unmasked" in finding.message
         assert _CONFIRM in finding.message
+        assert "integrity" not in finding.message
         assert not [v for v in values if v in finding.message]
         assert dismissible(finding)
 

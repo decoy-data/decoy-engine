@@ -5,7 +5,8 @@ PII, FK preservation, policy validation), report-only. It does not enable
 Pre-scan discovery or any other Post-scan check; `post_validation` and
 `fidelity_report` stay separate subpass controls.
 
-`detectors`, `ner_model`, `ner_findings` and `dismissed` choose model detectors for that suite.
+`detectors`, `ner_model` and `ner_findings` choose model detectors for that suite. `dismissed`
+confirms reviewed findings; the pre-run check reads it too, so it needs no `integrity`.
 Each is dropped from the dump while it equals its default, so a config that predates them keeps
 its exact dump and plan hash; a changed value moves the hash because it changes what the run
 checks or, under `ner_findings: fail`, blocks on. Comparison is by value, not by what was
@@ -77,6 +78,35 @@ class Dismissal(BaseModel):
         return self
 
 
+def post_scan_dismissals(config: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The `post_scan.dismissed` entries of a validated config dict."""
+    block = config.get("post_scan")
+    block = block if isinstance(block, Mapping) else {}
+    return [d for d in block.get("dismissed") or () if isinstance(d, Mapping)]
+
+
+def dismissal_matches(
+    dismissal: Mapping[str, Any],
+    *,
+    table: str,
+    column: str,
+    detector_id: str,
+    source: str,
+    model: tuple[str | None, str | None],
+    strategy: str | None,
+) -> bool:
+    """Whether `dismissal` confirms this finding: every field equal. The one matching rule of the
+    pre-run check and the post-scan review. `model` is `(id, version)`, both None for regex."""
+    return (
+        dismissal.get("table") == table
+        and dismissal.get("column") == column
+        and dismissal.get("detector_id") == detector_id
+        and dismissal.get("source") == source
+        and (dismissal.get("model_id"), dismissal.get("model_version")) == model
+        and dismissal.get("strategy") == strategy
+    )
+
+
 class DistributionCheck(BaseModel):
     """`post_scan.distribution`: the tolerance, in percent, and what a breach does."""
 
@@ -114,8 +144,6 @@ class PostScanConfig(BaseModel):
                 raise inactive("post_scan.detectors", "post_scan.integrity: true")
             if self.ner_findings == "fail":
                 raise inactive("post_scan.ner_findings", "post_scan.integrity: true")
-            if self.dismissed:
-                raise inactive("post_scan.dismissed", "post_scan.integrity: true")
             if self.distribution is not None:
                 raise inactive("post_scan.distribution", "post_scan.integrity: true")
         if "ner" not in self.detectors:
