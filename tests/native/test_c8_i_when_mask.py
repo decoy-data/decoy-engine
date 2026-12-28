@@ -246,6 +246,7 @@ def _leg_error(config: dict[str, Any], chunks: list[pa.Table], *, forced: bool, 
     return _drain(gen)
 
 
+@pytest.mark.usefixtures("when_type_rule_off")
 def test_a_conversion_error_in_a_referenced_column_matches_the_oracle_leg(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

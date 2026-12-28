@@ -262,6 +262,7 @@ def _read_cfg(*read: str, configured: bool) -> dict[str, Any]:
     return config_of(cols, configured=configured)
 
 
+@pytest.mark.usefixtures("when_type_rule_off")
 @pytest.mark.parametrize("forced", [False, True], ids=["plain", "companion_missing"])
 @pytest.mark.parametrize("configured", [True, False], ids=["configured", "unconfigured"])
 def test_refused_value_in_chunk_two_is_coded(
@@ -310,6 +311,7 @@ def test_refused_value_in_chunk_zero_is_coded_at_call_time(monkeypatch: pytest.M
     _same_exc(info.value.__cause__, oracle_exc)
 
 
+@pytest.mark.usefixtures("when_type_rule_off")
 def test_two_read_columns_the_error_names_the_one_that_holds_the_value(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -765,6 +767,7 @@ def test_custom_adapter_failure_is_the_same_object() -> None:
     assert info.value is boom
 
 
+@pytest.mark.usefixtures("when_type_rule_off")
 def test_custom_adapter_converting_a_refused_passthrough_raises_raw() -> None:
     config = _read_x_config()
     chunks = [_chunk(x=_T64.good), _chunk(x=_T64.bad)]
@@ -786,6 +789,7 @@ def test_custom_adapter_converting_a_refused_passthrough_raises_raw() -> None:
     _same_exc(info.value, oracle_exc)
 
 
+@pytest.mark.usefixtures("when_type_rule_off")
 def test_stock_adapter_subclass_is_not_wrapped_either() -> None:
     class Sub(PandasExecutionAdapter):
         pass
