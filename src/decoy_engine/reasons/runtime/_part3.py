@@ -32,7 +32,6 @@ __all__ = [
     "DERIVE_RESULT_NOT_CONVERTIBLE",
     "DROP_COLUMN_MISSING",
     "DUPLICATE_SOURCE_FIELD_NAMES",
-    "EXPRESSION_LITERAL_TYPE_MISMATCH",
     "FAKER_POSITIONAL_TABLE_UNKNOWN",
     "FAKER_POSITION_OUT_OF_DOMAIN",
     "FILTER_EXPRESSION_ERROR",
@@ -273,11 +272,6 @@ DEDUPE_COLUMN_MISSING = _d("dedupe_column_missing", "Dedupe column missing.")
 DEDUPE_UNSUPPORTED_TYPE = _d("dedupe_unsupported_type", "Dedupe unsupported type.")
 DERIVE_COLUMN_ALREADY_EXISTS = _d("derive_column_already_exists", "Derive column already exists.")
 DERIVE_EXPRESSION_ERROR = _d("derive_expression_error", "Derive expression error.")
-EXPRESSION_LITERAL_TYPE_MISMATCH = _d(
-    "expression_literal_type_mismatch",
-    "A transform compares or calculates with a column and a value of another type.",
-    since=UNRELEASED,
-)
 DROP_COLUMN_MISSING = _d("drop_column_missing", "Drop column missing.")
 DUPLICATE_SOURCE_FIELD_NAMES = _d("duplicate_source_field_names", "Duplicate source field names.")
 FILTER_EXPRESSION_ERROR = _d("filter_expression_error", "Filter expression error.")
