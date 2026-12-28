@@ -258,12 +258,14 @@ def test_a_gated_column_takes_the_value_set_path_through_quarantine(
 # --- FK children: not row-judged, they take the value-set path as on main ------------------------
 
 
-def test_a_date_shift_fk_child_on_a_preserved_parent_date_is_judged_by_value_set(
+def test_a_child_of_a_preserved_parent_date_is_judged_by_value_set(
     tmp_path: Path,
 ) -> None:
     cfg, sources = _remap_job(tmp_path, 0)
     day = "2020-01-10"
     cfg["tables"][0]["columns"][0]["provider_config"]["preserve_values"] = [day]
+    # The child cannot list the date itself, so the parent's rule as written is no option for it.
+    cfg["tables"][1]["columns"] = [{"name": "pid", "strategy": "from_parent"}]
     sources["child"] = pa.table({"pid": [day] * 3})
     result = _run(cfg, sources)
     leaks = [

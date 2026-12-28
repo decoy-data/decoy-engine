@@ -817,6 +817,9 @@ output as it came in: the job fails, or the row is quarantined, by the
 row-error policy (see
 "Per-row strategy errors" below).
 
+A number too large for a 64-bit float, such as `1e400` or `1e2147483648`, is not numeric here. One
+too small, such as `1e-400`, counts as 0.
+
 - `width`: positive bin width, or
 - `preset`: a named width (`by_year`, `by_2_years`, `by_5_years`, `by_decade`,
   `by_century`, `by_thousand`, `by_ten_thousand`).
@@ -844,7 +847,10 @@ non-null value that is not numeric records a `format_error` row error and is
 never written to the output as it came in: the job fails, or the row is
 quarantined, by the row-error policy. In a text or object column, a value with a
 fractional part fails the whole column with `top_code_non_integral_object_column`,
-because the exact tail comparison needs whole numbers. Generalized rows are
+because the exact tail comparison needs whole numbers. There `1e2147483648` is a whole number above
+every `cap`. A whole number that no label replaces and that is too long for Python to write out (more
+than 4,300 digits by default) is not numeric.
+Generalized rows are
 reported in the `top_code_generalized` quality warning, which carries counts and
 row positions and never a value.
 
@@ -1318,7 +1324,9 @@ strategy runs):
 - on a foreign key child, every other listed column is masked by a strategy of its own
   with no `when`, by another group, or is a foreign key child whose parent key is masked. The child takes its
   values from the parent, so its own group does not write the other columns. To mask
-  them, declare the group on a column that is not a foreign key child;
+  them, declare the group on a column that is not a foreign key child. The group must also be
+  the rule of the parent key, as for every
+  [child key](relationships.md#what-the-two-key-columns-declare);
 - `joint_mask` is not available as a `nested` child strategy.
 
 A list that breaks one of the first four rules is refused with
