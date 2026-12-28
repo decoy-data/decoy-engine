@@ -56,7 +56,13 @@ def _cells() -> list[str]:
 def test_the_compiled_structures_are_the_registry_of_stdnum() -> None:
     from decoy_engine_native import _kernel as compiled
 
-    assert dict(compiled.text_redact_iban_structures()) == _registry()
+    assert dict(compiled.text_redact_iban_structures()) == _registry(), (
+        "the IBAN registry of the installed python-stdnum differs from STRUCTURES in "
+        "decoy-engine-native/src/text_redact/iban.rs. After a python-stdnum update: copy the "
+        "changed country rows into STRUCTURES, raise CATALOG_VERSION in catalog.rs and "
+        "_text_redact_kernel.py (and _EXPECTED_CATALOG_VERSION in the c6c_ii test), then rebuild "
+        "the companion."
+    )
 
 
 @NEEDS_TR_KERNEL
