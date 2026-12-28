@@ -7,7 +7,7 @@ Usage:
   docs_history.py --check                              compare the index with its history ref
 
 REF is the tag `docs-history-2026-12`. Until the tag exists, give the commit of `origin/main`
-that the tag will point to. The first three columns come from git and from the tree. The last
+that the tag will point to. The first two columns come from git and from the tree. The last
 column is the only hand-written part: `scripts/dev/docs_history_notes.toml`, one line per path,
 for a path whose decision or reason stands somewhere else now.
 
