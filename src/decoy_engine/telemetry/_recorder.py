@@ -13,11 +13,16 @@ the same phase on two threads stay two spans without a table name ever leaving t
 from __future__ import annotations
 
 import math
-import threading
 import time
 from collections.abc import Callable
 
-from decoy_engine.progress import PhaseEvent, ProgressEvent, TerminalEvent, safe_error_class
+from decoy_engine.progress import (
+    SINK_LOCK,
+    PhaseEvent,
+    ProgressEvent,
+    TerminalEvent,
+    safe_error_class,
+)
 from decoy_engine.reasons import ReasonRecord
 from decoy_engine.telemetry._vocab import PHASE_VALUES, SpanRecord, reason_value
 
@@ -25,16 +30,20 @@ Attribute = tuple[str, "str | int | float"]
 
 
 def _seconds(value: object) -> float | None:
-    """A finite non-negative int or float (exact types) as a float, else ``None``."""
-    if (type(value) is int or type(value) is float) and math.isfinite(value) and value >= 0:
-        return float(value)
-    return None
+    """A non-negative int or float (exact types) that fits a finite float, as one, else ``None``."""
+    if type(value) is not int and type(value) is not float:
+        return None
+    try:
+        seconds = float(value)
+    except OverflowError:  # an int past the largest float
+        return None
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
 
 
 def _ns(seconds: float) -> int:
-    """Seconds as whole nanoseconds; anything non-finite or negative is zero."""
-    value = _seconds(seconds)
-    return 0 if value is None else round(value * 1e9)
+    """Seconds as whole nanoseconds; anything negative or too large for a float of them is zero."""
+    nanoseconds = (_seconds(seconds) or 0.0) * 1e9
+    return round(nanoseconds) if math.isfinite(nanoseconds) else 0
 
 
 def _count(value: object) -> int | None:
@@ -52,6 +61,11 @@ class SpanRecorder:
     last terminal status: a nested run emits its terminal before the outer run ends and some
     routes emit none, so the owner calls ``close()`` when its run ends, which closes every
     still-open phase as not ok. ``close()`` is idempotent; events after it are ignored.
+
+    A dropped stream reports its end from a finalizer, which can run inside a locked block of this
+    object. So a locked block only settles counters and picks what ends; the spans are built and
+    delivered after it. ``on_span`` can be called from such a finalizer too, on any thread: see
+    ``ProgressSink`` for the locks it may use, and hold none of them while you call this object.
     """
 
     def __init__(self, on_span: Callable[[SpanRecord], None], *, max_spans: int = 256) -> None:
@@ -59,7 +73,6 @@ class SpanRecorder:
             raise ValueError("max_spans must be a non-negative integer")
         self._on_span = on_span
         self._max = max_spans
-        self._lock = threading.Lock()
         self._open: dict[tuple[str, str | None], int] = {}
         self._emitted = 0
         self._closed = False
@@ -72,18 +85,22 @@ class SpanRecorder:
         if type(event) is PhaseEvent:
             self._on_phase(event)
         elif type(event) is TerminalEvent:
-            with self._lock:
+            with SINK_LOCK:
                 if not self._closed:
                     self.terminal_status = event.status if event.status in ("ok", "error") else None
 
     def _on_phase(self, event: PhaseEvent) -> None:
         key = (event.name, event.table)
         if event.status == "start":
-            with self._lock:
+            started = _ns(event.ts)
+            with SINK_LOCK:
                 if not self._closed:
-                    self._open[key] = _ns(event.ts)
+                    self._open[key] = started
             return
-        with self._lock:
+        # Read before a span slot is taken: a time that cannot be read must not cost one.
+        stamp = _ns(event.ts)
+        took = None if event.elapsed_s is None else _ns(event.elapsed_s)
+        with SINK_LOCK:
             if self._closed:
                 return
             start = self._open.pop(key, None)
@@ -93,16 +110,11 @@ class SpanRecorder:
             if self._emitted >= self._max:
                 self.dropped += 1
                 return
-            record = self._finished(event, start)
             self._emitted += 1
-        self._deliver(record)
+        self._deliver(self._finished(event, start, stamp if took is None else start + took))
 
-    def _finished(self, event: PhaseEvent, start_ns: int) -> SpanRecord:
+    def _finished(self, event: PhaseEvent, start_ns: int, end_ns: int) -> SpanRecord:
         phase = _phase_value(event.name)
-        if event.elapsed_s is not None:
-            end_ns = start_ns + _ns(event.elapsed_s)
-        else:
-            end_ns = _ns(event.ts)
         attrs: dict[str, str | int | float] = {"decoy.phase": phase}
         for key, value in (
             ("decoy.rows_in", _count(event.rows_in)),
@@ -132,35 +144,24 @@ class SpanRecorder:
 
     def close(self) -> None:
         """End every still-open phase as not ok; later calls do nothing."""
-        records: list[SpanRecord] = []
-        with self._lock:
+        with SINK_LOCK:
             if self._closed:
                 return
             self._closed = True
             now = time.time_ns()
             opened = list(self._open.items())
             self._open.clear()
-            for (name, _table), start in opened:
-                if self._emitted >= self._max:
-                    self.dropped += 1
-                    continue
-                phase = _phase_value(name)
-                records.append(
-                    SpanRecord(
-                        f"decoy.phase.{phase}",
-                        start,
-                        max(now, start),
-                        False,
-                        (("decoy.phase", phase),),
-                    )
-                )
-                self._emitted += 1
-        for record in records:
-            self._deliver(record)
+            ended = opened[: self._max - self._emitted]
+            self._emitted += len(ended)
+            self.dropped += len(opened) - len(ended)
+        for (name, _table), start in ended:
+            phase = _phase_value(name)
+            attrs = (("decoy.phase", phase),)
+            self._deliver(SpanRecord(f"decoy.phase.{phase}", start, max(now, start), False, attrs))
 
     def _deliver(self, record: SpanRecord) -> None:
         try:
             self._on_span(record)
         except Exception:
-            with self._lock:
+            with SINK_LOCK:
                 self.callback_failures += 1

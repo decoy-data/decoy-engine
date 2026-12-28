@@ -110,7 +110,7 @@ def test_a_pinned_parquet_lookup_reads_through_the_memory_helper(
     assert len(seen) == 1
     source, kwargs = seen[0]
     assert isinstance(source, pa.BufferReader)
-    assert kwargs == {"use_threads": False, "pre_buffer": False}
+    assert kwargs == {"use_threads": False, "pre_buffer": False, "partitioning": None}
 
 
 def test_a_malformed_pinned_parquet_lookup_is_refused_without_text() -> None:

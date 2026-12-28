@@ -90,7 +90,9 @@ for the full model.
   `/computed:own-value`. `uuid` does not draw from a set and is not covered. A pick that lands on the row's own value is redrawn once from the same keys, under
   the namespace plus `/computed:own-value`, over the values that are left. The redraw is a pure
   function of the mask key, the namespace and the source value, so it is stable across rows, order,
-  chunks and routes. The protocol version does not change.
+  chunks and routes. The protocol version does not change. "Own value" includes the source in
+  another letter case or spacing: canonical caseless matching (Unicode Standard, section 3.13.5,
+  D145), with outer and repeated spaces ignored and the dotted and dotless i as one letter.
 - Non-deterministic `faker` is refused: `deterministic: false` on `faker` fails with
   `faker_requires_value_key`, so no public config reaches the position-keyed draw described next.
   The engine keeps that draw only as a legacy native route (see the draw-site inventory). The

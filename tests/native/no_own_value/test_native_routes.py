@@ -276,3 +276,30 @@ def test_a_skipped_draw_on_the_unified_route_is_an_invariant_error(
     case = Case(tmp_path, string_source(20), [faker_column()])
     with pytest.raises(UnifiedSliceInvariantError):
         case.run(lane=True)
+
+
+# -- OWN-VALUE-FOLD: the same answer when the source is another spelling -----------------
+
+
+@NEEDS_COMPANION
+def test_f7_the_native_chunked_route_folds_as_the_whole_frame_does(tmp_path: Path) -> None:
+    columns = [
+        _column(0, "person_last_name", None),
+        _column(1, CHOICE, {"elements": ["Red", "Green", "Blue", "Gold"]}),
+    ]
+    columns[0]["pool_size"] = 8
+    seed = pa.table({f"f{i}": pa.array([f"src_{j}" for j in range(200)]) for i in range(2)})
+    drawn = _whole(columns, seed, tmp_path)
+    data = {}
+    for name in seed.column_names:
+        values = sorted(set(drawn.column(name).to_pylist()))
+        cells = [*(v.upper() for v in values), *(f" {v.lower()} " for v in values)]
+        data[name] = pa.array([None, *(cells[j % len(cells)] for j in range(100))], pa.string())
+    table = pa.table(data)
+    out = _native_run(columns, table, 7)
+    for name in table.column_names:
+        for source, delivered in zip(
+            table.column(name).to_pylist(), out.column(name).to_pylist(), strict=True
+        ):
+            assert source is None or source.strip().casefold() != delivered.casefold()
+    assert out.equals(_whole(columns, table, tmp_path))

@@ -45,6 +45,13 @@ def _val_bit(a: object, b: object) -> bool:
     return validator_identical(a, b)
 
 
+def _text_bit(a: object, b: object) -> bool:
+    """Two text keys that differ only in letter case. Numbers keep the two pair rules."""
+    if a is None or b is None or isinstance(canonical_key(a), float):
+        return False
+    return str(a).casefold() == str(b).casefold()
+
+
 TYPED = [
     "a",
     "1",
@@ -71,7 +78,11 @@ def test_at_i2_own_value_is_exactly_the_union_of_both_rules() -> None:
     out = _col(*(b for _, b in pairs))
     got = own_value_rows(src, out)
     for (a, b), bit in zip(pairs, got, strict=True):
-        want = a is not None and b is not None and (_scan_bit(a, b) or _val_bit(a, b))
+        want = (
+            a is not None
+            and b is not None
+            and (_scan_bit(a, b) or _val_bit(a, b) or _text_bit(a, b))
+        )
         assert bool(bit) == want
 
 
@@ -80,7 +91,7 @@ def test_at_i2_named_cells() -> None:
         return bool(own_value_rows(_col(a), _col(b))[0])
 
     assert own("1.0", "1")
-    assert not own("TX", "tx")
+    assert own("TX", "tx")
     assert not own(None, "x")
     assert not own("x", None)
     assert not own(None, None)
@@ -91,7 +102,7 @@ def test_at_i2_pandas_and_arrow_agree() -> None:
     out = ["1", "tx", "5.0", "x", "a"]
     from_pandas = own_value_rows(pd.Series(src, dtype=object), pd.Series(out, dtype=object))
     from_arrow = own_value_rows(pa.array(src), pa.array(out))
-    assert list(from_pandas) == list(from_arrow) == [True, False, True, False, True]
+    assert list(from_pandas) == list(from_arrow) == [True, True, True, False, True]
 
 
 def test_at_i2_a_huge_integer_with_no_float_form_is_not_own() -> None:
@@ -131,11 +142,11 @@ def test_at_i5_integer_labels_agree_with_every_spelling() -> None:
     assert canonical_key(b"10") == canonical_key(10)
 
 
-def test_at_i5_text_and_nan_keep_their_spelling() -> None:
-    assert canonical_key("TX") != canonical_key("tx")
+def test_at_i5_text_and_nan_key_as_folded_text() -> None:
+    assert canonical_key("TX") == canonical_key("tx")
     assert canonical_key("nan") == "nan"
     assert canonical_key(float("nan")) == "nan"
-    assert canonical_key(True) == "True"
+    assert canonical_key(True) == "true"
     assert canonical_key(True) != canonical_key(1)
 
 
@@ -168,7 +179,7 @@ def test_canonical_domain_groups_slots_and_keeps_duplicates() -> None:
     assert domain.distinct == 3
     assert list(domain.slots[canonical_key(1)]) == [0, 1, 2]
     assert list(domain.slots["b"]) == [3, 4]
-    assert list(domain.slots["True"]) == [5]
+    assert list(domain.slots["true"]) == [5]
 
 
 def test_canonical_domain_of_nothing_is_empty() -> None:

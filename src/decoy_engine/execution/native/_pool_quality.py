@@ -38,7 +38,7 @@ import pyarrow.parquet as pq
 
 from decoy_engine import reasons
 from decoy_engine.errors import DecoyError
-from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
+from decoy_engine.execution.out_of_core._duckdb import connect_duckdb, read_parquet_sql
 from decoy_engine.execution.out_of_core._scratch import open_private
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.generation.pool._value_pool import ValuePool
@@ -132,11 +132,11 @@ FROZEN_DISTINCT_SOURCES: Mapping[str, int] = {"FIRST": 1_000, "LAST": 1_200, "MA
 # pass) and is not provably impossible for every caller of this generic
 # measurement -- so this filters `source` only, matching the frozen SQL
 # byte-for-byte.
-_COLLISION_SQL = """
+_COLLISION_SQL = f"""
 WITH per_source AS (
     SELECT source, ANY_VALUE(masked) AS out_val,
            COUNT(DISTINCT masked) AS n_distinct_masked
-    FROM read_parquet(?)
+    FROM {read_parquet_sql("?")}
     WHERE source IS NOT NULL
     GROUP BY source
 )

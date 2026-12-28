@@ -310,7 +310,7 @@ def test_n12_a_two_key_set_over_unrelated_sources_delivers() -> None:
     spec = computed_draw_spec("mask", CHOICE, {"elements": ["Y", "N"]})
     assert spec is not None
     out = sample_faker_array(
-        pa.array(["x", None, "y"], type=pa.string()),
+        pa.array(["x", None, "z"], type=pa.string()),
         pool=spec,
         namespace=computed_namespace(CHOICE),
         mask_key=CANDIDATE_KEYS[0],
