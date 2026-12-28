@@ -89,7 +89,7 @@ def must_change(entry: Mapping[str, Any], registry: Any) -> MustChange | None:
         return None
     options = entry.get("provider_config")
     options = options if isinstance(options, Mapping) else {}
-    listed = tuple(d for d in SPAN_DETECTOR_IDS if _spans_cover(options, (d, "regex")))
+    listed = tuple(d for d in SPAN_DETECTOR_IDS if _lists(options, d))
     return MustChange(tuple(sorted(listed)))
 
 
@@ -140,10 +140,15 @@ def _spans_cover(options: Mapping[str, Any], kind: Kind | None) -> bool:
     no regex matches, so only a regex kind the rule lists (or all of them) is covered."""
     if kind is None or kind[1] != "regex" or kind[0] not in SPAN_DETECTOR_IDS:
         return False
+    return _lists(options, kind[0])
+
+
+def _lists(options: Mapping[str, Any], detector_id: str) -> bool:
+    """Whether a span rule runs `detector_id`. An empty or null list means every detector, as in
+    the handlers. A tuple, so that a bare string (which the plan check refuses) never matches as
+    a substring."""
     listed = options.get("detectors")
-    # An empty or null list means every detector, as in the handlers. A tuple, so that a bare
-    # string (which the plan check refuses) never matches as a substring.
-    return not listed or kind[0] in tuple(listed)
+    return not listed or detector_id in tuple(listed)
 
 
 def _text_mask_removes(options: Mapping[str, Any], kind: Kind | None) -> bool:

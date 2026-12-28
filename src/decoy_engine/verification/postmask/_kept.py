@@ -182,7 +182,8 @@ def _detected(series: Any, column: str, rule: MustChange) -> dict[str, int]:
     if rule.spans is not None:
         for text in column_text(series):
             found = iter_spans(text, list(rule.spans), keep_partial_tails=True)
-            hits.update({span.detector_id for span in found})
+            for detector in {span.detector_id for span in found}:
+                hits[detector] += 1
     else:
         with counting_scope() as counts:
             run_all_detectors(series, column)
