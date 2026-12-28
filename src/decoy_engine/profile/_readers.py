@@ -45,7 +45,7 @@ from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.pandas_compat import arrow_to_frame
-from decoy_engine.io.read_as_text import Refuse, as_text, check_present, text_columns
+from decoy_engine.io._read_as_text import Refuse, as_text, check_present, text_columns
 from decoy_engine.profile._fixed_width_reader import (
     count_fixed_width_records,
     read_fixed_width_handle,
@@ -254,7 +254,7 @@ class LazySource:
     path: Path
     access: FileAccess | None = field(default=None, compare=False, repr=False)
     field_key: str = field(default="source.path", compare=False)
-    # Whole-number columns that every read below gives as text (`io/read_as_text.py`).
+    # Whole-number columns that every read below gives as text (`io/_read_as_text.py`).
     read_as_text: tuple[str, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:

@@ -2,7 +2,7 @@
 
 The columns belong to one source, so a reader, the hand-over gate and the config hash each ask
 here and never read the key on their own. The rule itself, what a declared column becomes, is in
-`decoy_engine.io.read_as_text`.
+`decoy_engine.io._read_as_text`.
 """
 
 from __future__ import annotations

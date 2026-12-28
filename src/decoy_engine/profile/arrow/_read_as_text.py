@@ -1,4 +1,4 @@
-"""The refusals of `read_as_text` for a config source: the rule is in `io/read_as_text.py`.
+"""The refusals of `read_as_text` for a config source: the rule is in `io/_read_as_text.py`.
 
 A refusal names the table, the column and the kind of type, never a value.
 """
@@ -9,7 +9,7 @@ from collections.abc import Collection
 
 import pyarrow as pa
 
-from decoy_engine.io.read_as_text import Refuse, check_present, first_not_text
+from decoy_engine.io._read_as_text import Refuse, check_present, first_not_text
 from decoy_engine.profile._csv_reader import source_refusal
 from decoy_engine.validation_result import CODES
 

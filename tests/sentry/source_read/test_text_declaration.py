@@ -3,7 +3,7 @@
 A reader made without the argument reads the numbers and drops the user's declaration without a
 word. So each call of a reader below in `src` must pass `read_as_text`; a file that the engine
 wrote itself passes `()`. A Parquet file is opened only in the modules that hold these readers,
-and each of them opens it through `as_text` of `io/read_as_text.py`.
+and each of them opens it through `as_text` of `io/_read_as_text.py`.
 """
 
 from __future__ import annotations

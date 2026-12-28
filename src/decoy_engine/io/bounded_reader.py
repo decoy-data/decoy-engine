@@ -34,8 +34,8 @@ from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess import FileAccess, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.io import csv_framer as framer
+from decoy_engine.io._read_as_text import as_text
 from decoy_engine.io.csv_bytes import GuardedBytes
-from decoy_engine.io.read_as_text import as_text
 
 # pandas' default `na_values`, the set the full-frame CSV read (`read_csv(dtype=str)`)
 # treats as null; the chunked read must match it for CSV->CSV byte parity.

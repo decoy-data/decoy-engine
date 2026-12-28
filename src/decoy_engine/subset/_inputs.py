@@ -17,7 +17,7 @@ import pyarrow as pa
 from decoy_engine import fileaccess
 from decoy_engine.fileaccess import FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import polars as polars_adapter
-from decoy_engine.io.read_as_text import check_present, text_columns
+from decoy_engine.io._read_as_text import check_present, text_columns
 from decoy_engine.profile import LazySource
 from decoy_engine.profile.arrow import refuse_text
 from decoy_engine.subset._keys import RI

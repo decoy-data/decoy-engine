@@ -33,9 +33,9 @@ from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
 from decoy_engine.fileaccess.adapters.memory import StreamHandle
 from decoy_engine.internal.pandas_compat import arrow_to_frame
+from decoy_engine.io._read_as_text import Refuse, as_text
 from decoy_engine.io.csv_bytes import ByteVet, GuardedBytes
 from decoy_engine.io.number_text import LongExponentWatch
-from decoy_engine.io.read_as_text import Refuse, as_text
 from decoy_engine.profile._cloud_ranges import (
     _RANGE_PIECE_BYTES,
     Fetch,
