@@ -10,6 +10,8 @@ for `unmask`. This module turns that into row masks over the tables the gate rea
   orphan key counts as replaced only under `remap`, when the parent column's rule replaces values.
 - a column no rule changed: every row.
 
+A table with transforms, there or anywhere up the key chain, is not decided.
+
 Anything that cannot be decided leaves the column out, so all of its rows are judged.
 """
 
@@ -19,13 +21,12 @@ from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import pandas as pd
 import pyarrow as pa
 
 from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
 from decoy_engine.execution.native._when_mask import WhenSpec, when_mask
 from decoy_engine.expressions._when_parser import parse_when, when_column_refs
-from decoy_engine.internal.pandas_compat import exact_int_types_mapper
+from decoy_engine.internal.fk_tokens import NULL_FK_KEY, fk_join_key_tuple, fk_key_value
 from decoy_engine.plan.column_access import KeySource, ValueOrigins
 from decoy_engine.profiling import KEY_BATCH_ROWS, passes_through
 from decoy_engine.providers_v2 import get_default_registry
@@ -64,9 +65,8 @@ class KeptState:
                 ValueOrigins.from_config(self._config, self._registry or get_default_registry()),
                 sources,
                 lambda name: opener(name, sources[name], raw),
+                set(transform_bearing_mask_tables(self._config)),
             )
-            # A transform can change what a condition reads and which rows there are.
-            transformed = set(transform_bearing_mask_tables(self._config))
         except Exception as exc:
             if passes_through(exc):
                 raise
@@ -74,7 +74,7 @@ class KeptState:
         kept: dict[Column, KeptRows] = {}
         for table in self._config.get("tables") or ():
             name = table.get("name")
-            if name not in tables or name not in sources or name in transformed:
+            if name not in tables or name not in sources:
                 continue
             for entry in table.get("columns") or ():
                 column = entry.get("name")
@@ -98,8 +98,15 @@ class _Replaced:
     """Which source rows of a column the config replaces: a boolean array, or None for a column
     whose rows cannot be told apart, which is judged in full."""
 
-    def __init__(self, origins: ValueOrigins, sources: Collection[str], read: Reader) -> None:
+    def __init__(
+        self,
+        origins: ValueOrigins,
+        sources: Collection[str],
+        read: Reader,
+        transformed: Collection[str],
+    ) -> None:
         self._origins = origins
+        self._transformed = transformed
         self._sources = sources
         self._read = read
         self._known: dict[Column, np.ndarray | None] = {}
@@ -107,9 +114,22 @@ class _Replaced:
     def of_column(self, table: str, column: str) -> np.ndarray | None:
         """The mask of one configured column; None unless a key or a `when:` decides it."""
         rule = self._origins.row_rule(table, column)
-        if rule is None:
+        if rule is None or self._reads_transformed((table, column), set()):
             return None
         return self._replaced((table, column))
+
+    def _reads_transformed(self, target: Column, seen: set[Column]) -> bool:
+        """Whether a table of `target` or of a key above it declares transforms. The rows the
+        run masked there are not the source rows, so nothing about them can be decided."""
+        if target[0] in self._transformed:
+            return True
+        seen.add(target)
+        rule = self._origins.row_rule(*target)
+        return any(
+            (key.parent_table, key.parent_column) not in seen
+            and self._reads_transformed((key.parent_table, key.parent_column), seen)
+            for key in (rule.keys if rule is not None else ())
+        )
 
     def _replaced(self, target: Column) -> np.ndarray | None:
         if target in self._known:
@@ -161,24 +181,26 @@ class _Replaced:
             if self._origins.of(key.parent_table, key.parent_column).kept:
                 return None
             replaced = np.ones(parent.num_rows, dtype=bool)
-        parents = _keys(parent, key.parent_columns)
+        parents = [
+            token
+            for batch in parent.read(list(key.parent_columns), KEY_BATCH_ROWS)
+            for token in _tokens(batch, key.parent_columns)
+        ]
         if len(parents) != len(replaced):
             return None
-        every = pd.MultiIndex.from_frame(parents)
-        changed = every[replaced]
+        every = {token for token in parents if token is not None}
+        changed = {t for t, hit in zip(parents, replaced, strict=True) if hit and t is not None}
         # A `remap` orphan is masked by the parent column's rule, which `when:` does not gate.
         orphan_replaced = key.policy == "remap" and bool(replaced.any())
         child = self._read(table)
         masks = []
         for batch in child.read(list(key.child_columns), KEY_BATCH_ROWS):
-            frame = _frame(batch, key.child_columns)
-            values = pd.MultiIndex.from_frame(frame, names=every.names)
-            hit = np.asarray(values.isin(changed), dtype=bool)
-            if orphan_replaced:
-                hit |= ~np.asarray(values.isin(every), dtype=bool)
             # A key with a null part is left to the comparison, which skips null cells.
-            hit |= frame.isna().any(axis=1).to_numpy()
-            masks.append(hit)
+            hits = [
+                token is None or token in changed or (orphan_replaced and token not in every)
+                for token in _tokens(batch, key.child_columns)
+            ]
+            masks.append(np.array(hits, dtype=bool))
         return _joined(masks, child.num_rows)
 
 
@@ -186,23 +208,14 @@ def _table(batch: Any) -> Any:
     return pa.Table.from_batches([batch])
 
 
-def _frame(batch: Any, columns: tuple[str, ...]) -> pd.DataFrame:
-    """The key columns as `k0..kn`, integers exact, in the order given."""
-    return pd.DataFrame(
-        {
-            f"k{n}": batch.column(batch.schema.names.index(c)).to_pandas(
-                types_mapper=exact_int_types_mapper
-            )
-            for n, c in enumerate(columns)
-        }
-    )
-
-
-def _keys(table: TableBatches, columns: tuple[str, ...]) -> pd.DataFrame:
-    frames = [_frame(b, columns) for b in table.read(list(columns), KEY_BATCH_ROWS)]
-    if not frames:
-        return pd.DataFrame({f"k{n}": [] for n in range(len(columns))})
-    return pd.concat(frames, ignore_index=True)
+def _tokens(batch: Any, columns: tuple[str, ...]) -> list[str | None]:
+    """Each row's key as the run joins it (`fk_key_value`, `fk_join_key_tuple`); None for a key
+    with a null part, which the run neither matches nor counts as an orphan."""
+    parts = [batch.column(batch.schema.names.index(c)).to_pylist() for c in columns]
+    return [
+        None if any(fk_key_value(value) is NULL_FK_KEY for value in row) else fk_join_key_tuple(row)
+        for row in zip(*parts, strict=True)
+    ]
 
 
 def _joined(masks: list[np.ndarray], rows: int) -> np.ndarray:

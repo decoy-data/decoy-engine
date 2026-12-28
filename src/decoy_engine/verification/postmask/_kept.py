@@ -49,6 +49,19 @@ class Kept:
 
     rows: int
     detectors: tuple[DetectorRate, ...]
+    # Every row of the column is left, so a dismissal of the column covers no replaced row.
+    whole: bool
+
+
+def _advice(whole: bool) -> str:
+    """What to do about a hit on left rows. A `post_scan.dismissed` entry names a column, not
+    rows, so it is offered only where it cannot also silence a finding on replaced rows."""
+    if whole:
+        return CONFIRM_KEPT
+    return (
+        "This warning does not block. A post_scan.dismissed entry for this column would also "
+        "cover the rows the rule replaces."
+    )
 
 
 # (table, column, source mask, output mask) -> the two sides holding only those rows; a None mask
@@ -121,7 +134,7 @@ def judge_left_rows(
             identity_error=whole.identity_error or covered.identity_error,
             declared_sentinel_rows=covered.declared_sentinel_rows,
         )
-        left[(table, column)] = Kept(int(rows.output.sum()), detectors)
+        left[(table, column)] = Kept(int(rows.output.sum()), detectors, bool(rows.output.all()))
     return judged, left
 
 
@@ -145,7 +158,7 @@ def left_policy_finding(fact: ColumnFacts, strategy: str, rows: int) -> PolicyVa
 def left_residual_finding(
     table: str, column: str, strategy: str | None, kept: Kept
 ) -> ResidualPIIFinding:
-    """A detector hit on the left rows: a warning a `post_scan.dismissed` entry can confirm."""
+    """A detector hit on the left rows: a warning, never a block."""
     top = kept.detectors[0]
     return ResidualPIIFinding(
         table=table,
@@ -157,24 +170,24 @@ def left_residual_finding(
         sample_match_count=int(top.match_rate * kept.rows),
         message=(
             f"column matched {top.detector_id!r} in {kept.rows} rows that stay unmasked on "
-            f"purpose ({_WHY}). {CONFIRM_KEPT}"
+            f"purpose ({_WHY}). {_advice(kept.whole)}"
         ),
     )
 
 
 def model_frames(
     frames: Mapping[str, pd.DataFrame], kept: Mapping[Column, KeptRows]
-) -> tuple[dict[str, pd.DataFrame], list[tuple[str, int, pd.DataFrame]]]:
+) -> tuple[dict[str, pd.DataFrame], list[tuple[str, int, bool, pd.DataFrame]]]:
     """For the model passes: the frames with each left cell blanked, and each column's left
-    cells alone with their number."""
+    cells alone with their number and whether they are all of its rows."""
     covered = dict(frames)
-    left: list[tuple[str, int, pd.DataFrame]] = []
+    left: list[tuple[str, int, bool, pd.DataFrame]] = []
     for (table, column), rows in kept.items():
         frame = covered.get(table)
         if frame is None or column not in frame.columns or len(frame) != len(rows.output):
             continue
         only = frames[table].loc[rows.output, [column]]
-        left.append((table, len(only), only))
+        left.append((table, len(only), bool(rows.output.all()), only))
         frame = frame.copy()
         frame[column] = frame[column].mask(rows.output)
         covered[table] = frame
@@ -182,7 +195,7 @@ def model_frames(
 
 
 def left_model_findings(
-    findings: Sequence[ResidualPIIFinding], rows: int
+    findings: Sequence[ResidualPIIFinding], rows: int, whole: bool
 ) -> list[ResidualPIIFinding]:
     """A model pass over left cells only: each hit is a warning, whatever the strategy."""
     return [
@@ -193,7 +206,7 @@ def left_model_findings(
             severity="warning",
             message=(
                 f"{finding.source} matched {finding.detector_id!r} in the {rows} rows that stay "
-                f"unmasked on purpose ({_WHY}). {CONFIRM_KEPT}"
+                f"unmasked on purpose ({_WHY}). {_advice(whole)}"
             ),
         )
         for finding in findings

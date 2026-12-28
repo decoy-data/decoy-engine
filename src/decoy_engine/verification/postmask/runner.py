@@ -419,9 +419,9 @@ def _assemble(
         frames, detectors = models
         replaced, only_left = model_frames(frames, kept)
         residual_pii += _model_findings.model_findings(replaced, config, detectors)
-        for table, rows, frame in only_left:
+        for table, rows, whole, frame in only_left:
             found = _model_findings.model_findings({table: frame}, config, detectors)
-            unpromoted += left_model_findings(found, rows)
+            unpromoted += left_model_findings(found, rows, whole)
     residual_pii, stale = _model_findings.review(
         [*residual_pii, *unpromoted], config, unpromoted=unpromoted
     )
