@@ -471,4 +471,7 @@ exclude_patterns = [
     # The QA checklist is a working doc for QA passes, not product reference.
     "qa/**",
     "remediation-source.md",
+    # Index pages for readers of the repository, not part of the site.
+    "README.md",
+    "history.md",
 ]
