@@ -17,7 +17,7 @@ import functools
 import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NoReturn, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, NoReturn, Protocol, TypeVar, cast
 
 import pyarrow as pa
 
@@ -193,7 +193,7 @@ class PartsLazySource(SetPin, LazyFileIdentity, LazySource):  # type: ignore[mis
 
                 def digest(pinned: PartPin = part) -> str:
                     with directory.open_file(pinned.name) as handle, handle.open_binary() as stream:
-                        found = hashlib.file_digest(stream, "sha256").hexdigest()
+                        found = hashlib.file_digest(cast("Any", stream), "sha256").hexdigest()
                         self._check_opened(pinned, handle)
                     return f"sha256:{found}"
 
