@@ -545,14 +545,14 @@ def _chain_job(tmp_path: Path) -> tuple[dict[str, Any], dict[str, pa.Table]]:
             {
                 "name": "child",
                 "columns": [
-                    {"name": "parent_id", "strategy": "passthrough"},
+                    {"name": "parent_id", "strategy": "hash", "namespace": "ns"},
                     {"name": "tag", "strategy": "passthrough"},
                 ],
             },
             {
                 "name": "grand",
                 "columns": [
-                    {"name": "ref", "strategy": "passthrough"},
+                    {"name": "ref", "strategy": "hash", "namespace": "ns"},
                     {"name": "lbl", "strategy": "passthrough"},
                 ],
             },

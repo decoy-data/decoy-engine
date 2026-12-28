@@ -402,6 +402,18 @@ written. The out-of-core route runs composite child keys that share a masked col
 that table. Re-check: every child key column whose strategy is neither `from_parent` nor `passthrough`, every chain that
 mixes orphan policies, and every self-reference with a composite key.
 
+**Pre-GA refusal added (rule of a child key, CHILD-KEY-RULE, 2026-12-28).** `run_config_only_checks` and `compile_plan`
+(and `run_pipeline` through it) refuse a listed foreign key child column of a masked parent key with
+`plan/relationship_child_rule_differs`, unless it is `from_parent` or repeats the parent's rule as written, after the
+column model filled its defaults (`deterministic: false` equals leaving it out). A `provider_config` option on one side only, a value of another type, another namespace, `passthrough` and a `when` of its own are differences. The
+path is the `strategy` of the child column, and the fix is `from_parent` or the parent's rule, both with no `when`. The rule has to match every
+rule the values can come from, the rule that masks the orphans of a `remap` relationship included. The key of a middle
+table may differ when a `remap` relationship below it masks orphans with its rule. The refusals of FK-CHILD-STRATEGY
+come first and keep their codes, and `namespace_ambiguity` comes first in `compile_plan`. A run gives this refusal at
+plan compile, before a table is masked. `passthrough` under a masked parent key was a documented form and is now
+refused. The output of an accepted config does not change. Re-check: every child key column whose strategy is not
+`from_parent`. The full rules are in [relationships](relationships.md).
+
 **Pre-GA refusal added (date_shift `date_format` required, DATE-SHIFT-FORMAT, 2026-11-20).** A `date_shift` column
 without `provider_config.date_format` is refused at plan compile with `date_shift_requires_date_format`, in both
 compile entry points and before any source read. The engine no longer detects the format from a sample. A top-level

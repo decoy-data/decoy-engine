@@ -87,7 +87,7 @@ def _dump(
         {
             "name": "orders",
             "columns": [
-                {"name": "customer_id", "strategy": "passthrough"},
+                {"name": "customer_id", "strategy": "from_parent"},
                 {"name": "sku", "strategy": "passthrough"},
             ],
         }

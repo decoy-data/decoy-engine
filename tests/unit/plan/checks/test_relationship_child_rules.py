@@ -27,6 +27,7 @@ from tests._refusal_text import assert_summary_text
 from tests.unit._dps_helpers import empty_profile
 
 RULE = "relationship_child_rule_mismatch"
+DIFFERS = "relationship_child_rule_differs"
 POLICY = "relationship_orphan_policy_unmasked"
 ORDER = "relationship_key_order_unsupported"
 ROOT = Path(__file__).resolve().parents[4]
@@ -96,29 +97,48 @@ def refused(cfg: dict[str, Any], code: str, path: str) -> None:
     [
         (HASH, HASH),
         (HASH, FOLLOW),
-        (HASH, PASS),
-        (HASH, REDACT),
-        (HASH, {**HASH, "namespace": "m"}),
-        (HASH, GATED),
-        (FAKER, HASH),
         (PASS, PASS),
         (PASS, FOLLOW),
         (None, FOLLOW),
         (None, PASS),
         (PASS, None),
         (GATED, FOLLOW),
-        (GATED, PASS),
         (SHORT, SHORT),
         (LONG, FOLLOW),
         (SHUFFLE, SHUFFLE),
-        ({"strategy": "date_shift", "provider_config": {"preserve_values": ["9999-12-31"]}}, HASH),
     ],
 )
 @pytest.mark.parametrize("policy", ["fail", "preserve", "warn"])
-def test_a_child_that_follows_a_masked_key_or_claims_no_mask_is_accepted(
+def test_a_child_that_declares_what_it_receives_is_accepted(
     parent: Rule, child: Rule, policy: str
 ) -> None:
     check_relationship_child_rules(pair(parent, child, policy))
+
+
+@pytest.mark.parametrize(
+    ("parent", "child"),
+    [
+        (HASH, PASS),
+        (HASH, REDACT),
+        (HASH, {**HASH, "namespace": "m"}),
+        (HASH, GATED),
+        (HASH, {**FOLLOW, "when": "g == 'x'"}),
+        (FAKER, HASH),
+        (GATED, PASS),
+        (SHUFFLE, PASS),
+        ({"strategy": "date_shift", "provider_config": {"preserve_values": ["9999-12-31"]}}, HASH),
+    ],
+)
+@pytest.mark.parametrize("policy", ["fail", "preserve", "warn", "remap"])
+def test_a_child_that_declares_something_else_than_its_masked_key_is_refused(
+    parent: Rule, child: Rule, policy: str
+) -> None:
+    refused(pair(parent, child, policy), DIFFERS, "tables.b.columns.k.strategy")
+
+
+def test_a_when_has_nothing_to_contradict_over_an_unmasked_key() -> None:
+    for child in (PASS, FOLLOW):
+        check_relationship_child_rules(pair(PASS, {**child, "when": "g == 'x'"}))
 
 
 @pytest.mark.parametrize(
@@ -131,6 +151,7 @@ def test_a_child_that_follows_a_masked_key_or_claims_no_mask_is_accepted(
         (GATED, GATED),
         (LONG, HASH),
         (LONG, SHORT),
+        (LONG, {"strategy": "truncate", "provider_config": {"length": 9, "keep": "head"}}),
         (SHORT, FAKER),
         (SHUFFLE, HASH),
         ({"strategy": "formula", "provider_config": {"formula": "value"}}, HASH),
@@ -210,7 +231,13 @@ def test_a_member_of_a_composite_key_read_in_its_own_table_is_refused(
         return config(tables, edge("a.k,j", "m.k,j"), edge("m.k", f"{last}.{name}"))
 
     refused(cfg("m"), ORDER, "relationships[1]")
-    check_relationship_child_rules(cfg("c"))  # a later table
+    later = cfg("c")
+    if PASS in (member, child):  # the values are masked, whatever these two say
+        refused(
+            later, DIFFERS, f"tables.{'m.columns.k' if member is PASS else 'c.columns.x'}.strategy"
+        )
+    else:
+        check_relationship_child_rules(later)
 
 
 def test_a_ring_through_a_third_table_is_seen() -> None:
@@ -245,8 +272,11 @@ def test_every_parent_of_a_child_is_judged() -> None:
 
 
 def test_a_chain_is_judged_by_the_rule_at_its_top() -> None:
-    for middle in (PASS, FOLLOW, HASH, LONG):
+    for middle in (FOLLOW, HASH):
         check_relationship_child_rules(chain(HASH, middle, HASH))
+        refused(chain(HASH, middle, REDACT), DIFFERS, "tables.c.columns.k.strategy")
+    for middle in (PASS, LONG):
+        refused(chain(HASH, middle, HASH), DIFFERS, "tables.b.columns.k.strategy")
     for middle in (PASS, FOLLOW):
         refused(chain(PASS, middle, HASH), RULE, "tables.c.columns.k.strategy")
 
@@ -259,8 +289,25 @@ def test_an_orphan_is_judged_by_the_rule_of_the_immediate_parent() -> None:
     longer["tables"].append(table("d", k=HASH))
     longer["relationships"].append(edge("c.k", "d.k"))
     refused(longer, RULE, "tables.d.columns.k.strategy")
-    # A mint ignores the gate of a column that is itself a child.
-    check_relationship_child_rules(chain(HASH, GATED, HASH, "fail", "remap"))
+    # The rule of `b` masks the orphans of `c`, so it may differ from the rule of `a`. Its `when`
+    # may not, and `c` can match only one of the two rules its keys come from.
+    check_relationship_child_rules(chain(HASH, REDACT, FOLLOW, "fail", "remap"))
+    check_relationship_child_rules(chain(HASH, HASH, HASH, "fail", "remap"))
+    unmasked = chain(HASH, PASS, None, "fail", "remap")  # `passthrough` masks no orphan
+    refused(unmasked, DIFFERS, "tables.b.columns.k.strategy")
+    refused(chain(HASH, REDACT, FOLLOW), DIFFERS, "tables.b.columns.k.strategy")
+    for policy in ("fail", "remap"):
+        for last in (HASH, FOLLOW):
+            refused(
+                chain(HASH, GATED, last, "fail", policy), DIFFERS, "tables.b.columns.k.strategy"
+            )
+    for last in (HASH, REDACT):
+        cfg = chain(HASH, REDACT, last, "fail", "remap")
+        refused(cfg, DIFFERS, "tables.c.columns.k.strategy")
+        cfg["tables"].append(table("d", k=HASH))  # the redacted orphan is a key of `c`
+        cfg["tables"][2] = table("c", k=FOLLOW)
+        cfg["relationships"].append(edge("c.k", "d.k"))
+        refused(cfg, DIFFERS, "tables.d.columns.k.strategy")
 
 
 @pytest.mark.parametrize("child", [PASS, FOLLOW])
@@ -298,7 +345,6 @@ def test_a_cycle_ends_the_walk() -> None:
         (HASH, "fail", False),
         (FOLLOW, "remap", False),
         (FOLLOW, "fail", True),
-        (PASS, "remap", True),
         (HASH, "preserve", True),
         (HASH, "warn", True),
     ],
@@ -311,6 +357,27 @@ def test_an_orphan_kept_above_meets_the_policy_below(
         check_relationship_child_rules(cfg)
     else:
         refused(cfg, POLICY, "relationships[1].orphan_policy")
+
+
+def test_a_child_declared_unmasked_below_a_kept_orphan_differs_from_its_key() -> None:
+    cfg = chain(HASH, HASH, PASS, "preserve", "remap")
+    refused(cfg, DIFFERS, "tables.c.columns.k.strategy")
+
+
+def test_two_parent_keys_with_different_rules_leave_only_from_parent() -> None:
+    tables = [table("a", k=HASH), table("q", k=REDACT)]
+    links = (edge("a.k", "b.k"), edge("q.k", "b.k"))
+    for child in (HASH, REDACT):
+        cfg = config([*tables, table("b", k=child)], *links)
+        refused(cfg, DIFFERS, "tables.b.columns.k.strategy")
+    check_relationship_child_rules(config([*tables, table("b", k=FOLLOW)], *links))
+
+
+def test_a_composite_or_self_referencing_key_is_compared_by_column() -> None:
+    tables = [table("a", k=HASH, j=FAKER), table("b", k=HASH, j=HASH)]
+    refused(config(tables, edge("a.k,j", "b.k,j")), DIFFERS, "tables.b.columns.j.strategy")
+    own = config([table("e", id=HASH, boss=REDACT)], edge("e.id", "e.boss"))
+    refused(own, DIFFERS, "tables.e.columns.boss.strategy")
 
 
 def test_an_orphan_kept_two_relationships_above_is_seen() -> None:
@@ -329,7 +396,8 @@ def test_a_chain_that_keeps_no_orphan_above_is_accepted(upper: str, lower: str) 
 @pytest.mark.parametrize("child", [SHUFFLE, FOLLOW])
 def test_shuffle_cannot_mask_an_orphan(child: Rule) -> None:
     refused(pair(SHUFFLE, child, "remap"), POLICY, "relationships[0].orphan_policy")
-    check_relationship_child_rules(pair(SHUFFLE, PASS, "remap"))
+    # A child declared unmasked makes no such promise. It is refused for its rule.
+    refused(pair(SHUFFLE, PASS, "remap"), DIFFERS, "tables.b.columns.k.strategy")
 
 
 def test_an_orphan_shuffled_alone_above_is_seen_below() -> None:
@@ -421,6 +489,7 @@ def test_both_config_sites_refuse_with_the_summary_alone(site: Any) -> None:
     marked = {"strategy": "truncate", "provider_config": {"length": 9, "mask_char": "#"}}
     for cfg, code, path in (
         (pair(marked, {**HASH, "namespace": MARKER}), RULE, "tables.b.columns.k.strategy"),
+        (pair(HASH, {**HASH, "namespace": MARKER}), DIFFERS, "tables.b.columns.k.strategy"),
         (
             chain(HASH, HASH, HASH, "preserve", "remap"),
             POLICY,
