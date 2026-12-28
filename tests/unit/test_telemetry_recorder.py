@@ -12,6 +12,7 @@ import math
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import pyarrow as pa
@@ -369,3 +370,21 @@ def test_span_record_refuses_open_values(name, start, end, attributes) -> None:
         t.SpanRecord(name, start, end, True, attributes)
     assert MARKER not in str(info.value)
     assert t.SpanRecord("decoy.phase.mask", 0, 1, True, _OK).attributes == _OK
+
+
+def test_close_keeps_the_span_limit_and_counts_the_rest() -> None:
+    spans: list[Any] = []
+    recorder = t.SpanRecorder(spans.append, max_spans=2)
+    for table in ("a", "b", "c", "d"):
+        recorder.on_event(progress.PhaseEvent("mask", "start", table=table))
+    recorder.on_event(progress.PhaseEvent("mask", "finish", table="b"))
+    recorder.close()
+    assert [span.ok for span in spans] == [True, False]
+    assert recorder.dropped == 2
+
+
+def test_a_closed_recorder_keeps_no_start() -> None:
+    recorder = t.SpanRecorder(lambda span: None)
+    recorder.close()
+    recorder.on_event(progress.PhaseEvent("mask", "start", table="a"))
+    assert recorder._open == {}
