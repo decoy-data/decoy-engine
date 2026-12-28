@@ -97,6 +97,7 @@ def test_a_line_break_in_a_header_does_not_matter(name: str) -> None:
     assert hits_custom_name_hint(spec, name)
 
 
+@pytest.mark.serial
 def test_the_search_time_grows_straight_with_the_name() -> None:
     # A pattern that rereads the rest of the name at each term needs seconds here.
     name = "ward_code_" * 8000 + "\n!"
