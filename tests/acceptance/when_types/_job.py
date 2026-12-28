@@ -49,11 +49,12 @@ def number_ids(kind: pa.DataType | None = None) -> pa.Table:
 
 
 class Sink:
-    """Records what a run would publish."""
+    """Records what a run hands over. `written` only grows: an abort does not clear it."""
 
     def __init__(self) -> None:
         self.written: list[str] = []
         self.commits = 0
+        self.aborts = 0
 
     def write(self, table: str, data: pa.Table) -> None:
         self.written.append(table)
@@ -62,12 +63,14 @@ class Sink:
         self, table: str, batches: Iterable[pa.RecordBatch], *, schema: pa.Schema
     ) -> None:
         self.written.append(table)
+        for _batch in batches:
+            pass
 
     def commit(self) -> None:
         self.commits += 1
 
     def abort(self) -> None:
-        self.written.clear()
+        self.aborts += 1
 
 
 def job(

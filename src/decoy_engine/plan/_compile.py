@@ -86,7 +86,7 @@ from decoy_engine.plan._checks_fpe_join import check_fpe_join_groups
 from decoy_engine.plan._checks_freetext_advisory import check_freetext_advisory
 from decoy_engine.plan._checks_top_code import check_top_code_config
 from decoy_engine.plan._checks_truncate import check_truncate_config
-from decoy_engine.plan._checks_when import check_when
+from decoy_engine.plan._checks_when import check_when, check_when_types
 from decoy_engine.plan._generation import (
     build_generation_plan,
     pin_and_check_snapshots,
@@ -259,11 +259,9 @@ def compile_plan(
     freetext_advisory_warnings += column_shape_warnings(config, column_shapes)
     check_composite_columns_length_match(profile)
     # MG-3 / M3 (2026-05-31): reject when + coherent_with combo early,
-    # before composite-wiring checks. A column carrying both fields is
-    # ill-defined (composite generators write the bundle, not the
-    # column), so the operator should see the typed when_with_coherent_
-    # with_unsupported error rather than a composite-wiring follow-on.
-    check_when(config, profile=profile, sources=sources)
+    # before composite-wiring checks: composite generators write the bundle, not the
+    # column, so its typed error beats a composite-wiring follow-on.
+    check_when(config)
     # Row 8 (S8): composite wiring. Structural (config + registry), so it runs
     # in both --no-profile and full modes, like row 9.
     composite_wiring_consistent(config, namespace_registry, bindings)
@@ -449,6 +447,7 @@ def compile_plan(
         dp_verification=_snapshots.dp_verification,
         lookups=_snapshots.lookups,
     )
+    check_when_types(config, profile=profile, sources=sources)
 
     return Plan(
         plan_version=PLAN_VERSION,
@@ -524,7 +523,7 @@ def run_config_only_checks(
 
     bindings = config_bindings(config, registry).checked()  # first: no other check masks it
     check_unknown_provider(config)
-    check_when(config, sources=sources)
+    check_when(config)
     deterministic_namespace_completeness(config)
     check_pool_routing(config)
     # DPS Scope B (guide 4.7/5): same read-verify-validate order as above.
@@ -575,6 +574,7 @@ def run_config_only_checks(
     )
     check_strategy_options(config, bindings, registry)  # after the narrower codes, as above
     check_relationship_child_rules(config)
+    check_when_types(config, sources=sources)
     return (
         "unknown_provider",
         "when_with_coherent_with",

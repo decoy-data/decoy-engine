@@ -15,6 +15,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine import (
+    ExecutionError,
     PlanCompileError,
     run_config_only_checks,
     run_mask_chunked,
@@ -40,7 +41,7 @@ from tests.native._chunked_entry_support import ENGINE_VERSION, TABLE, key_provi
 
 CODE = "when_literal_type_mismatch"
 ALL_ROUTES = [*ROUTES, *STRICT_MODES]
-# (source format, the table the file holds, a condition that can never match)
+# (source format, the table the file holds, a condition of two types)
 TEXT_WITH_NUMBER = [
     "k == 7",
     "7 == k",
@@ -78,7 +79,9 @@ NUMBER_WITH_TEXT = [
 ]
 
 
-def _refused(call: Any, *, edit: str, when: str = "", reference: str = "k") -> PlanCompileError:
+def _refused(
+    call: Any, *, edit: str, when: str = "", reference: str | None = "k"
+) -> PlanCompileError:
     with pytest.raises(PlanCompileError) as caught:
         call()
     error = caught.value
@@ -161,19 +164,43 @@ def test_the_chunk_entries_judge_a_type_that_only_the_values_show(entry: Any) ->
     _refuse_chunks(entry, [encoded], delivered=0)
 
 
-def test_a_later_chunk_of_another_type_is_refused() -> None:
-    """`run_mask_chunked` refuses such a chunk already, because its schema changed."""
+def test_the_stream_is_refused_at_the_chunk_where_the_type_changes() -> None:
+    """The entry yields each chunk as it is masked. `run_mask_chunked` refuses such a chunk
+    already, because its schema changed."""
     _refuse_chunks(run_mask_pipeline_chunked, [text_ids(), number_ids()], delivered=1)
 
 
-def _refuse_chunks(entry: Any, chunks: list[pa.Table], *, delivered: int) -> None:
+@pytest.mark.parametrize("cells", [[], [None, None]], ids=["no chunk", "all null"])
+@pytest.mark.parametrize("entry", [run_mask_pipeline_chunked, run_mask_chunked])
+def test_a_known_schema_decides_with_no_value_to_read(entry: Any, cells: list[None]) -> None:
+    kind = pa.dictionary(pa.int32(), pa.int64())
+    schema = pa.schema([("k", kind), ("z", pa.string())])
+    chunk = pa.table({"k": pa.array(cells, kind), "z": pa.array(cells, pa.string())})
+    if not cells and entry is run_mask_chunked:
+        chunks = [chunk]  # this entry takes no schema, so an empty chunk carries it
+    else:
+        chunks = [chunk] if cells else []
+    _refuse_chunks(entry, chunks, delivered=0, schema=schema)
+
+
+def test_validation_reads_the_value_type_of_a_dictionary(tmp_path: Path) -> None:
+    encoded = table_of(pa.array(IDS, pa.int64()).dictionary_encode())
+    config = job(tmp_path, "parquet", encoded, "k == '7'")
+    _refused(lambda: run_config_only_checks(config, sources=facts(config)), edit=UNQUOTE)
+
+
+def _refuse_chunks(
+    entry: Any, chunks: list[pa.Table], *, delivered: int, schema: pa.Schema | None = None
+) -> None:
     config = make_config(
         [
             {"name": "k", "strategy": "passthrough"},
             {"name": "z", "strategy": "redact", "when": "k == '7'"},
         ]
     )
-    extra = {"source_schema": chunks[0].schema} if entry is run_mask_pipeline_chunked else {}
+    extra = (
+        {"source_schema": schema or chunks[0].schema} if entry is run_mask_pipeline_chunked else {}
+    )
     masked: list[list[str]] = []
 
     def consume() -> None:
@@ -292,7 +319,7 @@ def test_a_derived_column_is_judged_when_its_values_are_there(route: str, tmp_pa
     sink = Sink()
     _refused(lambda: run(wrong, route), edit=UNQUOTE, reference="d")
     _refused(lambda: run(wrong, route, sink=sink), edit=UNQUOTE, reference="d")
-    assert sink.written == [] and sink.commits == 0
+    assert "t" not in sink.written and sink.commits == 0
 
 
 @pytest.mark.parametrize("route", ROUTES)
@@ -326,3 +353,61 @@ def test_the_refusal_keeps_its_fields_through_pickle(tmp_path: Path) -> None:
         "k",
         str(error),
     )
+
+
+# ---------------------------------------------------------------------------
+# What the check leaves to an older refusal, or to the call that knows the table.
+# ---------------------------------------------------------------------------
+
+
+def test_a_per_table_call_judges_only_the_table_it_masks() -> None:
+    """The config calls `b` a CSV file, but its caller streams numbers."""
+    b_columns = [
+        {"name": "k", "strategy": "passthrough"},
+        {"name": "z", "strategy": "redact"},
+    ]
+    config = make_config(
+        [{"name": "z", "strategy": "redact"}], extra_tables=[{"name": "b", "columns": b_columns}]
+    )
+    config["tables"][1]["columns"][1]["when"] = "k == 7"
+
+    def masked(table: str, data: pa.Table) -> list[Any]:
+        chunks = run_mask_pipeline_chunked(
+            config,
+            iter([data]),
+            table=table,
+            engine_version=ENGINE_VERSION,
+            key_provider=key_provider(),
+            source_schema=data.schema,
+        )
+        return [value for chunk in chunks for value in chunk["z"].to_pylist()]
+
+    assert masked(TABLE, pa.table({"z": ["s0"]})) == ["REDACTED"]
+    assert masked("b", number_ids()) == ["REDACTED", "s1", "s2", "s3"]
+
+
+def test_a_column_that_a_rule_creates_keeps_its_older_refusal(tmp_path: Path) -> None:
+    config = job(tmp_path, "csv", pa.table({"g": ["a", "b"]}), "")
+    config["tables"][0]["columns"] = [
+        {"name": "g", "strategy": "redact", "when": "source.tgt == 7"},
+        {"name": "tgt", "strategy": "derived", "provider_config": {"expression": "g"}},
+    ]
+    run_config_only_checks(config)
+    with pytest.raises(ExecutionError) as caught:
+        run(config, "full_frame")
+    assert caught.value.code == "when_expression_error"
+
+
+def test_an_older_refusal_of_the_same_column_comes_first(tmp_path: Path) -> None:
+    config = job(tmp_path, "parquet", number_ids(), "")
+    config["tables"][0]["columns"][0].update(strategy="redact", when="k == '7'")
+    with pytest.raises(PlanCompileError) as caught:
+        run(config, "full_frame")
+    assert caught.value.code == "when_string_output_on_numeric_unsupported"
+
+
+def test_a_name_that_is_not_safe_to_print_is_left_out(tmp_path: Path) -> None:
+    table = text_ids().rename_columns(["unit/price", "z"])
+    config = job(tmp_path, "csv", table, "`unit/price` == 7")
+    error = _refused(lambda: run_config_only_checks(config), edit=QUOTE, reference=None)
+    assert "price" not in str(error)

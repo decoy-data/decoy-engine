@@ -1,7 +1,6 @@
 """The one type rule of the `when:` predicate: a text column meets text, a number column a number.
 
-Text never equals a number, so such a test selects no row (or every row under `!=` and `not in`)
-and the evaluator says nothing. The rule reads the parsed predicate one comparison at a time. It
+Text never equals a number, so such a literal decides no row and the evaluator says nothing. The rule reads the parsed predicate one comparison at a time. It
 judges only text against numbers: a boolean, a date and a column of unknown type are left to the
 evaluator. The caller says what a column holds, from the config and schemas before a run
 (`plan._checks_when`) and from the frame when the predicate is evaluated (`execution._when_gate`).
@@ -18,7 +17,7 @@ from decoy_engine.expressions._when_parser import Scalar, WhenExpr, leaf_literal
 
 @dataclass(frozen=True)
 class WhenTypeMismatch:
-    """The first comparison that can never match: the column it reads and that column's family,
+    """The first comparison of text with a number: the column it reads and that column's family,
     `string` or `number`. It never carries the literal."""
 
     reference: str

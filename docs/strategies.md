@@ -2017,7 +2017,7 @@ same error code and is never silently dropped. The accepted forms are:
   character and no control character.
 
 A condition compares a column with a literal of its own type. A text column with a number, or a
-number column with quoted text, can never match, so it is refused with
+number column with quoted text, is refused with
 `plan/when_literal_type_mismatch` for every operator, each item of an `in` or `not in` list, and
 each part of `and`, `or` and `not`. The type is that of the column the condition reads: after its
 declared cast and the table's `transforms`, before any masking rule.
@@ -2040,8 +2040,11 @@ zone, write the offset: `seen == '2024-01-31 00:00:00+00:00'`.
 `compile_plan` and `run_pipeline` read the types from the sources. `run_config_only_checks` knows
 the CSV, fixed-width and declared columns, and any schema given in `sources`. A column whose type is
 not known before the run (one that a `derive` transform makes) is checked on its values, before the
-run gives any output. In a stream of chunks each chunk is checked before it is masked. The error
-carries the place of the condition in `path` and the compared column in `reference`.
+table gives any output. A stream of chunks is judged by its known schema before the first chunk, and
+is refused at the chunk where the type changes; the chunks before it are already delivered. A
+per-table entry judges only the table it masks. The error carries the place of the condition in
+`path`, and the compared column in `reference`. `reference` is empty for a name that is not safe to
+print (for example one with a `/`).
 
 A gate that selects some rows leaves the others as they were, so the column holds the retained
 values beside what the rule produced. They must be the same kind: text, integer, float, decimal,
