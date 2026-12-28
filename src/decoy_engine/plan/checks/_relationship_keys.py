@@ -293,7 +293,7 @@ def _planned_types(
     return type_of
 
 
-def _generated_types(config: Mapping[str, Any], wanted: Collection[str]) -> dict[_End, pa.DataType]:
+def _generated_types(config: Mapping[str, Any], wanted: set[str]) -> dict[_End, pa.DataType]:
     """The type of each generated column that the config fixes, by the generator's own rule. Empty
     when no table in ``wanted`` is generated, and for a raw config the schema refuses."""
     tables = [t for t in config.get("tables") or () if isinstance(t, Mapping)]

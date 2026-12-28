@@ -179,7 +179,9 @@ def test_each_column_of_a_composite_key_is_judged(tmp_path: Path) -> None:
         pa.table({"tenant": tenant, "cust_id": pa.array([str(i) for i in IDS])}),
     )
     config = _job(tmp_path, "parquet", "parquet", keys=("tenant", "cust_id"), tables=tables)
-    _refused(lambda: _run(config), "customers")
+    checks = (lambda: run_config_only_checks(config, sources=_facts(config)), lambda: _run(config))
+    for check in checks:
+        _refused(check, "customers", edit="read_as_text")
     config["sources"]["customers"]["read_as_text"] = ["cust_id"]
     _joined(_run(config))
 
