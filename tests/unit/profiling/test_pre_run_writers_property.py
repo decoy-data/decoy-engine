@@ -110,32 +110,32 @@ def _self(policy: str, ident: dict[str, Any], manager: list[dict[str, Any]]) -> 
 _US_ONLY = "country == 'US'"
 _HASH = _rule("id", "hash")
 _KEPT = _rule("id")
+# The run refuses any other entry on the child of a masked key, unless it repeats the key's rule.
+_FOLLOW = _rule("owner", "from_parent")
 _CASES: dict[str, Any] = {}
 for _policy in ("preserve", "remap", "warn", "fail"):
     _CASES |= {
-        f"listed child, {_policy}": _pair(_policy, _HASH, [_rule("owner")]),
+        f"listed child, {_policy}": _pair(_policy, _HASH, [_FOLLOW]),
         f"unlisted child, {_policy}": _pair(_policy, _HASH, []),
         f"child with its own rule, kept parent, {_policy}": _pair(
             _policy, _KEPT, [_rule("owner", "hash")]
         ),
-        f"gated parent, {_policy}": _pair(
-            _policy, _rule("id", "hash", when=_US_ONLY), [_rule("owner")]
-        ),
+        f"gated parent, {_policy}": _pair(_policy, _rule("id", "hash", when=_US_ONLY), [_FOLLOW]),
         f"chain of from_parent, {_policy}": _chain(
-            _policy, _HASH, [_rule("owner", "from_parent")], [_rule("buyer", "from_parent")]
+            _policy, _HASH, [_FOLLOW], [_rule("buyer", "from_parent")]
         ),
         f"chain with own rules, kept parent, {_policy}": _chain(
             _policy, _KEPT, [_rule("owner", "redact")], [_rule("buyer", "hash")]
         ),
-        f"chain with a kept middle, {_policy}": _chain(
-            _policy, _HASH, [_rule("owner")], [_rule("buyer")]
+        f"chain with the parent's rule in the middle, {_policy}": _chain(
+            _policy, _HASH, [_rule("owner", "hash")], [_rule("buyer", "from_parent")]
         ),
         f"chain with an unlisted middle, {_policy}": _chain(_policy, _HASH, [], [_rule("buyer")]),
         f"composite key, listed, {_policy}": _composite(
-            _policy, [_rule("owner"), _rule("owner_sub")]
+            _policy, [_FOLLOW, _rule("owner_sub", "from_parent")]
         ),
         f"composite key, unlisted, {_policy}": _composite(_policy, []),
-        f"self-reference, {_policy}": _self(_policy, _HASH, [_rule("manager")]),
+        f"self-reference, {_policy}": _self(_policy, _HASH, [_rule("manager", "from_parent")]),
         f"self-reference, kept key, {_policy}": _self(_policy, _KEPT, [_rule("manager", "hash")]),
     }
 

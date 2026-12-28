@@ -46,7 +46,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
 
@@ -90,7 +89,7 @@ from decoy_engine.execution.native._text_redact_kernel import (
     requested_rust_ids,
     splice_chunk,
 )
-from decoy_engine.internal.pandas_compat import arrow_to_frame
+from decoy_engine.internal.pandas_compat import arrow_to_frame, parse_source_numbers
 from decoy_engine.kernel import (
     BucketizeResult,
     SparseLabels,
@@ -200,7 +199,7 @@ def raw_nan_labels(
     sparse = arrow_to_frame(
         raw.select([column]).take(positions), on_unrepresentable=source_column_unrepresentable()
     )
-    nums = pd.to_numeric(sparse[column], errors="coerce")
+    nums = parse_source_numbers(sparse[column])
     if isinstance(params, BucketizeParams):
         labels = render_exceptional_bucket_labels(
             nums, BucketizeSettings(params.width, params.fmt, params.declared_integer_output)

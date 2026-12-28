@@ -11,6 +11,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from decoy_engine.internal.pandas_compat import parse_source_numbers
+
 # Plan B-2 - column-shape signals.
 #
 # All four classify a column into a small enum the FORECAST chooser
@@ -152,7 +154,7 @@ def _classify_numeric_range(
     if len(non_null) == 0:
         return None
     try:
-        numeric = pd.to_numeric(non_null, errors="coerce").dropna()
+        numeric = parse_source_numbers(non_null).dropna()
     except Exception:
         return None
     # inf makes round() raise OverflowError and carries no magnitude.

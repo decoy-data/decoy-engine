@@ -460,7 +460,7 @@ def _fk_key_error_config(tmp_path: Path) -> dict[str, Any]:
                         }
                     ],
                 },
-                {"name": "child", "columns": [_faker_col("parent_id", "parent_ns")]},
+                {"name": "child", "columns": [{"name": "parent_id", "strategy": "from_parent"}]},
             ],
             "relationships": [
                 {

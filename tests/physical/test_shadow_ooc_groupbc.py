@@ -453,7 +453,7 @@ def test_group_bc_as_fk_parent_key_does_not_route_ooc(
         tmp_path,
         {
             "parent": (parent, [{"name": "pk", **copy.deepcopy(key_col_cfg)}]),
-            "child": (child, [{"name": "fk", "strategy": "passthrough"}]),
+            "child": (child, [{"name": "fk", **copy.deepcopy(key_col_cfg)}]),
         },
         [
             {

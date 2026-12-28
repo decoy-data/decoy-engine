@@ -15,7 +15,7 @@ from typing import Any, BinaryIO, TextIO
 
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess import FileHandle
-from decoy_engine.io.csv_bytes import GuardedBytes, Refusal
+from decoy_engine.io.csv_bytes import GuardedBytes, Refusal, Watch
 from decoy_engine.profile._csv_decode import csv_compression, decompressed
 from decoy_engine.validation_result import CODES
 
@@ -41,11 +41,13 @@ class GuardedHandle:
         compression: str | None,
         on_nul: Refusal,
         on_lone_cr: Refusal,
+        watch: Watch | None = None,
     ) -> None:
         self._open_handle = open_handle
         self._compression = compression
         self._on_nul = on_nul
         self._on_lone_cr = on_lone_cr
+        self._watch = watch
         self._stack = contextlib.ExitStack()
         self._inner: FileHandle | None = None
 
@@ -80,7 +82,7 @@ class GuardedHandle:
 
     def library_path(self) -> Any:
         """The guarded stream: the parser reads this instead of the file."""
-        return GuardedBytes(self._plain, self._on_nul, self._on_lone_cr)
+        return GuardedBytes(self._plain, self._on_nul, self._on_lone_cr, self._watch)
 
     def text(self, encoding: str) -> TextIO:
         """The guarded stream as text with newlines untranslated, for a record scan."""
