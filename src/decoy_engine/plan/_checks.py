@@ -32,8 +32,7 @@ from decoy_engine.config import generate_columns_of, relationship_shape_error
 from decoy_engine.generation.pool import PoolCapacityError
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan._pool_size import resolve_pool_size
-from decoy_engine.plan.checks._strategy_sites import column_names_of
-from decoy_engine.plan.column_access import has_when
+from decoy_engine.plan.column_access import column_names_of, has_when
 from decoy_engine.profile._types import Profile
 
 # Strategies under which a null-bearing integer source column is ambiguous: an

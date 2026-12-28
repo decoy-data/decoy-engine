@@ -20,7 +20,7 @@ from typing import Any
 from decoy_engine import reasons
 from decoy_engine.config import generate_columns_of
 from decoy_engine.plan._errors import PlanCompileError
-from decoy_engine.plan.checks._strategy_sites import column_names_of
+from decoy_engine.plan.column_access import column_names_of
 
 
 def check_derived_aggregate_refs(config: dict[str, Any]) -> None:

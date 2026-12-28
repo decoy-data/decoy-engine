@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from decoy_engine.contracts.strategy_requirements import SIBLING_REFERENCE_KEYS
 from decoy_engine.plan.column_access._anchors import (
+    column_names_of,
     group_by_sibling,
     source_anchor_sibling,
     windowed_date_anchor,
@@ -101,6 +102,7 @@ __all__ = [
     "ValueOrigin",
     "ValueOrigins",
     "column_access",
+    "column_names_of",
     "composite_group",
     "composite_provider_offenders",
     "config_child_keys",

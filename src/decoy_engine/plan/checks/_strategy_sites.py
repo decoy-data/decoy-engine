@@ -19,12 +19,10 @@ from typing import Any
 
 from decoy_engine._config_text import Name
 from decoy_engine._nested_json import UNSET, effective_child, nested_children
-from decoy_engine.config import generate_columns_of
 
 __all__ = [
     "ProviderSite",
     "StrategySite",
-    "column_names_of",
     "column_sites",
     "provider_sites",
     "site_segments",
@@ -76,14 +74,6 @@ class StrategySite:
             else (f" (rule {self.rule})")
         )
         return f"{self.table}.{self.column}{suffix}"
-
-
-def column_names_of(table_entry: Mapping[str, Any]) -> set[str]:
-    """Every named column of the table, those it masks and those it generates."""
-    entries = [*(table_entry.get("columns") or []), *generate_columns_of(table_entry)]
-    return {
-        str(entry["name"]) for entry in entries if isinstance(entry, dict) and entry.get("name")
-    }
 
 
 def site_segments(site: StrategySite) -> tuple[Any, ...]:
