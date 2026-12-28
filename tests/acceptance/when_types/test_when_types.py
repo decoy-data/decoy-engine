@@ -27,6 +27,7 @@ from decoy_engine.profile import profile_source
 from tests.acceptance.when_types._job import (
     IDS,
     ROUTES,
+    SECRETS,
     STRICT_MODES,
     Sink,
     facts,
@@ -390,3 +391,45 @@ def test_a_name_that_is_not_safe_to_print_is_left_out(tmp_path: Path) -> None:
     config = job(tmp_path, "csv", table, "`unit/price` == 7")
     error = _refused(lambda: run_config_only_checks(config), edit=QUOTE, reference=None)
     assert "price" not in str(error)
+
+
+@pytest.mark.parametrize(
+    ("when", "edit"), [("k == 7", None), ("k == '7'", UNQUOTE), ("z == 7", QUOTE)]
+)
+def test_a_fixed_width_column_has_the_type_of_its_layout(
+    when: str, edit: str | None, tmp_path: Path
+) -> None:
+    config = job(tmp_path, "csv", number_ids(), when)
+    path = tmp_path / "t.txt"
+    path.write_text("".join(f"{k:>3}{z}\n" for k, z in zip(IDS, SECRETS, strict=True)))
+    config["sources"]["t"] = {
+        "type": "file",
+        "format": "fixed_width",
+        "path": str(path),
+        "layout": {
+            "columns": [
+                {"name": "k", "start": 0, "width": 3, "type": "int", "align": "right"},
+                {"name": "z", "start": 3, "width": 2},
+            ]
+        },
+    }
+    if edit is None:
+        run_config_only_checks(config)
+        assert masked_rows(config, "full_frame") == [0]
+        return
+    reference = when[0]
+    _refused(lambda: run_config_only_checks(config), edit=edit, reference=reference)
+    _refused(lambda: run(config, "full_frame"), edit=edit, reference=reference)
+
+
+def test_a_casting_conflict_is_reported_first_by_a_direct_compile(tmp_path: Path) -> None:
+    config = job(tmp_path, "csv", number_ids(), "k == '7'", declared=DECLARED)
+    config["tables"][0]["columns"][0]["dtype"] = "string"
+    profile = profile_source(job(tmp_path, "csv", number_ids(), "k == '7'"), seed=7)
+    for call in (
+        lambda: run_config_only_checks(config),
+        lambda: compile_plan(config, profile, decoy_engine_version="x", sources=NO_SOURCES),
+    ):
+        with pytest.raises(Exception) as caught:
+            call()
+        assert getattr(caught.value, "code", None) == "declared_type_strategy_incompatible"

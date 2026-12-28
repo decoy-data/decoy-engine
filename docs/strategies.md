@@ -865,6 +865,18 @@ intact. Deterministic by construction. This is what lets you sanitize a
   span detector (fail-safe: empty never means "redact nothing"). The built-in
   set includes `street_address` (house number + USPS Pub 28 C1 street suffix,
   pure regex, no model needed).
+  `iban` reads a number in two ways. For a country in the IBAN registry it
+  matches the country's length, in either case, with a valid structure and
+  mod 97, and with at most 30 whitespace characters between two characters.
+  The compatibility rule also matches capitals, digits and whitespace that pass mod 97 for a
+  country in the engine's own list, at any IBAN length: the first four
+  characters written together, then 11 to 34 such characters, 15 to 34
+  letters and digits in all. A number outside both, such as `FK97` followed by
+  11 zeros, is not matched. Surrounding text does not affect a
+  registry-length match, while the compatibility rule reads up to 34 characters
+  after the four-character head, stopping sooner at the end of the text or
+  before the first character outside `A-Z`, `0-9`, and whitespace. Spans that
+  overlap are one span, and national check digits are not asked for.
 - `token`: replacement token (default `[REDACTED]`).
 - `label_token`: when true, emit `[REDACTED:<detector_id>]` per match (the
   `token` value is ignored).
@@ -2024,8 +2036,8 @@ rule.
 
 | The column holds | Write | Refused |
 |---|---|---|
-| Text, and each CSV or fixed-width column with no `logical_type` | `code == '7'`, `code > 'M'`, `code >= ''`, `active == 'True'` | `code == 7`, `code in [7, 14]`, `active == True` |
-| Numbers: integer, float or decimal, or a CSV column with a number `logical_type` | `age >= 18`, `age in [7, 14]` | `age == '18'`, `age != ''` |
+| Text, and each CSV column with no `logical_type` | `code == '7'`, `code > 'M'`, `code >= ''`, `active == 'True'` | `code == 7`, `code in [7, 14]`, `active == True` |
+| Numbers: integer, float or decimal, a CSV column with a number `logical_type`, or a fixed-width column whose layout says `int` or `float` | `age >= 18`, `age in [7, 14]` | `age == '18'`, `age != ''` |
 | `date` (a day with no time) | `day == '2024-01-31'`, `day in ['2024-01-30', '2024-01-31']` | any text that is not a real day written `YYYY-MM-DD`, a number |
 | Timestamps with no time zone | `seen >= '2024-01-31'`, `seen == '2024-01-31 08:00:00'` | a time with an offset, a text that is no time |
 | Timestamps with a time zone | `seen >= '2024-01-31 00:00:00+00:00'` | a time with no offset |
@@ -2039,7 +2051,7 @@ A number column may be compared with `True` (1) and `False` (0). A list, a struc
 not judged.
 
 `compile_plan` and `run_pipeline` read the types from the sources. `run_config_only_checks` knows
-the CSV, fixed-width and declared columns, and any schema given in `sources`. A column whose type is
+the CSV columns, the types of a fixed-width layout and the declared columns, and any schema given in `sources`. A column whose type is
 not known before the run (one that a `derive` transform makes) is checked on its values, before the
 table gives any output. A stream of chunks is judged by its known schema before the first chunk, and
 is refused at the chunk where the type changes; the chunks before it are already delivered. A

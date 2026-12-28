@@ -86,7 +86,7 @@ from decoy_engine.plan._checks_fpe_join import check_fpe_join_groups
 from decoy_engine.plan._checks_freetext_advisory import check_freetext_advisory
 from decoy_engine.plan._checks_top_code import check_top_code_config
 from decoy_engine.plan._checks_truncate import check_truncate_config
-from decoy_engine.plan._checks_when import check_when, check_when_types
+from decoy_engine.plan._checks_when import check_when
 from decoy_engine.plan._generation import (
     build_generation_plan,
     pin_and_check_snapshots,
@@ -115,6 +115,7 @@ from decoy_engine.plan.checks import (
 )
 from decoy_engine.plan.checks._column_shapes import build_column_shapes
 from decoy_engine.plan.checks._config_json import canonical_config_bytes
+from decoy_engine.plan.checks._literal_types import check_literal_types
 from decoy_engine.plan.checks._option_keys import check_strategy_options
 from decoy_engine.plan.checks._text_mask_strategy import check_text_mask_strategies
 from decoy_engine.profile._hash import profile_hash
@@ -258,9 +259,7 @@ def compile_plan(
     freetext_advisory_warnings = check_freetext_advisory(config, profile)
     freetext_advisory_warnings += column_shape_warnings(config, column_shapes)
     check_composite_columns_length_match(profile)
-    # MG-3 / M3 (2026-05-31): reject when + coherent_with combo early,
-    # before composite-wiring checks: composite generators write the bundle, not the
-    # column, so its typed error beats a composite-wiring follow-on.
+    # Before composite wiring: composite generators write the bundle, not the column.
     check_when(config)
     # Row 8 (S8): composite wiring. Structural (config + registry), so it runs
     # in both --no-profile and full modes, like row 9.
@@ -447,7 +446,8 @@ def compile_plan(
         dp_verification=_snapshots.dp_verification,
         lookups=_snapshots.lookups,
     )
-    check_when_types(config, profile=profile, sources=sources)
+    declared_casting = compile_declared_casting_contract(config)
+    check_literal_types(config, profile=profile, sources=sources)
 
     return Plan(
         plan_version=PLAN_VERSION,
@@ -468,7 +468,7 @@ def compile_plan(
             + freetext_advisory_warnings,
         ),
         generation=generation_plan,
-        declared_casting=compile_declared_casting_contract(config),
+        declared_casting=declared_casting,
         column_shapes=tuple(
             PlanColumnShape(table, column, shape)
             for (table, column), shape in column_shapes.items()
@@ -574,7 +574,7 @@ def run_config_only_checks(
     )
     check_strategy_options(config, bindings, registry)  # after the narrower codes, as above
     check_relationship_child_rules(config)
-    check_when_types(config, sources=sources)
+    check_literal_types(config, sources=sources)
     return (
         "unknown_provider",
         "when_with_coherent_with",

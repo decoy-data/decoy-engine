@@ -544,6 +544,18 @@ config valid before stays valid and keeps its output. `pipeline_config_hash` tre
 
 **Changed (a masked date is never the real date, DATE-NEVER-REAL, 2026-12-27).** Breaking, no shim. `date_shift` and a `text_mask` date span draw from the days of the window other than 0, in order, each with the same chance: with `n` such days, the keyed digest modulo `n` picks one. `bucket_perturb` draws in the same way from the days of the bucket other than the source's own. So the output of every `bucket_perturb` column, and of every `date_shift` column and date span whose window holds 0, changes once. A window without 0 keeps its output. The digest, the namespaces, the strategy roots, the compiled companion and `SEED_PROTOCOL_VERSION` do not change. Fixed vectors, which replace the `date_shift` vector of the 2026-12-26 entry above: with the mask key `SHA-256("decoy-probe/v1")`, `date_shift` in namespace `probe/date_shift` with `min_days: -30` and `max_days: 30` moves `2024-01-15` to `2024-01-28`, and `bucket_perturb` in namespace `probe/bucket_perturb` with `bucket: month` moves `2024-01-15` to `2024-01-04`. A `date_shift` column with `group_by` and rows without a group value adds the warning `date_shift_group_value_empty`. Re-pin: any stored output of these strategies.
 
+**Changed (IBAN spans in free text, IBAN-SPANS, 2026-12-27).** Breaking, no shim. The `iban` detector of
+`text_redact` and `text_mask` reads a number in two ways. For a country in the IBAN registry, it matches two
+letters and two digits followed by the number of letters and digits of that country's length, in either case,
+with a valid structure and mod 97. It also matches capitals, digits and whitespace that pass mod 97 for a country
+in the engine's own list, at any IBAN length: the two letters and two digits written together, then 11 to 34
+such characters, of which the letters and digits make 15 to 34 with the first four. A number that neither way
+accepts, such as `FK97` followed by 11 zeros, is not matched. At most 30 whitespace characters may stand between
+two characters of a number in the first way. Spans that overlap are one span. Stored output can change for
+affected cells; other cells keep their bytes. The companion's detector catalog version is 4, and a companion
+with another version takes the Python path. Column-level detection, `SEED_PROTOCOL_VERSION` and the keys do not
+change. Re-pin: stored output of these strategies for affected cells.
+
 **Pre-GA correction (COLUMN-SHAPE E1a, 2026-11-21).** Breaking for stored artifacts, no shim. A profile
 column now carries `shape` (`text`, `date`, `timestamp_tz`, `timestamp_naive`, `integer`, `float`, `decimal`,
 `decimal_wide`, `boolean`, `other`, `unknown`). Profile JSON gains the field and `schema_version` stays 1: a
@@ -2499,8 +2511,8 @@ section 4.7), its plan hash and its artifacts. Re-check: every `provider_config`
 **Pre-GA refusal added (types in a `when:` condition, WHEN-TYPES, 2026-12-28).** A `when:` that compares a
 text column with a number, or a number column with quoted text, is refused with `plan/when_literal_type_mismatch` by
 `run_config_only_checks`, `compile_plan`, `run_pipeline`, `run_mask_chunked` and `run_mask_pipeline_chunked`. It holds
-for each comparison and each item of an `in` or `not in` list, whatever `and`, `or` or `not` surrounds it. A CSV or
-fixed-width column with no `logical_type` is text. Columns of unknown type are not judged (the entry below names the other types). A type
+for each comparison and each item of an `in` or `not in` list, whatever `and`, `or` or `not` surrounds it. A CSV
+column with no `logical_type` is text, and a fixed-width column has the type of its layout. Columns of unknown type are not judged (the entry below names the other types). A type
 that is not known at compile is judged on the values, before that table gives output. A stream of chunks is judged by
 its known schema before the first yield, and is refused at the chunk where the type changes, after the chunks before it
 were yielded. A per-table entry judges only the table whose source it knows. The check is the last of a compile, so each
