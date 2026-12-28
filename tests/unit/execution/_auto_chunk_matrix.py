@@ -167,7 +167,11 @@ def run_cell(
     cfg, src = build_source(cell, path)
     lanes = {
         "legacy": run_lane(lambda: support.run_legacy(cfg, src)),
-        "full": run_lane(lambda: support.run_full_frame(cfg, src)),
+        # The route is named, not left to auto: auto also runs the resident-fit memory probe, a
+        # child process of about a second whose result no record holds.
+        "full": run_lane(
+            lambda: support.run_full_frame(cfg, src, execution_mode="full_frame"),
+        ),
     }
     for route in ("native", "oracle"):
         if route == "native" and not support.COMPANION_PRESENT:
