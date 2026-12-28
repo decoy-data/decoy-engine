@@ -16,6 +16,7 @@ from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine._config_text import Name, Refusal, config_root_position
+from decoy_engine.config import generate_columns_of
 from decoy_engine.contracts.letter_case import (
     LETTER_CASE_FAKER_TYPES,
     LETTER_CASE_KEY,
@@ -77,7 +78,7 @@ def _generated(config: Mapping[str, Any]) -> Iterator[tuple[Any, Mapping[str, An
     """Each `(table name, generate column)` that names a word."""
     tables = config.get("tables")
     for table in tables if isinstance(tables, list) else ():
-        for col in (table.get("generate_columns") or ()) if isinstance(table, Mapping) else ():
+        for col in generate_columns_of(table) if isinstance(table, Mapping) else ():
             if isinstance(col, Mapping) and LETTER_CASE_KEY in col:
                 yield table.get("name"), col
 

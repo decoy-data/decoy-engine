@@ -2420,7 +2420,7 @@ take it.
 | Type | Required | Optional | Required when |
 |---|---|---|---|
 | `sequence` | `start` | `step`, `prefix`, `suffix`, `pad_length`, `output_type` | |
-| `faker` | `faker_type` | `locale`, `faker_kwargs`, `output_type` | |
+| `faker` | `faker_type` | `locale`, `faker_kwargs`, `letter_case`, `output_type` | |
 | `categorical` | `categories` | `weights`, `condition_on`, `by`, `output_type` | |
 | `reference` | `reference_table`, `reference_column` | `distribution`, `weights`, `min_per_parent`, `max_per_parent`, `root_count`, `snapshot_file`, `source_column` | `weights` if `distribution: weighted` |
 | `formula` | `formula` | `references`, `output_type` | |
