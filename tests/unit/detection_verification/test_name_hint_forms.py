@@ -62,7 +62,8 @@ def test_every_shipped_term_hits_in_every_form(detector_id: str) -> None:
         ("account-NUmber", ("account-NUmber", "account_NUmber", "account_N_Umber")),
         ("caféName", ("caféName", "café_Name")),
         ("ÉTATCivil", ("ÉTATCivil", "ÉTAT_Civil")),
-        ("First Name", ("First Name", "First_Name")),
+        ("First Name", ("First_Name",)),
+        ("my dOB", ("my_dOB", "my_d_OB")),
         ("", ("",)),
     ],
 )
@@ -78,7 +79,7 @@ def test_a_name_is_read_as_written_and_with_its_words_apart(
         *(("IPAddress", "ipv4"), ("IPv4Address", "ipv4"), ("SSNLast4", "ssn"), ("SSNId", "ssn")),
         *(("PANNumber", "pan"), ("PANNo", "pan"), ("caféName", "person_name")),
         # Only the name as written holds these: the split cuts the term.
-        *(("dOB", "iso_date"), ("iBAN", "iban")),
+        *(("dOB", "iso_date"), ("iBAN", "iban"), ("my dOB", "iso_date")),
     ],
 )
 def test_one_reading_with_the_term_is_enough(name: str, detector_id: str) -> None:

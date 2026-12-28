@@ -115,12 +115,13 @@ def naming_terms(terms: dict[str, list[str]]) -> dict[str, list[str]]:
 def name_readings(name: str) -> tuple[str, ...]:
     """The readings of `name`; a hint counts when one of them holds the term.
 
-    As written; with `_` for each separator and before a capital that follows a small letter or
+    As written, with `_` for white space; with `_` for each separator and before a capital that follows a small letter or
     a digit (`IPv4_Address`); and also before the last capital of an acronym that a small letter
     follows (`IP_Address`). No single split is right for every name, so none has to be. The one
     reading of a column name, and of a term, for every name hint.
     """
-    return tuple(dict.fromkeys((name, _apart(name), _apart(name, acronyms=True))))
+    written = "".join("_" if char.isspace() else char for char in name)
+    return tuple(dict.fromkeys((written, _apart(name), _apart(name, acronyms=True))))
 
 
 def _apart(name: str, *, acronyms: bool = False) -> str:
