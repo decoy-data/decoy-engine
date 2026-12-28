@@ -10,14 +10,25 @@ left to the evaluator.
 from __future__ import annotations
 
 import ast
+import copy
 import io
 import itertools
 import tokenize
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
-from decoy_engine.contracts.value_kind import BOOL, DATE, NUMBER, STRING
+from decoy_engine.contracts.value_kind import (
+    BOOL,
+    DATE,
+    NULL,
+    NUMBER,
+    STRING,
+    compared_family_of_values,
+    decoded,
+)
+from decoy_engine.expressions._when_dates import column_leaf
+from decoy_engine.expressions._when_parser import Compare, InList
 from decoy_engine.expressions._when_types import WhenTypeMismatch, WhenTypeProblem, literal_problem
 
 FamilyOf = Callable[[str], "str | None"]
@@ -36,17 +47,25 @@ class ParsedExpression:
         return self.columns.get(name, name)
 
 
+def unused_prefix(prefix: str, text: str) -> str:
+    """`prefix`, made longer until no name in `text` can start with it."""
+    while prefix in text:
+        prefix += "_"
+    return prefix
+
+
 def _without_backticks(text: str) -> tuple[str, dict[str, str]]:
     """`text` with a stand-in for each name in backticks, and the names by stand-in. A backtick
     inside a string literal stays."""
     columns: dict[str, str] = {}
     out: list[str] = []
+    prefix = unused_prefix("_q", text)
     quote, escaped, at = "", False, 0
     while at < len(text):
         char = text[at]
         end = text.find("`", at + 1) if char == "`" and not quote else -1
         if end > at + 1:
-            name = f"_q{len(columns)}"
+            name = f"{prefix}{len(columns)}"
             columns[name] = text[at + 1 : end]
             out.append(name)
             at = end + 1
@@ -78,14 +97,26 @@ def parse_expression(text: str) -> ParsedExpression | None:
     return ParsedExpression(body, columns)
 
 
+# A literal that is no text, number or truth value (`None`, `b'x'`), or a list item that is none.
+_NO_VALUE = object()
+
+
 def _literals(node: ast.expr) -> tuple[Any, ...] | None:
-    """The values of a literal or a list of literals, else None."""
+    """The values of a literal, or of each item of a list, with `_NO_VALUE` for an item that has
+    none. None for anything else."""
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        return tuple(_literal(item, other=_NO_VALUE) for item in node.elts)
+    value = _literal(node, other=None)
+    return None if value is None else (value,)
+
+
+def _literal(node: ast.expr, *, other: Any) -> Any:
+    """The value of one literal, or `other` for what is no literal."""
     try:
         value = ast.literal_eval(node)
     except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
-        return None
-    values = tuple(value) if isinstance(value, (list, tuple, set)) else (value,)
-    return values if all(isinstance(v, (str, int, float)) for v in values) else None
+        return other
+    return value if isinstance(value, (str, int, float)) else _NO_VALUE
 
 
 class _Judge:
@@ -142,8 +173,8 @@ class _Judge:
     def _arithmetic(self, node: ast.BinOp) -> str | None:
         left, right = self.family(node.left), self.family(node.right)
         joins = isinstance(node.op, ast.Add)
-        if joins and left == right == STRING:
-            return STRING
+        if joins and {left, right} in ({STRING}, {STRING, NULL}, {NULL}):
+            return STRING  # a column without a value joins too: every result is missing
         for text, held, other, across in (
             (node.left, left, node.right, right),
             (node.right, right, node.left, left),
@@ -170,6 +201,9 @@ class _Judge:
     def _judge_literals(self, column: ast.Name, values: tuple[Any, ...]) -> None:
         held = self._family_of(self._parsed.column(column.id))
         for value in values:
+            if value is _NO_VALUE:
+                self._report(column, WhenTypeProblem.NO_VALUE)
+                return
             problem = literal_problem(held, value)
             if held == DATE:  # pandas compares a date column with no literal
                 problem = WhenTypeProblem.DATE_NOT_COMPARED
@@ -200,44 +234,129 @@ def expression_family(parsed: ParsedExpression, family_of: FamilyOf) -> str | No
     return _Judge(parsed, family_of).family(parsed.body)
 
 
-def join_text(parsed: ParsedExpression, family_of: FamilyOf, frame: Any) -> tuple[Any, Any] | None:
-    """The parts of the expression that join text, made here, because pandas' evaluator cannot.
+class _Binder(ast.NodeTransformer):
+    """Rewrites an expression onto a frame of its own.
 
-    None when it joins none. Else `(result, frame)`: the result itself when the whole expression is
-    one join, or the text of the rest of the expression with the frame it reads. A missing part
-    gives a missing result, as every other operation does."""
-    joined: dict[str, Any] = {}
+    Each column it reads, each test of a timestamp column and each joined text becomes a column of
+    that frame under a reserved name, which no name in the expression can have. So a source label
+    never meets a name made here, and a value made here is never read as part of the expression."""
 
-    def made(node: ast.expr) -> Any:
-        if isinstance(node, ast.Name):
-            return frame[parsed.column(node.id)]
+    def __init__(self, parsed: ParsedExpression, frame: Any) -> None:
+        self._parsed = parsed
+        self._raw = {name: frame[name] for name in _columns_read(parsed, frame)}
+        self._plain = {name: decoded(column) for name, column in self._raw.items()}
+        self._families = {n: compared_family_of_values(c) for n, c in self._plain.items()}
+        self._judge = _Judge(parsed, self._families.get)
+        self._prefix = unused_prefix("_v", ast.unparse(parsed.body))
+        self.bound: dict[str, Any] = {}
+
+    def _bind(self, value: Any) -> ast.expr:
+        name = f"{self._prefix}{len(self.bound)}"
+        self.bound[name] = value
+        return ast.Name(name, ast.Load())
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        name = self._parsed.column(node.id)
+        return self._bind(self._raw[name]) if name in self._raw else node
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        if isinstance(node.func, ast.Name):  # a function, never a column of that name
+            args = [self.visit(argument) for argument in node.args]
+            return ast.Call(node.func, args, node.keywords)
+        return cast("ast.expr", self.generic_visit(node))
+
+    def visit_BinOp(self, node: ast.BinOp) -> ast.expr:
+        if self._judge.family(node) == STRING:
+            return self._bind(self._joined(node))
+        return cast("ast.expr", self.generic_visit(node))
+
+    def _joined(self, node: ast.expr) -> Any:
+        """The text of a join, because pandas' evaluator joins no literal. A missing part gives a
+        missing result."""
+        if isinstance(node, ast.BinOp):
+            return self._joined(node.left) + self._joined(node.right)
         if isinstance(node, ast.Constant):
             return node.value
-        assert isinstance(node, ast.BinOp)  # noqa: S101 -- `family` gave text for nothing else
-        return made(node.left) + made(node.right)
+        column = self._plain[self._parsed.column(cast("ast.Name", node).id)].astype(object)
+        return column.where(column.notna(), None)
 
-    class Lift(ast.NodeTransformer):
-        def visit_BinOp(self, node: ast.BinOp) -> ast.expr:
-            if _Judge(parsed, family_of).family(node) != STRING:
-                self.generic_visit(node)
-                return node
-            name = f"_t{len(joined)}"
-            joined[name] = made(node)
-            return ast.Name(name, ast.Load())
+    def visit_Compare(self, node: ast.Compare) -> ast.expr:
+        sides = itertools.pairwise([node.left, *node.comparators])
+        tests = [self._test(a, op, b) for (a, b), op in zip(sides, node.ops, strict=True)]
+        return tests[0] if len(tests) == 1 else ast.BoolOp(ast.And(), tests)
 
-    body = Lift().visit(ast.parse(ast.unparse(parsed.body), mode="eval").body)
-    if not joined:
-        return None
-    if isinstance(body, ast.Name) and body.id in joined:
-        return joined[body.id], frame
-    named = {stand_in: frame[column] for stand_in, column in parsed.columns.items()}
-    return ast.unparse(body), frame.assign(**named, **joined)
+    def _test(self, left: ast.expr, op: ast.cmpop, right: ast.expr) -> ast.expr:
+        for column, other, first in ((left, right, False), (right, left, True)):
+            leaf = self._leaf(column, op, other, literal_first=first)
+            if leaf is not None:
+                cells = self._plain[leaf.ref]
+                mask = column_leaf(cells, self._families[leaf.ref], leaf)
+                if mask is not None:
+                    return self._bind(mask)
+        return ast.Compare(self._operand(left), [op], [self._operand(right)])
+
+    def _operand(self, node: ast.expr) -> ast.expr:
+        if isinstance(node, ast.Name) and self._parsed.column(node.id) in self._plain:
+            return self._bind(self._plain[self._parsed.column(node.id)])
+        return cast("ast.expr", self.visit(node))
+
+    def _leaf(
+        self, column: ast.expr, op: ast.cmpop, other: ast.expr, *, literal_first: bool
+    ) -> Compare | InList | None:
+        """A column against literals that fit it, as the leaf a `when:` has for it."""
+        if not isinstance(column, ast.Name):
+            return None
+        name = self._parsed.column(column.id)
+        held, values = self._families.get(name), _literals(other)
+        if name not in self._plain or not values:
+            return None
+        if any(value is _NO_VALUE or literal_problem(held, value) for value in values):
+            return None
+        listed = isinstance(other, (ast.List, ast.Tuple, ast.Set))
+        if isinstance(op, (ast.In, ast.NotIn)) or listed:
+            if literal_first or not isinstance(op, (ast.In, ast.NotIn, ast.Eq, ast.NotEq)):
+                return None
+            return InList(name, values, negated=isinstance(op, (ast.NotIn, ast.NotEq)))
+        return Compare(name, _SIGNS[type(op)], values[0], literal_first=literal_first)
+
+
+_SIGNS: dict[type[ast.cmpop], str] = {
+    ast.Eq: "==",
+    ast.NotEq: "!=",
+    ast.Lt: "<",
+    ast.LtE: "<=",
+    ast.Gt: ">",
+    ast.GtE: ">=",
+}
+
+
+def _columns_read(parsed: ParsedExpression, frame: Any) -> list[str]:
+    named = {parsed.column(n.id) for n in ast.walk(parsed.body) if isinstance(n, ast.Name)}
+    return [name for name in frame.columns if name in named and frame[name].ndim == 1]
+
+
+def families_read(parsed: ParsedExpression, frame: Any) -> dict[str, str | None]:
+    """What each column that the expression reads holds."""
+    return {
+        name: compared_family_of_values(decoded(frame[name]))
+        for name in _columns_read(parsed, frame)
+    }
+
+
+def bind_expression(parsed: ParsedExpression, frame: Any) -> tuple[str | None, dict[str, Any]]:
+    """The expression over reserved names, and the columns by those names (`_Binder`). The text is
+    None when the one bound value is the result: a join or a test that is the whole expression."""
+    binder = _Binder(parsed, frame)
+    body = binder.visit(copy.deepcopy(parsed.body))
+    whole = isinstance(body, ast.Name) and not isinstance(parsed.body, ast.Name)
+    return None if whole else ast.unparse(body), binder.bound
 
 
 __all__ = [
     "ParsedExpression",
+    "bind_expression",
     "expression_family",
     "expression_type_mismatch",
-    "join_text",
+    "families_read",
     "parse_expression",
 ]
