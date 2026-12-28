@@ -111,9 +111,18 @@ def naming_terms(terms: dict[str, list[str]]) -> dict[str, list[str]]:
     }
 
 
-def snake_name(name: str) -> str:
-    """`name` with `-`, `.` and camel case written as `_`, the way the terms are."""
-    return re.sub(r"[.-]|(?<=[a-z0-9])(?=[A-Z])", "_", name)
+# A word starts at a capital after a small letter or digit, and at the last capital of an acronym
+# before two small letters: `IP_Address`, but `IPv4_Address` and `Patient_IDs`.
+_WORD_START = re.compile(r"[\s.-]|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]{2})")
+
+
+def name_readings(name: str) -> tuple[str, ...]:
+    """`name` as written, then with `_` between its words when that differs.
+
+    The one reading of a column name, and of a term, for every name hint: `patient_id` hits
+    `PatientId`, `patient-id`, `patient.id` and `Patient Id`.
+    """
+    return tuple(dict.fromkeys((name, _WORD_START.sub("_", name))))
 
 
 def _refuse(refusal: Refusal) -> NameHintLoaderError:

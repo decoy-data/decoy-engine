@@ -93,9 +93,11 @@ def _hint(terms: list[str]) -> re.Pattern[str]:
 
     Each term matches when it appears as a standalone token in the column
     name, where tokens are separated by `_`, `-`, `.`, or string boundaries.
+    `name_readings` gives the other spellings, of the terms here and of the
+    column name in `_hits_name_hint`.
     Order of alternation matters only for performance, not correctness.
     """
-    body = "|".join(re.escape(t) for t in terms)
+    body = "|".join(re.escape(reading) for t in terms for reading in name_readings(t))
     return re.compile(rf"(?i)^(.*[._-])?({body})([._-].*)?\Z")
 
 
@@ -109,7 +111,11 @@ def _hint(terms: list[str]) -> re.Pattern[str]:
 #
 # See decoy_engine.detection.name_hints.v1/README.md for the YAML format
 # + contribution conventions.
-from decoy_engine.detection.name_hints.loader import load_name_hint_terms, naming_terms, snake_name
+from decoy_engine.detection.name_hints.loader import (
+    load_name_hint_terms,
+    name_readings,
+    naming_terms,
+)
 
 _NAME_HINTS: dict[str, re.Pattern[str]] = {
     det_id: _hint(terms) for det_id, terms in load_name_hint_terms().items()
@@ -176,16 +182,10 @@ def _hits_name_hint(
 
     Either match returns True; matching is additive.
     """
-    target = col_name or ""
-    pat = shipped.get(detector_id)
-    if pat and pat.fullmatch(target):
-        return True
-    extras = _NAME_HINT_EXTRAS.get()
-    if extras:
-        extra_pat = extras.get(detector_id)
-        if extra_pat and extra_pat.fullmatch(target):
-            return True
-    return False
+    names = name_readings(col_name or "")
+    extras = _NAME_HINT_EXTRAS.get() or {}
+    patterns = [found[detector_id] for found in (shipped, extras) if detector_id in found]
+    return any(pattern.fullmatch(name) for pattern in patterns for name in names)
 
 
 def hits_name_hint(detector_id: str, col_name: str) -> bool:
@@ -530,8 +530,7 @@ def detect_mrn(series: pd.Series, col_name: str) -> DetectorMatch | None:
     ("account", "chart") also needs a digit in the value."""
     if not _hits_name_hint("mrn", col_name):
         return None
-    named = any(_hits_name_hint("mrn", n, _NAMING_HINTS) for n in (col_name, snake_name(col_name)))
-    pattern = _MRN_RE if named else _MRN_WITH_DIGIT_RE
+    pattern = _MRN_RE if _hits_name_hint("mrn", col_name, _NAMING_HINTS) else _MRN_WITH_DIGIT_RE
     values = _series_str(series)
     return _evaluate("mrn", values, pattern, name_hint=True, min_rate=NAME_HINT_MIN_RATE)
 
@@ -685,9 +684,10 @@ def _custom_name_hint_pattern(name_hints: list[str]) -> re.Pattern[str] | None:
 
     Mirrors the built-in `_NAME_HINTS` shape: case-insensitive, matches when
     any hint appears as a token in the column name (separated by `_-` or at
-    word boundaries). Empty/whitespace hints are skipped.
+    word boundaries). Empty/whitespace hints are skipped. `name_readings`
+    gives the other spellings, as for the built-ins.
     """
-    cleaned = [re.escape(h.strip()) for h in name_hints if h.strip()]
+    cleaned = [re.escape(r) for h in name_hints if h.strip() for r in name_readings(h.strip())]
     if not cleaned:
         return None
     body = "|".join(cleaned)
@@ -696,7 +696,7 @@ def _custom_name_hint_pattern(name_hints: list[str]) -> re.Pattern[str] | None:
 
 def _hits_custom_name_hint(spec: CustomDetectorSpec, col_name: str) -> bool:
     pat = _custom_name_hint_pattern(spec.name_hints)
-    return bool(pat and pat.search(col_name or ""))
+    return bool(pat and any(pat.search(name) for name in name_readings(col_name or "")))
 
 
 def _run_custom_detector(

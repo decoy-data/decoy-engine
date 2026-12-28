@@ -46,6 +46,10 @@ result as the module-level `_NAME_HINTS` dict in
 hard-coded dict bit-for-bit (verified by
 `tests/snapshots/test_name_hints_baseline.py`).
 
+Write each pattern in snake case. The column name is read as written and with `_`
+between its words (`name_readings` in the loader), so `patient_id` also matches
+`PatientId`, `patientID`, `patient-id`, `patient.id` and `Patient Id`.
+
 ## Adding a new pattern to an existing detector
 
 1. Open the file containing that detector_id (search the directory).
