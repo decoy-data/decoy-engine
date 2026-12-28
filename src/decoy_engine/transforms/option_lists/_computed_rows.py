@@ -244,7 +244,6 @@ _DATE_SHIFT = option_row(
         SafeText.const("group_by"),
         _TEXT,
         null=NullMeans.NOT_SET,
-        empty_means_unset=True,
         valid=_COLUMN,
         names_column=True,
         owner="decoy_engine.plan._checks_date_shift:check_date_shift_group_by_refs",

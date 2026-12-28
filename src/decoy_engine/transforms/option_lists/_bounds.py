@@ -30,9 +30,7 @@ def bounds_problem(cfg: Mapping[str, Any]) -> str | None:
     """The plan reason of `bounds` that a run cannot cut at, or None.
 
     `parse_bound` reads a boolean as 1 or 0; a config that writes one means something else."""
-    bounds = cfg.get("bounds")
-    if not isinstance(bounds, Mapping):
-        return reasons.plan.DERIVED_BOUNDS_INVALID
+    bounds: Mapping[str, Any] = cfg["bounds"]
     if any(isinstance(bounds.get(side), bool) for side in ("min", "max")):
         return reasons.plan.DERIVED_BOUNDS_INVALID
     try:

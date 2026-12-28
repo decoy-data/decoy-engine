@@ -104,12 +104,12 @@ class OptionSpec:
     `maximum` bound a number. `valid` says in words what is valid when type and choices do not.
     `rule` returns the reason code or the `OptionProblem` of a value that has the right type and is
     still wrong, given all options of the mapping. `is_missing` says when a required option is not
-    set, when that is more than a null, an empty text or an empty list. `owner` names the code that holds the rule, as `module:name`.
+    set, when that is more than a null, an empty text or an empty list. `owner` names the code that holds the rule,
+    as `module:name`.
     `names_column` marks text that names a column of the table, except when the sibling
     `any_text_when` has its value. `excludes` are options that cannot be set beside this one, and
     `null_refused_beside` are options beside which a null is refused.
-    `empty_means_unset` marks a text option whose `""` means not set, and
-    `false_means_missing` a required one that every false value (`0`, `false`) leaves unset.
+    `false_means_missing` marks a required option that every false value (`0`, `false`) leaves unset.
     `weakens` marks an option whose wrong value would have shown more than the config asks for.
     `reason` is the code of a wrong value, `range_reason` that of a number outside the bounds when it
     has one of its own, and `missing` that of a required option that is not set,
@@ -131,7 +131,6 @@ class OptionSpec:
     checked: Checked = Checked.PART
     names_column: bool = False
     any_text_when: Sibling | None = None
-    empty_means_unset: bool = False
     false_means_missing: bool = False
     excludes: tuple[str, ...] = ()
     null_refused_beside: tuple[str, ...] = ()
@@ -164,8 +163,6 @@ class OptionSpec:
             return None
         value = written[str(self.name)]
         if value is None and self.null is NullMeans.NOT_SET:
-            return None
-        if self.empty_means_unset and value == "":
             return None
         if not any(kind.holds(value) for kind in self.types) or (
             self.choices and value not in map(str, self.choices)

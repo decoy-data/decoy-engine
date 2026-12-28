@@ -168,7 +168,6 @@ PROVIDER_OPTION_KEYS: Mapping[str, OptionRow] = option_table(
             SafeText.const("domain"),
             _TEXT,
             null=NullMeans.NOT_SET,
-            empty_means_unset=True,
             valid=SafeText.const("text"),
             checked=Checked.ROW,
         ),
