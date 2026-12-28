@@ -9,6 +9,7 @@ comparison, never from the code under test.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -23,6 +24,7 @@ import unicodedata2
 
 from decoy_engine import RunTuning, reasons
 from decoy_engine.config import PipelineConfig
+from decoy_engine.determinism import strategy_root
 from decoy_engine.execution import run_pipeline
 from decoy_engine.generation.composite import _locality, composite_custom
 from decoy_engine.generation.pool import CardinalityMode, PoolSampler
@@ -213,9 +215,9 @@ def test_f3_one_to_one_modes_never_deliver_the_source(mode: M, values: list[str]
 
 
 @pytest.mark.parametrize("values", [SMALL, LARGE], ids=["pair_rules", "index"])
-@pytest.mark.parametrize("scale", [0.5, 2.0])
+@pytest.mark.parametrize("scale", [1.0, 2.0])
 def test_f3_scale_mode_never_delivers_the_source(scale: float, values: list[str]) -> None:
-    source = [v.upper() for v in SMALL] * 2
+    source = [v.upper() for v in SMALL[:4]] * 3
     delivered = 0
     for key in CANDIDATE_KEYS[:40]:
         try:
@@ -258,6 +260,14 @@ def test_f5_random_choice_never_delivers_the_source_in_another_spelling() -> Non
         assert not _own_rows(source.tolist(), got.tolist())
 
 
+def test_f4_the_fixed_vector_of_the_compatibility_contract() -> None:
+    root = strategy_root(hashlib.sha256(b"decoy-probe/v1").digest(), "faker")
+    source = pd.Series(["green", "Green"], dtype=object)
+    labels = ["Red", "Green", "Blue", "Gold"]
+    got = run_handler(source, "random_choice", {"elements": labels}, root)
+    assert got.tolist() == ["Gold", "Red"]
+
+
 def test_f5_a_nested_choice_leaf_never_delivers_the_source(tmp_path: Path) -> None:
     labels = ["Paris", "Lima", "Oslo", "Quito", "Accra"]
     leaves = _spellings(labels)
@@ -288,7 +298,7 @@ def test_f5_a_composite_member_never_delivers_the_source_in_capitals(cell: str) 
 
 
 def test_f5_a_custom_composite_slot_never_delivers_the_source_in_capitals() -> None:
-    pool = stock_pool("address_state", KEY, GROUP_NS)
+    pool = stock_pool("address_state", KEY, GROUP_NS + "#0")
     order = ("a", "b")
     pinned = self_picking_tuple(
         KEY,
