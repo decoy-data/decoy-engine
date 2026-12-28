@@ -7,6 +7,7 @@ biometric_id) that fire on name hint alone.
 """
 
 import pandas as pd
+import pytest
 
 from decoy_engine.detection.detectors import (
     _icd10_valid,
@@ -21,6 +22,8 @@ from decoy_engine.detection.detectors import (
     detect_npi,
     detect_url,
     detect_vehicle_id,
+    name_hint_extras,
+    run_all_detectors,
 )
 
 # ── ICD-10 ──────────────────────────────────────────────────────────────────────────────
@@ -135,6 +138,76 @@ class TestMRNDetector:
         # Values shorter than 4 chars don't satisfy the MRN regex minimum.
         series = pd.Series(["AB", "12", "X"] * 40)
         assert detect_mrn(series, "mrn") is None
+
+    @pytest.mark.parametrize(
+        ("column", "values"),
+        [
+            ("account_status", ["active", "lapsed"]),
+            ("account_type", ["CHECKING", "SAVINGS", "MONEY-MARKET"]),
+            ("acct_status", ["active", "lapsed"]),
+            ("chart_type", ["inpatient", "outpatient"]),
+            ("account-status", ["active", "lapsed"]),
+            ("account.type", ["CHECKING", "SAVINGS"]),
+            ("account.AccountStatus", ["active", "lapsed"]),
+            ("employee_status", ["active", "terminated"]),
+            ("customer_segment", ["enterprise", "consumer"]),
+            ("account", ["----", "-----"]),
+        ],
+    )
+    def test_words_are_not_record_numbers(self, column: str, values: list[str]) -> None:
+        found = {m.detector_id for m in run_all_detectors(pd.Series(values * 20), column)}
+        assert "mrn" not in found
+
+    @pytest.mark.parametrize(
+        ("column", "values"),
+        [
+            ("mrn", ["MRN-004512", "MRN-004513"]),
+            ("mrn", ["0045123", "0045124"]),
+            ("chart", ["A1B2C3", "Z9Y8X7"]),
+            ("account", ["ABCDEF7", "7ABCDEF"]),
+            ("account", [1000451, 1000452]),
+            ("account_number", ["AC-004512", "0045123"]),
+            ("cust_id", ["1000451", "1000452"]),
+            ("cust_id", [1000451, 1000452]),
+            ("cust_id", [1000451.0, None]),
+        ],
+    )
+    def test_values_with_a_digit_are_record_numbers(self, column: str, values: list) -> None:
+        match = detect_mrn(pd.Series(values * 20), column)
+        assert match is not None
+        assert (match.match_rate, match.confidence) == (1.0, "high")
+
+    @pytest.mark.parametrize(
+        "column",
+        [
+            *("customer_id", "cust_id", "client_id", "patient_id", "pt_id", "pat_id", "emp_id"),
+            *("employee_id", "mrn", "medical_record", "med_rec", "medical_id", "member_num"),
+            *("chart_num", "chart_number", "chart_no", "chart_id", "acct_id", "acct_no"),
+            *("acct_num", "acct_nbr", "acct_number", "account_id", "account_no", "account_num"),
+            *("account_nbr", "account_number", "billing_account_number", "ACCOUNT_ID", "chart_nbr"),
+            *("account-id", "acct.number", "chart-nbr", "crm.account-no", "account.AccountId"),
+        ],
+    )
+    def test_letter_codes_are_found_when_the_name_says_identifier(self, column: str) -> None:
+        match = detect_mrn(pd.Series(["KLMXQ", "ALFKI"] * 20), column)
+        assert match is not None
+        assert (match.match_rate, match.confidence) == (1.0, "high")
+
+    def test_a_term_the_caller_adds_names_the_identifier(self) -> None:
+        letters = pd.Series(["KLMXQ", "ALFKI"] * 20)
+        assert detect_mrn(letters, "account_code") is None
+        with name_hint_extras({"mrn": ["account_code"]}):
+            assert detect_mrn(letters, "account_code") is not None
+
+    @pytest.mark.parametrize(("numbers", "found"), [(4, True), (3, False)])
+    def test_words_count_against_the_rate_of_a_vague_name(self, numbers: int, found: bool) -> None:
+        # A mixed column follows the rule of every name-hinted detector: 40% of its values.
+        values = ["AC-004512"] * numbers + ["UNKNOWN"] * (10 - numbers)
+        match = detect_mrn(pd.Series(values), "account")
+        assert (match is not None) is found
+        if match is not None:
+            assert match.match_rate == 0.4
+            assert match.sample_misses == ["UNKNOWN"] * 3
 
 
 # ── HIPAA Safe Harbor completers ───────────────────────────────────────────────────────
