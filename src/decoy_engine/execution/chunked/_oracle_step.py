@@ -22,6 +22,10 @@ from decoy_engine.execution import _chunked_bucket_perturb as bucket_perturb_gat
 from decoy_engine.execution import _chunked_code_set as code_set_gate
 from decoy_engine.execution import _chunked_dgrn as dgrn
 from decoy_engine.execution import _chunked_text_mask as text_mask_gate
+from decoy_engine.execution._chunked_aggregate import (
+    checked_values_metric,
+    counting_checked_values,
+)
 from decoy_engine.execution._chunked_carry import adapter_fk_safe_columns
 from decoy_engine.execution._chunked_fk_dtype import reject_mismatched_chunked_fk_declared_dtype
 from decoy_engine.execution._chunked_fk_runtime import reject_lossy_chunked_fk_passthrough
@@ -111,19 +115,20 @@ def oracle_chunk_step(
     # Per-chunk DGRN domain guard (no whole-stream row count); see `_chunked_dgrn.py`.
     dgrn.validate_chunk_row_offset_range(row_offset, source_chunk.num_rows)
     try:
-        result = state.adapter.run(
-            step.plan,
-            {table: adapter_chunk if carry is None else carry.adapter_input(adapter_chunk)},
-            registry=state.registry,
-            pool_cache=state.pool_cache,
-            relationship_graph=state.graph,
-            namespace_registry=state.ns_registry,
-            unconfigured_column_policy=state.projection_policy,
-            key_provider=state.key_provider,
-            row_offset=row_offset,
-            code_set_records=state.code_set_records,
-            **({} if step.lossless_plan is None else {"lossless_plan": step.lossless_plan}),
-        )
+        with counting_checked_values() as checked:
+            result = state.adapter.run(
+                step.plan,
+                {table: adapter_chunk if carry is None else carry.adapter_input(adapter_chunk)},
+                registry=state.registry,
+                pool_cache=state.pool_cache,
+                relationship_graph=state.graph,
+                namespace_registry=state.ns_registry,
+                unconfigured_column_policy=state.projection_policy,
+                key_provider=state.key_provider,
+                row_offset=row_offset,
+                code_set_records=state.code_set_records,
+                **({} if step.lossless_plan is None else {"lossless_plan": step.lossless_plan}),
+            )
     except Exception as exc:
         if carry is not None:
             carry.diagnose_adapter(
@@ -136,6 +141,9 @@ def oracle_chunk_step(
                 ),
             )
         raise
+    if checked:
+        metrics = {**result.quality_metrics, **checked_values_metric(checked)}
+        result = dataclasses.replace(result, quality_metrics=metrics)
     if carry is not None and carry.carried and result.row_errors:
         # The failing chunk is reported with the real carried columns, never the
         # placeholders the adapter saw.
