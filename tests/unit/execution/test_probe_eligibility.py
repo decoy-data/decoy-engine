@@ -207,6 +207,22 @@ def test_a_child_that_can_measure_is_started_for_a_run_with_a_provider_object(
     assert called == ["child", "child"]
 
 
+@pytest.mark.serial
+@pytest.mark.parametrize("keyed", [True, False], ids=["ref-beside-provider", "unkeyed"])
+def test_the_provider_object_never_goes_into_the_payload_of_a_real_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, keyed: bool
+) -> None:
+    monkeypatch.setenv(_ENV, "ab" * 32)
+    config, table = _job(tmp_path, 40, ref=keyed)
+    if not keyed:
+        config["tables"][0]["columns"] = [
+            {"name": "email", "strategy": "redact"},
+            {"name": "note", "strategy": "redact"},
+        ]
+    result = _probe_job(config, table, key_provider=_PROVIDER)
+    assert result.low_point is not None and result.high_point is not None, result.reason
+
+
 @dataclasses.dataclass
 class _Result:
     warnings: tuple = ()
