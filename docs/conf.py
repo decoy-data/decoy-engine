@@ -179,6 +179,8 @@ nitpick_ignore = [
     # The same for the refusal builder and watch aliases in `io.csv_bytes` signatures.
     ("py:class", "Refusal"),
     ("py:class", "Watch"),
+    # A re-export: autoapi documents the class under `profiling.pre_scan` only.
+    ("py:class", "decoy_engine.profiling.PreScanVerdict"),
     ("py:class", "decoy_engine.execution.work_order.operations.NodeKey"),
     ("py:class", "decoy_engine.relationships.RelationshipGraph"),
     ("py:class", "decoy_engine.relationships.RelationshipEdge"),
