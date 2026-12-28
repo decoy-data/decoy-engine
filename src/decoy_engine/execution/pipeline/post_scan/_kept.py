@@ -17,6 +17,7 @@ transforms, there or up the chain, is not decided either.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -80,23 +81,18 @@ class KeptState:
                         continue
                     source = opener(name, sources[name], raw)
                     if rule.when is not None:
-                        left = ~_selected(source, column, rule.when)
+                        left = partial(_left_by_condition, source, column, rule.when)
                     elif any(t in transformed or t not in sources for t, _ in rule.above):
                         continue
                     elif rule.gated_above is not None:
-                        nothing = np.zeros(source.num_rows, dtype=bool)
-                        parent = ".".join(rule.gated_above)
-                        kept[(name, column)] = KeptRows(
-                            nothing, self._stayed(name, nothing), parent
-                        )
+                        kept[(name, column)] = KeptRows(parent=".".join(rule.gated_above))
                         continue
                     elif _kept_whole(origins, rule, (name, column), sources[name]):
-                        left = np.ones(source.num_rows, dtype=bool)
+                        left = partial(np.ones, source.num_rows, dtype=bool)
                     else:
                         continue
-                    removed = np.zeros(len(left), dtype=bool)
-                    removed[sorted(self._removed.get(name, ()))] = True
-                    kept[(name, column)] = KeptRows(left | removed, self._stayed(name, left))
+                    removed = sorted(self._removed.get(name, ()))
+                    kept[(name, column)] = KeptRows(partial(_both_sides, left, removed))
                 except Exception as exc:
                     # No class of failure here may pass a row unchecked, so the column is
                     # simply judged in full.
@@ -104,11 +100,20 @@ class KeptState:
                         raise
         return kept
 
-    def _stayed(self, table: str, mask: np.ndarray) -> np.ndarray:
-        """`mask` over the source rows, without the rows the run removed."""
-        stayed = np.ones(len(mask), dtype=bool)
-        stayed[sorted(self._removed.get(table, ()))] = False
-        return mask[stayed]
+
+def _both_sides(
+    left: Callable[[], np.ndarray], removed: list[int]
+) -> tuple[np.ndarray, np.ndarray]:
+    """The left rows over the source, the rows the run removed marked too, and over the output,
+    without them."""
+    over_source = left()
+    stayed = np.ones(len(over_source), dtype=bool)
+    stayed[removed] = False
+    return over_source | ~stayed, over_source[stayed]
+
+
+def _left_by_condition(source: TableBatches, column: str, expression: str) -> np.ndarray:
+    return ~_selected(source, column, expression)
 
 
 def _kept_whole(origins: ValueOrigins, rule: RowRule, target: Column, source: Any) -> bool:

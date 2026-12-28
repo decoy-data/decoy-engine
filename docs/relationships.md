@@ -216,15 +216,17 @@ their source cannot be dismissed. `post_scan.ner_findings: fail` does not turn t
 Some rows are kept on purpose. Two cases are recognized:
 
 - A rule with `when:` keeps the rows outside its condition. The column checks judge only the rows
-  the condition selects. `hash`, `redact` and `bucketize` replace the whole value, so for them one
-  selected row that still holds its source value and matches a detector fails. Other strategies
-  keep the rates a column without `when:` has.
+  the condition selects. `hash`, `redact` and `tokenize` cannot return a value unchanged, so for
+  them one selected row that still holds its source value and matches a detector fails. The same
+  holds for `text_redact` where a detector the rule lists matches. Other strategies, and a detector
+  the rule does not list, keep the rates a column without `when:` has.
 - A child key whose whole chain keeps every row (each parent is `passthrough` or has no rule, has
   no `when:`, and no orphan is replaced) is kept whole. The parent's `post_scan.dismissed` entry
   does not have to be repeated for it.
 
 Such a column gets a `warning` in `policy_validation` with the number of kept rows, or a failure
-that states that number. A detector hit in the kept rows is a `warning` in `residual_pii` with the
+that states that number. Where the run removed rows or the column could not be compared, the
+`policy_validation` finding says that instead and gives no number. A detector hit in the kept rows is a `warning` in `residual_pii` with the
 number of matches. A `post_scan.dismissed` entry names a column, not rows, so on a column that is
 partly replaced it also covers the replaced rows.
 

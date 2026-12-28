@@ -47,6 +47,8 @@ from decoy_engine.plan.column_access._retention import (
     MASKS_EVERY_VALUE,
     MAY_KEEP_A_VALUE,
     Kind,
+    MustChange,
+    must_change,
     removes_kind,
 )
 from decoy_engine.plan.column_access._transform_ops import transform_op_writes
@@ -96,6 +98,7 @@ __all__ = [
     "KnownEmpty",
     "KnownSet",
     "MaskedRows",
+    "MustChange",
     "ProviderBindings",
     "RowRule",
     "TableWrites",
@@ -116,6 +119,7 @@ __all__ = [
     "handler_written_columns",
     "has_when",
     "may_write",
+    "must_change",
     "plan_bindings",
     "plan_date_reads",
     "predicate_names",

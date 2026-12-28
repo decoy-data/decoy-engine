@@ -71,7 +71,7 @@ from decoy_engine.verification.postmask.fk_preservation import fk_findings
 from decoy_engine.verification.postmask.policy_validation import (
     policy_findings as check_policy_validation,
 )
-from decoy_engine.verification.postmask.residual_pii import residual_pii_error, whole_cell_columns
+from decoy_engine.verification.postmask.residual_pii import must_change_columns, residual_pii_error
 from decoy_engine.verification.postmask.residual_pii import (
     residual_pii_findings as check_residual_pii,
 )
@@ -541,7 +541,7 @@ def _suite_facts(
         facts,
         kept,
         subset,
-        whole_cell=whole_cell_columns(config),
+        strict=must_change_columns(config),
         scratch=scratch,
         memory_limit=memory_limit,
     )

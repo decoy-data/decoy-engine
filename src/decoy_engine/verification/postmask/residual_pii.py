@@ -49,12 +49,12 @@ from decoy_engine import reasons
 from decoy_engine.detection import NAME_HINT_GATED_DETECTORS
 from decoy_engine.detection.detectors import run_all_detectors
 from decoy_engine.internal.cell_identity import IdentityFailure
-from decoy_engine.plan.column_access import TableWrites, may_write
+from decoy_engine.plan.column_access import MustChange, TableWrites, may_write, must_change
 from decoy_engine.profiling import passes_through
+from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.verification.postmask._base_grade import (
     NO_OP_BY_DESIGN,
     UNCONFIGURED_CLAUSE,
-    WHOLE_CELL_DESTROYS,
     base_grade,
 )
 from decoy_engine.verification.postmask._column_facts import (
@@ -66,6 +66,10 @@ from decoy_engine.verification.postmask._column_facts import (
 )
 from decoy_engine.verification.postmask._kept import Kept, left_findings, with_parent_note
 from decoy_engine.verification.postmask.types import ResidualPIIFinding, Severity
+
+# The destroying strategies that replace a whole cell. Not text_redact: it replaces matched spans,
+# and the name-hint-only detectors are not in its span set, so a cell can still hold a name.
+_WHOLE_CELL_DESTROYS: frozenset[str] = frozenset({"hash", "redact", "bucketize"})
 
 _NOT_INSPECTABLE = reasons.runtime.POSTMASK_COLUMN_NOT_INSPECTABLE
 _DISTINCT_LIMIT = reasons.quality.HIGH_CARDINALITY_DISTINCT_LIMIT_EXCEEDED
@@ -190,13 +194,11 @@ def configured_columns(
     return entries
 
 
-def whole_cell_columns(config: Mapping[str, Any]) -> set[tuple[str, str]]:
-    """The columns whose strategy replaces the whole cell (`WHOLE_CELL_DESTROYS`)."""
-    return {
-        column
-        for column, entry in configured_columns(config).items()
-        if entry["strategy"] in WHOLE_CELL_DESTROYS
-    }
+def must_change_columns(config: Mapping[str, Any]) -> dict[tuple[str, str], MustChange]:
+    """The columns where a detected cell left as it was is a failure on its own (`must_change`)."""
+    registry = get_default_registry()
+    rules = {c: must_change(e, registry) for c, e in configured_columns(config).items()}
+    return {column: rule for column, rule in rules.items() if rule is not None}
 
 
 def is_source_identity_finding(finding: ResidualPIIFinding) -> bool:
@@ -328,7 +330,7 @@ def _escalate(
 
 def _is_gated_whole_cell(strategy: str | None, detector_id: str) -> bool:
     """A whole-cell destroying strategy on a hit from a name-hint-gated detector."""
-    return strategy in WHOLE_CELL_DESTROYS and detector_id in NAME_HINT_GATED_DETECTORS
+    return strategy in _WHOLE_CELL_DESTROYS and detector_id in NAME_HINT_GATED_DETECTORS
 
 
 def _identity_evidence(identity_rate: float, *, gated: bool) -> bool:
@@ -514,7 +516,7 @@ class _Grade:
         base = self.base()
         if self.rate is None:
             return base
-        if self.configured in WHOLE_CELL_DESTROYS and all(
+        if self.configured in _WHOLE_CELL_DESTROYS and all(
             d.detector_id in NAME_HINT_GATED_DETECTORS for d in fact.detectors
         ):
             # Every hit is a loose regex held back by a column-name hint, so the source

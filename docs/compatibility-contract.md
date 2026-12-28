@@ -928,8 +928,9 @@ assumes a number needs a `null` case. The report gains `detectors` (the runs), `
 **Pre-GA change to what blocks (kept rows, 2026-12-28).** Rows outside a column's `when:` condition,
 and a child key whose whole key chain keeps every row, are left out of the detector, source
 comparison and policy checks of their column. The column is a `warning` with the number of kept rows,
-so runs that were withheld for them now publish. In a `when:` column of `hash`, `redact` or
-`bucketize`, one selected row that still holds a detected source value now fails. `docs/relationships.md`
+so runs that were withheld for them now publish. In a `when:` column of `hash`, `redact`,
+`tokenize` or `text_redact`, one selected row that still holds a source value the rule had to
+change now fails. `docs/relationships.md`
 says which columns are still judged in full. The tag `post-scan-integrity/v3` and its keys do not
 change.
 

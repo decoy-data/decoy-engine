@@ -7,14 +7,15 @@ such rows. The left rows are reported as a warning with their number, never comp
 silent. Distinct counts stay those of the whole column, so the constant-source exemption does not
 widen.
 
-One rule is stricter for a column with such rows. A strategy that replaces the whole cell
-(`WHOLE_CELL_DESTROYS`) can never return its input by right, so one replaced row that still holds
-its source value and matches a detector fails, with no rate threshold.
+One rule is stricter for a column with its own `when:`. Where the column's rule cannot return a
+detected cell unchanged by right (`must_change`), one replaced row that still equals its source
+and is detected fails, with no rate threshold.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -23,9 +24,11 @@ import numpy as np
 import pyarrow as pa
 
 from decoy_engine._execution_error import postmask_not_inspectable
-from decoy_engine.detection.detectors import counting_scope, run_all_detectors
+from decoy_engine.detection.detectors import counting_scope, iter_spans, run_all_detectors
 from decoy_engine.internal.cell_identity import cells_same, read_cells
+from decoy_engine.internal.cell_text import column_text
 from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
+from decoy_engine.plan.column_access import MustChange
 from decoy_engine.profiling import KEY_BATCH_ROWS, passes_through
 from decoy_engine.verification.postmask._base_grade import CONFIRM_KEPT
 from decoy_engine.verification.postmask._column_facts import (
@@ -45,19 +48,23 @@ Column = tuple[str, str]
 
 @dataclass(frozen=True)
 class KeptRows:
-    """One column's left rows as masks over the source rows and over the output rows. A source
-    row the run removed is marked too, so the other rows of the two sides pair up. A child key
-    that cannot be left whole because a key above it has a `when:` names it in `parent`."""
+    """One column's left rows. `masks` makes them when the column is graded, over the source rows
+    and over the output rows, and nothing keeps them after. A source row the run removed is
+    marked too, so the other rows of the two sides pair up. A child key that cannot be left whole
+    because a key above it has a `when:` has no masks, only the name of that key in `parent`."""
 
-    source: np.ndarray
-    output: np.ndarray
+    masks: Callable[[], tuple[np.ndarray, np.ndarray]] | None = None
     parent: str | None = None
+
+    @classmethod
+    def of(cls, source: np.ndarray, output: np.ndarray) -> KeptRows:
+        return cls(lambda: (source, output))
 
 
 @dataclass(frozen=True)
 class Kept:
     """What a judged column left: how many output rows, the detectors that fire on them, and the
-    replaced rows of a whole-cell strategy that kept a detected source value."""
+    replaced rows that kept a detected source value against a rule that cannot return it."""
 
     rows: int
     detectors: tuple[DetectorRate, ...] = ()
@@ -103,30 +110,33 @@ def judge_left_rows(
     kept: Mapping[Column, KeptRows],
     subset: Subset,
     *,
-    whole_cell: Collection[Column],
+    strict: Mapping[Column, MustChange],
     scratch: Path,
     memory_limit: str,
 ) -> tuple[dict[str, dict[str, ColumnFacts]], dict[Column, Kept]]:
     """`facts` with the comparison and detectors of each column in `kept` taken over the rows the
     config replaces, and what the column left. A column whose rows cannot be split keeps its
-    whole-column facts, so it is judged in full. `whole_cell` names the columns whose strategy
-    replaces the whole cell."""
+    whole-column facts, so it is judged in full. `strict` holds the `must_change` rule of each
+    column that has one."""
     judged = {table: dict(columns) for table, columns in facts.items()}
     left: dict[Column, Kept] = {}
     for (table, column), rows in kept.items():
         whole = judged.get(table, {}).get(column)
-        if whole is None or len(rows.output) != whole.output_rows:
+        if whole is None:
             continue
-        if rows.parent is not None:
+        if rows.masks is None:
             left[(table, column)] = Kept(0, parent=rows.parent)
             continue
-        count = int(rows.output.sum())
         covered, survivor = whole, None
         detectors: tuple[DetectorRate, ...] = ()
         try:
-            source, output = subset(table, column, ~rows.source, ~rows.output)
-            if (table, column) in whole_cell:
-                survivor = _survivor(source, output, column)
+            source_left, output_left = rows.masks()
+            if len(output_left) != whole.output_rows:
+                continue
+            count, every = int(output_left.sum()), bool(output_left.all())
+            source, output = subset(table, column, ~source_left, ~output_left)
+            if (table, column) in strict:
+                survivor = _survivor(source, output, column, strict[(table, column)])
             if count:
                 covered = column_facts(
                     source,
@@ -137,7 +147,7 @@ def judge_left_rows(
                     value_columns=(),
                     identity=output.identity,
                 )[column]
-                _, only_left = subset(table, column, None, rows.output)
+                _, only_left = subset(table, column, None, output_left)
                 detectors = column_facts(
                     None,
                     only_left,
@@ -161,13 +171,28 @@ def judge_left_rows(
                 declared_sentinel_rows=covered.declared_sentinel_rows,
             )
         if count or survivor:
-            every = bool(rows.output.all())
             left[(table, column)] = Kept(count, detectors, every, survivor)
     return judged, left
 
 
+def _detected(series: Any, column: str, rule: MustChange) -> dict[str, int]:
+    """Cells of `series` per detector: by the rule's own span matcher, or by any column
+    detector where the rule replaces every cell."""
+    hits: Counter[str] = Counter()
+    if rule.spans is not None:
+        for text in column_text(series):
+            found = iter_spans(text, list(rule.spans), keep_partial_tails=True)
+            hits.update({span.detector_id for span in found})
+    else:
+        with counting_scope() as counts:
+            run_all_detectors(series, column)
+        for count in counts:
+            hits[count.detector_id] += count.hits
+    return {detector: n for detector, n in hits.items() if n}
+
+
 def _survivor(
-    source: TableBatches | None, output: TableBatches, column: str
+    source: TableBatches | None, output: TableBatches, column: str, rule: MustChange
 ) -> DetectorRate | None:
     """The detector that matches the most output cells still equal to their source cell, with
     that number as `hits`; None when no such cell is detected."""
@@ -193,11 +218,8 @@ def _survivor(
             types_mapper=exact_int_types_mapper,
             name=column,
         )
-        with counting_scope() as counts:
-            run_all_detectors(series, column)
-        for count in counts:
-            if count.hits:
-                hits[count.detector_id] = hits.get(count.detector_id, 0) + count.hits
+        for detector, n in _detected(series, column, rule).items():
+            hits[detector] = hits.get(detector, 0) + n
     if not hits:
         return None
     detector = max(sorted(hits), key=lambda name: hits[name])
@@ -299,14 +321,20 @@ def model_frames(
     left: list[tuple[str, int, bool, Any]] = []
     for (table, column), rows in kept.items():
         frame = covered.get(table)
-        if not rows.output.any():
+        if rows.masks is None or frame is None or column not in frame.columns:
             continue
-        if frame is None or column not in frame.columns or len(frame) != len(rows.output):
+        try:
+            _, mask = rows.masks()
+        except Exception as exc:
+            if passes_through(exc):
+                raise
             continue
-        only = frames[table].loc[rows.output, [column]]
-        left.append((table, len(only), bool(rows.output.all()), only))
+        if not mask.any() or len(frame) != len(mask):
+            continue
+        only = frames[table].loc[mask, [column]]
+        left.append((table, len(only), bool(mask.all()), only))
         frame = frame.copy()
-        frame[column] = frame[column].mask(rows.output)
+        frame[column] = frame[column].mask(mask)
         covered[table] = frame
     return covered, left
 
