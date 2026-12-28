@@ -27,7 +27,7 @@ from decoy_engine.providers_v2 import (
     locale_is_served,
     register_faker_provider_v2,
 )
-from decoy_engine.providers_v2._faker_adapter import _unregister_faker_provider_v2
+from decoy_engine.providers_v2._faker_adapter import FakerAdapter, _unregister_faker_provider_v2
 from decoy_engine.providers_v2.identifiers import NDC_SEGMENT_LAYOUTS
 from decoy_engine.providers_v2.option_lists import PROVIDER_OPTION_KEYS
 from decoy_engine.transforms.fpe import _CHARSETS
@@ -359,7 +359,7 @@ class _Chain:
 
 @pytest.mark.parametrize("wrapped", [False, True])
 def test_a_wrapped_adapter_gives_the_answer_of_the_one_that_draws(wrapped: bool) -> None:
-    faker = get_default_registry().get_adapter("person_name")
+    faker = FakerAdapter()  # with the `mimesis` extra the registry has another adapter
     adapter: Any = _Chain(faker) if wrapped else faker
     assert locale_is_served("person_name", adapter, "de_DE")
     assert not locale_is_served("person_name", adapter, "xx_XX")

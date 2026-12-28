@@ -19,6 +19,7 @@ pytest.importorskip("mimesis")
 from decoy_engine.generation.pool._builder import PoolBuilder
 from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.generation.pool._pool_adapter import PoolAdapter
+from decoy_engine.plan import run_config_only_checks
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.providers_v2 import (
     faker_callback_reachable,
@@ -512,6 +513,20 @@ class TestOptionsGoToFaker:
         with pytest.raises(ProviderError) as exc:
             MimesisAdapter().generate("person_email", spec=self._spec(domain="secret.test"))
         assert "secret.test" not in str(exc.value)
+
+    def test_a_custom_function_reached_through_an_option_takes_its_own_options(self) -> None:
+        def judge(options: dict[str, object]) -> None:
+            column = {"name": "c", "strategy": "faker", "provider": "person_email"}
+            table = {"name": "t", "columns": [{**column, "provider_config": options}]}
+            run_config_only_checks({"tables": [table]})
+
+        register_faker_provider_v2("person_email", lambda fake: "x@callback.test")
+        try:
+            judge({"domain": "a.test", "own": 1})
+            with pytest.raises(PlanCompileError):  # Mimesis draws, and it has no such option
+                judge({"own": 1})
+        finally:
+            _unregister_faker_provider_v2("person_email")
 
     def test_validation_and_draw_choose_the_same_adapter(self) -> None:
         adapter = MimesisAdapter(fallback=FakerAdapter())

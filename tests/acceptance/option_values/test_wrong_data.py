@@ -166,7 +166,7 @@ BUNDLED: list[tuple[str, dict[str, Any], str, str]] = [
     *(("synthetic_mrn", {"mrn_alpha_prefix": v}, "mrn_alpha_prefix", "text") for v in (None, 5)),
     *(
         ("synthetic_ndc", {"ndc_segment_layout": v}, "ndc_segment_layout", "[5, 4, 2]")
-        for v in ([9, 9, 9], "5-4-2", [5.9, 4, 2], [5, 4], [], 542)
+        for v in ([9, 9, 9], "5-4-2", [5.9, 4, 2], [5.0, 4, 2], [5, 4], [], 542)
     ),
     ("person_email", {"safe": "false"}, "safe", YES_NO),
     ("person_dob", {"minimum_age": True}, "minimum_age", WHOLE),

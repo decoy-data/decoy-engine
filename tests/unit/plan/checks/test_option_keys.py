@@ -253,14 +253,23 @@ def test_a_provider_the_engine_does_not_register_is_not_checked() -> None:
 
 
 def test_a_builtin_name_with_a_custom_function_is_not_checked() -> None:
-    config = _config(_column("faker", {"anything": 1}, provider="person_name"))
+    config = _config(_column("faker", {"anything": 1}, provider="person_first_name_male"))
     _refused(config)
-    register_faker_provider_v2("person_name", lambda fake: "x")
+    register_faker_provider_v2("person_first_name_male", lambda fake: "x")
     try:
         _check(config)
     finally:
-        _unregister_faker_provider_v2("person_name")
+        _unregister_faker_provider_v2("person_first_name_male")
     _refused(config)
+
+
+def test_the_bundle_of_a_rebound_composite_is_not_checked() -> None:
+    default = get_default_registry()
+    caps = default.get_capabilities("composite_custom")
+    rebound = default.override("composite_custom", _Plugin(), caps)
+    config = _bundle({"column": "c", "provider": "person_email", "config": {"safe": "no"}})
+    _refused(config)
+    _check(config, rebound)
 
 
 @pytest.mark.parametrize("provider", ["person_name", "composite_name_email"])
