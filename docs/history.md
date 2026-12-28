@@ -3,8 +3,7 @@
 Status: current
 
 Old plans, records and ledgers are not in the main tree. They stay in git history.
-The tag `docs-history-2026-12` points at the last commit that holds them. Until the tag exists, the
-index stands in for it with commit `eeab604c5`.
+The tag `docs-history-2026-12` points at commit `4b11c688c`, the last commit that holds them.
 
 Read an old file:
 

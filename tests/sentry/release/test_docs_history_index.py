@@ -279,3 +279,16 @@ def test_a_review_verdict_or_round_in_a_title_is_not_published(tmp_path: Path) -
     assert "BLOCKER" not in text and "Round 3" not in text
     assert "| `docs/plans/a-guide.md` | a guide | - |" in text
     assert "| `docs/plans/b.md` | Fine title | - |" in text
+
+
+def test_the_header_names_the_commit_of_an_annotated_tag(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"docs/plans/a.md": "# A\n"})
+    _git(repo, "tag", "-a", "-m", "history", history.TAG)
+    commit = subprocess.run(  # noqa: S603 - fixed git executable, literal arguments
+        ["git", "-C", str(repo), "rev-parse", "--short", "HEAD"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    text = history.build(repo, history.TAG)
+    assert f"points at commit `{commit}`" in text

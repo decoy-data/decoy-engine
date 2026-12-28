@@ -198,15 +198,14 @@ def build(root: Path, ref: str, skip: str | None = None) -> str:
             skipped.append(path)
             continue
         rows.append(f"| `{path}` | {title} | {notes.get(path, '-')} |")
-    sha = _git(root, "rev-parse", "--short", ref).strip()
+    sha = _git(root, "rev-parse", "--short", f"{ref}^{{commit}}").strip()
     head = [
         "# History index",
         "",
         "Status: current",
         "",
         "Old plans, records and ledgers are not in the main tree. They stay in git history.",
-        f"The tag `{TAG}` points at the last commit that holds them. Until the tag exists, the",
-        f"index stands in for it with commit `{sha}`.",
+        f"The tag `{TAG}` points at commit `{sha}`, the last commit that holds them.",
         "",
         "Read an old file:",
         "",
