@@ -7,6 +7,7 @@ use regex::Regex;
 
 use super::catalog::{Validator, CATALOG_VERSION, SUPPORTED_IDS};
 use super::detect::{candidates_for_cell, is_eligible, run_validator};
+use super::iban::STRUCTURES;
 use super::scanners::{STREET_SUFFIXES, STREET_UNITS};
 
 // ── test / class-equivalence helpers ────────────────────────────────────────────────────────
@@ -138,6 +139,16 @@ fn text_redact_street_units() -> Vec<String> {
     STREET_UNITS.iter().map(|s| (*s).to_string()).collect()
 }
 
+/// The IBAN structures by country, for the test that compares them with python-stdnum's.
+#[cfg(feature = "extension-module")]
+#[pyfunction]
+fn text_redact_iban_structures() -> Vec<(String, String)> {
+    STRUCTURES
+        .iter()
+        .map(|(cc, bban)| ((*cc).to_string(), (*bban).to_string()))
+        .collect()
+}
+
 /// Run one ported validator by name, for the validator KATs (plan 7.3).
 #[cfg(feature = "extension-module")]
 #[pyfunction]
@@ -182,6 +193,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(text_redact_street_suffixes, m)?)?;
     m.add_function(wrap_pyfunction!(text_redact_street_units, m)?)?;
     m.add_function(wrap_pyfunction!(text_redact_validate, m)?)?;
+    m.add_function(wrap_pyfunction!(text_redact_iban_structures, m)?)?;
     m.add_function(wrap_pyfunction!(text_redact_is_eligible, m)?)?;
     m.add_function(wrap_pyfunction!(text_redact_class_members, m)?)?;
     Ok(())
