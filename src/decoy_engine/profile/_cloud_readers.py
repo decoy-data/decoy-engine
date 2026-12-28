@@ -22,16 +22,17 @@ from typing import Any, BinaryIO, cast
 
 import pandas as pd
 import pyarrow as pa
-import pyarrow.parquet as pq
 
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine._lexeme import LEXEME_KEY, pandas_lexeme_kwargs
 from decoy_engine.connectors import _clients
+from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
 from decoy_engine.fileaccess.adapters.memory import StreamHandle
 from decoy_engine.internal.pandas_compat import arrow_to_frame
+from decoy_engine.io import open_text_parquet
 from decoy_engine.io.csv_bytes import ByteVet, GuardedBytes
 from decoy_engine.io.number_text import LongExponentWatch
 from decoy_engine.profile._cloud_ranges import (
@@ -63,6 +64,7 @@ _CSV_SAMPLE_MAX_BYTES = 64 << 20
 # cheaper than the 65,536-row default and stay inside one row group's decode.
 _PARQUET_FRAME_BATCH_ROWS = 1 << 20
 _CSV_STREAM_PIECE_BYTES = 1 << 20  # CSV `to_frame` streams the object in pieces this size
+_Text = tuple[tuple[str, ...], str]  # a source's `read_as_text` columns and its table name
 
 
 class SampleWindowExceeded(PermanentError):  # noqa: N818 - coded condition
@@ -78,55 +80,43 @@ class SampleWindowExceeded(PermanentError):  # noqa: N818 - coded condition
         )
 
 
-def _parquet(size: int, fetch: Fetch, provider: str) -> tuple[StreamHandle, pq.ParquetFile]:
+def _parquet(size: int, fetch: Fetch, provider: str, text: _Text) -> tuple[StreamHandle, Any]:
+    """The open object, with the source's `read_as_text` columns as text."""
     stream = pa.PythonFile(
         _RangeFileReader(size, fetch, provider, piece=_RANGE_PIECE_BYTES), mode="r"
     )
     handle = StreamHandle(stream, provider)
     # pre_buffer=False: one request per column chunk, never a coalesced row-group read.
-    return handle, arrow_adapter.parquet_file(handle, pre_buffer=False)
+    return handle, open_text_parquet(handle, *text, pre_buffer=False)
 
 
 def _read_parquet_row_count(size: int, fetch: Fetch, provider: str) -> RowCount:
-    return RowCount(_parquet(size, fetch, provider)[1].metadata.num_rows, exact=True)
+    return RowCount(_parquet(size, fetch, provider, ((), ""))[1].metadata.num_rows, exact=True)
 
 
-def _read_parquet_schema(size: int, fetch: Fetch, provider: str) -> pa.Schema:
-    return _parquet(size, fetch, provider)[1].schema_arrow
+def _read_parquet_schema(size: int, fetch: Fetch, provider: str, text: _Text) -> pa.Schema:
+    return _parquet(size, fetch, provider, text)[1].schema_arrow
 
 
-def _read_parquet_sample_frame(
-    size: int, fetch: Fetch, provider: str, sample_rows: int
-) -> pd.DataFrame:
-    """The bounded sample as a frame. The Arrow-to-pandas conversion runs inside the strict read
-    guard, so a cell's text from a failed conversion is scrubbed and the coded refusal for a
-    column pandas cannot hold passes unchanged."""
-    handle, pf = _parquet(size, fetch, provider)
-    schema = pf.schema_arrow
-    return arrow_adapter.collect_batches(
-        handle,
-        pf,
-        lambda b: sample_table_frame(head_table_from_batches(b, sample_rows, schema)),
-        batch_size=sample_rows,
-    )
+def _read_parquet_sample(
+    size: int, fetch: Fetch, provider: str, text: _Text, rows: int, convert: Any = None
+) -> Any:
+    """The bounded sample as an Arrow table, or what `convert` makes of it. `convert` runs inside
+    the strict read guard, so a cell's text from a failed conversion is scrubbed and the coded
+    refusal for a column pandas cannot hold passes unchanged."""
+    handle, pf = _parquet(size, fetch, provider, text)
+
+    def collect(batches: Any) -> Any:
+        table = head_table_from_batches(batches, rows, pf.schema_arrow)
+        return table if convert is None else convert(table)
+
+    return arrow_adapter.collect_batches(handle, pf, collect, batch_size=rows)
 
 
-def _read_parquet_sample(size: int, fetch: Fetch, provider: str, sample_rows: int) -> pa.Table:
-    """The bounded sample as an Arrow table, with no pandas conversion."""
-    handle, pf = _parquet(size, fetch, provider)
-    schema = pf.schema_arrow
-    return arrow_adapter.collect_batches(
-        handle,
-        pf,
-        lambda b: head_table_from_batches(b, sample_rows, schema),
-        batch_size=sample_rows,
-    )
-
-
-def _read_parquet_frame(size: int, fetch: Fetch, provider: str) -> pd.DataFrame:
+def _read_parquet_frame(size: int, fetch: Fetch, provider: str, text: _Text) -> pd.DataFrame:
     """The object as `pd.read_parquet` gives it, one column chunk per request. The schema keeps
     the pandas metadata (index, categoricals, timezones) and a file with no row groups valid."""
-    handle, pf = _parquet(size, fetch, provider)
+    handle, pf = _parquet(size, fetch, provider, text)
     convert = partial(
         arrow_to_frame, on_unrepresentable=source_column_unrepresentable(), widen=True
     )
@@ -404,8 +394,9 @@ def _s3_range(
 class S3ParquetSource:
     """Bounded `ProfileSource` for an S3 Parquet object (footer + column chunk reads)."""
 
-    def __init__(self, descriptor: dict[str, Any]) -> None:
+    def __init__(self, descriptor: dict[str, Any], table: str | None = None) -> None:
         self._descriptor = descriptor
+        self._text = (read_as_text_columns(descriptor), table or "source")
         _require_str(descriptor, "bucket", "s3")
         _require_str(descriptor, "key", "s3")
 
@@ -413,16 +404,17 @@ class S3ParquetSource:
         return _read_parquet_row_count(*_s3_bind(self._descriptor), "S3")
 
     def schema(self) -> pa.Schema:
-        return _read_parquet_schema(*_s3_bind(self._descriptor), "S3")
+        return _read_parquet_schema(*_s3_bind(self._descriptor), "S3", self._text)
 
     def sample_table(self, sample_rows: int) -> pa.Table:
-        return _read_parquet_sample(*_s3_bind(self._descriptor), "S3", sample_rows)
+        return _read_parquet_sample(*_s3_bind(self._descriptor), "S3", self._text, sample_rows)
 
     def sample_frame(self, sample_rows: int) -> pd.DataFrame:
-        return _read_parquet_sample_frame(*_s3_bind(self._descriptor), "S3", sample_rows)
+        bound = _s3_bind(self._descriptor)
+        return _read_parquet_sample(*bound, "S3", self._text, sample_rows, sample_table_frame)
 
     def to_frame(self) -> pd.DataFrame:
-        return _read_parquet_frame(*_s3_bind(self._descriptor), "S3")
+        return _read_parquet_frame(*_s3_bind(self._descriptor), "S3", self._text)
 
 
 class S3CsvSource:
@@ -468,7 +460,7 @@ def build_s3_profile_source(descriptor: dict[str, Any], table: str | None = None
     if fmt == "csv":
         return S3CsvSource(descriptor, table)
     if fmt == "parquet":
-        return S3ParquetSource(descriptor)
+        return S3ParquetSource(descriptor, table)
     raise NotImplementedError(
         f"profile_source: unsupported s3 format {fmt!r}. V1 supports csv | parquet only."
     )
@@ -506,27 +498,27 @@ def _with_gcs_reads(descriptor: dict[str, Any], consume: Callable[[int, Fetch], 
 class GcsParquetSource:
     """Bounded `ProfileSource` for a GCS Parquet object (footer + column chunk reads)."""
 
-    def __init__(self, descriptor: dict[str, Any]) -> None:
+    def __init__(self, descriptor: dict[str, Any], table: str | None = None) -> None:
         self._descriptor = descriptor
+        self._text = (read_as_text_columns(descriptor), table or "source")
+
+    def _read(self, read: Callable[..., Any], *more: Any) -> Any:
+        return _with_gcs_reads(self._descriptor, lambda s, f: read(s, f, "GCS", *more))
 
     def row_count(self) -> RowCount:
-        return _with_gcs_reads(self._descriptor, lambda s, f: _read_parquet_row_count(s, f, "GCS"))
+        return self._read(_read_parquet_row_count)
 
     def schema(self) -> pa.Schema:
-        return _with_gcs_reads(self._descriptor, lambda s, f: _read_parquet_schema(s, f, "GCS"))
+        return self._read(_read_parquet_schema, self._text)
 
     def sample_table(self, sample_rows: int) -> pa.Table:
-        return _with_gcs_reads(
-            self._descriptor, lambda s, f: _read_parquet_sample(s, f, "GCS", sample_rows)
-        )
+        return self._read(_read_parquet_sample, self._text, sample_rows)
 
     def sample_frame(self, sample_rows: int) -> pd.DataFrame:
-        return _with_gcs_reads(
-            self._descriptor, lambda s, f: _read_parquet_sample_frame(s, f, "GCS", sample_rows)
-        )
+        return self._read(_read_parquet_sample, self._text, sample_rows, sample_table_frame)
 
     def to_frame(self) -> pd.DataFrame:
-        return _with_gcs_reads(self._descriptor, lambda s, f: _read_parquet_frame(s, f, "GCS"))
+        return self._read(_read_parquet_frame, self._text)
 
 
 class GcsCsvSource:
@@ -574,7 +566,7 @@ def build_gcs_profile_source(descriptor: dict[str, Any], table: str | None = Non
     if fmt == "csv":
         return GcsCsvSource(descriptor, table)
     if fmt == "parquet":
-        return GcsParquetSource(descriptor)
+        return GcsParquetSource(descriptor, table)
     raise NotImplementedError(
         f"profile_source: unsupported gcs format {fmt!r}. V1 supports csv | parquet only."
     )

@@ -42,6 +42,8 @@ class SubsetSource:
 
     path: str
     format: str  # must be "parquet"; preflight enforces (reject-with-guidance)
+    # Whole-number columns read, compared and written as text (the source's `read_as_text`).
+    read_as_text: tuple[str, ...] = field(default=(), kw_only=True)
 
 
 @dataclass(frozen=True)

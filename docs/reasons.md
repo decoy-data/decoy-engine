@@ -69,6 +69,8 @@ The three GEN-PROVIDERS E2 additions (`plan.generate_provider_field_unknown`, `p
 
 The one CONFIG-EXPLICIT E2b-r addition (`config.source_file.declared_column_missing`, pending: the config declares a column of a mask table that the source header or schema does not have). The message names the column and the count, never a value. It is raised from the same declaration boundary as the two E2a codes, before any data row is read.
 
+The one READ-AS-TEXT addition (`config.source_file.read_as_text_unsupported`, pending: a column named in a source's `read_as_text` is not stored as whole numbers, or a caller hands it over as a number). The message names the table and the column, never a value.
+
 The nine CONFIG-EXPLICIT E2b-s plan aliases (`plan.hash_requires_namespace`, `fpe_`, `date_shift_`, `bucket_perturb_`, `categorical_`, `tokenize_` and `shuffle_requires_namespace`, plus `plan.nested_strategy_unset` and `plan.nested_target_unset`; pending) repeat the code text of the runtime guards under the `PlanCompileError` owner, as `code_set_gen_requires_namespace` already does, so `decoy validate` refuses a missing setting with the code `run` would have raised. The runtime identities are unchanged.
 The three F22 file-access additions in the `decoy` namespace (owner `decoy_engine.fileaccess`, which raises them; outcome `publication`) are pending release: `publication_lock_unavailable`, `publication_lock_timeout` and `publication_commit_uncertain`. The file-access errors `CommitUncertain`, `LockUnavailable` and `LockTimeout` map to them, and `LeafTooLarge` to `decoy.publication_failed`.
 

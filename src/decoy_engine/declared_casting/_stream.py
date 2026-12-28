@@ -198,7 +198,7 @@ def stage_typed_sources(
             reader = arena.reader() if arena is not None else scratch_access_for(base)
         # A ScratchDir read-back is a relative component under the directory's own reader.
         path = Path(name) if arena is not None else base / name
-        out[table] = LazySource(path, access=reader, field_key="engine.scratch")
+        out[table] = LazySource(path, access=reader, field_key="engine.scratch", read_as_text=())
     return out
 
 

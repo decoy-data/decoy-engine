@@ -43,7 +43,7 @@ https://docs.pydantic.dev/latest/concepts/unions/#discriminated-unions.
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypeVar
 from urllib.parse import SplitResult, urlsplit
 
 from pydantic import (
@@ -65,7 +65,10 @@ from decoy_engine.config._csv_dialect import (
     csv_dialect_problem,
 )
 from decoy_engine.config._fixed_width import FixedWidthLayout
+from decoy_engine.contracts.read_as_text import READ_AS_TEXT_KEY
 from decoy_engine.errors import ConfigRuleError
+
+_AnySource = TypeVar("_AnySource", "FileSource", "S3Source", "GCSSource")
 
 
 def _strip_serialization(node: Any) -> Any:
@@ -77,6 +80,50 @@ def _strip_serialization(node: Any) -> Any:
     if isinstance(node, list):
         return [_strip_serialization(item) for item in node]
     return node
+
+
+def _without_empty_text(dump: dict[str, Any]) -> dict[str, Any]:
+    """An empty `read_as_text` means the same as none, so neither is written: a config that never
+    used the key keeps its dump and its physical plan hash."""
+    if not dump.get(READ_AS_TEXT_KEY):
+        dump.pop(READ_AS_TEXT_KEY, None)
+    return dump
+
+
+def _text_needs_parquet(source: _AnySource) -> _AnySource:
+    if source.read_as_text and source.format != "parquet":
+        raise PydanticCustomError(
+            str(reasons.config.SOURCE_FILE_READ_AS_TEXT_UNSUPPORTED),
+            "read_as_text is only valid when format='parquet'",
+        )
+    return source
+
+
+def _fields_json_schema(cls: type[BaseModel], core_schema: Any, handler: Any) -> Any:
+    """The JSON schema of a source model that has a wrap serializer.
+
+    Such a serializer makes pydantic report the SERIALIZATION schema as a generic object.
+    GlobalSettings/ColumnConfig recover by dropping the `serialization` entry, but here the model
+    node sits under `model_validator(mode="after")` wrappers, so the entry to drop is nested, not
+    top-level. Strip every `serialization` entry in the core-schema tree, then re-ask, so the
+    serialization JSON schema still enumerates the fields."""
+    schema = handler(core_schema)
+    if "properties" not in schema and "$ref" not in schema:
+        schema = handler(_strip_serialization(core_schema))
+    return schema
+
+
+# The one field that every source type shares; each class also calls the three functions above.
+_ReadAsText = Annotated[
+    list[Annotated[str, Field(min_length=1)]] | None,
+    Field(
+        description=(
+            "parquet only. Columns stored as whole numbers (an integer, or a decimal with "
+            "scale 0) to read as the text of their digits, so that they mask and join like the "
+            "same column of a CSV file."
+        ),
+    ),
+]
 
 
 class FileSource(BaseModel):
@@ -92,6 +139,8 @@ class FileSource(BaseModel):
     inline (`column_names`) or in a one-record header file (`column_names_file`),
     since a wrong guess silently reads a data row as names or names as data.
     `delimiter` defaults to a comma.
+
+    `read_as_text` is parquet-only: whole-number columns to read as the text of their digits.
     """
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
@@ -138,6 +187,14 @@ class FileSource(BaseModel):
             "'\\t' for TSV, '|' for pipe-delimited)."
         ),
     )
+
+    read_as_text: _ReadAsText = None
+
+    @model_validator(mode="after")
+    def _check_read_as_text(self) -> FileSource:
+        return _text_needs_parquet(self)
+
+    __get_pydantic_json_schema__ = classmethod(_fields_json_schema)
 
     @field_validator("has_header")
     @classmethod
@@ -215,20 +272,7 @@ class FileSource(BaseModel):
         for name in ("has_header", "column_names_file"):
             if name in data and data[name] is None:
                 del data[name]
-        return data
-
-    @classmethod
-    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
-        # The wrap serializer above makes pydantic report the SERIALIZATION schema
-        # as a generic object. GlobalSettings/ColumnConfig recover by dropping the
-        # `serialization` entry, but here the model node sits under two
-        # `model_validator(mode="after")` wrappers, so the entry to drop is nested,
-        # not top-level. Strip every `serialization` entry in the core-schema tree,
-        # then re-ask, so the serialization JSON schema still enumerates the fields.
-        schema = handler(core_schema)
-        if "properties" not in schema and "$ref" not in schema:
-            schema = handler(_strip_serialization(core_schema))
-        return schema
+        return _without_empty_text(data)
 
 
 def _endpoint_refused() -> PydanticCustomError:
@@ -292,6 +336,18 @@ class S3Source(BaseModel):
         ),
     )
 
+    read_as_text: _ReadAsText = None
+
+    @model_validator(mode="after")
+    def _check_read_as_text(self) -> S3Source:
+        return _text_needs_parquet(self)
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_text(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        return _without_empty_text(handler(self))
+
+    __get_pydantic_json_schema__ = classmethod(_fields_json_schema)
+
     @field_validator("endpoint_url")
     @classmethod
     def _endpoint_is_a_host(cls, value: str | None) -> str | None:
@@ -338,6 +394,17 @@ class GCSSource(BaseModel):
             "ADC (Application Default Credentials)."
         ),
     )
+    read_as_text: _ReadAsText = None
+
+    @model_validator(mode="after")
+    def _check_read_as_text(self) -> GCSSource:
+        return _text_needs_parquet(self)
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_text(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        return _without_empty_text(handler(self))
+
+    __get_pydantic_json_schema__ = classmethod(_fields_json_schema)
 
 
 SourceDescriptor = Annotated[
