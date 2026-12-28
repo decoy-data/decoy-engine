@@ -131,7 +131,7 @@ def _two_parents(status: Any, second: str = "qid", charset: str = "digits", **gr
         tables,
         {"p.id": REVERSED, f"q.{second}": REVERSED, "c.fk": status},
         edges,
-        masked_as_from_parent=("fk",) if charset == "alphanum" else (),
+        masked_as_from_parent=("fk",) if charset != "digits" else (),
     )
 
 

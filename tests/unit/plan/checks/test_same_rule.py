@@ -1,4 +1,4 @@
-"""`same_rule` compares what two entries do, not how they are written."""
+"""`same_rule` compares two entries as they are written, by value and type."""
 
 from __future__ import annotations
 
@@ -7,101 +7,103 @@ from typing import Any
 import pytest
 
 from decoy_engine.contracts.value_keyed import default_namespace
-from decoy_engine.plan.checks._same_rule import same_rule
+from decoy_engine.plan.checks._same_rule import Namespaces, same_options, same_rule
+
+BARE = {"name": "k", "strategy": "hash"}
+MAIL = {"name": "k", "strategy": "faker", "provider": "person_email", "deterministic": True}
 
 
-def rule(strategy: str, options: dict[str, Any] | None = None, **fields: Any) -> dict[str, Any]:
-    return {"name": "k", "strategy": strategy, "provider_config": options or {}, **fields}
+def rule(**fields: Any) -> dict[str, Any]:
+    return {**BARE, **fields}
 
 
-def same(child: dict[str, Any], parent: dict[str, Any], link: str | None = "n") -> bool:
-    return same_rule(("b", child), ("a", parent), link=link)
+def options(**config: Any) -> dict[str, Any]:
+    return rule(provider_config=config)
 
 
-def bundle(*columns: str) -> dict[str, Any]:
-    """A `composite_custom` member. Its roles are the providers, whatever the columns are named."""
-    roles = zip(columns, ("person_first_name", "person_last_name"), strict=False)
-    options = {"bundle": [{"column": c, "provider": p} for c, p in roles]}
-    return rule("faker", options, provider="composite_custom", coherent_with=list(columns))
+def config(link: str | None = "n", **blocks: list[str]) -> dict[str, Any]:
+    """`a.k` is the parent of `b.k`; `blocks` is the `namespaces` block."""
+    ends = {
+        "parent": {"table": "a", "columns": ["k"]},
+        "children": [{"table": "b", "columns": ["k"]}],
+    }
+    return {
+        "relationships": [{**ends, "namespace": link}],
+        "namespaces": {name: {"declared_by": columns} for name, columns in blocks.items()},
+    }
 
 
-FPE = {"charset": "digits"}
-MAIL = {"provider": "person_email"}
+def same(child: dict[str, Any], parent: dict[str, Any], cfg: dict[str, Any] | None = None) -> bool:
+    return same_rule(("b", child), ("a", parent), Namespaces(cfg or config()))
 
 
 @pytest.mark.parametrize(
     ("one", "other"),
     [
-        (rule("hash"), {"name": "k", "strategy": "hash"}),
-        (rule("hash", {"truncate": None}), rule("hash")),
-        (rule("hash", deterministic=True), rule("hash", deterministic=False)),
-        (rule("hash", vault=True, dtype="string"), rule("hash")),
-        (rule("fpe", FPE), rule("fpe", {"charset": "0123456789", "preserve_separators": True})),
-        (rule("redact"), rule("redact", {"redact_with": "REDACTED"})),
-        (rule("truncate", {"length": 3}), rule("truncate", {"length": 3, "keep": "head"})),
-        (
-            rule("truncate", {"length": 3, "from_end": True}),
-            rule("truncate", {"length": 3, "keep": "tail"}),
-        ),
-        (
-            rule("date_shift", {"jitter_days": 9}),
-            rule("date_shift", {"min_days": -9, "max_days": 9}),
-        ),
-        (rule("date_shift"), rule("date_shift", {"min_days": 365, "max_days": -365})),
-        (rule("faker", **MAIL), rule("faker", {"pool_size": 10_000}, **MAIL)),
-        (rule("faker", **MAIL), rule("faker", pool_size=10_000, cardinality_mode="reuse", **MAIL)),
-        (rule("faker", allow_collisions=True, **MAIL), rule("faker", **MAIL)),
-        (rule("shuffle", deterministic=True), rule("shuffle", deterministic="yes")),
-        # The parent key alone may list these dates, and the child inherits them.
-        (rule("date_shift"), rule("date_shift", {"preserve_values": ["9999-12-31"]})),
-        (bundle("a", "b"), bundle("x", "y")),
+        (BARE, rule(provider_config={}, provider=None, deterministic=False, coherent_with=[])),
+        (options(a=1, b=[{"c": 2.0}]), options(b=[{"c": 2.0}], a=1)),
+        (rule(vault=True, dtype="string", logical_type="text"), BARE),
+        (MAIL, dict(MAIL)),
     ],
 )
-def test_the_same_rule_in_other_words(one: dict[str, Any], other: dict[str, Any]) -> None:
+def test_the_same_rule(one: dict[str, Any], other: dict[str, Any]) -> None:
     assert same(one, other) and same(other, one)
 
 
 @pytest.mark.parametrize(
     ("one", "other"),
     [
-        (rule("hash"), rule("redact")),
-        (rule("hash", {"truncate": 8}), rule("hash")),
-        (rule("fpe", FPE), rule("fpe", {"charset": "alphanumeric"})),
-        (rule("fpe", {**FPE, "fpe_join_group": "g"}), rule("fpe", FPE)),
-        (rule("redact", {"redact_with": None}), rule("redact")),
-        (rule("truncate", {"length": 3, "keep": "tail"}), rule("truncate", {"length": 3})),
-        (rule("date_shift", {"jitter_days": 9}), rule("date_shift")),
-        (rule("date_shift", {"date_format": "%Y"}), rule("date_shift")),
-        (rule("text_redact", {"label_token": True}), rule("text_redact")),
-        (rule("faker", **MAIL), rule("faker", provider="person_full_name")),
-        (rule("faker", pool_size=50, **MAIL), rule("faker", **MAIL)),
-        (rule("faker", cardinality_mode="unique", **MAIL), rule("faker", **MAIL)),
-        (
-            rule("faker", cardinality_mode="scale_source_cardinality", scale=3.0, **MAIL),
-            rule("faker", cardinality_mode="scale_source_cardinality", scale=2.0, **MAIL),
-        ),
-        (rule("hash", provider="composite_name_email"), rule("hash")),
-        (rule("shuffle", deterministic=True), rule("shuffle")),
-        (bundle("a", "b"), bundle("a")),
-        (rule("hash", namespace="m"), rule("hash", namespace="n")),
+        (BARE, rule(strategy="redact")),
+        (options(truncate=8), BARE),
+        (options(truncate=None), BARE),
+        (options(a=True), options(a=1)),
+        (options(a=1), options(a=1.0)),
+        (options(a=[1]), options(a=[True])),
+        (options(a=[1, 2]), options(a=[1])),
+        (options(a={"b": 1}), options(a={"b": True})),
+        (rule(provider="uuid"), BARE),
+        (rule(deterministic=True), BARE),
+        (rule(cardinality_mode="reuse"), BARE),
+        (rule(scale=2.0), BARE),
+        (rule(pool_size=10_000), BARE),
+        (rule(allow_collisions=True), BARE),
+        (rule(backend_type="pool"), BARE),
+        (rule(backend_version="1"), BARE),
+        (rule(coherent_with=["x"]), BARE),
+        (rule(namespace="m"), rule(namespace="n")),
     ],
 )
 def test_another_rule(one: dict[str, Any], other: dict[str, Any]) -> None:
     assert not same(one, other) and not same(other, one)
 
 
-def test_a_namespace_counts_when_both_sides_have_one() -> None:
-    assert same(rule("hash"), rule("hash", namespace="m"))
-    # The parent key that writes none has the namespace of the relationship.
-    assert same(rule("hash", namespace="n"), rule("hash"))
-    assert not same(rule("hash", namespace="m"), rule("hash"))
-    assert same(rule("hash", namespace="m"), rule("hash"), link=None)
-    assert same(rule("redact", namespace="m"), rule("redact", namespace="n"))
+def test_only_strategy_and_options_count_as_options() -> None:
+    assert same_options(rule(namespace="m", provider="uuid"), BARE)
+    assert not same_options(options(a=True), options(a=1))
 
 
-def test_a_namespace_the_engine_filled_in_is_not_a_written_one() -> None:
-    filled = rule("faker", deterministic=True, **MAIL)
-    filled["namespace"] = default_namespace("b", filled)
-    assert same(filled, rule("faker", namespace="n", **MAIL))
-    assert same(rule("faker", namespace="n", **MAIL), filled)
-    assert not same(rule("faker", namespace="m", **MAIL), filled)
+def test_a_child_that_claims_no_namespace_has_its_parents() -> None:
+    assert same(BARE, rule(namespace="m"))
+    assert same(rule(namespace="n"), BARE)  # the relationship gives the parent `n`
+    assert not same(rule(namespace="m"), BARE)
+    assert not same(rule(namespace="m"), BARE, config(link=None))
+
+
+def test_the_namespaces_block_is_a_claim() -> None:
+    two = config(None, one=["a.k"], two=["b.k"])
+    assert not same(MAIL, MAIL, two)
+    assert same(MAIL, MAIL, config(None, one=["a.k", "b.k"]))
+    assert same(MAIL, MAIL, config(None, one=["a.k"]))
+    assert not same(MAIL, MAIL, config(None, two=["b.k"]))
+    # A key of several columns binds each of them.
+    assert not same(MAIL, MAIL, config(None, one=["a.j__k"], two=["b.k__j"]))
+    # A hash column masks under what it writes, whatever the block says.
+    assert same(rule(namespace="x"), rule(namespace="x"), two)
+
+
+def test_a_namespace_the_engine_filled_in_is_not_a_claim() -> None:
+    filled = {**MAIL, "namespace": default_namespace("b", MAIL)}
+    written = {**MAIL, "namespace": "n"}
+    assert same(filled, written) and same(written, filled) and same(filled, filled)
+    assert not same({**MAIL, "namespace": "m"}, filled)
+    assert not same(filled, filled, config(None, one=["a.k"], two=["b.k"]))

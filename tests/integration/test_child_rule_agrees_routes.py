@@ -105,6 +105,12 @@ REFUSED = {
     "another provider": (FAKER, "strategy: faker, provider: person_full_name"),
     "another option": (HASH, f"{HASH}, provider_config: {{truncate: 8}}"),
     "another namespace": (HASH, "strategy: hash, namespace: others"),
+    "a flag on one side": (HASH, f"{HASH}, deterministic: true"),
+    "a default on one side": (FPE, f"{FPE[:-1]}, preserve_separators: true}}"),
+    "a replacement of another type": (
+        "strategy: redact, provider_config: {redact_with: true}",
+        "strategy: redact, provider_config: {redact_with: 1}",
+    ),
     "passthrough": (HASH, "strategy: passthrough"),
     "a when on the child": (HASH, f"{HASH}, when: \"note == 'n'\""),
     "from_parent with a when": (HASH, "strategy: from_parent, when: \"note == 'n'\""),
@@ -155,7 +161,7 @@ def test_the_message_says_why_and_how_to_fix_it() -> None:
         validate(job(HASH, f"strategy: redact, provider_config: {{redact_with: {MARKER}}}"))
     text = str(err.value)
     assert "must hold the same masked values" in text
-    assert "from_parent" in text and "the rule of the parent key" in text
+    assert "Write from_parent on the child, with no when" in text
     assert MARKER not in text
 
 
@@ -213,11 +219,36 @@ def test_a_middle_rule_that_masks_the_orphans_below_keeps_working(
     assert out["notes"].column("customer").to_pylist() == [masked[0], "REDACTED"]
 
 
+@pytest.mark.parametrize("last", [HASH, REDACT])
+def test_a_rule_must_match_the_rule_of_the_orphans_too(last: str) -> None:
+    """A key of `notes` is hashed when `orders` holds it and redacted when it does not."""
+    with pytest.raises(PlanCompileError) as err:
+        validate(_chain(HASH, REDACT, last, below="remap"))
+    assert (err.value.code, err.value.path) == (DIFFERS, "tables.notes.columns.customer.strategy")
+    validate(_chain(HASH, HASH, HASH, below="remap"))
+
+
+def test_a_when_on_a_middle_key_is_refused_whatever_its_rule_does() -> None:
+    with pytest.raises(PlanCompileError) as err:
+        validate(_chain(HASH, f"{REDACT}, when: \"note == 'n'\"", FOLLOW, below="remap"))
+    assert (err.value.code, err.value.path) == (DIFFERS, "tables.orders.columns.customer.strategy")
+
+
+def test_two_bindings_of_the_namespaces_block_are_a_difference() -> None:
+    raw = yaml.safe_load(job(*["strategy: faker, provider: person_email"] * 2))
+    del raw["relationships"][0]["namespace"]
+    raw["namespaces"] = {"one": {"declared_by": ["customers.id"]}}
+    validate(yaml.safe_dump(raw))
+    raw["namespaces"]["two"] = {"declared_by": ["orders.customer"]}
+    with pytest.raises(PlanCompileError) as err:
+        validate(yaml.safe_dump(raw))
+    assert (err.value.code, err.value.path) == (DIFFERS, "tables.orders.columns.customer.strategy")
+
+
 ACCEPTED = {
     "from_parent": (HASH, "strategy: from_parent", PANDAS),
     "the same rule": (HASH, HASH, ALL),
-    "a flag the strategy does not read": (HASH, f"{HASH}, deterministic: true", ALL),
-    "a written default": (CUT, "strategy: truncate, provider_config: {length: 3, keep: head}", ALL),
+    "the same options": (CUT, CUT, ALL),
     "a faker rule with no namespace": (FAKER, "strategy: faker, provider: person_email", PANDAS),
     "from_parent under a when": (f"{HASH}, when: \"note == 'n'\"", "strategy: from_parent", PANDAS),
     "an unmasked key": ("strategy: passthrough", "strategy: passthrough", ALL),
@@ -232,22 +263,3 @@ def test_a_child_rule_that_agrees_runs(tmp_path: Path, name: str, mode: str) -> 
     validate(job(parent, child))
     masked, published = run(tmp_path, job(parent, child), mode)
     assert published == [masked[key] for key in CHILD_KEYS]
-
-
-@pytest.mark.parametrize("mode", PANDAS)
-def test_a_child_takes_the_dates_its_parent_key_preserves(tmp_path: Path, mode: str) -> None:
-    """A child key may not list `preserve_values`: its parent key does. That is no difference."""
-    shift = (
-        "strategy: date_shift, namespace: people, provider_config: {{date_format: '%Y-%m-%d'{}}}"
-    )
-    text = job(shift.format(", preserve_values: ['9999-12-31']"), shift.format(""))
-    validate(text)
-    days = ["2024-03-05", "9999-12-31"]
-    tables = {
-        "customers": {"id": days, "note": ["n"] * 2},
-        "orders": {"customer": days[::-1], "note": ["n"] * 2},
-    }
-    out = run_tables(tmp_path, text, mode, tables)
-    masked = out["customers"].column("id").to_pylist()
-    assert masked[0] != days[0] and masked[1] == days[1]
-    assert out["orders"].column("customer").to_pylist() == masked[::-1]

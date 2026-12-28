@@ -26,13 +26,13 @@ from tests.native._chunked_entry_support import NEEDS_COMPANION
 from tests.parity.test_faker_default_pool import (
     _backend,
     _column,
-    _faker_child_job,
     _fk_job,
     _forced_full_frame,
     _hash,
     _job,
     _run,
     _source,
+    assert_a_faker_key_opens_no_out_of_core_pool,
 )
 
 FAIL_BEFORE_PROVIDER = "person_email"
@@ -315,27 +315,11 @@ def test_p6_the_full_frame_pin_covers_each_provider_on_an_all_null_int_source(
 
 @NEEDS_COMPANION
 @pytest.mark.parametrize("provider", ["person_first_name", "synthetic_member_id"])
-def test_p7_a_faker_on_an_fk_child_key_builds_no_pool(
+def test_p7_a_faker_key_and_its_child_open_no_pool_out_of_core(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str
 ) -> None:
-    from decoy_engine.execution.out_of_core import _runner
-    from decoy_engine.execution.out_of_core._faker_pool import OocFakerPoolContext
-    from decoy_engine.plan import _compile
-
-    seen: list[tuple[int, int, int]] = []
-
-    class Recording(OocFakerPoolContext):
-        def close(self) -> None:
-            seen.append((self.pool_count, self.reserved_bytes, self.builds))
-            super().close()
-
-    # The plan refuses a faker child under a hash parent key. The runner holds the rule by itself.
-    monkeypatch.setattr(_compile, "check_relationship_child_rules", lambda config: None)
-    monkeypatch.setattr(_runner, "OocFakerPoolContext", Recording)
-    faker_k = _column(provider, name="k", deterministic=True, namespace="ns_k")
-    cfg, src = _faker_child_job(tmp_path, faker_k)
-    _run(cfg, src, execution_mode="out_of_core", out_of_core_budget_bytes=100 * 1024 * 1024)
-    assert seen == [(0, 0, 0)]
+    key = _column(provider, name="k", deterministic=True, namespace="ns_k")
+    assert_a_faker_key_opens_no_out_of_core_pool(tmp_path, monkeypatch, key)
 
 
 # ---------------------------------------------------------------------------

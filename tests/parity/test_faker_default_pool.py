@@ -709,37 +709,44 @@ def test_f7_an_explicit_null_pool_size_behaves_as_absent_on_every_route(
 # ---------------------------------------------------------------------------
 
 
-def _faker_child_job(
-    tmp_path: Path, child_faker: dict[str, Any]
+def _faker_key_job(
+    tmp_path: Path, faker_key: dict[str, Any]
 ) -> tuple[dict[str, Any], dict[str, pa.Table]]:
-    """P(k) parent; C has the FK child column k, and `child_faker` replaces k's strategy."""
+    """P(k) parent and C(k) child, both keys with the rule `faker_key`."""
     cfg, src = _fk_job(tmp_path, [])
-    cfg["tables"][1]["columns"] = [child_faker]
+    for table in cfg["tables"]:
+        table["columns"] = [dict(faker_key)]
     return cfg, src
 
 
-@NEEDS_COMPANION
-def test_r1_a_faker_on_an_fk_child_column_reserves_no_pool_end_to_end(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def assert_a_faker_key_opens_no_out_of_core_pool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, faker_key: dict[str, Any]
 ) -> None:
+    """A child key has the rule of its parent key, and the route takes no faker parent key. So no
+    faker child key reaches its pools: the job is declined before one opens."""
+    from decoy_engine.errors import ConfigError
     from decoy_engine.execution.out_of_core import _runner
-    from decoy_engine.plan import _compile
 
-    seen: list[tuple[int, int, int]] = []
+    opened: list[OocFakerPoolContext] = []
 
     class Recording(OocFakerPoolContext):
-        def close(self) -> None:
-            seen.append((self.pool_count, self.reserved_bytes, self.builds))
-            super().close()
+        def __init__(self, **kwargs: Any) -> None:
+            opened.append(self)
+            super().__init__(**kwargs)
 
-    # The plan refuses a faker child under a hash parent key. The runner holds the rule by itself.
-    monkeypatch.setattr(_compile, "check_relationship_child_rules", lambda config: None)
     monkeypatch.setattr(_runner, "OocFakerPoolContext", Recording)
-    faker_k = _column(FIRST, name="k", deterministic=True, namespace="ns_k")
-    cfg, src = _faker_child_job(tmp_path, faker_k)
-    _run(cfg, src, execution_mode="out_of_core", out_of_core_budget_bytes=_BUDGET)
-    # The FK child column takes its value from the parent, so no pool is built for it.
-    assert seen == [(0, 0, 0)]
+    cfg, src = _faker_key_job(tmp_path, faker_key)
+    with pytest.raises(ConfigError, match="out_of_core_parent_strategy_unsupported"):
+        _run(cfg, src, execution_mode="out_of_core", out_of_core_budget_bytes=_BUDGET)
+    assert opened == []
+
+
+@NEEDS_COMPANION
+def test_r1_a_faker_key_and_its_child_open_no_pool_out_of_core(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = _column(FIRST, name="k", deterministic=True, namespace="ns_k")
+    assert_a_faker_key_opens_no_out_of_core_pool(tmp_path, monkeypatch, key)
 
 
 @NEEDS_COMPANION

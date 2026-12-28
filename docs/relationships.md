@@ -63,33 +63,42 @@ generate-parent to mask-child edge) can route `mixed`. See
 A child key column takes the value its parent key column received. Its own strategy does not run.
 Write one of these on the child:
 
-- `strategy: from_parent`, with no `when`. The child follows the parent. When the parent key is
-  `passthrough`, generated, or left unmasked by a `when`, the child holds the same unmasked value.
-- the same rule as the parent key. The out-of-core route needs this form: it does not take
-  `from_parent`.
+- `strategy: from_parent`, with no `when`. This is the form to use. The child follows the parent. When
+  the parent key is `passthrough`, generated, or left unmasked by a `when`, the child holds the same
+  unmasked value.
+- the rule of the parent key, written the same way. The out-of-core route needs this form: it does
+  not take `from_parent`.
+- `strategy: passthrough`, when the parent key is not masked.
 
 The child column must be listed: a file column that its table does not list under `columns` is
 refused.
 
-Leave `preserve_values` off the child: the parent key lists those dates and the child takes them.
-
-A key and its child must hold the same masked values. When the parent key is masked and the child
-declares something else, `decoy validate` and `decoy run` refuse the config with
-`plan.relationship_child_rule_differs`:
+A key and its child must hold the same masked values. When the parent key is masked, a child that
+declares anything else is refused at plan compile with `plan.relationship_child_rule_differs`. The
+error names the child column. Write `from_parent` on it.
 
 | Child of a masked parent key | |
 |---|---|
 | `from_parent` with no `when` | accepted |
-| the parent's rule, also with a default written out or with no `namespace` where the strategy allows that | accepted |
-| another strategy, provider, option or draw setting | refused |
-| another `namespace`, for a strategy that reads one | refused |
+| the parent's `strategy`, `provider`, options and other settings, written the same way | accepted |
+| a setting that only one of the two writes, also when it is the default | refused |
+| a value of another type, such as `1` for `true` | refused |
+| another strategy, provider or option | refused |
+| another namespace | refused |
 | `passthrough` | refused |
 | any rule with a `when` of its own | refused |
 
-In a chain, the rule is compared with the one at the top. A child of two parents is compared with
-both, so when their rules differ only `from_parent` fits. A composite key is compared column by
-column. One rule that differs is accepted: a key column in the middle of a chain, when the
-relationship below it uses `orphan_policy: remap`. That rule masks the orphans of the table below.
+A child that writes no `namespace`, and that the `namespaces` block does not name, has the one of
+its parent key. `vault`, `dtype` and the parsing and casting settings are not part of the rule.
+
+A rule on a child has to match every rule its values can come from. In a chain that is the rule at
+the top and, for a relationship with `orphan_policy: remap`, the rule of its parent column, which
+masks the orphans. A child of two parents is compared with both. When those rules differ, only
+`from_parent` fits. A composite key is compared column by column.
+
+A key in the middle of a chain may have a rule of its own when the relationship below it uses
+`orphan_policy: remap`: that rule masks the orphans of the table below. Such a key needs a masking
+rule and not `from_parent`, and it takes no `when`.
 
 A child that names a masking strategy is refused at plan compile with
 `plan.relationship_child_rule_mismatch` when the value it takes can be the source value:
@@ -99,7 +108,7 @@ A child that names a masking strategy is refused at plan compile with
 | `passthrough`, generated, or not listed under `columns` | refused |
 | any strategy with a `when` | refused, also when the child repeats the `when` |
 | `truncate`, `shuffle`, `formula`, `top_code`, `bucketize`, `geo_generalize`, `text_redact`, `text_mask`, `nested`, `joint_mask`, `derived` or `derived_aggregate`, which can return a source value | accepted only with the same `strategy` and `provider_config`, written the same way |
-| any other masking strategy | accepted when it is the parent's rule, as the table above says |
+| any other masking strategy | accepted when it is the parent's rule, written the same way |
 
 In a chain, the parent key means the key at the top of the chain. Under `orphan_policy: remap` the
 rule also applies to the strategy that the direct parent column declares, because that strategy
@@ -108,7 +117,8 @@ A single key column that its table does not list under `columns` ends a chain, b
 masks it.
 
 To fix a refused config, mask the parent key, or write `from_parent` on the child. A date that the
-parent lists in `preserve_values` is kept in the child too, and is not refused.
+parent lists in `preserve_values` is kept in the child too. A child key cannot list
+`preserve_values`, so it has to be `from_parent` under such a parent.
 
 The check reads the config only. It refuses a config that can publish a source value, whether or not
 the data of the day would show it.

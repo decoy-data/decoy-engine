@@ -304,8 +304,7 @@ REFERENCE_WEIGHTS_LENGTH_MISMATCH = _d(
 RELATIONSHIP_CHILD_RULE_DIFFERS = _d(
     "relationship_child_rule_differs",
     "A foreign key column and its parent key have different rules, but a key and its child must hold "
-    "the same masked values. Write from_parent with no when on the child, or give it the rule of the "
-    "parent key.",
+    "the same masked values. Write from_parent on the child, with no when.",
     since=UNRELEASED,
 )
 RELATIONSHIP_CHILD_RULE_MISMATCH = _d(

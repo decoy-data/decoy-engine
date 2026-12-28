@@ -151,6 +151,7 @@ def test_a_when_has_nothing_to_contradict_over_an_unmasked_key() -> None:
         (GATED, GATED),
         (LONG, HASH),
         (LONG, SHORT),
+        (LONG, {"strategy": "truncate", "provider_config": {"length": 9, "keep": "head"}}),
         (SHORT, FAKER),
         (SHUFFLE, HASH),
         ({"strategy": "formula", "provider_config": {"formula": "value"}}, HASH),
@@ -288,12 +289,23 @@ def test_an_orphan_is_judged_by_the_rule_of_the_immediate_parent() -> None:
     longer["tables"].append(table("d", k=HASH))
     longer["relationships"].append(edge("c.k", "d.k"))
     refused(longer, RULE, "tables.d.columns.k.strategy")
-    # A mint ignores the gate of a column that is itself a child. The rule of `b` masks the orphans
-    # of `c`, so it may differ from the rule of `a`.
-    for middle in (GATED, REDACT):
-        check_relationship_child_rules(chain(HASH, middle, HASH, "fail", "remap"))
-        refused(chain(HASH, middle, HASH), DIFFERS, "tables.b.columns.k.strategy")
-    refused(chain(HASH, REDACT, REDACT, "fail", "remap"), DIFFERS, "tables.c.columns.k.strategy")
+    # The rule of `b` masks the orphans of `c`, so it may differ from the rule of `a`. Its `when`
+    # may not, and `c` can match only one of the two rules its keys come from.
+    check_relationship_child_rules(chain(HASH, REDACT, FOLLOW, "fail", "remap"))
+    check_relationship_child_rules(chain(HASH, HASH, HASH, "fail", "remap"))
+    refused(chain(HASH, REDACT, FOLLOW), DIFFERS, "tables.b.columns.k.strategy")
+    for policy in ("fail", "remap"):
+        for last in (HASH, FOLLOW):
+            refused(
+                chain(HASH, GATED, last, "fail", policy), DIFFERS, "tables.b.columns.k.strategy"
+            )
+    for last in (HASH, REDACT):
+        cfg = chain(HASH, REDACT, last, "fail", "remap")
+        refused(cfg, DIFFERS, "tables.c.columns.k.strategy")
+        cfg["tables"].append(table("d", k=HASH))  # the redacted orphan is a key of `c`
+        cfg["tables"][2] = table("c", k=FOLLOW)
+        cfg["relationships"].append(edge("c.k", "d.k"))
+        refused(cfg, DIFFERS, "tables.d.columns.k.strategy")
 
 
 @pytest.mark.parametrize("child", [PASS, FOLLOW])
