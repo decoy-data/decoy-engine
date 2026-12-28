@@ -873,8 +873,9 @@ intact. Deterministic by construction. This is what lets you sanitize a
   characters written together, then 11 to 34 such characters, 15 to 34
   letters and digits in all. A number outside both, such as `FK97` followed by
   11 zeros, is not matched. What stands before or after a number does not
-  matter, spans that overlap are one span, and national check digits are not
-  asked for.
+  matter for the first way; the second needs a character other than a capital,
+  a digit or whitespace after the number, or the end of the text. Spans that
+  overlap are one span, and national check digits are not asked for.
 - `token`: replacement token (default `[REDACTED]`).
 - `label_token`: when true, emit `[REDACTED:<detector_id>]` per match (the
   `token` value is ignored).
