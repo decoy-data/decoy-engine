@@ -257,6 +257,28 @@ def test_a_partial_finding_without_a_rule_needs_a_passthrough_entry() -> None:
     assert not evaluate_pre_scan(config, core, masked_rows=partly).findings
 
 
+def test_one_kind_masked_in_some_rows_needs_a_passthrough_entry_for_every_kind() -> None:
+    config = _config()
+    field = {
+        "name": "ssn",
+        "pii_candidate": True,
+        "detector_hits": ["ssn", "us_phone"],
+        "model_hits": [],
+    }
+    core = {"tables": [{"name": "people", "fields": [field]}]}
+
+    def mixed(_table: str, _column: str, kind: Any) -> str:
+        return "some" if kind.detector_id == "ssn" else "none"
+
+    (finding,) = evaluate_pre_scan(config, core, masked_rows=mixed).findings
+    assert (finding.partial, finding.confirm_strategy) == (True, "passthrough")
+    entries = [_entry(finding, kind) for kind in finding.kinds]
+    config["post_scan"] = {"dismissed": [{**e, "strategy": None} for e in entries]}
+    assert evaluate_pre_scan(config, core, masked_rows=mixed).findings
+    config["post_scan"] = {"dismissed": entries}
+    assert not evaluate_pre_scan(config, core, masked_rows=mixed).findings
+
+
 def test_the_entry_of_an_ungated_column_names_its_own_strategy(tmp_path: Path) -> None:
     verdict = check_unmasked_columns(_config(_rule("ssn", "passthrough")), _scan(_FRAME, tmp_path))
     assert {f.column: f.confirm_strategy for f in verdict.findings} == {

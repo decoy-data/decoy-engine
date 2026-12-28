@@ -60,7 +60,7 @@ MAY_KEEP_A_VALUE = frozenset(
 )
 # Kinds written with digits and separators only.
 _DIGIT_KINDS = frozenset(
-    {"cvv", "eu_date", "fax_number", "iso_date", "npi", "pan", "ssn", "us_date"}
+    {"cvv", "eu_date", "fax_number", "ipv4", "iso_date", "npi", "pan", "ssn", "us_date"}
     | {"us_phone", "us_zip"}
 )
 _DIGITS = frozenset("0123456789")

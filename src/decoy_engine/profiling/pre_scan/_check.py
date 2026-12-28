@@ -345,7 +345,7 @@ def _evaluate(
                 for kind in flagged or (None,)
             }
             kept = {kind: rows for kind, rows in how.items() if rows != "all"}
-            partial = all(rows == "some" for rows in kept.values())
+            partial = any(rows == "some" for rows in kept.values())
             left = _unconfirmed(
                 tuple(kind for kind in kept if kind is not None),
                 dismissals,

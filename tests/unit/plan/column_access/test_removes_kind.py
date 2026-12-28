@@ -53,6 +53,7 @@ _ROWS: list[tuple[str, dict[str, Any], tuple[str, str] | None, bool]] = [
     ("top_code", {"cap": 89}, _SSN, False),
     ("nested", {"target": "$.a", "strategy": "hash"}, _SSN, False),
     ("fpe", {}, _SSN, True),
+    ("fpe", {}, ("ipv4", "regex"), True),
     ("fpe", {}, _EMAIL, False),
     ("fpe", {}, None, False),
     ("fpe", {"charset": "alpha"}, _SSN, False),
