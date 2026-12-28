@@ -77,12 +77,19 @@ def test_a_word_list_that_fits_the_limit_runs(tmp_path: Path, options: dict[str,
     [
         {"email_format": "{first:{domain." + MARKER + "}}"},
         {"email_format": "{first:{last}}@{domain}"},
+        {"email_format": "{first:.{domain[0]}s}@{domain}", "domain_pool": ["3.example", "a.test"]},
         {"email_format": "{first." + MARKER + "}@{domain}"},
         {"email_format": "{" + MARKER + "}@{domain}"},
         {"email_format": "{first:" + MARKER + "}@{domain}"},
         {"email_format": "{first[-1]}@{domain}"},
         {"email_format": "{first:99999999999}@{domain}"},
         {"email_format": "{first" + MARKER},
+        {"email_format": "{domain[0]!q}", "domain_pool": ["a.test"]},
+        {"email_format": "{first[9999]}@{domain}"},
+        # Faker's shortest first name has two letters in en_US and one in ja_JP.
+        {"email_format": "{first[2]}@{domain}"},
+        {"email_format": "{first[1]}@{domain}", "locale": "ja_JP"},
+        {"email_format": "{first.upper}@{domain}"},
         {"email_format": "{first}{domain[6]}@{domain}", "domain_pool": ["long.example", "a.test"]},
     ],
     ids=str,
@@ -102,6 +109,15 @@ def test_an_index_that_every_domain_has_runs(tmp_path: Path) -> None:
     }
     result = run(provider_job(tmp_path, "composite_name_email", options))
     assert all(cell.endswith("l@abcdefghijkl.example") for cell in _cells(result, "email"))
+
+
+def test_a_format_part_that_every_domain_fills_runs(tmp_path: Path) -> None:
+    options = {
+        "domain_pool": ["3.example"],
+        "email_format": "{first[1]}{first:.{domain[0]}s}@{domain}",
+    }
+    cells = _cells(run(provider_job(tmp_path, "composite_name_email", options)), "email")
+    assert all(3 <= cell.index("@") <= 4 and cell.endswith("@3.example") for cell in cells)
 
 
 def _orders(tmp_path: Path, *children: tuple[str, dict[str, Any]], **top: Any) -> dict[str, Any]:
