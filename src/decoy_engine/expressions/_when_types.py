@@ -40,6 +40,9 @@ class WhenTypeProblem(Enum):
     OFFSET_NOT_WANTED = "timestamp with an offset"
     OFFSET_MISSING = "zoned timestamp without an offset"
     NO_LITERAL = "a type with no literal"
+    # Only in the free expressions of a transform (`expressions._expression_types`).
+    TEXT_IN_ARITHMETIC = "text in arithmetic"
+    DATE_NOT_COMPARED = "date in a transform"
 
 
 @dataclass(frozen=True)
@@ -51,7 +54,8 @@ class WhenTypeMismatch:
     problem: WhenTypeProblem
 
 
-def _problem(held: str | None, value: Scalar) -> WhenTypeProblem | None:
+def literal_problem(held: str | None, value: Scalar) -> WhenTypeProblem | None:
+    """What is wrong with comparing a column that holds `held` with `value`, or None."""
     text = isinstance(value, str)
     if held == STRING and not text:
         boolean = isinstance(value, bool)
@@ -80,10 +84,10 @@ def when_type_mismatch(
     for leaf in when_leaves(ast):
         held = family_of(leaf.ref)
         for value in leaf_literals(leaf):
-            problem = _problem(held, value)
+            problem = literal_problem(held, value)
             if problem is not None:
                 return WhenTypeMismatch(leaf.ref, problem)
     return None
 
 
-__all__ = ["WhenTypeMismatch", "WhenTypeProblem", "when_type_mismatch"]
+__all__ = ["WhenTypeMismatch", "WhenTypeProblem", "literal_problem", "when_type_mismatch"]

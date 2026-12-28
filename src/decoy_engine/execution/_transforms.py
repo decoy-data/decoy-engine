@@ -45,6 +45,7 @@ surface is "your config is wrong" not "your data is wrong."
 
 from __future__ import annotations
 
+import ast
 import logging
 import warnings
 from collections.abc import Callable, Mapping
@@ -64,6 +65,13 @@ from decoy_engine.config import (
     LimitOp,
     SortOp,
     TransformOp,
+)
+from decoy_engine.contracts.value_kind import compared_family_of_values
+from decoy_engine.expressions._expression_types import (
+    ParsedExpression,
+    expression_type_mismatch,
+    join_text,
+    parse_expression,
 )
 from decoy_engine.reasons import CodedRefusal
 
@@ -115,9 +123,35 @@ _EXPRESSION_FAILURES = (
 )
 
 
+def _families_read(df: pd.DataFrame, parsed: ParsedExpression) -> dict[str, str | None]:
+    """What each column that the expression reads holds, from its values."""
+    named = {parsed.column(n.id) for n in ast.walk(parsed.body) if isinstance(n, ast.Name)}
+    return {
+        str(name): compared_family_of_values(df[name])
+        for name in df.columns
+        if name in named and isinstance(df[name], pd.Series)
+    }
+
+
 def _eval_guarded(df: pd.DataFrame, expression: str, *, label: str) -> object:
     """`_eval_clamped`, with an expression failure turned into `_EVAL_FAILED`. The evaluator's
-    exception quotes the expression, so it is dropped here."""
+    exception quotes the expression, so it is dropped here.
+
+    The type rule is applied to the values first, for what the compile check could not know, and
+    text is joined here: pandas' evaluator has no text operation."""
+    parsed = parse_expression(expression)
+    if parsed is not None:
+        held = _families_read(df, parsed)
+        found = expression_type_mismatch(parsed, held.get, comparisons=label == "filter")
+        if found is not None:
+            code = reasons.plan.EXPRESSION_LITERAL_TYPE_MISMATCH
+            raise TransformError(code, column=found.reference)
+        joined = join_text(parsed, held.get, df)
+        if joined is not None:
+            result, df = joined
+            if not isinstance(result, str):
+                return result
+            expression = result
     try:
         return _eval_clamped(df, expression, label=label)
     except _EXPRESSION_FAILURES:
@@ -148,6 +182,9 @@ class TransformError(CodedRefusal):
             "reference a data column instead."
         ),
         "numexpr_required": "Transforms require numexpr; install it with: pip install numexpr",
+        "expression_literal_type_mismatch": (
+            "An expression compares or calculates with a column and a value of another type."
+        ),
         "sort_column_missing": "A sort.by column is not in the table.",
         "sort_ascending_length_mismatch": "sort.ascending must have one entry per sort.by column.",
         "sort_unsupported_type": (

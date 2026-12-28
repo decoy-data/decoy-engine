@@ -1,6 +1,6 @@
 """Compile-time checks for the per-column `when:` row gate.
 
-`check_when` and `check_when_types` run in `compile_plan` (both profile modes) and in
+`check_when` and, through `checks._literal_types`, `check_when_types` run in `compile_plan` (both profile modes) and in
 `run_config_only_checks`. A column's `when` reaches the engine as a raw dict key that the
 pydantic field validator never sees, so the closed-grammar check here is what keeps a
 raw-dict caller on the same rule as a validated config. `expressions/_when_parser.parse_when`
@@ -9,25 +9,12 @@ stays the only definition of an acceptable predicate.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any
-
-import pydantic
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine._safe_text import SafeText
-from decoy_engine.config import SOURCE_ORIGIN, final_bindings, parse_ops
-from decoy_engine.contracts.column_shape import ColumnShape
-from decoy_engine.contracts.value_kind import (
-    BOOL,
-    DATE,
-    NUMBER,
-    STRING,
-    TIMESTAMP,
-    TIMESTAMP_TZ,
-    compared_family_of_type,
-)
 from decoy_engine.errors import ValidationError
 from decoy_engine.expressions._when_parser import (
     WhenExpr,
@@ -37,26 +24,8 @@ from decoy_engine.expressions._when_parser import (
 )
 from decoy_engine.expressions._when_types import WhenTypeProblem, when_type_mismatch
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
-from decoy_engine.plan.checks._column_shapes import source_column_shape
-from decoy_engine.plan.column_access import creates_own_target
-from decoy_engine.profile import declared_columns
 
-if TYPE_CHECKING:
-    from decoy_engine.contracts.column_shape import SourceFacts
-    from decoy_engine.profile._types import Profile
-
-_FAMILY_OF_SHAPE: dict[ColumnShape, str] = {
-    ColumnShape.TEXT: STRING,
-    ColumnShape.INTEGER: NUMBER,
-    ColumnShape.FLOAT: NUMBER,
-    ColumnShape.DECIMAL: NUMBER,
-    ColumnShape.DECIMAL_WIDE: NUMBER,
-    ColumnShape.BOOLEAN: BOOL,
-    ColumnShape.DATE: DATE,
-    ColumnShape.TIMESTAMP_NAIVE: TIMESTAMP,
-    ColumnShape.TIMESTAMP_TZ: TIMESTAMP_TZ,
-}
-_REPAIR = {
+WHEN_REPAIR = {
     WhenTypeProblem.TEXT_WITH_NUMBER: SafeText.const(
         "The when: condition compares a text column with a number. Put the number in quotes, or "
         "declare the column as a number with logical_type."
@@ -96,7 +65,7 @@ _REPAIR = {
 
 
 def check_when(config: dict[str, Any]) -> None:
-    """The checks of the `when:` gate that need the config alone. `check_when_types` runs last."""
+    """The checks of the `when:` gate that need the config alone. The types come last."""
     check_when_with_coherent_with(config)
     check_when_grammar(config)
 
@@ -206,8 +175,8 @@ def _when_refusal_error(
 def refuse_when_type_mismatch(
     ast: WhenExpr, family_of: Callable[[str], str | None], *, table: object, column: object
 ) -> None:
-    """Refuse `ast` when it compares a column with a literal of another type. The one refusal of that rule: the compile
-    check below and the evaluator (`execution._when_gate`) both call it. The error names the
+    """Refuse `ast` when it compares a column with a literal of another type. The one refusal of
+    that rule: the compile check below and the evaluator (`execution._when_gate`) both call it. The error names the
     condition's place in `path` and the compared column in `reference`, and its text holds no part
     of the condition."""
     found = when_type_mismatch(ast, family_of)
@@ -220,95 +189,20 @@ def refuse_when_type_mismatch(
     raise refusal_error(
         reasons.plan.WHEN_LITERAL_TYPE_MISMATCH,
         refusal,
-        text=_REPAIR[found.problem],
+        text=WHEN_REPAIR[found.problem],
         reference=found.reference,
     )
 
 
 def check_when_types(
-    config: Mapping[str, Any], *, profile: Profile | None = None, sources: SourceFacts
+    table: str, entries: Iterable[Mapping[str, Any]], family_of: Callable[[str], str | None]
 ) -> None:
-    """Refuse a `when:` that compares a column with a literal of another type
-    (`expressions._when_types`).
-
-    The type is that of the column the gate reads: after the declared cast and the table
-    transforms, before any masking rule writes. What no fact gives here is left to the evaluator,
-    which runs the same rule on the values: a column that a transform derives, one that the source
-    may lack because a rule creates it, and one of unknown type. With a `profile` (a compile), a
-    table that is in neither it nor `sources` is not judged: a per-table entry knows only the
-    table it masks. The last check of a compile, so each older refusal keeps its place."""
-    profiled = None if profile is None else {t.name for t in profile.tables}
-    for table in config.get("tables", []) or []:
-        if not isinstance(table, dict):
-            continue
-        name = table.get("name")
-        if not isinstance(name, str):  # a raw config the schema refuses
-            continue
-        if profiled is not None and name not in profiled and name not in sources.resident:
-            continue
-        entries = [
-            c
-            for c in table.get("columns", []) or []
-            if isinstance(c, dict) and isinstance(c.get("name"), str)
-        ]
-        gated = [c for c in entries if isinstance(c.get("when"), str) and c["when"].strip()]
-        if not gated:
-            continue
-        family_of = _source_families(config, table, entries, profile, sources)
-        for col in gated:
+    """Refuse a `when:` of `table` that compares a column with a literal of another type
+    (`expressions._when_types`). `family_of` gives what the gate reads in a column: after the table
+    transforms and the declared cast, before any masking rule writes."""
+    for col in entries:
+        when = col.get("when")
+        if isinstance(when, str) and when.strip():
             refuse_when_type_mismatch(
-                parse_when_cached(col["when"].strip()),
-                family_of,
-                table=name,
-                column=col["name"],
+                parse_when_cached(when.strip()), family_of, table=table, column=col["name"]
             )
-
-
-def _source_names(
-    config: Mapping[str, Any],
-    table: str,
-    entries: list[dict[str, Any]],
-    profile: Profile | None,
-    sources: SourceFacts,
-) -> list[str]:
-    """The columns of the source: from its schema, else its profile, else the declared ones that
-    no rule may create."""
-    schema = sources.schemas.get(table)
-    if schema is not None:
-        return list(schema.names)
-    for profiled in () if profile is None else profile.tables:
-        if profiled.name == table:
-            return [c.name for c in profiled.columns]
-    created = {c["name"] for c in entries if creates_own_target(c)}
-    return [c for c in declared_columns(config, table) if c not in created]
-
-
-def _source_families(
-    config: Mapping[str, Any],
-    table: Mapping[str, Any],
-    entries: list[dict[str, Any]],
-    profile: Profile | None,
-    sources: SourceFacts,
-) -> Callable[[str], str | None]:
-    """The family of each source column of `table` that a gate can read, None where no fact
-    gives it."""
-    name = table["name"]
-    by_name = {c["name"]: c for c in entries}
-    try:
-        ops = parse_ops(table.get("transforms") or [])
-    except pydantic.ValidationError:  # a raw config the schema refuses: nothing is known here
-        return lambda _column: None
-    origins = dict(final_bindings(_source_names(config, name, entries, profile, sources), ops))
-    schema = sources.schemas.get(name)
-
-    def family_of(column: str) -> str | None:
-        if origins.get(column) != SOURCE_ORIGIN:
-            return None
-        entry = by_name.get(column)
-        if schema is not None and (entry is None or entry.get("logical_type") is None):
-            position = schema.get_field_index(column)  # -1 for a repeated name
-            return compared_family_of_type(schema.field(position).type) if position >= 0 else None
-        shape = source_column_shape(config, name, column, entry, profile=profile, sources=sources)
-        return _FAMILY_OF_SHAPE.get(shape)
-
-    return family_of
