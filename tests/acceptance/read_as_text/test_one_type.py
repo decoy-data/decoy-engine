@@ -19,6 +19,8 @@ INTEGER = {
     "parse_format": {"id": "integer/ascii/v1", "signed": True, "bit_width": 64},
     "error_policy": "fail",
 }
+# A strategy that writes its column without a read of it. The column is in the source all the same.
+MADE = {"strategy": "derived", "provider_config": {"expression": "concat(z, 'x')"}}
 WAYS = ["config only", "with the footer", "default", "full_frame", "sequential"]
 
 
@@ -60,10 +62,11 @@ def _try(config: dict[str, Any], way: str) -> Any:
     [
         ({}, "id == '7'", "id == 7"),
         ({}, "id in ['7', '9']", "id in [7, 9]"),
+        (MADE, "id == '7'", "id == 7"),
         (INTEGER, "id == 7", "id == '7'"),
         (INTEGER, "id in [7, 9]", "id in ['7', '9']"),
     ],
-    ids=["text", "text list", "declared", "declared list"],
+    ids=["text", "text list", "a rule that makes its column", "declared", "declared list"],
 )
 def test_a_condition_has_one_answer(
     declared: dict[str, Any], right: str, wrong: str, surface: str, way: str, tmp_path: Path
@@ -79,6 +82,17 @@ def test_a_condition_has_one_answer(
         _try(_config(tmp_path, surface, wrong, declared), way)
     code = "when" if surface == "when" else "expression"
     assert caught.value.code == f"{code}_literal_type_mismatch"
+    assert caught.value.reference == "id"
+
+
+@pytest.mark.parametrize("way", WAYS[:2])
+@pytest.mark.parametrize("surface", ["when", "filter", "derive"])
+def test_a_column_that_is_not_listed_is_text_too(surface: str, way: str, tmp_path: Path) -> None:
+    """`read_as_text` names it, so it is in the source."""
+    config = _config(tmp_path, surface, "id == 7", {})
+    del config["tables"][0]["columns"][0]
+    with pytest.raises(PlanCompileError) as caught:
+        _try(config, way)
     assert caught.value.reference == "id"
 
 
