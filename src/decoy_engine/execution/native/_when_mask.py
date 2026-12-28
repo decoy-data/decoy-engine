@@ -61,7 +61,9 @@ def when_mask(
     frame = to_pandas_fk_safe(
         raw_chunk.select(present), set(protected) & set(present), table_name=table
     )
-    mask = _eval_predicate(frame, spec.expression, spec.strategy, column=spec.column)
+    mask = _eval_predicate(
+        frame, spec.expression, spec.strategy, column=spec.column, table=table or ""
+    )
     return pa.array(mask.to_numpy(dtype=bool, na_value=False), type=pa.bool_())
 
 

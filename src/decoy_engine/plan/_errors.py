@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from decoy_engine import reasons
 from decoy_engine._execution_error import (
     approved_path,
     checked_message,
@@ -28,6 +29,8 @@ from decoy_engine._execution_error import (
     refuse_overrides,
     resolve_code,
 )
+from decoy_engine._safe_text import SafeText
+from decoy_engine._safe_text._name import approve_name
 from decoy_engine.errors import DecoyError
 
 if TYPE_CHECKING:
@@ -80,3 +83,30 @@ def refusal_error(code: str, refusal: Refusal, *, text: object = None) -> PlanCo
     as ``code`` so its namespace survives when it is not a plan reason. The detail is passed as
     the legacy message, which the summary-only core drops."""
     return PlanCompileError(code=code, path=refusal.key, message=refusal.detail, text=text)
+
+
+class WhenTypeError(PlanCompileError):
+    """A `when:` condition that compares a text column with a number, or a number column with
+    quoted text, so it can never match. ``.path`` is the condition's place (table and column) and
+    ``.reference`` the column it compares, None when that name fails `approve_name`. The text says
+    which edit repairs it, and holds no part of the condition."""
+
+    _FIELDS = ("reference",)
+
+    def __init__(self, *, table: object, column: object, reference: object, text_column: bool):
+        self.reference = approve_name(reference)
+        super().__init__(
+            code=reasons.plan.WHEN_LITERAL_TYPE_MISMATCH,
+            path=f"tables.{table}.columns.{column}.when",
+            text=_TEXT_WITH_NUMBER if text_column else _NUMBER_WITH_TEXT,
+        )
+
+
+_TEXT_WITH_NUMBER = SafeText.const(
+    "The when: condition compares a text column with a number, so it can never match. Put the "
+    "number in quotes, or declare the column as a number with logical_type."
+)
+_NUMBER_WITH_TEXT = SafeText.const(
+    "The when: condition compares a number column with quoted text, so it can never match. "
+    "Remove the quotes."
+)

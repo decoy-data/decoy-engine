@@ -37,6 +37,7 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import name_repr
+from decoy_engine.contracts.value_kind import family, kind_of_values
 from decoy_engine.errors import ValidationError
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._exact_int_sources import (
@@ -66,6 +67,7 @@ from decoy_engine.expressions._when_parser import (
     when_literals_by_ref,
     when_refusal_codes,
 )
+from decoy_engine.plan._checks_when import refuse_when_type_mismatch
 
 _log = logging.getLogger(__name__)
 
@@ -118,6 +120,23 @@ def _closed_grammar_error(
         strategy=strategy,
         message=f"when expression on column {name_repr(column)} is outside the closed grammar",
     )
+
+
+def _require_matching_types(
+    frame: pd.DataFrame, expression: str, *, table: str, column: str | None
+) -> None:
+    """The type rule of `when:` on the frame the predicate reads, for what the compile check could
+    not know: a derived column, a file with no known schema, a later chunk of another type. A
+    column with no value in the frame has nothing to compare, so it is not judged."""
+
+    def family_of(name: str) -> str | None:
+        held = frame[name] if name in frame.columns else None
+        if not isinstance(held, pd.Series):  # absent, or a repeated label
+            return None
+        families = {family(kind) for kind in kind_of_values(held)}
+        return families.pop() if len(families) == 1 else None
+
+    refuse_when_type_mismatch(parse_when_cached(expression), family_of, table=table, column=column)
 
 
 # The integers a float64 holds exactly. A value or integer literal outside it is compared as a
@@ -331,6 +350,7 @@ def _eval_predicate(
     strategy: str,
     *,
     column: str | None = None,
+    table: str = "",
 ) -> pd.Series[bool]:
     """Shared numexpr-pinned, scope-clamped predicate eval.
 
@@ -349,6 +369,7 @@ def _eval_predicate(
     the expression: a predicate can embed literal data values.
     """
     _require_closed_grammar(expression, strategy, column)
+    _require_matching_types(pdf, expression, table=table, column=column)
     failed = False
     try:
         # Audit L1: surface pandas' silent python-engine fallback on extension dtypes, as
@@ -512,7 +533,7 @@ def run_with_when_gate(
         preflight(plan, ctx)
 
     source = when_source_frame(df, ctx, table, plan.when, plan.strategy)
-    mask = _eval_predicate(source, plan.when, plan.strategy, column=column)
+    mask = _eval_predicate(source, plan.when, plan.strategy, column=column, table=table)
 
     positions = selected_positions(mask)
     if selection is not None:

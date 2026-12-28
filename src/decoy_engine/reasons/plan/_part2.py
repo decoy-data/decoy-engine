@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from decoy_engine.reasons import _catalog
 from decoy_engine.reasons._types import UNRELEASED as UNRELEASED
+from decoy_engine.reasons._types import Phase
 
 __all__ = [
     "COMPUTED_DRAW_ELEMENTS_INVALID",
@@ -121,6 +122,7 @@ __all__ = [
     "VAULT_REQUIRES_NAMESPACE",
     "VAULT_STRATEGY_REVERSIBLE",
     "VAULT_STRATEGY_UNMASKED",
+    "WHEN_LITERAL_TYPE_MISMATCH",
     "WHEN_MASKED_REFERENCE_UNSUPPORTED",
     "WHEN_OUTSIDE_CLOSED_GRAMMAR",
     "WHEN_STRING_OUTPUT_ON_NUMERIC_UNSUPPORTED",
@@ -374,6 +376,13 @@ VAULT_REQUIRES_CRYPTOGRAPHY = _d("vault_requires_cryptography", "Vault requires 
 VAULT_REQUIRES_NAMESPACE = _d("vault_requires_namespace", "Vault requires namespace.")
 VAULT_STRATEGY_REVERSIBLE = _d("vault_strategy_reversible", "Vault strategy reversible.")
 VAULT_STRATEGY_UNMASKED = _d("vault_strategy_unmasked", "Vault strategy unmasked.")
+WHEN_LITERAL_TYPE_MISMATCH = _d(
+    "when_literal_type_mismatch",
+    "A when: condition compares a text column with a number, or a number column with quoted text, "
+    "so it can never match.",
+    phases=(Phase.CONFIGURATION, Phase.COMPILE, Phase.MASK),
+    since=UNRELEASED,
+)
 WHEN_MASKED_REFERENCE_UNSUPPORTED = _d(
     "when_masked_reference_unsupported",
     "A masked. reference in when: is planned for 1.x; V1 reads original values only.",
