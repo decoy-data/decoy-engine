@@ -14,6 +14,7 @@ import copy
 import io
 import itertools
 import tokenize
+import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, TypeGuard, cast
@@ -58,7 +59,9 @@ class ParsedExpression:
 
 
 def unused_prefix(prefix: str, text: str) -> str:
-    """`prefix`, made longer until no name in `text` can start with it."""
+    """`prefix`, made longer until no name in `text` can start with it. Python reads a name in its
+    NFKC form, so the text is searched in that form."""
+    text = unicodedata.normalize("NFKC", text)
     while prefix in text:
         prefix += "_"
     return prefix
@@ -111,7 +114,7 @@ def parse_expression(text: str) -> ParsedExpression | None:
 # a name, so `columns_read` declines it.
 _READABLE = (
     *(ast.BoolOp, ast.BinOp, ast.UnaryOp, ast.Compare, ast.Call, ast.keyword, ast.Attribute),
-    *(ast.Subscript, ast.Slice, ast.List, ast.Tuple, ast.Name, ast.Constant),
+    *(ast.Subscript, ast.Slice, ast.List, ast.Tuple, ast.Set, ast.Name, ast.Constant),
     *(ast.boolop, ast.operator, ast.unaryop, ast.cmpop, ast.expr_context),
 )
 # Names that pandas gives a meaning of its own when the frame has no such column.
@@ -120,7 +123,9 @@ EVALUATOR_NAMES = frozenset({"inf", "Inf", "index"})
 
 def columns_read(text: str) -> frozenset[str] | None:
     """The names `text` reads as columns, or None when it cannot be told: the caller then takes every
-    column as read. A function that is called is no column, and neither is a keyword."""
+    column as read. A function that is called is no column, and neither is a keyword. A bare name is in
+    the NFKC form that Python gives it, and a name in backticks is exactly as written, as the
+    evaluator binds them."""
     parsed = parse_expression(text)
     if parsed is None:
         return None
