@@ -30,7 +30,11 @@ from decoy_engine.contracts.value_kind import (
     compared_family_of_values,
     decoded,
 )
-from decoy_engine.expressions._when_dates import column_leaf
+from decoy_engine.expressions._when_dates import (
+    column_leaf,
+    is_narrow_float,
+    narrow_float_leaf,
+)
 from decoy_engine.expressions._when_parser import Compare, InList
 from decoy_engine.expressions._when_types import WhenTypeMismatch, WhenTypeProblem, literal_problem
 
@@ -153,7 +157,8 @@ _ANY_NUMBER = 0
 def _is_arithmetic(node: ast.expr) -> bool:
     """Whether `node` calculates with numbers only."""
     parts = (ast.BinOp, ast.UnaryOp, ast.Constant, ast.operator, ast.unaryop, ast.expr_context)
-    return isinstance(node, ast.BinOp) and all(
+    calculates = any(isinstance(n, ast.BinOp) for n in ast.walk(node))
+    return calculates and all(
         isinstance(n, parts)
         and (not isinstance(n, ast.Constant) or _constant_family(n.value) == NUMBER)
         for n in ast.walk(node)
@@ -174,6 +179,10 @@ def _literals(node: ast.expr) -> tuple[Any, ...] | None:
 
 def _literal(node: ast.expr, *, other: Any) -> Any:
     """The value of one literal, or `other` for what is no literal."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.operand, ast.Constant):
+        number = node.operand.value
+        if isinstance(number, WrittenFloat) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            return -number if isinstance(node.op, ast.USub) else number
     try:
         value = ast.literal_eval(node)
     except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
@@ -379,9 +388,13 @@ class ExpressionBinder(ast.NodeTransformer):
         """A part that is read as true or false. A blank is not true."""
         return self._settled(self.visit(node), blank=False)
 
+    def _reads(self, node: ast.expr) -> dict[str, Any]:
+        """The bound columns that `node` reads."""
+        return {n.id: self.bound[n.id] for n in ast.walk(node) if _is_bound(n, self.bound)}
+
     def _settled(self, node: ast.expr, *, blank: bool) -> ast.expr:
         """`node` with a plain answer for each row, `blank` where it gives none."""
-        read = {n.id: self.bound[n.id] for n in ast.walk(node) if _is_bound(n, self.bound)}
+        read = self._reads(node)
         if all(isinstance(getattr(v, "dtype", _PLAIN), np.dtype) for v in read.values()):
             return node
         value = self._evaluate(ast.unparse(node), read)
@@ -406,8 +419,29 @@ class ExpressionBinder(ast.NodeTransformer):
                 mask = column_leaf(cells, self.families[leaf.ref], leaf)
                 if mask is not None:
                     return self._bind(mask)
-        test = ast.Compare(self._operand(left), [op], [self._operand(right)])
+        operand, values = self._operand(left), self._values(right)
+        if isinstance(op, (ast.In, ast.NotIn)) and values and _NO_VALUE not in values:
+            # A calculation on narrow floats: membership at the precision of its result.
+            read = self._reads(operand)
+            if any(is_narrow_float(column) for column in read.values()):
+                result = self._evaluate(ast.unparse(operand), read)
+                if is_narrow_float(result):
+                    leaf = InList("", values, negated=isinstance(op, ast.NotIn))
+                    return self._bind(narrow_float_leaf(result, leaf))
+        test = ast.Compare(operand, [op], [self._operand(right)])
         return self._settled(test, blank=isinstance(op, (ast.NotEq, ast.NotIn)))
+
+    def _values(self, node: ast.expr) -> tuple[Any, ...] | None:
+        """`_literals`, with the result of each item that calculates (`1 + 1`)."""
+        values = _literals(node)
+        if values is None or not isinstance(node, _LISTS):
+            return values
+        return tuple(
+            np.asarray(self._evaluate(ast.unparse(item), {})).item()
+            if _is_arithmetic(item)
+            else value
+            for item, value in zip(node.elts, values, strict=True)
+        )
 
     def _operand(self, node: ast.expr) -> ast.expr:
         if isinstance(node, ast.Name) and self._parsed.column(node.id) in self._plain:
@@ -421,7 +455,7 @@ class ExpressionBinder(ast.NodeTransformer):
         if not isinstance(column, ast.Name):
             return None
         name = self._parsed.column(column.id)
-        held, values = self.families.get(name), _literals(other)
+        held, values = self.families.get(name), self._values(other)
         if name not in self._plain or not values:
             return None
         if any(value is _NO_VALUE or literal_problem(held, value) for value in values):

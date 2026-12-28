@@ -79,8 +79,8 @@ def moment_leaf(cells: Any, leaf: Compare | InList) -> Any:
 
 
 def column_leaf(cells: Any, held: str | None, leaf: Compare | InList) -> Any:
-    """One comparison or membership test on a date, a timestamp or a decimal column, or None for any
-    other column. A `when:` and a transform both take the answer from here."""
+    """One comparison or membership test on a date, a timestamp, a decimal or a narrow float column,
+    or None for any other column. A `when:` and a transform both take the answer from here."""
     if held == DATE:
         return date_leaf(cells, leaf)
     if held in (TIMESTAMP, TIMESTAMP_TZ):
@@ -88,6 +88,8 @@ def column_leaf(cells: Any, held: str | None, leaf: Compare | InList) -> Any:
     boxed = held == NUMBER and getattr(cells.dtype, "kind", "O") == "O"
     if boxed and kind_of_values(cells) <= {DECIMAL, INTEGER}:
         return _decimal_leaf(cells, leaf)
+    if is_narrow_float(cells):
+        return narrow_float_leaf(cells, leaf)
     return None
 
 
@@ -107,7 +109,7 @@ def _decimal_leaf(cells: Any, leaf: Compare | InList) -> Any:
 def _as_written(value: Any) -> Any:
     if isinstance(value, WrittenFloat):
         return value.written
-    return decimal.Decimal(repr(value)) if isinstance(value, float) else value
+    return decimal.Decimal(repr(float(value))) if isinstance(value, float) else value
 
 
 def _direction(leaf: Compare | InList) -> tuple[str, bool]:
@@ -116,6 +118,20 @@ def _direction(leaf: Compare | InList) -> tuple[str, bool]:
         return "==", leaf.negated
     op = FLIPPED[leaf.op] if leaf.literal_first else leaf.op
     return ("==", True) if op == "!=" else (op, False)
+
+
+def is_narrow_float(cells: Any) -> bool:
+    """Whether a column holds floats of less than 64 bits."""
+    dtype = getattr(cells, "dtype", None)
+    return getattr(dtype, "kind", "") == "f" and getattr(dtype, "itemsize", 8) < 8
+
+
+def narrow_float_leaf(cells: Any, leaf: Compare | InList) -> Any:
+    """`leaf` at the precision of the column, so `rate in [0.1]` finds what `rate == 0.1` finds."""
+    kind = np.dtype(f"f{cells.dtype.itemsize}").type
+    with np.errstate(over="ignore"):
+        wanted = [kind(value) for value in leaf_literals(leaf)]
+    return _tested(cells, wanted, leaf)
 
 
 def _tested(cells: Any, wanted: list[Any], leaf: Compare | InList) -> Any:
@@ -166,4 +182,13 @@ def lift_dates(ast: WhenExpr, frame: Any) -> tuple[WhenExpr, Any]:
     return tested, frame.assign(**lifted) if lifted else frame
 
 
-__all__ = ["COMPARE", "FLIPPED", "column_leaf", "date_leaf", "is_iso_date", "lift_dates"]
+__all__ = [
+    "COMPARE",
+    "FLIPPED",
+    "column_leaf",
+    "date_leaf",
+    "is_iso_date",
+    "is_narrow_float",
+    "lift_dates",
+    "narrow_float_leaf",
+]
