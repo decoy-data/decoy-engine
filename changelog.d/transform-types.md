@@ -1,0 +1,9 @@
+Breaking: a `filter` transform that compares a column with a literal of another type is refused by `run_config_only_checks`, `compile_plan` and `run_pipeline`
+
+### Changed (types in table transforms, TRANSFORM-TYPES, 2026-12-28)
+
+- A `filter` that compares a text column with a number (`age >= 18` on a CSV), or a number column with quoted text, is refused with `plan/expression_literal_type_mismatch`. The error names the place, the column and the edit.
+- A `filter` or `derive` that calculates with a text column (`age * 2` on a CSV) is refused by validation. It stopped the run before.
+- `derive` joins text columns: `first_name + ' ' + last_name`. A missing part gives a missing result.
+- A `filter` that compares a `date` column with a quoted day is refused. Use a timestamp column, or a `when:`.
+- A transform reads a CSV column as text, also when the column has a number `logical_type`.
