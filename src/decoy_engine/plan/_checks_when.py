@@ -13,6 +13,8 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
+from decoy_engine._config_text import Expected, Name, Problem, config_refusal, config_root_position
+from decoy_engine._safe_text import SafeText
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.contracts.value_kind import NUMBER, STRING
 from decoy_engine.errors import ValidationError
@@ -23,7 +25,7 @@ from decoy_engine.expressions._when_parser import (
     when_refusal_codes,
 )
 from decoy_engine.expressions._when_types import when_type_mismatch
-from decoy_engine.plan._errors import PlanCompileError, WhenTypeError
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.checks._column_shapes import source_column_shape
 
 if TYPE_CHECKING:
@@ -36,6 +38,16 @@ _FAMILY_OF_SHAPE: dict[ColumnShape, str] = {
     ColumnShape.FLOAT: NUMBER,
     ColumnShape.DECIMAL: NUMBER,
     ColumnShape.DECIMAL_WIDE: NUMBER,
+}
+_NEVER_MATCHES = {
+    STRING: SafeText.const(
+        "The when: condition compares a text column with a number, so it can never match. Put the "
+        "number in quotes, or declare the column as a number with logical_type."
+    ),
+    NUMBER: SafeText.const(
+        "The when: condition compares a number column with quoted text, so it can never match. "
+        "Remove the quotes."
+    ),
 }
 
 
@@ -154,16 +166,24 @@ def _when_refusal_error(
 def refuse_when_type_mismatch(
     ast: WhenExpr, family_of: Callable[[str], str | None], *, table: object, column: object
 ) -> None:
-    """Raise `WhenTypeError` when `ast` compares text with a number. The one refusal of that rule:
-    the compile check below and the evaluator (`execution._when_gate`) both call it."""
+    """Refuse `ast` when it compares text with a number. The one refusal of that rule: the compile
+    check below and the evaluator (`execution._when_gate`) both call it. The error names the
+    condition's place in `path` and the compared column in `reference`, and its text holds no part
+    of the condition."""
     found = when_type_mismatch(ast, family_of)
-    if found is not None:
-        raise WhenTypeError(
-            table=table,
-            column=column,
-            reference=found.reference,
-            text_column=found.family == STRING,
-        )
+    if found is None:
+        return
+    refusal = config_refusal(
+        config_root_position("tables", Name(table), "columns", Name(column), "when"),
+        Problem.WRONG_TYPE,
+        expected=Expected.STRING if found.family == STRING else Expected.NUMBER,
+    )
+    raise refusal_error(
+        reasons.plan.WHEN_LITERAL_TYPE_MISMATCH,
+        refusal,
+        text=_NEVER_MATCHES[found.family],
+        reference=found.reference,
+    )
 
 
 def check_when_types(
