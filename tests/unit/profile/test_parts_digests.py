@@ -13,6 +13,7 @@ import pytest
 from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess._local import LocalDirHandle
 from decoy_engine.profile import build_lazy_source
+from decoy_engine.profile.parts import _listing
 from tests.unit.profile import _parts_support as s
 
 
@@ -108,15 +109,25 @@ def test_a_part_swapped_away_and_back_is_not_digested(
     folder, source = _source(tmp_path)
     source.footer_facts()
     part, aside = folder / "part-002.parquet", tmp_path / "aside"
-    real = LocalDirHandle.open_file
+    listing = [False]
+    real_list = _listing.LocalPartsFolder.list_parts
+    real_open = LocalDirHandle.open_file
+
+    def list_parts(self: Any, access: Any) -> Any:
+        listing[0] = True  # a listing opens files too: leave those alone
+        try:
+            return real_list(self, access)
+        finally:
+            listing[0] = False
 
     def open_file(self: Any, rel: str) -> Any:
-        if rel == part.name:
+        if not listing[0] and rel == part.name:
             part.rename(aside)
             pq.write_table(s.table(3, 900), part)
-        elif aside.exists():
+        elif not listing[0] and aside.exists():
             os.replace(aside, part)
-        return real(self, rel)
+        return real_open(self, rel)
 
+    monkeypatch.setattr(_listing.LocalPartsFolder, "list_parts", list_parts)
     monkeypatch.setattr(LocalDirHandle, "open_file", open_file)
     _refused(source.part_digests)
