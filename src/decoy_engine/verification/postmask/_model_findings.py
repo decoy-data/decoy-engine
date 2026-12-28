@@ -53,6 +53,12 @@ from decoy_engine.verification.postmask._base_grade import (
     PRODUCES_PII_LIKE_VALUES,
     REUSES_SOURCE_VALUES,
 )
+from decoy_engine.verification.postmask._kept import (
+    Column,
+    KeptRows,
+    left_model_findings,
+    model_frames,
+)
 from decoy_engine.verification.postmask.residual_pii import (
     configured_columns,
     dismissible,
@@ -238,6 +244,29 @@ def model_findings(
                 )
             )
     return out
+
+
+def model_rows(
+    findings: list[ResidualPIIFinding],
+    config: Mapping[str, Any],
+    models: tuple[Mapping[str, pd.DataFrame], DetectorSet] | None,
+    kept: Mapping[Column, KeptRows],
+) -> list[ResidualPIIFinding]:
+    """The run's `findings` with the model passes added when it has `models` (output frames and
+    detectors), then reviewed and logged. A pass over rows left on purpose is its own, so a hit
+    there is not promoted."""
+    unpromoted: list[ResidualPIIFinding] = []
+    if models is not None:
+        frames, detectors = models
+        replaced, only_left = model_frames(frames, kept)
+        findings = [*findings, *model_findings(replaced, config, detectors)]
+        for table, rows, whole, frame in only_left:
+            found = model_findings({table: frame}, config, detectors)
+            unpromoted += left_model_findings(found, rows, whole)
+    findings, stale = review([*findings, *unpromoted], config, unpromoted=unpromoted)
+    if models is not None:
+        log_post_scan(frames, config, detectors, findings, stale)
+    return findings
 
 
 def _model_id(finding: ResidualPIIFinding) -> tuple[str | None, str | None]:

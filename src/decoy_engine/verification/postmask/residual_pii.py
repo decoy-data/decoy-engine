@@ -190,6 +190,15 @@ def configured_columns(
     return entries
 
 
+def whole_cell_columns(config: Mapping[str, Any]) -> set[tuple[str, str]]:
+    """The columns whose strategy replaces the whole cell (`WHOLE_CELL_DESTROYS`)."""
+    return {
+        column
+        for column, entry in configured_columns(config).items()
+        if entry["strategy"] in WHOLE_CELL_DESTROYS
+    }
+
+
 def is_source_identity_finding(finding: ResidualPIIFinding) -> bool:
     """A regex finding raised from positional output==source evidence; a dismissal never lowers it."""
     rate = finding.source_identity_rate

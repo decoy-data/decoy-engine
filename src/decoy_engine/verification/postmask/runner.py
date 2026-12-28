@@ -35,7 +35,6 @@ from decoy_engine.internal.memory_limit import parse_megabytes
 from decoy_engine.plan.column_access import TableWrites
 from decoy_engine.profiling import MEMORY_LIMIT, passes_through
 from decoy_engine.verification.postmask import _model_findings
-from decoy_engine.verification.postmask._base_grade import WHOLE_CELL_DESTROYS
 from decoy_engine.verification.postmask._blocked import severity_counts
 from decoy_engine.verification.postmask._column_facts import (
     ColumnFacts,
@@ -52,11 +51,10 @@ from decoy_engine.verification.postmask._date_sentinels import (
 )
 from decoy_engine.verification.postmask._kept import (
     Column,
+    Kept,
     KeptRows,
     Subset,
     judge_left_rows,
-    left_model_findings,
-    model_frames,
     rows_of,
 )
 from decoy_engine.verification.postmask._keys import KeyResult
@@ -73,7 +71,7 @@ from decoy_engine.verification.postmask.fk_preservation import fk_findings
 from decoy_engine.verification.postmask.policy_validation import (
     policy_findings as check_policy_validation,
 )
-from decoy_engine.verification.postmask.residual_pii import configured_columns, residual_pii_error
+from decoy_engine.verification.postmask.residual_pii import residual_pii_error, whole_cell_columns
 from decoy_engine.verification.postmask.residual_pii import (
     residual_pii_findings as check_residual_pii,
 )
@@ -389,23 +387,17 @@ def _assemble(
     # One facts pass feeds both column checks. A table or column that fails is isolated: its
     # error is recorded by class name and the other tables and columns are still checked.
     source_tables, output_tables, failed = get_tables()
-    facts, suite_failed = _suite_facts(
+    facts, suite_failed, left = _suite_facts(
         source_tables,
         output_tables,
+        config,
+        kept=kept,
+        subset=subset,
         scratch=scratch,
         memory_limit=memory_limit,
         distribution=distribution,
-        declared=declared_sentinels(config),
     )
     failed = {**failed, **suite_failed}
-    whole_cell = {
-        column
-        for column, entry in configured_columns(config).items()
-        if entry["strategy"] in WHOLE_CELL_DESTROYS
-    }
-    facts, left = judge_left_rows(
-        facts, kept, subset, whole_cell=whole_cell, scratch=scratch, memory_limit=memory_limit
-    )
 
     try:
         if writes is None:
@@ -422,19 +414,7 @@ def _assemble(
 
     # Model passes sit outside the wrapper above: it would replace every regex finding with one
     # error row, and hide that the error came from a model.
-    unpromoted: list[ResidualPIIFinding] = []
-    if models is not None:
-        frames, detectors = models
-        replaced, only_left = model_frames(frames, kept)
-        residual_pii += _model_findings.model_findings(replaced, config, detectors)
-        for table, rows, whole, frame in only_left:
-            found = _model_findings.model_findings({table: frame}, config, detectors)
-            unpromoted += left_model_findings(found, rows, whole)
-    residual_pii, stale = _model_findings.review(
-        [*residual_pii, *unpromoted], config, unpromoted=unpromoted
-    )
-    if models is not None:
-        _model_findings.log_post_scan(frames, config, detectors, residual_pii, stale)
+    residual_pii = _model_findings.model_rows(residual_pii, config, models, kept)
 
     try:
         fk_preservation = get_fk()
@@ -526,15 +506,19 @@ def _assemble(
 def _suite_facts(
     source_tables: Mapping[str, TableBatches],
     output_tables: Mapping[str, TableBatches],
+    config: Mapping[str, Any],
     *,
+    kept: Mapping[Column, KeptRows],
+    subset: Subset,
     scratch: Path,
     memory_limit: str,
     distribution: DistributionInput | None = None,
-    declared: Mapping[tuple[str, str], DeclaredSentinels] | None = None,
-) -> tuple[dict[str, dict[str, ColumnFacts]], dict[str, str]]:
+) -> tuple[dict[str, dict[str, ColumnFacts]], dict[str, str], dict[Column, Kept]]:
     """Facts for every output column, per output table, against its source when it has one, and
     the class name of the error for each table whose facts could not be computed. Output null
-    counts and moments are tallied only for the columns a distribution check reads."""
+    counts and moments are tallied only for the columns a distribution check reads. A column
+    with rows left on purpose is then judged over its other rows (`_kept`), and returned."""
+    declared = declared_sentinels(config)
     facts: dict[str, dict[str, ColumnFacts]] = {}
     failed: dict[str, str] = {}
     for name, table in output_tables.items():
@@ -547,13 +531,21 @@ def _suite_facts(
                 memory_limit=memory_limit,
                 value_columns=distribution_value_columns(distribution, name),
                 identity=table.identity,
-                sentinels={c: d for (t, c), d in (declared or {}).items() if t == name},
+                sentinels={c: d for (t, c), d in declared.items() if t == name},
             )
         except Exception as exc:
             if passes_through(exc):
                 raise
             failed[name] = type(exc).__name__
-    return facts, failed
+    facts, left = judge_left_rows(
+        facts,
+        kept,
+        subset,
+        whole_cell=whole_cell_columns(config),
+        scratch=scratch,
+        memory_limit=memory_limit,
+    )
+    return facts, failed, left
 
 
 def _report_to_dict(report: PostMaskReport) -> dict[str, Any]:
