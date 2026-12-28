@@ -58,10 +58,10 @@ def test_a_word_list_that_never_fits_the_limit_is_refused(
     "options",
     [
         {"max_nb_chars": 6, "ext_word_list": LONG},
-        {"max_nb_chars": 5, "ext_word_list": ["toolong", "ab"]},
-        {"max_nb_chars": 28, "ext_word_list": ["a" * 8]},
-        {"max_nb_chars": 26, "ext_word_list": ["a" * 8], "locale": "ja_JP"},
-        {"ext_word_list": ["a" * 65]},
+        {"max_nb_chars": 5, "ext_word_list": ["toolong", "ab", "cd"]},
+        {"max_nb_chars": 28, "ext_word_list": ["a" * 8, "b" * 8]},
+        {"max_nb_chars": 26, "ext_word_list": ["a" * 8, "b" * 8], "locale": "ja_JP"},
+        {"ext_word_list": ["a" * 65, "b" * 65]},
     ],
     ids=str,
 )

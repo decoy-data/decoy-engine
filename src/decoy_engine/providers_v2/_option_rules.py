@@ -80,7 +80,8 @@ def word_list_problem(options: Mapping[str, Any]) -> str | None:
     if limit < 25 and "" in words:
         return _INVALID  # Faker writes the first letter of the text in upper case
     try:
-        lorem = Faker(locale_entries(locale)[0]).text.__self__
+        fake: Any = Faker(locale_entries(locale)[0])
+        lorem = fake.text.__self__
     except (AttributeError, ValueError):
         return None  # as above: Faker does not have the locale
     return _INVALID if _always_restarts(words, limit, lorem) else None

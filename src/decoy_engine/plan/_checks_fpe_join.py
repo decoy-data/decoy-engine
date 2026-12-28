@@ -181,7 +181,6 @@ def _member_namespace(site: StrategySite, bindings: NamespaceRegistry | None, fi
 
 def check_fpe_join_groups(
     config: dict[str, Any],
-    *,
     namespaces: NamespaceRegistry | None = None,
     registry: Any = None,
 ) -> tuple[str, ...]:

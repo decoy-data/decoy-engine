@@ -77,9 +77,6 @@ _MIMESIS_CALL_KWARGS: dict[str, dict[str, int]] = {
     "person_dob": {"start": 2000, "end": DOB_ANCHOR.year - 1},
 }
 
-# The options, per provider, that only the Faker fallback can honour.
-_FAKER_OPTIONS: dict[str, tuple[str, ...]] = {"person_email": ("domain", "safe")}
-
 # Faker-style locale string -> Mimesis Locale. Built defensively: only members
 # present in the installed Locale enum are included, so `supported_locales`
 # reflects real coverage rather than an aspirational list.
@@ -187,9 +184,10 @@ class MimesisAdapter:
         self, provider: str, locale: str | None, options: Mapping[str, Any]
     ) -> BackendAdapter | None:
         """`serving_adapter`, for a draw with these provider options. Mimesis is called with fixed
-        arguments, so an option of `_FAKER_OPTIONS` that is set sends the draw to the Faker
-        fallback, which takes it. A null and an empty text leave an option unset."""
-        if any(options.get(name) not in (None, "") for name in _FAKER_OPTIONS.get(provider, ())):
+        arguments, so `domain` or `safe` of `person_email` sends the draw to the Faker fallback,
+        which takes them. A null and an empty text leave an option unset."""
+        chosen = (options.get("domain"), options.get("safe"))
+        if provider == "person_email" and any(value not in (None, "") for value in chosen):
             return self._fallback
         return self.serving_adapter(locale)
 
