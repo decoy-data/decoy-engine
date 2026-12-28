@@ -1,4 +1,5 @@
-Status: record
+Status: plan
+Tracks: WHOLE-COLUMN-PREPASS, OOC-DATE-BUCKET, EXPR-ENGINE (CLI roadmap)
 
 # Part 2 Phase 4: global and relational streaming (research + per-strategy design)
 

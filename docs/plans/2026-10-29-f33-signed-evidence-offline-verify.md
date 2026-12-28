@@ -1,6 +1,7 @@
 # F33: Unified signed evidence and offline verification
 
-Status: record
+Status: plan
+Tracks: row 72, slices C1a and C1b (CLI roadmap groups/trust.md)
 
 Summary: Authenticate a versioned evidence statement and its artifact inventory, verify it offline with independently trusted public keys, and prevent strict publication when required checks are inconclusive.
 

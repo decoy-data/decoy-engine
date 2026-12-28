@@ -1,6 +1,7 @@
 # Rust engine program
 
-Status: record
+Status: plan (revision 3: folds the plan review rejection of revision 1 and approval with revisions of revision 2; for the maintainer's review)
+Tracks: RUST-DATE-TEXT and the native program (CLI roadmap); read by a test
 
 Date: 2026-09-30. Input: `docs/records/2026-09-30-rust-coverage-evidence-audit.md` (the evidence record; every "today" statement below cites it) and `docs/records/audit-2026-09-30/independent-code-audit.md`. Roadmap: decoy-platform `docs/ROADMAP.md`, TOP PRIORITY and Order of work step 2.
 

@@ -1,4 +1,5 @@
-Status: record
+Status: plan
+Tracks: F40 plugin SDK (CLI roadmap feature checklist)
 # Custom-Strategy SDK Implementation Plan
 
 **Goal:** Let a user register a custom masking algorithm

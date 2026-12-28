@@ -1,4 +1,5 @@
-Status: record
+Status: plan (rev 3.3 for E1: rev 3.2 plus the 2026-10-08 D5-scoped delta below; BUILD-READY, second reviewer delta plan review approved)
+Tracks: file access rows (CLI roadmap, releases-1x)
 
 Rules consulted: 00-universal, development-loop, feature-dev, testing (for the 2026-10-08 X5 completeness-sentry escalation note below).
 

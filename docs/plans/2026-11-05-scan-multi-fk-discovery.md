@@ -1,4 +1,5 @@
-Status: record
+Status: plan
+Tracks: SCAN-MULTI (CLI roadmap groups/scan.md)
 
 # SCAN-MULTI: one scan over many tables, one starter pipeline YAML
 
