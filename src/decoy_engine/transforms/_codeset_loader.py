@@ -51,7 +51,8 @@ _CODESETS_DIR = Path(__file__).parent.parent / "codesets"
 # registry (HC-1 slice 1 item 5; transforms/_codeset_provenance.py).
 _SHIPPED_CORPORA = frozenset(CODESET_REGISTRY)
 # The names a refusal lists: engine-owned and constant, so they are safe text.
-SHIPPED_CORPUS_NAMES: tuple[str, ...] = tuple(sorted(_SHIPPED_CORPORA))
+SHIPPED_CORPUS_LABELS = tuple(spec.label for _, spec in sorted(CODESET_REGISTRY.items()))
+SHIPPED_CORPUS_NAMES: tuple[str, ...] = tuple(map(str, SHIPPED_CORPUS_LABELS))
 
 # A shipped name resolves ONLY through this table, to a constant path: membership is checked
 # before any file-system call, so a name like "../x" or an absolute stem never reaches one.

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
-from decoy_engine.transforms.fpe_options._settings import FpeSettings, resolve_fpe_settings
+from decoy_engine.transforms.fpe_options._settings import (
+    FpeSettings,
+    resolve_fpe_settings,
+    validate_luhn_problem,
+)
 
-__all__ = ["FpeSettings", "resolve_fpe_settings"]
+__all__ = ["FpeSettings", "resolve_fpe_settings", "validate_luhn_problem"]

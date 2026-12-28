@@ -19,6 +19,7 @@ working unchanged.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, NoReturn
 
 from decoy_engine import reasons
@@ -30,11 +31,65 @@ from decoy_engine._config_text import (
     is_corpus_label,
 )
 from decoy_engine._error_base import raise_bare
+from decoy_engine._safe_text import SafeText
+from decoy_engine.contracts.option_row import (
+    Checked,
+    NullMeans,
+    OptionSpec,
+    OptionType,
+    joined_names,
+)
 from decoy_engine.plan import refusal_error
-from decoy_engine.transforms._codeset_loader import _SHIPPED_CORPORA, SHIPPED_CORPUS_NAMES
+from decoy_engine.transforms._codeset_loader import (
+    _SHIPPED_CORPORA,
+    SHIPPED_CORPUS_LABELS,
+    SHIPPED_CORPUS_NAMES,
+)
 from decoy_engine.transforms._codeset_provenance import RESERVED_LICENSED_NAMES
 
-# The shipped corpus names a refusal lists. Engine-owned and constant, so it is safe text.
+# The modes, as text for a message.
+CORPUS_MODE_NAMES = (SafeText.const("mask"), SafeText.const("gen"))
+_MODES = frozenset(map(str, CORPUS_MODE_NAMES))
+
+
+def code_set_name_problem(cfg: Mapping[str, Any]) -> str | None:
+    """The plan reason of a `code_set` name that no run can load, or None.
+
+    Any source that is not a `customer:` prefix loads a shipped corpus, as `_resolve_corpus_path`
+    routes it. The characters of a customer label have their own check (`check_code_set_label`).
+    A licensed name (e.g. "cpt") gets the licensing reason, not "not found".
+    """
+    name = cfg.get("code_set")
+    if not isinstance(name, str) or not name:
+        return reasons.plan.CODE_SET_NAME_MISSING
+    if str(cfg.get("corpus_source", "shipped")).startswith("customer:"):
+        return None
+    if name.strip().lower() in RESERVED_LICENSED_NAMES:
+        return reasons.plan.CODE_SET_RESERVED_LICENSED_NAME
+    return None if name in _SHIPPED_CORPORA else reasons.plan.CODE_SET_CORPUS_NOT_FOUND
+
+
+# The options that plan compile and the config readers of the strategy both judge.
+CORPUS_NAME_OPTION = OptionSpec(
+    SafeText.const("code_set"),
+    (OptionType.TEXT,),
+    required=True,
+    valid=SafeText.literal_template(
+        "one of {names}, or a name for your own set when corpus_source is customer: and its path",
+        texts={"names": joined_names(SHIPPED_CORPUS_LABELS)},
+    ),
+    rule=code_set_name_problem,
+    checked=Checked.ROW,
+    missing=reasons.plan.CODE_SET_NAME_MISSING,
+)
+CHAPTER_PRESERVE_OPTION = OptionSpec(
+    SafeText.const("chapter_preserve"),
+    (OptionType.BOOLEAN,),
+    default=False,
+    null=NullMeans.NOT_SET,
+    checked=Checked.ROW,
+    weakens=True,
+)
 
 
 def validate_code_set_config(cfg: dict[str, Any]) -> None:
@@ -49,6 +104,7 @@ def validate_code_set_config(cfg: dict[str, Any]) -> None:
         (HC-2 D2b). Checked BEFORE the shipped-corpus lookup below so the
         error is the specific licensing one, not the generic "not found"
         (reserved names are deliberately absent from ``_SHIPPED_CORPORA``).
+      - ``chapter_preserve`` (when present) is a boolean.
       - When ``corpus_source`` is not a ``customer:`` prefix (i.e. a shipped
         load), the name must be a known shipped corpus.
 
@@ -63,9 +119,7 @@ def validate_code_set_config(cfg: dict[str, Any]) -> None:
     """
     at_name = config_position("provider_config", "code_set")
     name = cfg.get("code_set")
-    # `not isinstance(name, str)` guards a free-form provider_config that supplies a non-string
-    # (e.g. `code_set: [icd10]`): the membership tests below would otherwise raise a raw
-    # `TypeError: unhashable type` instead of a coded compile error.
+    problem = code_set_name_problem(cfg)
     if not name:
         raise_bare(
             refusal_error(
@@ -107,15 +161,7 @@ def validate_code_set_config(cfg: dict[str, Any]) -> None:
             )
         )
 
-    source = str(cfg.get("corpus_source", "shipped"))
-    # Match `_resolve_corpus_path`'s routing exactly: ANY source that is not a
-    # `customer:` prefix loads a shipped corpus. Keying only on `== "shipped"`
-    # let malformed sources ("Shipped", " shipped ", None) skip the reserved-
-    # name + not-found gates at compile while still resolving as shipped at
-    # apply time. Kept in sync deliberately.
-    is_shipped_source = not source.startswith("customer:")
-
-    if name.strip().lower() in RESERVED_LICENSED_NAMES and is_shipped_source:
+    if problem == reasons.plan.CODE_SET_RESERVED_LICENSED_NAME:
         raise_bare(
             refusal_error(
                 reasons.plan.CODE_SET_RESERVED_LICENSED_NAME,
@@ -131,8 +177,17 @@ def validate_code_set_config(cfg: dict[str, Any]) -> None:
             )
         )
 
-    if is_shipped_source and name not in _SHIPPED_CORPORA:
+    if problem == reasons.plan.CODE_SET_CORPUS_NOT_FOUND:
         _refuse_unknown_shipped_name()
+
+    if CHAPTER_PRESERVE_OPTION.problem(cfg) is not None:
+        at_chapter = config_position("provider_config", "chapter_preserve")
+        raise_bare(
+            refusal_error(
+                reasons.plan.STRATEGY_OPTION_VALUE_INVALID,
+                config_refusal(at_chapter, Problem.WRONG_TYPE, expected=Expected.BOOLEAN),
+            )
+        )
 
 
 def _refuse_unknown_shipped_name() -> NoReturn:
@@ -185,5 +240,5 @@ def check_mode(mode: object) -> None:
     The strategy handler calls this when it consumes the config, so a column with no
     non-null row (or no row a gate matches) is refused as well as one that dispatches.
     """
-    if mode not in ("mask", "gen"):
+    if mode not in _MODES:
         raise ValueError("code_set: unsupported mode. Use 'mask' or 'gen'.")

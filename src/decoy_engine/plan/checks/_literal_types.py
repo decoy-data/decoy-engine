@@ -99,8 +99,9 @@ class _SourceTable:
     def schema(self) -> Any:
         """The Arrow schema of the source, when it is known without a read: the one the caller
         holds, else the one a fixed-width layout declares."""
-        if self.name in self.sources.resident:
-            return self.sources.schemas.get(self.name)
+        held = self.sources.schemas.get(self.name)
+        if held is not None or self.name in self.sources.resident:
+            return held
         source = (self.config.get("sources") or {}).get(self.name)
         if not isinstance(source, Mapping) or source.get("format") != "fixed_width":
             return None
