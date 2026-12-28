@@ -77,9 +77,8 @@ def arrow_type_is_fk_hash_safe(arrow_type: pa.DataType) -> bool:
             zoneinfo.ZoneInfo(tz)
         except Exception:
             # Kept broad on purpose: a handler that fails closed by returning False refuses the
-            # edge. Narrowing needs OSError (ZoneInfo("America") raises IsADirectoryError on
-            # Python 3.10) and AttributeError (pa.decimal32 is absent before pyarrow 18; the
-            # floor is 14).
+            # edge. Narrowing needs OSError too: ZoneInfo("America") raises IsADirectoryError on
+            # Python 3.10.
             return False  # fixed-offset (e.g. "+02:00") or unresolvable
         return True
     if pa.types.is_decimal256(arrow_type):

@@ -154,9 +154,3 @@ largest: joint tables are capped at 25 cells with a silent fallback.
 `tests/unit/generation/test_statistical.py`, `test_fidelity_gate.py`,
 `testflight/_distribution_generate.py`, and the CLI's
 `tests/e2e/test_fit_command.py`.
-
-## Notes kept from closed plans
-
-- A compiled Plan embeds the verified snapshot bytes, capped at 16 MiB per snapshot (a larger one is a compile error). A non-DP snapshot holds exact statistics and real labels, so treat a Plan file that embeds one as sensitive (decided 2026-07-22).
-
-- Fitted numbers with a grid or exact values (decided 2026-11-10): the output mean is the mean without a lone extreme row. A far cluster of 10 or more rows is spread across its grid interval (0.46% of rows above 200 against 0.25% in the test). On the grid path an int64 above 2**53 loses exactness; an exact-values column keeps exact ints. Each qualifying number column adds about 2.4 KB to the snapshot.

@@ -393,7 +393,3 @@ an API or a config.
 - `tests/fileaccess/` runs the current-main route corpus under `LocalFileAccess` and under a real
   `RootedFileAccess` and compares both to a golden record, and traces child interpreters with
   `strace -f` to show a denial makes no syscall naming the target.
-
-## Notes kept from closed plans
-
-- Any non-empty query or fragment in a configured locator is redacted and refused at plan time, including harmless ones such as `s3://b/k.parquet?versionId=3` (decided 2026-11-25). The recognizer cannot tell a version id from a token; pass the version through config instead. A userinfo without `:` is kept for `abfs`, `abfss`, `wasb`, `wasbs` (container name) and `sftp` (account name); every other scheme redacts the whole userinfo.

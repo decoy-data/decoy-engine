@@ -12,7 +12,7 @@ A run on a loaded or shared machine says so. The machines are: a cloud instance 
 
 - Mask-only 100M rows (frozen W2 workload), 8 threads: median 429.9 s, peak RSS about 447 MB. Keyed hash kernel: 1,280 s baseline, 299.7 s single thread, 94.8 s at 8 threads (about 13.5x). Faker pool index selection about 105k to 1.37M rows/s (about 13x). 2026-09-18 unified-lane cert, peak RSS vs legacy 1.025x (10k), 1.071x (100k), 1.121x (1M), wall about 3x to 4.3x faster (1M: 9.6 s vs 41.2 s).
 
-- Pooled Faker generation about 2.2M rows/s against 10k to 23k rows/s per-row (about 124x at 1M rows); the masking kernel ran 267k rows/s. 183 certified pool pairs (135 for 29 new types). GCP streaming curve on the engine at that date: 100M rows at 8 GB, 200M at 16 GB, 400M at 24 GB peak; batched NER about 5x on text masking. Faker payloads are rejected by the out-of-core route by design.
+- Pooled Faker generation about 2.2M rows/s against 10k to 23k rows/s per-row (about 124x at 1M rows); the masking kernel ran 267k rows/s. 183 certified pool pairs (135 for 29 new types). GCP streaming curve on the engine at that date: 100M rows at 8 GB, 200M at 16 GB, 400M at 24 GB peak; batched NER about 5x on text masking. At the date of these runs the out-of-core route did not carry Faker payloads; the deterministic reuse case runs there now.
 
 - W2 (10 columns, 3 keyed hash) on the pandas full-frame oracle, 12 GiB development machine, 2026-08-29: 1M rows 50.7 s, 1,617 MB peak RSS, 70,730 rows/s per hash column; 4M rows 177.3 s, 4,937 MB, 81,701 rows/s. 16M rows not run: extrapolated about 683 s and about 18.2 GB RSS, which does not fit a 12 GiB box. (Raw 1x and 4x results stay in scripts/native-baseline/results_1x.json and results_4x.json.)
 
@@ -75,4 +75,4 @@ Same job, Parquet 16M rows with the companion: `--threads 1` 14.6 s, `--threads 
 
 - Declared bars (2026-10-15): 10M rows, masking under 600 s; 100M rows, completes with peak RSS at most 6,656 MiB (6.5 GiB) on the n2-standard-8 reference host, FK parity on every edge, bounded spill, no time bar; 200M rows, completes under a declared ceiling (7 GiB proposed on a 16 GB instance).
 
-- The out-of-core reorder lane is checked only at moderate scale (a test crosses the 2M parent-key threshold). It has not been run at 100M or 200M rows end to end; the CLI release gates use extrapolation from 1M and 10M runs.
+- The out-of-core reorder lane is checked only at moderate scale (a test crosses the 2M parent-key threshold). It has not been completed at 100M or 200M rows end to end. An attempted 100M-row reorder run was killed; it led to the parent-size guard in `execution/out_of_core/_reorder_budget.py` and is not a measurement. The CLI release gates use extrapolation from 1M and 10M runs.

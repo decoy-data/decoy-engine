@@ -197,7 +197,3 @@ compatibility guarantee.
 - Cross-route parity (full-frame, out-of-core, text-mask, native-reference
   KATs) and a full `SEED_PROTOCOL_VERSION` 7 regression across generation,
   masking, vaults, and the five test-flight jobs.
-
-## Notes kept from closed plans
-
-- Under preserve_separators, a letter prefix outside the charset stays in clear (the M in M000001). Failing closed was rejected: letter-prefixed IDs are common in the golden corpus and the engine cannot tell a format prefix from data. Use a charset that covers the prefix so the whole value is encrypted. The run reports fpe_partial_plaintext_disclosure. (decided 2026-07-14)

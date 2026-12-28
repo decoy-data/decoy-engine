@@ -15,7 +15,8 @@ Sources, cited per the established-methodology rule:
   To regenerate it, dump the category, combining class and decomposition of every code point
   under Python 3.10 (Unicode 13.0) and 3.12 (15.0). The table is every code point unassigned in
   13.0 and assigned in 15.0 with a combining class other than 0 or a decomposition. The SHA-256
-  of the comma-joined, sorted, uppercase hex list is
+  of the comma-joined list of the sorted code points, each written as uppercase hex padded to at
+  least four digits (``",".join(f"{cp:04X}" for cp in sorted(table))``), is
   ``97026761caf0ee9200ab30987f6970957d7e43fa8a4856aa52c18e7d2b9e955a`` (171 entries).
 
 Text holding a table code point is not normalized (``normalize_m3`` returns ``None``): the

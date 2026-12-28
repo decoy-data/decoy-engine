@@ -157,6 +157,6 @@ These hold across the subsystem. Tests enforce most of them.
 - [Acceptance test-flight](../acceptance-test-flight.md): how distribution
   fidelity is asserted in the acceptance suite.
 - [Determinism](../determinism.md): seeds and keys for generation.
-- Plans with the design history are behind the history tag; [history.md](../history.md) lists them.
+- Plans with the design history are behind the history tag; [history.md](https://github.com/decoy-data/decoy-engine/blob/main/docs/history.md) lists them.
 - Product claims: `docs/backlog/distribution-integrity/honest-capability-statement.md`
   in `decoy-platform`.

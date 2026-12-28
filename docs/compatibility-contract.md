@@ -1189,7 +1189,7 @@ a reference are unchanged. No `SEED_PROTOCOL_VERSION` change.
 cell text. Output of such a formula changes (`a * 2` was `'11'`, is `2`), a column a formula
 reads keeps its numeric Parquet type unless another reader needs it as text, and a formula that
 raises fails the run instead of writing nulls. No seed draw moves and
-`SEED_PROTOCOL_VERSION` is unchanged. This is the whole record of the refreeze.
+`SEED_PROTOCOL_VERSION` is unchanged. The record of the refreeze, with the before and after digests and the fixture changes, is `docs/records/2026-11-13-formula-typing-refreeze.md` at the tag `docs-history-2026-12`.
 
 **2026-11-14, joint_mask streams and composite seeds (pre-GA break).** The null-key fallback of
 `joint_mask` mask mode and all of `joint_mask` gen mode seed NumPy from

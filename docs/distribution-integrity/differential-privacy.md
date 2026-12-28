@@ -292,7 +292,7 @@ DP schema all passed `verify_dp_snapshots`.
 
 ## Design history
 
-The plans for the library survey, the scope B spike and guide, the codec guide and the test certification are behind the history tag. [history.md](../history.md) lists them.
+The plans for the library survey, the scope B spike and guide, the codec guide and the test certification are behind the history tag. [history.md](https://github.com/decoy-data/decoy-engine/blob/main/docs/history.md) lists them.
 
 An earlier design (Option A, `apply_dp_noise`) noised an already-computed exact
 snapshot. It never met the bound it claimed and was deleted. Do not route a DP
