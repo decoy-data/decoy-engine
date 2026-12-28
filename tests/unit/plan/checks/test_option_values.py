@@ -17,7 +17,7 @@ from faker.config import AVAILABLE_LOCALES
 
 from decoy_engine.contracts.option_row import Checked, NullMeans, OptionSpec, OptionType
 from decoy_engine.plan import PlanCompileError, run_config_only_checks
-from decoy_engine.plan.checks._option_values import valid_values
+from decoy_engine.plan.checks._option_values import _has_type, valid_values
 from decoy_engine.providers_v2 import get_default_registry, register_faker_provider_v2
 from decoy_engine.providers_v2._faker_adapter import _unregister_faker_provider_v2
 from decoy_engine.transforms.option_lists import (
@@ -45,7 +45,7 @@ BASE: dict[str, dict[str, Any]] = {
     "formula": {"formula": "value"},
     "windowed_date": {"anchor": "k", "max_days": 5},
 }
-SAMPLES: dict[OptionType | None, Any] = {
+SAMPLES: dict[OptionType, Any] = {
     OptionType.BOOLEAN: True,
     OptionType.WHOLE_NUMBER: 7,
     OptionType.NUMBER: 7.5,
@@ -159,6 +159,11 @@ def test_a_description_is_complete(strategy: str, spec: OptionSpec) -> None:
         assert spec.default in map(str, spec.choices)
     assert set(spec.excludes) <= set(STRATEGY_OPTION_KEYS[strategy].keys)
     assert strategy in BASE or spec.checked is Checked.PART
+
+
+def test_each_sample_has_its_own_type_only() -> None:
+    for kind, value in SAMPLES.items():
+        assert [k for k in SAMPLES if _has_type(value, k)] == [kind]
 
 
 @pytest.mark.parametrize("strategy", BASE)
