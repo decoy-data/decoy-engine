@@ -55,6 +55,8 @@ OTHER_READERS = {
     },
     ("plan/checks/_ner_models.py", "_ner_model_of"): {"detectors": 1},
     ("plan/checks/_text_mask_strategy.py", "_check_column"): {"detectors": 1},
+    # Judges coverage, masks nothing; the shared option reader of issue 88 (slice 3) replaces it.
+    ("plan/column_access/_retention.py", "_spans_cover"): {"detectors": 1},
     ("profiling/pre_scan/_check.py", "_effective_detectors"): {"detectors": 1},
     ("profiling/scan_diff.py", "diff_scan_documents"): {"detectors": 2},
     ("transforms/text_mask.py", "_mask_span"): {"token": 3},

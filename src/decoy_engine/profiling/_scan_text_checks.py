@@ -36,7 +36,7 @@ from decoy_engine.profiling.cell_format import leading_zero_mask
 GUARD_DETECTORS = frozenset({"email", "ssn", "us_phone", "pan", "iban", "ipv4"})
 _FLOAT_EXACT = 2**53  # every integer below it has its own float64
 _AMOUNT = r"[+-]?[0-9]*\.[0-9]{2,}"
-_DATE_DETECTORS = frozenset({"iso_date", "us_date", "eu_date"})
+DATE_DETECTORS = frozenset({"iso_date", "us_date", "eu_date"})
 
 
 def _is_number(cell: str) -> bool:
@@ -61,7 +61,7 @@ def header_looks_like_data(cells: Sequence[str]) -> bool:
         found = {m.detector_id for m in run_all_detectors(pd.Series([cell], name=label), label)}
         if found & GUARD_DETECTORS:
             return True
-        if not (_is_number(cell) or found & _DATE_DETECTORS):
+        if not (_is_number(cell) or found & DATE_DETECTORS):
             every_cell_is_data = False
     return every_cell_is_data
 
