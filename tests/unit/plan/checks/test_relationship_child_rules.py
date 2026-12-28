@@ -293,6 +293,8 @@ def test_an_orphan_is_judged_by_the_rule_of_the_immediate_parent() -> None:
     # may not, and `c` can match only one of the two rules its keys come from.
     check_relationship_child_rules(chain(HASH, REDACT, FOLLOW, "fail", "remap"))
     check_relationship_child_rules(chain(HASH, HASH, HASH, "fail", "remap"))
+    unmasked = chain(HASH, PASS, None, "fail", "remap")  # `passthrough` masks no orphan
+    refused(unmasked, DIFFERS, "tables.b.columns.k.strategy")
     refused(chain(HASH, REDACT, FOLLOW), DIFFERS, "tables.b.columns.k.strategy")
     for policy in ("fail", "remap"):
         for last in (HASH, FOLLOW):

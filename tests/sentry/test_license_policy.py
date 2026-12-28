@@ -188,6 +188,13 @@ def test_committed_notice_content():
     assert copyright_line in (ROOT / "LICENSE").read_text(encoding="utf-8")
 
 
+def test_every_license_file_names_the_licensor():
+    for file in ("LICENSE", "decoy-engine-native/LICENSE", "NOTICE", "TRADEMARKS.md"):
+        text = (ROOT / file).read_text(encoding="utf-8")
+        assert "Cameron Keeperman" in text, file
+        assert "Decoy Labs" not in text, file
+
+
 def test_stale_notice_mutants_are_caught():
     lines = NOTICE.splitlines(keepends=True)
     idx = next(i for i, ln in enumerate(lines) if ln.startswith("  pandas=="))
