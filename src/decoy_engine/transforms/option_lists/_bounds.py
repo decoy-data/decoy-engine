@@ -15,6 +15,8 @@ from decoy_engine.internal.exact_values import (
 
 __all__ = ["bounds_problem", "parse_bounds"]
 
+_SIDES = ("min", "max")
+
 
 def parse_bounds(bounds: Mapping[str, Any]) -> dict[str, int | float | Decimal]:
     """The exact `min` and `max` that are set. A null side is no bound.
@@ -22,7 +24,7 @@ def parse_bounds(bounds: Mapping[str, Any]) -> dict[str, int | float | Decimal]:
     Raises:
         BoundSyntaxError: a side is not a number. Fixed text, nothing chained.
     """
-    given = {side: bounds.get(side) for side in ("min", "max")}
+    given = {side: bounds.get(side) for side in _SIDES}
     return {side: parse_bound(value) for side, value in given.items() if value is not None}
 
 
@@ -31,7 +33,7 @@ def bounds_problem(cfg: Mapping[str, Any]) -> str | None:
 
     `parse_bound` reads a boolean as 1 or 0; a config that writes one means something else."""
     bounds: Mapping[str, Any] = cfg["bounds"]
-    if any(isinstance(bounds.get(side), bool) for side in ("min", "max")):
+    if any(side not in _SIDES or isinstance(value, bool) for side, value in bounds.items()):
         return reasons.plan.DERIVED_BOUNDS_INVALID
     try:
         parsed = parse_bounds(bounds)

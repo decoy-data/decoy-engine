@@ -45,7 +45,7 @@ from decoy_engine.plan.column_access import ProviderBindings
 from decoy_engine.providers_v2.option_lists import BUNDLE_ITEM_KEYS, PROVIDER_OPTION_KEYS
 from decoy_engine.transforms.option_lists import DERIVED_BOUNDS_KEYS, STRATEGY_OPTION_KEYS
 
-__all__ = ["check_strategy_options"]
+__all__ = ["check_strategy_options", "is_callers_provider"]
 
 _CLOSE_ENOUGH = 0.7
 _LONGEST_COMPARED = 64
@@ -81,6 +81,12 @@ def _provider_row(provider: Any, options: Any, registry: Any) -> OptionRow | Non
     if faker_callback_reachable(provider, adapter, chosen.get("locale"), chosen):
         return None
     return PROVIDER_OPTION_KEYS[provider]
+
+
+def is_callers_provider(site: StrategySite, registry: Any) -> bool:
+    """Whether a `faker` site draws with a provider of the caller, which owns its option names."""
+    row = _provider_row(site.provider, site.config, registry)
+    return isinstance(site.provider, str) and row is None
 
 
 def _adapter(provider: str) -> Any:

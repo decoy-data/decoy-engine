@@ -77,6 +77,9 @@ _MIMESIS_CALL_KWARGS: dict[str, dict[str, int]] = {
     "person_dob": {"start": 2000, "end": DOB_ANCHOR.year - 1},
 }
 
+# The options, per provider, that only the Faker fallback can honour.
+_FAKER_OPTIONS: dict[str, tuple[str, ...]] = {"person_email": ("domain", "safe")}
+
 # Faker-style locale string -> Mimesis Locale. Built defensively: only members
 # present in the installed Locale enum are included, so `supported_locales`
 # reflects real coverage rather than an aspirational list.
@@ -184,12 +187,9 @@ class MimesisAdapter:
         self, provider: str, locale: str | None, options: Mapping[str, Any]
     ) -> BackendAdapter | None:
         """`serving_adapter`, for a draw with these provider options. Mimesis is called with fixed
-        arguments, so a draw with an option of the provider goes to the Faker fallback, which takes
-        it. A null and an empty text leave an option unset."""
-        from decoy_engine.providers_v2.option_lists import PROVIDER_OPTION_KEYS
-
-        row = PROVIDER_OPTION_KEYS.get(provider)
-        if row is not None and any(v not in (None, "") for v in row.written(options).values()):
+        arguments, so an option of `_FAKER_OPTIONS` that is set sends the draw to the Faker
+        fallback, which takes it. A null and an empty text leave an option unset."""
+        if any(options.get(name) not in (None, "") for name in _FAKER_OPTIONS.get(provider, ())):
             return self._fallback
         return self.serving_adapter(locale)
 

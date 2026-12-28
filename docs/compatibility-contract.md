@@ -2549,8 +2549,8 @@ a value from the table.
 `windowed_date` `anchor`. It covers the options of the built-in providers too, except `person_dob` `tzinfo`: on a `faker`
 column, a composite group and a `composite_custom` bundle item. The tables "Option values" in `docs/strategies.md` have the
 valid values, the defaults and what a null means. `GroupKeyConfig`, `GroupedSeriesConfig`, `DerivedConfig`,
-`DerivedAggregateConfig` and `WindowedDateConfig` follow the same rules in `from_dict`, so a `bounds` that is a boolean is
-refused on a generated `derived` column as well. An accepted config keeps its output (class A, section 4.7), its plan hash
+`DerivedAggregateConfig` and `WindowedDateConfig` follow the same rules in `from_dict`, so a `bounds` side
+that is a boolean, and a name other than `min` and `max`, is refused on a generated `derived` column as well. An accepted config keeps its output (class A, section 4.7), its plan hash
 and its artifacts, with one change of class C: `person_email` with `domain` or `safe` draws with Faker when the `mimesis`
 extra is installed, so the domain or the safe domains are the ones the config asks for. To migrate: run
 `decoy validate`, write numbers and booleans without quotes, give lists as lists, and set each reported option to a value

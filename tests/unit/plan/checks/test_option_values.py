@@ -289,6 +289,10 @@ def test_a_provider_option_is_held_to_its_description(provider: str, spec: Optio
     if spec.minimum is not None:
         wrong.append(spec.minimum - 1)
         _judge(provider, {name: spec.minimum})
+    if spec.maximum is not None:
+        wrong.append(spec.maximum + 1)
+        assert str(spec.maximum) in str(valid_values(spec))
+        _judge(provider, {name: spec.maximum, "maximum_age": spec.maximum})
     for value in wrong:
         with pytest.raises(PlanCompileError) as exc:
             _judge(provider, {name: value})

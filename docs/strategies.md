@@ -88,7 +88,7 @@ the same config.
 | `group_key.prefix` | text | empty | refused |
 | `text_mask.token` | text | `[REDACTED]` | refused |
 | `derived.expression` | the text of an expression, or a number | refused | refused |
-| `derived.bounds` | a mapping of `min` and `max`; each is a number, the text of a number or null, and `min` is not above `max` | no bounds | not set |
+| `derived.bounds` | a mapping of `min` and `max` and no other name; each is a number, the text of a number or null, and `min` is not above `max` | no bounds | not set |
 | `derived_aggregate.column`, `windowed_date.anchor` | a column of the table | refused | refused |
 
 The options of the built-in providers are checked in the same way, for a `faker` column, a composite
@@ -97,18 +97,22 @@ group and an item of a `composite_custom` bundle:
 | Option | Valid values | If not set | Null |
 |---|---|---|---|
 | `composite_name_email`, `composite_person`: `domain_pool` | a list of one or more texts | the built-in domains | not set |
-| `composite_name_email`, `composite_person`: `email_format` | text with no placeholder but `{first}`, `{last}` and `{domain}` | `{first}.{last}@{domain}` | refused |
+| `composite_name_email`, `composite_person`: `email_format` | text with no placeholder but `{first}`, `{last}` and `{domain}`, or one character of them, such as `{first[0]}`; each configured domain has that character | `{first}.{last}@{domain}` | refused |
 | `person_email.domain` | text | no fixed domain | not set |
 | `person_email.safe` | `true`, `false` | `true` | refused |
-| `person_dob.minimum_age`, `maximum_age` | whole numbers of 0 or more, with the minimum not above the maximum | `0` and `115` | refused |
+| `person_dob.minimum_age`, `maximum_age` | whole numbers from 0 to 2024, with the minimum not above the maximum | `0` and `115` | refused |
 | `address_zip.formatted` | `true`, `false`, with the locale `pt_BR` | `true` | refused |
-| `lorem_text.ext_word_list` | a list of one or more texts | the words of the locale | not set |
+| `lorem_text.ext_word_list` | a list of one or more texts that can stay below `max_nb_chars`, see below | the words of the locale | not set |
 | `lorem_text.max_nb_chars` | a whole number of 5 or more | `200` | refused |
 | `synthetic_member_id.text`, `synthetic_plan_id.text` | text with one or more of the placeholders `#`, `%`, `$`, `!`, `@` | `MBR########`, `PLN######` | refused |
 | `synthetic_mrn.mrn_digit_count` | a whole number of 1 or more | `8` | refused |
 | `synthetic_mrn.mrn_alpha_prefix` | text | empty | refused |
 | `synthetic_mrn.allow_leading_zero` | `true`, `false` | `false` | not set |
 | `synthetic_ndc.ndc_segment_layout` | `[4, 4, 2]`, `[5, 3, 2]`, `[5, 4, 1]`, `[5, 4, 2]` | `[5, 4, 2]` | not set |
+
+A `lorem_text` whose word list never fits its limit cannot be drawn. With `max_nb_chars` below 25, no
+text of `ext_word_list` is empty and one is shorter than the limit. From 25 on, the shortest sentence is
+shorter than the limit: three times the shortest text, and the spaces and full stop of the locale.
 
 `person_email` draws with Faker when `domain` or `safe` is set, also when the `mimesis` extra is
 installed, because Mimesis does not take these options.

@@ -22,8 +22,10 @@ from decoy_engine.contracts.value_keyed import (
     COMPOSITE_DOMAIN_POOL_DEFAULT,
     COMPOSITE_EMAIL_FORMAT_DEFAULT,
 )
+from decoy_engine.generation._dob_anchor import MAXIMUM_AGE
 from decoy_engine.providers_v2._faker_draw_contracts import FAKER_DRAW_CONTRACTS
 from decoy_engine.providers_v2._option_rules import (
+    DEFAULT_MAX_NB_CHARS,
     DEFAULT_MAXIMUM_AGE,
     DEFAULT_MINIMUM_AGE,
     ages_problem,
@@ -46,7 +48,10 @@ _EMAIL_FORMAT = OptionSpec(
     SafeText.const("email_format"),
     _TEXT,
     default=COMPOSITE_EMAIL_FORMAT_DEFAULT,
-    valid=SafeText.const("text with no placeholder but {first}, {last} and {domain}"),
+    valid=SafeText.const(
+        "text with no placeholder but {first}, {last} and {domain}, or one character of them, such as "
+        "{first[0]}. Each configured domain has that character"
+    ),
     rule=email_format_problem,
     checked=Checked.ROW,
 )
@@ -125,7 +130,7 @@ PROVIDER_OPTION_KEYS: Mapping[str, OptionRow] = option_table(
         OptionSpec(
             SafeText.const("max_nb_chars"),
             _WHOLE,
-            default=200,
+            default=DEFAULT_MAX_NB_CHARS,
             minimum=5,
             valid=SafeText.const("a whole number of 5 or more"),
             checked=Checked.ROW,
@@ -134,7 +139,10 @@ PROVIDER_OPTION_KEYS: Mapping[str, OptionRow] = option_table(
             SafeText.const("ext_word_list"),
             _LIST,
             null=NullMeans.NOT_SET,
-            valid=SafeText.const("a list of one or more texts"),
+            valid=SafeText.const(
+                "a list of one or more texts that can stay below max_nb_chars. With a limit below 25 no "
+                "text is empty and one is shorter than the limit. From 25, a sentence of three of them is"
+            ),
             rule=word_list_problem,
             checked=Checked.ROW,
         ),
@@ -146,7 +154,8 @@ PROVIDER_OPTION_KEYS: Mapping[str, OptionRow] = option_table(
             _WHOLE,
             default=DEFAULT_MINIMUM_AGE,
             minimum=0,
-            valid=SafeText.const("a whole number, 0 or more and not above maximum_age"),
+            maximum=MAXIMUM_AGE,
+            valid=SafeText.const("a whole number from 0 to 2024 and not above maximum_age"),
             rule=ages_problem,
             checked=Checked.ROW,
         ),
@@ -155,7 +164,8 @@ PROVIDER_OPTION_KEYS: Mapping[str, OptionRow] = option_table(
             _WHOLE,
             default=DEFAULT_MAXIMUM_AGE,
             minimum=0,
-            valid=SafeText.const("a whole number, 0 or more and not below minimum_age"),
+            maximum=MAXIMUM_AGE,
+            valid=SafeText.const("a whole number from 0 to 2024 and not below minimum_age"),
             rule=ages_problem,
             checked=Checked.ROW,
         ),

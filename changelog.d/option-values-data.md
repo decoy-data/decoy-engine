@@ -12,7 +12,8 @@ on a `nested` child:
 - `date_shift`: `group_by`. `derived_aggregate`: `column`. `windowed_date`: `anchor`.
 - `grouped_series`: `group_by`, `order_by`, `start`, `step` and `max_step`.
 - `group_key`: `group_by`, `length` and `prefix`.
-- `derived`: `expression` and `bounds`. A bound is a number or the text of a number, not a boolean.
+- `derived`: `expression` and `bounds`. A bound is a number or the text of a number, not a boolean,
+  and `bounds` has no name but `min` and `max`.
   This also holds for a generated `derived` column.
 
 The options of the built-in providers are checked too, on a `faker` column, a composite group and an
