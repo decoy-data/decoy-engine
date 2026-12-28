@@ -146,6 +146,12 @@ So the native route is matched, not refused. No kernel and no SQL function maps 
 - `_bounds.py::faker_payload_bound` multiplies its byte cap by 3 when a word is set.
 - Other generators refuse: `categorical`, `sequence`, `constant` and `formula` hold text the user writes, and the option set of a `provider` column is closed and does not gain this key. The closed option sets of `config/_generate_options.py` refuse it with their existing code.
 
+As built: one helper, `generation/pool/_cased.py`, cases each value as it leaves the provider and
+grows the byte cap. The accept list names each `faker_type` in full. `null` is refused at config
+parse with `generate_option_type`, as every option is; any other wrong value is
+`plan.letter_case_invalid`. A masked child of a generated key is compared with the generated word
+(section 6).
+
 ## 8. Targets and checks
 
 - **Fixed width.** `ß` becomes `SS`, so a cased value can be one or more characters longer. The writer already refuses a value wider than its column and publishes nothing (`FixedWidthWriteError`; run: `STRAUSS` in a width of 6). Nothing is cut and the map does not depend on the target. Docs name the case.

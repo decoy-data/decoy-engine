@@ -242,6 +242,15 @@ it with `letter_case_unsupported`. Any other value, `null` included, is refused 
 which is not text stops the run with `letter_case_requires_text`. For a relationship key, see
 [relationships](relationships.md#letter_case-on-keys).
 
+A generated column takes it too, as a flat key: `{type: faker, faker_type: city, letter_case: upper}`.
+The value is the cased form of the one drawn without the key, `unique: true` counts the cased text,
+and a `reference` column copies the parent's cased key. These `faker_type`s take it: `first_name`,
+`last_name`, `name`, `prefix` and `suffix` (each also `_female`, `_male`, `_nonbinary`), `job` (and
+`_female`, `_male`), `company`, `user_name`, `address`, `street_address`, `street_name`, `city`,
+`state`, `country`, `email`, `safe_email`, `free_email`, `company_email` (and the `ascii_` forms),
+`word`, `sentence`, `paragraph` and `text`. Every other type refuses it with
+`letter_case_unsupported`; other generators do not know the key.
+
 - `provider`: the provider name (required). Providers come from the engine's
   default registry.
 - `namespace`: scopes determinism and joinability. Omitted on a value-keyed rule, it is

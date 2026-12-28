@@ -2540,7 +2540,8 @@ A config without the key keeps its output, plan, plan hash and pool identity. Wi
 draw as without the option" are part of the determinism surface (3.3). The codes are `plan/letter_case_invalid`,
 `plan/letter_case_unsupported`, `plan/letter_case_relationship_differs` and `runtime/letter_case_requires_text`.
 Where another strategy or provider holds the key, `plan/letter_case_unsupported` takes the place of
-`plan/strategy_option_unknown`.
+`plan/strategy_option_unknown`. A generated `faker` column takes the same words as a flat `letter_case`
+key; the pipeline schema gains that key, and the key does not enter the column's seed.
 
 ## Pre-GA corpus action item
 

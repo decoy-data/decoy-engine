@@ -79,7 +79,7 @@ for the full model.
 - `letter_case` on a masked `faker` column changes how a fake is written, never which is drawn. It
   enters no key derivation, pool build seed or default namespace, so two columns that share a
   namespace agree on the fake and each writes it in its own case. The map follows the Unicode tables
-  of the running Python.
+  of the running Python. On a generated `faker` column the key is left out of the column's seed.
 - Keyed mask strategies in deterministic mode: `faker`, `hash`, `fpe`,
   `date_shift`, `categorical`, `shuffle`. Same source value plus same namespace
   yields the same masked value.
