@@ -25,12 +25,18 @@ from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import is_text
-from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
+from decoy_engine._config_text import (
+    ConfigPosition,
+    Name,
+    Problem,
+    config_refusal,
+    config_root_position,
+)
 from decoy_engine._safe_text import SafeText
 from decoy_engine.contracts.declared_casting import CONTRACT_FIELDS
 from decoy_engine.contracts.declared_dtype import declared_arrow_type
 from decoy_engine.generation.composite import keep_declaration
-from decoy_engine.generation.composite._custom import BUNDLE_TEXT, bundle_problem
+from decoy_engine.generation.composite._custom import BUNDLE_TEXT, BundleProblem, bundle_problem
 from decoy_engine.generation.composite._locality import KEEP_KEY
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.column_access import (
@@ -244,12 +250,16 @@ def _check_bundle(table: str, name: str, entry: Mapping[str, Any]) -> None:
     found = bundle_problem(bundle) if isinstance(bundle, list) and bundle else None
     if found is None:
         return
-    item = () if found.item is None else (found.item,)
-    at = config_root_position(
-        "tables", Name(table), "columns", Name(name), "provider_config", "bundle", *item
+    column = ("tables", Name(table), "columns", Name(name), "provider_config", "bundle")
+    raise _bundle_refusal(
+        found, config_root_position(*column, *(() if found.item is None else (found.item,)))
     )
+
+
+def _bundle_refusal(found: BundleProblem, at: ConfigPosition) -> PlanCompileError:
     refusal = config_refusal(at, Problem.NOT_ALLOWED)
-    raise refusal_error(found.code, refusal, text=BUNDLE_TEXT[found.code])
+    code = reasons.plan.COMPOSITE_BUNDLE_REASONS[found.code]
+    return refusal_error(code, refusal, text=BUNDLE_TEXT[found.code])
 
 
 def check_composite_groups(

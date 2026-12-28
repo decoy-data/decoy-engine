@@ -157,7 +157,10 @@ class CompositeCustom:
     ) -> None:
         found = bundle_problem(bundle)
         if found is not None:
-            raise CompositeError(code=found.code, message=str(BUNDLE_TEXT[found.code]))
+            raise CompositeError(
+                code=reasons.plan.COMPOSITE_BUNDLE_REASONS[found.code],
+                message=str(BUNDLE_TEXT[found.code]),
+            )
         self.coherent_namespace = coherent_namespace
         self.bundle = bundle
         # Per-slot column lookup for the writeback step.
