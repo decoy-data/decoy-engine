@@ -107,7 +107,8 @@ def fold_warnings(seen: list[Any], result: Any, checked: dict[str, int]) -> None
 
     An equal warning is kept once (equality, because a detail is unhashable); a counting one
     (`CHUNK_COUNTED_WARNING_CODES`) adds its counts to the column's first."""
-    for column, values in result.quality_metrics.get(CHECKED_VALUES_METRIC, {}).items():
+    metrics = getattr(result, "quality_metrics", {})  # a caller may hand over warnings alone
+    for column, values in metrics.get(CHECKED_VALUES_METRIC, {}).items():
         checked[column] = checked.get(column, 0) + values
     for warning in result.warnings:
         if warning.code in CHUNK_COUNTED_WARNING_CODES:
