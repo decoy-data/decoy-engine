@@ -1,4 +1,5 @@
 Status: plan
+Tracks: F25 protected scratch (CLI roadmap groups/run.md)
 
 Summary: Make every engine temporary byte an owned, quota-enforced, encrypted resource, with fenced cleanup and explicit recovery semantics.
 

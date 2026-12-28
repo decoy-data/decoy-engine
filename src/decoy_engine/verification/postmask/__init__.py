@@ -49,6 +49,7 @@ from decoy_engine.verification.postmask._blocked import (
     raise_if_ner_blocked,
     severity_counts,
 )
+from decoy_engine.verification.postmask._kept import KeptRows
 from decoy_engine.verification.postmask._keys import (
     KeyCounts,
     KeyResult,
@@ -86,6 +87,7 @@ __all__ = [
     "SCHEMA_VERSION",
     "V3_ADDED_FIELDS",
     "FKPreservationFinding",
+    "KeptRows",
     "KeyCounts",
     "KeyResult",
     "PolicyValidationFinding",

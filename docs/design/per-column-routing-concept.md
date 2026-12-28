@@ -2,7 +2,7 @@
 
 Status: concept (not gated, not scheduled). North star: speed, efficiency, performance. This note
 records the idea and the honest tradeoffs so it can be gate-planned later. It is a sequel to the
-route-coverage program (`docs/plans/2026-10-26-substrate-route-coverage.md`) and the strategy by
+route-coverage program (the `substrate-route-coverage` plan (2026-10-26)) and the strategy by
 substrate audit.
 
 ## The goal

@@ -87,9 +87,28 @@ _PROVIDERS = {
 _NOT_NULL: dict[str, dict[str, Any]] = {
     "bucket_perturb": {"bucket": "month"},
     "code_set": {"code_set": "icd10", "mode": "mask"},
-    "fpe": {"preserve_separators": True},
+    "fpe": {"preserve_separators": True, "charset": "digits"},
     "geo_generalize": {"type": "zip", "cascade": ["zip3", "suppress"], "k_threshold": 2},
+    "truncate": {"length": 2},
+    "text_mask": {"token": "x"},
+    "derived": {"expression": "c"},
+    "derived_aggregate": {"column": "c"},
+    "windowed_date": {"anchor": "c"},
+    "group_key": {"group_by": "c", "length": 8, "prefix": ""},
+    "grouped_series": {"group_by": "c", "order_by": "d", "start": 0, "step": 1, "max_step": 1},
     "joint_mask": {"columns": ["c"], "reference": "us_zip5_city_state", "key_by": "c"},
+}
+# The same for the providers.
+_PROVIDER_NOT_NULL: dict[str, dict[str, Any]] = {
+    "address_zip": {"formatted": True, "locale": "pt_BR"},
+    "synthetic_member_id": {"text": "#"},
+    "synthetic_plan_id": {"text": "#"},
+    "person_email": {"safe": True},
+    "person_dob": {"minimum_age": 0, "maximum_age": 1},
+    "lorem_text": {"max_nb_chars": 5},
+    "synthetic_mrn": {"mrn_digit_count": 1, "mrn_alpha_prefix": ""},
+    "composite_name_email": {"email_format": ""},
+    "composite_person": {"email_format": ""},
 }
 
 
@@ -219,6 +238,7 @@ def test_the_accepted_keys_pass(strategy: str) -> None:
 def test_a_faker_column_takes_its_provider_keys_and_no_other(provider: str) -> None:
     pool = [] if provider.startswith("composite_") else ["pool_size", "locale"]
     options = dict.fromkeys([*_PROVIDERS[provider].split(), *pool])
+    options |= _PROVIDER_NOT_NULL.get(provider, {})
     _check(_config(_column("faker", options, provider=provider)))
     error = _refused(_config(_column("faker", {"no_such_key": 1}, provider=provider)))
     assert all(key in str(error) for key in options)
@@ -233,14 +253,23 @@ def test_a_provider_the_engine_does_not_register_is_not_checked() -> None:
 
 
 def test_a_builtin_name_with_a_custom_function_is_not_checked() -> None:
-    config = _config(_column("faker", {"anything": 1}, provider="person_name"))
+    config = _config(_column("faker", {"anything": 1}, provider="person_first_name_male"))
     _refused(config)
-    register_faker_provider_v2("person_name", lambda fake: "x")
+    register_faker_provider_v2("person_first_name_male", lambda fake: "x")
     try:
         _check(config)
     finally:
-        _unregister_faker_provider_v2("person_name")
+        _unregister_faker_provider_v2("person_first_name_male")
     _refused(config)
+
+
+def test_the_bundle_of_a_rebound_composite_is_not_checked() -> None:
+    default = get_default_registry()
+    caps = default.get_capabilities("composite_custom")
+    rebound = default.override("composite_custom", _Plugin(), caps)
+    config = _bundle({"column": "c", "provider": "person_email", "config": {"own": 1}})
+    _refused(config)
+    _check(config, rebound)
 
 
 @pytest.mark.parametrize("provider", ["person_name", "composite_name_email"])

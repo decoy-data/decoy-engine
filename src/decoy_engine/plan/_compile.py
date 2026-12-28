@@ -237,7 +237,7 @@ def compile_plan(
     check_date_shift_window(config)
     # Row 21 (SP-46, 2026-06-29): validate fpe_join_group declarations and emit compile-time
     # manifest warnings for every active group. Config-only; both branches + run_config_only_checks.
-    fpe_join_warnings = check_fpe_join_groups(config)
+    fpe_join_warnings = check_fpe_join_groups(config, namespace_registry, registry)
     # Row 22 (S3, 2026-07-03): a truncate whose length/keep/mask_char cannot mask the column.
     check_truncate_config(config)
     # Row 23: a bucketize width that cannot be resolved (sibling silent-passthrough leak).
@@ -548,7 +548,7 @@ def run_config_only_checks(
     check_date_shift_window(config)
     # Row 21 (SP-46 / fpe_join_group): validate fpe_join_group declarations.
     # Warnings are discarded here (config-only callers do not build a Plan).
-    check_fpe_join_groups(config)
+    check_fpe_join_groups(config, registry=registry)
     # Row 22 (coercion-13 S3): truncate length/keep/mask_char. Config-only.
     check_truncate_config(config)
     # Row 23 (Sprint 13 S3, GATE-1 Q4): bucketize width resolution.

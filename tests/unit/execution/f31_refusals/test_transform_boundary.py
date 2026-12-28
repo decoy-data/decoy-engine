@@ -237,7 +237,7 @@ def test_an_unexpected_evaluator_error_reaches_the_boundary_as_the_fallback(monk
     from decoy_engine.config import FilterOp
 
     with pytest.raises(TransformError) as exc:
-        _transforms.apply_transform(frame, FilterOp(op="filter", expression="a > 0"))
+        _transforms.apply_transform(frame, FilterOp(op="filter", expression="a * 2 > 0"))
     assert exc.value.code == reasons.runtime.TRANSFORM_FAILED
     _clean(exc.value)
 
@@ -246,7 +246,7 @@ def test_an_unexpected_evaluator_error_reaches_the_boundary_as_the_fallback(monk
 
     monkeypatch.setattr(_transforms, "_eval_clamped", named)
     with pytest.raises(TransformError) as exc:
-        _transforms.apply_transform(frame, FilterOp(op="filter", expression="a > 0"))
+        _transforms.apply_transform(frame, FilterOp(op="filter", expression="a * 2 > 0"))
     assert exc.value.code == reasons.runtime.FILTER_EXPRESSION_ERROR
     _clean(exc.value)
 

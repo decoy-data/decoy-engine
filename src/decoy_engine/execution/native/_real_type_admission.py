@@ -143,7 +143,8 @@ def _binding_matches_stock(
     adapter = live.get_adapter(provider)
     # A callback registered under the stock name replaces the string-returning method inside a
     # Faker-backed adapter. The live adapter alone says whether this column's locale reaches it.
-    if faker_callback_reachable(provider, adapter, (provider_config or {}).get("locale")):
+    options = provider_config or {}
+    if faker_callback_reachable(provider, adapter, options.get("locale"), options):
         return False
     stock = get_default_registry()
     return not stock.has(provider) or type(adapter) is type(stock.get_adapter(provider))

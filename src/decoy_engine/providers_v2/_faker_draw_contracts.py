@@ -18,7 +18,13 @@ from types import MappingProxyType
 from typing import Any, Final, Literal
 
 from decoy_engine._safe_text import SafeText
-from decoy_engine.contracts.option_row import OptionRow, option_row
+from decoy_engine.contracts.option_row import (
+    Checked,
+    OptionRow,
+    OptionSpec,
+    OptionType,
+    option_row,
+)
 
 __all__ = [
     "FAKER_DRAW_CONTRACTS",
@@ -60,6 +66,16 @@ def _frozen(items: Mapping[str, Any]) -> Mapping[str, Any]:
     return MappingProxyType(dict(items))
 
 
+def _drawn(name: object, kind: OptionType, default: Any) -> OptionSpec:
+    return OptionSpec(
+        name,
+        (kind,),
+        default=default,
+        owner="decoy_engine.generation.pool:parse_computed_draw",
+        checked=Checked.OWNER,
+    )
+
+
 FAKER_DRAW_CONTRACTS: Final[tuple[FakerDrawContract, ...]] = (
     FakerDrawContract(
         provider="uuid",
@@ -79,9 +95,9 @@ FAKER_DRAW_CONTRACTS: Final[tuple[FakerDrawContract, ...]] = (
         adapter_defaults=_frozen({}),
         option_row=option_row(
             SafeText.const("random_int_range"),
-            SafeText.const("min"),
-            SafeText.const("max"),
-            SafeText.const("step"),
+            _drawn(SafeText.const("min"), OptionType.WHOLE_NUMBER, 0),
+            _drawn(SafeText.const("max"), OptionType.WHOLE_NUMBER, 9999),
+            _drawn(SafeText.const("step"), OptionType.WHOLE_NUMBER, 1),
         ),
     ),
     FakerDrawContract(
@@ -91,7 +107,10 @@ FAKER_DRAW_CONTRACTS: Final[tuple[FakerDrawContract, ...]] = (
         arguments=("elements",),
         defaults=_frozen({"elements": ("a", "b", "c")}),
         adapter_defaults=_frozen({"elements": ("a", "b", "c")}),
-        option_row=option_row(SafeText.const("random_choice"), SafeText.const("elements")),
+        option_row=option_row(
+            SafeText.const("random_choice"),
+            _drawn(SafeText.const("elements"), OptionType.LIST, ("a", "b", "c")),
+        ),
     ),
 )
 

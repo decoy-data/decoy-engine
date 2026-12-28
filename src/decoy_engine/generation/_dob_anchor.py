@@ -27,6 +27,8 @@ from decoy_engine._safe_text import SafeText
 from decoy_engine.errors import DecoyError
 
 DOB_ANCHOR = datetime.date(2026, 10, 16)
+# The window starts one year before the oldest age, and a date has no year before 1.
+MAXIMUM_AGE = DOB_ANCHOR.year - 2
 
 
 def _check_faker_symbols() -> None:

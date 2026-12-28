@@ -1,7 +1,7 @@
 """`estimate_job_capacity`: the estimate-only entrypoint for the out-of-core-FK
 memory capacity gate (v1 CLI capacity checker, `decoy validate preflight` / `decoy run`).
 
-R4 (docs/plans/2026-07-24-oom-checker-cli-v1.md): this is an
+R4 (the `oom-checker-cli-v1` plan (2026-07-24)): this is an
 "OOC-FK engine-gate capacity checker", NOT a whole-job OOM guarantee. The CLI
 fully loads every source into memory BEFORE it calls the engine at all, so an
 ingestion `MemoryError` or OS OOM-kill happens before this gate ever runs, and
@@ -404,7 +404,7 @@ def estimate_job_capacity(
             "applies to a job that actually reaches that route.",
         )
 
-    # Route promotion (docs/plans/2026-07-24-oom-checker-cli-v1.md):
+    # Route promotion (the `oom-checker-cli-v1` plan (2026-07-24)):
     # a real `decoy run` defaults BOTH `use_byte_estimate_routing` and
     # `use_probe_routing` to True, and `decide_execution_route`'s
     # byte-estimate branch drops `out_of_core_threshold_rows` entirely for an

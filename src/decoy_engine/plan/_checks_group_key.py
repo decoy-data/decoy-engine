@@ -18,6 +18,7 @@ from typing import Any
 from decoy_engine import reasons
 from decoy_engine.config import generate_columns_of
 from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan.column_access import column_names_of
 
 
 def check_group_key_refs(config: dict[str, Any]) -> None:
@@ -52,14 +53,7 @@ def check_group_key_refs(config: dict[str, Any]) -> None:
             continue
         table_name = table_entry.get("name", "?")
 
-        # Build the full set of column names known in this table.
-        all_col_names: set[str] = set()
-        for col_entry in table_entry.get("columns", []) or []:
-            if isinstance(col_entry, dict) and col_entry.get("name"):
-                all_col_names.add(str(col_entry["name"]))
-        for col_entry in generate_columns_of(table_entry):
-            if isinstance(col_entry, dict) and col_entry.get("name"):
-                all_col_names.add(str(col_entry["name"]))
+        all_col_names = column_names_of(table_entry)
 
         # Check mask-kind columns (strategy: group_key).
         for col_entry in table_entry.get("columns") or []:

@@ -1,6 +1,6 @@
 """FID-RANGE: numeric fidelity scale is the source IQR, with unit-free fallbacks.
 
-Plan: docs/plans/fid-range.md. Seeds and constructions are pinned by the plan.
+Plan: the `fid-range` plan. Seeds and constructions are pinned by the plan.
 """
 
 from __future__ import annotations

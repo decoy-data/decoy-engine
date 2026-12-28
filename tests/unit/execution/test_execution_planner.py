@@ -555,8 +555,8 @@ def _bucketize_null_job(tmp_path) -> tuple[dict, dict[str, pa.Table]]:
 
 
 def _fpe_join_group_job(tmp_path) -> tuple[dict, dict[str, pa.Table]]:
-    """Single mask table with an fpe column that sets fpe_join_group."""
-    df = pd.DataFrame({"card": ["41111111", "42222222"]})
+    """Single mask table with fpe columns that share a fpe_join_group."""
+    df = pd.DataFrame({"card": ["41111111", "42222222"], "spare": ["1", "2"]})
     path = _write_csv(tmp_path, "f", df)
     cfg = _base_config(
         tmp_path,
@@ -568,8 +568,14 @@ def _fpe_join_group_job(tmp_path) -> tuple[dict, dict[str, pa.Table]]:
                         "name": "card",
                         "strategy": "fpe",
                         "namespace": "cc",
-                        "provider_config": {"fpe_join_group": True},
-                    }
+                        "provider_config": {"fpe_join_group": "g"},
+                    },
+                    {
+                        "name": "spare",
+                        "strategy": "fpe",
+                        "namespace": "cc",
+                        "provider_config": {"fpe_join_group": "g"},
+                    },
                 ],
             }
         ],
@@ -592,13 +598,13 @@ def _two_fpe_join_group_job(tmp_path) -> tuple[dict, dict[str, pa.Table]]:
                         "name": "c1",
                         "strategy": "fpe",
                         "namespace": "cc",
-                        "provider_config": {"fpe_join_group": True},
+                        "provider_config": {"fpe_join_group": "g"},
                     },
                     {
                         "name": "c2",
                         "strategy": "fpe",
                         "namespace": "cc",
-                        "provider_config": {"fpe_join_group": True},
+                        "provider_config": {"fpe_join_group": "g"},
                     },
                 ],
             }

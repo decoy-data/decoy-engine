@@ -274,6 +274,30 @@ reads `info` with `dismissed: true`. The `policy_validation` section still lists
 their source cannot be dismissed. `post_scan.ner_findings: fail` does not turn the warning on a
 `passthrough` column into a `fail`.
 
+Some rows are kept on purpose. Two cases are recognized:
+
+- A rule with `when:` keeps the rows outside its condition. The column checks judge only the rows
+  the condition selects. `hash`, `redact` and `tokenize` cannot return a value unchanged, so for
+  them one selected row that still holds its source value and matches a detector fails. The same
+  holds for `text_redact` where a detector the rule lists matches. Other strategies, and a detector
+  the rule does not list, keep the rates a column without `when:` has.
+- A child key whose whole chain keeps every row (each parent is `passthrough` or has no rule, has
+  no `when:`, and no orphan is replaced) is kept whole. The parent's `post_scan.dismissed` entry
+  does not have to be repeated for it.
+
+Such a column gets a `warning` in `policy_validation` with the number of kept rows, or a failure
+that states that number. Where the run removed rows or the column could not be compared, the
+`policy_validation` finding says that instead and gives no number. A detector hit in the kept rows is a `warning` in `residual_pii` with the
+number of matches. A `post_scan.dismissed` entry names a column, not rows, so on a column that is
+partly replaced it also covers the replaced rows.
+
+Every other child key is judged in full: a chain that replaces some rows (a parent with `when:`,
+orphans kept by `preserve` or `warn` under a replaced key, parents that differ), a key of several
+columns that holds a null, or a table with `transforms` up the chain. Such a column can be withheld
+although the run did what the config says. When a parent has a `when:`, the failing finding names
+that parent. A `when:` column is also judged in full when another rule writes it or its table has
+`transforms`.
+
 The check before a run (`decoy_engine.verification.check_unmasked_columns`) reads the same entries,
 also without `post_scan.integrity`. It names a key column that a parent link leaves as it is, such
 as a child of a kept parent, a child of a generated parent or an orphan under `preserve` or `warn`.

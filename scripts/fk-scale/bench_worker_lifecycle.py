@@ -1,6 +1,6 @@
 """F24 lifecycle-estimate accuracy worker: one child process does what the CLI does.
 
-Plan: docs/plans/2026-11-17-f24-lifecycle-estimate.md section 8.2. The child reads every file
+Plan: the `f24-lifecycle-estimate` plan (2026-11-17) section 8.2. The child reads every file
 source whole through the engine readers in config order, holds them, calls `run_pipeline` with the
 resident tables, and writes every target (CSV through `generated_table_to_pandas` then `to_csv`,
 Parquet through `pq.write_table`, fixed_width through a copy-and-write like the CLI's
