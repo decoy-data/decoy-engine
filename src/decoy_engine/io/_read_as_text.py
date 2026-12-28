@@ -56,12 +56,12 @@ def _setting(table: str) -> ConfigPosition:
     return config_root_position("sources", Name(table), "read_as_text")
 
 
-def _check_present(names: Collection[str], columns: Collection[str], table: str) -> None:
+def _check_present(names: Collection[str], columns: Collection[str], at: ConfigPosition) -> None:
     """Refuse a declared column that the source does not have."""
     for name in columns:
         if name not in names:
             refusal = config_refusal(
-                _setting(table),
+                at,
                 Problem.NOT_FOUND,
                 names=(Name(name),),
                 hint="The source has no such column. Remove it or fix the name.",
@@ -75,11 +75,12 @@ def _check_present(names: Collection[str], columns: Collection[str], table: str)
 
 def check_handed_over(schema: pa.Schema, columns: Collection[str], *, table: str) -> None:
     """Refuse a supplied table, loader table or chunk whose declared column is not text."""
-    _check_present(schema.names, columns, table)
+    at = config_root_position("sources", Name(table), "read_as_text")
+    _check_present(schema.names, columns, at)
     for field in schema:
         if field.name in columns and not (_is_text(field.type) or pa.types.is_null(field.type)):
             refusal = config_refusal(
-                _setting(table),
+                at,
                 Problem.WRONG_TYPE,
                 names=(Name(field.name),),
                 hint="The table handed over does not hold text here. Hand the column over as text.",
@@ -91,7 +92,7 @@ def check_handed_over(schema: pa.Schema, columns: Collection[str], *, table: str
             )
 
 
-def _text_schema(schema: pa.Schema, columns: Collection[str], table: str) -> pa.Schema:
+def _text_schema(schema: pa.Schema, columns: Collection[str], at: ConfigPosition) -> pa.Schema:
     """`schema` as a reader shows it: each declared column it holds is text, and pandas metadata
     no longer describes it. It may be the schema of a projected read, which lacks some. The same
     object comes back when nothing changes."""
@@ -105,7 +106,7 @@ def _text_schema(schema: pa.Schema, columns: Collection[str], table: str) -> pa.
             continue
         if not (_is_whole_number(field.type) or pa.types.is_null(field.type)):
             refusal = config_refusal(
-                _setting(table),
+                at,
                 Problem.WRONG_TYPE,
                 names=(Name(field.name),),
                 hint="Only an integer column, or a decimal column with scale 0, can be read as text.",
@@ -123,7 +124,7 @@ def _text_columns(source: _Rows, columns: Collection[str], table: str) -> _Rows:
     """`source` with each declared column it holds as the text of its digits; an empty cell stays
     empty. A projected read may lack a declared column."""
     stored = source.schema  # one object: each access builds another
-    schema = _text_schema(stored, columns, table)
+    schema = _text_schema(stored, columns, _setting(table))
     if schema is stored:
         return source  # a rebuild of a read without columns would lose its row count
     arrays = [
@@ -141,8 +142,8 @@ class TextParquetFile:
         self._columns = columns
         self._table = table
         stored = file.schema_arrow
-        _check_present(stored.names, columns, table)
-        self.schema_arrow: pa.Schema = _text_schema(stored, columns, table)
+        _check_present(stored.names, columns, _setting(table))
+        self.schema_arrow: pa.Schema = _text_schema(stored, columns, _setting(table))
 
     @property
     def metadata(self) -> pq.FileMetaData:
