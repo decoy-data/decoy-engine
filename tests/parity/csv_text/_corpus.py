@@ -84,7 +84,7 @@ _MALFORMED = "refused:csv_malformed:"
 _COUNT = "refused:source_file.column_count_mismatch"
 _LONE_CR = "refused:source_file.lone_cr"
 _NUL = "refused:source_file.nul_byte"
-_DECODE = "refused:chunked_passthrough_value_unrepresentable"
+_DECODE = "refused:source_decode_failed"
 _TOO_LONG = "refused:csv_record_exceeds_max_row_bytes"
 _SAME = "same"
 

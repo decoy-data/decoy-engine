@@ -56,7 +56,7 @@ def _decode_refusal(table: str) -> ExecutionError:
     """The one value-free refusal for a source that cannot be decoded. Build and raise it after
     the `except` that caught the decoder error closes, so nothing is chained."""
     return ExecutionError(
-        code=reasons.runtime.CHUNKED_PASSTHROUGH_VALUE_UNREPRESENTABLE,
+        code=reasons.runtime.SOURCE_DECODE_FAILED,
         message=f"the source of table {name_repr(table)} could not be decoded.",
     )
 
