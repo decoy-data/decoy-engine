@@ -111,6 +111,28 @@ class Probes:
         assert readers and all(pf in self.files.closed for pf in readers)
         assert b6b.open_fds_on(path) == []
 
+    def assert_refused_at_the_open(self, path: Path) -> None:
+        """A file refused as it is opened has no `OpenedLazyBatches` to close: the reader and
+        the handle under it are what must be closed."""
+        assert self.closes == []
+        readers = self.readers()
+        assert readers and all(pf in self.files.closed for pf in readers)
+        assert b6b.open_fds_on(path) == []
+
+
+def _hold_descriptors(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A local handle opens nothing until asked, so ask at its status call: a handle that is
+    then not closed shows in `open_fds_on`."""
+    from decoy_engine.fileaccess._local import LocalHandle
+
+    real = LocalHandle.stat
+
+    def stat(handle: LocalHandle) -> Any:
+        handle.fileno()
+        return real(handle)
+
+    monkeypatch.setattr(LocalHandle, "stat", stat)
+
 
 def _hook_open_input(monkeypatch: pytest.MonkeyPatch, before: Callable[[], None]) -> None:
     mod = b6b.chunked_input()
@@ -134,6 +156,7 @@ def test_a_source_changed_after_routing_raises_before_any_chunk_and_closes_the_h
 ) -> None:
     job = Job(tmp_path, kind)
     probes = Probes(monkeypatch)
+    _hold_descriptors(monkeypatch)
     if variant == "row_count":
         replacement = _replace(job, _source(90), row_group_size=30)
     elif variant == "schema":
@@ -148,7 +171,7 @@ def test_a_source_changed_after_routing_raises_before_any_chunk_and_closes_the_h
         job.run()
     assert err.value.code == "lazy_source_changed"
     assert probes.pulled == []
-    probes.assert_closed(job.source)
+    probes.assert_refused_at_the_open(job.source)
     job.assert_clean()
 
 
