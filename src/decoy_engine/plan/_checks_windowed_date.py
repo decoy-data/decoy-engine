@@ -19,8 +19,8 @@ from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine.config import generate_columns_of
-from decoy_engine.plan._column_names import column_names_of
 from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan.checks._strategy_sites import column_names_of
 from decoy_engine.transforms.date_shift import refuse_window_days
 from decoy_engine.transforms.windowed_date import (
     WINDOWED_DATE_DISTRIBUTIONS,

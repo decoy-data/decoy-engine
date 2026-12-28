@@ -134,6 +134,12 @@ def test_a_nested_member_has_the_namespace_that_its_column_is_bound_to(
     assert _refused(entry, config).code == "fpe_join_group_namespace_mismatch"
 
 
+def test_a_member_without_a_namespace_is_compared_when_the_profile_is_known(tmp_path: Path) -> None:
+    config = _orders(tmp_path, ("city", {}), namespace="shared")
+    ENTRIES["config_only"](config)  # a relationship of the profile can still bind the column
+    assert _refused("compile", config).code == "fpe_join_group_namespace_mismatch"
+
+
 @pytest.mark.parametrize("entry", ["config_only", "compile"])
 def test_two_nested_members_with_different_bindings_are_refused(tmp_path: Path, entry: str) -> None:
     config = _orders(tmp_path, ("city", {}), ("zip", {}))
