@@ -173,6 +173,13 @@ def test_no_chunk_holds_a_row_past_the_wide_record(tmp_path: Path) -> None:
     assert seen <= 150_000
 
 
+def test_a_quoted_name_with_a_delimiter_after_the_mark_is_one_field(tmp_path: Path) -> None:
+    path = tmp_path / "t.csv"
+    path.write_text(f'\ufeff"id, or name",ssn\nr0,{SSN},x\n', encoding="utf-8")
+    with pytest.raises(PipelineValidationError, match="has 3 fields but the header has 2"):
+        _text(path)
+
+
 def test_a_compressed_file_and_another_delimiter_are_checked(tmp_path: Path) -> None:
     path = tmp_path / "t.csv.gz"
     path.write_bytes(gzip.compress(_rows(9, lambda i: i == 5).encode()))

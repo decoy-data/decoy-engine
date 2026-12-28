@@ -334,7 +334,8 @@ CLOUD = "profile/_cloud_readers.py"
 def test_an_unguarded_new_parse_entry_is_red(tree: dict[str, str]) -> None:
     planted = "import pandas as pd\n\n\ndef sneaky(b):\n    return pd.read_csv(b)\n"
     assert problems({**tree, "profile/_seed_scratch.py": planted}) == [
-        "unlisted profile/_seed_scratch.py::sneaky::read_csv"
+        "unlisted profile/_seed_scratch.py::sneaky::read_csv",
+        "profile/_seed_scratch.py::sneaky lets pandas make row labels",
     ]
 
 
