@@ -246,9 +246,6 @@ class ValueOrigins:
         strategy = None if entry is None else entry.get("strategy")
         if entry is None or strategy in (None, "passthrough"):
             return _Makers(raw=True, source=True)
-        if strategy == "from_parent":
-            # It names no rule of its own: without a parent link nothing is proven replaced.
-            return _Makers(one_way=True, source=True)
         if strategy != "fpe" or provider_is_composite(entry.get("provider"), self._registry):
             return _Makers(one_way=True)
         cfg = entry.get("provider_config") or {}

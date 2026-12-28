@@ -78,3 +78,36 @@ def test_a_key_of_a_generated_parent_holds_no_source() -> None:
     config["tables"][0] = {"name": "p", "row_count": 3, "generate_columns": [{"name": "id"}]}
     origins = ValueOrigins.from_config(config, get_default_registry())
     assert origins.masked_rows("c", "ref") == "all"
+
+
+def test_a_remapped_orphan_of_a_kept_parent_keeps_its_value() -> None:
+    """The parent is overwritten by a grouped rule; an orphan is masked with the parent's own
+    rule, which keeps."""
+    group = {
+        "name": "city",
+        "strategy": "faker",
+        "provider": "composite_city_state_zip",
+        "coherent_with": ["state", "zip"],
+    }
+    config = _config(_KEEP, _CHILD, "remap")
+    config["tables"][0]["columns"] = [group, {"name": "id", **_KEEP}]
+    config["relationships"][0]["parent"]["columns"] = ["state"]
+    config["tables"][0]["columns"][1]["name"] = "state"
+    origins = ValueOrigins.from_config(config, get_default_registry())
+    assert (origins.masked_rows("p", "state"), origins.masked_rows("c", "ref")) == ("all", "some")
+
+
+def test_keys_that_lead_back_to_each_other_count_as_kept_in_some_rows() -> None:
+    def edge(parent: str, child: str) -> dict[str, Any]:
+        return {
+            "parent": {"table": parent, "columns": ["id"]},
+            "children": [{"table": child, "columns": ["id"]}],
+            "orphan_policy": "fail",
+        }
+
+    config = {
+        "tables": [{"name": t, "columns": [{"name": "id", **_HASH}]} for t in ("a", "b")],
+        "relationships": [edge("a", "b"), edge("b", "a")],
+    }
+    origins = ValueOrigins.from_config(config, get_default_registry())
+    assert [origins.masked_rows(t, "id") for t in ("a", "b")] == ["some", "some"]
