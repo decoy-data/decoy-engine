@@ -79,6 +79,8 @@ def test_text_joins_to_text(
         ("csv", "age == '7'", ["s1"]),
         ("csv", "age != '7' and first == 'Ann'", ["s0"]),
         ("csv", "(age == '7') | (age == '9')", ["s1", "s3"]),
+        ("csv", "first != 'a`b' and `last name` == 'Ray'", ["s1"]),
+        ("csv", "first != 'a\\'`b' and `last name` == 'Ray'", ["s1"]),
         ("parquet", "n >= 18", ["s0", "s2"]),
         ("parquet", "n * 2 > 20 and age == '30'", ["s0"]),
         ("parquet", "n >= 18 & ok == True", ["s0", "s2"]),

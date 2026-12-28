@@ -144,8 +144,9 @@ def _eval_guarded(df: pd.DataFrame, expression: str, *, label: str) -> object:
         held = _families_read(df, parsed)
         found = expression_type_mismatch(parsed, held.get)
         if found is not None:
-            code = reasons.plan.EXPRESSION_LITERAL_TYPE_MISMATCH
-            raise TransformError(code, column=found.reference)
+            raise TransformError(
+                reasons.plan.EXPRESSION_LITERAL_TYPE_MISMATCH, column=found.reference
+            )
         joined = join_text(parsed, held.get, df)
         if joined is not None:
             result, df = joined
