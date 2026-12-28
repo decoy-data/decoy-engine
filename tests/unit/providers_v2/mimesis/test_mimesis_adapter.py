@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -508,6 +509,14 @@ class TestOptionsGoToFaker:
         assert type(get_default_registry().get_adapter("person_email")) is MimesisAdapter
         cells = run(config).outputs["b"]["city"].to_pylist()
         assert all(cell.endswith("@corp.test") for cell in cells)
+
+    def test_the_options_of_another_provider_leave_the_draw_with_mimesis(self) -> None:
+        spec = self._spec(minimum_age=0)
+        for adapter in (MimesisAdapter(), MimesisAdapter(fallback=FakerAdapter())):
+            drawn = adapter.generate_batch("person_dob", spec=spec, count=5)
+            bare = MimesisAdapter().generate_batch("person_dob", spec=self._spec(), count=5)
+            assert list(drawn) == list(bare)
+            assert isinstance(adapter.generate("person_dob", spec=spec), date)
 
     def test_an_adapter_without_a_fallback_refuses(self) -> None:
         with pytest.raises(ProviderError) as exc:
