@@ -530,10 +530,9 @@ def read_csv_source(
     `ValueError` that quotes no name; a headerless file maps the names onto `column_names`. A
     number `n` parses the first n columns.
 
-    `exact_text`: no words for missing, so `NA` and an empty field stay the text they are.
-    `column_types` (`{"zip": str, "day": date}`) declares columns of a whole read with
-    `dtype=None`: text, or dates by the rule of pandas' `parse_dates` (a column with a cell that
-    is no date stays text). A name the file lacks is a `ValueError` that quotes no name.
+    `exact_text` keeps `NA` and an empty field as text. `column_types` (`{"zip": str, "day": date}`)
+    declares columns of a whole read with `dtype=None`: text, or dates by the rule of pandas'
+    `parse_dates` (a column with a cell that is no date stays text).
     """
     if dtype is not None and dtype is not str:
         raise TypeError("read_csv_source: dtype must be None or str")
