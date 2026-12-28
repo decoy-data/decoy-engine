@@ -2133,12 +2133,8 @@ lists, bare references, bytes and f-string literals, a dotted name with no quote
 names with characters other than ASCII letters, digits and `_` unless they are quoted
 with backticks (see the next paragraph). There is no null
 check in the grammar. `x >= ''` (text column) and `x < 0 or x >= 0` (number column) select the
-non-null rows. Their negations select the null rows only on numpy-backed columns; on a
-pandas nullable dtype (`string`, `Float64`, including Parquet written by pandas)
-the negation selects no rows, so there is no way to gate on "is null" there (see the
-CHANGELOG migration table). An integer column is the exception: every integer column
-follows the rule in the next paragraph, whatever its role. A name that pandas would not
-read as a column is reserved and refused as a reference: the numexpr function
+non-null rows, and their negations select the null rows, in every storage form of
+the column. A name that pandas would not read as a column is reserved and refused as a reference: the numexpr function
 names (`sin`, `abs`, `where` and the rest), the pandas eval names (`inf`, `nan`,
 `index`, `columns`, `Timestamp`, `datetime`, `list`, `tuple`) and the Python
 keywords. Nine more words are held back for later grammar and are refused too: `null`,
@@ -2150,13 +2146,13 @@ An integer column compares exactly on every route, including values and literals
 2**53, and a blank integer cell is treated as `NaN`: `!=`, `not in` and `not (...)` around a
 comparison that is false for it select the blank row, and `==`, `in` and the ordering tests do
 not. This holds for plain columns and for FK keys, declared integers, `date_shift` anchors,
-`top_code` columns and `group_key` siblings alike. A null cell in any other column behaves as
-pandas treats it.
+`top_code` columns and `group_key` siblings alike.
 
 A null cell equals no literal, so `==`, `in` and
-the ordering tests do not select it, while `!=`, `not in` and `not (...)` do. A
-nullable column can give a missing result for a test, and a missing result
-selects nothing. The native chunked route takes the selection from the same pandas
+the ordering tests do not select it, while `!=`, `not in` and `not (...)` do. This holds for every
+storage form of the column, also for the nullable types that Parquet written by pandas brings back
+(`string`, `boolean`, `Float64`). A condition that gives no answer for a row stops the run with
+`when_expression_not_boolean`. The native chunked route takes the selection from the same pandas
 call the chunked pandas path makes for the same chunk, so the two agree at identical
 chunking. A whole-frame run can select differently for a numeric column whose
 representation depends on the rows present (an integer column with nulls is read as
