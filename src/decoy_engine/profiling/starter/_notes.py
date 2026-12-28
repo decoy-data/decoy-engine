@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from decoy_engine.detection._identifier_class import shown_detector_id
 from decoy_engine.profiling._starter_inference import confident_matches
 from decoy_engine.profiling.starter._fit import DATE, NUMBER, TRUE_FALSE, Fit
 
@@ -184,16 +185,14 @@ def main_part(
     """The one place a main kind is chosen, from `decided_by`. A word with no main kind (the
     legacy `unique_key`) gets a neutral part and never raises."""
     by = suggestion.decided_by
+    ids = signals or (suggestion.detector_id,)
+    found = _either([shown_detector_id(i, suggestion.column) for i in ids])
     if values_only:
-        found = _either(signals) if signals else suggestion.detector_id
         return _part(NoteKind.VALUES_ONLY, f"values look like {found}, name gives no hint")
     if stored_decimal:
-        found = _either(signals) if signals else suggestion.detector_id
         return _part(NoteKind.STORED_DECIMAL, f"found {found}, stored as decimal numbers")
     if by == "regex":
-        if signals:
-            return _part(NoteKind.AMBIGUOUS, f"found {_either(signals)}")
-        return _part(NoteKind.REGEX, f"found {suggestion.detector_id}")
+        return _part(NoteKind.AMBIGUOUS if signals else NoteKind.REGEX, f"found {found}")
     if by == "classifier":
         if date_no_format:
             return _part(NoteKind.DATE_NO_FORMAT, "model says date, no single format found")
@@ -404,15 +403,16 @@ def _evidence(stats: Any, hits: Sequence[ModelHit], *, keyed: bool = False) -> s
     line only lists both views.
     """
     regex_id = _regex_id(stats)
+    said = shown_detector_id(regex_id, stats.name)
     parts = []
     for hit in hits:
         qualifier = f"band {hit.band}" if hit.source == "classifier" else f"rate {hit.rate_bucket}"
         model = f"{hit.source} {hit.model.id} {hit.model.version}"
         if regex_id and hit.detector_id != regex_id and keyed:
-            parts.append(f"{model} says {hit.detector_id} ({qualifier}), regex says {regex_id}")
+            parts.append(f"{model} says {hit.detector_id} ({qualifier}), regex says {said}")
         elif regex_id and hit.detector_id != regex_id:
             parts.append(
-                f"{model} says {hit.detector_id} ({qualifier}), regex says {regex_id}; regex kept"
+                f"{model} says {hit.detector_id} ({qualifier}), regex says {said}; regex kept"
             )
         else:
             parts.append(f"{model}: {hit.detector_id} ({qualifier})")
