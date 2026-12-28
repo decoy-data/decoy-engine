@@ -23,7 +23,7 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.contracts.ip_keep import (
+from decoy_engine.contracts.keep_part.ip_keep import (
     KEEP_V4_KEY,
     KEEP_V6_KEY,
     keep_bits,

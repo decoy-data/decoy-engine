@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from decoy_engine.contracts.ip_keep import (
+from decoy_engine.contracts.keep_part.ip_keep import (
     KEEP_V4_KEY,
     KEEP_V4_MAX,
     KEEP_V6_KEY,

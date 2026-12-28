@@ -15,7 +15,7 @@ from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine._config_text import Name, config_root_position
-from decoy_engine.contracts.email_keep import KEEP_KEY, keep_problem, keep_value
+from decoy_engine.contracts.keep_part.email_keep import KEEP_KEY, keep_problem, keep_value
 from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan.checks._column_rules import (
     column_at,

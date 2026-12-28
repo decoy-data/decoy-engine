@@ -68,7 +68,7 @@ def _same_domain(domain: str) -> str:
     return domain
 
 
-# Keyed by the words of `contracts.email_keep.KEEP_CHOICES`.
+# Keyed by the words of `contracts.keep_part.email_keep.KEEP_CHOICES`.
 _WRITTEN: dict[str, Callable[[str], str]] = {
     "domain": _same_domain,
     "domain_class": _class_domain,

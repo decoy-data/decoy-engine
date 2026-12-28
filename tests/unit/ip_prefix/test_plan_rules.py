@@ -12,7 +12,7 @@ import pytest
 from decoy_engine.config import ColumnConfig, PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES, build_source_facts
 from decoy_engine.plan import PlanCompileError, compile_plan, run_config_only_checks
-from decoy_engine.plan.checks._ip_prefix import check_ip_prefix
+from decoy_engine.plan.checks._keep_part._ip_prefix import check_ip_prefix
 from decoy_engine.profile import Profile
 from tests.unit.ip_prefix._support import (
     ACCEPTED_JOBS,

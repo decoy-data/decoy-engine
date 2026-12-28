@@ -38,8 +38,14 @@ from decoy_engine._capacity.adapter_tables import (
 )
 from decoy_engine._capacity.adapter_tables import FILE_ACCESS_FIXED as FILE_ACCESS_FIXED
 from decoy_engine._safe_text._name import approve_name
-from decoy_engine.reasons import Operation, Phase, ReasonCode, ReasonContext, ReasonRecord
-from decoy_engine.reasons._record import approve_ref
+from decoy_engine.reasons import (
+    Operation,
+    Phase,
+    ReasonCode,
+    ReasonContext,
+    ReasonRecord,
+    approve_ref,
+)
 
 _CAPACITY_ERRNOS = frozenset({errno.ENOSPC, errno.EDQUOT})
 _PUBLICATION_OPERATIONS = frozenset(

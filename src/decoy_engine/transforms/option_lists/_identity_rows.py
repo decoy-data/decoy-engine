@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from decoy_engine import reasons
 from decoy_engine._safe_text import SafeText
-from decoy_engine.contracts.email_keep import KEEP_CHOICES
-from decoy_engine.contracts.ip_keep import KEEP_V4_MAX, KEEP_V6_MAX
+from decoy_engine.contracts.keep_part.email_keep import KEEP_CHOICES
+from decoy_engine.contracts.keep_part.ip_keep import KEEP_V4_MAX, KEEP_V6_MAX
 from decoy_engine.contracts.label_text import KEEP_SIDE_NAMES
 from decoy_engine.contracts.letter_case import LETTER_CASES
 from decoy_engine.contracts.option_row import (
@@ -71,7 +71,7 @@ _EMAIL_MASK = option_row(
         _TEXT,
         required=True,
         choices=KEEP_CHOICES,
-        owner="decoy_engine.contracts.email_keep:keep_problem",
+        owner="decoy_engine.contracts.keep_part.email_keep:keep_problem",
         checked=Checked.OWNER,
     ),
 )
@@ -84,7 +84,7 @@ _IP_PREFIX = option_row(
             required=True,
             minimum=0,
             maximum=highest,
-            owner="decoy_engine.contracts.ip_keep:keep_problem",
+            owner="decoy_engine.contracts.keep_part.ip_keep:keep_problem",
             checked=Checked.OWNER,
         )
         for name, highest in (

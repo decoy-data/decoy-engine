@@ -108,7 +108,7 @@ On the chunked lane a column of `unknown` shape can hold a non-text cell in a ch
 
 ### 2.4 One owner
 
-`contracts/email_keep.py` holds the key name, the two words, `keep_problem(provider_config) -> str | None` (`None`, `keep_invalid` or `option_unknown`) and `keep_value(provider_config) -> str`. It imports nothing from the engine. `contracts` is in a tier below `plan` and `execution`, so the plan check (`plan/checks/_email_mask.py`), the handler and the catalog `choices` all import it downward, and `plan` imports nothing from `execution`. The plan check and the handler branch on the problem word and name their own namespace's code as a `reasons` symbol; there is no table from word to code. No other module spells the two words or tests the type of `keep`.
+`contracts/keep_part/email_keep.py` holds the key name, the two words, `keep_problem(provider_config) -> str | None` (`None`, `keep_invalid` or `option_unknown`) and `keep_value(provider_config) -> str`. It imports nothing from the engine. `contracts` is in a tier below `plan` and `execution`, so the plan check (`plan/checks/_keep_part/_email_mask.py`), the handler and the catalog `choices` all import it downward, and `plan` imports nothing from `execution`. The plan check and the handler branch on the problem word and name their own namespace's code as a `reasons` symbol; there is no table from word to code. No other module spells the two words or tests the type of `keep`.
 
 ## 3. The cell rule
 
@@ -276,7 +276,7 @@ Why custom code remains: a last-`@` split, a label test, a four-rule classifier,
 | `plan/column_access/_declarations.py` | reads and writes its own column |
 | `validators/_scope.py`, `verification/postmask/residual_pii.py` | section 4.4 |
 | `support/_shape.py` `StrategyKind` | `email_mask`. `RouteFact.declines` is typed by `RouteDeclineCode`, so the support bundle admits the new decline member with no second list |
-| strategy catalog | one row: `namespace_required`, `join_safe=False`, `offer_in_wizard=False`, option `keep` with `choices` from `contracts/email_keep.py` and the example `domain_class` |
+| strategy catalog | one row: `namespace_required`, `join_safe=False`, `offer_in_wizard=False`, option `keep` with `choices` from `contracts/keep_part/email_keep.py` and the example `domain_class` |
 | type round-trip matrix | `STRING_OUT`; drift rows (section 13, S3) |
 | reason registry | section 8.3; every new identity is `since=UNRELEASED` and is named by the changelog fragment of the slice that adds it |
 
@@ -397,8 +397,8 @@ The registry version does not move in these slices. Every identity is named in t
 ## 10. Design notes
 
 - Deep module: callers see one handler and one plan check; `_address.py` hides parsing, classification, the token input and composition behind `token_input(text) -> str` and `masked_address(text, keep, token) -> tuple[str, bool]`.
-- One place per fact: the option words and their type rule (`contracts/email_keep.py`), the label rule and the classes (`_address.py`), the list (`_freemail.py`), the subkey label (`_label.py`), the token width (`_handler.py`), the relationship rule (`plan/checks/_email_mask.py`).
-- Dependencies point down: `contracts/email_keep.py` imports nothing; `plan/checks/_email_mask.py` imports `contracts`, `reasons`, `_config_text` and `plan`; the handler imports `contracts` and its own package. The import-linter tiers contract and its shrink-only ignore list are unchanged.
+- One place per fact: the option words and their type rule (`contracts/keep_part/email_keep.py`), the label rule and the classes (`_address.py`), the list (`_freemail.py`), the subkey label (`_label.py`), the token width (`_handler.py`), the relationship rule (`plan/checks/_keep_part/_email_mask.py`).
+- Dependencies point down: `contracts/keep_part/email_keep.py` imports nothing; `plan/checks/_keep_part/_email_mask.py` imports `contracts`, `reasons`, `_config_text` and `plan`; the handler imports `contracts` and its own package. The import-linter tiers contract and its shrink-only ignore list are unchanged.
 - Open/closed: the strategy is one handler in `SCALAR_HANDLERS` and one row per registry. No route gains a branch.
 - No flag arguments: `keep` selects one of two functions from a two-entry table.
 - `plan/_compile.py` is at its size limit and gains no line. `check_email_mask` is called from the end of `check_required_strategy_settings`, which both compile entries already call. No name is added to `checks_passed`, so no plan changes for a config without the strategy.
@@ -421,9 +421,9 @@ The registry version does not move in these slices. Every identity is named in t
 
 | File | Goes in | Map row | Sits beside |
 |---|---|---|---|
-| `contracts/email_keep.py` | contracts, the tier `plan` and `execution` both read | "Versioned contracts" | `contracts/strategy_requirements.py` |
+| `contracts/keep_part/email_keep.py` | contracts, the tier `plan` and `execution` both read | "Versioned contracts" | `contracts/strategy_requirements.py` |
 | `execution/_strategies/_email_mask/` (`__init__.py`, `_address.py`, `_freemail.py`, `_handler.py`) | a family sub-package; the directory is frozen at its module count | "Masking strategy handler". The row is edited in S1 to name the sub-package (required by `tests/sentry/layout/test_package_fanout.py` as soon as the directory exists) | `execution/_strategies/nested/` |
-| `plan/checks/_email_mask.py` | the checks folder; `plan/` is frozen | "Plan compile and checks" | `plan/checks/_composite_keep.py`, `plan/checks/_relationship_keys.py` |
+| `plan/checks/_keep_part/_email_mask.py` | the checks folder; `plan/` is frozen | "Plan compile and checks" | `plan/checks/_composite_keep.py`, `plan/checks/_relationship_keys.py` |
 | `execution/native/protocol/draw_sites_email_mask.py` | protocol modules; `execution/native/` is frozen | "Native companion bridge" | `native/_draw_sites_tokenize.py` (the same data shape) |
 | reason rows | the existing part modules of 8.3; no new reason module | "Reason codes" | |
 | `tests/unit/email_mask/` | strategy tests | "Masking strategy handler" | `tests/unit/execution/test_tokenize.py` |
@@ -445,13 +445,13 @@ What a config that names `email_mask` meets after each slice:
 
 ### S1. The option rule and the cell rule (about 700: 300 source, 400 test)
 
-`contracts/email_keep.py`; the package `_email_mask/` with `_address.py` and `_freemail.py` and an init that exports no handler; the CODEMAP row for the sub-package; the fragment. No registry row, no reason code, no config can reach it. Tests T1 to T3b, and a test that the subkey label does not decode as UTF-8.
+`contracts/keep_part/email_keep.py`; the package `_email_mask/` with `_address.py` and `_freemail.py` and an init that exports no handler; the CODEMAP row for the sub-package; the fragment. No registry row, no reason code, no config can reach it. Tests T1 to T3b, and a test that the subkey label does not decode as UTF-8.
 
-Stop if: the free-mail digest differs from the pinned one; the core needs key material or pandas; `contracts/email_keep.py` needs an import from the engine; a module outside the two packages and `CODEMAP.md` changes.
+Stop if: the free-mail digest differs from the pinned one; the core needs key material or pandas; `contracts/keep_part/email_keep.py` needs an import from the engine; a module outside the two packages and `CODEMAP.md` changes.
 
 ### S2. The plan rules (about 740: 260 source, 470 test, 10 changelog)
 
-Five `plan` reason codes (all of 8.3 but `email_mask_requires_namespace`), `plan/checks/_email_mask.py` (option, allow-list of column keys, nested child, relationship rule), the call from `check_required_strategy_settings`, the fragment that names the codes. Tests T4, T4s, T4r, T4e and T9.
+Five `plan` reason codes (all of 8.3 but `email_mask_requires_namespace`), `plan/checks/_keep_part/_email_mask.py` (option, allow-list of column keys, nested child, relationship rule), the call from `check_required_strategy_settings`, the fragment that names the codes. Tests T4, T4s, T4r, T4e and T9.
 
 Stop if: `plan/_compile.py` needs a line; the check needs an import from `execution`; `checks_passed`, a serialized plan or a plan hash moves for a config without `email_mask`; the general relationship rule of 7.4 is on main (then cut as 7.4 says).
 

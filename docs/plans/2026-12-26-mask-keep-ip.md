@@ -109,7 +109,7 @@ On the chunked lane a column of `unknown` shape can hold a non-text cell in a ch
 
 ### 2.4 One owner
 
-`contracts/ip_keep.py` holds the two key names, the two ranges, `keep_problem(provider_config) -> str | None` (`None`, `keep_invalid` or `option_unknown`), `keep_problem_key(provider_config) -> str | None` (the key the position names) and `keep_bits(provider_config) -> tuple[int, int]`. It imports nothing from the engine. `contracts` is in a tier below `plan` and `execution`, so the plan check (`plan/checks/_ip_prefix.py`), the handler and the catalog import it downward, and `plan` imports nothing from `execution`. The function names and the two problem words are those of `contracts/email_keep.py`. The plan check and the handler branch on the problem word and name their own namespace's code as a `reasons` symbol; there is no table from word to code. No other module spells the key names, the ranges or the type test.
+`contracts/keep_part/ip_keep.py` holds the two key names, the two ranges, `keep_problem(provider_config) -> str | None` (`None`, `keep_invalid` or `option_unknown`), `keep_problem_key(provider_config) -> str | None` (the key the position names) and `keep_bits(provider_config) -> tuple[int, int]`. It imports nothing from the engine. `contracts` is in a tier below `plan` and `execution`, so the plan check (`plan/checks/_keep_part/_ip_prefix.py`), the handler and the catalog import it downward, and `plan` imports nothing from `execution`. The function names and the two problem words are those of `contracts/keep_part/email_keep.py`. The plan check and the handler branch on the problem word and name their own namespace's code as a `reasons` symbol; there is no table from word to code. No other module spells the key names, the ranges or the type test.
 
 ## 3. The cell rule
 
@@ -327,7 +327,7 @@ Every per-strategy row this work adds, each named here once. "Slice" is the slic
 | type round-trip matrix; `type-roundtrip-drift` baseline and its `approved_growth` rows | `STRING_OUT`; one drift row per cell that is a refusal (every non-text source type on both routes, and every chunked cell while the chunked entries refuse the strategy). About 80 keys, generated | S4; S6 removes the chunked text rows |
 | `CHUNK_SAFE_STRATEGIES`, `NAMESPACE_REQUIRING_STRATEGIES` | `ip_prefix` | S6 |
 
-Not a row: the `pandas-imports` baseline. The handler imports no pandas: `run` takes the frame as `Any`, reads the column with `tolist()` and `isna().tolist()`, and assigns a list. `_address.py`, `_host_order.py` and `contracts/ip_keep.py` import no pandas either.
+Not a row: the `pandas-imports` baseline. The handler imports no pandas: `run` takes the frame as `Any`, reads the column with `tolist()` and `isna().tolist()`, and assigns a list. `_address.py`, `_host_order.py` and `contracts/keep_part/ip_keep.py` import no pandas either.
 
 Every new reason identity is `since=UNRELEASED` and is named by the changelog fragment of the slice that adds it. The registry version does not move in these slices.
 
@@ -431,8 +431,8 @@ Guard, in the default gate (T15): a count of work, not a clock. Over a spy on `a
 - Deep module: callers see one handler and one plan check. `_address.py` hides reading and writing behind `read_address(cell) -> Address | None` and `write_address(address) -> str`. `_host_order.py` hides both forms of `E` and both ways of 6.2 behind `ff1_next(key, scope, bits, hosts) -> hosts` and `table_next(key, bits, hosts) -> hosts`.
 - The docstring of `_host_order.py` says what is cited and what is not. Cited: FF1 (NIST SP 800-38G) and the ranked weights (Black and Rogaway, Method 1) as the permutation `E`. Its own: the step `x -> E^-1((E(x) + 1) mod N)`, a composition over that permutation, with the argument in one line: it is a bijection because `E`, adding 1 modulo `N` and `E^-1` are bijections, and it has no fixed point for `N >= 2` because `E(x) + 1` is not `E(x)` modulo `N` and `E^-1` is injective.
 - `determinism/_block_weights.py` holds the one new AES call, `aes_block_weights(key, count)`: the `count` AES-256 blocks of the indices `0 .. count-1` as a `(count, 2)` array of big-endian 64-bit words. It sits beside `_positional_prf.py`, which makes the same kind of call (one ECB block per input) for positional draws, so the `cryptography` cipher import stays inside `determinism` and `transforms`, and `_ip_prefix/` imports neither `cryptography` nor pandas. `_positional_prf.py` is not changed: its key comes from another salt and its block holds a site code. The docstring of `_block_weights.py` cites FIPS 197 as that module's does.
-- One place per fact: the option keys, ranges and type rule (`contracts/ip_keep.py`); the text rule and `0.0.0.0` (`_address.py`); the boundary of 20 bits, the scope bytes, the successor step and the limit of 6.2 (`_host_order.py`); the two labels (`_handler.py`); the column allow-list, the nested walk and the relationship key pairs (`plan/checks/_column_rules.py`, shared with `email_mask`); the relationship refusal (`plan/checks/_ip_prefix.py`).
-- Dependencies point down: `contracts/ip_keep.py` imports nothing; `plan/checks/_ip_prefix.py` imports `contracts`, `reasons`, `_config_text` and `plan`; the handler imports `contracts`, `transforms/fpe.py`, `determinism` and its own package. The import-linter tiers contract and its shrink-only ignore list are unchanged.
+- One place per fact: the option keys, ranges and type rule (`contracts/keep_part/ip_keep.py`); the text rule and `0.0.0.0` (`_address.py`); the boundary of 20 bits, the scope bytes, the successor step and the limit of 6.2 (`_host_order.py`); the two labels (`_handler.py`); the column allow-list, the nested walk and the relationship key pairs (`plan/checks/_column_rules.py`, shared with `email_mask`); the relationship refusal (`plan/checks/_keep_part/_ip_prefix.py`).
+- Dependencies point down: `contracts/keep_part/ip_keep.py` imports nothing; `plan/checks/_keep_part/_ip_prefix.py` imports `contracts`, `reasons`, `_config_text` and `plan`; the handler imports `contracts`, `transforms/fpe.py`, `determinism` and its own package. The import-linter tiers contract and its shrink-only ignore list are unchanged.
 - Open/closed: the strategy is one handler in `SCALAR_HANDLERS` and one row per registry. No route gains a branch. The two forms of `E` are two functions selected by `h`; the successor step is written once per form.
 - No flag arguments: the family and `h` select functions; the way of 6.2 is chosen inside `table_next` from the number of hosts.
 - No reason code is an argument. The shared column rules return the position that breaks a rule, or nothing; each strategy's check raises with its own `reasons` symbol. No function of this work takes or forwards a code, so the adapter list of `tests/sentry/test_reason_registry.py` does not grow.
@@ -463,11 +463,11 @@ Guard, in the default gate (T15): a count of work, not a clock. Over a spy on `a
 
 | File | Goes in | Map row | Sits beside |
 |---|---|---|---|
-| `contracts/ip_keep.py` | contracts, the tier `plan` and `execution` both read | "Versioned contracts" | `contracts/email_keep.py` |
+| `contracts/keep_part/ip_keep.py` | contracts, the tier `plan` and `execution` both read | "Versioned contracts" | `contracts/keep_part/email_keep.py` |
 | `determinism/_block_weights.py` | the determinism package | the `src/decoy_engine/determinism/` row | `determinism/_positional_prf.py` |
 | `execution/_strategies/_ip_prefix/` (`__init__.py`, `_address.py`, `_host_order.py`, `_handler.py`) | a family sub-package; the directory is frozen at its module count | "Masking strategy handler", edited in S2 to name the sub-package (`tests/sentry/layout/test_package_fanout.py` requires it as soon as the directory exists) | `execution/_strategies/_email_mask/` |
 | `plan/checks/_column_rules.py` | the checks folder; `plan/` is frozen | "Plan compile and checks" | `plan/checks/_strategy_sites.py` |
-| `plan/checks/_ip_prefix.py` | the checks folder | "Plan compile and checks" | `plan/checks/_email_mask.py` |
+| `plan/checks/_keep_part/_ip_prefix.py` | the checks folder | "Plan compile and checks" | `plan/checks/_keep_part/_email_mask.py` |
 | `execution/native/protocol/draw_sites_ip_prefix.py` | protocol modules; `execution/native/` is frozen | "Native companion bridge" | `native/_draw_sites_tokenize.py` (the same data shape: the site and its primitive) |
 | `reasons/runtime/_ip_prefix.py` | a reason part module | "Reason codes" | `reasons/runtime/_nested_rules.py` |
 | `tests/unit/ip_prefix/`, `tests/benchmark/test_ip_prefix_bench.py` | strategy tests; benchmarks | "Masking strategy handler" | `tests/unit/email_mask/`, `tests/benchmark/_fpe_checksum_bench.py` |
@@ -481,7 +481,7 @@ Order with MASK-KEEP.1 (`email_mask`), whose slices are named E1 to E5 here:
 
 | This slice | Needs on main first | Why |
 |---|---|---|
-| S1 | E2 | it moves code out of `plan/checks/_email_mask.py` |
+| S1 | E2 | it moves code out of `plan/checks/_keep_part/_email_mask.py` |
 | S2 | nothing | |
 | S3 | S1 | |
 | S4 | S2, S3 | |
@@ -494,7 +494,7 @@ S4 and E3 (the `email_mask` handler) can land in either order: the one that land
 
 A `refactor` commit with no changelog fragment: no behavior and no public name changes.
 
-`plan/checks/_column_rules.py` takes what `plan/checks/_email_mask.py` holds and both strategies need. No function in it takes, holds or raises a reason code:
+`plan/checks/_column_rules.py` takes what `plan/checks/_keep_part/_email_mask.py` holds and both strategies need. No function in it takes, holds or raises a reason code:
 
 | Function | Returns |
 |---|---|
@@ -517,9 +517,9 @@ Stop if: a host maps to itself or two hosts share an output for any `h`; the two
 
 ### S3. The option rule and the plan rules (740: 220 source, 510 test, 10 changelog)
 
-`contracts/ip_keep.py` (70); the five `plan` codes of 6.3; `plan/checks/_ip_prefix.py` (option, the shared allow-list, the shared nested test, the relationship refusal; each `raise` names its own symbol); the call from `check_required_strategy_settings`; the fragment that names the codes. Tests T3, T4, T4s, T4r, T4e and T9.
+`contracts/keep_part/ip_keep.py` (70); the five `plan` codes of 6.3; `plan/checks/_keep_part/_ip_prefix.py` (option, the shared allow-list, the shared nested test, the relationship refusal; each `raise` names its own symbol); the call from `check_required_strategy_settings`; the fragment that names the codes. Tests T3, T4, T4s, T4r, T4e and T9.
 
-Stop if: `plan/_compile.py` needs a line; the check needs an import from `execution`; `contracts/ip_keep.py` needs an import from the engine; `checks_passed`, a serialized plan or a plan hash moves for a config without `ip_prefix`; an `email_mask` refusal changes.
+Stop if: `plan/_compile.py` needs a line; the check needs an import from `execution`; `contracts/keep_part/ip_keep.py` needs an import from the engine; `checks_passed`, a serialized plan or a plan hash moves for a config without `ip_prefix`; an `email_mask` refusal changes.
 
 ### S4. The handler and its registry rows (780: 330 source, 380 test, 70 docs and changelog)
 

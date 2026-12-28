@@ -75,8 +75,8 @@ _OWNED_FOLDERS = (_HANDLERS, "transforms/", "providers_v2/identifiers/", "genera
 _OWNERS: Mapping[str, tuple[str, ...]] = {
     "_nested_json/_rules.py": ("nested", "faker"),
     "contracts/bucketize_width.py": ("bucketize",),
-    "contracts/email_keep.py": ("email_mask",),
-    "contracts/ip_keep.py": ("ip_prefix",),
+    "contracts/keep_part/email_keep.py": ("email_mask",),
+    "contracts/keep_part/ip_keep.py": ("ip_prefix",),
     "contracts/letter_case.py": ("faker",),
     "contracts/output_width.py": ("hash", "redact"),
     "contracts/value_keyed.py": ("faker", "composite_custom"),
@@ -153,7 +153,10 @@ _OTHER_MAPPINGS = {
 }
 # Keys the scan cannot resolve, and what holds them to the list.
 _COMPUTED = {
-    ("contracts/ip_keep.py", "key"): "the two keys of `_MAXIMA`, both listed for `ip_prefix`; "
+    (
+        "contracts/keep_part/ip_keep.py",
+        "key",
+    ): "the two keys of `_MAXIMA`, both listed for `ip_prefix`; "
     "tests/unit/ip_prefix/test_keep_option.py",
     ("validation/starter_review.py", "option.name"): "a wizard option, held to the list by "
     "tests/unit/plan/checks/test_option_keys.py",

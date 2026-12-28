@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from decoy_engine.contracts.email_keep import (
+from decoy_engine.contracts.keep_part.email_keep import (
     KEEP_CHOICES,
     KEEP_KEY,
     keep_problem,

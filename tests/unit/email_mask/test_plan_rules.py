@@ -12,7 +12,7 @@ import pytest
 from decoy_engine.config import ColumnConfig, PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES, build_source_facts
 from decoy_engine.plan import PlanCompileError, compile_plan, run_config_only_checks
-from decoy_engine.plan.checks._email_mask import check_email_mask
+from decoy_engine.plan.checks._keep_part._email_mask import check_email_mask
 from decoy_engine.profile import Profile
 from tests.unit.email_mask._support import (
     ACCEPTED_JOBS,

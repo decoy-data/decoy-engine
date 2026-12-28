@@ -40,10 +40,9 @@ from decoy_engine.contracts.strategy_requirements import (
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan.checks._code_set_locator import check_code_set_corpus_locators
 from decoy_engine.plan.checks._column_shapes import build_column_shapes, shape_reading_columns
-from decoy_engine.plan.checks._email_mask import check_email_mask
 from decoy_engine.plan.checks._formula_types import check_mask_formulas
-from decoy_engine.plan.checks._ip_prefix import check_ip_prefix
 from decoy_engine.plan.checks._joint_mask import check_joint_mask_groups
+from decoy_engine.plan.checks._keep_part import check_email_mask, check_ip_prefix
 from decoy_engine.plan.checks._letter_case import check_letter_case
 from decoy_engine.plan.checks._text_options import check_text_options
 from decoy_engine.relationships import composite_bindings

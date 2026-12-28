@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.contracts.email_keep import (
+from decoy_engine.contracts.keep_part.email_keep import (
     KEEP_CHOICES,
     KEEP_KEY,
     keep_problem,
