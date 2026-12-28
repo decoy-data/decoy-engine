@@ -84,6 +84,36 @@ def test_a_text_column_that_parses_partly_as_numbers_is_checked(tmp_path: Path) 
     }
 
 
+@pytest.mark.parametrize("sample", [None, 3], ids=["all", "head"])
+def test_a_number_column_with_an_empty_cell_is_not_checked(
+    tmp_path: Path, sample: int | None
+) -> None:
+    # The scan reads these columns again as written; that text does not make them text columns.
+    columns = {
+        "card": ["4111111111111111", "", "4111111111111111"],
+        "amount": ["1.50", "", "2.25"],
+        "exported": ["4111111111111111.0", "", "5555555555554444.0"],
+        "note": [_MAIL, "", "x"],
+    }
+    cells = _cells(_doc(_csv(tmp_path, columns), sample_rows=sample))
+    assert [name for name, scan in cells.items() if scan] == ["note"]
+    assert cells["note"]["cells_checked"] == 2
+
+
+def test_a_number_chunk_of_a_text_column_is_counted_as_written(tmp_path: Path) -> None:
+    # The wide table makes a parser chunk small. Money written with two decimals is no card,
+    # though the parser holds it as the whole number.
+    values = ["4111111111111111.00", "4111111111111111"] + ["7.00"] * 40_000 + ["a@b.co"]
+    columns = {"ref": values} | {f"n{i}": [1] * len(values) for i in range(63)}
+    doc = _doc(_csv(tmp_path, columns), sample_rows=None)
+    assert doc["tables"][0]["fields"][0]["dtype"] == "mixed"
+    assert _cells(doc)["ref"] == {
+        "cells_checked": len(values),
+        "cells_hit": 2,
+        "detectors": [{"detector_id": "email", "cells": 1}, {"detector_id": "pan", "cells": 1}],
+    }
+
+
 def test_columns_that_hold_no_text_are_not_checked(tmp_path: Path) -> None:
     day = datetime.date(2024, 1, 2)
     columns = {
