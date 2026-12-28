@@ -133,7 +133,7 @@ def _selected(source: TableBatches, column: str, expression: str) -> np.ndarray:
     """The rows the condition selects. The one call of the run's predicate here."""
     refs = when_column_refs(parse_when(expression))
     spec = WhenSpec(column, "when", expression, refs)
-    names = [r.column for r in refs]
+    names = list(dict.fromkeys(r.column for r in refs))
     masks = [
         when_mask(spec, pa.Table.from_batches([batch]), names, table=source.name).to_numpy(
             zero_copy_only=False
