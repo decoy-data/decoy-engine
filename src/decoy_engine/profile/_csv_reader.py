@@ -457,13 +457,14 @@ def _read_rows(
         kwargs["nrows"] = nrows
 
     def read(seen: LongExponentWatch | None, **options: Any) -> Any:
-        source = partial(reading, watch=seen.note) if seen and dialect.has_header else reading
+        source = reading
+        if seen and dialect.has_header:
+            source = partial(reading, watch=seen.note)  # type: ignore[call-arg]
         merged = {**kwargs, **options}
         run: Callable[..., Any] = _read_chunks if merged.get("chunksize") else _read_whole
         return run(source, merged, names, table, kept, passes)
 
-    # pandas knows the columns of a headerless file by position.
-    key: Callable[[str], Any] = str if names is None else names.index
+    key: Callable[[str], Any] = names.index if names else str  # headerless: by position
     if chunksize is None:
         frame = typed_frame(read, watch, lexeme_columns, key) if watch else read(None)
         return frame if columns is None else _shaped(frame, columns)
