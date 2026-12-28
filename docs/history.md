@@ -24,7 +24,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 
 | Path | What it was | Named by | Where it stands now |
 |---|---|---:|---|
-| `docs/archive/README.md` | Archive (Tier 4) | 1 | - |
+| `docs/archive/README.md` | Archive (Tier 4) | 0 | - |
 | `docs/archive/adversarial-architecture-review-2026-07-12.md` | Decoy Engine Adversarial Architecture Review | 0 | - |
 | `docs/archive/discussions/2026-07-13-crypto-ga-blockers.md` | Crypto / security GA release blockers: DE-01, DE-02, DE-03 | 0 | - |
 | `docs/archive/discussions/2026-07-13-de01-fpe-options.md` | DE-01 — FPE ("format-preserving encryption"): what it is, what we built, and the options | 0 | - |
@@ -70,13 +70,13 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-08-29-native-efficiency-test-plan.md` | Engine-efficiency native surface: thorough testing plan | 2 | - |
 | `docs/plans/2026-08-30-part1-phase3-c1-slice.md` | Part 1 Phase 3: C1 masking vertical slice (bounded Faker pools + native source-keyed selection) | 1 | - |
 | `docs/plans/2026-08-30-phase3-c1-test-plan.md` | Phase 3 C1 native surface: thorough testing plan | 0 | - |
-| `docs/plans/2026-08-31-p4-slice1-dgrn-windowed-date.md` | Phase 4 Slice 1: durable row offset -> windowed_date on the chunked route | 5 | - |
+| `docs/plans/2026-08-31-p4-slice1-dgrn-windowed-date.md` | Phase 4 Slice 1: durable row offset -> windowed_date on the chunked route | 2 | - |
 | `docs/plans/2026-08-31-p4-slice2-group-key-chunked.md` | Phase 4 Slice 2: group_key on the chunked route | 2 | - |
 | `docs/plans/2026-08-31-part2-phase4-plan.md` | Part 2 Phase 4: global and relational streaming (research + per-strategy design) | 0 | - |
-| `docs/plans/2026-09-01-p4-slice3-text-mask-chunked.md` | Phase 4 Slice 3: text_mask on the chunked route | 3 | - |
-| `docs/plans/2026-09-01-p4-slice4-code-set-chunked.md` | P4 slice 4: `code_set` (mask mode) on the chunked route | 3 | - |
-| `docs/plans/2026-09-01-p4-slice5-bucket-perturb-chunked.md` | P4 slice 5: `bucket_perturb` (explicit date_format) on the chunked route | 3 | - |
-| `docs/plans/2026-09-01-p4a-ooc-residency-guard.md` | P4-A (residency): scope the out-of-core never-OOM guarantee honestly | 1 | - |
+| `docs/plans/2026-09-01-p4-slice3-text-mask-chunked.md` | Phase 4 Slice 3: text_mask on the chunked route | 2 | - |
+| `docs/plans/2026-09-01-p4-slice4-code-set-chunked.md` | P4 slice 4: `code_set` (mask mode) on the chunked route | 2 | - |
+| `docs/plans/2026-09-01-p4-slice5-bucket-perturb-chunked.md` | P4 slice 5: `bucket_perturb` (explicit date_format) on the chunked route | 2 | - |
+| `docs/plans/2026-09-01-p4a-ooc-residency-guard.md` | P4-A (residency): scope the out-of-core never-OOM guarantee honestly | 0 | - |
 | `docs/plans/2026-09-01-p4a1-fk4a-join-free-out-of-core.md` | P4-A.1: FK-4a join-free self-mask on the out-of-core route | 1 | Kept in `docs/roadmap/groups/run.md` in the CLI repository. |
 | `docs/plans/2026-09-01-p4a2-bounded-external-sorter.md` | P4-A.2: the bounded external sorter (port + key-generalize `BoundedExternalSorter`) | 0 | - |
 | `docs/plans/2026-09-01-phase5-hard-tail-research.md` | Phase 5: The Hard Tail | 0 | - |
@@ -93,7 +93,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-09-04-p4-task7-wide-row-slim-sort.md` | P4-A Task 7 wide-row fix: slim the reorder sort (raw payload out-of-line) | 0 | - |
 | `docs/plans/2026-09-05-native-route-wider-types.md` | Q3 slice 2: widen the native lane to integer, boolean, and timestamp columns | 0 | - |
 | `docs/plans/2026-09-08-ooc-preflight-overreject-recalibration.md` | OOC capacity preflight: advisory build-floor, hard fan-in end-to-end, completion-cap recalibration | 0 | - |
-| `docs/plans/2026-09-08-p5-ner-batch-helper.md` | Phase 5 slice: batched NER inference helper (`iter_ner_spans_batch`) | 7 | - |
+| `docs/plans/2026-09-08-p5-ner-batch-helper.md` | Phase 5 slice: batched NER inference helper (`iter_ner_spans_batch`) | 6 | - |
 | `docs/plans/2026-09-09-execution-consolidation-and-native-throughput.md` | Execution Consolidation and Native Throughput | 2 | Kept in `docs/benchmarks.md` and `docs/execution-backends.md`. |
 | `docs/plans/2026-09-13-physical-plan-design.md` | Physical Plan Design (Task 4.1) — v3 | 5 | - |
 | `docs/plans/2026-09-18-polars-masking-removal.md` | PLAN — Remove the dormant Polars MASKING adapter (keep Polars for subsetting) | 0 | - |
@@ -412,6 +412,79 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/size-ceil.md` | SIZE-CEIL: module-size pins become ceilings with headroom | 0 | - |
 | `docs/plans/test-speed-e1-e2.md` | TEST-SPEED E1-E2: build the proof manifest once, run each auto-chunk cell once | 1 | Kept in `docs/roadmap/inbox.md` in the CLI repository. |
 | `docs/plans/test-speed-threads-serial-lock.md` | TEST-SPEED: library thread caps per worker, and a host lock for the serial pass | 0 | - |
+| `docs/quality/mutation-ledgers/contracts_distribution_behavior.md` | Mutation grading: `contracts/distribution_behavior.py` -- substrate bar 75% | 0 | - |
+| `docs/quality/mutation-ledgers/determinism_derive.md` | Equivalent-mutant ledger: `determinism/_derive.py` | 0 | - |
+| `docs/quality/mutation-ledgers/determinism_hkdf.md` | Equivalent-mutant ledger: `determinism/_hkdf.py` | 0 | - |
+| `docs/quality/mutation-ledgers/execution_capacity.md` | Mutation grading: `execution/capacity.py` -- substrate bar 79.94% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_chunked.md` | Mutation grading: `execution/_chunked.py` -- substrate bar 77.91% | 1 | - |
+| `docs/quality/mutation-ledgers/execution_chunked_bucket_perturb.md` | Mutation grading: `execution/_chunked_bucket_perturb.py` -- 81.15% logic, 0 unresolved | 0 | - |
+| `docs/quality/mutation-ledgers/execution_chunked_code_set.md` | Mutation grading: `execution/_chunked_code_set.py` -- 0 unresolved logic | 0 | - |
+| `docs/quality/mutation-ledgers/execution_chunked_dgrn.md` | Mutation grading: `execution/_chunked_dgrn.py` -- 88.46% (0 unresolved) | 0 | - |
+| `docs/quality/mutation-ledgers/execution_chunked_fk.md` | Mutation grading: `execution/_chunked_fk.py` -- substrate/RI-guard tier | 0 | - |
+| `docs/quality/mutation-ledgers/execution_chunked_fk_dtype_safety.md` | Mutation grading: chunked-FK cascade-safety predicate (`_chunked_fk_dtype_safety.py`) | 0 | - |
+| `docs/quality/mutation-ledgers/execution_chunked_group_key.md` | Mutation grading: `execution/_chunked_group_key.py` -- 0 unresolved logic | 0 | - |
+| `docs/quality/mutation-ledgers/execution_chunked_text_mask.md` | Mutation grading: `execution/_chunked_text_mask.py` -- 85.85% (0 unresolved logic) | 0 | - |
+| `docs/quality/mutation-ledgers/execution_external_sort.md` | Mutation grading: `out_of_core/_external_sort.py` -- logic 0 unresolved | 0 | - |
+| `docs/quality/mutation-ledgers/execution_fk_keys.md` | Equivalent-mutant ledger: `_fk_keys.py` | 1 | - |
+| `docs/quality/mutation-ledgers/execution_governor.md` | Mutation grading: `execution/_governor.py` -- runtime governor (reroute ladder) | 0 | - |
+| `docs/quality/mutation-ledgers/execution_mem_estimate.md` | Mutation grading: `execution/_mem_estimate.py` -- pure schema-derived estimator | 1 | - |
+| `docs/quality/mutation-ledgers/execution_mem_estimate_schema.md` | Mutation grading: `execution/_mem_estimate_schema.py` -- substrate bar 75% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_mem_telemetry.md` | Mutation grading: `scripts/mem_telemetry*.py` -- peak-RSS calibration model | 0 | - |
+| `docs/quality/mutation-ledgers/execution_native_route.md` | Mutation grading: `_native_route.py` + `_native_route_exec.py` (native-route production seam) | 1 | - |
+| `docs/quality/mutation-ledgers/execution_native_route_wider_types.md` | Mutation grading: `_native_route_preflight.py` + `_native_route_digest.py` (Q3 slice 2 widened admis | 0 | - |
+| `docs/quality/mutation-ledgers/execution_pandas_adapter.md` | Mutation grading: `execution/_pandas_adapter.py` -- substrate bar 75% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_pipeline_routing_signals.md` | Mutation grading: `execution/_pipeline_routing_signals.py` -- routing-signal computation | 1 | - |
+| `docs/quality/mutation-ledgers/execution_planner.md` | Mutation grading: `execution/_planner.py` -- substrate bar 75% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_polars_hash.md` | Mutation grading: Polars hash cross-adapter parity fix (`polars/_strategies/_hash.py`) | 0 | - |
+| `docs/quality/mutation-ledgers/execution_probe.md` | Mutation grading: `execution/_probe.py` -- memory micro-probe | 0 | - |
+| `docs/quality/mutation-ledgers/execution_probe_scale.md` | Mutation grading: `execution/_probe_scale.py` -- pure down-scaling math | 1 | - |
+| `docs/quality/mutation-ledgers/execution_relation_split_dedup.md` | Mutation grading: bounded-parent split-dedup (`_relation.py::_build_relation`) | 0 | - |
+| `docs/quality/mutation-ledgers/execution_residency_warning.md` | Mutation grading: `execution/_residency_warning.py` -- logic 0 unresolved | 0 | - |
+| `docs/quality/mutation-ledgers/execution_sequential.md` | Mutation grading: `execution/_sequential.py` -- substrate bar 75% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_bucket_perturb.md` | Mutation grading: `execution/_strategies/_bucket_perturb.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_bucketize.md` | Mutation grading: `execution/_strategies/_bucketize.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_categorical.md` | Mutation grading: `execution/_strategies/_categorical.py` -- LOGIC-100% | 1 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_composite.md` | Mutation grading: `execution/_strategies/_composite.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_derived.md` | Mutation grading: `execution/_strategies/_derived.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_faker.md` | Mutation grading: `execution/_strategies/_faker.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_formula.md` | Mutation grading: `execution/_strategies/_formula.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_hash.md` | Mutation grading: `execution/_strategies/_hash.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_nested.md` | Mutation grading: `execution/_strategies/_nested.py` -- LOGIC-100% | 1 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_orphan.md` | Mutation grading: `execution/_strategies/_orphan.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_redact.md` | Mutation grading: `execution/_strategies/_redact.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_shuffle.md` | Mutation grading: `execution/_strategies/_shuffle.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_text_mask.md` | Mutation grading: `execution/_strategies/_text_mask.py` -- LOGIC-100% | 1 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_text_redact.md` | Mutation grading: `execution/_strategies/_text_redact.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_top_code.md` | Equivalent-mutant ledger: `execution/_strategies/_top_code.py` | 0 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_truncate.md` | Mutation grading: `execution/_strategies/_truncate.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_windowed_date.md` | Mutation grading: `execution/_strategies/_windowed_date.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_stream_driver.md` | Mutation grading: P4-A Task 6 reorder driver (`_stream_driver.py`) | 0 | - |
+| `docs/quality/mutation-ledgers/execution_stream_join_reorder.md` | Mutation grading: P4-A.3 order-restore (the `_stream_join.py` reorder consumer) | 0 | - |
+| `docs/quality/mutation-ledgers/execution_technique_class.md` | Mutation grading: `execution/_technique_class.py` -- substrate bar 75% | 0 | - |
+| `docs/quality/mutation-ledgers/execution_when_gate.md` | Mutation grading: `execution/_when_gate.py` -- substrate bar 75% | 0 | - |
+| `docs/quality/mutation-ledgers/keyprovider.md` | Equivalent-mutant ledger: `keyprovider.py` | 1 | - |
+| `docs/quality/mutation-ledgers/native_batch_derive_index.md` | Equivalent-mutant ledger: `decoy-engine-native/src/batch/index.rs::derive_index_array` | 0 | - |
+| `docs/quality/mutation-ledgers/ner_batch_helper.md` | Mutation grading: `detection/ner.py::iter_ner_spans_batch` -- 91.4% (0 unresolved logic) | 0 | - |
+| `docs/quality/mutation-ledgers/quality_dp.md` | Mutation grading: `quality/dp.py` -- pure layer LOGIC-100%, mechanism on CI cert-gate | 0 | - |
+| `docs/quality/mutation-ledgers/quality_dp_budget.md` | Equivalent-mutant ledger: `dp_budget.py` | 1 | - |
+| `docs/quality/mutation-ledgers/quality_dp_provenance.md` | Mutation grading: `quality/dp_provenance.py` -- LOGIC-100% | 1 | - |
+| `docs/quality/mutation-ledgers/relationships_graph.md` | Equivalent-mutant ledger: `relationships/_graph.py` | 0 | - |
+| `docs/quality/mutation-ledgers/transforms_bucket_perturb.md` | Mutation grading: `transforms/bucket_perturb.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/transforms_code_set.md` | Mutation grading: `transforms/code_set.py` -- LOGIC-100% | 1 | - |
+| `docs/quality/mutation-ledgers/transforms_codeset_config_checks.md` | Mutation grading: `transforms/_codeset_config_checks.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/transforms_codeset_index.md` | Mutation grading: `transforms/_codeset_index.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/transforms_date_shift.md` | Mutation grading: `transforms/date_shift.py` -- LIVE SURFACE LOGIC-100% (rest dead) | 0 | - |
+| `docs/quality/mutation-ledgers/transforms_derived.md` | Mutation grading: `transforms/derived.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/transforms_derived_aggregate.md` | Mutation grading: `transforms/derived_aggregate.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/transforms_ff1.md` | Equivalent-mutant ledger: `transforms/_ff1.py` | 2 | - |
+| `docs/quality/mutation-ledgers/transforms_formula.md` | Mutation grading: `transforms/formula.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/transforms_fpe.md` | Equivalent-mutant ledger: `transforms/fpe.py` | 0 | - |
+| `docs/quality/mutation-ledgers/transforms_fpe_checksum.md` | Mutation grading: `transforms/_fpe_checksum.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/transforms_group_key.md` | Mutation grading: `transforms/group_key.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/transforms_grouped_series.md` | Mutation grading: `transforms/grouped_series.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/transforms_joint_mask.md` | Mutation grading: `transforms/joint_mask.py` -- LOGIC-100% | 0 | - |
+| `docs/quality/mutation-ledgers/transforms_text_mask.md` | Mutation grading: `transforms/text_mask.py` -- LOGIC-100% | 1 | - |
+| `docs/quality/mutation-ledgers/transforms_windowed_date.md` | Mutation grading: `transforms/windowed_date.py` -- LOGIC-100% | 0 | - |
 | `docs/records/2026-09-30-d9-v2-recert.md` | D9 v2 re-certification (A6 lane timings + A7 absolute memory ceiling) | 1 | Kept in `docs/benchmarks.md`. |
 | `docs/records/2026-09-30-rust-coverage-evidence-audit.md` | Rust coverage evidence audit: record | 0 | - |
 | `docs/records/2026-10-01-b2-dispatcher-auto-chunk-build.md` | B2 dispatcher auto-chunk: build record | 0 | - |

@@ -1088,10 +1088,9 @@ no longer a raw UTF-8 identity string; it is the framed wire format
 `build_ff1_tweak` builds (version byte, scope byte, big-endian UTF-8-length
 field, identity bytes -- see `docs/native/crypto-testing-reference.md` §3.2).
 See `docs/security/de-01-ff1-adoption.md` for the conformance claim, key/tweak
-model, and documented leakage; `docs/quality/mutation-ledgers/transforms_ff1.md`
-for the crypto-crown-jewel mutation ledger (superseding the retired
-Feistel-era `transforms_fpe.md` ledger for `_ff1.py` itself -- `fpe.py`'s own
-wrapper-layer ledger is unaffected). A v6 vault cannot be unmasked under v7.
+model, and documented leakage. The mutation grading of the FF1 primitive
+(the crypto crown jewel) is in `docs/quality/tq-coverage-audit.md`; the ledger text is behind
+the history tag. A v6 vault cannot be unmasked under v7.
 
 **Text normalization is pinned to one Unicode version (2026-12-12).** Before hashing,
 text is normalized with Unicode NFC. The compiled companion (Rust) carries Unicode 17.0.0

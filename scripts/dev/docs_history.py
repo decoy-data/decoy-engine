@@ -28,16 +28,17 @@ import tomllib
 from collections import Counter
 from pathlib import Path
 
-HISTORY_DIRS = ("docs/plans/", "docs/records/", "docs/archive/")
+HISTORY_DIRS = ("docs/plans/", "docs/records/", "docs/archive/", "docs/quality/mutation-ledgers/")
 INDEX = "docs/history.md"
 NOTES = "scripts/dev/docs_history_notes.toml"
 TAG = "docs-history-2026-12"
-CITED = r"docs/(plans|records|archive)/[A-Za-z0-9._/*-]*[A-Za-z0-9_*/]"  # git grep -E syntax
+CITED = r"docs/(plans|records|archive|quality/mutation-ledgers)/[A-Za-z0-9._/*-]*[A-Za-z0-9_*/]"  # git grep -E syntax
 ROW = re.compile(r"^\| `([^`]+)` \|")
 EXCLUDE = (
     ":!docs/plans",
     ":!docs/records",
     ":!docs/archive",
+    ":!docs/quality/mutation-ledgers",
     f":!{INDEX}",
     ":!tests/sentry/baselines/docs-dead-paths.json",
     ":!tests/sentry/release/test_docs_history_index.py",
