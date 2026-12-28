@@ -9,8 +9,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from decoy_engine.contracts.letter_case import LETTER_CASE_PROVIDERS, LETTER_CASE_STRATEGIES
+from decoy_engine.contracts.letter_case import (
+    LETTER_CASE_FAKER_TYPES,
+    LETTER_CASE_PROVIDERS,
+    LETTER_CASE_STRATEGIES,
+)
 from decoy_engine.execution._errors import strategy_names
+from decoy_engine.generation._bounds import FAKER_VALUE_CAPS
+from decoy_engine.generation._faker_pool import (
+    POOL_ELIGIBLE_FAKER_TYPES,
+    POOL_ELIGIBLE_LOCALE_PAIRS,
+)
 from decoy_engine.providers_v2 import get_default_registry
 
 SRC = Path(__file__).resolve().parents[3] / "src" / "decoy_engine"
@@ -56,6 +65,32 @@ REFUSED_PROVIDERS = {
 }
 
 
+_FRAGMENT = "a code, an abbreviation or a part of a name"
+_NOT_TEXT = "a number, a date or a truth value"
+REFUSED_FAKER_TYPES = {
+    **dict.fromkeys(("ssn", "uuid4", "iban", "credit_card_number", "license_plate"), _IDENTIFIER),
+    **dict.fromkeys(("phone_number", "postcode", "zipcode", "ipv4", "hex_color"), _IDENTIFIER),
+    **dict.fromkeys(("url", "domain_name"), "an address whose case a reader may rely on"),
+    **dict.fromkeys(("date", "date_of_birth", "pybool"), _NOT_TEXT),
+    **dict.fromkeys(("currency_code", "country_code", "state_abbr", "military_state"), _FRAGMENT),
+    **dict.fromkeys(("city_prefix", "city_suffix", "street_suffix", "company_suffix"), _FRAGMENT),
+    **dict.fromkeys(
+        ("bs", "catch_phrase", "color_name", "administrative_unit", "current_country"),
+        "not in the list",
+    ),
+}
+# Accepted types that the engine's own type tables do not name.
+_UNTABLED = frozenset(
+    {"ascii_company_email", "ascii_email", "ascii_free_email", "ascii_safe_email"}
+)
+
+
+def test_every_faker_type_the_engine_names_has_a_choice() -> None:
+    named = set(FAKER_VALUE_CAPS) | POOL_ELIGIBLE_FAKER_TYPES
+    named |= {faker_type for faker_type, _ in POOL_ELIGIBLE_LOCALE_PAIRS}
+    _decided(named | _UNTABLED, LETTER_CASE_FAKER_TYPES, REFUSED_FAKER_TYPES)
+
+
 def _decided(names: set[str], accepted: frozenset[str], refused: dict[str, str]) -> None:
     assert not accepted & set(refused)
     assert names - accepted - set(refused) == set(), "choose: accept it or refuse it with a reason"
@@ -72,10 +107,10 @@ def test_every_provider_has_a_choice() -> None:
     )
 
 
-def test_the_pool_build_is_the_one_caller_of_the_map() -> None:
+def test_one_helper_applies_the_map_to_drawn_values() -> None:
     callers = {
         path.relative_to(SRC).as_posix()
         for path in SRC.rglob("*.py")
         if "apply_letter_case(" in path.read_text(encoding="utf-8")
     }
-    assert callers == {"contracts/letter_case.py", "generation/pool/_builder.py"}
+    assert callers == {"contracts/letter_case.py", "generation/_cased.py"}
