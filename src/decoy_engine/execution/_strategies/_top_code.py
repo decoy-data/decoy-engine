@@ -367,6 +367,9 @@ class TopCodeStrategyHandler:
         (handled inherently) or should be pre-rounded.
         """
         do_under = floor is not None and under_label is not None
+        # An exact Decimal: comparing one with a float can be trapped by the caller's context.
+        top = Decimal.from_float(cap) if isinstance(cap, float) else cap
+        low = Decimal.from_float(floor) if isinstance(floor, float) else floor
         n = len(col)
         over = np.zeros(n, dtype=bool)
         under = np.zeros(n, dtype=bool)
@@ -394,8 +397,8 @@ class TopCodeStrategyHandler:
                 continue  # null passthrough, never a leak
             parsed = _parse_exact(value)
             exact = parsed[1]
-            is_over = parsed[0] == "int" and exact > cap
-            is_under = parsed[0] == "int" and do_under and floor is not None and exact < floor
+            is_over = parsed[0] == "int" and exact > top
+            is_under = parsed[0] == "int" and do_under and low is not None and exact < low
             # Digits are written out only for a value that stays.
             text = _whole_text(exact) if parsed[0] == "int" and not (is_over or is_under) else ""
             if parsed[0] == "bad" or text is None:

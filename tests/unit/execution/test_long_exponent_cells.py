@@ -111,6 +111,16 @@ print(json.dumps([[c if len(c) < 20 else [c[:3], len(c)] for c in out], errors])
     assert _run(body, limit) == [["0", "0", "90+", *stays, *long, "-1e2147483648", "10"], errors]
 
 
+def test_top_code_compares_with_float_bounds_under_any_decimal_context() -> None:
+    body = """
+from decimal import FloatOperation, localcontext
+with localcontext() as context:
+    context.traps[FloatOperation] = True
+    print(json.dumps(mask("top_code", ["11", "10", "5", "4"], cap=10.5, over_label="high", floor=4.5, under_label="low")))
+"""
+    assert _run(body) == [["high", "10", "5", "low"], []]
+
+
 def test_top_code_reads_a_string_column(tmp_path: Path) -> None:
     body = """
 seed = _col("top_code", provider_config=(("cap", 89), ("over_label", "90+")))
