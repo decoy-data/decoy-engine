@@ -36,7 +36,7 @@ from decoy_engine.execution._adapter import (
     TokenVaultWriter,
 )
 from decoy_engine.execution._chunked_carry import untouched_columns
-from decoy_engine.execution._errors import ExecutionError, StrategyError, name_repr, names_text
+from decoy_engine.execution._errors import ExecutionError, name_repr, names_text
 from decoy_engine.execution._exact_int_sources import ingest_tables
 from decoy_engine.execution._faker_degenerate_pin import apply_degenerate_faker_pin
 from decoy_engine.execution._fk_keys import (
@@ -84,7 +84,6 @@ from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.instrumentation.timing import TimingCollector, timed_strategy, use_collector
 from decoy_engine.keyprovider import require_mask_key
 from decoy_engine.plan._types import ColumnSeed
-from decoy_engine.reason_adapter import locate_failure
 
 if TYPE_CHECKING:
     from decoy_engine.execution._output_projection import UnconfiguredColumnPolicy
@@ -442,19 +441,15 @@ class PandasExecutionAdapter:
             # plan_slice.when is None (byte-identical to calling handler.run()
             # directly). When set, it evaluates the predicate via numexpr
             # (scope-clamped per C1) and routes only matching rows through.
-            try:
-                frames[node.table], node_warnings = run_with_when_gate(
-                    handler,
-                    df,
-                    node.columns[0],
-                    plan_slice,
-                    ctx,
-                    op.outputs,
-                    run.selection if run else None,
-                )
-            except StrategyError as exc:
-                locate_failure(exc, node.table, node.columns[0])
-                raise
+            frames[node.table], node_warnings = run_with_when_gate(
+                handler,
+                df,
+                node.columns[0],
+                plan_slice,
+                ctx,
+                op.outputs,
+                run.selection if run else None,
+            )
         return node_warnings
 
     def run_sequential(
