@@ -485,7 +485,7 @@ def _table(frame: pd.DataFrame):
 
 class TestRound5BatchEdges:
     def test_a1i_one_run_per_batch_gives_the_same_hits_at_every_batch_size(self, tmp_path):
-        cells = ["212555.0100"] * 30 + ["2125550100.0"] * 30
+        cells = ["212555.0100"] * 30 + ["2125550100.00"] * 30
         src = pd.DataFrame({"phone": pd.Series([*cells, 1], dtype=object)})
         out = pd.DataFrame({"phone": pd.Series([*cells, 2], dtype=object)})
         tables = {}

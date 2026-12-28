@@ -184,8 +184,7 @@ def test_a_column_near_min_rate_escalates_as_on_the_resident_path(tmp_path: Path
 
 
 def test_an_integer_column_holding_a_null_is_read_as_whole_numbers(tmp_path: Path):
-    """The one named difference from the old runner: it read such a column as floats ("10005.0"),
-    so a digit detector never matched. From Arrow the values stay whole numbers and match."""
+    """pandas holds such a column as floats and Arrow as integers; both read as whole numbers."""
     zips = [10000 + i for i in range(20)]
     out = pa.table({"zip": pa.array([None, *zips[1:]], pa.int64())})
     src = pa.table({"zip": pa.array(zips, pa.int64())})
@@ -193,9 +192,9 @@ def test_an_integer_column_holding_a_null_is_read_as_whole_numbers(tmp_path: Pat
     src_t, out_t = from_table("t", src), from_table("t", out)
     facts = {"t": column_facts(src_t, out_t, ["zip"], scratch=tmp_path, memory_limit=LIMIT)}
     moved = _findings(facts, config)
-    old = check_residual_pii({"t": out.to_pandas()}, config, source_frames={"t": src.to_pandas()})
+    frame = check_residual_pii({"t": out.to_pandas()}, config, source_frames={"t": src.to_pandas()})
     assert [f.detector_id for f in moved] == ["us_zip"]
-    assert old == []
+    assert [f.detector_id for f in frame] == ["us_zip"]
 
 
 def test_the_runner_tables_entry_equals_the_frame_entry(tmp_path: Path):

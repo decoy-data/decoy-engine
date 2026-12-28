@@ -53,6 +53,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.contracts.calendar_dates import parse_source_dates
 from decoy_engine.determinism import check_pool_size
 from decoy_engine.determinism._derive import DeriveContext
 from decoy_engine.errors import DecoyError
@@ -387,13 +388,13 @@ def _vector_parse(cells: list[Any], kind: type) -> npt.NDArray[np.datetime64] | 
     if kind is str:
         if not all(_ISO_ANCHOR.fullmatch(c) for c in cells):
             return None
-        parsed = pd.to_datetime(cells, format="ISO8601")
+        parsed = parse_source_dates(cells, format="ISO8601", errors="raise")
     elif kind is _dt.date:
-        parsed = pd.to_datetime(cells)
+        parsed = parse_source_dates(cells, errors="raise")
     elif kind in (_dt.datetime, pd.Timestamp):
         if any(c.tzinfo is not None for c in cells):
             return None
-        parsed = pd.to_datetime(cells)
+        parsed = parse_source_dates(cells, errors="raise")
     else:
         return None
     values = parsed.to_numpy()

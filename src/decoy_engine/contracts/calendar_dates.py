@@ -4,17 +4,46 @@ A `datetime.date` cell that pandas cannot hold (9999-12-31) turns into NaT under
 so a fit that parses first drops the row without a word. The fit and the profiler read these
 columns here instead: the year, month and day of each cell, taken from the cell itself.
 
+Text cells become dates through `parse_source_dates`, the only caller of `pd.to_datetime` on source
+cells: a pandas warning about a date quotes the whole cell.
+
 A column counts as calendar dates when it is an object column whose cells are all exactly
 `datetime.date` (a `datetime.datetime` is a timestamp and keeps the pandas path).
 """
 
 from __future__ import annotations
 
+import threading
+import warnings
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
+
+# `warnings.catch_warnings` swaps process-wide state, so two parses at once could restore each
+# other's filters too early.
+_PARSING = threading.RLock()
+
+
+def parse_source_dates(
+    values: Any, *, format: str | None = None, errors: Literal["raise", "coerce"] = "coerce"
+) -> Any:
+    """`pd.to_datetime` over source cells: no library warning, and no error text with a cell in it.
+
+    pandas has no switch for its warnings, so a filter is the only way. Calls from any number of
+    threads are safe among each other. Other code that changes the warning filters during a parse
+    can still disturb the filter; Python shares them between threads.
+
+    An error keeps its class, so a caller can tell a date out of range from a bad cell."""
+    with _PARSING, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            return pd.to_datetime(values, format=format, errors=errors)
+        except Exception as exc:
+            failed = type(exc)
+    # Raised outside the handler: the pandas error, whose text holds the cell, is not its context.
+    raise failed("a source cell cannot be read as a date")
 
 
 def holds_calendar_dates(non_null: pd.Series) -> bool:
