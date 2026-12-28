@@ -13,6 +13,7 @@ open at a time, and batches are cut again across parts, so a part edge is never 
 from __future__ import annotations
 
 import contextlib
+import functools
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NoReturn, Protocol, TypeVar
 
@@ -42,7 +43,7 @@ from decoy_engine.reasons import config as codes
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
 
-    from decoy_engine.fileaccess import DirHandle, FileAccess, FileHandle
+    from decoy_engine.fileaccess import DirHandle, FileAccess
 
 _T = TypeVar("_T")
 
@@ -59,27 +60,36 @@ class PartsFolder(Protocol):
         ...
 
 
-def _footer(directory: DirHandle, name: str) -> FooterFacts:
-    with (
-        directory.open_file(name) as handle,
-        arrow_adapter.parquet_file(handle) as parquet_file,
-    ):
-        return footer_facts_of(parquet_file)
+def _retag_schema(got: pa.Schema, schema: pa.Schema) -> pa.Schema:
+    """The columns a part gave, with the set's schema and field metadata. The columns are the
+    reader's own selection, which may repeat a name or take a child of a nested column."""
+    fields = []
+    for column in got:
+        same = [ours for ours in schema if ours.name == column.name]
+        ours = next((f for f in same if f.type == column.type), same[0] if same else column)
+        fields.append(pa.field(column.name, column.type, column.nullable, ours.metadata))
+    return pa.schema(fields, metadata=schema.metadata)
 
 
 def _retag(batch: pa.RecordBatch, schema: pa.Schema) -> pa.RecordBatch:
-    """`batch` under the set's schema; only metadata differs between parts that agreed."""
-    if batch.schema.equals(schema, check_metadata=True):
-        return batch
+    """`batch` under the set's metadata; parts that agreed differ in nothing else."""
     if not batch.num_columns:
         return batch.replace_schema_metadata(schema.metadata)
-    return pa.RecordBatch.from_arrays(batch.columns, schema=schema)
+    target = _retag_schema(batch.schema, schema)
+    if batch.schema.equals(target, check_metadata=True):
+        return batch
+    return pa.RecordBatch.from_arrays(batch.columns, schema=target)
+
+
+def _next_batch(batches: Iterator[pa.RecordBatch], schema: pa.Schema) -> pa.RecordBatch | None:
+    batch = next(batches, None)
+    return None if batch is None else _retag(batch, schema)
 
 
 def _retag_table(table: pa.Table, schema: pa.Schema) -> pa.Table:
     if not table.num_columns:
         return table  # only its row count is used, and replacing metadata would lose it
-    return pa.Table.from_arrays(table.columns, schema=schema)
+    return pa.Table.from_arrays(table.columns, schema=_retag_schema(table.schema, schema))
 
 
 def _no_columns(rows: int, schema: pa.Schema) -> pa.RecordBatch:
@@ -88,18 +98,24 @@ def _no_columns(rows: int, schema: pa.Schema) -> pa.RecordBatch:
     return filler.replace_schema_metadata(schema.metadata)
 
 
-def _join(held: list[pa.RecordBatch]) -> pa.RecordBatch:
+def _combined(held: list[pa.RecordBatch]) -> pa.Table:
+    return pa.Table.from_batches(held).combine_chunks()
+
+
+def _join(held: list[pa.RecordBatch]) -> list[pa.RecordBatch]:
+    """`held` as one batch, or as the several Arrow needs when one column's text or binary
+    passes the 2 GiB an array holds."""
     if len(held) == 1:
-        return held[0]
+        return held
     if not held[0].num_columns:
-        return _no_columns(sum(batch.num_rows for batch in held), held[0].schema)
-    return pa.Table.from_batches(held).combine_chunks().to_batches()[0]
+        return [_no_columns(sum(batch.num_rows for batch in held), held[0].schema)]
+    return _combined(held).to_batches()
 
 
 def _recut(
     batches: Iterator[pa.RecordBatch], batch_rows: int
 ) -> Generator[pa.RecordBatch, None, None]:
-    """The same rows as batches of exactly `batch_rows`, the last one shorter."""
+    """The same rows as batches of `batch_rows`, the last one shorter (`_join` may cut finer)."""
     held: list[pa.RecordBatch] = []
     rows = 0
     for batch in batches:
@@ -109,10 +125,10 @@ def _recut(
             held.append(head)
             rows += head.num_rows
             if rows == batch_rows:
-                yield _join(held)
+                yield from _join(held)
                 held, rows = [], 0
     if held:
-        yield _join(held)
+        yield from _join(held)
 
 
 class OpenedPartsBatches(OpenedLazyBatches):
@@ -132,7 +148,7 @@ class OpenedPartsBatches(OpenedLazyBatches):
 
 
 @dataclass(frozen=True)
-class PartsLazySource(SetPin, LazyFileIdentity, LazySource):
+class PartsLazySource(SetPin, LazyFileIdentity, LazySource):  # type: ignore[misc]  # set `_identity`
     """A batch-readable handle onto the parts of one folder. `path` is the folder.
 
     The set of files is pinned at the first read of facts. Every later facts read, and the end
@@ -174,14 +190,32 @@ class PartsLazySource(SetPin, LazyFileIdentity, LazySource):
             f"part {position} of {total} cannot be read as Parquet",
         )
 
+    def _footer(self, directory: DirHandle, part: PartPin) -> FooterFacts:
+        with (
+            directory.open_file(part.name) as handle,
+            arrow_adapter.parquet_file(handle) as parquet_file,
+        ):
+            self._check_opened(part, handle)
+            return footer_facts_of(parquet_file)
+
     def _measure(self) -> FooterFacts:
         pin: tuple[PartPin, ...] = self._seen["identity"]
         with self.folder.open_dir(self._policy()) as directory:
             facts = [
-                self._guarded(position, len(pin), lambda n=part.name: _footer(directory, n))
+                self._guarded(position, len(pin), functools.partial(self._footer, directory, part))
                 for position, part in enumerate(pin, start=1)
             ]
         return agree(self.table, facts)
+
+    def _check_rows(self, given: int, facts: FooterFacts) -> None:
+        """The end of a whole read: the set is as listed and every row of it came out."""
+        self._identity()
+        if given != facts.num_rows:
+            raise source_refusal(
+                codes.SOURCE_FILE_PARTS_UNREADABLE,
+                self.table,
+                "gave another number of rows than the footers of its parts state",
+            )
 
     @property
     def schema(self) -> pa.Schema:
@@ -194,16 +228,11 @@ class PartsLazySource(SetPin, LazyFileIdentity, LazySource):
     def column_null_counts(self) -> dict[str, int | None]:
         return dict(self.footer_facts().null_counts)
 
-    def _projection(self, schema: pa.Schema, columns: Sequence[str] | None) -> pa.Schema:
-        if columns is None:
-            return schema
-        names = schema.names
-        for name in columns:
-            if name not in names:
+    def _check_columns(self, schema: pa.Schema, columns: Sequence[str] | None) -> None:
+        """A column, or a `column.child` path, that the set does not have is refused."""
+        for name in columns or ():
+            if name not in schema.names and name.split(".", 1)[0] not in schema.names:
                 raise ValueError(f"table {name_repr(self.table)}: unknown column {name_repr(name)}")
-        return pa.schema(
-            [schema.field(names.index(name)) for name in columns], metadata=schema.metadata
-        )
 
     def _part_batches(
         self,
@@ -217,31 +246,26 @@ class PartsLazySource(SetPin, LazyFileIdentity, LazySource):
         projection: dict[str, Any] = {} if columns is None else {"columns": columns}
         with self.folder.open_dir(self._policy()) as directory:
             for position, part in enumerate(pin, start=1):
-
-                def opened(name: str = part.name) -> FileHandle:
-                    return directory.open_file(name)
-
+                run = functools.partial(self._guarded, position, len(pin))
                 with (
-                    self._guarded(position, len(pin), opened) as handle,
-                    self._guarded(
-                        position,
-                        len(pin),
-                        lambda h=handle: arrow_adapter.parquet_file(h, **options),
+                    run(functools.partial(directory.open_file, part.name)) as handle,
+                    run(
+                        functools.partial(arrow_adapter.parquet_file, handle, **options)
                     ) as parquet_file,
                 ):
-                    batches = self._guarded(
-                        position,
-                        len(pin),
-                        lambda h=handle, f=parquet_file: arrow_adapter.iter_batches(
-                            h, f, batch_size=batch_rows, use_threads=use_threads, **projection
-                        ),
+                    run(functools.partial(self._check_opened, part, handle))
+                    batches = run(
+                        functools.partial(
+                            arrow_adapter.iter_batches,
+                            handle,
+                            parquet_file,
+                            batch_size=batch_rows,
+                            use_threads=use_threads,
+                            **projection,
+                        )
                     )
-
-                    def step(source: Iterator[pa.RecordBatch] = batches) -> pa.RecordBatch | None:
-                        batch = next(source, None)
-                        return None if batch is None else _retag(batch, schema)
-
-                    while (batch := self._guarded(position, len(pin), step)) is not None:
+                    step = functools.partial(_next_batch, batches, schema)
+                    while (batch := run(step)) is not None:
                         yield batch
 
     def _stream(
@@ -251,17 +275,20 @@ class PartsLazySource(SetPin, LazyFileIdentity, LazySource):
         options: dict[str, Any],
         use_threads: bool = True,
     ) -> tuple[FooterFacts, Generator[pa.RecordBatch, None, None]]:
-        """The set's facts and its batches. Facts and projection are settled at the call; the
-        batch generator lists the folder again when it is exhausted."""
+        """The set's facts and its batches. Facts and columns are settled at the call; the
+        batch generator lists the folder again and counts its rows when it is exhausted."""
         facts = self.footer_facts()
-        schema = self._projection(facts.schema, columns)
+        self._check_columns(facts.schema, columns)
         names = None if columns is None else list(columns)
 
         def batches() -> Generator[pa.RecordBatch, None, None]:
-            parts = self._part_batches(schema, names, batch_rows, options, use_threads)
+            parts = self._part_batches(facts.schema, names, batch_rows, options, use_threads)
+            given = 0
             with contextlib.closing(parts) as opened:  # type: ignore[type-var]
-                yield from _recut(opened, batch_rows)
-            self._identity()
+                for batch in _recut(opened, batch_rows):
+                    given += batch.num_rows
+                    yield batch
+            self._check_rows(given, facts)
 
         return facts, batches()
 
@@ -293,24 +320,29 @@ class PartsLazySource(SetPin, LazyFileIdentity, LazySource):
     def to_table(self, columns: list[str] | None = None) -> pa.Table:
         """Read every part (or just `columns`) into memory, part by part."""
         facts = self.footer_facts()
-        schema = self._projection(facts.schema, columns)
+        self._check_columns(facts.schema, columns)
         pin: tuple[PartPin, ...] = self._seen["identity"]
         tables = []
         with self.folder.open_dir(self._policy()) as directory:
+            if len(set(facts.schema.names)) != len(facts.schema.names):
+                # A repeated name: raise what one file raises, outside the part guard.
+                with directory.open_file(pin[0].name) as handle:
+                    arrow_adapter.read_unique_table(handle, columns)
             for position, part in enumerate(pin, start=1):
 
-                def read(name: str = part.name) -> pa.Table:
-                    with directory.open_file(name) as handle:
+                def read(pinned: PartPin = part) -> pa.Table:
+                    with directory.open_file(pinned.name) as handle:
                         table = arrow_adapter.read_unique_table(handle, columns)
-                    return _retag_table(table, schema)
+                        self._check_opened(pinned, handle)
+                    return _retag_table(table, facts.schema)
 
                 tables.append(self._guarded(position, len(pin), read))
-        if not schema.names:
+        if columns is not None and not columns:
             rows = sum(table.num_rows for table in tables)
-            whole = pa.Table.from_batches([_no_columns(rows, schema)])
+            whole = pa.Table.from_batches([_no_columns(rows, facts.schema)])
         else:
             whole = pa.concat_tables(tables)
-        self._identity()
+        self._check_rows(whole.num_rows, facts)
         return whole
 
 

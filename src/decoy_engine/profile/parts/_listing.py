@@ -119,16 +119,25 @@ class LocalPartsFolder:
             with self.open_dir(access) as directory:
                 listing = list_folder(directory, self.pattern, self.table)
         except (FileNotFoundError, NotADirectoryError):
-            code, detail = codes.SOURCE_FILE_PARTS_NOT_FOLDER, "names a path that is not a folder"
+            refusal = source_refusal(
+                codes.SOURCE_FILE_PARTS_NOT_FOLDER,
+                self.table,
+                "names a path that is not a folder",
+            )
         except OSError as exc:
             if passes_by_type(exc):
                 raise
-            code, detail = (
+            refusal = source_refusal(
                 codes.SOURCE_FILE_PARTS_UNREADABLE,
+                self.table,
                 "names a folder that cannot be listed",
             )
         else:
             if listing.parts:
                 return listing.parts
-            code, detail = codes.SOURCE_FILE_PARTS_NO_PARTS, "has no file that matches its pattern"
-        raise source_refusal(code, self.table, detail)
+            refusal = source_refusal(
+                codes.SOURCE_FILE_PARTS_NO_PARTS,
+                self.table,
+                "has no file that matches its pattern",
+            )
+        raise refusal

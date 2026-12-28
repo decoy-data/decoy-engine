@@ -129,7 +129,8 @@ class SetPin:
 
     The subclass defines `_list_parts()`. The first facts read pins what it returns; from then
     on every identity read lists again and refuses any difference, so the pin is never taken
-    again by the same object."""
+    again by the same object. `_check_opened()` holds each opened part to its pin, which the
+    listings before and after cannot do for a file moved away and back in between."""
 
     table: str
     _seen: dict[str, Any]
@@ -153,6 +154,11 @@ class SetPin:
             if pin is None or now == pin:
                 return now
         raise lazy_source_changed(self.table, "the set of parts changed")
+
+    def _check_opened(self, part: PartPin, handle: FileHandle) -> None:
+        """Refuse when the file behind an open handle is not the pinned part."""
+        if identity_of(handle.stat()) != part.identity:
+            raise lazy_source_changed(self.table, "a part was replaced while it was read")
 
     def _count_pass(self) -> FooterFacts:
         pin = self._identity()
