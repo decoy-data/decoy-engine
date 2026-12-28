@@ -258,11 +258,14 @@ def test_an_exponent_out_of_range_is_refused_and_not_repeated(sign: str, context
     number = f"{sign}1e-999999999999999999999"
     frame = pd.DataFrame({"price": [Decimal("2.00")]})
     with decimal.localcontext(TRAPS[context]):
-        for surface in ("when", "filter"):
+        for surface, code in (
+            ("when", "when_outside_closed_grammar"),
+            ("filter", "expression_literal_type_mismatch"),
+        ):
             for condition in (f"price > {number}", f"price in [{number}]"):
                 with pytest.raises(Exception) as caught:
                     _chosen(frame, condition, surface)
-                assert getattr(caught.value, "code", None) is not None
+                assert getattr(caught.value, "code", None) == code
                 assert "999" not in str(caught.value)
 
 

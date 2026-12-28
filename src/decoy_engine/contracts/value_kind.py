@@ -121,9 +121,6 @@ class WrittenFloat(float):
         number.text = text
         return number
 
-    def __getnewargs__(self) -> tuple[str]:  # type: ignore[override]
-        return (self.text,)  # a copy is made from the spelling
-
     def __neg__(self) -> WrittenFloat:
         return WrittenFloat(self.text[1:] if self.text.startswith("-") else f"-{self.text}")
 

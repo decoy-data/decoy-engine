@@ -88,7 +88,8 @@ def _copied_types(
 ) -> dict[str, pa.DataType]:
     """The Arrow type of each `derive` that copies a column as it is. The values alone do not say
     it when they are all blank, or when no row is left."""
-    held, copies = dict(types), {}
+    held = dict(types)
+    copies: dict[str, pa.DataType] = {}
     for op in ops:
         if isinstance(op, DropColumnOp):
             for column in op.columns:
