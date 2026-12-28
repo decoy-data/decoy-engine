@@ -16,7 +16,7 @@ from decoy_engine.execution._errors import ExecutionError, name_repr, name_text
 from decoy_engine.execution._fk_keys import NULL_FK_KEY, fk_join_key_tuple, fk_key_value
 from decoy_engine.execution.out_of_core._compat import _column_seed
 from decoy_engine.execution.out_of_core._duckdb import PRIVATE_COPY as _PRIVATE_COPY
-from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
+from decoy_engine.execution.out_of_core._duckdb import connect_duckdb, read_parquet_sql
 from decoy_engine.execution.out_of_core._join import _sql_string
 from decoy_engine.execution.out_of_core._key_width import SlimRowWidthTracker
 from decoy_engine.execution.out_of_core._mask import mask_column, masked_output_type
@@ -527,7 +527,7 @@ def _build_relation(
                 with register_stream(conn, "parents", reader):  # read once, by this COPY
                     staged = precreate_private(staged_path)
                     scratch_native(conn.execute, f"COPY parents TO ? ({_PRIVATE_COPY})", [staged])
-                staged_sql = f"read_parquet({_sql_string(str(staged_path))})"
+                staged_sql = read_parquet_sql(_sql_string(str(staged_path)))
                 winners = precreate_private(winners_path)
                 scratch_native(
                     conn.execute,
@@ -541,7 +541,7 @@ def _build_relation(
                     """,
                     [winners],
                 )
-                winners_sql = f"read_parquet({_sql_string(str(winners_path))})"
+                winners_sql = read_parquet_sql(_sql_string(str(winners_path)))
                 masked_select = ", ".join(f"s.{col} AS {col}" for col in masked_columns)
                 out = precreate_private(part_path)
                 scratch_native(

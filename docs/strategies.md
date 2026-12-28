@@ -236,8 +236,17 @@ check does not apply to it. When
 the keyed pick lands on the row's own value, the engine makes a second keyed pick over the other
 values. The second pick uses the namespace plus `/computed:own-value`. A value whose first pick was
 not its own keeps its output in `reuse`. In `unique` and `match_source_cardinality` a changed pick
-can move the slot of another value. The replacement set must hold two distinct values. The run
-refuses before any output in three cases:
+can move the slot of another value.
+
+A value is also the row's own when it differs only in letter case or in outer or repeated spaces:
+`RIVERA`, `rivera` and `"Rivera "` are all `Rivera`, and `STRAUSS` is `Strauß`. The comparison is
+canonical caseless matching (Unicode Standard, section 3.13.5), with the dotted and the dotless i
+as one letter. Accents and punctuation still keep values apart: `Jose` is not `José`, and `ONeill`
+is not `O'Neill`. Numbers and dates compare as before. `code_set`, `categorical` and `shuffle` do
+not use this comparison.
+
+The replacement set must hold two values that differ under this comparison. The run refuses before
+any output in three cases:
 
 - `own_value_no_alternative`: the set holds fewer than two distinct values, or every value in it
   matches the source.
@@ -259,7 +268,8 @@ These members are picked from a pool and never delivered as the row's own source
 | `composite_custom` | every bundle slot (1 to 4) | none |
 | `composite_address` | `street_address` | the locality, which has its own exclusion (see Address groups) |
 
-A member whose source cell is null stays null. The second pick uses the group namespace plus
+A member whose source cell is null stays null. Members compare as above, so a source in capitals
+never gets the same name back. The second pick uses the group namespace plus
 `/computed:own-value`, and a member whose first pick was allowed keeps its output. A
 `composite_custom` slot with fewer than two distinct values, or two values that include the source,
 refuses with `own_value_no_alternative` or `own_value_forced_swap`. Composite errors read

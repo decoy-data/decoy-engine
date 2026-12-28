@@ -31,7 +31,7 @@ from decoy_engine.internal.cell_atoms import (
     numeral_exact,
 )
 from decoy_engine.internal.cell_identity import _candidates, _form, read_cells
-from decoy_engine.internal.cell_text import UnreadableCellError, cell_text
+from decoy_engine.internal.cell_text import UnreadableCellError, cell_text, fold_text
 from decoy_engine.internal.pandas_compat import widened_type
 from decoy_engine.internal.row_select import take_rows
 
@@ -297,7 +297,7 @@ def join_keys(cell: object) -> frozenset[Hashable] | None:
         return None
     try:
         text = cell_text(cell)
-        keys: set[Hashable] = {("t", str(cell)), ("t", text)}
+        keys: set[Hashable] = {("t", str(cell)), ("t", text), ("t", fold_text(text))}
         try:
             number = float(cell)  # type: ignore[arg-type]
             if number == number:
