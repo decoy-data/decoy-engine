@@ -1,4 +1,4 @@
-### Changed (a CSV or fixed-width source file changed during a run is refused)
+### Changed (a source file changed during a run is refused, SOURCE-FILE-PINS, 2026-12-28)
 
 - A CSV or fixed-width source file replaced, rewritten or removed between the first read of a run
   and the end of its last data read is refused with `runtime.lazy_source_changed`, and nothing is
