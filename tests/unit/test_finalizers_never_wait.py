@@ -201,3 +201,12 @@ def test_a_failure_to_apply_frees_the_lock() -> None:
     with pytest.raises(ValueError), inbox:
         pass
     assert inbox._lock.acquire(blocking=False)
+
+
+def test_a_reader_applies_what_another_thread_has_only_queued() -> None:
+    """Between the two steps of `post`, a reader on another thread can get the lock first."""
+    seen: list[int] = []
+    inbox: Inbox[int] = Inbox(seen.append)
+    inbox._items.append(1)
+    with inbox:
+        assert seen == [1]
