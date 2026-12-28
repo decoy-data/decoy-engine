@@ -49,6 +49,7 @@ SP-06 keyed-access cross-version caveat (inherited from ReferenceTable.keyed_row
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -114,6 +115,17 @@ def joint_mask_columns_problem(cfg: Any, *, own: str | None) -> str | None:
 
 # Prefix that identifies a customer-provided reference table path (SP-08b).
 _CUSTOMER_PREFIX = "customer:"
+
+
+def joint_mask_reference_problem(cfg: Mapping[str, Any]) -> str | None:
+    """The plan reason of a `reference` that names no shipped `joint_mask` table and no customer
+    file, or None. A customer file is not opened here."""
+    reference = cfg.get("reference")
+    if not isinstance(reference, str) or not reference:
+        return reasons.plan.JOINT_MASK_REFERENCE_MISSING
+    if reference.startswith(_CUSTOMER_PREFIX) and reference != _CUSTOMER_PREFIX:
+        return None
+    return None if reference in _KNOWN_TABLES else reasons.plan.JOINT_MASK_REFERENCE_NOT_FOUND
 
 
 @dataclass(frozen=True)

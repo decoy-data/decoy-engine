@@ -42,6 +42,7 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
+from decoy_engine._safe_text import SafeText
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.determinism import derive
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
@@ -50,7 +51,10 @@ from decoy_engine.transforms.date_shift import draw_size, offset_from_index
 from decoy_engine.transforms.dates._format_rule import date_format_problem
 
 # Supported bucket names and their corresponding date-truncation strategies.
-_VALID_BUCKETS = frozenset({"week", "month", "quarter"})
+# As text for a message, in order of size; the option lists read them too.
+BUCKET_NAMES = (SafeText.const("week"), SafeText.const("month"), SafeText.const("quarter"))
+DEFAULT_BUCKET = "month"
+_VALID_BUCKETS = frozenset(map(str, BUCKET_NAMES))
 VALID_BUCKETS = _VALID_BUCKETS  # public alias for the strategy catalog
 # The refusal text for a config `validate_bucket_perturb_config` rejects. Fixed, so a re-raise
 # never copies the validator's message (which can quote a configured value).

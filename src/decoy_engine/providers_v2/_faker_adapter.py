@@ -23,12 +23,15 @@ names ("person_email") to Faker method calls.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from functools import lru_cache
 from typing import Any
 
 import faker as faker_module
+from faker.config import AVAILABLE_LOCALES
 
 from decoy_engine import reasons
 from decoy_engine.determinism import resolve_generation_seed
+from decoy_engine.internal.faker_locale import locale_entries
 from decoy_engine.providers_v2._adapter import (
     BackendAdapter,
     CapabilityMatrix,
@@ -285,6 +288,34 @@ def _unregister_faker_provider_v2(name: str) -> None:
 def custom_provider_names() -> frozenset[str]:
     """Snapshot of the V2 custom-provider names; the one public reader of that process-global table."""
     return frozenset(_V2_CUSTOM_PROVIDERS.keys())
+
+
+@lru_cache(maxsize=64)
+def _drawn_methods(locale: str) -> frozenset[str]:
+    """The Faker methods of the built-in providers that `locale` has."""
+    fake = faker_module.Faker(locale)
+    return frozenset(m for m in _FAKER_METHOD_MAP.values() if hasattr(fake, m))
+
+
+def locale_is_served(provider: str, adapter: BackendAdapter, locale: str) -> bool:
+    """True when `adapter` can draw the built-in `provider` in `locale`.
+
+    An empty text means the adapter's default. Faker takes each spelling that it resolves to one of
+    its locales, and some locales lack a method (`state`). An adapter that is not a `FakerAdapter`
+    and draws itself declares its locales. The walk is that of `faker_callback_reachable`."""
+    if not locale:
+        return True
+    serving: Any = adapter
+    while not isinstance(serving, FakerAdapter):
+        resolve = getattr(serving, "serving_adapter", None)
+        following = serving if resolve is None else resolve(locale)
+        if following is None:
+            return False
+        if following is serving:
+            return locale in serving.capability_matrix(provider).supported_locales
+        serving = following
+    entry = locale_entries(locale)[0]
+    return entry in AVAILABLE_LOCALES and _FAKER_METHOD_MAP[provider] in _drawn_methods(entry)
 
 
 def faker_callback_reachable(provider: str, adapter: BackendAdapter, locale: object) -> bool:

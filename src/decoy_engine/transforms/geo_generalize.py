@@ -58,7 +58,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -66,27 +66,35 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._config_text import Problem, config_position, config_refusal
 from decoy_engine._execution_error import ExecutionError
+from decoy_engine._safe_text import SafeText
 from decoy_engine.internal.cell_text import parse_latlng
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan._errors import refusal_error
 from decoy_engine.reference_tables import load_table
 from decoy_engine.transforms.zip_codes import LARGE_AREA_PEOPLE, read_zip5
 
 _LOG = logging.getLogger(__name__)
 
 # Supported geo types.
-_SUPPORTED_TYPES = frozenset({"zip", "lat_lng"})
+GEO_TYPE_NAMES = (SafeText.const("zip"), SafeText.const("lat_lng"))
+_SUPPORTED_TYPES = frozenset(map(str, GEO_TYPE_NAMES))
 
-# Valid cascade levels for the lat_lng type. The int value is the H3 resolution.
-_H3_LEVEL_TO_RESOLUTION: dict[str, int] = {
-    "h3_resolution_9": 9,
-    "h3_resolution_7": 7,
-    "h3_resolution_5": 5,
-}
+# The cascade level that ends every cascade.
+_SUPPRESS_NAME = SafeText.const("suppress")
+# The other levels, as text for a message. For lat_lng each has its H3 resolution.
+ZIP_LEVEL_NAMES = (SafeText.const("zip5"), SafeText.const("zip3"), SafeText.const("state"))
+_H3_RESOLUTIONS = (
+    (SafeText.const("h3_resolution_9"), 9),
+    (SafeText.const("h3_resolution_7"), 7),
+    (SafeText.const("h3_resolution_5"), 5),
+)
+H3_LEVEL_NAMES = tuple(name for name, _ in _H3_RESOLUTIONS)
+_H3_LEVEL_TO_RESOLUTION: dict[str, int] = {str(name): res for name, res in _H3_RESOLUTIONS}
 
 # All valid cascade level names across all types.
-_ZIP_LEVELS = frozenset({"zip5", "zip3", "state", "suppress"})
-_H3_LEVELS = frozenset(_H3_LEVEL_TO_RESOLUTION) | {"suppress"}
+_ZIP_LEVELS = frozenset(map(str, (*ZIP_LEVEL_NAMES, _SUPPRESS_NAME)))
+_H3_LEVELS = frozenset(map(str, (*H3_LEVEL_NAMES, _SUPPRESS_NAME)))
 
 # Default HIPAA Safe Harbor population threshold: a geographic unit of 20,000 persons or fewer
 # must be generalised to a coarser level (45 CFR 164.514(b)(2)(i)(B)).
@@ -211,69 +219,47 @@ def rows_below_first_step(evidence: CascadeEvidence, cascade: tuple[str, ...]) -
     return {decision: rows for decision, rows in counts.items() if rows}
 
 
+def cascade_problem(cfg: Mapping[str, Any]) -> str | None:
+    """The plan reason of a `cascade` that the `type` cannot run, or None.
+
+    A cascade is a list of the levels of its type. `suppress` is in it once and is the last level:
+    every value stops there, so a level after it would never be used.
+    """
+    cascade = cfg.get("cascade")
+    if not isinstance(cascade, (list, tuple)) or not cascade:
+        return reasons.plan.GEO_GENERALIZE_INVALID_CASCADE
+    if "suppress" not in cascade:
+        return reasons.plan.GEO_GENERALIZE_MISSING_SUPPRESS
+    levels = _ZIP_LEVELS if cfg.get("type") == "zip" else _H3_LEVELS
+    if any(not isinstance(level, str) or level not in levels for level in cascade):
+        return reasons.plan.GEO_GENERALIZE_INVALID_CASCADE_LEVEL
+    if cascade.index("suppress") != len(cascade) - 1:
+        return reasons.plan.GEO_GENERALIZE_INVALID_CASCADE
+    return None
+
+
 def validate_geo_generalize_config(cfg: dict[str, Any]) -> None:
-    """Validate a geo_generalize config dict; raise PlanCompileError on failure.
+    """Refuse a config with an unknown ``type`` or a ``cascade`` that breaks `cascade_problem`.
 
-    Called at execution time, pre-mutation, before any row is processed.
-    Validation is fail-closed: an invalid config raises before touching data.
-
-    Checks:
-      - ``type`` is one of the supported types (``"zip"`` or ``"lat_lng"``).
-      - ``cascade`` is a non-empty list.
-      - ``cascade`` ends with ``"suppress"`` (must have a terminator).
-      - Each cascade level is valid for the given ``type``.
-
-    Args:
-        cfg: Raw config dict.
+    Called at execution time, pre-mutation, before any row is processed. Plan compile refuses the
+    same values first.
 
     Raises:
         PlanCompileError: Any validation failure.
     """
-    geo_type = cfg.get("type")
-    if geo_type not in _SUPPORTED_TYPES:
-        raise PlanCompileError(
-            code=reasons.plan.GEO_GENERALIZE_UNSUPPORTED_TYPE,
-            path="provider_config.type",
-            message=(
-                f"geo_generalize: unsupported type {geo_type!r}. "
-                f"Supported types: {sorted(_SUPPORTED_TYPES)}."
-            ),
+    if cfg.get("type") not in _SUPPORTED_TYPES:
+        at_type = config_position("provider_config", "type")
+        raise refusal_error(
+            reasons.plan.GEO_GENERALIZE_UNSUPPORTED_TYPE,
+            config_refusal(at_type, Problem.NOT_ALLOWED),
         )
-
-    cascade = cfg.get("cascade")
-    if not cascade:
-        raise PlanCompileError(
-            code=reasons.plan.GEO_GENERALIZE_INVALID_CASCADE,
-            path="provider_config.cascade",
-            message=(
-                "geo_generalize: 'cascade' must be a non-empty list of levels. "
-                "Example (zip): cascade: [zip5, zip3, state, suppress]. "
-                "Example (lat_lng): cascade: [h3_resolution_9, h3_resolution_7, suppress]."
-            ),
+    problem = cascade_problem(cfg)
+    if problem is not None:
+        at_cascade = config_position("provider_config", "cascade")
+        raise refusal_error(
+            reasons.plan.STRATEGY_OPTION_VALUE_REASONS[problem],
+            config_refusal(at_cascade, Problem.NOT_ALLOWED),
         )
-
-    if "suppress" not in cascade:
-        raise PlanCompileError(
-            code=reasons.plan.GEO_GENERALIZE_MISSING_SUPPRESS,
-            path="provider_config.cascade",
-            message=(
-                "geo_generalize: 'cascade' must include 'suppress' as a terminator. "
-                "Without it there is no defined behavior when all levels are below threshold."
-            ),
-        )
-
-    # Validate per-level names for the given type.
-    valid_levels = _ZIP_LEVELS if geo_type == "zip" else _H3_LEVELS
-    for level in cascade:
-        if level not in valid_levels:
-            raise PlanCompileError(
-                code=reasons.plan.GEO_GENERALIZE_INVALID_CASCADE_LEVEL,
-                path="provider_config.cascade",
-                message=(
-                    f"geo_generalize: cascade level {level!r} is not valid for "
-                    f"type={geo_type!r}. Valid levels: {sorted(valid_levels)}."
-                ),
-            )
 
 
 # ── ZIP5 -> ZIP3 -> state helper ──────────────────────────────────────────────
