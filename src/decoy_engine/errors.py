@@ -427,8 +427,6 @@ class RowErrorsFailedError(DecoyError):
         self.summaries_by_table = summaries_by_table
         self.table: str | None = None
         self.column: str | None = None
-        self.table: str | None = None
-        self.column: str | None = None
         counts: dict[tuple[str, str, str], int] = {}
         for r in records:
             key = (r.table, r.column, r.trigger)
