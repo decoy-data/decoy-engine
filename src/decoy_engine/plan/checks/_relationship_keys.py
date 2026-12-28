@@ -163,11 +163,11 @@ def _pairs(config: Mapping[str, Any]) -> Iterator[tuple[_End, _End]]:
         for child in relationship.get("children") or ():
             if not isinstance(child, Mapping):
                 continue
+            above, below = parent.get("table"), child.get("table")
             names = parent.get("columns") or (), child.get("columns") or ()
-            for above, below in zip(*names, strict=False):
-                ends = _End(parent.get("table"), above), _End(child.get("table"), below)
-                if all(isinstance(name, str) for end in ends for name in end):
-                    yield ends
+            for key, reference in zip(*names, strict=False):
+                if all(isinstance(name, str) for name in (above, below, key, reference)):
+                    yield _End(str(above), key), _End(str(below), reference)
 
 
 def _entry(config: Mapping[str, Any], end: _End) -> Mapping[str, Any]:
@@ -240,22 +240,14 @@ def check_relationship_key_types(
         _refuse_pair(parent, child, type_of, config=config)
 
 
-def _is_generated(table: object) -> bool:
-    if not isinstance(table, Mapping) or not isinstance(table.get("name"), str):
-        return False
-    return bool(table.get("generate_columns"))
-
-
 def _planned_types(
     config: Mapping[str, Any], profile: Profile | None, sources: SourceFacts
 ) -> _TypeOf:
     """The type of each source column as far as the plan knows it. A column that a transform
-    derives has none here, and neither has a generated table: its profile is a placeholder."""
-    made = {t["name"] for t in config.get("tables") or () if _is_generated(t)}
+    derives has none here, and neither has a column that this job generates."""
     tables = {
         table.name: (table, set(table.untouched(table.columns())))
         for table in known_tables(config, profile, sources)
-        if table.name not in made
     }
 
     def type_of(table: str, column: str) -> pa.DataType | None:
@@ -307,8 +299,8 @@ def _refuse_edges(
     generated: Collection[str] = (),
 ) -> None:
     """The same rule at the run, from the schemas of the tables it holds. ``generated`` names the
-    tables that this run generated; a generated child draws its keys from its parent and is not
-    judged. A ``logical_type`` needs no care here: the plan asks for the same one on both ends."""
+    tables that this run generated. A ``logical_type`` needs no care here: the plan asks for the
+    same one on both ends."""
 
     def type_of(table: str, column: str) -> pa.DataType | None:
         schema = schemas.get(table)
@@ -316,8 +308,6 @@ def _refuse_edges(
         return schema.field(position).type if schema is not None and position >= 0 else None
 
     for edge in edges:
-        if edge.child_table in generated:
-            continue
         for above, below in zip(edge.parent_columns, edge.child_columns, strict=True):
             _refuse_pair(
                 _End(edge.parent_table, above),

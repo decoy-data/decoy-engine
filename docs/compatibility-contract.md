@@ -2571,8 +2571,8 @@ binary against anything else, a date against a timestamp, a timestamp with a tim
 of a composite key is judged. `run_config_only_checks` and `compile_plan` refuse it when they know both types. If not,
 `run_pipeline` does: after generation and before the mask of the child table. It holds for every orphan policy, so
 under `remap` such a pair can now have this reason in place of `out_of_core_fk_key_dtype_unsupported`. The error's
-`path` is the column to change and `reference` the other end. A column of unknown type, an all-empty column with no
-type and a generated child are not judged. The compile warning `plan/namespace_key_types_differ` is additive. A config
+`path` is the column to change and `reference` the other end. A column of unknown type and an all-empty column with no
+type are not judged. The compile warning `plan/namespace_key_types_differ` is additive. A config
 that is accepted keeps its output, plan hash and artifacts. To migrate a Parquet source: add the column to
 `read_as_text`; `docs/relationships.md` has the change for each other source.
 

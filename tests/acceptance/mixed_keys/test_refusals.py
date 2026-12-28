@@ -309,6 +309,28 @@ def test_a_key_that_a_transform_derives_is_judged_at_the_run(route: str, tmp_pat
     assert sink.commits == 0 and "orders" not in sink.written
 
 
+def test_a_generated_parent_is_judged_on_the_route_that_masks_its_child_in_chunks(
+    tmp_path: Path,
+) -> None:
+    config = _with_generated_parent(tmp_path, {"start": IDS[0], "output_type": "int"}, "parquet")
+    text = pa.table({"cust_id": [str(i) for i in IDS], "item": list("xyz")})
+    pq.write_table(text, tmp_path / "orders.parquet")
+    sink = Sink()
+    _refused(lambda: _run(config, "chunked", sink=sink), "customers", edit="Generate the key")
+    assert sink.written == []
+
+
+def test_a_generated_child_with_keys_of_its_own_is_judged_too(tmp_path: Path) -> None:
+    config = _with_generated_parent(tmp_path, {"start": IDS[0], "output_type": "int"}, "parquet")
+    own = {"name": "cust_id", "type": "sequence", "start": 1}
+    visits = {"name": "visits", "row_count": 4, "generate_columns": [own]}
+    config["tables"].append(visits)
+    config["targets"]["visits"] = {**config["targets"]["orders"], "path": str(tmp_path / "v.csv")}
+    config["relationships"][0]["children"].append({"table": "visits", "columns": ["cust_id"]})
+    config = PipelineConfig.model_validate(config).model_dump()
+    _refused(lambda: _run(config, "full_frame"), "customers", edit="Generate the key as text")
+
+
 def _with_shared_namespace(folder: Path, child: str) -> tuple[str, ...]:
     config = _job(folder, "parquet", child)
     del config["relationships"]
