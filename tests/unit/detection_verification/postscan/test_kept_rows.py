@@ -11,7 +11,9 @@ hit on left rows.
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Sequence
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -26,6 +28,7 @@ from decoy_engine import run_pipeline
 from decoy_engine.detection.types import ModelRef
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
+from decoy_engine.execution.pipeline.post_scan._kept import KeptState
 from decoy_engine.plan.column_access import ValueOrigins
 from decoy_engine.profile import LazySource
 from decoy_engine.profiling.model_pack import DetectorSet
@@ -34,6 +37,7 @@ from decoy_engine.verification.postmask import (
     KeptRows,
     PostScanBlockedError,
     _model_findings,
+    from_table,
     run_post_mask,
 )
 
@@ -438,3 +442,73 @@ def test_an_ner_hit_on_left_rows_is_not_promoted(
     )
     (finding,) = [f for f in report["residual_pii"] if f["source"] == "ner"]
     assert (finding["severity"], finding["promoted"]) == (severity, severity == "fail")
+
+
+def test_covered_rows_left_unchanged_block_where_no_detector_reads_them(tmp_path: Path) -> None:
+    words = [f"word {i}" for i in range(ROWS)]
+    config, sources = _gated(tmp_path, words, {"strategy": "redact"}, 20)
+    with pytest.raises(PostScanBlockedError):
+        _gate(config, sources)
+
+
+def test_a_child_of_a_parent_with_transforms_is_judged_in_full(tmp_path: Path) -> None:
+    """The run masks a transformed parent's rows, which are not the rows the gate reads, so a
+    key that looks like an orphan of the source cannot be shown to be one."""
+    keys = [f"derived-{i}-z" for i in range(20)]
+    config, sources = _family(tmp_path, HASH, FROM_PARENT, keys=keys)
+    parent = next(t for t in config["tables"] if t["name"] == "p")
+    parent["transforms"] = [{"op": "derive", "column": "id", "expression": "flag"}]
+    masked = sources["p"].set_column(0, "id", pa.array([f"masked-{i}-z" for i in range(ROWS)]))
+    with pytest.raises(PostScanBlockedError):
+        _gate(config, sources, p=masked)
+
+
+_DAY = dt.datetime(2020, 1, 1)
+
+
+@pytest.mark.parametrize(
+    ("parent", "child", "orphan"),
+    [
+        (pa.array([Decimal("7.00")], pa.decimal128(5, 2)), pa.array([7]), False),
+        (pa.array([7.0]), pa.array([7]), False),
+        (pa.array([True]), pa.array([1]), False),
+        (pa.array([_DAY], pa.timestamp("ns")), pa.array([_DAY], pa.timestamp("us")), False),
+        (pa.array(["a"]), pa.array(["a"]).dictionary_encode(), False),
+        (pa.array([7]), pa.array(["7"]), True),
+        (pa.array([_DAY], pa.timestamp("us")), pa.array(["2020-01-01"]), True),
+        (pa.array([_DAY.date()]), pa.array([_DAY], pa.timestamp("us")), True),
+    ],
+    ids=["decimal", "float", "bool", "time-unit", "dictionary", "text", "date-text", "date-time"],
+)
+def test_child_keys_match_as_the_run_matches_them(
+    parent: pa.Array, child: pa.Array, orphan: bool
+) -> None:
+    config = {
+        "tables": [
+            {"name": "p", "columns": [{"name": "id", "strategy": "redact"}]},
+            {"name": "c", "columns": [{"name": "pid", "strategy": "from_parent"}]},
+        ],
+        "relationships": [
+            {
+                "parent": {"table": "p", "columns": ["id"]},
+                "children": [{"table": "c", "columns": ["pid"]}],
+                "orphan_policy": "preserve",
+            }
+        ],
+    }
+    sources = {"p": pa.table({"id": parent}), "c": pa.table({"pid": child})}
+    kept = KeptState(config).rows(
+        ["p", "c"], sources, lambda name, table, raw: from_table(name, table), False
+    )
+    assert (("c", "pid") in kept) is orphan
+
+
+@pytest.mark.parametrize(("covered", "advised"), [(20, False), (0, True)])
+def test_only_a_fully_kept_column_is_told_to_add_a_dismissal(
+    tmp_path: Path, covered: int, advised: bool
+) -> None:
+    """A dismissal names a column, not rows, so it would also cover the replaced ones."""
+    config, sources = _gated(tmp_path, EMAILS, WHEN_RULES["hash"][1], covered)
+    (finding,) = _findings(_run(config, sources), "residual_pii", "t", "v")
+    assert ("add a post_scan.dismissed entry" in finding["message"]) is advised
+    assert ("would also cover the rows the rule replaces" in finding["message"]) is not advised
