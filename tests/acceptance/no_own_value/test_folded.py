@@ -31,6 +31,7 @@ from decoy_engine.generation.pool import CardinalityMode, PoolSampler
 from decoy_engine.generation.pool._errors import GenerationError
 from decoy_engine.generation.pool._own_value import OWN_SUFFIX, SlotSet
 from decoy_engine.internal import own_value
+from decoy_engine.internal.identical_rows import identical_rows
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.acceptance.no_own_value._cases import (
     CANDIDATE_KEYS,
@@ -128,6 +129,10 @@ def test_f1_accents_and_punctuation_keep_values_apart(left: str, right: str) -> 
         pd.Series([left], dtype=object), pd.Series([right], dtype=object)
     )
     assert got.tolist() == [False]
+
+
+def test_f1_a_lone_surrogate_folds_without_an_error() -> None:
+    assert own_value.fold_text("A\ud800") == "a\ud800"
 
 
 def test_f1_numbers_and_dates_compare_as_before() -> None:
@@ -391,6 +396,28 @@ def test_f8_a_set_of_dates_is_compared_by_the_pair_rules() -> None:
     labels: list[object] = [dt.date(2020, 1, 1) + dt.timedelta(days=i) for i in range(80)]
     cells: list[object] = ["2020-01-03 00:00:00", "2020-01-05"]
     assert _excluded(labels, cells) == [[2], [4]]
+
+
+_NUMBER_LIKE = [
+    "0", "-0", "+0", "00", "0.0", "1", "01", "1.0", "1.00", "+1", "-1", " 1 ", "1 ", "1_0", "10",
+    "1e1", "1E+1", "10e0", "1e400", "1e500", "inf", "Inf", "Infinity", "-inf", "1e-400", "0e9",
+    "nan", "NaN", "-nan", " nan ", "1,000", "1000", "1 000", "0x1", "\u0661", "\uff11", ".5",
+    "0.5", "5e-1", "2020-01-01", "2020-01-01 00:00:00", "2020-01-01T00:00:00", "True", "true",
+    "TRUE", "", " ", "a", "A", "\u00e9", "e\u0301", "\u00df", "ss", "\u0130", "i", "I",
+    "\u0131", "12345678901234567890", "12345678901234567891",
+]  # fmt: skip
+
+
+def test_f8_texts_the_pair_rules_call_equal_have_equal_keys() -> None:
+    """Why a large set of texts may be excluded through its key index."""
+    pairs = [(a, b) for a in _NUMBER_LIKE for b in _NUMBER_LIKE]
+    scan = identical_rows(
+        own_value.object_series([a for a, _ in pairs]),
+        own_value.object_series([b for _, b in pairs]),
+    )
+    for (a, b), same in zip(pairs, scan.tolist(), strict=True):
+        if same or own_value.validator_identical(a, b):
+            assert own_value.canonical_key(a) == own_value.canonical_key(b), (a, b)
 
 
 # -- F7: one job, one answer on every route --------------------------------------------------------
