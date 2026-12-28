@@ -7,7 +7,9 @@ a subset. Large IDs keep every digit.
 
 The column must be stored as an integer or as a decimal with scale 0. Another type is refused with
 `config/source_file.read_as_text_unsupported` before a row is read. The column is text for every
-rule and in the output, so a `when:` condition needs quotes. A table that you pass to `run_pipeline`
+rule and in the output, so a `when:` condition, a `filter` and a `derive` need quotes: `cust_id == '7'`.
+Validation says so before a run, with the schema of the file and without it. With a `logical_type`
+the column has that type. A table that you pass to `run_pipeline`
 yourself must hold the column as text already.
 
 `LazySource`, `SubsetSource` and `iter_parquet_chunks` take the same `read_as_text`. A config without

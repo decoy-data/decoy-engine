@@ -2,15 +2,17 @@
 
 ``build_column_shapes`` is the one function the plan check, ``compile_plan`` and
 ``run_config_only_checks`` call to get shapes. For each column it takes the first fact that
-applies: an F06 declaration, a ``nested`` child, a text source format, the profile's observed
-shape, the source schema, else ``unknown``. A text format comes before the profile so a profile
-taken before a format edit cannot override the config.
+applies: an F06 declaration, a ``nested`` child, a text source format or a column in
+`read_as_text`, the profile's observed shape, the source schema, else ``unknown``. The two text
+facts come before the profile so a profile taken before an edit cannot override the config.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
+
+import pyarrow as pa
 
 from decoy_engine._nested_json import nested_children
 from decoy_engine.contracts.column_shape import (
@@ -22,14 +24,18 @@ from decoy_engine.contracts.column_shape import (
     declared_shape,
     source_format_for,
 )
+from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.contracts.strategy_requirements import SHAPE_REQUIREMENTS_BY_STRATEGY
 
 if TYPE_CHECKING:
-    import pyarrow as pa
-
     from decoy_engine.profile._types import Profile
 
-__all__ = ["build_column_shapes", "shape_reading_columns", "source_column_shape"]
+__all__ = [
+    "build_column_shapes",
+    "shape_reading_columns",
+    "source_arrow_type",
+    "source_column_shape",
+]
 
 
 def _reads_shape(col: Mapping[str, Any]) -> bool:
@@ -67,16 +73,21 @@ def _profiled(profile: Profile | None, table: str, column: str) -> ColumnShape:
     return ColumnShape.UNKNOWN
 
 
-def _from_schema(
-    source_schemas: Mapping[str, pa.Schema] | None,
-    table: str,
-    column: str,
-    source_format: str | None,
-) -> ColumnShape:
-    schema = (source_schemas or {}).get(table)
-    if schema is None or column not in schema.names:
-        return ColumnShape.UNKNOWN
-    return classify_column(source_format=source_format, arrow_type=schema.field(column).type)
+def _read_as_text(config: Mapping[str, Any], table: str, column: str) -> bool:
+    return column in read_as_text_columns((config.get("sources") or {}).get(table))
+
+
+def source_arrow_type(
+    config: Mapping[str, Any], table: str, column: str, schema: pa.Schema | None
+) -> pa.DataType | None:
+    """The type a source column is read with, before its declared cast, or None when it is not
+    known here. A column in `read_as_text` is text, whatever the file stores, so a caller may give
+    the footer of the file as `schema`, or none."""
+    if _read_as_text(config, table, column):
+        return pa.string()
+    # -1 for a name that is not there, or is there twice.
+    position = -1 if schema is None else schema.get_field_index(column)
+    return None if schema is None or position < 0 else schema.field(position).type
 
 
 def source_column_shape(
@@ -95,12 +106,13 @@ def source_column_shape(
             logical_type=entry["logical_type"], parse_format=entry.get("parse_format")
         )
     fmt = source_format_for(config.get("sources"), table, resident=sources.resident)
-    if fmt in TEXT_SOURCE_FORMATS:
+    if fmt in TEXT_SOURCE_FORMATS or _read_as_text(config, table, column):
         return ColumnShape.TEXT
     # A resident table's own schema outranks the profile, which may have read a
     # descriptor file for the same table; any other table is read profile first.
     observed = _profiled(profile, table, column)
-    from_schema = _from_schema(sources.schemas, table, column, fmt)
+    read = source_arrow_type(config, table, column, sources.schemas.get(table))
+    from_schema = classify_column(source_format=fmt, arrow_type=read)
     first, second = (
         (from_schema, observed) if table in sources.resident else (observed, from_schema)
     )

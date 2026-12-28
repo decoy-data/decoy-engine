@@ -45,7 +45,7 @@ from decoy_engine.expressions._expression_types import (
 from decoy_engine.expressions._when_types import WhenTypeProblem
 from decoy_engine.plan._checks_when import WHEN_REPAIR, check_when_types
 from decoy_engine.plan._errors import refusal_error
-from decoy_engine.plan.checks._column_shapes import source_column_shape
+from decoy_engine.plan.checks._column_shapes import source_arrow_type, source_column_shape
 from decoy_engine.plan.column_access import creates_own_target
 from decoy_engine.profile import declared_columns
 from decoy_engine.profile._fixed_width_reader import declared_layout_schema
@@ -136,8 +136,8 @@ class _SourceTable:
         entry = self.entries.get(column) if cast else None
         schema = self.schema()
         if schema is not None and (entry is None or entry.get("logical_type") is None):
-            position = schema.get_field_index(column)  # -1 for a repeated name
-            return compared_family_of_type(schema.field(position).type) if position >= 0 else None
+            read = source_arrow_type(self.config, self.name, column, schema)
+            return None if read is None else compared_family_of_type(read)
         shape = source_column_shape(
             self.config, self.name, column, entry, profile=self.profile, sources=self.sources
         )
