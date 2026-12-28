@@ -14,7 +14,7 @@ and a later listing that differs is the same refusal (pattern: a Spark file inde
 file list when it is built).
 
 A Parquet file has a footer and no fact cache, so its form is `hold_to_pin`: every handle the
-source opens is compared with the first one.
+source opens is compared with the pinned one (`FooterPin`).
 
 `check_batch_rows` is the one validator of the batch size every lazy backend accepts.
 """
@@ -88,6 +88,36 @@ def hold_to_pin(pin: dict[str, _Identity], table: str, handle: FileHandle) -> Fi
         handle.close()
         raise
     return handle
+
+
+class FooterPin:
+    """The base of `LazySource`: one object reads one file.
+
+    The first facts read (`footer_facts`, `schema`, `num_rows`, `column_null_counts`) or
+    `unchanged_check` pins the file; after it every read of another file, or of the file changed
+    since, is refused. A data read alone does not pin: it only ends on the file it started on.
+    Make a new source after the file was rewritten. `pins=False` is for a source made for one
+    read."""
+
+    pins: bool
+    _pin: dict[str, _Identity]
+    field_key: str
+
+    if TYPE_CHECKING:
+
+        def _handle(self) -> FileHandle: ...
+
+    def _pinned(self, pin: dict[str, _Identity] | None = None) -> FileHandle:
+        """An open handle held to `pin`, which is the object's own unless a data read passes
+        its copy."""
+        if not self.pins:
+            return self._handle()
+        return hold_to_pin(self._pin if pin is None else pin, self.field_key, self._handle())
+
+    def unchanged_check(self, table: str, detail: str) -> Callable[[], None]:
+        """Pin now and return the check, for a caller that reads through this source more
+        than once."""
+        return unchanged_check(table, self._pinned, detail)
 
 
 class LazyFileIdentity:
@@ -176,6 +206,15 @@ class SetPin:
     def _measure(self) -> FooterFacts:
         """The facts of the pinned parts. Implemented by the source."""
         raise NotImplementedError
+
+    def unchanged_check(self, table: str, detail: str) -> Callable[[], None]:
+        """Pin the set now and return the check: the parts listed again are the pinned ones."""
+        self._seen.setdefault("identity", self._identity())
+
+        def verify() -> None:
+            self._identity()
+
+        return verify
 
     def _identity(self) -> tuple[PartPin, ...]:
         pin: tuple[PartPin, ...] | None = self._seen.get("identity")

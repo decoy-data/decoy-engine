@@ -232,8 +232,8 @@ class FileSource(BaseModel):
         # does. (`pipeline_config_hash` excludes `sources`; the physical plan hash
         # sees the dump.) `exclude_none` would also drop `layout: None`, which stays.
         data: dict[str, Any] = handler(self)
-        if data.get("parts") is None:
-            data.pop("parts", None)
+        if "parts" in data and data["parts"] is None:
+            del data["parts"]
         for name in CSV_DIALECT_DEFAULTS._fields:
             if name == "has_header":
                 continue

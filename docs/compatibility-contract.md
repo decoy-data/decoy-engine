@@ -507,6 +507,12 @@ does not compare `dtype`; a comparison of records from two engine versions can r
 scanned rows differ between its two reads with `runtime/lazy_source_changed`. `profile_columns` gains the optional
 `text`. A config already written keeps its plan hash and its output (class A, section 4.7).
 
+**Pre-GA change (one reader per file, SRC-PREFIX, 2026-12-28).** One `LazySource` reads one file; make a new one after
+the file was rewritten. Its first facts read (`footer_facts`, `schema`, `num_rows`, `column_null_counts`) pins the
+file, and every later read of another file, or of one changed since, is refused with `runtime/lazy_source_changed`,
+also when rows, schema and null counts are the same. A file source takes `parts`: `path` then names a folder whose
+matching files are one table. A config without the key keeps its plan hash and its output.
+
 With `post_scan.distribution`, a column under a `coarsens` strategy (such as `truncate` or `bucketize`) that is 90%
 distinct or more and comes out with fewer distinct values now adds one `distinct_ratio` row of severity `warning`.
 Strategies whose output nulls do not follow their source nulls are not reported. The row has the fields of every

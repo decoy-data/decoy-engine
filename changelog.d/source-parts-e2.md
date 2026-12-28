@@ -4,4 +4,4 @@ A Parquet file source takes `parts`, a file-name pattern: `path` then names a fo
 
 ### Changed (a replaced Parquet source file is refused, SRC-PREFIX-E2, 2026-12-28)
 
-A `LazySource` holds the first file it opens. A later read through the same object of another file, or of one changed since, is refused with `runtime.lazy_source_changed`, also when its rows, schema and null counts are the same.
+One `LazySource` reads one file: make a new one after the file was rewritten. Its first facts read (`footer_facts`, `schema`, `num_rows`, `column_null_counts`) pins the file, and every later read of another file, or of one changed since, is refused with `runtime.lazy_source_changed`, also when rows, schema and null counts are the same.

@@ -21,6 +21,7 @@ from decoy_engine.profile._lazy_csv import CsvLazySource
 from decoy_engine.profile._lazy_fixed_width import FixedWidthLazySource
 from decoy_engine.profile._readers import LazySource, ParquetFileSource
 from decoy_engine.profile.parts import PartsLazySource, parts_source
+from decoy_engine.profiling import scan_set
 from decoy_engine.profiling._starter_targets import allocate_targets
 from decoy_engine.profiling.scan_set import ScanSet, TableScan
 from decoy_engine.subset import subset_inputs_from_config
@@ -359,3 +360,71 @@ def test_scan_integrity_reads_the_parts(tmp_path: Path) -> None:
     folder, _ = s.write_both(tmp_path, "t", s.table())
     keys = _open_keys(0, "t", s.descriptor(folder, parts=True), ["id"])
     assert sum(batch.num_rows for batch in keys.batches()) == 64
+
+
+# -- one reader per file -------------------------------------------------------
+
+
+@pytest.mark.parametrize("strategy", ["full", "head", "random"])
+def test_a_scan_reads_a_folder_of_parts(tmp_path: Path, strategy: str) -> None:
+    folder, _ = s.write_both(tmp_path, "t", s.table())
+    (scanned,) = scan_set.scan_sources(
+        {"t": s.descriptor(folder, parts=True)}, strategy=strategy
+    ).tables
+    assert scanned.profile.row_count == 64
+
+
+@pytest.mark.parametrize("strategy", ["full", "head", "random"])
+@pytest.mark.parametrize("kind", ["added", "removed", "replaced", "renamed"])
+def test_a_part_changed_between_the_reads_of_a_scan_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, strategy: str
+) -> None:
+    folder, _ = s.write_both(tmp_path, "t", s.table())
+    real = scan_set.stored_integers
+
+    def after_the_first_read(*args: Any, **kwargs: Any) -> Any:
+        _change(folder, tmp_path, kind)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(scan_set, "stored_integers", after_the_first_read)
+    _refused(
+        lambda: scan_set.scan_sources({"t": s.descriptor(folder, parts=True)}, strategy=strategy),
+        "lazy_source_changed",
+    )
+
+
+@pytest.mark.parametrize("parts", [False, True])
+def test_a_reader_holding_a_lazy_source_checks_with_its_pin(tmp_path: Path, parts: bool) -> None:
+    folder, single = s.write_both(tmp_path, "t", s.table())
+    lazy = build_lazy_source("t", s.descriptor(folder if parts else single, parts=parts))
+    assert lazy is not None
+    lazy.footer_facts()
+    _change(folder if parts else single, tmp_path, "replaced")
+    reader = ParquetFileSource.from_lazy(lazy)
+    _refused(lambda: reader.unchanged_check("t", "changed"), "lazy_source_changed")
+
+
+@pytest.mark.parametrize("read", ["batches", "opened", "table"])
+def test_a_data_read_alone_does_not_pin(tmp_path: Path, read: str) -> None:
+    _, single = s.write_both(tmp_path, "t", s.table())
+    source = LazySource(single)
+    _SINGLE_READS[read](source)
+    _swap(single, tmp_path)
+    assert source.footer_facts().num_rows == 64
+
+
+def test_a_part_rewritten_in_place_during_a_scan_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, _ = s.write_both(tmp_path, "t", s.table())
+    real = scan_set.stored_integers
+
+    def after_the_first_read(*args: Any, **kwargs: Any) -> Any:
+        os.utime(folder / "part-002.parquet", ns=(1, 1))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(scan_set, "stored_integers", after_the_first_read)
+    _refused(
+        lambda: scan_set.scan_sources({"t": s.descriptor(folder, parts=True)}, strategy="full"),
+        "lazy_source_changed",
+    )
