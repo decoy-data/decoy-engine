@@ -17,6 +17,7 @@ live sets by tests.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
@@ -405,40 +406,39 @@ def _check_size(ast: WhenExpr) -> None:
             stack.extend((operand, depth + 1) for operand in node.operands)
 
 
+def when_leaves(ast: WhenExpr) -> Iterator[Compare | InList]:
+    """Every comparison and membership test of a parsed predicate, as written, left to right."""
+    stack: list[WhenExpr] = [ast]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (Compare, InList)):
+            yield node
+        elif isinstance(node, Not):
+            stack.append(node.operand)
+        else:
+            stack.extend(reversed(node.operands))
+
+
+def leaf_literals(leaf: Compare | InList) -> tuple[Scalar, ...]:
+    """The literals one leaf compares its column with."""
+    return leaf.values if isinstance(leaf, InList) else (leaf.value,)
+
+
 def when_column_refs(ast: WhenExpr) -> tuple[WhenRead, ...]:
     """The columns a parsed predicate reads, with their phase, sorted and de-duplicated.
 
     The one producer of `WhenRead`: every consumer (admission, the row masks, the gate, the
     read sets) takes this type, so a name set and a read set cannot be compared by mistake.
     """
-    found: set[WhenRead] = set()
-    stack: list[WhenExpr] = [ast]
-    while stack:
-        node = stack.pop()
-        if isinstance(node, (Compare, InList)):
-            found.add(WhenRead(node.ref, node.phase))
-        elif isinstance(node, Not):
-            stack.append(node.operand)
-        else:
-            stack.extend(node.operands)
-    return tuple(sorted(found))
+    return tuple(sorted({WhenRead(leaf.ref, leaf.phase) for leaf in when_leaves(ast)}))
 
 
 def when_literals_by_ref(ast: WhenExpr) -> dict[str, tuple[Scalar, ...]]:
     """The literals each referenced column is compared with, in source order per column."""
-    found: dict[str, list[Scalar]] = {}
-    stack: list[WhenExpr] = [ast]
-    while stack:
-        node = stack.pop()
-        if isinstance(node, Compare):
-            found.setdefault(node.ref, []).append(node.value)
-        elif isinstance(node, InList):
-            found.setdefault(node.ref, []).extend(node.values)
-        elif isinstance(node, Not):
-            stack.append(node.operand)
-        else:
-            stack.extend(node.operands)
-    return {ref: tuple(values) for ref, values in found.items()}
+    found: dict[str, tuple[Scalar, ...]] = {}
+    for leaf in when_leaves(ast):
+        found[leaf.ref] = found.get(leaf.ref, ()) + leaf_literals(leaf)
+    return found
 
 
 def alias_reads(ast: WhenExpr) -> tuple[WhenExpr, dict[str, WhenRead]]:
@@ -495,6 +495,7 @@ __all__ = [
     "WhenRead",
     "WhenRefusalCodes",
     "alias_reads",
+    "leaf_literals",
     "parse_when",
     "parse_when_cached",
     "render_leaf",
@@ -502,6 +503,7 @@ __all__ = [
     "validate_envelope_when",
     "validate_plan_when",
     "when_column_refs",
+    "when_leaves",
     "when_literals_by_ref",
     "when_refusal_codes",
 ]
