@@ -39,6 +39,7 @@ from decoy_engine._config_text import (
     config_refusal,
     config_root_position,
 )
+from decoy_engine._safe_text import SafeText
 from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan.checks._same_rule import Namespaces, same_options, same_rule
 from decoy_engine.plan.column_access import MASKS_EVERY_VALUE, MAY_KEEP_A_VALUE, has_when
@@ -50,6 +51,11 @@ __all__ = [
     "key_columns_that_can_keep_a_value",
 ]
 
+# `from_parent` is no fix for this key: a run needs its rule for the orphans of the table below.
+_MIDDLE_KEY_WHEN = SafeText.const(
+    "A foreign key column has a when, but its values come from its parent key in every row. Its rule "
+    "masks the orphans of the table below. Keep the rule and remove the when."
+)
 _PASSTHROUGH = "passthrough"
 _FROM_PARENT = "from_parent"
 
@@ -364,4 +370,9 @@ def check_relationship_child_rules(config: dict[str, Any]) -> None:
     for column in keys.by_child:
         entry = keys.entries.get(column)
         if entry and namespaces and keys.contradicts_a_parent(column, entry, namespaces):
-            raise refusal_error(reasons.plan.RELATIONSHIP_CHILD_RULE_DIFFERS, _at_child(column))
+            middle = _is_mask(entry) and keys.masks_orphans_below(column)
+            raise refusal_error(
+                reasons.plan.RELATIONSHIP_CHILD_RULE_DIFFERS,
+                _at_child(column),
+                text=_MIDDLE_KEY_WHEN if middle else None,
+            )

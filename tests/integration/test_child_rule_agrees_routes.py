@@ -161,7 +161,8 @@ def test_the_message_says_why_and_how_to_fix_it() -> None:
         validate(job(HASH, f"strategy: redact, provider_config: {{redact_with: {MARKER}}}"))
     text = str(err.value)
     assert "must hold the same masked values" in text
-    assert "Write from_parent on the child, with no when" in text
+    assert "Write from_parent on the child, or give it the rule of the parent key" in text
+    assert "takes no when" in text
     assert MARKER not in text
 
 
@@ -232,6 +233,18 @@ def test_a_when_on_a_middle_key_is_refused_whatever_its_rule_does() -> None:
     with pytest.raises(PlanCompileError) as err:
         validate(_chain(HASH, f"{REDACT}, when: \"note == 'n'\"", FOLLOW, below="remap"))
     assert (err.value.code, err.value.path) == (DIFFERS, "tables.orders.columns.customer.strategy")
+
+
+def test_the_message_for_a_middle_key_keeps_its_rule() -> None:
+    """`from_parent` there leaves the orphans of the table below with no rule."""
+    middle = f"{REDACT}, when: \"note == 'n'\""
+    with pytest.raises(PlanCompileError) as err:
+        validate(_chain(HASH, middle, FOLLOW, below="remap"))
+    assert "Keep the rule and remove the when" in str(err.value)
+    assert "from_parent" not in str(err.value)
+    with pytest.raises(PlanCompileError) as err:
+        validate(_chain(HASH, middle, FOLLOW))
+    assert "Write from_parent" in str(err.value)
 
 
 def test_two_bindings_of_the_namespaces_block_are_a_difference() -> None:

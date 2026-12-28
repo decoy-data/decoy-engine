@@ -66,7 +66,7 @@ Write one of these on the child:
 - `strategy: from_parent`, with no `when`. This is the form to use. The child follows the parent. When
   the parent key is `passthrough`, generated, or left unmasked by a `when`, the child holds the same
   unmasked value.
-- the rule of the parent key, written the same way. The out-of-core route needs this form: it does
+- the rule of the parent key, as written. The out-of-core route needs this form: it does
   not take `from_parent`.
 - `strategy: passthrough`, when the parent key is not masked.
 
@@ -75,13 +75,16 @@ refused.
 
 A key and its child must hold the same masked values. When the parent key is masked, a child that
 declares anything else is refused at plan compile with `plan.relationship_child_rule_differs`. The
-error names the child column. Write `from_parent` on it.
+error names the child column. Write `from_parent` on it, or give it the rule of the parent key.
+"As written" is judged after the column model filled its defaults: `deterministic: false` equals
+leaving it out. The model fills no default inside `provider_config`.
 
 | Child of a masked parent key | |
 |---|---|
 | `from_parent` with no `when` | accepted |
-| the parent's `strategy`, `provider`, options and other settings, written the same way | accepted |
-| a setting that only one of the two writes, also when it is the default | refused |
+| the parent's `strategy`, `provider`, options and other settings, as written | accepted |
+| an option in `provider_config` that only one of the two writes, also a default | refused |
+| another value of a column setting, such as `deterministic` or `pool_size` | refused |
 | a value of another type, such as `1` for `true` | refused |
 | another strategy, provider or option | refused |
 | another namespace | refused |
@@ -98,7 +101,8 @@ masks the orphans. A child of two parents is compared with both. When those rule
 
 A key in the middle of a chain may have a rule of its own when the relationship below it uses
 `orphan_policy: remap`: that rule masks the orphans of the table below. Such a key needs a masking
-rule and not `from_parent`, and it takes no `when`.
+rule and not `from_parent`, and it takes no `when`. The error says to keep the rule and remove the
+`when`.
 
 A child that names a masking strategy is refused at plan compile with
 `plan.relationship_child_rule_mismatch` when the value it takes can be the source value:
