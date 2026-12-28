@@ -1,0 +1,259 @@
+"""Each option is held to its own description: what it says is wrong is refused, the rest passes.
+
+The cases come from `STRATEGY_OPTION_KEYS`, so a new option with `Checked.ROW` or `Checked.OWNER`
+is tested as soon as it is described. The outcome tests are in `tests/acceptance/option_values`.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from importlib import import_module
+from typing import Any
+
+import pytest
+from faker import Faker
+from faker.config import AVAILABLE_LOCALES
+
+from decoy_engine.contracts.option_row import Checked, NullMeans, OptionSpec, OptionType
+from decoy_engine.plan import PlanCompileError, run_config_only_checks
+from decoy_engine.plan.checks._option_values import valid_values
+from decoy_engine.providers_v2 import get_default_registry, register_faker_provider_v2
+from decoy_engine.providers_v2._faker_adapter import _unregister_faker_provider_v2
+from decoy_engine.transforms.option_lists import (
+    DERIVED_BOUNDS_KEYS,
+    NER_OPTION_KEYS,
+    STRATEGY_OPTION_KEYS,
+)
+
+# A complete set of options for each strategy with an option that is checked before a run.
+BASE: dict[str, dict[str, Any]] = {
+    "geo_generalize": {"type": "zip", "cascade": ["zip3", "suppress"]},
+    "fpe": {"charset": "digits", "checksum": "luhn"},
+    "truncate": {"length": 2},
+    "code_set": {"code_set": "icd10"},
+    "bucket_perturb": {"date_format": "%Y-%m-%d"},
+    "categorical": {"categories": ["x", "y"]},
+    "joint_mask": {"columns": ["c"], "reference": "us_zip5_city_state", "key_by": "k"},
+    "faker": {},
+    "text_redact": {},
+    "text_mask": {},
+    "nested": {"target": "$.a", "strategy": "redact"},
+    "bucketize": {"width": 10},
+    "top_code": {"cap": 90, "over_label": "hi", "floor": 10, "under_label": "lo"},
+    "date_shift": {"date_format": "%Y-%m-%d"},
+    "formula": {"formula": "value"},
+    "windowed_date": {"anchor": "k", "max_days": 5},
+}
+SAMPLES: dict[OptionType | None, Any] = {
+    OptionType.BOOLEAN: True,
+    OptionType.WHOLE_NUMBER: 7,
+    OptionType.NUMBER: 7.5,
+    OptionType.TEXT: "zz-value",
+    OptionType.LIST: ["zz-value"],
+    OptionType.MAPPING: {"zz-value": 1},
+}
+# A value of each option that has neither a default nor choices.
+VALID = {
+    ("geo_generalize", "cascade"): ["zip5", "zip3", "state", "suppress"],
+    ("categorical", "weights"): [0.25, 3],
+    ("code_set", "code_set"): "ndc",
+    ("joint_mask", "reference"): "mcc_category_description",
+    ("joint_mask", "key_by"): "c",
+    ("faker", "locale"): "de_DE",
+}
+
+
+# Not every locale of Faker has states.
+_WITHOUT_STATE = next(x for x in sorted(AVAILABLE_LOCALES) if not hasattr(Faker(x), "state"))
+
+
+def _specs(*checked: Checked) -> list[Any]:
+    return [
+        pytest.param(name, spec, id=f"{name}.{spec.name}")
+        for name, row in STRATEGY_OPTION_KEYS.items()
+        for spec in row.specs
+        if not checked or spec.checked in checked
+    ]
+
+
+def _config(strategy: str, options: dict[str, Any]) -> dict[str, Any]:
+    column = {"name": "c", "strategy": strategy, "namespace": "n", "provider_config": options}
+    if strategy == "faker":
+        column["provider"] = "person_name"
+    if strategy in ("bucketize", "top_code"):
+        column |= {
+            "logical_type": "integer",
+            "parse_format": {"id": "integer/ascii/v1"},
+            "error_policy": "fail",
+        }
+    return {
+        "tables": [{"name": "t", "columns": [column, {"name": "k", "strategy": "passthrough"}]}]
+    }
+
+
+def _check(strategy: str, spec: OptionSpec, value: Any) -> None:
+    options = {k: v for k, v in BASE[strategy].items() if k not in spec.excludes}
+    run_config_only_checks(_config(strategy, {**options, str(spec.name): value}))
+
+
+def _refused(strategy: str, spec: OptionSpec, value: Any) -> str:
+    with pytest.raises(PlanCompileError) as exc:
+        _check(strategy, spec, value)
+    assert "zz-value" not in f"{exc.value} {exc.value.path}"
+    assert str(spec.name) in str(exc.value.path)
+    # A `code_set` name that is not text is refused earlier, by the check of its characters.
+    if spec.checked is Checked.ROW and exc.value.code != "code_set_corpus_source_credentials":
+        assert exc.value.code in (spec.reason, spec.missing) or spec.rule is not None
+        assert exc.value.path == f"tables.t.columns.c.provider_config.{spec.name}"
+        assert str(valid_values(spec)) in str(exc.value)
+    return str(exc.value)
+
+
+def _wrong_types(spec: OptionSpec) -> Iterator[Any]:
+    if OptionType.ANY in spec.types:
+        return
+    yield from (value for kind, value in SAMPLES.items() if kind not in spec.types)
+
+
+def test_every_option_is_described() -> None:
+    rows = [row for row in STRATEGY_OPTION_KEYS.values() if row.specs]
+    specs = [spec for row in rows for spec in row.specs]
+    assert (len(rows), len(specs)) == (22, 85)
+    inner = (*NER_OPTION_KEYS.specs, *DERIVED_BOUNDS_KEYS.specs)
+    assert [str(spec.name) for spec in (*specs, *inner) if not spec.types] == []
+
+
+def test_the_options_judged_from_their_description() -> None:
+    judged = {f"{p.values[0]}.{p.values[1].name}" for p in _specs(Checked.ROW)}
+    assert judged == {
+        "geo_generalize.type",
+        "geo_generalize.cascade",
+        "geo_generalize.k_threshold",
+        "fpe.validate_luhn",
+        "fpe.preserve_separators",
+        "truncate.from_end",
+        "code_set.code_set",
+        "code_set.chapter_preserve",
+        "code_set.mode",
+        "bucket_perturb.bucket",
+        "categorical.weights",
+        "joint_mask.reference",
+        "joint_mask.key_by",
+        "faker.locale",
+    }
+
+
+@pytest.mark.parametrize(("strategy", "spec"), _specs())
+def test_a_description_is_complete(strategy: str, spec: OptionSpec) -> None:
+    if spec.owner is not None:
+        module, _, name = spec.owner.partition(":")
+        assert hasattr(import_module(module), name)
+    if spec.checked is Checked.OWNER:
+        assert spec.owner is not None
+    if spec.checked is Checked.ROW and spec.minimum is not None:
+        assert re.findall(r"\d+", str(valid_values(spec))) == [str(spec.minimum)]
+    if spec.required:
+        assert spec.default is None and spec.null is NullMeans.REFUSED
+    if spec.choices and spec.default is not None:
+        assert spec.default in map(str, spec.choices)
+    assert set(spec.excludes) <= set(STRATEGY_OPTION_KEYS[strategy].keys)
+    assert strategy in BASE or spec.checked is Checked.PART
+
+
+@pytest.mark.parametrize("strategy", BASE)
+def test_the_base_options_are_valid(strategy: str) -> None:
+    """Else a refusal in the other tests could have another cause than the option they change."""
+    run_config_only_checks(_config(strategy, BASE[strategy]))
+
+
+@pytest.mark.parametrize(("strategy", "spec"), _specs(Checked.ROW, Checked.OWNER))
+def test_a_value_of_another_type_is_refused(strategy: str, spec: OptionSpec) -> None:
+    for value in _wrong_types(spec):
+        _refused(strategy, spec, value)
+
+
+@pytest.mark.parametrize(("strategy", "spec"), _specs(Checked.ROW))
+def test_a_value_outside_the_range_or_the_choices_is_refused(
+    strategy: str, spec: OptionSpec
+) -> None:
+    if spec.minimum is not None:
+        _refused(strategy, spec, spec.minimum - 1)
+        _check(strategy, spec, spec.minimum)
+    if OptionType.TEXT in spec.types:
+        _refused(strategy, spec, "zz-value")
+    for choice in map(str, spec.choices):
+        options = {**BASE[strategy], str(spec.name): choice}
+        if choice == "lat_lng":
+            options["cascade"] = ["h3_resolution_7", "suppress"]
+        run_config_only_checks(_config(strategy, options))
+        _refused(strategy, spec, choice.upper())
+
+
+@pytest.mark.parametrize(("strategy", "spec"), _specs(Checked.ROW, Checked.OWNER))
+def test_a_null_does_what_the_description_says(strategy: str, spec: OptionSpec) -> None:
+    if spec.null is NullMeans.REFUSED:
+        _refused(strategy, spec, None)
+    elif strategy != "bucketize" and str(spec.name) != "date_format":
+        _check(strategy, spec, None)  # `width` and `date_format` are needed in these columns
+
+
+@pytest.mark.parametrize(("strategy", "spec"), _specs(Checked.ROW, Checked.OWNER))
+def test_the_default_is_valid(strategy: str, spec: OptionSpec) -> None:
+    key = (strategy, str(spec.name))
+    if spec.default is not None:
+        _check(strategy, spec, spec.default)
+    elif spec.checked is Checked.ROW and not spec.choices:
+        _check(strategy, spec, VALID[key])
+
+
+@pytest.mark.parametrize(
+    ("provider", "locale", "served"),
+    [
+        ("person_name", "de_DE", True),
+        ("person_name", "de", True),
+        ("person_name", "DE-de", True),
+        ("person_name", "xx_XX", False),
+        ("address_state", "en_US", True),
+        ("address_state", _WITHOUT_STATE, False),
+        ("uuid", "de_DE", True),
+    ],
+)
+def test_a_locale_is_judged_for_the_provider(provider: str, locale: str, served: bool) -> None:
+    config = _config("faker", {"locale": locale})
+    config["tables"][0]["columns"][0]["provider"] = provider
+    if served:
+        run_config_only_checks(config)
+        return
+    with pytest.raises(PlanCompileError) as exc:
+        run_config_only_checks(config)
+    assert exc.value.path == "tables.t.columns.c.provider_config.locale"
+
+
+def test_the_locale_of_a_provider_the_caller_supplies_is_not_judged() -> None:
+    config = _config("faker", {"locale": "xx_XX"})
+    register_faker_provider_v2("person_name", lambda fake: "x")
+    try:
+        run_config_only_checks(config)
+    finally:
+        _unregister_faker_provider_v2("person_name")
+    with pytest.raises(PlanCompileError):
+        run_config_only_checks(config, registry=get_default_registry())
+
+
+def test_an_unknown_option_is_reported_before_a_wrong_value() -> None:
+    config = _config("truncate", {"length": 2, "from_end": "no"})
+    config["tables"][0]["columns"].append(
+        {"name": "z", "strategy": "hash", "namespace": "n", "provider_config": {"zz": 1}}
+    )
+    with pytest.raises(PlanCompileError) as exc:
+        run_config_only_checks(config)
+    assert exc.value.code == "strategy_option_unknown"
+
+
+def test_a_composite_member_is_not_held_to_the_options_its_strategy_needs() -> None:
+    config = _config("code_set", {})
+    config["tables"][0]["columns"][0]["provider"] = "composite_address"
+    with pytest.raises(PlanCompileError) as exc:
+        run_config_only_checks(config)
+    assert not exc.value.code.startswith("code_set")

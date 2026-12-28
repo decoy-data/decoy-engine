@@ -372,6 +372,7 @@ def test_a_gated_joint_mask_secondary_output_is_when_read_on_both_routes(tmp_pat
         "provider_config": {
             "columns": ["city", "population"],
             "reference": "us_zip5_city_state",
+            "key_by": "not_read_in_gen_mode",
             "mode": "gen",
         },
     }
