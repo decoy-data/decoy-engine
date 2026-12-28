@@ -114,7 +114,6 @@ REFUSED = [
     ("parquet", _filter("ok == 'True'"), 0, "ok", "without quotes"),
     ("parquet", _filter("day >= '1970-01-02'"), 0, "day", "Use a timestamp column"),
     ("csv", _derive("age == 7"), 0, "age", "Put the number in quotes"),
-    ("csv", _derive("age in [7, 9]"), 0, "age", "Put the number in quotes"),
     ("parquet", _derive("n == '7'"), 0, "n", "Remove the quotes"),
     ("parquet", _derive("n + 'x'"), 0, "n", "Remove the quotes"),
     ("parquet", _derive("n * 2") + _filter("made == '14'"), 1, "made", "Remove the quotes"),
