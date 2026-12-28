@@ -12,6 +12,7 @@ so ``__cause__`` and ``__context__`` are both ``None``.
 
 from __future__ import annotations
 
+import queue
 import re
 import threading
 from collections.abc import Callable, Iterator
@@ -122,17 +123,27 @@ def sql_literal(text: str) -> str:
 
 
 class Deadline:
-    """A whole-session deadline that interrupts the connection when it passes."""
+    """A whole-session deadline that interrupts the connection when it passes.
+
+    `cancel` can run in a finalizer, on any thread and between any two of its steps, also on the
+    deadline thread itself. So it takes no lock that thread could hold: it is one
+    `SimpleQueue.put`, which Python documents as reentrant for this use
+    (https://docs.python.org/3/library/queue.html#queue.SimpleQueue.put). `threading.Timer.cancel`
+    takes the plain lock of an event the timer thread waits on."""
 
     def __init__(self, seconds: int) -> None:
         self.expired = threading.Event()
         self._seconds = seconds
-        self._timer: threading.Timer | None = None
+        self._cancelled: queue.SimpleQueue[None] = queue.SimpleQueue()
 
     def arm(self, conn: Any) -> None:
-        self._timer = threading.Timer(self._seconds, self._fire, args=(conn,))
-        self._timer.daemon = True
-        self._timer.start()
+        threading.Thread(target=self._wait, args=(conn,), daemon=True).start()
+
+    def _wait(self, conn: Any) -> None:
+        try:
+            self._cancelled.get(timeout=self._seconds)
+        except queue.Empty:
+            self._fire(conn)
 
     def _fire(self, conn: Any) -> None:
         self.expired.set()
@@ -142,8 +153,7 @@ class Deadline:
             pass
 
     def cancel(self) -> None:
-        if self._timer is not None:
-            self._timer.cancel()
+        self._cancelled.put(None)
 
 
 def raise_for_interrupt(deadline: Deadline, cause_type: str) -> None:
