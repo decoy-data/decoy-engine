@@ -227,7 +227,46 @@ domain_for("email")  # Domain.CONTACT
 
 The same `domain` appears on each `FieldStats` and `DetectorMatch` in the profile.
 
-## (e) Use Decoy in CI
+## (e) Repair a CSV with records wider than its header
+
+Decoy reads each value under the header name at its position. Extra fields at the end of a record that
+are all empty are dropped, so `1,Ann,` and `1,Ann,,,` under `id,name` are read as `1,Ann`. Empty means
+nothing between the delimiters, or `""`; a blank counts as a value.
+
+An extra field that holds something has no name. `scan`, `init`, `fit` and `run` then stop with
+`source_file.column_count_mismatch`, and `decoy run` publishes no output:
+
+```
+source_file.column_count_mismatch: source people record 1 (line 2) has 3 fields but the header has 2, ...
+```
+
+`record` counts the data records from 1 and `line` is the line of the file where that record starts.
+The number of fields reads `at least N` when a quoted value of the record is still open at that point.
+Look at that line next to the header, find the cause and repair a copy of the file:
+
+| Cause | Repair |
+|---|---|
+| A value holds the delimiter and is not in quotes. | Export the file again with quotes around such values. |
+| The first field of each record has no name in the header. | Put the missing name in front of the header, and add the column to the config: `sed '1s/^/row_name,/' people.csv > fixed.csv` |
+| A column at the end has no name in the header. | Add its name to the header, and add the column to the config. |
+| Some records are damaged. | Correct or remove them. |
+
+After the repair, run `decoy scan fixed.csv` and compare the kinds it finds with the column names.
+
+R `write.table` writes row names without a name in the header: write the header for them
+(`col.names = NA`), or turn them off (`row.names = FALSE`), because with an empty last column such a file
+looks like one with a delimiter at the end of each record.
+
+A record with fewer fields than the header is read; its last columns are empty. When the header ends
+with a delimiter, the last column has the name `Unnamed: N`, with N its position counted from 0. A file
+without a header (`has_header: false`) must have the declared number of fields in every record, so an
+empty extra field is refused there.
+
+A head sample is checked for the records it returns; a random sample checks the whole table. A `run` checks every record. If you call
+`run_pipeline` with a plain function as the `sink`, it keeps the tables it got before the refusal; use a
+transactional sink when nothing may stay.
+
+## (f) Use Decoy in CI
 
 Two patterns. First, validate every pipeline config in the repo so a broken
 config fails the build before any run:

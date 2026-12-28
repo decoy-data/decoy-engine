@@ -25,8 +25,6 @@ composite generators' output columns), never execution, the adapter or a handler
 
 from __future__ import annotations
 
-import ast
-import tokenize
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
@@ -35,7 +33,12 @@ from typing import Any
 from decoy_engine._nested_json import nested_children
 from decoy_engine.contracts.strategy_requirements import SIBLING_REFERENCE_KEYS
 from decoy_engine.errors import ValidationError
-from decoy_engine.expressions import parse_when, when_column_refs
+from decoy_engine.expressions import (
+    EVALUATOR_NAMES,
+    columns_read,
+    parse_when,
+    when_column_refs,
+)
 from decoy_engine.generation.composite import COMPOSITES, kept_roles
 from decoy_engine.plan.column_access._anchors import source_anchor_sibling
 from decoy_engine.plan.column_access._transform_ops import transform_op_writes
@@ -86,54 +89,14 @@ def _nfkc(value: str) -> str:
     return unicodedata.normalize("NFKC", value)
 
 
-# Kinds that carry no column reference and no string payload. Anything else (3.12's FSTRING_*
-# tokens expose the braced names, 3.14 adds TSTRING_*) is unclassified, so the reader declines.
-_INERT_TOKEN_KINDS = frozenset(
-    {
-        tokenize.NUMBER,
-        tokenize.OP,
-        tokenize.NEWLINE,
-        tokenize.NL,
-        tokenize.ENDMARKER,
-        tokenize.INDENT,
-        tokenize.DEDENT,
-        tokenize.COMMENT,
-        tokenize.ERRORTOKEN,
-    }
-)
-
-
 def predicate_names(expr: str) -> set[str] | None:
-    """Every name `DataFrame.eval` could resolve in `expr`, NFKC-normalized, or None when
-    the predicate cannot be read (the caller then treats every passthrough column as read).
+    """The columns a `filter` or `derive` expression reads, NFKC-normalized, or None when they
+    cannot be told (the caller then treats every passthrough column as read).
 
-    Uses pandas' own tokenizer. Python's `ast` NFKC-normalizes identifiers, so a fullwidth
-    `x` and a `file` spelled with the U+FB01 ligature read the columns `x` and `file`.
-    Only names and backtick-quoted spans are references; a string literal is a value. A
-    string token that is not a plain `str` literal (an f-string prefix, a bytes literal), and
-    any token kind not classified above (3.12's FSTRING_START), returns None, because
-    under-collecting would hand the predicate a null placeholder and leave the masked column
-    silently unmasked.
-    """
-    try:
-        from pandas.core.computation.parsing import BACKTICK_QUOTED_STRING, tokenize_string
-    except ImportError:  # pragma: no cover - a pandas without the tokenizer
-        return None
-    names: set[str] = set()
-    try:
-        for kind, value in tokenize_string(expr):
-            if kind == tokenize.NAME or kind == BACKTICK_QUOTED_STRING:
-                names.add(_nfkc(value))
-            elif kind == tokenize.STRING:
-                if not isinstance(ast.literal_eval(value), str):
-                    return None
-            elif kind not in _INERT_TOKEN_KINDS:
-                return None
-    except (tokenize.TokenError, SyntaxError, ValueError, TypeError):
-        # TokenError/SyntaxError: the tokenizer (including pandas' backtick SyntaxError);
-        # ValueError/TypeError: `ast.literal_eval` of a string token.
-        return None
-    return names
+    `expressions.columns_read` is the reader. The names in backticks are normalized here, for callers
+    that compare with normalized labels."""
+    names = columns_read(expr)
+    return None if names is None else {_nfkc(name) for name in names}
 
 
 def _strings(value: Any) -> frozenset[str]:
@@ -249,8 +212,8 @@ def _creates(declare: Declaration) -> Declaration:
 
 def _transforms(table_entry: Mapping[str, Any]) -> ColumnAccess:
     """The table's ops in order, classified by `transform_op_writes`: each `derive` target is
-    written, and an expression reads the source columns it names, or an earlier target (which is
-    not a source read)."""
+    written, and the expression of a `filter` or a `derive` reads the source columns it names, or an
+    earlier target (which is not a source read)."""
     reads: set[str] = set()
     writes: set[str] = set()
     for op in table_entry.get("transforms") or []:
@@ -260,17 +223,17 @@ def _transforms(table_entry: Mapping[str, Any]) -> ColumnAccess:
             return ColumnAccess(
                 reads_unknown=True, writes_unknown=True, own_target=OWN_TARGET_CREATES
             )
-        if not written:
+        if op["op"] not in ("filter", "derive"):
             continue
         names = predicate_names(str(op.get("expression")))
         if names is None:
             return replace(_READS_UNKNOWN, own_target=OWN_TARGET_CREATES)
         reads |= names - writes
         writes |= written
-    if not writes:
-        return _NOTHING
     return ColumnAccess(
-        reads=frozenset(reads), writes=frozenset(writes), own_target=OWN_TARGET_CREATES
+        reads=frozenset(reads),
+        writes=frozenset(writes),
+        own_target=OWN_TARGET_CREATES if writes else OWN_TARGET_SOURCE,
     )
 
 
@@ -514,9 +477,11 @@ def _derive_created(table_entry: Mapping[str, Any], have: frozenset[str]) -> fro
             frame -= _strings(op.get("columns"))
         elif op.get("op") == "derive" and isinstance(op.get("column"), str):
             target = op["column"]
-            names = predicate_names(str(op.get("expression")))
+            # The exact names: a source label must be the one that the evaluator binds.
+            names = columns_read(str(op.get("expression")))
             made = frozenset(t for t, g in ok.items() if g) & frame
-            good = names is not None and names <= (frame & have) | made and target not in frame
+            readable = (frame & have) | made | (EVALUATOR_NAMES - frame)
+            good = names is not None and names <= readable and target not in frame
             ok[target] = ok.get(target, True) and good
             frame.add(target)
     return frozenset(t for t, good in ok.items() if good)

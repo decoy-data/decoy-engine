@@ -199,11 +199,8 @@ class LegacyInput:
 
 
 def selected_positions(mask: pd.Series[Any]) -> np.ndarray[Any, Any]:
-    """Row positions a boolean mask selects, with a missing value selecting nothing.
-
-    This is exactly what `df.loc[mask]` selects for a nullable boolean mask.
-    """
-    return np.flatnonzero(mask.to_numpy(dtype=bool, na_value=False))
+    """Row positions a boolean mask selects. A mask with a missing value raises."""
+    return np.flatnonzero(mask.to_numpy(dtype=bool))
 
 
 def gated_context(

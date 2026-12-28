@@ -21,14 +21,18 @@ from decoy_engine import (
 )
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
+from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.io import iter_parquet_chunks
 from decoy_engine.io.bounded_reader import ChunkBudget
 from decoy_engine.profile import (
     DeclarationRequest,
+    LazySource,
     build_lazy_source,
     prepare_declared_sources,
     profile_source,
 )
+from decoy_engine.subset import SubsetSource
+from decoy_engine.subset._inputs import as_input
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.acceptance.read_as_text._job import ROUTES, validated, write
 
@@ -47,9 +51,28 @@ UNSUPPORTED: dict[str, pa.Array] = {
 
 def _config(folder: Path, column: pa.Array, declare: list[str]) -> dict[str, Any]:
     path = folder / "t.parquet"
-    pq.write_table(pa.table({"k": column}), path)
+    pq.write_table(pa.table({"k": column, "n": range(len(column))}), path)
     source = {"type": "file", "format": "parquet", "path": str(path), "read_as_text": declare}
-    return validated(folder, {"t": source}, {"t": [{"name": "k", "strategy": "passthrough"}]})
+    columns = [{"name": name, "strategy": "passthrough"} for name in ("k", "n")]
+    return validated(folder, {"t": source}, {"t": columns})
+
+
+def _chunks(config: dict[str, Any], declare: list[str]) -> Any:
+    budget = ChunkBudget(
+        chunk_budget_bytes=1 << 20,
+        max_row_bytes=1 << 10,
+        max_chunk_rows=1,
+        out_row_bound=64,
+        read_rows=2,
+    )
+    path = config["sources"]["t"]["path"]
+    return iter_parquet_chunks(path, budget, table="t", read_as_text=declare)
+
+
+def _subset_input(config: dict[str, Any]) -> Any:
+    source = config["sources"]["t"]
+    declared = tuple(source["read_as_text"])
+    return as_input("t", SubsetSource(source["path"], "parquet", read_as_text=declared))
 
 
 READERS: dict[str, Callable[[dict[str, Any]], Any]] = {
@@ -60,6 +83,11 @@ READERS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "batches": lambda c: list(build_lazy_source("t", c["sources"]["t"]).iter_batches(2)),
     "open": lambda c: build_lazy_source("t", c["sources"]["t"]).open_batches(2),
     "table": lambda c: build_lazy_source("t", c["sources"]["t"]).to_table(),
+    "projected_table": lambda c: build_lazy_source("t", c["sources"]["t"]).to_table(["n"]),
+    "chunks": lambda c: list(_chunks(c, c["sources"]["t"]["read_as_text"])),
+    "subset_schema": lambda c: _subset_input(c).polars_schema,
+    "subset_keys": lambda c: _subset_input(c).key_frame(["n"]),
+    "subset_rows": lambda c: _subset_input(c).filtered_frame([0]),
 }
 
 
@@ -87,9 +115,9 @@ def test_a_name_that_the_file_does_not_have_is_refused(reader: str, tmp_path: Pa
     _refused(lambda: READERS[reader](config), MISSING, "typo_id")
 
 
-NUMBERS = pa.table({"k": pa.array([MARK, 7])})
-TEXT = pa.table({"k": [str(MARK), "7"]})
-ONLY_EMPTY = pa.table({"k": pa.nulls(2)})
+NUMBERS = pa.table({"k": pa.array([MARK, 7]), "n": [0, 1]})
+TEXT = pa.table({"k": [str(MARK), "7"], "n": [0, 1]})
+ONLY_EMPTY = pa.table({"k": pa.nulls(2), "n": [0, 1]})
 CHUNKED = {"table": "t", "engine_version": "e", "key_provider": THROWAWAY_KEY_PROVIDER}
 
 
@@ -129,6 +157,38 @@ def test_a_loader_table_holds_text(tmp_path: Path) -> None:
     assert calls == []
 
 
+def test_a_captured_plan_refuses_the_schema_that_the_run_refuses(tmp_path: Path) -> None:
+    calls: list[str] = []
+    texts = [
+        _refused(
+            lambda call=call, extra=extra: call(
+                _config(tmp_path, pa.array([MARK, 7]), ["k"]),
+                source_loader=calls.append,
+                source_loader_schemas={"t": NUMBERS.schema},
+                engine_version="e",
+                **extra,
+            )
+        )
+        for call, extra in (
+            (capture_physical_plan_inputs, {}),
+            (run_pipeline, {"key_provider": THROWAWAY_KEY_PROVIDER}),
+        )
+    ]
+    assert texts[0] == texts[1]
+    assert calls == []
+
+
+def test_a_repeated_field_name_is_refused_as_without_the_setting(tmp_path: Path) -> None:
+    path = tmp_path / "t.parquet"
+    pq.write_table(pa.Table.from_arrays([pa.array([1])] * 3, names=["k", "x", "x"]), path)
+    texts = []
+    for declared in ((), ("k",)):
+        with pytest.raises(Exception, match="duplicate field names") as caught:
+            LazySource(path, read_as_text=declared).to_table(["k"])
+        texts.append((type(caught.value), str(caught.value)))
+    assert texts[0] == texts[1]
+
+
 @pytest.mark.parametrize("position", [0, 1])
 def test_a_chunk_holds_text_in_each_position(position: int, tmp_path: Path) -> None:
     config = _config(tmp_path, pa.array([MARK, 7]), ["k"])
@@ -157,15 +217,7 @@ def test_the_schema_of_a_chunk_stream_holds_text(tmp_path: Path) -> None:
 
 def test_the_chunk_reader_takes_the_same_declaration(tmp_path: Path) -> None:
     config = _config(tmp_path, pa.array([MARK, 7]), ["k"])
-    path = config["sources"]["t"]["path"]
-    budget = ChunkBudget(
-        chunk_budget_bytes=1 << 20,
-        max_row_bytes=1 << 10,
-        max_chunk_rows=1,
-        out_row_bound=64,
-        read_rows=2,
-    )
-    chunks = list(iter_parquet_chunks(path, budget, table="t", read_as_text=["k"]))
+    chunks = list(_chunks(config, ["k"]))
     out = pa.concat_tables(run_mask_chunked(config, iter(chunks), **CHUNKED))
     assert out["k"].to_pylist() == [str(MARK), "7"]
 

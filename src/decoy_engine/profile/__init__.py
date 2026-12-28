@@ -48,6 +48,7 @@ from decoy_engine.profile._readers import (
     RowCount,
     build_declared_source,
     build_profile_source,
+    has_row_beyond,
 )
 from decoy_engine.profile._serialize import profile_from_json, profile_to_json
 from decoy_engine.profile._source import (
@@ -88,6 +89,7 @@ __all__ = [
     "declaration_findings",
     "declared_columns",
     "descriptors_within",
+    "has_row_beyond",
     "observed_shape",
     "prepare_declared_sources",
     "profile_from_json",

@@ -54,6 +54,15 @@ def test_chain_rooted_at_a_missing_source_column_is_not_created() -> None:
     assert _created(columns) == frozenset()
 
 
+def test_a_made_column_with_the_name_of_a_constant_is_the_column() -> None:
+    def ops(source: str) -> list[dict[str, Any]]:
+        made = {"op": "derive", "column": "inf", "expression": f"{source} + 1"}
+        return [made, {"op": "derive", "column": "y", "expression": "inf + 1"}]
+
+    assert _created([], ops("a")) == {"inf", "y"}
+    assert _created([], ops("nope")) == frozenset()
+
+
 def test_mixed_transform_derive_and_column_derive_chain_is_created() -> None:
     transforms = [{"op": "derive", "column": "t1", "expression": "a + 1"}]
     columns = [_derived("x", "t1 + 1"), _derived("y", "x + b")]
@@ -188,12 +197,14 @@ def test_a_run_gated_on_a_created_column_refuses_before_any_column_runs(tmp_path
     assert "aa_tgt" in str(caught.value)
 
 
-_UNREADABLE = ["f'{g}' + o", "b'x' + o", "`unterminated + o"]
+# The last two are forms the reader does not know: they may bind or hide a name.
+_UNREADABLE = [
+    *("f'{g}' + o", "b'x' + o", "`unterminated + o"),
+    *("[g for g in o]", "g if o else 1"),
+]
 
 
-def test_transform_expression_readers_keep_the_generic_scanner(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_transform_expression_readers_keep_the_generic_scanner() -> None:
     """A1 control: `_transforms` and `_derive_created` read the broad pandas-expression
     language through `predicate_names`, not the closed `when:` grammar. Routing either site
     through `parse_when` turns this red."""
@@ -210,10 +221,3 @@ def test_transform_expression_readers_keep_the_generic_scanner(
     for expression in _UNREADABLE:
         assert declare(table(expression)).reads_unknown, expression
         assert created_columns(table(expression), ("g", "o"), REG) == frozenset(), expression
-
-    # A token kind the scanner does not know is also unreadable, at both sites.
-    import pandas.core.computation.parsing as parsing
-
-    monkeypatch.setattr(parsing, "tokenize_string", lambda expr: iter([(9999, "?"), (1, "g")]))
-    assert declare(table("g + o")).reads_unknown
-    assert created_columns(table("g + o"), ("g", "o"), REG) == frozenset()

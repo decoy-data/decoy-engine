@@ -36,7 +36,7 @@ from decoy_engine.execution._row_errors import FailedCells
 from decoy_engine.execution._substrate import run_resident
 from decoy_engine.execution._transforms_gate import transform_output_kwargs
 from decoy_engine.generation.stream._route_report import GENERATION_ROUTE_KEY
-from decoy_engine.plan.checks._relationship_key_types import refuse_unmatchable_keys
+from decoy_engine.plan.checks._relationship_keys import refuse_unmatchable_keys
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.progress import get_active_channel
 

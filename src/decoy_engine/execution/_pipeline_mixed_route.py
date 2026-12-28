@@ -63,7 +63,7 @@ from decoy_engine.execution.pipeline import store_resident_fit
 from decoy_engine.execution.pipeline._validation_point import judge_then_seal
 from decoy_engine.execution.pipeline.post_scan import attach_cast_run
 from decoy_engine.generation.stream._route_report import GENERATION_ROUTE_KEY
-from decoy_engine.plan.checks._relationship_key_types import refuse_unmatchable_keys
+from decoy_engine.plan.checks._relationship_keys import refuse_unmatchable_keys
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.validators import active_validation_session
 

@@ -184,7 +184,7 @@ from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.instrumentation.timing import TimingCollector, use_collector
 from decoy_engine.keyprovider import require_mask_key
-from decoy_engine.plan.checks._relationship_key_types import add_judged_schema
+from decoy_engine.plan.checks._relationship_keys import add_judged_schema
 from decoy_engine.progress import get_active_channel
 from decoy_engine.quarantine import (
     compute_quarantine,

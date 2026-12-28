@@ -42,10 +42,11 @@ import pyarrow.parquet as pq
 from decoy_engine import fileaccess
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine._safe_text import SafeText
+from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.pandas_compat import arrow_to_frame
-from decoy_engine.io._read_as_text import Refuse, as_text, check_present, text_columns
+from decoy_engine.io import open_text_parquet, read_text_table
 from decoy_engine.profile._fixed_width_reader import (
     count_fixed_width_records,
     read_fixed_width_handle,
@@ -53,11 +54,8 @@ from decoy_engine.profile._fixed_width_reader import (
 from decoy_engine.profile._lazy_identity import check_batch_rows
 from decoy_engine.profile._policy_bound import _PolicyBound
 from decoy_engine.profile._readers_csv import CsvFileSource, estimate_csv_rows
-from decoy_engine.profile.arrow import (
-    head_table_from_batches,
-    refuse_text,
-    sample_table_frame,
-)
+from decoy_engine.profile.arrow import head_table_from_batches, sample_table_frame
+from decoy_engine.validation_result import CODES
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -254,7 +252,6 @@ class LazySource:
     path: Path
     access: FileAccess | None = field(default=None, compare=False, repr=False)
     field_key: str = field(default="source.path", compare=False)
-    # Whole-number columns that every read below gives as text (`io/_read_as_text.py`).
     read_as_text: tuple[str, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
@@ -263,12 +260,10 @@ class LazySource:
 
     def _open(self, handle: FileHandle, **options: Any) -> Any:
         """The opened file, its schema and batches with the `read_as_text` columns as text."""
-        return as_text(
-            arrow_adapter.parquet_file(handle, **options), self.read_as_text, self._refuse_text()
-        )
+        return open_text_parquet(handle, self.read_as_text, self._table_name(), **options)
 
-    def _refuse_text(self) -> Refuse:
-        return refuse_text(self.field_key.removeprefix("sources.").removesuffix(".path"))
+    def _table_name(self) -> str:
+        return self.field_key.removeprefix("sources.").removesuffix(".path")
 
     def _handle(self) -> FileHandle:
         if self.access is None:  # pragma: no cover - set in __post_init__
@@ -391,12 +386,9 @@ class LazySource:
         Every other failure is what `pq.read_table` raises."""
         handle = self._handle()
         try:
-            table = arrow_adapter.read_unique_table(handle, columns)
+            return read_text_table(handle, self.read_as_text, self._table_name(), columns)
         finally:
             handle.close()
-        if columns is None:
-            check_present(table.column_names, self.read_as_text, self._refuse_text())
-        return text_columns(table, self.read_as_text, self._refuse_text())
 
 
 @dataclass(frozen=True)
@@ -494,6 +486,13 @@ class FixedWidthFileSource(_PolicyBound):
 PROOF_READ_ERRORS: tuple[type[Exception], ...] = (pd.errors.ParserError, UnicodeDecodeError)
 
 
+def is_row_error(exc: Exception) -> bool:
+    """`PROOF_READ_ERRORS`, or the refusal of a CSV record with more fields than the header."""
+    if isinstance(exc, PipelineValidationError):
+        return exc.code == CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH
+    return isinstance(exc, PROOF_READ_ERRORS)
+
+
 def has_row_beyond(read_sample: Callable[[int], pd.DataFrame], n: int) -> bool:
     """Whether the source holds a row after the first `n`.
 
@@ -503,7 +502,9 @@ def has_row_beyond(read_sample: Callable[[int], pd.DataFrame], n: int) -> bool:
     caught; the `n`-row read that builds the sample runs before this and keeps its own."""
     try:
         return len(read_sample(n + 1)) > n
-    except PROOF_READ_ERRORS:
+    except Exception as exc:
+        if not is_row_error(exc):
+            raise
         return True
 
 
@@ -595,4 +596,5 @@ __all__ = [
     "estimate_csv_rows",
     "footer_facts_of",
     "has_row_beyond",
+    "is_row_error",
 ]
