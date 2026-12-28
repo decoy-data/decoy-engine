@@ -118,6 +118,21 @@ print(json.dumps([len(chunks), int(sum(map(len, chunks))), str(chunks[0].tok.dty
     assert json.loads(_run(tmp_path, body)) == [5, 200_013, "int64", CELLS[-1], True, True]
 
 
+@pytest.mark.parametrize("read", ["local", "cloud"])
+def test_a_large_file_with_the_cell_at_its_end_is_read_whole(tmp_path: Path, read: str) -> None:
+    body = """
+rows = [(str(i), "0.5", str(i), "7") for i in range(200_000)] + rows
+data = open(write(), "rb").read()
+if READ == "local":
+    frame = read_csv_source(path, plain, table="t")
+else:
+    frame = cloud._typed_csv_frame(len(data), lambda a, b: data[a : b + 1], "S3", None)
+print(json.dumps([len(frame), str(frame.a.dtype), frame.tok.tolist()[-len(cells):], frame.tok[5]]))
+"""
+    found = json.loads(_run(tmp_path, f"READ = {read!r}\n" + body))
+    assert found == [200_013, "int64", CELLS, "5"]
+
+
 def test_a_declared_column_stays_exact_text(tmp_path: Path) -> None:
     for body in (
         "show(CsvFileSource(write(), lexeme_columns=('tok',)).to_frame())",
