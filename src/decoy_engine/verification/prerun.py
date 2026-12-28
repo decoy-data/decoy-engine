@@ -28,16 +28,17 @@ def check_unmasked_columns(
     """Which sensitive source columns does `config` leave unmasked. See `evaluate_pre_scan`.
 
     `config` is a validated config dict and `core` a `scan-set/v1` core of its mask sources.
+    With `report_only` the verdict never blocks, and a check that raises gives `not_run`.
     """
     try:
         masked = _masked_rows(config, core)
+        return evaluate_pre_scan(config, core, report_only=report_only, masked_rows=masked)
     except Exception as exc:
         if not report_only:
             raise
         # The class name only: a message can quote a cell.
         _LOG.warning("pre-run check did not run error=%s", safe_error_type(exc).value)
         return PreScanVerdict.not_run()
-    return evaluate_pre_scan(config, core, report_only=report_only, masked_rows=masked)
 
 
 def _masked_rows(

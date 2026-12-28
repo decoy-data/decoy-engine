@@ -13,7 +13,7 @@ A flagged column is covered when its column rule has a strategy other than `pass
 coverage and the column is a finding with `partial` set. A mask table the core does not hold is a
 `not_scanned` finding (fail closed). Generate tables have no source and are not scanned.
 
-With `report_only` the verdict never blocks, and a check that itself raises gives `not_run`.
+With `report_only` the verdict never blocks.
 
 A verdict, its `Check` and the two errors hold table names, column names, detector names and
 strategy names only. No cell value reaches them: the core carries none, and nothing here copies a field
@@ -22,7 +22,6 @@ sample.
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final, Literal, NamedTuple
@@ -39,7 +38,6 @@ from decoy_engine.config import (
 from decoy_engine.errors import DecoyError
 from decoy_engine.profiling._scan_text_checks import DATE_DETECTORS
 from decoy_engine.run_result import Check, CheckCounts
-from decoy_engine.safe_output import safe_error_type
 
 __all__ = [
     "PreScanBlockedError",
@@ -52,8 +50,6 @@ __all__ = [
 ]
 
 PreScanStatus = Literal["passed", "warned", "failed", "not_run"]
-
-_LOG = logging.getLogger(__name__)
 
 # The same words as `plan.column_access` (above this layer): in how many rows a value is replaced.
 MaskedRows = Literal["all", "some", "none"]
@@ -293,20 +289,15 @@ def evaluate_pre_scan(
     `pre_scan.on_findings` picks the status of an uncovered result: `warn` (the default) gives
     `warned`, `fail` gives `failed`. Nothing uncovered gives `passed`.
 
-    `report_only` never gives `failed`, and turns any exception of the check into `not_run`.
-    `masked_rows` maps table and column to the rows the run replaces, from the whole config.
-    `decoy_engine.verification.check_unmasked_columns` fills it; a column it does not hold is
-    judged by its own rule.
+    `report_only` never gives `failed`. It does not catch: the one place that turns a failed
+    check into `not_run` is `decoy_engine.verification.check_unmasked_columns`, which also fills
+    `masked_rows`. `masked_rows` maps table and column to the rows the run replaces, from the
+    whole config; a column it does not hold is judged by its own rule.
     """
-    if not report_only:
-        return _evaluate(config, core, masked_rows or {})
-    try:
-        verdict = _evaluate(config, core, masked_rows or {})
-    except Exception as exc:
-        # The class name only: a message can quote a cell.
-        _LOG.warning("pre-run check did not run error=%s", safe_error_type(exc).value)
-        return PreScanVerdict.not_run()
-    return replace(verdict, status="warned") if verdict.status == "failed" else verdict
+    verdict = _evaluate(config, core, masked_rows or {})
+    if report_only and verdict.status == "failed":
+        return replace(verdict, status="warned")
+    return verdict
 
 
 def _evaluate(
