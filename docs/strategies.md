@@ -2089,13 +2089,14 @@ per-table entry judges only the table it masks. The error carries the place of t
 `path`, and the compared column in `reference`. `reference` is empty for a name that is not safe to
 print (for example one with a `/`).
 
-**Types in a table's `transforms`.** A `filter` expression follows the same rule: a column is compared
-with a literal of its own type, else it is refused with `plan/expression_literal_type_mismatch`, by
-validation when the type is known and before the table gives output otherwise. Both choose a blank row
-for `!=` and `not in` only. A list takes text, numbers, `True` and `False`; `None` and a column in the
-list are refused. A `filter` or `derive`
-expression that calculates with a text column (`age * 2`, `abs(age)`) is refused with the same code.
-Text joins to text: `first_name + ' ' + last_name`; a missing part gives a missing result. Two things
+**Types in a table's `transforms`.** A `filter` expression follows the same rule: a column is
+compared with a literal of its own type, else it is refused with
+`plan/expression_literal_type_mismatch`, by validation when the type is known and before the table
+gives output otherwise. A blank row counts as in a `when:`, also in an integer column. A list takes
+text, numbers, `True` and `False`; `None` and a column in the list are refused. A `filter` or
+`derive` expression that calculates with a text column (`age * 2`, `abs(age)`) is refused with the
+same code. Text joins to text: `first_name + ' ' + last_name`; a missing part gives a missing
+result. Two things
 differ from `when:`:
 
 - A transform reads the source before the declared cast, so a CSV column is text there even with a

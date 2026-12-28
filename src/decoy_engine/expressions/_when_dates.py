@@ -71,14 +71,14 @@ def moment_leaf(cells: Any, leaf: Compare | InList) -> Any:
 
 
 def column_leaf(cells: Any, held: str | None, leaf: Compare | InList) -> Any:
-    """One comparison or membership test on a column that the evaluator cannot be trusted with, or
-    None for any other column: dates, timestamps, and the types that answer "missing" for a blank.
-    A `when:` and a `filter` both take the answer from here."""
+    """One comparison or membership test on a date, a timestamp or a nullable integer column, or
+    None for any other column, which the evaluator compares. A `when:` and a `filter` both take the
+    answer for a date and a timestamp from here."""
     if held == DATE:
         return date_leaf(cells, leaf)
     if held in (TIMESTAMP, TIMESTAMP_TZ):
         return moment_leaf(cells, leaf)
-    if isinstance(cells.dtype, np.dtype):
+    if isinstance(cells.dtype, np.dtype) or cells.dtype.kind not in "iu":
         return None
     return _tested(cells, list(leaf_literals(leaf)), leaf)
 

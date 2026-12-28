@@ -60,6 +60,7 @@ COLUMNS: dict[str, tuple[pa.Array, dict[str, Any]]] = {
     "account": (_coded(WORDS, pa.string()), _TEXTS),
     "last name": (pa.array(MARKS, pa.large_string()), _TEXTS),
     "_v0": (pa.array([7, -3, 9, 0, 2]), _NUMBERS),
+    "_v2": (pa.array([None, 7, 9, 0, 2]), _NUMBERS),
     "_w0": (pa.array([7.0, None, 2.5, -3.0, 9.0]), _NUMBERS),
     "_d0": (pa.array([True, None, False, True, False]), _TRUTH),
     "abs": (pa.array(MOMENTS, pa.timestamp("ms")), _NAIVE),
@@ -143,7 +144,12 @@ PIECES = _pieces()
 
 
 def _arrow_backed(piece: pa.Table) -> pd.DataFrame:
-    return pd.DataFrame(piece.to_pandas(types_mapper=pd.ArrowDtype))
+    """The dates and times as Arrow-backed columns, the rest as every run reads it."""
+
+    def dtype_of(kind: pa.DataType) -> Any:
+        return pd.ArrowDtype(kind) if pa.types.is_timestamp(kind) else None
+
+    return pd.DataFrame(piece.to_pandas(types_mapper=dtype_of))
 
 
 @pytest.mark.parametrize("seed", range(150))
