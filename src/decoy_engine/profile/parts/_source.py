@@ -78,17 +78,21 @@ def _retag(batch: pa.RecordBatch, schema: pa.Schema) -> pa.RecordBatch:
 
 def _retag_table(table: pa.Table, schema: pa.Schema) -> pa.Table:
     if not table.num_columns:
-        return table.replace_schema_metadata(schema.metadata)
+        return table  # only its row count is used, and replacing metadata would lose it
     return pa.Table.from_arrays(table.columns, schema=schema)
+
+
+def _no_columns(rows: int, schema: pa.Schema) -> pa.RecordBatch:
+    """A batch of `rows` rows and no column; Arrow keeps no count when it concatenates them."""
+    filler = pa.RecordBatch.from_arrays([pa.nulls(rows)], names=["filler"]).select([])
+    return filler.replace_schema_metadata(schema.metadata)
 
 
 def _join(held: list[pa.RecordBatch]) -> pa.RecordBatch:
     if len(held) == 1:
         return held[0]
     if not held[0].num_columns:
-        rows = sum(batch.num_rows for batch in held)
-        filler = pa.RecordBatch.from_arrays([pa.nulls(rows)], names=["filler"]).select([])
-        return filler.replace_schema_metadata(held[0].schema.metadata)
+        return _no_columns(sum(batch.num_rows for batch in held), held[0].schema)
     return pa.Table.from_batches(held).combine_chunks().to_batches()[0]
 
 
@@ -301,9 +305,11 @@ class PartsLazySource(SetPin, LazyFileIdentity, LazySource):
                     return _retag_table(table, schema)
 
                 tables.append(self._guarded(position, len(pin), read))
-        # From batches: `concat_tables` loses the row count of a table with no columns.
-        batches = [batch for table in tables for batch in table.to_batches()]
-        whole = pa.Table.from_batches(batches, schema=tables[0].schema)
+        if not schema.names:
+            rows = sum(table.num_rows for table in tables)
+            whole = pa.Table.from_batches([_no_columns(rows, schema)])
+        else:
+            whole = pa.concat_tables(tables)
         self._identity()
         return whole
 

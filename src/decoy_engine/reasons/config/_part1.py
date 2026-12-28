@@ -193,7 +193,9 @@ SOURCE_FILE_PARTS_NOT_FOLDER = _d(
     "source_file.parts_not_folder", "Source parts path is not a folder.", since=UNRELEASED
 )
 SOURCE_FILE_PARTS_NOT_PLAIN = _d(
-    "source_file.parts_not_plain", "Source parts folder is not a plain folder of files.", since=UNRELEASED
+    "source_file.parts_not_plain",
+    "Source parts folder is not a plain folder of files.",
+    since=UNRELEASED,
 )
 SOURCE_FILE_PARTS_NOT_REGULAR = _d(
     "source_file.parts_not_regular", "Source part is not a regular file.", since=UNRELEASED
