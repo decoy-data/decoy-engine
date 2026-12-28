@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine._arrow_types import is_text
+from decoy_engine._arrow_types import is_text_or_view
 from decoy_engine._config_text import (
     ConfigPosition,
     Name,
@@ -42,10 +42,7 @@ _Rows = TypeVar("_Rows", pa.Table, pa.RecordBatch)
 
 
 def _is_text(kind: pa.DataType) -> bool:
-    if pa.types.is_dictionary(kind):
-        kind = kind.value_type
-    view = getattr(pa.types, "is_string_view", None)  # pyarrow 16
-    return is_text(kind) or (view is not None and bool(view(kind)))
+    return is_text_or_view(kind.value_type if pa.types.is_dictionary(kind) else kind)
 
 
 def is_whole_number(kind: pa.DataType) -> bool:

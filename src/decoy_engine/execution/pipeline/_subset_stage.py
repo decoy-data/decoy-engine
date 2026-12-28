@@ -19,6 +19,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.config._subset_run import refuse_subset_source_loader
+from decoy_engine.contracts.column_shape import source_facts_of
 from decoy_engine.declared_casting import stage_typed_sources
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._chunked_input import check_opened, source_facts
@@ -26,6 +27,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import resolve_temp_disk_budget
 from decoy_engine.execution.pipeline._sample import approximate_columns
 from decoy_engine.fileaccess import ScratchArena, ScratchDir, stage_child, stage_scratch
+from decoy_engine.plan.checks._relationship_keys import check_relationship_key_types
 from decoy_engine.profile import LazySource, Profile, TableProfile
 
 if TYPE_CHECKING:
@@ -82,6 +84,8 @@ class SubsetStageScope:
     ) -> tuple[dict[str, pa.Table | LazySource], SubsetSelection]:
         from decoy_engine.subset import SubsetInternalError, scope_for, select_subset
 
+        # The refusal that validation gives, before the selection's own rules for keys that match.
+        check_relationship_key_types(config, sources=source_facts_of(sources))
         # Callers test `active` first, so a request is set.
         request = cast("SubsetRequest", self._request)
         sample = request.sample

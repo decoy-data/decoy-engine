@@ -17,10 +17,11 @@ one file holds an ID as text and the other as a number, no row matches: under `p
 masked, column by column, also for a composite key.
 
 `keys_can_match` is the one judge of two types, and it asks the join's own equality. The types are
-those the run reads: after `read_as_text`, the declared casts and the table transforms. A type
-that nothing tells before the run (a file that `validate` cannot open, a generated parent, a
-column that a transform derives) is not judged by the plan. `refuse_unmatchable_keys` judges it at
-the run, from the real tables, before the masking of the child. An empty type matches everything.
+those the run reads: after `read_as_text`, the declared casts and the table transforms, and those
+the generator emits. A type that nothing tells before the run (a file that `validate` cannot open,
+a generated formula, a column that a transform derives) is not judged by the plan. Every runner
+calls `refuse_unmatchable_keys` on the tables it holds, before the masking of the child
+(`tests/sentry/defects/test_key_types_judged.py`). An empty type matches everything.
 
 An error names the column to edit in ``path``, the other end in ``reference``, and no value.
 """
@@ -28,16 +29,19 @@ An error names the column to edit in ``path``, the other end in ``reference``, a
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from typing import TYPE_CHECKING, Any, NamedTuple
+from enum import Enum
+from itertools import combinations, islice
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
 import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine._safe_text import SafeText
-from decoy_engine.config import declares_unique
+from decoy_engine.config import declares_unique, generate_columns_of
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.contracts.value_kind import NUMBER, STRING, compared_family_of_type
+from decoy_engine.generation._numeric_typing import emitted_types
 from decoy_engine.internal.key_domain import keys_can_match
 from decoy_engine.io import is_whole_number
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
@@ -144,9 +148,21 @@ def check_generated_parent_keys(config: dict[str, Any]) -> None:
         )
 
 
+_DERIVED = SafeText.const(
+    "This derived key column holds numbers and the other end of its relationship holds text, so no "
+    "key can match. Write its expression so that it gives text, for example from a column in "
+    "read_as_text, or give the other end the same type."
+)
+
+
 class _End(NamedTuple):
     table: str
     column: str
+
+
+class _HasSchema(Protocol):
+    @property
+    def schema(self) -> pa.Schema: ...
 
 
 # The type of one key column, or None where nothing tells it.
@@ -170,29 +186,33 @@ def _pairs(config: Mapping[str, Any]) -> Iterator[tuple[_End, _End]]:
                     yield _End(str(above), key), _End(str(below), reference)
 
 
-def _entry(config: Mapping[str, Any], end: _End) -> Mapping[str, Any]:
-    for table in config.get("tables") or ():
-        if isinstance(table, Mapping) and table.get("name") == end.table:
-            for column in table.get("columns") or ():
-                if isinstance(column, Mapping) and column.get("name") == end.column:
-                    return column
-    return {}
+class _Origin(Enum):
+    """Where a run takes a key column from, which decides the edit that changes its type."""
+
+    FILE = "a source file, as its descriptor reads it"
+    HANDED_OVER = "a table that the caller supplies"
+    DERIVED = "a transform of the table"
+    GENERATED = "a generated table"
 
 
-def _repair(config: Mapping[str, Any], end: _End, held: pa.DataType, generated: bool) -> Any:
-    """The text for a number `end` whose other end is text: the edit that works for its source.
+_OriginOf = Callable[[_End], _Origin]
+_EDIT_OF_ORIGIN = {
+    _Origin.HANDED_OVER: _HANDED_OVER,
+    _Origin.DERIVED: _DERIVED,
+    _Origin.GENERATED: _GENERATED,
+}
+
+
+def _repair(config: Mapping[str, Any], end: _End, held: pa.DataType, origin: _Origin) -> Any:
+    """The text for a number `end` whose other end is text: the edit that works for its origin.
     None is the summary of the code, for a number that no setting reads as text."""
-    if generated:
-        return _GENERATED
-    if not config:
-        return None
+    if origin is not _Origin.FILE:
+        return _EDIT_OF_ORIGIN[origin]
     source = (config.get("sources") or {}).get(end.table)
     source_format = source.get("format") if isinstance(source, Mapping) else None
     if source_format == "fixed_width":
         return _LAYOUT_NUMBER
-    if source_format != "parquet":
-        return _HANDED_OVER
-    return _READ_AS_TEXT if is_whole_number(held) else None
+    return _READ_AS_TEXT if source_format == "parquet" and is_whole_number(held) else None
 
 
 def _refuse_pair(
@@ -201,7 +221,7 @@ def _refuse_pair(
     type_of: _TypeOf,
     *,
     config: Mapping[str, Any],
-    generated: Collection[str] = (),
+    origin_of: _OriginOf,
 ) -> None:
     above, below = type_of(*parent), type_of(*child)
     if above is None or below is None or keys_can_match(above, below) is not False:
@@ -211,7 +231,7 @@ def _refuse_pair(
     if set(families) == {NUMBER, STRING}:
         if families[0] == NUMBER:
             edit, held, other = parent, above, child
-        text = _repair(config, edit, held, edit.table in generated)
+        text = _repair(config, edit, held, origin_of(edit))
     raise _error(edit, other, text)
 
 
@@ -236,15 +256,28 @@ def check_relationship_key_types(
     if not pairs:
         return
     type_of = _planned_types(config, profile, sources)
+    generated = _generated_types(config, {end.table for pair in pairs for end in pair})
+
+    def origin_of(end: _End) -> _Origin:
+        if end in generated:
+            return _Origin.GENERATED
+        return _Origin.HANDED_OVER if end.table in sources.handed_over else _Origin.FILE
+
     for parent, child in pairs:
-        _refuse_pair(parent, child, type_of, config=config)
+        _refuse_pair(
+            parent,
+            child,
+            lambda *end: generated.get(_End(*end)) or type_of(*end),
+            config=config,
+            origin_of=origin_of,
+        )
 
 
 def _planned_types(
     config: Mapping[str, Any], profile: Profile | None, sources: SourceFacts
 ) -> _TypeOf:
     """The type of each source column as far as the plan knows it. A column that a transform
-    derives has none here, and neither has a column that this job generates."""
+    derives has none here, and neither has a generated one."""
     tables = {
         table.name: (table, set(table.untouched(table.columns())))
         for table in known_tables(config, profile, sources)
@@ -260,6 +293,16 @@ def _planned_types(
     return type_of
 
 
+def _generated_types(config: Mapping[str, Any], wanted: Collection[str]) -> dict[_End, pa.DataType]:
+    """The type of each generated column that the config fixes, by the generator's own rule. Empty
+    when no table in ``wanted`` is generated, and for a raw config the schema refuses."""
+    tables = [t for t in config.get("tables") or () if isinstance(t, Mapping)]
+    named = [t.get("name") for t in tables if generate_columns_of(t)]
+    if not all(isinstance(name, str) for name in named) or not wanted & set(named):
+        return {}
+    return {_End(*key): held for key, held in emitted_types(config).items()}
+
+
 def namespace_type_warnings(
     config: Mapping[str, Any], *, profile: Profile | None, sources: SourceFacts
 ) -> tuple[str, ...]:
@@ -267,45 +310,63 @@ def namespace_type_warnings(
     name. A shared namespace says that equal values get equal masks, and these two never do.
     Nothing proves that the columns belong together, so it is no refusal; a pair of a relationship
     is refused before this runs."""
-    named: dict[str, dict[str, _End]] = {}
-    out: list[str] = []
+    named: dict[str, list[tuple[str, _End]]] = {}
     type_of = _planned_types(config, profile, sources)
     for table in config.get("tables") or ():
         for column in table.get("columns") or ():
-            namespace = column.get("namespace")
-            held = type_of(table["name"], column["name"]) if namespace else None
+            held = type_of(table["name"], column["name"]) if column.get("namespace") else None
             kind = None if held is None else compared_family_of_type(held)
-            if kind not in (NUMBER, STRING):
-                continue
-            ends = named.setdefault(namespace, {})
-            other = ends.get(STRING if kind == NUMBER else NUMBER)
-            if kind not in ends and other is not None and other.table != table["name"]:
-                out.append(
-                    f"{reasons.plan.NAMESPACE_KEY_TYPES_DIFFER}: column {other.column!r} in table "
-                    f"{other.table!r} and column {column['name']!r} in table {table['name']!r} "
-                    "share a namespace, but one holds numbers and the other text, so equal values "
-                    "get different masked values. Read both as text (read_as_text on a Parquet "
-                    "source) if they belong together."
-                )
-            ends.setdefault(kind, _End(table["name"], column["name"]))
+            if kind in (NUMBER, STRING):
+                end = _End(table["name"], column["name"])
+                named.setdefault(column["namespace"], []).append((kind, end))
+    out: list[str] = []
+    for ends in named.values():
+        apart = (
+            (one, other)
+            for (kind, one), (other_kind, other) in combinations(ends, 2)
+            if kind != other_kind and one.table != other.table
+        )
+        for one, other in islice(apart, 1):
+            out.append(
+                f"{reasons.plan.NAMESPACE_KEY_TYPES_DIFFER}: column {one.column!r} in table "
+                f"{one.table!r} and column {other.column!r} in table {other.table!r} share a "
+                "namespace, but one holds numbers and the other text, so equal values get "
+                "different masked values. Read both as text (read_as_text on a Parquet source) if "
+                "they belong together."
+            )
     return tuple(out)
 
 
-def _refuse_edges(
+def refuse_unmatchable_keys(
+    edges: Iterable[RelationshipEdge],
+    sources: Mapping[str, _HasSchema],
+    config: Mapping[str, Any] | None = None,
+    generated: Mapping[str, _HasSchema] | None = None,
+) -> None:
+    """The same rule at the run, on the tables that a runner holds: its ``sources`` and the tables
+    it ``generated``. A runner calls it before it masks a table, whoever compiled its plan. The
+    ``config`` tells a column that a transform derives from one that was handed over. A
+    ``logical_type`` needs no care here: the plan asks for the same one on both ends."""
+    made = generated or {}
+    schemas = {name: table.schema for name, table in {**sources, **made}.items()}
+    _judge_schemas(edges, schemas, config or {}, made)
+
+
+def _judge_schemas(
     edges: Iterable[RelationshipEdge],
     schemas: Mapping[str, pa.Schema],
-    *,
     config: Mapping[str, Any],
     generated: Collection[str] = (),
 ) -> None:
-    """The same rule at the run, from the schemas of the tables it holds. ``generated`` names the
-    tables that this run generated. A ``logical_type`` needs no care here: the plan asks for the
-    same one on both ends."""
-
     def type_of(table: str, column: str) -> pa.DataType | None:
         schema = schemas.get(table)
         position = -1 if schema is None else schema.get_field_index(column)
         return schema.field(position).type if schema is not None and position >= 0 else None
+
+    def origin_of(end: _End) -> _Origin:
+        if end.table in generated:
+            return _Origin.GENERATED
+        return _Origin.DERIVED if _is_derived(config, end) else _Origin.HANDED_OVER
 
     for edge in edges:
         for above, below in zip(edge.parent_columns, edge.child_columns, strict=True):
@@ -314,30 +375,30 @@ def _refuse_edges(
                 _End(edge.child_table, below),
                 type_of,
                 config=config,
-                generated=generated,
+                origin_of=origin_of,
             )
 
 
-def refuse_unmatchable_keys(
-    edges: Iterable[RelationshipEdge],
-    tables: Mapping[str, Any],
-    config: Mapping[str, Any],
-    *,
-    generated: Collection[str],
-) -> None:
-    """The same rule for the tables that a masking step reads, sources and ``generated`` ones. A
-    route calls it after generation and before the first mask."""
-    schemas = {name: table.schema for name, table in tables.items()}
-    _refuse_edges(edges, schemas, config=config, generated=generated)
+def _is_derived(config: Mapping[str, Any], end: _End) -> bool:
+    return any(
+        op.get("op") == "derive" and op.get("column") == end.column
+        for table in config.get("tables") or ()
+        if table.get("name") == end.table
+        for op in table.get("transforms") or ()
+    )
 
 
 def add_judged_schema(
     schemas: dict[str, pa.Schema],
     table: str,
-    schema: pa.Schema,
+    source: pa.Table,
     edges: Iterable[RelationshipEdge],
+    config: Mapping[str, Any],
 ) -> None:
-    """Record the schema of a table a route just loaded, and judge it against those before it. A
-    route that loads one table at a time stops here, before it masks that table."""
-    schemas[table] = schema
-    _refuse_edges(edges, schemas, config={})
+    """Record the schema of a table a route just loaded, and judge it against those before it.
+
+    A route that loads one table at a time stops here, before it masks that table. The plan has
+    judged each type that a file, a declared cast or `read_as_text` gives before the first mask;
+    what is left is a type that only the data shows, such as that of a derived key."""
+    schemas[table] = source.schema
+    _judge_schemas(edges, schemas, config)

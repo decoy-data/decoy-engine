@@ -390,7 +390,7 @@ def run_sequential(
                 src = source_loader(table)
                 if cast_run is not None:
                     src = cast_run.load_table(table, src)
-                add_judged_schema(ctx.source_schemas, table, src.schema, graph.edges)
+                add_judged_schema(ctx.source_schemas, table, src, graph.edges, config)
                 _pg_rows_in = src.num_rows
                 # The same guard list as run(), table-local (FK children exempt via graph).
                 run_chunk_ingest_guards(plan, {table: src}, registry, graph)

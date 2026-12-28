@@ -157,6 +157,7 @@ def run_generate_and_mask_steps(
         )
 
     # Step 2: mask-kind tables.
+    refuse_unmatchable_keys(graph.edges, resident_sources, config, generate_outputs)
     sources = dict(resident_sources)
     mask_outputs: dict[str, pa.Table] = {}
     mask_timings: tuple[Any, ...] = ()
@@ -176,7 +177,6 @@ def run_generate_and_mask_steps(
         merged_sources: dict[str, pa.Table] = {}
         merged_sources.update(resident_sources)
         merged_sources.update(generate_outputs)
-        refuse_unmatchable_keys(graph.edges, merged_sources, config, generated=generate_outputs)
 
         if cast_run is not None and multi_table_dispatch_enabled and not route_chunked:
             _multi_table.note_declared_split_exclusion(

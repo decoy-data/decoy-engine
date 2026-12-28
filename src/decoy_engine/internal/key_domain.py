@@ -16,7 +16,7 @@ from enum import Enum
 import pandas as pd
 import pyarrow as pa
 
-from decoy_engine._arrow_types import is_text
+from decoy_engine._arrow_types import is_binary_or_view, is_text_or_view
 from decoy_engine.internal.fk_tokens import fk_key_value
 
 __all__ = [
@@ -124,14 +124,16 @@ def _zero(typ: pa.DataType, width: int) -> object:
     empty type, and a nested or extension type."""
     if pa.types.is_boolean(typ):
         return False
-    if is_text(typ):
+    if is_text_or_view(typ):
         return ""
-    if pa.types.is_binary(typ) or pa.types.is_large_binary(typ):
+    if is_binary_or_view(typ):
         return bytes(width)
     if pa.types.is_fixed_size_binary(typ):
         return bytes(typ.byte_width)
     if pa.types.is_integer(typ) or pa.types.is_floating(typ) or pa.types.is_decimal(typ):
         return 0
+    if pa.types.is_interval(typ):
+        return pa.scalar((0, 0, 0), type=typ).as_py()
     if pa.types.is_temporal(typ):
         return pa.scalar(0, type=typ).as_py()
     return None
