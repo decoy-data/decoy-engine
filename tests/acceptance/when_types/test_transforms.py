@@ -165,6 +165,37 @@ def test_two_types_are_refused_with_the_edit(
     assert sink.written == []
 
 
+# A comparison in every place where an expression can hold one.
+PLACES = [
+    *("{}", "not {}", "~{}", "{} and ok", "ok or {}", "({}) == ok", "ok in [{}]", "1 < n < ({})"),
+    *(
+        "ok.where({}, False)",
+        "ok.where(ok, other={})",
+        "({}).astype('int8')",
+        "ok[{}]",
+        "ok[0:({})]",
+    ),
+    *("abs(n * ({}))", "abs(n + abs({}))", "-({})", "ok.where(ok.where({}, True), False)"),
+    *("(first.str.upper() == 'X') | ({})", "n if {} else 1", "{{{}}}", "({}, 1)"),
+]
+
+
+@pytest.mark.parametrize("place", PLACES)
+@pytest.mark.parametrize(("wrong", "column"), [("age == 7", "age"), ("n in ['7']", "n")])
+@pytest.mark.parametrize("op", [_filter, _derive])
+def test_a_comparison_is_judged_in_every_place(
+    op: Any, wrong: str, column: str, place: str, tmp_path: Path
+) -> None:
+    config = _config(tmp_path, op(place.format(f"({wrong})")), fmt="parquet")
+    with pytest.raises(PlanCompileError) as caught:
+        run_config_only_checks(config, sources=facts(config))
+    assert caught.value.code == "expression_literal_type_mismatch"
+    assert caught.value.reference == column
+    with pytest.raises(Exception) as ran:
+        apply_table_transforms(config, "t", TYPED)
+    assert getattr(ran.value, "code", None) == "expression_literal_type_mismatch"
+
+
 @pytest.mark.parametrize("route", ROUTES)
 @pytest.mark.parametrize(
     ("expression", "made"),
@@ -173,6 +204,11 @@ def test_two_types_are_refused_with_the_edit(
         ("day in ['1970-01-02', '1970-01-05']", [True, False, False, True]),
         ("n in [3 + 4, 2 * 9]", [False, True, True, False]),
         ("n in [-(1 - 8), 5]", [False, True, False, False]),
+        ("n in {7, 18}", [False, True, True, False]),
+        ("n not in {7}", [True, False, True, True]),
+        ("first in {'Ann'}", [True, False, False, False]),
+        ("ok == {True}", [True, False, True, True]),
+        ("day in {'1970-01-02'}", [True, False, False, False]),
         ("n * 2 == 14", [False, True, False, False]),
     ],
 )

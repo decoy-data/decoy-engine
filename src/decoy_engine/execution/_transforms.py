@@ -66,6 +66,7 @@ from decoy_engine.config import (
     SortOp,
     TransformOp,
 )
+from decoy_engine.expressions import families_after
 from decoy_engine.expressions._expression_types import (
     ExpressionBinder,
     Families,
@@ -73,7 +74,6 @@ from decoy_engine.expressions._expression_types import (
     first_column_read,
     parse_expression,
 )
-from decoy_engine.plan.checks._literal_types import families_after
 from decoy_engine.reasons import CodedRefusal
 
 _log = logging.getLogger(__name__)

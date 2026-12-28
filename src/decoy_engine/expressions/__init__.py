@@ -26,8 +26,12 @@ closed-grammar approach (zero dynamic execution surface).
 
 from __future__ import annotations
 
-# The free expressions of a transform: which columns one reads.
-from decoy_engine.expressions._expression_types import EVALUATOR_NAMES, columns_read
+# The free expressions of a transform: which columns one reads, and what a step leaves in them.
+from decoy_engine.expressions._expression_types import (
+    EVALUATOR_NAMES,
+    columns_read,
+    families_after,
+)
 
 # Lark closed-grammar API for derived / case_when strategies.
 from decoy_engine.expressions._lark_parser import (
@@ -71,6 +75,7 @@ __all__ = [
     "columns_read",
     "compile_expr",
     "evaluate",
+    "families_after",
     "formula_config_draws",
     "formula_draws",
     "formula_is_evaluable",

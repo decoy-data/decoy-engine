@@ -98,6 +98,14 @@ def _without_backticks(text: str) -> tuple[str, dict[str, str]]:
     return "".join(out), columns
 
 
+class _SetsAsLists(ast.NodeTransformer):
+    """A set of literals means what a list of them means, and the evaluator knows no set."""
+
+    def visit_Set(self, node: ast.Set) -> ast.expr:
+        self.generic_visit(node)
+        return ast.copy_location(ast.List(node.elts, ast.Load()), node)
+
+
 def parse_expression(text: str) -> ParsedExpression | None:
     """`text` parsed, or None when Python cannot read it: the evaluator refuses it then."""
     plain, columns = _without_backticks(text.strip())
@@ -115,6 +123,7 @@ def parse_expression(text: str) -> ParsedExpression | None:
             if isinstance(node, ast.Constant) and isinstance(node.value, float):
                 digits = ast.get_source_segment(written, node) or repr(node.value)
                 node.value = WrittenFloat(digits.replace("_", ""))
+        body = _SetsAsLists().visit(body)
     except (SyntaxError, ValueError, tokenize.TokenError, RecursionError, MemoryError):
         return None
     return ParsedExpression(body, columns)
@@ -124,7 +133,7 @@ def parse_expression(text: str) -> ParsedExpression | None:
 # a name, so `columns_read` declines it.
 _READABLE = (
     *(ast.BoolOp, ast.BinOp, ast.UnaryOp, ast.Compare, ast.Call, ast.keyword, ast.Attribute),
-    *(ast.Subscript, ast.Slice, ast.List, ast.Tuple, ast.Set, ast.Name, ast.Constant),
+    *(ast.Subscript, ast.Slice, ast.List, ast.Tuple, ast.Name, ast.Constant),
     *(ast.boolop, ast.operator, ast.unaryop, ast.cmpop, ast.expr_context),
 )
 # Names that pandas gives a meaning of its own when the frame has no such column.
@@ -147,7 +156,7 @@ def columns_read(text: str) -> frozenset[str] | None:
     return frozenset(parsed.names())
 
 
-_LISTS = (ast.List, ast.Tuple, ast.Set)
+_LISTS = (ast.List, ast.Tuple)
 # A literal that is no text, number or truth value (`None`, `b'x'`), or a list item that is none.
 _NO_VALUE = object()
 # Stands for the result of `1 + 1`: only its type is judged, and the evaluator calculates it.
@@ -220,7 +229,16 @@ class _Judge:
             return self._comparison(node)
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             return self._function(node)
+        self._inside(node)
         return None
+
+    def _inside(self, node: ast.AST) -> None:
+        """Judge what stands inside a form whose own type is not known, such as a method call."""
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.expr):
+                self.family(child)
+            else:
+                self._inside(child)
 
     def _unary(self, node: ast.UnaryOp) -> str | None:
         held = self.family(node.operand)
@@ -233,6 +251,8 @@ class _Judge:
     def _function(self, node: ast.Call) -> str | None:
         """The functions pandas has are those of numbers."""
         held = [self.family(argument) for argument in node.args]
+        for keyword in node.keywords:
+            self._inside(keyword)
         for argument, one in zip(node.args, held, strict=True):
             if one == STRING:
                 self._report(argument, WhenTypeProblem.TEXT_IN_ARITHMETIC)
@@ -306,6 +326,19 @@ def expression_type_mismatch(
 def expression_family(parsed: ParsedExpression, family_of: FamilyOf) -> str | None:
     """What the result of the expression holds, or None when it is not known."""
     return _Judge(parsed, family_of).family(parsed.body)
+
+
+def families_after(op: Any, held: Families) -> dict[str, str | None]:
+    """What each column holds after the transform `op`, when `held` says it before. Validation and
+    the run walk the transforms with this one step."""
+    after = dict(held)
+    if op.op == "drop_column":
+        for column in op.columns:
+            after.pop(column, None)
+    if op.op == "derive":
+        parsed = parse_expression(op.expression)
+        after[op.column] = None if parsed is None else expression_family(parsed, held.get)
+    return after
 
 
 class ExpressionBinder(ast.NodeTransformer):
@@ -504,6 +537,7 @@ __all__ = [
     "columns_read",
     "expression_family",
     "expression_type_mismatch",
+    "families_after",
     "first_column_read",
     "parse_expression",
 ]
