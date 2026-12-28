@@ -299,7 +299,8 @@ def _run_one_probe(
         isolate=True,
         timeout_s=timeout_s,
         execution_mode="full_frame",
-        **run_pipeline_kwargs,
+        # The child is given no object: it reads the key from the config's reference.
+        **{k: v for k, v in run_pipeline_kwargs.items() if k != "key_provider"},
     )
     if result.outcome != "completed" or not result.isolated or result.peak_rss_mb is None:
         return ProbeResult(
