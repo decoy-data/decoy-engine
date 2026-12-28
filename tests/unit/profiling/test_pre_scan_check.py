@@ -17,7 +17,7 @@ from decoy_engine.profiling import (
     PreScanWarning,
     evaluate_pre_scan,
 )
-from decoy_engine.profiling.pre_scan import PreScanFinding
+from decoy_engine.profiling.pre_scan import PreScanFinding, PreScanKind
 from decoy_engine.reason_adapter import reason_from_exception
 from decoy_engine.run_result import Check
 from decoy_engine.support import StrategyKind
@@ -115,7 +115,9 @@ def test_e2_t2_passthrough_name_is_the_catalog_name() -> None:
 def test_e2_t2b_when_gate_is_partial_coverage() -> None:
     config = _config([_rule("email", "hash", when="country == 'US'")], on_findings="fail")
     verdict = evaluate_pre_scan(config, _core(people=[_field("email", pii=True)]))
-    assert verdict.findings == (PreScanFinding("people", "email", ("regex",), True),)
+    assert verdict.findings == (
+        PreScanFinding("people", "email", ("regex",), True, strategy="hash"),
+    )
     assert verdict.status == "failed"
     assert verdict.blocking
 
@@ -379,7 +381,16 @@ def test_an_unmasked_identifier_column_of_a_file_is_a_finding(
         verdict = evaluate_pre_scan(
             _config(rules, on_findings="fail", table="payments"), payments_core
         )
-        assert verdict.findings == (PreScanFinding("payments", column, ("regex",), False),)
+        assert verdict.findings == (
+            PreScanFinding(
+                "payments",
+                column,
+                ("regex",),
+                False,
+                (PreScanKind("pan" if column == "card_number" else "address", "regex"),),
+                "passthrough" if len(rules) > len(masked) else None,
+            ),
+        )
         assert verdict.status == "failed"
 
 
