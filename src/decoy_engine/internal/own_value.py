@@ -12,7 +12,6 @@ agree with the keys before it is drawn from (a later slice owns that pass).
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeAlias
@@ -20,10 +19,9 @@ from typing import Any, TypeAlias
 import numpy as np
 import pandas as pd
 import pyarrow as pa
-import unicodedata2
 
 from decoy_engine.internal.cell_codes import exact_pairs, lane_column
-from decoy_engine.internal.cell_text import UnreadableCellError
+from decoy_engine.internal.cell_text import UnreadableCellError, fold_text
 from decoy_engine.internal.identical_rows import identical_rows, row_of
 from decoy_engine.internal.pandas_compat import unwidened
 from decoy_engine.internal.row_select import take_rows
@@ -45,24 +43,6 @@ CanonicalKey: TypeAlias = float | str
 _UNREAD = object()
 # At or below this many canonical keys a replacement set is checked against the pair rules in full.
 SMALL_DOMAIN_MAX = 64
-_WHITESPACE = re.compile(r"\s+")
-_DOTTED_I = re.compile("i\u0307+")
-_DOTLESS_I = "\u0131"
-
-
-def fold_text(value: str) -> str:
-    """The one text fold: two spellings of a value in letter case or spacing fold alike.
-
-    Outer spaces are removed and inner runs made one space. Then the canonical caseless match of
-    the Unicode Standard, section 3.13.5, D145 (`NFD`, `str.casefold`, a normal form; `NFC`
-    compares the same as `NFD`), with the pinned Unicode data that keys a text cell. The dotted
-    and the dotless i are one letter, which joins the default and the Turkic (status T) mappings
-    of `CaseFolding.txt`. Accents and punctuation are kept. Never written to an output."""
-    text = _WHITESPACE.sub(" ", value.strip())
-    if text.isascii():  # no other normal form and no i rule can apply
-        return text.casefold()
-    folded = unicodedata2.normalize("NFD", text).casefold().replace(_DOTLESS_I, "i")
-    return unicodedata2.normalize("NFC", _DOTTED_I.sub("i", folded))
 
 
 def validator_identical(src: Any, out: Any) -> bool:
