@@ -925,6 +925,16 @@ assumes a number needs a `null` case. The report gains `detectors` (the runs), `
 `warning_count` rises and `pass_count` falls. A matching `post_scan.dismissed` entry gives `info` with
 `dismissed: true`. The tag, the keys, the `fail` and `error` rules and what blocks a run do not change.
 
+**Pre-GA change to what blocks (kept rows, 2026-12-28).** Rows outside a column's `when:` condition,
+and a child key whose whole key chain keeps every row, are left out of the detector, source
+comparison and policy checks of their column. The column is a `warning` with the number of kept rows
+(without a number where the run removed rows or the column could not be compared),
+so runs that were withheld for them now publish. In a `when:` column of `hash`, `redact`,
+`tokenize` or `text_redact`, one selected row that still holds a source value the rule had to
+change now fails. `docs/relationships.md`
+says which columns are still judged in full. The tag `post-scan-integrity/v3` and its keys do not
+change.
+
 **Rules:**
 
 - **Never mutate the shape under an existing tag.** If you change what

@@ -29,7 +29,7 @@ log lines and errors carry codes, counts, buckets and bands only.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -52,6 +52,12 @@ from decoy_engine.verification.postmask._base_grade import (
     NO_OP_BY_DESIGN,
     PRODUCES_PII_LIKE_VALUES,
     REUSES_SOURCE_VALUES,
+)
+from decoy_engine.verification.postmask._kept import (
+    Column,
+    KeptRows,
+    left_model_findings,
+    model_frames,
 )
 from decoy_engine.verification.postmask.residual_pii import (
     configured_columns,
@@ -240,6 +246,29 @@ def model_findings(
     return out
 
 
+def model_rows(
+    findings: list[ResidualPIIFinding],
+    config: Mapping[str, Any],
+    models: tuple[Mapping[str, pd.DataFrame], DetectorSet] | None,
+    kept: Mapping[Column, KeptRows],
+) -> list[ResidualPIIFinding]:
+    """The run's `findings` with the model passes added when it has `models` (output frames and
+    detectors), then reviewed and logged. A pass over rows left on purpose is its own, so a hit
+    there is not promoted."""
+    unpromoted: list[ResidualPIIFinding] = []
+    if models is not None:
+        frames, detectors = models
+        replaced, only_left = model_frames(frames, kept)
+        findings = [*findings, *model_findings(replaced, config, detectors)]
+        for table, rows, whole, frame in only_left:
+            found = model_findings({table: frame}, config, detectors)
+            unpromoted += left_model_findings(found, rows, whole)
+    findings, stale = review([*findings, *unpromoted], config, unpromoted=unpromoted)
+    if models is not None:
+        log_post_scan(frames, config, detectors, findings, stale)
+    return findings
+
+
 def _model_id(finding: ResidualPIIFinding) -> tuple[str | None, str | None]:
     return (finding.model.id, finding.model.version) if finding.model else (None, None)
 
@@ -257,7 +286,10 @@ def _matches(dismissal: Mapping[str, Any], finding: ResidualPIIFinding) -> bool:
 
 
 def review(
-    findings: list[ResidualPIIFinding], config: Mapping[str, Any]
+    findings: list[ResidualPIIFinding],
+    config: Mapping[str, Any],
+    *,
+    unpromoted: Sequence[ResidualPIIFinding] = (),
 ) -> tuple[list[ResidualPIIFinding], Counter[str]]:
     """Apply dismissals, then the `ner_findings: fail` promotion; also count stale dismissals.
 
@@ -265,15 +297,18 @@ def review(
     """
     dismissals = post_scan_dismissals(config)
     promote = post_scan_ner_findings(config) == "fail"
+    # A hit on rows left on purpose stays a warning, as on a kept column.
+    on_left_rows = {id(f) for f in unpromoted}
     used: set[int] = set()
     out: list[ResidualPIIFinding] = []
     for finding in findings:
+        left_rows = id(finding) in on_left_rows
         if dismissible(finding):
             hits = [i for i, d in enumerate(dismissals) if _matches(d, finding)]
             if hits:
                 used |= set(hits)
                 finding = replace(finding, severity="info", dismissed=True)
-        kept = finding.configured_strategy in NO_OP_BY_DESIGN
+        kept = left_rows or finding.configured_strategy in NO_OP_BY_DESIGN
         if promote and finding.source == "ner" and finding.severity == "warning" and not kept:
             finding = replace(finding, severity="fail", promoted=True)
         out.append(finding)

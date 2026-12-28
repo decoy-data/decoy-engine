@@ -49,8 +49,9 @@ from decoy_engine import reasons
 from decoy_engine.detection import NAME_HINT_GATED_DETECTORS
 from decoy_engine.detection.detectors import run_all_detectors
 from decoy_engine.internal.cell_identity import IdentityFailure
-from decoy_engine.plan.column_access import TableWrites, may_write
+from decoy_engine.plan.column_access import MustChange, TableWrites, may_write, must_change
 from decoy_engine.profiling import passes_through
+from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.verification.postmask._base_grade import (
     NO_OP_BY_DESIGN,
     UNCONFIGURED_CLAUSE,
@@ -63,6 +64,7 @@ from decoy_engine.verification.postmask._column_facts import (
     compare_or_failure,
     standalone_writes,
 )
+from decoy_engine.verification.postmask._kept import Kept, left_findings, with_parent_note
 from decoy_engine.verification.postmask.types import ResidualPIIFinding, Severity
 
 # The destroying strategies that replace a whole cell. Not text_redact: it replaces matched spans,
@@ -190,6 +192,13 @@ def configured_columns(
             if isinstance(col_name, str) and isinstance(col_cfg.get("strategy"), str):
                 entries[(table_name, col_name)] = col_cfg
     return entries
+
+
+def must_change_columns(config: Mapping[str, Any]) -> dict[tuple[str, str], MustChange]:
+    """The columns where a detected cell left as it was is a failure on its own (`must_change`)."""
+    registry = get_default_registry()
+    rules = {c: must_change(e, registry) for c, e in configured_columns(config).items()}
+    return {column: rule for column, rule in rules.items() if rule is not None}
 
 
 def is_source_identity_finding(finding: ResidualPIIFinding) -> bool:
@@ -394,10 +403,12 @@ def residual_pii_findings(
     failed_tables: Mapping[str, str] | None = None,
     *,
     writes: Mapping[str, TableWrites],
+    left: Mapping[tuple[str, str], Kept] | None = None,
 ) -> list[ResidualPIIFinding]:
     """`check_residual_pii` from column facts: `{table: {column: ColumnFacts}}` over the output,
     in column order. `writes` is the run's writer query (`written_columns_by_table`): only a
-    table it proves leaves a column unwritten lets a passthrough skip the source comparison."""
+    table it proves leaves a column unwritten lets a passthrough skip the source comparison. `left`
+    names the columns whose facts cover only their replaced rows (`_kept`)."""
     strategy_by_col = {key: entry["strategy"] for key, entry in configured_columns(config).items()}
     # Table presence comes from the config's table list, not from the (table, column) strategy
     # lookup, so "table absent" and "table present, column absent" stay distinct.
@@ -417,6 +428,9 @@ def residual_pii_findings(
             failed = (fact.identity_error, fact.distinct_error)
             code = next((c for c in (_NOT_INSPECTABLE, _DISTINCT_LIMIT) if c in failed), None)
             unread = code == _NOT_INSPECTABLE
+            kept = (left or {}).get((table_name, col_name))
+            if kept is not None:
+                findings += left_findings(table_name, col_name, configured, kept)
             if code:
                 findings.append(
                     ResidualPIIFinding(
@@ -464,8 +478,10 @@ def residual_pii_findings(
                     match_rate=top.match_rate,
                     severity=severity,
                     configured_strategy=configured,
-                    sample_match_count=int(top.match_rate * fact.output_rows),
-                    message=message,
+                    sample_match_count=top.hits
+                    if kept is not None and kept.rows
+                    else int(top.match_rate * fact.output_rows),
+                    message=with_parent_note(message, severity, kept),
                     source_identity_rate=rate,
                     source_compared=rate is not None,
                 )

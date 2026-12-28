@@ -13,7 +13,7 @@ Everything else is named, for the user to confirm.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, NamedTuple
 
 from decoy_engine.detection._value_lengths import MIN_VALUE_LENGTHS
 from decoy_engine.detection.detectors import SPAN_DETECTOR_IDS
@@ -58,6 +58,9 @@ MAY_KEEP_A_VALUE = frozenset(
         "truncate",
     }
 )
+# Of `MASKS_EVERY_VALUE`, the strategies whose new value cannot equal the input even by chance. The
+# others draw or compute from a space that can hold the input.
+_NEVER_BY_CHANCE = frozenset({"hash", "redact", "tokenize"})
 # Kinds written with digits and separators only.
 _DIGIT_KINDS = frozenset(
     {"cvv", "eu_date", "fax_number", "ipv4", "iso_date", "npi", "pan", "ssn", "us_date"}
@@ -65,6 +68,29 @@ _DIGIT_KINDS = frozenset(
 )
 _DIGITS = frozenset("0123456789")
 _LETTERS_AND_DIGITS = _DIGITS | frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+
+
+class MustChange(NamedTuple):
+    """A rule under which a detected cell equal to its source means the rule did not run.
+    `spans` names the span detectors the rule itself matches with; None: any detected cell."""
+
+    spans: tuple[str, ...] | None = None
+
+
+def must_change(entry: Mapping[str, Any], registry: Any) -> MustChange | None:
+    """Whether the rule of `entry` can return a detected cell unchanged by right: None if it
+    can. A span rule cannot where its own listed detectors match, and may anywhere else."""
+    if provider_is_composite(entry.get("provider"), registry):
+        return None
+    strategy = entry.get("strategy")
+    if strategy in _NEVER_BY_CHANCE:
+        return MustChange()
+    if strategy != "text_redact":
+        return None
+    options = entry.get("provider_config")
+    options = options if isinstance(options, Mapping) else {}
+    listed = tuple(d for d in SPAN_DETECTOR_IDS if _spans_cover(options, (d, "regex")))
+    return MustChange(tuple(sorted(listed)))
 
 
 def removes_kind(entry: Mapping[str, Any], kind: Kind | None, registry: Any) -> bool:
