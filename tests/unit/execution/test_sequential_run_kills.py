@@ -211,7 +211,7 @@ def _fk_key_error_config(tmp_path: Path, quarantine: dict[str, Any] | None) -> d
         },
         "tables": [
             {"name": "parent", "columns": [id_col]},
-            {"name": "child", "columns": [_faker_col("parent_id", "parent_ns")]},
+            {"name": "child", "columns": [{"name": "parent_id", "strategy": "from_parent"}]},
         ],
         "relationships": [
             {
@@ -977,7 +977,7 @@ def _self_fk_config(tmp_path: Path, qpath: str) -> dict[str, Any]:
                             },
                             "namespace": "employee_ns",
                         },
-                        _faker_col("manager_id", "employee_ns"),
+                        {"name": "manager_id", "strategy": "from_parent"},
                     ],
                 }
             ],

@@ -59,6 +59,11 @@ def _break_parents(cfg: dict[str, Any]) -> None:
         {"name": "id", "strategy": "redact"},
         *(c for c in parent["columns"] if c["name"] != "id"),
     ]
+    child = next(t for t in cfg["tables"] if t["name"] == "child")
+    child["columns"] = [
+        {"name": "parent_id", "strategy": "redact"} if c["name"] == "parent_id" else c
+        for c in child["columns"]
+    ]
 
 
 def _resident(cfg: dict[str, Any], parent: pa.Table, child: pa.Table) -> tuple[Any, list[str]]:
