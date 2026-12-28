@@ -2500,7 +2500,7 @@ section 4.7), its plan hash and its artifacts. Re-check: every `provider_config`
 text column with a number, or a number column with quoted text, is refused with `plan/when_literal_type_mismatch` by
 `run_config_only_checks`, `compile_plan`, `run_pipeline`, `run_mask_chunked` and `run_mask_pipeline_chunked`. It holds
 for each comparison and each item of an `in` or `not in` list, whatever `and`, `or` or `not` surrounds it. A CSV or
-fixed-width column with no `logical_type` is text. Booleans, dates and columns of unknown type are not judged. A type
+fixed-width column with no `logical_type` is text. Columns of unknown type are not judged (the entry below names the other types). A type
 that is not known at compile is judged on the values, before that table gives output. A stream of chunks is judged by
 its known schema before the first yield, and is refused at the chunk where the type changes, after the chunks before it
 were yielded. A per-table entry judges only the table whose source it knows. The check is the last of a compile, so each
@@ -2509,6 +2509,17 @@ compared column, None for a name that is not safe to print; the text holds no na
 read by its column shape checks too. Additive: the default gives the former result. A config the rule accepts keeps its
 output (class A, section 4.7), its plan hash and its artifacts. Re-check: each `when:` with an unquoted number over a
 CSV column, and each with a quoted number over a Parquet number column.
+
+**Pre-GA change (dates and the other types in a `when:` condition, WHEN-DATES, 2026-12-28).** A quoted day written
+`YYYY-MM-DD` compares with a `date` column on every route, and selects the rows it selects on a timestamp column with no
+time zone. A day or time past the year 2262 compares exactly on a date or timestamp column, alone and in a list.
+`plan/when_literal_type_mismatch` of the entry above also refuses: a text column with `True` or `False`, a boolean
+column with quoted text, a date column with anything but a real day, a timestamp column with a text that is no time, a
+time with an offset on a timestamp with no zone and one with no offset on a zoned timestamp, and every literal on a time
+or binary column. An empty text on a timestamp column selected the blank rows and is refused. Lists, structs, durations
+and columns of unknown type are not judged. Class D of section 4.7 for the dates; every other condition the rule accepts
+keeps its rows. No plan hash, artifact shape or config key changes. Re-check: each `when:` over a date, timestamp, time,
+binary or boolean column, and each `== True` over a CSV column.
 
 ## Pre-GA corpus action item
 

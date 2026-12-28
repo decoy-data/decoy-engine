@@ -45,6 +45,7 @@ predicate that masks only selected rows.
 | EXPR-14 | The EXPR-13 job on the full-frame, sequential, chunked and unified routes, with and without the native companion. | Same output on every route. The chunked and unified native lanes run the table (no decline for a column masked earlier). |
 | EXPR-15 | `when: "source.status == 'active'"` and `when: "masked.status == 'active'"`; a column named `a.b` read as `` `a.b` == 'x' ``. | `source.` equals the bare name. `masked.` is refused with `when_masked_reference_unsupported`. The quoted name reads the column `a.b`. |
 | EXPR-16 | A CSV column `code` with `when: "code == 7"`, and a Parquet integer column `age` with `when: "age == '18'"`. Then the two conditions with the literal of the column's type. | The first two are refused with `plan.when_literal_type_mismatch` before any output. The last two mask the matching rows. |
+| EXPR-17 | A Parquet `date` column `day` with `when: "day == '2024-01-31'"`, then `when: "day == '31/01/2024'"`; a CSV column `active` with `when: "active == True"`. | The first masks the rows of that day. The other two are refused with `plan.when_literal_type_mismatch` and the edit. |
 
 ## Open points
 

@@ -2016,26 +2016,27 @@ same error code and is never silently dropped. The accepted forms are:
   strings in single or double quotes. A string holds no backslash, no quote
   character and no control character.
 
-A condition compares a column with a literal of its own type. A text column with a number, or a
-number column with quoted text, is refused with
+A condition compares a column with a literal of its own type. Any other pair is refused with
 `plan/when_literal_type_mismatch` for every operator, each item of an `in` or `not in` list, and
-each part of `and`, `or` and `not`. The type is that of the column the condition reads: after its
-declared cast and the table's `transforms`, before any masking rule.
+each part of `and`, `or` and `not`; the error says which edit repairs it. The type is that of the
+column the condition reads: after its declared cast and the table's `transforms`, before any masking
+rule.
 
 | The column holds | Write | Refused |
 |---|---|---|
-| Text, and each CSV or fixed-width column with no `logical_type` | `code == '7'`, `code > 'M'`, `code >= ''` | `code == 7`, `code in [7, 14]` |
+| Text, and each CSV or fixed-width column with no `logical_type` | `code == '7'`, `code > 'M'`, `code >= ''`, `active == 'True'` | `code == 7`, `code in [7, 14]`, `active == True` |
 | Numbers: integer, float or decimal, or a CSV column with a number `logical_type` | `age >= 18`, `age in [7, 14]` | `age == '18'`, `age != ''` |
-| Timestamps | `seen >= '2024-01-31'` | |
-| Booleans | `active == True` | |
+| `date` (a day with no time) | `day == '2024-01-31'`, `day in ['2024-01-30', '2024-01-31']` | any text that is not a real day written `YYYY-MM-DD`, a number |
+| Timestamps with no time zone | `seen >= '2024-01-31'`, `seen == '2024-01-31 08:00:00'` | a time with an offset, a text that is no time |
+| Timestamps with a time zone | `seen >= '2024-01-31 00:00:00+00:00'` | a time with no offset |
+| Booleans | `active == True`, `active == 1` | `active == 'True'` |
+| Times and binary data | nothing: compare another column | every literal |
 
 To compare a CSV column by size, declare it as a number ([declared casting](declared-casting.md)):
 quoted digits compare as text, so `'9' > '18'`.
 
-This check does not judge the other types. A `date` column (a day with no time) has no literal of its
-type yet: `day == '2024-01-31'` selects no row, and an ordering test stops the run with
-`runtime/when_expression_error`. Compare a text column or a timestamp. For a timestamp with a time
-zone, write the offset: `seen == '2024-01-31 00:00:00+00:00'`.
+A number column may be compared with `True` (1) and `False` (0). A list, a struct and a duration are
+not judged.
 
 `compile_plan` and `run_pipeline` read the types from the sources. `run_config_only_checks` knows
 the CSV, fixed-width and declared columns, and any schema given in `sources`. A column whose type is
