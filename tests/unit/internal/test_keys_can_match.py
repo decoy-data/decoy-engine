@@ -60,3 +60,20 @@ def test_an_empty_or_nested_type_is_not_judged(unknown: pa.DataType) -> None:
     for other in (pa.int64(), pa.string(), unknown):
         assert keys_can_match(unknown, other) is None
         assert keys_can_match(other, unknown) is None
+
+
+@pytest.mark.skipif(not hasattr(pa, "string_view"), reason="this pyarrow has no view types")
+def test_a_view_type_is_judged_as_the_type_it_views() -> None:
+    text, binary = pa.string_view(), pa.binary_view()
+    for shown in (text, pa.dictionary(pa.int32(), text)):
+        assert keys_can_match(shown, pa.string()) is True
+        assert keys_can_match(shown, pa.int64()) is False
+    assert keys_can_match(binary, pa.binary(3)) is True
+    assert keys_can_match(binary, text) is False
+
+
+def test_an_interval_matches_only_an_interval() -> None:
+    interval = pa.month_day_nano_interval()
+    assert keys_can_match(interval, interval) is True
+    assert keys_can_match(interval, pa.int64()) is False
+    assert keys_can_match(interval, pa.duration("s")) is False

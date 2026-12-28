@@ -238,6 +238,25 @@ def test_a_supplied_table_names_the_table(tmp_path: Path) -> None:
     _refused(lambda: _run(config, sources=sources), "customers", edit="Hand the column over")
 
 
+def test_a_table_supplied_in_place_of_a_parquet_file_names_the_table(tmp_path: Path) -> None:
+    """`read_as_text` would not help here: it reads a file, and the run reads the table."""
+    config = _job(tmp_path, "parquet", "csv")
+    sources = {n: build_lazy_source(n, spec) for n, spec in config["sources"].items()}
+    sources["customers"] = pq.read_table(tmp_path / "customers.parquet")
+    _refused(lambda: _run(config, sources=sources), "customers", edit="Hand the column over")
+    config["sources"]["customers"]["read_as_text"] = ["cust_id"]
+    sources["customers"] = pa.table({"cust_id": [str(i) for i in IDS], "who": list("abc")})
+    _joined(_run(config, sources=sources))
+
+
+def test_a_subset_gives_the_refusal_of_validation(tmp_path: Path) -> None:
+    config = _job(tmp_path, "parquet", "csv")
+    seed = {"table": "customers", "mode": "keys", "key_columns": ["cust_id"], "keys": [[IDS[0]]]}
+    config["subset"] = {"seeds": [seed]}
+    config = PipelineConfig.model_validate(config).model_dump()
+    _refused(lambda: _run(config), "customers", edit="read_as_text")
+
+
 def test_two_types_that_never_match_are_refused_too(tmp_path: Path) -> None:
     tables = (
         pa.table({"cust_id": pa.array([str(i).encode() for i in IDS])}),
@@ -274,7 +293,8 @@ def _with_generated_parent(folder: Path, kind: dict[str, Any], child: str) -> di
 def test_a_generated_number_parent_is_refused_right_after_it_is_generated(
     route: str, tmp_path: Path
 ) -> None:
-    config = _with_generated_parent(tmp_path, {"start": IDS[0], "output_type": "int"}, "csv")
+    """The config does not fix the type of a derived column, so only the run knows it."""
+    config = _with_computed_parent(tmp_path, "csv")
     run_config_only_checks(config, sources=_facts(config))
     sink = Sink()
     _refused(lambda: _run(config, route, sink=sink), "customers", edit="Generate the key as text")
@@ -294,25 +314,118 @@ def test_a_generated_parent_of_the_child_type_joins(route: str, tmp_path: Path) 
     assert _run(text, route).outputs["orders"].num_rows == 3
 
 
-@pytest.mark.parametrize("route", ["default", "sequential", "full_frame"])
-def test_a_key_that_a_transform_derives_is_judged_at_the_run(route: str, tmp_path: Path) -> None:
+def test_validation_judges_a_generated_key_whose_type_the_config_fixes(tmp_path: Path) -> None:
+    number = _with_generated_parent(tmp_path, {"start": IDS[0], "output_type": "int"}, "csv")
+    _refused(
+        lambda: run_config_only_checks(number, sources=_facts(number)),
+        "customers",
+        edit="Generate the key as text",
+    )
+    plain = _with_generated_parent(tmp_path, {"start": IDS[0]}, "csv")
+    run_config_only_checks(plain, sources=_facts(plain))
+
+
+def _with_computed_parent(folder: Path, child: str) -> dict[str, Any]:
+    """A parent key that is a formula of another generated column; one row proves it unique."""
+    config = _with_generated_parent(folder, {"start": IDS[0]}, child)
+    config["tables"][0]["row_count"] = 1
+    config["tables"][0]["generate_columns"] = [
+        {"name": "n", "type": "sequence", "start": IDS[0]},
+        {"name": "cust_id", "type": "derived", "expression": "n + 0"},
+    ]
+    return PipelineConfig.model_validate(config).model_dump()
+
+
+def _generated_only(folder: Path, parent: dict[str, Any], child: dict[str, Any]) -> dict[str, Any]:
+    """Two generated tables, no mask table: each has a key column of its own."""
+    tables = [
+        {"name": name, "row_count": 1, "generate_columns": columns}
+        for name, columns in (
+            ("customers", [{"name": "n", "type": "sequence", "start": 1}, parent]),
+            ("orders", [child]),
+        )
+    ]
+    config = {
+        "version": 2,
+        "global_settings": {"seed": 7},
+        "targets": {
+            t["name"]: {"type": "file", "format": "csv", "path": str(folder / f"{t['name']}.csv")}
+            for t in tables
+        },
+        "tables": tables,
+        "relationships": [
+            {
+                "parent": {"table": "customers", "columns": ["cust_id"]},
+                "children": [{"table": "orders", "columns": ["cust_id"]}],
+                "orphan_policy": "warn",
+            }
+        ],
+    }
+    return PipelineConfig.model_validate(config).model_dump()
+
+
+TEXT_KEY = {"name": "cust_id", "type": "categorical", "categories": ["7"]}
+
+
+def test_two_generated_tables_are_judged_without_a_mask_table(tmp_path: Path) -> None:
+    fixed = {"name": "cust_id", "type": "sequence", "start": 7, "output_type": "int"}
+    config = _generated_only(tmp_path, fixed, TEXT_KEY)
+    _refused(lambda: run_config_only_checks(config), "customers", edit="Generate the key as text")
+    computed = {"name": "cust_id", "type": "derived", "expression": "n + 0"}
+    config = _generated_only(tmp_path, computed, TEXT_KEY)
+    run_config_only_checks(config)
+    sink = Sink()
+    _refused(lambda: _run(config, sources={}, sink=sink), "customers", edit="Generate the key")
+    assert sink.written == []
+
+
+@pytest.mark.parametrize("sink_kind", ["callable", "transactional"])
+def test_the_table_by_table_route_refuses_a_derived_key_at_the_child_table(
+    sink_kind: str, tmp_path: Path
+) -> None:
+    """Only the data shows the type of a derived key. The parent is masked by then: a plain
+    callable keeps what it was given, and a transactional sink publishes nothing."""
+    config = _with_derived_key(tmp_path)
+    given: list[str] = []
+    sink = Sink()
+    target = sink if sink_kind == "transactional" else lambda table, _data: given.append(table)
+    _refused(lambda: _run(config, "sequential", sink=target), "customers", edit="expression")
+    assert given == ([] if sink_kind == "transactional" else ["customers"])
+    assert sink.commits == 0 and "orders" not in sink.written
+
+
+@pytest.mark.parametrize("route", ["full_frame"])
+def test_a_resident_route_refuses_a_derived_key_before_any_output(
+    route: str, tmp_path: Path
+) -> None:
+    config = _with_derived_key(tmp_path)
+    run_config_only_checks(config, sources=_facts(config))
+    sink = Sink()
+    _refused(lambda: _run(config, route, sink=sink), "customers", edit="expression")
+    assert sink.written == []
+
+
+def test_the_edit_of_a_derived_key_makes_the_job_join(tmp_path: Path) -> None:
+    config = _with_derived_key(tmp_path)
+    config["sources"]["customers"]["read_as_text"] = ["num"]
+    config["tables"][0]["transforms"] = [{"op": "derive", "column": "cust_id", "expression": "num"}]
+    _joined(_run(PipelineConfig.model_validate(config).model_dump()))
+
+
+def _with_derived_key(tmp_path: Path) -> dict[str, Any]:
     config = _job(tmp_path, "parquet", "csv")
     pq.write_table(pa.table({"num": IDS, "who": list("abc")}), tmp_path / "customers.parquet")
     config["tables"][0]["columns"].append({"name": "num", "strategy": "passthrough"})
     config["tables"][0]["transforms"] = [
         {"op": "derive", "column": "cust_id", "expression": "num + 0"}
     ]
-    config = PipelineConfig.model_validate(config).model_dump()
-    run_config_only_checks(config, sources=_facts(config))
-    sink = Sink()
-    _refused(lambda: _run(config, route, sink=sink), "customers")
-    assert sink.commits == 0 and "orders" not in sink.written
+    return PipelineConfig.model_validate(config).model_dump()
 
 
 def test_a_generated_parent_is_judged_on_the_route_that_masks_its_child_in_chunks(
     tmp_path: Path,
 ) -> None:
-    config = _with_generated_parent(tmp_path, {"start": IDS[0], "output_type": "int"}, "parquet")
+    config = _with_computed_parent(tmp_path, "parquet")
     text = pa.table({"cust_id": [str(i) for i in IDS], "item": list("xyz")})
     pq.write_table(text, tmp_path / "orders.parquet")
     sink = Sink()
@@ -345,3 +458,17 @@ def test_a_shared_namespace_without_a_relationship_warns(tmp_path: Path) -> None
     (warning,) = _with_shared_namespace(tmp_path, "csv")
     assert "'customers'" in warning and "'orders'" in warning and "read_as_text" in warning
     assert _with_shared_namespace(tmp_path, "parquet") == ()
+
+
+def test_the_warning_finds_the_pair_in_any_column_order(tmp_path: Path) -> None:
+    """One table holds both kinds, so neither kind is new when the second table comes."""
+    both = pa.table({"cust_id": IDS, "code": [str(i) for i in IDS]})
+    text = pa.table({"cust_id": [str(i) for i in IDS], "code": [str(i) for i in IDS]})
+    config = _job(tmp_path, "parquet", "parquet", keys=("cust_id", "code"), tables=(both, text))
+    del config["relationships"]
+    config = PipelineConfig.model_validate(config).model_dump()
+    plan = compile_plan(
+        config, profile_source(config), decoy_engine_version="e", sources=NO_SOURCES
+    )
+    (warning,) = [w for w in plan.plan_compile.warnings if "namespace_key_types_differ" in w]
+    assert "'cust_id' in table 'customers'" in warning and "in table 'orders'" in warning
