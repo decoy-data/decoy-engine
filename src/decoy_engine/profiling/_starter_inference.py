@@ -65,7 +65,7 @@ _VALUES_ONLY_REVIEW = (
     "what it holds and run decoy init again."
 )
 
-# The advice for an `mrn` match that `shown_detector_id` calls an identifier.
+# The advice for a match that `shown_detector_id` calls an identifier.
 _GENERAL_ID_REVIEW = (
     "The scan detected identifier numbers, such as account or customer numbers, by the column "
     "name. Hash preserves joinability."
@@ -377,7 +377,7 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
             shape if isinstance(shape, ColumnShape) else ColumnShape.UNKNOWN,
         )
         name = getattr(field_stats, "name", "")
-        if base.detector_id == "mrn" and shown_detector_id(top_id, name) != top_id:
+        if base.detector_id and shown_detector_id(top_id, name) != top_id:
             base = replace(base, review=_GENERAL_ID_REVIEW)
         ambiguous = (
             len(confident) > 1
