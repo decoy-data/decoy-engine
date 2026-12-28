@@ -235,8 +235,10 @@ def _check_values(site: StrategySite, composite: bool, registry: Any) -> None:
     if provider is None:
         return
     written = provider.written(options)
-    # A composite writes its members, so the options of their strategy are unused.
-    if not composite:
+    # A composite writes its members, so of the options of their strategy it reads the locale only.
+    if composite:
+        written |= {key: value for key, value in options.items() if key == "locale"}
+    else:
         written |= row.written(options)
         adapter = _adapter(site.provider)
         check_option_values(row, strategy, written, segments, site, adapter)

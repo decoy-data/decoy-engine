@@ -169,14 +169,14 @@ def _config_bindings(config: dict[str, Any]) -> NamespaceRegistry | None:
 def _member_namespace(site: StrategySite, bindings: NamespaceRegistry | None, final: bool) -> Any:
     """The namespace of the member's seed. `_UNKNOWN` when `bindings` are not `final` and hold
     none: a profile can still bind the column."""
-    from decoy_engine.relationships._namespace import seed_namespace
+    from decoy_engine.relationships import child_namespace, seed_namespace
 
-    if not site.nested or site.namespace:
+    if not site.nested:
         return site.namespace
-    # A child without a namespace of its own runs under the scope of its column.
     entry = {**site.entry, "name": site.column}
-    found = None if bindings is None else seed_namespace(bindings, site.table, entry)
-    return found if final or found is not None else _UNKNOWN
+    column = None if bindings is None else seed_namespace(bindings, site.table, entry)
+    scope = child_namespace(site.namespace, column)
+    return scope if final or scope is not None else _UNKNOWN
 
 
 def check_fpe_join_groups(

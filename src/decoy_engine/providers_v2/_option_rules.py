@@ -5,8 +5,6 @@ Each one returns the plan reason of a value that would write wrong data or stop 
 
 from __future__ import annotations
 
-import re
-import string
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -14,7 +12,11 @@ from faker import Faker
 
 from decoy_engine import reasons
 from decoy_engine.contracts.value_keyed import COMPOSITE_DOMAIN_POOL_DEFAULT
-from decoy_engine.internal.faker_locale import effective_locale, locale_entries
+from decoy_engine.internal.faker_locale import (
+    DEFAULT_GENERATE_LOCALE,
+    effective_locale,
+    locale_entries,
+)
 
 __all__ = [
     "DEFAULT_MAXIMUM_AGE",
@@ -36,10 +38,6 @@ DEFAULT_MAXIMUM_AGE = 115
 DEFAULT_MAX_NB_CHARS = 200
 
 _INVALID = reasons.plan.STRATEGY_OPTION_VALUE_INVALID
-# `{first}`, or one character of it: `{first[0]}`.
-_EMAIL_FIELD = re.compile(r"(?P<name>first|last|domain)(?:\[(?P<index>[0-9]{1,4})\])?")
-# The format part of a text: fill and alignment, width, precision, type.
-_PLAIN_SPEC = re.compile(r"(?:[^{}]?[<>^])?0?[0-9]{0,4}(?:\.[0-9]{1,4})?s?")
 # The placeholders of Faker's `numerify`.
 _NUMERIFY = frozenset("#%$!@")
 
@@ -87,30 +85,16 @@ def word_list_problem(options: Mapping[str, Any]) -> str | None:
     return _INVALID if _always_restarts(words, limit, lorem) else None
 
 
-def _fills(field: tuple[str, str | None, str | None, str | None], domains: Sequence[str]) -> bool:
-    """Whether a composite can fill one replacement field: a name, with an index at most."""
-    _, name, spec, conversion = field
-    if name is None:
-        return True
-    known = _EMAIL_FIELD.fullmatch(name)
-    # A field inside the format part reads a second name; a width of 5 digits is no address.
-    if known is None or not _PLAIN_SPEC.fullmatch(spec or ""):
-        return False
-    if known["name"] == "domain" and known["index"] is not None:
-        return all(int(known["index"]) < len(domain) for domain in domains)
-    return conversion in (None, "s", "r", "a")
-
-
 def email_format_problem(options: Mapping[str, Any]) -> str | None:
-    """A template with no field but `{first}`, `{last}` and `{domain}`, or a character of one."""
-    template = str(options.get("email_format"))
+    """A template that a composite can write an address with, for each of its domains."""
+    # Imported here: the composites import the registry side of this package.
+    from decoy_engine.generation.composite._email import can_render_email
+
     pool = options.get("domain_pool")
     domains = pool if pool and _is_text_list(pool) else COMPOSITE_DOMAIN_POOL_DEFAULT
-    try:
-        fields = list(string.Formatter().parse(template))
-    except ValueError:
-        return _INVALID
-    return None if all(_fills(field, domains) for field in fields) else _INVALID
+    locale = effective_locale(options.get("locale"))
+    entry = locale_entries(locale)[0] if isinstance(locale, str) else DEFAULT_GENERATE_LOCALE
+    return None if can_render_email(str(options.get("email_format")), domains, entry) else _INVALID
 
 
 def ages_problem(options: Mapping[str, Any]) -> str | None:

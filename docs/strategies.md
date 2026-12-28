@@ -97,7 +97,7 @@ group and an item of a `composite_custom` bundle:
 | Option | Valid values | If not set | Null |
 |---|---|---|---|
 | `composite_name_email`, `composite_person`: `domain_pool` | a list of one or more texts | the built-in domains | not set |
-| `composite_name_email`, `composite_person`: `email_format` | text with no placeholder but `{first}`, `{last}` and `{domain}`, or one character of them, such as `{first[0]}`; each configured domain has that character | `{first}.{last}@{domain}` | refused |
+| `composite_name_email`, `composite_person`: `email_format` | text with no placeholder but `{first}`, `{last}` and `{domain}`, or one character of them, such as `{first[0]}`; each configured domain and the shortest name of the locale have that character | `{first}.{last}@{domain}` | refused |
 | `person_email.domain` | text | no fixed domain | not set |
 | `person_email.safe` | `true`, `false` | `true` | refused |
 | `person_dob.minimum_age`, `maximum_age` | whole numbers from 0 to 2024, with the minimum not above the maximum | `0` and `115` | refused |
@@ -112,7 +112,8 @@ group and an item of a `composite_custom` bundle:
 
 A `lorem_text` whose word list never fits its limit cannot be drawn. With `max_nb_chars` below 25, no
 text of `ext_word_list` is empty and one is shorter than the limit. From 25 on, the shortest sentence is
-shorter than the limit: three times the shortest text, and the spaces and full stop of the locale.
+shorter than the limit: the shortest text in title case, two more of the shortest text, and the spaces
+and full stop of the locale.
 
 `person_email` draws with Faker when `domain` or `safe` is set, also when the `mimesis` extra is
 installed, because Mimesis does not take these options.

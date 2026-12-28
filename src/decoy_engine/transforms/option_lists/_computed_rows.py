@@ -27,7 +27,7 @@ from decoy_engine.transforms.date_shift import (
 )
 from decoy_engine.transforms.option_lists._bounds import bounds_problem
 
-__all__ = ["COMPUTED_ROWS", "DERIVED_BOUNDS_KEYS"]
+__all__ = ["COMPUTED_ROWS"]
 
 _TEXT = (OptionType.TEXT,)
 _WHOLE = (OptionType.WHOLE_NUMBER,)
@@ -86,21 +86,6 @@ def _no_expression(cfg: Mapping[str, Any]) -> bool:
 def _odd_problem(cfg: Mapping[str, Any]) -> str | None:
     return reasons.plan.GROUP_KEY_LENGTH_ODD if cfg["length"] % 2 else None
 
-
-# The `bounds` option of `derived` is a mapping of its own. A bound may be the text of a number, so
-# that it stays exact.
-DERIVED_BOUNDS_KEYS: OptionRow = option_row(
-    SafeText.const("The bounds option of the derived strategy"),
-    *(
-        OptionSpec(
-            name,
-            (*_NUMBER, OptionType.TEXT),
-            null=NullMeans.NOT_SET,
-            owner="decoy_engine.internal.exact_values:parse_bound",
-        )
-        for name in (SafeText.const("min"), SafeText.const("max"))
-    ),
-)
 
 _BUCKETIZE = option_row(
     SafeText.const("bucketize"),
