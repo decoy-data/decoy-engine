@@ -66,7 +66,6 @@ _RECEIVERS = frozenset(
         "provider_config",
         "rng_config",
         "strategy_config",
-        "written",
         "written()",
     }
 )
@@ -110,6 +109,7 @@ _OWNERS: Mapping[str, tuple[str, ...]] = {
     "transforms/derived.py": ("derived",),
     "transforms/derived_aggregate.py": ("derived_aggregate",),
     "transforms/geo_generalize.py": ("geo_generalize",),
+    "transforms/geo_options/_options.py": ("geo_generalize",),
     "transforms/group_key.py": ("group_key",),
     "transforms/grouped_series.py": ("grouped_series",),
     "transforms/joint_mask.py": ("joint_mask",),
@@ -287,6 +287,8 @@ def option_reads(root: Path = SRC) -> tuple[dict[str, set[str]], set[tuple[str, 
         names = _bound_names(tree, imported)
         receivers = _RECEIVERS | _option_names(tree)
         described = _uses_descriptions(tree)
+        if described:
+            receivers |= {"written"}
         for receiver, key in _reads(tree):
             if _receiver(receiver) not in receivers or (described and _is_described(key)):
                 continue
@@ -390,7 +392,7 @@ def test_the_scan_follows_the_options_that_a_row_selects(tmp_path: Path) -> None
         encoding="utf-8",
     )
     (tmp_path / "plan" / "n.py").write_text(
-        "def run(written, node):\n    written.get(str(node.name))\n", encoding="utf-8"
+        "def run(row, node, cfg):\n    row.written(cfg).get(str(node.name))\n", encoding="utf-8"
     )
     reads, unresolved = option_reads(tmp_path)
     assert reads == {"plan/m.py": {"no_such_option", "b", "c"}}

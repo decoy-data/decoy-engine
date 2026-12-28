@@ -70,7 +70,7 @@ def code_set_name_problem(cfg: Mapping[str, Any]) -> str | None:
 
 
 # The options that plan compile and the config readers of the strategy both judge.
-CODE_SET_NAME_OPTION = OptionSpec(
+CORPUS_NAME_OPTION = OptionSpec(
     SafeText.const("code_set"),
     (OptionType.TEXT,),
     required=True,

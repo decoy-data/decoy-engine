@@ -15,13 +15,13 @@ from decoy_engine.contracts.option_row import (
 )
 from decoy_engine.transforms._codeset_config_checks import (
     CHAPTER_PRESERVE_OPTION,
-    CODE_SET_NAME_OPTION,
     CORPUS_MODE_NAMES,
+    CORPUS_NAME_OPTION,
 )
 from decoy_engine.transforms._fpe_checksum import KEEP_BIN_NAME
 from decoy_engine.transforms.date_shift import WINDOW_BOUND_NAMES
 from decoy_engine.transforms.fpe_options import validate_luhn_problem
-from decoy_engine.transforms.geo_generalize import GEO_GENERALIZE_OPTIONS
+from decoy_engine.transforms.geo_options import GEO_GENERALIZE_OPTIONS
 from decoy_engine.transforms.joint_mask import (
     JOINT_MASK_KEY_BY_OPTION,
     JOINT_MASK_REFERENCE_OPTION,
@@ -293,7 +293,7 @@ _JOINT_MASK = option_row(
 _GEO_GENERALIZE = option_row(SafeText.const("geo_generalize"), *GEO_GENERALIZE_OPTIONS)
 _CORPUS_ROW = option_row(
     SafeText.const("code_set"),
-    CODE_SET_NAME_OPTION,
+    CORPUS_NAME_OPTION,
     CHAPTER_PRESERVE_OPTION,
     OptionSpec(
         SafeText.const("corpus_source"),

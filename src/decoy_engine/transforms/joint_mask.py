@@ -51,13 +51,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NoReturn
 
 import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._config_text import (
+    ConfigPosition,
     Expected,
     Name,
     Problem,
@@ -222,6 +223,23 @@ class JointMaskConfig:
         return self._table
 
 
+def _refuse_unknown_reference(at: ConfigPosition) -> NoReturn:
+    raise_bare(
+        refusal_error(
+            reasons.plan.JOINT_MASK_REFERENCE_NOT_FOUND,
+            config_refusal(
+                at,
+                Problem.NOT_FOUND,
+                choices=_KNOWN_TABLE_NAMES,
+                hint=(
+                    "To use a customer-provided table, set reference: "
+                    "customer:/path/to/file.parquet"
+                ),
+            ),
+        )
+    )
+
+
 @entry_point
 def validate_joint_mask_config(
     cfg: dict[str, Any], *, file_access: FileAccess | None = None, own: str | None = None
@@ -309,10 +327,12 @@ def validate_joint_mask_config(
 
     # Inside a host's `at_position` the position carries the table and column, so two joint
     # masks refuse distinguishably without the reference itself being rendered.
-    not_found = ref_problem is not None
+    if ref_problem is not None:
+        _refuse_unknown_reference(at_reference)
+    not_found = False
     invalid = False
     try:
-        tbl = None if not_found else load_table(str(ref_name))
+        tbl = load_table(str(ref_name))
     except FileNotFoundError:
         # The refusal is raised after this handler closes, with no chain: the rejected
         # `FileNotFoundError` names the config position under a strict policy, and its traceback
@@ -321,20 +341,7 @@ def validate_joint_mask_config(
     except ValueError:
         invalid = True
     if not_found:
-        raise_bare(
-            refusal_error(
-                reasons.plan.JOINT_MASK_REFERENCE_NOT_FOUND,
-                config_refusal(
-                    at_reference,
-                    Problem.NOT_FOUND,
-                    choices=_KNOWN_TABLE_NAMES,
-                    hint=(
-                        "To use a customer-provided table, set reference: "
-                        "customer:/path/to/file.parquet"
-                    ),
-                ),
-            )
-        )
+        _refuse_unknown_reference(at_reference)
     if invalid:
         # The loader's text describes the file, so a fixed rule stands in.
         raise_bare(
