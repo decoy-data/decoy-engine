@@ -17,8 +17,14 @@ from faker.config import AVAILABLE_LOCALES
 
 from decoy_engine.contracts.option_row import Checked, NullMeans, OptionSpec, OptionType
 from decoy_engine.plan import PlanCompileError, run_config_only_checks
+from decoy_engine.plan.checks._option_keys import check_strategy_options
 from decoy_engine.plan.checks._option_values import _has_type, valid_values
-from decoy_engine.providers_v2 import get_default_registry, register_faker_provider_v2
+from decoy_engine.plan.column_access import config_declarations, resolve_provider_bindings
+from decoy_engine.providers_v2 import (
+    get_default_registry,
+    locale_is_served,
+    register_faker_provider_v2,
+)
 from decoy_engine.providers_v2._faker_adapter import _unregister_faker_provider_v2
 from decoy_engine.transforms.option_lists import (
     DERIVED_BOUNDS_KEYS,
@@ -235,6 +241,12 @@ def test_a_locale_is_judged_for_the_provider(provider: str, locale: str, served:
     assert exc.value.path == "tables.t.columns.c.provider_config.locale"
 
 
+@pytest.mark.parametrize(("locale", "served"), [("en_US", True), ("", True), ("de_DE", False)])
+def test_an_adapter_of_its_own_answers_from_its_declared_locales(locale: str, served: bool) -> None:
+    adapter = get_default_registry().get_adapter("synthetic_ssn")
+    assert locale_is_served("synthetic_ssn", adapter, locale) is served
+
+
 def test_the_locale_of_a_provider_the_caller_supplies_is_not_judged() -> None:
     config = _config("faker", {"locale": "xx_XX"})
     register_faker_provider_v2("person_name", lambda fake: "x")
@@ -257,8 +269,12 @@ def test_an_unknown_option_is_reported_before_a_wrong_value() -> None:
 
 
 def test_a_composite_member_is_not_held_to_the_options_its_strategy_needs() -> None:
-    config = _config("code_set", {})
+    config = _config("code_set", {"keep": ["state"]})
+    registry = get_default_registry()
+    with pytest.raises(PlanCompileError):
+        check_strategy_options(
+            config, resolve_provider_bindings(config_declarations(config), registry), registry
+        )
     config["tables"][0]["columns"][0]["provider"] = "composite_address"
-    with pytest.raises(PlanCompileError) as exc:
-        run_config_only_checks(config)
-    assert not exc.value.code.startswith("code_set")
+    bindings = resolve_provider_bindings(config_declarations(config), registry)
+    check_strategy_options(config, bindings, registry)
