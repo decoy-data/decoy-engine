@@ -1,7 +1,7 @@
 """UF-DOMAIN S2: the unified slice builds its pandas frame from the columns a rule changes or
 reads, so a passthrough column of any Arrow type no longer sends the table to the oracle.
 
-Plan: docs/plans/2026-11-22-uf-domain.md, acceptance tests U3, U4, U5, U5b, U6.
+Plan: the `uf-domain` plan (2026-11-22), acceptance tests U3, U4, U5, U5b, U6.
 """
 
 from __future__ import annotations

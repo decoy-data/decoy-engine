@@ -1,6 +1,6 @@
 """Write and ordering acceptance tests (plan revision 2.6: S2a keeps main's ordering).
 
-Plan: `docs/plans/2026-11-22-when-reads-source.md`. Every expected value here is the output of
+Plan: the `when-reads-source` plan (2026-11-22). Every expected value here is the output of
 `main` at `8ee461e0f` for the same fixture, with each `when:` predicate read from the source:
 handlers run one at a time in main's `order_work` order and write into the live frame. The
 fallback tests (ranked commits, value dependencies) belong to S2b.

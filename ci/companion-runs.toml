@@ -1,6 +1,6 @@
 # Where each skipped test runs. scripts/dev/gates.sh fails when a test skips in the gate and is
 # not listed here. tests/sentry/tooling/test_companion_runs.py keeps this file equal to the
-# workflows, so it cannot drift. Plan: docs/plans/test-speed-g1-baseline-ids.md.
+# workflows, so it cannot drift. Plan: the `test-speed-g1-baseline-ids` plan.
 #
 # [[cover]]   a path a companion-present CI job runs (file, directory, node id, or the shell glob
 #             the workflow uses). A test under it skips only where the companion is absent.

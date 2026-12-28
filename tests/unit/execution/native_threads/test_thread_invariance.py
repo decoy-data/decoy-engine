@@ -1,6 +1,6 @@
 """NTD-S1b A1: masked bytes do not depend on the thread count.
 
-Plan: docs/plans/2026-11-22-native-threads-default.md, section 5 (S1b). The knee is gone and a
+Plan: the `native-threads-default` plan (2026-11-22), section 5 (S1b). The knee is gone and a
 batch splits into one range per 16,384 non-null rows at most, so the row counts straddle that floor
 (16,385 is still one range, 32,768 is two) and the kernel is compared at counts that are below, on and
 above the usable cores. The 26-thread case needs a host with that many cores (the Dell).

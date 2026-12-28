@@ -1,6 +1,6 @@
 """E1: a `file:` secret is accepted only when owner-only, checked on the descriptor that is read.
 
-Plan `docs/plans/2026-10-31-f13-slices-3-4-consumers.md` section 3.6 / T18. The pattern is
+Plan the `f13-slices-3-4-consumers` plan (2026-10-31) section 3.6 / T18. The pattern is
 OpenSSH's refusal of a group- or world-accessible private key, done with `fstat` on the opened
 descriptor (never a path `stat` followed by a second open, the check-then-use race).
 """

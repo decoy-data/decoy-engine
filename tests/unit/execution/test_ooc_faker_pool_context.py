@@ -1,6 +1,6 @@
 """B3 acceptance: run-scoped out-of-core faker pool lifecycle.
 
-Plan: docs/plans/2026-10-26-substrate-route-coverage.md (B3). This slice adds a
+Plan: the `substrate-route-coverage` plan (2026-10-26) (B3). This slice adds a
 run-scoped context that owns and reuses a bounded provider pool across batches.
 It does NOT admit faker on the out-of-core route; that is B4. These tests drive
 the new `OocFakerPoolContext` directly.

@@ -260,7 +260,7 @@ bookkeeping. Production never passes one.
 
 ## Measured utility and cost
 
-From `docs/records/2026-11-10-cli-qa-generation-distribution-models.md` in the
+From the `cli-qa-generation-distribution-models` record (2026-11-10) in the
 `decoy` repo. Labels surviving for a 5-value and a 20-value column, delta 1e-6,
 one draw per cell.
 

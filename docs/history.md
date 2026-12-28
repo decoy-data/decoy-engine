@@ -47,15 +47,15 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-07-03-sprint-g-implementation-guide.md` | Sprint G implementation guide: FK-aware subsetting engine core (SS1-SS5) | 0 | - |
 | `docs/plans/2026-07-06-100m-row-scaling-program.md` | Program: 100M-Row FK Scaling (engine + platform) | 0 | - |
 | `docs/plans/2026-07-07-next-up-roadmap.md` | Next-Up Development Roadmap | 3 | - |
-| `docs/plans/2026-07-09-consultant-f1-f2-bounded-profiling.md` | Program: Bounded-Memory Profiling + Reject-Before-Read (consultant-2026-07-09 F1/F2) | 2 | - |
-| `docs/plans/2026-07-10-oom-avoidance-routing-redesign.md` | OOM-Avoidance Execution-Routing Redesign — Implementation Spec | 23 | Kept in `docs/benchmarks.md` and `docs/execution-backends.md`. |
+| `docs/plans/2026-07-09-consultant-f1-f2-bounded-profiling.md` | Program: Bounded-Memory Profiling + Reject-Before-Read (consultant-2026-07-09 F1/F2) | 1 | - |
+| `docs/plans/2026-07-10-oom-avoidance-routing-redesign.md` | OOM-Avoidance Execution-Routing Redesign — Implementation Spec | 20 | Kept in `docs/benchmarks.md` and `docs/execution-backends.md`. |
 | `docs/plans/2026-07-10-testflight-golden-gate-hardening.md` | Program: Test-Flight Golden-Gate Hardening (TH-1 .. TH-4) | 0 | - |
 | `docs/plans/2026-07-12-adversarial-architecture-review.md` | Adversarial Architecture Review Plan | 0 | - |
 | `docs/plans/2026-07-12-tb-de-remediation-program.md` | Track B + Adversarial-Remediation Program | 0 | - |
-| `docs/plans/2026-07-12-track-b-completion-program.md` | Track B Completion Program — Autoroute to Avoid OOM at Any Size | 10 | - |
+| `docs/plans/2026-07-12-track-b-completion-program.md` | Track B Completion Program — Autoroute to Avoid OOM at Any Size | 9 | - |
 | `docs/plans/2026-07-13-crypto-de11-delivery-plan.md` | Crypto + DE-11 GA-hardening — delivery plan | 0 | - |
-| `docs/plans/2026-07-13-tb3-cgroup-validation-results.md` | TB-3 results: local cgroup-capped validation of the OOM-avoidance router | 2 | - |
-| `docs/plans/2026-07-13-tb4-calibration-results.md` | TB-4 results: MEASURED k_path calibration for the OOM-avoidance estimator | 2 | - |
+| `docs/plans/2026-07-13-tb3-cgroup-validation-results.md` | TB-3 results: local cgroup-capped validation of the OOM-avoidance router | 1 | - |
+| `docs/plans/2026-07-13-tb4-calibration-results.md` | TB-4 results: MEASURED k_path calibration for the OOM-avoidance estimator | 1 | - |
 | `docs/plans/2026-07-21-test-quality-program.md` | Test-Quality Program (TQ-0 .. TQ-3) | 1 | - |
 | `docs/plans/2026-07-22-dps-established-library-survey.md` | DPS established-library survey | 0 | - |
 | `docs/plans/2026-07-22-dps-scope-b-implementation-guide.md` | Decoy DPS Scope B implementation guide | 1 | Kept in `docs/distribution-integrity/statistical-generation.md`. |
@@ -109,8 +109,8 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-09-24-phase5-native-operator-expansion.md` | Phase 5: Native operator expansion (land categorical + native date_shift; defer code_set/bucketize;  | 1 | Kept in `docs/benchmarks.md`. |
 | `docs/plans/2026-09-29-unified-input-formats-csv-fixed-width.md` | Track A: Rust fast-path input-format coverage (CSV + fixed-width) | 0 | - |
 | `docs/plans/2026-09-30-engine-owned-transforms.md` | Engine-owned table transforms (Rust engine program A8) | 0 | - |
-| `docs/plans/2026-09-30-retire-d9-rss-ratio.md` | Retire the D9 peak-memory ratio gate (Rust engine program A7) | 11 | Peak memory is an absolute ceiling, not a ratio to the pandas arm. The rule is in the comment above the gate in scripts/bench-unified-slice/bench_compare.py. |
-| `docs/plans/2026-09-30-rust-coverage-evidence-audit.md` | Rust coverage evidence audit | 6 | - |
+| `docs/plans/2026-09-30-retire-d9-rss-ratio.md` | Retire the D9 peak-memory ratio gate (Rust engine program A7) | 10 | Peak memory is an absolute ceiling, not a ratio to the pandas arm. The rule is in the comment above the gate in scripts/bench-unified-slice/bench_compare.py. |
+| `docs/plans/2026-09-30-rust-coverage-evidence-audit.md` | Rust coverage evidence audit | 5 | - |
 | `docs/plans/2026-09-30-rust-engine-program.md` | Rust engine program | 0 | - |
 | `docs/plans/2026-09-30-unified-lane-timings.md` | Unified lane per-column timings (Rust engine program A6) | 1 | - |
 | `docs/plans/2026-10-01-byte-estimate-temporal-columns.md` | Byte-estimate routing: price columns by Arrow type, not "not numpy means string" | 2 | - |
@@ -196,7 +196,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-10-18-arrow-fk-writeback.md` | Arrow-native write-back for the FK resolve (bound the 100M memory) | 0 | - |
 | `docs/plans/2026-10-18-arrow-native-fk-resolve.md` | Arrow-native FK-key resolve for the F2 mixed route (100M fix) | 0 | - |
 | `docs/plans/2026-10-18-gen-dob-anchor.md` | Generation: deterministic seed-stable dob via an anchored reimplementation | 1 | - |
-| `docs/plans/2026-10-18-phase-f-rebaseline-f1-f3.md` | Phase F re-baseline: one generation oracle, then F1 + F3 | 3 | - |
+| `docs/plans/2026-10-18-phase-f-rebaseline-f1-f3.md` | Phase F re-baseline: one generation oracle, then F1 + F3 | 2 | - |
 | `docs/plans/2026-10-19-obs-1b-engine-log-leak-scrub.md` | OBS-1b: engine log-leak scrub + safe error-summary + sentry blind-spot closure | 1 | - |
 | `docs/plans/2026-10-19-obs-2-engine-evidence.md` | OBS-2 engine evidence emission (consolidated) | 0 | - |
 | `docs/plans/2026-10-19-phase-f-f-audit-no-legacy.md` | F-audit: no-legacy generation compute audit (terminal Phase F slice) | 0 | - |
@@ -220,9 +220,9 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-10-29-f25-protected-scratch-quotas-orphan.md` | F25: Protected scratch, quotas, orphan recovery | 0 | - |
 | `docs/plans/2026-10-29-f29-machine-readable-errors-progress.md` | F29: FRAME + PLAN | 0 | - |
 | `docs/plans/2026-10-29-f33-signed-evidence-offline-verify.md` | F33: Unified signed evidence and offline verification | 1 | - |
-| `docs/plans/2026-10-30-f22-publication-replan.md` | F22 publication: re-plan (revision 11, V1 scope) | 17 | - |
+| `docs/plans/2026-10-30-f22-publication-replan.md` | F22 publication: re-plan (revision 11, V1 scope) | 16 | - |
 | `docs/plans/2026-10-31-slice0-derived-visibility.md` | Slice 0, item 3: derived expression visibility (12.1 residue), PLAN (revision 5) | 3 | - |
-| `docs/plans/2026-10-31-slice0-ooc-fk-typed-seam.md` | Slice 0, item 2: typed FK output in the out-of-core join (14.1), PLAN (revision 3) | 3 | - |
+| `docs/plans/2026-10-31-slice0-ooc-fk-typed-seam.md` | Slice 0, item 2: typed FK output in the out-of-core join (14.1), PLAN (revision 3) | 2 | - |
 | `docs/plans/2026-10-31-slice0-vault-key-floor-and-simpleeval.md` | Slice 0, item 1: vault key floor (11.1) and the simpleeval floor (12.3), PLAN (revision 3) | 0 | - |
 | `docs/plans/2026-11-05-scan-multi-fk-discovery.md` | SCAN-MULTI: one scan over many tables, one starter pipeline YAML | 0 | - |
 | `docs/plans/2026-11-06-ci-e1s.md` | CI-E1s: lock security bump, DP certified-row re-pin, audit-guard gaps | 1 | Kept in `docs/ci-regression-gate.md`. |
@@ -277,7 +277,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/evidence/2026-10-30-f06-r5-evidence.md` | F06 r5 evidence | 0 | - |
 | `docs/plans/evidence/2026-10-30-f06-r6-evidence.md` | F06 r6 evidence: stopped on a new referential-integrity defect | 0 | - |
 | `docs/plans/evidence/2026-10-30-f06-r7-evidence.md` | F06 r7 evidence: parse-stage parent quarantine refused unless `orphan_policy: fail` | 1 | Kept in `docs/roadmap/corrective/file-access.md` in the CLI repository. |
-| `docs/plans/evidence/2026-10-30-f13-keyed-test-migration-audit.md` | F13 HIGH-1: keyed-test migration audit (fallback removal) | 1 | - |
+| `docs/plans/evidence/2026-10-30-f13-keyed-test-migration-audit.md` | F13 HIGH-1: keyed-test migration audit (fallback removal) | 0 | - |
 | `docs/plans/evidence/2026-10-30-f13-r2-failures-py310-base.txt` | data file (txt) | 0 | - |
 | `docs/plans/evidence/2026-10-30-f13-r2-failures-py310-branch.txt` | data file (txt) | 0 | - |
 | `docs/plans/evidence/2026-10-30-f13-r2-parity-failures-py312-base.txt` | data file (txt) | 0 | - |
@@ -430,7 +430,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/quality/mutation-ledgers/execution_mem_estimate.md` | Mutation grading: `execution/_mem_estimate.py` -- pure schema-derived estimator | 1 | - |
 | `docs/quality/mutation-ledgers/execution_mem_estimate_schema.md` | Mutation grading: `execution/_mem_estimate_schema.py` -- substrate bar 75% | 0 | - |
 | `docs/quality/mutation-ledgers/execution_mem_telemetry.md` | Mutation grading: `scripts/mem_telemetry*.py` -- peak-RSS calibration model | 0 | - |
-| `docs/quality/mutation-ledgers/execution_native_route.md` | Mutation grading: `_native_route.py` + `_native_route_exec.py` (native-route production seam) | 1 | - |
+| `docs/quality/mutation-ledgers/execution_native_route.md` | Mutation grading: `_native_route.py` + `_native_route_exec.py` (native-route production seam) | 0 | - |
 | `docs/quality/mutation-ledgers/execution_native_route_wider_types.md` | Mutation grading: `_native_route_preflight.py` + `_native_route_digest.py` (Q3 slice 2 widened admis | 0 | - |
 | `docs/quality/mutation-ledgers/execution_pandas_adapter.md` | Mutation grading: `execution/_pandas_adapter.py` -- substrate bar 75% | 0 | - |
 | `docs/quality/mutation-ledgers/execution_pipeline_routing_signals.md` | Mutation grading: `execution/_pipeline_routing_signals.py` -- routing-signal computation | 1 | - |
@@ -443,7 +443,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/quality/mutation-ledgers/execution_sequential.md` | Mutation grading: `execution/_sequential.py` -- substrate bar 75% | 0 | - |
 | `docs/quality/mutation-ledgers/execution_strategies_bucket_perturb.md` | Mutation grading: `execution/_strategies/_bucket_perturb.py` -- LOGIC-100% | 0 | - |
 | `docs/quality/mutation-ledgers/execution_strategies_bucketize.md` | Mutation grading: `execution/_strategies/_bucketize.py` -- LOGIC-100% | 0 | - |
-| `docs/quality/mutation-ledgers/execution_strategies_categorical.md` | Mutation grading: `execution/_strategies/_categorical.py` -- LOGIC-100% | 1 | - |
+| `docs/quality/mutation-ledgers/execution_strategies_categorical.md` | Mutation grading: `execution/_strategies/_categorical.py` -- LOGIC-100% | 0 | - |
 | `docs/quality/mutation-ledgers/execution_strategies_composite.md` | Mutation grading: `execution/_strategies/_composite.py` -- LOGIC-100% | 0 | - |
 | `docs/quality/mutation-ledgers/execution_strategies_derived.md` | Mutation grading: `execution/_strategies/_derived.py` -- LOGIC-100% | 0 | - |
 | `docs/quality/mutation-ledgers/execution_strategies_faker.md` | Mutation grading: `execution/_strategies/_faker.py` -- LOGIC-100% | 0 | - |
@@ -476,7 +476,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/quality/mutation-ledgers/transforms_date_shift.md` | Mutation grading: `transforms/date_shift.py` -- LIVE SURFACE LOGIC-100% (rest dead) | 0 | - |
 | `docs/quality/mutation-ledgers/transforms_derived.md` | Mutation grading: `transforms/derived.py` -- LOGIC-100% | 0 | - |
 | `docs/quality/mutation-ledgers/transforms_derived_aggregate.md` | Mutation grading: `transforms/derived_aggregate.py` -- LOGIC-100% | 0 | - |
-| `docs/quality/mutation-ledgers/transforms_ff1.md` | Equivalent-mutant ledger: `transforms/_ff1.py` | 2 | - |
+| `docs/quality/mutation-ledgers/transforms_ff1.md` | Equivalent-mutant ledger: `transforms/_ff1.py` | 0 | - |
 | `docs/quality/mutation-ledgers/transforms_formula.md` | Mutation grading: `transforms/formula.py` -- LOGIC-100% | 0 | - |
 | `docs/quality/mutation-ledgers/transforms_fpe.md` | Equivalent-mutant ledger: `transforms/fpe.py` | 0 | - |
 | `docs/quality/mutation-ledgers/transforms_fpe_checksum.md` | Mutation grading: `transforms/_fpe_checksum.py` -- LOGIC-100% | 0 | - |
@@ -526,7 +526,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/records/2026-10-16-d-audit-compute-matrix.md` | D-audit: compute-admission matrix and no-legacy classification | 0 | - |
 | `docs/records/2026-10-17-f4-mixed-capacity.md` | F4 mixed generate + mask capacity: 1M and 10M light tiers (2026-10-17) | 0 | - |
 | `docs/records/2026-10-18-arrow-fk-resolve-writeback.md` | Arrow-native FK resolve and string write-back for the mixed route (2026-10-18) | 0 | - |
-| `docs/records/2026-10-18-f4a-gen-capacity.md` | F4a: lower-tier generation capacity evidence (2026-10-18) | 3 | Kept in `docs/benchmarks.md`. |
+| `docs/records/2026-10-18-f4a-gen-capacity.md` | F4a: lower-tier generation capacity evidence (2026-10-18) | 2 | Kept in `docs/benchmarks.md`. |
 | `docs/records/2026-10-18-gen-dob-anchor-build.md` | Generation: seed-stable date of birth (build record, 2026-10-18) | 0 | - |
 | `docs/records/2026-10-22-c6c-ii-text-redact-lookaround-port-build.md` | C6c-ii follow-up build record: porting the three lookaround detectors into the Rust kernel | 1 | Kept in `docs/benchmarks.md`. |
 | `docs/records/2026-10-29-f29-e0-inventory.md` | F29 E0: reason-code inventory and freeze | 0 | - |
@@ -601,7 +601,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/records/2026-11-19-engine-speed-and-route-completeness.md` | Engine speed and route completeness: current state, limits, vision, V1 paths | 0 | - |
 | `docs/records/2026-11-19-gen-windowed-batch-bench.md` | windowed_date batching, S1 benchmark | 1 | Kept in `docs/benchmarks.md`. |
 | `docs/records/2026-11-19-nonfk-oom-baseline.md` | NONFK-OOM S1: baseline memory of the non-FK full-frame fall-through | 0 | - |
-| `docs/records/2026-11-20-gen-windowed-offsets-bench.md` | windowed_date offsets from the index kernel, S2 benchmark | 2 | Kept in `docs/benchmarks.md`. |
+| `docs/records/2026-11-20-gen-windowed-offsets-bench.md` | windowed_date offsets from the index kernel, S2 benchmark | 1 | Kept in `docs/benchmarks.md`. |
 | `docs/records/2026-11-25-thermo-nuclear-code-quality-review.md` | Thermo-Nuclear Code Quality Review | 2 | - |
 | `docs/records/2026-11-25-thermo-nuclear-native-transforms.md` | Thermo-Nuclear Evidence: Native and Transforms | 0 | - |
 | `docs/records/2026-11-25-thermo-nuclear-python-architecture.md` | Thermo-Nuclear Evidence: Python Architecture | 0 | - |

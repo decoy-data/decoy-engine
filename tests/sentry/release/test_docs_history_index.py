@@ -15,8 +15,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.sentry._allowlist import load_allowlist
-
 ROOT = Path(__file__).resolve().parents[3]
 _spec = importlib.util.spec_from_file_location(
     "docs_history", ROOT / "scripts" / "dev" / "docs_history.py"
@@ -51,11 +49,8 @@ def _repo(tmp_path: Path, files: dict[str, str]) -> Path:
     return tmp_path
 
 
-def test_dead_history_paths_equal_the_baseline() -> None:
-    live = set(history.dangling(ROOT))
-    allowed = set(load_allowlist("docs-dead-paths"))
-    assert sorted(live - allowed) == [], "a path under a history folder leads nowhere"
-    assert sorted(allowed - live) == [], "the path now resolves: delete the baseline entry"
+def test_no_named_old_path_leads_nowhere() -> None:
+    assert history.dangling(ROOT) == []
 
 
 def test_a_missing_path_in_code_fails(tmp_path: Path) -> None:
@@ -77,10 +72,31 @@ def test_a_listed_path_passes(tmp_path: Path) -> None:
     assert history.dangling(repo) == []
 
 
-def test_the_start_of_a_path_passes(tmp_path: Path) -> None:
+def test_a_string_in_python_is_data_but_a_comment_and_a_docstring_are_notes(
+    tmp_path: Path,
+) -> None:
+    source = (
+        '"""Module note: docs/plans/in-docstring.md"""\n'
+        'DATA = "docs/plans/in-string.md"\n'
+        "# docs/plans/in-comment.md\n"
+    )
+    repo = _repo(tmp_path, {"src/a.py": source})
+    assert history.dangling(repo) == ["docs/plans/in-comment.md", "docs/plans/in-docstring.md"]
+
+
+def test_a_template_a_folder_and_another_repository_are_not_dead_paths(tmp_path: Path) -> None:
+    text = "docs/records/YYYY-MM-DD-x.md docs/records/perf-guide/ E:docs/plans/elsewhere.md\n"
+    repo = _repo(tmp_path, {"docs/x.md": text})
+    assert history.dangling(repo) == []
+
+
+def test_the_dated_logs_keep_old_names(tmp_path: Path) -> None:
     repo = _repo(
         tmp_path,
-        {"src/a.py": "# docs/plans/2026-07-10-oom\n", "docs/plans/2026-07-10-oom-x.md": "#\n"},
+        {
+            "CHANGELOG.md": "see docs/plans/old.md\n",
+            "docs/RECENTLY-SHIPPED.md": "docs/plans/o.md\n",
+        },
     )
     assert history.dangling(repo) == []
 

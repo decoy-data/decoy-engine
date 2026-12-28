@@ -13,17 +13,19 @@ for a path whose decision or reason stands somewhere else now.
 `--skip` leaves out a path or title that the regex matches. The index prints how many it left out.
 
 The second command is the check behind `tests/sentry/release/test_docs_history_index.py`. A path
-under a history folder that code, tests or live docs name must exist, be the start of an existing
-path, or be listed in the index.
+under a history folder that code, tests or live docs name must exist or be listed in the index.
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
+import io
 import posixpath
 import re
 import subprocess
 import sys
+import tokenize
 import tomllib
 from collections import Counter
 from pathlib import Path
@@ -34,7 +36,7 @@ NOTES = "scripts/dev/docs_history_notes.toml"
 TAG = "docs-history-2026-12"
 CITED = r"docs/(plans|records|archive|quality/mutation-ledgers)/[A-Za-z0-9._/*-]*[A-Za-z0-9_*/]"  # git grep -E syntax
 ROW = re.compile(r"^\| `([^`]+)` \|")
-EXCLUDE = (
+EXCLUDE_GIT = (
     ":!docs/plans",
     ":!docs/records",
     ":!docs/archive",
@@ -77,7 +79,7 @@ def _title(root: Path, ref: str, path: str) -> str:
 LINK = re.compile(r"\]\(([^)#\s]+)")
 
 
-def _relative_links(root: Path) -> list[str]:
+def _relative_link_cites(root: Path) -> list[tuple[str, int, str]]:
     """History paths that a Markdown page names with a relative link such as `../plans/a.md`."""
     done = _run(
         root,
@@ -88,25 +90,84 @@ def _relative_links(root: Path) -> list[str]:
         r"\]\([^)]*(plans|records|archive)/",
         "--",
         "*.md",
-        *EXCLUDE,
+        *EXCLUDE_GIT,
         check=False,
     )
     found = []
     for rel in done.stdout.split():
         base = posixpath.dirname(rel)
-        for target in LINK.findall((root / rel).read_text(encoding="utf-8", errors="replace")):
-            if "://" in target or target.startswith(("/", "mailto:")):
-                continue
-            joined = posixpath.normpath(posixpath.join(base, target))
-            if joined.startswith(HISTORY_DIRS) or joined + "/" in HISTORY_DIRS:
-                found.append(joined)
+        text = (root / rel).read_text(encoding="utf-8", errors="replace")
+        for number, line in enumerate(text.splitlines(), 1):
+            for target in LINK.findall(line):
+                if "://" in target or target.startswith(("/", "mailto:")):
+                    continue
+                joined = posixpath.normpath(posixpath.join(base, target))
+                if joined.startswith(HISTORY_DIRS):
+                    found.append((rel, number, joined))
     return found
+
+
+# The two dated logs keep the names of old plans as they were written.
+LOGS = ("CHANGELOG.md", "docs/RECENTLY-SHIPPED.md")
+EXCLUDED = tuple(spec[2:] for spec in EXCLUDE_GIT) + LOGS
+CITE = re.compile(CITED)
+# `E:docs/plans/x.md` names a file in another repository.
+REPO_PREFIX = re.compile(r"(?<![A-Za-z])[A-Z]:$")
+FILE_NAME = re.compile(r"\.[A-Za-z0-9]+$")
+SKIP_SUFFIX = (".png", ".jpg", ".gz", ".whl", ".zip", ".parquet", ".so", ".pyc", ".ico", ".woff2")
+
+
+def _python_notes(source: str) -> list[tuple[int, str]]:
+    """Comments and docstrings of a Python file. A string that is data is not a note."""
+    notes: list[tuple[int, str]] = []
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(source).readline):
+            if tok.type == tokenize.COMMENT:
+                notes.append((tok.start[0], tok.string))
+        tree = ast.parse(source)
+    except (tokenize.TokenError, SyntaxError, IndentationError):
+        return [(n, line) for n, line in enumerate(source.splitlines(), 1)]
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            first = node.body[0] if node.body else None
+            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
+                if isinstance(first.value.value, str):
+                    start = first.value.lineno
+                    notes += [(start + i, s) for i, s in enumerate(first.value.value.splitlines())]
+    return notes
+
+
+def scan(root: Path) -> list[tuple[str, int, str]]:
+    """Every (file, line, path) where a live file names a path under a history folder.
+
+    A file name counts. A folder name, a glob, a template such as YYYY-MM-DD, and a name with a repository prefix such as `E:` do not. The two dated logs are left out. In a
+    Python file only comments and docstrings count: a string there is data, and a path that code
+    opens fails when the code runs.
+    """
+    found: list[tuple[str, int, str]] = []
+    for rel in _git(root, "ls-files").splitlines():
+        if rel.startswith(EXCLUDED) or rel == INDEX or rel.endswith(SKIP_SUFFIX):
+            continue
+        path = root / rel
+        if not path.is_file() or path.stat().st_size > 2_000_000:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if rel.endswith(".py"):
+            lines = _python_notes(text)
+        else:
+            lines = list(enumerate(text.splitlines(), 1))
+        for number, line in lines:
+            for m in CITE.finditer(line):
+                if not REPO_PREFIX.search(line[: m.start()]):
+                    found.append((rel, number, m.group(0)))
+    for rel, number, target in _relative_link_cites(root):
+        found.append((rel, number, target))
+    return [c for c in found if FILE_NAME.search(c[2]) and "YYYY" not in c[2] and "*" not in c[2]]
 
 
 def citations(root: Path) -> Counter[str]:
     """Count the history paths that tracked files outside the history folders name."""
-    done = _run(root, "grep", "-I", "-h", "-o", "-E", CITED, "--", ".", *EXCLUDE, check=False)
-    return Counter(done.stdout.split()) + Counter(_relative_links(root))
+    return Counter(cite for _, _, cite in scan(root))
 
 
 def read_notes(root: Path) -> dict[str, str]:
@@ -180,11 +241,8 @@ def dangling(root: Path) -> list[str]:
     known = tracked | indexed
     lost = []
     for cite in sorted(citations(root)):
-        if "*" in cite or cite.rstrip("/") in known:
-            continue
-        if any(p.startswith(cite) for p in known):
-            continue
-        lost.append(cite)
+        if cite not in known:
+            lost.append(cite)
     return lost
 
 

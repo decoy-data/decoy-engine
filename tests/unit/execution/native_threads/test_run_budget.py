@@ -1,6 +1,6 @@
 """NTD-S1b A3 and A4: the run's thread count reaches the index draws and the FF1 pool.
 
-Plan: docs/plans/2026-11-22-native-threads-default.md, section 5 (S1b). A3: under a two-core
+Plan: the `native-threads-default` plan (2026-11-22), section 5 (S1b). A3: under a two-core
 affinity or a two-core cgroup quota the run, the kernel call and the FF1 pool all see 2. A4: two
 runs in one process each see their own explicit count, and no budget is left behind after a failed
 run.
