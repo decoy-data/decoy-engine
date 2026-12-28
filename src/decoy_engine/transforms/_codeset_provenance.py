@@ -25,6 +25,8 @@ from typing import Any
 
 import pyarrow as pa
 
+from decoy_engine._safe_text import SafeText
+
 #: Provenance fields every SHIPPED corpus must carry (fail-closed; see
 #: transforms/code_set.py's provenance validation at load time). A customer
 #: corpus may omit provenance entirely (warn, not fail), but if it supplies
@@ -240,8 +242,13 @@ class CodeSetSpec:
     metadata (read back via CodeSetProvenance.from_parquet_metadata).
     """
 
-    name: str
+    # `SafeText`, so a refusal can list the names.
+    label: Any
     description: str
+
+    @property
+    def name(self) -> str:
+        return str(self.label)
 
 
 #: Single source of truth for shipped code_set corpora (HC-1 slice 1 item 5).
@@ -253,19 +260,19 @@ class CodeSetSpec:
 #: by a drift-guard test, since neither is generated code.
 CODESET_REGISTRY: dict[str, CodeSetSpec] = {
     "icd10": CodeSetSpec(
-        name="icd10",
+        label=SafeText.const("icd10"),
         description="ICD-10-CM diagnosis codes (CDC/NCHS + CMS). Public domain.",
     ),
     "hcpcs": CodeSetSpec(
-        name="hcpcs",
+        label=SafeText.const("hcpcs"),
         description="HCPCS Level II procedure/supply codes (CMS). Public domain.",
     ),
     "ndc": CodeSetSpec(
-        name="ndc",
+        label=SafeText.const("ndc"),
         description="FDA National Drug Code Directory entries. Public domain.",
     ),
     "mcc": CodeSetSpec(
-        name="mcc",
+        label=SafeText.const("mcc"),
         description="ISO 18245 Merchant Category Codes. Public reference enumeration.",
     ),
 }
