@@ -98,9 +98,11 @@ def _source_columns(
         def read(rows: pd.Index[Any]) -> pd.Series[Any]:
             here = pa.array(rows.to_numpy(dtype="int64"))
             cells = cast.typed_view(name, column, table.select([column]).take(here))
-            # Every integer keeps an exact type, with a blank or without one.
-            frame = to_pandas_fk_safe(pa.table({column: cells}), {column})
-            return frame[column].set_axis(rows)
+            values = to_transform_frame(pa.table({column: cells}))[column]
+            if getattr(values.dtype, "kind", "O") in "iu" and not values.isna().any():
+                # The nullable type, also without a blank: the evaluator rounds a large unsigned one.
+                values = pd.Series(pd.array(values.to_numpy()))
+            return values.set_axis(rows)
 
         return read
 
@@ -111,7 +113,9 @@ def _source_columns(
 
 
 def _apply_ops(
-    table: pa.Table, ops: Sequence[TransformOp], source: _transforms.SourceColumns
+    table: pa.Table,
+    ops: Sequence[TransformOp],
+    source: _transforms.SourceColumns = _transforms.NO_SOURCE,
 ) -> pa.Table:
     frame = to_transform_frame(table)
     start_columns = list(frame.columns)
