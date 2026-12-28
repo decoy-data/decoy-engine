@@ -1,0 +1,321 @@
+"""A transform reads a CSV column by its declared `logical_type`, and the table keeps its text."""
+
+from __future__ import annotations
+
+import datetime as dt
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pyarrow as pa
+import pytest
+
+from decoy_engine import PlanCompileError, apply_table_transforms, run_config_only_checks
+from decoy_engine.config import parse_ops, typed_source_columns
+from tests.acceptance.when_types._job import SECRETS, Sink, facts, job, run
+
+ROUTES = ["default", "full_frame", "sequential"]
+BIG = 2**53
+INT = {
+    "logical_type": "integer",
+    "parse_format": {"id": "integer/ascii/v1", "signed": True, "bit_width": 64},
+}
+UINT = {**INT, "parse_format": {**INT["parse_format"], "signed": False}}  # type: ignore[dict-item]
+DAY = {"logical_type": "date", "parse_format": {"id": "date/iso8601/v1"}}
+MONEY = {
+    "logical_type": "decimal",
+    "parse_format": {"id": "decimal/plain/v1", "precision": 38, "scale": 2},
+}
+NA = {"sentinel_to_null": {"id": "sentinel/exact/v1", "values": ["NA"]}}
+
+
+def _table(cells: list[Any], **extra: Any) -> pa.Table:
+    return pa.table({"k": cells, "z": SECRETS[: len(cells)], **extra})
+
+
+def _config(
+    folder: Path,
+    cells: list[Any],
+    ops: list[dict[str, Any]],
+    declared: dict[str, Any] = INT,
+    *,
+    route: str = "",
+    **extra: Any,
+) -> dict[str, Any]:
+    typed = {"k": {**declared, "error_policy": declared.get("error_policy", "fail")}}
+    table = _table(cells, **extra)
+    config = job(folder, "csv", table, "", declared=typed, edge=route == "sequential")
+    entry = config["tables"][-1]
+    for column in entry["columns"]:
+        if column["name"] == "z":
+            column.update(strategy="passthrough")
+    entry["columns"] += [
+        {"name": op["column"], "strategy": "passthrough"} for op in ops if op["op"] == "derive"
+    ]
+    entry["transforms"] = ops
+    return config
+
+
+def _filter(expression: str) -> dict[str, Any]:
+    return {"op": "filter", "expression": expression}
+
+
+def _derive(expression: str, column: str = "made") -> dict[str, Any]:
+    return {"op": "derive", "column": column, "expression": expression}
+
+
+def _out(config: dict[str, Any], route: str = "full_frame", name: str = "z") -> list[Any]:
+    run_config_only_checks(config)
+    return list(run(config, route).outputs["t"][name].to_pylist())
+
+
+DAYS = ["2024-01-30", "2024-01-31", "2024-02-01"]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize(
+    ("declared", "cells", "expression", "rows"),
+    [
+        (INT, ["10", "9", "007", "18"], "k >= 10", [0, 3]),
+        (INT, ["10", "9", "007", "18"], "k == 7", [2]),
+        (INT, ["10", "9", "007", "18"], "k * 2 in [14, 36]", [2, 3]),
+        (INT, [str(BIG), str(BIG + 1), "", "5"], f"k == {BIG + 1}", [1]),
+        (INT, [str(BIG), str(BIG + 1), "8", "5"], f"k > {BIG}", [1]),
+        (UINT, [str(2**63), str(2**63 + 1), "8", "5"], f"k == {2**63 + 1}", [1]),
+        (UINT, [str(2**63), str(2**63 + 1), "8", "5"], f"k > {2**63}", [1]),
+        (DAY, DAYS, "k >= '2024-01-31'", [1, 2]),
+        (DAY, DAYS, "k in ['2024-01-30', '2024-02-01']", [0, 2]),
+        (MONEY, ["1.10", "1.11", "2.00"], "k == 1.10", [0]),
+        (MONEY, ["1.10", "1.11", "2.00"], "k in [1.1, 2]", [0, 2]),
+        (MONEY, ["1.10", "1.11", "2.00"], "k > 1.10", [1, 2]),
+        (MONEY, ["1.10", "-1.10", "2.00"], "k == -1.10", [1]),
+        (
+            MONEY,
+            ["123456789012345678901.01", "123456789012345678901.02", "1.00"],
+            "k == 123456789012345678901.02",
+            [1],
+        ),
+        ({**INT, **NA}, ["7", "NA", "9"], "k != 7", [1, 2]),
+        ({**INT, **NA}, ["7", "NA", "9"], "k == k", [0, 2]),
+    ],
+)
+def test_a_filter_reads_the_declared_type(
+    declared: dict[str, Any],
+    cells: list[str],
+    expression: str,
+    rows: list[int],
+    route: str,
+    tmp_path: Path,
+) -> None:
+    declared = {**declared, "error_policy": "null"} if "" in cells else declared
+    config = _config(tmp_path, cells, [_filter(expression)], declared, route=route)
+    assert _out(config, route) == [SECRETS[i] for i in rows]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize(
+    ("declared", "cells", "expression", "made"),
+    [
+        (INT, ["007", "9"], "k * 2", [14, 18]),
+        (INT, ["007", "9"], "k", [7, 9]),
+        (INT, [str(BIG + 1), "9"], "k + 1", [BIG + 2, 10]),
+        (UINT, [str(2**63), "9"], "k + 1", [2**63 + 1, 10]),
+        (UINT, [str(2**63), "NA"], "k + 1", [2**63 + 1, None]),
+        (INT, ["007", "9"], "k == 7", [True, False]),
+        (DAY, DAYS, "k == '2024-01-31'", [False, True, False]),
+        (DAY, DAYS, "k", [dt.date.fromisoformat(d) for d in DAYS]),
+    ],
+)
+def test_a_derive_reads_the_declared_type(
+    declared: dict[str, Any],
+    cells: list[str],
+    expression: str,
+    made: list[Any],
+    route: str,
+    tmp_path: Path,
+) -> None:
+    declared = {**declared, **NA} if "NA" in cells else declared
+    config = _config(tmp_path, cells, [_derive(expression)], declared, route=route)
+    assert _out(config, route, "made") == made
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_a_sort_orders_by_the_declared_type_and_the_table_keeps_its_text(
+    route: str, tmp_path: Path
+) -> None:
+    """The dedupe after the sort still sees 007 and 7 as two texts."""
+    cells = ["10", "007", "NA", "7", "9", "7"]
+    ops = [
+        {"op": "sort", "by": ["k", "tie"], "ascending": [True, False]},
+        _derive("k + 1"),
+        {"op": "dedupe", "columns": ["k"]},
+    ]
+    declared = {**INT, **NA}
+    table = pa.table({"k": cells, "tie": list("aabcab"), "id": list("012345"), "z": list("uvwxyz")})
+    config = _config(tmp_path, cells[:4], ops, declared, route=route)
+    config["tables"][-1]["columns"] += [
+        {"name": n, "strategy": "passthrough"} for n in ("tie", "id")
+    ]
+    out = apply_table_transforms(config, "t", table)
+    assert out["id"].to_pylist() == ["3", "1", "4", "0", "2"]
+    assert out["k"].to_pylist() == ["7", "007", "9", "10", "NA"]
+    assert out["made"].to_pylist() == [8, 8, 10, 11, None]
+
+
+# ---------------------------------------------------------------------------
+# Which column a declaration belongs to, and what is not read.
+# ---------------------------------------------------------------------------
+
+
+def test_a_declaration_of_a_made_column_is_applied_after_the_transforms(tmp_path: Path) -> None:
+    ops = [_derive("digits + ''"), _filter("made == '007'")]
+    config = _config(tmp_path, ["1", "2"], ops, digits=["007", "9"])
+    config["tables"][0]["columns"][-1].update({**INT, "error_policy": "fail"})
+    assert _out(config, name="made") == [7]
+
+
+def test_a_declaration_belongs_to_the_column_that_is_left() -> None:
+    table = {"columns": [{"name": "k", "logical_type": "integer"}, {"name": "z"}]}
+    drop, derive = {"op": "drop_column", "columns": ["k"]}, _derive("z", "k")
+    for ops, typed in (([], {"k"}), ([drop], set()), ([drop, derive], set())):
+        assert typed_source_columns(table, ["k", "z"], parse_ops(ops)) == typed
+
+
+def test_a_called_function_is_no_read_of_a_column_with_its_name(tmp_path: Path) -> None:
+    table = pa.table({"n": ["5", "6"], "abs": ["1", "bad"], "z": SECRETS[:2]})
+    typed = {"n": {**INT, "error_policy": "fail"}, "abs": {**INT, "error_policy": "fail"}}
+    config = job(tmp_path, "csv", table, "", declared=typed)
+    entry = config["tables"][0]
+    entry["columns"][2].update(strategy="passthrough")
+    for expression, stops in (("abs(n)", False), ("n + `abs`", True)):
+        entry["transforms"] = [_derive(expression), {"op": "limit", "n": 1}]
+        if stops:
+            with pytest.raises(Exception) as caught:
+                apply_table_transforms(config, "t", table)
+            assert type(caught.value).__name__ == "DeclaredCastValueError"
+        else:
+            assert apply_table_transforms(config, "t", table)["made"].to_pylist() == [5]
+
+
+REFUSED = [
+    (_filter("k == '007'"), "Remove the quotes"),
+    (_derive("k == '007'"), "Remove the quotes"),
+    (_filter("k != 'n/a'"), "Remove the quotes"),
+    (_derive("'x' + k"), "Remove the quotes"),
+    (_filter("k == printed"), "Declare both"),
+    (_derive("printed != k"), "Declare both"),
+]
+
+
+@pytest.mark.parametrize("route", ["validate", *ROUTES])
+@pytest.mark.parametrize(("op", "edit"), REFUSED)
+def test_text_beside_a_declared_number_is_refused(
+    op: dict[str, Any], edit: str, route: str, tmp_path: Path
+) -> None:
+    config = _config(tmp_path, ["007", "9"], [op], route=route, printed=["007", "9"])
+    with pytest.raises(PlanCompileError) as caught:
+        run_config_only_checks(config) if route == "validate" else run(config, route)
+    assert caught.value.code == "expression_literal_type_mismatch"
+    assert edit in str(caught.value)
+
+
+def test_a_day_that_is_none_is_refused(tmp_path: Path) -> None:
+    config = _config(tmp_path, DAYS, [_filter("k >= '2024-02-30'")], DAY)
+    with pytest.raises(PlanCompileError) as caught:
+        run_config_only_checks(config)
+    assert "YYYY-MM-DD" in str(caught.value) and "02-30" not in str(caught.value)
+
+
+# ---------------------------------------------------------------------------
+# A cell that does not parse.
+# ---------------------------------------------------------------------------
+
+BAD = ["20", "planted-value", "18"]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize(
+    "op", [_filter("k >= 18"), _derive("k + 1"), {"op": "sort", "by": ["k"], "ascending": True}]
+)
+def test_fail_stops_at_the_first_read_with_the_code_of_the_cast(
+    op: dict[str, Any], route: str, tmp_path: Path, caplog: Any
+) -> None:
+    sink = Sink()
+    with pytest.raises(Exception) as untyped:
+        run(_config(tmp_path, BAD, [], route=route), route)
+    with pytest.raises(Exception) as caught:
+        run(_config(tmp_path, BAD, [op], route=route), route, sink=sink)
+    assert type(caught.value) is type(untyped.value)
+    assert caught.value.code == untyped.value.code  # type: ignore[attr-defined]
+    assert "planted" not in str(caught.value) and "planted" not in caplog.text
+    assert sink.commits == 0
+
+
+def test_a_bad_row_that_is_gone_before_the_first_read_does_not_stop(tmp_path: Path) -> None:
+    config = _config(tmp_path, BAD, [_filter("z != 's1'"), _filter("k >= 20")])
+    assert _out(config) == ["s0"]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize(
+    ("expression", "rows", "emptied"), [("k >= 18", [0, 2], 0), ("k != 18", [0, 1], 1)]
+)
+def test_null_reads_an_empty_cell_and_the_cast_counts_the_row_that_is_left(
+    expression: str, rows: list[int], emptied: int, route: str, tmp_path: Path
+) -> None:
+    declared = {**INT, "error_policy": "null"}
+    result = run(_config(tmp_path, BAD, [_filter(expression)], declared, route=route), route)
+    assert result.outputs["t"]["z"].to_pylist() == [SECRETS[i] for i in rows]
+    counts = result.quality_metrics["declared_casting"]["by_table"].get("t", {})
+    assert counts.get("by_column", {}).get("k", {}).get("parse_null", 0) == emptied
+
+
+@pytest.mark.parametrize(
+    ("expression", "rows", "stored"), [("k >= 18", [0, 2], 0), ("k != 18", [0], 1)]
+)
+def test_quarantine_stores_the_row_that_is_left_once(
+    expression: str, rows: list[int], stored: int, tmp_path: Path
+) -> None:
+    from tests.acceptance._f06_support import PROTECTED_QUARANTINE
+    from tests.acceptance.test_f06_declared_casting import _local_runtime
+
+    config = _config(tmp_path, BAD, [_filter(expression)])
+    config["tables"][0]["columns"][0]["error_policy"] = "quarantine"
+    config["protected_quarantine"] = PROTECTED_QUARANTINE
+    result = run(config, "full_frame", quarantine_runtime=_local_runtime(tmp_path))
+    assert result.outputs["t"]["z"].to_pylist() == [SECRETS[i] for i in rows]
+    counts = result.quality_metrics["declared_casting"]["by_table"].get("t", {})
+    assert counts.get("by_column", {}).get("k", {}).get("parse_quarantine", 0) == stored
+
+
+# ---------------------------------------------------------------------------
+# Parquet, and a `when:`, take the same comparison of a decimal and of a day.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("surface", ["when", "filter"])
+@pytest.mark.parametrize(
+    ("condition", "rows"),
+    [("k == 1.10", [0]), ("k != 1.1", [1, 2]), ("k in [1.10, 2]", [0]), ("not (k > 1)", [2])],
+)
+def test_a_parquet_decimal_equals_the_number_that_is_written(
+    condition: str, rows: list[int], surface: str, tmp_path: Path
+) -> None:
+    cells = pa.array([Decimal("1.10"), Decimal("1.11"), None], pa.decimal128(10, 2))
+    table = _table(cells)
+    if surface == "when":
+        config = job(tmp_path, "parquet", table, condition)
+        out = run(config, "full_frame").outputs["t"]["z"].to_pylist()
+        assert [i for i, value in enumerate(out) if value == "REDACTED"] == rows
+        return
+    config = job(tmp_path, "parquet", table, "", transforms=[_filter(condition)])
+    config["tables"][0]["columns"][1].update(strategy="passthrough")
+    run_config_only_checks(config, sources=facts(config))
+    assert run(config, "full_frame").outputs["t"]["z"].to_pylist() == [SECRETS[i] for i in rows]
+
+
+def test_a_filter_takes_a_quoted_day_on_a_parquet_date(tmp_path: Path) -> None:
+    table = _table(pa.array([dt.date.fromisoformat(d) for d in DAYS], pa.date32()))
+    config = job(tmp_path, "parquet", table, "", transforms=[_filter("k >= '2024-01-31'")])
+    config["tables"][0]["columns"][1].update(strategy="passthrough")
+    assert run(config, "full_frame").outputs["t"]["z"].to_pylist() == ["s1", "s2"]

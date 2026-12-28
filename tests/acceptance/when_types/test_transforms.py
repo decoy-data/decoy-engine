@@ -112,7 +112,7 @@ REFUSED = [
     ("csv", _derive("first + `last name`") + _filter("made > 3"), 1, "made", "in quotes"),
     ("parquet", _filter("n == '7'"), 0, "n", "Remove the quotes"),
     ("parquet", _filter("ok == 'True'"), 0, "ok", "without quotes"),
-    ("parquet", _filter("day >= '1970-01-02'"), 0, "day", "Use a timestamp column"),
+    ("parquet", _filter("day >= 'someday'"), 0, "day", "YYYY-MM-DD"),
     ("csv", _derive("age == 7"), 0, "age", "Put the number in quotes"),
     ("parquet", _derive("n == '7'"), 0, "n", "Remove the quotes"),
     ("csv", _derive("age in ['7', 9]"), 0, "age", "Put the number in quotes"),
@@ -163,18 +163,6 @@ def test_two_types_are_refused_with_the_edit(
     assert edit in str(error)
     assert ops[step]["expression"] not in str(error)
     assert sink.written == []
-
-
-def test_a_number_type_of_the_column_does_not_reach_a_transform(tmp_path: Path) -> None:
-    """The declared cast runs after the transforms, so the filter still reads text."""
-    config = _config(tmp_path, _filter("age >= 18"))
-    config["tables"][0]["columns"][2].update(
-        logical_type="integer",
-        parse_format={"id": "integer/ascii/v1", "signed": True, "bit_width": 64},
-    )
-    with pytest.raises(PlanCompileError) as caught:
-        run_config_only_checks(config)
-    assert caught.value.code == "expression_literal_type_mismatch"
 
 
 @pytest.mark.parametrize("route", ROUTES)
