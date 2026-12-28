@@ -1,8 +1,7 @@
 # Trademarks
 
-"Decoy", the Decoy wordmark, and any Decoy logos (collectively, the "Decoy Marks") are common-law trademarks of Decoy Labs LLC.
+"Decoy", the Decoy wordmark, and any Decoy logos (collectively, the "Decoy Marks") are common-law trademarks of Cameron Keeperman.
 
-TODO(licensor): Replace "Decoy Labs LLC" with the final registered entity name once the LLC is formed.
 TODO(legal): Update this file once any USPTO or international trademark filings are in progress or registered.
 
 ## What the license does and does not grant
@@ -19,7 +18,7 @@ You may use the Decoy Marks in plain text — without alteration, in normal sent
 
 ## Uses that require permission
 
-You must obtain prior written permission from Decoy Labs LLC to:
+You must obtain prior written permission from Cameron Keeperman to:
 
 - Use the Decoy Marks (including logos) in or on a product name, company name, domain name, or any branding.
 - Use the Decoy Marks in a way that suggests sponsorship, endorsement, or affiliation that does not exist.
@@ -28,4 +27,4 @@ You must obtain prior written permission from Decoy Labs LLC to:
 
 ## Reporting misuse
 
-Please report apparent trademark misuse to **legal@decoy.dev** (TODO: confirm inbox).
+Please report apparent trademark misuse to **support@trydecoy.com**.
