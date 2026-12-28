@@ -49,6 +49,15 @@ from decoy_engine.verification.postmask._date_sentinels import (
     compare_without_sentinels,
     declared_sentinels,
 )
+from decoy_engine.verification.postmask._kept import (
+    Column,
+    KeptRows,
+    Subset,
+    judge_left_rows,
+    left_model_findings,
+    model_frames,
+    rows_of,
+)
 from decoy_engine.verification.postmask._keys import KeyResult
 from decoy_engine.verification.postmask._stream_input import CellView, TableBatches, from_table
 from decoy_engine.verification.postmask.distribution import (
@@ -89,6 +98,7 @@ def run_post_mask(
     distribution: DistributionInput | None = None,
     writes: Mapping[str, TableWrites] | None = None,
     _scratch: Path | None = None,
+    _kept: Mapping[Column, KeptRows] | None = None,
 ) -> dict[str, Any]:
     """Run all three post-mask check categories + assemble the report.
 
@@ -118,6 +128,8 @@ def run_post_mask(
             caller never names a directory, so its spill is always in a sweepable arena. None
             opens this call's own stage arena, with a child for the column suite and one for
             the key count.
+        _kept: internal. The rows each column leaves as they were on purpose (`_kept`). Only a
+            caller that knows them passes it; without it every row is judged.
 
     Returns:
         A post-scan-integrity/v3 report dict. JSON-serializable (every
@@ -157,6 +169,8 @@ def run_post_mask(
             models=(output_frames, detectors) if detectors is not None else None,
             distribution=distribution,
             writes=writes,
+            kept=_kept or {},
+            subset=_frame_subset(source_frames, output_frames, declared_sentinels(config)),
         )
 
 
@@ -170,6 +184,7 @@ def run_post_mask_tables(
     memory_limit: str,
     distribution: DistributionInput | None = None,
     writes: Mapping[str, TableWrites] | None = None,
+    _kept: Mapping[Column, KeptRows] | None = None,
 ) -> dict[str, Any]:
     """`run_post_mask` over tables the run holds as batches. The caller counted the declared keys
     (`check_keys`) and owns `scratch`; the column suite reads the tables in bounded batches. Regex
@@ -185,7 +200,49 @@ def run_post_mask_tables(
         tables_checked=tuple(str(name) for name in output_tables),
         distribution=distribution,
         writes=writes,
+        kept=_kept or {},
+        subset=_batch_subset(source_tables, output_tables),
     )
+
+
+def _batch_subset(
+    sources: Mapping[str, TableBatches], outputs: Mapping[str, TableBatches]
+) -> Subset:
+    def subset(
+        table: str, column: str, source_rows: Any, output_rows: Any
+    ) -> tuple[TableBatches | None, TableBatches]:
+        source = sources.get(table)
+        if source_rows is None or source is None or column not in source.schema.names:
+            source = None
+        else:
+            source = rows_of(source, column, source_rows)
+        return source, rows_of(outputs[table], column, output_rows)
+
+    return subset
+
+
+def _frame_subset(
+    sources: Mapping[str, pd.DataFrame],
+    outputs: Mapping[str, pd.DataFrame],
+    declared: Mapping[tuple[str, str], DeclaredSentinels],
+) -> Subset:
+    """The subset of resident frames, built as the whole frames are, so a column's cells are
+    compared the same way."""
+
+    def subset(
+        table: str, column: str, source_rows: Any, output_rows: Any
+    ) -> tuple[TableBatches | None, TableBatches]:
+        out = {table: _first_columns(outputs[table])[column][output_rows].to_frame(column)}
+        src: dict[str, pd.DataFrame] = {}
+        cells = _first_columns(sources[table]) if table in sources else {}
+        if source_rows is not None and column in cells:
+            src[table] = cells[column][source_rows].to_frame(column)
+        source_side, output_side, failed = _frame_tables(src, out, declared)
+        if failed:
+            raise ValueError("post-scan rows could not be split")
+        return source_side.get(table), output_side[table]
+
+    return subset
 
 
 def _megabytes(limit: str) -> int:
@@ -308,6 +365,8 @@ def _assemble(
     models: tuple[Mapping[str, pd.DataFrame], DetectorSet] | None = None,
     distribution: DistributionInput | None = None,
     writes: Mapping[str, TableWrites] | None = None,
+    kept: Mapping[Column, KeptRows],
+    subset: Subset,
 ) -> dict[str, Any]:
     residual_pii: list[ResidualPIIFinding] = []
     fk_preservation: list[FKPreservationFinding] = []
@@ -338,6 +397,7 @@ def _assemble(
         declared=declared_sentinels(config),
     )
     failed = {**failed, **suite_failed}
+    facts, left = judge_left_rows(facts, kept, subset, scratch=scratch, memory_limit=memory_limit)
 
     try:
         if writes is None:
@@ -345,7 +405,7 @@ def _assemble(
                 config, {n: t.schema.names for n, t in output_tables.items()}
             )
         residual_pii = annotate_findings(
-            check_residual_pii(facts, config, failed, writes=writes), facts
+            check_residual_pii(facts, config, failed, writes=writes, left=left), facts
         )
     except Exception as exc:
         if passes_through(exc):
@@ -354,10 +414,17 @@ def _assemble(
 
     # Model passes sit outside the wrapper above: it would replace every regex finding with one
     # error row, and hide that the error came from a model.
+    unpromoted: list[ResidualPIIFinding] = []
     if models is not None:
         frames, detectors = models
-        residual_pii = [*residual_pii, *_model_findings.model_findings(frames, config, detectors)]
-    residual_pii, stale = _model_findings.review(residual_pii, config)
+        replaced, only_left = model_frames(frames, kept)
+        residual_pii += _model_findings.model_findings(replaced, config, detectors)
+        for table, rows, frame in only_left:
+            found = _model_findings.model_findings({table: frame}, config, detectors)
+            unpromoted += left_model_findings(found, rows)
+    residual_pii, stale = _model_findings.review(
+        [*residual_pii, *unpromoted], config, unpromoted=unpromoted
+    )
     if models is not None:
         _model_findings.log_post_scan(frames, config, detectors, residual_pii, stale)
 
@@ -382,7 +449,7 @@ def _assemble(
 
     try:
         policy_validation = check_policy_validation(
-            config, source_tables, output_tables, facts, failed
+            config, source_tables, output_tables, facts, failed, left=left
         )
     except Exception as exc:
         if passes_through(exc):

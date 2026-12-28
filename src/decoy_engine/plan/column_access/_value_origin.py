@@ -12,6 +12,7 @@ mixed: a cell does not say which of the two made it, and `cause` names why.
 
 `masked_rows` answers the other question a caller asks of the same walk: whether a cell can still
 hold its source value. `unmask` reverses by `of`; the check before a run reads `masked_rows`.
+The check after a run reads `of` and `row_rule`, which names what decides the rows left as they were.
 """
 
 from __future__ import annotations
@@ -79,6 +80,27 @@ class ValueOrigin:
     may_hold_parent_value: bool
 
 
+@dataclass(frozen=True)
+class KeySource:
+    """One relationship that writes a child column: the parent column it copies, both keys in
+    paired order, and the orphan policy."""
+
+    parent_table: str
+    parent_column: str
+    parent_columns: tuple[str, ...]
+    child_columns: tuple[str, ...]
+    policy: str
+
+
+@dataclass(frozen=True)
+class RowRule:
+    """What decides, row by row, whether a column is replaced: its own `when:`, or the keys it
+    takes its values from. One of the two is set."""
+
+    when: str | None = None
+    keys: tuple[KeySource, ...] = ()
+
+
 @dataclass
 class _Makers:
     """The rules that can have made a column's cells. `raw` is a cell no rule changed, and
@@ -125,8 +147,11 @@ class ValueOrigins:
         self._settled: dict[Column, _Makers] = {}
         # child column -> (parent column, policy, whether the key has several columns)
         self._parents: dict[Column, list[tuple[Column, str, bool]]] = {}
+        self._keys: dict[Column, list[KeySource]] = {}
         for (ptable, pcols, ctable, ccols), policy in policies.items():
             for pcol, ccol in zip(pcols, ccols, strict=True):
+                source = KeySource(ptable, pcol, tuple(pcols), tuple(ccols), policy)
+                self._keys.setdefault((ctable, ccol), []).append(source)
                 self._parents.setdefault((ctable, ccol), []).append(
                     ((ptable, pcol), policy, len(ccols) > 1)
                 )
@@ -165,6 +190,24 @@ class ValueOrigins:
             null_loses_key=any(composite for _, _, composite in self._steps((table, column))),
             may_hold_parent_value=self._below_a_masked_key((table, column)),
         )
+
+    def row_rule(self, table: str, column: str) -> RowRule | None:
+        """What decides which rows of the column are replaced, or `None` when nothing proves that
+        some are left: no `when:` and no key, a rule of another column writes it too, or a
+        composite provider, which runs without its `when:`."""
+        target = (table, column)
+        entry = self._entries.get(target)
+        if entry is None or provider_is_composite(entry.get("provider"), self._registry):
+            return None
+        for other in self._other_writers(target):
+            access = column_access(other, self._registry)
+            if column in access.writes or access.writes_unknown:
+                return None
+        if self._steps(target):
+            return RowRule(keys=tuple(self._keys[target]))
+        if has_when(entry) and entry.get("strategy") not in (None, "passthrough"):
+            return RowRule(when=str(entry["when"]))
+        return None
 
     def _below_a_masked_key(self, column: Column) -> bool:
         """Whether an unlisted foreign key leads up to a key that a rule changed. A

@@ -63,6 +63,7 @@ from decoy_engine.verification.postmask._column_facts import (
     compare_or_failure,
     standalone_writes,
 )
+from decoy_engine.verification.postmask._kept import Kept, left_residual_finding
 from decoy_engine.verification.postmask.types import ResidualPIIFinding, Severity
 
 # The destroying strategies that replace a whole cell. Not text_redact: it replaces matched spans,
@@ -394,10 +395,12 @@ def residual_pii_findings(
     failed_tables: Mapping[str, str] | None = None,
     *,
     writes: Mapping[str, TableWrites],
+    left: Mapping[tuple[str, str], Kept] | None = None,
 ) -> list[ResidualPIIFinding]:
     """`check_residual_pii` from column facts: `{table: {column: ColumnFacts}}` over the output,
     in column order. `writes` is the run's writer query (`written_columns_by_table`): only a
-    table it proves leaves a column unwritten lets a passthrough skip the source comparison."""
+    table it proves leaves a column unwritten lets a passthrough skip the source comparison. `left`
+    names the columns whose facts cover only their replaced rows (`_kept`)."""
     strategy_by_col = {key: entry["strategy"] for key, entry in configured_columns(config).items()}
     # Table presence comes from the config's table list, not from the (table, column) strategy
     # lookup, so "table absent" and "table present, column absent" stay distinct.
@@ -417,6 +420,9 @@ def residual_pii_findings(
             failed = (fact.identity_error, fact.distinct_error)
             code = next((c for c in (_NOT_INSPECTABLE, _DISTINCT_LIMIT) if c in failed), None)
             unread = code == _NOT_INSPECTABLE
+            kept = (left or {}).get((table_name, col_name))
+            if kept is not None and kept.detectors:
+                findings.append(left_residual_finding(table_name, col_name, configured, kept))
             if code:
                 findings.append(
                     ResidualPIIFinding(
@@ -464,7 +470,9 @@ def residual_pii_findings(
                     match_rate=top.match_rate,
                     severity=severity,
                     configured_strategy=configured,
-                    sample_match_count=int(top.match_rate * fact.output_rows),
+                    sample_match_count=int(
+                        top.match_rate * (fact.output_rows - (kept.rows if kept else 0))
+                    ),
                     message=message,
                     source_identity_rate=rate,
                     source_compared=rate is not None,
