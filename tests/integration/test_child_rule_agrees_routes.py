@@ -105,6 +105,10 @@ REFUSED = {
     "another provider": (FAKER, "strategy: faker, provider: person_full_name"),
     "another option": (HASH, f"{HASH}, provider_config: {{truncate: 8}}"),
     "another namespace": (HASH, "strategy: hash, namespace: others"),
+    "another namespace than the relationship": (
+        "strategy: faker, provider: person_email",
+        "strategy: faker, provider: person_email, namespace: others",
+    ),
     "passthrough": (HASH, "strategy: passthrough"),
     "a when on the child": (HASH, f"{HASH}, when: \"note == 'n'\""),
     "from_parent with a when": (HASH, "strategy: from_parent, when: \"note == 'n'\""),

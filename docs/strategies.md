@@ -1235,7 +1235,9 @@ strategy runs):
 - on a foreign key child, every other listed column is masked by a strategy of its own
   with no `when`, by another group, or is a foreign key child whose parent key is masked. The child takes its
   values from the parent, so its own group does not write the other columns. To mask
-  them, declare the group on a column that is not a foreign key child;
+  them, declare the group on a column that is not a foreign key child. The group must also be
+  the rule of the parent key, as for every
+  [child key](relationships.md#what-the-two-key-columns-declare);
 - `joint_mask` is not available as a `nested` child strategy.
 
 A list that breaks one of the first four rules is refused with

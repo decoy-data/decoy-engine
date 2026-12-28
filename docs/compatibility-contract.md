@@ -398,6 +398,15 @@ written. The out-of-core route runs composite child keys that share a masked col
 that table. Re-check: every child key column whose strategy is neither `from_parent` nor `passthrough`, every chain that
 mixes orphan policies, and every self-reference with a composite key.
 
+**Pre-GA refusal added (rule of a child key, CHILD-KEY-RULE, 2026-12-28).** `run_config_only_checks` and `compile_plan`
+(and `run_pipeline` through it) refuse a listed foreign key child column with `plan/relationship_child_rule_differs` when
+its parent key is masked and the child declares another strategy, provider, option, draw setting or namespace,
+`passthrough`, or a `when` of its own. A run ignored that entry and wrote the parent key's value. `from_parent` with no
+`when`, and the parent's rule however it is written, stay accepted. So does the key of a middle table when an
+`orphan_policy: remap` relationship below it masks orphans with that rule. The refusals of FK-CHILD-STRATEGY come first
+and keep their codes. Output of an accepted config does not change. Re-check: every child key column whose strategy is
+not `from_parent`. The full rules are in [relationships](relationships.md).
+
 **Pre-GA refusal added (date_shift `date_format` required, DATE-SHIFT-FORMAT, 2026-11-20).** A `date_shift` column
 without `provider_config.date_format` is refused at plan compile with `date_shift_requires_date_format`, in both
 compile entry points and before any source read. The engine no longer detects the format from a sample. A top-level

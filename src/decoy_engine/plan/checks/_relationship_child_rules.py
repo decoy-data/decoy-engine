@@ -1,4 +1,4 @@
-"""Plan-time check: a relationship child key column that declares a mask receives one.
+"""Plan-time check: a relationship child key column declares what it receives.
 
 A child key column takes the value its parent key column received, and its own strategy does not
 run (docs/relationships.md, "What the two key columns declare"). SQL puts the values of a foreign
@@ -13,6 +13,8 @@ and with no `when`.
 
 - `relationship_child_rule_mismatch`: the child names a masking strategy, and one of those rules
   leaves values as they are in the source, for every row or for some.
+- `relationship_child_rule_differs`: the parent key is masked, and the child declares something
+  else: another rule, `passthrough`, or a `when` of its own. The run would ignore it.
 - `relationship_key_order_unsupported`: a relationship reads a masked member of a composite child
   key, and the run does not order the two.
 - `relationship_orphan_policy_unmasked`: the policy says an orphan key is masked or stops the run,
@@ -33,10 +35,12 @@ from decoy_engine import reasons
 from decoy_engine._config_text import (
     Name,
     Problem,
+    Refusal,
     config_refusal,
     config_root_position,
 )
 from decoy_engine.plan._errors import refusal_error
+from decoy_engine.plan.checks._same_rule import same_options, same_rule
 from decoy_engine.plan.column_access import has_when
 
 __all__ = [
@@ -95,6 +99,7 @@ class _Edge:
 
     relationship: int
     policy: Any
+    namespace: Any
     parent: KeyColumns
     child: KeyColumns
 
@@ -107,6 +112,7 @@ class _Pair:
     parent: Column
     child: Column
     policy: Any
+    namespace: Any
     composite: bool
 
 
@@ -130,12 +136,19 @@ def _edges(config: Mapping[str, Any]) -> Iterator[_Edge]:
         for end in _list(rel, "children"):
             child = _key(end)
             if parent is not None and child is not None and len(parent[1]) == len(child[1]):
-                yield _Edge(index, rel.get("orphan_policy"), parent, child)
+                yield _Edge(index, rel.get("orphan_policy"), rel.get("namespace"), parent, child)
 
 
 def _pairs(edges: list[_Edge]) -> list[_Pair]:
     return [
-        _Pair(e.relationship, (e.parent[0], p), (e.child[0], c), e.policy, len(e.child[1]) > 1)
+        _Pair(
+            e.relationship,
+            (e.parent[0], p),
+            (e.child[0], c),
+            e.policy,
+            e.namespace,
+            len(e.child[1]) > 1,
+        )
         for e in edges
         for p, c in zip(e.parent[1], e.child[1], strict=True)
     ]
@@ -169,18 +182,11 @@ def _is_mask(entry: Entry | None) -> bool:
     return entry is not None and entry.get("strategy") not in (_PASSTHROUGH, _FROM_PARENT)
 
 
-def _same_rule(one: Entry, other: Entry) -> bool:
-    """Equal strategy and options, as written."""
-    return one.get("strategy") == other.get("strategy") and (one.get("provider_config") or {}) == (
-        other.get("provider_config") or {}
-    )
-
-
 def _keeps_values(rule: Entry | None, child: Entry) -> bool:
     """Whether `rule` can leave a source value under a child that declares a mask of its own."""
     if rule is None or not _is_mask(rule):
         return True
-    return rule.get("strategy") not in MASKS_EVERY_VALUE and not _same_rule(rule, child)
+    return rule.get("strategy") not in MASKS_EVERY_VALUE and not same_options(rule, child)
 
 
 @dataclass(frozen=True)
@@ -190,8 +196,9 @@ class _Keys:
     entries: Mapping[Column, Entry]
     by_child: Mapping[Column, list[_Pair]]
 
-    def heads(self, above: list[_Pair]) -> Iterator[Entry | None]:
-        """The rules at the top of the chain; `None` for a generated or unlisted column.
+    def tops(self, above: list[_Pair]) -> Iterator[tuple[_Pair, Entry | None]]:
+        """The rules at the top of the chain, each with the pair that reads it; `None` for a
+        generated or unlisted column.
 
         An unlisted column in the middle of a chain is written only as a member of a composite
         key. A single-column key has no step of its own then, so its values are the source's."""
@@ -201,7 +208,10 @@ class _Keys:
                 entry is not None or p.composite for p in self.by_child.get(pair.parent, ())
             )
             if not written:
-                yield entry
+                yield pair, entry
+
+    def heads(self, above: list[_Pair]) -> Iterator[Entry | None]:
+        return (rule for _, rule in self.tops(above))
 
     def masked(self, column: Column) -> bool:
         """Whether a masking rule writes the column or one its values come from."""
@@ -219,6 +229,30 @@ class _Keys:
             _keeps_values(m, child)
             for m in minted
             if m is not None and m.get("strategy") != _FROM_PARENT
+        )
+
+    def contradicts_a_parent(self, column: Column, child: Entry) -> bool:
+        """Whether a masking rule the values of `column` come from is not what `child` declares.
+
+        A `when` on the child has no effect either, so only a child without one agrees."""
+        follows = child.get("strategy") == _FROM_PARENT
+        return any(
+            has_when(child)
+            or not (
+                follows
+                or same_rule((column[0], child), (pair.parent[0], rule), link=pair.namespace)
+            )
+            for pair, rule in self.tops(_pairs_above(column, self.by_child))
+            if rule is not None and _is_mask(rule)
+        )
+
+    def masks_orphans_below(self, column: Column) -> bool:
+        """Whether a `remap` relationship masks its orphans with the rule `column` declares. The
+        rule has an effect then, although the column itself takes its values from above."""
+        return any(
+            pair.parent == column and pair.policy == "remap"
+            for pairs in self.by_child.values()
+            for pair in pairs
         )
 
     def promises_a_mask(self, pair: _Pair, above: list[_Pair]) -> bool:
@@ -325,11 +359,19 @@ def key_columns_that_can_keep_a_value(config: Mapping[str, Any], rule: Entry) ->
     return {column for column in keys.by_child if keys.takes_source_value(column, rule)}
 
 
-def check_relationship_child_rules(config: dict[str, Any]) -> None:
-    """Refuse a child key column that declares a mask and can receive an unmasked key.
+def _at_child(column: Column) -> Refusal:
+    table, name = column
+    at_child = config_root_position("tables", Name(table), "columns", Name(name), "strategy")
+    return config_refusal(at_child, Problem.NOT_ALLOWED)
 
-    Raises ``PlanCompileError`` on the first such column, then on the first relationship whose keys
-    the run cannot order, then on the first such orphan policy, in config order.
+
+def check_relationship_child_rules(config: dict[str, Any]) -> None:
+    """Refuse a child key column that does not declare what it receives.
+
+    Raises ``PlanCompileError`` on the first column that declares a mask and can receive an
+    unmasked key, then on the first relationship whose keys the run cannot order, then on the first
+    orphan policy that keeps a key it says it masks, then on the first column whose rule differs
+    from the masking rule of its parent key, each in config order.
     """
     edges = list(_edges(config))
     pairs = _pairs(edges)
@@ -338,10 +380,7 @@ def check_relationship_child_rules(config: dict[str, Any]) -> None:
         entry = keys.entries.get(column)
         if entry is None or not _is_mask(entry) or not keys.takes_source_value(column, entry):
             continue
-        table, name = column
-        at_child = config_root_position("tables", Name(table), "columns", Name(name), "strategy")
-        refusal = config_refusal(at_child, Problem.NOT_ALLOWED)
-        raise refusal_error(reasons.plan.RELATIONSHIP_CHILD_RULE_MISMATCH, refusal)
+        raise refusal_error(reasons.plan.RELATIONSHIP_CHILD_RULE_MISMATCH, _at_child(column))
     declared = _list(config, "relationships")
     unordered = _unordered(edges, keys)
     for index, _rel in enumerate(declared):
@@ -356,3 +395,9 @@ def check_relationship_child_rules(config: dict[str, Any]) -> None:
             at_policy = config_root_position("relationships", index, "orphan_policy")
             refusal = config_refusal(at_policy, Problem.NOT_ALLOWED)
             raise refusal_error(reasons.plan.RELATIONSHIP_ORPHAN_POLICY_UNMASKED, refusal)
+    for column in keys.by_child:
+        entry = keys.entries.get(column)
+        if entry is None or keys.masks_orphans_below(column):
+            continue
+        if keys.contradicts_a_parent(column, entry):
+            raise refusal_error(reasons.plan.RELATIONSHIP_CHILD_RULE_DIFFERS, _at_child(column))
