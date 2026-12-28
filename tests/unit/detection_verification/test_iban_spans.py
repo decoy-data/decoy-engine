@@ -161,3 +161,58 @@ def test_long_runs_of_whitespace_take_bounded_time(unit: str) -> None:
     start = time.perf_counter()
     iter_spans(cell, ["iban"])
     assert time.perf_counter() - start < 10
+
+
+# LU is 20 characters and may end in letters, so a number can end inside the head of the next one.
+_LU_DE = "lu37" + "0" * 14 + "de36" + "0" * 18
+_THREE = "lu24" + "0" * 14 + _LU_DE
+_ZEROS = "de36" + "0" * 18
+
+
+@pytest.mark.parametrize("strategy", ["text_redact", "text_mask"])
+@pytest.mark.parametrize("number", [_LU_DE, _THREE])
+def test_ibans_that_overlap_are_replaced_as_one_span(
+    tmp_path: Path, strategy: str, number: str
+) -> None:
+    assert _run(tmp_path, strategy, [f"x {number} y"]) == [f"x {_TOKEN} y"]
+
+
+def test_an_overlapping_head_without_a_valid_number_extends_nothing() -> None:
+    invalid = _LU_DE.replace("de36", "de37")
+    assert [m[0] for m in IBAN_SPANS.finditer(invalid)] == [invalid[:20]]
+
+
+def test_adjacent_ibans_stay_two_spans(tmp_path: Path) -> None:
+    cell = _ZEROS + _IBANS["GB"]
+    assert _run(tmp_path, "text_redact", [cell]) == [_TOKEN + _TOKEN]
+
+
+@pytest.mark.parametrize("strategy", ["text_redact", "text_mask"])
+@pytest.mark.parametrize(
+    "number",
+    [
+        "de3\n6" + "0" * 18,
+        "d\ne36" + "0" * 18,
+        "de 36" + "0" * 18,
+        " ".join(_ZEROS),
+        "\n".join(_IBANS["GB"].lower()),
+        (" " * 30).join(_COMPACT),
+    ],
+)
+def test_whitespace_may_split_any_two_characters(
+    tmp_path: Path, strategy: str, number: str
+) -> None:
+    assert _run(tmp_path, strategy, [f"x {number} y"]) == [f"x {_TOKEN} y"]
+
+
+def test_a_longer_run_of_whitespace_inside_the_head_ends_the_number() -> None:
+    assert list(IBAN_SPANS.finditer("de3" + " " * 31 + "6" + "0" * 18)) == []
+
+
+@pytest.mark.serial
+@pytest.mark.parametrize("unit", [_ZEROS, "lu24" + "0" * 14, "de36", "a b 1 2 "])
+def test_a_megabyte_of_heads_takes_bounded_time(unit: str) -> None:
+    cell = unit * (1_000_000 // len(unit))
+    start = time.perf_counter()
+    iter_spans(cell, ["iban"])
+    assert time.perf_counter() - start < 60

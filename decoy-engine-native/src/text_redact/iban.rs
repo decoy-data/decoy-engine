@@ -110,12 +110,6 @@ fn is_space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r')
 }
 
-fn is_head(bytes: &[u8]) -> bool {
-    bytes.len() >= 4
-        && bytes[..2].iter().all(u8::is_ascii_alphabetic)
-        && bytes[2..4].iter().all(u8::is_ascii_digit)
-}
-
 /// The character class of each BBAN position of one country.
 fn bban_kinds(structure: &str) -> Vec<u8> {
     let mut kinds = Vec::new();
@@ -133,23 +127,35 @@ fn bban_kinds(structure: &str) -> Vec<u8> {
     kinds
 }
 
-/// The end of the number of the country's length that starts at the head `start`, if it is valid.
+/// The next character of a number after `end`, and the offset behind it.
+fn next_char(bytes: &[u8], end: usize) -> Option<(u8, usize)> {
+    let gap = bytes[end..]
+        .iter()
+        .take(MAX_GAP)
+        .take_while(|b| is_space(**b))
+        .count();
+    let byte = *bytes.get(end + gap)?;
+    Some((byte, end + gap + 1))
+}
+
+/// The end of the number of the country's length that starts at `start`, if one stands there.
 fn end_at_country_length(bytes: &[u8], start: usize) -> Option<usize> {
-    let country = [
-        bytes[start].to_ascii_uppercase(),
-        bytes[start + 1].to_ascii_uppercase(),
-    ];
+    let first = bytes[start];
+    if !first.is_ascii_alphabetic() {
+        return None;
+    }
+    let (second, end) = next_char(bytes, start + 1)?;
+    let (tens, end) = next_char(bytes, end)?;
+    let (units, mut end) = next_char(bytes, end)?;
+    if !(second.is_ascii_alphabetic() && tens.is_ascii_digit() && units.is_ascii_digit()) {
+        return None;
+    }
+    let country = [first.to_ascii_uppercase(), second.to_ascii_uppercase()];
     let (_, structure) = STRUCTURES.iter().find(|(cc, _)| cc.as_bytes() == country)?;
     let kinds = bban_kinds(structure);
-    let mut number = bytes[start..start + 4].to_ascii_uppercase();
-    let mut end = start + 4;
+    let mut number = vec![country[0], country[1], tens, units];
     for kind in kinds {
-        let gap = bytes[end..]
-            .iter()
-            .take(MAX_GAP)
-            .take_while(|b| is_space(**b))
-            .count();
-        let byte = *bytes.get(end + gap)?;
+        let (byte, behind) = next_char(bytes, end)?;
         let fits = match kind {
             b'n' => byte.is_ascii_digit(),
             b'a' => byte.is_ascii_alphabetic(),
@@ -159,7 +165,7 @@ fn end_at_country_length(bytes: &[u8], start: usize) -> Option<usize> {
             return None;
         }
         number.push(byte.to_ascii_uppercase());
-        end += gap + 1;
+        end = behind;
     }
     let remainder = number[4..]
         .iter()
@@ -172,21 +178,22 @@ fn end_at_country_length(bytes: &[u8], start: usize) -> Option<usize> {
 }
 
 fn at_country_length(bytes: &[u8]) -> Vec<(usize, usize)> {
-    let mut spans = Vec::new();
-    let mut position = 0;
-    while position < bytes.len() {
-        let found = is_head(&bytes[position..])
-            .then(|| end_at_country_length(bytes, position))
-            .flatten();
-        match found {
-            Some(end) => {
-                spans.push((position, end));
-                position = end;
-            }
-            None => position += 1,
+    (0..bytes.len())
+        .filter_map(|start| end_at_country_length(bytes, start).map(|end| (start, end)))
+        .collect()
+}
+
+/// The spans in order, those that overlap joined.
+fn merged(mut spans: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    spans.sort_unstable();
+    let mut joined: Vec<(usize, usize)> = Vec::new();
+    for (start, end) in spans {
+        match joined.last_mut() {
+            Some(last) if start < last.1 => last.1 = last.1.max(end),
+            _ => joined.push((start, end)),
         }
     }
-    spans
+    joined
 }
 
 /// The IBAN spans of one eligible cell, appended to `out` under the detector index `idx`.
@@ -200,7 +207,7 @@ pub(super) fn scan_iban(
     let bytes = text.as_bytes();
     let mut spans = at_country_length(bytes);
     let mut covered = vec![false; bytes.len()];
-    for &(start, end) in &spans {
+    for (start, end) in merged(spans.clone()) {
         covered[start..end].fill(true);
     }
     for found in capital_run.find_iter(text) {
@@ -214,16 +221,8 @@ pub(super) fn scan_iban(
             spans.push((found.start(), end));
         }
     }
-    spans.sort_unstable();
-    let mut merged: Vec<(usize, usize)> = Vec::new();
-    for (start, end) in spans {
-        match merged.last_mut() {
-            Some(last) if start < last.1 => last.1 = last.1.max(end),
-            _ => merged.push((start, end)),
-        }
-    }
     out.extend(
-        merged
+        merged(spans)
             .into_iter()
             .map(|(start, end)| (idx as u32, narrow_offset(start), narrow_offset(end))),
     );

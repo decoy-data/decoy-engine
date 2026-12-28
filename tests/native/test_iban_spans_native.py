@@ -48,6 +48,11 @@ def _cells() -> list[str]:
             cells.append(f"{pre}{grouped}{post}")
         cells.append(number + number.lower())
         cells.append(f"{number} {number[:-1]} 212-555-0199 {number}@x.io")
+    overlapping = "lu37" + "0" * 14 + "de36" + "0" * 18
+    cells += [overlapping, "lu24" + "0" * 14 + overlapping, overlapping.replace("de36", "de37")]
+    zeros = "de36" + "0" * 18
+    cells += [gap.join(zeros) for gap in gaps] + ["de3\n6" + "0" * 18, "d\ne36" + "0" * 18]
+    cells += [zeros + number.lower(), "a b 1 2 " * 40]
     cells += ["DE6437040044053201 y", "DE86ABCD00440532013000", "DE89" * 40, "de89 " * 40]
     return cells
 
