@@ -12,7 +12,6 @@ from __future__ import annotations
 import ast
 import io
 import itertools
-import re
 import tokenize
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -23,8 +22,6 @@ from decoy_engine.expressions._when_types import WhenTypeMismatch, WhenTypeProbl
 
 FamilyOf = Callable[[str], "str | None"]
 
-# A string literal, or a name in backticks. The first alternative keeps a backtick inside a string.
-_QUOTED = re.compile(r"""('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")|`([^`]+)`""")
 _WORDS = {"&": "and", "|": "or"}
 
 
@@ -39,22 +36,39 @@ class ParsedExpression:
         return self.columns.get(name, name)
 
 
+def _without_backticks(text: str) -> tuple[str, dict[str, str]]:
+    """`text` with a stand-in for each name in backticks, and the names by stand-in. A backtick
+    inside a string literal stays."""
+    columns: dict[str, str] = {}
+    out: list[str] = []
+    quote, escaped, at = "", False, 0
+    while at < len(text):
+        char = text[at]
+        end = text.find("`", at + 1) if char == "`" and not quote else -1
+        if end > at + 1:
+            name = f"_q{len(columns)}"
+            columns[name] = text[at + 1 : end]
+            out.append(name)
+            at = end + 1
+            continue
+        if quote:
+            quote = "" if char == quote and not escaped else quote
+            escaped = char == "\\" and not escaped
+        elif char in ("'", '"'):
+            quote = char
+        out.append(char)
+        at += 1
+    return "".join(out), columns
+
+
 def parse_expression(text: str) -> ParsedExpression | None:
     """`text` parsed, or None when Python cannot read it: the evaluator refuses it then."""
-    columns: dict[str, str] = {}
-
-    def stand_in(match: re.Match[str]) -> str:
-        if match[1] is not None:
-            return match[1]
-        name = f"_q{len(columns)}"
-        columns[name] = match[2]
-        return name
-
+    plain, columns = _without_backticks(text.strip())
     try:
-        source = io.StringIO(_QUOTED.sub(stand_in, text.strip()))
+        source = io.StringIO(plain)
         tokens = [
-            (token.type, _WORDS.get(token.string, token.string))
-            if token.type == tokenize.OP
+            (tokenize.NAME, _WORDS[token.string])
+            if token.type == tokenize.OP and token.string in _WORDS
             else (token.type, token.string)
             for token in tokenize.generate_tokens(source.readline)
         ]
