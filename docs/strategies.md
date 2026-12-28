@@ -895,6 +895,18 @@ intact. Deterministic by construction. This is what lets you sanitize a
   span detector (fail-safe: empty never means "redact nothing"). The built-in
   set includes `street_address` (house number + USPS Pub 28 C1 street suffix,
   pure regex, no model needed).
+  `iban` reads a number in two ways. For a country in the IBAN registry it
+  matches the country's length, in either case, with a valid structure and
+  mod 97, and with at most 30 whitespace characters between two characters.
+  The compatibility rule also matches capitals, digits and whitespace that pass mod 97 for a
+  country in the engine's own list, at any IBAN length: the first four
+  characters written together, then 11 to 34 such characters, 15 to 34
+  letters and digits in all. A number outside both, such as `FK97` followed by
+  11 zeros, is not matched. Surrounding text does not affect a
+  registry-length match, while the compatibility rule reads up to 34 characters
+  after the four-character head, stopping sooner at the end of the text or
+  before the first character outside `A-Z`, `0-9`, and whitespace. Spans that
+  overlap are one span, and national check digits are not asked for.
 - `token`: replacement token (default `[REDACTED]`).
 - `label_token`: when true, emit `[REDACTED:<detector_id>]` per match (the
   `token` value is ignored).

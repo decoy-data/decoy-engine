@@ -81,8 +81,9 @@ _INDEX_OF: dict[str, int] = {det_id: i for i, det_id in enumerate(SUPPORTED_IDS)
 # OR Rust-supported flag changes (plan 4.6). The Rust mirror (`text_redact.rs::CATALOG_VERSION`)
 # must match this exactly, or the loader falls back to full Python. v2 added the three lookaround
 # detectors (`ssn`, `us_zip`, `street_address`) to the supported set. v3 was used only by
-# unreleased branch heads, so they are rejected. The catalog itself is unchanged since v2.
-CATALOG_VERSION = 2
+# unreleased branch heads, so they are rejected. v4 changed how `iban` spans are found
+# (`detection/_iban_spans.py`), so a companion built for an older catalog takes the Python path.
+CATALOG_VERSION = 4
 
 # The label emitted for a detector under `label_token=True` is the detector id itself (the oracle's
 # `_splice` reads `Span.detector_id`), so the catalog's label column equals its id column. An
