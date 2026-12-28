@@ -14,9 +14,12 @@ the header and whose last column is empty (R `write.table` writes such headers),
 too. A shorter record passes: pandas leaves its last columns empty and moves no value.
 
 The records are those of pandas and of the stdlib `csv` parser: a quote opens a field only at its
-start, and a quoted field can hold delimiters and line ends. A block of lines without a quote is
-counted in C with `bytes.count`; `csv` counts any other. A quoted field that is open at the end of
-a block is not read again: only its closing quote is looked for.
+start, and a quoted field can hold delimiters and line ends. Vector parsers (simdcsv, DuckDB) look
+at the structural bytes only, and so does the quick way here: a block of lines is cut down to its
+delimiters, quotes and line ends. When each stretch between two of the other marks holds an even
+number of quotes, no quoted field holds a delimiter or a line end, and the delimiters left in a line
+are its fields less one. `csv` counts any other block. A quoted field that is open at the end of a
+block is not read again: only its closing quote is looked for.
 """
 
 from __future__ import annotations
@@ -75,6 +78,9 @@ class RecordWidths:
         self._done = False
         self._delimiter = delimiter
         self._mark = delimiter.encode()
+        self._drop: bytes | None = None  # every byte but the marks, for the quick way
+        if len(self._mark) == 1 and self._mark != b'"':
+            self._drop = bytes(set(range(256)) - {*b'"\n', *self._mark})
         self._refuse = refuse
         self._read = read
         self._blanks = _BLANKS.replace(self._mark, b"")
@@ -121,8 +127,11 @@ class RecordWidths:
             block = self._after_blank_lines(block)
             if not block:
                 return
-        count = self._count_quoted if b'"' in block else self._count_plain
-        count(block, before)
+        ends = self._line_ends(block)
+        if ends is None:
+            self._count_parsed(block, before)
+        else:
+            self._count_lines(block, ends, before)
         self._done = self._done or (self._rows is not None and self._records >= self._rows)
 
     def _after_blank_lines(self, block: bytes) -> bytes:
@@ -135,33 +144,41 @@ class RecordWidths:
             block = rest
         return block
 
-    def _count_plain(self, block: bytes, before: int) -> None:
-        lines = block.split(b"\n")
-        lines.pop()
-        mark = self._mark
-        ends = [line.count(mark) for line in lines]  # one less than the fields
+    def _line_ends(self, block: bytes) -> list[int] | None:
+        """The delimiters of each line, or None when a quoted field may hold a mark."""
+        if self._drop is None:
+            return None
+        marks = block.translate(None, self._drop)
+        if b'"' in marks:
+            marks = marks.replace(b'""', b"")
+            if b'"' in marks:
+                return None
+        return list(map(len, marks.split(b"\n")))[:-1]
+
+    def _count_lines(self, block: bytes, ends: list[int], before: int) -> None:
+        """Count when each line is one record. `ends` is one less than the fields of each."""
         ends[0] += before
         if self._expected is None:
             self._expected = ends[0] + 1
             self._records = -1  # the header is no record
         if max(ends) >= self._expected:
             at = next(i for i, count in enumerate(ends) if count >= (self._expected or 0))
-            record = self._records + self._filled(lines[: at + 1], ends)
+            record = self._records + self._filled(block, ends[: at + 1])
             self._stop(record, at, ends[at] + 1)
-        self._records += self._filled(lines, ends)
-        self._lines += len(lines)
+        self._records += self._filled(block, ends)
+        self._lines += len(ends)
         self._open_line = 0
 
-    def _filled(self, lines: list[bytes], ends: list[int]) -> int:
-        """How many of `lines` pandas does not skip as blank."""
+    def _filled(self, block: bytes, ends: list[int]) -> int:
+        """How many of the first lines of `block` pandas does not skip as blank."""
         if 0 not in ends:
-            return len(lines)
-        blanks = self._blanks + b"\r"
+            return len(ends)
+        blanks, lines = self._blanks + b"\r", block.split(b"\n")
         return sum(
             1 for line, count in zip(lines, ends, strict=False) if count or line.strip(blanks)
         )
 
-    def _count_quoted(self, block: bytes, before: int) -> None:
+    def _count_parsed(self, block: bytes, before: int) -> None:
         # The last item of the split is the empty text after the last line end. `csv` gives it as
         # an empty record, or takes it into the record whose quoted field is still open.
         lines = block.decode("utf-8", "surrogateescape").split("\n")
@@ -174,7 +191,7 @@ class RecordWidths:
         self._walk(lines, before)
 
     def _walk(self, lines: list[str], before: int) -> None:
-        """`_count_quoted` record by record: the header, an open field, a blank or a wide record."""
+        """`_count_parsed` record by record: the header, an open field, a blank or a wide record."""
         reader = self._read(lines, self._delimiter)
         start = 0
         for record in reader:
