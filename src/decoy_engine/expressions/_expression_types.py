@@ -30,6 +30,7 @@ from decoy_engine.contracts.value_kind import (
     compared_family_of_values,
     decoded,
 )
+from decoy_engine.expressions._integer_steps import IntegerParts
 from decoy_engine.expressions._when_dates import (
     column_leaf,
     is_narrow_float,
@@ -352,6 +353,9 @@ class ExpressionBinder(ast.NodeTransformer):
             n: known.get(n) or compared_family_of_values(c) for n, c in self._plain.items()
         }
         self._judge = _Judge(parsed, self.families.get)
+        self._integers = IntegerParts(
+            {name: self._raw.get(parsed.column(name)) for name in _bare_names(parsed.body)}
+        )
         self._prefix = unused_prefix("_v", ast.unparse(parsed.body))
         self.bound: dict[str, Any] = {}
 
@@ -371,7 +375,11 @@ class ExpressionBinder(ast.NodeTransformer):
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         name = self._parsed.column(node.id)
-        return self._bind(self._raw[name]) if name in self._raw else node
+        if name not in self._raw:
+            return node
+        column = self._raw[name]
+        copied = node.id == getattr(self._parsed.body, "id", None)  # the column alone, as it is
+        return self._bind(column if copied else self._integers.widened(node.id, column))
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         if isinstance(node.func, ast.Name):  # a function, never a column of that name
@@ -382,7 +390,8 @@ class ExpressionBinder(ast.NodeTransformer):
     def visit_BinOp(self, node: ast.BinOp) -> ast.expr:
         if self._judge.family(node) == STRING:
             return self._bind(self._joined(node))
-        return cast("ast.expr", self.generic_visit(node))
+        whole = self._integers.calculated(node)
+        return cast("ast.expr", self.generic_visit(node)) if whole is None else self._bind(whole)
 
     def _joined(self, node: ast.expr) -> Any:
         """The text of a join, because pandas' evaluator joins no literal. A missing part gives a
@@ -398,6 +407,9 @@ class ExpressionBinder(ast.NodeTransformer):
         return ast.BoolOp(node.op, [self._truth(value) for value in node.values])
 
     def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.expr:
+        whole = self._integers.calculated(node)
+        if whole is not None:
+            return self._bind(whole)
         negates = isinstance(node.op, ast.Not) or (
             isinstance(node.op, ast.Invert) and self._judge.family(node.operand) == BOOL
         )
@@ -463,7 +475,8 @@ class ExpressionBinder(ast.NodeTransformer):
 
     def _operand(self, node: ast.expr) -> ast.expr:
         if isinstance(node, ast.Name) and self._parsed.column(node.id) in self._plain:
-            return self._bind(self._plain[self._parsed.column(node.id)])
+            column = self._plain[self._parsed.column(node.id)]
+            return self._bind(self._integers.widened(node.id, column))
         return cast("ast.expr", self.visit(node))
 
     def _leaf(
@@ -501,6 +514,10 @@ _PLAIN = np.dtype(object)
 
 def _is_bound(node: ast.AST, bound: Mapping[str, Any]) -> TypeGuard[ast.Name]:
     return isinstance(node, ast.Name) and node.id in bound
+
+
+def _bare_names(node: ast.AST) -> set[str]:
+    return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
 
 
 def _columns_read(parsed: ParsedExpression, frame: Any) -> list[str]:

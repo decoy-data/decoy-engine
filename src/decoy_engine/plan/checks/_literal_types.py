@@ -2,9 +2,9 @@
 
 `check_literal_types` judges the `filter` and `derive` expressions of a table's transforms, the
 `when:` of its columns, in the order the run evaluates them, and then each `derived` expression.
-The `derived` evaluators judge the values through `refuse_derived_type_mismatch`. It is the last check of a compile, so
-each older refusal keeps its place. What no fact types here is left to the run, which applies the
-same rules to the values.
+The `derived` evaluators judge the values through `refuse_derived_type_mismatch`. It is the last
+check of a compile, so each older refusal keeps its place. What no fact types here is left to the
+run, which applies the same rules to the values.
 """
 
 from __future__ import annotations

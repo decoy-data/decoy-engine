@@ -115,6 +115,17 @@ def decoded(values: pd.Series) -> pd.Series:
     return values
 
 
+def integer_column(cells: np.ndarray, present: np.ndarray, index: pd.Index) -> pd.Series:
+    """A column with the int64 or uint64 `cells` in the rows where `present` is true, and none in
+    the others. An unsigned one is always of the nullable type: numexpr reads the plain type as
+    signed."""
+    if cells.dtype.kind == "i" and present.all():
+        return pd.Series(cells, index=index)
+    values = np.zeros(len(present), dtype=cells.dtype)
+    values[present] = cells
+    return pd.Series(pd.arrays.IntegerArray(values, ~present), index=index)
+
+
 # A text that starts with a time. Pandas fills the parts it does not name from today's date.
 _TIME_FIRST: Final = re.compile(
     r"([0-9]{1,2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?(?: ?[AaPp][Mm])?)(.*)", re.DOTALL
