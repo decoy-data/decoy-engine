@@ -50,8 +50,8 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/backlog/dps-dp-synthetic-implementation.md` | DPS — DP Synthetic Data (Path A) Implementation Plan | DPS-1 to DPS-3 are built. The DPS-4 outline is in the COPULA.5 note of the CLI repository, `docs/roadmap/releases-1x.md`. |
 | `docs/backlog/hc-1-codeset-slice2-and-hardening-tail.md` | HC-1 code_set: slice-2 scope + hardening tail | The open sourcing decision is in the roadmap row HC1-CORPORA of the CLI repository. |
 | `docs/backlog/hc-5-cli-fit-wiring.md` | HC-5 CLI `decoy fit` wiring — deferred follow-up | Kept in the roadmap row HC5-FIT-CLI of the CLI repository. |
-| `docs/backlog/s2-fk-leak-remediation-guide.md` | S2 BLOCKER Remediation Guide: quarantine-aware FK resolution (raw-PII child leak) | - |
-| `docs/backlog/s2-fk-leak-remediation-r3-guide.md` | S2 BLOCKER Remediation Guide (Round 3): exhaustive FK-topology leak closure | - |
+| `docs/backlog/s2-fk-leak-remediation-guide.md` | s2 fk leak remediation guide | - |
+| `docs/backlog/s2-fk-leak-remediation-r3-guide.md` | s2 fk leak remediation r3 guide | - |
 | `docs/backlog/s2-fk-sequential-wiring-guide.md` | S2 (A2) Implementation Guide: wire FK-sequential into `run_pipeline` | - |
 | `docs/backlog/top-code-float64-numeric-domain.md` | top_code non-integer column domain — RESOLVED (Option A′) | Kept in the `top_code` section of `docs/strategies.md`. |
 | `docs/backlog/tx-freetext-ner-implementation.md` | TX — Free-text NER Coverage Implementation Plan | - |

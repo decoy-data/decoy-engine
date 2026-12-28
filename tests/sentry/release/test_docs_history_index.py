@@ -265,3 +265,17 @@ def test_swapping_a_required_row_for_a_left_out_file_is_a_problem(tmp_path: Path
     assert history.index_problems(repo) != []
     other = _index_repo(tmp_path / "o", ["docs/plans/a.md"], left_out=("docs/plans/c.md",))
     assert history.index_problems(other) != []
+
+
+def test_a_review_verdict_or_round_in_a_title_is_not_published(tmp_path: Path) -> None:
+    repo = _repo(
+        tmp_path,
+        {
+            "docs/plans/a-guide.md": "# Fix guide: BLOCKER round (Round 3)\n",
+            "docs/plans/b.md": "# Fine title\n",
+        },
+    )
+    text = history.build(repo, "main")
+    assert "BLOCKER" not in text and "Round 3" not in text
+    assert "| `docs/plans/a-guide.md` | a guide | - |" in text
+    assert "| `docs/plans/b.md` | Fine title | - |" in text

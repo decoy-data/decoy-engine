@@ -232,7 +232,7 @@ class TestChunkSafety:
     # emit -- an all-null object column infers Arrow `null` type and fails to
     # concat with the string chunks. That is a pre-existing chunked-route
     # limitation shared with bucketize, not the dtype-rendering regression this
-    # test pins; see docs/backlog for the all-null-chunk follow-up.
+    # test pins; see the roadmap item ALL-NULL-CHUNK (CLI repository, docs/roadmap/corrective/engine-native.md); it is still open.
     @pytest.mark.parametrize("boundary", [2, 3, 4, 5])
     def test_chunked_equals_full_frame_on_null_bearing_int64(self, tmp_path, boundary: int) -> None:
         # Arrow int64 + null: some slices are null-free (pandas int64), the slice
