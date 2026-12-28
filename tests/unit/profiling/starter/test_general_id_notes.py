@@ -105,6 +105,10 @@ def test_a_second_signal_is_listed_beside_the_identifier(tmp_path: Path) -> None
 def test_other_detector_ids_are_shown_as_they_are() -> None:
     assert shown_detector_id("pan", "account_number") == "pan"
     assert shown_detector_id("mrn", "col3") == "mrn"
+    for name in ("AccountNumber", "customerID", "Client Id", "MEMBER-NUM"):
+        assert shown_detector_id("mrn", name) == "identifier"
+    for name in ("PatientId", "PatientAccountMRN", "medicalId"):
+        assert shown_detector_id("mrn", name) == "mrn"
 
 
 def test_every_mrn_name_hint_is_shown_as_one_kind() -> None:
