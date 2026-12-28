@@ -1941,6 +1941,19 @@ Validation timing:
   same timing. Raises `PlanCompileError(derived_cyclic_ref)`. Both checks
   run before any execution begins.
 
+**One type per comparison.** A comparison of a column with a literal (either side), and a
+column `in` a list of literals, use one type: text with a double-quoted string, a number column
+with a number. Otherwise the run stops with `plan/when_literal_type_mismatch` before anything is
+published; the error gives the place of the expression and the compared column. This covers every
+such comparison, whichever branch it sits in. The type is that of the values the column holds when
+the expression runs, so a masked column is judged by its masked values (a hashed number is text).
+Validation refuses it earlier where the config shows the type: a column of a source table that no
+rule writes, and a generated `provider`, `constant`, `categorical` or `distribution` column. A
+column with no value, with values of two types, or of booleans, dates or times is not judged, and
+neither is a computed operand (`k + 1 == 7`), a comparison of two columns, or `formula`.
+`k == ""` under `null_propagation: sentinel` and `k == 0` under `default` (with `==`, `!=` or
+`in`) test for a blank and are accepted on any column.
+
 Row-level evaluation errors (for example `ZeroDivisionError`, `TypeError`)
 fail the job. The error message names the column and row index so the
 offending data can be located without re-running. There is no silent

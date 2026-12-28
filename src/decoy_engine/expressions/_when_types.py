@@ -1,14 +1,15 @@
-"""The one type rule of the `when:` predicate: a text column meets text, a number column a number.
+"""The one type rule of a condition: a text column meets text, a number column a number.
 
 Text never equals a number, so such a literal decides no row and the evaluator says nothing. The rule reads the parsed predicate one comparison at a time. It
 judges only text against numbers: a boolean, a date and a column of unknown type are left to the
 evaluator. The caller says what a column holds, from the config and schemas before a run
-(`plan._checks_when`) and from the frame when the predicate is evaluated (`execution._when_gate`).
+(`plan._checks_when`) and from the values when the condition is evaluated (`execution._when_gate`,
+and the two `derived` evaluators). `_derived_types` applies the same rule to a `derived` expression.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from decoy_engine.contracts.value_kind import NUMBER, STRING
@@ -24,10 +25,17 @@ class WhenTypeMismatch:
     family: str
 
 
-def _literal_family(value: Scalar) -> str | None:
-    if isinstance(value, bool):
+def _literal_family(value: Scalar | None) -> str | None:
+    if value is None or isinstance(value, bool):
         return None
     return STRING if isinstance(value, str) else NUMBER
+
+
+def mismatches(held: str | None, literals: Iterable[Scalar | None]) -> bool:
+    """Whether a column of family `held` is compared with a literal of the other family."""
+    if held not in (STRING, NUMBER):
+        return False
+    return any(_literal_family(v) not in (held, None) for v in literals)
 
 
 def when_type_mismatch(
@@ -37,11 +45,9 @@ def when_type_mismatch(
     column (`contracts.value_kind.family`), or None when it is not known."""
     for leaf in when_leaves(ast):
         held = family_of(leaf.ref)
-        if held not in (STRING, NUMBER):
-            continue
-        if any(_literal_family(v) not in (held, None) for v in leaf_literals(leaf)):
+        if held is not None and mismatches(held, leaf_literals(leaf)):
             return WhenTypeMismatch(leaf.ref, held)
     return None
 
 
-__all__ = ["WhenTypeMismatch", "when_type_mismatch"]
+__all__ = ["WhenTypeMismatch", "mismatches", "when_type_mismatch"]

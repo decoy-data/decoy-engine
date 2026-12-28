@@ -378,8 +378,8 @@ VAULT_STRATEGY_REVERSIBLE = _d("vault_strategy_reversible", "Vault strategy reve
 VAULT_STRATEGY_UNMASKED = _d("vault_strategy_unmasked", "Vault strategy unmasked.")
 WHEN_LITERAL_TYPE_MISMATCH = _d(
     "when_literal_type_mismatch",
-    "A when: condition compares a text column with a number, or a number column with quoted text.",
-    phases=(Phase.CONFIGURATION, Phase.COMPILE, Phase.MASK),
+    "A when: or derived condition compares text with a number, or a number with quoted text.",
+    phases=(Phase.CONFIGURATION, Phase.COMPILE, Phase.MASK, Phase.GENERATE),
     since=UNRELEASED,
 )
 WHEN_MASKED_REFERENCE_UNSUPPORTED = _d(

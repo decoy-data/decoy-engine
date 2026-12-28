@@ -1,6 +1,6 @@
 """Compile-time checks for the per-column `when:` row gate.
 
-`check_when` and `check_when_types` run in `compile_plan` (both profile modes) and in
+`check_when` and `check_condition_types` run in `compile_plan` (both profile modes) and in
 `run_config_only_checks`. A column's `when` reaches the engine as a raw dict key that the
 pydantic field validator never sees, so the closed-grammar check here is what keeps a
 raw-dict caller on the same rule as a validated config. `expressions/_when_parser.parse_when`
@@ -10,6 +10,7 @@ stays the only definition of an acceptable predicate.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from functools import cache, partial
 from typing import TYPE_CHECKING, Any
 
 import pydantic
@@ -17,20 +18,34 @@ import pydantic
 from decoy_engine import reasons
 from decoy_engine._config_text import Expected, Name, Problem, config_refusal, config_root_position
 from decoy_engine._safe_text import SafeText
-from decoy_engine.config import SOURCE_ORIGIN, final_bindings, parse_ops
+from decoy_engine.config import (
+    SOURCE_ORIGIN,
+    final_bindings,
+    generate_columns_of,
+    generated_arrow_type,
+    parse_ops,
+)
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.contracts.value_kind import NUMBER, STRING, family, kind_of_arrow_type
 from decoy_engine.errors import ValidationError
+from decoy_engine.expressions import CompiledExpression, compile_expr
+from decoy_engine.expressions._derived_types import derived_type_mismatch
 from decoy_engine.expressions._when_parser import (
     WhenExpr,
     parse_when,
     parse_when_cached,
     when_refusal_codes,
 )
-from decoy_engine.expressions._when_types import when_type_mismatch
+from decoy_engine.expressions._when_types import WhenTypeMismatch, when_type_mismatch
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.checks._column_shapes import source_column_shape
-from decoy_engine.plan.column_access import creates_own_target
+from decoy_engine.plan.column_access import (
+    TableWrites,
+    config_child_keys,
+    creates_own_target,
+    may_write,
+    written_columns_by_table,
+)
 from decoy_engine.profile import declared_columns
 from decoy_engine.profile._fixed_width_reader import declared_layout_schema
 
@@ -57,7 +72,7 @@ _REPAIR = {
 
 
 def check_when(config: dict[str, Any]) -> None:
-    """The checks of the `when:` gate that need the config alone. `check_when_types` runs last."""
+    """The checks of the `when:` gate that need the config alone. `check_condition_types` runs last."""
     check_when_with_coherent_with(config)
     check_when_grammar(config)
 
@@ -172,19 +187,68 @@ def refuse_when_type_mismatch(
     condition's place in `path` and the compared column in `reference`, and its text holds no part
     of the condition."""
     found = when_type_mismatch(ast, family_of)
-    if found is None:
-        return
+    if found is not None:
+        _refuse_mismatch(found, ("tables", Name(table), "columns", Name(column), "when"), _REPAIR)
+
+
+def _refuse_mismatch(
+    found: WhenTypeMismatch, place: tuple[str | Name, ...], repair: Mapping[str, SafeText]
+) -> None:
+    """The one refusal of the type rule, at `place`, with the edit `repair` gives its family."""
     refusal = config_refusal(
-        config_root_position("tables", Name(table), "columns", Name(column), "when"),
+        config_root_position(*place),
         Problem.WRONG_TYPE,
         expected=Expected.STRING if found.family == STRING else Expected.NUMBER,
     )
     raise refusal_error(
         reasons.plan.WHEN_LITERAL_TYPE_MISMATCH,
         refusal,
-        text=_REPAIR[found.family],
+        text=repair[found.family],
         reference=found.reference,
     )
+
+
+_DERIVED_REPAIR = {
+    STRING: SafeText.const(
+        "The derived expression compares a text column with a number. Put the number in double "
+        "quotes, or make the column hold numbers (logical_type declares a CSV column as one)."
+    ),
+    NUMBER: SafeText.const(
+        "The derived expression compares a number column with quoted text. Remove the quotes."
+    ),
+}
+
+
+def refuse_derived_type_mismatch(
+    compiled: CompiledExpression,
+    family_of: Callable[[str], str | None],
+    null_propagation: str,
+    *,
+    table: object,
+    column: object,
+    generate: bool = False,
+) -> None:
+    """`refuse_when_type_mismatch` for a `derived` expression: the check below and both
+    evaluators call it."""
+    found = derived_type_mismatch(compiled, family_of, null_propagation)
+    if found is None:
+        return
+    place: tuple[str | Name, ...] = ("generate_columns", Name(column), "expression")
+    if not generate:
+        place = ("columns", Name(column), "provider_config", "expression")
+    _refuse_mismatch(found, ("tables", Name(table), *place), _DERIVED_REPAIR)
+
+
+def check_condition_types(
+    config: Mapping[str, Any],
+    *,
+    profile: Profile | None = None,
+    sources: SourceFacts,
+    registry: Any,
+) -> None:
+    """The type rule of every condition the config alone can judge: `when:`, then `derived`."""
+    check_when_types(config, profile=profile, sources=sources)
+    check_derived_types(config, profile=profile, sources=sources, registry=registry)
 
 
 def check_when_types(
@@ -287,3 +351,90 @@ def _source_families(
         return _FAMILY_OF_SHAPE.get(shape)
 
     return family_of
+
+
+def _declared_family(column: Mapping[str, Any]) -> str | None:
+    """The family a generated column holds, where its own config fixes it. A `sequence` or
+    `faker` column is typed by what reads it, so the run judges it."""
+    kind = column.get("type")
+    if kind == "provider":
+        return STRING
+    if kind not in ("constant", "categorical", "distribution"):
+        return None
+    if kind == "constant" and not isinstance(column.get("value"), str | int | float):
+        return None
+    arrow_type = generated_arrow_type(column)
+    return None if arrow_type is None else family(kind_of_arrow_type(arrow_type))
+
+
+def check_derived_types(
+    config: Mapping[str, Any],
+    *,
+    profile: Profile | None = None,
+    sources: SourceFacts,
+    registry: Any,
+) -> None:
+    """Refuse a `derived` expression that compares text with a number, where the config alone
+    shows the type: a driver of a masked table that no rule writes, and a generated driver of a
+    declared type. Everything else is judged by the values when the expression runs."""
+    writes = _writes_on_demand(config, registry)
+    profiled = None if profile is None else {t.name for t in profile.tables}
+    for table in config.get("tables", []) or []:
+        if not isinstance(table, dict) or not isinstance(name := table.get("name"), str):
+            continue
+        entries = [c for c in table.get("columns") or [] if isinstance(c, dict)]
+        generated = [c for c in generate_columns_of(table) if isinstance(c, dict)]
+        masked: list[tuple[dict[str, Any], Mapping[str, Any]]] = []
+        if profiled is None or name in profiled or name in sources.resident:
+            masked = [
+                (c, c.get("provider_config") or {})
+                for c in entries
+                if c.get("strategy") == "derived"
+            ]
+        made = [(c, c) for c in generated if c.get("type") == "derived"]
+        if not masked and not made:
+            continue
+        # Also on demand: it compiles expressions to learn which columns a rule creates.
+        from_source = cache(partial(_source_families, config, table, entries, profile, sources))
+        declared = {c.get("name"): _declared_family(c) for c in generated}
+        for entry, options in masked + made:
+            try:
+                compiled = compile_expr(str(options.get("expression") or ""))
+            except ValidationError:  # the grammar's own refusal reports it
+                continue
+            refuse_derived_type_mismatch(
+                compiled,
+                declared.get if entry is options else _unwritten(from_source, writes, name),
+                str(options.get("null_propagation", "explicit_null")),
+                table=name,
+                column=entry.get("name"),
+                generate=entry is options,
+            )
+
+
+def _writes_on_demand(
+    config: Mapping[str, Any], registry: Any
+) -> Callable[[], Mapping[str, TableWrites]]:
+    """The write states of `config`, read at the first comparison that needs them, since naming
+    the writers compiles their expressions. Empty, so every column may be written, when the
+    relationships do not parse."""
+
+    @cache
+    def writes() -> Mapping[str, TableWrites]:
+        from decoy_engine.providers_v2 import get_default_registry
+
+        edges = config_child_keys(config)
+        if edges is None:
+            return {}
+        held = registry or get_default_registry()  # as `config_bindings` resolves it
+        return written_columns_by_table(config, schemas={}, edges=edges, registry=held)
+
+    return writes
+
+
+def _unwritten(
+    from_source: Callable[[], Callable[[str], str | None]],
+    writes: Callable[[], Mapping[str, TableWrites]],
+    table: str,
+) -> Callable[[str], str | None]:
+    return lambda column: None if may_write(writes(), table, column) else from_source()(column)

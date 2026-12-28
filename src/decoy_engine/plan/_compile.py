@@ -87,7 +87,7 @@ from decoy_engine.plan._checks_fpe_join import check_fpe_join_groups
 from decoy_engine.plan._checks_freetext_advisory import check_freetext_advisory
 from decoy_engine.plan._checks_top_code import check_top_code_config
 from decoy_engine.plan._checks_truncate import check_truncate_config
-from decoy_engine.plan._checks_when import check_when, check_when_types
+from decoy_engine.plan._checks_when import check_condition_types, check_when
 from decoy_engine.plan._generation import (
     build_generation_plan,
     pin_and_check_snapshots,
@@ -447,7 +447,7 @@ def compile_plan(
         lookups=_snapshots.lookups,
     )
     declared_casting = compile_declared_casting_contract(config)
-    check_when_types(config, profile=profile, sources=sources)
+    check_condition_types(config, profile=profile, sources=sources, registry=registry)
 
     return Plan(
         plan_version=PLAN_VERSION,
@@ -574,7 +574,7 @@ def run_config_only_checks(
     )
     check_strategy_options(config, bindings, registry)  # after the narrower codes, as above
     check_relationship_child_rules(config)
-    check_when_types(config, sources=sources)
+    check_condition_types(config, sources=sources, registry=registry)
     return (
         "unknown_provider",
         "when_with_coherent_with",

@@ -2678,6 +2678,11 @@ read by its column shape checks too. Additive: the default gives the former resu
 output (class A, section 4.7), its plan hash and its artifacts. Re-check: each `when:` with an unquoted number over a
 CSV column, and each with a quoted number over a Parquet number column.
 
+**Pre-GA refusal added (types in a `derived` expression, DERIVED-TYPES, 2026-12-28).** A `derived` expression that
+compares a text column with a number, or a number column with quoted text, is refused with
+`plan/when_literal_type_mismatch` by `run_config_only_checks`, `compile_plan` or `run_pipeline`, before anything is
+published. Output, plan hash and warnings of an expression with no such comparison are unchanged.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering

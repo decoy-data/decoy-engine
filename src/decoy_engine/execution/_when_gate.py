@@ -37,7 +37,7 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import name_repr
-from decoy_engine.contracts.value_kind import family, kind_of_values
+from decoy_engine.contracts.value_kind import family_of_values
 from decoy_engine.errors import ValidationError
 from decoy_engine.execution._errors import StrategyError, names_the_column
 from decoy_engine.execution._exact_int_sources import (
@@ -133,8 +133,7 @@ def _require_matching_types(
         held = frame[name] if name in frame.columns else None
         if not isinstance(held, pd.Series):  # absent, or a repeated label
             return None
-        families = {family(kind) for kind in kind_of_values(held)}
-        return families.pop() if len(families) == 1 else None
+        return family_of_values(held)
 
     refuse_when_type_mismatch(parse_when_cached(expression), family_of, table=table, column=column)
 

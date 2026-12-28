@@ -170,3 +170,11 @@ def _object_kinds(values: pd.Series) -> frozenset[str]:
         return frozenset({inferred})
     # Mixed or unrecognised: only a scan over the values is exact.
     return frozenset(_kind_of_scalar(v) for v in present.tolist())
+
+
+def family_of_values(values: pd.Series | list[Any]) -> str | None:
+    """The one family of the non-null values of a column, or None when they are of two or none.
+    A plain list of cells is read as an object column."""
+    held = values if isinstance(values, pd.Series) else pd.Series(values, dtype=object)
+    families = {family(kind) for kind in kind_of_values(held)}
+    return families.pop() if len(families) == 1 else None
