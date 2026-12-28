@@ -258,6 +258,7 @@ def _answer(frame: pd.DataFrame, condition: str, surface: str) -> list[bool]:
         ("not ok", [1, 2]),
         ("~ok", [1, 2]),
         ("ok or n > 5", [0]),
+        ("(ok or n > 5) == False", [1, 2]),
         ("n != m", [1, 2]),
         ("n == m", [0]),
         ("not (n == m)", [1, 2]),
