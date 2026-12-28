@@ -239,6 +239,9 @@ approved_growth = [
 [[sentry]]
 id = "runtime-inference"
 baseline = "tests/sentry/baselines/runtime-inference.json"
+approved_growth = [
+  { key = "decoy_engine/profile/_csv_columns.py::_with_dates::to_datetime:no-format", decision = "decided 2026-12-28 one more site: the guess of `decoy fit --parse-dates` is made in the engine reader until the no-guessing program removes it" },
+]
 
 [[sentry]]
 id = "table-kind-truth-tests"

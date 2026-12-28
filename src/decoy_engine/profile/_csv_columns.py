@@ -1,4 +1,4 @@
-"""Column projection and ordering for `read_csv_source(columns=...)`, and its `CsvModes`.
+"""Column projection and ordering for `read_csv_source(columns=...)`, and its `column_types`.
 
 Split out of `_csv_reader`: pandas ignores the order of `usecols`, so the requested order is
 restored here for every frame and chunk. No message here quotes a column name.
@@ -7,8 +7,9 @@ restored here for every frame and chunk. No message here quotes a column name.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Collection, Iterator, Sequence
-from typing import TYPE_CHECKING, Any, TypedDict
+from collections.abc import Iterator, Mapping, Sequence
+from datetime import date
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
@@ -18,41 +19,41 @@ from decoy_engine.contracts.calendar_dates import parse_source_dates
 if TYPE_CHECKING:
     from decoy_engine.profile._csv_reader import CsvDialect, OpenHandle
 
-
-class CsvModes(TypedDict, total=False):
-    """How the cells of a CSV read are typed, beyond `dtype`.
-
-    `exact_text`: no missing-value words, so `NA` and an empty field stay the text they are.
-    `text_columns`, `date_columns`: columns of a whole read with `dtype=None` that stay text, or
-    become dates by the rule of pandas' `parse_dates`: a column with a cell that is no date stays
-    text. A name the file lacks is a `ValueError` that quotes no name."""
-
-    exact_text: bool
-    text_columns: Collection[str]
-    date_columns: Collection[str]
+ColumnTypes = Mapping[str, type[str] | type[date]]
 
 
-def _mode_options(
-    modes: CsvModes, names: list[str] | None, dtype: type[str] | None, *, whole: bool
-) -> dict[str, Any]:
-    """The pandas options of `modes`; a headerless file (`names`) keys its columns by position."""
-    options: dict[str, Any] = {"dtype": dtype}
-    if modes.get("exact_text"):
-        options |= {"keep_default_na": False, "na_filter": False}
-    if as_text := {*modes.get("text_columns", ()), *modes.get("date_columns", ())}:
-        if dtype is not None or not whole:
-            raise ValueError("read_csv_source: typed columns need dtype=None and a whole read")
-        known = as_text if names is None else [names.index(c) for c in as_text if c in names]
-        options["dtype"] = dict.fromkeys(known, str)
-    return options
+def _name_position(names: Sequence[str]) -> str | None:
+    for position, name in enumerate(names, 1):
+        if not name.strip():
+            return f"blank name at position {position}"
+    seen: dict[str, int] = {}
+    for position, name in enumerate(names, 1):
+        if name in seen:
+            return f"duplicate name at positions {seen[name]} and {position}"
+        seen[name] = position
+    return None
 
 
-def _with_dates(frame: pd.DataFrame, modes: CsvModes) -> pd.DataFrame:
-    """`frame` with its `date_columns`, read as text, parsed; every named column must be there."""
-    dates = modes.get("date_columns", ())
-    if not {*modes.get("text_columns", ()), *dates} <= set(frame.columns):
-        raise ValueError("read_csv_source: a typed column is one the file does not have")
-    for name in dates if len(frame) else ():
+def _declared_dtype(
+    types: ColumnTypes | None, names: list[str] | None, dtype: type[str] | None, *, whole: bool
+) -> Any:
+    """The pandas `dtype`: `dtype`, or the columns of `types` as text (a date is parsed later).
+    A headerless file (`names`) keys its columns by position."""
+    if not types:
+        return dtype
+    if dtype is not None or not whole or not set(types.values()) <= {str, date}:
+        raise ValueError(
+            "read_csv_source: column_types needs dtype=None, a whole read and the types str or date"
+        )
+    known = types if names is None else [names.index(c) for c in types if c in names]
+    return dict.fromkeys(known, str)
+
+
+def _with_dates(frame: pd.DataFrame, types: ColumnTypes | None) -> pd.DataFrame:
+    """`frame` with the date columns of `types`, read as text, parsed. Every name must be there."""
+    if types and not set(types) <= set(frame.columns):
+        raise ValueError("read_csv_source: column_types names a column the file does not have")
+    for name in [c for c, kind in (types or {}).items() if kind is date and len(frame)]:
         with contextlib.suppress(ValueError, TypeError):  # a cell that is no date
             cells = frame[name].to_numpy(dtype=object)
             frame[name] = parse_source_dates(cells, errors="raise").to_numpy()

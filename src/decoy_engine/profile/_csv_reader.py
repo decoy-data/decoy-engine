@@ -38,7 +38,7 @@ import os
 import stat
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from functools import partial
-from typing import TYPE_CHECKING, Any, BinaryIO, Unpack, cast, overload
+from typing import TYPE_CHECKING, Any, BinaryIO, cast, overload
 
 import pandas as pd
 
@@ -54,8 +54,9 @@ from decoy_engine.io.csv_bytes import GuardedBytes, Refusal, Watch
 from decoy_engine.io.csv_widths import RecordWidths, is_blank_record, takes_c_parser
 from decoy_engine.io.number_text import LongExponentWatch
 from decoy_engine.profile._csv_columns import (
-    CsvModes,
-    _mode_options,
+    ColumnTypes,
+    _declared_dtype,
+    _name_position,
     _positional_lexemes,
     _projection,
     _shaped,
@@ -167,18 +168,6 @@ def resolve_column_names_file(path: str, *, delimiter: str, table: str) -> tuple
         # `csv_dialect_problem` decides; the position only says where.
         raise _names_file_refusal(table, _name_position(names) or "not readable")
     return tuple(names)
-
-
-def _name_position(names: Sequence[str]) -> str | None:
-    for position, name in enumerate(names, 1):
-        if not name.strip():
-            return f"blank name at position {position}"
-    seen: dict[str, int] = {}
-    for position, name in enumerate(names, 1):
-        if name in seen:
-            return f"duplicate name at positions {seen[name]} and {position}"
-        seen[name] = position
-    return None
 
 
 def _header_file_check(table: str) -> Callable[[os.stat_result], None]:
@@ -385,13 +374,14 @@ def _read_rows(
     dtype: type[str] | None = None,
     lexeme_columns: tuple[str, ...] = (),
     columns: Sequence[str] | int | None = None,
+    exact_text: bool = False,
+    column_types: ColumnTypes | None = None,
     compression: str | None,
     refuse_decoder: bool = True,
-    **modes: Unpack[CsvModes],
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:
     """The shared core: one frame, or an iterator of frames when `chunksize` is set.
 
-    With `columns`, only those columns are parsed, in the order given. `modes`: `CsvModes`.
+    With `columns`, only those columns are parsed, in the order given.
 
     Converter keys are built here, once: by name with a header, by position headerless
     (pandas ignores a name key when `header=None`). A headerless read scans the whole file
@@ -431,12 +421,14 @@ def _read_rows(
             nrows += blank  # that parser counts a blank record as a row it was asked for
         read_opts = {"header": None, **_positional_lexemes(lexeme_columns, names)}
     passes = passes_through(headed=dialect.has_header, refuse_decoder=refuse_decoder)
-    typed = _mode_options(modes, names, dtype, whole=chunksize is None)
-    kwargs: dict[str, Any] = {"sep": dialect.delimiter, **typed, **read_opts, **use}
+    typed = _declared_dtype(column_types, names, dtype, whole=chunksize is None)
+    kwargs: dict[str, Any] = {"sep": dialect.delimiter, "dtype": typed, **read_opts, **use}
     if dialect.has_header:
         kwargs["compression"] = None  # the guarded stream is already decompressed
     elif compression != "infer":
         kwargs["compression"] = compression
+    if exact_text:
+        kwargs |= {"keep_default_na": False, "na_filter": False}
     if nrows is not None:
         kwargs["nrows"] = nrows
 
@@ -445,15 +437,15 @@ def _read_rows(
         if seen and dialect.has_header:
             source = partial(reading, watch=seen.note)  # type: ignore[call-arg]
         merged = {**kwargs, **options}
-        if isinstance(options.get("dtype"), dict):
-            merged["dtype"] = {**(typed["dtype"] or {}), **options["dtype"]}
+        if column_types and isinstance(options.get("dtype"), dict):
+            merged["dtype"] = typed | options["dtype"]
         run: Callable[..., Any] = _read_chunks if merged.get("chunksize") else _read_whole
         return run(source, merged, names, table, kept, passes)
 
     key: Callable[[str], Any] = names.index if names else str  # headerless: by position
     if chunksize is None:
         frame = typed_frame(read, watch, lexeme_columns, key) if watch else read(None)
-        frame = _with_dates(frame, modes)
+        frame = _with_dates(frame, column_types)
         return frame if columns is None else _shaped(frame, columns)
     if dialect.has_header:
         with open_handle() as handle:  # a missing or denied file fails at the call, as headerless
@@ -476,7 +468,8 @@ def read_csv_source(
     field_key: str = ...,
     columns: Sequence[str] | int | None = ...,
     compression: str | None = ...,
-    **modes: Unpack[CsvModes],
+    exact_text: bool = ...,
+    column_types: ColumnTypes | None = ...,
 ) -> pd.DataFrame: ...
 
 
@@ -493,7 +486,8 @@ def read_csv_source(
     field_key: str = ...,
     columns: Sequence[str] | int | None = ...,
     compression: str | None = ...,
-    **modes: Unpack[CsvModes],
+    exact_text: bool = ...,
+    column_types: ColumnTypes | None = ...,
 ) -> Iterator[pd.DataFrame]: ...
 
 
@@ -510,7 +504,8 @@ def read_csv_source(
     field_key: str = "source.path",
     columns: Sequence[str] | int | None = None,
     compression: str | None = "infer",
-    **modes: Unpack[CsvModes],
+    exact_text: bool = False,
+    column_types: ColumnTypes | None = None,
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:
     """Read the CSV file at `path` under `dialect`.
 
@@ -533,7 +528,12 @@ def read_csv_source(
     `columns` parses only the named columns and returns every frame or chunk with exactly
     them, in the order given (not file order). A name the file lacks, or a repeated name, is a
     `ValueError` that quotes no name; a headerless file maps the names onto `column_names`. A
-    number `n` parses the first n columns. For `modes`, see `CsvModes`.
+    number `n` parses the first n columns.
+
+    `exact_text`: no words for missing, so `NA` and an empty field stay the text they are.
+    `column_types` (`{"zip": str, "day": date}`) declares columns of a whole read with
+    `dtype=None`: text, or dates by the rule of pandas' `parse_dates` (a column with a cell that
+    is no date stays text). A name the file lacks is a `ValueError` that quotes no name.
     """
     if dtype is not None and dtype is not str:
         raise TypeError("read_csv_source: dtype must be None or str")
@@ -554,7 +554,8 @@ def read_csv_source(
         dtype=dtype,
         columns=columns,
         compression=csv_compression(path) if compression == "infer" else compression,
-        **modes,
+        exact_text=exact_text,
+        column_types=column_types,
     )
 
 
@@ -564,9 +565,10 @@ def read_csv_bytes(
     table: str,
     field_key: str = "lookup.file",
     dtype: type[str] | None = str,
-    **modes: Unpack[CsvModes],
+    exact_text: bool = True,
+    column_types: ColumnTypes | None = None,
 ) -> pd.DataFrame:
-    """Parse CSV bytes the caller already holds: as exact text, or by the `dtype` and `modes` given.
+    """Parse CSV bytes the caller already holds: as exact text, or by the options given.
 
     The one bytes seam of the CSV reader (a pinned lookup file is read once through the file
     policy, then parsed from the plan's bytes with no second open). One fixed dialect: comma
@@ -583,7 +585,8 @@ def read_csv_bytes(
         dtype=dtype,
         compression=None,
         refuse_decoder=False,
-        **({"exact_text": dtype is str} | modes),
+        exact_text=exact_text,
+        column_types=column_types,
     )
     assert isinstance(frame, pd.DataFrame)  # noqa: S101 - chunksize is None
     return frame

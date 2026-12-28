@@ -279,6 +279,10 @@
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
    "max": 1
   },
+  "decoy_engine/profile/_csv_columns.py::_with_dates::to_datetime:no-format": {
+   "reason": "the guess of `decoy fit --parse-dates`, moved from the CLI's read; the no-guessing program (CLI roadmap no-guessing.md) removes it",
+   "max": 1
+  },
   "decoy_engine/profile/_csv_reader.py::_read_whole::read_csv:by-reference": {
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
    "max": 1

@@ -1,4 +1,4 @@
-"""The modes of `read_csv_source` (`CsvModes`) and `columns=n`, against the pandas options they name."""
+"""`exact_text`, `column_types` and `columns=n` of `read_csv_source`, against the pandas options."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import gzip
 import io
 import warnings
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ BODIES = {
     "no date": "7,,1,a\n8,,2,b\n",
     "no record": "",
 }
+TYPES = {"code": str, "day": date}
 NAMES = ["code", "day", "n", "word"]
 HEADED = CsvDialect()
 BARE = CsvDialect(has_header=False, column_names=tuple(NAMES))
@@ -60,19 +62,19 @@ def _as_pandas(body: str) -> pd.DataFrame:
 
 @pytest.mark.parametrize(("read", "dialect"), [FROM_FILE, FROM_BYTES])
 @pytest.mark.parametrize("body", BODIES.values(), ids=BODIES)
-def test_text_and_date_columns_are_the_pandas_options(
+def test_column_types_are_the_pandas_options(
     tmp_path: Path, read: Read, dialect: CsvDialect, body: str
 ) -> None:
     path = _file(tmp_path, body, dialect)
     with warnings.catch_warnings():
         warnings.simplefilter("error")  # a warning of the date parser can quote a cell
-        got = read(path, dialect, text_columns=["code"], date_columns=["day"])
+        got = read(path, dialect, column_types=TYPES)
     pd.testing.assert_frame_equal(got, _as_pandas(body))
 
 
 def test_a_headerless_file_takes_them_by_name(tmp_path: Path) -> None:
     path = _file(tmp_path, BODIES["plain"], BARE)
-    got = _from_file(path, BARE, text_columns=["code"], date_columns=["day"])
+    got = _from_file(path, BARE, column_types=TYPES)
     pd.testing.assert_frame_equal(got, _as_pandas(BODIES["plain"]))
 
 
@@ -81,31 +83,32 @@ def test_a_long_exponent_beside_text_and_date_columns(
     tmp_path: Path, read: Read, dialect: CsvDialect
 ) -> None:
     path = _file(tmp_path, "00501,2024-01-02,1e2147483648,a\n00502,2024-01-03,2,b\n", dialect)
-    got = read(path, dialect, text_columns=["code"], date_columns=["day"])
+    got = read(path, dialect, column_types=TYPES)
     assert got["code"].tolist() == ["00501", "00502"]
     assert got["n"].tolist() == ["1e2147483648", "2"]
     assert got["day"].tolist() == [pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-03")]
 
 
 @pytest.mark.parametrize(("read", "dialect"), [FROM_FILE, FROM_BYTES, HEADERLESS])
-@pytest.mark.parametrize("mode", ["text_columns", "date_columns"])
+@pytest.mark.parametrize("kind", [str, date])
 def test_a_name_the_file_lacks_is_refused_without_the_name(
-    tmp_path: Path, read: Read, dialect: CsvDialect, mode: str
+    tmp_path: Path, read: Read, dialect: CsvDialect, kind: type
 ) -> None:
     path = _file(tmp_path, BODIES["plain"], dialect)
-    with pytest.raises(ValueError, match="one the file does not have") as refused:
-        read(path, dialect, **{mode: ["day", "CANARY"]})
+    with pytest.raises(ValueError, match="a column the file does not have") as refused:
+        read(path, dialect, column_types={"day": date, "CANARY": kind})
     assert "CANARY" not in str(refused.value)
 
 
-@pytest.mark.parametrize("mode", ["text_columns", "date_columns"])
-@pytest.mark.parametrize("options", [{"dtype": str}, {"chunksize": 1}], ids=["text", "chunks"])
-def test_typed_columns_need_a_whole_typed_read(
-    tmp_path: Path, mode: str, options: dict[str, Any]
-) -> None:
+@pytest.mark.parametrize(
+    "options",
+    [{"dtype": str}, {"chunksize": 1}, {"column_types": {"n": int}}],
+    ids=["text", "chunks", "another type"],
+)
+def test_column_types_need_a_whole_typed_read(tmp_path: Path, options: dict[str, Any]) -> None:
     path = _file(tmp_path, BODIES["plain"], HEADED)
-    with pytest.raises(ValueError, match="need dtype=None and a whole read"):
-        read_csv_source(path, HEADED, table="t", **{mode: ["day"]}, **options)
+    with pytest.raises(ValueError, match="needs dtype=None, a whole read"):
+        read_csv_source(path, HEADED, table="t", **{"column_types": TYPES, **options})
 
 
 @pytest.mark.parametrize("dialect", [HEADED, BARE], ids=["headed", "headerless"])
@@ -131,9 +134,9 @@ def test_a_number_takes_the_first_columns(tmp_path: Path, dialect: CsvDialect) -
 
 
 @pytest.mark.parametrize(
-    "options", [{"columns": 1}, {"date_columns": ["day"]}, {"exact_text": True}], ids=str
+    "options", [{"columns": 1}, {"column_types": TYPES}, {"exact_text": True}], ids=str
 )
-def test_a_wide_record_is_refused_in_each_mode(tmp_path: Path, options: dict[str, Any]) -> None:
+def test_a_wide_record_is_refused_with_each_option(tmp_path: Path, options: dict[str, Any]) -> None:
     path = _file(tmp_path, BODIES["plain"] + "9,2024-01-02,3,c,CANARY\n", HEADED)
     with pytest.raises(PipelineValidationError) as refused:
         read_csv_source(path, HEADED, table="t", **options)
@@ -151,7 +154,7 @@ def test_the_compression_comes_from_the_name_given(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("dtype", [None, str], ids=["typed", "text"])
-def test_a_read_without_modes_asks_pandas_what_it_asked_before(
+def test_a_read_without_them_asks_pandas_what_it_asked_before(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dtype: type[str] | None
 ) -> None:
     asked: list[dict[str, Any]] = []
