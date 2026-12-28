@@ -414,7 +414,6 @@ def probe_peak_bytes(
         raise ValueError(
             f"probe_fractions must be an increasing pair in (0, 1], got {probe_fractions}."
         )
-
     if uniqueness_risk_columns and risk_policy == "skip":
         return ProbeResult(
             conclusive=False,
@@ -432,7 +431,6 @@ def probe_peak_bytes(
                 "small-N behavior is not representative of full-scale behavior"
             ),
         )
-
     if deferred is not None:
         # A plan-only caller (`explain_pipeline`) passes its own list: the measurement is
         # recorded as needed and not run. The mode lives in this argument alone, so a later real
