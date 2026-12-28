@@ -354,7 +354,9 @@ class ExpressionBinder(ast.NodeTransformer):
         }
         self._judge = _Judge(parsed, self.families.get)
         self._integers = IntegerParts(
-            {name: self._raw.get(parsed.column(name)) for name in _bare_names(parsed.body)}
+            {name: self._raw.get(parsed.column(name)) for name in _bare_names(parsed.body)},
+            frame.index,
+            self._evaluated,
         )
         self._prefix = unused_prefix("_v", ast.unparse(parsed.body))
         self.bound: dict[str, Any] = {}
@@ -372,6 +374,14 @@ class ExpressionBinder(ast.NodeTransformer):
         name = f"{self._prefix}{len(self.bound)}"
         self.bound[name] = value
         return ast.Name(name, ast.Load())
+
+    def _evaluated(self, node: ast.expr) -> Any:
+        """The result of a part that is evaluated by itself, or None when it reads no column."""
+        part = self.visit(copy.deepcopy(node))
+        read = self._reads(part)
+        if isinstance(part, ast.Name) or not read:
+            return read.get(getattr(part, "id", ""))
+        return self._evaluate(ast.unparse(part), read)
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         name = self._parsed.column(node.id)

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import operator
 import tempfile
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -182,13 +183,93 @@ def test_a_column_that_is_only_copied_keeps_its_type() -> None:
     assert made.type == pa.uint8() and made.to_pylist() == [1, 255, None]
 
 
-def test_a_part_beside_a_decimal_number_does_not_wrap() -> None:
+def test_a_part_beside_a_float_does_not_wrap() -> None:
     column, half = pa.array([30_000_000, None], pa.int32()), pa.array([0.5, 0.5])
     assert _derive("v * 100 + h", v=column, h=half).to_pylist() == [3e9 + 0.5, None]
     assert _derive("v * 100 / 4", v=column, h=half).to_pylist() == [7.5e8, None]
 
 
-_STEP = {"+": operator.add, "-": operator.sub, "*": operator.mul}
+def test_a_whole_number_beside_a_decimal_column_is_refused() -> None:
+    half = pa.array([Decimal("0.50"), Decimal("1.25")], pa.decimal128(5, 2))
+    with pytest.raises(TransformError) as info:
+        _derive("v * 100 + h", v=pa.array([30_000_000, 1], pa.int32()), h=half)
+    assert info.value.code == "derive_expression_error"
+
+
+@pytest.mark.parametrize("empty", [[], [None]], ids=["full", "empty_cell"])
+@pytest.mark.parametrize(
+    ("cells", "kind"), [([1, 2], pa.int8()), ([2**62, 1], pa.int64())], ids=["small", "large"]
+)
+@pytest.mark.parametrize("expression", ["v // 0", "v % 0", "v * 4 // 0", "v // w", "v // w + u"])
+def test_a_division_by_zero_is_refused(
+    expression: str, cells: list[int], kind: pa.DataType, empty: list[None]
+) -> None:
+    v = pa.array([*cells, *empty], kind)
+    w = pa.array([1, 0, *empty], kind)
+    u = pa.array([1, None, *empty], kind)
+    with pytest.raises(TransformError) as info:
+        _derive(expression, v=v, w=w, u=u)
+    assert info.value.code == "derive_expression_error"
+    with pytest.raises(TransformError) as info:
+        _kept(f"{expression} > 5", v=v, w=w, u=u)
+    assert info.value.code == "filter_expression_error"
+
+
+def test_a_zero_beside_an_empty_cell_divides_nothing() -> None:
+    for number in (7, 2**63 - 1):
+        v, w = pa.array([number, None], pa.int64()), pa.array([2, 0], pa.int64())
+        assert _derive("v // w", v=v, w=w).to_pylist() == [number // 2, None]
+        assert _derive("v % w", v=v, w=w).to_pylist() == [1, None]
+
+
+@pytest.mark.parametrize(
+    ("expression", "cells", "wanted"),
+    [
+        ("v.fillna(0) + 1", [2**63 - 1, None], [2**63, 1]),
+        ("v.abs() + 1", [-(2**63 - 1), None], [2**63, None]),
+        ("v.max() + v", [2**62, None], [2**63, None]),
+        ("v + True", [2**63 - 1, None], [2**63, None]),
+        ("v + b", [2**63 - 1, None], [2**63, None]),
+        ("(v > 1) + v", [2**63 - 1, None], [2**63, None]),
+        ("v.isna() + v", [2**63 - 1, None], [2**63 - 1, None]),
+        ("-v.fillna(0)", [5, None], [-5, 0]),
+        ("+v", [5, None], [5, None]),
+    ],
+)
+def test_the_value_of_an_operand_decides_not_its_form(
+    expression: str, cells: list[Any], wanted: list[Any]
+) -> None:
+    made = _derive(expression, v=pa.array(cells, pa.int64()), b=pa.array([True, False]))
+    assert made.to_pylist() == wanted
+    small = _derive(expression, v=pa.array([127, None], pa.int8()), b=pa.array([True, False]))
+    assert small.type == pa.int64()
+
+
+def test_a_calculated_operand_that_fits_no_type_is_refused() -> None:
+    v = pa.array([2**63 - 1, None], pa.int64())
+    for expression in ("v.fillna(0) * 3", "v.max() * 3", "-(v.max()) - 2"):
+        with pytest.raises(TransformError):
+            _derive(expression, v=v)
+
+
+def test_a_power_of_small_numbers_is_calculated_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Python integers are for a range that can leave 64 bits."""
+
+    def refuse(*_: Any) -> None:
+        raise AssertionError("a small range went through Python integers")
+
+    monkeypatch.setattr("decoy_engine.expressions._integer_steps._check_powers", refuse)
+    v = pa.array([-3000, 3, None], pa.int32())
+    assert _derive("v ** 2 + 1", v=v).to_pylist() == [9_000_001, 10, None]
+
+
+_STEP = {
+    "+": operator.add,
+    "-": operator.sub,
+    "*": operator.mul,
+    "//": operator.floordiv,
+    "%": operator.mod,
+}
 
 
 @settings(max_examples=300, deadline=None)
@@ -208,16 +289,27 @@ def test_the_result_is_that_of_python_integers(data: st.DataObject) -> None:
         return pa.array(data.draw(st.lists(near, min_size=size, max_size=size)), kind)
 
     v, w = column(), column()
-    first, second = data.draw(st.sampled_from("+-*")), data.draw(st.sampled_from("+-*"))
+    signs = st.sampled_from(list(_STEP))
+    first, second = data.draw(signs), data.draw(signs)
     number = data.draw(st.integers(0, 1000))
-    wanted = [
-        None if a is None or b is None else _STEP[second](_STEP[first](a, b), number)
-        for a, b in zip(v.to_pylist(), w.to_pylist(), strict=True)
+    fill = data.draw(st.sampled_from([None, 0, 1]))
+    left = "v" if fill is None else f"v.fillna({fill})"
+    pairs = [
+        (fill if a is None else a, b) for a, b in zip(v.to_pylist(), w.to_pylist(), strict=True)
     ]
+    try:
+        wanted = [
+            None if a is None or b is None else _STEP[second](_STEP[first](a, b), number)
+            for a, b in pairs
+        ]
+    except ZeroDivisionError:
+        with pytest.raises(TransformError):
+            _derive(f"({left} {first} w) {second} {number}", v=v, w=w)
+        return
     held = [x for x in wanted if x is not None]
     low, high = min(held, default=0), max(held, default=0)
     fits = low >= -(2**63) and high < (2**64 if low >= 0 else 2**63)
-    expression = f"(v {first} w) {second} {number}"
+    expression = f"({left} {first} w) {second} {number}"
     if fits and any(x is not None for x in (*v.to_pylist(), *w.to_pylist())):
         made = _derive(expression, v=v, w=w).to_pylist()
         assert [x if held else None for x in made] == wanted
