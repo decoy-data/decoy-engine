@@ -505,8 +505,8 @@ def test_an_fk_child_column_takes_its_parent_keys_output(tmp_path: Path) -> None
                 "name": "c",
                 "columns": [
                     {"name": "id", "strategy": "passthrough"},
-                    # A shorter truncate than the parent's: the edge decides the child's output.
-                    {"name": "pid", **hashed, "provider_config": {"truncate": 12}},
+                    # No output width of its own: the edge decides the child's output.
+                    {"name": "pid", "strategy": "from_parent"},
                 ],
             },
         ],

@@ -63,7 +63,7 @@ def _config(
                     }
                 ],
             },
-            {"name": "child", "columns": [{"name": "fk", "strategy": "passthrough"}]},
+            {"name": "child", "columns": [{"name": "fk", "strategy": "from_parent"}]},
         ],
         "relationships": [
             {

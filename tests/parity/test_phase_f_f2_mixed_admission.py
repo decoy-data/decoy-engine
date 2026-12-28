@@ -156,7 +156,7 @@ def test_a_mask_to_mask_edge_declines(tmp_path: Path, static_reasons: list[str])
     config["sources"]["notes"] = {"type": "file", "format": "parquet", "path": str(path)}
     config["targets"]["notes"] = {"type": "file", "format": "csv", "path": "notes.out.csv"}
     config["tables"].append(
-        {"name": "notes", "columns": [{"name": "email", "strategy": "passthrough"}]}
+        {"name": "notes", "columns": [{"name": "email", "strategy": "from_parent"}]}
     )
     config["relationships"] = [
         {

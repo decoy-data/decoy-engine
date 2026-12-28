@@ -262,10 +262,6 @@
    "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
    "max": 1
   },
-  "decoy_engine/execution/native/_kernels_scalar.py::None::import pandas": {
-   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
-   "max": 1
-  },
   "decoy_engine/execution/out_of_core/_mask_group_c.py::None::import pandas": {
    "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
    "max": 1

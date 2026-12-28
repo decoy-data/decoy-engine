@@ -137,6 +137,7 @@ def columns_read(text: str) -> frozenset[str] | None:
     return frozenset(parsed.names())
 
 
+_LISTS = (ast.List, ast.Tuple, ast.Set)
 # A literal that is no text, number or truth value (`None`, `b'x'`), or a list item that is none.
 _NO_VALUE = object()
 
@@ -144,7 +145,7 @@ _NO_VALUE = object()
 def _literals(node: ast.expr) -> tuple[Any, ...] | None:
     """The values of a literal, or of each item of a list, with `_NO_VALUE` for an item that has
     none. None for anything else."""
-    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+    if isinstance(node, _LISTS):
         return tuple(_literal(item, other=_NO_VALUE) for item in node.elts)
     value = _literal(node, other=None)
     return None if value is None else (value,)
@@ -365,6 +366,8 @@ class ExpressionBinder(ast.NodeTransformer):
         return tests[0] if len(tests) == 1 else ast.BoolOp(ast.And(), tests)
 
     def _test(self, left: ast.expr, op: ast.cmpop, right: ast.expr) -> ast.expr:
+        if isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(left, _LISTS):
+            left, right = right, left  # a list means membership on either side
         for column, other, first in ((left, right, False), (right, left, True)):
             leaf = self._leaf(column, op, other, literal_first=first)
             if leaf is not None:
@@ -392,7 +395,7 @@ class ExpressionBinder(ast.NodeTransformer):
             return None
         if any(value is _NO_VALUE or literal_problem(held, value) for value in values):
             return None
-        listed = isinstance(other, (ast.List, ast.Tuple, ast.Set))
+        listed = isinstance(other, _LISTS)
         if isinstance(op, (ast.In, ast.NotIn)) or listed:
             if literal_first or not isinstance(op, (ast.In, ast.NotIn, ast.Eq, ast.NotEq)):
                 return None

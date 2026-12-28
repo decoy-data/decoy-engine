@@ -43,6 +43,7 @@ from decoy_engine.detection._patterns import (
     _ISO_DATE_RE,
     _LICENSE_NUM_RE,
     _MRN_RE,
+    _MRN_WITH_DIGIT_RE,
     _NPI_RE,
     _PAN_RE,
     _PERSON_NAME_RE,
@@ -104,13 +105,11 @@ def _hint(terms: list[str]) -> re.Pattern[str]:
 # re.Pattern objects. Keeping regex construction in this module means there's exactly
 # one implementation; the loader is a pure data layer.
 #
-# Behavior matches the pre-extraction hard-coded dict bit-for-bit; this is verified by
-# tests/snapshots/test_name_hints_baseline.py. Any YAML edit that changes coverage breaks
-# the snapshot and forces an explicit re-baseline commit.
+# A YAML edit that changes coverage breaks tests/snapshots/test_name_hints_baseline.py.
 #
 # See decoy_engine.detection.name_hints.v1/README.md for the YAML format
 # + contribution conventions.
-from decoy_engine.detection.name_hints.loader import load_name_hint_terms
+from decoy_engine.detection.name_hints.loader import NAMING_TERMS, load_name_hint_terms, snake_name
 
 _NAME_HINTS: dict[str, re.Pattern[str]] = {
     det_id: _hint(terms) for det_id, terms in load_name_hint_terms().items()
@@ -167,16 +166,16 @@ def name_hint_extras(extras: dict[str, list[str]] | None):
         _NAME_HINT_EXTRAS.reset(token)
 
 
-def _hits_name_hint(detector_id: str, col_name: str) -> bool:
-    """True if col_name matches the shipped pattern OR a per-scan extra.
+def _hits_name_hint(
+    detector_id: str, col_name: str, shipped: dict[str, re.Pattern[str]] = _NAME_HINTS
+) -> bool:
+    """True if col_name matches a pattern of the YAML library (`shipped`) OR a per-scan extra
+    installed by the name_hint_extras() context.
 
-    Checked in this order:
-      1. Shipped pattern from the YAML library (_NAME_HINTS).
-      2. Per-scan extras installed by name_hint_extras() context.
     Either match returns True; matching is additive.
     """
     target = col_name or ""
-    pat = _NAME_HINTS.get(detector_id)
+    pat = shipped.get(detector_id)
     if pat and pat.fullmatch(target):
         return True
     extras = _NAME_HINT_EXTRAS.get()
@@ -525,12 +524,16 @@ def detect_npi(series: pd.Series, col_name: str) -> DetectorMatch | None:
 def detect_mrn(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Medical Record Number - no universal format; fires on name hint only.
     The alphanumeric pattern guards against obviously non-identifier values
-    (plain prose, floats, very short strings)."""
+    (plain prose, floats, very short strings). A name with only a vague hint
+    ("account", "chart") also needs a digit in the value."""
     if not _hits_name_hint("mrn", col_name):
         return None
-    return _evaluate(
-        "mrn", _series_str(series), _MRN_RE, name_hint=True, min_rate=NAME_HINT_MIN_RATE
-    )
+    # Without the vague terms: a hit says that the column holds the identifier itself.
+    naming = {"mrn": _hint(NAMING_TERMS["mrn"])}
+    named = any(_hits_name_hint("mrn", n, naming) for n in (col_name, snake_name(col_name)))
+    pattern = _MRN_RE if named else _MRN_WITH_DIGIT_RE
+    values = _series_str(series)
+    return _evaluate("mrn", values, pattern, name_hint=True, min_rate=NAME_HINT_MIN_RATE)
 
 
 @built_in_detector(IdentifierClass.QUASI)
@@ -629,9 +632,6 @@ def detect_biometric_id(series: pd.Series, col_name: str) -> DetectorMatch | Non
         name_hint=True,
         min_rate=NAME_HINT_MIN_RATE,
     )
-
-
-# ── run ──────────────────────────────────────────────────────────────────────────────────
 
 
 # ── registry ──────────────────────────────────────────────────────────────────────────────────

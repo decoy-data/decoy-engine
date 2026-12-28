@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import logging
 import math
-import operator
 import warnings
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
@@ -54,7 +53,7 @@ from decoy_engine.execution.keys import strategy_context
 from decoy_engine.execution.work_order.commits import stitch_rows
 from decoy_engine.execution.work_order.exact_outputs import record_proven_column
 from decoy_engine.execution.work_order.rows import snapshot_rows
-from decoy_engine.expressions._when_dates import lift_dates
+from decoy_engine.expressions._when_dates import COMPARE, FLIPPED, lift_dates
 from decoy_engine.expressions._when_parser import (
     Compare,
     InList,
@@ -192,17 +191,6 @@ def when_eval_frame(
     return pd.DataFrame(data, index=frame.index)
 
 
-_FLIP = {"<": ">", ">": "<", "<=": ">=", ">=": "<=", "==": "==", "!=": "!="}
-_CMP = {
-    "==": operator.eq,
-    "!=": operator.ne,
-    "<": operator.lt,
-    "<=": operator.le,
-    ">": operator.gt,
-    ">=": operator.ge,
-}
-
-
 def _is_number(x: object) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
@@ -263,7 +251,7 @@ def _int_leaf(col: pd.Series, node: Compare | InList, wide_col: bool) -> np.ndar
     if isinstance(node, InList):
         op, null_out = ("in", node.negated)
     else:
-        op = _FLIP[node.op] if node.literal_first else node.op
+        op = FLIPPED[node.op] if node.literal_first else node.op
         null_out = op == "!="
     wide = wide_col or any(isinstance(x, int) and abs(x) > _EXACT_FLOAT_INT for x in nums)
     if wide:
@@ -271,7 +259,7 @@ def _int_leaf(col: pd.Series, node: Compare | InList, wide_col: bool) -> np.ndar
         if isinstance(node, InList):
             hit = obj.isin(list(values)).to_numpy(dtype=bool)
             return ~hit if node.negated else hit
-        return np.asarray(_CMP[op](obj, node.value), dtype=bool)
+        return np.asarray(COMPARE[op](obj, node.value), dtype=bool)
     nullable = not isinstance(col.dtype, np.dtype)
     blank = col.isna().to_numpy() if nullable else None
     if isinstance(node, InList):
@@ -289,11 +277,11 @@ def _int_leaf(col: pd.Series, node: Compare | InList, wide_col: bool) -> np.ndar
         return out
     op2, number = bound
     if nullable:
-        return np.asarray(_CMP[op2](col, number).to_numpy(dtype=bool, na_value=null_out))
+        return np.asarray(COMPARE[op2](col, number).to_numpy(dtype=bool, na_value=null_out))
     data = col.to_numpy()
     if data.dtype == np.uint64:
         data = data.astype(np.int64)
-    return np.asarray(_CMP[op2](data, number), dtype=bool)
+    return np.asarray(COMPARE[op2](data, number), dtype=bool)
 
 
 def _exact_int_mask(pdf: pd.DataFrame, ast: WhenExpr, strategy_leaf: Any) -> pd.Series | None:

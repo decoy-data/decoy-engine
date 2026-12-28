@@ -91,3 +91,9 @@ class _RangeFileReader(io.RawIOBase):
             done += len(data)
             self._pos = end
         return done
+
+
+def _line_ends(data: bytes) -> int:
+    """How many lines `data` ends: a bound on the rows in it. The bytes are vetted, so a line
+    ends at an LF (alone or after a CR); a trailing CR is undecided and ends nothing yet."""
+    return data.count(b"\n")

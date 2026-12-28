@@ -39,6 +39,7 @@ from decoy_engine.internal.arrow_widening import (
     widens_exactly,
 )
 from decoy_engine.internal.exact_values import exact_nested_cells
+from decoy_engine.io.number_text import shorten_exponent
 
 if TYPE_CHECKING:
     from decoy_engine.fileaccess import ClassifiedFailure
@@ -470,8 +471,30 @@ def table_to_pandas_exact_ints(
     return df
 
 
+def parse_source_numbers(cells: pd.Series) -> pd.Series:
+    """`pd.to_numeric` over source cells: a cell that is no number is missing.
+
+    The one caller of `pd.to_numeric`. pandas can crash on an exponent of ten or more digits
+    (`io.number_text`), so such a cell is parsed with a shorter one: it is out of the float range
+    all the same, which makes it missing, or 0 for a negative exponent."""
+    if cells.dtype.kind not in "biufcmM":
+        values = cells.to_numpy(dtype=object)
+        short = {
+            row: text
+            for row, cell in enumerate(values)
+            if (text := shorten_exponent(cell)) is not None
+        }
+        if short:
+            values = values.copy()  # it can be the caller's own memory
+            for row, text in short.items():
+                values[row] = text
+            dtype = object if cells.dtype == "category" else cells.dtype
+            cells = pd.Series(values, index=cells.index, name=cells.name, dtype=dtype)
+    return pd.to_numeric(cells, errors="coerce")
+
+
 def numeric_cells(series: pd.Series) -> np.ndarray[Any, np.dtype[np.float64]]:
-    return np.asarray(pd.to_numeric(series, errors="coerce").dropna(), dtype=float)
+    return np.asarray(parse_source_numbers(series).dropna(), dtype=float)
 
 
 def finite_numeric_cells(series: pd.Series) -> np.ndarray[Any, np.dtype[np.float64]]:
