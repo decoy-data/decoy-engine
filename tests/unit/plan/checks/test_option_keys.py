@@ -267,7 +267,7 @@ def test_the_bundle_of_a_rebound_composite_is_not_checked() -> None:
     default = get_default_registry()
     caps = default.get_capabilities("composite_custom")
     rebound = default.override("composite_custom", _Plugin(), caps)
-    config = _bundle({"column": "c", "provider": "person_email", "config": {"safe": "no"}})
+    config = _bundle({"column": "c", "provider": "person_email", "config": {"own": 1}})
     _refused(config)
     _check(config, rebound)
 

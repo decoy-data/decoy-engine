@@ -49,6 +49,7 @@ from decoy_engine._config_text import (
     ConfigPosition,
     Name,
     Problem,
+    Refusal,
     config_refusal,
     config_root_position,
 )
@@ -141,8 +142,8 @@ def check_column_keep_bin(col_entry: dict[str, Any], table_name: str) -> None:
         raise_bare(refusal_error(reasons.plan.FPE_KEEP_BIN_REQUIRES_LUHN, needs_luhn))
 
 
-def _refusal(code: str, at: ConfigPosition) -> PlanCompileError:
-    return refusal_error(code, config_refusal(at, Problem.NOT_ALLOWED))
+def _refusal(at: ConfigPosition) -> Refusal:
+    return config_refusal(at, Problem.NOT_ALLOWED)
 
 
 def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:
@@ -207,14 +208,14 @@ def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:
         if len(members) < 2:
             # One member has no other column to join with.
             at = config_root_position(*members[0]["place"], "fpe_join_group")
-            raise _refusal(reasons.plan.FPE_JOIN_GROUP_SINGLETON, at)
+            raise refusal_error(reasons.plan.FPE_JOIN_GROUP_SINGLETON, _refusal(at))
 
         # ---- non-fpe member --------------------------------------------------
         for m in members:
             if m["strategy"] != "fpe":
                 # The group name affects the FPE tweak and nothing else.
                 at = config_root_position(*m["place"], "fpe_join_group")
-                raise _refusal(reasons.plan.FPE_JOIN_GROUP_NON_FPE_MEMBER, at)
+                raise refusal_error(reasons.plan.FPE_JOIN_GROUP_NON_FPE_MEMBER, _refusal(at))
 
         # ---- config homogeneity ----------------------------------------------
         first = members[0]
@@ -222,7 +223,7 @@ def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:
             if m["cfg_snap"] != first["cfg_snap"]:
                 # Equal values of two members have to encrypt to equal values.
                 at = config_root_position(*m["place"])
-                raise _refusal(reasons.plan.FPE_JOIN_GROUP_CONFIG_MISMATCH, at)
+                raise refusal_error(reasons.plan.FPE_JOIN_GROUP_CONFIG_MISMATCH, _refusal(at))
 
         # ---- namespace homogeneity -------------------------------------------
         namespaces = [m["namespace"] for m in members]

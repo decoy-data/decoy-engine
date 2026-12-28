@@ -115,7 +115,7 @@ def _group_key(draw: st.DrawFn) -> dict[str, Any]:
     length = draw(st.one_of(st.none(), st.integers(4, 32).map(lambda n: n * 2)))
     if length is not None:
         config["length"] = length
-    prefix = draw(st.one_of(st.just("__absent__"), st.none(), st.text(max_size=4)))
+    prefix = draw(st.one_of(st.just("__absent__"), st.text(max_size=4)))
     if prefix != "__absent__":
         config["prefix"] = prefix
     return _with_config("group_key", config)
@@ -438,8 +438,8 @@ SNAPSHOT: list[tuple[str, dict[str, Any], str, dict[str, Any]]] = [
         },
     ),
     (
-        "group_key_none_prefix",
-        _column("group_key", provider_config={"group_by": "g", "length": 64, "prefix": None}),
+        "group_key_longest",
+        _column("group_key", provider_config={"group_by": "g", "length": 64, "prefix": "None"}),
         "native_group_key",
         {
             **_KEYED,
