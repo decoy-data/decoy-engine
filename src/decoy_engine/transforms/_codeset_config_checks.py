@@ -197,6 +197,11 @@ def validate_code_set_config(cfg: dict[str, Any]) -> None:
     if problem == reasons.plan.CODE_SET_CORPUS_NOT_FOUND:
         _refuse_unknown_shipped_name()
 
+    _refuse_wrong_option_values(cfg)
+
+
+def _refuse_wrong_option_values(cfg: dict[str, Any]) -> None:
+    """Refuse a `corpus_source` or `chapter_preserve` that its description does not allow."""
     if CORPUS_SOURCE_OPTION.problem(cfg) is not None:
         at_source = config_position("provider_config", "corpus_source")
         raise_bare(
