@@ -184,6 +184,7 @@ def test_a_number_type_of_the_column_does_not_reach_a_transform(tmp_path: Path) 
         ("day == '1970-01-02'", [True, False, False, False]),
         ("day in ['1970-01-02', '1970-01-05']", [True, False, False, True]),
         ("n in [3 + 4, 2 * 9]", [False, True, True, False]),
+        ("n in [-(1 - 8), 5]", [False, True, False, False]),
         ("n * 2 == 14", [False, True, False, False]),
     ],
 )

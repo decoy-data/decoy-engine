@@ -152,7 +152,8 @@ _ANY_NUMBER = 0
 def _is_arithmetic(node: ast.expr) -> bool:
     """Whether `node` calculates with numbers only."""
     parts = (ast.BinOp, ast.UnaryOp, ast.Constant, ast.operator, ast.unaryop, ast.expr_context)
-    return isinstance(node, ast.BinOp) and all(
+    calculates = any(isinstance(n, ast.BinOp) for n in ast.walk(node))
+    return calculates and all(
         isinstance(n, parts)
         and (not isinstance(n, ast.Constant) or _constant_family(n.value) == NUMBER)
         for n in ast.walk(node)
@@ -405,7 +406,7 @@ class ExpressionBinder(ast.NodeTransformer):
                 mask = column_leaf(cells, self.families[leaf.ref], leaf)
                 if mask is not None:
                     return self._bind(mask)
-        operand, values = self._operand(left), _literals(right)
+        operand, values = self._operand(left), self._values(right)
         if isinstance(op, (ast.In, ast.NotIn)) and values and _NO_VALUE not in values:
             # A calculation on narrow floats: membership at the precision of its result.
             read = self._reads(operand)
@@ -416,6 +417,16 @@ class ExpressionBinder(ast.NodeTransformer):
                     return self._bind(narrow_float_leaf(result, leaf))
         test = ast.Compare(operand, [op], [self._operand(right)])
         return self._settled(test, blank=isinstance(op, (ast.NotEq, ast.NotIn)))
+
+    def _values(self, node: ast.expr) -> tuple[Any, ...] | None:
+        """`_literals`, with the result of each item that calculates (`1 + 1`)."""
+        values = _literals(node)
+        if values is None or not isinstance(node, _LISTS):
+            return values
+        return tuple(
+            self._evaluate(ast.unparse(item), {}) if _is_arithmetic(item) else value
+            for item, value in zip(node.elts, values, strict=True)
+        )
 
     def _operand(self, node: ast.expr) -> ast.expr:
         if isinstance(node, ast.Name) and self._parsed.column(node.id) in self._plain:
@@ -429,7 +440,7 @@ class ExpressionBinder(ast.NodeTransformer):
         if not isinstance(column, ast.Name):
             return None
         name = self._parsed.column(column.id)
-        held, values = self.families.get(name), _literals(other)
+        held, values = self.families.get(name), self._values(other)
         if name not in self._plain or not values:
             return None
         if any(value is _NO_VALUE or literal_problem(held, value) for value in values):

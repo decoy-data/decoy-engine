@@ -399,6 +399,8 @@ def test_a_32_bit_float_compares_at_its_own_precision() -> None:
         assert _answer(frame, "rate == 0.1", surface) == [True, False]
         assert _answer(frame, "rate in [0.1, 0.3]", surface) == [True, False]
         assert _answer(frame, "rate not in [0.1]", surface) == [False, True]
+    assert _answer(frame, "rate in [0.05 + 0.05, 7]", "filter") == [True, False]
+    assert _answer(frame, "rate * 2 in [-(0.1 - 0.3)]", "filter") == [True, False]
 
 
 @pytest.mark.parametrize("surface", ["when", "filter"])
