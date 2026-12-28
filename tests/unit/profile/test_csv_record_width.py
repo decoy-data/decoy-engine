@@ -425,6 +425,16 @@ def test_a_cloud_refusal_names_the_declared_table(
             read()
 
 
+@pytest.mark.parametrize("size", [1, 5, 1_000])
+def test_a_check_of_the_first_rows_passes_the_rest_on_as_it_is(size: int) -> None:
+    data = b"a,b\n1,2,\n3,4,\n5,6,7\n8,9,"
+    widths = RecordWidths(",", ValueError, _record_reader, rows=1)
+    out = b"".join(widths.feed(data[at : at + size]) for at in range(0, len(data), size))
+    out += widths.end()
+    assert out.startswith(b"a,b\n1,2\n")
+    assert out.endswith(b"\n5,6,7\n8,9,")
+
+
 def test_a_long_quoted_cell_is_counted_in_linear_time() -> None:
     cell = b'"' + b'{""k"": ""v,w""},\n' * 400_000 + b'"'
     data = b"h,i\n" + b"a," + cell + b"\nb,c,d\n"
