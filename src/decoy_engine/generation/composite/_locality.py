@@ -11,7 +11,6 @@ is written to the output, and they log nothing, so no cell value can reach a log
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
@@ -22,7 +21,7 @@ import pandas as pd
 
 from decoy_engine.generation.pool import Runs, merged, runs_of_slots
 from decoy_engine.internal.cell_text import UnreadableCellError, cell_text
-from decoy_engine.internal.own_value import canonical_key, own_value_rows
+from decoy_engine.internal.own_value import canonical_key, fold_text, own_value_rows
 from decoy_engine.internal.pandas_missing import is_null_cell
 from decoy_engine.reference_tables import load_shipped_table
 
@@ -30,12 +29,6 @@ _SHIPPED_TABLE = "us_zip5_city_state"
 KEEP_KEY = "keep"
 # A state needs this many rows to ship, and a draw with fewer candidates is warned about.
 LOCALITY_FLOOR = 20
-_WHITESPACE = re.compile(r"\s+")
-
-
-def fold_text(value: str) -> str:
-    """Strip, collapse runs of whitespace, casefold. The one spelling fold for places."""
-    return _WHITESPACE.sub(" ", value.strip()).casefold()
 
 
 def city_key(value: str) -> str:
