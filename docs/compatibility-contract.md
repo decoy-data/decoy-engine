@@ -2421,8 +2421,8 @@ set, the `RowError` and `RowErrorRecord` shapes and the golden baselines do not 
 4. A `derived` column with `null_propagation: sentinel` or `default` can raise
    `derived_evaluation_failed` on a newly missing operand, so the job fails before quarantine where
    it used to quarantine the row. The default `explicit_null` propagates null. A
-   `derived_aggregate` reads the missing input and its result can change on every surviving row:
-   before, a raw failed maximum could be broadcast into published rows, and that leak is closed.
+   `derived_aggregate` reads the missing input and its result can change on every surviving row.
+   A failed maximum is never written to published rows.
 5. Post-mask declared formatting sees null and cannot add a second format disposition for the cell.
 
 **Redact and joint_mask integers stay exact (EXACT-PRODUCED-INTS E4, 2026-12-20).** `redact` (a

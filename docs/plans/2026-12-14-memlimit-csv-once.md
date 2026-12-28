@@ -174,7 +174,6 @@ Rules for every slice:
 
 - Refusal and notice text is value-free: registered codes, integers (bytes, rows, thresholds) and fixed remedies. No table name, column name, path or cell value. Text comes only from `capacity_message` or the factory that wraps it.
 - `_pipeline_routing_signals.py` is at its census ceiling (633, `tests/sentry/test_module_size.py:99`) and may not grow. `_pipeline_context.py` is at 600 and is not touched.
-- Commit subjects are Conventional Commits; last line `cam`.
 
 ### M1. One capacity-refusal factory for linked jobs (V1-1, G31 part 1)
 

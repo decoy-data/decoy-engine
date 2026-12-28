@@ -3224,14 +3224,11 @@ numeric/date coercion (`format_error`), or a `code_set` `chapter_preserve`
 value that cannot be masked -- input chapter absent from the corpus, or a
 sole-member chapter bucket (`mask_error`).
 
-**Behavior change (pre-GA hard cutover, no flag):** before this sprint, such a
-cell silently kept its ORIGINAL source value in the masked output -- a silent
-per-row leak. Now the job either fails loud by default (`RowErrorsFailedError`,
+A cell that cannot be masked is a row error. The job either fails loud by default (`RowErrorsFailedError`,
 exported from `decoy_engine.errors`, naming counts by table/column/trigger with
 no cell values) or, when quarantine is enabled with the matching trigger, the
 offending rows are removed from the main output and written to the quarantine
-JSONL exactly like a validator finding. There is no way to restore the old
-silent-leak behavior.
+JSONL exactly like a validator finding. A cell that cannot be masked is never written to the main output.
 
 Row-error counts are persisted to the evidence manifest under
 `quality_metrics["row_errors"]` (counts by `table.column[trigger]`, no cell
