@@ -28,6 +28,8 @@ def shorten_exponent(cell: object) -> str | bytes | None:
     if not isinstance(cell, (str, bytes)) or len(cell) < _SHORTEST:
         return None
     text = cell.decode("latin-1") if isinstance(cell, bytes) else cell
+    if "e" not in text and "E" not in text:
+        return None
     found = LONG_EXPONENT.match(text)
     if found is None:
         return None
