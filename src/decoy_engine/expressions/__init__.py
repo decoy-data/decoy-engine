@@ -26,6 +26,14 @@ closed-grammar approach (zero dynamic execution surface).
 
 from __future__ import annotations
 
+# The exact comparisons of an integer column, which the `when:` gate makes too.
+from decoy_engine.expressions._exact_numbers import (
+    int_leaf,
+    is_number,
+    is_wide,
+    is_wide_literal,
+)
+
 # The free expressions of a transform: which columns one reads, and what a step leaves in them.
 from decoy_engine.expressions._expression_types import (
     EVALUATOR_NAMES,
@@ -82,6 +90,10 @@ __all__ = [
     "formula_draws",
     "formula_is_evaluable",
     "formula_may_draw",
+    "int_leaf",
+    "is_number",
+    "is_wide",
+    "is_wide_literal",
     "make_mask_globals",
     "parse_formula",
     "parse_when",

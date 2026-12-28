@@ -29,7 +29,7 @@ from decoy_engine.contracts.value_kind import (
     WrittenFloat,
     compared_family_of_values,
     decoded,
-    exponent_out_of_range,
+    has_long_exponent,
 )
 from decoy_engine.expressions._when_dates import (
     column_leaf,
@@ -52,6 +52,7 @@ class ParsedExpression:
 
     body: ast.expr
     columns: Mapping[str, str] = field(default_factory=dict)
+    long_exponent: bool = False
 
     def column(self, name: str) -> str:
         return self.columns.get(name, name)
@@ -111,12 +112,12 @@ def parse_expression(text: str) -> ParsedExpression | None:
     """`text` parsed, or None when Python cannot read it: the evaluator refuses it then."""
     plain, columns = _without_backticks(text.strip())
     try:
-        source = io.StringIO(plain)
+        read = list(tokenize.generate_tokens(io.StringIO(plain).readline))
         tokens = [
             (tokenize.NAME, _WORDS[token.string])
             if token.type == tokenize.OP and token.string in _WORDS
             else (token.type, token.string)
-            for token in tokenize.generate_tokens(source.readline)
+            for token in read
         ]
         written = tokenize.untokenize(tokens).strip()
         body = ast.parse(written, mode="eval").body
@@ -127,7 +128,8 @@ def parse_expression(text: str) -> ParsedExpression | None:
         body = _SetsAsLists().visit(body)
     except (SyntaxError, ValueError, tokenize.TokenError, RecursionError, MemoryError):
         return None
-    return ParsedExpression(body, columns)
+    long = any(t.type == tokenize.NUMBER and has_long_exponent(t.string) for t in read)
+    return ParsedExpression(body, columns, long_exponent=long)
 
 
 # The nodes whose names are known to be columns, or no names at all. Any other node may bind or hide
@@ -197,8 +199,6 @@ def _literal(node: ast.expr, *, other: Any) -> Any:
         value = ast.literal_eval(node)
     except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
         return other
-    if isinstance(value, WrittenFloat) and exponent_out_of_range(value.text):
-        return _NO_VALUE
     return value if isinstance(value, (str, int, float)) else _NO_VALUE
 
 
@@ -323,7 +323,10 @@ def _constant_family(value: object) -> str | None:
 def expression_type_mismatch(
     parsed: ParsedExpression, family_of: FamilyOf
 ) -> WhenTypeMismatch | None:
-    """The first place where the expression meets two types, or None."""
+    """The first place where the expression meets two types, or None. A number that no type can hold
+    is refused first, wherever it stands."""
+    if parsed.long_exponent:
+        return WhenTypeMismatch(next(iter(parsed.names()), ""), WhenTypeProblem.LONG_EXPONENT)
     judge = _Judge(parsed, family_of)
     judge.family(parsed.body)
     return judge.found

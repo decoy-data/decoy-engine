@@ -24,13 +24,12 @@ from decoy_engine.contracts.value_kind import (
     moment_of,
 )
 from decoy_engine.expressions._exact_numbers import (
-    decimal_leaf,
-    holds_exact_numbers,
     int_leaf,
     is_narrow_float,
     is_number,
     is_wide,
     narrow_float_leaf,
+    python_number_leaf,
     tested,
 )
 from decoy_engine.expressions._when_parser import (
@@ -77,13 +76,11 @@ def column_leaf(cells: Any, held: str | None, leaf: Compare | InList) -> Any:
         return date_leaf(cells, leaf)
     if held in (TIMESTAMP, TIMESTAMP_TZ):
         return moment_leaf(cells, leaf)
-    if holds_exact_numbers(cells, held):
-        return decimal_leaf(cells, leaf)
     if cells.dtype.kind in "iu" and all(is_number(value) for value in leaf_literals(leaf)):
         return int_leaf(cells, leaf, is_wide(cells))
     if is_narrow_float(cells):
         return narrow_float_leaf(cells, leaf)
-    return None
+    return python_number_leaf(cells, held, leaf)
 
 
 def lift_dates(ast: WhenExpr, frame: Any) -> tuple[WhenExpr, Any]:

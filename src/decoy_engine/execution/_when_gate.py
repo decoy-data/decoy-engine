@@ -52,7 +52,7 @@ from decoy_engine.execution.keys import strategy_context
 from decoy_engine.execution.work_order.commits import stitch_rows
 from decoy_engine.execution.work_order.exact_outputs import record_proven_column
 from decoy_engine.execution.work_order.rows import snapshot_rows
-from decoy_engine.expressions._exact_numbers import (
+from decoy_engine.expressions import (
     int_leaf,
     is_number,
     is_wide,

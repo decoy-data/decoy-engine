@@ -76,14 +76,17 @@ def _as_written(value: Any) -> Any:
     return decimal.Decimal(text, _CONTEXT)
 
 
-def holds_exact_numbers(cells: Any, held: str | None) -> bool:
-    """Whether a number column holds Python numbers: decimals, or integers of any size."""
-    boxed = held == NUMBER and getattr(cells.dtype, "kind", "O") == "O"
-    return boxed and kind_of_values(cells) <= {DECIMAL, INTEGER}
-
-
-def decimal_leaf(cells: Any, leaf: Compare | InList) -> Any:
-    """`leaf` on exact numbers: a literal is the decimal that is written, never its float."""
+def python_number_leaf(cells: Any, held: str | None, leaf: Compare | InList) -> Any:
+    """`leaf` on a number column that holds Python numbers, or None for any other column. Beside a
+    decimal a literal is the decimal that is written; beside integers only it counts as in
+    `int_leaf`."""
+    if held != NUMBER or getattr(cells.dtype, "kind", "O") != "O":
+        return None
+    kinds = kind_of_values(cells)
+    if not kinds <= {DECIMAL, INTEGER}:
+        return None
+    if DECIMAL not in kinds:
+        return _boxed_leaf(cells, list(leaf_literals(leaf)), leaf)
     with decimal.localcontext(_CONTEXT):
         return _boxed_leaf(cells, [_as_written(value) for value in leaf_literals(leaf)], leaf)
 
@@ -184,13 +187,12 @@ __all__ = [
     "COMPARE",
     "EXACT_FLOAT_INT",
     "FLIPPED",
-    "decimal_leaf",
-    "holds_exact_numbers",
     "int_leaf",
     "is_narrow_float",
     "is_number",
     "is_wide",
     "is_wide_literal",
     "narrow_float_leaf",
+    "python_number_leaf",
     "tested",
 ]

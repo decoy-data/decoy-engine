@@ -252,10 +252,30 @@ def test_a_decimal_context_of_the_caller_changes_no_answer(context: str, surface
         assert _chosen(frame, "price > 1e-9999", surface) == [0, 1]
 
 
+@pytest.mark.parametrize("number", ["1e-1000000000", "1E+0000000001", "1e0000000001"])
+@pytest.mark.parametrize(
+    "form", ["k > ({} + 0)", "abs(k * {}) > 1", "k in [2 * {}]", "k == 7 or 1 < {}", "k + {}"]
+)
+@pytest.mark.parametrize("op", [_filter, _derive])
+def test_a_long_exponent_is_refused_wherever_it_stands(
+    op: Any, form: str, number: str, tmp_path: Path
+) -> None:
+    step = op(form.format(number))
+    config = _config(tmp_path, ["7", "9"], [step])
+    with pytest.raises(PlanCompileError) as caught:
+        run_config_only_checks(config)
+    assert caught.value.code == "expression_literal_type_mismatch"
+    assert "exponent" in str(caught.value) and "000" not in str(caught.value)
+    with pytest.raises(Exception) as ran:
+        apply_table_transforms(config, "t", _table(["7", "9"]))
+    assert getattr(ran.value, "code", None) == "expression_literal_type_mismatch"
+
+
 @pytest.mark.parametrize("context", TRAPS)
-@pytest.mark.parametrize("sign", ["", "-"])
-def test_an_exponent_out_of_range_is_refused_and_not_repeated(sign: str, context: str) -> None:
-    number = f"{sign}1e-999999999999999999999"
+@pytest.mark.parametrize(
+    "number", ["1e-999999999999999999999", "-1e-999999999999", "1e-0000000001"]
+)
+def test_an_exponent_out_of_range_is_refused_and_not_repeated(number: str, context: str) -> None:
     frame = pd.DataFrame({"price": [Decimal("2.00")]})
     with decimal.localcontext(TRAPS[context]):
         for surface, code in (
@@ -266,7 +286,7 @@ def test_an_exponent_out_of_range_is_refused_and_not_repeated(sign: str, context
                 with pytest.raises(Exception) as caught:
                     _chosen(frame, condition, surface)
                 assert getattr(caught.value, "code", None) == code
-                assert "999" not in str(caught.value)
+                assert "999" not in str(caught.value) and "000" not in str(caught.value)
 
 
 @pytest.mark.parametrize("blank", [False, True])
@@ -281,6 +301,8 @@ def test_an_exponent_out_of_range_is_refused_and_not_repeated(sign: str, context
         (f"k in [{BIG + 1}, 5.0]", [1, 2]),
         (f"k > {BIG}.0", [1]),
         (f"k <= {BIG}.0", [0, 2]),
+        (f"k == {BIG + 1}.0", [0]),  # a literal with a fraction is its float
+        (f"k not in [{BIG + 1}.0, 5]", [1]),
         ("k == 5.5", []),
         ("k > 4.5", [0, 1, 2]),
         ("5.5 > k", [2]),
@@ -291,11 +313,10 @@ def test_an_integer_compares_exactly_with_a_number_that_has_a_fraction(
     condition: str, rows: list[int], surface: str, blank: bool
 ) -> None:
     cells = [BIG, BIG + 1, 5, *([None] if blank else [])]
-    frame = pd.DataFrame({"k": pd.array(cells, dtype="Int64")})
     want = rows + ([3] if blank and "!=" in condition else [])
-    assert _chosen(frame, condition, surface) == want
-    if not blank:
-        assert _chosen(frame.astype("int64"), condition, surface) == want
+    for dtype in ("Int64", "UInt64", "object", *(() if blank else ("int64", "uint64"))):
+        frame = pd.DataFrame({"k": pd.array(cells, dtype=dtype)})
+        assert _chosen(frame, condition, surface) == want, dtype
 
 
 # ---------------------------------------------------------------------------

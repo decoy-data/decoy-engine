@@ -82,8 +82,11 @@ _TRANSFORM_REPAIR = {
     ),
     WhenTypeProblem.NO_VALUE: SafeText.const(
         "The transform compares a column with something that is no text, number, True or False, "
-        "such as None, or with a number whose exponent is out of range. Leave it out: a list takes "
-        "plain values only."
+        "such as None. Leave it out: a list takes plain values only."
+    ),
+    WhenTypeProblem.LONG_EXPONENT: SafeText.const(
+        "The transform holds a number whose exponent is written with ten digits or more. Write the "
+        "number with a shorter exponent, or without one."
     ),
 }
 

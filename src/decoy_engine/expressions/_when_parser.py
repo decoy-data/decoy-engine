@@ -26,7 +26,7 @@ from typing import Any, Literal, Union
 import lark
 
 from decoy_engine import reasons
-from decoy_engine.contracts.value_kind import WrittenFloat, exponent_out_of_range
+from decoy_engine.contracts.value_kind import WrittenFloat, has_long_exponent
 from decoy_engine.errors import DecoyError, ValidationError
 
 WHEN_OUTSIDE_GRAMMAR_CODE = reasons.config.WHEN_OUTSIDE_CLOSED_GRAMMAR
@@ -215,7 +215,7 @@ def _number(token: Any) -> int | float:
         if not _INT64_MIN <= value <= _INT64_MAX:
             raise _RejectError("integer literal outside the int64 range")
         return value
-    if exponent_out_of_range(text):
+    if has_long_exponent(text):
         raise _RejectError("float literal has an exponent out of range")
     number = WrittenFloat(text)
     if not math.isfinite(number):
