@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import datetime
 import decimal
+from collections.abc import Iterable
 from typing import Any, Final
 
 import numpy as np
@@ -33,6 +34,11 @@ NULL: Final = "null"
 UNKNOWN: Final = "unknown"
 # The family of `integer`, `float` and `decimal`.
 NUMBER: Final = "number"
+# What a `temporal` column can be compared with depends on which of these it holds.
+DATE: Final = "date"
+TIMESTAMP: Final = "timestamp"
+TIMESTAMP_TZ: Final = "timestamp_tz"
+TIME: Final = "time"
 
 _NUMBER_KINDS: Final = frozenset({INTEGER, FLOAT, DECIMAL})
 
@@ -40,6 +46,56 @@ _NUMBER_KINDS: Final = frozenset({INTEGER, FLOAT, DECIMAL})
 def family(kind: str) -> str:
     """The family of a kind: `number` for integer, float and decimal, else the kind itself."""
     return NUMBER if kind in _NUMBER_KINDS else kind
+
+
+def compared_family_of_type(arrow_type: pa.DataType) -> str | None:
+    """What a literal is compared with in a column of `arrow_type`: its family, with `temporal`
+    split into date, timestamp, zoned timestamp and time. None for a type no rule covers."""
+    t = arrow_type.value_type if pa.types.is_dictionary(arrow_type) else arrow_type
+    if pa.types.is_date(t):
+        return DATE
+    if pa.types.is_timestamp(t):
+        return TIMESTAMP if t.tz is None else TIMESTAMP_TZ
+    if pa.types.is_time(t):
+        return TIME
+    found = family(kind_of_arrow_type(t))
+    return found if found in (STRING, NUMBER, BOOL, BINARY) else None
+
+
+def compared_family_of_values(values: pd.Series) -> str | None:
+    """`compared_family_of_type` read from the values; None when there is none, or a mix."""
+    families = {family(kind) for kind in kind_of_values(values)}
+    if len(families) != 1:
+        return None
+    found = families.pop()
+    if found != TEMPORAL:
+        return found
+    if isinstance(values.dtype, pd.DatetimeTZDtype):
+        return TIMESTAMP_TZ
+    if getattr(values.dtype, "kind", "O") == "M":
+        return TIMESTAMP
+    first = values.dropna().iloc[0]
+    if isinstance(first, datetime.datetime):
+        return TIMESTAMP if first.tzinfo is None else TIMESTAMP_TZ
+    if isinstance(first, datetime.date):
+        return DATE
+    return TIME if isinstance(first, datetime.time) else None
+
+
+def family_of_moment(text: str) -> str | None:
+    """`timestamp` or `timestamp_tz` for a text pandas reads as one moment, else None."""
+    try:
+        moment = pd.Timestamp(text)
+    except (ValueError, OverflowError):
+        return None
+    if moment is pd.NaT:
+        return None
+    return TIMESTAMP if moment.tzinfo is None else TIMESTAMP_TZ
+
+
+def moments_of(texts: Iterable[Any]) -> list[Any]:
+    """Each text as the moment pandas reads. The texts passed `family_of_moment`."""
+    return [pd.Timestamp(text) for text in texts]
 
 
 def _is_string_view(arrow_type: pa.DataType) -> bool:

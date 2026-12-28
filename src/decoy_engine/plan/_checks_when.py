@@ -15,11 +15,19 @@ from typing import TYPE_CHECKING, Any
 import pydantic
 
 from decoy_engine import reasons
-from decoy_engine._config_text import Expected, Name, Problem, config_refusal, config_root_position
+from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine._safe_text import SafeText
 from decoy_engine.config import SOURCE_ORIGIN, final_bindings, parse_ops
 from decoy_engine.contracts.column_shape import ColumnShape
-from decoy_engine.contracts.value_kind import NUMBER, STRING, family, kind_of_arrow_type
+from decoy_engine.contracts.value_kind import (
+    BOOL,
+    DATE,
+    NUMBER,
+    STRING,
+    TIMESTAMP,
+    TIMESTAMP_TZ,
+    compared_family_of_type,
+)
 from decoy_engine.errors import ValidationError
 from decoy_engine.expressions._when_parser import (
     WhenExpr,
@@ -27,7 +35,7 @@ from decoy_engine.expressions._when_parser import (
     parse_when_cached,
     when_refusal_codes,
 )
-from decoy_engine.expressions._when_types import when_type_mismatch
+from decoy_engine.expressions._when_types import WhenTypeProblem, when_type_mismatch
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.checks._column_shapes import source_column_shape
 from decoy_engine.plan.column_access import creates_own_target
@@ -43,14 +51,46 @@ _FAMILY_OF_SHAPE: dict[ColumnShape, str] = {
     ColumnShape.FLOAT: NUMBER,
     ColumnShape.DECIMAL: NUMBER,
     ColumnShape.DECIMAL_WIDE: NUMBER,
+    ColumnShape.BOOLEAN: BOOL,
+    ColumnShape.DATE: DATE,
+    ColumnShape.TIMESTAMP_NAIVE: TIMESTAMP,
+    ColumnShape.TIMESTAMP_TZ: TIMESTAMP_TZ,
 }
 _REPAIR = {
-    STRING: SafeText.const(
-        "The when: condition compares a text column with a number. Put the number in "
-        "quotes, or declare the column as a number with logical_type."
+    WhenTypeProblem.TEXT_WITH_NUMBER: SafeText.const(
+        "The when: condition compares a text column with a number. Put the number in quotes, or "
+        "declare the column as a number with logical_type."
     ),
-    NUMBER: SafeText.const(
+    WhenTypeProblem.TEXT_WITH_BOOLEAN: SafeText.const(
+        "The when: condition compares a text column with True or False. Write the word in quotes, "
+        "as the column holds it."
+    ),
+    WhenTypeProblem.NUMBER_WITH_TEXT: SafeText.const(
         "The when: condition compares a number column with quoted text. Remove the quotes."
+    ),
+    WhenTypeProblem.BOOLEAN_WITH_TEXT: SafeText.const(
+        "The when: condition compares a true/false column with quoted text. Write True or False "
+        "without quotes."
+    ),
+    WhenTypeProblem.NOT_A_DATE: SafeText.const(
+        "The when: condition compares a date column with something that is not a date. Write the "
+        "day in quotes as YYYY-MM-DD."
+    ),
+    WhenTypeProblem.NOT_A_TIMESTAMP: SafeText.const(
+        "The when: condition compares a timestamp column with something that is not a date or time. "
+        "Write it in quotes as YYYY-MM-DD or YYYY-MM-DD HH:MM:SS."
+    ),
+    WhenTypeProblem.OFFSET_NOT_WANTED: SafeText.const(
+        "The when: condition compares a timestamp column that has no time zone with a time that has "
+        "an offset. Remove the offset."
+    ),
+    WhenTypeProblem.OFFSET_MISSING: SafeText.const(
+        "The when: condition compares a timestamp column that has a time zone with a time that has "
+        "no offset. Add the offset, as in YYYY-MM-DD HH:MM:SS+00:00."
+    ),
+    WhenTypeProblem.NO_LITERAL: SafeText.const(
+        "The when: condition reads a time or binary column, which no literal can match. Use "
+        "another column."
     ),
 }
 
@@ -166,7 +206,7 @@ def _when_refusal_error(
 def refuse_when_type_mismatch(
     ast: WhenExpr, family_of: Callable[[str], str | None], *, table: object, column: object
 ) -> None:
-    """Refuse `ast` when it compares text with a number. The one refusal of that rule: the compile
+    """Refuse `ast` when it compares a column with a literal of another type. The one refusal of that rule: the compile
     check below and the evaluator (`execution._when_gate`) both call it. The error names the
     condition's place in `path` and the compared column in `reference`, and its text holds no part
     of the condition."""
@@ -176,12 +216,11 @@ def refuse_when_type_mismatch(
     refusal = config_refusal(
         config_root_position("tables", Name(table), "columns", Name(column), "when"),
         Problem.WRONG_TYPE,
-        expected=Expected.STRING if found.family == STRING else Expected.NUMBER,
     )
     raise refusal_error(
         reasons.plan.WHEN_LITERAL_TYPE_MISMATCH,
         refusal,
-        text=_REPAIR[found.family],
+        text=_REPAIR[found.problem],
         reference=found.reference,
     )
 
@@ -189,8 +228,8 @@ def refuse_when_type_mismatch(
 def check_when_types(
     config: Mapping[str, Any], *, profile: Profile | None = None, sources: SourceFacts
 ) -> None:
-    """Refuse a `when:` that compares a text column with a number, or a number column with quoted
-    text.
+    """Refuse a `when:` that compares a column with a literal of another type
+    (`expressions._when_types`).
 
     The type is that of the column the gate reads: after the declared cast and the table
     transforms, before any masking rule writes. What no fact gives here is left to the evaluator,
@@ -268,9 +307,7 @@ def _source_families(
         entry = by_name.get(column)
         if schema is not None and (entry is None or entry.get("logical_type") is None):
             position = schema.get_field_index(column)  # -1 for a repeated name
-            return (
-                family(kind_of_arrow_type(schema.field(position).type)) if position >= 0 else None
-            )
+            return compared_family_of_type(schema.field(position).type) if position >= 0 else None
         shape = source_column_shape(config, name, column, entry, profile=profile, sources=sources)
         return _FAMILY_OF_SHAPE.get(shape)
 

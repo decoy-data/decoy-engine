@@ -37,7 +37,9 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import name_repr
-from decoy_engine.contracts.value_kind import family, kind_of_values
+from decoy_engine.contracts.value_kind import (
+    compared_family_of_values,
+)
 from decoy_engine.errors import ValidationError
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._exact_int_sources import (
@@ -51,6 +53,7 @@ from decoy_engine.execution.keys import strategy_context
 from decoy_engine.execution.work_order.commits import stitch_rows
 from decoy_engine.execution.work_order.exact_outputs import record_proven_column
 from decoy_engine.execution.work_order.rows import snapshot_rows
+from decoy_engine.expressions._when_dates import lift_dates
 from decoy_engine.expressions._when_parser import (
     Compare,
     InList,
@@ -125,16 +128,11 @@ def _closed_grammar_error(
 def _require_matching_types(
     frame: pd.DataFrame, expression: str, *, table: str, column: str | None
 ) -> None:
-    """The type rule of `when:` on the frame the predicate reads, for what the compile check could
-    not know: a derived column, a file with no known schema, a later chunk of another type. A
-    column with no value in the frame has nothing to compare, so it is not judged."""
+    """The type rule of `when:` on the values, for a type the compile check could not know."""
 
     def family_of(name: str) -> str | None:
         held = frame[name] if name in frame.columns else None
-        if not isinstance(held, pd.Series):  # absent, or a repeated label
-            return None
-        families = {family(kind) for kind in kind_of_values(held)}
-        return families.pop() if len(families) == 1 else None
+        return compared_family_of_values(held) if isinstance(held, pd.Series) else None
 
     refuse_when_type_mismatch(parse_when_cached(expression), family_of, table=table, column=column)
 
@@ -380,6 +378,7 @@ def _eval_predicate(
             # predicate over a frame built under the aliases (`alias_reads`).
             ast, aliases = alias_reads(parse_when_cached(expression))
             source = _aliased_frame(pdf, aliases)
+            ast, source = lift_dates(ast, source)
             # A column that is not an integer is read by the pandas evaluator, one comparison at
             # a time, under the same empty scopes and the same closed grammar.
             mask = _exact_int_mask(
@@ -388,7 +387,7 @@ def _eval_predicate(
                 lambda leaf: _pandas_eval(source, render_leaf(leaf), "numexpr"),
             )
             if mask is None:
-                pdf = when_eval_frame(source, list(aliases), when_literals_by_ref(ast))
+                pdf = when_eval_frame(source, list(source.columns), when_literals_by_ref(ast))
                 # numexpr has no object arithmetic: exact integers use pandas' own Python engine.
                 exact = any(
                     pdf[c].dtype == object and pd.api.types.is_integer_dtype(source[c].dtype)
