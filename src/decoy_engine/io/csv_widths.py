@@ -23,14 +23,16 @@ are its fields less one. `csv` counts any other block. A quoted field that is op
 block is not read again: only its closing quote is looked for.
 
 pandas has two parsers and they skip different records as blank. `_is_blank` is the one rule here,
-for the header and for the count, and it follows the parser pandas takes for the delimiter.
+for the header and for the count, and it follows the parser pandas takes for the delimiter. The
+Python parser counts a blank record as one of the rows a read asks for and drops it afterwards, so
+blank records are cut out of its stream: a short read is then the end of the file, as with the other.
 """
 
 from __future__ import annotations
 
 import csv
 import sys
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Protocol
 
 # The stdlib csv parser caps a field at 131072 characters; pandas has no such cap. Raise it to the
@@ -61,9 +63,15 @@ class Records(Protocol):
 ReadRecords = Callable[[Iterable[str], str], Records]
 
 
-def _takes_c_parser(delimiter: str) -> bool:
+def takes_c_parser(delimiter: str) -> bool:
     """Whether pandas reads with its C parser: its own test, one byte in the file system's encoding."""
     return len(delimiter.encode(sys.getfilesystemencoding() or "utf-8", "surrogateescape")) == 1
+
+
+def is_blank_record(record: Sequence[str]) -> bool:
+    """A record of no field, or of one with only white space, in quotes or not: what the headerless
+    scan and the Python parser of pandas skip."""
+    return len(record) <= 1 and (not record or not record[0].strip())
 
 
 _BOM = b"\xef\xbb\xbf"
@@ -89,7 +97,7 @@ class RecordWidths:
         self._done = False
         self._delimiter = delimiter
         self._mark = delimiter.encode()
-        self._c_parser = _takes_c_parser(delimiter)
+        self._c_parser = takes_c_parser(delimiter)
         self._drop: bytes | None = None  # every byte but the marks, for the quick way
         if self._c_parser and len(self._mark) == 1 and self._mark != b'"':
             self._drop = bytes(set(range(256)) - {*b'"\n', *self._mark})
@@ -98,10 +106,13 @@ class RecordWidths:
         self._blanks = _BLANKS.replace(delimiter, "") + "\r"
         self._expected: int | None = None  # the header's width, once it is read
         self._started = False
+        self._ending = False
         self._tail: list[bytes] = []  # the pieces of a line without its end yet
         self._open = 0  # the fields so far of a record that ends inside a quoted field
         self._open_line = 0  # the line where that record starts
-        self._open_text = ""  # that field so far, as far as `_is_blank` asks: white space or not
+        # The Python parser: whole lines of a record that is still open wait in `_tail`, because the
+        # record can be blank. They are read again when there is twice as much, so the work stays linear.
+        self._wait = 0
         self._records = 0  # complete records after the header
         self._lines = 0  # lines before the current block
 
@@ -114,6 +125,9 @@ class RecordWidths:
         if not cut:
             self._tail.append(piece)
             return b""
+        if self._wait > sum(map(len, self._tail)) + len(piece):
+            self._tail.append(piece)
+            return b""
         self._tail.append(piece[:cut])
         block, self._tail = b"".join(self._tail), [piece[cut:]]
         return self._block(block)
@@ -121,9 +135,11 @@ class RecordWidths:
     def end(self) -> bytes:
         """What is left at the end of the file: a last line without a line end."""
         block, self._tail = b"".join(self._tail), []
-        if block and not self._done:
-            return self._block(block + b"\n")[:-1]
-        return block
+        if self._done or not block:
+            return block
+        self._ending = True
+        added = b"" if block.endswith(b"\n") else b"\n"
+        return self._block(block + added).removesuffix(added)
 
     def _block(self, block: bytes) -> bytes:
         """Count the records of whole lines and drop their empty extra fields."""
@@ -135,8 +151,6 @@ class RecordWidths:
         before, head = 0, b""  # fields of the open record in earlier blocks; bytes to pass on as is
         if self._open:
             after = _closing_quote(block)
-            inside = block if after < 0 else block[: after - 1]
-            self._open_text += inside.decode("utf-8", "surrogateescape").strip()[:1]
             if after < 0:
                 self._lines += block.count(b"\n")
                 return block
@@ -156,11 +170,8 @@ class RecordWidths:
     def _is_blank(self, line: str, record: list[str]) -> bool:
         """Whether pandas skips a record: `line` is its first line, `record` its fields.
 
-        The C parser skips a line of only spaces and tabs that are no delimiter. The Python parser
-        skips a record of one field with only white space, in quotes or not."""
-        if self._c_parser:
-            return not line.strip(self._blanks)
-        return not record or (len(record) == 1 and not record[0].strip())
+        The C parser skips a line of only spaces and tabs that are no delimiter."""
+        return not line.strip(self._blanks) if self._c_parser else is_blank_record(record)
 
     def _line_ends(self, block: bytes) -> list[int] | None:
         """The delimiters of each line, or None when a quoted field may hold a mark."""
@@ -232,22 +243,27 @@ class RecordWidths:
         lines = block.decode("utf-8", "surrogateescape").split("\n")
         if self._expected is not None and not self._open_line:
             widths = list(map(len, self._read(lines, self._delimiter)))
-            if widths[-1] == 0 and 1 not in widths and max(widths) <= self._expected:
-                self._records += len(widths) - widths.count(0)
+            empty = widths.count(0)
+            quick = widths[-1] == 0 and 1 not in widths and (self._c_parser or empty == 1)
+            if quick and max(widths) <= self._expected:
+                self._records += len(widths) - empty
                 self._lines += len(lines) - 1
                 return block
-        cuts = self._walk(lines, before)
-        if not cuts:
+        cuts, read = self._walk(lines, before)
+        if not cuts and read == len(lines) - 1:
             return block
         raw = block.split(b"\n")
-        for at, kept in cuts.items():
-            raw[at] = kept
-        return b"\n".join(raw)
+        if read < len(lines) - 1:
+            held = b"\n".join(raw[read:])
+            self._tail, self._wait = [held, *self._tail], 2 * len(held)
+        kept = (cuts.get(at, line) for at, line in enumerate(raw[:read]))
+        return b"".join(line + b"\n" for line in kept if line is not None)
 
-    def _walk(self, lines: list[str], before: int) -> dict[int, bytes]:
+    def _walk(self, lines: list[str], before: int) -> tuple[dict[int, bytes | None], int]:
         """`_count_parsed` record by record: the header, an open field, a blank or a wide record.
-        Returns the lines that lose empty extra fields."""
-        cuts: dict[int, bytes] = {}
+        Returns the lines that change (None: the line goes), and how many lines are done with."""
+        self._wait = 0
+        cuts: dict[int, bytes | None] = {}
         reader = self._read(lines, self._delimiter)
         start = 0
         for record in reader:
@@ -256,9 +272,8 @@ class RecordWidths:
             if width > (self._expected or width):
                 extra = width - (self._expected or width)
                 last, kept = reader.line_num - 1, None
-                first = self._open_text + record[0][1:] if self._open_line else record[0]
                 # The Python parser has no form for a record of one blank field, so it is refused.
-                lost = width - extra == 1 and not self._c_parser and not first.strip()
+                lost = width - extra == 1 and not self._c_parser and not record[0].strip()
                 if not is_open and not lost and not any(record[-extra:]):
                     # Empty fields hold no line end, so all of them are on the record's last line.
                     line = lines[last].encode("utf-8", "surrogateescape")
@@ -269,26 +284,24 @@ class RecordWidths:
                         break  # past the rows that are asked for
                 else:
                     cuts[last] = kept
+            if is_open and not self._c_parser and not self._ending:
+                self._lines += start
+                return cuts, start
             if is_open:
-                if not self._open_line:
-                    self._open_line = self._lines + start + 1
-                    self._open_text = ""
+                self._open_line = self._open_line or self._lines + start + 1
                 self._open = width
-                self._open_text += record[-1].strip()[:1]
                 break
-            if self._open_line:
-                # It began in an earlier block, with a quote: only the Python parser can skip it.
-                text = self._open_text + record[0][1:]
-                blank = not self._c_parser and width == 1 and not text.strip()
-            else:
-                blank = self._is_blank(lines[start], record)
+            # A record that began in an earlier block has a quote, so the C parser keeps it.
+            blank = not self._open_line and self._is_blank(lines[start], record)
+            if blank and not self._c_parser:
+                cuts.update(dict.fromkeys(range(start, reader.line_num)))
             if self._expected is None:
                 self._expected = None if blank else width
             elif not blank:
                 self._records += 1
             before, start, self._open_line = 0, reader.line_num, 0
         self._lines += len(lines) - 1
-        return cuts
+        return cuts, len(lines) - 1
 
     def _stop(self, record: int, line: int, found: int, *, complete: bool = True) -> None:
         if self._rows is not None and record > self._rows:
@@ -316,4 +329,11 @@ def _closing_quote(block: bytes) -> int:
     return -1
 
 
-__all__ = ["ReadRecords", "RecordWidths", "Records", "WidthRefusal"]
+__all__ = [
+    "ReadRecords",
+    "RecordWidths",
+    "Records",
+    "WidthRefusal",
+    "is_blank_record",
+    "takes_c_parser",
+]

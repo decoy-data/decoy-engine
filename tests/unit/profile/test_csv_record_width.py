@@ -24,7 +24,7 @@ from decoy_engine import CsvDialect, PipelineValidationError, read_csv_source
 from decoy_engine.io.bounded_reader import BoundedReadError, ChunkBudget, iter_csv_chunks
 from decoy_engine.io.csv_widths import RecordWidths
 from decoy_engine.profile import _cloud_readers as cloud
-from decoy_engine.profile import read_csv_bytes
+from decoy_engine.profile import has_row_beyond, read_csv_bytes
 from decoy_engine.profile._csv_reader import _record_reader
 from decoy_engine.profile._lazy_csv import CsvLazySource
 from decoy_engine.profile._readers import CsvFileSource, build_profile_source
@@ -377,6 +377,31 @@ def test_a_record_that_opens_in_its_first_field_does_not_move_later_lines() -> N
             assert str(exc).startswith("record 3 (line 5) has 3 fields but")
             return
     raise AssertionError("the wide record passed")
+
+
+@pytest.mark.filterwarnings("ignore:Falling back to the 'python' engine")
+@pytest.mark.parametrize("header", [True, False])
+@pytest.mark.parametrize("blank", ["", " ", '""', '"\n \n"', '\n\n" "\n'])
+def test_a_bounded_read_counts_no_blank_record(tmp_path: Path, blank: str, header: bool) -> None:
+    path = tmp_path / "t.csv"
+    rows = [f"{i}§{i}" for i in range(7)]
+    rows[4:4] = [blank, blank]
+    names = None if header else ("a", "b")
+    path.write_text("a§b\n" * header + "\n".join(rows) + "\n", encoding="utf-8")
+    dialect = CsvDialect(has_header=header, column_names=names, delimiter="§")
+    for count in range(1, 9):
+        frame = read_csv_source(path, dialect, table="t", dtype=str, nrows=count)
+        assert frame["a"].tolist() == [str(i) for i in range(7)][:count]
+    source = CsvFileSource(path, header, list(names) if names else None, "§")
+    assert [has_row_beyond(source.sample_frame, n) for n in (5, 6, 7)] == [True, True, False]
+
+
+@pytest.mark.parametrize("size", [1, 3, 8_192])
+def test_a_long_open_record_of_the_python_parser_is_held_back(size: int) -> None:
+    cell = '"' + 'x""\n' * 20_000 + '"'
+    text = f'a§b\n1§{cell}§\n"\n \n"\n2§3\n'
+    out = _fed(text.encode(), size if size > 3 else 997 * size, "§").decode()
+    assert out == f"a§b\n1§{cell}\n2§3\n"
 
 
 def test_an_open_record_is_said_to_have_at_least_so_many_fields() -> None:

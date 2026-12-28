@@ -253,6 +253,19 @@ def test_empty_extra_fields_change_no_output(tmp_path: Path, extra: str, case: C
         assert set(table.column("ssn").to_pylist()) == {"REDACTED"}
 
 
+@pytest.mark.filterwarnings("ignore:Falling back to the 'python' engine")
+@pytest.mark.parametrize("header", [True, False])
+def test_a_short_head_sample_is_the_end_of_the_file(tmp_path: Path, header: bool) -> None:
+    rows = ["1§1", "2§2", "3§3", "4§4", '""', "5§5", "6§6"]
+    (tmp_path / "t.csv").write_text("\n".join(["a§b"] * header + rows) + "\n", encoding="utf-8")
+    names = {} if header else {"column_names": ["a", "b"]}
+    source = _source(tmp_path)
+    source["t"].update(has_header=header, delimiter="§", **names)
+    for asked, scanned, exact in ((5, 5, False), (6, 6, True), (7, 6, True)):
+        scan = scan_sources(source, sample_rows=asked).tables[0]
+        assert (scan.profile.row_count, scan.row_count_exact) == (scanned, exact)
+
+
 def _source(root: Path) -> dict[str, Any]:
     path = str(root / "t.csv")
     return {"t": {"type": "file", "format": "csv", "path": path, "has_header": True}}

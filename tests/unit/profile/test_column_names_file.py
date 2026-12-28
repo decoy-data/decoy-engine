@@ -96,7 +96,7 @@ def test_header_file_resolves(tmp_path: Path, case: str) -> None:
     [([], True), ([""], True), (["  "], True), (["a"], False), (["", ""], False)],
 )
 def test_one_blank_record_predicate(record: list[str], blank: bool) -> None:
-    assert _csv_reader._is_blank_record(record) is blank
+    assert _csv_reader.is_blank_record(record) is blank
 
 
 # AT-E1-5

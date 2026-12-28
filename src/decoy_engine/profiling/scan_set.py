@@ -342,7 +342,6 @@ def _read_and_profile(
     # Imported here because decoy_engine.profile imports this package.
     from decoy_engine import profile as src
     from decoy_engine.execution._guards import refuse_duplicate_field_names
-    from decoy_engine.profile._readers import has_row_beyond
 
     reader = src.build_declared_source(name, descriptor)
     whole = strategy == "full" or sample_rows is None
@@ -365,7 +364,7 @@ def _read_and_profile(
         if len(frame) < sample_rows or count.exact:
             reached_end = len(frame) < sample_rows or count.value <= sample_rows
         else:
-            reached_end = not has_row_beyond(reader.sample_frame, sample_rows)
+            reached_end = not src.has_row_beyond(reader.sample_frame, sample_rows)
         if reached_end:
             total, exact = len(frame), True
         else:
