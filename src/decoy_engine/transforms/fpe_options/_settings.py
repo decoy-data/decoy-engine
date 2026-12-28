@@ -80,13 +80,13 @@ def fpe_charset_problem(cfg: Mapping[str, Any]) -> str | None:
     alphabet = _alphabet_of(cfg)
     if alphabet is None:
         return None
-    if fpe_checksum_charset_problem(cfg) is not None:
-        return reasons.plan.FPE_CHECKSUM_CHARSET_INCOMPATIBLE
     if _is_refused(check_charset_unique, *alphabet):
         return reasons.plan.FPE_CHARSET_DUPLICATE_SYMBOLS
     if _is_refused(check_charset_ascii_printable, alphabet[1]):
         return reasons.plan.FPE_CHARSET_NON_ASCII
-    return reasons.plan.FPE_CHARSET_DEGENERATE if len(alphabet[1]) < 2 else None
+    if len(alphabet[1]) < 2:
+        return reasons.plan.FPE_CHARSET_DEGENERATE
+    return fpe_checksum_charset_problem(cfg)
 
 
 def fpe_checksum_problem(cfg: Mapping[str, Any]) -> str | None:

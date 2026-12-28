@@ -12,11 +12,7 @@ from faker import Faker
 
 from decoy_engine import reasons
 from decoy_engine.contracts.value_keyed import COMPOSITE_DOMAIN_POOL_DEFAULT
-from decoy_engine.internal.faker_locale import (
-    DEFAULT_GENERATE_LOCALE,
-    effective_locale,
-    locale_entries,
-)
+from decoy_engine.internal.faker_locale import effective_locale, locale_entries
 
 __all__ = [
     "DEFAULT_MAXIMUM_AGE",
@@ -92,9 +88,7 @@ def email_format_problem(options: Mapping[str, Any]) -> str | None:
 
     pool = options.get("domain_pool")
     domains = pool if pool and _is_text_list(pool) else COMPOSITE_DOMAIN_POOL_DEFAULT
-    locale = effective_locale(options.get("locale"))
-    entry = locale_entries(locale)[0] if isinstance(locale, str) else DEFAULT_GENERATE_LOCALE
-    return None if can_render_email(str(options.get("email_format")), domains, entry) else _INVALID
+    return None if can_render_email(str(options.get("email_format")), domains) else _INVALID
 
 
 def ages_problem(options: Mapping[str, Any]) -> str | None:

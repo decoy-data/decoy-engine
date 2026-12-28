@@ -7,11 +7,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from faker import Faker
 
 from decoy_engine.generation._dob_anchor import DOB_ANCHOR
+from decoy_engine.generation.composite._email import _SAMPLE_NAMES
 from decoy_engine.plan import PlanCompileError, run_config_only_checks
 from decoy_engine.providers_v2 import get_default_registry
-from tests.acceptance.option_values._jobs import ENTRIES, provider_job, run
+from tests.acceptance.option_values._jobs import ENTRIES, column_of, job, provider_job, run
 
 NEW = "strategy_option_value_invalid"
 MARKER = "ZzMarker7731"
@@ -117,6 +119,27 @@ def test_a_format_part_that_every_domain_fills_runs(tmp_path: Path) -> None:
     }
     cells = _cells(run(provider_job(tmp_path, "composite_name_email", options)), "email")
     assert all(3 <= cell.index("@") <= 4 and cell.endswith("@3.example") for cell in cells)
+
+
+@pytest.mark.parametrize(("lists", "at"), [("first_names", 0), ("last_names", 1)])
+def test_no_name_of_a_composite_is_shorter_than_the_sample(lists: str, at: int) -> None:
+    fake: Any = Faker("en_US")
+    source = (fake.first_name, fake.last_name)[at].__self__
+    names = [n for kind in ("", "_male", "_female") for n in getattr(source, lists + kind, ())]
+    assert min(len(name.lower()) for name in names) == len(_SAMPLE_NAMES[1][at])
+
+
+@pytest.mark.parametrize("entry", ENTRIES)
+@pytest.mark.parametrize("charset", ["CQZ9CQZ9", "Q", "0123456789Q0", "Q\u00e9"])
+@pytest.mark.parametrize("checksum", [None, "luhn"])
+def test_a_charset_that_cannot_encrypt_is_refused_with_and_without_a_checksum(
+    tmp_path: Path, entry: str, charset: str, checksum: str | None
+) -> None:
+    options = {"charset": charset, "checksum": checksum}
+    error = _refused(entry, job(tmp_path, column_of("fpe", options)))
+    assert error.path == "tables.b.columns.card.provider_config.charset"
+    assert error.code.startswith(("fpe_charset_", "fpe_checksum_charset_"))
+    assert charset not in f"{error}{error!r}{error.message}"
 
 
 def _orders(tmp_path: Path, *children: tuple[str, dict[str, Any]], **top: Any) -> dict[str, Any]:
