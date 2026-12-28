@@ -68,7 +68,7 @@ class Batch:
 
 class Counter:
     "The sequence source of a channel; it collects when the channel takes the next number."
-    n = 0
+    n = 100
     def __next__(self):
         gc.collect()
         self.n += 1
