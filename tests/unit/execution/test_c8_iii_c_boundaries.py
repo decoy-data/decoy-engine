@@ -225,8 +225,8 @@ def test_the_backstop_parse_is_cached_per_expression(monkeypatch: pytest.MonkeyP
 # --- 4 no echo, anywhere it can render ---------------------------------------
 
 
-def _datetime_frame() -> pd.DataFrame:
-    return pd.DataFrame({"s": ["a", "b"], "x": pd.to_datetime(["2020-01-01", "2020-01-02"])})
+def _span_frame() -> pd.DataFrame:
+    return pd.DataFrame({"s": ["a", "b"], "x": pd.to_timedelta([1, 2], "D")})
 
 
 def _raise_from(call: Any) -> BaseException:
@@ -236,9 +236,7 @@ def _raise_from(call: Any) -> BaseException:
 
 
 def test_expression_error_carries_no_predicate_text_in_any_rendering() -> None:
-    exc = _raise_from(
-        lambda: _eval_predicate(_datetime_frame(), f"x < '{S}'", "redact", column="s")
-    )
+    exc = _raise_from(lambda: _eval_predicate(_span_frame(), f"x < '{S}'", "redact", column="s"))
     assert isinstance(exc, StrategyError) and exc.code == "when_expression_error"
     sup.assert_no_sentinel(exc)
 
@@ -258,7 +256,7 @@ def test_expression_error_through_the_gate_carries_no_predicate_text() -> None:
     exc = _raise_from(
         lambda: run_with_when_gate(
             RedactHandler(),
-            _datetime_frame(),
+            _span_frame(),
             "s",
             seed,
             SimpleNamespace(row_errors=[], source_snapshot_columns={}, mask_root=b""),  # type: ignore[arg-type]
@@ -270,9 +268,7 @@ def test_expression_error_through_the_gate_carries_no_predicate_text() -> None:
 
 def test_not_boolean_error_carries_no_predicate_text(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pd.DataFrame, "eval", lambda *a, **k: pd.Series([1, 2]))
-    exc = _raise_from(
-        lambda: _eval_predicate(_datetime_frame(), f"s == '{S}'", "redact", column="s")
-    )
+    exc = _raise_from(lambda: _eval_predicate(_span_frame(), f"s == '{S}'", "redact", column="s"))
     assert isinstance(exc, StrategyError) and exc.code == "when_expression_not_boolean"
     sup.assert_no_sentinel(exc)
 
@@ -516,12 +512,11 @@ def test_the_notnull_form_selects_the_non_null_rows_on_nullable_dtypes(dtype: st
 
 
 @pytest.mark.parametrize("dtype", sorted(_NULLABLE))
-def test_the_negated_form_selects_no_rows_on_nullable_dtypes(dtype: str) -> None:
+def test_the_negated_form_selects_the_null_row_on_nullable_dtypes(dtype: str) -> None:
     predicate = f"not ({_NOT_NULL_FORM.get(dtype, _NUMERIC_NOT_NULL)})"
-    # FREEZE-O1: an integer column follows the NaN-style rule on every route, so the negation
-    # selects its blank row, as it does for float64 and object columns.
-    want = [False, False, True] if dtype == "Int64" else [False, False, False]
-    assert _selected(_NULLABLE[dtype](), predicate) == want
+    # Every column follows the NaN-style rule, so the negation selects its blank row, as it does
+    # for float64 and object columns.
+    assert _selected(_NULLABLE[dtype](), predicate) == [False, False, True]
 
 
 def test_the_negated_form_selects_the_null_row_on_numpy_dtypes() -> None:
@@ -561,9 +556,7 @@ def test_the_backstop_leaves_no_exception_context() -> None:
 
 
 def test_the_pandas_boundary_leaves_no_exception_context() -> None:
-    exc = _raise_from(
-        lambda: _eval_predicate(_datetime_frame(), f"x < '{S}'", "redact", column="s")
-    )
+    exc = _raise_from(lambda: _eval_predicate(_span_frame(), f"x < '{S}'", "redact", column="s"))
     assert isinstance(exc, StrategyError) and exc.code == "when_expression_error"
     _assert_no_context(exc)
 

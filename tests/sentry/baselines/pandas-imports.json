@@ -562,10 +562,6 @@
    "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
    "max": 1
   },
-  "decoy_engine/plan/column_access/_declarations.py::predicate_names::from pandas.core.computation.parsing": {
-   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
-   "max": 1
-  },
   "decoy_engine/profile/_cloud_readers.py::None::import pandas": {
    "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
    "max": 1

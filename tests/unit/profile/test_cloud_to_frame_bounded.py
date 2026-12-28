@@ -431,7 +431,7 @@ def _bad_body_parquet() -> bytes:
 
 
 _MALFORMED = {
-    "csv": b"a,t\n1,zz_marker\n2,zz_marker,zz_marker\n",
+    "csv": b'a,t\n1,zz_marker\n2,"zz_marker,zz_marker\n',
     "parquet": b"PAR1" + MARKER * 64 + b"\x10\x00\x00\x00PAR1",
     "parquet_body": _bad_body_parquet(),
 }

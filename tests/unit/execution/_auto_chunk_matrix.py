@@ -20,6 +20,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine.execution import _probe
 from tests._declared_schema import declare_rest
 from tests.unit.execution import _auto_chunk_support as support
 
@@ -159,6 +160,10 @@ def run_lane(fn: Any) -> tuple[dict[str, Any], pa.Table | None]:
     return rec, out
 
 
+def _no_measurement(*_args: Any, **_kwargs: Any) -> _probe.ProbeResult:
+    return _probe.ProbeResult(conclusive=False, reason="the output matrix runs no probe child")
+
+
 def run_cell(
     cell: str, monkeypatch: pytest.MonkeyPatch, path: str
 ) -> tuple[pa.Table, dict[str, tuple[dict[str, Any], pa.Table | None]]]:
@@ -167,8 +172,12 @@ def run_cell(
     cfg, src = build_source(cell, path)
     lanes = {
         "legacy": run_lane(lambda: support.run_legacy(cfg, src)),
-        "full": run_lane(lambda: support.run_full_frame(cfg, src)),
     }
+    # Automatic routing stays. Only the resident-fit memory probe is replaced: its child process
+    # costs about a second a cell and ends without a measurement on every cell of this matrix.
+    with monkeypatch.context() as mp:
+        mp.setattr(_probe, "probe_peak_bytes", _no_measurement)
+        lanes["full"] = run_lane(lambda: support.run_full_frame(cfg, src))
     for route in ("native", "oracle"):
         if route == "native" and not support.COMPANION_PRESENT:
             continue
