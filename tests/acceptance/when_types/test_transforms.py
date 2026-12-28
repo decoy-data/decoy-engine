@@ -170,9 +170,12 @@ def test_a_number_type_of_the_column_does_not_reach_a_transform(tmp_path: Path) 
     assert caught.value.code == "expression_literal_type_mismatch"
 
 
-def test_the_values_are_judged_where_no_schema_was(tmp_path: Path) -> None:
+@pytest.mark.parametrize("ops", [_filter("age == 7"), _derive("age == 7")])
+def test_the_values_are_judged_where_no_schema_was(
+    ops: list[dict[str, Any]], tmp_path: Path
+) -> None:
     """The public transform entry compiles nothing."""
-    config = _config(tmp_path, _filter("age == 7"))
+    config = _config(tmp_path, ops)
     with pytest.raises(Exception) as caught:
         apply_table_transforms(config, "t", PEOPLE)
     error = caught.value
