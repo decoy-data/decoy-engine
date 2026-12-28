@@ -195,6 +195,25 @@ def with_typed_finds(
     return [str(c) for c in frame.columns if str(c) in found]
 
 
+def read_head(
+    reader: Any, sample_rows: int, count_rows: bool
+) -> tuple[pd.DataFrame, int, bool, bool]:
+    """The first `sample_rows` rows, the table's total, whether it is exact, and whether the read
+    reached the end of the source.
+
+    One row past the cap is read: under the `sample_frame` contract a short read is the end, so
+    `cap + 1` rows prove a longer table. Only that table's total needs `row_count`, which for a
+    fixed-width file is a pass over every record."""
+    frame = reader.sample_frame(sample_rows + 1)
+    if len(frame) <= sample_rows:
+        return frame, len(frame), True, True
+    head = frame.iloc[:sample_rows]
+    if not count_rows:
+        return head, sample_rows + 1, False, False
+    count = reader.row_count()
+    return head, max(count.value, sample_rows + 1), count.exact, False
+
+
 def stored_integers(table: str, reader: Any, schema: Any, frame: pd.DataFrame) -> pd.DataFrame:
     """The scanned `frame` with its rows numbered from 0 and each column the file stores as integers
     held as integers.

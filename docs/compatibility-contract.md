@@ -1455,7 +1455,9 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   (SCAN-MULTI S1a, 2026-11): new keyword-only parameters are additive; errors name the table and
   the cause's class only. SCAN-MULTI S1b adds the keyword-only `relationships`, `integrity` and
   `spill_dir`, and `RelationshipFacts` and `ChildFacts` (counts only, in `ScanSet.relationships`
-  and the `relationships` member of `scan-set/v1`).
+  and the `relationships` member of `scan-set/v1`). The keyword `count_rows: bool = True` is additive:
+  with `False` a `head` scan reads nothing past its sample, and a longer table reports
+  `sample_rows + 1` rows with `row_count_exact` false.
   It also includes `parse_pipeline_config`, `ConfigProblem` and `ConfigRuleError`
   (VALUE-FREE-ERRORS, 2026-11; since 24zj W6 `ConfigRuleError` is imported from `decoy_engine.errors`, not the root): `parse_pipeline_config(raw)` raises
   `PipelineConfigError` whose `problems` are `ConfigProblem(code, location, text)`

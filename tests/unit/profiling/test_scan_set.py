@@ -332,7 +332,7 @@ def test_reader_error_text_never_reaches_the_raised_error(
         pass
 
     class Double:
-        def row_count(self) -> Any:
+        def sample_frame(self, n: int) -> Any:
             raise BoomError(CANARY)
 
     from decoy_engine import profile
@@ -347,7 +347,7 @@ def test_reader_error_text_never_reaches_the_raised_error(
 
 def _raising_double(monkeypatch: pytest.MonkeyPatch, exc: BaseException) -> None:
     class Double:
-        def row_count(self) -> Any:
+        def sample_frame(self, n: int) -> Any:
             raise exc
 
     from decoy_engine import profile
@@ -588,3 +588,51 @@ def test_both_scan_paths_label_by_exact_type(
     with pytest.raises(ScanSourceError) as rel:
         scan_sources(sources, relationships=_declared())
     assert (rel.value.table, rel.value.cause_class) == ("relationships", expected)
+
+
+def _fixed(path: Path, records: list[str]) -> dict[str, Any]:
+    path.write_text("".join(f"{r}\n" for r in records), encoding="utf-8")
+    columns = [
+        {"name": "id", "start": 0, "width": 4},
+        {"name": "ssn", "start": 4, "width": 11},
+    ]
+    return {
+        "type": "file",
+        "format": "fixed_width",
+        "path": str(path),
+        "layout": {"columns": columns},
+    }
+
+
+def test_a_head_scan_without_the_total_reads_nothing_past_its_sample(tmp_path: Path) -> None:
+    records = [f"{i:04d}219-09-{i:04d}" for i in range(1000, 1020)]
+    src = _fixed(tmp_path / "t.txt", [*records, "short"])
+    table = scan_sources({"t": src}, sample_rows=10, count_rows=False).tables[0]
+    assert (table.row_count, table.row_count_exact) == (11, False)
+    assert table.profile.row_count == 10
+    found = {f.name: {m.detector_id for m in f.detector_matches} for f in table.profile.fields}
+    assert "ssn" in found["ssn"]
+    with pytest.raises(ScanSourceError):
+        scan_sources({"t": src}, sample_rows=10)
+
+
+@pytest.mark.parametrize("count_rows", [True, False])
+def test_a_table_within_the_sample_has_its_exact_total(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count_rows: bool
+) -> None:
+    def no_count(self: Any) -> Any:
+        raise AssertionError("counted")
+
+    monkeypatch.setattr(_readers.FixedWidthFileSource, "row_count", no_count)
+    src = _fixed(tmp_path / "t.txt", [f"{i:04d}219-09-{i:04d}" for i in range(10)])
+    table = scan_sources({"t": src}, sample_rows=10, count_rows=count_rows).tables[0]
+    assert (table.row_count, table.row_count_exact) == (10, True)
+
+
+def test_the_total_changes_no_finding(tmp_path: Path) -> None:
+    src = _csv(tmp_path, "t", "id,mail\n" + "".join(f"{i},u{i}@example.com\n" for i in range(50)))
+    counted, plain = (
+        scan_sources({"t": src}, sample_rows=10, count_rows=c).tables[0] for c in (True, False)
+    )
+    assert plain.row_count == 11 and not plain.row_count_exact
+    assert plain.profile.fields == counted.profile.fields and plain.cell_scans == counted.cell_scans
