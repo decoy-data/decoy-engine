@@ -54,9 +54,13 @@ from decoy_engine.fileaccess.adapters import serial
 _V1_DIR = Path(__file__).parent / "v1"
 _MANIFEST_NAME = "manifest.yaml"
 
-# Terms that also stand in names of other columns (`account_status`, `chart_type`), so a hit on
+# Terms that also stand in names of other columns (`account_status`, `license_type`), so a hit on
 # one of them alone does not say that the column holds the identifier.
-_VAGUE_TERMS: dict[str, frozenset[str]] = {"mrn": frozenset({"chart", "acct", "account"})}
+_VAGUE_TERMS: dict[str, frozenset[str]] = {
+    "mrn": frozenset({"chart", "acct", "account"}),
+    "health_plan_id": frozenset({"beneficiary", "health_plan"}),
+    "license_num": frozenset({"license", "licence", "cert", "certificate", "credential"}),
+}
 
 
 class NameHintLoaderError(DecoyError):

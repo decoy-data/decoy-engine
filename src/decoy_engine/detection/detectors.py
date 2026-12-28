@@ -37,11 +37,13 @@ from decoy_engine.detection._patterns import (
     _EU_DATE_RE,
     _FAX_NUMBER_RE,
     _HEALTH_PLAN_ID_RE,
+    _HEALTH_PLAN_ID_WITH_DIGIT_RE,
     _IBAN_RE,
     _ICD10_RE,
     _IPV4_RE,
     _ISO_DATE_RE,
     _LICENSE_NUM_RE,
+    _LICENSE_NUM_WITH_DIGIT_RE,
     _MRN_RE,
     _MRN_WITH_DIGIT_RE,
     _NPI_RE,
@@ -524,19 +526,32 @@ def detect_npi(series: pd.Series, col_name: str) -> DetectorMatch | None:
     )
 
 
+def _by_name(
+    detector_id: str,
+    series: pd.Series,
+    col_name: str,
+    pattern: re.Pattern[str],
+    with_digit: re.Pattern[str] | None = None,
+) -> DetectorMatch | None:
+    """A detector with no value format of its own: it needs a hint in the column name. A name with
+    only a vague hint ("account", "license") is judged by `with_digit`."""
+    if not _hits_name_hint(detector_id, col_name):
+        return None
+    if with_digit is not None:
+        # Without the vague terms: a hit says that the column holds the identifier itself.
+        naming = {detector_id: _hint(NAMING_TERMS[detector_id])}
+        pattern = pattern if _hits_name_hint(detector_id, col_name, naming) else with_digit
+    values = _series_str(series)
+    return _evaluate(detector_id, values, pattern, name_hint=True, min_rate=NAME_HINT_MIN_RATE)
+
+
 @built_in_detector(IdentifierClass.QUASI)
 def detect_mrn(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Medical Record Number - no universal format; fires on name hint only.
     The alphanumeric pattern guards against obviously non-identifier values
     (plain prose, floats, very short strings). A name with only a vague hint
     ("account", "chart") also needs a digit in the value."""
-    if not _hits_name_hint("mrn", col_name):
-        return None
-    # Without the vague terms: a hit says that the column holds the identifier itself.
-    named = _hits_name_hint("mrn", col_name, {"mrn": _hint(NAMING_TERMS["mrn"])})
-    pattern = _MRN_RE if named else _MRN_WITH_DIGIT_RE
-    values = _series_str(series)
-    return _evaluate("mrn", values, pattern, name_hint=True, min_rate=NAME_HINT_MIN_RATE)
+    return _by_name("mrn", series, col_name, _MRN_RE, _MRN_WITH_DIGIT_RE)
 
 
 @built_in_detector(IdentifierClass.QUASI)
@@ -570,31 +585,19 @@ def detect_fax_number(series: pd.Series, col_name: str) -> DetectorMatch | None:
 @built_in_detector(IdentifierClass.DIRECT)
 def detect_health_plan_id(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Health-plan beneficiary / member / subscriber IDs - name hint only.
-    No standard value format; meaning lives in the column name."""
-    if not _hits_name_hint("health_plan_id", col_name):
-        return None
-    return _evaluate(
-        "health_plan_id",
-        _series_str(series),
-        _HEALTH_PLAN_ID_RE,
-        name_hint=True,
-        min_rate=NAME_HINT_MIN_RATE,
+    No standard value format; meaning lives in the column name. A name with only a vague hint
+    ("beneficiary", "health_plan") also needs a digit in the value."""
+    return _by_name(
+        "health_plan_id", series, col_name, _HEALTH_PLAN_ID_RE, _HEALTH_PLAN_ID_WITH_DIGIT_RE
     )
 
 
 @built_in_detector(IdentifierClass.DIRECT)
 def detect_license_num(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Certificate and license numbers - name hint only. Formats vary by
-    state / regulatory body; the column name is the definitive signal."""
-    if not _hits_name_hint("license_num", col_name):
-        return None
-    return _evaluate(
-        "license_num",
-        _series_str(series),
-        _LICENSE_NUM_RE,
-        name_hint=True,
-        min_rate=NAME_HINT_MIN_RATE,
-    )
+    state / regulatory body; the column name is the definitive signal. A name with only a vague
+    hint ("license", "certificate") also needs a digit in the value."""
+    return _by_name("license_num", series, col_name, _LICENSE_NUM_RE, _LICENSE_NUM_WITH_DIGIT_RE)
 
 
 @built_in_detector(IdentifierClass.DIRECT)
@@ -615,26 +618,14 @@ def detect_vehicle_id(series: pd.Series, col_name: str) -> DetectorMatch | None:
 def detect_device_id(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Device identifiers and serial numbers - name hint only. Medical device
     UDIs, implant serial numbers, and equipment IDs have no shared format."""
-    if not _hits_name_hint("device_id", col_name):
-        return None
-    return _evaluate(
-        "device_id", _series_str(series), _DEVICE_ID_RE, name_hint=True, min_rate=NAME_HINT_MIN_RATE
-    )
+    return _by_name("device_id", series, col_name, _DEVICE_ID_RE)
 
 
 @built_in_detector(IdentifierClass.DIRECT)
 def detect_biometric_id(series: pd.Series, col_name: str) -> DetectorMatch | None:
     """Biometric identifiers (fingerprints, retina scans, etc.) - name hint only.
     Biometric data has no universal string format; the column name is definitive."""
-    if not _hits_name_hint("biometric_id", col_name):
-        return None
-    return _evaluate(
-        "biometric_id",
-        _series_str(series),
-        _BIOMETRIC_ID_RE,
-        name_hint=True,
-        min_rate=NAME_HINT_MIN_RATE,
-    )
+    return _by_name("biometric_id", series, col_name, _BIOMETRIC_ID_RE)
 
 
 # ── registry ──────────────────────────────────────────────────────────────────────────────────

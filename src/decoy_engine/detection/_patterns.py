@@ -75,9 +75,16 @@ _NPI_RE = re.compile(r"\d{10}")
 # MRN - no universal format; institution-defined alphanumeric + dash, 4-20 chars.
 # Name-hint is the primary signal; this pattern guards against non-identifier noise.
 _MRN_RE = re.compile(r"[A-Z0-9\-]{4,20}", re.IGNORECASE)
-# The same with a digit, for a column name that says only "account" or "chart": letters alone match
-# every plain word (Presidio's UsLicenseRecognizer takes no all-letter licence for this reason).
-_MRN_WITH_DIGIT_RE = re.compile(rf"(?=[^0-9]*[0-9]){_MRN_RE.pattern}", re.IGNORECASE)
+
+
+def _with_digit(pattern: re.Pattern[str]) -> re.Pattern[str]:
+    """`pattern` for a value with a digit, for a column name that holds only a vague hint such as
+    "account" or "license": letters alone match every plain word (Presidio's UsLicenseRecognizer
+    takes no all-letter licence for this reason)."""
+    return re.compile(rf"(?=[^0-9]*[0-9]){pattern.pattern}", re.IGNORECASE)
+
+
+_MRN_WITH_DIGIT_RE = _with_digit(_MRN_RE)
 
 # URL - http/https scheme with a host and optional path.
 _URL_RE = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]{4,}")
@@ -89,7 +96,9 @@ _FAX_NUMBER_RE = re.compile(r"(?:\+?1[\s.-]?)?\(?[2-9]\d{2}\)?[\s.-]?[2-9]\d{2}[
 # Name-hint-only detectors - patterns broad enough to match any plausible
 # identifier value; meaning lives in the column name, not the value shape.
 _HEALTH_PLAN_ID_RE = re.compile(r"[A-Z0-9\-]{4,30}", re.IGNORECASE)
+_HEALTH_PLAN_ID_WITH_DIGIT_RE = _with_digit(_HEALTH_PLAN_ID_RE)
 _LICENSE_NUM_RE = re.compile(r"[A-Z0-9\-]{4,20}", re.IGNORECASE)
+_LICENSE_NUM_WITH_DIGIT_RE = _with_digit(_LICENSE_NUM_RE)
 
 # VIN - exactly 17 chars with restricted charset (no I, O, or Q per ISO 3779).
 _VEHICLE_ID_RE = re.compile(r"[A-HJ-NPR-Z0-9]{17}", re.IGNORECASE)

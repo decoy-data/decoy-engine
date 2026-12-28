@@ -281,3 +281,26 @@ class TestHIPAASafeHarborCompletors:
     def test_biometric_id_silent_without_hint(self):
         series = pd.Series(["fp_hash_abc123def456", "fp_scan_0012"] * 40)
         assert detect_biometric_id(series, "col_name") is None
+
+
+@pytest.mark.parametrize(
+    ("column", "detector_id", "values", "found"),
+    [
+        ("license_status", "license_num", ["active", "expired"], False),
+        ("certificate_type", "license_num", ["nursing", "teaching"], False),
+        ("credential", "license_num", ["approved", "pending"], False),
+        ("health_plan_type", "health_plan_id", ["bronze", "silver"], False),
+        ("beneficiaryType", "health_plan_id", ["spouse", "child"], False),
+        ("license", "license_num", ["RN-48213", "D1234567"], True),
+        ("certificate", "license_num", ["CERT-2041", "CERT-2042"], True),
+        ("beneficiary", "health_plan_id", ["1EG4-TE5-MK73", "XYZ123456"], True),
+        # A name that says identifier takes codes of letters alone.
+        ("license_number", "license_num", ["ABCDEF", "GHJKLM"], True),
+        ("member_id", "health_plan_id", ["ABCDEF", "GHJKLM"], True),
+    ],
+)
+def test_a_vague_name_needs_a_digit_in_the_value(
+    column: str, detector_id: str, values: list[str], found: bool
+) -> None:
+    ids = {m.detector_id for m in run_all_detectors(pd.Series(values * 20), column)}
+    assert (detector_id in ids) is found

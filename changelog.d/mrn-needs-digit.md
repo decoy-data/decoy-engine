@@ -10,3 +10,8 @@ A name that says identifier keeps the old rule, so codes made of letters alone a
 `mrn`, `patient_id`, `customer_id`, `employee_id`, `account_id`, `account_number`, `chart_number`
 and the like, and each name hint you add for `mrn`. In a name that holds `account`, `acct` or
 `chart` as a word, `-`, `.` and camel case count as `_`: `account-id` reads as `account_id`.
+
+The same holds for `license_num`, when the only hint is `license`, `licence`, `cert`, `certificate`
+or `credential`, and for `health_plan_id`, when it is `beneficiary` or `health_plan`:
+`license_status` and `beneficiary_type` with plain words are no longer reported. `license_number`,
+`cert_id`, `member_id`, `plan_id` and the like keep the old rule.
