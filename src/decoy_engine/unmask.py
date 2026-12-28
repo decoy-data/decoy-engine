@@ -54,15 +54,6 @@ import pyarrow as pa
 from decoy_engine import fileaccess, reasons
 from decoy_engine._execution_error import name_repr
 from decoy_engine._opaque import OpaqueBox
-from decoy_engine._unmask_text import (
-    KEPT_DETAIL,
-    MIXED_DETAIL,
-    PARENT_VALUE_NOTE,
-    VAULT_ALSO,
-    fpe_detail,
-    present_columns,
-    run_can_rewrite,
-)
 from decoy_engine.config import generate_columns_of, with_stamped_mask_tables
 from decoy_engine.determinism import derive
 from decoy_engine.errors import FpeUnencryptableError
@@ -72,6 +63,15 @@ from decoy_engine.execution.keys import strategy_key
 from decoy_engine.fileaccess import FileAccess, FileHandle
 from decoy_engine.plan._seed import _normalize_job_seed
 from decoy_engine.plan.column_access import FpeRule, ValueOrigin, ValueOrigins
+from decoy_engine.plan.column_access._unmask_text import (
+    KEPT_DETAIL,
+    MIXED_DETAIL,
+    PARENT_VALUE_NOTE,
+    VAULT_ALSO,
+    fpe_detail,
+    present_columns,
+    run_can_rewrite,
+)
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.transforms.fpe import (
     FF1_TWEAK_SCOPE_COLUMN,

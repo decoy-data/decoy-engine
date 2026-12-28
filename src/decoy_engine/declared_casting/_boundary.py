@@ -24,7 +24,6 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import name_repr
-from decoy_engine._failure_location import locate_failure
 from decoy_engine.contracts import (
     declared_casting as C,  # noqa: N812 -- short alias for the contract namespace
 )
@@ -48,6 +47,7 @@ from decoy_engine.declared_casting._cleanup import (
     report_cleanup_failure,
 )
 from decoy_engine.declared_casting._eligibility import contract_model
+from decoy_engine.reason_adapter import locate_failure
 
 _R = reasons.runtime
 

@@ -443,7 +443,7 @@ class RowErrorsFailedError(DecoyError):
             "failing rows to a separate output instead of failing the job."
         )
         if counts:
-            from decoy_engine._failure_location import (
+            from decoy_engine.reason_adapter import (
                 locate_failure,  # late: it imports this module
             )
 
