@@ -231,13 +231,14 @@ The same `domain` appears on each `FieldStats` and `DetectorMatch` in the profil
 
 Decoy reads each value under the header name at its position. When a record has more fields than the
 header, that name is not certain, so `scan`, `init`, `fit` and `run` stop with
-`source_file.column_count_mismatch` and write no output:
+`source_file.column_count_mismatch`, and `decoy run` publishes no output:
 
 ```
 source_file.column_count_mismatch: source people record 1 (line 2) has 3 fields but the header has 2; ...
 ```
 
 `record` counts the data records from 1 and `line` is the line of the file where that record starts.
+The number of fields reads `at least N` when a quoted value of the record is still open at that point.
 Look at that line next to the header, find the cause and repair a copy of the file:
 
 | Cause | Repair |
@@ -256,7 +257,9 @@ with a delimiter too, the widths agree and the last column has the name `Unnamed
 position counted from 0. A file without a header (`has_header: false`) must have the declared number
 of fields in every record.
 
-A command that reads a sample checks the records it reads. A `run` checks every record.
+A command that reads a sample checks the records of the sample. A `run` checks every record. If you call
+`run_pipeline` with a plain function as the `sink`, it keeps the tables it got before the refusal; use a
+transactional sink when nothing may stay.
 
 ## (f) Use Decoy in CI
 

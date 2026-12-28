@@ -1318,13 +1318,18 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   a CSV source under its declared dialect. `compression` is pandas' argument; the default infers
   it from the declared file name. `dtype=str` with the default dialect
   equals `pd.read_csv(path, dtype=str)` when no record is wider than the header.
-  With `dtype=None` a column that holds a number with an exponent of ten or more digits is text (2026-12-27); every other column has the type and the
+  With `dtype=None` a column that holds a number with an exponent of ten or more digits
+  is text (2026-12-27); every other column has the type and the
   values of `pd.read_csv(path)`. With a header, a record with more fields than the
   header is refused before its values are returned, an empty last field included
-  (2026-12-28); a shorter record has empty last columns, and no field becomes a row
-  label. The text names the record, its first line and both counts. A bounded read
-  (`nrows`) is checked for the records it returns. The cloud CSV readers and
-  `read_csv_bytes` follow the same rule. A headerless file is width-checked and
+  (2026-12-28, a pre-GA break); a shorter record has empty last columns, and no field becomes a row
+  label. The text names the record, its first line and both counts: the exact number of
+  fields, or `at least N` when a quoted field of the record is still open where the refusal
+  falls. A bounded read (`nrows`), a scan sample and a profile sample are checked for the
+  records they return. The cloud CSV readers and `read_csv_bytes` follow the same rule. A CSV
+  `lookup` file with such a record is refused at compile with `plan/lookup_file_unreadable`,
+  without the counts. A run refuses before it publishes through a `TransactionalSink`; a plain
+  callable sink keeps the tables it got before the refusal, as for every late failure. A headerless file is width-checked and
   a refusal is `PipelineValidationError` with `source_file.column_count_mismatch`,
   `source_file.nul_byte` or `source_file.lone_cr`; the message is
   `<code>: source <table> <detail>` and holds no value, path or file name. New

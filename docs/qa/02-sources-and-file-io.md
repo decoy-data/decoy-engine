@@ -34,7 +34,7 @@ tables passed to `run_pipeline`, lazy sources, and the transactional sink.
 | SRC-03 | `has_header: true` together with `column_names`. | Refused. |
 | SRC-04 | CSV whose file has a column the config does not declare. | Refused with `config.source_file.undeclared_column` before any row is read. |
 | SRC-05 | Config declares a column the file does not have. | Refused before masking. `decoy validate` reports the same problem. |
-| SRC-06 | CSV with every row, only the first row or only the last row holding too many fields, one with a delimiter at the end of every row, one with a NUL byte, one with a lone carriage return. | Each refused, with no output file. The message gives table, line and counts, and no cell text. |
+| SRC-06 | CSV with every row, only the first row or only the last row holding too many fields, one with a delimiter at the end of every row, one with a NUL byte, one with a lone carriage return. | Each refused, with no output file from `decoy run`. The message gives table, line and counts, and no cell text. |
 | SRC-07 | Pipe-delimited and tab-delimited CSV with `delimiter` set. | Read correctly. Output columns match the source columns. |
 | SRC-08 | Fixed-width source with a valid layout; then with a record that is too short. | First reads and masks. Second is refused naming file, line, column and length, never the value. |
 | SRC-09 | `layout` set on a CSV source; fixed-width source with no layout. | Both refused at validation. |
