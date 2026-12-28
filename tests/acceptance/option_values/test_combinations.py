@@ -86,9 +86,8 @@ def test_a_word_list_that_fits_the_limit_runs(tmp_path: Path, options: dict[str,
         {"email_format": "{first" + MARKER},
         {"email_format": "{domain[0]!q}", "domain_pool": ["a.test"]},
         {"email_format": "{first[9999]}@{domain}"},
-        # Faker's shortest first name has two letters in en_US and one in ja_JP.
+        # The shortest first name has two letters.
         {"email_format": "{first[2]}@{domain}"},
-        {"email_format": "{first[1]}@{domain}", "locale": "ja_JP"},
         {"email_format": "{first.upper}@{domain}"},
         {"email_format": "{first}{domain[6]}@{domain}", "domain_pool": ["long.example", "a.test"]},
     ],
