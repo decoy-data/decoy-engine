@@ -2536,7 +2536,7 @@ binary or boolean column, and each `== True` over a CSV column.
 **Pre-GA refusal added (types in table transforms, TRANSFORM-TYPES, 2026-12-28).** A `filter` or `derive`
 expression that compares a column with a literal of another type, or calculates with a text column, is refused with `plan/expression_literal_type_mismatch`: by `run_config_only_checks`, `compile_plan` and
 `run_pipeline` when the type is known (`PlanCompileError`, `path` `tables.<table>.transforms[<n>].expression`,
-`reference` the column), else on the values, before the table gives output (`TransformError`, `column`). A transform
+`reference` the column), else on the values with `runtime/expression_literal_type_mismatch`, before the table gives output (`TransformError`, `column`). A transform
 reads the source before the declared cast. Additive: text joins to text with `+` in both expressions; that raised
 `derive_expression_error` or `filter_expression_error` (class D, section 4.7). Every other expression keeps its result.
 No plan hash, artifact shape or config key changes. Re-check: each `filter` that compares a CSV column with an unquoted
