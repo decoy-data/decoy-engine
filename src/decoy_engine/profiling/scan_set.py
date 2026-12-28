@@ -42,8 +42,8 @@ from decoy_engine._field_names import repeated_names
 from decoy_engine.config import PipelineConfigError, SourceDescriptor
 from decoy_engine.config._pre_scan import PreScanConfig
 from decoy_engine.contracts.column_shape import ColumnShape, classify_column, source_format_for
-from decoy_engine.detection.cell_scan import CellScan, count_text_columns
-from decoy_engine.detection.types import DetectorRun
+from decoy_engine.detection.cell_scan import count_text_columns
+from decoy_engine.detection.types import CellScan, DetectorRun
 from decoy_engine.errors import DecoyError, PipelineValidationError
 from decoy_engine.fileaccess import (
     FileAccess,

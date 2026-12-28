@@ -23,13 +23,13 @@ import functools
 import itertools
 import re
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
 
 import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
 from stdnum import iban, luhn, numdb
 
+from decoy_engine.detection.types import CellHit, CellScan
 from decoy_engine.internal.cell_text import column_text
 
 _BATCH = 100_000
@@ -70,24 +70,6 @@ _IBAN_HEAD = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}[0-9]{2}")
 # alternative is a piece every match of some kind contains: email `@`; ssn and us_phone three
 # digits and a separator; pan 13 digits or two groups of four; iban its head.
 _FIRST_STEP = r"@|[0-9]{3}[.-]|[0-9]{13}|[0-9]{4}[ -][0-9]{4}|[A-Z]{2}[0-9]{2}"
-
-
-@dataclass(frozen=True)
-class CellHit:
-    """The number of cells that hold at least one value of one kind."""
-
-    detector_id: str
-    cells: int
-
-
-@dataclass(frozen=True)
-class CellScan:
-    """`cells_hit` of `cells_checked` non-empty cells hold a value of some kind. A cell of two
-    kinds counts once here and once under each kind. `detectors` lists the kinds found."""
-
-    cells_checked: int
-    cells_hit: int
-    detectors: tuple[CellHit, ...]
 
 
 def _matches(pattern: re.Pattern[str], cell: str) -> Iterator[re.Match[str]]:

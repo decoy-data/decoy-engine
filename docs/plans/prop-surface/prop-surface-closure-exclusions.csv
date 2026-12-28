@@ -37,6 +37,8 @@ decoy_engine.contracts.column_shape.SourceFacts,compile_plan,compile_plan accept
 decoy_engine.contracts.declared_casting.ProtectedQuarantineConfig,PipelineConfig,PipelineConfig.protected_quarantine has ProtectedQuarantineConfig in its field type.,config-model
 decoy_engine.contracts.strategy_requirements.StrategyRequirement,StrategyInfo,StrategyInfo.requirements has StrategyRequirement in its field type.,strategy-metadata
 decoy_engine.detection.ner.NerSurface,load_detectors,load_detectors accepts NerSurface through its surface parameter.,detector-mode
+decoy_engine.detection.types.CellHit,decoy_engine.detection.types.CellScan,CellScan.detectors has CellHit in its field type.,detector-result
+decoy_engine.detection.types.CellScan,decoy_engine.profiling.scan_set.TableScan,TableScan.cell_scans has CellScan in its field type.,detector-result
 decoy_engine.detection.types.DetectionSignal,FieldStats,FieldStats.detection_trail has DetectionSignal in its field type.,detector-result
 decoy_engine.detection.types.DetectorRun,ScanSet,ScanSet.detectors has DetectorRun in its field type.,detector-result
 decoy_engine.execution._row_errors.RowErrorRecord,ExecutionResult,ExecutionResult.row_errors has RowErrorRecord in its field type.,execution-result
@@ -74,6 +76,8 @@ decoy_engine.profile._types.ColumnProfile,decoy_engine.profile._types.TableProfi
 decoy_engine.profile._types.PIIClass,decoy_engine.profile._types.ColumnProfile,ColumnProfile.pii_class has PIIClass in its field type.,profile-model
 decoy_engine.profile._types.Relationship,NamespaceRegistry,NamespaceRegistry.for_relationship accepts Relationship through its relationship parameter.,profile-model
 decoy_engine.profile._types.TableProfile,decoy_engine.profile._types.Profile,Profile.tables has TableProfile in its field type.,profile-model
+decoy_engine.profiling._scan_core.CellHitCore,decoy_engine.profiling._scan_core.CellScanCore,CellScanCore.detectors has CellHitCore in its field type.,contract-scan
+decoy_engine.profiling._scan_core.CellScanCore,decoy_engine.profiling._scan_core.FieldCore,FieldCore.cell_scan has CellScanCore in its field type.,contract-scan
 decoy_engine.profiling._scan_core.ChildFactsCore,decoy_engine.profiling._scan_core.RelationshipFactsCore,RelationshipFactsCore.children has ChildFactsCore in its field type.,contract-scan
 decoy_engine.profiling._scan_core.FieldCore,decoy_engine.profiling._scan_core.TableCore,TableCore.fields has FieldCore in its field type.,contract-scan
 decoy_engine.profiling._scan_core.ModelHitCore,decoy_engine.profiling._scan_core.FieldCore,FieldCore.model_hits has ModelHitCore in its field type.,contract-scan
@@ -83,6 +87,8 @@ decoy_engine.profiling._scan_core.RegexRunCore,ScanSetCore,RegexRunCore is part 
 decoy_engine.profiling._scan_core.RelationshipFactsCore,ScanSetCore,ScanSetCore.relationships has RelationshipFactsCore in its field type.,contract-scan
 decoy_engine.profiling._scan_core.TableCore,ScanSetCore,ScanSetCore.tables has TableCore in its field type.,contract-scan
 decoy_engine.profiling._scan_core.WarningRefCore,decoy_engine.profiling._scan_core.RelationshipFactsCore,RelationshipFactsCore.warnings has WarningRefCore in its field type.,contract-scan
+decoy_engine.profiling._scan_core._CellCountRules,decoy_engine.profiling._scan_core.CellScanCore,CellScanCore inherits _CellCountRules.,contract-scan
+decoy_engine.profiling._scan_core._CellsFitRows,decoy_engine.profiling._scan_core.TableCore,TableCore inherits _CellsFitRows.,contract-scan
 decoy_engine.profiling._scan_core._Core,decoy_engine.profiling._scan_core.RegexRunCore,RegexRunCore inherits _Core.,contract-scan
 decoy_engine.profiling._scan_core._KeyRules,decoy_engine.profiling._scan_core.TableCore,TableCore inherits _KeyRules.,contract-scan
 decoy_engine.profiling._scan_core._TableCoreRules,decoy_engine.profiling._scan_core.TableCore,TableCore inherits _TableCoreRules.,contract-scan

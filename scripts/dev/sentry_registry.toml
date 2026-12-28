@@ -491,6 +491,12 @@ approved_growth = [
 id = "root-closure-exclusions"
 baseline = "tests/sentry/baselines/root-closure-exclusions.json"
 approved_growth = [
+  { key = "decoy_engine.detection.types.CellHit", decision = "decided 2026-12-28 CELL-SCAN: the cell counts a scan result and its record carry" },
+  { key = "decoy_engine.detection.types.CellScan", decision = "decided 2026-12-28 CELL-SCAN: the cell counts a scan result and its record carry" },
+  { key = "decoy_engine.profiling._scan_core.CellHitCore", decision = "decided 2026-12-28 CELL-SCAN: the cell counts a scan result and its record carry" },
+  { key = "decoy_engine.profiling._scan_core.CellScanCore", decision = "decided 2026-12-28 CELL-SCAN: the cell counts a scan result and its record carry" },
+  { key = "decoy_engine.profiling._scan_core._CellCountRules", decision = "decided 2026-12-28 CELL-SCAN: the cell counts a scan result and its record carry" },
+  { key = "decoy_engine.profiling._scan_core._CellsFitRows", decision = "decided 2026-12-28 CELL-SCAN: the cell counts a scan result and its record carry" },
   { key = "decoy_engine.execution.pipeline._route_summary.RouteDecline", decision = "decided 2026-12-01 ROUTE-LABEL-TRUTH 1b-ii-b adds RouteDecline, reachable from route_summary through RouteSummary.declines" },
   { key = "decoy_engine.execution.pipeline._route_plan.RoutePlan", decision = "decided 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: RoutePlan is returned by explain_pipeline" },
   { key = "decoy_engine.execution.pipeline._route_plan.RouteTransition", decision = "decided 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: RouteTransition is reachable from explain_pipeline through RoutePlan" },

@@ -27,7 +27,7 @@ from decoy_engine.profiling._model_pass import Band
 from decoy_engine.profiling._scan_integrity import Status
 
 if TYPE_CHECKING:
-    from decoy_engine.detection.cell_scan import CellScan
+    from decoy_engine.detection.types import CellScan
 
 Strategy = Literal["head", "random", "full"]
 
