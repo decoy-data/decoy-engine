@@ -26,9 +26,11 @@ from typing import Any
 from decoy_engine import reasons
 from decoy_engine._arrow_types import is_text
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
+from decoy_engine._safe_text import SafeText
 from decoy_engine.contracts.declared_casting import CONTRACT_FIELDS
 from decoy_engine.contracts.declared_dtype import declared_arrow_type
 from decoy_engine.generation.composite import keep_declaration
+from decoy_engine.generation.composite._custom import BUNDLE_TEXT, bundle_problem
 from decoy_engine.generation.composite._locality import KEEP_KEY
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.column_access import (
@@ -40,7 +42,7 @@ from decoy_engine.plan.column_access import (
     written_columns_by_table,
 )
 
-__all__ = ["check_composite_keep"]
+__all__ = ["check_composite_groups", "check_composite_keep"]
 
 # The one-to-one cardinality modes a keep group does not support (K6).
 _ONE_TO_ONE_MODES = frozenset({"unique", "match_source_cardinality"})
@@ -216,3 +218,76 @@ def check_composite_keep(
     )
     for table, entries, group, members in pending:
         _check_group(table, entries, group, members, writes, edges, bindings)
+
+
+_ONE_RULE = SafeText.const(
+    "Two columns of one composite group write different options, and the group can use one set only. "
+    "Write the same options on each column of the group, or on the first one."
+)
+
+
+def _written_options(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """The options a member writes for its group. `keep` has its own rule (K5). A bundle is read by
+    column, so the order of its items is no difference."""
+    options = {k: v for k, v in _provider_config(entry).items() if v is not None and k != KEEP_KEY}
+    bundle = options.get("bundle")
+    if isinstance(bundle, list) and all(isinstance(item, Mapping) for item in bundle):
+        options["bundle"] = {
+            str(item.get("column")): (item.get("provider"), item.get("config") or {})
+            for item in bundle
+        }
+    return options
+
+
+def _check_bundle(table: str, name: str, entry: Mapping[str, Any]) -> None:
+    bundle = _provider_config(entry).get("bundle")
+    found = bundle_problem(bundle) if isinstance(bundle, list) and bundle else None
+    if found is None:
+        return
+    item = () if found.item is None else (found.item,)
+    at = config_root_position(
+        "tables", Name(table), "columns", Name(name), "provider_config", "bundle", *item
+    )
+    refusal = config_refusal(at, Problem.NOT_ALLOWED)
+    raise refusal_error(found.code, refusal, text=BUNDLE_TEXT[found.code])
+
+
+def check_composite_groups(
+    config: Mapping[str, Any], *, bindings: ProviderBindings, registry: Any
+) -> None:
+    """Refuse a `composite_custom` bundle that cannot be drawn, then a group whose columns write
+    different options. A run reads the options of the group's first column and no others."""
+    from decoy_engine.providers_v2 import get_default_registry
+
+    default = get_default_registry()
+    for table in config.get("tables") or ():
+        if not isinstance(table, Mapping) or not isinstance(table.get("name"), str):
+            continue
+        entries = _entries(table)
+        for name, entry in entries.items():
+            provider = entry.get("provider")
+            if provider != "composite_custom" or entry.get("strategy") != "faker":
+                continue
+            own = registry.has(provider) and registry.get_adapter(provider)
+            if own is default.get_adapter(provider):
+                _check_bundle(table["name"], name, entry)
+        for members in _groups(table["name"], entries, bindings).values():
+            head = next((m for m in members if entries[m].get("coherent_with")), members[0])
+            used = _written_options(entries[head])
+            for member in members:
+                own = _written_options(entries[member])
+                if (
+                    not own
+                    or own == used
+                    or entries[member]["provider"] != entries[head]["provider"]
+                ):
+                    continue
+                at = config_root_position(
+                    "tables", Name(table["name"]), "columns", Name(member), "provider_config"
+                )
+                raise refusal_error(
+                    reasons.plan.COMPOSITE_WIRING_INCONSISTENT,
+                    config_refusal(at, Problem.MISMATCH),
+                    text=_ONE_RULE,
+                    reference=head,
+                )

@@ -199,11 +199,11 @@ def compile_plan(
     refuse_unreleased_delivery(config)
     refuse_unapplied_subset(config)
     namespace_registry = build_namespace_registry(config, profile)
-    check_unknown_provider(config)
+    check_unknown_provider(config, registry)
     # Row 11 (audit H5, 2026-06-12): structural (config + registry only),
     # runs in both branches right after unknown_provider so a missing
     # provider still surfaces as row 2 first.
-    check_pool_routing(config)
+    check_pool_routing(config, registry)
     # DPS Scope B (guide 4.7/5): read-and-pin once so every check below sees the same bytes;
     # DP verification runs first, as check_statistical_columns needs its dp_verified verdicts.
     check_dp_generate_contract(config)  # Row 31 (DPS-3): config-only, so before any snapshot read
@@ -523,10 +523,10 @@ def run_config_only_checks(
     from decoy_engine.providers_v2.identifiers import deterministic_namespace_completeness
 
     bindings = config_bindings(config, registry).checked()  # first: no other check masks it
-    check_unknown_provider(config)
+    check_unknown_provider(config, registry)
     check_when(config)
     deterministic_namespace_completeness(config)
-    check_pool_routing(config)
+    check_pool_routing(config, registry)
     # DPS Scope B (guide 4.7/5): same read-verify-validate order as above.
     check_dp_generate_contract(config)  # Row 31 (DPS-3), before any snapshot read
     # Row 12 (WS3): config plus its snapshot artifacts, so config-only callers catch a bad one.

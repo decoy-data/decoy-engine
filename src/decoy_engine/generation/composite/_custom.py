@@ -57,12 +57,13 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine._safe_text import SafeText
 from decoy_engine.determinism import (
     COMPOSITE_SEED_WIDTHS,
     resolve_generation_seed,
@@ -87,6 +88,55 @@ _MIN_BUNDLE_SIZE = 1
 _POOL_SIZE_MAX = 2**56  # match derive_index's pool_size_overflow ceiling.
 
 
+class BundleProblem(NamedTuple):
+    """What is wrong with a bundle: the plan reason, and the index of the item if it is one item."""
+
+    code: str
+    item: int | None = None
+
+
+BUNDLE_TEXT = {
+    reasons.plan.COMPOSITE_CUSTOM_BUNDLE_SIZE: SafeText.const(
+        "The bundle of composite_custom must have 1 to 4 items. Use a second group for more columns."
+    ),
+    reasons.plan.COMPOSITE_CUSTOM_BUNDLE_ITEM_SHAPE: SafeText.const(
+        "An item of a composite_custom bundle must be a mapping, and its column and provider are text."
+    ),
+    reasons.plan.COMPOSITE_CUSTOM_BUNDLE_ITEM_MISSING_KEYS: SafeText.const(
+        "An item of a composite_custom bundle must have a column and a provider."
+    ),
+    reasons.plan.COMPOSITE_CUSTOM_NO_NESTING: SafeText.const(
+        "An item of a composite_custom bundle cannot use a composite provider. Give that composite "
+        "a group of its own."
+    ),
+    reasons.plan.COMPOSITE_CUSTOM_DUPLICATE_COLUMNS: SafeText.const(
+        "Two items of a composite_custom bundle write the same column. Give each item its own column."
+    ),
+}
+
+
+def bundle_problem(bundle: Sequence[Any]) -> BundleProblem | None:
+    """Why `composite_custom` cannot draw `bundle`, or None. The constructor and plan compile both
+    ask here. Whether an item's provider exists and has a pool is the registry's answer."""
+    if not _MIN_BUNDLE_SIZE <= len(bundle) <= _MAX_BUNDLE_SIZE:
+        return BundleProblem(reasons.plan.COMPOSITE_CUSTOM_BUNDLE_SIZE)
+    columns: set[str] = set()
+    for index, item in enumerate(bundle):
+        if not isinstance(item, Mapping):
+            return BundleProblem(reasons.plan.COMPOSITE_CUSTOM_BUNDLE_ITEM_SHAPE, index)
+        if "column" not in item or "provider" not in item:
+            return BundleProblem(reasons.plan.COMPOSITE_CUSTOM_BUNDLE_ITEM_MISSING_KEYS, index)
+        column, provider = item["column"], item["provider"]
+        if not isinstance(column, str) or not isinstance(provider, str):
+            return BundleProblem(reasons.plan.COMPOSITE_CUSTOM_BUNDLE_ITEM_SHAPE, index)
+        if provider.startswith("composite_"):
+            return BundleProblem(reasons.plan.COMPOSITE_CUSTOM_NO_NESTING, index)
+        if column in columns:
+            return BundleProblem(reasons.plan.COMPOSITE_CUSTOM_DUPLICATE_COLUMNS, index)
+        columns.add(column)
+    return None
+
+
 class CompositeCustom:
     """CompositeGenerator for arbitrary 1-4 column coherent bundles.
 
@@ -105,49 +155,13 @@ class CompositeCustom:
         registry: ProviderRegistry | None = None,
         pool_size: int = 10_000,
     ) -> None:
-        if not _MIN_BUNDLE_SIZE <= len(bundle) <= _MAX_BUNDLE_SIZE:
-            raise CompositeError(
-                code=reasons.plan.COMPOSITE_CUSTOM_BUNDLE_SIZE,
-                message=(
-                    f"composite_custom bundle must hold {_MIN_BUNDLE_SIZE}-"
-                    f"{_MAX_BUNDLE_SIZE} outputs; got {len(bundle)}. "
-                    "Use multiple composite_custom blocks for larger groups."
-                ),
-            )
-        for item in bundle:
-            if not isinstance(item, dict):
-                raise CompositeError(
-                    code=reasons.plan.COMPOSITE_CUSTOM_BUNDLE_ITEM_SHAPE,
-                    message="bundle item is not a dict.",
-                )
-            if "column" not in item or "provider" not in item:
-                raise CompositeError(
-                    code=reasons.plan.COMPOSITE_CUSTOM_BUNDLE_ITEM_MISSING_KEYS,
-                    message=(
-                        f"each bundle item requires column + provider; got {sorted(item.keys())!r}"
-                    ),
-                )
-            if isinstance(item["provider"], str) and item["provider"].startswith("composite_"):
-                raise CompositeError(
-                    code=reasons.plan.COMPOSITE_CUSTOM_NO_NESTING,
-                    message=(
-                        f"bundle item references composite provider "
-                        f"{item['provider']!r}; nested composites are not "
-                        "supported in V1."
-                    ),
-                )
+        found = bundle_problem(bundle)
+        if found is not None:
+            raise CompositeError(code=found.code, message=str(BUNDLE_TEXT[found.code]))
         self.coherent_namespace = coherent_namespace
         self.bundle = bundle
         # Per-slot column lookup for the writeback step.
         self._slot_columns: tuple[str, ...] = tuple(item["column"] for item in bundle)
-        if len(set(self._slot_columns)) != len(self._slot_columns):
-            raise CompositeError(
-                code=reasons.plan.COMPOSITE_CUSTOM_DUPLICATE_COLUMNS,
-                message=(
-                    f"bundle declares duplicate column names {self._slot_columns!r}; "
-                    "the slot-to-column mapping requires unique columns."
-                ),
-            )
         # Output columns are sorted so they match the wiring-check
         # contract (sorted coherent group).
         self.output_columns: tuple[str, ...] = tuple(sorted(self._slot_columns))

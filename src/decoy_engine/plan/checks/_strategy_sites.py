@@ -149,6 +149,8 @@ class ProviderSite:
     provider: str
     pooled: bool
     label: str
+    # An item of a `composite_custom` bundle: it always draws from a pool, in the run's registry.
+    bundled: bool = False
 
 
 def provider_sites(config: Mapping[str, Any]) -> Iterator[ProviderSite]:
@@ -157,9 +159,17 @@ def provider_sites(config: Mapping[str, Any]) -> Iterator[ProviderSite]:
     A top-level column's `provider` is a site, pooled when the column is a faker column. A nested
     faker child (single form or rule) adds the provider it runs with (its own, else the column's),
     pooled, because a faker child always builds a pool. A child with no usable provider is not a
-    site: `check_nested_rules` refuses it.
+    site: `check_nested_rules` refuses it. Each item of a `composite_custom` bundle is a site too;
+    `check_composite_groups` refuses an item that names no provider.
     """
     for site in strategy_sites(config):
         if site.provider is None or (site.nested and site.strategy != "faker"):
             continue
         yield ProviderSite(site.provider_path, site.provider, site.strategy == "faker", site.label)
+        if site.strategy != "faker" or site.provider != "composite_custom" or site.nested:
+            continue
+        bundle = site.config.get("bundle") if isinstance(site.config, Mapping) else None
+        for index, item in enumerate(bundle if isinstance(bundle, list) else ()):
+            if isinstance(item, Mapping) and isinstance(item.get("provider"), str):
+                path = f"{site.config_path}.bundle[{index}].provider"
+                yield ProviderSite(path, item["provider"], True, site.label, bundled=True)

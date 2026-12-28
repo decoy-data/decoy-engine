@@ -154,8 +154,8 @@ _DESCRIPTORS: tuple[DetectorDescriptor, ...] = (
             strategy="hash",
             review=(
                 "The scan detected SSNs. Hash preserves joinability without exposing the "
-                "value. If you need real-shape output (333-22-4444), use provider: "
-                "synthetic_ssn instead."
+                "value. If you need real-shape output (333-22-4444), use fpe "
+                "with a namespace and charset: digits."
             ),
         ),
     ),
@@ -242,7 +242,7 @@ _DESCRIPTORS: tuple[DetectorDescriptor, ...] = (
             strategy="hash",
             review=(
                 "The scan detected medical record numbers. Hash preserves joinability. If "
-                "you need real-shape output, use provider: synthetic_mrn."
+                "you need real-shape output, use fpe with a namespace and charset: ALPHANUM."
             ),
         ),
     ),
@@ -254,7 +254,7 @@ _DESCRIPTORS: tuple[DetectorDescriptor, ...] = (
             strategy="hash",
             review=(
                 "The scan detected NPI numbers. Hash preserves joinability. If you need "
-                "real-shape output, use provider: synthetic_npi."
+                "real-shape output, use fpe with a namespace, charset: digits and checksum: npi."
             ),
         ),
     ),
@@ -296,7 +296,7 @@ _DESCRIPTORS: tuple[DetectorDescriptor, ...] = (
             strategy="hash",
             review=(
                 "The scan detected IBANs. Hash preserves joinability. If you need real-"
-                "shape output, use provider: synthetic_iban."
+                "shape output, use fpe with a namespace and charset: ALPHANUM."
             ),
         ),
     ),
@@ -377,7 +377,7 @@ _DESCRIPTORS: tuple[DetectorDescriptor, ...] = (
             strategy="hash",
             review=(
                 "The scan detected NDC codes. Hash preserves joinability. If you need "
-                "real-shape output, use provider: synthetic_ndc."
+                "real-shape output, use fpe with a namespace and charset: digits."
             ),
         ),
     ),
