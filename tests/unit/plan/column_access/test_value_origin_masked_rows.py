@@ -71,3 +71,10 @@ def test_a_column_overwritten_by_a_grouped_rule_holds_no_source() -> None:
     origins = ValueOrigins.from_config(config, get_default_registry())
     assert [origins.masked_rows("t", c) for c in ("city", "state", "zip")] == ["all"] * 3
     assert not origins.of("t", "state").kept
+
+
+def test_a_key_of_a_generated_parent_holds_no_source() -> None:
+    config = _config(_KEEP, _CHILD, "fail")
+    config["tables"][0] = {"name": "p", "row_count": 3, "generate_columns": [{"name": "id"}]}
+    origins = ValueOrigins.from_config(config, get_default_registry())
+    assert origins.masked_rows("c", "ref") == "all"
