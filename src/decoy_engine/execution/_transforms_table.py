@@ -25,7 +25,7 @@ a predicate; dedupe treats them as equal). The emitted values are exact.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import pandas as pd
@@ -39,13 +39,16 @@ from decoy_engine.config import (
     TransformOp,
     final_bindings,
     generate_columns_of,
+    typed_source_columns,
 )
 from decoy_engine.contracts.value_kind import compared_family_of_type
+from decoy_engine.declared_casting import DeclaredCastRun
 from decoy_engine.execution import _transforms
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution._transforms_gate import find_table_config
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.internal.arrow_widening import null_bearing_int_fields
+from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.safe_output import attach_output_metadata
 
@@ -76,11 +79,43 @@ def to_transform_frame(table: pa.Table) -> pd.DataFrame:
     return frame
 
 
-def _apply_ops(table: pa.Table, ops: Sequence[TransformOp]) -> pa.Table:
+def _source_columns(
+    config: Mapping[str, Any], name: str, table: pa.Table, ops: Sequence[TransformOp]
+) -> _transforms.SourceColumns:
+    """The families of `table`'s columns, and a typed view of each that a transform reads by its
+    declared type (`config.typed_source_columns`)."""
+    families = {field.name: compared_family_of_type(field.type) for field in table.schema}
+    entry = find_table_config(config, name) or {}
+    typed = typed_source_columns(entry, table.column_names, ops)
+    if not typed:
+        return _transforms.SourceColumns(families)
+    # Only this table's contracts: the run has compiled the whole config.
+    only = {**config, "tables": [entry], "relationships": [], "targets": {}}
+    cast = DeclaredCastRun(compile_declared_casting_contract(only))
+    types = {n: t for n, t in cast.typed_views(name).items() if n in typed}
+
+    def view(column: str) -> Callable[[pd.Index[Any]], pd.Series[Any]]:
+        def read(rows: pd.Index[Any]) -> pd.Series[Any]:
+            here = pa.array(rows.to_numpy(dtype="int64"))
+            cells = cast.typed_view(name, column, table.select([column]).take(here))
+            # Every integer keeps an exact type, with a blank or without one.
+            frame = to_pandas_fk_safe(pa.table({column: cells}), {column})
+            return frame[column].set_axis(rows)
+
+        return read
+
+    return _transforms.SourceColumns(
+        {**families, **{n: compared_family_of_type(t) for n, t in types.items()}},
+        {n: view(n) for n in types},
+    )
+
+
+def _apply_ops(
+    table: pa.Table, ops: Sequence[TransformOp], source: _transforms.SourceColumns
+) -> pa.Table:
     frame = to_transform_frame(table)
     start_columns = list(frame.columns)
-    known = {field.name: compared_family_of_type(field.type) for field in table.schema}
-    frame = _transforms.apply_transforms(frame, list(ops), known=known)
+    frame = _transforms.apply_transforms(frame, list(ops), source=source)
     bindings = final_bindings(start_columns, ops)
     if [name for name, _ in bindings] != [str(c) for c in frame.columns]:
         raise _transforms.TransformError(reasons.runtime.TRANSFORM_LINEAGE_MISMATCH)
@@ -126,7 +161,8 @@ def _transform_ops(config: Mapping[str, Any], table_name: str) -> list[Transform
 def apply_resident_table(config: Mapping[str, Any], table_name: str, table: pa.Table) -> pa.Table:
     """Apply the configured transforms to a resident table whose schema the caller
     has already guarded (the preparation step checks it once)."""
-    return _apply_ops(table, _transform_ops(config, table_name))
+    ops = _transform_ops(config, table_name)
+    return _apply_ops(table, ops, _source_columns(config, table_name, table, ops))
 
 
 @_transforms.transform_boundary("apply_table_transforms")
@@ -157,7 +193,7 @@ def apply_table_transforms(
     if not ops:
         return table
     _transforms.check_transform_source_schema(config, table_name, table.schema)
-    return _apply_ops(table, ops)
+    return _apply_ops(table, ops, _source_columns(config, table_name, table, ops))
 
 
 @_transforms.transform_boundary("transform_resolved_source")
@@ -171,4 +207,4 @@ def transform_resolved_source(
         return source.to_table() if isinstance(source, LazySource) else source
     _transforms.check_transform_source_schema(config, table_name, source.schema)
     table = source.to_table() if isinstance(source, LazySource) else source
-    return _apply_ops(table, ops)
+    return _apply_ops(table, ops, _source_columns(config, table_name, table, ops))

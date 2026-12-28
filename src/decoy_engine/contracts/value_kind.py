@@ -110,6 +110,23 @@ def decoded(values: pd.Series) -> pd.Series:
     return values
 
 
+class WrittenFloat(float):
+    """A float literal that keeps the decimal that was written, so `1.10` equals a decimal 1.10."""
+
+    written: decimal.Decimal
+
+    def __new__(cls, text: str) -> WrittenFloat:
+        number = super().__new__(cls, text)
+        number.written = decimal.Decimal(text)
+        return number
+
+    def __neg__(self) -> WrittenFloat:
+        return WrittenFloat(str(self.written.copy_negate()))
+
+    def __pos__(self) -> WrittenFloat:
+        return self
+
+
 # A text that starts with a time. Pandas fills the parts it does not name from today's date.
 _TIME_FIRST: Final = re.compile(
     r"([0-9]{1,2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?(?: ?[AaPp][Mm])?)(.*)", re.DOTALL

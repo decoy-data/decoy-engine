@@ -25,6 +25,7 @@ from decoy_engine.config import (
     TransformOp,
     final_bindings,
     parse_ops,
+    typed_source_columns,
 )
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.contracts.value_kind import (
@@ -66,23 +67,16 @@ _FAMILY_OF_SHAPE: dict[ColumnShape, str] = {
     ColumnShape.TIMESTAMP_NAIVE: TIMESTAMP,
     ColumnShape.TIMESTAMP_TZ: TIMESTAMP_TZ,
 }
-# The edits that differ from those of a `when:`. A transform runs before the declared cast, so
-# `logical_type` gives it no number, and no date column has a literal there.
+# The edits that differ from those of a `when:`.
 _TRANSFORM_REPAIR = {
     **WHEN_REPAIR,
-    WhenTypeProblem.TEXT_WITH_NUMBER: SafeText.const(
-        "The transform compares a text column with a number. Put the number in quotes to compare "
-        "as text. A transform reads the column before its logical_type applies, so a comparison by "
-        "size needs a source that stores numbers, such as Parquet."
-    ),
     WhenTypeProblem.TEXT_IN_ARITHMETIC: SafeText.const(
-        "The transform calculates with a text column. Text can only be joined to text with +. A "
-        "transform reads the column before its logical_type applies, so a calculation needs a "
-        "source that stores numbers, such as Parquet."
+        "The transform calculates with a text column. Text can only be joined to text with +. To "
+        "calculate, declare the column as a number with logical_type."
     ),
-    WhenTypeProblem.DATE_NOT_COMPARED: SafeText.const(
-        "The transform compares a date column with a literal, which it cannot do. Use a timestamp "
-        "column, or a when: condition on the masked columns."
+    WhenTypeProblem.TWO_COLUMNS: SafeText.const(
+        "The transform compares a text column with a column of another type. Declare both with the "
+        "same logical_type, or leave both as text."
     ),
     WhenTypeProblem.NO_VALUE: SafeText.const(
         "The transform compares a column with something that is no text, number, True or False, "
@@ -131,8 +125,8 @@ class _SourceTable:
         return [c for c in declared_columns(self.config, self.name) if c not in created]
 
     def family(self, column: str, *, cast: bool) -> str | None:
-        """What a source column holds. `cast` reads it after its declared cast, as a `when:` does;
-        a transform reads what the source itself holds."""
+        """What a source column holds. `cast` reads it by its declared type, as a `when:` does and a
+        transform does for the columns of `typed_source_columns`."""
         entry = self.entries.get(column) if cast else None
         schema = self.schema()
         if schema is not None and (entry is None or entry.get("logical_type") is None):
@@ -220,11 +214,12 @@ def _check_transforms(table: _SourceTable, columns: list[str]) -> None:
     """Judge each `filter` and `derive` on the columns its step reads."""
     if not table.ops:
         return
-    held = {column: table.family(column, cast=False) for column in {*columns, *_unlisted(table)}}
+    typed = typed_source_columns({"columns": list(table.entries.values())}, columns, table.ops)
+    held = {c: table.family(c, cast=c in typed) for c in {*columns, *_unlisted(table)}}
     for index, op in enumerate(table.ops):
         parsed = parse_expression(op.expression) if isinstance(op, (FilterOp, DeriveOp)) else None
         if parsed is not None:
-            found = expression_type_mismatch(parsed, held.get, dates=isinstance(op, DeriveOp))
+            found = expression_type_mismatch(parsed, held.get)
             if found is not None:
                 at = config_root_position(
                     "tables", Name(table.name), "transforms", index, "expression"

@@ -23,10 +23,10 @@ import numpy as np
 
 from decoy_engine.contracts.value_kind import (
     BOOL,
-    DATE,
     NULL,
     NUMBER,
     STRING,
+    WrittenFloat,
     compared_family_of_values,
     decoded,
 )
@@ -105,7 +105,12 @@ def parse_expression(text: str) -> ParsedExpression | None:
             else (token.type, token.string)
             for token in tokenize.generate_tokens(source.readline)
         ]
-        body = ast.parse(tokenize.untokenize(tokens).strip(), mode="eval").body
+        written = tokenize.untokenize(tokens).strip()
+        body = ast.parse(written, mode="eval").body
+        for node in ast.walk(body):
+            if isinstance(node, ast.Constant) and isinstance(node.value, float):
+                digits = ast.get_source_segment(written, node) or repr(node.value)
+                node.value = WrittenFloat(digits.replace("_", ""))
     except (SyntaxError, ValueError, tokenize.TokenError, RecursionError, MemoryError):
         return None
     return ParsedExpression(body, columns)
@@ -177,14 +182,10 @@ def _literal(node: ast.expr, *, other: Any) -> Any:
 
 
 class _Judge:
-    """One walk over an expression: the family of each part, and the first problem met. `dates` says
-    that a date column may be compared with a quoted day."""
+    """One walk over an expression: the family of each part, and the first problem met."""
 
-    def __init__(
-        self, parsed: ParsedExpression, family_of: FamilyOf, *, dates: bool = True
-    ) -> None:
+    def __init__(self, parsed: ParsedExpression, family_of: FamilyOf) -> None:
         self._parsed = parsed
-        self._dates = dates
         self._family_of = family_of
         self.found: WhenTypeMismatch | None = None
 
@@ -249,11 +250,22 @@ class _Judge:
         sides = [node.left, *node.comparators]
         held = [(side, self.family(side)) for side in sides]
         for left, right in itertools.pairwise(held):
+            self._judge_columns(left, right)
             for (operand, family), (other, _) in ((left, right), (right, left)):
                 values = _literals(other)
                 if values is not None:
                     self._judge_literals(operand, family, values)
         return BOOL
+
+    def _judge_columns(
+        self, left: tuple[ast.expr, str | None], right: tuple[ast.expr, str | None]
+    ) -> None:
+        """Text beside a column of another type: every row has the same answer."""
+        if not all(self._parsed.names(side) for side, _ in (left, right)):
+            return
+        for (text, held), (_, across) in ((left, right), (right, left)):
+            if held == STRING and across not in (None, NULL, STRING):
+                self._report(text, WhenTypeProblem.TWO_COLUMNS)
 
     def _judge_literals(self, column: ast.expr, held: str | None, values: tuple[Any, ...]) -> None:
         for value in values:
@@ -261,8 +273,6 @@ class _Judge:
                 self._report(column, WhenTypeProblem.NO_VALUE)
                 return
             problem = literal_problem(held, value)
-            if held == DATE and not self._dates:
-                problem = WhenTypeProblem.DATE_NOT_COMPARED
             if problem is not None:
                 self._report(column, problem)
 
@@ -276,11 +286,10 @@ def _constant_family(value: object) -> str | None:
 
 
 def expression_type_mismatch(
-    parsed: ParsedExpression, family_of: FamilyOf, *, dates: bool
+    parsed: ParsedExpression, family_of: FamilyOf
 ) -> WhenTypeMismatch | None:
-    """The first place where the expression meets two types, or None. `dates` says that a date
-    column may be compared with a quoted day."""
-    judge = _Judge(parsed, family_of, dates=dates)
+    """The first place where the expression meets two types, or None."""
+    judge = _Judge(parsed, family_of)
     judge.family(parsed.body)
     return judge.found
 
@@ -318,12 +327,12 @@ class ExpressionBinder(ast.NodeTransformer):
         self.bound: dict[str, Any] = {}
 
     def expression(self, *, test: bool) -> tuple[str, bool]:
-        """The expression over the reserved names of `bound`, and whether it is the name of a value
-        made here (a join or a test), so nothing is left to evaluate. `test` says that the result
-        chooses rows."""
+        """The expression over the reserved names of `bound`, and whether it is one of them (a join, a
+        test or a column alone), so nothing is left to evaluate: the evaluator copies no text and no
+        date. `test` says that the result chooses rows."""
         body = copy.deepcopy(self._parsed.body)
         body = self._truth(body) if test else self.visit(body)
-        whole = isinstance(body, ast.Name) and not isinstance(self._parsed.body, ast.Name)
+        whole = isinstance(body, ast.Name) and body.id in self.bound
         return ast.unparse(body), whole
 
     def _bind(self, value: Any) -> ast.expr:

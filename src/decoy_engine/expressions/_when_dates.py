@@ -9,6 +9,7 @@ only `!=` and `not in` select it.
 from __future__ import annotations
 
 import datetime
+import decimal
 import operator
 import re
 from collections.abc import Iterable
@@ -19,10 +20,15 @@ import numpy as np
 
 from decoy_engine.contracts.value_kind import (
     DATE,
+    DECIMAL,
+    INTEGER,
+    NUMBER,
     TIMESTAMP,
     TIMESTAMP_TZ,
+    WrittenFloat,
     compared_family_of_values,
     decoded,
+    kind_of_values,
     moment_of,
 )
 from decoy_engine.expressions._when_parser import (
@@ -73,23 +79,49 @@ def moment_leaf(cells: Any, leaf: Compare | InList) -> Any:
 
 
 def column_leaf(cells: Any, held: str | None, leaf: Compare | InList) -> Any:
-    """One comparison or membership test on a date or a timestamp column, or None for any other
-    column. A `when:` and a `filter` both take the answer from here."""
+    """One comparison or membership test on a date, a timestamp or a decimal column, or None for any
+    other column. A `when:` and a transform both take the answer from here."""
     if held == DATE:
         return date_leaf(cells, leaf)
     if held in (TIMESTAMP, TIMESTAMP_TZ):
         return moment_leaf(cells, leaf)
+    boxed = held == NUMBER and getattr(cells.dtype, "kind", "O") == "O"
+    if boxed and kind_of_values(cells) <= {DECIMAL, INTEGER}:
+        return _decimal_leaf(cells, leaf)
     return None
+
+
+def _decimal_leaf(cells: Any, leaf: Compare | InList) -> Any:
+    """`leaf` on exact numbers: a literal is the decimal that is written, never its float."""
+    present = cells.notna().to_numpy(dtype=bool)
+    values = cells.to_numpy(dtype=object)[present]
+    wanted = [_as_written(value) for value in leaf_literals(leaf)]
+    op, negated = _direction(leaf)
+    hit = np.zeros(len(cells), dtype=bool)
+    hit[present] = reduce(
+        operator.or_, [np.asarray(COMPARE[op](values, one), dtype=bool) for one in wanted]
+    )
+    return ~hit if negated else hit
+
+
+def _as_written(value: Any) -> Any:
+    if isinstance(value, WrittenFloat):
+        return value.written
+    return decimal.Decimal(repr(value)) if isinstance(value, float) else value
+
+
+def _direction(leaf: Compare | InList) -> tuple[str, bool]:
+    """The comparison to make, and whether its answer is negated."""
+    if isinstance(leaf, InList):
+        return "==", leaf.negated
+    op = FLIPPED[leaf.op] if leaf.literal_first else leaf.op
+    return ("==", True) if op == "!=" else (op, False)
 
 
 def _tested(cells: Any, wanted: list[Any], leaf: Compare | InList) -> Any:
     """`leaf` as a plain bool array. A blank is no match for the comparison itself, in every storage
     form, and only then is a `!=` or `not in` negated, so a blank row is selected by those."""
-    if isinstance(leaf, InList):
-        op, negated = "==", leaf.negated
-    else:
-        op = FLIPPED[leaf.op] if leaf.literal_first else leaf.op
-        op, negated = ("==", True) if op == "!=" else (op, False)
+    op, negated = _direction(leaf)
     hit = reduce(operator.or_, [_plain(COMPARE[op](cells, one)) for one in wanted])
     return ~hit if negated else hit
 
