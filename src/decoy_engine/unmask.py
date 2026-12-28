@@ -53,6 +53,7 @@ import pyarrow as pa
 
 from decoy_engine import fileaccess, reasons
 from decoy_engine._execution_error import name_repr
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine._unmask_text import (
     KEPT_DETAIL,
     MIXED_DETAIL,
@@ -62,7 +63,6 @@ from decoy_engine._unmask_text import (
     present_columns,
     run_can_rewrite,
 )
-from decoy_engine._opaque import OpaqueBox
 from decoy_engine.config import generate_columns_of, with_stamped_mask_tables
 from decoy_engine.determinism import derive
 from decoy_engine.errors import FpeUnencryptableError
@@ -85,6 +85,7 @@ from decoy_engine.transforms.fpe import (
 if TYPE_CHECKING:
     from decoy_engine.keyprovider import KeyProvider
     from decoy_engine.transforms.fpe_options import FpeSettings
+
 
 @dataclass(frozen=True)
 class UnmaskColumnReport:

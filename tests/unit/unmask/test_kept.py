@@ -70,7 +70,10 @@ def test_an_op_that_writes_no_cell_leaves_the_column_kept() -> None:
     table = {
         "name": "t",
         "columns": [other("note", "passthrough")],
-        "transforms": [{"op": "sort", "by": ["note"]}, {"op": "derive", "column": "z", "expression": "note"}],
+        "transforms": [
+            {"op": "sort", "by": ["note"]},
+            {"op": "derive", "column": "z", "expression": "note"},
+        ],
     }
     config = {"global_settings": {"seed": 7}, "tables": [table]}
     assert _reports(config, {"t": pa.table({"note": ["n"]})})["t.note"].status == "kept"
