@@ -57,10 +57,9 @@ handle them), never a wrong output:
 - bucket_perturb without an explicit `date_format`. `apply_bucket_perturb` refuses a
   missing format and never detects one from the cells, so a column with no format
   (a native date) has no text kernel and stays off this route.
-- geo_generalize. Its k-anonymity cascade (ZIP5/ZIP3/state or H3 resolutions)
-  thresholds each row on the count of records sharing that generalization ACROSS
-  THE WHOLE DATASET; a chunk sees only partial counts, so the cascade decision is
-  route-dependent. Not batch-local by construction.
+- geo_generalize with a cascade that counts over the column (ZIP5, state, H3). A batch
+  sees only partial counts. The ZIP rule that needs its own cell only
+  (`zip_codes.reads_own_cell_only`) runs here, through the handler's own cascade function.
 - formula and derived. Both produce a value whose Arrow type is not analytically
   determinable from the plan (the expression can change the column's type), which
   the out-of-core route's fixed-output-schema requirement cannot satisfy; derived
@@ -93,6 +92,7 @@ from decoy_engine.execution._errors import (
     text_mask_unsupported_pair_error,
 )
 from decoy_engine.execution._strategies._code_set import _PER_VALUE_CODE_SET_ERRORS
+from decoy_engine.execution._strategies._geo_generalize import cascade_counts
 from decoy_engine.execution._strategies._ner_config import (
     checked_text_mask_options,
     enforce_ner_model_version,
@@ -116,7 +116,9 @@ from decoy_engine.transforms.bucket_perturb import (
 )
 from decoy_engine.transforms.code_set import CodeSetConfig, apply_code_set
 from decoy_engine.transforms.date_preserve import date_domain_from_config
+from decoy_engine.transforms.geo_generalize import GeoGeneralizeConfig, cascade_zip_cells
 from decoy_engine.transforms.text_mask import mask_cell
+from decoy_engine.transforms.zip_codes import reads_own_cell_only
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -129,7 +131,7 @@ if TYPE_CHECKING:
 # Strategies with a per-value out-of-core kernel below. Admission is gated in
 # `_compat.py`; code_set and bucket_perturb are admitted only for the config
 # shapes the kernel reproduces byte-for-byte (see module docstring + `_compat`).
-GROUP_C_STRATEGIES = frozenset({"text_mask", "code_set", "bucket_perturb"})
+GROUP_C_STRATEGIES = frozenset({"text_mask", "code_set", "bucket_perturb", "geo_generalize"})
 
 
 def group_c_array(
@@ -151,7 +153,8 @@ def group_c_array(
     divergence) is forwarded only to the `code_set` kernel -- see
     `_code_set_array`'s docstring. `sub_floor_notices` is
     forwarded only to the `text_mask` kernel -- see `_text_mask_array`'s
-    docstring. Every other Group (c) kernel ignores both. `bucket_native` is set only by
+    docstring; `geo_generalize` adds its row counts to it. Every other Group (c) kernel ignores
+    both. `bucket_native` is set only by
     `mask_batch`, for a bucket_perturb column its table plan decided to run on the compiled
     index kernel.
     """
@@ -186,6 +189,8 @@ def group_c_array(
                 table=table,
                 column=column,
             )
+        if seed.strategy == "geo_generalize":
+            return _geo_generalize_array(values, cfg=cfg, counts=sub_floor_notices)
         raise ExecutionError(
             code=reasons.runtime.OUT_OF_CORE_STRATEGY_UNSUPPORTED,
             message=f"strategy {seed.strategy!r} is not a Group (c) out-of-core kernel.",
@@ -515,6 +520,23 @@ def preflight_group_c(work: Sequence[Any]) -> None:
             group_c_output_type(
                 node.plan_slice, provider_config_to_dict(node.plan_slice.provider_config)
             )
+
+
+def _geo_generalize_array(
+    values: pa.Array | pa.ChunkedArray, *, cfg: dict[str, Any], counts: dict[str, int] | None
+) -> pa.Array:
+    """The ZIP cascade on one batch, for a rule that needs its own cell only (the gate's check).
+
+    `counts` is the column's counter over the stream, in the form `cascade_counts` gives."""
+    if not reads_own_cell_only(cfg):
+        # The gate refuses such a config; a caller past it gets the same reason.
+        raise ExecutionError(code=reasons.runtime.OUT_OF_CORE_WHOLE_COLUMN_AGGREGATION_UNSUPPORTED)
+    config = GeoGeneralizeConfig.from_dict(cfg)
+    out, evidence = cascade_zip_cells(values.to_pylist(), config)
+    if counts is not None:
+        for name, rows in cascade_counts(evidence, config.cascade).items():
+            counts[name] = counts.get(name, 0) + rows
+    return pa.array(out, type=pa.string())
 
 
 def group_c_output_type(seed: ColumnSeed, cfg: dict[str, Any]) -> pa.DataType:

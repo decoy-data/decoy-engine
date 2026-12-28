@@ -1409,6 +1409,11 @@ column that is not a ZIP code, or that is blank, took no level and does not coun
 its own warning, `geo_generalize_zip_unreadable`. A `lat_lng` cell that is not a coordinate counts
 under `rows_suppressed`.
 
+Large files: with `type: zip`, no step but `zip3` before `suppress` and a `k_threshold` of
+20,000 or less, no count over the column is needed. Such a column runs in chunks, so the file does
+not have to fit into memory, and the output and the numbers in the warnings are the same. Any
+other cascade or threshold, and a rule with `when:`, keeps the route it had.
+
 Config validation runs at execution time, pre-mutation, fail-closed. Raises
 `PlanCompileError` on unsupported `type`, empty `cascade`, or missing
 `suppress`. Error codes: `geo_generalize_unsupported_type`,

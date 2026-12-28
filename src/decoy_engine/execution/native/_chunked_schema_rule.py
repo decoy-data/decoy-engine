@@ -7,6 +7,8 @@ by definition the rule pins one type per column for the whole call:
 
 - hash, truncate and redact with a string `redact_with`, no `when:` predicate:
   `string`, reached by Arrow's checked cast so a value is never changed or lost.
+- a geo_generalize column whose ZIP rule needs its own cell only (`is_own_cell_zip_rule`): `string`,
+  by the same cast. It writes text into every cell, a null one included.
 - a native-admissible deterministic categorical column (all-string categories, a
   buildable CDF, a string source): `string`, by the same cast. Its all-string
   categories make string the intrinsic type; pandas' empty -> float64 and
@@ -76,6 +78,7 @@ from decoy_engine.contracts.value_keyed import (
     gated_source_admitted,
     gated_text_column,
 )
+from decoy_engine.execution._chunked_fk_vocab import is_own_cell_zip_rule
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._strategies._redact import redact_with_is_string
 from decoy_engine.plan.column_access import handler_written_columns
@@ -90,6 +93,8 @@ def _has_when(col: dict[str, Any]) -> bool:
 
 
 def _string_output_is_fixed(col: dict[str, Any]) -> bool:
+    if is_own_cell_zip_rule(col):
+        return True
     if col.get("strategy") not in _STRING_OUTPUT_STRATEGIES or _has_when(col):
         return False
     if col["strategy"] != "redact":

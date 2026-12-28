@@ -40,6 +40,7 @@ from decoy_engine.plan._checks_truncate import check_truncate_config
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.plan.column_access import SIBLING_REFERENCE_KEYS
+from decoy_engine.transforms.zip_codes import reads_own_cell_only
 
 FallbackPolicy = Literal["native", "python_only", "reject_large"]
 
@@ -620,6 +621,7 @@ def requirements_for(
             kernel_refused=kernel_reason is not None,
             config=config_reason,
             provider=getattr(node, "provider", None),
+            own_cell=strategy_name == "geo_generalize" and reads_own_cell_only(cfg),
         ),
     )
 

@@ -63,13 +63,11 @@ import pyarrow.compute as pc
 
 from decoy_engine._arrow_types import TextWidthState
 from decoy_engine.declared_casting import _stream as _declared
-from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._fk_resolve import orphan_fk_violation_error, orphan_fk_warning
 from decoy_engine.execution._output_projection import (
     UnconfiguredColumnPolicy,
     enforce_output_projection,
 )
-from decoy_engine.execution._strategies._text_mask import text_mask_sub_floor_warning
 from decoy_engine.execution.out_of_core import _join as _join_ooc
 from decoy_engine.execution.out_of_core._emit import (
     assemble_resident,
@@ -78,7 +76,11 @@ from decoy_engine.execution.out_of_core._emit import (
     reconcile_batch,
 )
 from decoy_engine.execution.out_of_core._hash_run import OocHashRun, fk_child_skip_columns
-from decoy_engine.execution.out_of_core._mask import aligned_pieces, mask_batch, table_seed
+from decoy_engine.execution.out_of_core._mask import (
+    aligned_pieces,
+    counted_warnings,
+    mask_batch,
+)
 from decoy_engine.execution.out_of_core._memory_estimate import resolve_phase_memory_limits
 from decoy_engine.execution.out_of_core._payload_store import (
     PayloadStore,
@@ -231,7 +233,7 @@ def stream_table(
         # `mask_batch` call below (phase 1 is the only source pass), so the
         # aggregate `text_mask_sub_floor_span_handled` QualityWarning covers the
         # whole stream, matching the full-frame handler's per-column aggregate.
-        text_mask_sub_floor_totals: dict[str, dict[str, int]] = {}
+        counted_rows: dict[str, dict[str, int]] = {}
         # One width state per pass-through text column, shared by every batch of the table.
         text_widths = (run_widths if run_widths is not None else {}).setdefault(table_name, {})
         # Phase-local caps (Part A): a resident-path joiner stays live
@@ -363,7 +365,7 @@ def stream_table(
                     skip_columns=skip_columns,
                     mask_key=mask_key,
                     code_set_corpus_records=code_set_corpus_records,
-                    sub_floor_totals=text_mask_sub_floor_totals,
+                    sub_floor_totals=counted_rows,
                     hash_plan=hash_plan,
                     text_widths=text_widths,
                     fixed_schema=sink is not None,
@@ -523,25 +525,8 @@ def stream_table(
             for edge, joiner in zip(incoming_edges, joiners, strict=True):
                 if joiner.orphan_total and edge.orphan_policy is OrphanPolicy.WARN:
                     warnings.append(orphan_fk_warning(edge, joiner.orphan_total))
-            # Same deferred-commit reasoning as the code_set
-            # block above -- phase 1 (the only source pass) is done, so
-            # `text_mask_sub_floor_totals` holds the table's true aggregate.
-            if text_mask_sub_floor_totals:
-                table_column_seed = table_seed(plan, table_name)
-                if table_column_seed is not None:
-                    for column, column_seed in table_column_seed.per_column:
-                        by_detector = text_mask_sub_floor_totals.get(column)
-                        if not by_detector:
-                            continue
-                        cfg = provider_config_to_dict(column_seed.provider_config)
-                        policy = cfg.get("sub_floor_span")
-                        warnings.append(
-                            text_mask_sub_floor_warning(
-                                by_detector,
-                                policy=str(policy) if policy is not None else None,
-                                column=column,
-                            )
-                        )
+            # Phase 1, the only source pass, is done: `counted_rows` holds the totals of the table.
+            warnings.extend(counted_warnings(plan, table_name, counted_rows))
         finally:
             # Best-effort cleanup: every resource release below is INDEPENDENTLY
             # guarded so a failure in one (e.g. a `finalize_staging` that raises on

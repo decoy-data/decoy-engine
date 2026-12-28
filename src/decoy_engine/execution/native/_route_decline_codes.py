@@ -246,12 +246,17 @@ KERNEL_LESS_FAMILY: Mapping[str, RouteDeclineCode] = {
 _PER_ROW_PROVIDER_CLASSES = frozenset({"python_only", "reject_large"})
 
 
-def column_decline_code(strategy: str, *, provider_class: str | None = None) -> RouteDeclineCode:
+def column_decline_code(
+    strategy: str, *, provider_class: str | None = None, own_cell: bool = False
+) -> RouteDeclineCode:
     """The decline code for a column whose strategy has no native operator, from one place.
 
     A Faker column reads its provider class: a provider with no pool is per-row work, and a pool
     provider outside the allowlist keeps `faker_provider_not_native`. A composite bundle is
-    per-row work too. Any other strategy is in `KERNEL_LESS_FAMILY` or has no operator yet."""
+    per-row work too. Any other strategy is in `KERNEL_LESS_FAMILY` or has no operator yet.
+    `own_cell` is a column of a whole-column family whose config needs its own cell only."""
+    if own_cell:
+        return RouteDeclineCode.NO_NATIVE_OPERATOR
     if strategy == "faker":
         if provider_class in _PER_ROW_PROVIDER_CLASSES:
             return RouteDeclineCode.KERNEL_LESS_PER_ROW_FAKER
@@ -268,6 +273,7 @@ def node_rejection(
     kernel_refused: bool,
     config: ConfigRejection | None,
     provider: str | None,
+    own_cell: bool = False,
 ) -> RouteDeclineCode | None:
     """Why a node is not native, from one source: the kernel or pool refusal first, then the
     config refusal, then a refusal by capability alone. None exactly when the node is native."""
@@ -281,7 +287,7 @@ def node_rejection(
         from decoy_engine.execution.native._provider_class import classify_provider
 
         provider_class = classify_provider(provider or "", None)
-    return column_decline_code(strategy, provider_class=provider_class)
+    return column_decline_code(strategy, provider_class=provider_class, own_cell=own_cell)
 
 
 # The plan error code a failed truncate config carries, to the route member that names it. A

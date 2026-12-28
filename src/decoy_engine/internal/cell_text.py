@@ -14,6 +14,7 @@ This module is the only place the detectors and the runner turn a cell or a colu
 from __future__ import annotations
 
 import json
+import math
 import re
 import warnings
 from collections.abc import Callable, Iterator
@@ -421,3 +422,16 @@ def temporal_spellings(x: object, form: object) -> Iterator[str]:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             yield from safe_text(render)
+
+
+def parse_latlng(value: str) -> tuple[float, float] | None:
+    """Parse a 'lat,lng' string into (lat, lng) floats; None for anything else, `nan` and `inf`
+    included: H3 raises on a coordinate that is not finite."""
+    try:
+        parts = value.strip().split(",", 1)
+        if len(parts) != 2:
+            return None
+        lat, lng = float(parts[0].strip()), float(parts[1].strip())
+        return (lat, lng) if math.isfinite(lat) and math.isfinite(lng) else None
+    except (ValueError, AttributeError):
+        return None
