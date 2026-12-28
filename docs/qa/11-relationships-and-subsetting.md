@@ -47,6 +47,7 @@ block), orphan handling, composite and self-referencing keys, `from_parent`, and
 | REL-13 | `run_subset` with a budget below the closure size; then with a CSV source. | First fails before any Parquet is written, with no truncated output. Second is refused with the "convert to Parquet" message. |
 | REL-14 | A child key with `hash` under a `passthrough` parent key; then the child as `from_parent`. | First is refused with `plan.relationship_child_rule_mismatch`, no output. Second runs, and the child key is unmasked as the config says. |
 | REL-15 | A three-table chain, `preserve` above and `remap` below, all keys `hash`. | Refused with `plan.relationship_orphan_policy_unmasked`, no output. With `remap` on both, no orphan keeps its key. |
+| REL-16 | A child key with `redact` under a `hash` parent key; then the child as `from_parent`. | First is refused with `plan.relationship_child_rule_differs`, no output. Second runs, and every child key joins. |
 
 ## Open points
 

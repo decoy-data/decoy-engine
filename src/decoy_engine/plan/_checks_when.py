@@ -1,6 +1,6 @@
 """Compile-time checks for the per-column `when:` row gate.
 
-Both checks are config-only, so they run in `compile_plan` (both profile modes) and in
+`check_when` and `check_when_types` run in `compile_plan` (both profile modes) and in
 `run_config_only_checks`. A column's `when` reaches the engine as a raw dict key that the
 pydantic field validator never sees, so the closed-grammar check here is what keeps a
 raw-dict caller on the same rule as a validated config. `expressions/_when_parser.parse_when`
@@ -9,12 +9,57 @@ stays the only definition of an acceptable predicate.
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Any
+
+import pydantic
 
 from decoy_engine import reasons
+from decoy_engine._config_text import Expected, Name, Problem, config_refusal, config_root_position
+from decoy_engine._safe_text import SafeText
+from decoy_engine.config import SOURCE_ORIGIN, final_bindings, parse_ops
+from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.contracts.value_kind import NUMBER, STRING, family, kind_of_arrow_type
 from decoy_engine.errors import ValidationError
-from decoy_engine.expressions._when_parser import parse_when, when_refusal_codes
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.expressions._when_parser import (
+    WhenExpr,
+    parse_when,
+    parse_when_cached,
+    when_refusal_codes,
+)
+from decoy_engine.expressions._when_types import when_type_mismatch
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
+from decoy_engine.plan.checks._column_shapes import source_column_shape
+from decoy_engine.plan.column_access import creates_own_target
+from decoy_engine.profile import declared_columns
+from decoy_engine.profile._fixed_width_reader import declared_layout_schema
+
+if TYPE_CHECKING:
+    from decoy_engine.contracts.column_shape import SourceFacts
+    from decoy_engine.profile._types import Profile
+
+_FAMILY_OF_SHAPE: dict[ColumnShape, str] = {
+    ColumnShape.TEXT: STRING,
+    ColumnShape.INTEGER: NUMBER,
+    ColumnShape.FLOAT: NUMBER,
+    ColumnShape.DECIMAL: NUMBER,
+    ColumnShape.DECIMAL_WIDE: NUMBER,
+}
+_REPAIR = {
+    STRING: SafeText.const(
+        "The when: condition compares a text column with a number. Put the number in "
+        "quotes, or declare the column as a number with logical_type."
+    ),
+    NUMBER: SafeText.const(
+        "The when: condition compares a number column with quoted text. Remove the quotes."
+    ),
+}
+
+
+def check_when(config: dict[str, Any]) -> None:
+    """The checks of the `when:` gate that need the config alone. `check_when_types` runs last."""
+    check_when_with_coherent_with(config)
+    check_when_grammar(config)
 
 
 def check_when_with_coherent_with(config: dict[str, Any]) -> None:
@@ -117,3 +162,128 @@ def _when_refusal_error(
             "`when:` section of docs/strategies.md for the accepted forms."
         ),
     )
+
+
+def refuse_when_type_mismatch(
+    ast: WhenExpr, family_of: Callable[[str], str | None], *, table: object, column: object
+) -> None:
+    """Refuse `ast` when it compares text with a number. The one refusal of that rule: the compile
+    check below and the evaluator (`execution._when_gate`) both call it. The error names the
+    condition's place in `path` and the compared column in `reference`, and its text holds no part
+    of the condition."""
+    found = when_type_mismatch(ast, family_of)
+    if found is None:
+        return
+    refusal = config_refusal(
+        config_root_position("tables", Name(table), "columns", Name(column), "when"),
+        Problem.WRONG_TYPE,
+        expected=Expected.STRING if found.family == STRING else Expected.NUMBER,
+    )
+    raise refusal_error(
+        reasons.plan.WHEN_LITERAL_TYPE_MISMATCH,
+        refusal,
+        text=_REPAIR[found.family],
+        reference=found.reference,
+    )
+
+
+def check_when_types(
+    config: Mapping[str, Any], *, profile: Profile | None = None, sources: SourceFacts
+) -> None:
+    """Refuse a `when:` that compares a text column with a number, or a number column with quoted
+    text.
+
+    The type is that of the column the gate reads: after the declared cast and the table
+    transforms, before any masking rule writes. What no fact gives here is left to the evaluator,
+    which runs the same rule on the values: a column that a transform derives, one that the source
+    may lack because a rule creates it, and one of unknown type. With a `profile` (a compile), a
+    table that is in neither it nor `sources` is not judged: a per-table entry knows only the
+    table it masks. The last check of a compile, so each older refusal keeps its place."""
+    profiled = None if profile is None else {t.name for t in profile.tables}
+    for table in config.get("tables", []) or []:
+        if not isinstance(table, dict):
+            continue
+        name = table.get("name")
+        if not isinstance(name, str):  # a raw config the schema refuses
+            continue
+        if profiled is not None and name not in profiled and name not in sources.resident:
+            continue
+        entries = [
+            c
+            for c in table.get("columns", []) or []
+            if isinstance(c, dict) and isinstance(c.get("name"), str)
+        ]
+        gated = [c for c in entries if isinstance(c.get("when"), str) and c["when"].strip()]
+        if not gated:
+            continue
+        family_of = _source_families(config, table, entries, profile, sources)
+        for col in gated:
+            refuse_when_type_mismatch(
+                parse_when_cached(col["when"].strip()),
+                family_of,
+                table=name,
+                column=col["name"],
+            )
+
+
+def _source_schema(config: Mapping[str, Any], table: str, sources: SourceFacts) -> Any:
+    """The Arrow schema of the source, when it is known without a read: the one the caller holds,
+    else the one a fixed-width layout declares."""
+    schema = sources.schemas.get(table)
+    if schema is not None or table in sources.resident:
+        return schema
+    source = (config.get("sources") or {}).get(table)
+    if not isinstance(source, Mapping) or source.get("format") != "fixed_width":
+        return None
+    return declared_layout_schema(source.get("layout"))
+
+
+def _source_names(
+    config: Mapping[str, Any],
+    table: str,
+    entries: list[dict[str, Any]],
+    profile: Profile | None,
+    schema: Any,
+) -> list[str]:
+    """The columns of the source: from its schema, else its profile, else the declared ones that
+    no rule may create."""
+    if schema is not None:
+        return list(schema.names)
+    for profiled in () if profile is None else profile.tables:
+        if profiled.name == table:
+            return [c.name for c in profiled.columns]
+    created = {c["name"] for c in entries if creates_own_target(c)}
+    return [c for c in declared_columns(config, table) if c not in created]
+
+
+def _source_families(
+    config: Mapping[str, Any],
+    table: Mapping[str, Any],
+    entries: list[dict[str, Any]],
+    profile: Profile | None,
+    sources: SourceFacts,
+) -> Callable[[str], str | None]:
+    """The family of each source column of `table` that a gate can read, None where no fact
+    gives it."""
+    name = table["name"]
+    by_name = {c["name"]: c for c in entries}
+    try:
+        ops = parse_ops(table.get("transforms") or [])
+    except pydantic.ValidationError:  # a raw config the schema refuses: nothing is known here
+        return lambda _column: None
+    schema = _source_schema(config, name, sources)
+    origins = dict(final_bindings(_source_names(config, name, entries, profile, schema), ops))
+
+    def family_of(column: str) -> str | None:
+        if origins.get(column) != SOURCE_ORIGIN:
+            return None
+        entry = by_name.get(column)
+        if schema is not None and (entry is None or entry.get("logical_type") is None):
+            position = schema.get_field_index(column)  # -1 for a repeated name
+            return (
+                family(kind_of_arrow_type(schema.field(position).type)) if position >= 0 else None
+            )
+        shape = source_column_shape(config, name, column, entry, profile=profile, sources=sources)
+        return _FAMILY_OF_SHAPE.get(shape)
+
+    return family_of

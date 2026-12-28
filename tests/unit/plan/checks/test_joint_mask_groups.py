@@ -304,19 +304,24 @@ def test_a_group_on_a_foreign_key_child_needs_its_columns_masked(
 _CITY_GROUP = {**_joint(["city"]), "key_by": "zip"}
 
 
-@pytest.mark.parametrize("mode", ["full_frame", "sequential"])
+def _refused_for_the_key(cfg: dict[str, Any], tables: dict[str, Any], entry: str) -> None:
+    """The group check has nothing to say, and the group is not the rule of the parent key."""
+    with pytest.raises(PlanCompileError) as exc:
+        run_config_only_checks(cfg) if entry == "config_only" else _run(cfg, tables, entry)
+    assert exc.value.code == "relationship_child_rule_differs"
+    assert exc.value.path == "tables.c.columns.zip.strategy"
+
+
+@pytest.mark.parametrize("entry", ["config_only", "full_frame", "sequential"])
 @pytest.mark.parametrize(
     "city",
     [_entry("city", "redact"), _entry("city", "joint_mask", provider_config=_CITY_GROUP)],
     ids=["its own strategy", "a group of its own"],
 )
-def test_a_group_on_a_foreign_key_child_runs_when_its_columns_are_masked(
-    tmp_path: Path, mode: str, city: dict[str, Any]
+def test_a_group_on_a_foreign_key_child_is_refused_when_its_columns_are_masked(
+    tmp_path: Path, entry: str, city: dict[str, Any]
 ) -> None:
-    cfg, tables = _foreign_key_config(tmp_path, ["zip", "city"], city)
-    masked = _run(cfg, tables, mode).outputs["c"]
-    source = tables["c"].column("city").to_pylist()
-    assert not set(masked.column("city").to_pylist()) & set(source)
+    _refused_for_the_key(*_foreign_key_config(tmp_path, ["zip", "city"], city), entry)
 
 
 def _two_keys(
@@ -356,14 +361,12 @@ def test_a_listed_foreign_key_column_needs_a_masked_parent(
     assert exc.value.code == "joint_mask_columns_invalid"
 
 
-@pytest.mark.parametrize("mode", ["full_frame", "sequential"])
-def test_a_listed_foreign_key_column_with_a_masked_parent_runs(tmp_path: Path, mode: str) -> None:
+@pytest.mark.parametrize("entry", ["config_only", "full_frame", "sequential"])
+def test_a_listed_foreign_key_column_with_a_masked_parent_passes_the_group_check(
+    tmp_path: Path, entry: str
+) -> None:
     town = _entry("town", "hash", namespace="t")
-    cfg, tables = _two_keys(tmp_path, town, _entry("city", "from_parent"))
-    run_config_only_checks(cfg)
-    masked = _run(cfg, tables, mode).outputs["c"]
-    source = tables["c"].column("city").to_pylist()
-    assert not set(masked.column("city").to_pylist()) & set(source)
+    _refused_for_the_key(*_two_keys(tmp_path, town, _entry("city", "from_parent")), entry)
 
 
 @pytest.mark.parametrize("strategy", ["joint_mask", "hash"])
@@ -383,9 +386,9 @@ def test_a_config_with_two_faults_gets_the_narrower_refusal(tmp_path: Path, stra
         assert exc.value.code == "strategy_option_unknown"
 
 
-def test_a_foreign_key_child_that_lists_only_itself_is_accepted(tmp_path: Path) -> None:
-    cfg, _ = _foreign_key_config(tmp_path, ["zip"], _entry("city"))
-    run_config_only_checks(cfg)
+def test_a_foreign_key_child_that_lists_only_itself_passes_the_group_check(tmp_path: Path) -> None:
+    cfg, tables = _foreign_key_config(tmp_path, ["zip"], _entry("city"))
+    _refused_for_the_key(cfg, tables, "config_only")
 
 
 @pytest.mark.parametrize("columns", [["zip", "MARKER-9137"], ["MARKER-9137", "MARKER-9137"]])

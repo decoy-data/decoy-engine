@@ -44,6 +44,7 @@ from decoy_engine.execution.physical._shadow_operators import OperatorCallEviden
 from decoy_engine.execution.physical._shadow_snapshot import capture_shadow_snapshot
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.instrumentation.timing import StrategyTimingRecord, TimingCollector, use_collector
+from decoy_engine.plan import PlanCompileError
 from decoy_engine.providers_v2 import ProviderRegistry, get_default_registry
 from decoy_engine.providers_v2._errors import ProviderError
 from tests.physical._shadow_helpers import build_config, write_read_only_fixture
@@ -516,8 +517,8 @@ def _spy_mask_step(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 def test_6_a_predicate_that_raises_declines_before_any_node_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A string compared to a number: the oracle raises when it evaluates the mask.
-    case = Case(tmp_path, source(), [target("redact"), PASS_S], mutate=with_when({"c": "s < 1"}))
+    # A string ordered against a boolean: the oracle raises when it evaluates the mask.
+    case = Case(tmp_path, source(), [target("redact"), PASS_S], mutate=with_when({"c": "s < True"}))
     with pytest.raises(StrategyError) as off_info:
         case.run(lane=False)
     mask_calls = _spy_mask_step(monkeypatch)
@@ -547,7 +548,7 @@ def test_6_competing_failures_raise_the_oracles_first_error(
     columns = [_faker(faker_name), target("redact", pred_name), PASS_S]
     if config_reversed:
         columns.reverse()
-    case = Case(tmp_path, src, columns, mutate=with_when({pred_name: "s < 1"}))
+    case = Case(tmp_path, src, columns, mutate=with_when({pred_name: "s < True"}))
     with pytest.raises(Exception) as off_info:
         case.run(lane=False, registry=_failing_registry())
     mask_calls = _spy_mask_step(monkeypatch)
@@ -779,12 +780,12 @@ def test_admission_declines_a_reference_outside_the_source(tmp_path: Path) -> No
 def test_a_declined_predicate_failure_logs_no_predicate_text(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    expr = "s < 1 and s != 'sentinel_literal'"
+    expr = "s < True and s != 'sentinel_literal'"
     case = Case(tmp_path, source(), [target("redact"), PASS_S], mutate=with_when({"c": expr}))
     with caplog.at_level("DEBUG"), pytest.raises(StrategyError):
         case.run(lane=True)
     assert "sentinel_literal" not in caplog.text
-    assert "s < 1" not in caplog.text
+    assert "s < True" not in caplog.text
 
 
 def _when_node(expression: str | None) -> Any:
@@ -805,6 +806,16 @@ def test_a_mask_of_the_wrong_length_raises_an_invariant_error(
     frame = pd.DataFrame({"c": ["a", "b", "c"]})
     with pytest.raises(UnifiedSliceInvariantError, match="rows"):
         _unified_slice_when.compute_when_masks(frame, [_when_node("c == 'a'")])
+
+
+def test_a_mask_of_two_types_is_refused_at_its_place() -> None:
+    from decoy_engine.execution._unified_slice_when import compute_when_masks
+
+    frame = pd.DataFrame({"c": ["a", "b"]})
+    with pytest.raises(PlanCompileError) as info:
+        compute_when_masks(frame, [_when_node("c == 1")])
+    assert info.value.code == "when_literal_type_mismatch"
+    assert (info.value.path, info.value.reference) == ("tables.t.columns.c.when", "c")
 
 
 def test_a_node_without_a_predicate_gets_no_mask() -> None:

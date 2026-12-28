@@ -26,7 +26,10 @@ from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.checks._relationship_child_rules import key_columns_that_can_keep_a_value
 from decoy_engine.plan.checks._strategy_sites import strategy_sites
 from decoy_engine.plan.column_access import config_child_keys, has_when
-from decoy_engine.transforms.joint_mask import joint_mask_columns_problem
+from decoy_engine.transforms.joint_mask import (
+    joint_mask_columns_missing,
+    joint_mask_columns_problem,
+)
 
 __all__ = ["check_joint_mask_groups"]
 
@@ -65,7 +68,7 @@ def _masked_columns(
         if (table, name) in foreign_keys or strategy in _NO_MASK or has_when(entry):
             continue
         masked.add(name)
-        if strategy == _JOINT and isinstance(pc, Mapping) and pc.get("columns"):
+        if strategy == _JOINT and isinstance(pc, Mapping) and not joint_mask_columns_missing(pc):
             # A list that breaks the rule is refused at its own column.
             if joint_mask_columns_problem(pc, own=name) is None:
                 masked |= set(pc["columns"])
@@ -86,7 +89,7 @@ def check_joint_mask_groups(config: Mapping[str, Any]) -> None:
         if site.nested:
             raise _nested(column_at)
         pc = site.config
-        if not isinstance(pc, Mapping) or not pc.get("columns"):
+        if not isinstance(pc, Mapping) or joint_mask_columns_missing(pc):
             continue  # a missing list keeps its own code (`joint_mask_columns_missing`)
         list_at = config_root_position(
             "tables", Name(site.table), "columns", Name(site.column), "provider_config", "columns"

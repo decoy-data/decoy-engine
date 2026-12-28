@@ -19,7 +19,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine import reasons, run_mask_chunked
+from decoy_engine import PlanCompileError, reasons, run_mask_chunked
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._categorical import (
     CategoricalStrategyHandler,
@@ -158,9 +158,10 @@ def test_native_prepared_declines(kind: str) -> None:
 # JSON first and fails on them.
 @pytest.mark.parametrize("kind", ["bool", "str", "int_subclass", "float_subclass"])
 def test_public_chunked_entry_refuses(kind: str) -> None:
-    with pytest.raises(StrategyError) as info:
+    """Plan compile judges the weights first, so the run is not reached."""
+    with pytest.raises(PlanCompileError) as info:
         _chunked(_REFUSED[kind])
-    assert info.value.code == _NONPOSITIVE
+    assert info.value.code == "strategy_option_value_invalid"
 
 
 @pytest.mark.parametrize("kind", list(_ACCEPTED))

@@ -27,6 +27,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from decoy_engine.internal.pandas_compat import parse_source_numbers
+
 
 def compute_dcr(
     source: pd.DataFrame,
@@ -171,7 +173,7 @@ def _build_gower_normalizer(source: pd.DataFrame, cols: list[str]) -> dict[str, 
     for col in cols:
         ser = source[col]
         if pd.api.types.is_numeric_dtype(ser):
-            arr = pd.to_numeric(ser, errors="coerce").dropna().to_numpy(dtype=float)
+            arr = parse_source_numbers(ser).dropna().to_numpy(dtype=float)
             if arr.size == 0:
                 spec[col] = {"kind": "categorical"}
                 continue
@@ -220,8 +222,8 @@ def _gower_min_distances(
             r = spec["range"]
             # Coerce both sides; NaN per-cell gets max distance (1.0)
             # via the post-fill nan_to_num path below.
-            out_vals = pd.to_numeric(output[col], errors="coerce").to_numpy(dtype=float)
-            ref_vals = pd.to_numeric(reference[col], errors="coerce").to_numpy(dtype=float)
+            out_vals = parse_source_numbers(output[col]).to_numpy(dtype=float)
+            ref_vals = parse_source_numbers(reference[col]).to_numpy(dtype=float)
             # Broadcast subtraction: shape (n_out, 1) - shape (1, n_ref)
             # -> (n_out, n_ref). abs + divide by source range -> [0, 1]
             # (can exceed 1 if output has a value beyond source range;

@@ -55,6 +55,7 @@ __all__ = [
     "PLAN_VERSION_UNSUPPORTED",
     "POOL_SIZE_NOT_INTEGER",
     "REFERENCE_WEIGHTS_LENGTH_MISMATCH",
+    "RELATIONSHIP_CHILD_RULE_DIFFERS",
     "RELATIONSHIP_CHILD_RULE_MISMATCH",
     "RELATIONSHIP_KEY_ORDER_UNSUPPORTED",
     "RELATIONSHIP_ORPHAN_POLICY_UNMASKED",
@@ -74,6 +75,7 @@ __all__ = [
     "STATISTICAL_STATS_DEGENERATE",
     "STORED_SHAPE_UNKNOWN",
     "STRATEGY_OPTION_UNKNOWN",
+    "STRATEGY_OPTION_VALUE_INVALID",
     "TOP_CODE_INVALID_FLOOR",
 ]
 
@@ -300,6 +302,13 @@ REFERENCE_WEIGHTS_LENGTH_MISMATCH = _d(
     "Reference weights count does not match the parent sequence row count.",
     since="1.13.0",
 )
+RELATIONSHIP_CHILD_RULE_DIFFERS = _d(
+    "relationship_child_rule_differs",
+    "A foreign key column and its parent key have different rules, but a key and its child must hold "
+    "the same masked values. Write from_parent on the child, or give it the rule of the parent key. "
+    "Either one takes no when.",
+    since=UNRELEASED,
+)
 RELATIONSHIP_CHILD_RULE_MISMATCH = _d(
     "relationship_child_rule_mismatch",
     "A relationship child key column declares a mask, but it takes its value from a parent key that "
@@ -404,4 +413,10 @@ STRATEGY_OPTION_UNKNOWN = _d(
     "A column sets an option its mask strategy does not read.",
     phases=(Phase.CONFIGURATION, Phase.COMPILE),
     since="1.48.0",
+)
+STRATEGY_OPTION_VALUE_INVALID = _d(
+    "strategy_option_value_invalid",
+    "A column sets an option of its mask strategy to a value the strategy cannot use.",
+    phases=(Phase.CONFIGURATION, Phase.COMPILE),
+    since=UNRELEASED,
 )

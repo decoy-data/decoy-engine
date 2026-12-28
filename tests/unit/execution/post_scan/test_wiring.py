@@ -53,6 +53,11 @@ def _config(tmp_path: Path, *, broken: bool = False, integrity: bool = False) ->
     if broken:
         parent = next(t for t in config["tables"] if t["name"] == "parent")
         parent["columns"] = [BREAK_PARENT, *(c for c in parent["columns"] if c["name"] != "id")]
+        child = next(t for t in config["tables"] if t["name"] == "child")
+        child["columns"] = [
+            {**BREAK_PARENT, "name": "parent_id"} if c["name"] == "parent_id" else c
+            for c in child["columns"]
+        ]
     if integrity:
         config["post_scan"] = {"integrity": True}
     return config
@@ -365,11 +370,12 @@ def test_at24_a_subset_run_checks_the_staged_inputs_not_the_whole_ones(
 
 def test_at24_a_subset_run_with_a_broken_key_still_blocks(tmp_path: Path) -> None:
     cfg, data, _ = subset_sup.job(tmp_path)
-    customers = next(t for t in cfg["tables"] if t["name"] == "customers")
-    customers["columns"] = [
-        {"name": "cid", "strategy": "redact"} if c["name"] == "cid" else c
-        for c in customers["columns"]
-    ]
+    for table in cfg["tables"]:
+        if table["name"] in ("customers", "orders"):  # the key and its child
+            table["columns"] = [
+                {"name": "cid", "strategy": "redact"} if c["name"] == "cid" else c
+                for c in table["columns"]
+            ]
     exc = _blocked(lambda: run_pipeline(cfg, data, engine_version=V))
     assert exc.reason == DUPLICATES
 

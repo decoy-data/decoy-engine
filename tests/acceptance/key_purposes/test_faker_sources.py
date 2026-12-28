@@ -56,7 +56,7 @@ def test_an_orphan_of_a_faker_key_is_minted_under_the_faker_root(
     }
     tables = {
         "p": (pa.table({"v": ["alice", "bob"]}), [column]),
-        "c": (pa.table({"v": ["alice", "zed"]}), [{"name": "v", "strategy": "passthrough"}]),
+        "c": (pa.table({"v": ["alice", "zed"]}), [{"name": "v", "strategy": "from_parent"}]),
     }
     edge = {
         "parent": {"table": "p", "columns": ["v"]},

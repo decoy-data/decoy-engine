@@ -375,3 +375,7 @@ def _read_yaml(handle: DirHandle, name: str) -> Any:
         )
     finally:
         member.close()
+
+
+# The shipped terms that name the identifier itself, read once like the full list.
+NAMING_TERMS = naming_terms(load_name_hint_terms())

@@ -220,7 +220,14 @@ def test_at16h_a_relationship_binding_of_the_group_masks_the_parent_and_the_chil
         ]
     }
     assert _scopes(relationship) == ("rel_ns", "rel_ns")
-    delivered, source, other = _job(tmp_path, extra_config=relationship)
+    # The bundle of the parent names the parent's columns, so the child cannot repeat it as written.
+    follow = {
+        "strategy": "from_parent",
+        "provider": None,
+        "provider_config": {},
+        "coherent_with": [],
+    }
+    delivered, source, other = _job(tmp_path, t2_extra=follow, extra_config=relationship)
     assert _agree(delivered, source, other)
 
 

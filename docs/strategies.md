@@ -5,10 +5,9 @@ values are transformed or built. This page is the narrative companion to the
 auto-generated API reference: what each strategy does, when to reach for it,
 and the key parameters it reads from the column config.
 
-Parameters not named here fall back to documented defaults; an invalid or
-out-of-range parameter generally degrades to passthrough rather than aborting
-the run (the one-bad-rule-does-not-abort contract carried from V1). Strategies
-marked "needs namespace" require a `namespace` on the column; that namespace is
+Parameters not named here fall back to documented defaults. A value that a strategy cannot use
+is refused, not ignored; "Option values" lists the options that are checked before a run.
+Strategies marked "needs namespace" require a `namespace` on the column; that namespace is
 what keeps masked values stable and joinable.
 
 ## Unknown options
@@ -48,6 +47,37 @@ takes the options of the item's provider. The `bounds` of a `derived` column tak
 The options of a provider that you registered yourself are not checked, because the engine does not
 know them. This includes a built-in provider name that you bound to your own function or adapter.
 Pass the same `registry` to `run_config_only_checks` and to the run, so both know your adapter.
+
+## Option values
+
+These options are checked before a run, for a column and for a `nested` child. The message names the
+strategy, the option and the valid values, and does not repeat the value that was written. The path
+names the table, the column and the option. `decoy validate`, `compile_plan` and `run_pipeline` refuse
+the same config.
+
+| Option | Valid values | If not set | Null |
+|---|---|---|---|
+| `geo_generalize.type` | `zip`, `lat_lng` | refused | refused |
+| `geo_generalize.cascade` | a list of the levels of `type` that ends with `suppress`; `suppress` is in it once | refused | refused |
+| `geo_generalize.k_threshold` | a whole number of 2 or more | `20000` | refused |
+| `fpe.preserve_separators` | `true`, `false` | `true` | refused |
+| `fpe.validate_luhn` | `true`, `false`; without a `checksum`, `true` needs a charset of digits only | `false` | not set |
+| `truncate.from_end` | `true`, `false` | `false` | not set |
+| `code_set.code_set` | `hcpcs`, `icd10`, `mcc`, `ndc`, or your own name with a `customer:` source | refused | refused |
+| `code_set.chapter_preserve` | `true`, `false` | `false` | not set |
+| `code_set.mode` | `mask`, `gen` | `mask` | refused |
+| `bucket_perturb.bucket` | `week`, `month`, `quarter` | `month` | refused |
+| `categorical.weights` | one number for each category: finite, not negative, with a finite sum above 0. A positive weight so small that it gets no slot of the draw, below about one millionth of the total, is refused; 0 means never drawn | each category has the same chance | not set |
+| `joint_mask.reference` | a shipped `joint_mask` table, or `customer:` and the path of your table | refused | refused |
+| `joint_mask.key_by` | text; in mode `mask`, a column that the table declares | refused | refused |
+| `faker.locale` | a locale that Faker has for the provider, in each spelling that Faker reads | the default locale | not set |
+
+A number or a boolean in quotes is text, so `k_threshold: "20000"` and `from_end: "false"` are
+refused. Write them without quotes. A `customer:` file is opened by the run, not by `decoy validate`.
+
+An option with a reason code of its own keeps it (for example `geo_generalize_invalid_cascade_level`).
+The others are refused with `strategy_option_value_invalid`. The `locale` of a provider that you
+registered yourself is not checked.
 
 ## Output rules
 
@@ -746,6 +776,9 @@ output as it came in: the job fails, or the row is quarantined, by the
 row-error policy (see
 "Per-row strategy errors" below).
 
+A number too large for a 64-bit float, such as `1e400` or `1e2147483648`, is not numeric here. One
+too small, such as `1e-400`, counts as 0.
+
 - `width`: positive bin width, or
 - `preset`: a named width (`by_year`, `by_2_years`, `by_5_years`, `by_decade`,
   `by_century`, `by_thousand`, `by_ten_thousand`).
@@ -773,7 +806,10 @@ non-null value that is not numeric records a `format_error` row error and is
 never written to the output as it came in: the job fails, or the row is
 quarantined, by the row-error policy. In a text or object column, a value with a
 fractional part fails the whole column with `top_code_non_integral_object_column`,
-because the exact tail comparison needs whole numbers. Generalized rows are
+because the exact tail comparison needs whole numbers. There `1e2147483648` is a whole number above
+every `cap`. A whole number that no label replaces and that is too long for Python to write out (more
+than 4,300 digits by default) is not numeric.
+Generalized rows are
 reported in the `top_code_generalized` quality warning, which carries counts and
 row positions and never a value.
 
@@ -1247,7 +1283,9 @@ strategy runs):
 - on a foreign key child, every other listed column is masked by a strategy of its own
   with no `when`, by another group, or is a foreign key child whose parent key is masked. The child takes its
   values from the parent, so its own group does not write the other columns. To mask
-  them, declare the group on a column that is not a foreign key child;
+  them, declare the group on a column that is not a foreign key child. The group must also be
+  the rule of the parent key, as for every
+  [child key](relationships.md#what-the-two-key-columns-declare);
 - `joint_mask` is not available as a `nested` child strategy.
 
 A list that breaks one of the first four rules is refused with
@@ -2011,7 +2049,7 @@ and before a compiled `Plan` is executed. A `when:` that is not a string is refu
 same error code and is never silently dropped. The accepted forms are:
 
 - A comparison of one column and one literal, in either order: `==`, `!=`, `<`,
-  `<=`, `>`, `>=`. Example: `age >= 18`, `'DE' == country`.
+  `<=`, `>`, `>=`. Example: `age >= 18` on a number column, `'DE' == country`.
 - Membership in a non-empty literal list: `status in ['a', 'b']`,
   `status not in ['x']`.
 - `and`, `or`, `not` and parentheses.
@@ -2027,6 +2065,36 @@ same error code and is never silently dropped. The accepted forms are:
 - Literals are integers in the int64 range, finite floats, `True`, `False` and
   strings in single or double quotes. A string holds no backslash, no quote
   character and no control character.
+
+A condition compares a column with a literal of its own type. A text column with a number, or a
+number column with quoted text, is refused with
+`plan/when_literal_type_mismatch` for every operator, each item of an `in` or `not in` list, and
+each part of `and`, `or` and `not`. The type is that of the column the condition reads: after its
+declared cast and the table's `transforms`, before any masking rule.
+
+| The column holds | Write | Refused |
+|---|---|---|
+| Text, and each CSV column with no `logical_type` | `code == '7'`, `code > 'M'`, `code >= ''` | `code == 7`, `code in [7, 14]` |
+| Numbers: integer, float or decimal, a CSV column with a number `logical_type`, or a fixed-width column whose layout says `int` or `float` | `age >= 18`, `age in [7, 14]` | `age == '18'`, `age != ''` |
+| Timestamps | `seen >= '2024-01-31'` | |
+| Booleans | `active == True` | |
+
+To compare a CSV column by size, declare it as a number ([declared casting](declared-casting.md)):
+quoted digits compare as text, so `'9' > '18'`.
+
+This check does not judge the other types. A `date` column (a day with no time) has no literal of its
+type yet: `day == '2024-01-31'` selects no row, and an ordering test stops the run with
+`runtime/when_expression_error`. Compare a text column or a timestamp. For a timestamp with a time
+zone, write the offset: `seen == '2024-01-31 00:00:00+00:00'`.
+
+`compile_plan` and `run_pipeline` read the types from the sources. `run_config_only_checks` knows
+the CSV columns, the types of a fixed-width layout and the declared columns, and any schema given in `sources`. A column whose type is
+not known before the run (one that a `derive` transform makes) is checked on its values, before the
+table gives any output. A stream of chunks is judged by its known schema before the first chunk, and
+is refused at the chunk where the type changes; the chunks before it are already delivered. A
+per-table entry judges only the table it masks. The error carries the place of the condition in
+`path`, and the compared column in `reference`. `reference` is empty for a name that is not safe to
+print (for example one with a `/`).
 
 A gate that selects some rows leaves the others as they were, so the column holds the retained
 values beside what the rule produced. They must be the same kind: text, integer, float, decimal,
@@ -2055,7 +2123,7 @@ subscripts, `@` references, comparing two columns, chained comparisons, `None`, 
 lists, bare references, bytes and f-string literals, a dotted name with no quote and
 names with characters other than ASCII letters, digits and `_` unless they are quoted
 with backticks (see the next paragraph). There is no null
-check in the grammar. `x >= ''` (string) and `x < 0 or x >= 0` (numeric) select the
+check in the grammar. `x >= ''` (text column) and `x < 0 or x >= 0` (number column) select the
 non-null rows. Their negations select the null rows only on numpy-backed columns; on a
 pandas nullable dtype (`string`, `Float64`, including Parquet written by pandas)
 the negation selects no rows, so there is no way to gate on "is null" there (see the
