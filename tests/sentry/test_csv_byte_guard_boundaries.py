@@ -1,7 +1,7 @@
 """QA-CONNECT-2: every CSV parse entry reads bytes that went through the one byte guard.
 
 The rule (refuse a NUL byte and a lone CR) lives in `decoy_engine.io.csv_bytes`. This sentry has
-two parts:
+three parts:
 
 1. The inventory. Every call that starts a CSV parse (`read_csv`, the guarded adapter variants,
    the Arrow `read_csv`, the record framer) under `src/decoy_engine` is listed with the boundary
@@ -11,6 +11,10 @@ two parts:
    handle; both window readers feed every fetched piece through `ByteVet` and end it; the Arrow
    chunk reader hands the framer the guarded stream. A seeded edit that removes a guard turns
    the matching check red.
+
+3. The width check of files with a header (`profile/_csv_widths.py`) sits in the same streams: the
+   local handle, the cloud frame and the cloud window each count the fields of every record, and
+   every pandas read passes the literal `index_col=False`, so pandas makes no row labels.
 
 Covered shapes are the spellings a contributor writes by habit (`pd.read_csv`, the adapter,
 `pa_csv.read_csv`, the framer, through any import alias). Evasion by `eval` or dynamic attribute
@@ -232,6 +236,55 @@ def _arrow_stream(s: dict[str, str]) -> list[str]:
     return []
 
 
+def _widths_at(node: ast.AST, call: str) -> bool:
+    """A call to `call` inside `node` gets a fresh `header_widths(...)` as an argument."""
+    return any(
+        isinstance(arg, ast.Call) and _name_of(arg) == "header_widths"
+        for c in _called(node)
+        if _name_of(c) == call
+        for arg in [*c.args, *(k.value for k in c.keywords)]
+    )
+
+
+def width_problems(s: dict[str, str]) -> list[str]:
+    """Every read of a file with a header counts its fields, and none infers row labels."""
+    out: list[str] = []
+    cloud = _functions(ast.parse(s["profile/_cloud_readers.py"]))
+    if not _widths_at(cloud["_read_csv_frame"], "GuardedBytes"):
+        out.append("the cloud frame does not count fields")
+    window = cloud["_csv_sample_from_window"]
+    checks = _bound_from(window, "header_widths")
+    used = {
+        c.func.attr
+        for c in _called(window)
+        if isinstance(c.func, ast.Attribute)
+        and isinstance(c.func.value, ast.Name)
+        and c.func.value.id in checks
+    }
+    if used != {"note", "end"}:
+        out.append("the cloud window does not count fields")
+    local = _functions(ast.parse(s["profile/_csv_reader.py"]))
+    if not any(_name_of(c) == "header_widths" for c in _called(local["_guarded"])):
+        out.append("the local guard does not count fields")
+    opened = [
+        c
+        for c in _called(local["_read_rows"])
+        if _name_of(c) == "partial" and ast.unparse(c.args[0]) == "_guarded"
+    ]
+    if not opened or any(_keyword(c, "header") is None for c in opened):
+        out.append("the local read does not name the header's delimiter")
+    for rel, text in s.items():
+        for scope, node in _functions(ast.parse(text)).items():
+            for c in _called(node):
+                names = [ast.unparse(e) for e in (c.func, *c.args)]
+                label = _keyword(c, "index_col")
+                if "pd.read_csv" in names and not (
+                    isinstance(label, ast.Constant) and label.value is False
+                ):
+                    out.append(f"{rel}::{scope} lets pandas make row labels")
+    return out
+
+
 BOUNDARIES = {
     "cloud_frame": _cloud_frame,
     "windows": _windows,
@@ -244,7 +297,7 @@ def problems(sources: dict[str, str]) -> list[str]:
     out = inventory_problems(sources)
     for boundary in sorted(set(ENTRIES.values())):
         out += BOUNDARIES[boundary](sources)
-    return out
+    return out + width_problems(sources)
 
 
 @pytest.fixture(scope="module")
@@ -361,11 +414,57 @@ def test_a_headed_local_read_that_skips_the_guard_is_red(tree: dict[str, str]) -
     seeded = swap(
         tree,
         "profile/_csv_reader.py",
-        "reading = partial(_guarded, open_handle, compression, table)  # type: ignore[assignment]",
+        "reading = partial(_guarded, open_handle, compression, table, header=sep)",
         "reading = open_handle",
     )
     assert problems(seeded) == [
-        "profile/_csv_reader.py::_read_rows does not read a headed file through _guarded"
+        "profile/_csv_reader.py::_read_rows does not read a headed file through _guarded",
+        "the local read does not name the header's delimiter",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("rel", "old", "new", "problem"),
+    [
+        (
+            CLOUD,
+            '        header_widths(provider, ","),\n',
+            "",
+            "the cloud frame does not count fields",
+        ),
+        (CLOUD, "    widths.note(window)\n", "", "the cloud window does not count fields"),
+        (
+            "profile/_csv_reader.py",
+            "None if header is None else header_widths(table, header)",
+            "None",
+            "the local guard does not count fields",
+        ),
+        (
+            "profile/_csv_reader.py",
+            "table, header=sep)",
+            "table)",
+            "the local read does not name the header's delimiter",
+        ),
+        (
+            CLOUD,
+            "nrows=sample_rows, index_col=False",
+            "nrows=sample_rows",
+            f"{CLOUD}::_csv_sample_from_window lets pandas make row labels",
+        ),
+    ],
+)
+def test_a_read_without_the_width_check_is_red(
+    tree: dict[str, str], rel: str, old: str, new: str, problem: str
+) -> None:
+    assert problems(swap(tree, rel, old, new)) == [problem]
+
+
+def test_an_adapter_read_that_infers_labels_is_red(tree: dict[str, str]) -> None:
+    rel = "fileaccess/adapters/pandas.py"
+    seeded = {**tree, rel: tree[rel].replace("        index_col=False,\n", "")}
+    assert problems(seeded) == [
+        f"{rel}::read_csv lets pandas make row labels",
+        f"{rel}::read_csv_parser_errors lets pandas make row labels",
     ]
 
 
