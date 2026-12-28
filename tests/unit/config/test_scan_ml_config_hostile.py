@@ -178,13 +178,20 @@ def test_a_regex_dismissal_needs_no_model_and_a_null_strategy_is_valid() -> None
         {"integrity": True, "ner_model": "en_core_web_sm", "detectors": ["regex"]},
         {"integrity": False, "detectors": ["regex", "ner"]},  # model detectors, no integrity
         {"integrity": False, "detectors": ["regex", "ner"], "ner_findings": "fail"},
-        {"integrity": False, "dismissed": [{**DISMISSAL}]},
     ],
 )
 def test_post_scan_settings_that_would_silently_do_nothing_are_refused(
     post_scan: dict[str, Any],
 ) -> None:
     _refused(_cfg(post_scan=post_scan), "post_scan_inactive")
+
+
+def test_a_dismissal_needs_no_integrity_because_the_pre_run_check_reads_it() -> None:
+    cfg = PipelineConfig.model_validate(
+        _cfg(post_scan={"integrity": False, "dismissed": [{**DISMISSAL}]})
+    )
+    assert cfg.post_scan.integrity is False
+    assert cfg.post_scan.dismissed[0].column == DISMISSAL["column"]
 
 
 def test_pre_scan_ner_model_without_ner_is_refused_with_its_own_code() -> None:

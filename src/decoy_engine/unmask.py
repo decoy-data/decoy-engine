@@ -72,7 +72,6 @@ from decoy_engine.plan.column_access import (
     ValueOrigins,
 )
 from decoy_engine.providers_v2 import get_default_registry
-from decoy_engine.relationships import normalize_orphan_policy_lookup
 from decoy_engine.transforms.fpe import (
     FF1_TWEAK_SCOPE_COLUMN,
     FF1_TWEAK_SCOPE_JOIN_GROUP,
@@ -521,8 +520,7 @@ def unmask_pipeline(
     outputs: dict[str, pa.Table] = {}
     warnings: list[str] = []
     configured_tables: set[str] = set()
-    policies = {key: p.value for key, p in normalize_orphan_policy_lookup(config).items()}
-    origins = ValueOrigins(config, policies, get_default_registry())
+    origins = ValueOrigins.from_config(config, get_default_registry())
 
     for table_cfg in config.get("tables") or []:
         name = table_cfg.get("name")

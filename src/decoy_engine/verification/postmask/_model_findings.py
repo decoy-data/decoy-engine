@@ -35,7 +35,12 @@ from typing import Any
 
 import pandas as pd
 
-from decoy_engine.config import post_scan_integrity_requested, post_scan_ner_findings
+from decoy_engine.config import (
+    dismissal_matches,
+    post_scan_dismissals,
+    post_scan_integrity_requested,
+    post_scan_ner_findings,
+)
 from decoy_engine.detection._model_status import log_detector_models, log_detector_run
 from decoy_engine.detection._ner_rate import ner_rates
 from decoy_engine.detection.ner import NerSurface, pipeline_version, resolve_ner_model
@@ -240,13 +245,14 @@ def _model_id(finding: ResidualPIIFinding) -> tuple[str | None, str | None]:
 
 
 def _matches(dismissal: Mapping[str, Any], finding: ResidualPIIFinding) -> bool:
-    return (
-        dismissal.get("table") == finding.table
-        and dismissal.get("column") == finding.column
-        and dismissal.get("detector_id") == finding.detector_id
-        and dismissal.get("source") == finding.source
-        and (dismissal.get("model_id"), dismissal.get("model_version")) == _model_id(finding)
-        and dismissal.get("strategy") == finding.configured_strategy
+    return dismissal_matches(
+        dismissal,
+        table=finding.table,
+        column=finding.column,
+        detector_id=finding.detector_id,
+        source=finding.source,
+        model=_model_id(finding),
+        strategy=finding.configured_strategy,
     )
 
 
@@ -257,9 +263,7 @@ def review(
 
     Returns the findings and the dismissals that matched nothing, counted by their table.
     """
-    block = config.get("post_scan")
-    block = block if isinstance(block, Mapping) else {}
-    dismissals = [d for d in block.get("dismissed") or () if isinstance(d, Mapping)]
+    dismissals = post_scan_dismissals(config)
     promote = post_scan_ner_findings(config) == "fail"
     used: set[int] = set()
     out: list[ResidualPIIFinding] = []

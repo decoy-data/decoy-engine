@@ -115,6 +115,14 @@ def test_a_wide_record_is_refused_by_every_reader(
         assert secret not in str(error)
 
 
+@pytest.mark.parametrize("name", ["r0", '"r0"', '"r,0"'])
+def test_a_blank_line_is_a_line_but_no_record(tmp_path: Path, name: str) -> None:
+    path = tmp_path / "t.csv"
+    path.write_text(f"id,ssn\n{name},{SSN}\n\n \t\nr1,{SSN},x\n")
+    with pytest.raises(PipelineValidationError, match=r"record 2 \(line 5\)"):
+        _text(path)
+
+
 @pytest.mark.parametrize("quote", ["", '"'])
 @pytest.mark.parametrize("rows", [0, 1, 4])
 def test_a_read_of_the_first_rows_is_checked_for_those_rows(

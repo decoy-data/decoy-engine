@@ -8,6 +8,8 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.execution.native._text_redact_kernel import companion_compat
+
 
 class ListConversions:
     """Counts `to_pylist` calls through the profile hook (pyarrow's classes cannot be patched)."""
@@ -29,6 +31,9 @@ class ListConversions:
 
 def watch_list_arrays(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     """Record the length of every Python list handed to `pa.array` (a list-backed rebuild)."""
+    # The known-answer check of a companion builds lists. It runs once per loaded module, so it
+    # must be done before the count starts, also after a test that swapped the module.
+    companion_compat()
     built: list[int] = []
     real_array = pa.array
 

@@ -182,7 +182,12 @@ nitpick_ignore = [
     ("py:class", "ReadRecords"),
     ("py:class", "Refusal"),
     ("py:class", "Watch"),
+<<<<<<< HEAD
     ("py:class", "WidthRefusal"),
+=======
+    # A re-export: autoapi documents the class under `profiling.pre_scan` only.
+    ("py:class", "decoy_engine.profiling.PreScanVerdict"),
+>>>>>>> fix/number-parse
     ("py:class", "decoy_engine.execution.work_order.operations.NodeKey"),
     ("py:class", "decoy_engine.relationships.RelationshipGraph"),
     ("py:class", "decoy_engine.relationships.RelationshipEdge"),
