@@ -401,13 +401,11 @@ def edge_schemas(
 ) -> dict[str, pa.Schema]:
     """The schema of each table in ``tables`` that a relationship names. A lazy source opens its
     file for its schema, so no other table is asked, and a ``captured`` schema is taken as it is."""
-    known = captured or {}
     named = {name for edge in edges for name in (edge.parent_table, edge.child_table)}
-    return {
-        name: known[name] if name in known else table.schema
-        for name, table in tables.items()
-        if name in named
-    }
+    schemas = {n: s for n, s in (captured or {}).items() if n in named and n in tables}
+    for name in named & tables.keys() - schemas.keys():
+        schemas[name] = tables[name].schema
+    return schemas
 
 
 def edges_within(
