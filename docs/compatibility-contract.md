@@ -2511,8 +2511,8 @@ section 4.7), its plan hash and its artifacts. Re-check: every `provider_config`
 **Pre-GA refusal added (types in a `when:` condition, WHEN-TYPES, 2026-12-28).** A `when:` that compares a
 text column with a number, or a number column with quoted text, is refused with `plan/when_literal_type_mismatch` by
 `run_config_only_checks`, `compile_plan`, `run_pipeline`, `run_mask_chunked` and `run_mask_pipeline_chunked`. It holds
-for each comparison and each item of an `in` or `not in` list, whatever `and`, `or` or `not` surrounds it. A CSV or
-fixed-width column with no `logical_type` is text. Booleans, dates and columns of unknown type are not judged. A type
+for each comparison and each item of an `in` or `not in` list, whatever `and`, `or` or `not` surrounds it. A CSV
+column with no `logical_type` is text, and a fixed-width column has the type of its layout. Booleans, dates and columns of unknown type are not judged. A type
 that is not known at compile is judged on the values, before that table gives output. A stream of chunks is judged by
 its known schema before the first yield, and is refused at the chunk where the type changes, after the chunks before it
 were yielded. A per-table entry judges only the table whose source it knows. The check is the last of a compile, so each

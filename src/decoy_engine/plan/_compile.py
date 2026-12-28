@@ -259,8 +259,7 @@ def compile_plan(
     freetext_advisory_warnings += column_shape_warnings(config, column_shapes)
     check_composite_columns_length_match(profile)
     # MG-3 / M3 (2026-05-31): reject when + coherent_with combo early,
-    # before composite-wiring checks: composite generators write the bundle, not the
-    # column, so its typed error beats a composite-wiring follow-on.
+    # before composite-wiring checks: composite generators write the bundle, not the column.
     check_when(config)
     # Row 8 (S8): composite wiring. Structural (config + registry), so it runs
     # in both --no-profile and full modes, like row 9.
@@ -447,6 +446,7 @@ def compile_plan(
         dp_verification=_snapshots.dp_verification,
         lookups=_snapshots.lookups,
     )
+    declared_casting = compile_declared_casting_contract(config)
     check_when_types(config, profile=profile, sources=sources)
 
     return Plan(
@@ -468,7 +468,7 @@ def compile_plan(
             + freetext_advisory_warnings,
         ),
         generation=generation_plan,
-        declared_casting=compile_declared_casting_contract(config),
+        declared_casting=declared_casting,
         column_shapes=tuple(
             PlanColumnShape(table, column, shape)
             for (table, column), shape in column_shapes.items()

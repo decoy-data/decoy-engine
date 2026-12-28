@@ -17,7 +17,7 @@ import pydantic
 from decoy_engine import reasons
 from decoy_engine._config_text import Expected, Name, Problem, config_refusal, config_root_position
 from decoy_engine._safe_text import SafeText
-from decoy_engine.config import SOURCE_ORIGIN, final_bindings, parse_ops
+from decoy_engine.config import SOURCE_ORIGIN, FixedWidthLayout, final_bindings, parse_ops
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.contracts.value_kind import NUMBER, STRING, family, kind_of_arrow_type
 from decoy_engine.errors import ValidationError
@@ -32,6 +32,7 @@ from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.checks._column_shapes import source_column_shape
 from decoy_engine.plan.column_access import creates_own_target
 from decoy_engine.profile import declared_columns
+from decoy_engine.profile._fixed_width_reader import layout_arrow_schema
 
 if TYPE_CHECKING:
     from decoy_engine.contracts.column_shape import SourceFacts
@@ -225,16 +226,29 @@ def check_when_types(
             )
 
 
+def _source_schema(config: Mapping[str, Any], table: str, sources: SourceFacts) -> Any:
+    """The Arrow schema of the source, when it is known without a read: the one the caller holds,
+    else the one a fixed-width layout declares."""
+    if table in sources.resident:
+        return sources.schemas.get(table)
+    source = (config.get("sources") or {}).get(table)
+    if not isinstance(source, Mapping) or source.get("format") != "fixed_width":
+        return None
+    try:
+        return layout_arrow_schema(FixedWidthLayout.model_validate(source.get("layout")))
+    except pydantic.ValidationError:
+        return None
+
+
 def _source_names(
     config: Mapping[str, Any],
     table: str,
     entries: list[dict[str, Any]],
     profile: Profile | None,
-    sources: SourceFacts,
+    schema: Any,
 ) -> list[str]:
     """The columns of the source: from its schema, else its profile, else the declared ones that
     no rule may create."""
-    schema = sources.schemas.get(table)
     if schema is not None:
         return list(schema.names)
     for profiled in () if profile is None else profile.tables:
@@ -259,8 +273,8 @@ def _source_families(
         ops = parse_ops(table.get("transforms") or [])
     except pydantic.ValidationError:  # a raw config the schema refuses: nothing is known here
         return lambda _column: None
-    origins = dict(final_bindings(_source_names(config, name, entries, profile, sources), ops))
-    schema = sources.schemas.get(name)
+    schema = _source_schema(config, name, sources)
+    origins = dict(final_bindings(_source_names(config, name, entries, profile, schema), ops))
 
     def family_of(column: str) -> str | None:
         if origins.get(column) != SOURCE_ORIGIN:

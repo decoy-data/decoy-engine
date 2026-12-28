@@ -2036,8 +2036,8 @@ declared cast and the table's `transforms`, before any masking rule.
 
 | The column holds | Write | Refused |
 |---|---|---|
-| Text, and each CSV or fixed-width column with no `logical_type` | `code == '7'`, `code > 'M'`, `code >= ''` | `code == 7`, `code in [7, 14]` |
-| Numbers: integer, float or decimal, or a CSV column with a number `logical_type` | `age >= 18`, `age in [7, 14]` | `age == '18'`, `age != ''` |
+| Text, and each CSV column with no `logical_type` | `code == '7'`, `code > 'M'`, `code >= ''` | `code == 7`, `code in [7, 14]` |
+| Numbers: integer, float or decimal, a CSV column with a number `logical_type`, or a fixed-width column whose layout says `int` or `float` | `age >= 18`, `age in [7, 14]` | `age == '18'`, `age != ''` |
 | Timestamps | `seen >= '2024-01-31'` | |
 | Booleans | `active == True` | |
 
@@ -2050,7 +2050,7 @@ type yet: `day == '2024-01-31'` selects no row, and an ordering test stops the r
 zone, write the offset: `seen == '2024-01-31 00:00:00+00:00'`.
 
 `compile_plan` and `run_pipeline` read the types from the sources. `run_config_only_checks` knows
-the CSV, fixed-width and declared columns, and any schema given in `sources`. A column whose type is
+the CSV columns, the types of a fixed-width layout and the declared columns, and any schema given in `sources`. A column whose type is
 not known before the run (one that a `derive` transform makes) is checked on its values, before the
 table gives any output. A stream of chunks is judged by its known schema before the first chunk, and
 is refused at the chunk where the type changes; the chunks before it are already delivered. A
