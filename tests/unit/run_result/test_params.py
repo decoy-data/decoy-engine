@@ -336,7 +336,7 @@ def test_no_part_of_a_secret_reference_reaches_any_surface(reference: str) -> No
     surfaces = [repr(given), str(given), str(error), repr(error), repr(error.args)]
 
     bound = bind_params([_secret()])
-    result = build(params=bound)
+    result = bound.recorded_in(build())
     assert result.to_payload()["params"] == [
         {"name": "client_key", "source": "cli", "kind": "secret_ref"}
     ]
@@ -360,10 +360,6 @@ def test_a_location_value_is_left_out_of_the_raw_parameter_repr() -> None:
     assert MARKER not in repr(given)
 
 
-def test_a_run_without_params_builds_the_same_document_as_one_that_never_passed_them() -> None:
-    assert json.dumps(build().to_payload()) == json.dumps(build(params=None).to_payload())
-
-
 def test_the_fingerprint_ignores_order_and_the_supplying_layer() -> None:
     a = bind_params([_loc("a", source="cli"), _loc("b", source="cli"), _secret("k", "cli")])
     b = bind_params([_secret("k", "file"), _loc("b", source="file"), _loc("a", source="default")])
@@ -379,12 +375,14 @@ def test_the_fingerprint_moves_with_a_value_a_name_or_a_kind() -> None:
     assert bind_params([_secret("orders_path")]).fingerprint != base
 
 
-def test_the_builder_copies_both_fields_and_the_default_leaves_both_out() -> None:
+def test_the_document_holds_both_fields_and_the_default_leaves_both_out() -> None:
     bound = bind_params(_mixed())
-    payload = build(params=bound).to_payload()
+    payload = bound.recorded_in(build()).to_payload()
     assert payload["params_fingerprint"] == bound.fingerprint
     assert [p["name"] for p in payload["params"]] == [p.name for p in bound.params]
     plain = build().to_payload()
+    added = {"params", "params_fingerprint"}
+    assert {k: v for k, v in payload.items() if k not in added} == plain
     assert "params" not in plain and "params_fingerprint" not in plain
 
 

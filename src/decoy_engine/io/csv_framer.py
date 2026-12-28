@@ -83,12 +83,10 @@ def iter_csv_records(
     Raises ``CsvRecordTooLarge`` as soon as the record in progress is longer
     than ``max_record_bytes`` (terminator excluded), without reading another
     block, and ``CsvUnterminatedQuote`` at end of file inside a quoted field.
-    ``delimiter`` is one ASCII character; a quote opens a field only after it or
-    after a record end.
+    ``delimiter`` is one ASCII character.
     """
     if block_size < 4:
         raise ValueError("block_size must be at least 4")
-    delimiter_byte = ord(delimiter)
     state = _CLEAN
     at_start = True  # in _CLEAN: the next byte begins a field
     pieces: list[bytes] = []  # slices of the record in progress from earlier blocks
@@ -104,10 +102,9 @@ def iter_csv_records(
         n = len(block)
         pos = 0
         rec_start = 0
-        if first_block:
-            first_block = False
-            if block.startswith(_BOM):
-                pos = len(_BOM)  # kept in the record bytes, still at field start
+        if first_block and block.startswith(_BOM):
+            pos = len(_BOM)  # kept in the record bytes, still at field start
+        first_block = False
         if pending_cr:
             pending_cr = False
             if block[0] == _LF:
@@ -124,7 +121,6 @@ def iter_csv_records(
             if state == _QUOTED:
                 q = block.find(b'"', pos)
                 if q < 0:
-                    pos = n
                     break
                 pos = q + 1
                 state = _AFTER_QUOTE
@@ -159,16 +155,13 @@ def iter_csv_records(
                 rec_start = cursor = end
                 at_start = True
             if cursor < scan_end:
-                at_start = block[scan_end - 1] == delimiter_byte
+                at_start = block[scan_end - 1] == ord(delimiter)
             if q < 0:
-                pos = n
                 break
             # A quote opens a quoted field only at field start; elsewhere it is literal.
             pos = q + 1
             if at_start:
                 state = _QUOTED
-            else:
-                at_start = False
         body_end = n - 1 if held_cr else n
         if rec_start < body_end:
             pieces.append(block[rec_start:body_end])

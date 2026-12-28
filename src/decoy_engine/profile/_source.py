@@ -160,15 +160,6 @@ def profile_source(
     }
     tables: list[TableProfile] = []
     for table_name in (*sources, *(n for n in supplied if n not in sources)):
-        # A descriptor stays the profile's source for its table (a resident table may be a
-        # pre-filtered view of that file, and routing cross-checks the two); a table with no
-        # descriptor has nothing else to be profiled from. A supplied parts source over the
-        # described folder is read, so the profile and the run hold one set of parts.
-        given = supplied.get(table_name)
-        if table_name in sources and not (
-            isinstance(given, PartsLazySource) and given.reads(sources[table_name])
-        ):
-            given = None
         walk: dict[str, Any] = {
             "table_name": table_name,
             "declared_pk_cols": pk_cols_per_table.get(table_name, frozenset()),
@@ -176,13 +167,7 @@ def profile_source(
             "sample_rows": sample_rows,
             "rng": rng,
         }
-        reader: ProfileSource
-        if given is None:
-            reader = build_declared_source(table_name, sources[table_name])
-        elif isinstance(given, LazySource):
-            reader = ParquetFileSource.from_lazy(given)
-        else:
-            reader = ResidentTableSource(given)
+        reader = _reader_of(table_name, sources, supplied)
         held = _hold_while_profiled(table_name, supplied.get(table_name), reader)
         fmt = source_format_for(sources, table_name, resident=supplied)
         tables.append(_profile_one_source(reader, residency=residency, source_format=fmt, **walk))
@@ -237,6 +222,27 @@ def _passes_through(exc: Exception) -> bool:
         or reason_adapter.carries_registered_code(exc)
         or isinstance(exc, DuplicateFieldNamesError)
     )
+
+
+def _reader_of(
+    table: str,
+    described: Mapping[str, Any],
+    supplied: Mapping[str, pa.Table | LazySource],
+) -> ProfileSource:
+    """The reader a table is profiled through.
+
+    A descriptor stays the source for its table: a resident table may be a pre-filtered view of
+    that file, and routing cross-checks the two. A table with no descriptor has nothing else to be
+    profiled from. A supplied parts source over the described folder is read, so the profile and
+    the run hold one set of parts."""
+    given = supplied.get(table)
+    if table in described and not (
+        isinstance(given, PartsLazySource) and given.reads(described[table])
+    ):
+        return build_declared_source(table, described[table])
+    if isinstance(given, LazySource):
+        return ParquetFileSource.from_lazy(given)
+    return ResidentTableSource(given)
 
 
 def _hold_while_profiled(table: str, supplied: object, reader: ProfileSource) -> Callable[[], None]:

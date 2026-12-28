@@ -436,11 +436,10 @@ def unmask_pipeline(
         provider = admitted.key_provider
         # Boxed: this frame outlives many raises below and must not hold the key (`_opaque`).
         mask_key = OpaqueBox(provider.mask_key() if provider is not None else job_seed)
-    # DE-02: unmask reverses KEYED surface (fpe + vaulted
-    # columns). Route it through the same fail-closed gate: a resolved key < 32
-    # bytes (the 8-byte job_seed fallback, or an empty custom provider) is NOT a
-    # real secret. At GA, reversing keyed columns without one hard-errors instead
-    # of silently producing wrong plaintext labelled "reversed".
+    # DE-02: unmask reverses KEYED surface (fpe + vaulted columns). Route it through the same
+    # fail-closed gate: a resolved key < 32 bytes (the 8-byte job_seed fallback, or an empty custom
+    # provider) is NOT a real secret. Reversing keyed columns without one hard-errors instead of
+    # silently producing wrong plaintext labelled "reversed".
     from decoy_engine.keyprovider import MIN_SECRET_BYTES, KeyedStrategyRequiresSecret
 
     _authenticated = len(mask_key.open()[0]) >= MIN_SECRET_BYTES

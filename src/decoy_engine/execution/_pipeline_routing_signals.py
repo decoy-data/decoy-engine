@@ -386,7 +386,6 @@ def resolve_probe_recovery(
       - a strict file-access policy is installed (the probe needs a child process);
       - `full_frame_fits_estimate is True` already -- nothing to recover,
         the static estimate already admits full_frame;
-      - no mask-kind table exists;
       - no mask-kind table has a row -- there is nothing to measure or extrapolate to;
       - any mask-kind table is NOT resident in `caller_sources` -- either
         absent entirely (a lazy `source_loader` path) or present as a

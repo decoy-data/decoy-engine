@@ -30,7 +30,7 @@ from decoy_engine.execution._chunked_carry import adapter_fk_safe_columns
 from decoy_engine.execution._chunked_fk_dtype import reject_mismatched_chunked_fk_declared_dtype
 from decoy_engine.execution._chunked_fk_runtime import reject_lossy_chunked_fk_passthrough
 from decoy_engine.execution._guards import check_ingest_dates
-from decoy_engine.execution._row_error_summary import chunk_row_error_summary
+from decoy_engine.execution._row_error_summary import chunk_rows_failed
 from decoy_engine.execution.chunked._row_error_clear import clear_failed_cells, failed_positions
 
 if TYPE_CHECKING:
@@ -74,8 +74,6 @@ def oracle_chunk_step(
     closed on row errors; `on_chunk(result, source_chunk)`. The caller advances the row offset
     and adds vault entries.
     """
-    from decoy_engine.errors import RowErrorsFailedError
-
     carry = state.carry
     table = step.table
     # Door 2 on the raw chunk: a carried column reaches the adapter only as an all-null
@@ -176,15 +174,12 @@ def oracle_chunk_step(
     # closes. Fail closed the moment any chunk reports a row error; this
     # applies to every caller, including a routed job in run_pipeline.
     if result.row_errors:
-        raise RowErrorsFailedError(
+        raise chunk_rows_failed(
             result.row_errors,
-            summary=chunk_row_error_summary(
-                result.row_errors,
-                table=table,
-                columns=adapter_chunk.schema.names,
-                chunk_index=chunk_index,
-                chunk_row_offset=row_offset,
-            ),
+            table=table,
+            columns=adapter_chunk.schema.names,
+            chunk_index=chunk_index,
+            chunk_row_offset=row_offset,
         )
     if step.on_chunk is None:
         return result.outputs[table]
