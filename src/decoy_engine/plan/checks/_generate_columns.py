@@ -66,7 +66,7 @@ class _Deferred:
         return "DEFERRED"
 
 
-DEFERRED = _Deferred()
+DEFERRED: _Deferred = _Deferred()
 
 
 # The only hint texts a refusal can carry; a caller names one by key and never supplies text.

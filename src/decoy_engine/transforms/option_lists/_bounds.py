@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from decimal import Decimal
 from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine.internal.exact_values import (
-    Bound,
     BoundSyntaxError,
     bounds_inverted,
     parse_bound,
@@ -16,7 +16,7 @@ from decoy_engine.internal.exact_values import (
 __all__ = ["bounds_problem", "parse_bounds"]
 
 
-def parse_bounds(bounds: Mapping[str, Any]) -> dict[str, Bound]:
+def parse_bounds(bounds: Mapping[str, Any]) -> dict[str, int | float | Decimal]:
     """The exact `min` and `max` that are set. A null side is no bound.
 
     Raises:
