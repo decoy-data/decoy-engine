@@ -36,12 +36,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tests.sentry._docstrings import docstring_constants
 
-HISTORY_DIRS = ("docs/plans/", "docs/records/", "docs/archive/", "docs/quality/mutation-ledgers/")
+HISTORY_DIRS = (
+    "docs/plans/",
+    "docs/records/",
+    "docs/archive/",
+    "docs/quality/mutation-ledgers/",
+    "docs/backlog/",
+)
 INDEX = "docs/history.md"
 NOTES = "scripts/dev/docs_history_notes.toml"
 TAG = "docs-history-2026-12"
 CITE = re.compile(
-    r"docs/(?:plans|records|archive|quality/mutation-ledgers)/[A-Za-z0-9._/*-]*[A-Za-z0-9_*/]"
+    r"docs/(?:(?:plans|records|archive|quality/mutation-ledgers)/[A-Za-z0-9._/*-]*[A-Za-z0-9_*/]"
+    r"|backlog/[A-Za-z0-9._-]*[A-Za-z0-9_])"
 )
 ROW = re.compile(r"^\| `([^`]+)` \|")
 LINK = re.compile(r"\]\(([^)#\s]+)")

@@ -816,7 +816,7 @@ non-null value that is not numeric records a `format_error` row error and is
 never written to the output as it came in: the job fails, or the row is
 quarantined, by the row-error policy. In a text or object column, a value with a
 fractional part fails the whole column with `top_code_non_integral_object_column`,
-because the exact tail comparison needs whole numbers. There `1e2147483648` is a whole number above
+because the exact tail comparison needs whole numbers. The reason: such a column is read exactly, never through float64, so a value one ULP above the cap cannot read as in range. A genuine float column keeps its own float domain, where a fractional value in range renders as itself. There `1e2147483648` is a whole number above
 every `cap`. A whole number that no label replaces and that is too long for Python to write out (more
 than 4,300 digits by default) is not numeric.
 Generalized rows are
