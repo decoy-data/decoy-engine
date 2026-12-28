@@ -184,8 +184,19 @@ def _options(strategy: str, changed: dict[str, Any]) -> dict[str, Any]:
     return {**GOOD[strategy][2], **changed}
 
 
-@pytest.mark.parametrize("entry", ENTRIES)
-@pytest.mark.parametrize(("strategy", "changed", "option", "code", "shown"), STRATEGY, ids=_IDS)
+# `compile_plan` without a source schema asks a numeric strategy for a `logical_type` first.
+_SCHEMA_FREE = ("compile_raw", "compile")
+
+
+@pytest.mark.parametrize(
+    ("strategy", "changed", "option", "code", "shown", "entry"),
+    [
+        pytest.param(*row, entry, id=f"{name}-{entry}")
+        for name, row in zip(_IDS, STRATEGY, strict=True)
+        for entry in ENTRIES
+        if row[0] != "bucketize" or entry not in _SCHEMA_FREE
+    ],
+)
 def test_a_wrong_value_is_refused(
     tmp_path: Path,
     entry: str,

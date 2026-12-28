@@ -112,7 +112,8 @@ def check_windowed_date_refs(config: dict[str, Any]) -> None:
             refuse_window_days(pc, own=str(col_name), table=str(table_name))
             # The generate path runs the same parse, so a window past the date range, or an
             # inverted one, is refused at compile time for mask columns too.
-            validate_window_config(pc)
+            if isinstance(anchor, str):  # another type is judged from the option's description
+                validate_window_config(pc)
 
         # Check generate-kind columns (type: windowed_date).
         for col_entry in generate_columns_of(table_entry):
