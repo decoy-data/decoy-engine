@@ -27,4 +27,4 @@ You must obtain prior written permission from Cameron Keeperman to:
 
 ## Reporting misuse
 
-Please report apparent trademark misuse to **legal@decoy.dev** (TODO: confirm inbox).
+Please report apparent trademark misuse to **support@trydecoy.com**.
