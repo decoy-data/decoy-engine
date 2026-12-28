@@ -110,9 +110,10 @@ class FooterPin:
     def _pinned(self, pin: dict[str, _Identity] | None = None) -> FileHandle:
         """An open handle held to `pin`, which is the object's own unless a data read passes
         its copy."""
-        if not self.pins:
-            return self._handle()
-        return hold_to_pin(self._pin if pin is None else pin, self.field_key, self._handle())
+        return self._held(self._pin if pin is None else pin, self._handle())
+
+    def _held(self, pin: dict[str, _Identity], handle: FileHandle) -> FileHandle:
+        return hold_to_pin(pin, self.field_key, handle) if self.pins else handle
 
     def unchanged_check(self, table: str, detail: str) -> Callable[[], None]:
         """Pin now and return the check, for a caller that reads through this source more

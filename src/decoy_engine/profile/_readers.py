@@ -316,7 +316,7 @@ class LazySource(FooterPin):
         if buffer_size:
             options["buffer_size"] = buffer_size
         read = dict(self._pin)
-        handle = self._pinned(read)
+        handle = self._handle()
         try:
             parquet_file = arrow_adapter.parquet_file(handle, **options)
         except BaseException:
@@ -327,7 +327,7 @@ class LazySource(FooterPin):
                 parquet_file,
                 batch_rows,
                 use_threads,
-                handle,
+                self._held(read, handle),
                 columns,
                 lambda: self._pinned(read).close(),
             )

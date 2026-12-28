@@ -34,7 +34,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from itertools import pairwise
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, cast
 
 import pyarrow as pa
 
@@ -323,7 +323,8 @@ def _open_keys(
 
         return KeyBatches(text_schema, csv_batches)
     if fmt == "parquet":
-        lazy = src.build_lazy_source(name, dict(descriptor))
+        # A local Parquet file has a lazy source; only other source types have none.
+        lazy = cast("src.LazySource", src.build_lazy_source(name, dict(descriptor)))
         file_schema = lazy.schema
         if any(c not in file_schema.names for c in columns):
             raise _missing(position, name)
