@@ -187,7 +187,7 @@ def _survivor(
         if not same.any():
             continue
         series = arrow_to_series(
-            after.column(0).filter(pa.array(same)),
+            after.column(0).filter(pa.array(same, type=pa.bool_())),
             on_unrepresentable=postmask_not_inspectable,
             widen=True,
             types_mapper=exact_int_types_mapper,

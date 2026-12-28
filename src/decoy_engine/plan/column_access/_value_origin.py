@@ -141,7 +141,8 @@ class ValueOrigins:
         self._key_columns: dict[Column, set[str]] = {}
         for (ptable, pcols, ctable, ccols), policy in policies.items():
             for pcol, ccol in zip(pcols, ccols, strict=True):
-                self._key_columns.setdefault((ctable, ccol), set()).update(ccols)
+                column = (ctable, ccol)
+                self._key_columns[column] = self._key_columns.get(column, set()) | set(ccols)
                 self._parents.setdefault((ctable, ccol), []).append(
                     ((ptable, pcol), policy, len(ccols) > 1)
                 )
