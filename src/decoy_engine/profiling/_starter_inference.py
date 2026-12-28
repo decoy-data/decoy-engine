@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any
 
@@ -27,6 +27,7 @@ from decoy_engine.contracts.strategy_requirements import (
     SHAPE_REQUIREMENTS_BY_STRATEGY,
     shape_declaration_needed,
 )
+from decoy_engine.detection._identifier_class import shown_detector_id
 from decoy_engine.detection.detectors import hits_name_hint
 from decoy_engine.profiling import recommendations
 from decoy_engine.profiling.features import tokenize_header
@@ -62,6 +63,12 @@ _VALUES_ONLY_REVIEW = (
     "join. To join a column with another name, give both the same namespace. To change it, check "
     "what the column holds, then set the strategy you want here, or rename the column to say "
     "what it holds and run decoy init again."
+)
+
+# The advice for a match that `shown_detector_id` calls an identifier.
+_GENERAL_ID_REVIEW = (
+    "The scan detected identifier numbers, such as account or customer numbers, by the column "
+    "name. Hash preserves joinability."
 )
 
 _AMBIGUITY_WINDOW = 0.1
@@ -369,6 +376,9 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
             top,
             shape if isinstance(shape, ColumnShape) else ColumnShape.UNKNOWN,
         )
+        name = getattr(field_stats, "name", "")
+        if base.detector_id and shown_detector_id(top_id, name) != top_id:
+            base = replace(base, review=_GENERAL_ID_REVIEW)
         ambiguous = (
             len(confident) > 1
             and not must_remove(top_id)
@@ -376,11 +386,12 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
             < _AMBIGUITY_WINDOW
         )
         signals = tuple(getattr(m, "detector_id", "?") for m in confident[:3]) if ambiguous else ()
-        joined = ", ".join(signals)
+        joined = ", ".join(shown_detector_id(i, name) for i in signals)
+        shown = joined or shown_detector_id(top_id, name)
         if _stored_decimal(shape, top_id):
             return StarterDecision(
                 strategy=_FALLBACK.strategy,
-                review=_STORED_DECIMAL_TEMPLATE.format(kind=joined or top_id),
+                review=_STORED_DECIMAL_TEMPLATE.format(kind=shown),
                 detector_id=top_id,
                 confidence_bucket=bucket if isinstance(bucket, str) else None,
                 signals=signals,
@@ -389,7 +400,7 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
         if values_only_match(field_stats, top_id, base.strategy, base.provider_config):
             return StarterDecision(
                 strategy=VALUES_ONLY_STRATEGY,
-                review=values_only_review(joined or top_id),
+                review=values_only_review(shown),
                 detector_id=top_id,
                 confidence_bucket=bucket if isinstance(bucket, str) else None,
                 signals=signals,
@@ -397,14 +408,9 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
             )
         if not ambiguous:
             return base
-        return StarterDecision(
-            strategy=base.strategy,
-            provider=base.provider,
-            provider_config=base.provider_config,
+        return replace(
+            base,
             review=_AMBIGUOUS_TEMPLATE.format(signals=joined, chosen=base.strategy),
-            deterministic=base.deterministic,
-            detector_id=base.detector_id,
-            confidence_bucket=base.confidence_bucket,
             signals=signals,
         )
 
