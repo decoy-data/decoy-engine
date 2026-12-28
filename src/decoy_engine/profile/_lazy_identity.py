@@ -79,9 +79,15 @@ def check_batch_rows(batch_rows: object) -> int:
 
 def hold_to_pin(pin: dict[str, _Identity], table: str, handle: FileHandle) -> FileHandle:
     """The pin of one footer-backed file: `handle`, when it is the file first opened under
-    `pin`. Taken once and never replaced; a different file closes the handle and refuses."""
+    `pin`. Taken once and never replaced; a different file closes the handle and refuses.
+    A path with no file is left to the read to report, unless a file was pinned."""
     try:
-        found = identity_of(handle.stat())
+        try:
+            found = identity_of(handle.stat())
+        except FileNotFoundError:
+            if not pin:
+                return handle
+            found = None
         if pin.setdefault("identity", found) != found:
             raise lazy_source_changed(table, "the file was replaced or changed")
     except BaseException:

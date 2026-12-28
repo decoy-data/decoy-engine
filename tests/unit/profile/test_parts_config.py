@@ -428,3 +428,21 @@ def test_a_part_rewritten_in_place_during_a_scan_refuses(
         lambda: scan_set.scan_sources({"t": s.descriptor(folder, parts=True)}, strategy="full"),
         "lazy_source_changed",
     )
+
+
+def test_a_part_changed_after_the_last_read_of_a_scan_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, _ = s.write_both(tmp_path, "t", s.table())
+    real = scan_set._column_shapes
+
+    def after_the_last_read(*args: Any, **kwargs: Any) -> Any:
+        found = real(*args, **kwargs)
+        _change(folder, tmp_path, "removed")
+        return found
+
+    monkeypatch.setattr(scan_set, "_column_shapes", after_the_last_read)
+    _refused(
+        lambda: scan_set.scan_sources({"t": s.descriptor(folder, parts=True)}),
+        "lazy_source_changed",
+    )

@@ -176,7 +176,7 @@ class OpenedLazyBatches:
         use_threads: bool,
         handle: FileHandle | None = None,
         columns: Sequence[str] | None = None,
-        at_end: Callable[[], None] = lambda: None,
+        at_end: Callable[[], object] = lambda: None,
     ) -> None:
         self._parquet_file = parquet_file
         # The authorized handle lives as long as the batches do, through early failure and
@@ -286,7 +286,7 @@ class LazySource(FooterPin):
                 batch_size=batch_rows,
                 **({} if columns is None else {"columns": columns}),
             )
-            self._pinned(read).close()
+            self._held(read, handle)
         finally:
             handle.close()
 
@@ -329,7 +329,7 @@ class LazySource(FooterPin):
                 use_threads,
                 self._held(read, handle),
                 columns,
-                lambda: self._pinned(read).close(),
+                lambda: self._held(read, handle),
             )
         except BaseException:
             parquet_file.close()
