@@ -8,6 +8,6 @@ that is no number, as `1e400` does. An id such as `8849e16348876223060ed1` had t
   cell, are read as before, with the same values.
 - `bucketize` and `top_code` report the cell as a `format_error`. A negative exponent of that length
   counts as 0. In a text column `top_code` gives a whole number of any size above the cap its
-  `over_label`; before, a very large one did not finish.
+  `over_label`.
 - New in `decoy_engine.profiling`: `long_exponent_mask`, for a program that calls `pandas.read_csv`
   itself.

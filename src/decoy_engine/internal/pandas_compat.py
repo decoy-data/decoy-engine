@@ -478,15 +478,18 @@ def parse_source_numbers(cells: pd.Series) -> pd.Series:
     (`io.number_text`), so such a cell is parsed with a shorter one: it is out of the float range
     all the same, which makes it missing, or 0 for a negative exponent."""
     if cells.dtype.kind not in "biufcmM":
+        values = cells.to_numpy(dtype=object)
         short = {
             row: text
-            for row, cell in enumerate(cells.to_numpy(dtype=object))
+            for row, cell in enumerate(values)
             if (text := shorten_exponent(cell)) is not None
         }
         if short:
-            cells = cells.astype(object) if cells.dtype == "category" else cells.copy()
+            values = values.copy()  # it can be the caller's own memory
             for row, text in short.items():
-                cells.iloc[row] = text
+                values[row] = text
+            dtype = object if cells.dtype == "category" else cells.dtype
+            cells = pd.Series(values, index=cells.index, name=cells.name, dtype=dtype)
     return pd.to_numeric(cells, errors="coerce")
 
 

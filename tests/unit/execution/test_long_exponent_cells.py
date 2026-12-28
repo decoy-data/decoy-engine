@@ -52,7 +52,7 @@ def _run(body: str, *args: str) -> object:
 NUMBERS = [12.0, None, None, None, None, None, 0.0, 0.0, None, None, 3.25]
 
 
-@pytest.mark.parametrize("dtype", ["object", "string", "category", "bytes"])
+@pytest.mark.parametrize("dtype", ["object", "string", "string[pyarrow]", "category", "bytes"])
 def test_the_number_reader_gives_no_number_or_zero(dtype: str) -> None:
     body = """
 from decoy_engine.internal.pandas_compat import parse_source_numbers
@@ -81,6 +81,34 @@ print(json.dumps([mask("top_code", cells, cap=89, over_label="90+"),
     no_floor, floor = _run(body)  # type: ignore[misc]
     assert no_floor == [["12", "90+", "90+", "8849e16348876223060ed1", "-1e2147483648"], [3, 4]]
     assert floor == [["12", "90+", "90+", "8849e16348876223060ed1", "low"], [3]]
+
+
+def test_many_such_cells_in_an_arrow_column_are_quick() -> None:
+    body = """
+import time
+from decoy_engine.internal.pandas_compat import parse_source_numbers
+cells = pd.Series(["1e2147483648"] * 100_000 + ["5"], dtype="string[pyarrow]", index=range(7, 100_008), name="n")
+start = time.perf_counter()
+out = parse_source_numbers(cells)
+plain_type = pd.to_numeric(pd.Series(["5", None], dtype="string[pyarrow]"), errors="coerce").dtype
+print(json.dumps([time.perf_counter() - start < 20, int(out.notna().sum()), out.index[0], out.name,
+                  out.dtype.kind == plain_type.kind]))
+"""
+    assert _run(body) == [True, 1, 7, "n", True]
+
+
+@pytest.mark.parametrize("limit", ["4300", "6000"])
+def test_top_code_compares_first_and_writes_out_what_stays(limit: str) -> None:
+    body = """
+sys.set_int_max_str_digits(int(sys.argv[1]))
+cells = ["0e5000", "-0e2147483648", "1e4300", "-1e4299", "-1e4300", "-1e2147483648", "1e1"]
+(out, errors) = mask("top_code", cells, cap=10, over_label="90+")
+print(json.dumps([[c if len(c) < 20 else [c[:3], len(c)] for c in out], errors]))
+"""
+    stays = [["-10", 4301]]
+    long = [["-10", 4302]] if limit == "6000" else ["-1e4300"]
+    errors = [5] if limit == "6000" else [4, 5]
+    assert _run(body, limit) == [["0", "0", "90+", *stays, *long, "-1e2147483648", "10"], errors]
 
 
 def test_top_code_reads_a_string_column(tmp_path: Path) -> None:
