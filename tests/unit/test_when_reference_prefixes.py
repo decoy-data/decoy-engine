@@ -140,6 +140,7 @@ def test_ts3_a_quoted_dotted_name_selects_on_the_unified_slice(expr: str) -> Non
     node = SimpleNamespace(
         node_id="n0",
         strategy="redact",
+        table="t",
         columns=("target",),
         execution=SimpleNamespace(when_expression=expr),
     )

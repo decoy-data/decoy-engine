@@ -2026,16 +2026,16 @@ declared cast and the table's `transforms`, before any masking rule.
 |---|---|---|
 | Text, and each CSV or fixed-width column with no `logical_type` | `code == '7'`, `code > 'M'`, `code >= ''` | `code == 7`, `code in [7, 14]` |
 | Numbers: integer, float or decimal, or a CSV column with a number `logical_type` | `age >= 18`, `age in [7, 14]` | `age == '18'`, `age != ''` |
-| Timestamps with no time zone | `seen >= '2024-01-31'` | |
+| Timestamps | `seen >= '2024-01-31'` | |
 | Booleans | `active == True` | |
 
 To compare a CSV column by size, declare it as a number ([declared casting](declared-casting.md)):
 quoted digits compare as text, so `'9' > '18'`.
 
-This check does not judge the other types. A `date` column (a day with no time) and a timestamp with
-a time zone have no literal of their type yet: `day == '2024-01-31'` selects no row, and an ordering
-test stops the run with `runtime/when_expression_error`. Compare a text column, or a timestamp with
-no time zone.
+This check does not judge the other types. A `date` column (a day with no time) has no literal of its
+type yet: `day == '2024-01-31'` selects no row, and an ordering test stops the run with
+`runtime/when_expression_error`. Compare a text column or a timestamp. For a timestamp with a time
+zone, write the offset: `seen == '2024-01-31 00:00:00+00:00'`.
 
 `compile_plan` and `run_pipeline` read the types from the sources. `run_config_only_checks` knows
 the CSV, fixed-width and declared columns, and any schema given in `sources`. A column whose type is

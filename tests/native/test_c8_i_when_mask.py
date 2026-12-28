@@ -130,7 +130,7 @@ def test_a_protected_nullable_integer_reference_treats_a_blank_as_nan() -> None:
 
 def test_an_oracle_error_is_raised_identically() -> None:
     chunk = pa.table({"s": pa.array(["a", "b"])})
-    for expr in ("nope == 1", "s < 1"):
+    for expr in ("nope == 1", "s < True"):
         assert _native_selection(chunk, expr, set()) == _oracle_selection(chunk, expr, set())
     with pytest.raises(StrategyError) as info:
         when_mask(_spec("nope == 1"), chunk, set())

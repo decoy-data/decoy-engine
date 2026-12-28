@@ -154,6 +154,13 @@ def test_the_chunk_entries_refuse_the_first_chunk(entry: Any) -> None:
     _refuse_chunks(entry, [number_ids()], delivered=0)
 
 
+@pytest.mark.parametrize("entry", [run_mask_pipeline_chunked, run_mask_chunked])
+def test_the_chunk_entries_judge_a_type_that_only_the_values_show(entry: Any) -> None:
+    """No schema fact says what a dictionary column holds, so the values do."""
+    encoded = table_of(pa.array(IDS, pa.int64()).dictionary_encode())
+    _refuse_chunks(entry, [encoded], delivered=0)
+
+
 def test_a_later_chunk_of_another_type_is_refused() -> None:
     """`run_mask_chunked` refuses such a chunk already, because its schema changed."""
     _refuse_chunks(run_mask_pipeline_chunked, [text_ids(), number_ids()], delivered=1)
@@ -231,10 +238,25 @@ def test_a_condition_of_one_kind_selects_its_rows(
     assert masked_rows(config, route) == rows
 
 
-def test_a_date_column_is_not_judged(tmp_path: Path) -> None:
-    days = pa.array([dt.date(2024, 1, d) for d in (1, 2, 3, 4)], pa.date32())
-    config = job(tmp_path, "parquet", table_of(days), "k == '2024-01-02'")
+DATES = pa.array([dt.date(2024, 1, d) for d in (1, 2, 3, 4)], pa.date32())
+
+
+@pytest.mark.parametrize(
+    ("table", "when"),
+    [
+        (table_of(DATES), "k == '2024-01-02'"),
+        (table_of(FLAGS), "k == 1"),
+        (text_ids(), "k == True"),
+        (number_ids(), "k == True"),
+    ],
+    ids=["date", "boolean column", "text with a boolean", "number with a boolean"],
+)
+def test_the_rule_judges_only_text_against_numbers(
+    table: pa.Table, when: str, tmp_path: Path
+) -> None:
+    config = job(tmp_path, "parquet", table, when)
     run_config_only_checks(config, sources=facts(config))
+    run(config, "full_frame")
 
 
 # ---------------------------------------------------------------------------

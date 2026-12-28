@@ -516,8 +516,8 @@ def _spy_mask_step(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 def test_6_a_predicate_that_raises_declines_before_any_node_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A string compared to a number: the oracle raises when it evaluates the mask.
-    case = Case(tmp_path, source(), [target("redact"), PASS_S], mutate=with_when({"c": "s < 1"}))
+    # A string ordered against a boolean: the oracle raises when it evaluates the mask.
+    case = Case(tmp_path, source(), [target("redact"), PASS_S], mutate=with_when({"c": "s < True"}))
     with pytest.raises(StrategyError) as off_info:
         case.run(lane=False)
     mask_calls = _spy_mask_step(monkeypatch)
@@ -547,7 +547,7 @@ def test_6_competing_failures_raise_the_oracles_first_error(
     columns = [_faker(faker_name), target("redact", pred_name), PASS_S]
     if config_reversed:
         columns.reverse()
-    case = Case(tmp_path, src, columns, mutate=with_when({pred_name: "s < 1"}))
+    case = Case(tmp_path, src, columns, mutate=with_when({pred_name: "s < True"}))
     with pytest.raises(Exception) as off_info:
         case.run(lane=False, registry=_failing_registry())
     mask_calls = _spy_mask_step(monkeypatch)
@@ -779,12 +779,12 @@ def test_admission_declines_a_reference_outside_the_source(tmp_path: Path) -> No
 def test_a_declined_predicate_failure_logs_no_predicate_text(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    expr = "s < 1 and s != 'sentinel_literal'"
+    expr = "s < True and s != 'sentinel_literal'"
     case = Case(tmp_path, source(), [target("redact"), PASS_S], mutate=with_when({"c": expr}))
     with caplog.at_level("DEBUG"), pytest.raises(StrategyError):
         case.run(lane=True)
     assert "sentinel_literal" not in caplog.text
-    assert "s < 1" not in caplog.text
+    assert "s < True" not in caplog.text
 
 
 def _when_node(expression: str | None) -> Any:
