@@ -37,6 +37,7 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import name_repr
+from decoy_engine._safe_text._name import approve_name
 from decoy_engine.contracts.value_kind import (
     compared_family_of_values,
 )
@@ -432,20 +433,17 @@ def _eval_predicate(
             ),
         )
 
-    # QA-3 F4: accept pandas nullable BooleanDtype too (Arrow-backed columns, NaN in a column);
-    # `is_bool_dtype` covers numpy bool and the nullable dtype.
-    if not isinstance(mask, pd.Series) or not pd.api.types.is_bool_dtype(mask.dtype):
-        raise StrategyError(
-            code=reasons.runtime.WHEN_EXPRESSION_NOT_BOOLEAN,
-            strategy=strategy,
-            message=(
-                f"when expression on column {name_repr(column)} did not produce a "
-                f"boolean Series (got {type(mask).__name__}"
-                + (f", dtype={mask.dtype}" if isinstance(mask, pd.Series) else "")
-                + ")"
-            ),
-        )
-    return mask
+    # QA-3 F4: a nullable boolean column is a mask too. A row it has no answer for is a fault of the
+    # engine (each comparison settles its blanks), and must not count as one to leave alone.
+    if (
+        not isinstance(mask, pd.Series)
+        or not pd.api.types.is_bool_dtype(mask.dtype)
+        or bool(mask.isna().any())
+    ):
+        error = StrategyError(code=reasons.runtime.WHEN_EXPRESSION_NOT_BOOLEAN, strategy=strategy)
+        error.column = None if column is None else approve_name(column)
+        raise error
+    return pd.Series(mask.to_numpy(dtype=bool), index=mask.index)
 
 
 def when_source_frame(

@@ -16,7 +16,9 @@ import itertools
 import tokenize
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any, TypeGuard, cast
+
+import numpy as np
 
 from decoy_engine.contracts.value_kind import (
     BOOL,
@@ -32,6 +34,7 @@ from decoy_engine.expressions._when_parser import Compare, InList
 from decoy_engine.expressions._when_types import WhenTypeMismatch, WhenTypeProblem, literal_problem
 
 FamilyOf = Callable[[str], "str | None"]
+Evaluate = Callable[[str, dict[str, Any]], Any]
 
 _WORDS = {"&": "and", "|": "or"}
 
@@ -239,10 +242,16 @@ class ExpressionBinder(ast.NodeTransformer):
 
     Each column it reads, each test of a timestamp column and each joined text becomes a column of
     that frame under a reserved name, which no name in the expression can have. So a source label
-    never meets a name made here, and a value made here is never read as part of the expression."""
+    never meets a name made here, and a value made here is never read as part of the expression.
 
-    def __init__(self, parsed: ParsedExpression, frame: Any) -> None:
+    A test that reads a column with a missing marker of its own (every dtype that is not a NumPy
+    one) is evaluated by itself, and each blank in its answer is settled: only `!=` and `not in`
+    are true for a blank. So `and`, `or` and `not` combine plain True and False only. `evaluate`
+    runs one expression over the columns it is given."""
+
+    def __init__(self, parsed: ParsedExpression, frame: Any, evaluate: Evaluate) -> None:
         self._parsed = parsed
+        self._evaluate = evaluate
         self._raw = {name: frame[name] for name in _columns_read(parsed, frame)}
         self._plain = {name: decoded(column) for name, column in self._raw.items()}
         self.families = {n: compared_family_of_values(c) for n, c in self._plain.items()}
@@ -250,12 +259,14 @@ class ExpressionBinder(ast.NodeTransformer):
         self._prefix = unused_prefix("_v", ast.unparse(parsed.body))
         self.bound: dict[str, Any] = {}
 
-    def expression(self) -> str | None:
-        """The expression over the reserved names of `bound`, or None when the one bound value is
-        the result: a join or a test that is the whole expression."""
-        body = self.visit(copy.deepcopy(self._parsed.body))
+    def expression(self, *, test: bool) -> tuple[str, bool]:
+        """The expression over the reserved names of `bound`, and whether it is the name of a value
+        made here (a join or a test), so nothing is left to evaluate. `test` says that the result
+        chooses rows."""
+        body = copy.deepcopy(self._parsed.body)
+        body = self._truth(body) if test else self.visit(body)
         whole = isinstance(body, ast.Name) and not isinstance(self._parsed.body, ast.Name)
-        return None if whole else ast.unparse(body)
+        return ast.unparse(body), whole
 
     def _bind(self, value: Any) -> ast.expr:
         name = f"{self._prefix}{len(self.bound)}"
@@ -287,6 +298,30 @@ class ExpressionBinder(ast.NodeTransformer):
         column = self._plain[self._parsed.column(cast("ast.Name", node).id)].astype(object)
         return column.where(column.notna(), None)
 
+    def visit_BoolOp(self, node: ast.BoolOp) -> ast.expr:
+        return ast.BoolOp(node.op, [self._truth(value) for value in node.values])
+
+    def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.expr:
+        negates = isinstance(node.op, ast.Not) or (
+            isinstance(node.op, ast.Invert) and self._judge.family(node.operand) == BOOL
+        )
+        operand = self._truth(node.operand) if negates else self.visit(node.operand)
+        return ast.UnaryOp(node.op, operand)
+
+    def _truth(self, node: ast.expr) -> ast.expr:
+        """A part that is read as true or false. A blank is not true."""
+        return self._settled(self.visit(node), blank=False)
+
+    def _settled(self, node: ast.expr, *, blank: bool) -> ast.expr:
+        """`node` with a plain answer for each row, `blank` where it gives none."""
+        read = {n.id: self.bound[n.id] for n in ast.walk(node) if _is_bound(n, self.bound)}
+        if all(isinstance(getattr(v, "dtype", _PLAIN), np.dtype) for v in read.values()):
+            return node
+        value = self._evaluate(ast.unparse(node), read)
+        if getattr(getattr(value, "dtype", None), "kind", "") != "b":
+            return node  # no truth value: the evaluator answers for the whole expression
+        return self._bind(value.to_numpy(dtype=bool, na_value=blank))
+
     def visit_Compare(self, node: ast.Compare) -> ast.expr:
         sides = itertools.pairwise([node.left, *node.comparators])
         tests = [self._test(a, op, b) for (a, b), op in zip(sides, node.ops, strict=True)]
@@ -300,7 +335,8 @@ class ExpressionBinder(ast.NodeTransformer):
                 mask = column_leaf(cells, self.families[leaf.ref], leaf)
                 if mask is not None:
                     return self._bind(mask)
-        return ast.Compare(self._operand(left), [op], [self._operand(right)])
+        test = ast.Compare(self._operand(left), [op], [self._operand(right)])
+        return self._settled(test, blank=isinstance(op, (ast.NotEq, ast.NotIn)))
 
     def _operand(self, node: ast.expr) -> ast.expr:
         if isinstance(node, ast.Name) and self._parsed.column(node.id) in self._plain:
@@ -337,9 +373,22 @@ _SIGNS: dict[type[ast.cmpop], str] = {
 }
 
 
+_PLAIN = np.dtype(object)
+
+
+def _is_bound(node: ast.AST, bound: Mapping[str, Any]) -> TypeGuard[ast.Name]:
+    return isinstance(node, ast.Name) and node.id in bound
+
+
 def _columns_read(parsed: ParsedExpression, frame: Any) -> list[str]:
     named = {parsed.column(n.id) for n in ast.walk(parsed.body) if isinstance(n, ast.Name)}
     return [name for name in frame.columns if name in named and frame[name].ndim == 1]
+
+
+def first_column_read(text: str, frame: Any) -> str | None:
+    """A column that `text` reads, to name in an error."""
+    parsed = parse_expression(text)
+    return None if parsed is None else next(iter(_columns_read(parsed, frame)), None)
 
 
 __all__ = [
@@ -347,5 +396,6 @@ __all__ = [
     "ParsedExpression",
     "expression_family",
     "expression_type_mismatch",
+    "first_column_read",
     "parse_expression",
 ]

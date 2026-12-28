@@ -68,6 +68,7 @@ from decoy_engine.config import (
 from decoy_engine.expressions._expression_types import (
     ExpressionBinder,
     expression_type_mismatch,
+    first_column_read,
     parse_expression,
 )
 from decoy_engine.reasons import CodedRefusal
@@ -130,18 +131,23 @@ def _eval_guarded(df: pd.DataFrame, expression: str, *, label: str) -> object:
     parsed = parse_expression(expression)
     try:
         if parsed is not None:
-            binder = ExpressionBinder(parsed, df)
+            index = df.index
+
+            def evaluate(part: str, read: dict[str, Any]) -> object:
+                frame = pd.DataFrame(read, index=index, copy=False)
+                return _eval_clamped(frame, part, label=label)
+
+            binder = ExpressionBinder(parsed, df, evaluate)
             held = binder.families.get
             found = expression_type_mismatch(parsed, held, comparisons=label == "filter")
             if found is not None:
                 raise TransformError(
                     reasons.runtime.EXPRESSION_LITERAL_TYPE_MISMATCH, column=found.reference
                 )
-            text = binder.expression()
+            expression, made = binder.expression(test=label == "filter")
             df = pd.DataFrame(binder.bound, index=df.index, copy=False)
-            if text is None:
-                return df.iloc[:, 0]
-            expression = text
+            if made:
+                return df[expression]
         return _eval_clamped(df, expression, label=label)
     except _EXPRESSION_FAILURES:
         return _EVAL_FAILED
@@ -337,7 +343,12 @@ def _apply_filter(df: pd.DataFrame, op: FilterOp) -> pd.DataFrame:
     # QA-3 F4 closure on the masking-side `when_gate`.
     if not isinstance(mask, pd.Series) or not pd.api.types.is_bool_dtype(mask.dtype):
         raise TransformError(reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN)
-    return df[mask]
+    if bool(mask.isna().any()):
+        # Every test settles its blanks, so this is a fault of the engine. A row with no answer is
+        # never dropped or kept in silence.
+        read = first_column_read(op.expression, df)
+        raise TransformError(reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN, column=read)
+    return df[mask.to_numpy(dtype=bool)]
 
 
 _NESTED = (list, tuple, dict, set, np.ndarray)
