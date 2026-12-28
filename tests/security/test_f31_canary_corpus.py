@@ -143,11 +143,19 @@ def _cell_chunked_route(tmp_path: Path) -> Observed:
     )  # fmt: skip
 
 
-def _cell_capacity(tmp_path: Path) -> Observed:
-    (tmp_path / "in.csv").write_text(f"a,b\n1,2\n3,4,{CANARY}\n", encoding="utf-8")
+def _capacity_of(tmp_path: Path, last_record: str) -> Observed:
+    (tmp_path / "in.csv").write_text(f"a,b\n1,2\n{last_record}\n", encoding="utf-8")
     cols = [{"name": "a", "strategy": "passthrough"}, {"name": "b", "strategy": "passthrough"}]
     cfg = _config(cols, tmp_path)
     return observe(estimate_job_capacity, tmp_path, config_dump=cfg, base_dir=tmp_path)
+
+
+def _cell_capacity(tmp_path: Path) -> Observed:
+    return _capacity_of(tmp_path, f'3,"{CANARY}')
+
+
+def _cell_capacity_wide_record(tmp_path: Path) -> Observed:
+    return _capacity_of(tmp_path, f"3,4,{CANARY}")
 
 
 _EXPRESSION = f'"{CANARY}\\x"'
@@ -395,6 +403,14 @@ _CELLS: list[Any] = [
         "capacity_malformed_csv_row",
         _cell_capacity,
         "capacity_source_unprofilable",
+        None,
+        None,
+        [],
+    ),
+    (
+        "capacity_wide_csv_record",
+        _cell_capacity_wide_record,
+        "source_file.column_count_mismatch",
         None,
         None,
         [],
