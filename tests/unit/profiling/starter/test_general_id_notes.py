@@ -118,6 +118,16 @@ def test_every_mrn_name_hint_is_shown_as_one_kind() -> None:
         "member_num",
         "acct",
         "account",
+        "acct_id",
+        "acct_no",
+        "acct_num",
+        "acct_nbr",
+        "acct_number",
+        "account_id",
+        "account_no",
+        "account_num",
+        "account_nbr",
+        "account_number",
     }
 
 
