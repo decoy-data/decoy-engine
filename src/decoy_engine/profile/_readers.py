@@ -49,7 +49,7 @@ from decoy_engine.profile._fixed_width_reader import (
     count_fixed_width_records,
     read_fixed_width_handle,
 )
-from decoy_engine.profile._lazy_identity import FooterPin, check_batch_rows
+from decoy_engine.profile._lazy_identity import check_batch_rows, hold_to_pin, unchanged_check
 from decoy_engine.profile._policy_bound import _PolicyBound
 from decoy_engine.profile._readers_csv import CsvFileSource, estimate_csv_rows
 from decoy_engine.profile.arrow import head_table_from_batches, sample_table_frame
@@ -237,7 +237,7 @@ class OpenedLazyBatches:
 
 
 @dataclass(frozen=True)
-class LazySource(FooterPin):
+class LazySource:
     """A batch-readable handle onto one on-disk Parquet file.
 
     Holds only a path and the policy it was built under: every read (batches, schema, row
@@ -246,7 +246,9 @@ class LazySource(FooterPin):
     even after the entry point returned. Reading is delegated to
     `pyarrow.parquet.ParquetFile.iter_batches`, which decodes one `batch_size` chunk at a
     time; schema and row count come from the footer, which holds no column data.
-    One `LazySource` reads one file (`FooterPin`): make a new one after it was rewritten.
+    One `LazySource` reads one file: the first facts read (or `unchanged_check`) pins it, and
+    every later read of another file, or of one changed since, is refused. Make a new one after
+    the file was rewritten. `pins=False` is for a source made for one read.
     """
 
     path: Path
@@ -265,6 +267,16 @@ class LazySource(FooterPin):
         return self.access.open_read(
             FileRequest(FileRole.SOURCE, "read", str(self.path), self.field_key)
         )
+
+    def _pinned(self, pin: dict[str, Any] | None = None) -> FileHandle:
+        return self._held(self._pin if pin is None else pin, self._handle())
+
+    def _held(self, pin: dict[str, Any], handle: FileHandle) -> FileHandle:
+        return hold_to_pin(pin, self.field_key, handle) if self.pins else handle
+
+    def unchanged_check(self, table: str, detail: str) -> Callable[[], None]:
+        """Pin now and return the check, for a caller that reads through this source twice."""
+        return unchanged_check(table, self._pinned, detail)
 
     def _profile_reader(self) -> ProfileSource:
         return ParquetFileSource(self.path, self.access, self.field_key, lazy=self)
@@ -341,36 +353,22 @@ class LazySource(FooterPin):
 
         The `schema`, `num_rows` and `column_null_counts` accessors each reopen the file; a
         caller that needs the facts to agree with one another reads them here."""
-        handle = self._pinned()
-        try:
-            parquet_file = arrow_adapter.parquet_file(handle)
-            try:
-                return footer_facts_of(parquet_file)
-            finally:
-                parquet_file.close()
-        finally:
-            handle.close()
+        with self._pinned() as handle, arrow_adapter.parquet_file(handle) as parquet_file:
+            return footer_facts_of(parquet_file)
 
     @property
     def schema(self) -> pa.Schema:
         """The file's Arrow schema, read from the Parquet footer only."""
-        handle = self._pinned()
-        try:
-            # The ParquetFile is closed here too, not left to garbage collection: entry checks
-            # read this before any batch.
-            with arrow_adapter.parquet_file(handle) as parquet_file:
-                return parquet_file.schema_arrow
-        finally:
-            handle.close()
+        # The ParquetFile is closed here too, not left to garbage collection: entry checks
+        # read this before any batch.
+        with self._pinned() as handle, arrow_adapter.parquet_file(handle) as parquet_file:
+            return parquet_file.schema_arrow
 
     @property
     def num_rows(self) -> int:
         """The file's total row count, read from the Parquet footer only."""
-        handle = self._pinned()
-        try:
+        with self._pinned() as handle:
             return int(arrow_adapter.read_metadata(handle).num_rows)
-        finally:
-            handle.close()
 
     def column_null_counts(self) -> dict[str, int | None]:
         """Exact null count per flat top-level column, from footer statistics only.
@@ -379,11 +377,8 @@ class LazySource(FooterPin):
         written off), so the caller must not read it as "no nulls". A file with no
         rows (no row groups, or only empty ones) has none. Nested columns have no single leaf and are omitted.
         """
-        handle = self._pinned()
-        try:
+        with self._pinned() as handle:
             return _footer_null_counts(arrow_adapter.read_metadata(handle))
-        finally:
-            handle.close()
 
     def to_table(self, columns: list[str] | None = None) -> pa.Table:
         """Read the file (or just `columns`) into memory. Fallback for small jobs only.
@@ -391,11 +386,8 @@ class LazySource(FooterPin):
         A file that repeats any top-level field name is refused inside the guarded read, whichever
         columns are requested, with a fixed text: pyarrow's own text differs between versions.
         Every other failure is what `pq.read_table` raises."""
-        handle = self._pinned(dict(self._pin))
-        try:
+        with self._pinned(dict(self._pin)) as handle:
             return arrow_adapter.read_unique_table(handle, columns)
-        finally:
-            handle.close()
 
 
 @dataclass(frozen=True)

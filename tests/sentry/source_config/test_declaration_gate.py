@@ -128,6 +128,9 @@ READERS: dict[tuple[str, str, str], str] = {
     ("profile/_source.py", "profile_source", "build_declared_source"): (
         "the profile loop, after the gate in the same function (walk a)"
     ),
+    ("profiling/_scan_integrity.py", "_open_keys", "build_lazy_source"): (
+        "scan route: its own entry, not a run route"
+    ),
     ("profiling/_scan_integrity.py", "_open_keys", "build_declared_source"): (
         "scan route: its own entry with its own header and width checks, not a run route"
     ),
