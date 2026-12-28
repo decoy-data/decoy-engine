@@ -75,6 +75,12 @@ def test_an_acronym_is_a_word(name: str, detector_id: str) -> None:
     assert hits_name_hint(detector_id, name)
 
 
+@pytest.mark.parametrize(("name", "detector_id"), [("dOB", "iso_date"), ("iBAN", "iban")])
+def test_a_term_that_the_split_cuts_still_hits_as_written(name: str, detector_id: str) -> None:
+    assert name_readings(name)[1] in {"d_OB", "i_BAN"}
+    assert hits_name_hint(detector_id, name)
+
+
 @pytest.mark.parametrize(
     "name",
     [
