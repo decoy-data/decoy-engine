@@ -257,9 +257,11 @@ def _check_bundle(table: str, name: str, entry: Mapping[str, Any]) -> None:
 
 
 def _bundle_refusal(found: BundleProblem, at: ConfigPosition) -> PlanCompileError:
-    refusal = config_refusal(at, Problem.NOT_ALLOWED)
-    code = reasons.plan.COMPOSITE_BUNDLE_REASONS[found.code]
-    return refusal_error(code, refusal, text=BUNDLE_TEXT[found.code])
+    return refusal_error(
+        reasons.plan.COMPOSITE_BUNDLE_REASONS[found.code],
+        config_refusal(at, Problem.NOT_ALLOWED),
+        text=BUNDLE_TEXT[found.code],
+    )
 
 
 def check_composite_groups(
