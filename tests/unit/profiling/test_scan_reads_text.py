@@ -16,6 +16,7 @@ from typing import Any
 import pandas as pd
 import pytest
 
+from decoy_engine import PipelineValidationError
 from decoy_engine.execution import ExecutionError
 from decoy_engine.profiling import (
     diff_scan_documents,
@@ -256,34 +257,15 @@ class _Models:
         return {}
 
 
-def _implicit_index(root: Path, cells: list[str]) -> dict[str, dict[str, Any]]:
-    """A file with one more field per record than the header: pandas takes the first as the index."""
-    path = root / "x.csv"
-    path.write_text(
-        "note,zip,visits\n" + "".join(f"row{i},n{i},{c},{i % 9}\n" for i, c in enumerate(cells))
-    )
-    return {"t": {"type": "file", "format": "csv", "path": str(path), "has_header": True}}
-
-
 @pytest.mark.parametrize("mode", [*MODES, {"sample_rows": 32, "strategy": "random"}])
-def test_an_extra_field_per_record_pairs_both_reads_by_row(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: dict[str, Any]
-) -> None:
-    models = _Models()
-    monkeypatch.setattr(scan_module, "load_pre_scan", lambda *_: (models, scan_module.REGEX_ONLY))
-    cells = [f"0{1000 + i}" for i in range(ROWS)]
-    seen: dict[str, Any] = {}
-    real = scan_module.profile_columns
-
-    def spy(frame: pd.DataFrame, *args: Any, **kwargs: Any) -> Any:
-        seen.update(frame=frame, text=kwargs["text"])
-        return real(frame, *args, **kwargs)
-
-    monkeypatch.setattr(scan_module, "profile_columns", spy)
-    field = scan_sources(_implicit_index(tmp_path, cells), **mode).tables[0].profile.fields[1]
-    assert (field.name, "us_zip" in _ids(field)) == ("zip", True)
-    assert seen["text"]["zip"].astype("int64").tolist() == seen["frame"]["zip"].tolist()
-    assert set(models.frame["zip"]) <= set(cells)
+def test_an_extra_field_per_record_is_refused(tmp_path: Path, mode: dict[str, Any]) -> None:
+    path = tmp_path / "x.csv"
+    rows = "".join(f"row{i},n{i},0{1000 + i},{i % 9}\n" for i in range(ROWS))
+    path.write_text("note,zip,visits\n" + rows)
+    source = {"type": "file", "format": "csv", "path": str(path), "has_header": True}
+    with pytest.raises(PipelineValidationError, match=r"record 1 \(line 2\) has 4 fields") as info:
+        scan_sources({"t": source}, **mode)
+    assert info.value.code == "source_file.column_count_mismatch"
 
 
 @pytest.mark.parametrize("mode", MODES, ids=IDS)

@@ -23,6 +23,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import PipelineValidationError
 from decoy_engine.profile._readers import ProfileSource, build_profile_source
 from tests._cloud_fakes import FakeGcsSession, GcsObject, install_gcs
 
@@ -314,7 +315,7 @@ def test_at0c_a_short_ranged_response_is_source_changed(env: Env, kind: str, tam
 
 @pytest.mark.parametrize("kind", ["s3", "gcs"])
 def test_at0c_malformed_whole_object_raises_parser_error(env: Env, kind: str) -> None:
-    source, _ = _stub(env, kind, b"a,b\n1,2\n3,4,5,6\n")
+    source, _ = _stub(env, kind, b'a,b\n1,2\n3,"4\n')
     with pytest.raises(pd.errors.ParserError):
         source.sample_frame(10)
 
@@ -404,5 +405,5 @@ def test_cloud_malformed_row_n_plus_1_still_profiles_and_reads_as_a_sample(
 def test_cloud_malformed_row_inside_the_sample_still_raises(env: Env, kind: str) -> None:
     rows = [f"{i},{i}" for i in range(1, 5)] + ["5,1,2,3"] + [f"{i},{i}" for i in range(6, 12)]
     source, _ = _stub(env, kind, ("a,b\n" + "\n".join(rows) + "\n").encode())
-    with pytest.raises(pd.errors.ParserError):
+    with pytest.raises(PipelineValidationError, match="record 5 "):
         source.sample_frame(8)
