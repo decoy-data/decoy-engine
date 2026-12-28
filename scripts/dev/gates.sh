@@ -38,8 +38,10 @@
 #                 only $LAYER_TEST there; the certified .venv is never touched. `--steps layers`
 #                 alone needs no ordinary .venv and no origin/main.
 #   --shard I/N   run only shard I of N of the tests step (1 <= I <= N). The selected test
-#                 paths are expanded to files, sorted, and dealt round-robin, so each shard
-#                 takes every Nth file. Every shard runs the same --steps, so give shards after
+#                 paths are expanded to files and sorted. With N = 2, shard 1 takes 9 of every 20
+#                 files (every other one of the first 18) and shard 2 the other 11, because
+#                 shard 1 also runs the other steps. With any other N the files are dealt
+#                 round-robin. Every shard runs the same --steps, so give shards after
 #                 the first --steps tests; they do the lint, type and sentry work once. A shard
 #                 with no files skips the tests step. Not combinable with --baseline-file or
 #                 --write-baseline (a stored baseline is a whole-suite result). --baseline
@@ -370,7 +372,10 @@ if [ -n "$SHARD" ]; then
     n=0
     while IFS= read -r p; do
       [ -n "$p" ] || continue
-      [ $((n % SHARD_N)) -eq $((SHARD_I - 1)) ] && PATHS+=("$p")
+      owner=$((n % SHARD_N + 1))
+      # Two shards are uneven: shard 1 also runs lint, types, sentries, layers and licences.
+      [ "$SHARD_N" -eq 2 ] && [ $((n % 20)) -ge 18 ] && owner=2
+      [ "$owner" -eq "$SHARD_I" ] && PATHS+=("$p")
       n=$((n + 1))
     done <<EOT
 $ALL
