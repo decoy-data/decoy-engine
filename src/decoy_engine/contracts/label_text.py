@@ -10,6 +10,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from decoy_engine._safe_text import SafeText
+
+# The sides `truncate` can keep. The names are `SafeText`, so a message can list them.
+KEEP_SIDE_NAMES = (SafeText.const("head"), SafeText.const("tail"))
+KEEP_SIDES: tuple[str, ...] = tuple(map(str, KEEP_SIDE_NAMES))
+
 
 def is_utf8_text(value: Any) -> bool:
     """True for a string that encodes as strict UTF-8 (no lone surrogate)."""

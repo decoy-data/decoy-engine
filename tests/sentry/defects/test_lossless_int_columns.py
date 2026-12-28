@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from decoy_engine import RunTuning
-from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.contracts.column_shape import build_source_facts
 
 ROOT = Path(__file__).resolve().parents[3] / "src" / "decoy_engine"
 FK = "_fk_keys.py"
@@ -259,9 +259,8 @@ def test_the_unified_config_set_equals_the_plan_set(
     cfg, tables = build_case(cls, tmp_path, expression)
     source = tables["t"]
     profile = first_chunk_profile(source, table="t", engine_version="o1")
-    plan = compile_plan(
-        cfg, profile, decoy_engine_version="o1", no_profile=True, sources=NO_SOURCES
-    )
+    facts = build_source_facts(caller={"t": source.schema})
+    plan = compile_plan(cfg, profile, decoy_engine_version="o1", no_profile=True, sources=facts)
     graph = RelationshipGraph(edges=(), ordering=())
     want = lossless_int_columns(plan, get_default_registry(), graph).for_table("t", source)
     assert lossless_int_columns_from_config(cfg, "t", source) == want, (cls, expression)
@@ -372,6 +371,7 @@ def test_a_gated_joint_mask_secondary_output_is_when_read_on_both_routes(tmp_pat
         "provider_config": {
             "columns": ["city", "population"],
             "reference": "us_zip5_city_state",
+            "key_by": "id",
             "mode": "gen",
         },
     }
@@ -380,4 +380,6 @@ def test_a_gated_joint_mask_secondary_output_is_when_read_on_both_routes(tmp_pat
     empty = RelationshipGraph(edges=(), ordering=())
     want = lossless_int_columns(plan, registry, empty).for_table(support.TABLE, source)
     assert "population" in want
-    assert lossless_int_columns_from_config(cfg, support.TABLE, source) == want
+    # The plan form also names `key_by`, which mode `gen` does not read. `id` is text, so an exact
+    # integer ingest leaves it alone.
+    assert lossless_int_columns_from_config(cfg, support.TABLE, source) == want - {"id"}
