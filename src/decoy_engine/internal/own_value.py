@@ -2,7 +2,8 @@
 
 A drawn value is the row's own value when either leak check would count the pair as identical:
 the post-run scan (`identical_rows`, the cell-identity authority) or the `leak_check` validator
-(`validator_identical`). `own_value_rows` is that union, so a draw that avoids it passes both.
+(`validator_identical`), or when both cells are one text under `fold_text`. `own_value_rows` is
+that union, so a draw that avoids it passes both checks and differs in more than letter case.
 
 `canonical_key` maps a cell to a hashable key and `canonical_domain` groups the slots of a
 replacement set by key. Key equality is transitive. The union is not, so a small set must
@@ -20,7 +21,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine.internal.cell_codes import exact_pairs, lane_column
-from decoy_engine.internal.cell_text import UnreadableCellError
+from decoy_engine.internal.cell_text import UnreadableCellError, fold_text
 from decoy_engine.internal.identical_rows import identical_rows, row_of
 from decoy_engine.internal.pandas_compat import unwidened
 from decoy_engine.internal.row_select import take_rows
@@ -31,6 +32,7 @@ __all__ = [
     "DomainKeys",
     "canonical_domain",
     "canonical_key",
+    "fold_text",
     "own_value_rows",
     "validator_cells",
     "validator_identical",
@@ -56,11 +58,11 @@ def validator_identical(src: Any, out: Any) -> bool:
 
 
 def canonical_key(cell: object) -> CanonicalKey:
-    """The key of a non-null cell: its number when its text reads as one, else its text.
+    """The key of a non-null cell: its number when its text reads as one, else its folded text.
 
     Bytes decode as strict UTF-8 first, so an ASCII endpoint keys like its integer label. NaN
-    and unparsable text keep their spelling. Equal keys are an equivalence, unlike the pair
-    rules.
+    and unparsable text key as `fold_text` of the text. Equal keys are an equivalence, unlike the
+    pair rules.
 
     Raises:
         UnreadableCellError: Bytes that are not UTF-8. The text is fixed, so no cell reaches it."""
@@ -78,8 +80,8 @@ def canonical_key(cell: object) -> CanonicalKey:
     try:
         number = float(text)
     except ValueError:
-        return text
-    return text if number != number else number
+        return fold_text(text)
+    return fold_text(text) if number != number else number
 
 
 @dataclass(frozen=True)
@@ -139,14 +141,33 @@ def _validator_cells(column: Column) -> list[object]:
     return cells
 
 
+def _same_text(src: object, out: object, seen: dict[str, CanonicalKey]) -> bool:
+    """Whether two cells share a text key: one value in two spellings. Numbers keep the pair rules.
+
+    `seen` keeps the key of each drawn text: a pool repeats its few values over many rows."""
+    try:
+        key = canonical_key(src)
+        if not isinstance(key, str):
+            return False
+        if type(out) is not str:
+            return key == canonical_key(out)
+        drawn = seen.get(out)
+        if drawn is None:
+            drawn = seen[out] = canonical_key(out)
+        return key == drawn
+    except UnreadableCellError:
+        return False
+
+
 def _validator_rows(source: Column, drawn: Column) -> np.ndarray:
     mask = np.zeros(len(source), dtype=bool)
     pairs = zip(_validator_cells(source), _validator_cells(drawn), strict=True)
+    seen: dict[str, CanonicalKey] = {}
     for i, (src, out) in enumerate(pairs):
         if src is _UNREAD or out is _UNREAD or src is None or out is None:
             continue
         try:
-            mask[i] = validator_identical(src, out)
+            mask[i] = validator_identical(src, out) or _same_text(src, out, seen)
         except OverflowError:  # a huge integer with no float form is not equal to another
             mask[i] = False
     return mask
@@ -158,10 +179,11 @@ def _whole(source: Column, drawn: Column) -> np.ndarray:
 
 
 def own_value_rows(source: Column, drawn: Column) -> np.ndarray:
-    """True per row where `drawn` is that row's own `source` value under either leak check.
+    """True per row where `drawn` is that row's own `source` value: under either leak check, or as
+    the same text key.
 
     Nulls are never own. A pair the identity authority refuses is judged by the validator rule
-    alone. Neither refusal escapes. A row's answer can depend on the other rows of an object
+    and the text key alone. Neither refusal escapes. A row's answer can depend on the other rows of an object
     column: the validator reads such a column through Arrow, which infers one type for the whole
     column. Ask about the two real columns, in delivery order.
 
