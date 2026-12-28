@@ -27,7 +27,7 @@ from decoy_engine.execution._fk_keys import (
     fk_key_value,
 )
 from decoy_engine.execution._fk_resolve import orphan_fk_violation_error, orphan_fk_warning
-from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
+from decoy_engine.execution.out_of_core._duckdb import connect_duckdb, read_parquet_sql
 from decoy_engine.execution.out_of_core._scratch import duckdb_spill_child
 from decoy_engine.fileaccess import scratch_native, scratch_native_iter
 from decoy_engine.generation.pool._events import QualityWarning
@@ -111,7 +111,7 @@ def mask_child_fk(
             scratch_native(
                 conn.execute,
                 "CREATE TEMP VIEW parent_keys AS SELECT * FROM "
-                f"read_parquet({_sql_string(str(parent_relation.path))}, hive_partitioning = false)",
+                f"{read_parquet_sql(_sql_string(str(parent_relation.path)))}",
             )
             if edge.orphan_policy is OrphanPolicy.FAIL:
                 # Streaming anti-join reducer: the total orphan count is the only
