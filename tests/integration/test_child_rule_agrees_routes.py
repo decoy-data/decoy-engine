@@ -105,10 +105,6 @@ REFUSED = {
     "another provider": (FAKER, "strategy: faker, provider: person_full_name"),
     "another option": (HASH, f"{HASH}, provider_config: {{truncate: 8}}"),
     "another namespace": (HASH, "strategy: hash, namespace: others"),
-    "another namespace than the relationship": (
-        "strategy: faker, provider: person_email",
-        "strategy: faker, provider: person_email, namespace: others",
-    ),
     "passthrough": (HASH, "strategy: passthrough"),
     "a when on the child": (HASH, f"{HASH}, when: \"note == 'n'\""),
     "from_parent with a when": (HASH, "strategy: from_parent, when: \"note == 'n'\""),
@@ -137,6 +133,21 @@ def test_validate_refuses_the_same_job(name: str) -> None:
     with pytest.raises(PlanCompileError) as err:
         validate(job(*REFUSED[name]))
     assert (err.value.code, err.value.path) == (DIFFERS, "tables.orders.columns.customer.strategy")
+
+
+def test_a_namespace_other_than_the_relationships_is_refused(tmp_path: Path) -> None:
+    """The parent key writes none, so it masks under the one of the relationship. A run compares
+    the two in its namespace registry first."""
+    text = job(
+        "strategy: faker, provider: person_email",
+        "strategy: faker, provider: person_email, namespace: others",
+    )
+    with pytest.raises(PlanCompileError) as err:
+        validate(text)
+    assert (err.value.code, err.value.path) == (DIFFERS, "tables.orders.columns.customer.strategy")
+    with pytest.raises(PlanCompileError) as err:
+        run(tmp_path, text, "auto")
+    assert err.value.code == "namespace_ambiguity"
 
 
 def test_the_message_says_why_and_how_to_fix_it() -> None:
