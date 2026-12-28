@@ -81,24 +81,15 @@ class ValueOrigin:
 
 
 @dataclass(frozen=True)
-class KeySource:
-    """One relationship that writes a child column: the parent column it copies, both keys in
-    paired order, and the orphan policy."""
-
-    parent_table: str
-    parent_column: str
-    parent_columns: tuple[str, ...]
-    child_columns: tuple[str, ...]
-    policy: str
-
-
-@dataclass(frozen=True)
 class RowRule:
-    """What decides, row by row, whether a column is replaced: its own `when:`, or the keys it
-    takes its values from. One of the two is set."""
+    """What decides which rows of a column are replaced: its own `when:`, or, for a child key,
+    the keys above it. Then `above` lists every column up the chain, `gated_above` the first of
+    them with a `when:`, and `key_columns` the columns of the keys that write this one."""
 
     when: str | None = None
-    keys: tuple[KeySource, ...] = ()
+    above: tuple[Column, ...] = ()
+    gated_above: Column | None = None
+    key_columns: tuple[str, ...] = ()
 
 
 @dataclass
@@ -147,11 +138,10 @@ class ValueOrigins:
         self._settled: dict[Column, _Makers] = {}
         # child column -> (parent column, policy, whether the key has several columns)
         self._parents: dict[Column, list[tuple[Column, str, bool]]] = {}
-        self._keys: dict[Column, list[KeySource]] = {}
+        self._key_columns: dict[Column, set[str]] = {}
         for (ptable, pcols, ctable, ccols), policy in policies.items():
             for pcol, ccol in zip(pcols, ccols, strict=True):
-                source = KeySource(ptable, pcol, tuple(pcols), tuple(ccols), policy)
-                self._keys.setdefault((ctable, ccol), []).append(source)
+                self._key_columns.setdefault((ctable, ccol), set()).update(ccols)
                 self._parents.setdefault((ctable, ccol), []).append(
                     ((ptable, pcol), policy, len(ccols) > 1)
                 )
@@ -204,10 +194,27 @@ class ValueOrigins:
             if column in access.writes or access.writes_unknown:
                 return None
         if self._steps(target):
-            return RowRule(keys=tuple(self._keys[target]))
+            above = self._above(target)
+            gated = next((c for c in above if has_when(self._entries.get(c) or {})), None)
+            return RowRule(
+                above=above,
+                gated_above=gated,
+                key_columns=tuple(sorted(self._key_columns[target])),
+            )
         if has_when(entry) and entry.get("strategy") not in (None, "passthrough"):
             return RowRule(when=str(entry["when"]))
         return None
+
+    def _above(self, column: Column) -> tuple[Column, ...]:
+        """Every parent key column above `column`, nearest first."""
+        found: list[Column] = []
+        waiting = [column]
+        for current in waiting:
+            for parent, _, _ in self._parents.get(current, ()):
+                if parent not in waiting:
+                    waiting.append(parent)
+                    found.append(parent)
+        return tuple(found)
 
     def _below_a_masked_key(self, column: Column) -> bool:
         """Whether an unlisted foreign key leads up to a key that a rule changed. A

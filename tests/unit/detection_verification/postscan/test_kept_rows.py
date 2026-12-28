@@ -170,7 +170,10 @@ def test_a_detector_hit_on_left_rows_is_a_warning_that_can_be_dismissed(tmp_path
     config, sources = _gated(tmp_path, EMAILS, WHEN_RULES["hash"][1], 20)
     (finding,) = _findings(_run(config, sources), "residual_pii", "t", "v")
     assert (finding["severity"], finding["detector_id"]) == ("warning", "email")
-    assert "20 rows" in finding["message"] and finding["sample_match_count"] == 20
+    assert (
+        "20 matches among 20 kept rows" in finding["message"]
+        and finding["sample_match_count"] == 20
+    )
     config["post_scan"]["dismissed"] = [
         {
             "table": "t",

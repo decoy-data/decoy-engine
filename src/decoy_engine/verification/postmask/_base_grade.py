@@ -16,6 +16,10 @@ PRODUCES_PII_LIKE_VALUES: frozenset[str] = frozenset(
 # QA-4 F1: text_redact belongs here, as a hit after it ran is a detector-coverage failure.
 DESTROYS_PATTERN: frozenset[str] = frozenset({"hash", "redact", "text_redact", "bucketize"})
 
+# The destroying strategies that replace a whole cell. Not text_redact: it replaces matched spans,
+# and the name-hint-only detectors are not in its span set, so a cell can still hold a name.
+WHOLE_CELL_DESTROYS: frozenset[str] = frozenset({"hash", "redact", "bucketize"})
+
 # Strategies that leave the column untouched: a hit is a warning until it is dismissed.
 # The cell is the source cell only when no other writer owns the column (`may_write`).
 NO_OP_BY_DESIGN: frozenset[str] = frozenset({"passthrough"})

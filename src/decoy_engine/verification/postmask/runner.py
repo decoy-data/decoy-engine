@@ -35,6 +35,7 @@ from decoy_engine.internal.memory_limit import parse_megabytes
 from decoy_engine.plan.column_access import TableWrites
 from decoy_engine.profiling import MEMORY_LIMIT, passes_through
 from decoy_engine.verification.postmask import _model_findings
+from decoy_engine.verification.postmask._base_grade import WHOLE_CELL_DESTROYS
 from decoy_engine.verification.postmask._blocked import severity_counts
 from decoy_engine.verification.postmask._column_facts import (
     ColumnFacts,
@@ -72,7 +73,7 @@ from decoy_engine.verification.postmask.fk_preservation import fk_findings
 from decoy_engine.verification.postmask.policy_validation import (
     policy_findings as check_policy_validation,
 )
-from decoy_engine.verification.postmask.residual_pii import residual_pii_error
+from decoy_engine.verification.postmask.residual_pii import configured_columns, residual_pii_error
 from decoy_engine.verification.postmask.residual_pii import (
     residual_pii_findings as check_residual_pii,
 )
@@ -397,7 +398,14 @@ def _assemble(
         declared=declared_sentinels(config),
     )
     failed = {**failed, **suite_failed}
-    facts, left = judge_left_rows(facts, kept, subset, scratch=scratch, memory_limit=memory_limit)
+    whole_cell = {
+        column
+        for column, entry in configured_columns(config).items()
+        if entry["strategy"] in WHOLE_CELL_DESTROYS
+    }
+    facts, left = judge_left_rows(
+        facts, kept, subset, whole_cell=whole_cell, scratch=scratch, memory_limit=memory_limit
+    )
 
     try:
         if writes is None:

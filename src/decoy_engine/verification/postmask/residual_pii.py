@@ -54,6 +54,7 @@ from decoy_engine.profiling import passes_through
 from decoy_engine.verification.postmask._base_grade import (
     NO_OP_BY_DESIGN,
     UNCONFIGURED_CLAUSE,
+    WHOLE_CELL_DESTROYS,
     base_grade,
 )
 from decoy_engine.verification.postmask._column_facts import (
@@ -63,12 +64,8 @@ from decoy_engine.verification.postmask._column_facts import (
     compare_or_failure,
     standalone_writes,
 )
-from decoy_engine.verification.postmask._kept import Kept, left_residual_finding
+from decoy_engine.verification.postmask._kept import Kept, left_findings, with_parent_note
 from decoy_engine.verification.postmask.types import ResidualPIIFinding, Severity
-
-# The destroying strategies that replace a whole cell. Not text_redact: it replaces matched spans,
-# and the name-hint-only detectors are not in its span set, so a cell can still hold a name.
-_WHOLE_CELL_DESTROYS: frozenset[str] = frozenset({"hash", "redact", "bucketize"})
 
 _NOT_INSPECTABLE = reasons.runtime.POSTMASK_COLUMN_NOT_INSPECTABLE
 _DISTINCT_LIMIT = reasons.quality.HIGH_CARDINALITY_DISTINCT_LIMIT_EXCEEDED
@@ -322,7 +319,7 @@ def _escalate(
 
 def _is_gated_whole_cell(strategy: str | None, detector_id: str) -> bool:
     """A whole-cell destroying strategy on a hit from a name-hint-gated detector."""
-    return strategy in _WHOLE_CELL_DESTROYS and detector_id in NAME_HINT_GATED_DETECTORS
+    return strategy in WHOLE_CELL_DESTROYS and detector_id in NAME_HINT_GATED_DETECTORS
 
 
 def _identity_evidence(identity_rate: float, *, gated: bool) -> bool:
@@ -421,8 +418,8 @@ def residual_pii_findings(
             code = next((c for c in (_NOT_INSPECTABLE, _DISTINCT_LIMIT) if c in failed), None)
             unread = code == _NOT_INSPECTABLE
             kept = (left or {}).get((table_name, col_name))
-            if kept is not None and kept.detectors:
-                findings.append(left_residual_finding(table_name, col_name, configured, kept))
+            if kept is not None:
+                findings += left_findings(table_name, col_name, configured, kept)
             if code:
                 findings.append(
                     ResidualPIIFinding(
@@ -470,10 +467,10 @@ def residual_pii_findings(
                     match_rate=top.match_rate,
                     severity=severity,
                     configured_strategy=configured,
-                    sample_match_count=int(
-                        top.match_rate * (fact.output_rows - (kept.rows if kept else 0))
-                    ),
-                    message=message,
+                    sample_match_count=top.hits
+                    if kept is not None and kept.rows
+                    else int(top.match_rate * fact.output_rows),
+                    message=with_parent_note(message, severity, kept),
                     source_identity_rate=rate,
                     source_compared=rate is not None,
                 )
@@ -508,7 +505,7 @@ class _Grade:
         base = self.base()
         if self.rate is None:
             return base
-        if self.configured in _WHOLE_CELL_DESTROYS and all(
+        if self.configured in WHOLE_CELL_DESTROYS and all(
             d.detector_id in NAME_HINT_GATED_DETECTORS for d in fact.detectors
         ):
             # Every hit is a loose regex held back by a column-name hint, so the source

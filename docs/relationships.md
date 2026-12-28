@@ -213,17 +213,27 @@ reads `info` with `dismissed: true`. The `policy_validation` section still lists
 their source cannot be dismissed. `post_scan.ner_findings: fail` does not turn the warning on a
 `passthrough` column into a `fail`.
 
-Some rows are kept on purpose: the rows outside a rule's `when:` condition, and the rows of a child
-key whose parent key is not replaced (a kept parent, parent rows outside the parent's `when:`, or
-an orphan under `preserve` or `warn`). The column checks judge only the other rows, under the rules
-above, so a replaced row that still holds its source value fails as it would in a column with no
-kept rows. `policy_validation` gives each such column a `warning` with the number of kept rows, and
-a detector hit in those rows is a `warning` in `residual_pii`. A `post_scan.dismissed` entry names
-a column, not rows, so on a column that is partly replaced it also covers the replaced rows.
+Some rows are kept on purpose. Two cases are recognized:
 
-A column is judged in full when its rows cannot be told apart: another rule also writes it, its
-table or a table above it in the key chain declares `transforms`, or the rows have to be matched
-through a key that is not text, an integer or a date.
+- A rule with `when:` keeps the rows outside its condition. The column checks judge only the rows
+  the condition selects. `hash`, `redact` and `bucketize` replace the whole value, so for them one
+  selected row that still holds its source value and matches a detector fails. Other strategies
+  keep the rates a column without `when:` has.
+- A child key whose whole chain keeps every row (each parent is `passthrough` or has no rule, has
+  no `when:`, and no orphan is replaced) is kept whole. The parent's `post_scan.dismissed` entry
+  does not have to be repeated for it.
+
+Such a column gets a `warning` in `policy_validation` with the number of kept rows, or a failure
+that states that number. A detector hit in the kept rows is a `warning` in `residual_pii` with the
+number of matches. A `post_scan.dismissed` entry names a column, not rows, so on a column that is
+partly replaced it also covers the replaced rows.
+
+Every other child key is judged in full: a chain that replaces some rows (a parent with `when:`,
+orphans kept by `preserve` or `warn` under a replaced key, parents that differ), a key of several
+columns that holds a null, or a table with `transforms` up the chain. Such a column can be withheld
+although the run did what the config says. When a parent has a `when:`, the failing finding names
+that parent. A `when:` column is also judged in full when another rule writes it or its table has
+`transforms`.
 
 The check before a run (`decoy_engine.verification.check_unmasked_columns`) reads the same entries,
 also without `post_scan.integrity`. It names a key column that a parent link leaves as it is, such

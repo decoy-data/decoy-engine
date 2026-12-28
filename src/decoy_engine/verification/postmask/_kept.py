@@ -1,16 +1,20 @@
 """Rows a config leaves as they were on purpose, and how the post-scan judges them.
 
-A `when:` condition leaves the rows outside it, and a child key leaves the rows whose parent key
-was not replaced. The caller says which rows those are (`KeptRows`). The detectors and the
-source comparison of a column then read only the other rows, under the same rules as a column
-with no such rows. The left rows are reported as a warning with their number, never compared and
-never silent. Distinct counts stay those of the whole column, so the constant-source exemption
-does not widen.
+A `when:` condition leaves the rows outside it, and a child key whose whole chain keeps every row
+is left whole. The caller says which rows those are (`KeptRows`). The detectors and the source
+comparison of a column then read only the other rows, under the same rules as a column with no
+such rows. The left rows are reported as a warning with their number, never compared and never
+silent. Distinct counts stay those of the whole column, so the constant-source exemption does not
+widen.
+
+One rule is stricter for a column with such rows. A strategy that replaces the whole cell
+(`WHOLE_CELL_DESTROYS`) can never return its input by right, so one replaced row that still holds
+its source value and matches a detector fails, with no rate threshold.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -18,39 +22,49 @@ from typing import Any
 import numpy as np
 import pyarrow as pa
 
-from decoy_engine.profiling import passes_through
+from decoy_engine._execution_error import postmask_not_inspectable
+from decoy_engine.detection.detectors import counting_scope, run_all_detectors
+from decoy_engine.internal.cell_identity import cells_same, read_cells
+from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
+from decoy_engine.profiling import KEY_BATCH_ROWS, passes_through
 from decoy_engine.verification.postmask._base_grade import CONFIRM_KEPT
 from decoy_engine.verification.postmask._column_facts import (
     ColumnFacts,
     DetectorRate,
     column_facts,
+    paired_batches,
 )
 from decoy_engine.verification.postmask._stream_input import TableBatches
 from decoy_engine.verification.postmask.types import PolicyValidationFinding, ResidualPIIFinding
 
 # Why a row is left, in words both findings use.
-_WHY = "outside the 'when:' condition or taking a key that is kept"
+_WHY = "outside the 'when:' condition or in a key that is kept"
 
 Column = tuple[str, str]
 
 
 @dataclass(frozen=True)
 class KeptRows:
-    """One column's left rows as masks over the source rows and over the output rows. The two
-    differ in length only when the run removed rows."""
+    """One column's left rows as masks over the source rows and over the output rows. A source
+    row the run removed is marked too, so the other rows of the two sides pair up. A child key
+    that cannot be left whole because a key above it has a `when:` names it in `parent`."""
 
     source: np.ndarray
     output: np.ndarray
+    parent: str | None = None
 
 
 @dataclass(frozen=True)
 class Kept:
-    """What a judged column left: how many output rows, and the detectors that fire on them."""
+    """What a judged column left: how many output rows, the detectors that fire on them, and the
+    replaced rows of a whole-cell strategy that kept a detected source value."""
 
     rows: int
-    detectors: tuple[DetectorRate, ...]
+    detectors: tuple[DetectorRate, ...] = ()
     # Every row of the column is left, so a dismissal of the column covers no replaced row.
-    whole: bool
+    whole: bool = False
+    survivor: DetectorRate | None = None
+    parent: str | None = None
 
 
 def _advice(whole: bool) -> str:
@@ -89,90 +103,191 @@ def judge_left_rows(
     kept: Mapping[Column, KeptRows],
     subset: Subset,
     *,
+    whole_cell: Collection[Column],
     scratch: Path,
     memory_limit: str,
 ) -> tuple[dict[str, dict[str, ColumnFacts]], dict[Column, Kept]]:
     """`facts` with the comparison and detectors of each column in `kept` taken over the rows the
     config replaces, and what the column left. A column whose rows cannot be split keeps its
-    whole-column facts, so it is judged in full."""
+    whole-column facts, so it is judged in full. `whole_cell` names the columns whose strategy
+    replaces the whole cell."""
     judged = {table: dict(columns) for table, columns in facts.items()}
     left: dict[Column, Kept] = {}
     for (table, column), rows in kept.items():
         whole = judged.get(table, {}).get(column)
-        if whole is None or len(rows.output) != whole.output_rows or not rows.output.any():
+        if whole is None or len(rows.output) != whole.output_rows:
             continue
+        if rows.parent is not None:
+            left[(table, column)] = Kept(0, parent=rows.parent)
+            continue
+        count = int(rows.output.sum())
+        covered, survivor = whole, None
+        detectors: tuple[DetectorRate, ...] = ()
         try:
             source, output = subset(table, column, ~rows.source, ~rows.output)
-            covered = column_facts(
-                source,
-                output,
-                [column],
-                scratch=scratch,
-                memory_limit=memory_limit,
-                value_columns=(),
-                identity=output.identity,
-            )[column]
-            _, only_left = subset(table, column, None, rows.output)
-            detectors = column_facts(
-                None,
-                only_left,
-                [column],
-                scratch=scratch,
-                memory_limit=memory_limit,
-                value_columns=(),
-            )[column].detectors
+            if (table, column) in whole_cell:
+                survivor = _survivor(source, output, column)
+            if count:
+                covered = column_facts(
+                    source,
+                    output,
+                    [column],
+                    scratch=scratch,
+                    memory_limit=memory_limit,
+                    value_columns=(),
+                    identity=output.identity,
+                )[column]
+                _, only_left = subset(table, column, None, rows.output)
+                detectors = column_facts(
+                    None,
+                    only_left,
+                    [column],
+                    scratch=scratch,
+                    memory_limit=memory_limit,
+                    value_columns=(),
+                )[column].detectors
         except Exception as exc:
             if passes_through(exc):
                 raise
             continue
-        judged[table][column] = replace(
-            whole,
-            comparable_rows=covered.comparable_rows,
-            identical_rows=covered.identical_rows,
-            bytes_identical=covered.bytes_identical,
-            detectors=covered.detectors,
-            identity_error=whole.identity_error or covered.identity_error,
-            declared_sentinel_rows=covered.declared_sentinel_rows,
-        )
-        left[(table, column)] = Kept(int(rows.output.sum()), detectors, bool(rows.output.all()))
+        if count:
+            judged[table][column] = replace(
+                whole,
+                comparable_rows=covered.comparable_rows,
+                identical_rows=covered.identical_rows,
+                bytes_identical=covered.bytes_identical,
+                detectors=covered.detectors,
+                identity_error=whole.identity_error or covered.identity_error,
+                declared_sentinel_rows=covered.declared_sentinel_rows,
+            )
+        if count or survivor:
+            every = bool(rows.output.all())
+            left[(table, column)] = Kept(count, detectors, every, survivor)
     return judged, left
 
 
-def left_policy_finding(fact: ColumnFacts, strategy: str, rows: int) -> PolicyValidationFinding:
-    """The warning every column with left rows gets, unless its replaced rows fail."""
-    return PolicyValidationFinding(
-        table=fact.table,
-        column=fact.column,
-        strategy=strategy,
-        severity="warning",
-        source_distinct=fact.source_distinct,
-        output_distinct=fact.output_distinct,
-        bytes_identical=rows == fact.output_rows and fact.bytes_identical,
-        message=(
-            f"{rows} rows keep their source value on purpose ({_WHY}); "
-            "they were not compared with the source."
-        ),
+def _survivor(
+    source: TableBatches | None, output: TableBatches, column: str
+) -> DetectorRate | None:
+    """The detector that matches the most output cells still equal to their source cell, with
+    that number as `hits`; None when no such cell is detected."""
+    if source is None or source.num_rows != output.num_rows:
+        return None
+    hits: dict[str, int] = {}
+    pairs = paired_batches(
+        source.read([column], KEY_BATCH_ROWS),
+        output.read([column], KEY_BATCH_ROWS),
+        lambda: None,
+    )
+    for before, after in pairs:
+        if before is None:
+            continue
+        cells = zip(read_cells(before.column(0)), read_cells(after.column(0)), strict=True)
+        same = np.array([cells_same(x, y) for x, y in cells], dtype=bool)
+        if not same.any():
+            continue
+        series = arrow_to_series(
+            after.column(0).filter(pa.array(same)),
+            on_unrepresentable=postmask_not_inspectable,
+            widen=True,
+            types_mapper=exact_int_types_mapper,
+            name=column,
+        )
+        with counting_scope() as counts:
+            run_all_detectors(series, column)
+        for count in counts:
+            if count.hits:
+                hits[count.detector_id] = hits.get(count.detector_id, 0) + count.hits
+    if not hits:
+        return None
+    detector = max(sorted(hits), key=lambda name: hits[name])
+    return DetectorRate(detector, 1.0, "high", hits[detector])
+
+
+def with_left_rows(
+    finding: PolicyValidationFinding, fact: ColumnFacts, kept: Kept | None
+) -> PolicyValidationFinding:
+    """The policy verdict of a column with left rows. The warning for them takes the place of an
+    informational verdict, and of one over replaced rows that hold no value. A verdict on an
+    unchanged value stands and states how many rows are kept."""
+    if kept is None:
+        return finding
+    if kept.rows and (finding.severity == "info" or fact.comparable_rows == 0):
+        return PolicyValidationFinding(
+            table=fact.table,
+            column=fact.column,
+            strategy=finding.strategy,
+            severity="warning",
+            source_distinct=fact.source_distinct,
+            output_distinct=fact.output_distinct,
+            bytes_identical=kept.rows == fact.output_rows and fact.bytes_identical,
+            message=(
+                f"{kept.rows} rows keep their source value on purpose ({_WHY}); "
+                "they were not compared with the source."
+            ),
+        )
+    if finding.severity == "info":
+        return finding
+    message = with_parent_note(finding.message, finding.severity, kept)
+    if kept.rows:
+        message = f"{message} {kept.rows} other rows are kept on purpose ({_WHY})."
+    return replace(finding, message=message)
+
+
+def with_parent_note(message: str, severity: str, kept: Kept | None) -> str:
+    """`message`, and for a child key judged in full where to look when it does not pass."""
+    if kept is None or kept.parent is None or severity == "info":
+        return message
+    return (
+        f"{message} The parent key {kept.parent} has a 'when:' condition, so rows outside it "
+        "keep their value in this column too. This check does not tell them apart: compare the "
+        "rows whose key that condition leaves out."
     )
 
 
-def left_residual_finding(
+def left_findings(
     table: str, column: str, strategy: str | None, kept: Kept
-) -> ResidualPIIFinding:
-    """A detector hit on the left rows: a warning, never a block."""
-    top = kept.detectors[0]
-    return ResidualPIIFinding(
-        table=table,
-        column=column,
-        detector_id=top.detector_id,
-        match_rate=top.match_rate,
-        severity="warning",
-        configured_strategy=strategy,
-        sample_match_count=int(top.match_rate * kept.rows),
-        message=(
-            f"column matched {top.detector_id!r} in {kept.rows} rows that stay unmasked on "
-            f"purpose ({_WHY}). {_advice(kept.whole)}"
-        ),
-    )
+) -> list[ResidualPIIFinding]:
+    """The detector rows of one column with left rows: a failure for a replaced row that kept a
+    detected value, and a warning, never a block, for a hit on the left rows."""
+    found: list[ResidualPIIFinding] = []
+    survivor = kept.survivor
+    if survivor is not None:
+        found.append(
+            ResidualPIIFinding(
+                table=table,
+                column=column,
+                detector_id=survivor.detector_id,
+                match_rate=survivor.match_rate,
+                severity="fail",
+                configured_strategy=strategy,
+                sample_match_count=survivor.hits,
+                message=(
+                    f"column matched {survivor.detector_id!r} in {survivor.hits} replaced rows "
+                    f"that still hold their source value; strategy {strategy!r} replaces the "
+                    "whole value, so the mask did not fire."
+                ),
+                source_compared=True,
+            )
+        )
+    if kept.detectors:
+        top = kept.detectors[0]
+        found.append(
+            ResidualPIIFinding(
+                table=table,
+                column=column,
+                detector_id=top.detector_id,
+                match_rate=top.match_rate,
+                severity="warning",
+                configured_strategy=strategy,
+                sample_match_count=top.hits,
+                message=(
+                    f"column matched {top.detector_id!r}: {top.hits} matches among {kept.rows} "
+                    f"kept rows, which stay unmasked on purpose ({_WHY}). {_advice(kept.whole)}"
+                ),
+            )
+        )
+    return found
 
 
 def model_frames(
@@ -184,6 +299,8 @@ def model_frames(
     left: list[tuple[str, int, bool, Any]] = []
     for (table, column), rows in kept.items():
         frame = covered.get(table)
+        if not rows.output.any():
+            continue
         if frame is None or column not in frame.columns or len(frame) != len(rows.output):
             continue
         only = frames[table].loc[rows.output, [column]]
@@ -206,7 +323,7 @@ def left_model_findings(
             finding,
             severity="warning",
             message=(
-                f"{finding.source} matched {finding.detector_id!r} in the {rows} rows that stay "
+                f"{finding.source} matched {finding.detector_id!r} among {rows} kept rows, which stay "
                 f"unmasked on purpose ({_WHY}). {_advice(whole)}"
             ),
         )

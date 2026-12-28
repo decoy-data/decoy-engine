@@ -184,6 +184,7 @@ class DetectorRate:
     detector_id: str
     match_rate: float
     confidence: str
+    hits: int = 0
 
 
 @dataclass(frozen=True)
@@ -267,7 +268,7 @@ def _series(batch: pa.RecordBatch, column: str) -> pd.Series:
     )
 
 
-def _aligned(
+def paired_batches(
     left: Iterator[pa.RecordBatch],
     right: Iterator[pa.RecordBatch],
     on_length_mismatch: Callable[[], None],
@@ -352,7 +353,7 @@ def _fired(tally: _Tally) -> tuple[DetectorRate, ...]:
     for detector_id, (hits, n, threshold, name_hint) in (tally.detectors or {}).items():
         decided = decide_detector(int(hits), int(n), float(threshold), bool(name_hint))
         if decided is not None:
-            rates.append(DetectorRate(detector_id, round(decided[0], 4), decided[1]))
+            rates.append(DetectorRate(detector_id, round(decided[0], 4), decided[1], int(hits)))
     return tuple(sorted(rates, key=lambda r: r.match_rate, reverse=True))
 
 
@@ -472,7 +473,7 @@ def column_facts(
             for c in compared:
                 tallies[c].error = _LENGTH_MISMATCH_CODE
 
-        pairs = _aligned(
+        pairs = paired_batches(
             src_read.read(compared, batch_rows),
             out_read.read(wanted, batch_rows),
             lengths_differ,
@@ -558,8 +559,7 @@ def column_facts(
 def distinct_counts(
     table: TableBatches, columns: Sequence[str], *, scratch: Path, memory_limit: str
 ) -> dict[str, int | None]:
-    """The distinct count of each of `columns` that `table` has, or `None` for one whose count
-    failed with an uncoded error."""
+    """Distinct count per column `table` has; `None` where the count failed with no code."""
     counts: dict[str, int | None] = {}
     for column in dict.fromkeys(columns):
         if column in table.schema.names:

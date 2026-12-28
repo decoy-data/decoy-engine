@@ -925,13 +925,13 @@ assumes a number needs a `null` case. The report gains `detectors` (the runs), `
 `warning_count` rises and `pass_count` falls. A matching `post_scan.dismissed` entry gives `info` with
 `dismissed: true`. The tag, the keys, the `fail` and `error` rules and what blocks a run do not change.
 
-**Pre-GA change to what blocks (kept rows, 2026-12-28).** Rows a config keeps on purpose (outside a
-`when:` condition, or of a child key whose parent key is not replaced) are left out of the detector,
-source comparison and policy checks of their column. Such a column is `warning` in
-`policy_validation` with the number of kept rows, and a detector hit in those rows is a `warning` in
-`residual_pii`, so runs that were withheld for them now publish. The other rows are judged by the
-same rules as before. `docs/relationships.md` says which columns are still judged in full. The tag
-`post-scan-integrity/v3` and its keys do not change.
+**Pre-GA change to what blocks (kept rows, 2026-12-28).** Rows outside a column's `when:` condition,
+and a child key whose whole key chain keeps every row, are left out of the detector, source
+comparison and policy checks of their column. The column is a `warning` with the number of kept rows,
+so runs that were withheld for them now publish. In a `when:` column of `hash`, `redact` or
+`bucketize`, one selected row that still holds a detected source value now fails. `docs/relationships.md`
+says which columns are still judged in full. The tag `post-scan-integrity/v3` and its keys do not
+change.
 
 **Rules:**
 
