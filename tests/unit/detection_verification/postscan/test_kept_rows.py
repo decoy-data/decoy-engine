@@ -466,19 +466,51 @@ def test_a_child_of_a_parent_with_transforms_is_judged_in_full(tmp_path: Path) -
 _DAY = dt.datetime(2020, 1, 1)
 
 
+_NOON = dt.datetime(2020, 1, 1, 12, tzinfo=dt.timezone.utc)
+
+
 @pytest.mark.parametrize(
     ("parent", "child", "orphan"),
     [
-        (pa.array([Decimal("7.00")], pa.decimal128(5, 2)), pa.array([7]), False),
-        (pa.array([7.0]), pa.array([7]), False),
-        (pa.array([True]), pa.array([1]), False),
-        (pa.array([_DAY], pa.timestamp("ns")), pa.array([_DAY], pa.timestamp("us")), False),
+        # Text, integers and dates: the run's equality is exact, so an orphan is one.
         (pa.array(["a"]), pa.array(["a"]).dictionary_encode(), False),
+        (pa.array(["a"]), pa.array(["b"], pa.large_string()), True),
+        (pa.array([7], pa.int32()), pa.array([7], pa.int64()), False),
         (pa.array([7]), pa.array(["7"]), True),
-        (pa.array([_DAY], pa.timestamp("us")), pa.array(["2020-01-01"]), True),
-        (pa.array([_DAY.date()]), pa.array([_DAY], pa.timestamp("us")), True),
+        (pa.array([_DAY.date()]), pa.array([_DAY.date()], pa.date64()), False),
+        (pa.array([_DAY.date()]), pa.array([dt.date(2021, 1, 1)]), True),
+        # Any other type is judged in full: nothing is left on the strength of a key.
+        (pa.array([Decimal("7.00")], pa.decimal128(5, 2)), pa.array([8]), False),
+        (pa.array([7.0]), pa.array([8]), False),
+        (pa.array([True]), pa.array([0]), False),
+        (pa.array([b"a"]), pa.array([b"b"]), False),
+        (pa.array([_DAY], pa.timestamp("us")), pa.array(["2020-01-01"]), False),
+        (
+            pa.array([_NOON], pa.timestamp("ns", tz="UTC")),
+            pa.array([_NOON], pa.timestamp("us", tz="Europe/Paris")),
+            False,
+        ),
+        (
+            pa.array([_NOON], pa.timestamp("s", tz="+05:00")),
+            pa.array([_NOON], pa.timestamp("ms", tz="UTC")),
+            False,
+        ),
     ],
-    ids=["decimal", "float", "bool", "time-unit", "dictionary", "text", "date-text", "date-time"],
+    ids=[
+        "text",
+        "text-orphan",
+        "int",
+        "int-text",
+        "date",
+        "date-orphan",
+        "decimal",
+        "float",
+        "bool",
+        "binary",
+        "timestamp",
+        "zone-name",
+        "zone-offset",
+    ],
 )
 def test_child_keys_match_as_the_run_matches_them(
     parent: pa.Array, child: pa.Array, orphan: bool
