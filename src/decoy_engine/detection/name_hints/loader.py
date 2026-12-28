@@ -30,6 +30,7 @@ require restarting the engine.
 
 from __future__ import annotations
 
+import re
 import stat
 from pathlib import Path
 from typing import Any
@@ -108,6 +109,11 @@ def naming_terms(terms: dict[str, list[str]]) -> dict[str, list[str]]:
         det_id: [t for t in found if t not in _VAGUE_TERMS.get(det_id, ())]
         for det_id, found in terms.items()
     }
+
+
+def snake_name(name: str) -> str:
+    """`name` with `-`, `.` and camel case written as `_`, the way the terms are."""
+    return re.sub(r"[.-]|(?<=[a-z0-9])(?=[A-Z])", "_", name)
 
 
 def _refuse(refusal: Refusal) -> NameHintLoaderError:

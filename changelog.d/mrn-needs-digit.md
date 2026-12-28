@@ -8,4 +8,5 @@ values without a digit count against the 40% match rate.
 
 A name that says identifier keeps the old rule, so codes made of letters alone are still found:
 `mrn`, `patient_id`, `customer_id`, `employee_id`, `account_id`, `account_number`, `chart_number`
-and the like, and each name hint you add for `mrn`.
+and the like, and each name hint you add for `mrn`. In a name that holds `account`, `acct` or
+`chart` as a word, `-`, `.` and camel case count as `_`: `account-id` reads as `account_id`.

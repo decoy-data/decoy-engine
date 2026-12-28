@@ -57,6 +57,7 @@ detectors:
       - acct
       - account
       - chart_no
+      - chart_nbr
       - chart_id
       - acct_id
       - acct_no
