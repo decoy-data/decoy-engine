@@ -13,7 +13,8 @@ from decoy_engine import profile as profile_module
 from decoy_engine import run_pipeline
 from decoy_engine.errors import DecoyError
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
-from decoy_engine.profile import build_lazy_source
+from decoy_engine.profile import build_lazy_source, profile_source
+from decoy_engine.profile._readers import CsvFileSource, FixedWidthFileSource, ParquetFileSource
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.unit.profile import _parts_support as s
 
@@ -194,3 +195,40 @@ def test_a_file_nobody_changed_runs_and_reads_as_often_as_asked(tmp_path: Path, 
             read(source)
     _run(cfg, tmp_path / "delivered", **_ROUTES["chunked"])
     assert list((tmp_path / "delivered").rglob("*.parquet"))
+
+
+@pytest.mark.parametrize("fmt", _FORMATS)
+def test_the_facts_of_a_removed_file_are_refused(tmp_path: Path, fmt: str) -> None:
+    cfg, path = _job(tmp_path, fmt)
+    source = build_lazy_source("t", cfg["sources"]["t"])
+    source.footer_facts()
+    path.unlink()
+    _refused(source.footer_facts)
+    _refused(lambda: source.num_rows)
+
+
+@pytest.mark.parametrize("fmt", _FORMATS)
+def test_the_profile_reader_of_a_changed_source_is_refused(tmp_path: Path, fmt: str) -> None:
+    cfg, path = _job(tmp_path, fmt)
+    source = build_lazy_source("t", cfg["sources"]["t"])
+    source.footer_facts()
+    _change(path, fmt, "replaced")
+    _refused(lambda: ParquetFileSource.from_lazy(source))
+
+
+@pytest.mark.parametrize("fmt", _FORMATS)
+def test_a_file_changed_while_it_is_profiled_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fmt: str
+) -> None:
+    cfg, path = _job(tmp_path, fmt)
+    source = build_lazy_source("t", cfg["sources"]["t"])
+    reader = CsvFileSource if fmt == "csv" else FixedWidthFileSource
+    real = reader.sample_frame
+
+    def after_the_sample(*args: Any, **kwargs: Any) -> Any:
+        found = real(*args, **kwargs)
+        _change(path, fmt, "rewritten")
+        return found
+
+    monkeypatch.setattr(reader, "sample_frame", after_the_sample)
+    _refused(lambda: profile_source(cfg, supplied_sources={"t": source}))
