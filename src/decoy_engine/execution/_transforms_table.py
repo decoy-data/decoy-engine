@@ -40,6 +40,7 @@ from decoy_engine.config import (
     final_bindings,
     generate_columns_of,
 )
+from decoy_engine.contracts.value_kind import compared_family_of_type
 from decoy_engine.execution import _transforms
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution._transforms_gate import find_table_config
@@ -78,7 +79,8 @@ def to_transform_frame(table: pa.Table) -> pd.DataFrame:
 def _apply_ops(table: pa.Table, ops: Sequence[TransformOp]) -> pa.Table:
     frame = to_transform_frame(table)
     start_columns = list(frame.columns)
-    frame = _transforms.apply_transforms(frame, list(ops))
+    known = {field.name: compared_family_of_type(field.type) for field in table.schema}
+    frame = _transforms.apply_transforms(frame, list(ops), known=known)
     bindings = final_bindings(start_columns, ops)
     if [name for name, _ in bindings] != [str(c) for c in frame.columns]:
         raise _transforms.TransformError(reasons.runtime.TRANSFORM_LINEAGE_MISMATCH)

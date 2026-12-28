@@ -4,7 +4,7 @@
 `plan.column_access._when` is built on `when_column_refs`, the one producer of `WhenRead`, so the
 chunk carry, the native admission and the evaluator's alias map cannot disagree. A read the
 declaration misses would get a null placeholder and silently change the mask. The generic
-pandas-expression scanner (`predicate_names`) serves derived and transform expressions, a
+reader of free expressions (`predicate_names`) serves derived and transform expressions, a
 separate language, and is pinned by `test_transform_expression_readers_keep_the_generic_scanner`.
 """
 

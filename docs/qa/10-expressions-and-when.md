@@ -40,16 +40,17 @@ predicate that masks only selected rows.
 | EXPR-09 | `formula` attempting attribute access to reach a builtin (`().__class__.__subclasses__()`). | Refused or raises safely. No code outside the evaluator runs. |
 | EXPR-10 | `when: "country == 'DE' and consent != 'yes'"` on `redact`. | Only matching rows are redacted. All other rows are byte-identical to the source. |
 | EXPR-11 | `when:` with arithmetic, a function call, a comparison of two columns, and a chained comparison. | Each refused with `config.when_outside_closed_grammar`. The message does not contain the predicate text. |
-| EXPR-12 | `when: "status != 'x'"` on a column with nulls, read as a numpy-backed column and as a pandas nullable `string`. | Numpy-backed: the rows that are not `'x'`, null rows included. Nullable `string`: the non-null rows that are not `'x'`; null rows give a missing result and are not selected (docs/strategies.md, `when:`). |
+| EXPR-12 | `when: "status != 'x'"` on a column with nulls, read as a numpy-backed column and as a pandas nullable `string`. | The same rows in both: those that are not `'x'`, null rows included (docs/strategies.md, `when:`). |
 | EXPR-13 | `status: hash` and `zz_email: redact` with `when: "status == 'active'"`, then the same job with `zz_email` renamed `aa_email`. | The rows with source `status` = `active` have a redacted email in both jobs. `status` is hashed on every row. Column names do not change the rows selected. |
 | EXPR-14 | The EXPR-13 job on the full-frame, sequential, chunked and unified routes, with and without the native companion. | Same output on every route. The chunked and unified native lanes run the table (no decline for a column masked earlier). |
 | EXPR-15 | `when: "source.status == 'active'"` and `when: "masked.status == 'active'"`; a column named `a.b` read as `` `a.b` == 'x' ``. | `source.` equals the bare name. `masked.` is refused with `when_masked_reference_unsupported`. The quoted name reads the column `a.b`. |
 | EXPR-16 | A CSV column `code` with `when: "code == 7"`, and a Parquet integer column `age` with `when: "age == '18'"`. Then the two conditions with the literal of the column's type. | The first two are refused with `plan.when_literal_type_mismatch` before any output. The last two mask the matching rows. |
+| EXPR-17 | A Parquet `date` column `day` with `when: "day == '2024-01-31'"`, then `when: "day == '31/01/2024'"`; a CSV column `active` with `when: "active == True"`. | The first masks the rows of that day. The other two are refused with `plan.when_literal_type_mismatch` and the edit. |
 
 ## Open points
 
-- `when:` has no null test. Selecting "is null" works only on numpy-backed columns; on a
-  pandas nullable dtype the negation selects nothing. That is a real gap users will hit.
+- `when:` has no null test. `not (x >= '')` on text and `not (x < 0 or x >= 0)` on a number select
+  the null rows.
 - A raw config dict that skips `PipelineConfig` is not held to the `when:` grammar and
   reaches `DataFrame.eval`. See the open point in section 01.
 - Min and max in `derived_aggregate` broadcast a real source value to every row. The

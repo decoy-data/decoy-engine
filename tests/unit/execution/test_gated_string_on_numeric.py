@@ -192,9 +192,13 @@ class TestNullablePredicateAndBucketPerturb:
             _run_two(tmp_path, table, cols)
         assert exc.value.code == _CODE
 
-    def test_guard_unit_normalises_na_mask(self) -> None:
+    def test_a_mask_with_a_missing_answer_is_no_mask(self) -> None:
+        with pytest.raises(ValueError):
+            selected_positions(pd.Series([True, pd.NA], dtype="boolean"))
+
+    def test_guard_unit_reads_a_nullable_mask(self) -> None:
         source = pd.Series([10, 20], dtype="int64")
-        mask = pd.Series([True, pd.NA], dtype="boolean")
+        mask = pd.Series([True, False], dtype="boolean")
         with pytest.raises(ExecutionError):
             gated_column(
                 source,
