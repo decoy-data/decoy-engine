@@ -12,19 +12,21 @@ typed cells: `078291952` is an SSN and its integer is not, and one empty cell tu
 numbers into decimals.
 
 All read through the shared CSV reader (`read_csv_source` with the resolved dialect) and add
-no pandas read of their own.
+no pandas read of their own. Last, what a scan asks of its reader: that the file stays the same
+(`file_check`) and what the source says each column holds (`column_shapes`).
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
 
 from decoy_engine._execution_error import lazy_source_changed, source_column_unrepresentable
+from decoy_engine.contracts.column_shape import ColumnShape, classify_column, source_format_for
 from decoy_engine.detection.detectors import run_all_detectors
 from decoy_engine.internal.cell_text import column_text
 from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
@@ -245,3 +247,28 @@ def frame_for_models(frame: pd.DataFrame, text: pd.DataFrame) -> pd.DataFrame:
         if frame[column].dtype == object or bool(leading_zero_mask(text[column]).any()):
             shown[column] = text[column]
     return shown
+
+
+def file_check(name: str, reader: Any, descriptor: dict[str, Any]) -> Callable[[], None]:
+    """Asks `reader` to check that a CSV or Parquet file does not change between its reads."""
+    ask = getattr(reader, "unchanged_check", None)
+    if (
+        ask is None
+        or descriptor["type"] != "file"
+        or descriptor["format"] not in ("csv", "parquet")
+    ):
+        return lambda: None
+    verify: Callable[[], None] = ask(name, "the file changed while the scan read it")
+    return verify
+
+
+def column_shapes(
+    src: Any, reader: Any, descriptor: dict[str, Any], columns: Sequence[str]
+) -> dict[str, ColumnShape]:
+    """What the source says each of ``columns`` holds: its descriptor format first, then the
+    reader's cheap schema (Parquet and resident only; `source_schema` is None for CSV and fixed
+    width, whose format already decides). The classifier is the one type-to-shape mapping."""
+    schema = src.source_schema(reader)
+    types = {f.name: f.type for f in schema} if schema is not None else {}
+    fmt = source_format_for({"t": descriptor}, "t")
+    return {c: classify_column(source_format=fmt, arrow_type=types.get(c)) for c in columns}
