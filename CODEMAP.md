@@ -8,7 +8,7 @@ Shared Python data engine for Decoy masking, generation, plan-compile execution,
 
 | Area | Stack |
 |---|---|
-| Runtime | Python 3.10 |
+| Runtime | Python 3.12 |
 | Data | pandas, Polars, PyArrow |
 | Config | YAML, Pydantic |
 | Tests | pytest |
