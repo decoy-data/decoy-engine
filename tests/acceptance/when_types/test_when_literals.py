@@ -91,6 +91,8 @@ REFUSED: list[tuple[pa.Table, str, str]] = [
     (DATE32, "k == '2024-01-02 10:00'", "YYYY-MM-DD."),
     (DATE32, "k == '2024-02-30'", "YYYY-MM-DD."),
     (DATE32, "k == '01/02/2024'", "YYYY-MM-DD."),
+    (DATE32, "k == '20240102'", "YYYY-MM-DD."),
+    (DATE32, "k == '2024-W01-2'", "YYYY-MM-DD."),
     (DATE32, "k >= ''", "YYYY-MM-DD."),
     (DATE32, "k == 20240102", "YYYY-MM-DD."),
     (DATE32, "k in ['2024-01-02', 'x']", "YYYY-MM-DD."),

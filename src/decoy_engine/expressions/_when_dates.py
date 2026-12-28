@@ -37,7 +37,6 @@ _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _FLIPPED = {"<": ">", ">": "<", "<=": ">=", ">=": "<=", "==": "==", "!=": "!="}
 _COMPARE = {
     "==": operator.eq,
-    "!=": operator.ne,
     "<": operator.lt,
     "<=": operator.le,
     ">": operator.gt,
@@ -65,10 +64,22 @@ def date_leaf(cells: Iterable[Any], leaf: Compare | InList) -> Any:
 
 
 def _tested(cells: Any, wanted: list[Any], leaf: Compare | InList) -> Any:
-    if isinstance(leaf, Compare):
-        return _COMPARE[_FLIPPED[leaf.op] if leaf.literal_first else leaf.op](cells, wanted[0])
-    hit = reduce(operator.or_, [cells == one for one in wanted])
-    return ~hit if leaf.negated else hit
+    """`leaf` as a plain bool array. A blank is no match for the comparison itself, in every storage
+    form, and only then is a `!=` or `not in` negated, so a blank row is selected by those."""
+    if isinstance(leaf, InList):
+        op, negated = "==", leaf.negated
+    else:
+        op = _FLIPPED[leaf.op] if leaf.literal_first else leaf.op
+        op, negated = ("==", True) if op == "!=" else (op, False)
+    hit = reduce(operator.or_, [_plain(_COMPARE[op](cells, one)) for one in wanted])
+    return ~hit if negated else hit
+
+
+def _plain(result: Any) -> Any:
+    """A comparison result as a NumPy bool array: a missing answer of a nullable column is False."""
+    if isinstance(result, np.ndarray):
+        return result
+    return result.to_numpy(dtype=bool, na_value=False)
 
 
 def lift_dates(ast: WhenExpr, frame: Any) -> tuple[WhenExpr, Any]:

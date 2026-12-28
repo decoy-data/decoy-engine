@@ -70,6 +70,8 @@ def compared_family_of_values(values: pd.Series) -> str | None:
     found = families.pop()
     if found != TEMPORAL:
         return found
+    if isinstance(values.dtype, pd.ArrowDtype):
+        return compared_family_of_type(values.dtype.pyarrow_dtype)
     if isinstance(values.dtype, pd.DatetimeTZDtype):
         return TIMESTAMP_TZ
     if getattr(values.dtype, "kind", "O") == "M":
