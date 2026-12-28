@@ -89,7 +89,7 @@ _NOT_NULL: dict[str, dict[str, Any]] = {
     "code_set": {"code_set": "icd10", "mode": "mask"},
     "fpe": {"preserve_separators": True},
     "geo_generalize": {"type": "zip", "cascade": ["zip3", "suppress"], "k_threshold": 2},
-    "joint_mask": {"reference": "us_zip5_city_state", "key_by": "c"},
+    "joint_mask": {"columns": ["c"], "reference": "us_zip5_city_state", "key_by": "c"},
 }
 
 

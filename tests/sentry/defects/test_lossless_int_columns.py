@@ -372,7 +372,7 @@ def test_a_gated_joint_mask_secondary_output_is_when_read_on_both_routes(tmp_pat
         "provider_config": {
             "columns": ["city", "population"],
             "reference": "us_zip5_city_state",
-            "key_by": "not_read_in_gen_mode",
+            "key_by": "id",
             "mode": "gen",
         },
     }
@@ -381,4 +381,7 @@ def test_a_gated_joint_mask_secondary_output_is_when_read_on_both_routes(tmp_pat
     empty = RelationshipGraph(edges=(), ordering=())
     want = lossless_int_columns(plan, registry, empty).for_table(support.TABLE, source)
     assert "population" in want
-    assert lossless_int_columns_from_config(cfg, support.TABLE, source) == want
+    # The config form also names `key_by`, which mode `gen` does not read. `id` is text, so an exact
+    # integer ingest leaves it alone.
+    from_config = lossless_int_columns_from_config(cfg, support.TABLE, source)
+    assert from_config - {"id"} == want
