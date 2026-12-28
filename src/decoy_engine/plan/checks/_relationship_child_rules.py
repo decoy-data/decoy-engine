@@ -37,7 +37,7 @@ from decoy_engine._config_text import (
     config_root_position,
 )
 from decoy_engine.plan._errors import refusal_error
-from decoy_engine.plan.column_access import has_when
+from decoy_engine.plan.column_access import MASKS_EVERY_VALUE, MAY_KEEP_A_VALUE, has_when
 
 __all__ = [
     "MASKS_EVERY_VALUE",
@@ -46,43 +46,6 @@ __all__ = [
     "key_columns_that_can_keep_a_value",
 ]
 
-# By its documented rule, the strategy never writes a non-null cell as it read it.
-MASKS_EVERY_VALUE = frozenset(
-    {
-        "bucket_perturb",
-        "categorical",
-        "code_set",
-        "date_shift",
-        "email_mask",
-        "faker",
-        "fpe",
-        "group_key",
-        "grouped_series",
-        "hash",
-        "ip_prefix",
-        "redact",
-        "tokenize",
-        "windowed_date",
-    }
-)
-# The strategy can return a source value: a short text under `truncate`, another row's key under
-# `shuffle`, text no detector matched. A strategy in neither set is treated the same way.
-MAY_KEEP_A_VALUE = frozenset(
-    {
-        "bucketize",
-        "derived",
-        "derived_aggregate",
-        "formula",
-        "geo_generalize",
-        "joint_mask",
-        "nested",
-        "shuffle",
-        "text_mask",
-        "text_redact",
-        "top_code",
-        "truncate",
-    }
-)
 _PASSTHROUGH = "passthrough"
 _FROM_PARENT = "from_parent"
 
