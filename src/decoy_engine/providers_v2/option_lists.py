@@ -50,7 +50,7 @@ _EMAIL_FORMAT = OptionSpec(
     default=COMPOSITE_EMAIL_FORMAT_DEFAULT,
     valid=SafeText.const(
         "text with no placeholder but {first}, {last} and {domain}, or one character of them, such as "
-        "{first[0]}. Each configured domain and the shortest name of the locale have that character"
+        "{first[0]}. Each configured domain and a name of two letters have that character"
     ),
     rule=email_format_problem,
     checked=Checked.ROW,

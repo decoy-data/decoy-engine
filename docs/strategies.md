@@ -97,7 +97,7 @@ group and an item of a `composite_custom` bundle:
 | Option | Valid values | If not set | Null |
 |---|---|---|---|
 | `composite_name_email`, `composite_person`: `domain_pool` | a list of one or more texts | the built-in domains | not set |
-| `composite_name_email`, `composite_person`: `email_format` | text with no placeholder but `{first}`, `{last}` and `{domain}`, or one character of them, such as `{first[0]}`; each configured domain and the shortest name of the locale have that character | `{first}.{last}@{domain}` | refused |
+| `composite_name_email`, `composite_person`: `email_format` | text with no placeholder but `{first}`, `{last}` and `{domain}`, or one character of them, such as `{first[0]}`; each configured domain and a name of two letters have that character | `{first}.{last}@{domain}` | refused |
 | `person_email.domain` | text | no fixed domain | not set |
 | `person_email.safe` | `true`, `false` | `true` | refused |
 | `person_dob.minimum_age`, `maximum_age` | whole numbers from 0 to 2024, with the minimum not above the maximum | `0` and `115` | refused |
