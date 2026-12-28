@@ -466,8 +466,7 @@ def detect_cvv(series: pd.Series, col_name: str) -> DetectorMatch | None:
 
 @built_in_detector(IdentifierClass.DIRECT)
 def detect_iban(series: pd.Series, col_name: str) -> DetectorMatch | None:
-    """IBAN - country code + checksum + BBAN. Mod-97 validates the
-    checksum so random alphanumeric strings don't false-positive."""
+    """IBAN - country code + checksum + BBAN; mod-97 rejects random alphanumeric strings."""
     return _evaluate(
         "iban",
         _series_str(series),
