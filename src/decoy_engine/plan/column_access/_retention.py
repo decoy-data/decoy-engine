@@ -115,7 +115,9 @@ def _spans_cover(options: Mapping[str, Any], kind: Kind | None) -> bool:
     if kind is None or kind[1] != "regex" or kind[0] not in SPAN_DETECTOR_IDS:
         return False
     listed = options.get("detectors")
-    return not listed or kind[0] in listed
+    # An empty or null list means every detector, as in the handlers. A tuple, so that a bare
+    # string (which the plan check refuses) never matches as a substring.
+    return not listed or kind[0] in tuple(listed)
 
 
 def _text_mask_removes(options: Mapping[str, Any], kind: Kind | None) -> bool:
