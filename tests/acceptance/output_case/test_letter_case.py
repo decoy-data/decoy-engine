@@ -354,11 +354,8 @@ def _link(
 
 
 _UP, _ANY = _key("upper"), _key(None)
-_CHILDREN = {
-    "faker": _key(None),
-    "same_word": _key("upper"),
-    "from_parent": {"name": "k", "strategy": "from_parent"},
-}
+_FOLLOWS = {"name": "k", "strategy": "from_parent"}
+_CHILDREN = {"same_word": _key("upper"), "from_parent": _FOLLOWS}
 
 
 @pytest.mark.parametrize("policy", ["preserve", "warn", "remap", "fail"])
@@ -383,12 +380,20 @@ def test_a_child_key_is_the_parents_cased_key(child: str, policy: str, tmp_path:
         assert out[20:] == orphans
 
 
+def test_a_child_that_leaves_the_word_out_has_another_rule(tmp_path: Path) -> None:
+    cfg = _job.config(tmp_path, {"p": [_UP], "q": [_ANY]}, [_link("preserve")])
+    with pytest.raises(DecoyError) as caught:
+        run_config_only_checks(cfg)
+    assert caught.value.code == reasons.plan.RELATIONSHIP_CHILD_RULE_DIFFERS
+    assert caught.value.path == "tables.q.columns.k.strategy"
+
+
 def test_a_relationship_job_gives_the_same_keys_run_sequentially(tmp_path: Path) -> None:
     keys = [f"family {i}" for i in range(20)]
     data = {"p": _data(k=keys), "q": _data(k=[*keys, "stray"])}
     got = {}
     for name in ("full_frame", "sequential"):
-        cfg = _job.config(tmp_path / name, {"p": [_UP], "q": [_ANY]}, [_link("remap")])
+        cfg = _job.config(tmp_path / name, {"p": [_UP], "q": [_FOLLOWS]}, [_link("remap")])
         result = _job.run(cfg, data, execution_mode=name)
         got[name] = [_job.outputs(cfg, result, t).column("k").to_pylist() for t in ("p", "q")]
     assert got["sequential"] == got["full_frame"]
@@ -398,7 +403,7 @@ def test_a_relationship_job_gives_the_same_keys_run_sequentially(tmp_path: Path)
 def test_a_self_reference_and_a_composite_key_are_cased(tmp_path: Path) -> None:
     self_cfg = _job.config(
         tmp_path / "self",
-        {"p": [_key("upper"), _key(None, "boss")]},
+        {"p": [_key("upper"), _key("upper", "boss")]},
         [
             {
                 "parent": {"table": "p", "columns": ["k"]},
@@ -418,7 +423,7 @@ def test_a_self_reference_and_a_composite_key_are_cased(tmp_path: Path) -> None:
 _HASHED = {"name": "k", "strategy": "hash", "namespace": "family"}
 _PRESERVE, _BOTH = [_link("preserve")], ("k", "j")
 _LOW = _key("lower")
-_CHAIN = {"p": [_UP], "q": [_ANY], "r": [_UP]}
+_CHAIN = {"p": [_UP], "q": [_FOLLOWS], "r": [_UP]}
 # The tables, the links and the position of the refusal (None: accepted). Under `remap` the middle
 # column of a chain draws the orphans by its own declaration, so a child word needs it there.
 _PAIRS: dict[str, tuple[dict[str, Any], list[dict[str, Any]], str | None]] = {
