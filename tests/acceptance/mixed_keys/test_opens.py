@@ -12,6 +12,7 @@ from decoy_engine import plan as engine_plan
 from decoy_engine import profile as engine_profile
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import _pipeline_generate_mask, run_pipeline
+from decoy_engine.execution.out_of_core import _preflight
 from decoy_engine.execution.physical import _snapshot
 from decoy_engine.plan.checks import _relationship_keys
 from decoy_engine.profile import LazySource, build_lazy_source
@@ -101,3 +102,31 @@ def test_a_capture_opens_no_file_between_the_profile_and_the_plan(
     monkeypatch.setattr(engine_plan, "compile_plan", planned)
     _snapshot.capture_physical_plan_inputs(config, _sources(config), engine_version="e")
     assert at["profile"] == at["plan"] > 0
+
+
+def test_the_out_of_core_preflight_hands_over_the_schemas_it_has_read(
+    tmp_path: Path, opens: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _text_job(tmp_path)
+    at: dict[str, int] = {}
+    admit, judge = _preflight.check_out_of_core_compatibility, _preflight.refuse_unmatchable_keys
+
+    def admitted(*args: Any, **kwargs: Any) -> Any:
+        found = admit(*args, **kwargs)
+        at["admitted"] = len(opens)
+        return found
+
+    def judged(*args: Any) -> None:
+        at["judged"] = len(opens)
+        judge(*args)
+
+    monkeypatch.setattr(_preflight, "check_out_of_core_compatibility", admitted)
+    monkeypatch.setattr(_preflight, "refuse_unmatchable_keys", judged)
+    run_pipeline(
+        config,
+        sources=_sources(config),
+        engine_version="e",
+        key_provider=THROWAWAY_KEY_PROVIDER,
+        execution_mode="out_of_core",
+    )
+    assert at["admitted"] == at["judged"] > 0
