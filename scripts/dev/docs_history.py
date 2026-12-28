@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""Build `docs/history.md`, the index of the old plans, records and archive files.
+"""Build and check `docs/history.md`, the index of the old plans, records and ledgers.
 
 Usage:
   docs_history.py --ref REF [--write] [--skip REGEX]   print or write the index made from REF
-  docs_history.py --dangling                           list the cited paths that lead nowhere
+  docs_history.py --dangling                           list the named old paths that lead nowhere
+  docs_history.py --check                              compare the index with its history ref
 
 REF is the tag `docs-history-2026-12`. Until the tag exists, give the commit of `origin/main`
 that the tag will point to. The first three columns come from git and from the tree. The last
 column is the only hand-written part: `scripts/dev/docs_history_notes.toml`, one line per path,
 for a path whose decision or reason stands somewhere else now.
 
-`--skip` leaves out a path or title that the regex matches. The index prints how many it left out.
+`--skip` leaves out a path or title that the regex matches. The index says how many it left out.
 
-The second command is the check behind `tests/sentry/release/test_docs_history_index.py`. A path
-under a history folder that code, tests or live docs name must exist or be listed in the index.
+Two kinds of mention are read. A plain mention of an old path (a comment, a docstring, a page, a
+toml or json file) must exist or be listed in the index. A clickable link (a Markdown link, or a
+GitHub `blob/main` URL) must exist at that path: a link to an old file goes to the tag instead.
+`--check` exits 2 when the history ref is not in the checkout, so it needs a full clone.
 """
 
 from __future__ import annotations
@@ -27,29 +30,34 @@ import subprocess
 import sys
 import tokenize
 import tomllib
-from collections import Counter
+from collections import defaultdict
 from pathlib import Path
 
 HISTORY_DIRS = ("docs/plans/", "docs/records/", "docs/archive/", "docs/quality/mutation-ledgers/")
 INDEX = "docs/history.md"
 NOTES = "scripts/dev/docs_history_notes.toml"
 TAG = "docs-history-2026-12"
-CITED = r"docs/(plans|records|archive|quality/mutation-ledgers)/[A-Za-z0-9._/*-]*[A-Za-z0-9_*/]"  # git grep -E syntax
+CITE = re.compile(r"docs/(?:plans|records|archive|quality/mutation-ledgers)/[A-Za-z0-9._/*-]*[A-Za-z0-9_*/]")
 ROW = re.compile(r"^\| `([^`]+)` \|")
-EXCLUDE_GIT = (
-    ":!docs/plans",
-    ":!docs/records",
-    ":!docs/archive",
-    ":!docs/quality/mutation-ledgers",
-    f":!{INDEX}",
-    ":!tests/sentry/baselines/docs-dead-paths.json",
-    ":!tests/sentry/release/test_docs_history_index.py",
-    ":!tests/unit/release/test_docs_growth_check.py",
-    ":!tests/unit/scripts/test_docs_growth_check.py",
-    ":!scripts/dev/check_docs_growth.py",
-    ":!scripts/dev/docs_history.py",
-    ":!tests/unit/release/test_hygiene_check.py",
-    ":!packaging_tools/staged_licences",
+LINK = re.compile(r"\]\(([^)#\s]+)")
+# `E:docs/plans/x.md` names a file in another repository, `branch/name:docs/plans/x.md` one on a branch.
+REPO_PREFIX = re.compile(r"(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9/_.-]*:$")
+FILE_NAME = re.compile(r"\.[A-Za-z0-9]+$")
+BLOB_MAIN = re.compile(r"github\.com/[^/]+/([^/]+)/blob/main/$")
+SKIP_SUFFIX = (".png", ".jpg", ".gz", ".whl", ".zip", ".parquet", ".so", ".pyc", ".ico", ".woff2")
+# The two dated logs keep plain mentions of old plans as they were written. Their links must resolve.
+LOGS = ("CHANGELOG.md", "docs/RECENTLY-SHIPPED.md")
+# Files that hold old paths as test data or as the rule itself. An old plan, an old record and the
+# two logs may mention an old path as written, but their links must resolve.
+EXCLUDED = (
+    INDEX,
+    "scripts/dev/check_docs_growth.py",
+    "scripts/dev/docs_history.py",
+    "tests/sentry/release/test_docs_history_index.py",
+    "tests/unit/release/test_docs_growth_check.py",
+    "tests/unit/scripts/test_docs_growth_check.py",
+    "tests/unit/release/test_hygiene_check.py",
+    "packaging_tools/staged_licences/",
 )
 
 
@@ -76,49 +84,11 @@ def _title(root: Path, ref: str, path: str) -> str:
     return Path(path).stem
 
 
-LINK = re.compile(r"\]\(([^)#\s]+)")
-
-
-def _relative_link_cites(root: Path) -> list[tuple[str, int, str]]:
-    """History paths that a Markdown page names with a relative link such as `../plans/a.md`."""
-    done = _run(
-        root,
-        "grep",
-        "-I",
-        "-l",
-        "-E",
-        r"\]\([^)]*(plans|records|archive)/",
-        "--",
-        "*.md",
-        *EXCLUDE_GIT,
-        check=False,
-    )
-    found = []
-    for rel in done.stdout.split():
-        base = posixpath.dirname(rel)
-        text = (root / rel).read_text(encoding="utf-8", errors="replace")
-        for number, line in enumerate(text.splitlines(), 1):
-            for target in LINK.findall(line):
-                if "://" in target or target.startswith(("/", "mailto:")):
-                    continue
-                joined = posixpath.normpath(posixpath.join(base, target))
-                if joined.startswith(HISTORY_DIRS):
-                    found.append((rel, number, joined))
-    return found
-
-
-# The two dated logs keep the names of old plans as they were written.
-LOGS = ("CHANGELOG.md", "docs/RECENTLY-SHIPPED.md")
-EXCLUDED = tuple(spec[2:] for spec in EXCLUDE_GIT) + LOGS
-CITE = re.compile(CITED)
-# `E:docs/plans/x.md` names a file in another repository.
-REPO_PREFIX = re.compile(r"(?<![A-Za-z])[A-Z]:$")
-FILE_NAME = re.compile(r"\.[A-Za-z0-9]+$")
-SKIP_SUFFIX = (".png", ".jpg", ".gz", ".whl", ".zip", ".parquet", ".so", ".pyc", ".ico", ".woff2")
-
-
-def _python_notes(source: str) -> list[tuple[int, str]]:
-    """Comments and docstrings of a Python file. A string that is data is not a note."""
+def notes_of(source: str, suffix: str) -> list[tuple[int, str]]:
+    """The comments and docstrings of a source file, as (line, text). A string that is data is not
+    a note. This is the one classifier: the history check and the growth check both use it."""
+    if suffix == ".rs":
+        return [(n, ln[ln.index("//") :]) for n, ln in enumerate(source.splitlines(), 1) if "//" in ln]
     notes: list[tuple[int, str]] = []
     try:
         for tok in tokenize.generate_tokens(io.StringIO(source).readline):
@@ -126,7 +96,7 @@ def _python_notes(source: str) -> list[tuple[int, str]]:
                 notes.append((tok.start[0], tok.string))
         tree = ast.parse(source)
     except (tokenize.TokenError, SyntaxError, IndentationError):
-        return [(n, line) for n, line in enumerate(source.splitlines(), 1)]
+        return list(enumerate(source.splitlines(), 1))
     for node in ast.walk(tree):
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             first = node.body[0] if node.body else None
@@ -137,37 +107,61 @@ def _python_notes(source: str) -> list[tuple[int, str]]:
     return notes
 
 
-def scan(root: Path) -> list[tuple[str, int, str]]:
-    """Every (file, line, path) where a live file names a path under a history folder.
+def cites_in(text: str, suffix: str, rel: str = "", repo: str = "") -> list[tuple[int, str, str]]:
+    """The (line, path, kind) of every old path a file text names. kind is `link` or `mention`.
 
-    A file name counts. A folder name, a glob, a template such as YYYY-MM-DD, and a name with a repository prefix such as `E:` do not. The two dated logs are left out. In a
-    Python file only comments and docstrings count: a string there is data, and a path that code
-    opens fails when the code runs.
-    """
-    found: list[tuple[str, int, str]] = []
-    for rel in _git(root, "ls-files").splitlines():
-        if rel.startswith(EXCLUDED) or rel == INDEX or rel.endswith(SKIP_SUFFIX):
+    A `blob/main` URL of another repository is not read: that repository owns the file."""
+    if suffix in (".py", ".rs"):
+        lines = notes_of(text, suffix)
+    else:
+        lines = list(enumerate(text.splitlines(), 1))
+    base = posixpath.dirname(rel)
+    found: list[tuple[int, str, str]] = []
+    for number, line in lines:
+        for m in CITE.finditer(line):
+            before = line[: m.start()]
+            if REPO_PREFIX.search(before):
+                continue
+            blob = BLOB_MAIN.search(before)
+            if blob and blob.group(1) != repo:
+                continue
+            found.append((number, m.group(0), "link" if blob else "mention"))
+        if suffix == ".md":
+            for target in LINK.findall(line):
+                if "://" in target or target.startswith(("/", "mailto:")):
+                    continue
+                joined = posixpath.normpath(posixpath.join(base, target))
+                if joined.startswith(HISTORY_DIRS):
+                    found.append((number, joined, "link"))
+    return [c for c in found if FILE_NAME.search(c[1]) and "YYYY" not in c[1] and "*" not in c[1]]
+
+
+def scan(root: Path) -> list[tuple[str, int, str, str]]:
+    """Every (file, line, path, kind) where a live file names a path under a history folder."""
+    found: list[tuple[str, int, str, str]] = []
+    remote = _run(root, "config", "--get", "remote.origin.url", check=False).stdout.strip()
+    repo = remote.rstrip("/").removesuffix(".git").rsplit("/", 1)[-1]
+    for rel in _git(root, "ls-files", "-z").split("\0"):
+        if not rel or rel.startswith(EXCLUDED) or rel.endswith(SKIP_SUFFIX):
             continue
         path = root / rel
         if not path.is_file() or path.stat().st_size > 2_000_000:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
-        if rel.endswith(".py"):
-            lines = _python_notes(text)
-        else:
-            lines = list(enumerate(text.splitlines(), 1))
-        for number, line in lines:
-            for m in CITE.finditer(line):
-                if not REPO_PREFIX.search(line[: m.start()]):
-                    found.append((rel, number, m.group(0)))
-    for rel, number, target in _relative_link_cites(root):
-        found.append((rel, number, target))
-    return [c for c in found if FILE_NAME.search(c[2]) and "YYYY" not in c[2] and "*" not in c[2]]
+        found += [
+            (rel, n, p, k)
+            for n, p, k in cites_in(text, Path(rel).suffix, rel, repo)
+            if k == "link" or not (rel in LOGS or rel.startswith(HISTORY_DIRS))
+        ]
+    return found
 
 
-def citations(root: Path) -> Counter[str]:
-    """Count the history paths that tracked files outside the history folders name."""
-    return Counter(cite for _, _, cite in scan(root))
+def citations(root: Path) -> dict[str, int]:
+    """For each old path, the number of different live files that name it."""
+    files: dict[str, set[str]] = defaultdict(set)
+    for rel, _, path, _ in scan(root):
+        files[path].add(rel)
+    return {path: len(names) for path, names in files.items()}
 
 
 def read_notes(root: Path) -> dict[str, str]:
@@ -177,13 +171,17 @@ def read_notes(root: Path) -> dict[str, str]:
     return {k: str(v) for k, v in tomllib.loads(path.read_text(encoding="utf-8")).items()}
 
 
+def history_files(root: Path, ref: str) -> list[str]:
+    return sorted(_git(root, "ls-tree", "-r", "--name-only", "-z", ref, "--", *HISTORY_DIRS).split("\0")[:-1])
+
+
 def build(root: Path, ref: str, skip: str | None = None) -> str:
-    names = _git(root, "ls-tree", "-r", "--name-only", ref, "--", *HISTORY_DIRS).splitlines()
+    names = history_files(root, ref)
     cited = citations(root)
     notes = read_notes(root)
     skip_re = re.compile(skip, re.IGNORECASE) if skip else None
     rows, skipped = [], 0
-    for path in sorted(names):
+    for path in names:
         title = _title(root, ref, path)
         if skip_re and (skip_re.search(path) or skip_re.search(title)):
             skipped += 1
@@ -195,7 +193,7 @@ def build(root: Path, ref: str, skip: str | None = None) -> str:
         "",
         "Status: current",
         "",
-        "Old plans, records and archive files are not in the main tree. They stay in git history.",
+        "Old plans, records and ledgers are not in the main tree. They stay in git history.",
         f"The tag `{TAG}` points at the last commit that holds them. Until the tag exists, the",
         f"index stands in for it with commit `{sha}`.",
         "",
@@ -208,42 +206,69 @@ def build(root: Path, ref: str, skip: str | None = None) -> str:
         "```",
         "",
         "Bring one back to read it next to the code: `git restore --source=TAG -- PATH`.",
+        "A link from a page goes to the tagged file: `blob/" + TAG + "/PATH` on GitHub.",
         "",
-        "A path that code, tests or docs name must be in this table, or exist. A test checks that.",
+        "A plain mention of an old path in code, tests or docs must be in this table, or exist.",
+        "A clickable link must resolve. Tests check both.",
         "Do not edit the table by hand. `scripts/dev/docs_history.py` writes it. The last column",
         "comes from `scripts/dev/docs_history_notes.toml`.",
         "",
     ]
     if skipped:
-        head += [
-            f"{skipped} files are left out because of their names. Use `git ls-tree` for them.",
-            "",
-        ]
+        head += [f"{skipped} files are left out because of their names. Use `git ls-tree` for them.", ""]
     head += [
-        "| Path | What it was | Named by | Where it stands now |",
+        "| Path | What it was | Named by (files) | Where it stands now |",
         "|---|---|---:|---|",
     ]
     return "\n".join([*head, *rows, ""])
 
 
-def indexed_paths(root: Path) -> set[str]:
+def index_rows(root: Path) -> list[str]:
+    """The paths of the index table, in the order they are written."""
     path = root / INDEX
     if not path.is_file():
-        return set()
+        return []
     found = (ROW.match(line) for line in path.read_text(encoding="utf-8").splitlines())
-    return {m.group(1) for m in found if m}
+    return [m.group(1) for m in found if m]
+
+
+def indexed_paths(root: Path) -> set[str]:
+    return set(index_rows(root))
 
 
 def dangling(root: Path) -> list[str]:
-    """Return the cited history paths that exist nowhere and are not in the index."""
+    """Return the named old paths that lead nowhere.
+
+    A plain mention must exist or be in the index. A link must exist at that path.
+    """
     tracked = set(_git(root, "ls-files").splitlines())
     indexed = indexed_paths(root)
-    known = tracked | indexed
-    lost = []
-    for cite in sorted(citations(root)):
-        if cite not in known:
-            lost.append(cite)
-    return lost
+    lost = set()
+    for _, _, path, kind in scan(root):
+        if path not in tracked and (kind == "link" or path not in indexed):
+            lost.add(path)
+    return sorted(lost)
+
+
+def index_problems(root: Path) -> list[str]:
+    """Compare the committed table with the history ref named in its header."""
+    rows = index_rows(root)
+    problems = []
+    if rows != sorted(set(rows)):
+        problems.append("the table rows are not sorted and unique")
+    text = (root / INDEX).read_text(encoding="utf-8") if (root / INDEX).is_file() else ""
+    m = re.search(r"commit `([0-9a-f]+)`", text)
+    left = re.search(r"(\d+) files are left out", text)
+    ref = TAG if _run(root, "rev-parse", "-q", "--verify", TAG, check=False).returncode == 0 else (m.group(1) if m else "")
+    if not ref or _run(root, "cat-file", "-e", ref, check=False).returncode:
+        return [*problems, "the history ref is not in this checkout: fetch the tag or the full history"]
+    expected = history_files(root, ref)
+    missing = len(expected) - len(rows) - (int(left.group(1)) if left else 0)
+    if missing:
+        problems.append(f"the table has {len(rows)} rows, the history ref has {len(expected)} files")
+    elif not set(rows) <= set(expected):
+        problems.append("a row names a file that is not in the history ref")
+    return problems
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -252,12 +277,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--skip")
     ap.add_argument("--dangling", action="store_true")
+    ap.add_argument("--check", action="store_true")
     ap.add_argument("--root", default=".")
     args = ap.parse_args(argv)
     root = Path(args.root).resolve()
     if args.dangling:
         print("\n".join(dangling(root)))
         return 0
+    if args.check:
+        found = [*dangling(root), *index_problems(root)]
+        print("\n".join(found))
+        return 2 if any("not in this checkout" in f for f in found) else (1 if found else 0)
     if not args.ref:
         ap.error("--ref is required")
     text = build(root, args.ref, args.skip)
