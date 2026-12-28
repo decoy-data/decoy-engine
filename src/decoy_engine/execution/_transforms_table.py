@@ -96,7 +96,7 @@ def _source_columns(
 
     def view(column: str) -> Callable[[pd.Index[Any]], pd.Series[Any]]:
         def read(rows: pd.Index[Any]) -> pd.Series[Any]:
-            here = pa.array(rows.to_numpy(dtype="int64"))
+            here = pa.array(rows.to_numpy(dtype="int64"), type=pa.int64())
             cells = cast.typed_view(name, column, table.select([column]).take(here))
             values = to_transform_frame(pa.table({column: cells}))[column]
             if getattr(values.dtype, "kind", "O") in "iu" and not values.isna().any():
