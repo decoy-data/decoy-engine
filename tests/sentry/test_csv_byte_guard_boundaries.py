@@ -264,15 +264,23 @@ def width_problems(s: dict[str, str]) -> list[str]:
     if used != {"note", "end"}:
         out.append("the cloud window does not count fields")
     local = _functions(ast.parse(s["profile/_csv_reader.py"]))
-    if not any(_name_of(c) == "header_widths" for c in _called(local["_guarded"])):
+    if not any(_name_of(c) == "widths" for c in _called(local["_guarded"])):
         out.append("the local guard does not count fields")
     opened = [
         c
         for c in _called(local["_read_rows"])
         if _name_of(c) == "partial" and ast.unparse(c.args[0]) == "_guarded"
     ]
-    if not opened or any(_keyword(c, "header") is None for c in opened):
-        out.append("the local read does not name the header's delimiter")
+    makers = {
+        t.id
+        for n in ast.walk(local["_read_rows"])
+        if isinstance(n, ast.Assign) and ast.unparse(n.value).startswith("partial(header_widths, ")
+        for t in n.targets
+        if isinstance(t, ast.Name)
+    }
+    given = [_keyword(c, "widths") for c in opened]
+    if not given or not all(isinstance(w, ast.Name) and w.id in makers for w in given):
+        out.append("the local read does not hand the guard its width check")
     for rel, text in s.items():
         for scope, node in _functions(ast.parse(text)).items():
             for c in _called(node):
@@ -414,12 +422,12 @@ def test_a_headed_local_read_that_skips_the_guard_is_red(tree: dict[str, str]) -
     seeded = swap(
         tree,
         "profile/_csv_reader.py",
-        "reading = partial(_guarded, open_handle, compression, table, header=sep)",
+        "reading = partial(_guarded, open_handle, compression, table, widths=widths)",
         "reading = open_handle",
     )
     assert problems(seeded) == [
         "profile/_csv_reader.py::_read_rows does not read a headed file through _guarded",
-        "the local read does not name the header's delimiter",
+        "the local read does not hand the guard its width check",
     ]
 
 
@@ -428,22 +436,22 @@ def test_a_headed_local_read_that_skips_the_guard_is_red(tree: dict[str, str]) -
     [
         (
             CLOUD,
-            '        header_widths(provider, ","),\n',
+            '        header_widths(provider, ",", None),\n',
             "",
             "the cloud frame does not count fields",
         ),
         (CLOUD, "    widths.note(window)\n", "", "the cloud window does not count fields"),
         (
             "profile/_csv_reader.py",
-            "None if header is None else header_widths(table, header)",
+            "None if widths is None else widths()",
             "None",
             "the local guard does not count fields",
         ),
         (
             "profile/_csv_reader.py",
-            "table, header=sep)",
+            "table, widths=widths)",
             "table)",
-            "the local read does not name the header's delimiter",
+            "the local read does not hand the guard its width check",
         ),
         (
             CLOUD,

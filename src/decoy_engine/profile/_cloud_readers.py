@@ -46,10 +46,10 @@ from decoy_engine.profile._csv_guard import is_byte_refusal
 from decoy_engine.profile._csv_numbers import text_columns, typed_frame
 from decoy_engine.profile._csv_reader import byte_refusals, header_widths
 from decoy_engine.profile._readers import (
-    PROOF_READ_ERRORS,
     ProfileSource,
     RowCount,
     estimate_csv_rows,
+    is_row_error,
 )
 from decoy_engine.profile.arrow import head_table_from_batches, sample_table_frame
 from decoy_engine.reasons import connector as _connector_reasons
@@ -160,7 +160,7 @@ def _read_csv_frame(
         lambda: io.BufferedReader(raw, _CSV_STREAM_PIECE_BYTES),
         *byte_refusals(provider),
         watch and watch.note,
-        header_widths(provider, ","),
+        header_widths(provider, ",", None),
     )
     options = {**pandas_lexeme_kwargs(lexemes), **options}
     with StreamHandle(cast("BinaryIO", guarded), provider) as handle:
@@ -229,7 +229,7 @@ def _csv_sample_from_window(
     if len(window) < size:
         # One copy up to the last newline; both callers hand over a prefix that holds one.
         window = window[: window.rfind(b"\n") + 1]
-    widths = header_widths(provider, ",")
+    widths = header_widths(provider, ",", sample_rows)
     widths.note(window)
     if len(window) >= size:
         widths.end()
@@ -275,17 +275,15 @@ def _csv_rows_from_ranges(
 ) -> pd.DataFrame:
     """The first `n` data rows of a CSV object, fewer only when the object has fewer.
 
-    Fetches the first window, then ranged windows of doubling size appended to the buffer
-    (a byte is never fetched twice), until the buffer cut at its last newline parses to
-    `n + 1` rows or the buffer is the whole object. One row past `n` proves the `n`-th row
-    was complete. A prefix that ends `n` lines or fewer cannot hold `n + 1` rows and is not
-    parsed, so a sample that needs the whole object costs one parse, not one per window.
-    A `ParserError` on a prefix may be a quoted field cut open at the last newline, so it
-    fetches again; on the whole object it is raised as `to_frame` would.
-    A ranged response shorter than asked means the object shrank or the store misbehaved;
-    it raises `source_changed` rather than looping or returning a short frame. The bytes
-    fetched stop at `_CSV_SAMPLE_MAX_BYTES`; rows not found by then on a larger object raise
-    `SampleWindowExceeded`.
+    Fetches the first window, then ranged windows of doubling size appended to the buffer (a byte is
+    never fetched twice), until the buffer cut at its last newline parses to `n + 1` rows or the
+    buffer is the whole object. One row past `n` proves row `n` complete. A prefix that ends `n`
+    lines or fewer cannot hold `n + 1` rows and is not parsed, so a sample that needs the whole
+    object costs one parse, not one per window. A row error on a prefix may be a quoted field cut
+    open at the last newline, so it fetches again; on the whole object it is raised as `to_frame`
+    would. A ranged response shorter than asked raises `source_changed`: the object shrank or the
+    store misbehaved. The bytes fetched stop at `_CSV_SAMPLE_MAX_BYTES`; rows not found by then on a
+    larger object raise `SampleWindowExceeded`.
     """
     buffer = b""
     window = _CSV_SAMPLE_WINDOW_BYTES
@@ -310,8 +308,9 @@ def _csv_rows_from_ranges(
             frame = None
             try:
                 frame = _csv_sample_from_window(buffer, size, n + 1, lexeme_columns, provider)
-            except PROOF_READ_ERRORS:
-                pass
+            except Exception as exc:
+                if not is_row_error(exc):
+                    raise
             if frame is None:
                 if whole:
                     # Row `n + 1` is on the object and does not parse: a row exists past `n`,

@@ -6,6 +6,8 @@ at the width of the first record of a block of rows, nor of any record when only
 read. So this check counts the fields before pandas gets the bytes, in the stream of the byte guard
 (`io.csv_bytes`), and pandas is told never to make an index (`index_col=False`).
 
+A read of the first rows only is checked for those rows: a sample is not refused for a later record.
+
 Rule: a record with more fields than the header is refused, an empty last field included. A
 delimiter at the end of every record cannot be told from a file whose first column has no name in
 the header and whose last column is empty (R `write.table` writes such headers), so it is refused
@@ -42,12 +44,15 @@ _BLANKS = b" \t"
 
 
 class RecordWidths:
-    """Counts the fields of each record of a CSV with a header, piece by piece.
+    """Counts the fields of each record of a CSV with a header, piece by piece, or of the first
+    `rows` records for a read that returns no more.
 
     `note` takes the next piece of the file and `end` closes it. Both raise the caller's refusal
     at the first record that is too wide, before the piece with its line end reaches the parser."""
 
-    def __init__(self, delimiter: str, refuse: WidthRefusal) -> None:
+    def __init__(self, delimiter: str, refuse: WidthRefusal, rows: int | None = None) -> None:
+        self._rows = rows
+        self._done = False
         self._delimiter = delimiter
         self._mark = delimiter.encode()
         self._refuse = refuse
@@ -61,6 +66,8 @@ class RecordWidths:
         self._lines = 0  # lines before the current block
 
     def note(self, piece: bytes) -> None:
+        if self._done:
+            return
         cut = piece.rfind(b"\n") + 1
         if not cut:
             self._tail.append(piece)
@@ -71,7 +78,7 @@ class RecordWidths:
 
     def end(self) -> None:
         block, self._tail = b"".join(self._tail), []
-        if block:
+        if block and not self._done:
             self._block(block + b"\n")
 
     def _block(self, block: bytes) -> None:
@@ -95,6 +102,7 @@ class RecordWidths:
                 return
         count = self._count_quoted if b'"' in block else self._count_plain
         count(block, before)
+        self._done = self._done or (self._rows is not None and self._records >= self._rows)
 
     def _after_blank_lines(self, block: bytes) -> bytes:
         """`block` from its first line that pandas does not skip: the header."""
@@ -167,6 +175,9 @@ class RecordWidths:
         self._lines += len(lines) - 1
 
     def _stop(self, record: int, line: int, found: int) -> None:
+        if self._rows is not None and record > self._rows:
+            self._done = True  # every later record is past the rows too
+            return
         at = (self._open_line if line == 0 else 0) or self._lines + line + 1
         # Records count from 1 after the header, as rows do.
         raise self._refuse(

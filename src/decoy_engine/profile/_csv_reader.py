@@ -226,10 +226,10 @@ def byte_refusals(table: str) -> tuple[Refusal, Refusal]:
     )
 
 
-def header_widths(table: str, delimiter: str) -> RecordWidths:
-    """A fresh width check for one read of a CSV with a header."""
+def header_widths(table: str, delimiter: str, rows: int | None) -> RecordWidths:
+    """A fresh width check for one read (of `rows` records at most) of a CSV with a header."""
     code = CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH
-    return RecordWidths(delimiter, lambda detail: source_refusal(code, table, detail))
+    return RecordWidths(delimiter, lambda detail: source_refusal(code, table, detail), rows)
 
 
 def _guarded(
@@ -237,12 +237,11 @@ def _guarded(
     compression: str | None,
     table: str,
     watch: Watch | None = None,
-    *,
-    header: str | None = None,
+    widths: Callable[[], RecordWidths] | None = None,
 ) -> GuardedHandle:
-    """The one byte guard of this module, with the one mapping of its two refusals to codes. With
-    `header`, the delimiter of a file with a header, it counts the fields of each record too."""
-    check = None if header is None else header_widths(table, header)
+    """The one byte guard of this module, with the one mapping of its two refusals to codes. For a
+    file with a header, `widths` makes the check of the fields of each record."""
+    check = None if widths is None else widths()
     return GuardedHandle(open_handle, compression, *byte_refusals(table), watch, check)
 
 
@@ -424,8 +423,8 @@ def _read_rows(
     if dialect.has_header:
         # pandas reads the guarded, already decompressed stream, so the checks see exactly the
         # bytes it consumes (the header included, read-ahead included).
-        sep = dialect.delimiter
-        reading = partial(_guarded, open_handle, compression, table, header=sep)  # type: ignore[assignment]
+        widths = partial(header_widths, table, dialect.delimiter, nrows)
+        reading = partial(_guarded, open_handle, compression, table, widths=widths)  # type: ignore[assignment]
         read_opts = pandas_lexeme_kwargs(lexeme_columns)
     else:
         names = list(dialect.column_names or ())

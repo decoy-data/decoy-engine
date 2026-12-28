@@ -41,9 +41,9 @@ def _cloud_frame(path: Path) -> Any:
     return cloud._typed_csv_frame(len(data), lambda a, b: data[a : b + 1], "S3", None)
 
 
-def _cloud_rows(path: Path) -> Any:
+def _cloud_rows(path: Path, rows: int = 10) -> Any:
     data = path.read_bytes()
-    return cloud._csv_rows_from_ranges(len(data), lambda a, b: data[a : b + 1], 10, "S3")
+    return cloud._csv_rows_from_ranges(len(data), lambda a, b: data[a : b + 1], rows, "S3")
 
 
 def _cloud_schema(path: Path) -> Any:
@@ -67,15 +67,14 @@ def _facts(path: Path) -> Any:
 READERS: dict[str, Callable[[Path], Any]] = {
     "typed": lambda p: read_csv_source(p, HEADER, table="people"),
     "text": _text,
-    "first rows": lambda p: _text(p, nrows=2),
-    "header only": lambda p: _text(p, nrows=0),
+    "first rows": lambda p: _text(p, nrows=9),
     "chunks": lambda p: pd.concat(_text(p, chunksize=2)),
     "typed chunks": lambda p: pd.concat(read_csv_source(p, HEADER, table="people", chunksize=2)),
     "columns": lambda p: _text(p, columns=["ssn", "id"]),
     "chunks of columns": lambda p: pd.concat(_text(p, columns=["ssn", "id"], chunksize=2)),
     "bytes": lambda p: read_csv_bytes(p.read_bytes(), table="people"),
     "file source": lambda p: CsvFileSource(p).to_frame(),
-    "file source sample": lambda p: CsvFileSource(p).sample_frame(2),
+    "file source sample": lambda p: CsvFileSource(p).sample_frame(9),
     "exact text": lambda p: CsvFileSource(p, lexeme_columns=("ssn",)).to_frame(),
     "lazy facts": _facts,
     "lazy batches": lambda p: pa.Table.from_batches(_lazy(p).iter_batches(2)),
@@ -113,6 +112,20 @@ def test_a_wide_record_is_refused_by_every_reader(
     assert error.__context__ is None
     for secret in (SSN, "r0", str(tmp_path), "ssn", "t.csv"):
         assert secret not in str(error)
+
+
+@pytest.mark.parametrize("quote", ["", '"'])
+@pytest.mark.parametrize("rows", [0, 1, 4])
+def test_a_read_of_the_first_rows_is_checked_for_those_rows(
+    tmp_path: Path, rows: int, quote: str
+) -> None:
+    path = tmp_path / "t.csv"
+    path.write_text(_rows(9, lambda i: i >= 4).replace(SSN, f"{quote}{SSN}{quote}"))
+    assert _text(path, nrows=rows)["ssn"].tolist() == [SSN] * rows
+    assert _cloud_rows(path, rows)["ssn"].astype(str).tolist() == [SSN[1:]] * rows
+    for read in (lambda: _text(path, nrows=5), lambda: _cloud_rows(path, 5)):
+        with pytest.raises(PipelineValidationError, match=r"record 5 \(line 6\)"):
+            read()
 
 
 def test_the_refusal_says_where_and_how_to_repair(tmp_path: Path) -> None:
