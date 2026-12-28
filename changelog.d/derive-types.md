@@ -2,4 +2,5 @@ Breaking: a `derive` transform that compares a column with a literal of another 
 
 ### Changed (types in a derive, DERIVE-TYPES, 2026-12-28)
 
-- A `derive` that compares a text column with a number (`age == 7` on a CSV), or a number column with quoted text, is refused with `plan/expression_literal_type_mismatch`. The new column had one value in every row.
+- A `derive` follows the type rule of a `filter`. A comparison of a text column with a number (`age == 7` on a CSV), or of a number column with quoted text, is refused with `plan/expression_literal_type_mismatch`, or with the `runtime/` code when only the values show the type. The new column had the same answer in every row. Quote the number (`age == '7'`), or remove the quotes for a number column.
+- `None` or a column in a list, a `date` column with a quoted day, and a timestamp column with a text that names no fixed moment are refused too.

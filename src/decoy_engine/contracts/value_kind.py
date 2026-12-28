@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import datetime
 import decimal
-from collections.abc import Iterable
+import functools
+import re
+import warnings
 from typing import Any, Final
 
 import numpy as np
@@ -63,19 +65,29 @@ def compared_family_of_type(arrow_type: pa.DataType) -> str | None:
 
 
 def compared_family_of_values(values: pd.Series) -> str | None:
-    """`compared_family_of_type` read from the values; None when there is none, or a mix."""
+    """`compared_family_of_type` for a pandas column: from its dtype, also when it holds no value.
+
+    Two dtypes say nothing without a value: an object column, and a float column, which is how
+    pandas reads a CSV column of blanks. `null` is an object column without a value; None is a
+    float column without one, a mix, or a type no rule covers."""
+    dtype = values.dtype
+    if isinstance(dtype, pd.ArrowDtype):
+        return compared_family_of_type(dtype.pyarrow_dtype)
+    if isinstance(dtype, pd.DatetimeTZDtype):
+        return TIMESTAMP_TZ
+    typed = _kind_of_typed_dtype(dtype)
+    if typed == TEMPORAL:
+        return TIMESTAMP if getattr(dtype, "kind", "O") == "M" else None
+    if typed is not None and typed != FLOAT:
+        return family(typed)
     families = {family(kind) for kind in kind_of_values(values)}
+    if not families:
+        return NULL if getattr(dtype, "kind", "") == "O" else None
     if len(families) != 1:
         return None
     found = families.pop()
     if found != TEMPORAL:
         return found
-    if isinstance(values.dtype, pd.ArrowDtype):
-        return compared_family_of_type(values.dtype.pyarrow_dtype)
-    if isinstance(values.dtype, pd.DatetimeTZDtype):
-        return TIMESTAMP_TZ
-    if getattr(values.dtype, "kind", "O") == "M":
-        return TIMESTAMP
     first = values.dropna().iloc[0]
     if isinstance(first, datetime.datetime):
         return TIMESTAMP if first.tzinfo is None else TIMESTAMP_TZ
@@ -84,20 +96,54 @@ def compared_family_of_values(values: pd.Series) -> str | None:
     return TIME if isinstance(first, datetime.time) else None
 
 
-def family_of_moment(text: str) -> str | None:
-    """`timestamp` or `timestamp_tz` for a text pandas reads as one moment, else None."""
-    try:
-        moment = pd.Timestamp(text)
-    except (ValueError, OverflowError):
+def decoded(values: pd.Series) -> pd.Series:
+    """A dictionary-encoded column as the values it stands for, any other column as it is. Pandas
+    orders the encoded form by its dictionary."""
+    dtype = values.dtype
+    if isinstance(dtype, pd.CategoricalDtype):
+        plain: Any = dtype.categories.dtype
+        if getattr(plain, "kind", "O") in "iu" and bool(values.isna().any()):
+            plain = pd.array(dtype.categories[:0]).dtype  # the nullable type of the same width
+        return values.astype(plain)
+    if isinstance(dtype, pd.ArrowDtype) and pa.types.is_dictionary(dtype.pyarrow_dtype):
+        return values.astype(pd.ArrowDtype(dtype.pyarrow_dtype.value_type))
+    return values
+
+
+# A text that starts with a time. Pandas fills the parts it does not name from today's date.
+_TIME_FIRST: Final = re.compile(
+    r"([0-9]{1,2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?(?: ?[AaPp][Mm])?)(.*)", re.DOTALL
+)
+_CLOCK_WORDS: Final = frozenset({"now", "today"})
+
+
+@functools.lru_cache(maxsize=4096)
+def moment_of(text: str) -> pd.Timestamp | None:
+    """The fixed moment `text` names, or None.
+
+    One reading for the check and for every row: a text that names the clock (`now`, `10:00`) and
+    one with a time zone pandas does not know (it warns and drops the zone) name no moment."""
+    if text.strip().lower() in _CLOCK_WORDS:
         return None
-    if moment is pd.NaT:
+    timed = _TIME_FIRST.fullmatch(text)
+    if timed is not None:
+        day = timed[2].strip()
+        return None if moment_of(day) is None else moment_of(f"{day} {timed[1]}")
+    with warnings.catch_warnings(record=True) as warned:
+        warnings.simplefilter("always")
+        try:
+            moment = pd.Timestamp(text)
+        except (ValueError, OverflowError):
+            return None
+    return None if warned or moment is pd.NaT else moment
+
+
+def family_of_moment(text: str) -> str | None:
+    """`timestamp` or `timestamp_tz` for a text that names one fixed moment, else None."""
+    moment = moment_of(text)
+    if moment is None:
         return None
     return TIMESTAMP if moment.tzinfo is None else TIMESTAMP_TZ
-
-
-def moments_of(texts: Iterable[Any]) -> list[Any]:
-    """Each text as the moment pandas reads. The texts passed `family_of_moment`."""
-    return [pd.Timestamp(text) for text in texts]
 
 
 def _is_string_view(arrow_type: pa.DataType) -> bool:

@@ -2069,8 +2069,8 @@ rule.
 | Text, and each CSV column with no `logical_type` | `code == '7'`, `code > 'M'`, `code >= ''`, `active == 'True'` | `code == 7`, `code in [7, 14]`, `active == True` |
 | Numbers: integer, float or decimal, a CSV column with a number `logical_type`, or a fixed-width column whose layout says `int` or `float` | `age >= 18`, `age in [7, 14]` | `age == '18'`, `age != ''` |
 | `date` (a day with no time) | `day == '2024-01-31'`, `day in ['2024-01-30', '2024-01-31']` | any text that is not a real day written `YYYY-MM-DD`, a number |
-| Timestamps with no time zone | `seen >= '2024-01-31'`, `seen == '2024-01-31 08:00:00'` | a time with an offset, a text that is no time |
-| Timestamps with a time zone | `seen >= '2024-01-31 00:00:00+00:00'` | a time with no offset |
+| Timestamps with no time zone | `seen >= '2024-01-31'`, `seen == '2024-01-31 08:00:00'` | a time with an offset, a text that is no time, `now`, `today`, a time with no day |
+| Timestamps with a time zone | `seen >= '2024-01-31 00:00:00+00:00'` | a time with no offset, a zone name that is not known (`EST`) |
 | Booleans | `active == True`, `active == 1` | `active == 'True'` |
 | Times and binary data | nothing: compare another column | every literal |
 
@@ -2089,10 +2089,13 @@ per-table entry judges only the table it masks. The error carries the place of t
 `path`, and the compared column in `reference`. `reference` is empty for a name that is not safe to
 print (for example one with a `/`).
 
-**Types in a table's `transforms`.** A `filter` or `derive` expression follows the same rule: a column is compared
-with a literal of its own type, else it is refused with `plan/expression_literal_type_mismatch`, by
-validation when the type is known and before the table gives output otherwise. An expression that calculates with a text column (`age * 2`, `abs(age)`) is refused with the same code.
-Text joins to text: `first_name + ' ' + last_name`; a missing part gives a missing result. Two things
+**Types in a table's `transforms`.** A `filter` or `derive` expression follows the same rule: a
+column is compared with a literal of its own type, else it is refused with
+`plan/expression_literal_type_mismatch`, by validation when the type is known and before the table
+gives output otherwise. A blank row counts as in a `when:`, also in an integer column. A list takes
+text, numbers, `True` and `False`; `None` and a column in the list are refused. An expression that
+calculates with a text column (`age * 2`, `abs(age)`) is refused with the same code. Text joins to
+text: `first_name + ' ' + last_name`; a missing part gives a missing result. Two things
 differ from `when:`:
 
 - A transform reads the source before the declared cast, so a CSV column is text there even with a
@@ -2129,12 +2132,8 @@ lists, bare references, bytes and f-string literals, a dotted name with no quote
 names with characters other than ASCII letters, digits and `_` unless they are quoted
 with backticks (see the next paragraph). There is no null
 check in the grammar. `x >= ''` (text column) and `x < 0 or x >= 0` (number column) select the
-non-null rows. Their negations select the null rows only on numpy-backed columns; on a
-pandas nullable dtype (`string`, `Float64`, including Parquet written by pandas)
-the negation selects no rows, so there is no way to gate on "is null" there (see the
-CHANGELOG migration table). An integer column is the exception: every integer column
-follows the rule in the next paragraph, whatever its role. A name that pandas would not
-read as a column is reserved and refused as a reference: the numexpr function
+non-null rows, and their negations select the null rows, in every storage form of
+the column. A name that pandas would not read as a column is reserved and refused as a reference: the numexpr function
 names (`sin`, `abs`, `where` and the rest), the pandas eval names (`inf`, `nan`,
 `index`, `columns`, `Timestamp`, `datetime`, `list`, `tuple`) and the Python
 keywords. Nine more words are held back for later grammar and are refused too: `null`,
@@ -2146,13 +2145,13 @@ An integer column compares exactly on every route, including values and literals
 2**53, and a blank integer cell is treated as `NaN`: `!=`, `not in` and `not (...)` around a
 comparison that is false for it select the blank row, and `==`, `in` and the ordering tests do
 not. This holds for plain columns and for FK keys, declared integers, `date_shift` anchors,
-`top_code` columns and `group_key` siblings alike. A null cell in any other column behaves as
-pandas treats it.
+`top_code` columns and `group_key` siblings alike.
 
 A null cell equals no literal, so `==`, `in` and
-the ordering tests do not select it, while `!=`, `not in` and `not (...)` do. A
-nullable column can give a missing result for a test, and a missing result
-selects nothing. The native chunked route takes the selection from the same pandas
+the ordering tests do not select it, while `!=`, `not in` and `not (...)` do. This holds for every
+storage form of the column, also for the nullable types that Parquet written by pandas brings back
+(`string`, `boolean`, `Float64`). A condition that gives no answer for a row stops the run with
+`when_expression_not_boolean`. The native chunked route takes the selection from the same pandas
 call the chunked pandas path makes for the same chunk, so the two agree at identical
 chunking. A whole-frame run can select differently for a numeric column whose
 representation depends on the rows present (an integer column with nulls is read as

@@ -82,6 +82,10 @@ _TRANSFORM_REPAIR = {
         "The transform compares a date column with a literal, which it cannot do. Use a timestamp "
         "column, or a when: condition on the masked columns."
     ),
+    WhenTypeProblem.NO_VALUE: SafeText.const(
+        "The transform compares a column with something that is no text, number, True or False, "
+        "such as None. Leave it out: a list takes plain values only."
+    ),
 }
 
 

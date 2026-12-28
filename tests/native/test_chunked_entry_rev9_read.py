@@ -886,15 +886,13 @@ def test_predicate_names_declines_every_non_plain_string_shape(expr: str) -> Non
     assert predicate_names(expr) is None
 
 
-def test_predicate_names_fails_closed_on_a_token_kind_it_does_not_know(monkeypatch) -> None:
-    # Class guard: the reader may only collect from kinds it has classified. A kind added by a
-    # future tokenizer (as FSTRING_START was) must decline, not be silently skipped.
-    import pandas.core.computation.parsing as parsing
-
+@pytest.mark.parametrize(
+    "expr",
+    ["[secret_col for secret_col in x]", "(lambda y: secret_col)(x)", "x if secret_col else 1"],
+)
+def test_predicate_names_fails_closed_on_a_form_it_does_not_know(expr: str) -> None:
+    """The reader may only collect from the forms it has classified: any other may bind or hide a
+    name, so it must decline."""
     from decoy_engine.plan.column_access import predicate_names
 
-    unknown_kind = 9999
-    monkeypatch.setattr(
-        parsing, "tokenize_string", lambda expr: iter([(unknown_kind, "?"), (1, "secret_col")])
-    )
-    assert predicate_names("secret_col > 1") is None
+    assert predicate_names(expr) is None

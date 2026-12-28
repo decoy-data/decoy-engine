@@ -45,7 +45,6 @@ surface is "your config is wrong" not "your data is wrong."
 
 from __future__ import annotations
 
-import ast
 import logging
 import warnings
 from collections.abc import Callable, Mapping
@@ -66,11 +65,10 @@ from decoy_engine.config import (
     SortOp,
     TransformOp,
 )
-from decoy_engine.contracts.value_kind import compared_family_of_values
 from decoy_engine.expressions._expression_types import (
-    ParsedExpression,
+    ExpressionBinder,
     expression_type_mismatch,
-    join_text,
+    first_column_read,
     parse_expression,
 )
 from decoy_engine.reasons import CodedRefusal
@@ -123,37 +121,33 @@ _EXPRESSION_FAILURES = (
 )
 
 
-def _families_read(df: pd.DataFrame, parsed: ParsedExpression) -> dict[str, str | None]:
-    """What each column that the expression reads holds, from its values."""
-    named = {parsed.column(n.id) for n in ast.walk(parsed.body) if isinstance(n, ast.Name)}
-    return {
-        str(name): compared_family_of_values(df[name])
-        for name in df.columns
-        if name in named and isinstance(df[name], pd.Series)
-    }
-
-
 def _eval_guarded(df: pd.DataFrame, expression: str, *, label: str) -> object:
     """`_eval_clamped`, with an expression failure turned into `_EVAL_FAILED`. The evaluator's
     exception quotes the expression, so it is dropped here.
 
-    The type rule is applied to the values first, for what the compile check could not know, and
-    text is joined here: pandas' evaluator has no text operation."""
+    The type rule is applied to the values first, for what the compile check could not know. The
+    evaluator then reads a frame of its own (`ExpressionBinder`), so no label of `df` can meet a
+    name of the evaluation."""
     parsed = parse_expression(expression)
-    if parsed is not None:
-        held = _families_read(df, parsed)
-        found = expression_type_mismatch(parsed, held.get)
-        if found is not None:
-            raise TransformError(
-                reasons.runtime.EXPRESSION_LITERAL_TYPE_MISMATCH, column=found.reference
-            )
-        joined = join_text(parsed, held.get, df)
-        if joined is not None:
-            result, df = joined
-            if not isinstance(result, str):
-                return result
-            expression = result
     try:
+        if parsed is not None:
+            index = df.index
+
+            def evaluate(part: str, read: dict[str, Any]) -> object:
+                frame = pd.DataFrame(read, index=index, copy=False)
+                return _eval_clamped(frame, part, label=label)
+
+            binder = ExpressionBinder(parsed, df, evaluate)
+            held = binder.families.get
+            found = expression_type_mismatch(parsed, held)
+            if found is not None:
+                raise TransformError(
+                    reasons.runtime.EXPRESSION_LITERAL_TYPE_MISMATCH, column=found.reference
+                )
+            expression, made = binder.expression(test=label == "filter")
+            df = pd.DataFrame(binder.bound, index=df.index, copy=False)
+            if made:
+                return df[expression]
         return _eval_clamped(df, expression, label=label)
     except _EXPRESSION_FAILURES:
         return _EVAL_FAILED
@@ -349,7 +343,12 @@ def _apply_filter(df: pd.DataFrame, op: FilterOp) -> pd.DataFrame:
     # QA-3 F4 closure on the masking-side `when_gate`.
     if not isinstance(mask, pd.Series) or not pd.api.types.is_bool_dtype(mask.dtype):
         raise TransformError(reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN)
-    return df[mask]
+    if bool(mask.isna().any()):
+        # Every test settles its blanks, so this is a fault of the engine. A row with no answer is
+        # never dropped or kept in silence.
+        read = first_column_read(op.expression, df)
+        raise TransformError(reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN, column=read)
+    return df[mask.to_numpy(dtype=bool)]
 
 
 _NESTED = (list, tuple, dict, set, np.ndarray)
