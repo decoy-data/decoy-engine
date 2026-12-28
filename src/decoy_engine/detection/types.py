@@ -137,3 +137,21 @@ class DetectionSignal:
     winner: bool = False
     ml: bool = False
     skipped: bool = False  # signal was considered but not run (e.g. ML disabled)
+
+
+@dataclass(frozen=True)
+class CellHit:
+    """The number of cells that hold at least one value of one kind."""
+
+    detector_id: str
+    cells: int
+
+
+@dataclass(frozen=True)
+class CellScan:
+    """`cells_hit` of `cells_checked` non-empty cells hold a value of some kind. A cell of two
+    kinds counts once here and once under each kind. `detectors` lists the kinds found."""
+
+    cells_checked: int
+    cells_hit: int
+    detectors: tuple[CellHit, ...]

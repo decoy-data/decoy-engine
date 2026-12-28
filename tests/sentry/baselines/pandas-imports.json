@@ -14,6 +14,10 @@
    "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
    "max": 1
   },
+  "decoy_engine/detection/cell_scan.py::None::import pandas": {
+   "reason": "counts the cells of a pandas Series the scan has already read; the 1.x removal rows delete it",
+   "max": 1
+  },
   "decoy_engine/contracts/calendar_dates.py::None::import pandas": {
    "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
    "max": 1

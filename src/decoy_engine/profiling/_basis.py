@@ -127,9 +127,11 @@ _SCAN_CORE = (
         "scan_core",
         "FieldCore",
         scanned="dtype null_count null_rate distinct_count pii_score pii_candidate "
-        "detector_hits leading_zero_count model_hits",
+        "detector_hits leading_zero_count model_hits cell_scan",
         label="name",
     )
+    | _entries("scan_core", "CellScanCore", scanned="cells_checked cells_hit detectors")
+    | _entries("scan_core", "CellHitCore", scanned="cells", label="detector_id")
     | _entries(
         "scan_core",
         "ModelHitCore",

@@ -42,7 +42,8 @@ from decoy_engine._field_names import repeated_names
 from decoy_engine.config import PipelineConfigError, SourceDescriptor
 from decoy_engine.config._pre_scan import PreScanConfig
 from decoy_engine.contracts.column_shape import ColumnShape, classify_column, source_format_for
-from decoy_engine.detection.types import DetectorRun
+from decoy_engine.detection.cell_scan import count_text_columns
+from decoy_engine.detection.types import CellScan, DetectorRun
 from decoy_engine.errors import DecoyError, PipelineValidationError
 from decoy_engine.fileaccess import (
     FileAccess,
@@ -72,6 +73,7 @@ from decoy_engine.profiling._scan_core import (
     Strategy,
     TableCore,
     WarningRefCore,
+    cell_scan_core,
 )
 from decoy_engine.profiling._scan_integrity import RelationshipFacts
 from decoy_engine.profiling._scan_text_checks import (
@@ -137,6 +139,8 @@ class TableScan:
     null_counts: dict[str, int]
     leading_zero_counts: dict[str, int | None]
     model_hits: Mapping[str, tuple[ModelHit, ...]] = field(default_factory=dict)
+    # Text columns only, by column name.
+    cell_scans: Mapping[str, CellScan] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -417,8 +421,10 @@ def _read_and_profile(
         hits = models.run(shown, name, position)
         del shown
     zero_counts = text.leading_zeros if text is not None and count_zeros else None
+    cells = count_text_columns(frame, None if text is None else text.numbers)
     del frame, text
-    return _table_scan(name, descriptor, profile, tuple(warned), total, exact, zero_counts, hits)
+    table = _table_scan(name, descriptor, profile, tuple(warned), total, exact, zero_counts, hits)
+    return replace(table, cell_scans=cells)
 
 
 def _column_shapes(
@@ -505,7 +511,12 @@ def _finite(value: float | None) -> float | None:
 
 
 def _field_core(
-    f: FieldStats, name: str, scanned: int, zeros: int | None, hits: Sequence[ModelHit]
+    f: FieldStats,
+    name: str,
+    scanned: int,
+    zeros: int | None,
+    hits: Sequence[ModelHit],
+    cells: CellScan | None,
 ) -> FieldCore:
     # Only these attributes of FieldStats are read: top_values, mode, min and max can hold
     # cell text and must not reach the core.
@@ -522,6 +533,7 @@ def _field_core(
         model_hits=[
             ModelHitCore(**{**asdict(h), "model": ModelRefCore(**asdict(h.model))}) for h in hits
         ],
+        cell_scan=None if cells is None else cell_scan_core(cells),
     )
 
 
@@ -546,6 +558,7 @@ def _table_core(t: TableScan) -> TableCore:
             p.row_count,
             t.leading_zero_counts.get(f.name),
             t.model_hits.get(f.name, ()),
+            t.cell_scans.get(f.name),
         )
         for f in p.fields
     ]
