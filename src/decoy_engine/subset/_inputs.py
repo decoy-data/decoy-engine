@@ -131,7 +131,7 @@ class ParquetPathInput:
                 if wanted is not None:
                     low, high = np.searchsorted(wanted, [first, first + rows])
                     batch = batch.take(pa.array(wanted[low:high] - first))
-                kept.append(batch.select(names))
+                kept.append(batch)
                 first += rows
             schema = pa.schema([file.schema_arrow.field(name) for name in names])
         return pl.from_arrow(pa.Table.from_batches(kept, schema=schema))  # type: ignore[return-value]
