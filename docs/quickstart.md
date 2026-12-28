@@ -76,6 +76,18 @@ the column untouched. The full catalog is in [strategies](strategies.md).
 A `format: parquet` source is one file. It delivers the columns of that file; a folder name such as
 `dt=2026-01-01` adds none.
 
+To read a folder of part files as one table, name the folder in `path` and add `parts`, a pattern
+for the file names (`*` is any run of characters, `?` is one):
+
+```yaml
+sources:
+  people: {type: file, format: parquet, path: ./exports/people, parts: "*.parquet"}
+```
+
+Every matching file must have the same schema. Files whose name starts with `.` or `_` are not
+data. A subfolder, a link among the matches or a table-format folder is refused. Parts are read in
+name order; [determinism](determinism.md) says what a change to the set does to the output.
+
 Each table needs its own destination: two tables that write to one path, or one bucket and key, are refused.
 
 ## 3. Validate, then run

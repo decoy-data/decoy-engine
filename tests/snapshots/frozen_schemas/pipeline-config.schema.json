@@ -482,6 +482,18 @@
           ],
           "default": null
         },
+        "parts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parts"
+        },
         "path": {
           "title": "Path",
           "type": "string",

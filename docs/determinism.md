@@ -76,6 +76,23 @@ for the full model.
 
 ## What is deterministic
 
+### A source read from a folder of parts
+
+With `parts` set, the table is the rows of the matching files, in the order of their file names
+compared by UTF-8 bytes. Names compare as text: `part-10` comes before `part-2`, so pad numbers
+with zeros (`part-002`). The output is that of one Parquet file with the same rows in the same
+order.
+
+| Change to the set | Strategy keyed by value (`hash`, `fpe`, `date_shift`, `faker`, deterministic `categorical`) | Strategy keyed by row position or order (`shuffle`, `joint_mask`, non-deterministic `categorical`, `windowed_date`, a `formula` that draws) |
+|---|---|---|
+| Same rows, cut into other parts, same order | Same | Same |
+| A part renamed so the order changes | Each row keeps its output; rows move | Outputs can change |
+| A part added at the end | Old rows keep their output | Outputs can change |
+| A part added or removed elsewhere | Remaining rows keep their output | Outputs can change |
+
+Modes that place the whole set of distinct values (`unique`, `match_source_cardinality`) depend
+on that set.
+
 - `letter_case` on a masked `faker` column changes how a fake is written, never which is drawn. It
   enters no key derivation, pool build seed or default namespace, so two columns that share a
   namespace agree on the fake and each writes it in its own case. The map follows the Unicode tables
