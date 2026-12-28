@@ -105,6 +105,7 @@ def test_one_span_wins_over_the_shorter_matches_inside_it() -> None:
         assert [(s.detector_id, s.matched_text) for s in spans] == [("iban", shape)]
 
 
+@pytest.mark.serial
 @pytest.mark.parametrize("unit", ["DE89 ", "DE89", "A1 ", "de89 a"])
 def test_a_long_hostile_cell_takes_bounded_time(unit: str) -> None:
     cell = unit * (200_000 // len(unit))
@@ -153,6 +154,7 @@ def test_a_number_that_passes_mod_97_in_capitals_is_still_found(number: str) -> 
     assert [m[0] for m in IBAN_SPANS.finditer(f"x {number} y")] == [number]
 
 
+@pytest.mark.serial
 @pytest.mark.parametrize("unit", [" ", "DE89" + " " * 30, "A" + "\n" * 29])
 def test_long_runs_of_whitespace_take_bounded_time(unit: str) -> None:
     cell = "DE89" + unit * (200_000 // len(unit))
