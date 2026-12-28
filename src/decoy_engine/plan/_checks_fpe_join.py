@@ -141,8 +141,8 @@ def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:
 
     Compile-check ownership table row #21 (SP-46, 2026-06-29).
 
-    Walks all columns across all tables, collecting those that declare
-    ``provider_config.fpe_join_group``.  Validates the collected groups
+    Walks all columns and nested children across all tables, collecting those that declare
+    ``fpe_join_group``.  Validates the collected groups
     against the four structural invariants (singleton, non-fpe member,
     config homogeneity, namespace homogeneity).
 
@@ -172,24 +172,24 @@ def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:
         for col_entry in table_entry.get("columns", []) or []:
             if not isinstance(col_entry, dict):
                 continue
-            pc = col_entry.get("provider_config") or {}
-            if not isinstance(pc, dict):
-                continue
-            group_name = pc.get("fpe_join_group")
-            if not group_name or not isinstance(group_name, str):
-                continue
-            col_name = col_entry.get("name", "?")
-            # Before the snapshot, so a bad keep_bin gets its own code here too.
-            check_column_keep_bin(col_entry, table_name)
-            groups.setdefault(group_name, []).append(
-                {
-                    "table": table_name,
-                    "column": col_name,
-                    "strategy": col_entry.get("strategy"),
-                    "namespace": col_entry.get("namespace"),
-                    "cfg_snap": {key: read(pc) for key, read in _SNAPSHOT.items()},
-                }
-            )
+            for site in column_sites(table_name, col_entry):
+                pc = site.config
+                group_name = pc.get("fpe_join_group") if isinstance(pc, dict) else None
+                if not group_name or not isinstance(group_name, str):
+                    continue
+                # Before the snapshot, so a bad keep_bin gets its own code here too.
+                check_column_keep_bin(col_entry, table_name)
+                groups.setdefault(group_name, []).append(
+                    {
+                        "table": table_name,
+                        "column": col_entry.get("name", "?"),
+                        "path": site.config_path,
+                        "strategy": site.strategy,
+                        # A child without a namespace of its own runs under its column's.
+                        "namespace": site.namespace or col_entry.get("namespace"),
+                        "cfg_snap": {key: read(pc) for key, read in _SNAPSHOT.items()},
+                    }
+                )
 
     manifest_warnings: list[str] = []
 
@@ -199,7 +199,7 @@ def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:
             m = members[0]
             raise PlanCompileError(
                 code=reasons.plan.FPE_JOIN_GROUP_SINGLETON,
-                path=(f"tables.{m['table']}.columns.{m['column']}.provider_config.fpe_join_group"),
+                path=f"{m['path']}.fpe_join_group",
                 message=(
                     f"fpe_join_group {group_name!r} has only one member "
                     f"({m['table']}.{m['column']}). A join group requires at "
@@ -213,9 +213,7 @@ def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:
             if m["strategy"] != "fpe":
                 raise PlanCompileError(
                     code=reasons.plan.FPE_JOIN_GROUP_NON_FPE_MEMBER,
-                    path=(
-                        f"tables.{m['table']}.columns.{m['column']}.provider_config.fpe_join_group"
-                    ),
+                    path=f"{m['path']}.fpe_join_group",
                     message=(
                         f"fpe_join_group {group_name!r}: column "
                         f"{m['table']}.{m['column']} has strategy "
@@ -234,7 +232,7 @@ def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:
                 ]
                 raise PlanCompileError(
                     code=reasons.plan.FPE_JOIN_GROUP_CONFIG_MISMATCH,
-                    path=(f"tables.{m['table']}.columns.{m['column']}.provider_config"),
+                    path=m["path"],
                     message=(
                         f"fpe_join_group {group_name!r}: column "
                         f"{m['table']}.{m['column']} differs from "

@@ -28,6 +28,7 @@ __all__ = [
     "OptionSpec",
     "OptionType",
     "Sibling",
+    "falsy",
     "joined_names",
     "option_row",
     "option_table",
@@ -108,8 +109,10 @@ class OptionSpec:
     `names_column` marks text that names a column of the table, except when the sibling
     `any_text_when` has its value. `excludes` are options that cannot be set beside this one, and
     `null_refused_beside` are options beside which a null is refused.
+    `empty_means_unset` marks a text option whose `""` means not set.
     `weakens` marks an option whose wrong value would have shown more than the config asks for.
-    `reason` is the code of a wrong value and `missing` that of a required option that is not set,
+    `reason` is the code of a wrong value, `range_reason` that of a number outside the bounds when it
+    has one of its own, and `missing` that of a required option that is not set,
     which plan compile then reports whoever checks the value.
     """
 
@@ -128,10 +131,12 @@ class OptionSpec:
     checked: Checked = Checked.PART
     names_column: bool = False
     any_text_when: Sibling | None = None
+    empty_means_unset: bool = False
     excludes: tuple[str, ...] = ()
     null_refused_beside: tuple[str, ...] = ()
     weakens: bool = False
     reason: str = reasons.plan.STRATEGY_OPTION_VALUE_INVALID
+    range_reason: str | None = None
     missing: str | None = None
 
     @property
@@ -158,15 +163,20 @@ class OptionSpec:
         value = written[str(self.name)]
         if value is None and self.null is NullMeans.NOT_SET:
             return None
-        if (
-            not any(kind.holds(value) for kind in self.types)
-            or (self.choices and value not in map(str, self.choices))
-            or (self.minimum is not None and value < self.minimum)
-            or (self.maximum is not None and value > self.maximum)
+        if self.empty_means_unset and value == "":
+            return None
+        if not any(kind.holds(value) for kind in self.types) or (
+            self.choices and value not in map(str, self.choices)
         ):
             return OptionProblem(self.reason)
         found = self.rule(written) if self.rule is not None else None
-        return OptionProblem(found) if isinstance(found, str) else found
+        if found is not None:
+            return OptionProblem(found) if isinstance(found, str) else found
+        if (self.minimum is not None and value < self.minimum) or (
+            self.maximum is not None and value > self.maximum
+        ):
+            return OptionProblem(self.range_reason or self.reason)
+        return None
 
 
 @dataclass(frozen=True)
@@ -207,6 +217,15 @@ def option_row(name: object, *options: object) -> OptionRow:
         if when is not None and when.value not in map(str, by_name[when.option].choices):
             raise ValueError("the description of an option names a value its sibling does not take")
     return OptionRow(cast(SafeText, name), specs)
+
+
+def falsy(option: str) -> Callable[[Mapping[str, Any]], bool]:
+    """An `OptionSpec.is_missing` for an option that every empty or false value leaves unset."""
+
+    def is_missing(written: Mapping[str, Any]) -> bool:
+        return not written.get(option)
+
+    return is_missing
 
 
 def option_table(*rows: OptionRow) -> Mapping[str, OptionRow]:

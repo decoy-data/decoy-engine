@@ -62,6 +62,7 @@ from decoy_engine.providers_v2.identifiers._mrn import (
     MrnValidator,
 )
 from decoy_engine.providers_v2.identifiers._ndc import (
+    NDC_SEGMENT_LAYOUTS,
     NdcAdapter,
     NdcDomain,
     NdcValidator,
@@ -86,6 +87,7 @@ from decoy_engine.providers_v2.identifiers._validate import (
 )
 
 __all__ = [
+    "NDC_SEGMENT_LAYOUTS",
     "CusipAdapter",
     "CusipDomain",
     "CusipValidator",

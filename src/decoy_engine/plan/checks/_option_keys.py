@@ -58,11 +58,12 @@ class _Mapping:
     options: tuple[SafeText, ...]
 
 
-def _provider_row(provider: Any, locale: Any, registry: Any) -> OptionRow | None:
+def _provider_row(provider: Any, options: Any, registry: Any) -> OptionRow | None:
     """The options of `provider`, or None when it is not the engine's own provider in this run.
 
     A caller can rebind a built-in name with `ProviderRegistry.override` or
-    `register_faker_provider_v2`. The engine cannot know the options of such a provider."""
+    `register_faker_provider_v2`. The engine cannot know the options of such a provider. `options`
+    are what the column or item sets: a locale or an option can select the adapter that draws."""
     from decoy_engine.providers_v2 import faker_callback_reachable, get_default_registry
 
     if not isinstance(provider, str) or provider not in PROVIDER_OPTION_KEYS:
@@ -73,7 +74,8 @@ def _provider_row(provider: Any, locale: Any, registry: Any) -> OptionRow | None
         registry.has(provider) and registry.get_adapter(provider) is adapter
     ):
         return None
-    if faker_callback_reachable(provider, adapter, locale):
+    chosen = options if isinstance(options, Mapping) else {}
+    if faker_callback_reachable(provider, adapter, chosen.get("locale"), chosen):
         return None
     return PROVIDER_OPTION_KEYS[provider]
 
@@ -91,7 +93,7 @@ def _strategy_options(
     """The options `site` takes, or None when its provider's options are not known here."""
     own = STRATEGY_OPTION_KEYS[site.strategy].options
     if composite or site.strategy == "faker":
-        provider = _provider_row(site.provider, site.config.get("locale"), registry)
+        provider = _provider_row(site.provider, site.config, registry)
         if provider is None:
             return None
         # A composite writes its members whatever strategy they name, so that strategy's options
@@ -110,9 +112,8 @@ def _strategy_options(
 
 def _reader(site: StrategySite, composite: bool, registry: Any) -> object:
     name = STRATEGY_OPTION_KEYS[site.strategy].name
-    locale = site.config.get("locale")
     by_provider = composite or site.strategy == "faker"
-    provider = _provider_row(site.provider, locale, registry) if by_provider else None
+    provider = _provider_row(site.provider, site.config, registry) if by_provider else None
     if provider is not None:
         return SafeText.literal_template(
             "The {name} strategy with provider {provider}",
@@ -128,17 +129,24 @@ def _segments(site: StrategySite) -> tuple[Any, ...]:
     return (*head, *(() if site.rule is None else ("rules", site.rule)), "strategy_config")
 
 
-def _bundle_mappings(site: StrategySite, registry: Any) -> Iterator[_Mapping]:
-    """The items of a `composite_custom` bundle and the provider options each one holds."""
+def _bundle_items(
+    site: StrategySite, registry: Any
+) -> Iterator[tuple[Mapping[Any, Any], tuple[Any, ...], OptionRow | None]]:
+    """The items of a `composite_custom` bundle: the item, its place and its provider's row."""
     if site.provider != "composite_custom" or not _provider_row(site.provider, None, registry):
         return
-    bundle = site.config.get("bundle")
+    bundle = site.config.get("bundle") if isinstance(site.config, Mapping) else None
     for index, item in enumerate(bundle if isinstance(bundle, list) else ()):
-        if not isinstance(item, Mapping):
-            continue
-        at = (*_segments(site), "bundle", index)
+        if isinstance(item, Mapping):
+            row = _provider_row(item.get("provider"), item.get("config"), registry)
+            yield item, (*_segments(site), "bundle", index), row
+
+
+def _bundle_mappings(site: StrategySite, registry: Any) -> Iterator[_Mapping]:
+    """The items of a `composite_custom` bundle and the provider options each one holds."""
+    for item, at, row in _bundle_items(site, registry):
         yield _Mapping(item, at, BUNDLE_ITEM_KEYS.name, BUNDLE_ITEM_KEYS.options)
-        config, row = item.get("config"), _provider_row(item.get("provider"), None, registry)
+        config = item.get("config")
         if config is not None and not isinstance(config, Mapping):
             raise _not_a_mapping(config_root_position(*at, "config"))
         if isinstance(config, Mapping) and row is not None:
@@ -213,6 +221,35 @@ def _refusal(at: ConfigPosition, text: object) -> PlanCompileError:
     return refusal_error(reasons.plan.STRATEGY_OPTION_UNKNOWN, refusal, text=text)
 
 
+def _check_values(site: StrategySite, composite: bool, registry: Any) -> None:
+    """Judge the values of one column or nested child, and of the bundle items it holds."""
+    options = site.config if isinstance(site.config, Mapping) else {}
+    row, segments = STRATEGY_OPTION_KEYS[site.strategy], _segments(site)
+    strategy = SafeText.literal_template("the {name} strategy", texts={"name": row.name})
+    if not composite and site.strategy != "faker":
+        check_option_values(row, strategy, row.written(options), segments, site)
+        return
+    provider = _provider_row(site.provider, options, registry)
+    if provider is None:
+        return
+    written = provider.written(options)
+    # A composite writes its members, so the options of their strategy are unused.
+    if not composite:
+        written |= row.written(options)
+        adapter = _adapter(site.provider)
+        check_option_values(row, strategy, written, segments, site, adapter)
+    check_option_values(provider, _provider_name(provider), written, segments, site)
+    for item, at, item_row in _bundle_items(site, registry):
+        given = item.get("config")
+        if item_row is not None:
+            written = item_row.written(given) if isinstance(given, Mapping) else {}
+            check_option_values(item_row, _provider_name(item_row), written, (*at, "config"), site)
+
+
+def _provider_name(row: OptionRow) -> object:
+    return SafeText.literal_template("the {name} provider", texts={"name": row.name})
+
+
 def check_strategy_options(
     config: Mapping[str, Any], bindings: ProviderBindings, registry: Any
 ) -> None:
@@ -235,14 +272,6 @@ def check_strategy_options(
             text = _text(found, _closest(unknown[0], found.options))
             raise _refusal(config_root_position(*found.segments), text)
     for site in strategy_sites(config):
-        if not isinstance(site.strategy, str) or site.strategy not in STRATEGY_OPTION_KEYS:
-            continue
-        if not site.nested and bindings.is_composite(site.table, site.column):
-            continue  # a composite writes its members, so the options of their strategy are unused
-        adapter = None
-        if site.strategy == "faker":
-            locale = site.config.get("locale") if isinstance(site.config, Mapping) else None
-            if _provider_row(site.provider, locale, registry) is None:
-                continue
-            adapter = _adapter(site.provider)
-        check_option_values(STRATEGY_OPTION_KEYS[site.strategy], site, _segments(site), adapter)
+        if isinstance(site.strategy, str) and site.strategy in STRATEGY_OPTION_KEYS:
+            composite = not site.nested and bindings.is_composite(site.table, site.column)
+            _check_values(site, composite, registry)

@@ -29,7 +29,7 @@ Per best-practices §6.2 the methodology (use Mimesis, do not reinvent) is cited
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import mimesis as mimesis_module
@@ -180,6 +180,31 @@ class MimesisAdapter:
         dispatch takes."""
         return self if self._mimesis_locale(locale) is not None else self._fallback
 
+    def serving_adapter_for(
+        self, provider: str, locale: str | None, options: Mapping[str, Any]
+    ) -> BackendAdapter | None:
+        """`serving_adapter`, for a draw with these provider options. Mimesis is called with fixed
+        arguments, so a draw with an option of the provider goes to the Faker fallback, which takes
+        it. A null and an empty text leave an option unset."""
+        from decoy_engine.providers_v2.option_lists import PROVIDER_OPTION_KEYS
+
+        row = PROVIDER_OPTION_KEYS.get(provider)
+        if row is not None and any(v not in (None, "") for v in row.written(options).values()):
+            return self._fallback
+        return self.serving_adapter(locale)
+
+    def _optioned_fallback(self, provider: str, spec: ProviderSpec) -> BackendAdapter | None:
+        """The Faker fallback when only an option, not the locale, asks for it."""
+        chosen = self.serving_adapter_for(provider, spec.locale, spec.extra or {})
+        if chosen is self or self._mimesis_locale(spec.locale) is None:
+            return None
+        if chosen is None:
+            raise AdapterError(
+                code=reasons.provider.CAPABILITY_VIOLATION,
+                message=f"MimesisAdapter has no Faker fallback for the options of {provider!r}.",
+            )
+        return chosen
+
     def _generic(self, mlocale: Locale, seed: int | None = None) -> Generic:
         if seed is not None:
             # Fresh seeded instance per batch: constructor-seed reproducibility
@@ -263,6 +288,9 @@ class MimesisAdapter:
                 ),
             )
         self._require_known(provider)
+        optioned = self._optioned_fallback(provider, spec)
+        if optioned is not None:
+            return optioned.generate(provider, spec=spec, source_value=source_value)
         mlocale = self._mimesis_locale(spec.locale)
         if mlocale is None:
             requested = spec.locale or self._default_locale
@@ -295,6 +323,9 @@ class MimesisAdapter:
         self._require_known(provider)
         spec = dataclasses.replace(spec, seed=resolve_generation_seed(spec.seed))
         assert spec.seed is not None  # noqa: S101 -- resolved on the line above
+        optioned = self._optioned_fallback(provider, spec)
+        if optioned is not None:
+            return optioned.generate_batch(provider, spec=spec, count=count)
         mlocale = self._mimesis_locale(spec.locale)
         if mlocale is None:
             requested = spec.locale or self._default_locale

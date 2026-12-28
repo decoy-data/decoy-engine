@@ -22,7 +22,7 @@ names ("person_email") to Faker method calls.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
 from typing import Any, NamedTuple
 
@@ -307,30 +307,45 @@ class _Drawer(NamedTuple):
     says_so: bool = True
 
 
-def _drawer_of(adapter: BackendAdapter, locale: str | None) -> _Drawer:
-    """Follow each adapter's own locale resolution: a Mimesis adapter answers with its default
-    locale and Faker fallback, a pool wrapper with the adapter it wraps. An empty or omitted
-    `locale` is resolved by the adapter, not here."""
+def _drawer_of(
+    provider: str,
+    adapter: BackendAdapter,
+    locale: str | None,
+    options: Mapping[str, Any] | None = None,
+) -> _Drawer:
+    """Follow each adapter's own resolution: a Mimesis adapter answers with its default locale and
+    Faker fallback, a pool wrapper with the adapter it wraps. An empty or omitted `locale` is
+    resolved by the adapter, not here. An adapter with `serving_adapter_for` also looks at the
+    provider and its options, as it does when it draws."""
     serving: Any = adapter
     while not isinstance(serving, FakerAdapter):
+        choose = getattr(serving, "serving_adapter_for", None)
         resolve = getattr(serving, "serving_adapter", None)
-        if resolve is None:
+        if choose is not None:
+            following = choose(provider, locale, options or {})
+        elif resolve is not None:
+            following = resolve(locale)
+        else:
             return _Drawer(serving, says_so=False)
-        following = resolve(locale)
         if following is None or following is serving:
             return _Drawer(following)
         serving = following
     return _Drawer(serving)
 
 
-def locale_is_served(provider: str, adapter: BackendAdapter, locale: str) -> bool:
+def locale_is_served(
+    provider: str,
+    adapter: BackendAdapter,
+    locale: str,
+    options: Mapping[str, Any] | None = None,
+) -> bool:
     """True when `adapter` can draw the built-in `provider` in `locale`.
 
     An empty text means the adapter's default. Faker takes each spelling that it resolves to one of
     its locales, and some locales lack a method (`state`). Another adapter declares its locales."""
     if not locale:
         return True
-    drawer = _drawer_of(adapter, locale).adapter
+    drawer = _drawer_of(provider, adapter, locale, options).adapter
     if drawer is None:
         return False
     if not isinstance(drawer, FakerAdapter):
@@ -339,8 +354,13 @@ def locale_is_served(provider: str, adapter: BackendAdapter, locale: str) -> boo
     return entry in AVAILABLE_LOCALES and _FAKER_METHOD_MAP[provider] in _drawn_methods(entry)
 
 
-def faker_callback_reachable(provider: str, adapter: BackendAdapter, locale: object) -> bool:
-    """True when drawing `provider` through the live `adapter` for `locale` can run a callback
+def faker_callback_reachable(
+    provider: str,
+    adapter: BackendAdapter,
+    locale: object,
+    options: Mapping[str, Any] | None = None,
+) -> bool:
+    """True when drawing `provider` through the live `adapter` for `locale` and `options` can run a callback
     registered with `register_faker_provider_v2`.
 
     The one answer admission and dispatch share. Only a `FakerAdapter` consults the callback
@@ -352,5 +372,5 @@ def faker_callback_reachable(provider: str, adapter: BackendAdapter, locale: obj
         return False
     if locale is not None and not isinstance(locale, str):
         return True
-    drawer = _drawer_of(adapter, locale)
+    drawer = _drawer_of(provider, adapter, locale, options)
     return isinstance(drawer.adapter, FakerAdapter) or not drawer.says_so

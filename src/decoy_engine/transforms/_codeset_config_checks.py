@@ -69,6 +69,14 @@ def code_set_name_problem(cfg: Mapping[str, Any]) -> str | None:
     return None if name in _SHIPPED_CORPORA else reasons.plan.CODE_SET_CORPUS_NOT_FOUND
 
 
+def _corpus_source_problem(cfg: Mapping[str, Any]) -> str | None:
+    """Any other text would load the shipped corpus, which is not what the config asks for."""
+    source = str(cfg.get("corpus_source"))
+    if source == "shipped" or (source.startswith("customer:") and source != "customer:"):
+        return None
+    return reasons.plan.STRATEGY_OPTION_VALUE_INVALID
+
+
 # The options that plan compile and the config readers of the strategy both judge.
 CORPUS_NAME_OPTION = OptionSpec(
     SafeText.const("code_set"),
@@ -81,6 +89,15 @@ CORPUS_NAME_OPTION = OptionSpec(
     rule=code_set_name_problem,
     checked=Checked.ROW,
     missing=reasons.plan.CODE_SET_NAME_MISSING,
+)
+CORPUS_SOURCE_OPTION = OptionSpec(
+    SafeText.const("corpus_source"),
+    (OptionType.TEXT,),
+    default="shipped",
+    null=NullMeans.NOT_SET,
+    valid=SafeText.const("shipped, or customer: and the path of your own file"),
+    rule=_corpus_source_problem,
+    checked=Checked.ROW,
 )
 CHAPTER_PRESERVE_OPTION = OptionSpec(
     SafeText.const("chapter_preserve"),
@@ -179,6 +196,15 @@ def validate_code_set_config(cfg: dict[str, Any]) -> None:
 
     if problem == reasons.plan.CODE_SET_CORPUS_NOT_FOUND:
         _refuse_unknown_shipped_name()
+
+    if CORPUS_SOURCE_OPTION.problem(cfg) is not None:
+        at_source = config_position("provider_config", "corpus_source")
+        raise_bare(
+            refusal_error(
+                reasons.plan.STRATEGY_OPTION_VALUE_INVALID,
+                config_refusal(at_source, Problem.NOT_ALLOWED),
+            )
+        )
 
     if CHAPTER_PRESERVE_OPTION.problem(cfg) is not None:
         at_chapter = config_position("provider_config", "chapter_preserve")

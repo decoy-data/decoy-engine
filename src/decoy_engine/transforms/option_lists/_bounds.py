@@ -1,0 +1,43 @@
+"""The `bounds` of a `derived` column: one parse, and the reason of a value it cannot read."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from decoy_engine import reasons
+from decoy_engine.internal.exact_values import (
+    Bound,
+    BoundSyntaxError,
+    bounds_inverted,
+    parse_bound,
+)
+
+__all__ = ["bounds_problem", "parse_bounds"]
+
+
+def parse_bounds(bounds: Mapping[str, Any]) -> dict[str, Bound]:
+    """The exact `min` and `max` that are set. A null side is no bound.
+
+    Raises:
+        BoundSyntaxError: a side is not a number. Fixed text, nothing chained.
+    """
+    given = {side: bounds.get(side) for side in ("min", "max")}
+    return {side: parse_bound(value) for side, value in given.items() if value is not None}
+
+
+def bounds_problem(cfg: Mapping[str, Any]) -> str | None:
+    """The plan reason of `bounds` that a run cannot cut at, or None.
+
+    `parse_bound` reads a boolean as 1 or 0; a config that writes one means something else."""
+    bounds = cfg.get("bounds")
+    if not isinstance(bounds, Mapping):
+        return reasons.plan.DERIVED_BOUNDS_INVALID
+    if any(isinstance(bounds.get(side), bool) for side in ("min", "max")):
+        return reasons.plan.DERIVED_BOUNDS_INVALID
+    try:
+        parsed = parse_bounds(bounds)
+    except BoundSyntaxError:
+        return reasons.plan.DERIVED_BOUNDS_INVALID
+    inverted = bounds_inverted(parsed.get("min"), parsed.get("max"))
+    return reasons.plan.DERIVED_BOUNDS_INVERTED if inverted else None

@@ -17,10 +17,15 @@ from decoy_engine.transforms._codeset_config_checks import (
     CHAPTER_PRESERVE_OPTION,
     CORPUS_MODE_NAMES,
     CORPUS_NAME_OPTION,
+    CORPUS_SOURCE_OPTION,
 )
 from decoy_engine.transforms._fpe_checksum import KEEP_BIN_NAME
 from decoy_engine.transforms.date_shift import WINDOW_BOUND_NAMES
-from decoy_engine.transforms.fpe_options import validate_luhn_problem
+from decoy_engine.transforms.fpe_options import (
+    fpe_charset_problem,
+    fpe_checksum_problem,
+    validate_luhn_problem,
+)
 from decoy_engine.transforms.geo_options import GEO_GENERALIZE_OPTIONS
 from decoy_engine.transforms.joint_mask import (
     JOINT_MASK_KEY_BY_OPTION,
@@ -73,7 +78,15 @@ _REDACT = option_row(
 )
 _TRUNCATE = option_row(
     SafeText.const("truncate"),
-    OptionSpec(SafeText.const("length"), _WHOLE, required=True, minimum=1, owner=_TRUNCATE_RULE),
+    OptionSpec(
+        SafeText.const("length"),
+        _WHOLE,
+        required=True,
+        minimum=1,
+        valid=SafeText.const("a whole number of 1 or more"),
+        checked=Checked.ROW,
+        reason=reasons.plan.TRUNCATE_LENGTH_INVALID,
+    ),
     OptionSpec(
         SafeText.const("keep"),
         _TEXT,
@@ -96,7 +109,14 @@ _TRUNCATE = option_row(
 # More than 64 keeps the whole digest.
 _HASH = option_row(
     SafeText.const("hash"),
-    OptionSpec(SafeText.const("truncate"), _WHOLE, null=NullMeans.NOT_SET, minimum=1),
+    OptionSpec(
+        SafeText.const("truncate"),
+        _WHOLE,
+        null=NullMeans.NOT_SET,
+        minimum=1,
+        valid=SafeText.const("a whole number of 1 or more"),
+        checked=Checked.ROW,
+    ),
 )
 _FPE = option_row(
     SafeText.const("fpe"),
@@ -105,7 +125,12 @@ _FPE = option_row(
         SafeText.const("charset"),
         _TEXT,
         default="digits",
-        owner="decoy_engine.plan._checks_fpe:check_fpe_charset_config",
+        valid=SafeText.const(
+            "text: digits, alpha, ALPHA, alphanum, ALPHANUM, or 2 or more different characters of "
+            "printable ASCII. It covers the characters that the checksum needs"
+        ),
+        rule=fpe_charset_problem,
+        checked=Checked.ROW,
     ),
     OptionSpec(
         SafeText.const("preserve_separators"),
@@ -130,13 +155,19 @@ _FPE = option_row(
         SafeText.const("checksum"),
         _TEXT,
         null=NullMeans.NOT_SET,
-        owner="decoy_engine.checksums:classify_fpe_scheme",
+        empty_means_unset=True,
+        valid=SafeText.const("one of luhn, npi, vin, isbn13, ean13, gtin"),
+        rule=fpe_checksum_problem,
+        checked=Checked.ROW,
     ),
     OptionSpec(
         SafeText.const("fpe_join_group"),
         _TEXT,
         null=NullMeans.NOT_SET,
+        empty_means_unset=True,
+        valid=SafeText.const("text that two or more fpe columns share"),
         owner="decoy_engine.plan._checks_fpe_join:check_fpe_join_groups",
+        checked=Checked.ROW,
     ),
     OptionSpec(
         KEEP_BIN_NAME,
@@ -180,7 +211,13 @@ _TEXT_REDACT = option_row(
 )
 _TEXT_MASK = option_row(
     SafeText.const("text_mask"),
-    OptionSpec(SafeText.const("token"), _TEXT, default="[REDACTED]", null=NullMeans.OWN_EFFECT),
+    OptionSpec(
+        SafeText.const("token"),
+        _TEXT,
+        default="[REDACTED]",
+        valid=SafeText.const("text"),
+        checked=Checked.ROW,
+    ),
     OptionSpec(
         SafeText.const("detectors"),
         _LIST,
@@ -295,13 +332,7 @@ _CORPUS_ROW = option_row(
     SafeText.const("code_set"),
     CORPUS_NAME_OPTION,
     CHAPTER_PRESERVE_OPTION,
-    OptionSpec(
-        SafeText.const("corpus_source"),
-        _TEXT,
-        default="shipped",
-        null=NullMeans.NOT_SET,
-        owner="decoy_engine.plan.checks._code_set_locator:check_code_set_corpus_locators",
-    ),
+    CORPUS_SOURCE_OPTION,
     OptionSpec(
         SafeText.const("corpus_source_version"),
         (OptionType.TEXT, OptionType.WHOLE_NUMBER),

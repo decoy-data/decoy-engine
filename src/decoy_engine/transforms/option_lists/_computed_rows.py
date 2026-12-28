@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
+from decoy_engine import reasons
 from decoy_engine._safe_text import SafeText
+from decoy_engine.contracts.bucketize_width import BUCKETIZE_FORMAT_NAMES, BUCKETIZE_FORMATS
 from decoy_engine.contracts.category_weights import weights_problem
 from decoy_engine.contracts.option_row import (
     Checked,
@@ -10,6 +15,8 @@ from decoy_engine.contracts.option_row import (
     OptionRow,
     OptionSpec,
     OptionType,
+    falsy,
+    joined_names,
     option_row,
 )
 from decoy_engine.transforms.bucket_perturb import BUCKET_NAMES, DEFAULT_BUCKET
@@ -19,6 +26,7 @@ from decoy_engine.transforms.date_shift import (
     WINDOW_BOUND_NAMES,
     WINDOW_OPTION_NAMES,
 )
+from decoy_engine.transforms.option_lists._bounds import bounds_problem
 
 __all__ = ["COMPUTED_ROWS", "DERIVED_BOUNDS_KEYS"]
 
@@ -39,6 +47,46 @@ _WINDOW_RULE = "decoy_engine.transforms.date_shift:window_days_problem"
 _FORMAT_RULE = "decoy_engine.transforms.dates._format_rule:date_format_problem"
 _PRESERVE_RULE = "decoy_engine.transforms.date_preserve:preserve_config_problem"
 _SERIES_RULE = "decoy_engine.plan._checks_grouped_series:check_grouped_series_refs"
+
+_COLUMN = SafeText.const("text that names a column of the table")
+
+# The `step` settings of `grouped_series` when a column leaves them out.
+DEFAULT_STEP = 1
+DEFAULT_MAX_STEP = 10
+
+
+def _format_problem(cfg: Mapping[str, Any]) -> str | None:
+    known = str(cfg.get("format")).lower() in BUCKETIZE_FORMATS
+    return None if known else reasons.plan.STRATEGY_OPTION_VALUE_INVALID
+
+
+def _engine_setting_problem(cfg: Mapping[str, Any]) -> str | None:
+    written = cfg.get("declared_integer_output")
+    return reasons.plan.STRATEGY_OPTION_VALUE_INVALID if written else None
+
+
+def _same_column_problem(cfg: Mapping[str, Any]) -> str | None:
+    if cfg.get("group_by") == cfg.get("order_by"):
+        return reasons.plan.GROUPED_SERIES_GROUP_BY_EQUALS_ORDER_BY
+    return None
+
+
+def _step_problem(cfg: Mapping[str, Any]) -> str | None:
+    step, max_step = cfg.get("step", DEFAULT_STEP), cfg.get("max_step", DEFAULT_MAX_STEP)
+    if type(step) is int and type(max_step) is int and step > max_step:
+        return reasons.plan.GROUPED_SERIES_STEP_OUT_OF_RANGE
+    return None
+
+
+def _no_expression(cfg: Mapping[str, Any]) -> bool:
+    """`0` is an expression; every other empty or false value is none."""
+    expression = cfg.get("expression")
+    return not expression and type(expression) not in (int, float)
+
+
+def _odd_problem(cfg: Mapping[str, Any]) -> str | None:
+    return reasons.plan.GROUP_KEY_LENGTH_ODD if cfg["length"] % 2 else None
+
 
 # The `bounds` option of `derived` is a mapping of its own. A bound may be the text of a number, so
 # that it stays exact.
@@ -72,13 +120,17 @@ _BUCKETIZE = option_row(
         owner="decoy_engine.contracts.bucketize_width:BUCKETIZE_PRESETS",
         checked=Checked.OWNER,
     ),
-    # Any letter case is read.
     OptionSpec(
         SafeText.const("format"),
         _TEXT,
         default="lower",
         null=NullMeans.NOT_SET,
-        owner="decoy_engine.contracts.bucketize_width:BUCKETIZE_FORMATS",
+        valid=SafeText.literal_template(
+            "one of {formats}, in any letter case",
+            texts={"formats": joined_names(BUCKETIZE_FORMAT_NAMES)},
+        ),
+        rule=_format_problem,
+        checked=Checked.ROW,
     ),
     # The engine sets it from the column's `logical_type`; it is not for a config.
     OptionSpec(
@@ -86,6 +138,9 @@ _BUCKETIZE = option_row(
         _BOOLEAN,
         default=False,
         null=NullMeans.NOT_SET,
+        valid=SafeText.const("left out. The engine sets it from the logical_type of the column"),
+        rule=_engine_setting_problem,
+        checked=Checked.ROW,
     ),
 )
 _CAP_ROW = option_row(
@@ -190,8 +245,12 @@ _DATE_SHIFT = option_row(
         SafeText.const("group_by"),
         _TEXT,
         null=NullMeans.NOT_SET,
+        empty_means_unset=True,
+        valid=_COLUMN,
         names_column=True,
         owner="decoy_engine.plan._checks_date_shift:check_date_shift_group_by_refs",
+        checked=Checked.ROW,
+        reason=reasons.plan.DATE_SHIFT_MISSING_GROUP_BY_REF,
     ),
 )
 _BUCKET_PERTURB = option_row(
@@ -222,13 +281,23 @@ _DERIVED = option_row(
         SafeText.const("expression"),
         (OptionType.TEXT, *_NUMBER),
         required=True,
+        valid=SafeText.const("the text of an expression, or a number"),
         owner="decoy_engine.expressions:compile_expr",
+        checked=Checked.ROW,
+        is_missing=_no_expression,
+        missing=reasons.plan.DERIVED_EXPRESSION_MISSING,
     ),
     OptionSpec(
         SafeText.const("bounds"),
         (OptionType.MAPPING,),
         null=NullMeans.NOT_SET,
-        owner="decoy_engine.internal.exact_values:bounds_inverted",
+        valid=SafeText.const(
+            "a mapping of min and max. Each one is a number, the text of a number or null, and min "
+            "is not above max"
+        ),
+        rule=bounds_problem,
+        checked=Checked.ROW,
+        reason=reasons.plan.DERIVED_BOUNDS_INVALID,
     ),
     OptionSpec(
         SafeText.const("null_propagation"),
@@ -243,8 +312,13 @@ _DERIVED_AGGREGATE = option_row(
         SafeText.const("column"),
         _TEXT,
         required=True,
+        valid=_COLUMN,
         names_column=True,
         owner="decoy_engine.plan._checks_derived_aggregate:check_derived_aggregate_refs",
+        checked=Checked.ROW,
+        is_missing=falsy("column"),
+        missing=reasons.plan.DERIVED_AGGREGATE_COLUMN_MISSING,
+        reason=reasons.plan.DERIVED_AGGREGATE_MISSING_COLUMN_REF,
     ),
     OptionSpec(
         SafeText.const("op"),
@@ -262,15 +336,57 @@ _GROUPED_SERIES = option_row(
         owner="decoy_engine.transforms.grouped_series:GROUPED_SERIES_GENERATORS",
     ),
     OptionSpec(
-        SafeText.const("group_by"), _TEXT, required=True, names_column=True, owner=_SERIES_RULE
+        SafeText.const("group_by"),
+        _TEXT,
+        required=True,
+        valid=_COLUMN,
+        names_column=True,
+        owner=_SERIES_RULE,
+        checked=Checked.ROW,
+        is_missing=falsy("group_by"),
+        missing=reasons.plan.GROUPED_SERIES_GROUP_BY_MISSING,
+        reason=reasons.plan.GROUPED_SERIES_MISSING_GROUP_BY_REF,
     ),
     OptionSpec(
-        SafeText.const("order_by"), _TEXT, required=True, names_column=True, owner=_SERIES_RULE
+        SafeText.const("order_by"),
+        _TEXT,
+        required=True,
+        valid=SafeText.const("text that names another column of the table than group_by"),
+        rule=_same_column_problem,
+        names_column=True,
+        owner=_SERIES_RULE,
+        checked=Checked.ROW,
+        is_missing=falsy("order_by"),
+        missing=reasons.plan.GROUPED_SERIES_ORDER_BY_MISSING,
+        reason=reasons.plan.GROUPED_SERIES_MISSING_ORDER_BY_REF,
     ),
     # 0 for `cumcount`, 1 for `monotone_walk`.
-    OptionSpec(SafeText.const("start"), _WHOLE),
-    OptionSpec(SafeText.const("step"), _WHOLE, default=1, minimum=0),
-    OptionSpec(SafeText.const("max_step"), _WHOLE, default=10, minimum=0),
+    OptionSpec(
+        SafeText.const("start"),
+        _WHOLE,
+        valid=SafeText.const("a whole number"),
+        checked=Checked.ROW,
+    ),
+    OptionSpec(
+        SafeText.const("step"),
+        _WHOLE,
+        default=DEFAULT_STEP,
+        minimum=0,
+        valid=SafeText.const("a whole number from 0 to max_step"),
+        rule=_step_problem,
+        checked=Checked.ROW,
+        range_reason=reasons.plan.GROUPED_SERIES_STEP_OUT_OF_RANGE,
+    ),
+    OptionSpec(
+        SafeText.const("max_step"),
+        _WHOLE,
+        default=DEFAULT_MAX_STEP,
+        minimum=0,
+        valid=SafeText.const("a whole number, 0 or more and not below step"),
+        rule=_step_problem,
+        checked=Checked.ROW,
+        range_reason=reasons.plan.GROUPED_SERIES_STEP_OUT_OF_RANGE,
+    ),
 )
 _WINDOWED_DATE = option_row(
     SafeText.const("windowed_date"),
@@ -278,8 +394,13 @@ _WINDOWED_DATE = option_row(
         SafeText.const("anchor"),
         _TEXT,
         required=True,
+        valid=_COLUMN,
         names_column=True,
         owner="decoy_engine.plan._checks_windowed_date:check_windowed_date_refs",
+        checked=Checked.ROW,
+        is_missing=falsy("anchor"),
+        missing=reasons.plan.WINDOWED_DATE_ANCHOR_MISSING,
+        reason=reasons.plan.WINDOWED_DATE_MISSING_ANCHOR_REF,
     ),
     OptionSpec(WINDOW_BOUND_NAMES[0], _WHOLE, default=0, owner=_WINDOW_RULE, checked=Checked.OWNER),
     OptionSpec(WINDOW_BOUND_NAMES[1], _WHOLE, required=True, owner=_WINDOW_RULE),
@@ -298,19 +419,32 @@ _GROUP_KEY = option_row(
         SafeText.const("group_by"),
         _TEXT,
         required=True,
+        valid=_COLUMN,
         names_column=True,
         owner="decoy_engine.plan._checks_group_key:check_group_key_refs",
+        checked=Checked.ROW,
+        is_missing=falsy("group_by"),
+        missing=reasons.plan.GROUP_KEY_GROUP_BY_MISSING,
+        reason=reasons.plan.GROUP_KEY_MISSING_GROUP_BY_REF,
     ),
-    # Even numbers only.
     OptionSpec(
         SafeText.const("length"),
         _WHOLE,
         default=16,
         minimum=8,
         maximum=64,
-        owner="decoy_engine.transforms.group_key:GroupKeyConfig",
+        valid=SafeText.const("an even whole number from 8 to 64"),
+        rule=_odd_problem,
+        checked=Checked.ROW,
+        range_reason=reasons.plan.GROUP_KEY_LENGTH_OUT_OF_RANGE,
     ),
-    OptionSpec(SafeText.const("prefix"), _TEXT, default="", null=NullMeans.OWN_EFFECT),
+    OptionSpec(
+        SafeText.const("prefix"),
+        _TEXT,
+        default="",
+        valid=SafeText.const("text"),
+        checked=Checked.ROW,
+    ),
 )
 
 COMPUTED_ROWS: tuple[OptionRow, ...] = (
