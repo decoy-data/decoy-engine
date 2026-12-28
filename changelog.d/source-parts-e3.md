@@ -4,3 +4,4 @@
   `parts_pattern` and `fingerprint_method: parts`. Older records keep their bytes and hashes.
 - A parts source gives the list and each part's SHA-256 with `part_digests()`. A set that changed
   is refused with `runtime.lazy_source_changed`.
+- An entry is written with `parts`, `parts_pattern` and the method `parts` together or not at all.

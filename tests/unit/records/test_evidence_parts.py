@@ -92,3 +92,37 @@ def test_a_part_that_is_not_one_is_refused(case: str) -> None:
     _entry(manifest)["parts"][0][key] = value
     with pytest.raises(RecordError):
         make("evidence", manifest)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"parts": None},
+        {"parts": []},
+        {"parts_pattern": None},
+        {"fingerprint_method": "full"},
+        {"fingerprint_method": None},
+        {"parts": None, "parts_pattern": None},
+        {"parts": None, "fingerprint_method": "full"},
+    ],
+)
+def test_an_entry_that_is_half_a_folder_is_not_written(change: dict[str, Any]) -> None:
+    manifest = _manifest()
+    entry = _entry(manifest)
+    for key, value in change.items():
+        if value is None and key != "fingerprint_method":
+            del entry[key]
+        else:
+            entry[key] = value
+    with pytest.raises(RecordError):
+        make("evidence", manifest)
+
+
+@pytest.mark.parametrize("key", ["parts", "parts_pattern"])
+def test_a_null_key_is_not_written(key: str) -> None:
+    folder, single = _manifest(), corpus("evidence-cli-evidence-v1.json")
+    _entry(folder)[key] = None
+    next(iter(single["input_fingerprints"].values()))[key] = None
+    for manifest in (folder, single):
+        with pytest.raises(RecordError):
+            make("evidence", manifest)

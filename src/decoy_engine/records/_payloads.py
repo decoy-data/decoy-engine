@@ -26,7 +26,7 @@ from pydantic import (
 )
 from pydantic_core import InitErrorDetails, PydanticCustomError
 
-from decoy_engine._value_free import Count, SharedRules
+from decoy_engine._value_free import Count, SharedRules, WriteRules
 from decoy_engine.run_result import Hex64, SafeName, Sha256
 
 __all__ = ["EvidencePayload", "ExportLayout", "SampleRunPayload"]
@@ -55,7 +55,25 @@ class PartFingerprint(_Model):
     size_bytes: Count
 
 
-class FileFingerprint(_Model):
+class _PartsRules(WriteRules):
+    """A folder input is written whole. A reader does not ask, as an older one cannot."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _whole_parts_entry(cls, data: Any) -> Any:
+        """`parts`, `parts_pattern` and the method `parts` come together or not at all."""
+        if isinstance(data, Mapping):
+            of_parts = data.get("fingerprint_method") == "parts"
+            filled = bool(data.get("parts")) and data.get("parts_pattern") is not None
+            written = "parts" in data or "parts_pattern" in data
+            if not of_parts == filled == written:
+                raise PydanticCustomError(
+                    "parts_entry", "the keys of a folder of parts go together"
+                )
+        return data
+
+
+class FileFingerprint(_Model, _PartsRules):
     path: RelPath
     fingerprint: Sha256 | None
     fingerprint_method: Literal["full", "parts"] | None
