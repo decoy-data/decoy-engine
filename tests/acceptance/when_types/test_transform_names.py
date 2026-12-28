@@ -92,14 +92,22 @@ def test_a_derive_gives_its_column(
     )
 
 
+# Each test, and each number compared with one that lies between its values.
+TESTS: dict[str, Any] = {
+    e if v.dtype == bool else f"{e} > {np.median(v)}": v if v.dtype == bool else v > np.median(v)
+    for e, v in EXPRESSIONS.items()
+    if v.dtype.kind in "bif"
+}
+
+
 @pytest.mark.parametrize("route", ROUTES)
-@pytest.mark.parametrize("expression", [e for e, v in EXPRESSIONS.items() if v.dtype == bool])
+@pytest.mark.parametrize("expression", TESTS)
 def test_a_filter_keeps_its_rows(expression: str, route: str, tmp_path: Path) -> None:
     ops = [{"op": "filter", "expression": expression}]
     config = _config(tmp_path, TABLE, ops, route=route, listed=False)
     run_config_only_checks(config, sources=facts(config))
     kept = run(config, route).outputs["t"]["z"].to_pylist()
-    assert kept == [z for z, hit in zip(SECRETS, EXPRESSIONS[expression], strict=True) if hit]
+    assert kept == [z for z, hit in zip(SECRETS, TESTS[expression], strict=True) if hit]
 
 
 # ---------------------------------------------------------------------------
@@ -137,6 +145,27 @@ def test_a_name_from_an_earlier_derive_can_be_read(tmp_path: Path) -> None:
     config = _config(tmp_path, TABLE, ops, listed=True)
     config["tables"][0]["columns"].append({"name": "half", "strategy": "passthrough"})
     assert _made(config, "full_frame") == [1.0, 3.0, 4.0, 2.0]
+
+
+@pytest.mark.parametrize("name", ["\ufb01le", "a b", "_q0"])
+def test_a_quoted_name_is_read_as_written(name: str, tmp_path: Path) -> None:
+    table = TABLE.rename_columns([name, "m", "s", "z"])
+    config = _config(tmp_path, table, _derive(f"abs(`{name}`)"), listed=True)
+    assert _made(config, "full_frame") == N
+
+
+def test_a_name_that_python_folds_meets_no_other_column(tmp_path: Path) -> None:
+    """A fullwidth q is a q to Python."""
+    table = TABLE.rename_columns(["a b", "_q0", "s", "z"])
+    config = _config(tmp_path, table, _derive("abs(`a b`) + _\uff510"), listed=True)
+    assert _made(config, "full_frame") == [2.5, 7.25, 9.75, 5.0]
+
+
+def test_a_set_is_read_like_a_list(tmp_path: Path) -> None:
+    moments = pa.array([1, 2, 3, None], pa.timestamp("s"))
+    table = TABLE.append_column("t", moments)
+    config = _config(tmp_path, table, _derive("t in {'1970-01-01 00:00:02'}"), listed=True)
+    assert _made(config, "full_frame") == [False, True, False, False]
 
 
 def test_an_error_names_the_column_and_not_the_function(tmp_path: Path) -> None:

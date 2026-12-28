@@ -33,8 +33,12 @@ from typing import Any
 from decoy_engine._nested_json import nested_children
 from decoy_engine.contracts.strategy_requirements import SIBLING_REFERENCE_KEYS
 from decoy_engine.errors import ValidationError
-from decoy_engine.expressions import parse_when, when_column_refs
-from decoy_engine.expressions._expression_types import EVALUATOR_NAMES, columns_read
+from decoy_engine.expressions import (
+    EVALUATOR_NAMES,
+    columns_read,
+    parse_when,
+    when_column_refs,
+)
 from decoy_engine.generation.composite import COMPOSITES, kept_roles
 from decoy_engine.plan.column_access._anchors import source_anchor_sibling
 from decoy_engine.plan.column_access._transform_ops import transform_op_writes
@@ -89,9 +93,8 @@ def predicate_names(expr: str) -> set[str] | None:
     """The columns a `filter` or `derive` expression reads, NFKC-normalized, or None when they
     cannot be told (the caller then treats every passthrough column as read).
 
-    `expressions.columns_read` is the reader. Python normalizes identifiers, so a fullwidth `x` and
-    a `file` spelled with the U+FB01 ligature read the columns `x` and `file`; a name in backticks
-    is normalized here."""
+    `expressions.columns_read` is the reader. The names in backticks are normalized here, for callers
+    that compare with normalized labels."""
     names = columns_read(expr)
     return None if names is None else {_nfkc(name) for name in names}
 
@@ -209,8 +212,8 @@ def _creates(declare: Declaration) -> Declaration:
 
 def _transforms(table_entry: Mapping[str, Any]) -> ColumnAccess:
     """The table's ops in order, classified by `transform_op_writes`: each `derive` target is
-    written, and an expression reads the source columns it names, or an earlier target (which is
-    not a source read)."""
+    written, and the expression of a `filter` or a `derive` reads the source columns it names, or an
+    earlier target (which is not a source read)."""
     reads: set[str] = set()
     writes: set[str] = set()
     for op in table_entry.get("transforms") or []:
@@ -220,17 +223,17 @@ def _transforms(table_entry: Mapping[str, Any]) -> ColumnAccess:
             return ColumnAccess(
                 reads_unknown=True, writes_unknown=True, own_target=OWN_TARGET_CREATES
             )
-        if not written:
+        if op["op"] not in ("filter", "derive"):
             continue
         names = predicate_names(str(op.get("expression")))
         if names is None:
             return replace(_READS_UNKNOWN, own_target=OWN_TARGET_CREATES)
         reads |= names - writes
         writes |= written
-    if not writes:
-        return _NOTHING
     return ColumnAccess(
-        reads=frozenset(reads), writes=frozenset(writes), own_target=OWN_TARGET_CREATES
+        reads=frozenset(reads),
+        writes=frozenset(writes),
+        own_target=OWN_TARGET_CREATES if writes else OWN_TARGET_SOURCE,
     )
 
 
@@ -474,7 +477,8 @@ def _derive_created(table_entry: Mapping[str, Any], have: frozenset[str]) -> fro
             frame -= _strings(op.get("columns"))
         elif op.get("op") == "derive" and isinstance(op.get("column"), str):
             target = op["column"]
-            names = predicate_names(str(op.get("expression")))
+            # The exact names: a source label must be the one that the evaluator binds.
+            names = columns_read(str(op.get("expression")))
             made = frozenset(t for t, g in ok.items() if g) & frame
             readable = (frame & have) | made | (EVALUATOR_NAMES - frame)
             good = names is not None and names <= readable and target not in frame
