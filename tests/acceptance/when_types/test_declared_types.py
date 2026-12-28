@@ -313,7 +313,8 @@ def test_an_integer_compares_exactly_with_a_number_that_has_a_fraction(
     condition: str, rows: list[int], surface: str, blank: bool
 ) -> None:
     cells = [BIG, BIG + 1, 5, *([None] if blank else [])]
-    want = rows + ([3] if blank and "!=" in condition else [])
+    chosen = "!=" in condition or "not in" in condition
+    want = rows + ([3] if blank and chosen else [])
     for dtype in ("Int64", "UInt64", "object", *(() if blank else ("int64", "uint64"))):
         frame = pd.DataFrame({"k": pd.array(cells, dtype=dtype)})
         assert _chosen(frame, condition, surface) == want, dtype
