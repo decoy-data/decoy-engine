@@ -39,6 +39,7 @@ import pandas as pd
 
 from decoy_engine.contracts.calendar_dates import holds_calendar_dates
 from decoy_engine.internal.pandas_compat import finite_numeric_cells, utc_naive_datetimes
+from decoy_engine.io.number_text import shorten_exponent
 
 MAX_DECIMAL_PLACES: Final = 15
 
@@ -166,6 +167,15 @@ def leading_zero_mask(cells: pd.Series) -> pd.Series:
     `0`, `0.5` and a Unicode digit after the zero do not count. A missing cell is false.
     """
     return _text(cells).str.match(_PADDED_PATTERN).fillna(False).astype(bool)
+
+
+def long_exponent_mask(cells: pd.Series) -> pd.Series:
+    """True per cell that starts as a number with an exponent of ten or more digits.
+
+    pandas can crash when it guesses the type of a column with such a cell (`io.number_text`). A
+    caller with its own `pandas.read_csv` reads the column with `dtype=str`. A missing cell is
+    false."""
+    return cells.map(lambda cell: shorten_exponent(cell) is not None).astype(bool)
 
 
 def _all_digits(cells: pd.Series) -> bool:

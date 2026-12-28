@@ -296,7 +296,7 @@ def test_fk_gate_failure_that_out_of_core_cannot_take_is_refused(
     monkeypatch.setattr(
         signals, "out_of_core_admission", lambda *a, **k: (False, "unsupported_recipe")
     )
-    cfg, lazy, _ = rs.fk_job(tmp_path, child_strategy="redact")
+    cfg, lazy, _ = rs.fk_job(tmp_path, child_strategy="from_parent")
     sink, _target = rs.real_sink(tmp_path)
     reads = _Reads(monkeypatch, lazy)
     declines = rs.record_declines(monkeypatch)

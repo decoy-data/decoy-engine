@@ -30,6 +30,7 @@ require restarting the engine.
 
 from __future__ import annotations
 
+import re
 import stat
 from pathlib import Path
 from typing import Any
@@ -52,6 +53,10 @@ from decoy_engine.fileaccess.adapters import serial
 
 _V1_DIR = Path(__file__).parent / "v1"
 _MANIFEST_NAME = "manifest.yaml"
+
+# Terms that also stand in names of other columns (`account_status`, `chart_type`), so a hit on
+# one of them alone does not say that the column holds the identifier.
+_VAGUE_TERMS: dict[str, frozenset[str]] = {"mrn": frozenset({"chart", "acct", "account"})}
 
 
 class NameHintLoaderError(DecoyError):
@@ -96,6 +101,19 @@ def load_name_hint_terms(
         return _load_terms(handle)
     finally:
         handle.close()
+
+
+def naming_terms(terms: dict[str, list[str]]) -> dict[str, list[str]]:
+    """`terms` without the vague ones: each term left names the identifier itself."""
+    return {
+        det_id: [t for t in found if t not in _VAGUE_TERMS.get(det_id, ())]
+        for det_id, found in terms.items()
+    }
+
+
+def snake_name(name: str) -> str:
+    """`name` with `-`, `.` and camel case written as `_`, the way the terms are."""
+    return re.sub(r"[.-]|(?<=[a-z0-9])(?=[A-Z])", "_", name)
 
 
 def _refuse(refusal: Refusal) -> NameHintLoaderError:
@@ -348,3 +366,7 @@ def _read_yaml(handle: DirHandle, name: str) -> Any:
         )
     finally:
         member.close()
+
+
+# The shipped terms that name the identifier itself, read once like the full list.
+NAMING_TERMS = naming_terms(load_name_hint_terms())

@@ -50,6 +50,9 @@ class Case:
     expected: dict[str, Any]
     relationships: list[dict[str, Any]] = field(default_factory=list)
     routes: tuple[str, ...] = IN_MEMORY
+    # Child keys the mask run declares `from_parent`. It refuses a child rule that differs from its
+    # parent's, but `unmask` still reads such a config, written for an engine that ran it.
+    masked_as_from_parent: tuple[str, ...] = ()
 
 
 def one(
@@ -67,6 +70,7 @@ def key_pair(
     parent: dict[str, Any] | None = None,
     parent_status: Any = REVERSED,
     keys: list[Any] | None = None,
+    differs: bool = False,
 ) -> Case:
     values = keys or ([A, C, A, None] if policy == "fail" else [A, C, ORPHAN, None])
     tables = {
@@ -80,6 +84,7 @@ def key_pair(
         tables,
         {"p.id": parent_status, "c.fk": status, "c.x": REVERSED},
         [edge("p", ["id"], "c", ["fk"], policy)],
+        masked_as_from_parent=("fk",) if differs else (),
     )
 
 
@@ -122,7 +127,12 @@ def _two_parents(status: Any, second: str = "qid", charset: str = "digits", **gr
         "c": (pa.table({"fk": [A, C]}), [fpe("fk", **group)]),
     }
     edges = [edge("p", ["id"], "c", ["fk"], "fail"), edge("q", [second], "c", ["fk"], "fail")]
-    return Case(tables, {"p.id": REVERSED, f"q.{second}": REVERSED, "c.fk": status}, edges)
+    return Case(
+        tables,
+        {"p.id": REVERSED, f"q.{second}": REVERSED, "c.fk": status},
+        edges,
+        masked_as_from_parent=("fk",) if charset != "digits" else (),
+    )
 
 
 SELF_REFERENCE = Case(
@@ -161,9 +171,9 @@ CASES: dict[str, Case] = {
     "from_parent_fail": key_pair("fail", FROM_PARENT, REVERSED),
     "from_parent_remap": key_pair("remap", FROM_PARENT, REVERSED),
     "from_parent_preserve": key_pair("preserve", FROM_PARENT, ORPHANS),
-    "hash_child": key_pair("fail", other("fk", "hash", namespace="ns"), REVERSED),
-    "child_own_settings": key_pair("fail", fpe("fk", charset="alphanum"), REVERSED),
-    "child_own_gate": key_pair("fail", fpe("fk", when="fk == 'x'"), REVERSED),
+    "hash_child": key_pair("fail", other("fk", "hash", namespace="ns"), REVERSED, differs=True),
+    "child_own_settings": key_pair("fail", fpe("fk", charset="alphanum"), REVERSED, differs=True),
+    "child_own_gate": key_pair("fail", fpe("fk", when="fk == 'x'"), REVERSED, differs=True),
     "gated_parent": key_pair(
         "fail", FROM_PARENT, GATED, parent=fpe("id", when="id != '987654321'"), parent_status=GATED
     ),
@@ -173,6 +183,7 @@ CASES: dict[str, Case] = {
         ONE_WAY,
         parent=other("id", "hash", namespace="ns"),
         parent_status=ONE_WAY,
+        differs=True,
     ),
     "chain_fail": _chain("fail", "fail", [A, B], REVERSED, REVERSED),
     "chain_remap": _chain("remap", "remap", [A, C], REVERSED, ORPHANS),

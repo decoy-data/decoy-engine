@@ -30,11 +30,13 @@ none can be exempt. A file may be listed only if no scanned code reaches it.
 
 from __future__ import annotations
 
+import ast
+from collections import Counter
 from pathlib import Path
 
 from tests.sentry._allowlist import load_allowlist
 from tests.sentry.layout import _no_infer_scan
-from tests.sentry.layout._no_infer_scan import inference_tree, verdict
+from tests.sentry.layout._no_infer_scan import build_graph, inference_tree, module_hits, verdict
 
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src"
@@ -46,6 +48,25 @@ SETUP_TIME: tuple[str, ...] = ()
 DATE_READER = "parse_source_dates"
 _no_infer_scan._CALL_RULES[DATE_READER] = _no_infer_scan._CALL_RULES["to_datetime"]
 _no_infer_scan.REFERENCE_NAMES |= {DATE_READER}
+# The engine's reader over `to_numeric`: each of its callers guesses and counts as before. Its own
+# one call is taken out of the count, because it stands for those callers.
+NUMBER_READER = "parse_source_numbers"
+NUMBER_READER_HOME = "decoy_engine.internal.pandas_compat"
+NUMBER_READER_CALL = f"decoy_engine/internal/pandas_compat.py::{NUMBER_READER}::to_numeric"
+_no_infer_scan._CALL_RULES[NUMBER_READER] = lambda call, qualified: ["to_numeric"]
+_no_infer_scan.REFERENCE_NAMES |= {NUMBER_READER}
+
+
+def number_reader_uses_at_home(src: Path, package: str, home: str) -> Counter[str]:
+    """Uses of the number reader in its own module, where a bare name is not resolved by the scan."""
+    found: Counter[str] = Counter()
+    for hit in module_hits(build_graph(src, package), home):
+        node = hit.node.func if isinstance(hit.node, ast.Call) else hit.node
+        if not isinstance(node, ast.Name) or node.id != NUMBER_READER or hit.callee:
+            continue
+        op = "to_numeric" if node is not hit.node else f"{NUMBER_READER}:by-reference"
+        found[f"{home.replace('.', '/')}.py::{hit.label}::{op}"] += 1
+    return found
 
 
 def baseline() -> dict[str, int]:
@@ -53,7 +74,10 @@ def baseline() -> dict[str, int]:
 
 
 def test_runtime_inference_matches_the_baseline() -> None:
-    assert verdict(inference_tree(SRC, PACKAGE, SETUP_TIME), baseline()) == []
+    live = Counter(inference_tree(SRC, PACKAGE, SETUP_TIME))
+    live += number_reader_uses_at_home(SRC, PACKAGE, NUMBER_READER_HOME)
+    assert live.pop(NUMBER_READER_CALL) == 1
+    assert verdict(live, baseline()) == []
 
 
 def test_the_setup_time_files_exist() -> None:
@@ -93,6 +117,30 @@ def test_the_engine_date_reader_counts_as_to_datetime(tmp_path: Path) -> None:
     assert _seed(tmp_path, "parse_source_dates(frame.a, format='%Y-%m-%d')", prelude) == {}
     assert _seed(tmp_path, "frame.a.pipe(parse_source_dates)", prelude) == {
         SITE + "parse_source_dates:by-reference": 1
+    }
+
+
+def test_the_engine_number_reader_counts_as_to_numeric(tmp_path: Path) -> None:
+    prelude = PRELUDE + "from decoy_engine.internal.pandas_compat import parse_source_numbers\n"
+    assert _seed(tmp_path, "parse_source_numbers(frame.a)", prelude) == {SITE + "to_numeric": 1}
+    assert _seed(tmp_path, "frame.a.pipe(parse_source_numbers)", prelude) == {
+        SITE + "parse_source_numbers:by-reference": 1
+    }
+
+
+def test_a_second_caller_beside_the_number_reader_is_seen(tmp_path: Path) -> None:
+    source = (
+        "import pandas as pd\n\n\ndef parse_source_numbers(x):\n    return pd.to_numeric(x)\n\n\n"
+        "def listed(x):\n    return parse_source_numbers(x)\n\n\n"
+        "def another(x):\n    return x.pipe(parse_source_numbers), parse_source_numbers(x)\n"
+    )
+    root = _write(tmp_path, {FILE: source})
+    live = Counter(inference_tree(root, "pkg")) + number_reader_uses_at_home(root, "pkg", "pkg.mod")
+    assert live == {
+        f"{FILE}::parse_source_numbers::to_numeric": 1,
+        f"{FILE}::listed::to_numeric": 1,
+        f"{FILE}::another::to_numeric": 1,
+        f"{FILE}::another::parse_source_numbers:by-reference": 1,
     }
 
 
