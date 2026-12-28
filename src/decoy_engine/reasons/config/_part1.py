@@ -90,6 +90,14 @@ __all__ = [
     "SOURCE_FILE_MISSING_PATH",
     "SOURCE_FILE_NO_HEADER_COLUMNS",
     "SOURCE_FILE_NUL_BYTE",
+    "SOURCE_FILE_PARTS_HAS_SUBFOLDER",
+    "SOURCE_FILE_PARTS_NOT_FOLDER",
+    "SOURCE_FILE_PARTS_NOT_PLAIN",
+    "SOURCE_FILE_PARTS_NOT_REGULAR",
+    "SOURCE_FILE_PARTS_NO_PARTS",
+    "SOURCE_FILE_PARTS_SCHEMA_MISMATCH",
+    "SOURCE_FILE_PARTS_TOO_MANY",
+    "SOURCE_FILE_PARTS_UNREADABLE",
     "SOURCE_FILE_UNDECLARED_COLUMN",
     "SOURCE_FILE_UNDECLARED_TABLE",
     "SOURCE_FILE_UNSUPPORTED_FORMAT",
@@ -178,6 +186,30 @@ SOURCE_FILE_UNDECLARED_TABLE = _d(
 )
 SOURCE_FILE_LONE_CR = _d("source_file.lone_cr", "Source file lone CR.")
 SOURCE_FILE_NUL_BYTE = _d("source_file.nul_byte", "Source file NUL byte.")
+SOURCE_FILE_PARTS_HAS_SUBFOLDER = _d(
+    "source_file.parts_has_subfolder", "Source parts folder has a subfolder.", since=UNRELEASED
+)
+SOURCE_FILE_PARTS_NOT_FOLDER = _d(
+    "source_file.parts_not_folder", "Source parts path is not a folder.", since=UNRELEASED
+)
+SOURCE_FILE_PARTS_NOT_PLAIN = _d(
+    "source_file.parts_not_plain", "Source parts folder is not a plain folder of files.", since=UNRELEASED
+)
+SOURCE_FILE_PARTS_NOT_REGULAR = _d(
+    "source_file.parts_not_regular", "Source part is not a regular file.", since=UNRELEASED
+)
+SOURCE_FILE_PARTS_NO_PARTS = _d(
+    "source_file.parts_no_parts", "Source parts folder has no matching part.", since=UNRELEASED
+)
+SOURCE_FILE_PARTS_SCHEMA_MISMATCH = _d(
+    "source_file.parts_schema_mismatch", "Source parts do not have one schema.", since=UNRELEASED
+)
+SOURCE_FILE_PARTS_TOO_MANY = _d(
+    "source_file.parts_too_many", "Source parts folder has too many parts.", since=UNRELEASED
+)
+SOURCE_FILE_PARTS_UNREADABLE = _d(
+    "source_file.parts_unreadable", "Source part or parts folder is unreadable.", since=UNRELEASED
+)
 SUBSET_RUN_UNSUPPORTED = _d("subset_run_unsupported", "Subset run unsupported.", since="1.6.0")
 
 _d = _catalog.config("NerModelNameError")
