@@ -9,6 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pytest
@@ -271,6 +272,11 @@ def test_a_long_exponent_is_refused_wherever_it_stands(
     assert getattr(ran.value, "code", None) == "expression_literal_type_mismatch"
 
 
+def test_a_hexadecimal_number_has_no_exponent() -> None:
+    frame = pd.DataFrame({"k": [0xE0000000000, 1]})
+    assert _chosen(frame, "k == 0xe0000000000", "filter") == [0]
+
+
 @pytest.mark.parametrize("context", TRAPS)
 @pytest.mark.parametrize(
     "number", ["1e-999999999999999999999", "-1e-999999999999", "1e-0000000001"]
@@ -318,6 +324,9 @@ def test_an_integer_compares_exactly_with_a_number_that_has_a_fraction(
     for dtype in ("Int64", "UInt64", "object", *(() if blank else ("int64", "uint64"))):
         frame = pd.DataFrame({"k": pd.array(cells, dtype=dtype)})
         assert _chosen(frame, condition, surface) == want, dtype
+    for kind in (np.int64, np.uint64):
+        boxed = pd.Series([None if c is None else kind(c) for c in cells], dtype=object)
+        assert _chosen(pd.DataFrame({"k": boxed}), condition, surface) == want, kind
 
 
 # ---------------------------------------------------------------------------
