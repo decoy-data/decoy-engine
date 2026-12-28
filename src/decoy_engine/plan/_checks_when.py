@@ -17,7 +17,7 @@ import pydantic
 from decoy_engine import reasons
 from decoy_engine._config_text import Expected, Name, Problem, config_refusal, config_root_position
 from decoy_engine._safe_text import SafeText
-from decoy_engine.config import SOURCE_ORIGIN, FixedWidthLayout, final_bindings, parse_ops
+from decoy_engine.config import SOURCE_ORIGIN, final_bindings, parse_ops
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.contracts.value_kind import NUMBER, STRING, family, kind_of_arrow_type
 from decoy_engine.errors import ValidationError
@@ -32,7 +32,7 @@ from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.checks._column_shapes import source_column_shape
 from decoy_engine.plan.column_access import creates_own_target
 from decoy_engine.profile import declared_columns
-from decoy_engine.profile._fixed_width_reader import layout_arrow_schema
+from decoy_engine.profile._fixed_width_reader import declared_layout_schema
 
 if TYPE_CHECKING:
     from decoy_engine.contracts.column_shape import SourceFacts
@@ -234,10 +234,7 @@ def _source_schema(config: Mapping[str, Any], table: str, sources: SourceFacts) 
     source = (config.get("sources") or {}).get(table)
     if not isinstance(source, Mapping) or source.get("format") != "fixed_width":
         return None
-    try:
-        return layout_arrow_schema(FixedWidthLayout.model_validate(source.get("layout")))
-    except pydantic.ValidationError:
-        return None
+    return declared_layout_schema(source.get("layout"))
 
 
 def _source_names(

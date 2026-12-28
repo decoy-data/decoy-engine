@@ -169,6 +169,14 @@ def _resolve_layout(layout: FixedWidthLayout | dict[str, Any], *, path: str) -> 
     )
 
 
+def declared_layout_schema(layout: Any) -> pa.Schema | None:
+    """`layout_arrow_schema` of a config's layout, or None when it is no valid layout."""
+    try:
+        return layout_arrow_schema(_resolve_layout(layout, path="layout"))
+    except ConfigError:
+        return None
+
+
 @fileaccess.entry_point
 def read_fixed_width(
     path: str | os.PathLike[str],
