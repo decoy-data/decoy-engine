@@ -293,7 +293,7 @@ def _independent_index_bytes(pool: ValuePool) -> int:
     the objects it holds with `sys.getsizeof` and numpy sizes, not through `retained_bytes`.
 
     The name strings are the pool's own objects and are already charged to the pool. Their keys
-    are the same objects (a non-numeric string keys as itself), so nothing here is new payload."""
+    are new strings: the folded spelling of each name."""
     prepared = pool.own_value_set
     assert prepared is not None
     n = len(pool.values)
@@ -304,8 +304,10 @@ def _independent_index_bytes(pool: ValuePool) -> int:
     slot_arrays = sys.getsizeof(prepared.domain.slots) + n * (8 + header)
     ordinals = {id(at): at for at in prepared.key_order.values()}
     ordinal_bytes = sum(sys.getsizeof(at) for at in ordinals.values())
+    key_payload = sum(sys.getsizeof(key) for key in prepared.domain.keys)
     return int(
         column
+        + key_payload
         + shells
         + lists
         + slot_arrays
