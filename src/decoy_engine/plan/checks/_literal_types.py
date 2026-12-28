@@ -190,7 +190,7 @@ def _check_transforms(table: _SourceTable, columns: list[str]) -> None:
         parsed = parse_expression(op.expression)
         family = None
         if parsed is not None:
-            found = expression_type_mismatch(parsed, held.get, comparisons=isinstance(op, FilterOp))
+            found = expression_type_mismatch(parsed, held.get)
             if found is not None:
                 at = config_root_position(
                     "tables", Name(table.name), "transforms", index, "expression"

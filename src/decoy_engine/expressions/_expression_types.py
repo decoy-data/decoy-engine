@@ -77,11 +77,8 @@ def _literals(node: ast.expr) -> tuple[Any, ...] | None:
 class _Judge:
     """One walk over an expression: the family of each part, and the first problem met."""
 
-    def __init__(
-        self, parsed: ParsedExpression, family_of: FamilyOf, *, comparisons: bool = True
-    ) -> None:
+    def __init__(self, parsed: ParsedExpression, family_of: FamilyOf) -> None:
         self._parsed = parsed
-        self._comparisons = comparisons
         self._family_of = family_of
         self.found: WhenTypeMismatch | None = None
 
@@ -149,7 +146,7 @@ class _Judge:
         for left, right in itertools.pairwise(sides):
             for column, other in ((left, right), (right, left)):
                 values = _literals(other)
-                if self._comparisons and isinstance(column, ast.Name) and values is not None:
+                if isinstance(column, ast.Name) and values is not None:
                     self._judge_literals(column, values)
         return BOOL
 
@@ -172,11 +169,10 @@ def _constant_family(value: object) -> str | None:
 
 
 def expression_type_mismatch(
-    parsed: ParsedExpression, family_of: FamilyOf, *, comparisons: bool
+    parsed: ParsedExpression, family_of: FamilyOf
 ) -> WhenTypeMismatch | None:
-    """The first place where the expression meets two types, or None. `comparisons` judges a column
-    against a literal too, and not only arithmetic."""
-    judge = _Judge(parsed, family_of, comparisons=comparisons)
+    """The first place where the expression meets two types, or None."""
+    judge = _Judge(parsed, family_of)
     judge.family(parsed.body)
     return judge.found
 

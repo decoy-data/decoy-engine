@@ -142,7 +142,7 @@ def _eval_guarded(df: pd.DataFrame, expression: str, *, label: str) -> object:
     parsed = parse_expression(expression)
     if parsed is not None:
         held = _families_read(df, parsed)
-        found = expression_type_mismatch(parsed, held.get, comparisons=label == "filter")
+        found = expression_type_mismatch(parsed, held.get)
         if found is not None:
             code = reasons.plan.EXPRESSION_LITERAL_TYPE_MISMATCH
             raise TransformError(code, column=found.reference)

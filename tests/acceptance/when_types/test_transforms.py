@@ -109,6 +109,9 @@ REFUSED = [
     ("parquet", _filter("n == '7'"), 0, "n", "Remove the quotes"),
     ("parquet", _filter("ok == 'True'"), 0, "ok", "without quotes"),
     ("parquet", _filter("day >= '1970-01-02'"), 0, "day", "Use a timestamp column"),
+    ("csv", _derive("age == 7"), 0, "age", "Put the number in quotes"),
+    ("csv", _derive("age in [7, 9]"), 0, "age", "Put the number in quotes"),
+    ("parquet", _derive("n == '7'"), 0, "n", "Remove the quotes"),
     ("parquet", _derive("n + 'x'"), 0, "n", "Remove the quotes"),
     ("parquet", _derive("n * 2") + _filter("made == '14'"), 1, "made", "Remove the quotes"),
 ]
@@ -139,12 +142,6 @@ def test_two_types_are_refused_with_the_edit(
     assert edit in str(error)
     assert ops[step]["expression"] not in str(error)
     assert sink.written == []
-
-
-def test_a_comparison_in_a_derive_is_not_judged(tmp_path: Path) -> None:
-    config = _config(tmp_path, _derive("age == 7"))
-    run_config_only_checks(config)
-    assert _column(config, "full_frame", "made") == [False] * 4
 
 
 def test_a_number_type_of_the_column_does_not_reach_a_transform(tmp_path: Path) -> None:
