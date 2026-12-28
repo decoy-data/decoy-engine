@@ -171,20 +171,19 @@ class ValueOrigins:
         into `column`. A listed key in between takes the value of the unlisted key above it, so
         the walk goes on through it. A self-reference is excluded: the out-of-core route, the
         only writer of an unlisted key, refuses it."""
-        waiting, seen = [(column, False)], set()
+        waiting, seen = [column], set()
         while waiting:
-            current, unlisted = waiting.pop()
-            if (current, unlisted) in seen:
+            current = waiting.pop()
+            if current in seen:
                 continue
-            seen.add((current, unlisted))
-            unlisted = unlisted or current not in self._entries
+            seen.add(current)
             for parent, _, _ in self._parents.get(current, ()):
                 if parent[0] == current[0]:
                     continue
                 above = self._makers(parent)
-                if unlisted and (above.fpe or above.one_way):
+                if current not in self._entries and (above.fpe or above.one_way):
                     return True
-                waiting.append((parent, unlisted))
+                waiting.append(parent)
         return False
 
     def _makers(self, column: Column) -> _Makers:

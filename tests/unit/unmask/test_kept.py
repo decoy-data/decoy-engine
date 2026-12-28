@@ -58,6 +58,7 @@ def test_a_child_of_a_kept_parent_key_is_kept(tmp_path: Path) -> None:
     ("entry", "transforms"),
     [
         ({}, [{"op": "derive", "column": "note", "expression": "note"}]),
+        ({}, [{"op": "mystery"}]),
         ({**TEXT, "sentinel_to_null": {"id": "sentinel/exact/v1", "values": ["-"]}}, []),
         ({**TEXT, "error_policy": "null"}, []),
     ],
