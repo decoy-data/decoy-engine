@@ -18,11 +18,13 @@ import pytest
 from tests._collection_order import ordered
 
 ROOT = Path(__file__).resolve().parents[3]
-GUARD = "from tests._autouse_guard import pytest_collection_finish\n"
+GUARD = "from tests._autouse_guard import pytest_runtest_setup\n"
 ORDER = "from tests._collection_order import pytest_configure\n"
 # A file of the folder, a file of its parent, then another file of the folder.
 SPLIT = ["pkg/sub/test_a.py", "pkg/test_between.py", "pkg/sub/test_b.py"]
-NEEDS_FIXTURE = "import os\n\n\ndef test_strict():\n    assert os.environ.get('SUB_STRICT') == '1'\n"
+NEEDS_FIXTURE = (
+    "import os\n\n\ndef test_strict():\n    assert os.environ.get('SUB_STRICT') == '1'\n"
+)
 
 
 def _tree(tmp_path: Path, plugins: str) -> Path:
@@ -60,14 +62,14 @@ def test_split_arguments_keep_the_folder_fixture(tmp_path: Path, workers: list[s
 
 
 @pytest.mark.parametrize("workers", [[], ["-n", "2"]], ids=["one-process", "xdist"])
-def test_the_guard_stops_a_run_that_lost_a_folder_fixture(
+def test_the_guard_fails_a_test_that_lost_a_folder_fixture(
     tmp_path: Path, workers: list[str]
 ) -> None:
     # Without the sort the arguments reach pytest as given. If a later pytest keeps the fixture,
     # this run passes and the sort can go.
     rc, out = _pytest(_tree(tmp_path, GUARD), *workers, *SPLIT)
-    assert rc != 0, out
-    assert "_strict" in out and "pkg/sub/conftest.py" in out, out
+    assert rc == 1, out
+    assert "autouse fixtures not applied" in out and "_strict of pkg/sub/conftest.py" in out, out
 
 
 def test_the_guard_accepts_an_order_that_keeps_the_fixture(tmp_path: Path) -> None:
@@ -88,5 +90,5 @@ def test_arguments_are_sorted_by_path_part_and_keep_the_order_within_a_file() ->
 
 def test_this_suite_runs_both() -> None:
     conftest = (ROOT / "tests/conftest.py").read_text()
-    assert "from tests._autouse_guard import pytest_collection_finish" in conftest
+    assert "from tests._autouse_guard import pytest_runtest_setup" in conftest
     assert "_collection_order" in conftest
