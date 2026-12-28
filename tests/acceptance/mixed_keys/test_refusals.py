@@ -408,7 +408,9 @@ def test_a_resident_route_refuses_a_derived_key_before_any_output(
 def test_the_edit_of_a_derived_key_makes_the_job_join(tmp_path: Path) -> None:
     config = _with_derived_key(tmp_path)
     config["sources"]["customers"]["read_as_text"] = ["num"]
-    config["tables"][0]["transforms"] = [{"op": "derive", "column": "cust_id", "expression": "num"}]
+    config["tables"][0]["transforms"] = [
+        {"op": "derive", "column": "cust_id", "expression": "num + ''"}
+    ]
     _joined(_run(PipelineConfig.model_validate(config).model_dump()))
 
 

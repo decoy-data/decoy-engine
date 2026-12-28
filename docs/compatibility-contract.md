@@ -2568,13 +2568,19 @@ config without the key.
 **Pre-GA refusal added (key types of a relationship, KEY-TYPES, 2026-12-28).** A relationship whose two ends
 hold types that never have an equal key is refused with `plan/relationship_key_types_differ`: a number against text,
 binary against anything else, a date against a timestamp, a timestamp with a time zone against one without. Each column
-of a composite key is judged. `run_config_only_checks` and `compile_plan` refuse it when they know both types. If not,
-`run_pipeline` does: after generation and before the mask of the child table. It holds for every orphan policy, so
-under `remap` such a pair can now have this reason in place of `out_of_core_fk_key_dtype_unsupported`. The error's
-`path` is the column to change and `reference` the other end. A column of unknown type and an all-empty column with no
-type are not judged. The compile warning `plan/namespace_key_types_differ` is additive. A config
-that is accepted keeps its output, plan hash and artifacts. To migrate a Parquet source: add the column to
-`read_as_text`; `docs/relationships.md` has the change for each other source.
+of a composite key is judged. `run_config_only_checks` and `compile_plan` refuse it when they know both types, a
+generated column's included where the config fixes it. A `subset:` run gives this refusal before the subset's own
+rules. Every runner judges the tables it is given before it masks the child table: `run_pipeline`,
+`PandasExecutionAdapter.run` and `run_sequential`, and the out-of-core runner. `run_sequential` knows the type of a
+derived key only when it loads the table, so earlier tables are masked by then: a `TransactionalSink` publishes nothing,
+and a plain callable sink keeps what it was given, as for every later failure of that route. The refusal holds for
+every orphan policy, so under `remap` such a pair can now have this reason in place of
+`out_of_core_fk_key_dtype_unsupported`. The error's `path` is the column to change and `reference` the other end. A
+column of unknown type and an all-empty column with no type are not judged. `SourceFacts` gains the field
+`handed_over`, the tables that a caller supplies as Arrow data. The compile warning `plan/namespace_key_types_differ`
+is additive. A config that is accepted keeps its output, plan hash and artifacts. To migrate, make the edit that the
+error names: `read_as_text` for a whole-number column of a Parquet file, and for every other source the one in
+`docs/relationships.md`.
 
 **Pre-GA refusal added (types in a `when:` condition, WHEN-TYPES, 2026-12-28).** A `when:` that compares a
 text column with a number, or a number column with quoted text, is refused with `plan/when_literal_type_mismatch` by
