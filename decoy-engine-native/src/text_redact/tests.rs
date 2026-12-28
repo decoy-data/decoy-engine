@@ -187,3 +187,33 @@ fn glued_ibans_are_two_spans_and_a_capital_run_is_kept() {
     }
     assert!(iban_spans("DE88370400440532013000 ZZ89370400440532013000").is_empty());
 }
+
+#[test]
+fn ibans_that_overlap_are_one_span() {
+    let lu_de = format!("lu37{}de36{}", "0".repeat(14), "0".repeat(18));
+    let three = format!("lu24{}{lu_de}", "0".repeat(14));
+    for number in [&lu_de, &three] {
+        assert_eq!(iban_spans(&format!("x {number} y")), [number.as_str()]);
+    }
+    let invalid = lu_de.replace("de36", "de37");
+    assert_eq!(iban_spans(&invalid), [&invalid[..20]]);
+}
+
+#[test]
+fn whitespace_may_split_any_two_characters_of_an_iban() {
+    let zeros = "0".repeat(18);
+    let number = format!("de36{zeros}");
+    let spaced = |gap: &str| {
+        let chars: Vec<String> = number.chars().map(String::from).collect();
+        chars.join(gap)
+    };
+    for shape in [
+        format!("de3\n6{zeros}"),
+        format!("d\ne36{zeros}"),
+        spaced(" "),
+        spaced(&" ".repeat(30)),
+    ] {
+        assert_eq!(iban_spans(&format!("x {shape} y")), [shape.as_str()]);
+    }
+    assert!(iban_spans(&format!("de3{}6{zeros}", " ".repeat(31))).is_empty());
+}
