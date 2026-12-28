@@ -178,7 +178,9 @@ their source cannot be dismissed. `post_scan.ner_findings: fail` does not turn t
 
 The check before a run (`decoy_engine.verification.check_unmasked_columns`) reads the same entries,
 also without `post_scan.integrity`. It names a key column that a parent link leaves as it is, such
-as a child of a kept parent or an orphan under `preserve` or `warn`.
+as a child of a kept parent, a child of a generated parent or an orphan under `preserve` or `warn`.
+It also names a column whose rule can return a value of a detected kind. A rule that keeps a part
+on purpose, such as `truncate` or `fpe` with `keep_first`, counts as masked.
 
 A sink the engine cannot read back (anything but its own staged Parquet sink) keeps its route and
 receives the output when only relationships are declared; the gate is then deferred and the result

@@ -43,6 +43,12 @@ from decoy_engine.plan.column_access._declarations import (
     scalar_creating_reads,
     touched_columns,
 )
+from decoy_engine.plan.column_access._retention import (
+    MASKS_EVERY_VALUE,
+    MAY_KEEP_A_VALUE,
+    Kind,
+    removes_kind,
+)
 from decoy_engine.plan.column_access._transform_ops import transform_op_writes
 from decoy_engine.plan.column_access._value_origin import (
     MIXED_CAUSES,
@@ -68,6 +74,8 @@ from decoy_engine.plan.column_access._writes import (
 )
 
 __all__ = [
+    "MASKS_EVERY_VALUE",
+    "MAY_KEEP_A_VALUE",
     "MIXED_CAUSES",
     "ORPHAN_POLICY",
     "OWN_TARGET_CREATES",
@@ -83,6 +91,7 @@ __all__ = [
     "ColumnAccess",
     "ColumnBinding",
     "FpeRule",
+    "Kind",
     "KnownEmpty",
     "KnownSet",
     "MaskedRows",
@@ -109,6 +118,7 @@ __all__ = [
     "plan_date_reads",
     "predicate_names",
     "provider_is_composite",
+    "removes_kind",
     "resolve_provider_bindings",
     "scalar_creating_reads",
     "source_anchor_sibling",

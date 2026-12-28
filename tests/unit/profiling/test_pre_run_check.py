@@ -21,7 +21,7 @@ import pytest
 from decoy_engine import reasons, run_pipeline, scan_set_to_dict, scan_sources
 from decoy_engine.config import PipelineConfig
 from decoy_engine.plan._compile import _hash_config
-from decoy_engine.profiling import PreScanVerdict
+from decoy_engine.profiling import PreScanVerdict, evaluate_pre_scan
 from decoy_engine.verification import check_unmasked_columns, run_post_mask
 
 _N = 40
@@ -228,6 +228,33 @@ def test_only_a_passthrough_entry_confirms_a_column_with_when(
     config["post_scan"] = {"dismissed": [redact_entry, *_entries(verdict, "ssn")]}
     assert {e["strategy"] for e in _entries(verdict, "ssn")} == {"passthrough"}
     assert check_unmasked_columns(config, core).findings == ()
+
+
+def test_a_partial_finding_without_a_rule_needs_a_passthrough_entry() -> None:
+    config = _config()
+    field = {"name": "ssn", "pii_candidate": True, "detector_hits": ["ssn"], "model_hits": []}
+    core = {"tables": [{"name": "people", "fields": [field]}]}
+    entry = {
+        "table": "people",
+        "column": "ssn",
+        "detector_id": "ssn",
+        "source": "regex",
+        "strategy": None,
+    }
+
+    def partly(*_: Any) -> str:
+        return "some"
+
+    (finding,) = evaluate_pre_scan(config, core, masked_rows=partly).findings
+    assert (finding.partial, finding.strategy, finding.confirm_strategy) == (
+        True,
+        None,
+        "passthrough",
+    )
+    config["post_scan"] = {"dismissed": [entry]}
+    assert evaluate_pre_scan(config, core, masked_rows=partly).findings
+    config["post_scan"] = {"dismissed": [{**entry, "strategy": "passthrough"}]}
+    assert not evaluate_pre_scan(config, core, masked_rows=partly).findings
 
 
 def test_the_entry_of_an_ungated_column_names_its_own_strategy(tmp_path: Path) -> None:

@@ -17,15 +17,16 @@ hold its source value. `unmask` reverses by `of`; the check before a run reads `
 from __future__ import annotations
 
 from collections.abc import Mapping
+from copy import copy
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal
 
-from decoy_engine.config import classify_table_kinds
 from decoy_engine.plan.column_access._declarations import (
     column_access,
     has_when,
     provider_is_composite,
 )
+from decoy_engine.plan.column_access._retention import Kind, removes_kind
 from decoy_engine.transforms.fpe_options import FpeSettings, resolve_fpe_settings
 
 WHEN_GATE: Final = "when_gate"
@@ -112,8 +113,9 @@ class ValueOrigins:
         self, config: Mapping[str, Any], policies: Mapping[EdgeKey, str], registry: Any
     ) -> None:
         self._registry = registry
-        kinds = classify_table_kinds(dict(config))
-        self._generated = {name for name, kind in kinds.items() if kind == "generate"}
+        # Set on the walks `masked_rows` makes: the kind asked about, `None` for every kind.
+        self._asks: tuple[Kind | None] | None = None
+        self._walks: dict[Kind | None, ValueOrigins] = {}
         self._entries: dict[Column, Mapping[str, Any]] = {}
         self._writers: dict[str, list[Mapping[str, Any]]] = {}
         for table in config.get("tables") or []:
@@ -137,10 +139,16 @@ class ValueOrigins:
         lookup = normalize_orphan_policy_lookup(dict(config))
         return cls(config, {key: policy.value for key, policy in lookup.items()}, registry)
 
-    def masked_rows(self, table: str, column: str) -> MaskedRows:
-        """In which rows the run replaces the column's source value. What nothing proves
-        replaced counts as kept."""
-        makers = self._makers((table, column))
+    def masked_rows(self, table: str, column: str, kind: Kind | None = None) -> MaskedRows:
+        """In which rows the run takes the column's values of `kind` out (`None`: of every kind).
+        What nothing proves replaced counts as kept."""
+        walk = self._walks.get(kind)
+        if walk is None:
+            # The same walk, judging each rule by whether it removes this kind. `of` is not
+            # touched: a rule that keeps a kind still changed the cell.
+            walk = self._walks[kind] = copy(self)
+            walk._asks, walk._settled = (kind,), {}
+        makers = walk._makers((table, column))
         if not makers.source:
             return "all"
         return "some" if makers.fpe or makers.one_way else "none"
@@ -226,7 +234,7 @@ class ValueOrigins:
                 found.raw = found.source = True
                 found.causes.add(WHEN_GATE)
         self._add_other_writers(column, found)
-        if not parents and (column[0] in self._generated or self._overwritten(column)):
+        if not parents and self._overwritten(column):
             found.source = False
         return found
 
@@ -245,6 +253,8 @@ class ValueOrigins:
         """What the column's own rule makes, on the rows it runs on."""
         strategy = None if entry is None else entry.get("strategy")
         if entry is None or strategy in (None, "passthrough"):
+            return _Makers(raw=True, source=True)
+        if self._asks is not None and not removes_kind(entry, self._asks[0], self._registry):
             return _Makers(raw=True, source=True)
         if strategy != "fpe" or provider_is_composite(entry.get("provider"), self._registry):
             return _Makers(one_way=True)

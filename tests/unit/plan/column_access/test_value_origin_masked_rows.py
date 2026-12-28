@@ -26,6 +26,7 @@ def _config(parent: dict[str, Any], child: list[dict[str, Any]], policy: str) ->
     }
 
 
+_SSN = ("ssn", "regex")
 _KEEP = {"strategy": "passthrough"}
 _FPE = {"strategy": "fpe", "namespace": "ids"}
 _HASH = {"strategy": "hash", "namespace": "ids"}
@@ -56,7 +57,7 @@ def test_the_two_questions_agree(
 ) -> None:
     origins = ValueOrigins.from_config(_config(parent, child, policy), get_default_registry())
     origin = origins.of("c", "ref")
-    assert origins.masked_rows("c", "ref") == rows
+    assert origins.masked_rows("c", "ref", _SSN) == rows
     assert (origin.fpe is not None, origin.kept) == (reversible, kept)
 
 
@@ -73,11 +74,12 @@ def test_a_column_overwritten_by_a_grouped_rule_holds_no_source() -> None:
     assert not origins.of("t", "state").kept
 
 
-def test_a_key_of_a_generated_parent_holds_no_source() -> None:
+def test_a_key_of_a_generated_parent_keeps_its_own_value() -> None:
+    """The run resolves a matched key against the generated values, which are the key itself."""
     config = _config(_KEEP, _CHILD, "fail")
     config["tables"][0] = {"name": "p", "row_count": 3, "generate_columns": [{"name": "id"}]}
     origins = ValueOrigins.from_config(config, get_default_registry())
-    assert origins.masked_rows("c", "ref") == "all"
+    assert origins.masked_rows("c", "ref") == "none"
 
 
 def test_a_remapped_orphan_of_a_kept_parent_keeps_its_value() -> None:

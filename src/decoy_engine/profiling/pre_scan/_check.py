@@ -3,11 +3,13 @@
 `evaluate_pre_scan` takes a validated config dict and a `scan-set/v1` core (value-free) and
 decides one thing. A source column is flagged when its `pii_candidate` is set, or when a model
 detector named in `pre_scan.detectors` gave it a `high` band hit (`review` hits are not flagged).
-Its kinds are the detectors behind that flag. Whether the run masks a column in all rows,
-some or none comes from `masked_rows` when the caller passes it, else from the column's own rule. A column whose every kind has a matching
+Its kinds are the detectors behind that flag. In how many rows the run takes each kind out comes
+from `masked_rows` when the caller passes it, else from whether the column has a rule. A column
+passes when every kind goes in every row. A column whose every kind has a matching
 `post_scan.dismissed` entry is confirmed as kept and passes. A finding is about values that stay
-as they are, so the entry of a column with a rule names `passthrough`: an entry for the masking
-rule speaks about masked cells and confirms nothing here (`PreScanFinding.confirm_strategy`).
+as they are, so the entry of a partial finding, or of a column with a rule, names `passthrough`: an
+entry for the masking rule speaks about masked cells and confirms nothing here
+(`PreScanFinding.confirm_strategy`).
 A flagged column is covered when its column rule has a strategy other than `passthrough` and no
 `when:` gate. Rows where `when` is false pass through unchanged, so a gated rule is partial
 coverage and the column is a finding with `partial` set. A mask table the core does not hold is a
@@ -22,7 +24,7 @@ sample.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final, Literal, NamedTuple
 
@@ -53,6 +55,8 @@ PreScanStatus = Literal["passed", "warned", "failed", "not_run"]
 
 # The same words as `plan.column_access` (above this layer): in how many rows a value is replaced.
 MaskedRows = Literal["all", "some", "none"]
+# (table, column, kind): the walk over the whole config that `verification.prerun` supplies.
+MaskedRowsOf = Callable[[str, str, "PreScanKind | None"], MaskedRows]
 
 # The catalog name of the unmasked strategy (`support._shape.StrategyKind.PASSTHROUGH`). `support`
 # sits above `profiling` in the import layers, so the name is held here and a test pins it to the
@@ -62,8 +66,9 @@ _NOT_SCANNED: Final = "not_scanned"
 _HIGH: Final = "high"
 
 
-def _confirm_strategy(strategy: str | None) -> str | None:
-    return None if strategy is None else _PASSTHROUGH
+def _confirm_strategy(strategy: str | None, partial: bool) -> str | None:
+    """`None` is kept for a column that no rule touches in any row."""
+    return None if strategy is None and not partial else _PASSTHROUGH
 
 
 class PreScanKind(NamedTuple):
@@ -78,7 +83,7 @@ class PreScanKind(NamedTuple):
 
 class PreScanFinding(NamedTuple):
     """One uncovered column. `column` is empty and `sources` is `("not_scanned",)` for a mask
-    table the core does not hold. `partial` is set when only some rows are masked (a `when:` gate).
+    table the core does not hold. `partial` is set when only some rows are masked.
     `kinds` holds the unconfirmed kinds, and `strategy` the column rule's, None without a rule."""
 
     table: str
@@ -91,7 +96,7 @@ class PreScanFinding(NamedTuple):
     @property
     def confirm_strategy(self) -> str | None:
         """The `strategy` of the `post_scan.dismissed` entry that confirms this finding."""
-        return _confirm_strategy(self.strategy)
+        return _confirm_strategy(self.strategy, self.partial)
 
 
 @dataclass(frozen=True)
@@ -282,7 +287,7 @@ def evaluate_pre_scan(
     core: Mapping[str, Any],
     *,
     report_only: bool = False,
-    masked_rows: Mapping[str, Mapping[str, MaskedRows]] | None = None,
+    masked_rows: MaskedRowsOf | None = None,
 ) -> PreScanVerdict:
     """Apply the coverage rule to `config` against the scan `core` and decide.
 
@@ -291,10 +296,10 @@ def evaluate_pre_scan(
 
     `report_only` never gives `failed`. It does not catch: the one place that turns a failed
     check into `not_run` is `decoy_engine.verification.check_unmasked_columns`, which also fills
-    `masked_rows`. `masked_rows` maps table and column to the rows the run replaces, from the
-    whole config; a column it does not hold is judged by its own rule.
+    `masked_rows`. `masked_rows(table, column, kind)` says in how many rows the run takes that
+    kind out, from the whole config; without it the column's own rule is read.
     """
-    verdict = _evaluate(config, core, masked_rows or {})
+    verdict = _evaluate(config, core, masked_rows)
     if report_only and verdict.status == "failed":
         return replace(verdict, status="warned")
     return verdict
@@ -303,7 +308,7 @@ def evaluate_pre_scan(
 def _evaluate(
     config: Mapping[str, Any],
     core: Mapping[str, Any],
-    masked_rows: Mapping[str, Mapping[str, MaskedRows]],
+    masked_rows: MaskedRowsOf | None,
 ) -> PreScanVerdict:
     policy = config.get("pre_scan", {})
     if not isinstance(policy, Mapping):
@@ -327,7 +332,6 @@ def _evaluate(
         scanned.append(name)
         rules = {c["name"]: c for c in table.get("columns") or ()}
         output = _output_names(table, scan)
-        replaced = masked_rows.get(name, {})
         for field in scan.get("fields") or ():
             column = field["name"]
             sources = _flag_sources(field, detectors)
@@ -335,14 +339,21 @@ def _evaluate(
                 continue
             rule = rules.get(column)
             strategy = None if rule is None else rule.get("strategy")
-            how = replaced.get(column) or _own_rule(rule)
-            if how == "all":
-                covered += 1
-                continue
-            partial = how == "some"
             flagged = _kinds(field, detectors)
-            left = _unconfirmed(flagged, dismissals, name, column, _confirm_strategy(strategy))
-            if flagged and not left:
+            how = {
+                kind: _own_rule(rule) if masked_rows is None else masked_rows(name, column, kind)
+                for kind in flagged or (None,)
+            }
+            kept = {kind: rows for kind, rows in how.items() if rows != "all"}
+            partial = all(rows == "some" for rows in kept.values())
+            left = _unconfirmed(
+                tuple(kind for kind in kept if kind is not None),
+                dismissals,
+                name,
+                column,
+                _confirm_strategy(strategy, partial),
+            )
+            if not kept or (flagged and not left):
                 covered += 1
                 continue
             # A source whose every kind is confirmed is no longer a reason.
