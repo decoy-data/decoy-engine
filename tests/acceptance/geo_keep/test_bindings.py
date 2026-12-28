@@ -21,6 +21,7 @@ import pytest
 from decoy_engine import RunTuning, compile_plan, reasons, select_execution_adapter
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.plan import _compile
 from decoy_engine.plan._compile import run_config_only_checks
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.profile import profile_source
@@ -162,7 +163,10 @@ def _compiled(cfg: dict[str, Any], tables: dict[str, Any]) -> tuple[Any, dict[st
     """The public plan path: `compile_plan`, then what an adapter needs to run the plan."""
     config = validate(cfg)
     profile = profile_source(config, supplied_sources=tables)
-    plan = compile_plan(config, profile, decoy_engine_version="g2-test", sources=NO_SOURCES)
+    with pytest.MonkeyPatch.context() as patch:
+        # Compile refuses these children for their rule, so the adapter's own check needs it off.
+        patch.setattr(_compile, "check_relationship_child_rules", lambda config: None)
+        plan = compile_plan(config, profile, decoy_engine_version="g2-test", sources=NO_SOURCES)
     namespaces = build_namespace_registry(config, profile)
     graph = build_relationship_graph(
         profile.relationships,

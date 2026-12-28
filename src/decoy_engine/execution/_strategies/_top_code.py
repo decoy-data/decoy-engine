@@ -44,6 +44,7 @@ survives.
 from __future__ import annotations
 
 import math
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -67,6 +68,7 @@ from decoy_engine.execution._adapter import (
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.internal.pandas_compat import parse_source_numbers
 from decoy_engine.plan._types import ColumnSeed
 
 # Single source of truth for known presets, reused by the compile-time check
@@ -101,11 +103,11 @@ def _is_usable_bound(value: Any) -> TypeGuard[int | float]:
 
 
 # Outcome tags for _parse_exact (see _classify_object). "int" carries the exact
-# Python-int value; "bad" is a non-numeric cell (per-row RowError, keep original);
+# whole number; "bad" is a non-numeric cell (per-row RowError, keep original);
 # "frac" is a coercible but non-integral value (a decimal / fractional float),
 # which fails the whole object column closed rather than routing it through
 # float64 where a sub-ULP tail value would collapse into range (D1 = A').
-def _parse_exact(value: Any) -> tuple[str, int]:
+def _parse_exact(value: Any) -> tuple[str, int | Decimal]:
     """Interpret one object-column cell WITHOUT float64 coercion.
 
     Returns ("int", v) for a value whose exact mathematical content is an integer
@@ -114,7 +116,8 @@ def _parse_exact(value: Any) -> tuple[str, int]:
     for a non-numeric / non-finite / bool cell (the second element is unused for
     those tags). `Decimal(str(value))` gives an EXACT decimal reading of a string
     or Decimal so "89.0000000000000001" is seen as fractional (it never becomes
-    89.0), a distinction float64 cannot make.
+    89.0), a distinction float64 cannot make. A text or Decimal cell keeps its Decimal, which
+    compares exactly with a bound: `int` of `1e2147483648` would write out two billion digits.
     """
     if isinstance(value, bool):
         # A bool in a numeric top_code column is not a meaningful age/score;
@@ -132,7 +135,20 @@ def _parse_exact(value: Any) -> tuple[str, int]:
         return ("bad", 0)
     if not dec.is_finite():
         return ("bad", 0)
-    return ("int", int(dec)) if dec == dec.to_integral_value() else ("frac", 0)
+    return ("int", dec) if dec == dec.to_integral_value() else ("frac", 0)
+
+
+def _whole_text(exact: int | Decimal) -> str | None:
+    """The digits of a whole number, or None when it is longer than Python writes out."""
+    if exact == 0:
+        return "0"
+    limit = sys.get_int_max_str_digits() if hasattr(sys, "get_int_max_str_digits") else 0
+    if isinstance(exact, Decimal) and limit and exact.adjusted() >= limit:
+        return None  # before `int`, which would build the number first
+    try:
+        return str(int(exact))
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True)
@@ -276,7 +292,7 @@ class TopCodeStrategyHandler:
                 col, column, cap, floor, under_label, ctx
             )
         else:
-            nums = pd.to_numeric(col, errors="coerce")
+            nums = parse_source_numbers(col)
 
             # A non-null cell that fails numeric coercion is a per-row format
             # error, NOT a silent keep-original (trap T4): the original value is
@@ -351,6 +367,9 @@ class TopCodeStrategyHandler:
         (handled inherently) or should be pre-rounded.
         """
         do_under = floor is not None and under_label is not None
+        # An exact Decimal: comparing one with a float can be trapped by the caller's context.
+        top = Decimal.from_float(cap) if isinstance(cap, float) else cap
+        low = Decimal.from_float(floor) if isinstance(floor, float) else floor
         n = len(col)
         over = np.zeros(n, dtype=bool)
         under = np.zeros(n, dtype=bool)
@@ -377,7 +396,12 @@ class TopCodeStrategyHandler:
             if pd.isna(value):
                 continue  # null passthrough, never a leak
             parsed = _parse_exact(value)
-            if parsed[0] == "bad":
+            exact = parsed[1]
+            is_over = parsed[0] == "int" and exact > top
+            is_under = parsed[0] == "int" and do_under and low is not None and exact < low
+            # Digits are written out only for a value that stays.
+            text = _whole_text(exact) if parsed[0] == "int" and not (is_over or is_under) else ""
+            if parsed[0] == "bad" or text is None:
                 ctx.row_errors.append(
                     RowError(
                         column=column,
@@ -400,14 +424,10 @@ class TopCodeStrategyHandler:
                         "pre-round its values, before top_code."
                     ),
                 )
-            exact = parsed[1]
-            if exact > cap:
-                over[pos] = True
-            elif do_under and floor is not None and exact < floor:
-                under[pos] = True
-            else:
+            over[pos], under[pos] = is_over, is_under
+            if not (is_over or is_under):
                 in_range[pos] = True
-                render[pos] = str(exact)
+                render[pos] = text
         index = col.index
         return (
             pd.Series(over, index=index),

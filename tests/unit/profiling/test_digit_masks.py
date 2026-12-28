@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from decoy_engine.profiling import _scan_text_checks as scan_checks
-from decoy_engine.profiling import ascii_digits_mask, leading_zero_mask
+from decoy_engine.profiling import ascii_digits_mask, leading_zero_mask, long_exponent_mask
 from decoy_engine.profiling import cell_format as cf
 from decoy_engine.profiling._scan_text_checks import count_leading_zeros
 
@@ -93,3 +93,9 @@ def test_the_learner_ignores_blanks_and_gives_all_blanks_no_class() -> None:
         "char_class": "digits",
     }
     assert cf.learn_cell_format(pd.Series(["", ""]), "freetext") == {"blank_count": 2}
+
+
+def test_long_exponent_mask_marks_the_cells_pandas_cannot_read() -> None:
+    cells = ["1e2147483648", "8849e16348876223060ed1", "1e999999999", "x1e2147483648", None, np.nan]
+    assert _mask(long_exponent_mask, cells) == [True, True, False, False, False, False]
+    assert _mask(long_exponent_mask, []) == []

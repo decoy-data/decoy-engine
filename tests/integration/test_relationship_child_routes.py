@@ -400,6 +400,7 @@ def test_auto_refuses_a_shared_masked_member_when_it_picks_a_pandas_route(
     if why == "strategy":  # the out-of-core route declines a `faker` parent key
         for i in range(2):
             tables[f"p{i}"]["id"] = (tables[f"p{i}"]["id"][0], FAKER)
+            tables["orders"][f"r{i}"] = (tables["orders"][f"r{i}"][0], FAKER)
     elif why == "full frame":  # only the full-frame route computes the report
         options["fidelity_report"] = True
     routes: list[str] = []
@@ -606,8 +607,6 @@ ACCEPTED = [
     for label, parent, child, modes in (
         ("hash-hash", HASH, HASH, ALL),
         ("hash-from_parent", HASH, FOLLOW, WIDE),
-        ("hash-passthrough", HASH, PASS, ALL),
-        ("hash-faker", HASH, FAKER, ALL),
         ("faker-from_parent", FAKER, FOLLOW, WIDE),
         ("truncate-truncate", SHORT, SHORT, ALL),
     )

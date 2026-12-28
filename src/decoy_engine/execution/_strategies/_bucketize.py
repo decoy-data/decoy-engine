@@ -54,6 +54,7 @@ from decoy_engine.execution._adapter import (
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.internal.pandas_compat import parse_source_numbers
 from decoy_engine.kernel import integer_width_exit_mask
 from decoy_engine.plan._types import ColumnSeed
 
@@ -187,7 +188,7 @@ class BucketizeStrategyHandler:
         width, fmt = settings.width, settings.fmt
 
         col = df[column]
-        nums = pd.to_numeric(col, errors="coerce")
+        nums = parse_source_numbers(col)
         is_int_width = isinstance(width, int) and not isinstance(width, bool)
         uncoercible = (col.notna() & nums.isna()).to_numpy()  # D7, before any masking
         out_of_range = _out_of_range_mask(nums) if is_int_width else np.zeros(len(nums), dtype=bool)

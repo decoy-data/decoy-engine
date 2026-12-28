@@ -1,7 +1,8 @@
-"""Mask a case on one route, then unmask it with the config the run used."""
+"""Mask a case on one route, then unmask it with the config the case declares."""
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Any
 
@@ -38,8 +39,14 @@ def masked_and_unmasked(
 ) -> tuple[dict[str, Any], dict[str, pa.Table], UnmaskResult]:
     kwargs = dict(ROUTES[route])
     config, sources = config_of(folder, case, kwargs)
+    as_run = copy.deepcopy(config)
+    for table in as_run["tables"]:
+        for entry in table["columns"]:
+            if entry["name"] in case.masked_as_from_parent:
+                entry.update(strategy="from_parent", namespace=None, provider_config={}, when=None)
+                entry["vault"] = False
     result = run_pipeline(
-        config,
+        as_run,
         sources=sources,
         engine_version="unmask-origin",
         key_provider=THROWAWAY_KEY_PROVIDER,
