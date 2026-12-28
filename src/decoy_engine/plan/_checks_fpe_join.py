@@ -45,7 +45,13 @@ from collections.abc import Callable
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
+from decoy_engine._config_text import (
+    ConfigPosition,
+    Name,
+    Problem,
+    config_refusal,
+    config_root_position,
+)
 from decoy_engine._error_base import raise_bare
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.checks._strategy_sites import column_sites, site_segments
@@ -135,6 +141,10 @@ def check_column_keep_bin(col_entry: dict[str, Any], table_name: str) -> None:
         raise_bare(refusal_error(reasons.plan.FPE_KEEP_BIN_REQUIRES_LUHN, needs_luhn))
 
 
+def _refusal(code: str, at: ConfigPosition) -> PlanCompileError:
+    return refusal_error(code, config_refusal(at, Problem.NOT_ALLOWED))
+
+
 def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:
     """Validate fpe_join_group declarations; return manifest warning strings.
 
@@ -197,19 +207,14 @@ def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:
         if len(members) < 2:
             # One member has no other column to join with.
             at = config_root_position(*members[0]["place"], "fpe_join_group")
-            raise refusal_error(
-                reasons.plan.FPE_JOIN_GROUP_SINGLETON, config_refusal(at, Problem.NOT_ALLOWED)
-            )
+            raise _refusal(reasons.plan.FPE_JOIN_GROUP_SINGLETON, at)
 
         # ---- non-fpe member --------------------------------------------------
         for m in members:
             if m["strategy"] != "fpe":
                 # The group name affects the FPE tweak and nothing else.
                 at = config_root_position(*m["place"], "fpe_join_group")
-                raise refusal_error(
-                    reasons.plan.FPE_JOIN_GROUP_NON_FPE_MEMBER,
-                    config_refusal(at, Problem.NOT_ALLOWED),
-                )
+                raise _refusal(reasons.plan.FPE_JOIN_GROUP_NON_FPE_MEMBER, at)
 
         # ---- config homogeneity ----------------------------------------------
         first = members[0]
@@ -217,10 +222,7 @@ def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:
             if m["cfg_snap"] != first["cfg_snap"]:
                 # Equal values of two members have to encrypt to equal values.
                 at = config_root_position(*m["place"])
-                raise refusal_error(
-                    reasons.plan.FPE_JOIN_GROUP_CONFIG_MISMATCH,
-                    config_refusal(at, Problem.MISMATCH),
-                )
+                raise _refusal(reasons.plan.FPE_JOIN_GROUP_CONFIG_MISMATCH, at)
 
         # ---- namespace homogeneity -------------------------------------------
         namespaces = [m["namespace"] for m in members]
