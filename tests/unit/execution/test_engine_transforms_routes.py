@@ -69,9 +69,9 @@ def apply_calls(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     calls: list[int] = []
     real = _transforms.apply_transforms
 
-    def spy(df: Any, ops: Any) -> Any:
+    def spy(df: Any, ops: Any, **known: Any) -> Any:
         calls.append(len(ops))
-        return real(df, ops)
+        return real(df, ops, **known)
 
     monkeypatch.setattr(_transforms, "apply_transforms", spy)
     return calls

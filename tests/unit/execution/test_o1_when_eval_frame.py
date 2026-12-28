@@ -6,7 +6,6 @@ Plan: `docs/plans/2026-11-18-freeze-batch.md` rev 3.2, sections 4.3 and 8.
 
 from __future__ import annotations
 
-import datetime
 import random
 from typing import Any
 
@@ -189,10 +188,10 @@ def test_python_engine_error_is_value_free_and_has_no_context(
 
     from decoy_engine.execution._errors import StrategyError
 
-    day = datetime.date(2024, 1, 1)
-    frame = pd.DataFrame({"v": pd.array([BIG + 1, None], dtype="Int64"), "d": [day, day]})
+    span = pd.Timedelta(1, "D")
+    frame = pd.DataFrame({"v": pd.array([BIG + 1, None], dtype="Int64"), "d": [span, span]})
     # The wide literal selects the object path and the boolean one the whole-predicate evaluation;
-    # ordering a date against a string raises TypeError.
+    # ordering a duration against a word raises an error.
     expression = f"v == {L} and v != True and d < 'secret-literal-123'"
     with caplog.at_level(logging.DEBUG, logger="decoy_engine.execution._when_gate"):
         with pytest.raises(StrategyError) as info:
@@ -304,8 +303,8 @@ def test_the_object_path_is_taken_only_for_wide_values_or_integer_literals(
 
         return call
 
-    for op, real in dict(gate._CMP).items():
-        monkeypatch.setitem(gate._CMP, op, spied(real))
+    for op, real in dict(gate.COMPARE).items():
+        monkeypatch.setitem(gate.COMPARE, op, spied(real))
     frame = pd.DataFrame({"v": pd.array([1, None, 7], dtype="Int64")})
     _eval(frame, expression)
     assert [str(d) == "object" for d in seen] == [as_python_ints]

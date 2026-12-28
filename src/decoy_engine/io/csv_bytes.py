@@ -23,12 +23,21 @@ from __future__ import annotations
 
 import io
 from collections.abc import Callable
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, Protocol
 
 Refusal = Callable[[], Exception]
 Watch = Callable[[bytes], bool]
 
 _PIECE = 1 << 16
+
+
+class PieceCheck(Protocol):
+    """A further check of the vetted bytes. It returns the bytes for the parser, which can be fewer
+    or later, and raises its own refusal before the parser gets what is wrong."""
+
+    def feed(self, piece: bytes) -> bytes: ...
+
+    def end(self) -> bytes: ...
 
 
 class ByteVet:
@@ -74,14 +83,17 @@ class GuardedBytes(io.BufferedIOBase):
         on_nul: Refusal,
         on_lone_cr: Refusal,
         watch: Watch | None = None,
+        check: PieceCheck | None = None,
     ) -> None:
         super().__init__()
         self._open_source = open_source
         self._vet = ByteVet(on_nul, on_lone_cr)
         # Sees each vetted piece before the parser does; True ends the stream before that piece.
         self._watch = watch
+        self._check = check
         self._source: BinaryIO | None = None
-        self._ready = b""
+        self._ready = io.BytesIO()  # a piece can be longer than what is asked for: a long line
+        self._ended = False
 
     def readable(self) -> bool:
         return True
@@ -89,31 +101,32 @@ class GuardedBytes(io.BufferedIOBase):
     def _refill(self, size: int) -> bytes:
         if self._source is None:
             self._source = self._open_source()
-        while True:
+        while not self._ended:
             chunk = self._source.read(size)
-            if not chunk:
+            if chunk:
+                data = self._vet.feed(chunk)
+                if self._check is not None:
+                    data = self._check.feed(data)
+            else:
+                self._ended = True
                 self._vet.end()
-                return b""
-            data = self._vet.feed(chunk)
+                data = b"" if self._check is None else self._check.end()
             if data:
                 return b"" if self._watch is not None and self._watch(data) else data
+        return b""
 
     def read(self, size: int | None = -1) -> bytes:
         if size is None or size < 0:
-            parts: list[bytes] = [self._ready]
-            self._ready = b""
+            parts = [self._ready.read()]
             while piece := self._refill(_PIECE):
                 parts.append(piece)
             return b"".join(parts)
         if size == 0:
             return b""
-        if not self._ready:
-            self._ready = self._refill(size)
-        if len(self._ready) <= size:
-            out, self._ready = self._ready, b""
+        if out := self._ready.read(size):
             return out
-        out, self._ready = self._ready[:size], self._ready[size:]
-        return out
+        self._ready = io.BytesIO(self._refill(size))
+        return self._ready.read(size)
 
     def read1(self, size: int = -1) -> bytes:
         return self.read(_PIECE if size < 0 else size)
@@ -132,4 +145,4 @@ class GuardedBytes(io.BufferedIOBase):
         return self.readinto(buffer)
 
 
-__all__ = ["ByteVet", "GuardedBytes", "Refusal", "Watch"]
+__all__ = ["ByteVet", "GuardedBytes", "PieceCheck", "Refusal", "Watch"]
