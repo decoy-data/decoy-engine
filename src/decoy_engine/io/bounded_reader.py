@@ -354,7 +354,9 @@ def iter_parquet_chunks(
         parquet_file = as_text(
             arrow_adapter.parquet_file(handle, read_dictionary=dictionary_columns or None),
             read_as_text,
-            table,
+            lambda column, kind: UnsupportedColumnType(
+                table=table, column=column, kind=kind or "missing"
+            ),
         )
         row_base = 0
         for group in range(parquet_file.num_row_groups):

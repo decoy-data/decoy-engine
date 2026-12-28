@@ -19,6 +19,7 @@ from decoy_engine.fileaccess import FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import polars as polars_adapter
 from decoy_engine.io.read_as_text import check_present, text_columns
 from decoy_engine.profile import LazySource
+from decoy_engine.profile.arrow import refuse_text
 from decoy_engine.subset._keys import RI
 from decoy_engine.subset._types import SubsetSource
 
@@ -114,14 +115,14 @@ class ParquetPathInput:
         declared = [c for c in self.source.read_as_text if c in frame.columns]
         if not declared:
             return frame
-        text = text_columns(frame.select(declared).to_arrow(), declared, table=self.name)
+        text = text_columns(frame.select(declared).to_arrow(), declared, refuse_text(self.name))
         return frame.with_columns(pl.from_arrow(text))
 
     @property
     def polars_schema(self) -> pl.Schema:
         with self._open() as handle:
             stored = polars_adapter.collect_schema(handle, polars_adapter.scan_parquet(handle))
-        check_present(stored.names(), self.source.read_as_text, table=self.name)
+        check_present(stored.names(), self.source.read_as_text, refuse_text(self.name))
         return self._as_text(stored.to_frame()).schema
 
     @property

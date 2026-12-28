@@ -45,7 +45,7 @@ from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.pandas_compat import arrow_to_frame
-from decoy_engine.io.read_as_text import as_text, check_present, text_columns
+from decoy_engine.io.read_as_text import Refuse, as_text, check_present, text_columns
 from decoy_engine.profile._fixed_width_reader import (
     count_fixed_width_records,
     read_fixed_width_handle,
@@ -53,7 +53,11 @@ from decoy_engine.profile._fixed_width_reader import (
 from decoy_engine.profile._lazy_identity import check_batch_rows
 from decoy_engine.profile._policy_bound import _PolicyBound
 from decoy_engine.profile._readers_csv import CsvFileSource, estimate_csv_rows
-from decoy_engine.profile.arrow import head_table_from_batches, sample_table_frame
+from decoy_engine.profile.arrow import (
+    head_table_from_batches,
+    refuse_text,
+    sample_table_frame,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -260,13 +264,11 @@ class LazySource:
     def _open(self, handle: FileHandle, **options: Any) -> Any:
         """The opened file, its schema and batches with the `read_as_text` columns as text."""
         return as_text(
-            arrow_adapter.parquet_file(handle, **options), self.read_as_text, self._table
+            arrow_adapter.parquet_file(handle, **options), self.read_as_text, self._refuse_text()
         )
 
-    @property
-    def _table(self) -> str:
-        """The config table of `sources.<table>.path`, to name in a refusal."""
-        return self.field_key.removeprefix("sources.").removesuffix(".path")
+    def _refuse_text(self) -> Refuse:
+        return refuse_text(self.field_key.removeprefix("sources.").removesuffix(".path"))
 
     def _handle(self) -> FileHandle:
         if self.access is None:  # pragma: no cover - set in __post_init__
@@ -393,8 +395,8 @@ class LazySource:
         finally:
             handle.close()
         if columns is None:
-            check_present(table.column_names, self.read_as_text, table=self._table)
-        return text_columns(table, self.read_as_text, table=self._table)
+            check_present(table.column_names, self.read_as_text, self._refuse_text())
+        return text_columns(table, self.read_as_text, self._refuse_text())
 
 
 @dataclass(frozen=True)

@@ -17,6 +17,7 @@ extension channel by `field_name` when the key is present, else `name`; the labe
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -164,14 +165,16 @@ def source_meta_from(value: Any, schema: pa.Schema) -> SourceMeta | MalformedMet
     return SourceMeta(tuple(columns), tuple(schema.names), frozenset(index_names), tuple(owners))
 
 
-def present_fields_meta(schema: pa.Schema) -> pa.Schema:
+def present_fields_meta(schema: pa.Schema, *, retyped: Collection[str] = ()) -> pa.Schema:
     """`schema` carrying only the pandas descriptors of the fields it holds (rule 3c).
 
     A projection keeps the whole `b"pandas"` blob, and pyarrow reads every entry of it, so a
     malformed or mismatched descriptor of a field the schema no longer has breaks or changes the
     read. The reduced blob keeps present entries verbatim. The same object comes back when
     nothing is dropped, when an entry has no non-empty string `field_name` (pyarrow then resolves
-    by position), or when the reduced blob would not validate."""
+    by position), or when the reduced blob would not validate. A `retyped` field was cast after the
+    file was read, so its stored descriptor (an `Int64` one makes pandas build numbers again) and
+    its mark as the index are dropped too."""
     blob = decode_pandas_blob(schema)
     if not isinstance(blob, dict):
         return schema
@@ -185,7 +188,7 @@ def present_fields_meta(schema: pa.Schema) -> pa.Schema:
         isinstance(n, str) and n for n in named
     ):
         return schema
-    names = set(schema.names)
+    names = set(schema.names) - set(retyped)
     kept_columns = [c for c in columns if c["field_name"] in names]
     kept_index = [i for i in index if not isinstance(i, str) or i in names]
     if len(kept_columns) == len(columns) and len(kept_index) == len(index):

@@ -24,9 +24,10 @@ def read_as_text_hash_input(config: Mapping[str, Any]) -> dict[str, dict[str, li
     source declares one. A column read as text masks to other values than the number, so it is
     hashed; the rest of a source only says where the bytes are, so a local file and its cloud
     copy hash the same."""
+    sources = config.get("sources")
     declared = {
         name: sorted(read_as_text_columns(descriptor))
-        for name, descriptor in (config.get("sources") or {}).items()
+        for name, descriptor in (sources.items() if isinstance(sources, Mapping) else ())
     }
     used = {name: columns for name, columns in declared.items() if columns}
     return {READ_AS_TEXT_KEY: used} if used else {}

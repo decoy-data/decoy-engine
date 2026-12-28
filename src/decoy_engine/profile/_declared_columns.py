@@ -17,7 +17,6 @@ from decoy_engine import fileaccess
 from decoy_engine._pandas_meta import arrow_columns
 from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.fileaccess import FileAccess
-from decoy_engine.io.read_as_text import check_handed_over
 from decoy_engine.io.source_dates import bind_date_read, check_source_schema
 from decoy_engine.profile._csv_reader import (
     read_csv_source,
@@ -26,6 +25,7 @@ from decoy_engine.profile._csv_reader import (
 )
 from decoy_engine.profile._readers import build_declared_source
 from decoy_engine.profile._scan_declaration import ScanDeclaration, inline_names, scan_declaration
+from decoy_engine.profile.arrow import check_handed_over
 from decoy_engine.validation_result import CODES
 
 if TYPE_CHECKING:

@@ -41,6 +41,7 @@ import pyarrow as pa
 from decoy_engine import fileaccess, reasons
 from decoy_engine._duckdb_read import fetch_scalar
 from decoy_engine.config import PipelineConfigError, RelationshipConfig, parse_relationship_config
+from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.fileaccess import ScratchDir, scratch_native
 from decoy_engine.fileaccess._protected_dir import Win32Scratch
 from decoy_engine.profiling._key_loading import (
@@ -323,9 +324,8 @@ def _open_keys(
 
         return KeyBatches(text_schema, csv_batches)
     if fmt == "parquet":
-        lazy = src.build_lazy_source(name, dict(descriptor))
-        if lazy is None:  # pragma: no cover - a local Parquet file has a lazy reader
-            raise _missing(position, name)
+        declared = read_as_text_columns(descriptor)
+        lazy = src.LazySource(Path(descriptor["path"]), field_key=key, read_as_text=declared)
         file_schema = lazy.schema
         if any(c not in file_schema.names for c in columns):
             raise _missing(position, name)

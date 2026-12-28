@@ -7,29 +7,29 @@ later step, pandas least of all, can widen or round the number first.
 
 Only a type whose schema proves whole numbers is taken: an integer, or a decimal with scale 0. A
 text column stays as it is, and a column with only empty cells becomes empty text. Any other type
-is refused before a row is read. A refusal names the table, the column and the kind of type, never
-a value. `check_handed_over` is the same rule for a table that a caller supplies: it holds text
-already or it is refused, because its numbers may have been rounded before they came here.
+is refused before a row is read. The caller passes the refusal (`Refuse`), so this module holds the
+rule and each reader its own coded error. `first_not_text` is the same rule for a table that a
+caller supplies: it holds text already or it is refused, because its numbers may have been rounded
+before they came here.
 """
 
 from __future__ import annotations
 
-import json
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import pyarrow as pa
 
-from decoy_engine import reasons
 from decoy_engine._arrow_types import is_text, type_kind
-from decoy_engine._pandas_meta import decode_pandas_blob
-from decoy_engine.errors import PipelineValidationError
+from decoy_engine._pandas_meta import present_fields_meta
 
 if TYPE_CHECKING:
     import pyarrow.parquet as pq
 
 _TEXT = pa.string()
+# The error for a declared column and its kind of type, or None when the source lacks the column.
+Refuse = Callable[[str, "str | None"], Exception]
 _Rows = TypeVar("_Rows", pa.Table, pa.RecordBatch)
 
 
@@ -50,73 +50,44 @@ def _is_whole_number(kind: pa.DataType) -> bool:
     return bool(pa.types.is_integer(kind) or (pa.types.is_decimal(kind) and kind.scale == 0))
 
 
-def _refusal(code: str, table: str, detail: str) -> PipelineValidationError:
-    return PipelineValidationError(f"{code}: source {table} {detail}", code=code)
-
-
-def check_present(names: Collection[str], columns: Collection[str], *, table: str) -> None:
-    """Refuse a declared column that the source does not have."""
-    for name in columns:
-        if name not in names:
-            raise _refusal(
-                reasons.config.SOURCE_FILE_DECLARED_COLUMN_MISSING,
-                table,
-                f"column {name} is named in read_as_text but the source has no such column; "
-                "remove it or fix the name",
-            )
-
-
-def check_handed_over(schema: pa.Schema, columns: Collection[str], *, table: str) -> None:
-    """Refuse a supplied table, loader table or chunk whose declared column is not text."""
-    check_present(schema.names, columns, table=table)
-    for field in schema:
-        if field.name in columns and not (_is_text(field.type) or pa.types.is_null(field.type)):
-            raise _refusal(
-                reasons.config.SOURCE_FILE_READ_AS_TEXT_UNSUPPORTED,
-                table,
-                f"column {field.name} is named in read_as_text, but the table handed over holds "
-                f"it as {_shown(field.type)}; hand the column over as text",
-            )
-
-
-def _text_meta(schema: pa.Schema, names: Collection[str]) -> dict[bytes, bytes] | None:
-    """The schema metadata with the pandas entry of each cast column saying text. Left as stored,
-    an `Int64` entry makes pandas build a number column from the text again."""
-    metadata: dict[bytes, bytes] | None = schema.metadata
-    blob = decode_pandas_blob(schema)
-    entries = blob.get("columns") if isinstance(blob, dict) else None
-    if metadata is None or not isinstance(entries, list):
-        return metadata
-    for entry in entries:
-        if isinstance(entry, dict) and (entry.get("field_name") or entry.get("name")) in names:
-            entry.update(pandas_type="unicode", numpy_type="object", metadata=None)
-    return {**metadata, b"pandas": json.dumps(blob).encode("utf-8")}
-
-
-def text_schema(schema: pa.Schema, columns: Collection[str], *, table: str) -> pa.Schema:
-    """`schema` as a reader shows it: each declared column it holds is text."""
+def text_schema(schema: pa.Schema, columns: Collection[str], refuse: Refuse) -> pa.Schema:
+    """`schema` as a reader shows it: each declared column it holds is text. It may be the schema
+    of a projected read, which lacks some."""
     fields: list[pa.Field] = []
     cast: set[str] = set()
     for field in schema:
         if field.name in columns and not _is_text(field.type):
             if not (_is_whole_number(field.type) or pa.types.is_null(field.type)):
-                raise _refusal(
-                    reasons.config.SOURCE_FILE_READ_AS_TEXT_UNSUPPORTED,
-                    table,
-                    f"column {field.name} is named in read_as_text, but it is stored as "
-                    f"{_shown(field.type)}; only an integer column, or a decimal column with "
-                    "scale 0, can be read as text",
-                )
+                raise refuse(field.name, _shown(field.type))
             field = field.with_type(_TEXT)
             cast.add(field.name)
         fields.append(field)
-    return pa.schema(fields, metadata=_text_meta(schema, cast)) if cast else schema
+    if not cast:
+        return schema
+    for position, field in enumerate(fields):
+        schema = schema.set(position, field)
+    return present_fields_meta(schema, retyped=cast)
 
 
-def text_columns(source: _Rows, columns: Collection[str], *, table: str) -> _Rows:
+def check_present(names: Collection[str], columns: Collection[str], refuse: Refuse) -> None:
+    """Refuse a declared column that the source does not have."""
+    for name in columns:
+        if name not in names:
+            raise refuse(name, None)
+
+
+def first_not_text(schema: pa.Schema, columns: Collection[str]) -> tuple[str, str] | None:
+    """The first declared column of a supplied table that is not text, with its kind of type."""
+    for field in schema:
+        if field.name in columns and not (_is_text(field.type) or pa.types.is_null(field.type)):
+            return field.name, _shown(field.type)
+    return None
+
+
+def text_columns(source: _Rows, columns: Collection[str], refuse: Refuse) -> _Rows:
     """`source` with each declared column it holds as the text of its digits; an empty cell stays
     empty. A projected read may lack a declared column."""
-    schema = text_schema(source.schema, columns, table=table)
+    schema = text_schema(source.schema, columns, refuse)
     if schema is source.schema:
         return source
     arrays = [
@@ -129,12 +100,12 @@ def text_columns(source: _Rows, columns: Collection[str], *, table: str) -> _Row
 class TextParquetFile:
     """The part of `pq.ParquetFile` that the readers use, with the declared columns as text."""
 
-    def __init__(self, file: pq.ParquetFile, columns: Collection[str], table: str) -> None:
+    def __init__(self, file: pq.ParquetFile, columns: Collection[str], refuse: Refuse) -> None:
         self._file = file
         self._columns = columns
-        self._table = table
-        check_present(file.schema_arrow.names, columns, table=table)
-        self.schema_arrow: pa.Schema = text_schema(file.schema_arrow, columns, table=table)
+        self._refuse = refuse
+        check_present(file.schema_arrow.names, columns, refuse)
+        self.schema_arrow: pa.Schema = text_schema(file.schema_arrow, columns, refuse)
 
     @property
     def metadata(self) -> pq.FileMetaData:
@@ -146,7 +117,7 @@ class TextParquetFile:
 
     def iter_batches(self, **kwargs: Any) -> Iterator[pa.RecordBatch]:
         for batch in self._file.iter_batches(**kwargs):
-            yield text_columns(batch, self._columns, table=self._table)
+            yield text_columns(batch, self._columns, self._refuse)
 
     def close(self) -> None:
         self._file.close()
@@ -163,22 +134,23 @@ class TextParquetFile:
         self.close()
 
 
-def as_text(file: pq.ParquetFile, columns: Collection[str], table: str) -> Any:
+def as_text(file: pq.ParquetFile, columns: Collection[str], refuse: Refuse) -> Any:
     """`file` itself when nothing is declared, else its text view. A refusal closes the file."""
     if not columns:
         return file
     try:
-        return TextParquetFile(file, columns, table)
+        return TextParquetFile(file, columns, refuse)
     except BaseException:
         file.close()
         raise
 
 
 __all__ = [
+    "Refuse",
     "TextParquetFile",
     "as_text",
-    "check_handed_over",
     "check_present",
+    "first_not_text",
     "text_columns",
     "text_schema",
 ]
