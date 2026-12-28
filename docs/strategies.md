@@ -2069,8 +2069,8 @@ rule.
 | Text, and each CSV column with no `logical_type` | `code == '7'`, `code > 'M'`, `code >= ''`, `active == 'True'` | `code == 7`, `code in [7, 14]`, `active == True` |
 | Numbers: integer, float or decimal, a CSV column with a number `logical_type`, or a fixed-width column whose layout says `int` or `float` | `age >= 18`, `age in [7, 14]` | `age == '18'`, `age != ''` |
 | `date` (a day with no time) | `day == '2024-01-31'`, `day in ['2024-01-30', '2024-01-31']` | any text that is not a real day written `YYYY-MM-DD`, a number |
-| Timestamps with no time zone | `seen >= '2024-01-31'`, `seen == '2024-01-31 08:00:00'` | a time with an offset, a text that is no time |
-| Timestamps with a time zone | `seen >= '2024-01-31 00:00:00+00:00'` | a time with no offset |
+| Timestamps with no time zone | `seen >= '2024-01-31'`, `seen == '2024-01-31 08:00:00'` | a time with an offset, a text that is no time, `now`, `today`, a time with no day |
+| Timestamps with a time zone | `seen >= '2024-01-31 00:00:00+00:00'` | a time with no offset, a zone name that is not known (`EST`) |
 | Booleans | `active == True`, `active == 1` | `active == 'True'` |
 | Times and binary data | nothing: compare another column | every literal |
 
@@ -2091,7 +2091,9 @@ print (for example one with a `/`).
 
 **Types in a table's `transforms`.** A `filter` expression follows the same rule: a column is compared
 with a literal of its own type, else it is refused with `plan/expression_literal_type_mismatch`, by
-validation when the type is known and before the table gives output otherwise. A `filter` or `derive`
+validation when the type is known and before the table gives output otherwise. Both choose a blank row
+for `!=` and `not in` only. A list takes text, numbers, `True` and `False`; `None` and a column in the
+list are refused. A `filter` or `derive`
 expression that calculates with a text column (`age * 2`, `abs(age)`) is refused with the same code.
 Text joins to text: `first_name + ' ' + last_name`; a missing part gives a missing result. Two things
 differ from `when:`:

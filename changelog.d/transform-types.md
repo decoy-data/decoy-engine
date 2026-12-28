@@ -6,5 +6,9 @@ Breaking: a `filter` transform that compares a column with a literal of another 
 - A type that only the values show is refused with `runtime/expression_literal_type_mismatch`, before the table gives output.
 - A `filter` or `derive` that calculates with a text column (`age * 2` on a CSV) is refused by validation. It stopped the run before.
 - `derive` joins text columns: `first_name + ' ' + last_name`. A missing part gives a missing result.
+- A `filter` compares a timestamp column as a `when:` does: exact in every unit, with one answer for a blank row. A time with an offset, a text that names no fixed moment and a number are refused.
+- A blank cell in an integer column of a `filter` is chosen by `!=` and `not in`, as in every other column. The row was dropped.
+- A list in a `filter` takes text, numbers, `True` and `False` only. `None`, and a column inside the list, are refused.
+- A column that holds a dictionary compares by its values, not by the order of the dictionary.
 - A `filter` that compares a `date` column with a quoted day is refused. Use a timestamp column, or a `when:`.
 - A transform reads a CSV column as text, also when the column has a number `logical_type`.
