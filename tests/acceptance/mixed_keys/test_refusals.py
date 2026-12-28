@@ -193,16 +193,22 @@ def test_a_column_with_no_type_is_not_refused(empty: str, tmp_path: Path) -> Non
     assert _run(config).outputs["orders"].num_rows == 3
 
 
-def test_a_declared_number_names_logical_type(tmp_path: Path) -> None:
-    config = _job(tmp_path, "csv", "csv")
-    entry = config["tables"][0]["columns"][0]
-    config["tables"][0]["columns"][0] = {
-        **entry,
-        "logical_type": "integer",
-        "parse_format": INT64,
-        "error_policy": "fail",
-    }
-    _refused(lambda: run_config_only_checks(config), "customers", edit="Remove logical_type")
+def _declare(config: dict[str, Any], table: int) -> None:
+    extra = {"logical_type": "integer", "parse_format": INT64, "error_policy": "fail"}
+    config["tables"][table]["columns"][0].update(extra)
+
+
+@pytest.mark.parametrize("route", ["default", "sequential", "full_frame"])
+def test_the_same_logical_type_on_both_ends_joins(route: str, tmp_path: Path) -> None:
+    """The ends are text in one file and a number in the other until the declared cast."""
+    config = _job(tmp_path, "parquet", "csv")
+    _declare(config, 0)
+    with pytest.raises(PlanCompileError) as caught:
+        run_config_only_checks(config, sources=_facts(config))
+    assert caught.value.code == "declared_type_strategy_incompatible"
+    _declare(config, 1)
+    run_config_only_checks(config, sources=_facts(config))
+    _joined(_run(config, route))
 
 
 def test_a_fixed_width_number_names_the_layout(tmp_path: Path) -> None:
@@ -257,18 +263,23 @@ def _with_generated_parent(folder: Path, kind: dict[str, Any], child: str) -> di
 def test_a_generated_number_parent_is_refused_right_after_it_is_generated(
     route: str, tmp_path: Path
 ) -> None:
-    config = _with_generated_parent(tmp_path, {"start": IDS[0]}, "csv")
+    config = _with_generated_parent(tmp_path, {"start": IDS[0], "output_type": "int"}, "csv")
     run_config_only_checks(config, sources=_facts(config))
     sink = Sink()
-    _refused(lambda: _run(config, route, sink=sink), "customers", edit="Generate text")
+    _refused(lambda: _run(config, route, sink=sink), "customers", edit="Generate the key as text")
     assert sink.written == []
 
 
 @pytest.mark.parametrize("route", ["default", "full_frame"])
 def test_a_generated_parent_of_the_child_type_joins(route: str, tmp_path: Path) -> None:
-    number = _with_generated_parent(tmp_path, {"start": IDS[0]}, "parquet")
+    number = _with_generated_parent(tmp_path, {"start": IDS[0], "output_type": "int"}, "parquet")
     assert _run(number, route).outputs["orders"].num_rows == 3
-    text = _with_generated_parent(tmp_path, {"start": 1, "prefix": "C"}, "csv")
+    _refused(
+        lambda: _run(_with_generated_parent(tmp_path, {"start": IDS[0]}, "parquet"), route),
+        "orders",
+        edit="read_as_text",
+    )
+    text = _with_generated_parent(tmp_path, {"start": IDS[0]}, "csv")
     assert _run(text, route).outputs["orders"].num_rows == 3
 
 

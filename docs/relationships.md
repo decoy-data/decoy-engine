@@ -192,14 +192,14 @@ column to change:
 | The number is in | Change |
 |---|---|
 | a Parquet file, as whole numbers | add the column to `read_as_text` |
-| a CSV column with `logical_type` | remove `logical_type`, or set the same one on the other end |
 | a fixed-width file | set `type: str` for the column in the layout |
 | a table that you pass to `run_pipeline` | pass the column as text |
-| a generated parent | generate text, for example a `sequence` with a `prefix`, or read the other end as a number |
+| a generated parent | generate text: a `sequence` without `output_type` is text |
 
 Integers, decimals, floats and booleans match each other. A date does not match a timestamp, a
 timestamp with a time zone does not match one without, and binary matches only binary. Store or read
-both ends with the same type. A column with only empty cells and no type in the file is not refused.
+both ends with the same type. A `logical_type` must be the same on both ends; that is a rule of its
+own (`plan.declared_type_strategy_incompatible`). A column with only empty cells and no type in the file is not refused.
 
 Two columns that share a `namespace` without a relationship are not refused when one is a number and
 the other text. The compiled plan has the warning `plan.namespace_key_types_differ`.

@@ -36,7 +36,7 @@ from decoy_engine import reasons
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine._safe_text import SafeText
 from decoy_engine.config import declares_unique
-from decoy_engine.contracts.column_shape import ColumnShape, declared_shape
+from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.contracts.value_kind import NUMBER, STRING, compared_family_of_type
 from decoy_engine.internal.key_domain import keys_can_match
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
@@ -71,11 +71,6 @@ _READ_AS_TEXT = SafeText.const(
     "This key column holds whole numbers and the other end of its relationship holds text, so no "
     "key can match. Add the column to read_as_text of its Parquet source."
 )
-_DECLARED_NUMBER = SafeText.const(
-    "This key column is declared as a number with logical_type and the other end of its "
-    "relationship holds text, so no key can match. Remove logical_type here, or declare the other "
-    "end the same way."
-)
 _LAYOUT_NUMBER = SafeText.const(
     "The fixed-width layout reads this key column as a number and the other end of its "
     "relationship holds text, so no key can match. Give the column type: str in the layout."
@@ -86,8 +81,7 @@ _HANDED_OVER = SafeText.const(
 )
 _GENERATED = SafeText.const(
     "This generated key column holds numbers and the other end of its relationship holds text, so "
-    "no key can match. Generate text, for example a sequence with a prefix, or read the other end "
-    "as a number."
+    "no key can match. Generate the key as text: a sequence without output_type is text."
 )
 
 
@@ -170,7 +164,9 @@ def _pairs(config: Mapping[str, Any]) -> Iterator[tuple[_End, _End]]:
                 continue
             names = parent.get("columns") or (), child.get("columns") or ()
             for above, below in zip(*names, strict=False):
-                yield _End(parent.get("table", ""), above), _End(child.get("table", ""), below)
+                ends = _End(parent.get("table"), above), _End(child.get("table"), below)
+                if all(isinstance(name, str) for end in ends for name in end):
+                    yield ends
 
 
 def _entry(config: Mapping[str, Any], end: _End) -> Mapping[str, Any]:
@@ -189,8 +185,6 @@ def _repair(config: Mapping[str, Any], end: _End, held: pa.DataType, generated: 
         return _GENERATED
     if not config:
         return None
-    if _entry(config, end).get("logical_type") is not None:
-        return _DECLARED_NUMBER
     source = (config.get("sources") or {}).get(end.table)
     source_format = source.get("format") if isinstance(source, Mapping) else None
     if source_format == "fixed_width":
@@ -247,7 +241,9 @@ def check_relationship_key_types(
 
 
 def _is_generated(table: object) -> bool:
-    return isinstance(table, Mapping) and "name" in table and bool(table.get("generate_columns"))
+    if not isinstance(table, Mapping) or not isinstance(table.get("name"), str):
+        return False
+    return bool(table.get("generate_columns"))
 
 
 def _planned_types(
@@ -312,16 +308,12 @@ def refuse_unmatchable_keys(
 ) -> None:
     """The same rule at the run, from the schemas of the tables it holds. ``generated`` names the
     tables that this run generated; a generated child draws its keys from its parent and is not
-    judged. A column with a ``logical_type`` is judged by it, because a chunk is cast later."""
+    judged. Nor is a column with a ``logical_type``: a chunk is cast later, and the plan asks for the
+    same declaration on both ends."""
 
     def type_of(table: str, column: str) -> pa.DataType | None:
-        entry = _entry(config, _End(table, column))
-        if entry.get("logical_type") is not None:
-            return _TYPE_OF_SHAPE.get(
-                declared_shape(
-                    logical_type=entry["logical_type"], parse_format=entry.get("parse_format")
-                )
-            )
+        if _entry(config, _End(table, column)).get("logical_type") is not None:
+            return None
         schema = schemas.get(table)
         position = -1 if schema is None else schema.get_field_index(column)
         return schema.field(position).type if schema is not None and position >= 0 else None
