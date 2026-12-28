@@ -5,6 +5,7 @@ All values are made up.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -50,35 +51,59 @@ def test_every_shipped_term_hits_in_every_form(detector_id: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "reading"),
+    ("name", "readings"),
     [
-        ("IPAddress", "IP_Address"),
-        ("IPv4Address", "IPv4_Address"),
-        ("SSNLast4", "SSN_Last4"),
-        ("PANNumber", "PAN_Number"),
-        ("customerID", "customer_ID"),
-        ("PatientIDs", "Patient_IDs"),
-        ("eMail", "e_Mail"),
-        ("First Name", "First_Name"),
-        ("crm.Account-Id", "crm_Account_Id"),
+        ("patient_id", ("patient_id",)),
+        ("customerID", ("customerID", "customer_ID")),
+        ("IPAddress", ("IPAddress", "IP_Address")),
+        ("IPv4Address", ("IPv4Address", "IPv4_Address", "I_Pv4_Address")),
+        ("SSNId", ("SSNId", "SSN_Id")),
+        ("PatientIDs", ("PatientIDs", "Patient_IDs", "Patient_I_Ds")),
+        ("account-NUmber", ("account-NUmber", "account_NUmber", "account_N_Umber")),
+        ("caféName", ("caféName", "café_Name")),
+        ("ÉTATCivil", ("ÉTATCivil", "ÉTAT_Civil")),
+        ("First Name", ("First Name", "First_Name")),
+        ("", ("",)),
     ],
 )
-def test_the_name_is_read_as_written_and_with_its_words_apart(name: str, reading: str) -> None:
-    assert name_readings(name) == (name, reading)
+def test_a_name_is_read_as_written_and_with_its_words_apart(
+    name: str, readings: tuple[str, ...]
+) -> None:
+    assert name_readings(name) == readings
 
 
 @pytest.mark.parametrize(
     ("name", "detector_id"),
-    [("IPAddress", "ipv4"), ("IPv4Address", "ipv4"), ("SSNLast4", "ssn"), ("PANNumber", "pan")],
+    [
+        *(("IPAddress", "ipv4"), ("IPv4Address", "ipv4"), ("SSNLast4", "ssn"), ("SSNId", "ssn")),
+        *(("PANNumber", "pan"), ("PANNo", "pan"), ("caféName", "person_name")),
+        # Only the name as written holds these: the split cuts the term.
+        *(("dOB", "iso_date"), ("iBAN", "iban")),
+    ],
 )
-def test_an_acronym_is_a_word(name: str, detector_id: str) -> None:
+def test_one_reading_with_the_term_is_enough(name: str, detector_id: str) -> None:
     assert hits_name_hint(detector_id, name)
 
 
-@pytest.mark.parametrize(("name", "detector_id"), [("dOB", "iso_date"), ("iBAN", "iban")])
-def test_a_term_that_the_split_cuts_still_hits_as_written(name: str, detector_id: str) -> None:
-    assert name_readings(name)[1] in {"d_OB", "i_BAN"}
-    assert hits_name_hint(detector_id, name)
+def test_letter_codes_stay_found_under_an_odd_capital() -> None:
+    assert detect_mrn(pd.Series(_CODES * 10), "account-NUmber") is not None
+
+
+@pytest.mark.parametrize("name", ["dOB_suffix\nmore", "more\ndOB_suffix", "x\ndob\ny", "dob\n"])
+def test_a_line_break_in_a_header_does_not_matter(name: str) -> None:
+    spec = CustomDetectorSpec(id="custom__dob", pattern=".+", name_hints=["dob"])
+    assert hits_name_hint("iso_date", name)
+    assert hits_custom_name_hint(spec, name)
+
+
+def test_the_search_time_grows_straight_with_the_name() -> None:
+    # A pattern that rereads the rest of the name at each term needs seconds here.
+    name = "ward_code_" * 8000 + "\n!"
+    with name_hint_extras({"mrn": ["WardCode_x"], "npi": ["WardCode"]}):
+        start = time.perf_counter()
+        assert not hits_name_hint("mrn", name)
+        assert hits_name_hint("npi", name)
+        assert time.perf_counter() - start < 1.0
 
 
 @pytest.mark.parametrize(
