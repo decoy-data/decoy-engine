@@ -44,6 +44,7 @@ from decoy_engine.plan.checks._email_mask import check_email_mask
 from decoy_engine.plan.checks._formula_types import check_mask_formulas
 from decoy_engine.plan.checks._ip_prefix import check_ip_prefix
 from decoy_engine.plan.checks._joint_mask import check_joint_mask_groups
+from decoy_engine.plan.checks._letter_case import check_letter_case
 from decoy_engine.plan.checks._text_options import check_text_options
 from decoy_engine.relationships import composite_bindings
 
@@ -276,3 +277,6 @@ def check_required_strategy_settings(
     check_text_options(config)  # text_redact and text_mask options are ones the strategy runs
     check_email_mask(config)
     check_ip_prefix(config)
+    # `run_pipeline` meets this call, before any source is read. `compile_plan` and
+    # `run_config_only_checks` meet the one in `check_pool_routing` first.
+    check_letter_case(config)

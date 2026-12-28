@@ -48,6 +48,7 @@ from decoy_engine.generation.pool import (
     pool_take,
 )
 from decoy_engine.generation.pool._cardinality import CardinalityMode
+from decoy_engine.generation.pool._cased import cased_provider
 from decoy_engine.generation.pool._sampler import PoolSampler
 from decoy_engine.generation.pool._value_pool import ValuePool, _freeze_array
 from decoy_engine.generators.derivation import (  # noqa: F401  (the families are re-exported)
@@ -240,6 +241,7 @@ def try_pool(
         pool_size=pool_size_for(n),
         build_order=pool_in_build_order(n),
         provider_snapshot=provider_snapshot,
+        letter_case=col.get("letter_case"),
     )
 
 
@@ -251,6 +253,7 @@ def build_pool_values(
     faker_kwargs: dict[str, Any],
     *,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
+    letter_case: str | None = None,
 ) -> tuple[list[Any], bool, bool]:
     """The production pool-BUILD seam (determinism harness slice 0, C0).
 
@@ -280,6 +283,7 @@ def build_pool_values(
         if custom_override_present or not exact_name_available:
             return [], exact_name_available, custom_override_present
         assert provider_callable is not None  # noqa: S101 -- exact_name_available guarantees this
+        provider_callable = cased_provider(provider_callable, letter_case)
 
         faker_inst.seed_instance(int.from_bytes(build_seed, "big", signed=False))
         raw_values = [provider_callable(**faker_kwargs) for _ in range(pool_size)]
@@ -311,6 +315,7 @@ def _build_and_sample_returning_pool(
     pool_size: int,
     build_order: bool = False,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
+    letter_case: str | None = None,
 ) -> tuple[list[Any] | None, list[Any] | None, bool, bool]:
     """Build the pool ONCE (`build_pool_values`) and sample from that exact
     pool -- never a second, independently-built pool (determinism harness
@@ -333,6 +338,7 @@ def _build_and_sample_returning_pool(
             pool_size,
             faker_kwargs,
             provider_snapshot=provider_snapshot,
+            letter_case=letter_case,
         )
         if custom_override_present or not exact_name_available:
             return None, None, exact_name_available, custom_override_present
@@ -429,6 +435,7 @@ def open_pooled_selector(
     pool_size: int = DEFAULT_POOL_SIZE,
     build_order: bool = False,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
+    letter_case: str | None = None,
 ) -> PooledSelector | None:
     """Build the pool once and return its persistent selector, or `None` when the build
     declines (custom override or provider unavailable for the locale): the caller then runs the
@@ -441,6 +448,7 @@ def open_pooled_selector(
         pool_size,
         faker_kwargs,
         provider_snapshot=provider_snapshot,
+        letter_case=letter_case,
     )
     if custom_override_present or not exact_name_available:
         return None
@@ -459,6 +467,7 @@ def build_and_sample(
     pool_size: int = DEFAULT_POOL_SIZE,
     build_order: bool = False,
     provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
+    letter_case: str | None = None,
 ) -> list[Any] | None:
     """Build a bounded value pool and REUSE-sample `n` values from it.
 
@@ -495,6 +504,7 @@ def build_and_sample(
             pool_size=pool_size,
             build_order=build_order,
             provider_snapshot=provider_snapshot,
+            letter_case=letter_case,
         )
     )
     return sampled_output

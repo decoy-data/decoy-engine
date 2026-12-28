@@ -110,6 +110,15 @@ The full-frame and sequential routes refuse the job before a table is masked, al
 chose them. They also refuse a job where another rule writes a masked column of a composite child key. A
 `joint_mask` group and a composite provider such as `composite_name_email` are examples.
 
+### `letter_case` on keys
+
+A child key takes the parent's delivered key, so it is in the parent's case. `letter_case` on the
+child column changes nothing there. A child key that names one must name the word its values come
+from: that of the key at the top of the chain and, under `orphan_policy: remap`, also that of the
+direct parent column, which draws the orphans. Anything else is refused at plan compile with
+`plan.letter_case_relationship_differs`. A child that names none follows the parent. An orphan that
+`preserve` or `warn` keeps stays as the source wrote it.
+
 ### `email_mask` keys
 
 A relationship child takes the parent key's output. So when either end of a key

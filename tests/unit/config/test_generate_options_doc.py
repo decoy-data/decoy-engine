@@ -93,8 +93,8 @@ def test_the_doc_table_matches_the_catalog() -> None:
     ("old", "new"),
     [
         (
-            "| `faker_type` | `locale`, `faker_kwargs`, `output_type` |",
-            "| `faker_type` | `locale`, `output_type` |",
+            "| `faker_type` | `locale`, `faker_kwargs`, `letter_case`, `output_type` |",
+            "| `faker_type` | `locale`, `letter_case`, `output_type` |",
         ),
         ("| `op`, `column` (at plan compile) |", "| `op`, `column` |"),
     ],

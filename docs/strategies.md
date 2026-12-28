@@ -20,7 +20,8 @@ The message names the strategy, lists the options it takes and suggests the clos
 repeat the key that was written. The path names the table, the column and the mapping that holds the
 key.
 
-A `faker` column takes `pool_size`, `locale` and the options of its provider:
+A `faker` column takes `pool_size`, `locale`, `letter_case` (see [Letter case](#letter-case)) and
+the options of its provider:
 
 | Provider | Options |
 |---|---|
@@ -205,6 +206,50 @@ refuses with `own_value_no_alternative` or `own_value_forced_swap`. Composite er
 `masking draw` and name no table or column, on every route, the whole-frame route included. A lone
 `composite_address` or `composite_city_state_zip` column now also excludes the source values of the
 group roles it does not list, so its locality can move once.
+
+#### Letter case
+
+`provider_config: {letter_case: upper}` sets the case of the fakes a column delivers. In a `nested`
+column, write it in the `strategy_config` of the `faker` child. The words are `upper`, `lower`,
+`title` and `sentence`. To keep the provider's own case, leave the key out.
+
+| Word | Rule | `O'NEILL` | `3rd STREET` |
+|---|---|---|---|
+| `upper` | every letter in capitals | `O'NEILL` | `3RD STREET` |
+| `lower` | every letter small | `o'neill` | `3rd street` |
+| `title` | the first character of each word in title case | `O'Neill` | `3rd Street` |
+| `sentence` | the first letter that begins a word in title case | `O'neill` | `3rd Street` |
+
+The map is full Unicode case mapping of the whole value, with no locale: `straße` is `STRASSE` under
+`upper`. A word is a run of letters and digits (and the marks on them), so an apostrophe or a hyphen
+ends it: `title` gives `O'Neill` and `Smith-Jones`, and also `John'S`, `Mcdonald` and
+`John@Example.Com`.
+
+- The draw is the one the column makes without the option, so the output is the cased form of that
+  output, except where a cased fake meets the own-value rule or a uniqueness mode.
+- The own-value rule above holds for the cased fakes: none is the source value in any letter case.
+- `unique`, `match_source_cardinality` and `scale_source_cardinality` count the cased values. Two
+  fakes that become one count once, so raise `pool_size` on `uniqueness_impossible`.
+- Rows that a `when` leaves alone keep the source text as written.
+- A cased value can be longer than the plain one (`ß` becomes `SS`). A fixed-width target refuses a
+  value wider than its column and publishes nothing.
+
+These providers take it: `person_name`, `person_full_name`, `person_first_name` (and `_female`,
+`_male`), `person_last_name`, `person_email`, `address_street`, `address_city`, `address_state` and
+`lorem_text`. Every other strategy and provider, and a column in a `coherent_with` group, refuses
+it with `letter_case_unsupported`. Any other value, `null` included, is refused with
+`letter_case_invalid`. A provider that you bound to one of these names and that returns a value
+which is not text stops the run with `letter_case_requires_text`. For a relationship key, see
+[relationships](relationships.md#letter_case-on-keys).
+
+A generated column takes it too, as a flat key: `{type: faker, faker_type: city, letter_case: upper}`.
+The value is the cased form of the one drawn without the key, `unique: true` counts the cased text,
+and a `reference` column copies the parent's cased key. These `faker_type`s take it: `first_name`,
+`last_name`, `name`, `prefix` and `suffix` (each also `_female`, `_male`, `_nonbinary`), `job` (and
+`_female`, `_male`), `company`, `user_name`, `address`, `street_address`, `street_name`, `city`,
+`state`, `country`, `email`, `safe_email`, `free_email`, `company_email` (and the `ascii_` forms),
+`word`, `sentence`, `paragraph` and `text`. Every other type refuses it with
+`letter_case_unsupported`; other generators do not know the key.
 
 - `provider`: the provider name (required). Providers come from the engine's
   default registry.
@@ -2375,7 +2420,7 @@ take it.
 | Type | Required | Optional | Required when |
 |---|---|---|---|
 | `sequence` | `start` | `step`, `prefix`, `suffix`, `pad_length`, `output_type` | |
-| `faker` | `faker_type` | `locale`, `faker_kwargs`, `output_type` | |
+| `faker` | `faker_type` | `locale`, `faker_kwargs`, `letter_case`, `output_type` | |
 | `categorical` | `categories` | `weights`, `condition_on`, `by`, `output_type` | |
 | `reference` | `reference_table`, `reference_column` | `distribution`, `weights`, `min_per_parent`, `max_per_parent`, `root_count`, `snapshot_file`, `source_column` | `weights` if `distribution: weighted` |
 | `formula` | `formula` | `references`, `output_type` | |

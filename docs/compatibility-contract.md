@@ -2553,6 +2553,15 @@ code, and a `pool_size` that is not an integer with `plan/pool_size_not_integer`
 section 4.7), its plan hash and its artifacts. Re-check: every `provider_config` and `strategy_config` key against `docs/strategies.md`,
 "Unknown options" and the section of the strategy.
 
+**Additive option (letter case, OUTPUT-CASE, 2026-12-27).** A masked `faker` column takes
+`provider_config.letter_case`: `upper`, `lower`, `title` or `sentence` (`docs/strategies.md`, "Letter case").
+A config without the key keeps its output, plan, plan hash and pool identity. With it, the case map and "the same
+draw as without the option" are part of the determinism surface (3.3). The codes are `plan/letter_case_invalid`,
+`plan/letter_case_unsupported`, `plan/letter_case_relationship_differs` and `runtime/letter_case_requires_text`.
+Where another strategy or provider holds the key, `plan/letter_case_unsupported` takes the place of
+`plan/strategy_option_unknown`. A generated `faker` column takes the same words as a flat `letter_case`
+key; the pipeline schema gains that key, and the key does not enter the column's seed.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering

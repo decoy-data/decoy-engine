@@ -760,6 +760,7 @@
               "determinism": {},
               "faker_kwargs": {},
               "faker_type": {},
+              "letter_case": {},
               "locale": {},
               "name": {},
               "null_probability": {},
