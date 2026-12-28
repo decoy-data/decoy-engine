@@ -31,7 +31,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from enum import Enum
 from itertools import combinations, islice
-from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pyarrow as pa
 
@@ -41,7 +41,7 @@ from decoy_engine._safe_text import SafeText
 from decoy_engine.config import declares_unique, generate_columns_of
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.contracts.value_kind import NUMBER, STRING, compared_family_of_type
-from decoy_engine.generation._numeric_typing import emitted_types
+from decoy_engine.generation._admission import admitted_types
 from decoy_engine.internal.key_domain import keys_can_match
 from decoy_engine.io import is_whole_number
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
@@ -56,6 +56,7 @@ __all__ = [
     "add_judged_schema",
     "check_generated_parent_keys",
     "check_relationship_key_types",
+    "edge_schemas",
     "namespace_type_warnings",
     "refuse_unmatchable_keys",
 ]
@@ -75,6 +76,11 @@ _TYPE_OF_SHAPE: dict[ColumnShape, pa.DataType] = {
 _READ_AS_TEXT = SafeText.const(
     "This key column holds whole numbers and the other end of its relationship holds text, so no "
     "key can match. Add the column to read_as_text of its Parquet source."
+)
+_HELD = SafeText.const(
+    "This key column holds whole numbers and the other end of its relationship holds text, so no "
+    "key can match. If the run reads a Parquet file, add the column to read_as_text of the source. "
+    "If you hand the table over, hand the column over as text."
 )
 _LAYOUT_NUMBER = SafeText.const(
     "The fixed-width layout reads this key column as a number and the other end of its "
@@ -160,11 +166,6 @@ class _End(NamedTuple):
     column: str
 
 
-class _HasSchema(Protocol):
-    @property
-    def schema(self) -> pa.Schema: ...
-
-
 # The type of one key column, or None where nothing tells it.
 _TypeOf = Callable[[str, str], "pa.DataType | None"]
 
@@ -191,6 +192,7 @@ class _Origin(Enum):
 
     FILE = "a source file, as its descriptor reads it"
     HANDED_OVER = "a table that the caller supplies"
+    HELD = "a table that a runner holds, from a file or from the caller"
     DERIVED = "a transform of the table"
     GENERATED = "a generated table"
 
@@ -206,13 +208,16 @@ _EDIT_OF_ORIGIN = {
 def _repair(config: Mapping[str, Any], end: _End, held: pa.DataType, origin: _Origin) -> Any:
     """The text for a number `end` whose other end is text: the edit that works for its origin.
     None is the summary of the code, for a number that no setting reads as text."""
-    if origin is not _Origin.FILE:
+    if origin in _EDIT_OF_ORIGIN:
         return _EDIT_OF_ORIGIN[origin]
     source = (config.get("sources") or {}).get(end.table)
     source_format = source.get("format") if isinstance(source, Mapping) else None
+    from_file = origin is _Origin.FILE
+    if source_format == "parquet":
+        return (_READ_AS_TEXT if from_file else _HELD) if is_whole_number(held) else None
     if source_format == "fixed_width":
-        return _LAYOUT_NUMBER
-    return _READ_AS_TEXT if source_format == "parquet" and is_whole_number(held) else None
+        return _LAYOUT_NUMBER if from_file else None
+    return None if from_file else _HANDED_OVER
 
 
 def _refuse_pair(
@@ -294,13 +299,18 @@ def _planned_types(
 
 
 def _generated_types(config: Mapping[str, Any], wanted: set[str]) -> dict[_End, pa.DataType]:
-    """The type of each generated column that the config fixes, by the generator's own rule. Empty
-    when no table in ``wanted`` is generated, and for a raw config the schema refuses."""
+    """The type of each generated column that the config fixes, by the generator's own decision. A
+    column whose type generation leaves to the drawn values is absent. Empty when no table in
+    ``wanted`` is generated, and for a raw config the schema refuses."""
     tables = [t for t in config.get("tables") or () if isinstance(t, Mapping)]
     named = [t.get("name") for t in tables if generate_columns_of(t)]
     if not all(isinstance(name, str) for name in named) or not wanted & set(named):
         return {}
-    return {_End(*key): held for key, held in emitted_types(config).items()}
+    return {
+        _End(table, column): held
+        for table, columns in admitted_types(dict(config)).items()
+        for column, held in columns.items()
+    }
 
 
 def namespace_type_warnings(
@@ -339,25 +349,16 @@ def namespace_type_warnings(
 
 def refuse_unmatchable_keys(
     edges: Iterable[RelationshipEdge],
-    sources: Mapping[str, _HasSchema],
-    config: Mapping[str, Any] | None = None,
-    generated: Mapping[str, _HasSchema] | None = None,
-) -> None:
-    """The same rule at the run, on the tables that a runner holds: its ``sources`` and the tables
-    it ``generated``. A runner calls it before it masks a table, whoever compiled its plan. The
-    ``config`` tells a column that a transform derives from one that was handed over. A
-    ``logical_type`` needs no care here: the plan asks for the same one on both ends."""
-    made = generated or {}
-    schemas = {name: table.schema for name, table in {**sources, **made}.items()}
-    _judge_schemas(edges, schemas, config or {}, made)
-
-
-def _judge_schemas(
-    edges: Iterable[RelationshipEdge],
     schemas: Mapping[str, pa.Schema],
-    config: Mapping[str, Any],
+    config: Mapping[str, Any] | None = None,
     generated: Collection[str] = (),
 ) -> None:
+    """The same rule at the run, on the schemas of the tables that a runner holds; ``generated``
+    names those it generated. A runner calls it before it masks a table, whoever compiled its
+    plan. The ``config`` tells a column that a transform derives and the format of a source. A
+    ``logical_type`` needs no care here: the plan asks for the same one on both ends."""
+    known = config or {}
+
     def type_of(table: str, column: str) -> pa.DataType | None:
         schema = schemas.get(table)
         position = -1 if schema is None else schema.get_field_index(column)
@@ -366,7 +367,7 @@ def _judge_schemas(
     def origin_of(end: _End) -> _Origin:
         if end.table in generated:
             return _Origin.GENERATED
-        return _Origin.DERIVED if _is_derived(config, end) else _Origin.HANDED_OVER
+        return _Origin.DERIVED if _is_derived(known, end) else _Origin.HELD
 
     for edge in edges:
         for above, below in zip(edge.parent_columns, edge.child_columns, strict=True):
@@ -374,7 +375,7 @@ def _judge_schemas(
                 _End(edge.parent_table, above),
                 _End(edge.child_table, below),
                 type_of,
-                config=config,
+                config=known,
                 origin_of=origin_of,
             )
 
@@ -386,6 +387,13 @@ def _is_derived(config: Mapping[str, Any], end: _End) -> bool:
         if table.get("name") == end.table
         for op in table.get("transforms") or ()
     )
+
+
+def edge_schemas(edges: Iterable[RelationshipEdge], tables: Mapping[str, Any]) -> dict[str, Any]:
+    """The schemas of the tables that a relationship names. A lazy source opens its file for its
+    schema, so no other table is asked."""
+    named = {name for edge in edges for name in (edge.parent_table, edge.child_table)}
+    return {name: table.schema for name, table in tables.items() if name in named}
 
 
 def add_judged_schema(
@@ -401,4 +409,4 @@ def add_judged_schema(
     judged each type that a file, a declared cast or `read_as_text` gives before the first mask;
     what is left is a type that only the data shows, such as that of a derived key."""
     schemas[table] = source.schema
-    _judge_schemas(edges, schemas, config)
+    refuse_unmatchable_keys(edges, schemas, config)

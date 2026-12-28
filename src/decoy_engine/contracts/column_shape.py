@@ -112,12 +112,16 @@ def table_source_facts(table: str, schema: pa.Schema | None, siblings: SourceFac
 
 
 def source_facts_of(
-    tables: Mapping[str, Any] | None, loader: Mapping[str, pa.Schema] | None = None
+    tables: Mapping[str, Any] | None,
+    loader: Mapping[str, pa.Schema] | None = None,
+    *,
+    schemas: Mapping[str, pa.Schema] | None = None,
 ) -> SourceFacts:
     """`build_source_facts` for a map of caller tables (``pa.Table`` or a lazy source): each
-    table's ``schema`` is its schema."""
+    table's ``schema`` is its schema. A lazy source opens its file for that, so a caller that has
+    read the ``schemas`` passes them."""
     return build_source_facts(
-        caller={n: t.schema for n, t in (tables or {}).items()},
+        caller={n: t.schema for n, t in (tables or {}).items()} if schemas is None else schemas,
         loader=loader,
         handed_over=[n for n, t in (tables or {}).items() if isinstance(t, pa.Table)],
     )

@@ -36,7 +36,10 @@ from decoy_engine.execution._row_errors import FailedCells
 from decoy_engine.execution._substrate import run_resident
 from decoy_engine.execution._transforms_gate import transform_output_kwargs
 from decoy_engine.generation.stream._route_report import GENERATION_ROUTE_KEY
-from decoy_engine.plan.checks._relationship_keys import refuse_unmatchable_keys
+from decoy_engine.plan.checks._relationship_keys import (
+    edge_schemas,
+    refuse_unmatchable_keys,
+)
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.progress import get_active_channel
 
@@ -157,7 +160,8 @@ def run_generate_and_mask_steps(
         )
 
     # Step 2: mask-kind tables.
-    refuse_unmatchable_keys(graph.edges, resident_sources, config, generate_outputs)
+    held = edge_schemas(graph.edges, {**resident_sources, **generate_outputs})
+    refuse_unmatchable_keys(graph.edges, held, config, generate_outputs)
     sources = dict(resident_sources)
     mask_outputs: dict[str, pa.Table] = {}
     mask_timings: tuple[Any, ...] = ()

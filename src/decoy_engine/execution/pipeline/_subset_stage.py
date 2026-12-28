@@ -19,7 +19,6 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.config._subset_run import refuse_subset_source_loader
-from decoy_engine.contracts.column_shape import source_facts_of
 from decoy_engine.declared_casting import stage_typed_sources
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._chunked_input import check_opened, source_facts
@@ -33,6 +32,7 @@ from decoy_engine.profile import LazySource, Profile, TableProfile
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
 
+    from decoy_engine.contracts.column_shape import SourceFacts
     from decoy_engine.subset import SubsetRequest, SubsetSelection
 
 _BATCH_ROWS = 65_536
@@ -79,20 +79,21 @@ class SubsetStageScope:
     def __exit__(self, *exc: object) -> None:
         self._stack.close()
 
-    def _checked_request(
-        self, sources: Mapping[str, pa.Table | LazySource], config: dict[str, Any]
-    ) -> SubsetRequest:
+    def _checked_request(self, facts: SourceFacts, config: dict[str, Any]) -> SubsetRequest:
         """The request, once the key types can match: the refusal that validation gives comes
         before the selection's own rules. Callers test `active` first, so a request is set."""
-        check_relationship_key_types(config, sources=source_facts_of(sources))
+        check_relationship_key_types(config, sources=facts)
         return cast("SubsetRequest", self._request)
 
     def apply(
-        self, sources: Mapping[str, pa.Table | LazySource], config: dict[str, Any]
+        self,
+        sources: Mapping[str, pa.Table | LazySource],
+        config: dict[str, Any],
+        facts: SourceFacts,
     ) -> tuple[dict[str, pa.Table | LazySource], SubsetSelection]:
         from decoy_engine.subset import SubsetInternalError, scope_for, select_subset
 
-        request = self._checked_request(sources, config)
+        request = self._checked_request(facts, config)
         sample = request.sample
         head: frozenset[str] = frozenset()
         inputs: Mapping[str, pa.Table | LazySource] = sources

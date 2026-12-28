@@ -175,7 +175,7 @@ def capture_physical_plan_inputs(
         profile,
         decoy_engine_version=engine_version,
         base_dir=base_dir,
-        sources=source_facts_of(caller_sources, source_loader_schemas),
+        sources=source_facts_of(caller_sources, source_loader_schemas, schemas=caller_schemas),
         registry=resolved_registry,
     )
 

@@ -282,22 +282,6 @@ def reader_types(
     return out
 
 
-def emitted_types(config: Mapping[str, Any]) -> dict[Key, pa.DataType]:
-    """``{(table, column): type}`` of each generated column as the output holds it, where the
-    config fixes the type: the declared `output_type`, else the type numeric typing or the
-    generator gives. A formula, for one, is absent."""
-    tables, cols = _generate_columns(config)
-    numeric = numeric_plan(config)
-    out: dict[Key, pa.DataType] = {}
-    for key in cols:
-        root = reference_root(tables, key)
-        col = cols.get(root, {})
-        dtype = output_arrow_type(col) or numeric.get(root) or generated_arrow_type(col)
-        if dtype is not None:
-            out[key] = dtype
-    return out
-
-
 def provider_text_columns(config: Mapping[str, Any]) -> dict[str, set[str]]:
     """``{table: {column}}`` for each generated column whose root is a ``provider`` column.
 

@@ -177,7 +177,9 @@ def run_mixed_route(ctx: PipelineRunContext, decision: RouteDecision) -> Executi
         raise AssertionError("run_mixed_route reached without a static admission")
 
     generate_outputs, generate_warnings, generation_route = _generate(ctx)
-    refuse_unmatchable_keys(ctx.graph.edges, ctx.caller_sources, ctx.config, generate_outputs)
+    held = {name: facts.schema for name, facts in static.source_facts.items()}
+    held |= {name: table.schema for name, table in generate_outputs.items()}
+    refuse_unmatchable_keys(ctx.graph.edges, held, ctx.config, generate_outputs)
     declined = _runtime_decline(static, ctx, generate_outputs)
     if declined is not None:
         return _fall_back(

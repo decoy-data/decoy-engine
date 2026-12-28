@@ -439,9 +439,9 @@ def run_chunk_ingest_guards(
     check_ingest_dates(plan, sources, registry)
     for name, tbl in sources.items():
         refuse_duplicate_field_names(name, tbl.schema.names)
-    refuse_unmatchable_keys(relationship_graph.edges, sources)
-    reject_null_bearing_int(plan, sources, registry, relationship_graph)
     schemas = {name: tbl.schema for name, tbl in sources.items()}
+    refuse_unmatchable_keys(relationship_graph.edges, schemas)
+    reject_null_bearing_int(plan, sources, registry, relationship_graph)
     reject_gated_hash_on_integer(plan, schemas, registry, relationship_graph)
     reject_gated_categorical_source_type(plan, schemas, registry, relationship_graph)
 
