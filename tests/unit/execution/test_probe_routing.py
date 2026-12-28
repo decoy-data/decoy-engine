@@ -680,15 +680,8 @@ def test_fixed_list_probe_inconclusive(tmp_path):
     from tests.unit.execution._auto_chunk_support import fixed_list_job
 
     cfg, sources = fixed_list_job(tmp_path, pa.list_(pa.int32(), 2), [[0, 0], None, [2, 2]], [0, 0])
-    # Two different sizes, so the probe starts its child.
     result = probe_peak_bytes(
-        cfg,
-        sources,
-        reference_table="t",
-        target_rows=3,
-        floor_rows=1,
-        probe_fractions=(0.34, 0.67),
-        engine_version="fixed-list",
+        cfg, sources, reference_table="t", target_rows=3, floor_rows=3, engine_version="fixed-list"
     )
     assert not result.conclusive and "outcome='crashed'" in result.reason
 

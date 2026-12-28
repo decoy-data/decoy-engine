@@ -26,7 +26,7 @@ from decoy_engine.execution._planner import (
 )
 from decoy_engine.execution._substrate import require_optional_nonempty_str
 from decoy_engine.execution._transforms_prepare import prepare_transform_sources
-from decoy_engine.execution.pipeline._probe_eligibility import holding_run
+from decoy_engine.execution.pipeline._native_notice import memory_scope
 from decoy_engine.execution.pipeline._route_plan import RoutePlan, initial_route_plan
 from decoy_engine.execution.pipeline._run_tuning import RunTuning, tuning_keywords
 from decoy_engine.execution.pipeline._stream import admit_stream_request, with_stream_tables
@@ -178,7 +178,7 @@ def plan_run(
             _ctx.with_quarantine_path(ctx, quarantine_path, base_dir), stream_tables
         )
         ctx = _dispatch.with_post_scan_detectors(ctx, detectors)
-        with collect_refusals() as refusals, holding_run(ctx, base_dir):
+        with collect_refusals() as refusals, memory_scope(key_provider):
             decision = _ctx.decide_route(ctx)
             yield PlannedRun(
                 ctx, decision, initial_route_plan(ctx, decision), refusals, stage, channel

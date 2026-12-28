@@ -32,7 +32,6 @@ from decoy_engine.execution.physical._inputs import (
     PhysicalPlanInputs,
     deep_freeze_config,
 )
-from decoy_engine.execution.pipeline._probe_eligibility import holds_run_inputs
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.validators import resident_route_reason
 
@@ -49,7 +48,6 @@ def _sink_class_token(sink: TransactionalSink | None) -> str:
     return post_scan_sink_kind(sink)
 
 
-@holds_run_inputs
 def capture_physical_plan_inputs(
     config: dict[str, Any],
     sources: Mapping[str, pa.Table | LazySource] | None = None,

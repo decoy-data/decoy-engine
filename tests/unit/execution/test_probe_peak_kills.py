@@ -235,9 +235,11 @@ class TestMemCapForwarding:
 
 
 class TestDegenerateEqualRowsBranch:
-    def test_equal_scales_start_no_run(self) -> None:
-        """Both fractions floor to the same achieved rows (a 50-row table under a 2000-row
-        floor): no slope is measurable, so neither run starts."""
+    def test_verdict_is_false_and_points_are_populated(self) -> None:
+        """Both fractions floor to the same achieved rows (a 50-row table
+        under a 2000-row floor). mut 63: `conclusive=False` -> `None`; muts
+        65/69: `low_point` blanked/dropped -> `None`; muts 66/70:
+        `high_point` blanked/dropped -> `None`."""
         config, sources = _resident_job(50)
         fake = _QueueRunIsolated([_fake_result(peak_rss_mb=100.0), _fake_result(peak_rss_mb=110.0)])
         result = probe_peak_bytes(
@@ -250,9 +252,9 @@ class TestDegenerateEqualRowsBranch:
             run_isolated=fake,
             engine_version="test",
         )
-        assert result.conclusive is False
-        assert (result.low_point, result.high_point) == (None, None)
-        assert fake.calls == []
+        assert result.conclusive is False  # mut 63
+        assert result.low_point == ProbePoint(rows=50, peak_bytes=_pk(100.0))  # muts 65, 69
+        assert result.high_point == ProbePoint(rows=50, peak_bytes=_pk(110.0))  # muts 66, 70
 
 
 # ---------------------------------------------------------------------------

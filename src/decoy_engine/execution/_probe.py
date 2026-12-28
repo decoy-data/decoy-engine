@@ -58,11 +58,7 @@ from decoy_engine.execution._probe_scale import (
     DEFAULT_PROBE_FLOOR_ROWS,
     downscale_job,
 )
-from decoy_engine.execution.pipeline._probe_eligibility import (
-    NOT_NEEDED,
-    noted,
-    probe_obstacle,
-)
+from decoy_engine.execution.pipeline._native_notice import keyed_by_object, note_probe
 
 __all__ = [
     "DEFAULT_PROBE_FRACTIONS",
@@ -185,8 +181,8 @@ class ProbeResult:
     # Set by `risk_policy="measure"`: a column near its cardinality ceiling means a small-N
     # probe can under-state the peak, so a measured fit is not proof.
     uniqueness_risk: bool = False
-    # A key of `_probe_eligibility.CAUSES` or `NOT_NEEDED`; None when the runs say it.
-    cause: str | None = None
+    # Why a run gave no number: `key_provider_object` or the class of the failure.
+    failure: str | None = None
 
     def __post_init__(self) -> None:
         if self.conclusive and self.estimated_peak_bytes is None:
@@ -259,6 +255,12 @@ def _fit_line(low: ProbePoint, high: ProbePoint) -> tuple[float, float] | None:
     return slope, intercept
 
 
+def _error_class(error: str | None) -> str:
+    """The class name that starts a child's error text, and nothing after it."""
+    name = (error or "").split(" ", 1)[0].rstrip(":")
+    return name if name.isidentifier() else "unknown"
+
+
 def _run_one_probe(
     config: dict[str, Any],
     sources: dict[str, pa.Table] | None,
@@ -292,6 +294,9 @@ def _run_one_probe(
     # pick -- a small relationship-bearing pure-mask job would otherwise
     # legacy-route to `sequential` under the row-count gate and measure the
     # wrong path entirely).
+    if keyed_by_object(run_pipeline_kwargs):
+        why = "key_provider_object"
+        return ProbeResult(conclusive=False, reason=f"probe not run: {why}", failure=why)
     result = run_isolated(
         scaled.config,
         scaled.sources,
@@ -310,42 +315,11 @@ def _run_one_probe(
                 f"isolated={result.isolated!r}, peak_rss_mb={result.peak_rss_mb!r}"
                 + (f"; error={result.error}" if result.error else "")
             ),
+            failure=_error_class(result.error),
         )
     return ProbePoint(rows=achieved_rows, peak_bytes=int(result.peak_rss_mb * _MIB))
 
 
-def _no_child(
-    config: dict[str, Any],
-    sources: dict[str, pa.Table] | None,
-    *,
-    reference_table: str,
-    probe_fractions: tuple[float, float],
-    floor_rows: int,
-    real_child: bool,
-    handed: Mapping[str, Any],
-) -> ProbeResult | None:
-    """The result of a probe that must not start a run, or None. A job too small to need a
-    measurement is judged first; then whether a child could measure it."""
-    low, high = (
-        downscale_job(config, sources, f, floor_rows=floor_rows).row_counts.get(reference_table)
-        for f in probe_fractions
-    )
-    if low is None or low != high:
-        cause = probe_obstacle(config, handed) if real_child else None
-        if cause is None:
-            return None
-        return ProbeResult(conclusive=False, reason=f"probe not run: {cause}", cause=cause)
-    return ProbeResult(
-        conclusive=False,
-        reason=(
-            f"degenerate probe pair: both scales floored to the same {low} rows -- no slope is "
-            "measurable (reduce floor_rows or widen probe_fractions)"
-        ),
-        cause=NOT_NEEDED,
-    )
-
-
-@noted
 def probe_peak_bytes(
     config: dict[str, Any],
     sources: dict[str, pa.Table] | None,
@@ -441,21 +415,9 @@ def probe_peak_bytes(
             f"probe_fractions must be an increasing pair in (0, 1], got {probe_fractions}."
         )
 
-    skipped = _no_child(
-        config,
-        sources,
-        reference_table=reference_table,
-        probe_fractions=probe_fractions,
-        floor_rows=floor_rows,
-        real_child=run_isolated is run_pipeline_isolated,
-        handed=run_pipeline_kwargs,
-    )
-    if skipped is not None:
-        return skipped
     if uniqueness_risk_columns and risk_policy == "skip":
         return ProbeResult(
             conclusive=False,
-            cause="not_attempted",
             reason=(
                 "uniqueness_saturation_risk: "
                 f"{sorted(uniqueness_risk_columns)!r} approach their full-scale "
@@ -465,12 +427,12 @@ def probe_peak_bytes(
     if opaque_generator_tables:
         return ProbeResult(
             conclusive=False,
-            cause="not_attempted",
             reason=(
                 f"opaque/nonlinear generator tables {sorted(opaque_generator_tables)!r}: "
                 "small-N behavior is not representative of full-scale behavior"
             ),
         )
+
     if deferred is not None:
         # A plan-only caller (`explain_pipeline`) passes its own list: the measurement is
         # recorded as needed and not run. The mode lives in this argument alone, so a later real
@@ -492,9 +454,23 @@ def probe_peak_bytes(
             run_pipeline_kwargs=run_pipeline_kwargs,
         )
         if isinstance(point_or_result, ProbeResult):
+            note_probe(target_rows, point_or_result.failure)
             return point_or_result
         points.append(point_or_result)
     low_point, high_point = points
+    note_probe(target_rows, None)
+
+    if low_point.rows == high_point.rows:
+        return ProbeResult(
+            conclusive=False,
+            reason=(
+                f"degenerate probe pair: both scales floored to the same "
+                f"{low_point.rows} rows -- no slope is measurable (reduce "
+                "floor_rows or widen probe_fractions)"
+            ),
+            low_point=low_point,
+            high_point=high_point,
+        )
 
     fit = _fit_line(low_point, high_point)
     if fit is None:
