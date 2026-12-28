@@ -30,8 +30,8 @@ require restarting the engine.
 
 from __future__ import annotations
 
-import re
 import stat
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -111,18 +111,30 @@ def naming_terms(terms: dict[str, list[str]]) -> dict[str, list[str]]:
     }
 
 
-# A word starts at a capital after a small letter or digit, and at the last capital of an acronym
-# before two small letters: `IP_Address`, but `IPv4_Address` and `Patient_IDs`.
-_WORD_START = re.compile(r"[\s.-]|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]{2})")
-
-
+@lru_cache(maxsize=1024)
 def name_readings(name: str) -> tuple[str, ...]:
-    """`name` as written, then with `_` between its words when that differs.
+    """The readings of `name`; a hint counts when one of them holds the term.
 
-    The one reading of a column name, and of a term, for every name hint: `patient_id` hits
-    `PatientId`, `patient-id`, `patient.id` and `Patient Id`.
+    As written; with `_` for each separator and before a capital that follows a small letter or
+    a digit (`IPv4_Address`); and also before the last capital of an acronym that a small letter
+    follows (`IP_Address`). No single split is right for every name, so none has to be. The one
+    reading of a column name, and of a term, for every name hint.
     """
-    return tuple(dict.fromkeys((name, _WORD_START.sub("_", name))))
+    return tuple(dict.fromkeys((name, _apart(name), _apart(name, acronyms=True))))
+
+
+def _apart(name: str, *, acronyms: bool = False) -> str:
+    """`name` with `_` between its words. `str` tells the case, so `caféName` splits too."""
+    out: list[str] = []
+    for before, char, after in zip(" " + name, name, name[1:] + " ", strict=False):
+        starts_word = char.isupper() and (
+            before.islower()
+            or before.isdigit()
+            or (acronyms and before.isupper() and after.islower())
+        )
+        separator = char.isspace() or char in ".-"
+        out.append("_" if separator else f"_{char}" if starts_word else char)
+    return "".join(out)
 
 
 def _refuse(refusal: Refusal) -> NameHintLoaderError:

@@ -42,9 +42,9 @@ The loader (`decoy_engine.detection.name_hints.loader`) reads every file
 listed in `manifest.yaml`, builds a case-insensitive regex per
 detector via the existing `_hint(terms)` helper, and exposes the
 result as the module-level `_NAME_HINTS` dict in
-`decoy_engine.detection.detectors`. Behavior matches the pre-extraction
-hard-coded dict bit-for-bit (verified by
-`tests/snapshots/test_name_hints_baseline.py`).
+`decoy_engine.detection.detectors`. For the headers pinned in
+`tests/snapshots/test_name_hints_baseline.py`, the answers are the same as those of the
+hard-coded dict. Other headers can differ: `ProductName` now gets the hint of `product_name`.
 
 Write each pattern in snake case. The column name is read as written and with `_`
 between its words (`name_readings` in the loader), so `patient_id` also matches

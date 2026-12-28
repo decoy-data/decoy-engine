@@ -94,11 +94,13 @@ def _hint(terms: list[str]) -> re.Pattern[str]:
     Each term matches when it appears as a standalone token in the column
     name, where tokens are separated by `_`, `-`, `.`, or string boundaries.
     `name_readings` gives the other spellings, of the terms here and of the
-    column name in `_hits_name_hint`.
+    column name in `_hits_name_hint`. Use it with `search`: only the bounds of
+    the token are tested, so the time grows straight with the length of the
+    name, and a line break elsewhere in it does not matter.
     Order of alternation matters only for performance, not correctness.
     """
     body = "|".join(re.escape(reading) for t in terms for reading in name_readings(t))
-    return re.compile(rf"(?i)^(.*[._-])?({body})([._-].*)?\Z")
+    return re.compile(rf"(?i)(?<![^._-])(?:{body})(?![^._-])")
 
 
 # The 26 built-in detectors' column-name hint patterns live in YAML under
@@ -178,12 +180,14 @@ def _hits_name_hint(
     """True if col_name matches a pattern of the YAML library (`shipped`) OR a per-scan extra
     installed by the name_hint_extras() context.
 
-    Either match returns True; matching is additive.
+    Either match returns True; matching is additive. The name has up to three
+    readings (`name_readings`), and one that holds a term is enough: a missed
+    column costs more than one hint too many.
     """
     names = name_readings(col_name or "")
     extras = _NAME_HINT_EXTRAS.get() or {}
     patterns = [found[detector_id] for found in (shipped, extras) if detector_id in found]
-    return any(pattern.fullmatch(name) for pattern in patterns for name in names)
+    return any(pattern.search(name) for pattern in patterns for name in names)
 
 
 def hits_name_hint(detector_id: str, col_name: str) -> bool:
@@ -683,15 +687,11 @@ def _custom_name_hint_pattern(name_hints: list[str]) -> re.Pattern[str] | None:
     """Compile a column-name-matching regex from a list of substrings.
 
     Mirrors the built-in `_NAME_HINTS` shape: case-insensitive, matches when
-    any hint appears as a token in the column name (separated by `_-` or at
-    word boundaries). Empty/whitespace hints are skipped. `name_readings`
-    gives the other spellings, as for the built-ins.
+    any hint appears as a token in the column name, by the same `_hint`.
+    Empty/whitespace hints are skipped.
     """
-    cleaned = [re.escape(r) for h in name_hints if h.strip() for r in name_readings(h.strip())]
-    if not cleaned:
-        return None
-    body = "|".join(cleaned)
-    return re.compile(rf"(?i)(^|[._-])({body})($|[._-])")
+    cleaned = [h.strip() for h in name_hints if h.strip()]
+    return _hint(cleaned) if cleaned else None
 
 
 def _hits_custom_name_hint(spec: CustomDetectorSpec, col_name: str) -> bool:
