@@ -723,6 +723,7 @@ def test_r1_a_faker_on_an_fk_child_column_reserves_no_pool_end_to_end(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from decoy_engine.execution.out_of_core import _runner
+    from decoy_engine.plan import _compile
 
     seen: list[tuple[int, int, int]] = []
 
@@ -731,6 +732,8 @@ def test_r1_a_faker_on_an_fk_child_column_reserves_no_pool_end_to_end(
             seen.append((self.pool_count, self.reserved_bytes, self.builds))
             super().close()
 
+    # The plan refuses a faker child under a hash parent key. The runner holds the rule by itself.
+    monkeypatch.setattr(_compile, "check_relationship_child_rules", lambda config: None)
     monkeypatch.setattr(_runner, "OocFakerPoolContext", Recording)
     faker_k = _column(FIRST, name="k", deterministic=True, namespace="ns_k")
     cfg, src = _faker_child_job(tmp_path, faker_k)
