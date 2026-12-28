@@ -19,7 +19,7 @@ masked, column by column, also for a composite key.
 `keys_can_match` is the one judge of two types, and it asks the join's own equality. The types are
 those the run reads: after `read_as_text`, the declared casts and the table transforms. A type
 that nothing tells before the run (a file that `validate` cannot open, a generated parent, a
-column that a transform derives) is not judged by the plan. `refuse_unmatchable_keys` judges it at
+column that a transform derives) is not judged by the plan. `judged_tables` judges it at
 the run, from the real tables, before the masking of the child. An empty type matches everything.
 
 An error names the column to edit in ``path``, the other end in ``reference``, and no value.
@@ -28,7 +28,7 @@ An error names the column to edit in ``path``, the other end in ``reference``, a
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
 import pyarrow as pa
 
@@ -51,8 +51,8 @@ __all__ = [
     "add_judged_schema",
     "check_generated_parent_keys",
     "check_relationship_key_types",
+    "judged_tables",
     "namespace_type_warnings",
-    "refuse_unmatchable_keys",
 ]
 
 # An Arrow type of each shape a declaration can give, for the one judge of two types.
@@ -148,6 +148,7 @@ class _End(NamedTuple):
     column: str
 
 
+_Table = TypeVar("_Table", bound=Any)
 # The type of one key column, or None where nothing tells it.
 _TypeOf = Callable[[str, str], "pa.DataType | None"]
 
@@ -299,7 +300,7 @@ def namespace_type_warnings(
     return tuple(out)
 
 
-def refuse_unmatchable_keys(
+def _refuse_edges(
     edges: Iterable[RelationshipEdge],
     schemas: Mapping[str, pa.Schema],
     *,
@@ -331,6 +332,20 @@ def refuse_unmatchable_keys(
             )
 
 
+def judged_tables(
+    edges: Iterable[RelationshipEdge],
+    sources: Mapping[str, _Table],
+    generated: Mapping[str, _Table],
+    config: Mapping[str, Any],
+) -> dict[str, _Table]:
+    """The tables that the masking step reads, sources and ``generated`` ones, once their key
+    types can match. A route calls it after generation and before the first mask."""
+    tables = {**sources, **generated}
+    schemas = {name: table.schema for name, table in tables.items()}
+    _refuse_edges(edges, schemas, config=config, generated=generated)
+    return tables
+
+
 def add_judged_schema(
     schemas: dict[str, pa.Schema],
     table: str,
@@ -340,4 +355,4 @@ def add_judged_schema(
     """Record the schema of a table a route just loaded, and judge it against those before it. A
     route that loads one table at a time stops here, before it masks that table."""
     schemas[table] = schema
-    refuse_unmatchable_keys(edges, schemas, config={})
+    _refuse_edges(edges, schemas, config={})

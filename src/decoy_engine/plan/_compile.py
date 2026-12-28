@@ -549,8 +549,7 @@ def run_config_only_checks(
     # Row 21 (SP-46 / fpe_join_group): validate fpe_join_group declarations.
     # Warnings are discarded here (config-only callers do not build a Plan).
     check_fpe_join_groups(config)
-    # Row 22 (Sprint 13 / coercion-13 S3): truncate length/keep/mask_char
-    # validation. Config-only: safe for decoy validate / validate-yaml.
+    # Row 22 (coercion-13 S3): truncate length/keep/mask_char. Config-only.
     check_truncate_config(config)
     # Row 23 (Sprint 13 S3, GATE-1 Q4): bucketize width resolution.
     check_bucketize_config(config, config_shapes)

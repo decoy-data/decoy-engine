@@ -36,7 +36,7 @@ from decoy_engine.execution._row_errors import FailedCells
 from decoy_engine.execution._substrate import run_resident
 from decoy_engine.execution._transforms_gate import transform_output_kwargs
 from decoy_engine.generation.stream._route_report import GENERATION_ROUTE_KEY
-from decoy_engine.plan.checks._relationship_keys import refuse_unmatchable_keys
+from decoy_engine.plan.checks._relationship_keys import judged_tables
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.progress import get_active_channel
 
@@ -175,15 +175,7 @@ def run_generate_and_mask_steps(
         # reads. A mask table whose FK parent is a generate table reads the
         # generate output as if it were a source: the generated value IS
         # the FK pool for the mask side.
-        merged_sources: dict[str, pa.Table] = {}
-        merged_sources.update(resident_sources)
-        merged_sources.update(generate_outputs)
-        refuse_unmatchable_keys(
-            graph.edges,
-            {name: held.schema for name, held in merged_sources.items()},
-            config=config,
-            generated=generate_outputs,
-        )
+        merged_sources = judged_tables(graph.edges, resident_sources, generate_outputs, config)
 
         if cast_run is not None and multi_table_dispatch_enabled and not route_chunked:
             _multi_table.note_declared_split_exclusion(

@@ -384,8 +384,7 @@ def run_sequential(
     try:
         with use_collector(collector):
             for table in table_order:
-                # Started before the load so a table that fails loading reads failed, not not_run;
-                # its row count rides on the finish event.
+                # Started before the load: a failed load reads failed. The finish has the rows.
                 _pg = get_active_channel()
                 _pg_started = _pg.phase_start("mask", table=table)
                 src = source_loader(table)
