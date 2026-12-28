@@ -35,7 +35,7 @@ from decoy_engine._execution_error import name_text, names_text
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import FK_KEY_DTYPE_UNSUPPORTED_CODE
 from decoy_engine.execution.out_of_core._duckdb import PRIVATE_COPY as _PRIVATE_COPY
-from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
+from decoy_engine.execution.out_of_core._duckdb import connect_duckdb, read_parquet_sql
 from decoy_engine.execution.out_of_core._join import _sql_string
 from decoy_engine.execution.out_of_core._relation import ParentKeyRelation
 from decoy_engine.execution.out_of_core._scratch import (
@@ -145,7 +145,7 @@ def merge_parent_relations(
     out_path = temp_dir / "merged_key_relation.parquet"
     columns = ", ".join([first.join_key_column, *masked_columns])
     members_sql = " UNION ALL ".join(
-        f"SELECT {rank} AS {_RANK}, {columns} FROM read_parquet({_sql_string(str(r.path))})"
+        f"SELECT {rank} AS {_RANK}, {columns} FROM {read_parquet_sql(_sql_string(str(r.path)))}"
         for rank, r in enumerate(relations)
     )
     # Written to a part file of this build's own (made exclusively), renamed onto the final name
@@ -161,7 +161,7 @@ def merge_parent_relations(
                 scratch_native(
                     conn.execute, f"COPY ({members_sql}) TO ? ({_PRIVATE_COPY})", [staged]
                 )
-                staged_sql = f"read_parquet({_sql_string(str(staged_path))})"
+                staged_sql = read_parquet_sql(_sql_string(str(staged_path)))
                 winners = precreate_private(winners_path)
                 scratch_native(
                     conn.execute,
@@ -182,7 +182,7 @@ def merge_parent_relations(
                     COPY (
                         SELECT s.{first.join_key_column}, {masked_select}
                         FROM {staged_sql} s
-                        JOIN read_parquet({_sql_string(str(winners_path))}) w
+                        JOIN {read_parquet_sql(_sql_string(str(winners_path)))} w
                           ON s.{first.join_key_column} = w.{first.join_key_column}
                          AND s.{_RANK} = w.__decoy_win_rank
                     ) TO ? ({_PRIVATE_COPY})

@@ -68,7 +68,7 @@ from decoy_engine._execution_error import name_repr, name_text
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import FK_KEY_DTYPE_UNSUPPORTED_CODE, RemapPairing
 from decoy_engine.execution._fk_resolve import orphan_fk_violation_error
-from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
+from decoy_engine.execution.out_of_core._duckdb import connect_duckdb, read_parquet_sql
 from decoy_engine.execution.out_of_core._join import (
     _append_output_batch,
     _child_key_batches,
@@ -177,7 +177,7 @@ class ChildFkBatchJoiner:
             scratch_native(
                 self._conn.execute,
                 "CREATE TEMP TABLE parent_keys AS SELECT * FROM "
-                f"read_parquet({_sql_string(str(parent_relation.path))})",
+                f"{read_parquet_sql(_sql_string(str(parent_relation.path)))}",
             )
         except BaseException:
             # A constructor that raises never returns, so __exit__/close can never release the

@@ -2,8 +2,8 @@
 
 Every condition is built twice: as text for the engine, and as a function of one row. The rows come
 through the conversion each surface uses, in one piece, row by row, and in a piece that holds only
-blanks. The column names are those that an evaluator could make up for itself. A 32-bit float is out of
-scope: it compares at its own precision, and Python has only the 64-bit one.
+blanks. The column names are those that an evaluator could make up for itself. A 32-bit
+float column compares at its own precision, so the loop rounds the literal first.
 """
 
 from __future__ import annotations
@@ -56,6 +56,9 @@ _TEXTS = {repr(v): v for v in ("account", "7", "b", "_v0", "x", "acc", "")}
 _NUMBERS = {"7": 7, "-3": -3, "2.5": 2.5, "9": 9, "0": 0}
 _NAIVE = {repr(text): value for text, value in NAMED.items()}
 _AWARE = {repr(f"{v}+00:00"): v.replace(tzinfo=UTC) for v in NAMED.values()}
+RATES = [0.1, None, 0.25, 1.1, -3.0]
+# The number that a 32-bit float holds for each literal.
+_NARROW = {text: float(np.float32(text)) for text in ("0.1", "0.25", "1.1", "-3", "0.3")}
 _TRUTH = {"True": True, "False": False}
 COLUMNS: dict[str, tuple[pa.Array, dict[str, Any]]] = {
     "_q0": (pa.array(WORDS), _TEXTS),
@@ -65,6 +68,7 @@ COLUMNS: dict[str, tuple[pa.Array, dict[str, Any]]] = {
     "_v0": (pa.array([7, -3, 9, 0, 2]), _NUMBERS),
     "_v2": (pa.array([None, 7, 9, 0, 2]), _NUMBERS),
     "_w0": (pa.array([7.0, None, 2.5, -3.0, 9.0]), _NUMBERS),
+    "rate": (pa.array(RATES, pa.float32()), _NARROW),
     "_d0": (pa.array([True, None, False, True, False]), _TRUTH),
     "abs": (pa.array(MOMENTS, pa.timestamp("ms")), _NAIVE),
     "_v1": (pa.array(MOMENTS, pa.timestamp("us")), _NAIVE),
@@ -87,7 +91,10 @@ def _leaf(pick: random.Random, joins: bool) -> tuple[str, Test]:
     """One comparison. `{name}` stands for the column, which the two surfaces quote differently. A
     blank row is selected by `!=` and `not in` alone."""
     fits: dict[str, Any]
-    if joins and pick.random() < 0.1:
+    if joins and pick.random() < 0.05:
+        text, value = "{rate} * 2", lambda row: _twice(row["rate"])
+        fits = {str(2 * v): float(np.float32(2 * v)) for v in (0.1, 0.25, 1.1, 0.3)}
+    elif joins and pick.random() < 0.1:
         name = pick.choice(["_v0", "_v2", "_w0"])
         text, value = f"{{{name}}} * 2", lambda row: _twice(row[name])
         fits = {"14": 14, "-6": -6, "5.0": 5.0, "18": 18}
@@ -390,6 +397,8 @@ def test_a_32_bit_float_compares_at_its_own_precision() -> None:
     frame = pd.DataFrame({"rate": np.array([0.1, 0.2], dtype="float32")})
     for surface in ("when", "filter"):
         assert _answer(frame, "rate == 0.1", surface) == [True, False]
+        assert _answer(frame, "rate in [0.1, 0.3]", surface) == [True, False]
+        assert _answer(frame, "rate not in [0.1]", surface) == [False, True]
 
 
 @pytest.mark.parametrize("surface", ["when", "filter"])

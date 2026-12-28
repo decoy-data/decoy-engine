@@ -30,7 +30,6 @@ import secrets
 import stat
 import sys
 import tempfile
-import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -55,8 +54,11 @@ from decoy_engine.fileaccess.cleanup import CleanupLedger
 
 _MODE = 0o700
 _REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT: junction, mount point, placeholder
+# The live issued roots. No lock guards it: garbage collection can remove a dropped arena on any thread,
+# also inside a locked block, and that removal would then wait for its own thread or for another one
+# that waits for it. So the set is only touched by ``add``, ``discard``, ``in`` and ``copy``: each is one
+# C call on plain strings, which neither a finalizer nor another thread can interrupt.
 _ISSUED: set[str] = set()
-_LOCK = threading.Lock()
 _WHAT = "a protected scratch directory"
 
 
@@ -90,8 +92,8 @@ class ProtectedDirAclFailed(DecoyError, OSError):  # noqa: N818 - the plan names
 
 def _live_root(key: str) -> str | None:
     """The root this module issued (and has not removed) that holds ``key``, else None."""
-    with _LOCK:
-        return next((r for r in _ISSUED if key == r or key.startswith(r + os.sep)), None)
+    found = next((r for r in _ISSUED.copy() if key == r or key.startswith(r + os.sep)), None)
+    return found if found in _ISSUED else None  # its owner can be collected during the walk
 
 
 def _vet_live(raw: str, path: str, root: str) -> None:
@@ -111,13 +113,12 @@ def _vet_live(raw: str, path: str, root: str) -> None:
 
 def _register(path: str | os.PathLike[str]) -> None:
     """Make ``path`` a live issued root: it and its children are the engine's own paths."""
-    with _LOCK:
-        _ISSUED.add(path_key(path))
+    _ISSUED.add(path_key(path))
 
 
 def _unregister(path: str | os.PathLike[str]) -> None:
-    with _LOCK:
-        _ISSUED.discard(path_key(path))
+    """Forget a removed root. A finalizer calls this, so it takes no lock."""
+    _ISSUED.discard(path_key(path))
 
 
 def _owned_private(found: os.stat_result) -> bool:

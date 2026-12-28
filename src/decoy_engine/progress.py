@@ -32,6 +32,7 @@ stores anything.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
@@ -64,9 +65,26 @@ from decoy_engine.reasons import Phase, ReasonRecord, approve_ref
 # ---------------------------------------------------------------------------
 
 
+# The one lock of the engine's own sinks (`RunResultCollector`, `SpanRecorder`), shared by every run in
+# the process. A finalizer can reach any sink from any thread. With a lock per sink, two threads that
+# each hold one could wait for the other's. It is reentrant for a finalizer that runs in the holder's
+# own thread. A block under it only changes counters: no caller's code, no IO, and the state is whole at
+# every step.
+SINK_LOCK = threading.RLock()
+
+
 @runtime_checkable
 class ProgressSink(Protocol):
-    """What a caller hands to `run_pipeline(progress=...)`."""
+    """What a caller hands to `run_pipeline(progress=...)`.
+
+    Each event of a channel has its own `sequence` number. Events arrive in that order when no two are
+    emitted at the same time. Events of two threads overlap, and so does the event of a finalizer
+    that runs while its thread emits another: these can arrive out of order.
+
+    An event can come from a finalizer: a dropped stream reports its last rows when garbage collection
+    closes it, on any thread and also inside a locked block of that thread. A sink with a plain
+    `threading.Lock` or a `queue.Queue` can then wait for itself. Use `queue.SimpleQueue`, whose `put`
+    is reentrant, or a `threading.RLock`, which covers a second entry by the same thread only."""
 
     def on_event(self, event: ProgressEvent) -> None: ...
 
@@ -170,8 +188,9 @@ class ProgressChannel:
         self._rates: dict[str, _Rate] = {}
         self._open_phases: dict[tuple[str, str | None], float] = {}
         self._started = time.perf_counter()
-        self._sequence = 0
-        self._lock = threading.Lock()
+        # `next` on it is one C call, so it needs no lock. Garbage collection can close a dropped
+        # stream at any step, and the stream reports its last rows through `emit`: it must not wait.
+        self._sequence = itertools.count(1)
         self._retry_floor: dict[tuple[str, int | None], int] = {}
         self._checkpoint_floor = -1
         self.sink_failures = 0
@@ -188,10 +207,7 @@ class ProgressChannel:
             return
         try:
             if event.sequence is None:
-                with self._lock:
-                    self._sequence += 1
-                    sequence = self._sequence
-                event = dataclasses.replace(event, sequence=sequence)
+                event = dataclasses.replace(event, sequence=next(self._sequence))
             self._sink.on_event(event)
         except Exception:
             self.sink_failures += 1

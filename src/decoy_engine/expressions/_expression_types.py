@@ -30,7 +30,11 @@ from decoy_engine.contracts.value_kind import (
     compared_family_of_values,
     decoded,
 )
-from decoy_engine.expressions._when_dates import column_leaf
+from decoy_engine.expressions._when_dates import (
+    column_leaf,
+    is_narrow_float,
+    narrow_float_leaf,
+)
 from decoy_engine.expressions._when_parser import Compare, InList
 from decoy_engine.expressions._when_types import WhenTypeMismatch, WhenTypeProblem, literal_problem
 
@@ -370,9 +374,13 @@ class ExpressionBinder(ast.NodeTransformer):
         """A part that is read as true or false. A blank is not true."""
         return self._settled(self.visit(node), blank=False)
 
+    def _reads(self, node: ast.expr) -> dict[str, Any]:
+        """The bound columns that `node` reads."""
+        return {n.id: self.bound[n.id] for n in ast.walk(node) if _is_bound(n, self.bound)}
+
     def _settled(self, node: ast.expr, *, blank: bool) -> ast.expr:
         """`node` with a plain answer for each row, `blank` where it gives none."""
-        read = {n.id: self.bound[n.id] for n in ast.walk(node) if _is_bound(n, self.bound)}
+        read = self._reads(node)
         if all(isinstance(getattr(v, "dtype", _PLAIN), np.dtype) for v in read.values()):
             return node
         value = self._evaluate(ast.unparse(node), read)
@@ -397,7 +405,16 @@ class ExpressionBinder(ast.NodeTransformer):
                 mask = column_leaf(cells, self.families[leaf.ref], leaf)
                 if mask is not None:
                     return self._bind(mask)
-        test = ast.Compare(self._operand(left), [op], [self._operand(right)])
+        operand, values = self._operand(left), _literals(right)
+        if isinstance(op, (ast.In, ast.NotIn)) and values and _NO_VALUE not in values:
+            # A calculation on narrow floats: membership at the precision of its result.
+            read = self._reads(operand)
+            if any(is_narrow_float(column) for column in read.values()):
+                result = self._evaluate(ast.unparse(operand), read)
+                if is_narrow_float(result):
+                    leaf = InList("", values, negated=isinstance(op, ast.NotIn))
+                    return self._bind(narrow_float_leaf(result, leaf))
+        test = ast.Compare(operand, [op], [self._operand(right)])
         return self._settled(test, blank=isinstance(op, (ast.NotEq, ast.NotIn)))
 
     def _operand(self, node: ast.expr) -> ast.expr:
