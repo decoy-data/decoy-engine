@@ -2541,6 +2541,18 @@ registered or rebound are not checked. An accepted config keeps its output (clas
 artifacts. To migrate: run `decoy validate`, write numbers and booleans without quotes, and set each reported option to
 a value from the table.
 
+**Pre-GA addition (whole numbers read as text, READ-AS-TEXT, 2026-12-28).** Additive. A Parquet source
+(`file`, `s3` or `gcs`) takes `read_as_text`, a list of columns stored as an integer or as a decimal with scale 0.
+Every reader of the source gives such a column as Arrow `string`, the digits of each value, before any pandas step.
+`LazySource` and `SubsetSource` gain the keyword-only field `read_as_text`, and `iter_parquet_chunks` the keyword-only
+argument. The files that `run_subset` writes hold the column as text. Another stored type, or a supplied table, loader
+table or chunk that holds a declared column as a number, is refused with `source_file.read_as_text_unsupported`; a name
+that the source does not have is refused with `source_file.declared_column_missing`. `pipeline_config_hash` covers the
+declared columns per table when there are any, because they change masked values; it does not cover where the source is.
+An absent key, `null` and an empty list mean the same, stay out of a config dump, and leave the dump, the config hash
+and the plan hash of an existing config as they were. No determinism golden, reason code or artifact shape changes for a
+config without the key.
+
 **Pre-GA refusal added (types in a `when:` condition, WHEN-TYPES, 2026-12-28).** A `when:` that compares a
 text column with a number, or a number column with quoted text, is refused with `plan/when_literal_type_mismatch` by
 `run_config_only_checks`, `compile_plan`, `run_pipeline`, `run_mask_chunked` and `run_mask_pipeline_chunked`. It holds

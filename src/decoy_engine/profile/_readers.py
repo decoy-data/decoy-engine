@@ -45,6 +45,7 @@ from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.pandas_compat import arrow_to_frame
+from decoy_engine.io.read_as_text import as_text, check_present, text_columns
 from decoy_engine.profile._fixed_width_reader import (
     count_fixed_width_records,
     read_fixed_width_handle,
@@ -249,10 +250,23 @@ class LazySource:
     path: Path
     access: FileAccess | None = field(default=None, compare=False, repr=False)
     field_key: str = field(default="source.path", compare=False)
+    # Whole-number columns that every read below gives as text (`io/read_as_text.py`).
+    read_as_text: tuple[str, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         if self.access is None:
             object.__setattr__(self, "access", fileaccess.capture())
+
+    def _open(self, handle: FileHandle, **options: Any) -> Any:
+        """The opened file, its schema and batches with the `read_as_text` columns as text."""
+        return as_text(
+            arrow_adapter.parquet_file(handle, **options), self.read_as_text, self._table
+        )
+
+    @property
+    def _table(self) -> str:
+        """The config table of `sources.<table>.path`, to name in a refusal."""
+        return self.field_key.removeprefix("sources.").removesuffix(".path")
 
     def _handle(self) -> FileHandle:
         if self.access is None:  # pragma: no cover - set in __post_init__
@@ -270,7 +284,7 @@ class LazySource:
     def _iter_batches(self, batch_rows: int, columns: list[str] | None) -> Iterator[pa.RecordBatch]:
         handle = self._handle()
         try:
-            parquet_file = arrow_adapter.parquet_file(handle)
+            parquet_file = self._open(handle)
             yield from arrow_adapter.iter_batches(
                 handle,
                 parquet_file,
@@ -307,7 +321,7 @@ class LazySource:
             options["buffer_size"] = buffer_size
         handle = self._handle()
         try:
-            parquet_file = arrow_adapter.parquet_file(handle, **options)
+            parquet_file = self._open(handle, **options)
         except BaseException:
             handle.close()
             raise
@@ -325,7 +339,7 @@ class LazySource:
         caller that needs the facts to agree with one another reads them here."""
         handle = self._handle()
         try:
-            parquet_file = arrow_adapter.parquet_file(handle)
+            parquet_file = self._open(handle)
             try:
                 return footer_facts_of(parquet_file)
             finally:
@@ -340,7 +354,7 @@ class LazySource:
         try:
             # The ParquetFile is closed here too, not left to garbage collection: entry checks
             # read this before any batch.
-            with arrow_adapter.parquet_file(handle) as parquet_file:
+            with self._open(handle) as parquet_file:
                 return parquet_file.schema_arrow
         finally:
             handle.close()
@@ -375,9 +389,12 @@ class LazySource:
         Every other failure is what `pq.read_table` raises."""
         handle = self._handle()
         try:
-            return arrow_adapter.read_unique_table(handle, columns)
+            table = arrow_adapter.read_unique_table(handle, columns)
         finally:
             handle.close()
+        if columns is None:
+            check_present(table.column_names, self.read_as_text, table=self._table)
+        return text_columns(table, self.read_as_text, table=self._table)
 
 
 @dataclass(frozen=True)
@@ -392,6 +409,7 @@ class ParquetFileSource(_PolicyBound):
     path: Path
     access: FileAccess | None = field(default=None, compare=False, repr=False)
     field_key: str = field(default="source.path", compare=False)
+    read_as_text: tuple[str, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         if self.access is None:
@@ -400,10 +418,10 @@ class ParquetFileSource(_PolicyBound):
     @classmethod
     def from_lazy(cls, lazy: LazySource) -> ParquetFileSource:
         """The reader for a file handle a caller supplied, under that handle's own policy."""
-        return cls(lazy.path, lazy.access, lazy.field_key)
+        return cls(lazy.path, lazy.access, lazy.field_key, read_as_text=lazy.read_as_text)
 
     def _lazy(self) -> LazySource:
-        return LazySource(self.path, self.access, self.field_key)
+        return LazySource(self.path, self.access, self.field_key, read_as_text=self.read_as_text)
 
     def row_count(self) -> RowCount:
         return RowCount(self._lazy().num_rows, exact=True)
@@ -525,11 +543,11 @@ def build_profile_source(
     if src_type == "s3":
         from decoy_engine.profile._cloud_readers import build_s3_profile_source
 
-        return build_s3_profile_source(descriptor)
+        return build_s3_profile_source(descriptor, table)
     if src_type == "gcs":
         from decoy_engine.profile._cloud_readers import build_gcs_profile_source
 
-        return build_gcs_profile_source(descriptor)
+        return build_gcs_profile_source(descriptor, table)
     raise NotImplementedError(
         f"profile_source: unsupported source type "
         f"{fileaccess.shown(repr(src_type), _at(field_key, 'type'))}. "

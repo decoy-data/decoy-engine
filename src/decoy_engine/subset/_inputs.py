@@ -17,6 +17,7 @@ import pyarrow as pa
 from decoy_engine import fileaccess
 from decoy_engine.fileaccess import FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import polars as polars_adapter
+from decoy_engine.io.read_as_text import check_present, text_columns
 from decoy_engine.profile import LazySource
 from decoy_engine.subset._keys import RI
 from decoy_engine.subset._types import SubsetSource
@@ -108,10 +109,20 @@ class ParquetPathInput:
             )
         )
 
+    def _as_text(self, frame: pl.DataFrame) -> pl.DataFrame:
+        """`frame` with the source's `read_as_text` columns cast by the engine's one rule."""
+        declared = [c for c in self.source.read_as_text if c in frame.columns]
+        if not declared:
+            return frame
+        text = text_columns(frame.select(declared).to_arrow(), declared, table=self.name)
+        return frame.with_columns(pl.from_arrow(text))
+
     @property
     def polars_schema(self) -> pl.Schema:
         with self._open() as handle:
-            return polars_adapter.collect_schema(handle, polars_adapter.scan_parquet(handle))
+            stored = polars_adapter.collect_schema(handle, polars_adapter.scan_parquet(handle))
+        check_present(stored.names(), self.source.read_as_text, table=self.name)
+        return self._as_text(stored.to_frame()).schema
 
     @property
     def num_rows(self) -> int:
@@ -124,15 +135,14 @@ class ParquetPathInput:
     def key_frame(self, columns: Sequence[str]) -> pl.DataFrame:
         with self._open() as handle:
             lazy = polars_adapter.scan_parquet(handle).with_row_index(RI)
-            return polars_adapter.collect(handle, lazy.select([RI, *columns]))
+            return self._as_text(polars_adapter.collect(handle, lazy.select([RI, *columns])))
 
     def filtered_frame(self, indices: Sequence[int]) -> pl.DataFrame:
         """The rows at `indices`, in file order, without the index column."""
         with self._open() as handle:
             lazy = polars_adapter.scan_parquet(handle).with_row_index(RI)
-            return polars_adapter.collect(
-                handle, lazy.filter(pl.col(RI).is_in(list(indices))).drop(RI)
-            )
+            kept = lazy.filter(pl.col(RI).is_in(list(indices))).drop(RI)
+            return self._as_text(polars_adapter.collect(handle, kept))
 
 
 def as_input(name: str, value: object) -> TableInput:

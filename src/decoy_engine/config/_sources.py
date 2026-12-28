@@ -65,21 +65,14 @@ from decoy_engine.config._csv_dialect import (
     csv_dialect_problem,
 )
 from decoy_engine.config._fixed_width import FixedWidthLayout
+from decoy_engine.config._read_as_text import (
+    ReadAsTextSource,
+    without_empty_declaration,
+)
 from decoy_engine.errors import ConfigRuleError
 
 
-def _strip_serialization(node: Any) -> Any:
-    """Return `node` (a pydantic core-schema tree) with every `serialization`
-    entry removed, so a JSON-schema handler regenerates the field schema instead
-    of the generic object a custom serializer otherwise produces."""
-    if isinstance(node, dict):
-        return {k: _strip_serialization(v) for k, v in node.items() if k != "serialization"}
-    if isinstance(node, list):
-        return [_strip_serialization(item) for item in node]
-    return node
-
-
-class FileSource(BaseModel):
+class FileSource(ReadAsTextSource):
     """A local-filesystem CSV, Parquet, or fixed-width source.
 
     `layout` carries the column-spec for `format=="fixed_width"` (see
@@ -92,6 +85,8 @@ class FileSource(BaseModel):
     inline (`column_names`) or in a one-record header file (`column_names_file`),
     since a wrong guess silently reads a data row as names or names as data.
     `delimiter` defaults to a comma.
+
+    `read_as_text` (see `ReadAsTextSource`) is parquet-only.
     """
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
@@ -215,20 +210,7 @@ class FileSource(BaseModel):
         for name in ("has_header", "column_names_file"):
             if name in data and data[name] is None:
                 del data[name]
-        return data
-
-    @classmethod
-    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
-        # The wrap serializer above makes pydantic report the SERIALIZATION schema
-        # as a generic object. GlobalSettings/ColumnConfig recover by dropping the
-        # `serialization` entry, but here the model node sits under two
-        # `model_validator(mode="after")` wrappers, so the entry to drop is nested,
-        # not top-level. Strip every `serialization` entry in the core-schema tree,
-        # then re-ask, so the serialization JSON schema still enumerates the fields.
-        schema = handler(core_schema)
-        if "properties" not in schema and "$ref" not in schema:
-            schema = handler(_strip_serialization(core_schema))
-        return schema
+        return without_empty_declaration(data)
 
 
 def _endpoint_refused() -> PydanticCustomError:
@@ -255,7 +237,7 @@ def _marked(model: type[BaseModel], marker: str) -> tuple[str, ...]:
     )
 
 
-class S3Source(BaseModel):
+class S3Source(ReadAsTextSource):
     """An S3 (or S3-compatible) CSV / Parquet source.
 
     Compatible with real AWS S3 plus any S3-compatible service that accepts
@@ -314,7 +296,7 @@ class S3Source(BaseModel):
         return value
 
 
-class GCSSource(BaseModel):
+class GCSSource(ReadAsTextSource):
     """A Google Cloud Storage CSV / Parquet source.
 
     Structural mirror of S3Source. GCS uses `object` instead of `key` to

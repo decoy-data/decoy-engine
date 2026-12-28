@@ -15,7 +15,9 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from decoy_engine import fileaccess
 from decoy_engine._pandas_meta import arrow_columns
+from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.fileaccess import FileAccess
+from decoy_engine.io.read_as_text import check_handed_over
 from decoy_engine.io.source_dates import bind_date_read, check_source_schema
 from decoy_engine.profile._csv_reader import (
     read_csv_source,
@@ -49,6 +51,14 @@ def _admitted_columns(
     if date_read is not None:
         check_source_schema(schema, table=table, date_read=bind_date_read(schema, date_read))
     return arrow_columns(schema)
+
+
+def _check_text(config: Mapping[str, Any], table: str, schema: pa.Schema) -> None:
+    """A table, loader table or chunk that a caller hands over holds each `read_as_text` column
+    of its source as text already; the readers of a descriptor cast, a caller does not."""
+    declared = read_as_text_columns((config.get("sources") or {}).get(table))
+    if declared:
+        check_handed_over(schema, declared, table=table)
 
 
 def _candidates(
@@ -430,6 +440,7 @@ class PreparedDeclaredSources:
 
     def _admitted(self, table: str, schema: pa.Schema) -> tuple[str, ...]:
         """The names of a schema met after the request, judged by the run's policy."""
+        _check_text(self._config, table, schema)
         date_read = _candidates(self._date_reads, self._config, table)
         return _admitted_columns(schema, table=table, date_read=date_read)
 
@@ -555,6 +566,9 @@ def prepare_declared_sources(
         )
         for name, descriptor in request._descriptors
     ]
+    for handed in request._inputs:
+        if handed.schema is not None:
+            _check_text(cfg, handed.table, handed.schema)
     named = [_named(i, _candidates(date_reads, cfg, i.table)) for i in request._inputs]
     inputs = (*resolved, *(i for i in named if i.origin != _ADMISSION_ONLY))
     if created_targets is not None:

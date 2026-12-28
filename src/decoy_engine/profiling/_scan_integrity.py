@@ -323,7 +323,9 @@ def _open_keys(
 
         return KeyBatches(text_schema, csv_batches)
     if fmt == "parquet":
-        lazy = src.LazySource(Path(descriptor["path"]), field_key=key)
+        lazy = src.build_lazy_source(name, dict(descriptor))
+        if lazy is None:  # pragma: no cover - a local Parquet file has a lazy reader
+            raise _missing(position, name)
         file_schema = lazy.schema
         if any(c not in file_schema.names for c in columns):
             raise _missing(position, name)
