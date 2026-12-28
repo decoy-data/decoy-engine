@@ -7,6 +7,7 @@ biometric_id) that fire on name hint alone.
 """
 
 import pandas as pd
+import pytest
 
 from decoy_engine.detection.detectors import (
     _icd10_valid,
@@ -21,6 +22,7 @@ from decoy_engine.detection.detectors import (
     detect_npi,
     detect_url,
     detect_vehicle_id,
+    run_all_detectors,
 )
 
 # ── ICD-10 ──────────────────────────────────────────────────────────────────────────────
@@ -135,6 +137,48 @@ class TestMRNDetector:
         # Values shorter than 4 chars don't satisfy the MRN regex minimum.
         series = pd.Series(["AB", "12", "X"] * 40)
         assert detect_mrn(series, "mrn") is None
+
+    @pytest.mark.parametrize(
+        ("column", "values"),
+        [
+            ("account_status", ["active", "lapsed"]),
+            ("account_type", ["CHECKING", "SAVINGS", "MONEY-MARKET"]),
+            ("employee_status", ["active", "terminated"]),
+            ("customer_segment", ["enterprise", "consumer"]),
+            ("mrn", ["REDACTED"]),
+            ("mrn", ["----", "-----"]),
+        ],
+    )
+    def test_words_are_not_record_numbers(self, column: str, values: list[str]) -> None:
+        found = {m.detector_id for m in run_all_detectors(pd.Series(values * 20), column)}
+        assert "mrn" not in found
+
+    @pytest.mark.parametrize(
+        ("column", "values"),
+        [
+            ("mrn", ["MRN-004512", "MRN-004513"]),
+            ("mrn", ["0045123", "0045124"]),
+            ("chart", ["A1B2C3", "Z9Y8X7"]),
+            ("account_number", ["ABCDEF7", "7ABCDEF"]),
+            ("cust_id", ["1000451", "1000452"]),
+            ("cust_id", [1000451, 1000452]),
+            ("cust_id", [1000451.0, None]),
+        ],
+    )
+    def test_values_with_a_digit_are_record_numbers(self, column: str, values: list) -> None:
+        match = detect_mrn(pd.Series(values * 20), column)
+        assert match is not None
+        assert (match.match_rate, match.confidence) == (1.0, "high")
+
+    @pytest.mark.parametrize(("numbers", "found"), [(4, True), (3, False)])
+    def test_words_count_against_the_rate(self, numbers: int, found: bool) -> None:
+        # A mixed column follows the rule of every name-hinted detector: 40% of its values.
+        values = ["MRN-004512"] * numbers + ["UNKNOWN"] * (10 - numbers)
+        match = detect_mrn(pd.Series(values), "mrn")
+        assert (match is not None) is found
+        if match is not None:
+            assert match.match_rate == 0.4
+            assert match.sample_misses == ["UNKNOWN"] * 3
 
 
 # ── HIPAA Safe Harbor completers ───────────────────────────────────────────────────────
