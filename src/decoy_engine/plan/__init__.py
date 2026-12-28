@@ -40,7 +40,6 @@ from decoy_engine.contracts.column_shape import NO_SOURCES, SourceFacts
 # initializes, and `_compile` loads them.
 from decoy_engine.plan._errors import PlanCompileError, refusal_error  # isort: skip
 
-from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
 from decoy_engine.plan._compile import _hash_config as pipeline_config_hash
 from decoy_engine.plan._compile import compile_plan, run_config_only_checks
 from decoy_engine.plan._seed import job_seed_for_config
@@ -81,7 +80,6 @@ __all__ = [
     "SeedEnvelope",
     "SourceFacts",
     "TableSeed",
-    "compile_declared_casting_contract",
     "compile_plan",
     "job_seed_for_config",
     "pipeline_config_hash",

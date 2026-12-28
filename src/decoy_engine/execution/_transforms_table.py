@@ -51,7 +51,7 @@ from decoy_engine.execution._transforms_gate import find_table_config
 from decoy_engine.expressions import copied_column
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.internal.arrow_widening import null_bearing_int_fields
-from decoy_engine.plan import compile_declared_casting_contract
+from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.safe_output import attach_output_metadata
 
