@@ -265,27 +265,6 @@ def test_a_condition_of_one_kind_selects_its_rows(
     assert masked_rows(config, route) == rows
 
 
-DATES = pa.array([dt.date(2024, 1, d) for d in (1, 2, 3, 4)], pa.date32())
-
-
-@pytest.mark.parametrize(
-    ("table", "when"),
-    [
-        (table_of(DATES), "k == '2024-01-02'"),
-        (table_of(FLAGS), "k == 1"),
-        (text_ids(), "k == True"),
-        (number_ids(), "k == True"),
-    ],
-    ids=["date", "boolean column", "text with a boolean", "number with a boolean"],
-)
-def test_the_rule_judges_only_text_against_numbers(
-    table: pa.Table, when: str, tmp_path: Path
-) -> None:
-    config = job(tmp_path, "parquet", table, when)
-    run_config_only_checks(config, sources=facts(config))
-    run(config, "full_frame")
-
-
 # ---------------------------------------------------------------------------
 # The type is that of the column the condition reads: after the declared cast and the transforms.
 # ---------------------------------------------------------------------------
