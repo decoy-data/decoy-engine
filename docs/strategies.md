@@ -2146,7 +2146,8 @@ An integer column compares exactly on every route, including values and literals
 2**53, and a blank integer cell is treated as `NaN`: `!=`, `not in` and `not (...)` around a
 comparison that is false for it select the blank row, and `==`, `in` and the ordering tests do
 not. This holds for plain columns and for FK keys, declared integers, `date_shift` anchors,
-`top_code` columns and `group_key` siblings alike.
+`top_code` columns and `group_key` siblings alike. A 32-bit float column compares at its own
+precision, so `rate == 0.1` finds the 0.1 that the column holds.
 
 A null cell equals no literal, so `==`, `in` and
 the ordering tests do not select it, while `!=`, `not in` and `not (...)` do. This holds for every
