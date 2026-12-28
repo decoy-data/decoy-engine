@@ -19,7 +19,7 @@ masked, column by column, also for a composite key.
 `keys_can_match` is the one judge of two types, and it asks the join's own equality. The types are
 those the run reads: after `read_as_text`, the declared casts and the table transforms. A type
 that nothing tells before the run (a file that `validate` cannot open, a generated parent, a
-column that a transform derives) is not judged by the plan. `judged_tables` judges it at
+column that a transform derives) is not judged by the plan. `refuse_unmatchable_keys` judges it at
 the run, from the real tables, before the masking of the child. An empty type matches everything.
 
 An error names the column to edit in ``path``, the other end in ``reference``, and no value.
@@ -28,7 +28,7 @@ An error names the column to edit in ``path``, the other end in ``reference``, a
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pyarrow as pa
 
@@ -39,6 +39,7 @@ from decoy_engine.config import declares_unique
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.contracts.value_kind import NUMBER, STRING, compared_family_of_type
 from decoy_engine.internal.key_domain import keys_can_match
+from decoy_engine.io import is_whole_number
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.checks._literal_types import known_tables
 
@@ -51,8 +52,8 @@ __all__ = [
     "add_judged_schema",
     "check_generated_parent_keys",
     "check_relationship_key_types",
-    "judged_tables",
     "namespace_type_warnings",
+    "refuse_unmatchable_keys",
 ]
 
 # An Arrow type of each shape a declaration can give, for the one judge of two types.
@@ -148,7 +149,6 @@ class _End(NamedTuple):
     column: str
 
 
-_Table = TypeVar("_Table", bound=Any)
 # The type of one key column, or None where nothing tells it.
 _TypeOf = Callable[[str, str], "pa.DataType | None"]
 
@@ -192,8 +192,7 @@ def _repair(config: Mapping[str, Any], end: _End, held: pa.DataType, generated: 
         return _LAYOUT_NUMBER
     if source_format != "parquet":
         return _HANDED_OVER
-    whole = pa.types.is_integer(held) or (pa.types.is_decimal(held) and held.scale == 0)
-    return _READ_AS_TEXT if whole else None
+    return _READ_AS_TEXT if is_whole_number(held) else None
 
 
 def _refuse_pair(
@@ -309,12 +308,9 @@ def _refuse_edges(
 ) -> None:
     """The same rule at the run, from the schemas of the tables it holds. ``generated`` names the
     tables that this run generated; a generated child draws its keys from its parent and is not
-    judged. Nor is a column with a ``logical_type``: a chunk is cast later, and the plan asks for the
-    same declaration on both ends."""
+    judged. A ``logical_type`` needs no care here: the plan asks for the same one on both ends."""
 
     def type_of(table: str, column: str) -> pa.DataType | None:
-        if _entry(config, _End(table, column)).get("logical_type") is not None:
-            return None
         schema = schemas.get(table)
         position = -1 if schema is None else schema.get_field_index(column)
         return schema.field(position).type if schema is not None and position >= 0 else None
@@ -332,18 +328,17 @@ def _refuse_edges(
             )
 
 
-def judged_tables(
+def refuse_unmatchable_keys(
     edges: Iterable[RelationshipEdge],
-    sources: Mapping[str, _Table],
-    generated: Mapping[str, _Table],
+    tables: Mapping[str, Any],
     config: Mapping[str, Any],
-) -> dict[str, _Table]:
-    """The tables that the masking step reads, sources and ``generated`` ones, once their key
-    types can match. A route calls it after generation and before the first mask."""
-    tables = {**sources, **generated}
+    *,
+    generated: Collection[str],
+) -> None:
+    """The same rule for the tables that a masking step reads, sources and ``generated`` ones. A
+    route calls it after generation and before the first mask."""
     schemas = {name: table.schema for name, table in tables.items()}
     _refuse_edges(edges, schemas, config=config, generated=generated)
-    return tables
 
 
 def add_judged_schema(

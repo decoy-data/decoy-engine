@@ -200,8 +200,8 @@ def _declare(config: dict[str, Any], table: int) -> None:
 
 @pytest.mark.parametrize("route", ["default", "sequential", "full_frame"])
 def test_the_same_logical_type_on_both_ends_joins(route: str, tmp_path: Path) -> None:
-    """The ends are text in one file and a number in the other until the declared cast."""
-    config = _job(tmp_path, "parquet", "csv")
+    """The plan refuses the declaration on one end by a rule of its own."""
+    config = _job(tmp_path, "csv", "csv")
     _declare(config, 0)
     with pytest.raises(PlanCompileError) as caught:
         run_config_only_checks(config, sources=_facts(config))
@@ -245,6 +245,17 @@ def test_two_types_that_never_match_are_refused_too(tmp_path: Path) -> None:
     )
     config = _job(tmp_path, "parquet", "parquet", tables=tables)
     _refused(lambda: _run(config), "orders", edit="same type")
+
+
+def test_a_number_that_cannot_be_read_as_text_gets_no_such_advice(tmp_path: Path) -> None:
+    tables = (
+        pa.table({"cust_id": [float(i) for i in IDS]}),
+        pa.table({"cust_id": [str(i) for i in IDS]}),
+    )
+    config = _job(tmp_path, "parquet", "parquet", tables=tables)
+    with pytest.raises(PlanCompileError) as caught:
+        run_config_only_checks(config, sources=_facts(config))
+    assert caught.value.code == CODE and "read_as_text" not in str(caught.value)
 
 
 def _with_generated_parent(folder: Path, kind: dict[str, Any], child: str) -> dict[str, Any]:
