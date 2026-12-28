@@ -281,7 +281,9 @@ _JOINT_MASK = option_row(
         SafeText.const("columns"),
         _LIST,
         required=True,
+        valid=SafeText.const("a list of the columns that one row of the reference fills"),
         owner="decoy_engine.transforms.joint_mask:joint_mask_columns_problem",
+        missing=reasons.plan.JOINT_MASK_COLUMNS_MISSING,
     ),
     OptionSpec(
         SafeText.const("reference"),

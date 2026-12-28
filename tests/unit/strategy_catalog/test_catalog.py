@@ -560,7 +560,7 @@ def test_each_offered_row_equals_the_expected_table_exactly(info: StrategyInfo) 
 NOT_VISIBLE_ON_FIXTURE = {
     ("fpe", "charset"): "digits is the default and the fixture holds only digits",
     ("fpe", "preserve_separators"): "the digit-only fixture has no separators to preserve",
-    ("geo_generalize", "k_threshold"): "the example is the engine default; probed with 1 below",
+    ("geo_generalize", "k_threshold"): "the example is the engine default; probed with 2 below",
     ("text_redact", "ner_model"): "needs the spaCy model",
     ("text_redact", "ner_entities"): "needs the spaCy model",
     ("text_mask", "ner_model"): "needs the spaCy model",
@@ -610,7 +610,7 @@ def test_geo_generalize_k_threshold_is_read(tmp_path: Path) -> None:
     entry = _entry(info, keep=set(info.required_options))
     entry["provider_config"]["cascade"] = ["zip5", "zip3", "suppress"]
     base = _run(entry, _source("geo_generalize"), tmp_path)
-    entry["provider_config"]["k_threshold"] = 1
+    entry["provider_config"]["k_threshold"] = 2
     probed = _run(entry, _source("geo_generalize"), tmp_path)
     assert probed["val"].to_pylist() != base["val"].to_pylist()
 

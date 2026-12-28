@@ -1,7 +1,8 @@
 """Whether the value of a strategy option is one the strategy can use, judged from its description.
 
 The description is the option's `OptionSpec` in `transforms.option_lists`. This module judges the
-options with `Checked.ROW`; the others have an owner with a check of its own, or none yet. It has no
+options with `Checked.ROW`; the others have an owner with a check of its own, or none yet. An option
+with a `missing` reason is reported when it is not set, whoever judges its value. It has no
 list of strategies or values. `check_strategy_options` calls it for every column and nested child
 after the narrower checks, so their reason codes stay.
 
@@ -86,7 +87,7 @@ def _value_problem(
     key = str(spec.name)
     value: Any = written.get(key)
     not_set = key not in written or (value is None and spec.null is NullMeans.NOT_SET)
-    if spec.required and (value is None or value == ""):
+    if spec.required and value in (None, "", []):
         return spec.missing or spec.reason
     if not_set:
         return None
@@ -136,9 +137,11 @@ def check_option_values(
     """
     written = row.written(site.config) if isinstance(site.config, Mapping) else {}
     for spec in row.specs:
-        if spec.checked is not Checked.ROW:
-            continue
-        code = _value_problem(spec, written, site, adapter)
+        code = None
+        if spec.checked is Checked.ROW:
+            code = _value_problem(spec, written, site, adapter)
+        elif spec.missing is not None and written.get(str(spec.name)) in (None, "", []):
+            code = spec.missing
         if code is not None:
             at = config_root_position(*segments, str(spec.name))
             raise _refusal(at, row, spec, code)

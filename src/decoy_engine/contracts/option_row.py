@@ -72,7 +72,8 @@ class OptionSpec:
     `names_column` marks text that names a column of the table, except when the option and value
     of `any_text_when` are set. `excludes` are options that cannot be set beside this one.
     `weakens` marks an option whose wrong value would have shown more than the config asks for.
-    `reason` is the code of a wrong value and `missing` that of a required option that is not set.
+    `reason` is the code of a wrong value and `missing` that of a required option that is not set,
+    which plan compile then reports whoever checks the value.
     """
 
     name: object

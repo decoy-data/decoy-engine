@@ -98,7 +98,7 @@ EXTRA_FIXTURES: dict[str, tuple[list[dict[str, Any]], dict[str, pa.Array]]] = {
                 provider_config={
                     "type": "zip",
                     "cascade": ["zip5", "zip3", "suppress"],
-                    "k_threshold": 1,
+                    "k_threshold": 2,
                 },
             )
         ],

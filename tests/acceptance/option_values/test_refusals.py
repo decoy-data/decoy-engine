@@ -200,7 +200,7 @@ def test_a_nested_child_is_held_to_the_same_values(
     [
         ("geo_generalize", "type", "geo_generalize_unsupported_type"),
         ("code_set", "code_set", "code_set_name_missing"),
-        ("joint_mask", "reference", "joint_mask_reference_missing"),
+        ("joint_mask", "columns", "joint_mask_columns_missing"),
     ],
 )
 def test_a_column_without_options_reports_the_first_one_it_needs(
