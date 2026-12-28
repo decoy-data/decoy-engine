@@ -29,12 +29,14 @@ ROWS = 60
 FULL = ["60601"] * 9
 
 
-def _result(root: Path, values: list[Any], fmt: str) -> tuple[Any, list[Any]]:
-    """The starter of one `zip` column and the column the run writes from it."""
+def _result(root: Path, values: list[Any], fmt: str, writer: str = "") -> tuple[Any, list[Any]]:
+    """The starter of one `zip` column and the column the run writes from it. `writer="arrow"` is a
+    Parquet file with no pandas metadata."""
     path = root / f"t.{fmt}"
-    if fmt == "parquet":
-        # Nullable whole numbers, as pandas writes them: a plain Arrow integer column with a
-        # blank is read as floats and no detector sees a ZIP code in it.
+    if writer == "arrow":
+        source = pa.table({"zip": pa.array(values)})
+        pq.write_table(source, path)
+    elif fmt == "parquet":
         numbers = any(isinstance(v, int) for v in values)
         column = pd.array(values, dtype="Int64" if numbers else "string")
         pd.DataFrame({"zip": column}).to_parquet(path, index=False)
@@ -105,3 +107,27 @@ def test_full_digit_text_keeps_the_large_areas(tmp_path: Path) -> None:
 def test_a_short_zip_after_the_scanned_rows_comes_out_empty(tmp_path: Path) -> None:
     _, out = _result(tmp_path, ["60601"] * 11_999 + ["2134"], "csv")
     assert out[-1] == "" and out[0] == "606"
+
+
+@pytest.mark.parametrize("empty", [False, True])
+@pytest.mark.parametrize(
+    ("fmt", "writer", "codes"),
+    [
+        ("csv", "", [60601, 10001, 94110]),
+        ("csv", "", ["02134", "07030", "06103"]),
+        ("parquet", "", [60601, 10001, 94110]),
+        ("parquet", "arrow", [60601, 10001, 94110]),
+        ("parquet", "", ["02134", "07030", "06103"]),
+        ("parquet", "arrow", ["02134", "07030", "06103"]),
+    ],
+)
+def test_an_empty_cell_or_leading_zeros_get_the_zip_rule(
+    tmp_path: Path, fmt: str, writer: str, codes: list[Any], empty: bool
+) -> None:
+    values = codes * ROWS
+    if empty:
+        values[7] = None
+    built, out = _result(tmp_path, values, fmt, writer)
+    assert built.config["tables"][0]["columns"] == [ENTRY]
+    assert built.reasons[("t", "zip")].parts[0].text == "found us_zip"
+    assert [cell or None for cell in out] == [None if v is None else str(v)[:3] for v in values]

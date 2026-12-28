@@ -17,7 +17,11 @@ from typing import Any, Final
 import numpy as np
 import pandas as pd
 
-from decoy_engine.contracts.calendar_dates import day_parts, holds_calendar_dates
+from decoy_engine.contracts.calendar_dates import (
+    day_parts,
+    holds_calendar_dates,
+    parse_source_dates,
+)
 from decoy_engine.contracts.distribution_snapshot import MAX_SAMPLED_YEAR
 from decoy_engine.detection.types import DetectorMatch
 from decoy_engine.internal.pandas_compat import histogram_for_range
@@ -127,7 +131,7 @@ def _distribution_date(non_null: pd.Series) -> Distribution | None:
     """Decade bins on parsed date values."""
     if holds_calendar_dates(non_null):
         return _distribution_calendar_dates(non_null)
-    coerced = pd.to_datetime(non_null, errors="coerce").dropna()
+    coerced = parse_source_dates(non_null).dropna()
     if len(coerced) == 0:
         return None
     decades = (coerced.dt.year // 10) * 10

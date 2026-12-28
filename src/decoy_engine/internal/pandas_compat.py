@@ -20,6 +20,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine._pandas_meta import WIDENED_ATTR, arrow_columns
+from decoy_engine.contracts.calendar_dates import parse_source_dates
 from decoy_engine.internal.arrow_meta_prep import (
     Mapper,
     _label_free_meta,
@@ -106,7 +107,7 @@ def utc_naive_datetimes(series: pd.Series) -> pd.Series:
     Snapshot datetime stats and the fitted resolution must read values in the same time
     frame, and two machines in different zones must not diverge, so both call this one rule.
     """
-    stamps = pd.to_datetime(series, errors="coerce").dropna()
+    stamps = parse_source_dates(series).dropna()
     if getattr(stamps.dtype, "tz", None) is not None:
         stamps = stamps.dt.tz_convert("UTC").dt.tz_localize(None)
     return stamps

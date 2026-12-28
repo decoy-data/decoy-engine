@@ -46,7 +46,7 @@ EXTRAS = {
     K.CAN_BE_EMPTY,
     K.SCHEMA_FIT,
 }
-REFINEMENTS = {"ambiguous", "values_only", "date_no_format", "not_hashable"}
+REFINEMENTS = {"ambiguous", "values_only", "stored_decimal", "date_no_format", "not_hashable"}
 EMAIL = DetectorMatch(detector_id="email", match_rate=0.95)
 PHONE = DetectorMatch(detector_id="us_phone", match_rate=0.9)
 ISO = DetectorMatch(detector_id="iso_date", match_rate=0.9)  # confident, no complete format
@@ -198,8 +198,9 @@ def _rows(tmp_path: Path) -> list[tuple[str, StarterConfig, tuple[str, str], tup
             "not hashable, strategy kept",
             starter_config(float_text),
             ("a", "customer_id"),
-            ("not_hashable", "regex", "schema_fit"),
-            f"key stored as float, hash cannot read it; found email; number becomes text, {made_up}",
+            ("not_hashable", "stored_decimal", "schema_fit"),
+            "key stored as float, hash cannot read it; found email, stored as decimal numbers; "
+            f"number becomes text, {cut}",
         ),
         (
             "not hashable, hash replaced",
@@ -328,7 +329,7 @@ def test_not_hashable_names_the_other_copies(tmp_path: Path) -> None:
 # --- vocabulary: one list of main kinds, taken from decided_by ----------------------------------
 
 
-def test_the_main_kinds_are_decided_by_words_plus_four_refinements() -> None:
+def test_the_main_kinds_are_decided_by_words_plus_five_refinements() -> None:
     main = {k.value for k in NoteKind if k not in EXTRAS}
     assert main <= set(DECIDED_BY) | REFINEMENTS
     assert set(DECIDED_BY) - {"unique_key"} <= {k.value for k in NoteKind}
@@ -337,7 +338,7 @@ def test_the_main_kinds_are_decided_by_words_plus_four_refinements() -> None:
 
 def test_every_column_row_has_one_main_kind_taken_from_decided_by(rows: list[Any]) -> None:
     refined = {
-        "regex": {"ambiguous", "values_only"},
+        "regex": {"ambiguous", "values_only", "stored_decimal"},
         "classifier": {"date_no_format", "values_only"},
     }
     for label, result, slot, *_ in rows:
