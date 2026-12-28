@@ -27,6 +27,7 @@ from decoy_engine.config import (
     typed_source_columns,
 )
 from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.contracts.value_kind import (
     BOOL,
     DATE,
@@ -119,8 +120,8 @@ class _SourceTable:
         return self.schema() is None and self.name not in profiled
 
     def columns(self) -> list[str]:
-        """The columns of the source: from its schema, else its profile, else the declared ones
-        that no rule may create."""
+        """The columns of the source: from its schema, else its profile, else those the source
+        names in `read_as_text` and the declared ones that no rule may create."""
         schema = self.schema()
         if schema is not None:
             return list(schema.names)
@@ -128,7 +129,9 @@ class _SourceTable:
             if profiled.name == self.name:
                 return [c.name for c in profiled.columns]
         created = {name for name, entry in self.entries.items() if creates_own_target(entry)}
-        return [c for c in declared_columns(self.config, self.name) if c not in created]
+        declared = [c for c in declared_columns(self.config, self.name) if c not in created]
+        named = read_as_text_columns((self.config.get("sources") or {}).get(self.name))
+        return list(dict.fromkeys([*named, *declared]))
 
     def family(self, column: str, *, cast: bool) -> str | None:
         """What a source column holds. `cast` reads it by its declared type, as a `when:` does and a
