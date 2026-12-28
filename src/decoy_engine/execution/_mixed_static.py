@@ -89,7 +89,7 @@ class MixedStaticPlan:
     mask_tables: tuple[str, ...]
     mask_configs: Mapping[str, dict[str, Any]]
     # Footer snapshot of each lazy mask source at admission; the route re-reads the
-    # footer before publishing and declines if it moved (`facts_match`).
+    # footer before publishing and refuses if it moved (`facts_match`).
     source_facts: Mapping[str, SourceFacts]
 
 

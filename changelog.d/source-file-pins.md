@@ -5,4 +5,6 @@
   published. An unchanged file gives the same output as before.
 - `profile_source` refuses a supplied lazy source whose file changed, before or while it profiles
   the described file.
+- The mixed route refuses a lazy source that changed after the route was planned; it no longer
+  continues on the full-frame route with the new file.
 - The worker process of `run_pipeline_isolated` reads the source paths again.
