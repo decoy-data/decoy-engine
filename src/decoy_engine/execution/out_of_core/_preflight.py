@@ -76,11 +76,14 @@ def run_preflight(
     # Schema-only read (a LazySource's schema is cached), so a forced out-of-core
     # job with a non-string faker source refuses here, before any scratch dir or
     # sink write, rather than aborting mid-run (B4).
-    schemas = {name: getattr(source, "schema", None) for name, source in sources.items()}
+    schemas = {
+        name: schema
+        for name, source in sources.items()
+        if (schema := getattr(source, "schema", None)) is not None
+    }
     source_types = {
         (table_name, field.name): field.type
         for table_name, schema in schemas.items()
-        if schema is not None
         for field in schema
     }
     # The loaded schema is complete here, so a column it lacks is another gate's to refuse.

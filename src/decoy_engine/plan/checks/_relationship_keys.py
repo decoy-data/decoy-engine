@@ -57,6 +57,7 @@ __all__ = [
     "check_generated_parent_keys",
     "check_relationship_key_types",
     "edge_schemas",
+    "edges_within",
     "namespace_type_warnings",
     "refuse_unmatchable_keys",
 ]
@@ -356,13 +357,17 @@ def refuse_unmatchable_keys(
     """The same rule at the run, on the schemas of the tables that a runner holds; ``generated``
     names those it generated. A runner calls it before it masks a table, whoever compiled its
     plan. The ``config`` tells a column that a transform derives and the format of a source. A
-    ``logical_type`` needs no care here: the plan asks for the same one on both ends."""
+    ``logical_type`` needs no care here: the plan asks for the same one on both ends.
+
+    ``schemas`` has every table of ``edges``. One that is missing is a fault of the runner and no
+    unknown type, so it is an error."""
     known = config or {}
 
     def type_of(table: str, column: str) -> pa.DataType | None:
-        schema = schemas.get(table)
-        position = -1 if schema is None else schema.get_field_index(column)
-        return schema.field(position).type if schema is not None and position >= 0 else None
+        if table not in schemas:
+            raise AssertionError("the runner gave no schema for a table of a relationship")
+        position = schemas[table].get_field_index(column)
+        return schemas[table].field(position).type if position >= 0 else None
 
     def origin_of(end: _End) -> _Origin:
         if end.table in generated:
@@ -389,11 +394,28 @@ def _is_derived(config: Mapping[str, Any], end: _End) -> bool:
     )
 
 
-def edge_schemas(edges: Iterable[RelationshipEdge], tables: Mapping[str, Any]) -> dict[str, Any]:
-    """The schemas of the tables that a relationship names. A lazy source opens its file for its
-    schema, so no other table is asked."""
+def edge_schemas(
+    edges: Iterable[RelationshipEdge],
+    tables: Mapping[str, Any],
+    captured: Mapping[str, pa.Schema] | None = None,
+) -> dict[str, pa.Schema]:
+    """The schema of each table in ``tables`` that a relationship names. A lazy source opens its
+    file for its schema, so no other table is asked, and a ``captured`` schema is taken as it is."""
+    known = captured or {}
     named = {name for edge in edges for name in (edge.parent_table, edge.child_table)}
-    return {name: table.schema for name, table in tables.items() if name in named}
+    return {
+        name: known[name] if name in known else table.schema
+        for name, table in tables.items()
+        if name in named
+    }
+
+
+def edges_within(
+    edges: Iterable[RelationshipEdge], tables: Collection[str]
+) -> list[RelationshipEdge]:
+    """The relationships with both ends in ``tables``. For a step that is given one table or one
+    chunk at a time: the step that brings both ends together judges the others."""
+    return [e for e in edges if e.parent_table in tables and e.child_table in tables]
 
 
 def add_judged_schema(
@@ -409,4 +431,4 @@ def add_judged_schema(
     judged each type that a file, a declared cast or `read_as_text` gives before the first mask;
     what is left is a type that only the data shows, such as that of a derived key."""
     schemas[table] = source.schema
-    refuse_unmatchable_keys(edges, schemas, config)
+    refuse_unmatchable_keys(edges_within(edges, schemas), schemas, config)
