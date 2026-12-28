@@ -76,46 +76,60 @@ def with_native_notice(result: Any, plan: Plan) -> Any:
 _NOTICE_ROWS = 20_000
 _WHY = {
     "key_provider_object": "the mask key is a provider object; name global_settings."
-    "mask_secret_ref instead of passing it.",
+    "mask_secret_ref to have it measured.",
     "child_failed": "the measuring process gave no number.",
 }
-# The run's probe state: was it given a key provider object, and the last attempt's failure.
+# What the run's probe attempts came to, told once when the run is over.
 _PROBE: ContextVar[dict[str, Any] | None] = ContextVar("probe_state", default=None)
 
 
 @contextlib.contextmanager
 def memory_scope(key_provider: object) -> Iterator[None]:
-    token = _PROBE.set({"provider": key_provider is not None, "failure": None})
+    state = {"provider": key_provider is not None, "rows": None, "measured": False}
+    token = _PROBE.set({**state, "cause": "child_failed"})
     try:
         yield
     finally:
         _PROBE.reset(token)
 
 
-def keyed_by_object(handed: Mapping[str, Any]) -> bool:
-    """True when the job's key is a provider object, which no probe child can be given."""
-    return handed.get("key_provider") is not None or (_PROBE.get() or {}).get("provider", False)
+def child_lacks_key(config: Mapping[str, Any], handed: Mapping[str, Any]) -> bool:
+    """True when the job's only key is a provider object, which no probe child can be given."""
+    from decoy_engine.secret_providers import secret_requirements_for_config
+
+    state = _PROBE.get() or {}
+    if not (handed.get("key_provider") is not None or state.get("provider")):
+        return False
+    if (config.get("global_settings") or {}).get("mask_secret_ref"):
+        return False
+    if not secret_requirements_for_config(config):
+        return False
+    state["cause"] = "key_provider_object"
+    return True
 
 
-def note_probe(rows: int, failure: str | None) -> None:
-    """Keep the outcome of a probe for the run: `failure` is why it has no number, or None."""
-    if failure is not None:
-        _LOG.info("memory was not measured (%d rows): %s", rows, failure)
-    state = _PROBE.get()
-    if state is not None and (failure is None or rows >= _NOTICE_ROWS):
-        state["failure"] = failure
+def measurement_wanted(rows: int) -> None:
+    """Call before a probe starts, so one that cannot start counts as wanted too."""
+    if (state := _PROBE.get()) is not None:
+        state["rows"] = max(rows, state["rows"] or 0)
+
+
+def measurement_succeeded() -> None:
+    if (state := _PROBE.get()) is not None:
+        state["measured"] = True
 
 
 def with_memory_notice(result: Any) -> Any:
-    """`result` with a warning when a measurement was wanted and none succeeded."""
+    """Log, once, a run that wanted a measurement and got none; a large run also carries it."""
     from decoy_engine.generation.pool import QualityWarning
 
-    failure = (_PROBE.get() or {}).get("failure")
-    if failure is None:
+    state = _PROBE.get()
+    if state is None or state["rows"] is None or state["measured"]:
         return result
-    cause = failure if failure == "key_provider_object" else "child_failed"
+    cause = state["cause"]
+    _LOG.info("memory was not measured (%d rows): %s", state["rows"], cause)
+    if state["rows"] < _NOTICE_ROWS:
+        return result
     detail = {"cause": cause, "message": f"Memory was not measured: {_WHY[cause]}"}
-    if cause == "child_failed":
-        detail["error_class"] = failure
     notice = QualityWarning(reasons.warning.MEMORY_NOT_MEASURED, "memory_probe", detail=detail)
     return dataclasses.replace(result, warnings=(*result.warnings, notice))

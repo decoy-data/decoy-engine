@@ -58,7 +58,11 @@ from decoy_engine.execution._probe_scale import (
     DEFAULT_PROBE_FLOOR_ROWS,
     downscale_job,
 )
-from decoy_engine.execution.pipeline._native_notice import keyed_by_object, note_probe
+from decoy_engine.execution.pipeline._native_notice import (
+    child_lacks_key,
+    measurement_succeeded,
+    measurement_wanted,
+)
 
 __all__ = [
     "DEFAULT_PROBE_FRACTIONS",
@@ -181,8 +185,6 @@ class ProbeResult:
     # Set by `risk_policy="measure"`: a column near its cardinality ceiling means a small-N
     # probe can under-state the peak, so a measured fit is not proof.
     uniqueness_risk: bool = False
-    # Why a run gave no number: `key_provider_object` or the class of the failure.
-    failure: str | None = None
 
     def __post_init__(self) -> None:
         if self.conclusive and self.estimated_peak_bytes is None:
@@ -255,12 +257,6 @@ def _fit_line(low: ProbePoint, high: ProbePoint) -> tuple[float, float] | None:
     return slope, intercept
 
 
-def _error_class(error: str | None) -> str:
-    """The class name that starts a child's error text, and nothing after it."""
-    name = (error or "").split(" ", 1)[0].rstrip(":")
-    return name if name.isidentifier() else "unknown"
-
-
 def _run_one_probe(
     config: dict[str, Any],
     sources: dict[str, pa.Table] | None,
@@ -294,9 +290,8 @@ def _run_one_probe(
     # pick -- a small relationship-bearing pure-mask job would otherwise
     # legacy-route to `sequential` under the row-count gate and measure the
     # wrong path entirely).
-    if keyed_by_object(run_pipeline_kwargs):
-        why = "key_provider_object"
-        return ProbeResult(conclusive=False, reason=f"probe not run: {why}", failure=why)
+    if child_lacks_key(scaled.config, run_pipeline_kwargs):
+        return ProbeResult(conclusive=False, reason="probe not run: key_provider_object")
     result = run_isolated(
         scaled.config,
         scaled.sources,
@@ -315,7 +310,6 @@ def _run_one_probe(
                 f"isolated={result.isolated!r}, peak_rss_mb={result.peak_rss_mb!r}"
                 + (f"; error={result.error}" if result.error else "")
             ),
-            failure=_error_class(result.error),
         )
     return ProbePoint(rows=achieved_rows, peak_bytes=int(result.peak_rss_mb * _MIB))
 
@@ -438,6 +432,7 @@ def probe_peak_bytes(
         deferred.append(_DEFERRED_REASON)
         return ProbeResult(conclusive=False, reason=_DEFERRED_REASON)
 
+    measurement_wanted(target_rows)
     points: list[ProbePoint] = []
     for fraction in (low_frac, high_frac):
         point_or_result = _run_one_probe(
@@ -452,11 +447,10 @@ def probe_peak_bytes(
             run_pipeline_kwargs=run_pipeline_kwargs,
         )
         if isinstance(point_or_result, ProbeResult):
-            note_probe(target_rows, point_or_result.failure)
             return point_or_result
         points.append(point_or_result)
     low_point, high_point = points
-    note_probe(target_rows, None)
+    measurement_succeeded()
 
     if low_point.rows == high_point.rows:
         return ProbeResult(
