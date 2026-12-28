@@ -5,6 +5,11 @@
 # the strict fail-safe doesn't miss them. The smart-default strategy
 # is FPE-with-length-preservation, which is safe for any ID-shaped
 # column; the operator can override after the fact.
+#
+# chart, acct and account are vague: they also stand in names such as
+# account_status, so a column that hits only one of them needs a digit in its
+# values (`_VAGUE_TERMS` in ../loader.py). A form that names the number itself,
+# such as account_number, is listed on its own.
 
 detectors:
   - detector_id: icd10
@@ -51,6 +56,18 @@ detectors:
       - member_num
       - acct
       - account
+      - chart_no
+      - chart_id
+      - acct_id
+      - acct_no
+      - acct_num
+      - acct_nbr
+      - acct_number
+      - account_id
+      - account_no
+      - account_num
+      - account_nbr
+      - account_number
 
   - detector_id: health_plan_id
     description: Health-plan / benefit / member-coverage identifier column.

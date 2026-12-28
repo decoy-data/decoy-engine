@@ -1,7 +1,7 @@
 """Residual PII on name-hint-gated detector hits after a whole-cell destroying mask (row 24zu).
 
 A gated detector (``mrn``, ``person_name`` ...) matches a loose shape and fires only because the
-column name carries a hint, so a hash or, for most of them, the constant ``REDACTED`` matches it. The source
+column name carries a hint, so the constant ``REDACTED`` or a hash matches it. The source
 comparison, not the hit, says whether the mask fired.
 """
 

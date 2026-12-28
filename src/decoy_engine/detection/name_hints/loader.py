@@ -53,6 +53,10 @@ from decoy_engine.fileaccess.adapters import serial
 _V1_DIR = Path(__file__).parent / "v1"
 _MANIFEST_NAME = "manifest.yaml"
 
+# Terms that also stand in names of other columns (`account_status`, `chart_type`), so a hit on
+# one of them alone does not say that the column holds the identifier.
+_VAGUE_TERMS: dict[str, frozenset[str]] = {"mrn": frozenset({"chart", "acct", "account"})}
+
 
 class NameHintLoaderError(DecoyError):
     """Raised when the name-hint library cannot be loaded.
@@ -96,6 +100,14 @@ def load_name_hint_terms(
         return _load_terms(handle)
     finally:
         handle.close()
+
+
+def naming_terms(terms: dict[str, list[str]]) -> dict[str, list[str]]:
+    """`terms` without the vague ones: each term left names the identifier itself."""
+    return {
+        det_id: [t for t in found if t not in _VAGUE_TERMS.get(det_id, ())]
+        for det_id, found in terms.items()
+    }
 
 
 def _refuse(refusal: Refusal) -> NameHintLoaderError:

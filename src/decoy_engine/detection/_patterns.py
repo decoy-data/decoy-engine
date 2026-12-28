@@ -72,11 +72,12 @@ _ICD10_RE = re.compile(r"[A-Z]\d{2}(?:\.?[A-Z0-9]{1,4})?", re.IGNORECASE)
 # NPI - exactly 10 digits; check digit validated by CMS Luhn variant.
 _NPI_RE = re.compile(r"\d{10}")
 
-# MRN - no universal format; institution-defined alphanumeric + dash, 4-20 chars, one a digit.
+# MRN - no universal format; institution-defined alphanumeric + dash, 4-20 chars.
 # Name-hint is the primary signal; this pattern guards against non-identifier noise.
-# A record number is an issued number, and letters alone match every plain word (Presidio's
-# UsLicenseRecognizer leaves out all-letter licence numbers for the same reason).
-_MRN_RE = re.compile(r"(?=[^0-9]*[0-9])[A-Z0-9\-]{4,20}", re.IGNORECASE)
+_MRN_RE = re.compile(r"[A-Z0-9\-]{4,20}", re.IGNORECASE)
+# The same with a digit, for a column name that says only "account" or "chart": letters alone match
+# every plain word (Presidio's UsLicenseRecognizer takes no all-letter licence for this reason).
+_MRN_WITH_DIGIT_RE = re.compile(rf"(?=[^0-9]*[0-9]){_MRN_RE.pattern}", re.IGNORECASE)
 
 # URL - http/https scheme with a host and optional path.
 _URL_RE = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]{4,}")

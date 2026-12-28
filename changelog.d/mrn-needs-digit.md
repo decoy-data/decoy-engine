@@ -1,11 +1,11 @@
-### Changed (a medical record number holds a digit, MRN-DIGIT, 2026-12-28)
+### Changed (an account or chart column of words is not a record number, MRN-DIGIT, 2026-12-28)
 
-The `mrn` detector counts a value only when it holds at least one digit. A column such as
-`account_status` with `active` and `lapsed` is no longer reported as a medical record number: the
-check before a run does not name it, and `starter_config` gives it `redact` with a note to review
-it, not `hash`. `MRN-004512`, `0045123`, `A1B2C3` and plain account or customer numbers are found
-as before.
+When the only hint in a column name is `account`, `acct` or `chart`, the `mrn` detector counts a
+value only if it holds a digit. `account_status` with `active` and `lapsed`, `account_type` and
+`chart_type` are no longer reported as medical record numbers: the check before a run does not name
+them, and `starter_config` gives them `redact` with a note to review, not `hash`. In such a column,
+values without a digit count against the 40% match rate.
 
-In a mixed column, values without a digit count against the match rate. A column that the name
-hints at is reported when at least 40% of its non-empty values match, as for other detectors. A
-column of codes made of letters alone, such as `ALFKI`, is not reported as `mrn`.
+A name that says identifier keeps the old rule, so codes made of letters alone are still found:
+`mrn`, `patient_id`, `customer_id`, `employee_id`, `account_id`, `account_number`, `chart_number`
+and the like, and each name hint you add for `mrn`.
