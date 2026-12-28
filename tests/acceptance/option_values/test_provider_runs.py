@@ -34,9 +34,16 @@ def _alone(provider: str) -> list[dict[str, Any]]:
     return [{"name": "c", "strategy": "faker", "provider": provider}]
 
 
-def _nested(provider: str) -> list[dict[str, Any]]:
+def _nested(provider: str | None) -> list[dict[str, Any]]:
+    child = {"target": "$.v", "strategy": "faker", "strategy_config": {}}
+    entry = {"name": "j", "strategy": "nested", "namespace": "n", "provider_config": child}
+    return [entry if provider is None else {**entry, "provider": provider}]
+
+
+def _rule(provider: str) -> list[dict[str, Any]]:
     child = {"target": "$.v", "strategy": "faker", "strategy_config": {"provider": provider}}
-    return [{"name": "j", "strategy": "nested", "namespace": "n", "provider_config": child}]
+    options = {"rules": [child]}
+    return [{"name": "j", "strategy": "nested", "namespace": "n", "provider_config": options}]
 
 
 def _group(first: dict[str, Any], second: dict[str, Any], **entry: Any) -> list[dict[str, Any]]:
@@ -93,7 +100,7 @@ def _ran(config: dict[str, Any]) -> str | None:
     return None
 
 
-@pytest.mark.parametrize("place", [_alone, _nested, _bundle])
+@pytest.mark.parametrize("place", [_alone, _nested, _rule, _bundle])
 @pytest.mark.parametrize("provider", sorted(get_default_registry().known_providers()))
 def test_validation_and_a_mask_run_agree(tmp_path: Path, provider: str, place: Any) -> None:
     config = _job(tmp_path, place(provider))
@@ -121,6 +128,12 @@ def test_a_wrong_bundle_item_is_refused_before_a_run(
     tmp_path: Path, items: list[Any], code: str
 ) -> None:
     config = _job(tmp_path, _items(*items))
+    assert (_judged(config), _ran(config)) == (code, code)
+
+
+def test_a_nested_faker_without_a_provider_is_refused_before_a_run(tmp_path: Path) -> None:
+    config = _job(tmp_path, _nested(None))
+    code = "nested_rule_faker_provider_missing"
     assert (_judged(config), _ran(config)) == (code, code)
 
 

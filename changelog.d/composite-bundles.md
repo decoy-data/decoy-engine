@@ -7,5 +7,7 @@ Breaking: a composite group whose columns write different provider options is re
 - `decoy validate` refuses a `composite_custom` bundle that a run cannot draw: an unknown provider, a
   provider with no pool of values (such as `synthetic_mrn`, `synthetic_ndc` or `uuid`), a composite
   inside a bundle, more than 4 items, or an item without a `column` or `provider`.
+- `decoy validate` refuses a `nested` column in the single form whose child is `faker` and that names no
+  `provider`.
 - The notes of a scan for SSN, MRN, NPI, IBAN and NDC columns name an `fpe` rule that validation
   accepts.

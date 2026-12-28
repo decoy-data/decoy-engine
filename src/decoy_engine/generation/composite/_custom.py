@@ -95,7 +95,7 @@ class BundleProblem(NamedTuple):
     item: int | None = None
 
 
-BUNDLE_TEXT = {
+BUNDLE_TEXT: Mapping[str, object] = {
     reasons.plan.COMPOSITE_CUSTOM_BUNDLE_SIZE: SafeText.const(
         "The bundle of composite_custom must have 1 to 4 items. Use a second group for more columns."
     ),
