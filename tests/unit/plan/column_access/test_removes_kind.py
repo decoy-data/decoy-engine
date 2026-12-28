@@ -24,8 +24,9 @@ _ROWS: list[tuple[str, dict[str, Any], tuple[str, str] | None, bool]] = [
     ("passthrough", {}, _SSN, False),
     ("from_parent", {}, _SSN, False),
     ("unknown_strategy", {}, _SSN, False),
+    # Each value is replaced by a keyed or random new one.
     *[
-        (name, {}, _EMAIL, True)
+        (name, {}, kind, True)
         for name in (
             "bucket_perturb",
             "categorical",
@@ -39,8 +40,26 @@ _ROWS: list[tuple[str, dict[str, Any], tuple[str, str] | None, bool]] = [
             "tokenize",
             "windowed_date",
         )
+        for kind in (_EMAIL, None)
     ],
     ("categorical", {"from_profile": True}, _SSN, False),
+    # The output is computed from the value, so it can stay readable.
+    *[
+        (name, {}, _SSN, False)
+        for name in ("bucketize", "derived", "derived_aggregate", "formula", "nested")
+    ],
+    ("shuffle", {}, _SSN, False),
+    ("bucketize", {"width": 1000}, _SSN, False),
+    ("top_code", {"cap": 89}, _SSN, False),
+    ("nested", {"target": "$.a", "strategy": "hash"}, _SSN, False),
+    ("fpe", {}, _SSN, True),
+    ("fpe", {}, _EMAIL, False),
+    ("fpe", {}, None, False),
+    ("fpe", {"charset": "alpha"}, _SSN, False),
+    ("fpe", {"charset": "123456789"}, _SSN, False),
+    ("fpe", {"charset": "alphanum"}, _EMAIL, False),
+    ("fpe", {"charset": "ALPHANUM"}, _EMAIL, True),
+    ("fpe", {"keep_bin": 6, "checksum": "luhn"}, ("pan", "regex"), True),
     ("truncate", {"length": 3}, _SSN, True),
     ("truncate", {"length": 8, "from_end": True}, _SSN, True),
     ("truncate", {"length": 9}, _SSN, False),
@@ -50,29 +69,12 @@ _ROWS: list[tuple[str, dict[str, Any], tuple[str, str] | None, bool]] = [
     ("truncate", {"length": 1}, _EMAIL, False),
     ("truncate", {"length": 1}, _NAME, False),
     ("truncate", {"length": 1}, None, False),
-    ("bucketize", {"width": 10}, _SSN, True),
-    ("bucketize", {"preset": "by_decade"}, _SSN, True),
-    ("bucketize", {"width": 1}, _SSN, False),
-    ("bucketize", {"width": 0.5}, _SSN, False),
-    ("bucketize", {"preset": "by_year"}, _SSN, False),
-    ("shuffle", {}, _SSN, False),
-    ("formula", {"formula": "value"}, _SSN, False),
-    ("nested", {"target": "$.a", "strategy": "hash"}, _SSN, False),
-    ("top_code", {"cap": 89}, _SSN, False),
-    ("fpe", {}, _SSN, True),
-    ("fpe", {}, _EMAIL, False),
-    ("fpe", {}, None, False),
-    ("fpe", {"charset": "alpha"}, _SSN, False),
-    ("fpe", {"charset": "ALPHANUM"}, _EMAIL, True),
     ("geo_generalize", {"type": "zip", "cascade": ["zip5", "suppress"]}, _SSN, False),
     ("geo_generalize", {"type": "zip", "cascade": ["zip3", "suppress"]}, _SSN, True),
     ("geo_generalize", {"type": "lat_lng", "cascade": ["suppress"]}, _SSN, True),
+    ("geo_generalize", {}, _SSN, False),
     ("joint_mask", {"columns": ["c", "d"]}, _SSN, True),
     ("joint_mask", {"columns": ["d"]}, _SSN, False),
-    ("derived", {"expression": "1 + 1"}, _SSN, True),
-    ("derived", {"expression": "c"}, _SSN, False),
-    ("derived_aggregate", {"op": "count", "column": "c"}, _SSN, True),
-    ("derived_aggregate", {"op": "max", "column": "c"}, _SSN, False),
     ("text_redact", {}, _SSN, True),
     ("text_redact", {}, None, False),
     ("text_redact", {}, _NAME, False),

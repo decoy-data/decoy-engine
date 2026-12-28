@@ -2,10 +2,12 @@
 
 `MASKS_EVERY_VALUE` and `MAY_KEEP_A_VALUE` classify the strategies for the relationship checks.
 `removes_kind` answers the narrower question of the check before a run: does the rule take every
-detected value of one kind out of every cell it runs on? Only what the config proves counts, so
-an unknown strategy, a model finding under a span rule and a partly targeted document are no. A
-rule that keeps a part on purpose counts only when a part is all it can keep: `truncate` shorter
-than the shortest value of the kind, `bucketize` with a width above 1.
+detected value of one kind out? Yes for a strategy that replaces each value by a keyed or random
+new one; a chance hit does not count. A strategy that computes its output from the value, so that
+it can stay readable, passes only by a short option rule: the detector list of `text_redact` and
+`text_mask`, a `truncate` shorter than every value of the kind, a `geo_generalize` cascade with no
+full level. `fpe` needs a charset that holds the kind's characters, since others stay as they are.
+Everything else is named, for the user to confirm.
 """
 
 from __future__ import annotations
@@ -13,10 +15,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from decoy_engine.contracts.bucketize_width import resolve_bucketize_width
 from decoy_engine.detection._value_lengths import MIN_VALUE_LENGTHS
 from decoy_engine.detection.detectors import SPAN_DETECTOR_IDS
-from decoy_engine.plan.column_access._declarations import column_access, provider_is_composite
+from decoy_engine.plan.column_access._declarations import provider_is_composite
 from decoy_engine.transforms.fpe_options import resolve_fpe_settings
 
 # A detector id and its source (`regex`, `classifier` or `ner`).
@@ -57,7 +58,7 @@ MAY_KEEP_A_VALUE = frozenset(
         "truncate",
     }
 )
-# Kinds whose values are digits and separators, so an fpe over digits rewrites them.
+# Kinds written with digits and separators only.
 _DIGIT_KINDS = frozenset(
     {"cvv", "eu_date", "fax_number", "iso_date", "npi", "pan", "ssn", "us_date"}
     | {"us_phone", "us_zip"}
@@ -75,9 +76,7 @@ def removes_kind(entry: Mapping[str, Any], kind: Kind | None, registry: Any) -> 
     options = entry.get("provider_config")
     options = options if isinstance(options, Mapping) else {}
     if strategy == "fpe":
-        charset = frozenset(resolve_fpe_settings(options).charset)
-        digits_only = kind is not None and kind[0] in _DIGIT_KINDS
-        return (_DIGITS if digits_only else _LETTERS_AND_DIGITS) <= charset
+        return _rewrites(resolve_fpe_settings(options).charset, kind)
     if strategy == "categorical":
         # `from_profile` draws the replacements from the column's own values.
         return not options.get("from_profile")
@@ -85,25 +84,23 @@ def removes_kind(entry: Mapping[str, Any], kind: Kind | None, registry: Any) -> 
         return True
     if strategy == "truncate":
         return _cuts(options.get("length"), kind)
-    if strategy == "bucketize":
-        # A width of 1 or less gives each whole number, and each day, its own bucket.
-        width = resolve_bucketize_width(options)
-        return width is not None and width > 1
-    if strategy == "geo_generalize":
-        # A `zip5` step hands a common ZIP code back whole.
-        return options.get("type") != "zip" or "zip5" not in (options.get("cascade") or ())
-    if strategy == "joint_mask":
-        return entry.get("name") in (options.get("columns") or ())
-    if strategy == "derived":
-        # An expression that reads no column cannot copy a value.
-        return not column_access(entry, registry).reads
-    if strategy == "derived_aggregate":
-        return options.get("op") == "count"
     if strategy == "text_redact":
         return _spans_cover(options, kind)
     if strategy == "text_mask":
         return _text_mask_removes(options, kind)
+    if strategy == "geo_generalize":
+        # `zip5` hands a common ZIP code back whole; a coordinate level is always a cell.
+        cascade = options.get("cascade") or ()
+        return options.get("type") in ("zip", "lat_lng") and "zip5" not in cascade
+    if strategy == "joint_mask":
+        return entry.get("name") in (options.get("columns") or ())
     return False
+
+
+def _rewrites(charset: str, kind: Kind | None) -> bool:
+    """Whether fpe over `charset` leaves no character of the kind as it is."""
+    needed = _DIGITS if kind is not None and kind[0] in _DIGIT_KINDS else _LETTERS_AND_DIGITS
+    return needed <= set(charset)
 
 
 def _cuts(length: Any, kind: Kind | None) -> bool:
