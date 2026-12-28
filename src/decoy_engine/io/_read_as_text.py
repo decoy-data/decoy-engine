@@ -2,14 +2,13 @@
 
 A CSV file gives an ID as text and a Parquet file can hold the same ID as a number. Decoy keys the
 two differently, so the user names the column on the Parquet source and every reader then sees
-text. `open_text_parquet` wraps the opened Parquet file: its schema and each batch already hold text, so no
-later step, pandas least of all, can widen or round the number first.
+text. `open_text_parquet` wraps the opened Parquet file: its schema and each batch already hold
+text, so no later step, pandas least of all, can widen or round the number first.
 
 Only a type whose schema proves whole numbers is taken: an integer, or a decimal with scale 0. A
 text column stays as it is, and a column with only empty cells becomes empty text. Any other type
 is refused before a row is read, from the footer of the whole file. The refusals are here too, so
-each reader gives the same coded error; it names the table, the column and the kind of type, never
-a value. `check_handed_over` is the same rule for a table that a caller supplies: it holds text
+each reader gives the same coded error; it names the table and the column, never a value. `check_handed_over` is the same rule for a table that a caller supplies: it holds text
 already or it is refused, because its numbers may have been rounded before they came here.
 """
 
@@ -22,8 +21,15 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine._arrow_types import is_text, type_kind
-from decoy_engine._pandas_meta import without_fields_meta
+from decoy_engine._arrow_types import is_text
+from decoy_engine._config_text import (
+    ConfigPosition,
+    Name,
+    Problem,
+    config_refusal,
+    config_root_position,
+)
+from decoy_engine._pandas_meta import present_fields_meta
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess import FileHandle
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
@@ -42,29 +48,28 @@ def _is_text(kind: pa.DataType) -> bool:
     return is_text(kind) or (view is not None and bool(view(kind)))
 
 
-def _shown(kind: pa.DataType) -> str:
-    """The kind of type for a refusal: no field name of a nested type and no time zone."""
-    nested = type_kind(kind)
-    return nested if nested != "other" else str(kind).split("[")[0]
-
-
 def _is_whole_number(kind: pa.DataType) -> bool:
     return bool(pa.types.is_integer(kind) or (pa.types.is_decimal(kind) and kind.scale == 0))
 
 
-def _refusal(code: str, table: str, detail: str) -> PipelineValidationError:
-    return PipelineValidationError(f"{code}: source {table} {detail}", code=code)
+def _setting(table: str) -> ConfigPosition:
+    return config_root_position("sources", Name(table), "read_as_text")
 
 
 def _check_present(names: Collection[str], columns: Collection[str], table: str) -> None:
     """Refuse a declared column that the source does not have."""
     for name in columns:
         if name not in names:
-            raise _refusal(
-                reasons.config.SOURCE_FILE_DECLARED_COLUMN_MISSING,
-                table,
-                f"column {name} is named in read_as_text but the source has no such column; "
-                "remove it or fix the name",
+            refusal = config_refusal(
+                _setting(table),
+                Problem.NOT_FOUND,
+                names=(Name(name),),
+                hint="The source has no such column. Remove it or fix the name.",
+            )
+            raise PipelineValidationError(
+                refusal.text,
+                path=refusal.key,
+                code=reasons.config.SOURCE_FILE_DECLARED_COLUMN_MISSING,
             )
 
 
@@ -73,11 +78,16 @@ def check_handed_over(schema: pa.Schema, columns: Collection[str], *, table: str
     _check_present(schema.names, columns, table)
     for field in schema:
         if field.name in columns and not (_is_text(field.type) or pa.types.is_null(field.type)):
-            raise _refusal(
-                reasons.config.SOURCE_FILE_READ_AS_TEXT_UNSUPPORTED,
-                table,
-                f"column {field.name} is named in read_as_text, but the table handed over holds "
-                f"it as {_shown(field.type)}; hand the column over as text",
+            refusal = config_refusal(
+                _setting(table),
+                Problem.WRONG_TYPE,
+                names=(Name(field.name),),
+                hint="The table handed over does not hold text here. Hand the column over as text.",
+            )
+            raise PipelineValidationError(
+                refusal.text,
+                path=refusal.key,
+                code=reasons.config.SOURCE_FILE_READ_AS_TEXT_UNSUPPORTED,
             )
 
 
@@ -94,15 +104,19 @@ def _text_schema(schema: pa.Schema, columns: Collection[str], table: str) -> pa.
         if _is_text(field.type):
             continue
         if not (_is_whole_number(field.type) or pa.types.is_null(field.type)):
-            raise _refusal(
-                reasons.config.SOURCE_FILE_READ_AS_TEXT_UNSUPPORTED,
-                table,
-                f"column {field.name} is named in read_as_text, but it is stored as "
-                f"{_shown(field.type)}; only an integer column, or a decimal column with scale 0, "
-                "can be read as text",
+            refusal = config_refusal(
+                _setting(table),
+                Problem.WRONG_TYPE,
+                names=(Name(field.name),),
+                hint="Only an integer column, or a decimal column with scale 0, can be read as text.",
+            )
+            raise PipelineValidationError(
+                refusal.text,
+                path=refusal.key,
+                code=reasons.config.SOURCE_FILE_READ_AS_TEXT_UNSUPPORTED,
             )
         out = out.set(position, field.with_type(_TEXT))
-    return without_fields_meta(out, held) if held else out
+    return present_fields_meta(out, without=held) if held else out
 
 
 def _text_columns(source: _Rows, columns: Collection[str], table: str) -> _Rows:

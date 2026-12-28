@@ -106,7 +106,7 @@ def test_a_type_that_is_not_a_whole_number_is_refused(
     kind: str, reader: str, tmp_path: Path
 ) -> None:
     config = _config(tmp_path, UNSUPPORTED[kind], ["k"])
-    assert "source t " in _refused(lambda: READERS[reader](config))
+    assert "sources.t.read_as_text: wrong type" in _refused(lambda: READERS[reader](config))
 
 
 @pytest.mark.parametrize("reader", READERS)
