@@ -9,8 +9,8 @@ A value of a CSV file is always read under the header name at its position.
   `""`. A blank is a value.
 - An extra field that holds something has no name, so scan, init, fit and run stop with
   `source_file.column_count_mismatch`. The text gives the table, the record, its line and both numbers of
-  fields ("at least N" when a quoted field is still open), and no cell. A sample is checked for the rows it
-  returns.
+  fields ("at least N" when a quoted field is still open), and no cell. A head sample is checked for the
+  rows it returns; a random sample checks the whole table.
 - A record with fewer fields is read as before, with empty last columns.
 - The rules are the same for local, compressed and cloud files, whole or in chunks. A lookup file with an
   extra field that holds something is refused with `lookup_file_unreadable`. A file without a header must

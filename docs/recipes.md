@@ -262,7 +262,7 @@ with a delimiter, the last column has the name `Unnamed: N`, with N its position
 without a header (`has_header: false`) must have the declared number of fields in every record, so an
 empty extra field is refused there.
 
-A command that reads a sample checks the records of the sample. A `run` checks every record. If you call
+A head sample is checked for the records it returns; a random sample checks the whole table. A `run` checks every record. If you call
 `run_pipeline` with a plain function as the `sink`, it keeps the tables it got before the refusal; use a
 transactional sink when nothing may stay.
 

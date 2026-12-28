@@ -1340,7 +1340,7 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   dropped; a record with an extra field that holds something is refused before its values are
   returned. A shorter record has empty last columns. The text names the record, its first line and
   both counts: the exact number of fields, or `at least N` when a quoted field of the record is
-  still open where the refusal falls. A bounded read (`nrows`), a scan sample and a profile sample
+  still open where the refusal falls. A bounded read (`nrows`), a head sample of a scan and a profile sample
   are checked for the records they return. The cloud CSV readers and `read_csv_bytes` follow the
   same rule. A CSV `lookup` file with such a record is refused at compile with
   `plan/lookup_file_unreadable`, without the counts. The headerless read and `iter_csv_chunks` drop
