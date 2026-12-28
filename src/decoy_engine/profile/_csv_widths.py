@@ -1,0 +1,190 @@
+"""The width check of every pandas CSV read: no record has more fields than the header.
+
+pandas gives such a file no error to rely on. When the first record is wider than the header it
+takes the first fields as row labels, so every value stands under the wrong name. It does not look
+at the width of the first record of a block of rows, nor of any record when only some columns are
+read. So this check counts the fields before pandas gets the bytes, in the stream of the byte guard
+(`io.csv_bytes`), and pandas is told never to make an index (`index_col=False`).
+
+Rule: a record with more fields than the header is refused, an empty last field included. A
+delimiter at the end of every record cannot be told from a file whose first column has no name in
+the header and whose last column is empty (R `write.table` writes such headers), so it is refused
+too. A shorter record passes: pandas leaves its last columns empty and moves no value.
+
+The records are those of pandas and of the stdlib `csv` parser: a quote opens a field only at its
+start, and a quoted field can hold delimiters and line ends. A block of lines without a quote is
+counted in C with `bytes.count`; `csv` counts any other. A quoted field that is open at the end of
+a block is not read again: only its closing quote is looked for.
+"""
+
+from __future__ import annotations
+
+import csv
+import sys
+from collections.abc import Callable
+
+# The stdlib csv parser caps a field at 131072 characters; pandas has no such cap. Raise it to the
+# platform maximum so a large text or JSON field is not falsely refused, narrowing on platforms where
+# sys.maxsize overflows the C long. The headerless scan of `_csv_reader` relies on it too.
+_limit = sys.maxsize
+while True:
+    try:
+        csv.field_size_limit(_limit)
+        break
+    except OverflowError:
+        _limit //= 2
+
+# The refusal for a detail text: positions and counts, never a cell.
+WidthRefusal = Callable[[str], Exception]
+
+_BOM = b"\xef\xbb\xbf"
+_BLANKS = b" \t"
+
+
+class RecordWidths:
+    """Counts the fields of each record of a CSV with a header, piece by piece.
+
+    `note` takes the next piece of the file and `end` closes it. Both raise the caller's refusal
+    at the first record that is too wide, before the piece with its line end reaches the parser."""
+
+    def __init__(self, delimiter: str, refuse: WidthRefusal) -> None:
+        self._delimiter = delimiter
+        self._mark = delimiter.encode()
+        self._refuse = refuse
+        self._blanks = _BLANKS.replace(self._mark, b"")
+        self._expected: int | None = None  # the header's width, once it is read
+        self._started = False
+        self._tail: list[bytes] = []  # the pieces of a line without its end yet
+        self._open = 0  # the fields so far of a record that ends inside a quoted field
+        self._open_line = 0  # the line where that record starts
+        self._records = 0  # complete records after the header
+        self._lines = 0  # lines before the current block
+
+    def note(self, piece: bytes) -> None:
+        cut = piece.rfind(b"\n") + 1
+        if not cut:
+            self._tail.append(piece)
+            return
+        self._tail.append(piece[:cut])
+        block, self._tail = b"".join(self._tail), [piece[cut:]]
+        self._block(block)
+
+    def end(self) -> None:
+        block, self._tail = b"".join(self._tail), []
+        if block:
+            self._block(block + b"\n")
+
+    def _block(self, block: bytes) -> None:
+        """Count the records of whole lines."""
+        if not self._started:
+            self._started = True
+            block = block.removeprefix(_BOM)
+        before = 0  # fields of the open record in earlier blocks
+        if self._open:
+            after = _closing_quote(block)
+            if after < 0:
+                self._lines += block.count(b"\n")
+                return
+            self._lines += block.count(b"\n", 0, after)
+            # The rest of that field is unquoted text: a letter keeps a quote after it literal.
+            letter = b"y" if self._mark == b"x" else b"x"
+            block, before, self._open = letter + block[after:], self._open - 1, 0
+        elif self._expected is None:
+            block = self._after_blank_lines(block)
+            if not block:
+                return
+        count = self._count_quoted if b'"' in block else self._count_plain
+        count(block, before)
+
+    def _after_blank_lines(self, block: bytes) -> bytes:
+        """`block` from its first line that pandas does not skip: the header."""
+        while block:
+            line, _, rest = block.partition(b"\n")
+            if line.strip(self._blanks + b"\r"):
+                break
+            self._lines += 1
+            block = rest
+        return block
+
+    def _count_plain(self, block: bytes, before: int) -> None:
+        lines = block.split(b"\n")
+        lines.pop()
+        mark = self._mark
+        ends = [line.count(mark) for line in lines]  # one less than the fields
+        ends[0] += before
+        if self._expected is None:
+            self._expected = ends[0] + 1
+            self._records = -1  # the header is no record
+        if max(ends) >= self._expected:
+            at = next(i for i, count in enumerate(ends) if count >= (self._expected or 0))
+            record = self._records + self._filled(lines[: at + 1], ends)
+            self._stop(record, at, ends[at] + 1)
+        self._records += self._filled(lines, ends)
+        self._lines += len(lines)
+        self._open_line = 0
+
+    def _filled(self, lines: list[bytes], ends: list[int]) -> int:
+        """How many of `lines` pandas does not skip as blank."""
+        if 0 not in ends:
+            return len(lines)
+        blanks = self._blanks + b"\r"
+        return sum(
+            1 for line, count in zip(lines, ends, strict=False) if count or line.strip(blanks)
+        )
+
+    def _count_quoted(self, block: bytes, before: int) -> None:
+        # The last item of the split is the empty text after the last line end. `csv` gives it as
+        # an empty record, or takes it into the record whose quoted field is still open.
+        lines = block.decode("utf-8", "surrogateescape").split("\n")
+        if self._expected is not None and not before:
+            widths = list(map(len, csv.reader(lines, delimiter=self._delimiter)))
+            if widths[-1] == 0 and 1 not in widths and max(widths) <= self._expected:
+                self._records += len(widths) - widths.count(0)
+                self._lines += len(lines) - 1
+                return
+        self._walk(lines, before)
+
+    def _walk(self, lines: list[str], before: int) -> None:
+        """`_count_quoted` record by record: the header, an open field, a blank or a wide record."""
+        reader = csv.reader(lines, delimiter=self._delimiter)
+        start = 0
+        for record in reader:
+            width = len(record) + before
+            is_open = reader.line_num == len(lines) and bool(record)
+            if width > (self._expected or width):
+                self._stop(self._records + 1, start, width)
+            if is_open:
+                self._open = width
+                self._open_line = self._open_line or self._lines + start + 1
+                break
+            if self._expected is None:
+                self._expected = width
+            elif (
+                width > 1 or '"' in lines[start] or lines[start].strip(self._blanks.decode() + "\r")
+            ):
+                self._records += 1
+            before, start, self._open_line = 0, reader.line_num, 0
+        self._lines += len(lines) - 1
+
+    def _stop(self, record: int, line: int, found: int) -> None:
+        at = (self._open_line if line == 0 else 0) or self._lines + line + 1
+        # Records count from 1 after the header, as rows do.
+        raise self._refuse(
+            f"record {record} (line {at}) has {found} fields but the header has {self._expected}; "
+            "remove the extra fields or a delimiter at the end of the record, "
+            "or name every field in the header"
+        )
+
+
+def _closing_quote(block: bytes) -> int:
+    """The place after the quote that closes the field `block` starts in, or -1. `block` ends with
+    a line end, so a quote always has a byte after it."""
+    at = block.find(b'"')
+    while at >= 0:
+        if block[at + 1 : at + 2] != b'"':
+            return at + 1
+        at = block.find(b'"', at + 2)
+    return -1
+
+
+__all__ = ["RecordWidths", "WidthRefusal"]

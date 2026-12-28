@@ -44,7 +44,7 @@ from decoy_engine.profile._cloud_ranges import (
 )
 from decoy_engine.profile._csv_guard import is_byte_refusal
 from decoy_engine.profile._csv_numbers import text_columns, typed_frame
-from decoy_engine.profile._csv_reader import byte_refusals
+from decoy_engine.profile._csv_reader import byte_refusals, header_widths
 from decoy_engine.profile._readers import (
     PROOF_READ_ERRORS,
     ProfileSource,
@@ -160,6 +160,7 @@ def _read_csv_frame(
         lambda: io.BufferedReader(raw, _CSV_STREAM_PIECE_BYTES),
         *byte_refusals(provider),
         watch and watch.note,
+        header_widths(provider, ","),
     )
     options = {**pandas_lexeme_kwargs(lexemes), **options}
     with StreamHandle(cast("BinaryIO", guarded), provider) as handle:
@@ -203,8 +204,7 @@ def _csv_row_count_from_window(size: int, window: bytes) -> RowCount:
     """Estimate CSV rows from the object size and a leading byte window.
 
     Splits the window into header + data lines to measure mean row width, then
-    scales to the full object size. Mirrors the local CSV estimate so cloud and
-    local CSV counts are flagged and computed the same way.
+    scales to the full object size, flagged and computed as the local CSV estimate is.
     """
     lines = window.split(b"\n")
     if not lines:
@@ -216,27 +216,27 @@ def _csv_row_count_from_window(size: int, window: bytes) -> RowCount:
 
 
 def _csv_sample_from_window(
-    window: bytes, size: int, sample_rows: int, lexeme_columns: Any = None
+    window: bytes, size: int, sample_rows: int, lexeme_columns: Any = None, provider: str = "source"
 ) -> pd.DataFrame:
     """Parse up to `sample_rows` rows from a leading CSV byte window.
 
-    If the window is a prefix of a larger object it may end mid-row; the last
-    fragment is dropped before parsing so `read_csv` never sees a torn line.
-    The parser settings are the ones `main` used: `low_memory=False` would hold a wide window's
-    whole token table at once. A column that mixes numbers and text across parser chunks comes
-    back as objects of both kinds; `_csv_schema_from_window` settles its type.
+    A prefix of a larger object may end mid-row; the last fragment is dropped before parsing.
+    `low_memory=False` would hold a wide window's whole token table at once. A column that mixes
+    numbers and text comes back as objects of both kinds; `_csv_schema_from_window` settles its type.
 
-    A `UnicodeDecodeError` holds the input bytes in its arguments, so it leaves as a new one
-    with none (the proof read still tells it apart from a parse failure by type).
+    A `UnicodeDecodeError` holds the input bytes, so it leaves as a new one with none.
     """
     if len(window) < size:
-        # One copy up to the last newline (`BytesIO` shares a `bytes` object it is given).
-        # Both callers hand over a prefix that holds a newline.
+        # One copy up to the last newline; both callers hand over a prefix that holds one.
         window = window[: window.rfind(b"\n") + 1]
+    widths = header_widths(provider, ",")
+    widths.note(window)
+    if len(window) >= size:
+        widths.end()
     frame, typed = pd.DataFrame(), pandas_lexeme_kwargs(lexeme_columns)
     try:
         for options in [{"dtype": str}, typed] if LongExponentWatch().note(window) else [typed]:
-            frame = pd.read_csv(io.BytesIO(window), nrows=sample_rows, **options)
+            frame = pd.read_csv(io.BytesIO(window), nrows=sample_rows, index_col=False, **options)
             if options is not typed:
                 typed["dtype"] = text_columns([frame], lexeme_columns or ())
         return frame
@@ -251,9 +251,9 @@ def _csv_schema_from_window(
     """The Arrow schema of a CSV's leading window.
 
     An object column whose non-null values are not all text (numbers and text from different
-    parser chunks) is text, except a column of only booleans (True/False with NA), which stays boolean, as `low_memory=False` would have made it. The conversion is guarded:
-    Arrow's error text names the cell it could not convert."""
-    head = _csv_sample_from_window(window, size, _CSV_ESTIMATE_ROWS, lexeme_columns)
+    parser chunks) is text, except a column of only booleans, which stays boolean. The conversion
+    is guarded: Arrow's error text names the cell it could not convert."""
+    head = _csv_sample_from_window(window, size, _CSV_ESTIMATE_ROWS, lexeme_columns, provider)
     for position, dtype in enumerate(head.dtypes):
         column = head.iloc[:, position]
         values = column.dropna()
@@ -309,7 +309,7 @@ def _csv_rows_from_ranges(
             # one frame on top of the fetched bytes, not two.
             frame = None
             try:
-                frame = _csv_sample_from_window(buffer, size, n + 1, lexeme_columns)
+                frame = _csv_sample_from_window(buffer, size, n + 1, lexeme_columns, provider)
             except PROOF_READ_ERRORS:
                 pass
             if frame is None:
@@ -318,7 +318,7 @@ def _csv_rows_from_ranges(
                     # which is all the proof asks. The `n` rows themselves must still parse,
                     # and an error there is raised as `to_frame` would. Read outside the
                     # `except` block so the first error is not left as the second's context.
-                    return _csv_sample_from_window(buffer, size, n, lexeme_columns)
+                    return _csv_sample_from_window(buffer, size, n, lexeme_columns, provider)
             elif len(frame) <= n:
                 if whole:
                     return frame
@@ -326,7 +326,7 @@ def _csv_rows_from_ranges(
                 # Row `n + 1` only proved row `n` complete; the sample is parsed again from
                 # `n` rows so that row cannot change a column's inferred type.
                 frame = None
-                return _csv_sample_from_window(buffer, size, n, lexeme_columns)
+                return _csv_sample_from_window(buffer, size, n, lexeme_columns, provider)
         if not whole and len(buffer) >= _CSV_SAMPLE_MAX_BYTES:
             raise SampleWindowExceeded()
         window *= 2

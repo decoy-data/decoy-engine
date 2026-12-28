@@ -3,29 +3,28 @@
 `read_csv_source` (public) and `CsvFileSource` (profile, validate, compile) both read through
 `_read_csv_rows`, so there is one copy of the headerless width scan in the engine.
 
-Pattern: pandas cannot fail closed on a headerless file whose rows disagree with the
-declared `column_names`. A short row is padded and a long row is dropped or shifts. Frame
-width alone does not catch it, because pandas normalizes every row to the widest one. So a
-headerless read first checks the field count of each consumed record with the stdlib `csv`
-parser, then reads positionally and assigns the declared names.
+With a header, `_csv_widths` counts the fields of each record in the stream pandas reads and
+refuses a record with more fields than the header. A shorter one passes: its last columns are empty.
+
+pandas cannot fail closed on a headerless file whose rows disagree with the declared
+`column_names` either: it pads a short row, and drops or shifts a long one. So a headerless read
+first checks the field count of each consumed record with the stdlib `csv` parser, then reads
+positionally and assigns the declared names.
 
 The scan agrees with pandas on line boundaries and quoting for every file it admits:
 
-- `utf-8-sig` strips the BOM pandas strips, and the stdlib field-size cap is lifted (below).
+- `utf-8-sig` strips the BOM pandas strips, and the stdlib field-size cap is lifted (`_csv_widths`).
 - A line is skipped only when it is empty or one whitespace-only field with no delimiter,
   which is what pandas' `skip_blank_lines` does.
 - A NUL byte and a lone CR are refused outright, with a header or without. The two parsers
   treat them differently, so no sanitizing keeps them in agreement. Only LF and CRLF endings
-  are reconcilable. One byte guard (`_csv_guard`) makes the decision. A headerless scan and the
-  pandas read of a headed file both read through it, so it sees the bytes they consume, read-ahead
-  included (see that module for the rule).
+  are reconcilable. One byte guard (`_csv_guard`) makes the decision for a headerless
+  scan and for the pandas read of a headed file, over the bytes they consume, read-ahead included.
 - They can still disagree within a line, for example an unterminated quote (`1,2,"3`), which
-  `csv` tolerates and pandas rejects. The pandas read and the `shape[1]` backstop catch that
-  and refuse with the same coded error, so no frame or misaligned value escapes.
-- Blank-line limitation: a line whose only field is quoted-empty (`""`), quoted-whitespace or
-  a non-breaking space counts as blank to the scan, while pandas keeps it as a one-field row.
-  Because line boundaries agree, pandas pads it to a row whose only value sits in its own
-  leading column. No real value is misaligned and no cell leaks.
+  `csv` tolerates and pandas rejects. The pandas read and the `shape[1]` backstop refuse it with
+  the same coded error.
+- A line whose only field is quoted-empty (`""`), quoted-whitespace or a non-breaking space
+  is blank to the scan, while pandas keeps it as a row with that value in its first column.
 
 Every refusal is a `PipelineValidationError` with a registered code, built by `source_refusal`:
 `<code>: source <table> <detail>`. The detail names the line and the counts, never a cell
@@ -39,7 +38,6 @@ import dataclasses
 import io
 import os
 import stat
-import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any, BinaryIO, TextIO, cast, overload
@@ -65,21 +63,11 @@ from decoy_engine.profile._csv_decode import (
 )
 from decoy_engine.profile._csv_guard import GuardedHandle, is_byte_refusal
 from decoy_engine.profile._csv_numbers import typed_chunks, typed_frame
+from decoy_engine.profile._csv_widths import RecordWidths
 from decoy_engine.validation_result import CODES
 
 if TYPE_CHECKING:
     import _csv
-
-# The scan tokenizes with the stdlib csv parser, which caps a field at 131072 characters;
-# pandas has no such cap. Raise it to the platform maximum so a large text or JSON field is
-# not falsely refused, narrowing on platforms where sys.maxsize overflows the C long.
-_limit = sys.maxsize
-while True:
-    try:
-        csv.field_size_limit(_limit)
-        break
-    except OverflowError:
-        _limit //= 2
 
 OpenHandle = Callable[[], FileHandle]
 _PARSER_ERRORS = pandas_adapter.PARSER_ERRORS
@@ -98,10 +86,10 @@ def resolve_csv_dialect(
 ) -> CsvDialect:
     """The `CsvDialect` a validated source descriptor declares.
 
-    The only place in the engine that reads the dialect keys of a descriptor. `has_header`
-    must be present (`PipelineConfig` requires it for csv); without it this raises
-    `ConfigError` before any IO. A `column_names_file` is read here, under the bound
-    file-access policy, and gives the same dialect as the same names written inline.
+    The only place in the engine that reads the dialect keys of a descriptor. Without `has_header`
+    (`PipelineConfig` requires it for csv) this raises `ConfigError` before any IO. A
+    `column_names_file` is read here, under the bound file-access policy, and gives the same
+    dialect as the same names written inline.
     """
     has_header = descriptor.get("has_header")
     if not isinstance(has_header, bool):
@@ -238,12 +226,24 @@ def byte_refusals(table: str) -> tuple[Refusal, Refusal]:
     )
 
 
+def header_widths(table: str, delimiter: str) -> RecordWidths:
+    """A fresh width check for one read of a CSV with a header."""
+    code = CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH
+    return RecordWidths(delimiter, lambda detail: source_refusal(code, table, detail))
+
+
 def _guarded(
-    open_handle: OpenHandle, compression: str | None, table: str, watch: Watch | None = None
+    open_handle: OpenHandle,
+    compression: str | None,
+    table: str,
+    watch: Watch | None = None,
+    *,
+    header: str | None = None,
 ) -> GuardedHandle:
-    """The one byte guard of this module, with the one mapping of its two refusals to codes."""
-    on_nul, on_lone_cr = byte_refusals(table)
-    return GuardedHandle(open_handle, compression, on_nul, on_lone_cr, watch)
+    """The one byte guard of this module, with the one mapping of its two refusals to codes. With
+    `header`, the delimiter of a file with a header, it counts the fields of each record too."""
+    check = None if header is None else header_widths(table, header)
+    return GuardedHandle(open_handle, compression, *byte_refusals(table), watch, check)
 
 
 def _scan_record_widths(
@@ -422,9 +422,10 @@ def _read_rows(
     reading: OpenHandle = open_handle
     watch = LongExponentWatch(dialect.delimiter) if dtype is None else None
     if dialect.has_header:
-        # pandas reads the guarded, already decompressed stream, so the check sees exactly the
+        # pandas reads the guarded, already decompressed stream, so the checks see exactly the
         # bytes it consumes (the header included, read-ahead included).
-        reading = partial(_guarded, open_handle, compression, table)  # type: ignore[assignment]
+        sep = dialect.delimiter
+        reading = partial(_guarded, open_handle, compression, table, header=sep)  # type: ignore[assignment]
         read_opts = pandas_lexeme_kwargs(lexeme_columns)
     else:
         names = list(dialect.column_names or ())

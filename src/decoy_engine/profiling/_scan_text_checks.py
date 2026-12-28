@@ -188,8 +188,7 @@ def stored_integers(table: str, reader: Any, schema: Any, frame: pd.DataFrame) -
     """The scanned `frame` with its rows numbered from 0 and each column the file stores as integers
     held as integers.
 
-    pandas labels the rows with cells when each record has more fields than the header, and makes
-    an integer column with a null a float one. That is exact below 2**53; a larger number is read
+    A Parquet file can store row labels, and pandas makes an integer column with a null a float one. That is exact below 2**53; a larger number is read
     from the file again."""
     if not isinstance(frame.index, pd.RangeIndex):
         frame = frame.reset_index(drop=True)
