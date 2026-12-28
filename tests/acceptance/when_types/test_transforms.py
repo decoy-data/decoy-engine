@@ -127,7 +127,7 @@ REFUSED = [
     ("parquet", _derive("abs(n) in [7, '7']"), 0, "n", "Remove the quotes"),
     ("csv", _derive("age in [1 + 1]"), 0, "age", "Put the number in quotes"),
     ("csv", _derive("age in ['a' + 'b']"), 0, "age", "Leave it out"),
-    ("parquet", _derive("n + 'x'"), 0, "n", "Remove the quotes"),
+    ("parquet", _derive("n + 'x'"), 0, "n", "text copy"),
     ("csv", _filter("age in [7, None]"), 0, "age", "Put the number in quotes"),
     ("csv", _filter("age in [None, 7]"), 0, "age", "Leave it out"),
     ("csv", _filter("age in ['7', first]"), 0, "age", "Leave it out"),

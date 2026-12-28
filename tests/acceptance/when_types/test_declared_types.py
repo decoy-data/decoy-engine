@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import datetime as dt
+import decimal
 import random
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pyarrow as pa
 import pytest
 
 from decoy_engine import PlanCompileError, apply_table_transforms, run_config_only_checks
-from decoy_engine.config import parse_ops, typed_source_columns
+from decoy_engine.config import FilterOp, SortOp, parse_ops, typed_source_columns
+from decoy_engine.execution._transforms import apply_transform
+from decoy_engine.execution._when_gate import _eval_predicate
 from tests.acceptance.when_types._job import SECRETS, Sink, facts, job, run
 
 ROUTES = ["default", "full_frame", "sequential"]
@@ -142,26 +146,151 @@ def test_a_derive_reads_the_declared_type(
 
 
 @pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("by", [["k", "tie"], ["k", "k", "tie", "k"]], ids=["keys", "a key again"])
 def test_a_sort_orders_by_the_declared_type_and_the_table_keeps_its_text(
-    route: str, tmp_path: Path
+    by: list[str], route: str, tmp_path: Path
 ) -> None:
     """The dedupe after the sort still sees 007 and 7 as two texts."""
-    cells = ["10", "007", "NA", "7", "9", "7"]
     ops = [
-        {"op": "sort", "by": ["k", "tie"], "ascending": [True, False]},
+        {"op": "sort", "by": by, "ascending": [name != "tie" for name in by]},
         _derive("k + 1"),
         {"op": "dedupe", "columns": ["k"]},
     ]
-    declared = {**INT, **NA}
-    table = pa.table({"k": cells, "tie": list("aabcab"), "id": list("012345"), "z": list("uvwxyz")})
-    config = _config(tmp_path, cells[:4], ops, declared, route=route)
-    config["tables"][-1]["columns"] += [
-        {"name": n, "strategy": "passthrough"} for n in ("tie", "id")
-    ]
-    out = apply_table_transforms(config, "t", table)
-    assert out["id"].to_pylist() == ["3", "1", "4", "0", "2"]
-    assert out["k"].to_pylist() == ["7", "007", "9", "10", "NA"]
+    declared = {"k": {**INT, **NA, "error_policy": "fail"}}
+    cells = ["10", "007", "NA", "7", "9", "7"]
+    table = pa.table({"k": cells, "tie": list("aabcab"), "id": list("ABCDEF")})
+    config = job(tmp_path, "csv", table, "", declared=declared, edge=route == "sequential")
+    entry = config["tables"][-1]
+    entry["columns"].append({"name": "made", "strategy": "passthrough"})
+    entry["transforms"] = ops
+    out = run(config, route).outputs["t"]
+    assert out["id"].to_pylist() == ["D", "B", "E", "A", "C"]
+    assert out["k"].to_pylist() == [7, 7, 9, 10, None]
     assert out["made"].to_pylist() == [8, 8, 10, 11, None]
+    assert apply_table_transforms(config, "t", table)["k"].to_pylist() == [
+        *("7", "007", "9", "10", "NA")
+    ]
+
+
+def test_a_sort_may_name_a_key_twice_without_any_declaration() -> None:
+    frame = pd.DataFrame({"n": [2, 1, 2], "m": [1, 1, 0]})
+    op = SortOp(op="sort", by=["n", "n", "m"], ascending=[True, False, True])
+    assert apply_transform(frame, op).index.tolist() == [1, 2, 0]
+
+
+COPIES: dict[str, tuple[pa.DataType, dict[str, Any] | None, str]] = {
+    "decimal": (pa.decimal128(38, 2), MONEY, "1.10"),
+    "date": (pa.date32(), DAY, "2024-01-31"),
+    "integer": (pa.int64(), INT, "7"),
+    "unsigned": (pa.uint64(), UINT, "7"),
+    "text": (pa.string(), None, "a"),
+}
+
+
+@pytest.mark.parametrize("rows", ["value", "blank", "none"])
+@pytest.mark.parametrize("kind", COPIES)
+def test_a_copy_has_the_type_of_its_column(kind: str, rows: str) -> None:
+    arrow_type, declared, cell = COPIES[kind]
+    ops = [_derive("k"), _derive("made", "again")]
+    column = {"name": "k", "strategy": "passthrough", **(declared or {}), "error_policy": "fail"}
+    if declared is None:
+        column.pop("error_policy")
+    config = {"version": 2, "tables": [{"name": "t", "columns": [column], "transforms": ops}]}
+    cells = {"value": [cell], "blank": [None, None], "none": []}[rows]
+    out = apply_table_transforms(config, "t", pa.table({"k": pa.array(cells, pa.string())}))
+    assert (out.schema.field("made").type, out.schema.field("again").type) == (arrow_type,) * 2
+    assert out["made"].null_count == (2 if rows == "blank" else 0)
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [*(pa.int8(), pa.int16(), pa.int32(), pa.int64(), pa.uint8(), pa.uint16())]
+    + [*(pa.uint32(), pa.uint64(), pa.float32(), pa.date64(), pa.timestamp("ms", tz="UTC"))]
+    + [*(pa.large_string(), pa.binary(), pa.time32("s"), pa.bool_(), pa.decimal128(9, 2))],
+    ids=str,
+)
+def test_a_copy_of_a_native_column_has_its_type(kind: pa.DataType) -> None:
+    config = {
+        "version": 2,
+        "tables": [{"name": "t", "columns": [{"name": "k", "strategy": "passthrough"}]}],
+    }
+    config["tables"][0]["transforms"] = [_derive("k")]  # type: ignore[index]
+    for column in (pa.nulls(2, kind), pa.nulls(0, kind)):
+        out = apply_table_transforms(config, "t", pa.table({"k": column}))
+        assert out.schema.field("made").type == kind
+
+
+# ---------------------------------------------------------------------------
+# The spelling of a number decides, in every decimal context of the caller.
+# ---------------------------------------------------------------------------
+
+TRAPS = {
+    "default": decimal.Context(),
+    "nothing trapped": decimal.Context(prec=3, traps=[]),
+    "floats trapped": decimal.Context(prec=3, traps=[decimal.FloatOperation, decimal.Inexact]),
+}
+
+
+def _chosen(frame: pd.DataFrame, condition: str, surface: str) -> list[int]:
+    if surface == "when":
+        mask = _eval_predicate(frame, condition, "redact", column="z")
+        return [i for i, hit in enumerate(mask.tolist()) if hit]
+    op = FilterOp(op="filter", expression=condition)
+    return list(apply_transform(frame, op).index.tolist())
+
+
+@pytest.mark.parametrize("surface", ["when", "filter"])
+@pytest.mark.parametrize("context", TRAPS)
+def test_a_decimal_context_of_the_caller_changes_no_answer(context: str, surface: str) -> None:
+    frame = pd.DataFrame({"rate": [1.0, 2.0], "price": [Decimal("1.10"), Decimal("2.00")]})
+    with decimal.localcontext(TRAPS[context]):
+        assert _chosen(frame, "rate > 1.5", surface) == [1]
+        assert _chosen(frame, "price > 1.10", surface) == [1]
+        assert _chosen(frame, "price in [1.10, 7.5]", surface) == [0]
+        assert _chosen(frame, "price > 1e-9999", surface) == [0, 1]
+
+
+@pytest.mark.parametrize("context", TRAPS)
+@pytest.mark.parametrize("sign", ["", "-"])
+def test_an_exponent_out_of_range_is_refused_and_not_repeated(sign: str, context: str) -> None:
+    number = f"{sign}1e-999999999999999999999"
+    frame = pd.DataFrame({"price": [Decimal("2.00")]})
+    with decimal.localcontext(TRAPS[context]):
+        for surface in ("when", "filter"):
+            for condition in (f"price > {number}", f"price in [{number}]"):
+                with pytest.raises(Exception) as caught:
+                    _chosen(frame, condition, surface)
+                assert getattr(caught.value, "code", None) is not None
+                assert "999" not in str(caught.value)
+
+
+@pytest.mark.parametrize("blank", [False, True])
+@pytest.mark.parametrize("surface", ["when", "filter"])
+@pytest.mark.parametrize(
+    ("condition", "rows"),
+    [
+        (f"k == {BIG}.0", [0]),
+        (f"k != {BIG}.0", [1, 2]),
+        (f"k in [{BIG}.0, 7]", [0]),
+        (f"k == {BIG + 1}.0", [1]),
+        (f"k > {BIG}.0", [1]),
+        (f"k >= {BIG}.5", [1]),
+        (f"k <= {BIG}.5", [0, 2]),
+        ("k == 5.00000000000000000001", []),
+        ("k > 4.99999999999999999999", [0, 1, 2]),
+        ("5.5 > k", [2]),
+        ("k < 1e30", [0, 1, 2]),
+    ],
+)
+def test_an_integer_compares_with_the_number_that_is_written(
+    condition: str, rows: list[int], surface: str, blank: bool
+) -> None:
+    cells = [BIG, BIG + 1, 5, *([None] if blank else [])]
+    frame = pd.DataFrame({"k": pd.array(cells, dtype="Int64")})
+    want = rows + ([3] if blank and "!=" in condition else [])
+    assert _chosen(frame, condition, surface) == want
+    if not blank:
+        assert _chosen(frame.astype("int64"), condition, surface) == want
 
 
 # ---------------------------------------------------------------------------
@@ -203,7 +332,7 @@ REFUSED = [
     (_filter("k == '007'"), "Remove the quotes"),
     (_derive("k == '007'"), "Remove the quotes"),
     (_filter("k != 'n/a'"), "Remove the quotes"),
-    (_derive("'x' + k"), "Remove the quotes"),
+    (_derive("'x' + k"), "text copy"),
     (_filter("k == printed"), "Declare both"),
     (_derive("printed != k"), "Declare both"),
 ]
