@@ -48,7 +48,7 @@ from decoy_engine import reasons
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine._error_base import raise_bare
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
-from decoy_engine.plan.checks._strategy_sites import column_sites
+from decoy_engine.plan.checks._strategy_sites import column_sites, site_segments
 from decoy_engine.transforms._fpe_checksum import keep_bin_problem, keep_bin_value, raw_keep_bin
 
 # FPE config keys that must match across all members of the same join group, each
@@ -64,7 +64,6 @@ _SNAPSHOT: dict[str, Callable[[dict[str, Any]], Any]] = {
     "checksum": lambda pc: pc.get("checksum") or None,
     "keep_bin": keep_bin_value,
 }
-_HOMOGENEITY_KEYS: tuple[str, ...] = tuple(_SNAPSHOT)
 
 
 def _refuse_nested_keep_bin(col_entry: dict[str, Any], table_name: Any) -> None:
@@ -183,7 +182,7 @@ def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:
                     {
                         "table": table_name,
                         "column": col_entry.get("name", "?"),
-                        "path": site.config_path,
+                        "place": site_segments(site),
                         "strategy": site.strategy,
                         # A child without a namespace of its own runs under its column's.
                         "namespace": site.namespace or col_entry.get("namespace"),
@@ -196,51 +195,31 @@ def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:
     for group_name, members in groups.items():
         # ---- D: singleton hard error -----------------------------------------
         if len(members) < 2:
-            m = members[0]
-            raise PlanCompileError(
-                code=reasons.plan.FPE_JOIN_GROUP_SINGLETON,
-                path=f"{m['path']}.fpe_join_group",
-                message=(
-                    f"fpe_join_group {group_name!r} has only one member "
-                    f"({m['table']}.{m['column']}). A join group requires at "
-                    "least two members to have any cross-column effect. Add the "
-                    "second member or remove the fpe_join_group key."
-                ),
+            # One member has no other column to join with.
+            at = config_root_position(*members[0]["place"], "fpe_join_group")
+            raise refusal_error(
+                reasons.plan.FPE_JOIN_GROUP_SINGLETON, config_refusal(at, Problem.NOT_ALLOWED)
             )
 
         # ---- non-fpe member --------------------------------------------------
         for m in members:
             if m["strategy"] != "fpe":
-                raise PlanCompileError(
-                    code=reasons.plan.FPE_JOIN_GROUP_NON_FPE_MEMBER,
-                    path=f"{m['path']}.fpe_join_group",
-                    message=(
-                        f"fpe_join_group {group_name!r}: column "
-                        f"{m['table']}.{m['column']} has strategy "
-                        f"{m['strategy']!r}, not 'fpe'. Only fpe columns may "
-                        "participate in a join group; the group name affects the "
-                        "FPE tweak and has no effect on other strategies."
-                    ),
+                # The group name affects the FPE tweak and nothing else.
+                at = config_root_position(*m["place"], "fpe_join_group")
+                raise refusal_error(
+                    reasons.plan.FPE_JOIN_GROUP_NON_FPE_MEMBER,
+                    config_refusal(at, Problem.NOT_ALLOWED),
                 )
 
         # ---- config homogeneity ----------------------------------------------
         first = members[0]
         for m in members[1:]:
             if m["cfg_snap"] != first["cfg_snap"]:
-                diffs = [
-                    k for k in _HOMOGENEITY_KEYS if m["cfg_snap"].get(k) != first["cfg_snap"].get(k)
-                ]
-                raise PlanCompileError(
-                    code=reasons.plan.FPE_JOIN_GROUP_CONFIG_MISMATCH,
-                    path=m["path"],
-                    message=(
-                        f"fpe_join_group {group_name!r}: column "
-                        f"{m['table']}.{m['column']} differs from "
-                        f"{first['table']}.{first['column']} in "
-                        f"{diffs!r}. All join group members must have identical "
-                        "charset, preserve_separators, validate_luhn, and checksum "
-                        "so that equal plaintexts encrypt to equal ciphertexts."
-                    ),
+                # Equal values of two members have to encrypt to equal values.
+                at = config_root_position(*m["place"])
+                raise refusal_error(
+                    reasons.plan.FPE_JOIN_GROUP_CONFIG_MISMATCH,
+                    config_refusal(at, Problem.MISMATCH),
                 )
 
         # ---- namespace homogeneity -------------------------------------------

@@ -27,7 +27,6 @@ from decoy_engine import reasons
 from decoy_engine._config_text import (
     ConfigPosition,
     Expected,
-    Name,
     Problem,
     config_refusal,
     config_root_position,
@@ -37,7 +36,11 @@ from decoy_engine.contracts.option_row import OptionRow, joined_names
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan._pool_size import resolve_pool_size
 from decoy_engine.plan.checks._option_values import check_option_values
-from decoy_engine.plan.checks._strategy_sites import StrategySite, strategy_sites
+from decoy_engine.plan.checks._strategy_sites import (
+    StrategySite,
+    site_segments,
+    strategy_sites,
+)
 from decoy_engine.plan.column_access import ProviderBindings
 from decoy_engine.providers_v2.option_lists import BUNDLE_ITEM_KEYS, PROVIDER_OPTION_KEYS
 from decoy_engine.transforms.option_lists import DERIVED_BOUNDS_KEYS, STRATEGY_OPTION_KEYS
@@ -122,13 +125,6 @@ def _reader(site: StrategySite, composite: bool, registry: Any) -> object:
     return SafeText.literal_template("The {name} strategy", texts={"name": name})
 
 
-def _segments(site: StrategySite) -> tuple[Any, ...]:
-    head = ("tables", Name(site.table), "columns", Name(site.column), "provider_config")
-    if not site.nested:
-        return head
-    return (*head, *(() if site.rule is None else ("rules", site.rule)), "strategy_config")
-
-
 def _bundle_items(
     site: StrategySite, registry: Any
 ) -> Iterator[tuple[Mapping[Any, Any], tuple[Any, ...], OptionRow | None]]:
@@ -139,7 +135,7 @@ def _bundle_items(
     for index, item in enumerate(bundle if isinstance(bundle, list) else ()):
         if isinstance(item, Mapping):
             row = _provider_row(item.get("provider"), item.get("config"), registry)
-            yield item, (*_segments(site), "bundle", index), row
+            yield item, (*site_segments(site), "bundle", index), row
 
 
 def _bundle_mappings(site: StrategySite, registry: Any) -> Iterator[_Mapping]:
@@ -168,20 +164,20 @@ def _mappings(
         if site.config is None:
             continue
         if not isinstance(site.config, Mapping):
-            raise _not_a_mapping(config_root_position(*_segments(site)))
+            raise _not_a_mapping(config_root_position(*site_segments(site)))
         if not isinstance(site.strategy, str) or site.strategy not in STRATEGY_OPTION_KEYS:
             continue
         composite = not site.nested and bindings.is_composite(site.table, site.column)
         options = _strategy_options(site, composite, id(site.entry) in pooled, registry)
         if options is not None:
             yield _Mapping(
-                site.config, _segments(site), _reader(site, composite, registry), options
+                site.config, site_segments(site), _reader(site, composite, registry), options
             )
         yield from _bundle_mappings(site, registry)
         bounds = site.config.get("bounds") if site.strategy == "derived" else None
         if isinstance(bounds, Mapping):
             row = DERIVED_BOUNDS_KEYS
-            yield _Mapping(bounds, (*_segments(site), "bounds"), row.name, row.options)
+            yield _Mapping(bounds, (*site_segments(site), "bounds"), row.name, row.options)
 
 
 def _closest(key: Any, options: tuple[SafeText, ...]) -> SafeText | None:
@@ -224,7 +220,7 @@ def _refusal(at: ConfigPosition, text: object) -> PlanCompileError:
 def _check_values(site: StrategySite, composite: bool, registry: Any) -> None:
     """Judge the values of one column or nested child, and of the bundle items it holds."""
     options = site.config if isinstance(site.config, Mapping) else {}
-    row, segments = STRATEGY_OPTION_KEYS[site.strategy], _segments(site)
+    row, segments = STRATEGY_OPTION_KEYS[site.strategy], site_segments(site)
     strategy = SafeText.literal_template("the {name} strategy", texts={"name": row.name})
     if not composite and site.strategy != "faker":
         check_option_values(row, strategy, row.written(options), segments, site)

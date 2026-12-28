@@ -121,12 +121,6 @@ def _config(strategy: str, options: dict[str, Any]) -> dict[str, Any]:
     column = {"name": "c", "strategy": strategy, "namespace": "n", "provider_config": options}
     if strategy == "faker":
         column["provider"] = "person_name"
-    if strategy in ("bucketize", "top_code"):
-        column |= {
-            "logical_type": "integer",
-            "parse_format": {"id": "integer/ascii/v1"},
-            "error_policy": "fail",
-        }
     return {"tables": [{"name": "t", "columns": [column, *_OTHERS]}]}
 
 
@@ -145,7 +139,14 @@ def _refused(strategy: str, spec: OptionSpec, value: Any) -> str:
         reasons = (spec.reason, spec.missing, spec.range_reason)
         assert exc.value.code in reasons or spec.rule is not None
         assert exc.value.path == f"tables.t.columns.c.provider_config.{spec.name}"
-        assert str(valid_values(spec)) in str(exc.value)
+        # An older check of the same option answers first, with the text of its reason.
+        older = spec.names_column or f"{strategy}.{spec.name}" in (
+            "truncate.length",
+            "fpe.checksum",
+        )
+        assert str(valid_values(spec)) in str(exc.value) or (
+            older and "The option" not in str(exc.value)
+        )
     return str(exc.value)
 
 
