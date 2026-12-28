@@ -492,10 +492,14 @@ changes its wording. `StarterConfig` fields, the config, its plan hash and maske
 `starter_config` suggests. A config already written keeps its output, its plan hash and its artifacts.
 - A column name in two or more csv or parquet tables, where one table's column was hashed because it was recognised by
   its values and another would get the default `redact`, gets `hash` in one namespace in each, under the shared key
-  claim. A column that a detector or a model decided keeps its rule.
+  claim. A column that a detector or a model decided keeps its rule, and so does one with a value longer than 64
+  characters.
 - Where same-named columns that are hashed hold whole numbers as text in one table and as integers in another, the
   text column gets `logical_type: integer` with `parse_format: {id: integer/ascii/v1}`, so both get the same tokens.
-  A run stops on a cell of that column that is not a whole number. Text with a leading zero is not declared.
+  A run stops on a cell of that column that is not a whole number. The column is declared only when the scan read its
+  table whole and every cell is a plain whole number (no `+`, `-0`, leading zero or space, at most 18 digits).
+  Otherwise nothing is declared, and the long notes of both copies say that equal ids do not get equal tokens.
+  `TableScan` gains `plain_number_columns`, which is not persisted.
 - A column name reserved for the engine (`vault`, a name holding `/computed:`) or for the namespace placeholder is not
   used as a namespace: the namespace is `key-<name>`. `detector_entry` follows the same rule.
 - A default fixed-width target is a layout of its own. A masked field is a `str` field, left-aligned and

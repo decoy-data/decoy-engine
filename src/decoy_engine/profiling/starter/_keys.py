@@ -59,6 +59,15 @@ _CAST = (
     "It is text here and whole numbers in another table, so it is declared as integer and equal "
     "numbers get equal tokens. The run stops on a cell that is not a whole number."
 )
+# The longest value of a column that may hold references, as long as a SHA-256 in hex.
+_REFERENCE_LENGTH = 64
+_APART = (
+    "{text} is text and {whole} holds whole numbers under one name, so equal ids do not get equal "
+    "tokens: {advice}, or declare logical_type: integer with parse_format {{id: {format}}} on the "
+    "text column if no id has a leading zero, a plus sign, -0 or a space."
+)
+_SCAN_WHOLE = "scan the whole file and run decoy init again"
+_WRITE_PLAIN = "write every id as plain digits and run decoy init again"
 _NOT_HASHABLE = (
     "This looks like a key{shared}, but it is stored as {shape} and hash cannot read that type, "
     "so the key is not kept. Store the key as text or as a whole number, then run decoy init "
@@ -113,6 +122,8 @@ class KeyRules:
     calls: Mapping[tuple[str, str], KeyCall]
     # column name -> the namespace it gets, for the names that are reserved.
     renamed: Mapping[str, str]
+    # slot -> a sentence for the long note of a column that joins no group.
+    warnings: Mapping[tuple[str, str], str] = field(default_factory=dict)
 
     def call(self, table: str, column: str) -> KeyCall | None:
         return self.calls.get((table, column))
@@ -148,6 +159,7 @@ def key_rules(
     scanned_by = {t.name: t for t in scan.tables}
     groups: list[SharedKey] = []
     calls: dict[tuple[str, str], KeyCall] = {}
+    warnings: dict[tuple[str, str], str] = {}
     for members in names.values():
         slots = [(t, s.name) for t, s in members]
         if len({t for t, _ in members}) < 2 or declared_slots.intersection(slots):
@@ -167,7 +179,8 @@ def key_rules(
             usable = [
                 (t, s)
                 for t, s in usable
-                if (o := owns.get((t, s.name))) and (o.values_only or o.fallback)
+                if (o := owns.get((t, s.name)))
+                and (o.values_only or (o.fallback and _reference_like(s)))
             ]
             if not any(owns[(t, s.name)].values_only for t, s in usable):
                 continue
@@ -183,7 +196,13 @@ def key_rules(
                 (o := owns.get((t, s.name))) and (o.strategy == "hash" or o.fallback)
                 for t, s in usable
             )
-            if not hashes or not all(_whole_numbers(scanned_by[t], s) for t, s in text):
+            if not hashes:
+                continue
+            unsure = [t for t, s in text if not _whole_numbers(scanned_by[t], s)]
+            if unsure:
+                if any(s.inferred_type == "integer" for t, s in text if t in unsure):
+                    said = _apart(scanned_by, usable)
+                    warnings.update({(t, s.name): said for t, s in usable})
                 continue
             cast = {(t, s.name) for t, s in text}
         elif not keyed and not any(owns[(t, s.name)].fallback for t, s in usable):
@@ -197,12 +216,39 @@ def key_rules(
             calls[slot] = (
                 replace(call, fields=_WHOLE_NUMBERS, after=_CAST) if slot in cast else call
             )
-    return KeyRules(tuple(groups), MappingProxyType(calls), MappingProxyType(renamed))
+    return KeyRules(
+        tuple(groups),
+        MappingProxyType(calls),
+        MappingProxyType(renamed),
+        MappingProxyType(warnings),
+    )
 
 
 def _whole_numbers(table: Any, stats: Any) -> bool:
-    """Whether the scan read this text column as whole numbers written without a leading zero."""
-    return stats.inferred_type == "integer" and table.leading_zero_counts.get(stats.name) == 0
+    """Whether the whole table was read and each cell of this column is a plain whole number."""
+    return (
+        table.profile.basis == "whole"
+        and stats.inferred_type == "integer"
+        and stats.name in table.plain_number_columns
+    )
+
+
+def _reference_like(stats: Any) -> bool:
+    """Whether no value of the column is longer than a reference. A number has no length."""
+    return stats.max_length is None or stats.max_length <= _REFERENCE_LENGTH
+
+
+def _apart(scanned_by: Mapping[str, Any], usable: list[tuple[str, Any]]) -> str:
+    """The sentence for same-named text and whole-number columns that cannot be joined."""
+    text, whole = (
+        _listed([f"{t}.{s.name}" for t, s in usable if s.shape is shape])
+        for shape in (ColumnShape.TEXT, ColumnShape.INTEGER)
+    )
+    sampled = any(
+        scanned_by[t].profile.basis != "whole" for t, s in usable if s.shape is ColumnShape.TEXT
+    )
+    advice = _SCAN_WHOLE if sampled else _WRITE_PLAIN
+    return _APART.format(text=text, whole=whole, advice=advice, format=_INTEGER_FORMAT)
 
 
 def _claim_parts(members: list[tuple[str, str]], unique_in: list[str]) -> tuple[str, str]:

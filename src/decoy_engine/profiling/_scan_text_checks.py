@@ -82,11 +82,17 @@ def count_leading_zeros(frames: Iterable[pd.DataFrame]) -> dict[str, int]:
 
 class SourceText(NamedTuple):
     """The sampled rows read again as text: the leading zeros of every column read, the text of the
-    columns that hold numbers (one row per sampled row), and how many rows the text read found."""
+    columns that hold numbers (one row per sampled row), how many rows the text read found, and
+    the number columns whose every filled cell is a plain whole number."""
 
     leading_zeros: dict[str, int]
     numbers: pd.DataFrame
     rows: int
+    plain: frozenset[str] = frozenset()
+
+
+# One spelling per number, within 64 bits: no `+`, `-0`, leading zero or space.
+_PLAIN_WHOLE = r"0|-?[1-9][0-9]{0,17}"
 
 
 def number_columns(frame: pd.DataFrame) -> list[str]:
@@ -123,8 +129,12 @@ def read_source_text(
     zeros: Counter[str] = Counter()
     kept: list[pd.DataFrame] = []
     rows = 0
+    other: set[str] = set()
     for frame in frames:
         if count_zeros:
+            other.update(
+                c for c in numbers if not frame[c].dropna().str.fullmatch(_PLAIN_WHOLE).all()
+            )
             for column, hits in count_leading_zeros([frame]).items():
                 zeros[column] += hits
         part = frame[list(numbers)].set_axis(range(rows, rows + len(frame)), axis=0)
@@ -133,7 +143,8 @@ def read_source_text(
     text = pd.concat(kept) if kept else pd.DataFrame(columns=list(numbers), dtype=object)
     if positions is not None:
         text = text.reindex(positions)
-    return SourceText(dict(zeros), text.reset_index(drop=True), rows)
+    plain = frozenset(numbers) - other if count_zeros else frozenset()
+    return SourceText(dict(zeros), text.reset_index(drop=True), rows, plain)
 
 
 def detection_text_for(

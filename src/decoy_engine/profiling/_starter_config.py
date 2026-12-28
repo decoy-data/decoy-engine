@@ -267,6 +267,8 @@ def starter_config(
                 facts[slot] = (body, was, bool(stats.is_likely_unique))
                 body_parts[slot] = short[slot].parts[1:]  # after the claim, as first shown
         tables.append({"name": table.name, "columns": columns})
+        for slot in (s for s in rules.warnings if s[0] == table.name):
+            notes[slot] = f"{notes[slot]} {rules.warnings[slot]}"
         if table.name not in (targets or {}):
             for column, said in fit_fixed_width(allocated[table.name], columns).items():
                 slot = (table.name, column)

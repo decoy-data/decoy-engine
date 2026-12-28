@@ -220,3 +220,66 @@ def test_a_confident_match_is_not_hashed_from_a_type_hash_cannot_read(values_nam
     stats = SimpleNamespace(name="mrn", detector_matches=[match], shape=shape)
     decision = infer_starter_strategy(stats)
     assert decision.strategy == "redact" and values_name in decision.review
+
+
+APART = "equal ids do not get equal tokens"
+
+
+def _copies(root: Path, ids: list[str]) -> Sources:
+    whole = pa.array([20001 + i for i in range(3000)], pa.int64())
+    return {
+        "a": _csv(root, "a", {"cust": ids}),
+        "b": _parquet(root, "b", "cust", whole),
+    }
+
+
+@pytest.mark.parametrize(("sample_rows", "advice"), [(500, "scan the whole file"), (None, "plain")])
+def test_an_id_the_sample_did_not_reach_is_never_merged(
+    tmp_path: Path, sample_rows: int | None, advice: str
+) -> None:
+    ids = [str(20001 + i) for i in range(2999)] + ["00020005"]
+    sources = _copies(tmp_path, ids)
+    result = starter_config(scan_sources(sources, sample_rows=sample_rows))
+    assert result.shared_keys == ()
+    for table in sources:
+        assert "logical_type" not in _entry(result, table, "cust")
+        note = result.notes[(table, "cust")]
+        assert APART in note and advice in note and "a.cust is text and b.cust" in note
+    cells = _cells(_run(result, sources), "a", "cust")
+    assert cells[4] != cells[-1]
+
+
+def test_a_sample_declares_nothing_and_a_whole_read_does(tmp_path: Path) -> None:
+    sources = _copies(tmp_path, [str(20001 + i) for i in range(3000)])
+    sampled = starter_config(scan_sources(sources, sample_rows=500))
+    assert "logical_type" not in _entry(sampled, "a", "cust")
+    assert APART in sampled.notes[("a", "cust")]
+    whole = starter_config(scan_sources(sources, sample_rows=None))
+    assert _entry(whole, "a", "cust")["logical_type"] == "integer"
+    assert APART not in whole.notes[("a", "cust")]
+
+
+@pytest.mark.parametrize(
+    "cell", ["+20005", "-0", " 20005", "20005 ", "  20005  ", "1234567890123456789"]
+)
+def test_another_spelling_of_a_number_is_not_declared(tmp_path: Path, cell: str) -> None:
+    sources = _copies(tmp_path, [str(20001 + i) for i in range(100)] + [cell])
+    result = starter_config(scan_sources(sources))
+    assert "logical_type" not in _entry(result, "a", "cust")
+    assert APART in result.notes[("a", "cust")]
+    _run(result, sources)
+
+
+@pytest.mark.parametrize(("longest", "strategy"), [(64, "hash"), (65, "redact")])
+def test_a_long_text_column_does_not_join_by_its_name_alone(
+    tmp_path: Path, longest: int, strategy: str
+) -> None:
+    text = [f"Customer {i} asked for a refund".ljust(longest, ".") for i in range(100)]
+    sources = {
+        "a": _csv(tmp_path, "a", {"resource": text}),
+        "b": _csv(tmp_path, "b", {"resource": LINKS * 5}),
+    }
+    result = starter_config(scan_sources(sources))
+    assert _entry(result, "a", "resource")["strategy"] == strategy
+    assert _entry(result, "b", "resource")["strategy"] == "hash"
+    _run(result, sources)
