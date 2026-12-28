@@ -23,12 +23,15 @@ names ("person_email") to Faker method calls.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from functools import lru_cache
+from typing import Any, NamedTuple
 
 import faker as faker_module
+from faker.config import AVAILABLE_LOCALES
 
 from decoy_engine import reasons
 from decoy_engine.determinism import resolve_generation_seed
+from decoy_engine.internal.faker_locale import locale_entries
 from decoy_engine.providers_v2._adapter import (
     BackendAdapter,
     CapabilityMatrix,
@@ -287,28 +290,67 @@ def custom_provider_names() -> frozenset[str]:
     return frozenset(_V2_CUSTOM_PROVIDERS.keys())
 
 
+@lru_cache(maxsize=64)
+def _drawn_methods(locale: str) -> frozenset[str]:
+    """The Faker methods of the built-in providers that `locale` has."""
+    fake = faker_module.Faker(locale)
+    return frozenset(m for m in _FAKER_METHOD_MAP.values() if hasattr(fake, m))
+
+
+class _Drawer(NamedTuple):
+    """The adapter that draws a locale at the end of the `serving_adapter` chain.
+
+    `adapter` is None when nothing serves the locale. `says_so` is False for an adapter that is not
+    a `FakerAdapter` and has no `serving_adapter`: it does not say where it draws."""
+
+    adapter: BackendAdapter | None
+    says_so: bool = True
+
+
+def _drawer_of(adapter: BackendAdapter, locale: str | None) -> _Drawer:
+    """Follow each adapter's own locale resolution: a Mimesis adapter answers with its default
+    locale and Faker fallback, a pool wrapper with the adapter it wraps. An empty or omitted
+    `locale` is resolved by the adapter, not here."""
+    serving: Any = adapter
+    while not isinstance(serving, FakerAdapter):
+        resolve = getattr(serving, "serving_adapter", None)
+        if resolve is None:
+            return _Drawer(serving, says_so=False)
+        following = resolve(locale)
+        if following is None or following is serving:
+            return _Drawer(following)
+        serving = following
+    return _Drawer(serving)
+
+
+def locale_is_served(provider: str, adapter: BackendAdapter, locale: str) -> bool:
+    """True when `adapter` can draw the built-in `provider` in `locale`.
+
+    An empty text means the adapter's default. Faker takes each spelling that it resolves to one of
+    its locales, and some locales lack a method (`state`). Another adapter declares its locales."""
+    if not locale:
+        return True
+    drawer = _drawer_of(adapter, locale).adapter
+    if drawer is None:
+        return False
+    if not isinstance(drawer, FakerAdapter):
+        return locale in drawer.capability_matrix(provider).supported_locales
+    entry = locale_entries(locale)[0]
+    return entry in AVAILABLE_LOCALES and _FAKER_METHOD_MAP[provider] in _drawn_methods(entry)
+
+
 def faker_callback_reachable(provider: str, adapter: BackendAdapter, locale: object) -> bool:
     """True when drawing `provider` through the live `adapter` for `locale` can run a callback
     registered with `register_faker_provider_v2`.
 
     The one answer admission and dispatch share. Only a `FakerAdapter` consults the callback
-    table, so the walk follows each adapter's own locale resolution (`serving_adapter`: a Mimesis
-    adapter answers with its default locale and Faker fallback, a pool wrapper with the adapter it
-    wraps) until it reaches one. An empty or omitted `locale` is resolved by the adapter, not here.
-    The answer fails closed: an adapter that is not a `FakerAdapter` and does not say where it
-    draws, and a non-string locale, count as reachable. An adapter that draws the locale itself,
-    or refuses it for want of a fallback, reaches no callback."""
+    table, so the answer is that of the adapter that draws the locale (`_drawer_of`). It fails
+    closed: an adapter that does not say where it draws, and a non-string locale, count as
+    reachable. An adapter that draws the locale itself, or refuses it for want of a fallback,
+    reaches no callback."""
     if provider not in _V2_CUSTOM_PROVIDERS:
         return False
     if locale is not None and not isinstance(locale, str):
         return True
-    serving: Any = adapter
-    while not isinstance(serving, FakerAdapter):
-        resolve = getattr(serving, "serving_adapter", None)
-        if resolve is None:
-            return True
-        following = resolve(locale)
-        if following is None or following is serving:
-            return False
-        serving = following
-    return True
+    drawer = _drawer_of(adapter, locale)
+    return isinstance(drawer.adapter, FakerAdapter) or not drawer.says_so

@@ -28,6 +28,7 @@ from decoy_engine._execution_error import (
     refuse_overrides,
     resolve_code,
 )
+from decoy_engine._safe_text._name import approve_name
 from decoy_engine.errors import DecoyError
 
 if TYPE_CHECKING:
@@ -46,9 +47,11 @@ class PlanCompileError(DecoyError):
             segment passes `approve_name`, else None. None for global errors.
         message: accepted for old call sites and dropped. The text is the code's
             catalog summary, or the exact ``SafeText`` passed as ``text``.
+        reference: a second column the refusal is about (the column a `when:` compares), for a
+            caller that names it. Kept only when it passes `approve_name`, else None.
     """
 
-    _FIELDS: tuple[str, ...] = ("path",)
+    _FIELDS: tuple[str, ...] = ("path", "reference")
     message = property(checked_message)
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -62,9 +65,11 @@ class PlanCompileError(DecoyError):
         message: str = "",
         *,
         text: object = None,
+        reference: object = None,
     ) -> None:
         del message  # dropped: free text never reaches the public text
         self.path = approved_path(path)
+        self.reference = approve_name(reference)
         self.code = resolve_code(type(self), code)
         install_text(self, self.code, text)
 
@@ -72,11 +77,15 @@ class PlanCompileError(DecoyError):
         return refusal_reduce(self)
 
 
-def refusal_error(code: str, refusal: Refusal, *, text: object = None) -> PlanCompileError:
+def refusal_error(
+    code: str, refusal: Refusal, *, text: object = None, reference: object = None
+) -> PlanCompileError:
     """The compile error for a built refusal: its key as the path, the code's summary, or the
     `SafeText` given as ``text``, as the text.
 
     The one mapping from `config_refusal` output to `PlanCompileError`. Pass the registered symbol
     as ``code`` so its namespace survives when it is not a plan reason. The detail is passed as
     the legacy message, which the summary-only core drops."""
-    return PlanCompileError(code=code, path=refusal.key, message=refusal.detail, text=text)
+    return PlanCompileError(
+        code=code, path=refusal.key, message=refusal.detail, text=text, reference=reference
+    )

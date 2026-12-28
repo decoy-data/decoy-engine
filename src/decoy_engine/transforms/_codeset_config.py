@@ -77,7 +77,7 @@ class CodeSetConfig:
         raw_version = cfg.get("corpus_source_version")
         return cls(
             code_set=cfg["code_set"],
-            chapter_preserve=bool(cfg.get("chapter_preserve", False)),
+            chapter_preserve=cfg.get("chapter_preserve") is True,
             corpus_source=str(cfg.get("corpus_source", "shipped")),
             # Coerce to str so an unquoted-YAML numeric release id
             # (corpus_source_version: 2024 -> int) compares equal to the
