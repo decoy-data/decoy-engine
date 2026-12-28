@@ -381,7 +381,6 @@ def test_a_gated_joint_mask_secondary_output_is_when_read_on_both_routes(tmp_pat
     empty = RelationshipGraph(edges=(), ordering=())
     want = lossless_int_columns(plan, registry, empty).for_table(support.TABLE, source)
     assert "population" in want
-    # The config form also names `key_by`, which mode `gen` does not read. `id` is text, so an exact
+    # The plan form also names `key_by`, which mode `gen` does not read. `id` is text, so an exact
     # integer ingest leaves it alone.
-    from_config = lossless_int_columns_from_config(cfg, support.TABLE, source)
-    assert from_config - {"id"} == want
+    assert lossless_int_columns_from_config(cfg, support.TABLE, source) == want - {"id"}
