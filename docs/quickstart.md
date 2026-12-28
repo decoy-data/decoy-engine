@@ -73,6 +73,9 @@ targets:
 `strategy: faker` swaps a value for a synthetic one from a named provider;
 `redact` replaces every non-null value with a constant; `passthrough` leaves
 the column untouched. The full catalog is in [strategies](strategies.md).
+A `format: parquet` source is one file. It delivers the columns of that file; a folder name such as
+`dt=2026-01-01` adds none.
+
 Each table needs its own destination: two tables that write to one path, or one bucket and key, are refused.
 
 ## 3. Validate, then run

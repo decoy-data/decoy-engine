@@ -145,7 +145,7 @@ def merge_parent_relations(
     out_path = temp_dir / "merged_key_relation.parquet"
     columns = ", ".join([first.join_key_column, *masked_columns])
     members_sql = " UNION ALL ".join(
-        f"SELECT {rank} AS {_RANK}, {columns} FROM read_parquet({_sql_string(str(r.path))})"
+        f"SELECT {rank} AS {_RANK}, {columns} FROM read_parquet({_sql_string(str(r.path))}, hive_partitioning = false)"
         for rank, r in enumerate(relations)
     )
     # Written to a part file of this build's own (made exclusively), renamed onto the final name
@@ -161,7 +161,9 @@ def merge_parent_relations(
                 scratch_native(
                     conn.execute, f"COPY ({members_sql}) TO ? ({_PRIVATE_COPY})", [staged]
                 )
-                staged_sql = f"read_parquet({_sql_string(str(staged_path))})"
+                staged_sql = (
+                    f"read_parquet({_sql_string(str(staged_path))}, hive_partitioning = false)"
+                )
                 winners = precreate_private(winners_path)
                 scratch_native(
                     conn.execute,
@@ -182,7 +184,7 @@ def merge_parent_relations(
                     COPY (
                         SELECT s.{first.join_key_column}, {masked_select}
                         FROM {staged_sql} s
-                        JOIN read_parquet({_sql_string(str(winners_path))}) w
+                        JOIN read_parquet({_sql_string(str(winners_path))}, hive_partitioning = false) w
                           ON s.{first.join_key_column} = w.{first.join_key_column}
                          AND s.{_RANK} = w.__decoy_win_rank
                     ) TO ? ({_PRIVATE_COPY})
