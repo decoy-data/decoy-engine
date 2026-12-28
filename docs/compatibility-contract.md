@@ -2565,6 +2565,17 @@ An absent key, `null` and an empty list mean the same, stay out of a config dump
 and the plan hash of an existing config as they were. No determinism golden, reason code or artifact shape changes for a
 config without the key.
 
+**Pre-GA refusal added (key types of a relationship, KEY-TYPES, 2026-12-28).** A relationship whose two ends
+hold types that never have an equal key is refused with `plan/relationship_key_types_differ`: a number against text,
+binary against anything else, a date against a timestamp, a timestamp with a time zone against one without. Each column
+of a composite key is judged. `run_config_only_checks` and `compile_plan` refuse it when they know both types. If not,
+`run_pipeline` does: after generation and before the mask of the child table. It holds for every orphan policy, so
+under `remap` such a pair can now have this reason in place of `out_of_core_fk_key_dtype_unsupported`. The error's
+`path` is the column to change and `reference` the other end. A column of unknown type, an all-empty column with no
+type and a generated child are not judged. The compile warning `plan/namespace_key_types_differ` is additive. A config
+that is accepted keeps its output, plan hash and artifacts. To migrate a Parquet source: add the column to
+`read_as_text`; `docs/relationships.md` has the change for each other source.
+
 **Pre-GA refusal added (types in a `when:` condition, WHEN-TYPES, 2026-12-28).** A `when:` that compares a
 text column with a number, or a number column with quoted text, is refused with `plan/when_literal_type_mismatch` by
 `run_config_only_checks`, `compile_plan`, `run_pipeline`, `run_mask_chunked` and `run_mask_pipeline_chunked`. It holds

@@ -183,6 +183,27 @@ relationship with an end on S3 or Google Cloud Storage.
 - Set it for each run that shares the key. A file that you masked without the setting does not join a
   file that you mask with it.
 
+Decoy refuses a relationship when no key of one end can equal a key of the other
+(`plan.relationship_key_types_differ`), because every child row would be an orphan. It compares the
+two types of each key column, also in a composite key. `decoy validate` refuses the config when it can
+see both types. If it cannot, the run refuses before it masks the child table. The error names the
+column to change:
+
+| The number is in | Change |
+|---|---|
+| a Parquet file, as whole numbers | add the column to `read_as_text` |
+| a CSV column with `logical_type` | remove `logical_type`, or set the same one on the other end |
+| a fixed-width file | set `type: str` for the column in the layout |
+| a table that you pass to `run_pipeline` | pass the column as text |
+| a generated parent | generate text, for example a `sequence` with a `prefix`, or read the other end as a number |
+
+Integers, decimals, floats and booleans match each other. A date does not match a timestamp, a
+timestamp with a time zone does not match one without, and binary matches only binary. Store or read
+both ends with the same type. A column with only empty cells and no type in the file is not refused.
+
+Two columns that share a `namespace` without a relationship are not refused when one is a number and
+the other text. The compiled plan has the warning `plan.namespace_key_types_differ`.
+
 ## Orphans
 
 An orphan is a child row whose key has no matching parent. The `orphan_policy`

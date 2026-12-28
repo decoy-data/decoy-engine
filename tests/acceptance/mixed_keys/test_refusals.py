@@ -21,6 +21,7 @@ from decoy_engine.contracts.column_shape import NO_SOURCES, build_source_facts
 from decoy_engine.plan import compile_plan
 from decoy_engine.profile import build_lazy_source, profile_source
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+from tests.acceptance._f06_support import INT64
 from tests.acceptance.read_as_text._job import ROUTES
 from tests.acceptance.when_types._job import Sink
 
@@ -198,8 +199,8 @@ def test_a_declared_number_names_logical_type(tmp_path: Path) -> None:
     config["tables"][0]["columns"][0] = {
         **entry,
         "logical_type": "integer",
-        "parse_format": "int",
-        "parse_error_policy": "fail",
+        "parse_format": INT64,
+        "error_policy": "fail",
     }
     _refused(lambda: run_config_only_checks(config), "customers", edit="Remove logical_type")
 
@@ -220,7 +221,7 @@ def test_a_fixed_width_number_names_the_layout(tmp_path: Path) -> None:
     }
     config = PipelineConfig.model_validate(config).model_dump()
     _refused(lambda: _run(config), "customers", edit="in the layout")
-    config["sources"]["customers"]["layout"]["columns"][0]["type"] = "string"
+    config["sources"]["customers"]["layout"]["columns"][0]["type"] = "str"
     _joined(_run(config))
 
 
@@ -274,8 +275,10 @@ def test_a_generated_parent_of_the_child_type_joins(route: str, tmp_path: Path) 
 @pytest.mark.parametrize("route", ["default", "sequential", "full_frame"])
 def test_a_key_that_a_transform_derives_is_judged_at_the_run(route: str, tmp_path: Path) -> None:
     config = _job(tmp_path, "parquet", "csv")
+    pq.write_table(pa.table({"num": IDS, "who": list("abc")}), tmp_path / "customers.parquet")
+    config["tables"][0]["columns"].append({"name": "num", "strategy": "passthrough"})
     config["tables"][0]["transforms"] = [
-        {"op": "derive", "column": "cust_id", "expression": "cust_id + 0"}
+        {"op": "derive", "column": "cust_id", "expression": "num + 0"}
     ]
     config = PipelineConfig.model_validate(config).model_dump()
     run_config_only_checks(config, sources=_facts(config))

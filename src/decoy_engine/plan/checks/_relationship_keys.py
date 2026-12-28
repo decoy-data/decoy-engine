@@ -78,7 +78,7 @@ _DECLARED_NUMBER = SafeText.const(
 )
 _LAYOUT_NUMBER = SafeText.const(
     "The fixed-width layout reads this key column as a number and the other end of its "
-    "relationship holds text, so no key can match. Declare the column as a string in the layout."
+    "relationship holds text, so no key can match. Give the column type: str in the layout."
 )
 _HANDED_OVER = SafeText.const(
     "This key column holds numbers in the table that was handed over and the other end of its "
@@ -246,14 +246,20 @@ def check_relationship_key_types(
         _refuse_pair(parent, child, type_of, config=config)
 
 
+def _is_generated(table: object) -> bool:
+    return isinstance(table, Mapping) and "name" in table and bool(table.get("generate_columns"))
+
+
 def _planned_types(
     config: Mapping[str, Any], profile: Profile | None, sources: SourceFacts
 ) -> _TypeOf:
     """The type of each source column as far as the plan knows it. A column that a transform
-    derives has none here."""
+    derives has none here, and neither has a generated table: its profile is a placeholder."""
+    made = {t["name"] for t in config.get("tables") or () if _is_generated(t)}
     tables = {
         table.name: (table, set(table.untouched(table.columns())))
         for table in known_tables(config, profile, sources)
+        if table.name not in made
     }
 
     def type_of(table: str, column: str) -> pa.DataType | None:
