@@ -73,8 +73,8 @@ targets:
 `strategy: faker` swaps a value for a synthetic one from a named provider;
 `redact` replaces every non-null value with a constant; `passthrough` leaves
 the column untouched. The full catalog is in [strategies](strategies.md).
-A `format: parquet` source is one file. It delivers the columns of that file; a folder name such as
-`dt=2026-01-01` adds none.
+A `format: parquet` source is one file, or a folder of part files. It delivers the columns of its
+files; a folder name such as `dt=2026-01-01` adds none.
 
 To read a folder of part files as one table, name the folder in `path` and add `parts`, a pattern
 for the file names (`*` is any run of characters, `?` is one):

@@ -208,6 +208,15 @@ def test_phase_timings():
     assert facts.elapsed == {"t1": 1.0, "t2": 2.0, "t3": 0.25}
 
 
+def test_the_times_of_one_table_add_up_over_its_work_only():
+    collector = RunResultCollector()
+    for name, seconds in (("mask", 1.0), ("publish", 4.0), ("generate", 0.5)):
+        collector.on_event(_phase(name, "finish", "t1", elapsed_s=seconds))
+    facts = collector.snapshot()
+    assert facts.elapsed == {"t1": 1.5}
+    assert facts.phases == (("mask", 1.0), ("publish", 4.0), ("generate", 0.5))
+
+
 def test_phase_timings_on_a_real_run(tmp_path: Path):
     cfg, sources = _job(tmp_path, ("t1", "t2"), fk=True)
     collector = RunResultCollector()

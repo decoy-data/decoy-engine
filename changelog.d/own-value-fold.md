@@ -6,7 +6,9 @@ A `faker` or composite value differs from its row's source in more than letter c
 repeated spaces: `RIVERA` and `Rivera` are one value. This holds for pooled `faker` providers,
 `random_choice`, nested `faker` children and composite members. A first keyed pick that is the
 source under this comparison takes the second keyed pick. In `reuse` mode every other row keeps its
-value. In `unique` and `match_source_cardinality` another value can move with a changed pick. A
+value. In `unique` and `match_source_cardinality` another value can move with a changed pick. With
+`keep: [state]`, a state in a spelling that only this comparison knows (for example with a dotless i)
+now counts as that state, so its row draws from that state instead of the whole country. A
 two-value set over one of its values, in any letter case, is refused (`own_value_forced_swap`).
 Each pool's own-value index counts toward the pool byte budgets, and it is now larger: per slot of a
 10,000-value pool, `lorem_text` goes from 417 to 604 bytes and `person_email` from 290 to 351, and
