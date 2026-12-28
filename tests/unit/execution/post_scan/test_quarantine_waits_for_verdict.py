@@ -120,6 +120,11 @@ def _bucketize_run(tmp_path: Path, mode: str, *, broken: bool) -> Path:
     if broken:  # one constant parent key collapses the unique keys the input held
         parent = next(t for t in config["tables"] if t["name"] == "parent")
         parent["columns"][0] = {"name": "id", "strategy": "redact"}
+        child = next(t for t in config["tables"] if t["name"] == "child")
+        child["columns"] = [
+            {"name": "parent_id", "strategy": "redact"} if c["name"] == "parent_id" else c
+            for c in child["columns"]
+        ]
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv(subset_sup.VAR, "ab" * 32)
         run_pipeline(config, sources=_sources(config), engine_version="ps8-q", execution_mode=mode)

@@ -589,11 +589,17 @@ def test_reject_before_read_large_fk_no_bounded_route(
                 "tables": [
                     {
                         "name": "a",
-                        "columns": [{"name": "id", "strategy": "hash", "namespace": "n"}],
+                        "columns": [
+                            {"name": "id", "strategy": "hash", "namespace": "n"},
+                            {"name": "bid", "strategy": "from_parent"},
+                        ],
                     },
                     {
                         "name": "b",
-                        "columns": [{"name": "id", "strategy": "hash", "namespace": "n"}],
+                        "columns": [
+                            {"name": "id", "strategy": "hash", "namespace": "n"},
+                            {"name": "aid", "strategy": "from_parent"},
+                        ],
                     },
                 ],
                 "relationships": [
@@ -853,11 +859,17 @@ def test_forced_sequential_cyclic_fk_graph(tmp_path: Path, monkeypatch: pytest.M
                 "tables": [
                     {
                         "name": "a",
-                        "columns": [{"name": "id", "strategy": "hash", "namespace": "n"}],
+                        "columns": [
+                            {"name": "id", "strategy": "hash", "namespace": "n"},
+                            {"name": "bid", "strategy": "from_parent"},
+                        ],
                     },
                     {
                         "name": "b",
-                        "columns": [{"name": "id", "strategy": "hash", "namespace": "n"}],
+                        "columns": [
+                            {"name": "id", "strategy": "hash", "namespace": "n"},
+                            {"name": "aid", "strategy": "from_parent"},
+                        ],
                     },
                 ],
                 "relationships": [
