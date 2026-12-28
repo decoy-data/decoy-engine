@@ -10,6 +10,8 @@ for `unmask`. This module turns that into row masks over the tables the gate rea
   orphan key counts as replaced only under `remap`, when the parent column's rule replaces values.
 - a column no rule changed: every row.
 
+Keys are matched only where they are text, integers or dates (`_exact`).
+
 A table with transforms, there or anywhere up the key chain, is not decided.
 
 Anything that cannot be decided leaves the column out, so all of its rows are judged.
@@ -175,7 +177,9 @@ class _Replaced:
         """The child rows that take a replaced value through one relationship."""
         if key.parent_table not in self._sources:
             return None
-        parent = self._read(key.parent_table)
+        parent, child = self._read(key.parent_table), self._read(table)
+        if not (_exact(parent, key.parent_columns) and _exact(child, key.child_columns)):
+            return None
         replaced = self._replaced((key.parent_table, key.parent_column))
         if replaced is None:
             if self._origins.of(key.parent_table, key.parent_column).kept:
@@ -192,7 +196,6 @@ class _Replaced:
         changed = {t for t, hit in zip(parents, replaced, strict=True) if hit and t is not None}
         # A `remap` orphan is masked by the parent column's rule, which `when:` does not gate.
         orphan_replaced = key.policy == "remap" and bool(replaced.any())
-        child = self._read(table)
         masks = []
         for batch in child.read(list(key.child_columns), KEY_BATCH_ROWS):
             # A key with a null part is left to the comparison, which skips null cells.
@@ -206,6 +209,24 @@ class _Replaced:
 
 def _table(batch: Any) -> Any:
     return pa.Table.from_batches([batch])
+
+
+def _exact(table: TableBatches, columns: tuple[str, ...]) -> bool:
+    """Whether every column of a key has a type whose join token is equal exactly where the run's
+    own equality is: text, integers and dates. A time zone, a float, a decimal or any other type
+    is not proven, so a key with one is judged in full."""
+    for column in columns:
+        kind = table.schema.field(table.schema.names.index(column)).type
+        if pa.types.is_dictionary(kind):
+            kind = kind.value_type
+        if not (
+            pa.types.is_string(kind)
+            or pa.types.is_large_string(kind)
+            or pa.types.is_integer(kind)
+            or pa.types.is_date(kind)
+        ):
+            return False
+    return True
 
 
 def _tokens(batch: Any, columns: tuple[str, ...]) -> list[str | None]:
