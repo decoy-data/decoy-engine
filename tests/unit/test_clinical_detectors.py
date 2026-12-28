@@ -146,6 +146,9 @@ class TestMRNDetector:
             ("account_type", ["CHECKING", "SAVINGS", "MONEY-MARKET"]),
             ("acct_status", ["active", "lapsed"]),
             ("chart_type", ["inpatient", "outpatient"]),
+            ("account-status", ["active", "lapsed"]),
+            ("account.type", ["CHECKING", "SAVINGS"]),
+            ("account.AccountStatus", ["active", "lapsed"]),
             ("employee_status", ["active", "terminated"]),
             ("customer_segment", ["enterprise", "consumer"]),
             ("account", ["----", "-----"]),
@@ -181,7 +184,8 @@ class TestMRNDetector:
             *("employee_id", "mrn", "medical_record", "med_rec", "medical_id", "member_num"),
             *("chart_num", "chart_number", "chart_no", "chart_id", "acct_id", "acct_no"),
             *("acct_num", "acct_nbr", "acct_number", "account_id", "account_no", "account_num"),
-            *("account_nbr", "account_number", "billing_account_number", "ACCOUNT_ID"),
+            *("account_nbr", "account_number", "billing_account_number", "ACCOUNT_ID", "chart_nbr"),
+            *("account-id", "acct.number", "chart-nbr", "crm.account-no", "account.AccountId"),
         ],
     )
     def test_letter_codes_are_found_when_the_name_says_identifier(self, column: str) -> None:
