@@ -209,6 +209,9 @@ def test_ts6_the_aliased_rendering_equals_the_raw_text_evaluation(expr: str) -> 
         numeric = any(
             isinstance(x, (int, float)) and not isinstance(x, bool) for x in literals[name]
         )
+        if all(isinstance(x, bool) for x in literals[name]):
+            data[name] = pd.Series([True, False, True, False, True])
+            continue
         data[name] = (
             pd.Series([1, 5, None, 10, 0], dtype="float64")
             if numeric

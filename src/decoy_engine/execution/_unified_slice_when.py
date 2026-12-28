@@ -97,7 +97,7 @@ def compute_when_masks(frame: pd.DataFrame, nodes: Iterable[Any]) -> WhenMasks:
             column=node.columns[0],
             table=node.table,
         )
-        selected = series.to_numpy(dtype=bool, na_value=False)
+        selected = series.to_numpy(dtype=bool)
         if len(selected) != len(frame):
             raise UnifiedSliceInvariantError(
                 f"unified slice: a when mask has {len(selected)} rows for a {len(frame)}-row frame"

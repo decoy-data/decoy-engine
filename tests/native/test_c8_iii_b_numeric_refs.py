@@ -234,21 +234,21 @@ def _cases() -> dict[str, Case]:
         "float_eq": Case({"f": f64}, "f == 1.5", "strict"),
         "float_ne": Case({"f": f64}, "f != 1.5", "strict"),
         "float_in": Case({"f": f64}, "f in [0.5, 1.5]", "strict"),
-        "date32_eq_false": Case({"d": _col(_DAYS, pa.date32())}, "d == '1970-01-01'", "none"),
-        "date32_in_false": Case({"d": _col(_DAYS, pa.date32())}, "d in ['1970-01-01']", "none"),
-        "date32_ne_true": Case({"d": _col(_DAYS, pa.date32())}, "d != '1970-01-01'", "all"),
-        "date32_gt_error": Case({"d": _col(_DAYS, pa.date32())}, "d > '1970-01-05'", "error"),
-        "date64_eq_false": Case(
-            {"d": _col(_DAYS, pa.date64())}, "d == '1970-01-01'", "none", ("resident",)
+        "date32_eq": Case({"d": _col(_DAYS, pa.date32())}, "d == '1970-01-01'", "strict"),
+        "date32_in": Case({"d": _col(_DAYS, pa.date32())}, "d in ['1970-01-01']", "strict"),
+        "date32_ne": Case({"d": _col(_DAYS, pa.date32())}, "d != '1970-01-01'", "strict"),
+        "date32_gt": Case({"d": _col(_DAYS, pa.date32())}, "d > '1970-01-05'", "strict"),
+        "date64_eq": Case(
+            {"d": _col(_DAYS, pa.date64())}, "d == '1970-01-01'", "strict", ("resident",)
         ),
-        "date64_in_false": Case(
-            {"d": _col(_DAYS, pa.date64())}, "d in ['1970-01-01']", "none", ("resident",)
+        "date64_in": Case(
+            {"d": _col(_DAYS, pa.date64())}, "d in ['1970-01-01']", "strict", ("resident",)
         ),
-        "date64_ne_true": Case(
-            {"d": _col(_DAYS, pa.date64())}, "d != '1970-01-01'", "all", ("resident",)
+        "date64_ne": Case(
+            {"d": _col(_DAYS, pa.date64())}, "d != '1970-01-01'", "strict", ("resident",)
         ),
-        "date64_gt_error": Case(
-            {"d": _col(_DAYS, pa.date64())}, "d > '1970-01-05'", "error", ("resident",)
+        "date64_gt": Case(
+            {"d": _col(_DAYS, pa.date64())}, "d > '1970-01-05'", "strict", ("resident",)
         ),
         "date_plus_string_compound": Case(
             {"d": _col(_DAYS, pa.date32()), "p": _col(_P, pa.string())},
@@ -445,10 +445,12 @@ def test_a_dictionary_reference_is_declined(tmp_path: Path) -> None:
     ],
     ids=["time32", "time64"],
 )
-def test_a_time_reference_is_declined(typ: pa.DataType, values: list[Any], tmp_path: Path) -> None:
+def test_a_time_reference_is_not_relaxed(typ: pa.DataType, values: list[Any]) -> None:
+    """A run refuses the condition before it plans, so only the planner is asked here."""
     refs = {"tt": _col(values, typ)}
-    cfg, source, oracle = _setup(tmp_path, _cols(refs, "tt == 1"), _table(refs), "resident")
-    assert _declined_columns(_declined(cfg, source, oracle)) == ["s"]
+    table = _table(refs)
+    cfg = make_config(_cols(refs, "tt == 1"))
+    assert planner_relaxed_when_columns(cfg, None, TABLE, {TABLE: table}, {}) == frozenset()
 
 
 def test_a_duration_reference_is_not_relaxed() -> None:

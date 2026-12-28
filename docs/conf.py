@@ -176,9 +176,13 @@ nitpick_ignore = [
     # documented pages (`NodeKey` and `OpKind` are type aliases autoapi renders as bare classes).
     ("py:class", "NodeKey"),
     ("py:class", "OpKind"),
-    # The same for the refusal builder and watch aliases in `io.csv_bytes` signatures.
+    # The same for the refusal builder, watch and check types in `io.csv_bytes` and
+    # `io.csv_widths` signatures.
+    ("py:class", "PieceCheck"),
+    ("py:class", "ReadRecords"),
     ("py:class", "Refusal"),
     ("py:class", "Watch"),
+    ("py:class", "WidthRefusal"),
     # A re-export: autoapi documents the class under `profiling.pre_scan` only.
     ("py:class", "decoy_engine.profiling.PreScanVerdict"),
     ("py:class", "decoy_engine.execution.work_order.operations.NodeKey"),

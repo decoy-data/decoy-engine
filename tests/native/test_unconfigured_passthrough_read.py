@@ -173,6 +173,7 @@ def _read_chunks(name: str) -> list[pa.Table]:
     ]
 
 
+@pytest.mark.usefixtures("when_type_rule_off")
 @pytest.mark.parametrize("forced", [False, True], ids=["plain", "companion_missing"])
 @pytest.mark.parametrize("configured", [False, True], ids=["unconfigured", "configured"])
 @pytest.mark.parametrize("case", sorted(_reader_cases()))

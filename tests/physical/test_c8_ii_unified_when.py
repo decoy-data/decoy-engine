@@ -514,11 +514,20 @@ def _spy_mask_step(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     return calls
 
 
+def _failing_evaluator(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pandas fails on every predicate: the type rule leaves no pair of types that makes it fail."""
+
+    def fail(_frame: pd.DataFrame, expression: str, _engine: str) -> None:
+        raise TypeError(expression)
+
+    monkeypatch.setattr("decoy_engine.execution._when_gate._pandas_eval", fail)
+
+
 def test_6_a_predicate_that_raises_declines_before_any_node_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A string ordered against a boolean: the oracle raises when it evaluates the mask.
-    case = Case(tmp_path, source(), [target("redact"), PASS_S], mutate=with_when({"c": "s < True"}))
+    _failing_evaluator(monkeypatch)
+    case = Case(tmp_path, source(), [target("redact"), PASS_S], mutate=with_when({"c": "s > 'a'"}))
     with pytest.raises(StrategyError) as off_info:
         case.run(lane=False)
     mask_calls = _spy_mask_step(monkeypatch)
@@ -548,7 +557,8 @@ def test_6_competing_failures_raise_the_oracles_first_error(
     columns = [_faker(faker_name), target("redact", pred_name), PASS_S]
     if config_reversed:
         columns.reverse()
-    case = Case(tmp_path, src, columns, mutate=with_when({pred_name: "s < True"}))
+    _failing_evaluator(monkeypatch)
+    case = Case(tmp_path, src, columns, mutate=with_when({pred_name: "s > 'a'"}))
     with pytest.raises(Exception) as off_info:
         case.run(lane=False, registry=_failing_registry())
     mask_calls = _spy_mask_step(monkeypatch)
@@ -778,14 +788,15 @@ def test_admission_declines_a_reference_outside_the_source(tmp_path: Path) -> No
 
 
 def test_a_declined_predicate_failure_logs_no_predicate_text(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    expr = "s < True and s != 'sentinel_literal'"
+    _failing_evaluator(monkeypatch)
+    expr = "s > 'a' and s != 'sentinel_literal'"
     case = Case(tmp_path, source(), [target("redact"), PASS_S], mutate=with_when({"c": expr}))
     with caplog.at_level("DEBUG"), pytest.raises(StrategyError):
         case.run(lane=True)
     assert "sentinel_literal" not in caplog.text
-    assert "s < True" not in caplog.text
+    assert "s > 'a'" not in caplog.text
 
 
 def _when_node(expression: str | None) -> Any:

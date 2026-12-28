@@ -70,3 +70,17 @@ def test_both_consumers_answer_from_the_one_classifier(case):
     assert access.writes_unknown is (declared is None)
     if declared is not None:
         assert access.writes == declared
+
+
+def _reads(*ops):
+    access = SURFACE_DECLARATIONS["surface:transforms"]({"name": "t", "transforms": list(ops)})
+    return access.reads, access.reads_unknown
+
+
+def test_a_filter_reads_the_columns_of_its_expression():
+    kept = {"op": "filter", "expression": "abs(amount) > 3"}
+    made = {"op": "derive", "column": "x", "expression": "b + 1"}
+    assert _reads(kept) == ({"amount"}, False)
+    assert _reads(made, {"op": "filter", "expression": "x > 3 and c < 1"}) == ({"b", "c"}, False)
+    assert _reads({"op": "limit", "n": 1}) == (frozenset(), False)
+    assert _reads({"op": "filter", "expression": "[g for g in o]"})[1] is True
