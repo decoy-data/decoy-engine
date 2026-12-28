@@ -22,7 +22,8 @@ from decoy_engine.generation.pool import provider_init_bound, provider_init_byte
 
 _WORKER = """
 import gc, json, sys, tempfile, tracemalloc
-sys.pycache_prefix = tempfile.mkdtemp()
+cache = tempfile.TemporaryDirectory()  # removed when the child ends
+sys.pycache_prefix = cache.name
 sys.dont_write_bytecode = True
 from decoy_engine.internal.faker_setup import get_faker_providers, make_faker
 gc.collect()

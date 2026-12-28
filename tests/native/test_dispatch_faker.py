@@ -19,7 +19,6 @@ and dictionary-encoded rejection.
 from __future__ import annotations
 
 import importlib.util
-import tempfile
 from collections.abc import Callable
 
 import numpy as np
@@ -53,6 +52,7 @@ from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.profile import ColumnProfile, Profile, TableProfile
 from decoy_engine.providers_v2 import get_default_registry
 from tests._routing_overrides import override_routing
+from tests._temp_dirs import kept_dir
 
 _COMPANION_PRESENT = importlib.util.find_spec("decoy_engine_native") is not None
 _NEEDS_COMPANION = pytest.mark.skipif(
@@ -723,7 +723,7 @@ def test_plan_native_route_agrees_with_run_native_or_oracle_chunked() -> None:
 # the path (`_ENGINE_VERSION`'s in-memory chunks bypass it entirely).
 # ---------------------------------------------------------------------------
 
-_ON_DISK_SOURCE_DIR = tempfile.mkdtemp(prefix="p3t3-dispatch-oracle-")
+_ON_DISK_SOURCE_DIR = str(kept_dir("p3t3-dispatch-oracle-"))
 _on_disk_source_counter = 0
 
 

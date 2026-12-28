@@ -15,7 +15,6 @@ section 4. #5, #6, #7b live in
 from __future__ import annotations
 
 import math
-import tempfile
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,6 +37,7 @@ from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, Re
 from decoy_engine.relationships._namespace import NamespaceRegistry
 from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+from tests._temp_dirs import kept_dir
 from tests.parity.test_out_of_core_fk_parity import (
     _assert_value_equal,
     _build_chain,
@@ -211,7 +211,7 @@ def _tmp_for(label: str) -> Path:
     function-scoped, not example-scoped, so property tests roll their own)."""
     _TMP_COUNTER[0] += 1
     safe = "".join(c if c.isalnum() else "_" for c in label)
-    return Path(tempfile.mkdtemp(prefix=f"reorder-parity-{_TMP_COUNTER[0]}-{safe}-"))
+    return kept_dir(f"reorder-parity-{_TMP_COUNTER[0]}-{safe}-")
 
 
 # ---------------------------------------------------------------------------

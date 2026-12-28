@@ -8,7 +8,6 @@ public export. Plan: docs/plans/2026-10-22-fixed-width-output-writer.md.
 
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 
 import pandas as pd
@@ -26,6 +25,7 @@ from decoy_engine.profile import _fixed_width_writer
 from decoy_engine.profile._fixed_width_writer import (
     write_fixed_width as _internal_write_fixed_width,
 )
+from tests._temp_dirs import kept_dir
 
 # --------------------------------------------------------------------------- #
 # A1: round-trip property -- anything the writer accepts reads back unchanged. #
@@ -93,7 +93,7 @@ def _layout_and_frame(draw: st.DrawFn) -> tuple[FixedWidthLayout, pd.DataFrame]:
 
 # Hypothesis tests cannot take a function-scoped pytest fixture, so examples
 # share one temp directory (each write overwrites the previous output).
-_HYP_DIR = Path(tempfile.mkdtemp(prefix="fw-hyp-"))
+_HYP_DIR = kept_dir("fw-hyp-")
 
 
 @settings(max_examples=250)

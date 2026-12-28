@@ -317,7 +317,8 @@ import resource, sys, tempfile
 from pathlib import Path
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.parity import _gap9_jobs as jobs
-tmp = Path(tempfile.mkdtemp())
+kept = tempfile.TemporaryDirectory()  # removed when the child ends
+tmp = Path(kept.name)
 config, paths = jobs.ooc_job(tmp, rows=20000)
 kwargs = {"key_provider": THROWAWAY_KEY_PROVIDER}
 if sys.argv[1] != "auto":

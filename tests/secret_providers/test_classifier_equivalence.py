@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import ast
 import inspect
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -36,6 +35,7 @@ from decoy_engine.secret_providers._requirements import (
     MASK_ROOT,
     column_is_keyed,
 )
+from tests._temp_dirs import kept_dir
 from tests.sentry._call_resolution import resolved_calls
 
 # Strategies whose columns compile with only a name + strategy (no extra required config).
@@ -51,7 +51,7 @@ SIMPLE = [
 ]
 
 
-_DIR = Path(tempfile.mkdtemp(prefix="f13-equiv-"))
+_DIR = kept_dir("f13-equiv-")
 (_DIR / "t.csv").write_text("email\n" + "\n".join(["a", "b", "a", "b"] * 5) + "\n")
 
 

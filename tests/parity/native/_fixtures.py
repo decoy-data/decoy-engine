@@ -24,7 +24,6 @@ strategy or provider appears as a case rather than being silently omitted.
 from __future__ import annotations
 
 import json
-import tempfile
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -42,6 +41,7 @@ from decoy_engine.execution.native._provider_class import classify_provider
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import declare_rest
+from tests._temp_dirs import kept_dir
 
 _ENGINE_VERSION = "native-parity-harness"
 
@@ -286,7 +286,7 @@ def assert_logical_parity(
 # One module-scoped temp dir holds the materialized source files. The oracle
 # profiles the DECLARED source path (not the in-memory table), so each case's
 # source is written to disk once and the same table is also passed in-memory.
-_SOURCE_DIR = tempfile.mkdtemp(prefix="native-parity-src-")
+_SOURCE_DIR = str(kept_dir("native-parity-src-"))
 
 
 @dataclass(frozen=True)

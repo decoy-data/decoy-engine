@@ -12,16 +12,12 @@ a call is counted once no matter which module it went through.
 
 from __future__ import annotations
 
-import atexit
 import contextlib
 import importlib
 import inspect
 import itertools
-import shutil
-import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest import mock
@@ -39,6 +35,7 @@ from decoy_engine.execution.physical._shadow_operators import OperatorCallEviden
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.generation.pool import PoolCache
 from decoy_engine.transforms.date_preserve import DatePartition
+from tests._temp_dirs import kept_dir
 from tests.native._chunked_entry_support import MASK_KEY
 from tests.physical._shadow_helpers import build_config
 
@@ -175,8 +172,7 @@ def columns_for(column: dict[str, Any]) -> list[dict[str, Any]]:
     return [{"name": SIBLING, "strategy": "passthrough"}, column]
 
 
-_WORKDIR = Path(tempfile.mkdtemp(prefix="r1b-support-"))
-atexit.register(shutil.rmtree, _WORKDIR, ignore_errors=True)
+_WORKDIR = kept_dir("r1b-support-")
 _COUNTER = itertools.count()
 
 

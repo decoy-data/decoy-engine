@@ -19,6 +19,7 @@ from tests._copy_on_write import copy_on_write  # noqa: F401 - registers the fix
 from tests._dp_cert import is_certified_dp_env, should_skip_dp
 from tests._lenient_checks import LENIENT_CHECK_TARGETS, lifted_check
 from tests._routing_overrides import routing_overrides  # noqa: F401 - registers the fixture
+from tests._temp_dirs import remove_kept_dirs
 
 # Registers the xdist-worker report scrubber (a lone surrogate in a captured log would otherwise
 # abort a parallel run with an INTERNALERROR). Inert outside an xdist worker.
@@ -87,6 +88,7 @@ def pytest_configure(config: pytest.Config) -> None:
 
 def pytest_unconfigure(config: pytest.Config) -> None:
     _route_ledger.uninstall()
+    remove_kept_dirs()
 
 
 @pytest.hookimpl(tryfirst=True)  # before the `-m` deselection, which reads the serial mark

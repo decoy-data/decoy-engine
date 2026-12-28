@@ -15,7 +15,6 @@ after the first).
 from __future__ import annotations
 
 import importlib.util
-import tempfile
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -29,6 +28,7 @@ from decoy_engine.execution.native._dispatch import (
 )
 from decoy_engine.keyprovider import SecretKeyProvider
 from tests._routing_overrides import override_routing
+from tests._temp_dirs import kept_dir
 from tests.parity.native._fixtures import LogicalResult as _LogicalResult
 from tests.parity.native._fixtures import assert_logical_parity
 
@@ -97,7 +97,7 @@ def _build_source(n_rows: int, *, reverse: bool = False) -> pa.Table:
     return pa.table({"FIRST": first, "LAST": last, "SSN": ssn})
 
 
-_SOURCE_DIR = tempfile.mkdtemp(prefix="phase3-c1-faker-parity-")
+_SOURCE_DIR = str(kept_dir("phase3-c1-faker-parity-"))
 _source_file_counter = 0
 
 

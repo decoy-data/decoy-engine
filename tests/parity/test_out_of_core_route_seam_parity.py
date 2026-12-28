@@ -20,7 +20,6 @@ pinned separately in `test_out_of_core_fk_parity.py`).
 from __future__ import annotations
 
 import math
-import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -43,6 +42,7 @@ from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.profile import LazySource
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
+from tests._temp_dirs import kept_dir
 from tests.parity.test_out_of_core_fk_parity import (
     _chain_case,
     _EdgeCase,
@@ -66,7 +66,7 @@ _TMP_COUNTER = [0]
 def _tmp_for(label: str) -> Path:
     _TMP_COUNTER[0] += 1
     safe = "".join(c if c.isalnum() else "_" for c in label)[:80]
-    return Path(tempfile.mkdtemp(prefix=f"route-seam-parity-{_TMP_COUNTER[0]}-{safe}-"))
+    return kept_dir(f"route-seam-parity-{_TMP_COUNTER[0]}-{safe}-")
 
 
 def _run_sink(

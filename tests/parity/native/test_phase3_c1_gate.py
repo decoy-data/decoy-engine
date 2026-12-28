@@ -57,7 +57,6 @@ scale-dependent divergence, and fast enough to run routinely.
 from __future__ import annotations
 
 import importlib.util
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -79,6 +78,7 @@ from decoy_engine.execution.native._route_diagnostics import RouteDiagnostics
 from decoy_engine.generation.pool import PoolCache
 from decoy_engine.keyprovider import SecretKeyProvider
 from tests._routing_overrides import override_routing
+from tests._temp_dirs import kept_dir
 from tests.parity.native._fixtures import LogicalResult, assert_logical_parity
 
 _COMPANION_PRESENT = importlib.util.find_spec("decoy_engine_native") is not None
@@ -124,7 +124,7 @@ _MODERATE_BATCH_SIZE = 25_000  # 1/2 the frozen JC-3 chunk size, scaled to this 
 # One shared data root for the whole module: each tier's out-of-band parquet
 # build runs ONCE (cached in `_data_dirs`) and every test function re-reads
 # from it, rather than re-generating 1,000,000 rows per test.
-_DATA_ROOT = Path(tempfile.mkdtemp(prefix="phase3-c1-gate-data-"))
+_DATA_ROOT = kept_dir("phase3-c1-gate-data-")
 _data_dirs: dict[int, Path] = {}
 
 

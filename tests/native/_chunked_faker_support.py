@@ -9,8 +9,6 @@ built with the CONFIGURED namespace, and are never recomputed by the code under 
 from __future__ import annotations
 
 import copy
-import os
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +24,7 @@ from decoy_engine.generation.pool._identity import resolve_faker_pool_identity
 from decoy_engine.plan import compile_plan
 from decoy_engine.profile import profile_source
 from decoy_engine.providers_v2 import get_default_registry
+from tests._temp_dirs import kept_dir
 from tests.native._b8_support import FORCE, Run, assert_same_as_oracle, run_one, run_pair
 from tests.native._chunked_entry_support import (
     TABLE,
@@ -132,7 +131,7 @@ def source(values: list[Any], *, typ: pa.DataType | None = None) -> pa.Table:
 
 def _with_source_file(config: dict[str, Any]) -> dict[str, Any]:
     cfg = copy.deepcopy(config)
-    path = os.path.join(tempfile.mkdtemp(), "s.parquet")
+    path = str(kept_dir("chunked-faker-") / "s.parquet")
     pq.write_table(pa.table({"f": ["a"] * 5, "p": [1] * 5}), path)
     cfg["sources"][TABLE] = {"type": "file", "format": "parquet", "path": path}
     return cfg

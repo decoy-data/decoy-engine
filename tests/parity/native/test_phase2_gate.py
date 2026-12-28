@@ -21,7 +21,6 @@ chunking, so this proves both dimensions independently).
 from __future__ import annotations
 
 import importlib.util
-import tempfile
 from typing import Any
 
 import pyarrow as pa
@@ -38,6 +37,7 @@ from decoy_engine.execution.native._dispatch import (
 )
 from decoy_engine.keyprovider import SecretKeyProvider
 from tests._routing_overrides import override_routing
+from tests._temp_dirs import kept_dir
 from tests.parity.native._fixtures import (
     DEFAULT_ALLOWED_PHYSICAL_DIFFS,
     LogicalResult,
@@ -114,7 +114,7 @@ def _build_source(n_rows: int, *, reverse: bool = False) -> pa.Table:
     return table
 
 
-_SOURCE_DIR = tempfile.mkdtemp(prefix="phase2-gate-src-")
+_SOURCE_DIR = str(kept_dir("phase2-gate-src-"))
 
 
 def _build_config(
