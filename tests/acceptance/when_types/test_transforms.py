@@ -187,7 +187,13 @@ PLACES = [
         "ok[{}]",
         "ok[0:({})]",
     ),
-    *("abs(n * ({}))", "abs(n + abs({}))", "-({})", "ok.where(ok.where({}, True), False)"),
+    *(
+        "abs(x=({}))",
+        "abs(n * ({}))",
+        "abs(n + abs({}))",
+        "-({})",
+        "ok.where(ok.where({}, True), False)",
+    ),
     *("(first.str.upper() == 'X') | ({})", "n if {} else 1", "{{{}}}", "({}, 1)"),
 ]
 
