@@ -21,7 +21,7 @@ where:
 
   seed            = the 8-byte job seed from the plan
   namespace       = "group_key/<column_name>" (per-column isolation)
-  source_bytes    = group_by column value encoded as UTF-8
+  source_bytes    = the text of the group_by column value (`group_text`), as UTF-8
 
 The output bytes are hex-encoded and optionally prefixed. The HKDF step binds
 the derivation to a per-column context; the HMAC step mixes the per-group
@@ -57,6 +57,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
@@ -66,6 +67,7 @@ from decoy_engine.plan._errors import PlanCompileError
 # Allowed length range (hex characters; must be even so byte count is integer).
 _MIN_LENGTH = 8
 _MAX_LENGTH = 64
+_FLOAT_EXACT = 2**53  # below it a whole float is exactly one integer
 
 
 @dataclass(frozen=True)
@@ -131,6 +133,17 @@ class GroupKeyConfig:
         return cls(group_by=str(group_by), length=length, prefix=prefix)
 
 
+def group_text(value: Any) -> str:
+    """The text a filled group value is keyed on: `str`, but a whole float is written as an integer.
+
+    An id column with an empty cell is often stored as float, so 101.0 is the id 101. From 2**53 on
+    a float no longer holds one integer, so it keeps its own text.
+    """
+    if isinstance(value, float | np.floating) and abs(value) < _FLOAT_EXACT and value == int(value):
+        return str(int(value))
+    return str(value)
+
+
 def apply_group_key(
     config: GroupKeyConfig,
     df: pd.DataFrame,
@@ -174,10 +187,8 @@ def apply_group_key(
                 result.append(None)
                 continue
             if raw_val not in key_cache:
-                source = str(raw_val).encode("utf-8")
-                raw_bytes = derive(seed, namespace, source)
-                hex_key = raw_bytes[:n_bytes].hex()
-                key_cache[raw_val] = config.prefix + hex_key
+                raw_bytes = derive(seed, namespace, group_text(raw_val).encode("utf-8"))
+                key_cache[raw_val] = config.prefix + raw_bytes[:n_bytes].hex()
             result.append(key_cache[raw_val])
 
         return result

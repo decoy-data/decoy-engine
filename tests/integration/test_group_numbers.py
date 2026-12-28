@@ -1,0 +1,81 @@
+"""A whole number is one group value, whatever column type holds it or stands beside it."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from decoy_engine import PipelineConfig
+from decoy_engine.execution._pipeline import run_pipeline
+
+EXACT = 2**53
+
+
+def _masked(root: Path, rule: dict[str, Any], **columns: pa.Array) -> list[Any]:
+    """The column `x` a run gives for a table of `columns`, with `rule` on `x`."""
+    names = [{"name": name, "strategy": "passthrough"} for name in columns]
+    table = pa.table({**columns, "x": pa.array(["a"] * len(next(iter(columns.values()))))})
+    source = root / "t.parquet"
+    pq.write_table(table, source)
+    config = {
+        "version": 2,
+        "global_settings": {"seed": 7},
+        "sources": {"t": {"type": "file", "format": "parquet", "path": str(source)}},
+        "targets": {"t": {"type": "file", "format": "parquet", "path": str(root / "o.parquet")}},
+        "tables": [{"name": "t", "columns": [*names, {"name": "x", **rule}]}],
+    }
+    validated = PipelineConfig.model_validate(config).model_dump()
+    done = run_pipeline(validated, {"t": table}, engine_version="0.1.0")
+    return done.outputs["t"].column("x").to_pylist()
+
+
+def _series(root: Path, generator: str, ids: list[int], group: Any, order: Any) -> list[Any]:
+    config = {"group_by": "g", "order_by": "o", "generator": generator, "max_step": 9}
+    rule = {"strategy": "grouped_series", "provider_config": config}
+    return _masked(root, rule, g=pa.array(ids, group), o=pa.array(range(len(ids)), order))
+
+
+@pytest.mark.parametrize("order", [pa.int64(), pa.uint64(), pa.float64()], ids=str)
+@pytest.mark.parametrize("group", [pa.int64(), pa.uint64()], ids=str)
+def test_neighbouring_large_ids_are_two_groups(tmp_path: Path, group: Any, order: Any) -> None:
+    ids = [EXACT] * 3 + [EXACT + 1] * 3
+    assert _series(tmp_path, "cumcount", ids, group, order) == [0, 1, 2, 0, 1, 2]
+    walk = _series(tmp_path, "monotone_walk", ids, group, order)
+    assert walk[0] == walk[3] == 1
+    assert walk == _series(tmp_path, "monotone_walk", ids, pa.int64(), pa.int64())
+
+
+@pytest.mark.parametrize("order", [pa.uint64(), pa.float64()], ids=str)
+def test_a_walk_does_not_depend_on_the_type_of_the_order_column(tmp_path: Path, order: Any) -> None:
+    ids = [1, 1, 1, 2, 2, 2]
+    expected = _series(tmp_path, "monotone_walk", ids, pa.int64(), pa.int64())
+    assert _series(tmp_path, "monotone_walk", ids, pa.int64(), order) == expected
+
+
+def _keys(root: Path, values: list[Any], kind: Any) -> list[Any]:
+    rule = {"strategy": "group_key", "provider_config": {"group_by": "g"}}
+    return _masked(root, rule, g=pa.array(values, kind))
+
+
+@pytest.mark.parametrize("kind", [pa.float32(), pa.float64()], ids=str)
+def test_a_whole_float_has_the_key_of_the_integer_and_the_text(tmp_path: Path, kind: Any) -> None:
+    ids = [101, 0, -7, None]
+    expected = _keys(tmp_path, ids, pa.int64())
+    assert expected[3] is None and len(set(expected)) == 4
+    assert (
+        _keys(tmp_path, [str(i) if i is not None else None for i in ids], pa.string()) == expected
+    )
+    assert _keys(tmp_path, [float(i) if i is not None else None for i in ids], kind) == expected
+    assert _keys(tmp_path, [-0.0], kind) == [expected[1]]
+
+
+def test_a_float_that_is_no_exact_integer_keeps_its_own_text(tmp_path: Path) -> None:
+    values = [101.5, float(EXACT), float(EXACT) * 2, float("inf")]
+    texts = [str(v) for v in values]
+    assert _keys(tmp_path, values, pa.float64()) == _keys(tmp_path, texts, pa.string())
+    largest = [float(EXACT - 1)]
+    assert _keys(tmp_path, largest, pa.float64()) == _keys(tmp_path, [EXACT - 1], pa.int64())

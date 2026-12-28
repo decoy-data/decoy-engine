@@ -45,6 +45,7 @@ Validation timing:
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -218,6 +219,17 @@ def apply_grouped_series(
         raise
 
 
+def _groups_in_order(
+    sorted_df: pd.DataFrame, group_col: str, pos_col: str
+) -> Iterator[tuple[Any, int]]:
+    """The group value and the source position of each row, each from its own typed column.
+
+    A row of a frame has one common type, so read by row an integer group beside a float column is
+    a float: ids above 2**53 fall together, and the text of an id depends on the other column.
+    """
+    return zip(sorted_df[group_col].tolist(), sorted_df[pos_col].tolist(), strict=True)
+
+
 def _apply_cumcount(
     config: GroupedSeriesConfig,
     working: pd.DataFrame,
@@ -237,9 +249,7 @@ def _apply_cumcount(
     current_group: Any = object()  # sentinel, never equal to a real value
     counter = 0
 
-    for _, row in sorted_df.iterrows():
-        g = row[group_col]
-        orig_pos = int(row[pos_col])
+    for g, orig_pos in _groups_in_order(sorted_df, group_col, pos_col):
         if g != current_group:
             current_group = g
             counter = 0
@@ -278,9 +288,7 @@ def _apply_monotone_walk(
         cumulative = config.start
         group_rng: np.random.Generator | None = None
 
-        for _, row in sorted_df.iterrows():
-            g = row[group_col]
-            orig_pos = int(row[pos_col])
+        for g, orig_pos in _groups_in_order(sorted_df, group_col, pos_col):
             if g != current_group:
                 current_group = g
                 cumulative = config.start

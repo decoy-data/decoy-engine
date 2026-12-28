@@ -1819,7 +1819,8 @@ when the run has no mask secret.
 - `prefix`: constant text put before the key. Default none.
 
 Rows with the same `group_by` value get the same key on every run that uses the
-same mask secret. A row whose group value is null gets a null key. No placeholder
+same mask secret. A whole number stored as a float (`101.0`, below 2^53) is the same group value as
+the integer or the text `101`. A row whose group value is null gets a null key. No placeholder
 text is used, so a null never shares a key with a real "None", "<NA>" or "nan" value.
 
 Refusals at compile time: `group_key_group_by_missing`, `group_key_length_odd`,
@@ -1843,7 +1844,7 @@ column is not used.
 `cumcount` counts rows inside each group in `order_by` order and draws nothing.
 `monotone_walk` never decreases inside a group. Its steps are drawn from a
 stream derived from the mask key, the namespace `grouped_series/<column>` and the
-group value, so a run with the same secret writes the same walk. Both
+group value, whatever the type of the `order_by` column, so a run with the same secret writes the same walk. Both
 generators are treated as keyed, so a run with no mask secret is refused even
 for `cumcount`.
 

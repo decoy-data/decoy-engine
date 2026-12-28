@@ -48,9 +48,9 @@ at that row. Two correctness properties this module enforces:
 
 3. A group_by column whose EFFECTIVE type is unsafe must be rejected (Trap
    E). `apply_group_key`'s `key_cache` keys on the raw Python group_by value,
-   but the derivation keys on `str(raw_val)`; two values that are Python
-   `==`/hash-equal but stringify differently (the reachable case: a float64
-   column holding `0.0` and `-0.0`) collide in the cache, so whichever value
+   but the derivation keys on `group_text(raw_val)`; two values that are Python
+   `==`/hash-equal but stringify differently (the reachable case: a decimal
+   column holding `0` and `-0`) collide in the cache, so whichever value
    is seen FIRST in a call wins -- an order a chunk boundary changes,
    breaking byte parity. `group_by_type_is_safe` fixes the safe Arrow-type
    set (floating and decimal excluded); `group_by_effective_type` resolves
@@ -91,9 +91,8 @@ if TYPE_CHECKING:
 CHUNK_SIBLING_KEYED_STRATEGIES: frozenset[str] = frozenset({"group_key"})
 
 # Safe Arrow type-check predicates for a group_by column (Trap E). FLOATING
-# and DECIMAL are deliberately excluded: both can hold two values that are
-# Python `==`/hash-equal but stringify differently (float 0.0/-0.0; decimal
-# signed zero or a differing exponent), which collide in `apply_group_key`'s
+# and DECIMAL are deliberately excluded. A decimal column can hold two values that are
+# Python `==`/hash-equal but stringify differently (a signed zero or a differing exponent), which collide in `apply_group_key`'s
 # key_cache (keyed on the raw value, not `str()`) -- see module docstring
 # point 3. Any type not covered here (including decimal, floating, binary,
 # list, struct, ...) is unsafe by omission -- fail-closed, not an allowlist
@@ -309,9 +308,9 @@ def reject_unsafe_group_key_group_by_dtype(
         message=(
             f"group_key column(s) {', '.join(offending)} on table {table!r} read a "
             "group_by value whose effective type cannot be proven safe for chunked "
-            "self-masking: floating and decimal group_by values can hold two "
-            "==/hash-equal values with different str() results (e.g. float 0.0 / "
-            "-0.0), which collide in apply_group_key's per-call key_cache and make "
+            "self-masking: decimal group_by values can hold two "
+            "==/hash-equal values with different str() results (e.g. 0 / "
+            "-0), which collide in apply_group_key's per-call key_cache and make "
             "the FIRST-SEEN value's key win for every later colliding value -- an "
             "order a chunk boundary changes. A dynamic-output or when-gated "
             "preceding sibling mask on the group_by column is equally unprovable. "
