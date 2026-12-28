@@ -10,6 +10,7 @@ import csv
 import gzip
 import io
 import random
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,7 @@ from decoy_engine.profile import _cloud_readers as cloud
 from decoy_engine.profile import read_csv_bytes
 from decoy_engine.profile._csv_reader import _record_reader
 from decoy_engine.profile._lazy_csv import CsvLazySource
-from decoy_engine.profile._readers import CsvFileSource
+from decoy_engine.profile._readers import CsvFileSource, build_profile_source
 
 SSN = "078291952"
 CODE = "source_file.column_count_mismatch"
@@ -35,6 +36,15 @@ HEADER = CsvDialect()
 def _rows(count: int, wide: Callable[[int], bool] = lambda i: False, extra: str = ",x") -> str:
     lines = (f"r{i},{SSN}{extra if wide(i) else ''}\n" for i in range(count))
     return "id,ssn\n" + "".join(lines)
+
+
+def _served(data: bytes, seen: list[int] | None = None) -> Callable[[int, int], bytes]:
+    def fetch(start: int, end: int) -> bytes:
+        if seen is not None:
+            seen.append(end + 1)
+        return data[start : end + 1]
+
+    return fetch
 
 
 def _cloud_frame(path: Path) -> Any:
@@ -273,15 +283,144 @@ def test_the_count_agrees_with_the_csv_parser_for_any_split() -> None:
                     widths.note(data[start : start + size])
                 widths.end()
             except ValueError as exc:
-                outcome = int(str(exc).split(" has ")[1].split()[0])
+                text = str(exc).split(" has ")[1].removeprefix("at least ")
+                outcome = int(text.split()[0]), "at least" not in str(exc)
             if wide:
                 refused += 1
                 # A wide record can be refused while its last field is still open.
                 assert outcome is not None, (body, size)
-                assert 2 < outcome <= wide[0][1], (body, size)
+                found, exact = outcome
+                assert found == wide[0][1] if exact else 2 < found <= wide[0][1], (body, size)
             else:
                 assert outcome is None, (body, size)
     assert refused > 1_000
+
+
+PARSERS = [(",", True), ("§", False)]
+
+
+@pytest.mark.parametrize(("delimiter", "c_parser"), PARSERS, ids=["C", "Python"])
+def test_the_header_and_the_records_are_those_of_pandas(delimiter: str, c_parser: bool) -> None:
+    """Which records count as blank differs between the two parsers of pandas."""
+    rng = random.Random(41)
+    cells = [
+        "a",
+        "",
+        '""',
+        '" "',
+        " ",
+        "\t",
+        '"\n"',
+        '"\n \n"',
+        '"b\nc"',
+        f'"{delimiter}"',
+        "\u00a0",
+    ]
+    checked = 0
+    for _ in range(1_500):
+        lines = [
+            delimiter.join(rng.choices(cells, k=rng.choice([1, 1, 1, 2, 2, 3])))
+            for _ in range(rng.randint(1, 7))
+        ]
+        text = rng.choice(["", "\ufeff"]) + "\n".join(lines) + "\n"
+        data = text.encode()
+        for size in (1, 5, len(data)):
+            widths = RecordWidths(delimiter, ValueError, _record_reader)
+            try:
+                for start in range(0, len(data), size):
+                    widths.note(data[start : start + size])
+                widths.end()
+            except ValueError:
+                continue
+            assert widths._c_parser is c_parser
+            try:
+                frame = _pandas(text, delimiter)
+            except pd.errors.EmptyDataError:
+                assert widths._expected is None, (text, size)
+                continue
+            except ValueError:  # pandas refuses the file by itself
+                continue
+            checked += 1
+            assert (widths._expected, widths._records) == (len(frame.columns), len(frame)), (
+                text,
+                size,
+            )
+    assert checked > 1_000
+
+
+def _pandas(text: str, delimiter: str) -> pd.DataFrame:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", pd.errors.ParserWarning)
+        return pd.read_csv(io.BytesIO(text.encode()), sep=delimiter, dtype=str, index_col=False)
+
+
+@pytest.mark.filterwarnings("ignore:Falling back to the 'python' engine")
+def test_a_blank_record_of_the_python_parser_is_no_row_and_no_header(tmp_path: Path) -> None:
+    path = tmp_path / "t.csv"
+    dialect = CsvDialect(delimiter="§")
+    path.write_text('a§b\n""\n1§2§3\n', encoding="utf-8")
+    with pytest.raises(PipelineValidationError, match=r"record 1 \(line 3\) has 3 fields"):
+        read_csv_source(path, dialect, table="people", dtype=str, nrows=1)
+    path.write_text('""\na§b\n1§2\n', encoding="utf-8")
+    frame = read_csv_source(path, dialect, table="people", dtype=str)
+    assert (frame.columns.tolist(), frame.values.tolist()) == (["a", "b"], [["1", "2"]])
+
+
+def test_a_record_that_opens_in_its_first_field_does_not_move_later_lines() -> None:
+    widths = RecordWidths(",", ValueError, _record_reader)
+    for piece in (b'a,b\n"1\n', b'1","2,2"\n', b'"3,3",4\n', b'5,"6,6",7\n'):
+        try:
+            widths.note(piece)
+        except ValueError as exc:
+            assert str(exc).startswith("record 3 (line 5) has 3 fields but")
+            return
+    raise AssertionError("the wide record passed")
+
+
+def test_an_open_record_is_said_to_have_at_least_so_many_fields() -> None:
+    widths = RecordWidths(",", ValueError, _record_reader)
+    with pytest.raises(ValueError, match=r"record 1 \(line 2\) has at least 3 fields but"):
+        widths.note(b'a,b\n1,2,"begin\n')
+    whole = RecordWidths(",", ValueError, _record_reader)
+    with pytest.raises(ValueError, match=r"record 1 \(line 2\) has 5 fields but"):
+        whole.note(b'a,b\n1,2,"begin\nend",4,5\n')
+
+
+@pytest.mark.parametrize("rows", [1, 2])
+def test_a_cloud_sample_of_a_large_object_is_decided_in_the_first_window(rows: int) -> None:
+    data = b"a,b\n1,2\n3,4,5\n" + b"6,7\n" * (3 << 19)
+    seen: list[int] = []
+    size = 65 << 20  # larger than a sample may fetch; the rest is never asked for
+
+    def read() -> pd.DataFrame:
+        return cloud._csv_rows_from_ranges(size, _served(data, seen), rows, "S3", None, "people")
+
+    if rows == 1:
+        assert read().values.tolist() == [[1, 2]]
+    else:
+        with pytest.raises(PipelineValidationError, match=r"source people record 2 \(line 3\)"):
+            read()
+    assert seen == [1 << 20]
+
+
+@pytest.mark.parametrize("kind", ["s3", "gcs"])
+def test_a_cloud_refusal_names_the_declared_table(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    from tests._cloud_fakes import FakeGcsSession, FakeS3, GcsObject, install_gcs, install_s3
+
+    data = _rows(9, lambda i: i == 1).encode()
+    if kind == "s3":
+        install_s3(monkeypatch, FakeS3(data))
+        place = {"key": "k.csv"}
+    else:
+        install_gcs(monkeypatch, FakeGcsSession(GcsObject(data)))
+        place = {"object": "k.csv"}
+    descriptor = {"type": kind, "format": "csv", "bucket": "b", **place}
+    source = build_profile_source(descriptor, table="people")
+    for read in (source.to_frame, source.schema, lambda: source.sample_frame(9)):
+        with pytest.raises(PipelineValidationError, match=r"source people record 2 \(line 3\)"):
+            read()
 
 
 def test_a_long_quoted_cell_is_counted_in_linear_time() -> None:

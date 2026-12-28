@@ -263,8 +263,25 @@ def width_problems(s: dict[str, str]) -> list[str]:
     }
     if used != {"note", "end"}:
         out.append("the cloud window does not count fields")
+    handle = _functions(ast.parse(s["profile/_csv_guard.py"]))["GuardedHandle.library_path"]
+    streams = [c for c in _called(handle) if _name_of(c) == "GuardedBytes"]
+    if not streams or not all("self._check" in map(ast.unparse, c.args) for c in streams):
+        out.append("the local handle does not pass its width check to the stream")
+    refill = _functions(ast.parse(s["io/csv_bytes.py"]))["GuardedBytes._refill"]
+    if not {"self._check.note", "self._check.end"} <= {
+        ast.unparse(c.func) for c in _called(refill)
+    }:
+        out.append("the guarded stream does not run its check")
     local = _functions(ast.parse(s["profile/_csv_reader.py"]))
-    if not any(_name_of(c) == "widths" for c in _called(local["_guarded"])):
+    made = {
+        t.id
+        for n in ast.walk(local["_guarded"])
+        if isinstance(n, ast.Assign) and any(_name_of(c) == "widths" for c in _called(n.value))
+        for t in n.targets
+        if isinstance(t, ast.Name)
+    }
+    handles = [c for c in _called(local["_guarded"]) if _name_of(c) == "GuardedHandle"]
+    if not handles or not all(made & {ast.unparse(a) for a in c.args} for c in handles):
         out.append("the local guard does not count fields")
     opened = [
         c
@@ -437,7 +454,7 @@ def test_a_headed_local_read_that_skips_the_guard_is_red(tree: dict[str, str]) -
     [
         (
             CLOUD,
-            '        header_widths(provider, ",", None),\n',
+            '        header_widths(table or provider, ",", None),\n',
             "",
             "the cloud frame does not count fields",
         ),
@@ -453,6 +470,24 @@ def test_a_headed_local_read_that_skips_the_guard_is_red(tree: dict[str, str]) -
             "table, widths=widths)",
             "table)",
             "the local read does not hand the guard its width check",
+        ),
+        (
+            "profile/_csv_guard.py",
+            "self._watch, self._check)",
+            "self._watch)",
+            "the local handle does not pass its width check to the stream",
+        ),
+        (
+            "io/csv_bytes.py",
+            "                    self._check.end()\n",
+            "                    pass\n",
+            "the guarded stream does not run its check",
+        ),
+        (
+            "profile/_csv_reader.py",
+            "*byte_refusals(table), watch, check)",
+            "*byte_refusals(table), watch)",
+            "the local guard does not count fields",
         ),
         (
             CLOUD,

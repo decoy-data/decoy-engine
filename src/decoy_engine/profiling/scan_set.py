@@ -342,6 +342,7 @@ def _read_and_profile(
     # Imported here because decoy_engine.profile imports this package.
     from decoy_engine import profile as src
     from decoy_engine.execution._guards import refuse_duplicate_field_names
+    from decoy_engine.profile._readers import has_row_beyond
 
     reader = src.build_declared_source(name, descriptor)
     whole = strategy == "full" or sample_rows is None
@@ -356,16 +357,18 @@ def _read_and_profile(
             positions = frame.index
             frame = frame.reset_index(drop=True)
     else:
-        # One row past the cap: under the `sample_frame` contract a short read is the end of the
-        # source, so a frame of `cap + 1` rows proves the table is larger than the sample.
+        # The sample is parsed from exactly the cap, so a later row changes no type and refuses
+        # nothing. A short read is the end of the source; a full one is asked for one row more.
         count = reader.row_count()
-        frame = reader.sample_frame(sample_rows + 1)
+        frame = reader.sample_frame(sample_rows)
         frame = stored_integers(name, reader, src.source_schema(reader), frame)
-        reached_end = len(frame) <= sample_rows
+        if len(frame) < sample_rows or count.exact:
+            reached_end = len(frame) < sample_rows or count.value <= sample_rows
+        else:
+            reached_end = not has_row_beyond(reader.sample_frame, sample_rows)
         if reached_end:
             total, exact = len(frame), True
         else:
-            frame = frame.iloc[:sample_rows]
             total, exact = max(count.value, sample_rows + 1), count.exact
     refuse_duplicate_field_names(name, [str(c) for c in frame.columns])
 

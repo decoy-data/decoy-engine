@@ -192,6 +192,47 @@ def test_the_same_run_writes_its_table_when_the_widths_agree(tmp_path: Path, cas
         assert set(table.column("ssn").to_pylist()) == {"REDACTED"}
 
 
+@pytest.mark.parametrize("transactional", [True, False])
+def test_a_plain_sink_keeps_the_tables_it_got_before_the_refusal(
+    tmp_path: Path, transactional: bool
+) -> None:
+    """A plain callable cannot take a table back: that is its contract. A transactional sink can."""
+    _good(tmp_path / "t.csv")
+    _write(tmp_path / "u.csv", 2_000, lambda i: i == 1_999)
+    config = _related(tmp_path)
+    got: list[str] = []
+    text = pa.schema([("id", pa.string()), ("ssn", pa.string())])
+
+    def load(table: str) -> pa.Table:
+        path = config["sources"][table]["path"]
+        frame = read_csv_source(path, CsvDialect(), table=table, dtype=str)
+        return pa.Table.from_pandas(frame, schema=text, preserve_index=False)
+
+    sink = ParquetTransactionalSink(tmp_path / "out") if transactional else None
+    with pytest.raises(PipelineValidationError) as info:
+        run_pipeline(
+            config,
+            {},
+            engine_version="width-test",
+            execution_mode="sequential",
+            source_loader=load,
+            source_loader_schemas={"t": text, "u": text},
+            sink=sink or (lambda table, data: got.append(table)),  # type: ignore[arg-type]
+        )
+    assert info.value.code == CODE
+    assert got == ([] if transactional else ["t"])
+    assert _left(tmp_path) == []
+
+
+@pytest.mark.parametrize("extra", [",x", ","])
+def test_a_scan_sample_is_not_refused_for_the_row_after_it(tmp_path: Path, extra: str) -> None:
+    _write(tmp_path / "t.csv", 40, lambda i: i == 5, extra)
+    scan = scan_sources(_source(tmp_path), sample_rows=5).tables[0]
+    assert (scan.profile.row_count, scan.row_count >= 6, scan.row_count_exact) == (5, True, False)
+    with pytest.raises(PipelineValidationError, match=r"record 6 \(line 7\)"):
+        scan_sources(_source(tmp_path), sample_rows=6)
+
+
 def _source(root: Path) -> dict[str, Any]:
     path = str(root / "t.csv")
     return {"t": {"type": "file", "format": "csv", "path": path, "has_header": True}}
