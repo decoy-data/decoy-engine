@@ -21,7 +21,7 @@ from decoy_engine import (
     run_mask_chunked,
     run_mask_pipeline_chunked,
 )
-from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.contracts.column_shape import NO_SOURCES, SourceFacts
 from decoy_engine.plan import compile_plan
 from decoy_engine.profile import profile_source
 from tests.acceptance.when_types._job import (
@@ -184,10 +184,13 @@ def test_a_known_schema_decides_with_no_value_to_read(entry: Any, cells: list[No
     _refuse_chunks(entry, chunks, delivered=0, schema=schema)
 
 
-def test_validation_reads_the_value_type_of_a_dictionary(tmp_path: Path) -> None:
+@pytest.mark.parametrize("resident", [True, False])
+def test_validation_reads_the_value_type_of_a_dictionary(tmp_path: Path, resident: bool) -> None:
     encoded = table_of(pa.array(IDS, pa.int64()).dictionary_encode())
     config = job(tmp_path, "parquet", encoded, "k == '7'")
-    _refused(lambda: run_config_only_checks(config, sources=facts(config)), edit=UNQUOTE)
+    schemas = facts(config).schemas
+    sources = SourceFacts(schemas, frozenset(schemas) if resident else frozenset())
+    _refused(lambda: run_config_only_checks(config, sources=sources), edit=UNQUOTE)
 
 
 def _refuse_chunks(
