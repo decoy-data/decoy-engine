@@ -64,7 +64,7 @@ def _bound(found: Iterable[tuple[tuple[str, tuple[str, ...]], str]]) -> Iterator
     seen: set[tuple[str, str]] = set()
     for (table, columns), namespace in found:
         new = [(table, c) for c in columns if (table, c) not in seen]
-        seen.update(new)
+        seen |= {*new}
         yield NamespaceBinding(namespace, tuple((t, (c,)) for t, c in new))
 
 
