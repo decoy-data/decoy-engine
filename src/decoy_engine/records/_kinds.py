@@ -31,6 +31,11 @@ _EVIDENCE_PATHS = (
     "/payload/scan_baseline/path",
     "/payload/input_fingerprints/*/path",
     "/payload/output_fingerprints/*/path",
+    # An input that is a folder of parts: each part's file name.
+    *(
+        f"/payload/{entry}/parts/*/name"
+        for entry in ("input_fingerprints/*", "output_fingerprints/*", "scan_baseline")
+    ),
 )
 # Every loose name of the evidence payload (``Name``): export keeps one that passes
 # ``approve_name`` and gives any other a placeholder (``tests/sentry`` G3 proves the list whole).
@@ -52,6 +57,11 @@ _EVIDENCE_NAMES = (
     "/payload/strategies/*/table",
     "/payload/strategies/*/column",
     "/payload/strategies/*/strategy",
+    # The pattern that chose an input's parts: a name, since a location with a wildcard reads as
+    # remote to the location rule and would lose it.
+    "/payload/input_fingerprints/*/parts_pattern",
+    "/payload/output_fingerprints/*/parts_pattern",
+    "/payload/scan_baseline/parts_pattern",
 )
 _RUN_RESULT_PATHS = (
     "/payload/tables/*/delivery/output",
