@@ -184,6 +184,7 @@ from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.instrumentation.timing import TimingCollector, use_collector
 from decoy_engine.keyprovider import require_mask_key
+from decoy_engine.plan.checks._relationship_key_types import add_judged_schema
 from decoy_engine.progress import get_active_channel
 from decoy_engine.quarantine import (
     compute_quarantine,
@@ -390,7 +391,7 @@ def run_sequential(
                 src = source_loader(table)
                 if cast_run is not None:
                     src = cast_run.load_table(table, src)
-                ctx.source_schemas[table] = src.schema
+                add_judged_schema(ctx.source_schemas, table, src.schema, graph.edges)
                 _pg_rows_in = src.num_rows
                 # The same guard list as run(), table-local (FK children exempt via graph).
                 run_chunk_ingest_guards(plan, {table: src}, registry, graph)

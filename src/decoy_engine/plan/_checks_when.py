@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
+import pyarrow as pa
 import pydantic
 
 from decoy_engine import reasons
@@ -208,19 +209,14 @@ def check_when_types(
             continue
         if profiled is not None and name not in profiled and name not in sources.resident:
             continue
-        entries = [
-            c
-            for c in table.get("columns", []) or []
-            if isinstance(c, dict) and isinstance(c.get("name"), str)
-        ]
-        gated = [c for c in entries if isinstance(c.get("when"), str) and c["when"].strip()]
+        gated = [c for c in _entries(table) if isinstance(c.get("when"), str) and c["when"].strip()]
         if not gated:
             continue
-        family_of = _source_families(config, table, entries, profile, sources)
+        type_of = source_column_types(config, table, profile=profile, sources=sources)
         for col in gated:
             refuse_when_type_mismatch(
                 parse_when_cached(col["when"].strip()),
-                family_of,
+                lambda column, held=type_of: _family_of(held(column)),
                 table=name,
                 column=col["name"],
             )
@@ -256,16 +252,18 @@ def _source_names(
     return [c for c in declared_columns(config, table) if c not in created]
 
 
-def _source_families(
+def source_column_types(
     config: Mapping[str, Any],
     table: Mapping[str, Any],
-    entries: list[dict[str, Any]],
+    *,
     profile: Profile | None,
     sources: SourceFacts,
-) -> Callable[[str], str | None]:
-    """The family of each source column of `table` that a gate can read, None where no fact
-    gives it."""
+) -> Callable[[str], pa.DataType | ColumnShape | None]:
+    """What each source column of `table` holds when a rule reads it: its Arrow type, or the shape
+    a declaration or the profile gives. None where no fact gives it, and for a column that a
+    transform derives. The one resolver of the `when:` check and of the relationship key check."""
     name = table["name"]
+    entries = _entries(table)
     by_name = {c["name"]: c for c in entries}
     try:
         ops = parse_ops(table.get("transforms") or [])
@@ -274,16 +272,27 @@ def _source_families(
     schema = _source_schema(config, name, sources)
     origins = dict(final_bindings(_source_names(config, name, entries, profile, schema), ops))
 
-    def family_of(column: str) -> str | None:
+    def type_of(column: str) -> pa.DataType | ColumnShape | None:
         if origins.get(column) != SOURCE_ORIGIN:
             return None
         entry = by_name.get(column)
         if schema is not None and (entry is None or entry.get("logical_type") is None):
             position = schema.get_field_index(column)  # -1 for a repeated name
-            return (
-                family(kind_of_arrow_type(schema.field(position).type)) if position >= 0 else None
-            )
-        shape = source_column_shape(config, name, column, entry, profile=profile, sources=sources)
-        return _FAMILY_OF_SHAPE.get(shape)
+            return schema.field(position).type if position >= 0 else None
+        return source_column_shape(config, name, column, entry, profile=profile, sources=sources)
 
-    return family_of
+    return type_of
+
+
+def _entries(table: Mapping[str, Any]) -> list[dict[str, Any]]:
+    return [
+        c
+        for c in table.get("columns", []) or []
+        if isinstance(c, dict) and isinstance(c.get("name"), str)
+    ]
+
+
+def _family_of(held: pa.DataType | ColumnShape | None) -> str | None:
+    if held is None or isinstance(held, ColumnShape):
+        return None if held is None else _FAMILY_OF_SHAPE.get(held)
+    return family(kind_of_arrow_type(held))
