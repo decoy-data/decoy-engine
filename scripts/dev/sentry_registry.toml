@@ -514,6 +514,11 @@ baseline = "tests/sentry/baselines/reason-summary-literals.json"
 id = "old-org-refs"
 baseline = "tests/sentry/baselines/old-org-refs.json"
 
+# decided 2026-12-28, shrink-only: a path under a history folder that leads nowhere (docs-owner S1)
+[[sentry]]
+id = "docs-dead-paths"
+baseline = "tests/sentry/baselines/docs-dead-paths.json"
+
 # Dated decisions, each `"<id or path>" = "decided YYYY-MM-DD <reason of 15+ chars>"`. Printed by
 # `ratchet_check.py` as `decision` lines. A name already on the merge base does not count again.
 [retired]

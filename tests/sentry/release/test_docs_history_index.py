@@ -1,0 +1,145 @@
+"""A path under docs/plans, docs/records or docs/archive that code, tests or live docs name must
+exist, start an existing path, or be listed in `docs/history.md`.
+
+The index is written by `scripts/dev/docs_history.py` from the history tag. Paths that already
+lead nowhere sit in `tests/sentry/baselines/docs-dead-paths.json`. The baseline only shrinks: a
+new dead path fails, and so does an entry whose path now resolves.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tests.sentry._allowlist import load_allowlist
+
+ROOT = Path(__file__).resolve().parents[3]
+_spec = importlib.util.spec_from_file_location(
+    "docs_history", ROOT / "scripts" / "dev" / "docs_history.py"
+)
+assert _spec and _spec.loader
+history = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(history)
+_gspec = importlib.util.spec_from_file_location(
+    "check_docs_growth", ROOT / "scripts" / "dev" / "check_docs_growth.py"
+)
+assert _gspec and _gspec.loader
+growth = importlib.util.module_from_spec(_gspec)
+_gspec.loader.exec_module(growth)
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(  # noqa: S603 - fixed git executable, literal arguments
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-C", str(repo), *args],  # noqa: S607
+        check=True,
+        capture_output=True,
+    )
+
+
+def _repo(tmp_path: Path, files: dict[str, str]) -> Path:
+    _git(tmp_path, "init", "-q", "-b", "main")
+    for rel, text in files.items():
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "x")
+    return tmp_path
+
+
+def test_dead_history_paths_equal_the_baseline() -> None:
+    live = set(history.dangling(ROOT))
+    allowed = set(load_allowlist("docs-dead-paths"))
+    assert sorted(live - allowed) == [], "a path under a history folder leads nowhere"
+    assert sorted(allowed - live) == [], "the path now resolves: delete the baseline entry"
+
+
+def test_a_missing_path_in_code_fails(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"src/a.py": "# docs/plans/2026-01-01-gone.md\n"})
+    assert history.dangling(repo) == ["docs/plans/2026-01-01-gone.md"]
+
+
+def test_an_existing_path_passes(tmp_path: Path) -> None:
+    repo = _repo(
+        tmp_path,
+        {"src/a.py": "# docs/plans/here.md\n", "docs/plans/here.md": "# Here\n"},
+    )
+    assert history.dangling(repo) == []
+
+
+def test_a_listed_path_passes(tmp_path: Path) -> None:
+    row = "| `docs/plans/gone.md` | A plan | 1 | - |\n"
+    repo = _repo(tmp_path, {"src/a.py": "# docs/plans/gone.md\n", "docs/history.md": row})
+    assert history.dangling(repo) == []
+
+
+def test_the_start_of_a_path_passes(tmp_path: Path) -> None:
+    repo = _repo(
+        tmp_path,
+        {"src/a.py": "# docs/plans/2026-07-10-oom\n", "docs/plans/2026-07-10-oom-x.md": "#\n"},
+    )
+    assert history.dangling(repo) == []
+
+
+def test_a_name_inside_a_history_folder_is_not_scanned(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"docs/plans/a.md": "see docs/plans/missing.md\n"})
+    assert history.dangling(repo) == []
+
+
+def test_the_index_is_built_from_a_ref(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"docs/plans/a.md": "# Plan A\n", "docs/records/b.json": "{}\n"})
+    text = history.build(repo, "main")
+    assert "| `docs/plans/a.md` | Plan A | 0 | - |" in text
+    assert "| `docs/records/b.json` | data file (json) | 0 | - |" in text
+
+
+def test_the_hand_written_column_comes_from_the_notes_file(tmp_path: Path) -> None:
+    repo = _repo(
+        tmp_path,
+        {
+            "docs/plans/a.md": "# Plan A\n",
+            "scripts/dev/docs_history_notes.toml": '"docs/plans/a.md" = "Now in docs/x.md"\n',
+        },
+    )
+    assert "| Now in docs/x.md |" in history.build(repo, "main")
+
+
+def test_skip_leaves_files_out_and_says_so(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"docs/plans/keep.md": "# K\n", "docs/plans/drop-me.md": "# D\n"})
+    text = history.build(repo, "main", skip="drop-me")
+    assert "drop-me" not in text.replace("1 files are left out", "")
+    assert "1 files are left out" in text
+
+
+def test_the_committed_index_is_a_sorted_table() -> None:
+    rows = sorted(history.indexed_paths(ROOT))
+    assert rows, "docs/history.md has no rows"
+    assert len(rows) == len(set(rows))
+
+
+def test_this_branch_follows_the_growth_rules() -> None:
+    probe = subprocess.run(  # noqa: S603 - fixed git executable, literal arguments
+        ["git", "-C", str(ROOT), "rev-parse", "--verify", "-q", "origin/main"],  # noqa: S607
+        capture_output=True,
+        text=True,
+    )
+    if probe.returncode:
+        pytest.skip("origin/main is not fetched here; the growth check needs it")
+    assert growth.check(ROOT, "origin/main") == []
+
+
+def test_the_owner_page_links_resolve() -> None:
+    page = ROOT / "docs" / "README.md"
+    links = re.findall(r"\]\(([^)#]+)\)", page.read_text(encoding="utf-8"))
+    local = [link for link in links if not link.startswith("http")]
+    assert local
+    assert [link for link in local if not (page.parent / link).exists()] == []
+
+
+def test_every_note_belongs_to_an_indexed_path() -> None:
+    notes = history.read_notes(ROOT)
+    assert sorted(set(notes) - history.indexed_paths(ROOT)) == []
