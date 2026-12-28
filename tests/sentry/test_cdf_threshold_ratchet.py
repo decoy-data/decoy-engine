@@ -1,10 +1,11 @@
 """Ratchet: no float accumulation feeds a categorical CDF threshold.
 
 The categorical CDF builder must stay integer-exact (a float `sum()` made thresholds
-interpreter-dependent on CPython 3.12). This scan reads every module under
-`decoy_engine/execution` with `ast` and, inside any function that references
-`_WEIGHTED_CDF_RES`, flags a call to `sum` or `fsum` and any true division (`/`), the
-shapes of the old `running / total * RES` builder.
+interpreter-dependent on CPython 3.12). This scan reads the builder,
+`contracts/category_weights.py`, and every module under `decoy_engine/execution` with `ast`. Inside
+any function that references the resolution (`WEIGHTED_CDF_RES`, or `_WEIGHTED_CDF_RES` in
+`execution`) it flags a call to `sum` or `fsum` and any true division (`/`), the shapes of the old
+`running / total * RES` builder.
 
 Limits: this catches the accidental shapes only. It does not prove that a differently
 written float builder is absent (a helper that does the float work without naming
@@ -19,16 +20,18 @@ from pathlib import Path
 
 import decoy_engine
 
-EXECUTION_ROOT = Path(decoy_engine.__file__).parent / "execution"
-_RES_NAME = "_WEIGHTED_CDF_RES"
+ENGINE_ROOT = Path(decoy_engine.__file__).parent
+EXECUTION_ROOT = ENGINE_ROOT / "execution"
+BUILDER = ENGINE_ROOT / "contracts" / "category_weights.py"
+_RES_NAMES = {"_WEIGHTED_CDF_RES", "WEIGHTED_CDF_RES"}
 _SUM_NAMES = {"sum", "fsum"}
 
 
 def _names_res(fn: ast.AST) -> bool:
     for node in ast.walk(fn):
-        if isinstance(node, ast.Name) and node.id == _RES_NAME:
+        if isinstance(node, ast.Name) and node.id in _RES_NAMES:
             return True
-        if isinstance(node, ast.Attribute) and node.attr == _RES_NAME:
+        if isinstance(node, ast.Attribute) and node.attr in _RES_NAMES:
             return True
     return False
 
@@ -70,11 +73,12 @@ def _build_cdf(weights):
 
 
 def test_execution_tree_has_no_float_threshold_accumulation() -> None:
-    modules = sorted(EXECUTION_ROOT.rglob("*.py"))
+    modules = [*sorted(EXECUTION_ROOT.rglob("*.py")), BUILDER]
     assert len(modules) > 50  # the scan reads the real tree, not an empty directory
+    assert any(_names_res(fn) for fn in ast.walk(ast.parse(BUILDER.read_text(encoding="utf-8"))))
     found: list[str] = []
     for path in modules:
-        found += violations(path.read_text(encoding="utf-8"), str(path.relative_to(EXECUTION_ROOT)))
+        found += violations(path.read_text(encoding="utf-8"), str(path.relative_to(ENGINE_ROOT)))
     assert found == []
 
 

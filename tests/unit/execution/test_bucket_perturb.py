@@ -461,11 +461,11 @@ class TestBucketStartAndSizeCore:
         assert size == 29
 
     def test_unrecognized_bucket_raises_valueerror(self):
-        """The defense-in-depth fallthrough raises ValueError naming the bucket.
-        A `sorted(None)` mutant would raise TypeError instead; a nulled message
-        would drop the offending value from the text."""
-        with pytest.raises(ValueError, match="unrecognized bucket 'garbage'"):
+        """The defense-in-depth fallthrough raises ValueError with the valid buckets and
+        without the value. A `sorted(None)` mutant would raise TypeError instead."""
+        with pytest.raises(ValueError, match="'month', 'quarter', 'week'") as info:
             _bucket_start_and_size(datetime.date(2024, 1, 1), "garbage")
+        assert "unrecognized bucket" in str(info.value) and "garbage" not in str(info.value)
 
 
 class TestPerturbDateOffsetKnownAnswer:

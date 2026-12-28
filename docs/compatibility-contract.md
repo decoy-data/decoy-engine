@@ -2508,6 +2508,23 @@ code, and a `pool_size` that is not an integer with `plan/pool_size_not_integer`
 section 4.7), its plan hash and its artifacts. Re-check: every `provider_config` and `strategy_config` key against `docs/strategies.md`,
 "Unknown options" and the section of the strategy.
 
+**Pre-GA refusal added (option values, OPTION-VALUES, 2026-12-28).** `run_config_only_checks`, `compile_plan` and
+`run_pipeline` accept only these values, on a column and on a `nested` child. `geo_generalize`: a `type` of `zip` or
+`lat_lng`, a `cascade` of its levels that ends with `suppress`, and a `k_threshold` that is a whole number of 2 or more.
+`fpe` `preserve_separators` and `validate_luhn`, `truncate` `from_end` and `code_set` `chapter_preserve`: `true` or
+`false`; without a `checksum`, `validate_luhn: true` needs a charset of digits. `code_set`: a shipped `code_set` or a
+name with a `customer:` source, and a `mode` of `mask` or `gen`. `bucket_perturb` `bucket`: `week`, `month` or `quarter`.
+`categorical` `weights`: one number for each category. `joint_mask`: `columns` that are given, a `reference` that is a
+shipped `joint_mask` table or a `customer:` file, and a text `key_by` that names a declared column in mode `mask`.
+`faker` `locale`: one that the provider has. Types are exact, so a number or boolean in quotes is text. The table "Option values" in
+`docs/strategies.md` has the defaults and what a null means. A null `provider_config` is an empty one, and a required
+option is also reported when the column has none. A value that breaks the rule is refused before any value is masked,
+with its own `plan` reason or with `plan/strategy_option_value_invalid`. `GeoGeneralizeConfig.from_dict`,
+`CodeSetConfig.from_dict` and `validate_joint_mask_config` follow the same rules. The options of a provider the caller
+registered or rebound are not checked. An accepted config keeps its output (class A, section 4.7), its plan hash and its
+artifacts. To migrate: run `decoy validate`, write numbers and booleans without quotes, and set each reported option to
+a value from the table.
+
 **Pre-GA refusal added (types in a `when:` condition, WHEN-TYPES, 2026-12-28).** A `when:` that compares a
 text column with a number, or a number column with quoted text, is refused with `plan/when_literal_type_mismatch` by
 `run_config_only_checks`, `compile_plan`, `run_pipeline`, `run_mask_chunked` and `run_mask_pipeline_chunked`. It holds

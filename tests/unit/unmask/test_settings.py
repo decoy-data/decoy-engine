@@ -24,7 +24,6 @@ from tests.unit.unmask._run import masked_and_unmasked
         {"checksum": "luhn", "keep_bin": 6},
         {"checksum": "luhn", "validate_luhn": True},
         {"validate_luhn": True},
-        {"validate_luhn": True, "charset": "alphanum"},
     ],
     ids=str,
 )
