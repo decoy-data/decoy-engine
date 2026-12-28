@@ -267,9 +267,9 @@ class TestFrameDtypes:
         seen: dict[str, Any] = {}
         real = _transforms.apply_transforms
 
-        def spy(df, ops):
+        def spy(df, ops, **known):
             seen.update({c: df[c].dtype for c in df.columns})
-            return real(df, ops)
+            return real(df, ops, **known)
 
         monkeypatch.setattr(_transforms, "apply_transforms", spy)
         df = pd.DataFrame(

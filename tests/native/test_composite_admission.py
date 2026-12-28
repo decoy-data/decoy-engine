@@ -654,6 +654,7 @@ def test_a_read_when_column_keeps_a_big_int_passthrough_exact() -> None:
     assert [o.column("r").to_pylist() for o in out] == [["REDACTED"] * 3] * 2
 
 
+@pytest.mark.usefixtures("when_type_rule_off")
 def test_a_read_when_column_still_raises_for_an_unrepresentable_value() -> None:
     from tests.native._rev9_support import BY_NAME, run_public_below_gate
 

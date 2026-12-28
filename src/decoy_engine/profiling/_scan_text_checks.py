@@ -195,12 +195,39 @@ def with_typed_finds(
     return [str(c) for c in frame.columns if str(c) in found]
 
 
+def read_head(
+    reader: Any, sample_rows: int, count_rows: bool
+) -> tuple[pd.DataFrame, int, bool, bool]:
+    """The first `sample_rows` rows, the table's total, whether it is exact, and whether the read
+    reached the end of the source.
+
+    The sample is parsed from exactly the cap, so a later row changes no type and refuses nothing.
+    A short read is the end of the source. Only a full one needs `row_count`, which for a
+    fixed-width file is a pass over every record; without an exact count it is asked for one row
+    more."""
+    # Imported here because decoy_engine.profile imports this package.
+    from decoy_engine.profile import has_row_beyond
+
+    frame = reader.sample_frame(sample_rows)
+    if len(frame) < sample_rows:
+        return frame, len(frame), True, True
+    count = reader.row_count() if count_rows else None
+    if count is not None and count.exact:
+        longer = count.value > sample_rows
+    else:
+        longer = has_row_beyond(reader.sample_frame, sample_rows)
+    if not longer:
+        return frame, len(frame), True, True
+    if count is None:
+        return frame, sample_rows + 1, False, False
+    return frame, max(count.value, sample_rows + 1), count.exact, False
+
+
 def stored_integers(table: str, reader: Any, schema: Any, frame: pd.DataFrame) -> pd.DataFrame:
     """The scanned `frame` with its rows numbered from 0 and each column the file stores as integers
     held as integers.
 
-    pandas labels the rows with cells when each record has more fields than the header, and makes
-    an integer column with a null a float one. That is exact below 2**53; a larger number is read
+    A Parquet file can store row labels, and pandas makes an integer column with a null a float one. That is exact below 2**53; a larger number is read
     from the file again."""
     if not isinstance(frame.index, pd.RangeIndex):
         frame = frame.reset_index(drop=True)

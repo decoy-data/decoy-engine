@@ -43,15 +43,15 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import name_repr, names_text
-from decoy_engine.contracts.value_kind import family_of_values
+from decoy_engine.contracts.value_kind import compared_family_of_values
 from decoy_engine.execution import _guards
 from decoy_engine.execution._adapter import StrategyContext, StrategyOption, provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.expressions import column_refs
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.internal.exact_values import CellColumn, produced_array
-from decoy_engine.plan._checks_when import refuse_derived_type_mismatch
 from decoy_engine.plan._types import ColumnSeed
+from decoy_engine.plan.checks._literal_types import refuse_derived_type_mismatch
 from decoy_engine.transforms.derived import DerivedConfig, apply_derived
 
 
@@ -109,7 +109,7 @@ class DerivedStrategyHandler:
         # Judged by what each driver holds now: a masked driver holds its masked value.
         refuse_derived_type_mismatch(
             config.compiled,
-            lambda ref: family_of_values(df[ref]),
+            lambda ref: compared_family_of_values(df[ref]),
             config.null_propagation,
             table=ctx.current_table,
             column=column,

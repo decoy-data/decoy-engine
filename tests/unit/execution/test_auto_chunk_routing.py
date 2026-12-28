@@ -40,7 +40,7 @@ import pytest
 
 from decoy_engine import RunTuning, reasons
 from decoy_engine.config import PipelineConfig
-from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.contracts.column_shape import NO_SOURCES, source_facts_of
 from decoy_engine.errors import PipelineValidationError, RowErrorsFailedError
 from decoy_engine.execution import ExecutionError, run_pipeline
 from decoy_engine.kernel import _scalar
@@ -811,7 +811,8 @@ def _classify(cfg, sources, *, substrate="pandas"):
     from decoy_engine.relationships import RelationshipGraph
 
     profile = profile_source(cfg, seed=_normalize_job_seed_int(cfg))
-    plan = compile_plan(cfg, profile, decoy_engine_version=_ENGINE_VERSION, sources=NO_SOURCES)
+    facts = source_facts_of(sources)
+    plan = compile_plan(cfg, profile, decoy_engine_version=_ENGINE_VERSION, sources=facts)
     return classify_job(
         cfg,
         plan=plan,

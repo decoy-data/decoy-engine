@@ -146,32 +146,22 @@ def test_a_declared_column_stays_exact_text(tmp_path: Path) -> None:
         assert frame["b"][0] == "float64"
 
 
-def test_records_wider_than_the_header_do_not_stop_the_process(tmp_path: Path) -> None:
+def test_records_wider_than_the_header_are_refused_before_the_number_parser(tmp_path: Path) -> None:
     body = """
-open(path, "w").write("a,b\\n" + "".join(f"{c},1,2\\n" for c in cells))
-print(json.dumps(read_csv_source(path, plain, table="t").index.tolist()))
-"""
-    assert json.loads(_run(tmp_path, body)) == CELLS
-
-
-def test_an_index_keeps_ordinary_types(tmp_path: Path) -> None:
-    body = """
+from decoy_engine import PipelineValidationError
 def read(text):
     open(path, "w").write(text)
-    frame = read_csv_source(path, plain, table="t")
-    return [[list(i) if isinstance(i, tuple) else i for i in frame.index.tolist()],
-            [str(d) for d in frame.dtypes], frame.iloc[:, 1].tolist()]
+    try:
+        read_csv_source(path, plain, table="t")
+    except PipelineValidationError as exc:
+        return exc.code
 print(json.dumps([
-    read("item,amount\\nkey,tag,1e0000000001\\n"),
+    read("a,b\\n" + "".join(f"{c},1,2\\n" for c in cells)),
     read("item,amount\\nkey,tag,1e2147483648\\n"),
     read("item,amount\\nk,1e2147483648,tag,5\\n"),
 ]))
 """
-    assert json.loads(_run(tmp_path, body)) == [
-        [["key"], ["object", "float64"], [10.0]],
-        [["key"], ["object", "object"], ["1e2147483648"]],
-        [[["k", "1e2147483648"]], ["object", "object"], ["5"]],
-    ]
+    assert json.loads(_run(tmp_path, body)) == ["source_file.column_count_mismatch"] * 3
 
 
 @pytest.mark.parametrize("sep", [".", "-", "e", "2"])

@@ -219,7 +219,7 @@ supplied it is not hashed; the preimage is never recorded). `params_fingerprint`
 `links.evidence.manifest_hash`; the record cannot recompute it. The write model refuses one field without the other, an
 empty list and a repeated name; the read model keeps the fields and reads a later `source` or `kind` as a checked token.
 The fingerprint is local-only: a default export of a run-result record removes `params_fingerprint` and keeps `params`.
-`build_run_result` takes `params: BoundParams | None = None`; `decoy_engine.run_result` exports `ParamBinding`, `RawParam`,
+`with_params(document, bound)` gives the run result with both fields; `decoy_engine.run_result` exports `with_params`, `ParamBinding`, `RawParam`,
 `BoundParams`, `bind_params` and `recorded_location`. A recorded location is a value a default export
 leaves unchanged. New reasons: the
 `config` codes `param.undeclared`, `param.missing`, `param.unused`, `param.duplicate`, `param.invalid_value`,
@@ -1426,9 +1426,22 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   columns=None, compression="infer")` reads
   a CSV source under its declared dialect. `compression` is pandas' argument; the default infers
   it from the declared file name. `dtype=str` with the default dialect
-  equals `pd.read_csv(path, dtype=str)`. With `dtype=None` a column that holds a number with an
-  exponent of ten or more digits is text (2026-12-27); every other column has the type and the
-  values of `pd.read_csv(path)`. A headerless file is width-checked and
+  equals `pd.read_csv(path, dtype=str)` when no record is wider than the header.
+  With `dtype=None` a column that holds a number with an exponent of ten or more digits
+  is text (2026-12-27); every other column has the type and the
+  values of `pd.read_csv(path)`. With a header, each value stands under the name
+  at its position and no field becomes a row label (2026-12-28, a pre-GA break). Extra fields at the
+  end of a record that are all empty (nothing between the delimiters, or `""`; a blank is a value) are
+  dropped; a record with an extra field that holds something is refused before its values are
+  returned. A shorter record has empty last columns. The text names the record, its first line and
+  both counts: the exact number of fields, or `at least N` when a quoted field of the record is
+  still open where the refusal falls. A bounded read (`nrows`), a head sample of a scan and a profile sample
+  are checked for the records they return. The cloud CSV readers and `read_csv_bytes` follow the
+  same rule. A CSV `lookup` file with such a record is refused at compile with
+  `plan/lookup_file_unreadable`, without the counts. The headerless read and `iter_csv_chunks` drop
+  nothing: they refuse a record with an empty extra field too. A run refuses before it publishes
+  through a `TransactionalSink`; a plain callable sink keeps the tables it got before the refusal,
+  as for every late failure. A headerless file is width-checked and
   a refusal is `PipelineValidationError` with `source_file.column_count_mismatch`,
   `source_file.nul_byte` or `source_file.lone_cr`; the message is
   `<code>: source <table> <detail>` and holds no value, path or file name. New
@@ -1455,7 +1468,9 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   (SCAN-MULTI S1a, 2026-11): new keyword-only parameters are additive; errors name the table and
   the cause's class only. SCAN-MULTI S1b adds the keyword-only `relationships`, `integrity` and
   `spill_dir`, and `RelationshipFacts` and `ChildFacts` (counts only, in `ScanSet.relationships`
-  and the `relationships` member of `scan-set/v1`).
+  and the `relationships` member of `scan-set/v1`). The keyword `count_rows: bool = True` is additive:
+  with `False` a `head` scan reads nothing past its sample, and a longer table reports
+  `sample_rows + 1` rows with `row_count_exact` false.
   It also includes `parse_pipeline_config`, `ConfigProblem` and `ConfigRuleError`
   (VALUE-FREE-ERRORS, 2026-11; since 24zj W6 `ConfigRuleError` is imported from `decoy_engine.errors`, not the root): `parse_pipeline_config(raw)` raises
   `PipelineConfigError` whose `problems` are `ConfigProblem(code, location, text)`
@@ -1670,9 +1685,8 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   dict passed to `run_pipeline` is not re-validated. On the chunked route `when:` runs natively for
   `hash`, `redact`, `truncate` and deterministic `categorical` over a `string` source: the row mask
   is the oracle's own predicate function over the oracle's own conversion of the columns the
-  predicate reads, per chunk, so a null in a nullable boolean mask selects nothing, exactly as
-  `df.loc[mask]` does. A target that is not `string`, a predicate outside the grammar and every
-  other strategy keep the oracle leg, with the codes `when_predicate_not_native` and
+  predicate reads, per chunk; every row gets True or False, blank ones too. A target
+  that is not `string`, a predicate outside the grammar and every other strategy keep the oracle leg, with the codes `when_predicate_not_native` and
   `when_predicate_outside_native_subset`. A `when:` picks rows by the row's ORIGINAL values, from
   any column, on every route (2026-11-23, WHEN-READS-SOURCE S2): a predicate that names a column
   an earlier work node masks reads the value the source held, so column order and names no longer
@@ -2668,7 +2682,7 @@ a value from the table.
 text column with a number, or a number column with quoted text, is refused with `plan/when_literal_type_mismatch` by
 `run_config_only_checks`, `compile_plan`, `run_pipeline`, `run_mask_chunked` and `run_mask_pipeline_chunked`. It holds
 for each comparison and each item of an `in` or `not in` list, whatever `and`, `or` or `not` surrounds it. A CSV
-column with no `logical_type` is text, and a fixed-width column has the type of its layout. Booleans, dates and columns of unknown type are not judged. A type
+column with no `logical_type` is text, and a fixed-width column has the type of its layout. Columns of unknown type are not judged (the entry below names the other types). A type
 that is not known at compile is judged on the values, before that table gives output. A stream of chunks is judged by
 its known schema before the first yield, and is refused at the chunk where the type changes, after the chunks before it
 were yielded. A per-table entry judges only the table whose source it knows. The check is the last of a compile, so each
@@ -2679,9 +2693,32 @@ output (class A, section 4.7), its plan hash and its artifacts. Re-check: each `
 CSV column, and each with a quoted number over a Parquet number column.
 
 **Pre-GA refusal added (types in a `derived` expression, DERIVED-TYPES, 2026-12-28).** A `derived` expression that
-compares a text column with a number, or a number column with quoted text, is refused with
-`plan/when_literal_type_mismatch` by `run_config_only_checks`, `compile_plan` or `run_pipeline`, before anything is
-published. Output, plan hash and warnings of an expression with no such comparison are unchanged.
+compares a column with a literal of another type is refused with `plan/expression_literal_type_mismatch` by
+`run_config_only_checks`, `compile_plan` or `run_pipeline`, before anything is published. Output, plan hash and
+warnings of an expression with no such comparison are unchanged.
+
+**Pre-GA change (dates and the other types in a `when:` condition, WHEN-DATES, 2026-12-28).** A quoted day written
+`YYYY-MM-DD` compares with a `date` column on every route, and selects the rows it selects on a timestamp column with no
+time zone. A day or time past the year 2262 compares exactly on a date or timestamp column, alone and in a list.
+`plan/when_literal_type_mismatch` of the entry above also refuses: a text column with `True` or `False`, a boolean
+column with quoted text, a date column with anything but a real day, a timestamp column with a text that is no time, a
+time with an offset on a timestamp with no zone and one with no offset on a zoned timestamp, and every literal on a time
+or binary column. An empty text on a timestamp column selected the blank rows and is refused. Lists, structs, durations
+and columns of unknown type are not judged. Class D of section 4.7 for the dates; every other condition the rule accepts
+keeps its rows. No plan hash, artifact shape or config key changes. Re-check: each `when:` over a date, timestamp, time,
+binary or boolean column, and each `== True` over a CSV column.
+A blank cell counts the same in every storage form: `!=`, `not in` and `not (...)` select it, also in a pandas nullable
+`string`, `boolean` or `Float64` column (Parquet written by pandas), where a missing answer selected nothing (class D).
+Re-check: each `not (...)` over such a column.
+
+**Pre-GA refusal added (types in table transforms, TRANSFORM-TYPES, 2026-12-28).** A `filter` or `derive`
+expression that compares a column with a literal of another type, or calculates with a text column, is refused with `plan/expression_literal_type_mismatch`: by `run_config_only_checks`, `compile_plan` and
+`run_pipeline` when the type is known (`PlanCompileError`, `path` `tables.<table>.transforms[<n>].expression`,
+`reference` the column), else on the values with `runtime/expression_literal_type_mismatch`, before the table gives output (`TransformError`, `column`). A transform
+reads the source before the declared cast. Additive: text joins to text with `+` in both expressions; that raised
+`derive_expression_error` or `filter_expression_error` (class D, section 4.7). Every other expression keeps its result.
+No plan hash, artifact shape or config key changes. Re-check: each `filter` that compares a CSV column with an unquoted
+number, or a Parquet number column with a quoted one; with `!=` or `not in` it kept every row; and each such `derive`, which gave one value in every row.
 
 ## Pre-GA corpus action item
 

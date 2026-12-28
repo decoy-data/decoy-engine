@@ -876,10 +876,10 @@ class _CacheRecorder:
 
 
 def _four_column_abac() -> tuple[pa.Table, list[dict[str, Any]]]:
-    # The oracle visits nodes in sorted-name order (a, b, c, d), so the namespaces read A B A C
-    # on that order. The config is declared in REVERSE-sorted order (d, c, b, a), which is the
-    # plan order the coordinator used to follow (C A B A): a lane that kept plan order ends with
-    # a different LRU residue than the oracle.
+    # The oracle visits nodes in sorted-name order (a, b, c, d), so the pools read A B A C
+    # on that order, and a cache for two drops B. The config is declared in REVERSE-sorted order
+    # (d, c, b, a): a route that followed it (C A B A) would drop C. The size names the pool, because
+    # a value-keyed pool is one build per provider, locale, config and size, whatever the namespace.
     n = 24
     source = pa.table(
         {
@@ -888,10 +888,10 @@ def _four_column_abac() -> tuple[pa.Table, list[dict[str, Any]]]:
         }
     )
     columns = [
-        faker_column("d", namespace="ns_C"),
-        faker_column("c", namespace="ns_A"),
-        faker_column("b", namespace="ns_B"),
-        faker_column("a", namespace="ns_A"),
+        faker_column("d", pool_size=32),
+        faker_column("c", pool_size=30),
+        faker_column("b", pool_size=31),
+        faker_column("a", pool_size=30),
     ]
     return source, columns
 
@@ -923,9 +923,7 @@ def test_12b_lru_state_matches_the_oracle_for_a_b_a_c(
     lane_run(case)
     (lane_cached,) = lane_cache.populated()
     assert set(lane_cached._entries) == oracle_keys
-    # A value-keyed pool is shared across namespaces (one build per provider, locale, config
-    # and size), so the four columns draw from one cached pool, on both routes.
-    assert len(oracle_keys) == 1
+    assert sorted(size for *_, size in oracle_keys) == [30, 32]
 
 
 @NEEDS_COMPANION

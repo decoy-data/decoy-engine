@@ -87,7 +87,7 @@ from decoy_engine.plan._checks_fpe_join import check_fpe_join_groups
 from decoy_engine.plan._checks_freetext_advisory import check_freetext_advisory
 from decoy_engine.plan._checks_top_code import check_top_code_config
 from decoy_engine.plan._checks_truncate import check_truncate_config
-from decoy_engine.plan._checks_when import check_condition_types, check_when
+from decoy_engine.plan._checks_when import check_when
 from decoy_engine.plan._generation import (
     build_generation_plan,
     pin_and_check_snapshots,
@@ -116,6 +116,7 @@ from decoy_engine.plan.checks import (
 )
 from decoy_engine.plan.checks._column_shapes import build_column_shapes
 from decoy_engine.plan.checks._config_json import canonical_config_bytes
+from decoy_engine.plan.checks._literal_types import check_literal_types
 from decoy_engine.plan.checks._option_keys import check_strategy_options
 from decoy_engine.plan.checks._text_mask_strategy import check_text_mask_strategies
 from decoy_engine.profile._hash import profile_hash
@@ -258,8 +259,7 @@ def compile_plan(
     freetext_advisory_warnings = check_freetext_advisory(config, profile)
     freetext_advisory_warnings += column_shape_warnings(config, column_shapes)
     check_composite_columns_length_match(profile)
-    # MG-3 / M3 (2026-05-31): reject when + coherent_with combo early,
-    # before composite-wiring checks: composite generators write the bundle, not the column.
+    # Before composite wiring: composite generators write the bundle, not the column.
     check_when(config)
     # Row 8 (S8): composite wiring. Structural (config + registry), so it runs
     # in both --no-profile and full modes, like row 9.
@@ -447,7 +447,7 @@ def compile_plan(
         lookups=_snapshots.lookups,
     )
     declared_casting = compile_declared_casting_contract(config)
-    check_condition_types(config, profile=profile, sources=sources, registry=registry)
+    check_literal_types(config, profile=profile, sources=sources, registry=registry)
 
     return Plan(
         plan_version=PLAN_VERSION,
@@ -574,7 +574,7 @@ def run_config_only_checks(
     )
     check_strategy_options(config, bindings, registry)  # after the narrower codes, as above
     check_relationship_child_rules(config)
-    check_condition_types(config, sources=sources, registry=registry)
+    check_literal_types(config, sources=sources, registry=registry)
     return (
         "unknown_provider",
         "when_with_coherent_with",

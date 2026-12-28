@@ -1,0 +1,528 @@
+"""The type rule of the `when:` predicate, for the free expressions of `filter` and `derive`.
+
+Pandas evaluates these expressions, and its grammar is that of a Python expression with `&` and `|`
+as `and` and `or` and with column names in backticks. So Python's own parser reads them here, and
+only for judging: nothing is run. The rule judges a column against a literal, and arithmetic between
+text and anything that is not text. Column against column, attributes and what no fact types are
+left to the evaluator.
+"""
+
+from __future__ import annotations
+
+import ast
+import copy
+import io
+import itertools
+import tokenize
+import unicodedata
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, TypeGuard, cast
+
+import numpy as np
+
+from decoy_engine.contracts.value_kind import (
+    BOOL,
+    DATE,
+    NULL,
+    NUMBER,
+    STRING,
+    compared_family_of_values,
+    decoded,
+)
+from decoy_engine.expressions._when_dates import (
+    column_leaf,
+    is_narrow_float,
+    narrow_float_leaf,
+)
+from decoy_engine.expressions._when_parser import Compare, InList
+from decoy_engine.expressions._when_types import WhenTypeMismatch, WhenTypeProblem, literal_problem
+
+FamilyOf = Callable[[str], "str | None"]
+Families = Mapping[str, "str | None"]
+Evaluate = Callable[[str, dict[str, Any]], Any]
+
+_WORDS = {"&": "and", "|": "or"}
+
+
+@dataclass(frozen=True)
+class ParsedExpression:
+    """An expression as Python reads it. `columns` maps a stand-in to the name in backticks."""
+
+    body: ast.expr
+    columns: Mapping[str, str] = field(default_factory=dict)
+
+    def column(self, name: str) -> str:
+        return self.columns.get(name, name)
+
+    def names(self, part: ast.expr | None = None) -> list[str]:
+        """The names that the expression, or a part of it, reads as values: every one but the name
+        of a function that is called."""
+        nodes = list(ast.walk(part or self.body))
+        called = {id(n.func) for n in nodes if isinstance(n, ast.Call)}
+        return [self.column(n.id) for n in nodes if isinstance(n, ast.Name) and id(n) not in called]
+
+
+def unused_prefix(prefix: str, text: str) -> str:
+    """`prefix`, made longer until no name in `text` can start with it. Python reads a name in its
+    NFKC form, so the text is searched in that form."""
+    text = unicodedata.normalize("NFKC", text)
+    while prefix in text:
+        prefix += "_"
+    return prefix
+
+
+def _without_backticks(text: str) -> tuple[str, dict[str, str]]:
+    """`text` with a stand-in for each name in backticks, and the names by stand-in. A backtick
+    inside a string literal stays."""
+    columns: dict[str, str] = {}
+    out: list[str] = []
+    prefix = unused_prefix("_q", text)
+    quote, escaped, at = "", False, 0
+    while at < len(text):
+        char = text[at]
+        end = text.find("`", at + 1) if char == "`" and not quote else -1
+        if end > at + 1:
+            name = f"{prefix}{len(columns)}"
+            columns[name] = text[at + 1 : end]
+            out.append(name)
+            at = end + 1
+            continue
+        if quote:
+            quote = "" if char == quote and not escaped else quote
+            escaped = char == "\\" and not escaped
+        elif char in ("'", '"'):
+            quote = char
+        out.append(char)
+        at += 1
+    return "".join(out), columns
+
+
+class _SetsAsLists(ast.NodeTransformer):
+    """A set of literals means what a list of them means, and the evaluator knows no set."""
+
+    def visit_Set(self, node: ast.Set) -> ast.expr:
+        self.generic_visit(node)
+        return ast.copy_location(ast.List(node.elts, ast.Load()), node)
+
+
+def parse_expression(text: str) -> ParsedExpression | None:
+    """`text` parsed, or None when Python cannot read it: the evaluator refuses it then."""
+    plain, columns = _without_backticks(text.strip())
+    try:
+        source = io.StringIO(plain)
+        tokens = [
+            (tokenize.NAME, _WORDS[token.string])
+            if token.type == tokenize.OP and token.string in _WORDS
+            else (token.type, token.string)
+            for token in tokenize.generate_tokens(source.readline)
+        ]
+        body = ast.parse(tokenize.untokenize(tokens).strip(), mode="eval").body
+        body = _SetsAsLists().visit(body)
+    except (SyntaxError, ValueError, tokenize.TokenError, RecursionError, MemoryError):
+        return None
+    return ParsedExpression(body, columns)
+
+
+# The nodes whose names are known to be columns, or no names at all. Any other node may bind or hide
+# a name, so `columns_read` declines it.
+_READABLE = (
+    *(ast.BoolOp, ast.BinOp, ast.UnaryOp, ast.Compare, ast.Call, ast.keyword, ast.Attribute),
+    *(ast.Subscript, ast.Slice, ast.List, ast.Tuple, ast.Name, ast.Constant),
+    *(ast.boolop, ast.operator, ast.unaryop, ast.cmpop, ast.expr_context),
+)
+# Names that pandas gives a meaning of its own when the frame has no such column.
+EVALUATOR_NAMES = frozenset({"inf", "Inf", "index"})
+
+
+def columns_read(text: str) -> frozenset[str] | None:
+    """The names `text` reads as columns, or None when it cannot be told: the caller then takes every
+    column as read. A function that is called is no column, and neither is a keyword. A bare name is in
+    the NFKC form that Python gives it, and a name in backticks is exactly as written, as the
+    evaluator binds them."""
+    parsed = parse_expression(text)
+    if parsed is None:
+        return None
+    for node in ast.walk(parsed.body):
+        if not isinstance(node, _READABLE):
+            return None
+        if isinstance(node, ast.Constant) and isinstance(node.value, bytes):
+            return None
+    return frozenset(parsed.names())
+
+
+_LISTS = (ast.List, ast.Tuple)
+# A literal that is no text, number or truth value (`None`, `b'x'`), or a list item that is none.
+_NO_VALUE = object()
+# Stands for the result of `1 + 1`: only its type is judged, and the evaluator calculates it.
+_ANY_NUMBER = 0
+
+
+def _is_arithmetic(node: ast.expr) -> bool:
+    """Whether `node` calculates with numbers only."""
+    parts = (ast.BinOp, ast.UnaryOp, ast.Constant, ast.operator, ast.unaryop, ast.expr_context)
+    calculates = any(isinstance(n, ast.BinOp) for n in ast.walk(node))
+    return calculates and all(
+        isinstance(n, parts)
+        and (not isinstance(n, ast.Constant) or _constant_family(n.value) == NUMBER)
+        for n in ast.walk(node)
+    )
+
+
+def _literals(node: ast.expr) -> tuple[Any, ...] | None:
+    """The values of a literal, or of each item of a list, with `_NO_VALUE` for an item that has
+    none. None for anything else."""
+    if isinstance(node, _LISTS):
+        return tuple(
+            _ANY_NUMBER if _is_arithmetic(item) else _literal(item, other=_NO_VALUE)
+            for item in node.elts
+        )
+    value = _literal(node, other=None)
+    return None if value is None else (value,)
+
+
+def _literal(node: ast.expr, *, other: Any) -> Any:
+    """The value of one literal, or `other` for what is no literal."""
+    try:
+        value = ast.literal_eval(node)
+    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+        return other
+    return value if isinstance(value, (str, int, float)) else _NO_VALUE
+
+
+class _Judge:
+    """One walk over an expression: the family of each part, and the first problem met. `dates` says
+    that a date column may be compared with a quoted day."""
+
+    def __init__(
+        self, parsed: ParsedExpression, family_of: FamilyOf, *, dates: bool = True
+    ) -> None:
+        self._parsed = parsed
+        self._dates = dates
+        self._family_of = family_of
+        self.found: WhenTypeMismatch | None = None
+
+    def _report(self, node: ast.expr, problem: WhenTypeProblem) -> None:
+        names = self._parsed.names(node)
+        if self.found is None and names:
+            self.found = WhenTypeMismatch(names[0], problem)
+
+    def family(self, node: ast.expr) -> str | None:
+        if isinstance(node, ast.Name):
+            return self._family_of(self._parsed.column(node.id))
+        if isinstance(node, ast.Constant):
+            return _constant_family(node.value)
+        if isinstance(node, ast.BoolOp):
+            for value in node.values:
+                self.family(value)
+            return BOOL
+        if isinstance(node, ast.UnaryOp):
+            return self._unary(node)
+        if isinstance(node, ast.BinOp):
+            return self._arithmetic(node)
+        if isinstance(node, ast.Compare):
+            return self._comparison(node)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            return self._function(node)
+        self._inside(node)
+        return None
+
+    def _inside(self, node: ast.AST) -> None:
+        """Judge what stands inside a form whose own type is not known, such as a method call."""
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.expr):
+                self.family(child)
+            else:
+                self._inside(child)
+
+    def _unary(self, node: ast.UnaryOp) -> str | None:
+        held = self.family(node.operand)
+        if isinstance(node.op, ast.Not):
+            return BOOL
+        if held == STRING:
+            self._report(node.operand, WhenTypeProblem.TEXT_IN_ARITHMETIC)
+        return held if held in (NUMBER, BOOL) else None
+
+    def _function(self, node: ast.Call) -> str | None:
+        """The functions pandas has are those of numbers."""
+        held = [self.family(argument) for argument in node.args]
+        for keyword in node.keywords:
+            self._inside(keyword)
+        for argument, one in zip(node.args, held, strict=True):
+            if one == STRING:
+                self._report(argument, WhenTypeProblem.TEXT_IN_ARITHMETIC)
+        return NUMBER if held and all(one == NUMBER for one in held) else None
+
+    def _arithmetic(self, node: ast.BinOp) -> str | None:
+        left, right = self.family(node.left), self.family(node.right)
+        joins = isinstance(node.op, ast.Add)
+        if joins and {left, right} in ({STRING}, {STRING, NULL}, {NULL}):
+            return STRING  # a column without a value joins too: every result is missing
+        for text, held, other, across in (
+            (node.left, left, node.right, right),
+            (node.right, right, node.left, left),
+        ):
+            if held != STRING or (joins and across is None):
+                continue
+            if any(isinstance(n, ast.Name) for n in ast.walk(text)):
+                self._report(text, WhenTypeProblem.TEXT_IN_ARITHMETIC)
+            elif across == NUMBER:
+                self._report(other, WhenTypeProblem.NUMBER_WITH_TEXT)
+        return NUMBER if left == right == NUMBER else None
+
+    def _comparison(self, node: ast.Compare) -> str:
+        sides = [node.left, *node.comparators]
+        held = [(side, self.family(side)) for side in sides]
+        for left, right in itertools.pairwise(held):
+            for (operand, family), (other, _) in ((left, right), (right, left)):
+                values = _literals(other)
+                if values is not None:
+                    self._judge_literals(operand, family, values)
+        return BOOL
+
+    def _judge_literals(self, column: ast.expr, held: str | None, values: tuple[Any, ...]) -> None:
+        for value in values:
+            if value is _NO_VALUE:
+                self._report(column, WhenTypeProblem.NO_VALUE)
+                return
+            problem = literal_problem(held, value)
+            if held == DATE and not self._dates:
+                problem = WhenTypeProblem.DATE_NOT_COMPARED
+            if problem is not None:
+                self._report(column, problem)
+
+
+def _constant_family(value: object) -> str | None:
+    if isinstance(value, bool):
+        return BOOL
+    if isinstance(value, (int, float)):
+        return NUMBER
+    return STRING if isinstance(value, str) else None
+
+
+def expression_type_mismatch(
+    parsed: ParsedExpression, family_of: FamilyOf, *, dates: bool
+) -> WhenTypeMismatch | None:
+    """The first place where the expression meets two types, or None. `dates` says that a date
+    column may be compared with a quoted day."""
+    judge = _Judge(parsed, family_of, dates=dates)
+    judge.family(parsed.body)
+    return judge.found
+
+
+def expression_family(parsed: ParsedExpression, family_of: FamilyOf) -> str | None:
+    """What the result of the expression holds, or None when it is not known."""
+    return _Judge(parsed, family_of).family(parsed.body)
+
+
+def families_after(op: Any, held: Families) -> dict[str, str | None]:
+    """What each column holds after the transform `op`, when `held` says it before. Validation and
+    the run walk the transforms with this one step."""
+    after = dict(held)
+    if op.op == "drop_column":
+        for column in op.columns:
+            after.pop(column, None)
+    if op.op == "derive":
+        parsed = parse_expression(op.expression)
+        after[op.column] = None if parsed is None else expression_family(parsed, held.get)
+    return after
+
+
+class ExpressionBinder(ast.NodeTransformer):
+    """Rewrites an expression onto a frame of its own.
+
+    Each column it reads, each test of a timestamp column and each joined text becomes a column of
+    that frame under a reserved name, which no name in the expression can have. So a source label
+    never meets a name made here, and a value made here is never read as part of the expression.
+
+    A test that reads a column with a missing marker of its own (every dtype that is not a NumPy
+    one) is evaluated by itself, and each blank in its answer is settled: only `!=` and `not in`
+    are true for a blank. So `and`, `or` and `not` combine plain True and False only. `evaluate`
+    runs one expression over the columns it is given. `known` gives what a column holds where the
+    source says it: the values of an all-blank column do not."""
+
+    def __init__(
+        self, parsed: ParsedExpression, frame: Any, evaluate: Evaluate, known: Families
+    ) -> None:
+        self._parsed = parsed
+        self._evaluate = evaluate
+        self._raw = {name: frame[name] for name in _columns_read(parsed, frame)}
+        self._plain = {name: decoded(column) for name, column in self._raw.items()}
+        self.families = {
+            n: known.get(n) or compared_family_of_values(c) for n, c in self._plain.items()
+        }
+        self._judge = _Judge(parsed, self.families.get)
+        self._prefix = unused_prefix("_v", ast.unparse(parsed.body))
+        self.bound: dict[str, Any] = {}
+
+    def expression(self, *, test: bool) -> tuple[str, bool]:
+        """The expression over the reserved names of `bound`, and whether it is the name of a value
+        made here (a join or a test), so nothing is left to evaluate. `test` says that the result
+        chooses rows."""
+        body = copy.deepcopy(self._parsed.body)
+        body = self._truth(body) if test else self.visit(body)
+        whole = isinstance(body, ast.Name) and not isinstance(self._parsed.body, ast.Name)
+        return ast.unparse(body), whole
+
+    def _bind(self, value: Any) -> ast.expr:
+        name = f"{self._prefix}{len(self.bound)}"
+        self.bound[name] = value
+        return ast.Name(name, ast.Load())
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        name = self._parsed.column(node.id)
+        return self._bind(self._raw[name]) if name in self._raw else node
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        if isinstance(node.func, ast.Name):  # a function, never a column of that name
+            args = [self.visit(argument) for argument in node.args]
+            return ast.Call(node.func, args, node.keywords)
+        return cast("ast.expr", self.generic_visit(node))
+
+    def visit_BinOp(self, node: ast.BinOp) -> ast.expr:
+        if self._judge.family(node) == STRING:
+            return self._bind(self._joined(node))
+        return cast("ast.expr", self.generic_visit(node))
+
+    def _joined(self, node: ast.expr) -> Any:
+        """The text of a join, because pandas' evaluator joins no literal. A missing part gives a
+        missing result."""
+        if isinstance(node, ast.BinOp):
+            return self._joined(node.left) + self._joined(node.right)
+        if isinstance(node, ast.Constant):
+            return node.value
+        column = self._plain[self._parsed.column(cast("ast.Name", node).id)].astype(object)
+        return column.where(column.notna(), None)
+
+    def visit_BoolOp(self, node: ast.BoolOp) -> ast.expr:
+        return ast.BoolOp(node.op, [self._truth(value) for value in node.values])
+
+    def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.expr:
+        negates = isinstance(node.op, ast.Not) or (
+            isinstance(node.op, ast.Invert) and self._judge.family(node.operand) == BOOL
+        )
+        operand = self._truth(node.operand) if negates else self.visit(node.operand)
+        return ast.UnaryOp(node.op, operand)
+
+    def _truth(self, node: ast.expr) -> ast.expr:
+        """A part that is read as true or false. A blank is not true."""
+        return self._settled(self.visit(node), blank=False)
+
+    def _reads(self, node: ast.expr) -> dict[str, Any]:
+        """The bound columns that `node` reads."""
+        return {n.id: self.bound[n.id] for n in ast.walk(node) if _is_bound(n, self.bound)}
+
+    def _settled(self, node: ast.expr, *, blank: bool) -> ast.expr:
+        """`node` with a plain answer for each row, `blank` where it gives none."""
+        read = self._reads(node)
+        if all(isinstance(getattr(v, "dtype", _PLAIN), np.dtype) for v in read.values()):
+            return node
+        value = self._evaluate(ast.unparse(node), read)
+        if getattr(getattr(value, "dtype", None), "kind", "") != "b":
+            return node  # no truth value: the evaluator answers for the whole expression
+        return self._bind(value.to_numpy(dtype=bool, na_value=blank))
+
+    def visit_Compare(self, node: ast.Compare) -> ast.expr:
+        sides = itertools.pairwise([node.left, *node.comparators])
+        tests = [self._test(a, op, b) for (a, b), op in zip(sides, node.ops, strict=True)]
+        return tests[0] if len(tests) == 1 else ast.BoolOp(ast.And(), tests)
+
+    def _test(self, left: ast.expr, op: ast.cmpop, right: ast.expr) -> ast.expr:
+        if isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(left, _LISTS):
+            left, right = right, left
+        if isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(right, _LISTS):
+            op = ast.In() if isinstance(op, ast.Eq) else ast.NotIn()  # what a list means there
+        for column, other, first in ((left, right, False), (right, left, True)):
+            leaf = self._leaf(column, op, other, literal_first=first)
+            if leaf is not None:
+                cells = self._plain[leaf.ref]
+                mask = column_leaf(cells, self.families[leaf.ref], leaf)
+                if mask is not None:
+                    return self._bind(mask)
+        operand, values = self._operand(left), self._values(right)
+        if isinstance(op, (ast.In, ast.NotIn)) and values and _NO_VALUE not in values:
+            # A calculation on narrow floats: membership at the precision of its result.
+            read = self._reads(operand)
+            if any(is_narrow_float(column) for column in read.values()):
+                result = self._evaluate(ast.unparse(operand), read)
+                if is_narrow_float(result):
+                    leaf = InList("", values, negated=isinstance(op, ast.NotIn))
+                    return self._bind(narrow_float_leaf(result, leaf))
+        test = ast.Compare(operand, [op], [self._operand(right)])
+        return self._settled(test, blank=isinstance(op, (ast.NotEq, ast.NotIn)))
+
+    def _values(self, node: ast.expr) -> tuple[Any, ...] | None:
+        """`_literals`, with the result of each item that calculates (`1 + 1`)."""
+        values = _literals(node)
+        if values is None or not isinstance(node, _LISTS):
+            return values
+        return tuple(
+            self._evaluate(ast.unparse(item), {}) if _is_arithmetic(item) else value
+            for item, value in zip(node.elts, values, strict=True)
+        )
+
+    def _operand(self, node: ast.expr) -> ast.expr:
+        if isinstance(node, ast.Name) and self._parsed.column(node.id) in self._plain:
+            return self._bind(self._plain[self._parsed.column(node.id)])
+        return cast("ast.expr", self.visit(node))
+
+    def _leaf(
+        self, column: ast.expr, op: ast.cmpop, other: ast.expr, *, literal_first: bool
+    ) -> Compare | InList | None:
+        """A column against literals that fit it, as the leaf a `when:` has for it."""
+        if not isinstance(column, ast.Name):
+            return None
+        name = self._parsed.column(column.id)
+        held, values = self.families.get(name), self._values(other)
+        if name not in self._plain or not values:
+            return None
+        if any(value is _NO_VALUE or literal_problem(held, value) for value in values):
+            return None
+        if isinstance(op, (ast.In, ast.NotIn)):
+            negated = isinstance(op, ast.NotIn)
+            return None if literal_first else InList(name, values, negated=negated)
+        if isinstance(other, _LISTS):
+            return None
+        return Compare(name, _SIGNS[type(op)], values[0], literal_first=literal_first)
+
+
+_SIGNS: dict[type[ast.cmpop], str] = {
+    ast.Eq: "==",
+    ast.NotEq: "!=",
+    ast.Lt: "<",
+    ast.LtE: "<=",
+    ast.Gt: ">",
+    ast.GtE: ">=",
+}
+
+
+_PLAIN = np.dtype(object)
+
+
+def _is_bound(node: ast.AST, bound: Mapping[str, Any]) -> TypeGuard[ast.Name]:
+    return isinstance(node, ast.Name) and node.id in bound
+
+
+def _columns_read(parsed: ParsedExpression, frame: Any) -> list[str]:
+    named = parsed.names()
+    return [name for name in frame.columns if name in named and frame[name].ndim == 1]
+
+
+def first_column_read(text: str, frame: Any) -> str | None:
+    """A column that `text` reads, to name in an error."""
+    parsed = parse_expression(text)
+    return None if parsed is None else next(iter(_columns_read(parsed, frame)), None)
+
+
+__all__ = [
+    "EVALUATOR_NAMES",
+    "ExpressionBinder",
+    "Families",
+    "ParsedExpression",
+    "columns_read",
+    "expression_family",
+    "expression_type_mismatch",
+    "families_after",
+    "first_column_read",
+    "parse_expression",
+]

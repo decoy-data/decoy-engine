@@ -46,7 +46,7 @@ from decoy_engine.execution._output_projection import (
     enforce_output_projection,
     known_output_columns,
 )
-from decoy_engine.execution._row_error_summary import chunk_row_error_summary
+from decoy_engine.execution._row_error_summary import chunk_rows_failed
 from decoy_engine.execution.native._categorical_prepared import PreparedCategorical
 from decoy_engine.execution.native._chunk_masking import _mask_chunk_native
 from decoy_engine.execution.native._chunk_schema import cast_null_columns
@@ -296,30 +296,25 @@ def _native_route(
                 decision=decision,
                 checked=checked,
             )
-            # A failing chunk reaches the sink without source values: a mixed table's Python columns
-            # still hold theirs, so it goes out empty; otherwise each failed cell is nulled.
+            # The sink gets no source value: a mixed table's chunk goes out empty, else by cell.
             diagnostics = (
                 diagnostic_chunk(masked)
                 if mixed
                 else null_failed(masked, format_errors, col_seed_by_name, chunk.schema)
             )
             if row_errors:
-                # The oracle leg's rule: a per-row error cannot be routed on the chunked path, and
-                # yielding the chunk would leave the raw value in the output. Record the failing
-                # chunk, then fail before the offset advances, the vault is written or it yields.
+                # The oracle leg's rule: record the failing chunk, then fail before the offset
+                # advances, the vault is written or a raw value is yielded.
                 if chunk_result_sink is not None:
                     chunk_result_sink.append(
                         report(out=diagnostics, warnings=warnings, row_errors=row_errors)
                     )
-                raise RowErrorsFailedError(
+                raise chunk_rows_failed(
                     row_errors,
-                    summary=chunk_row_error_summary(
-                        row_errors,
-                        table=table,
-                        columns=chunk.schema.names,
-                        chunk_index=i,
-                        chunk_row_offset=row_offset,
-                    ),
+                    table=table,
+                    columns=chunk.schema.names,
+                    chunk_index=i,
+                    chunk_row_offset=row_offset,
                 )
             python_result = None
             if mixed is not None:

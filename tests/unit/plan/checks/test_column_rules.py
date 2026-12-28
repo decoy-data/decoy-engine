@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from decoy_engine.config import ColumnConfig
-from decoy_engine.plan.checks import _column_rules as rules
+from decoy_engine.plan.checks import _closed_keys as rules
 
 _STRATEGY = "no_such_strategy"
 _KEYS = frozenset(

@@ -26,7 +26,7 @@ from decoy_engine.contracts.letter_case import (
 )
 from decoy_engine.contracts.value_keyed import composite_member_names
 from decoy_engine.plan._errors import refusal_error
-from decoy_engine.plan.checks._column_rules import columns, key_pairs, refusal
+from decoy_engine.plan.checks._closed_keys import columns, key_pairs, refusal
 from decoy_engine.plan.checks._strategy_sites import StrategySite, column_sites, strategy_sites
 
 __all__ = ["check_letter_case"]

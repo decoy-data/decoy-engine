@@ -252,7 +252,6 @@ def build_run_result(
     pre_checks: Sequence[Check] = (),
     sink: str | None = None,
     sample: SampleMarker | None = None,
-    params: BoundParams | None = None,
 ) -> RunResult:
     """``producer`` is the CLI version; the engine and registry versions are the builder's own.
 
@@ -267,10 +266,7 @@ def build_run_result(
     ``sink`` is the caller's own fact about its output sink: ``"used"`` or one reason code for
     why none was used. It is a ``SafeRef`` on the document, so free text is refused.
 
-    ``sample`` is the marker of a ``--sample`` run. Left unset, the document has no ``sample`` key.
-
-    ``params`` is ``bind_params`` output: the recorded bindings and their one fingerprint, copied
-    as they are. Left unset, the document has neither key."""
+    ``sample`` is the marker of a ``--sample`` run. Left unset, the document has no ``sample`` key."""
     if tables.run_failed != (failure is not None):
         raise ValueError("tables.run_failed disagrees with failure")
     pre = tuple(_pre_check(c) for c in pre_checks)
@@ -317,6 +313,12 @@ def build_run_result(
         ),
         links=links,
         sample=sample,
-        params=None if params is None else params.params,
-        params_fingerprint=None if params is None else params.fingerprint,
     )
+
+
+def with_params(document: RunResult, bound: BoundParams) -> RunResult:
+    """`document` with the bindings and their one fingerprint, checked as a whole again. A run with
+    no declared parameter skips this step, and its document has neither key."""
+    fields = {**dict(document), "params": bound.params, "params_fingerprint": bound.fingerprint}
+    fields["schema"] = fields.pop("schema_tag")
+    return RunResult(**fields)

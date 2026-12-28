@@ -71,7 +71,7 @@ def refused(call: Any, edit: str, table: str = "t") -> None:
         call()
     error = caught.value
     place = "columns.z.provider_config" if table == "t" else "generate_columns.z"
-    assert error.code == "when_literal_type_mismatch"
+    assert error.code == "expression_literal_type_mismatch"
     assert error.path == f"tables.{table}.{place}.expression"
     assert error.reference == "k"  # type: ignore[attr-defined]
     assert edit in str(error) and "7" not in str(error) and "14" not in str(error)
@@ -92,7 +92,7 @@ def refused(call: Any, edit: str, table: str = "t") -> None:
         'if(k == 7, "a", "b")',
         "case_when(False, 1, k == 7, 2, 3)",
         'concat(k == 7, "x")',
-        "True == k == 7",
+        "k == k == 7",
     ],
 )
 def test_the_run_refuses_text_with_a_number(expression: str, tmp_path: Path) -> None:
@@ -157,9 +157,7 @@ DAYS = table_of(pa.array([dt.date(2024, 1, d) for d in (1, 2, 3, 4)], pa.date32(
         (NUMBERS, "k >= 14", {}),
         (NUMBERS, "k + 1 == 8", {}),
         (NUMBERS, "k == True", {}),
-        (TEXT, "k == None", {}),
-        (DAYS, "k == 7", {}),
-        (table_of(pa.array([True] * 4)), 'k == "7"', {}),
+        (table_of(pa.array([True] * 4)), "k == 1", {}),
         (NUMBERS, 'k == ""', {"null_propagation": "sentinel"}),
         (NUMBERS, 'k in [""]', {"null_propagation": "sentinel"}),
         (TEXT, "k != 0", {"null_propagation": "default"}),
@@ -171,6 +169,24 @@ def test_what_still_runs(
     config = derived(tmp_path, table, expression, **options)
     run_config_only_checks(config, sources=facts(config))
     run(config, "full_frame")
+
+
+@pytest.mark.parametrize(
+    ("table", "expression", "edit"),
+    [
+        (TEXT, "k == True", "Write the word in double quotes"),
+        (TEXT, "k == None", "matches no value"),
+        (table_of(pa.array([True] * 4)), 'k == "7"', "Write True or False"),
+        (DAYS, 'k == "2024-01-02"', "which it cannot do"),
+    ],
+)
+def test_the_other_types_are_judged_as_when_does(
+    table: pa.Table, expression: str, edit: str, tmp_path: Path
+) -> None:
+    config = derived(tmp_path, table, expression)
+    refused(lambda: run_config_only_checks(config, sources=facts(config)), edit)
+    masked = derived(tmp_path, table, expression, rules={"k": {"strategy": "passthrough"}})
+    refused(lambda: run(masked, "full_frame"), edit)
 
 
 @pytest.mark.parametrize(

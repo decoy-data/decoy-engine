@@ -82,6 +82,7 @@ from decoy_engine.profiling._scan_text_checks import (
     frame_for_models,
     header_looks_like_data,
     number_columns,
+    read_head,
     read_source_text,
     restore_whole_numbers,
     stored_integers,
@@ -174,6 +175,7 @@ def scan_sources(
     spill_dir: Path | None = None,
     file_access: FileAccess | None = None,
     pre_scan: PreScanConfig | None = None,
+    count_rows: bool = True,
 ) -> ScanSet:
     """Scan the selected tables of `sources` and return one `ScanSet`.
 
@@ -192,6 +194,9 @@ def scan_sources(
 
     `pre_scan` adds model detectors to the regex ones (`None`: regex only). They load strictly,
     once, before the first table; an unavailable model raises `ModelUnavailableError` first.
+
+    `count_rows=False` lets a `head` scan read nothing past its sample: the total of a longer table
+    is then `sample_rows + 1`, a lower bound that is not exact.
     """
     from decoy_engine.release import __version__
 
@@ -213,8 +218,9 @@ def scan_sources(
     scans = []
     for position, name in enumerate(selected, 1):
         started = time.monotonic()
+        model_pass = (models, position)
         scan = _scan_one(
-            name, descriptors[name], sample_rows, strategy, file_access, (models, position)
+            name, descriptors[name], sample_rows, strategy, file_access, model_pass, count_rows
         )
         _LOG.info(
             "scanned table=%s rows=%d seconds=%.2f",
@@ -313,10 +319,13 @@ def _scan_one(
     strategy: Strategy,
     file_access: FileAccess | None,
     model_pass: tuple[ModelPass | None, int],
+    count_rows: bool,
 ) -> TableScan:
     cause: str | None = None
     try:
-        return _read_and_profile(name, descriptor, sample_rows, strategy, file_access, model_pass)
+        return _read_and_profile(
+            name, descriptor, sample_rows, strategy, file_access, model_pass, count_rows
+        )
     except Exception as exc:
         if passes_through(exc):
             raise
@@ -345,6 +354,7 @@ def _read_and_profile(
     strategy: Strategy,
     file_access: FileAccess | None,
     model_pass: tuple[ModelPass | None, int],
+    count_rows: bool,
 ) -> TableScan:
     # Imported here because decoy_engine.profile imports this package.
     from decoy_engine import profile as src
@@ -364,17 +374,8 @@ def _read_and_profile(
             positions = frame.index
             frame = frame.reset_index(drop=True)
     else:
-        # One row past the cap: under the `sample_frame` contract a short read is the end of the
-        # source, so a frame of `cap + 1` rows proves the table is larger than the sample.
-        count = reader.row_count()
-        frame = reader.sample_frame(sample_rows + 1)
+        frame, total, exact, reached_end = read_head(reader, sample_rows, count_rows)
         frame = stored_integers(name, reader, src.source_schema(reader), frame)
-        reached_end = len(frame) <= sample_rows
-        if reached_end:
-            total, exact = len(frame), True
-        else:
-            frame = frame.iloc[:sample_rows]
-            total, exact = max(count.value, sample_rows + 1), count.exact
     refuse_duplicate_field_names(name, [str(c) for c in frame.columns])
 
     is_csv = descriptor["type"] == "file" and descriptor["format"] == "csv"

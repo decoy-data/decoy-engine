@@ -16,7 +16,10 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from decoy_engine.errors import RowErrorsFailedError
 
 DEFAULT_SAMPLE_LIMIT = 50
 MAX_SAMPLE_LIMIT = 1000
@@ -169,6 +172,27 @@ def chunk_row_error_summary(
     )
 
 
+def chunk_rows_failed(
+    records: Collection[Any],
+    *,
+    table: str,
+    columns: Collection[str],
+    chunk_index: int,
+    chunk_row_offset: int,
+) -> RowErrorsFailedError:
+    """The error both chunked legs stop with at the first chunk that has a failed row."""
+    from decoy_engine.errors import RowErrorsFailedError
+
+    summary = chunk_row_error_summary(
+        records,
+        table=table,
+        columns=columns,
+        chunk_index=chunk_index,
+        chunk_row_offset=chunk_row_offset,
+    )
+    return RowErrorsFailedError(records, summary=summary)
+
+
 def summarize_observed_by_table(
     observed: Iterable[Any],
     uncovered: Iterable[Any],
@@ -210,6 +234,7 @@ __all__ = [
     "RowErrorSampleItem",
     "RowErrorSummary",
     "chunk_row_error_summary",
+    "chunk_rows_failed",
     "summarize_observed_by_table",
     "summarize_row_errors",
 ]

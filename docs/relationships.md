@@ -155,8 +155,9 @@ A child key takes the parent's delivered key, so it is in the parent's case. `le
 child column changes nothing there. A child key that names one must name the word its values come
 from: that of the key at the top of the chain and, under `orphan_policy: remap`, also that of the
 direct parent column, which draws the orphans. Anything else is refused at plan compile with
-`plan.letter_case_relationship_differs`. A child that names none follows the parent. An orphan that
-`preserve` or `warn` keeps stays as the source wrote it.
+`plan.letter_case_relationship_differs`. A `faker` child that names none under a parent that names
+one has another rule, and is refused with `plan.relationship_child_rule_differs`; `from_parent`
+follows the parent. An orphan that `preserve` or `warn` keeps stays as the source wrote it.
 
 ### `email_mask` keys
 

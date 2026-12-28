@@ -38,7 +38,8 @@ ENGINE_ROOT = Path(__file__).resolve().parents[2]
 BENCH_DIR = ENGINE_ROOT / "scripts" / "bench-generation-pool"
 WORKER_PATH = BENCH_DIR / "bench_worker_gen.py"
 VENV_PY = Path(sys.executable)
-_WORKER_ENV_BASE = {**os.environ, "PYTHONPATH": str(ENGINE_ROOT / "src")}
+_WORKER_PATHS = (str(ENGINE_ROOT / "src"), os.environ.get("PYTHONPATH"))
+_WORKER_ENV_BASE = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, _WORKER_PATHS))}
 
 _spec = importlib.util.spec_from_file_location(
     "bench_compare_gen", BENCH_DIR / "bench_compare_gen.py"

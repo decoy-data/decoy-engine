@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import functools
 import typing
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -221,17 +222,7 @@ def starter_config(
     check_relationship_shapes(scan, relationships)
     keys = declared_key_namespaces(relationships)
     allocated = allocate_targets(scan, targets or {})
-
-    def own(table: Any, stats: Any) -> Own:
-        decision = _infer(stats, table.descriptor, allocated[table.name])
-        hits = table.model_hits.get(stats.name, ())
-        alone = _decide_alone(table.name, stats, decision, None, hits)
-        s = alone.suggestion
-        plain = s.strategy == _REDACT and not s.detector_id and not confident_matches(stats)
-        removed = any(h.source == "classifier" and must_remove(h.detector_id) for h in hits)
-        return Own(s.strategy, alone.facts.values_only, plain and not removed)
-
-    rules = key_rules(scan, keys, allocated, own)
+    rules = key_rules(scan, keys, allocated, functools.partial(_own, allocated))
     suggestions: list[ColumnSuggestion] = []
     notes: dict[tuple[str, str], str] = {}
     short: dict[tuple[str, str], ColumnNote] = {}
@@ -301,6 +292,17 @@ def starter_config(
         reasons=MappingProxyType(short),
         shared_parts=MappingProxyType(body_parts),
     )
+
+
+def _own(targets: Mapping[str, Any], table: Any, stats: Any) -> Own:
+    """What a column gets when no key it belongs to decides for it."""
+    decision = _infer(stats, table.descriptor, targets[table.name])
+    hits = table.model_hits.get(stats.name, ())
+    alone = _decide_alone(table.name, stats, decision, None, hits)
+    s = alone.suggestion
+    plain = s.strategy == _REDACT and not s.detector_id and not confident_matches(stats)
+    removed = any(h.source == "classifier" and must_remove(h.detector_id) for h in hits)
+    return Own(s.strategy, alone.facts.values_only, plain and not removed)
 
 
 def _infer(stats: Any, source: Any, target: Any) -> StarterDecision:

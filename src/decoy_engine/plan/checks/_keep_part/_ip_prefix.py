@@ -8,7 +8,7 @@ An `ip_prefix` column is at no end of a relationship: a child key takes its pare
 runs no rule of its own, and an orphan key can be left as the source wrote it. Two columns with
 one namespace and equal keep lengths write equal outputs with no relationship declared.
 
-Pattern: the checks of `_column_rules` (a closed list of column keys).
+Pattern: the checks of `_closed_keys` (a closed list of column keys).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from decoy_engine import reasons
 from decoy_engine._config_text import Name, config_root_position
 from decoy_engine.contracts.keep_part.ip_keep import keep_problem, keep_problem_key
 from decoy_engine.plan._errors import refusal_error
-from decoy_engine.plan.checks._column_rules import (
+from decoy_engine.plan.checks._closed_keys import (
     column_at,
     columns,
     key_pairs,

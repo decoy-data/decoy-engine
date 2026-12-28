@@ -20,6 +20,8 @@ from collections.abc import Callable
 from enum import Enum
 from typing import Any, TypeVar
 
+from decoy_engine.detection.name_hints.loader import name_readings
+
 _Detector = TypeVar("_Detector", bound=Callable[..., Any])
 
 
@@ -67,5 +69,6 @@ def identifier_class_for(detector_id: str) -> IdentifierClass:
 
 def shown_detector_id(detector_id: str, column_name: str) -> str:
     """The word a note uses for a match of `detector_id` on the column `column_name`."""
-    general = _GENERAL_ID.search(column_name) and not _MEDICAL_RECORD.search(column_name)
-    return "identifier" if detector_id == "mrn" and general else detector_id
+    readings = name_readings(column_name)
+    general, medical = (any(map(p.search, readings)) for p in (_GENERAL_ID, _MEDICAL_RECORD))
+    return "identifier" if detector_id == "mrn" and general and not medical else detector_id

@@ -46,9 +46,9 @@ def _derived_generate(
     declared-order constraint mirrors the ``statistical / condition_on`` pattern.
     Deterministic by construction: same generated snapshot -> same output, no RNG.
     """
-    from decoy_engine.contracts.value_kind import family_of_values
+    from decoy_engine.contracts.value_kind import compared_family_of_cells
     from decoy_engine.internal.exact_values import strip_text
-    from decoy_engine.plan._checks_when import refuse_derived_type_mismatch
+    from decoy_engine.plan.checks._literal_types import refuse_derived_type_mismatch
     from decoy_engine.transforms.derived import DerivedConfig, apply_derived
 
     config = DerivedConfig.from_dict(
@@ -61,7 +61,7 @@ def _derived_generate(
     col_name = col.get("name", "?")
     refuse_derived_type_mismatch(
         config.compiled,
-        lambda ref: family_of_values(generated.get(ref, [])[:n]),
+        lambda ref: compared_family_of_cells(generated.get(ref, [])[:n]),
         config.null_propagation,
         table=col.get(TABLE_KEY),
         column=col_name,

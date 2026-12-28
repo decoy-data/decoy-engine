@@ -16,6 +16,9 @@ from __future__ import annotations
 
 import datetime
 import decimal
+import functools
+import re
+import warnings
 from typing import Any, Final
 
 import numpy as np
@@ -33,6 +36,11 @@ NULL: Final = "null"
 UNKNOWN: Final = "unknown"
 # The family of `integer`, `float` and `decimal`.
 NUMBER: Final = "number"
+# What a `temporal` column can be compared with depends on which of these it holds.
+DATE: Final = "date"
+TIMESTAMP: Final = "timestamp"
+TIMESTAMP_TZ: Final = "timestamp_tz"
+TIME: Final = "time"
 
 _NUMBER_KINDS: Final = frozenset({INTEGER, FLOAT, DECIMAL})
 
@@ -40,6 +48,107 @@ _NUMBER_KINDS: Final = frozenset({INTEGER, FLOAT, DECIMAL})
 def family(kind: str) -> str:
     """The family of a kind: `number` for integer, float and decimal, else the kind itself."""
     return NUMBER if kind in _NUMBER_KINDS else kind
+
+
+def compared_family_of_type(arrow_type: pa.DataType) -> str | None:
+    """What a literal is compared with in a column of `arrow_type`: its family, with `temporal`
+    split into date, timestamp, zoned timestamp and time. None for a type no rule covers."""
+    t = arrow_type.value_type if pa.types.is_dictionary(arrow_type) else arrow_type
+    if pa.types.is_date(t):
+        return DATE
+    if pa.types.is_timestamp(t):
+        return TIMESTAMP if t.tz is None else TIMESTAMP_TZ
+    if pa.types.is_time(t):
+        return TIME
+    found = family(kind_of_arrow_type(t))
+    return found if found in (STRING, NUMBER, BOOL, BINARY) else None
+
+
+def compared_family_of_values(values: pd.Series) -> str | None:
+    """`compared_family_of_type` for a pandas column: from its dtype, also when it holds no value.
+
+    Two dtypes say nothing without a value: an object column, and a float column, which is how
+    pandas reads a CSV column of blanks. `null` is an object column without a value; None is a
+    float column without one, a mix, or a type no rule covers."""
+    dtype = values.dtype
+    if isinstance(dtype, pd.ArrowDtype):
+        return compared_family_of_type(dtype.pyarrow_dtype)
+    if isinstance(dtype, pd.DatetimeTZDtype):
+        return TIMESTAMP_TZ
+    typed = _kind_of_typed_dtype(dtype)
+    if typed == TEMPORAL:
+        return TIMESTAMP if getattr(dtype, "kind", "O") == "M" else None
+    if typed is not None and typed != FLOAT:
+        return family(typed)
+    families = {family(kind) for kind in kind_of_values(values)}
+    if not families:
+        return NULL if getattr(dtype, "kind", "") == "O" else None
+    if len(families) != 1:
+        return None
+    found = families.pop()
+    if found != TEMPORAL:
+        return found
+    first = values.dropna().iloc[0]
+    if isinstance(first, datetime.datetime):
+        return TIMESTAMP if first.tzinfo is None else TIMESTAMP_TZ
+    if isinstance(first, datetime.date):
+        return DATE
+    return TIME if isinstance(first, datetime.time) else None
+
+
+def compared_family_of_cells(cells: list[Any]) -> str | None:
+    """`compared_family_of_values` for a plain list of cells, read as an object column."""
+    return compared_family_of_values(pd.Series(cells, dtype=object))
+
+
+def decoded(values: pd.Series) -> pd.Series:
+    """A dictionary-encoded column as the values it stands for, any other column as it is. Pandas
+    orders the encoded form by its dictionary."""
+    dtype = values.dtype
+    if isinstance(dtype, pd.CategoricalDtype):
+        plain: Any = dtype.categories.dtype
+        if getattr(plain, "kind", "O") in "iu" and bool(values.isna().any()):
+            plain = pd.array(dtype.categories[:0]).dtype  # the nullable type of the same width
+        return values.astype(plain)
+    if isinstance(dtype, pd.ArrowDtype) and pa.types.is_dictionary(dtype.pyarrow_dtype):
+        return values.astype(pd.ArrowDtype(dtype.pyarrow_dtype.value_type))
+    return values
+
+
+# A text that starts with a time. Pandas fills the parts it does not name from today's date.
+_TIME_FIRST: Final = re.compile(
+    r"([0-9]{1,2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?(?: ?[AaPp][Mm])?)(.*)", re.DOTALL
+)
+_CLOCK_WORDS: Final = frozenset({"now", "today"})
+
+
+@functools.lru_cache(maxsize=4096)
+def moment_of(text: str) -> pd.Timestamp | None:
+    """The fixed moment `text` names, or None.
+
+    One reading for the check and for every row: a text that names the clock (`now`, `10:00`) and
+    one with a time zone pandas does not know (it warns and drops the zone) name no moment."""
+    if text.strip().lower() in _CLOCK_WORDS:
+        return None
+    timed = _TIME_FIRST.fullmatch(text)
+    if timed is not None:
+        day = timed[2].strip()
+        return None if moment_of(day) is None else moment_of(f"{day} {timed[1]}")
+    with warnings.catch_warnings(record=True) as warned:
+        warnings.simplefilter("always")
+        try:
+            moment = pd.Timestamp(text)
+        except (ValueError, OverflowError):
+            return None
+    return None if warned or moment is pd.NaT else moment
+
+
+def family_of_moment(text: str) -> str | None:
+    """`timestamp` or `timestamp_tz` for a text that names one fixed moment, else None."""
+    moment = moment_of(text)
+    if moment is None:
+        return None
+    return TIMESTAMP if moment.tzinfo is None else TIMESTAMP_TZ
 
 
 def _is_string_view(arrow_type: pa.DataType) -> bool:
@@ -170,11 +279,3 @@ def _object_kinds(values: pd.Series) -> frozenset[str]:
         return frozenset({inferred})
     # Mixed or unrecognised: only a scan over the values is exact.
     return frozenset(_kind_of_scalar(v) for v in present.tolist())
-
-
-def family_of_values(values: pd.Series | list[Any]) -> str | None:
-    """The one family of the non-null values of a column, or None when they are of two or none.
-    A plain list of cells is read as an object column."""
-    held = values if isinstance(values, pd.Series) else pd.Series(values, dtype=object)
-    families = {family(kind) for kind in kind_of_values(held)}
-    return families.pop() if len(families) == 1 else None
