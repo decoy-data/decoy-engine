@@ -7,7 +7,13 @@ them; they are not part of the top-level API. The per-table projection lives in
 ``_project.py``, the progress collector in ``_collect.py`` and the builder in ``_build.py``.
 """
 
-from decoy_engine.run_result._build import FailureInput, RouteView, RunFacts, build_run_result
+from decoy_engine.run_result._build import (
+    FailureInput,
+    RouteView,
+    RunFacts,
+    build_run_result,
+    with_params,
+)
 from decoy_engine.run_result._collect import RunResultCollector
 from decoy_engine.run_result._location import recorded_location
 from decoy_engine.run_result._model import (
@@ -86,4 +92,5 @@ __all__ = [
     "project_tables",
     "recorded_location",
     "route_name",
+    "with_params",
 ]

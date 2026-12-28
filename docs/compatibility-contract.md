@@ -219,7 +219,7 @@ supplied it is not hashed; the preimage is never recorded). `params_fingerprint`
 `links.evidence.manifest_hash`; the record cannot recompute it. The write model refuses one field without the other, an
 empty list and a repeated name; the read model keeps the fields and reads a later `source` or `kind` as a checked token.
 The fingerprint is local-only: a default export of a run-result record removes `params_fingerprint` and keeps `params`.
-`BoundParams.recorded_in(document)` gives the run result with both fields; `decoy_engine.run_result` exports `ParamBinding`, `RawParam`,
+`with_params(document, bound)` gives the run result with both fields; `decoy_engine.run_result` exports `with_params`, `ParamBinding`, `RawParam`,
 `BoundParams`, `bind_params` and `recorded_location`. A recorded location is a value a default export
 leaves unchanged. New reasons: the
 `config` codes `param.undeclared`, `param.missing`, `param.unused`, `param.duplicate`, `param.invalid_value`,

@@ -50,9 +50,7 @@ from decoy_engine.generation import _faker_pool
 HERE = Path(__file__).resolve().parent
 ENGINE = HERE.parent.parent
 WORKER_PATH = HERE / "bench_worker_gen.py"
-# Self-locating, same interpreter that runs this driver -- a worktree
-# checkout has no fixed venv path, so hardcoding one would break the
-# first worker spawn on a fresh host.
+# The interpreter that runs this driver: a worktree checkout has no fixed venv path.
 VENV_PY = Path(sys.executable)
 # This checkout first, then the caller's path, which can hold the companion.
 _WORKER_PATHS = (str(ENGINE / "src"), os.environ.get("PYTHONPATH"))

@@ -21,7 +21,7 @@ from pydantic_core import PydanticCustomError
 from decoy_engine._canonical import canonical_json_bytes
 from decoy_engine.reasons import REMOTE_LOCATION
 from decoy_engine.run_result._location import recorded_location
-from decoy_engine.run_result._model import ParamBinding, ParamSource, RunResult
+from decoy_engine.run_result._model import ParamBinding, ParamSource
 from decoy_engine.safe_output import scan_locator
 
 __all__ = ["BoundParams", "RawParam", "bind_params"]
@@ -45,13 +45,6 @@ class RawParam:
 class BoundParams:
     params: tuple[ParamBinding, ...]
     fingerprint: str
-
-    def recorded_in(self, document: RunResult) -> RunResult:
-        """`document` with the bindings and their fingerprint, checked as a whole again. A run
-        with no declared parameter skips this step, and its document has neither key."""
-        fields = {**dict(document), "params": self.params, "params_fingerprint": self.fingerprint}
-        fields["schema"] = fields.pop("schema_tag")
-        return RunResult(**fields)
 
 
 def _preimage_row(item: RawParam) -> dict[str, str]:

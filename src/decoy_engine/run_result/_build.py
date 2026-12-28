@@ -36,6 +36,7 @@ from decoy_engine.run_result._model import (
     WarningEntry,
 )
 from decoy_engine.run_result._outcome import derive_outcome
+from decoy_engine.run_result._params import BoundParams
 from decoy_engine.run_result._project import ExecutionFacts, ProjectedTables
 from decoy_engine.run_result._route_names import ROUTE_UNKNOWN, route_name
 
@@ -313,3 +314,11 @@ def build_run_result(
         links=links,
         sample=sample,
     )
+
+
+def with_params(document: RunResult, bound: BoundParams) -> RunResult:
+    """`document` with the bindings and their one fingerprint, checked as a whole again. A run with
+    no declared parameter skips this step, and its document has neither key."""
+    fields = {**dict(document), "params": bound.params, "params_fingerprint": bound.fingerprint}
+    fields["schema"] = fields.pop("schema_tag")
+    return RunResult(**fields)

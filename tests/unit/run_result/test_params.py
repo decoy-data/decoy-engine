@@ -27,6 +27,7 @@ from decoy_engine.run_result import (
     RunResultRead,
     bind_params,
     recorded_location,
+    with_params,
 )
 from tests.unit.run_result.test_build import build
 
@@ -336,7 +337,7 @@ def test_no_part_of_a_secret_reference_reaches_any_surface(reference: str) -> No
     surfaces = [repr(given), str(given), str(error), repr(error), repr(error.args)]
 
     bound = bind_params([_secret()])
-    result = bound.recorded_in(build())
+    result = with_params(build(), bound)
     assert result.to_payload()["params"] == [
         {"name": "client_key", "source": "cli", "kind": "secret_ref"}
     ]
@@ -377,7 +378,7 @@ def test_the_fingerprint_moves_with_a_value_a_name_or_a_kind() -> None:
 
 def test_the_document_holds_both_fields_and_the_default_leaves_both_out() -> None:
     bound = bind_params(_mixed())
-    payload = bound.recorded_in(build()).to_payload()
+    payload = with_params(build(), bound).to_payload()
     assert payload["params_fingerprint"] == bound.fingerprint
     assert [p["name"] for p in payload["params"]] == [p.name for p in bound.params]
     plain = build().to_payload()
