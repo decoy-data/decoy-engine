@@ -5,7 +5,7 @@ Status: current
 Engine work, including audit findings, is tracked as rows in the one roadmap: `docs/ROADMAP.md` in the
 CLI repo (https://github.com/decoy-data/decoy/blob/main/docs/ROADMAP.md).
 
-Dated audit and review records are in [docs/records/](docs/records/README.md). The newest code-quality
+Older dated audit and review records are behind the history tag; [docs/history.md](docs/history.md) lists them. The newest code-quality
 audit is [2026-11-25-thermo-nuclear-code-quality-review.md](docs/records/2026-11-25-thermo-nuclear-code-quality-review.md),
 with its findings in [the remediation register](docs/records/2026-11-25-thermo-nuclear-remediation.md).
 

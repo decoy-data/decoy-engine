@@ -5,10 +5,8 @@ declined with a caller-visible reason instead of run natively. Generation is
 covered at the end.
 
 This page is a human-readable reading of the authoritative, test-enforced sources:
-the per-operator compute classification in
-`docs/records/2026-10-16-d-audit-compute-matrix.md`
-(masking) and the generation compute audit (the
-[F-audit plan](https://github.com/decoy-data/decoy-engine/blob/main/docs/plans/2026-10-19-phase-f-f-audit-no-legacy.md)).
+the test-enforced compute classification of each masking operator and the
+generation compute audit.
 The enumerated strategy/provider list is [`capability-matrix.md`](capability-matrix.md);
 install and wheel/ABI facts are [`native/supported-matrix.md`](native/supported-matrix.md).
 If this page and those sources ever disagree, the sources win: they are derived from
@@ -474,7 +472,7 @@ Two independent routing layers compose in `_pipeline_routing.py`, in a fixed dec
    slices through the chunked lane (`_pipeline_auto_chunk`: B1's
    `run_mask_chunked`, or the oracle under the kill switch) instead of one
    full-frame adapter call; masked values are unchanged (the output shape
-   follows guarantee 3 of docs/plans/2026-10-01-dispatcher-auto-chunk.md)
+   masked columns keep their values, passthrough columns are the source column exactly, and string-output columns are always `string`)
    and every eligibility miss fails CLOSED to the exact full-frame path.
 
 Row-error honesty (D7/D8, S1): the chunked route is never eligible for
@@ -483,8 +481,7 @@ row-error quarantine -- both lanes fail closed with `RowErrorsFailedError`
 error, so `run_pipeline` never sees row errors to quarantine on that route
 (same policy the pre-existing manual chunked entrypoint already enforced).
 
-Sprint B1b (OOM-avoidance routing redesign, docs/plans/2026-07-10-oom-avoidance-routing-redesign.md
- §13): `decide_execution_route`'s
+Sprint B1b (OOM-avoidance routing redesign): `decide_execution_route`'s
 `use_byte_estimate_routing` flag (TB-5 default ON; `RunTuning.byte_estimate_routing` on `run_pipeline`) wires the B1a byte-level
 estimator (`_mem_estimate.fits`) into the "auto" full_frame-admission
 decision, additively -- see the flag's entry under `decide_execution_route`
@@ -632,8 +629,7 @@ rejected at submit time.
 
 ## Large jobs with no foreign keys
 
-Status: current. Plan: `docs/plans/2026-11-19-nonfk-oom.md`. Memory before the guard:
-`docs/records/2026-11-19-nonfk-oom-baseline.md`.
+Status: current. Before the guard, a non-FK table that the chunked gate declined fell through to the full-frame route (`route_reason: no_relationships`) and loaded fully in memory.
 
 Under `execution_mode="auto"`, a mask job with no foreign key takes one of three routes. The
 route does not depend on the memory the host has, so each route needs its own guard.
