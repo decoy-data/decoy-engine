@@ -150,6 +150,12 @@ def test_a_nested_member_has_the_namespace_that_its_column_is_bound_to(
     assert _refused(entry, config).code == "fpe_join_group_namespace_mismatch"
 
 
+def test_the_namespace_of_a_child_wins_over_the_one_of_its_column(tmp_path: Path) -> None:
+    config = _orders(tmp_path, ("city", {"namespace": "own"}), namespace="own")
+    config["namespaces"] = {"other": {"declared_by": ["b.city"]}}
+    ENTRIES["compile"](config)
+
+
 def test_a_member_without_a_namespace_is_compared_when_the_profile_is_known(tmp_path: Path) -> None:
     config = _orders(tmp_path, ("city", {}), namespace="shared")
     ENTRIES["config_only"](config)  # a relationship of the profile can still bind the column
