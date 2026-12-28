@@ -132,10 +132,12 @@ class FixedWidthLazySource(LazyFileIdentity, LazySource):
         return cls(path, access=file_access, field_key=field_key, layout=layout, table=table)
 
     def _profile_reader(self) -> ProfileSource:
+        self._data_read()
         return FixedWidthFileSource(self.path, self.layout, self.access, self.field_key)
 
     @property
     def schema(self) -> pa.Schema:
+        self._data_read()  # as for every format, asking for the schema pins the file
         return layout_arrow_schema(self.layout)
 
     def _measure(self) -> FooterFacts:
@@ -144,7 +146,7 @@ class FixedWidthLazySource(LazyFileIdentity, LazySource):
             count = count_fixed_width_records(handle, self.layout)
         return FooterFacts(
             num_rows=count,
-            schema=self.schema,
+            schema=layout_arrow_schema(self.layout),
             # A framing pass cannot see a float "nan", which reads as null: unknown, not zero.
             null_counts=tuple(
                 (c.name, None if c.type == "float" else 0) for c in self.layout.columns
@@ -162,7 +164,7 @@ class FixedWidthLazySource(LazyFileIdentity, LazySource):
 
     def _projection(self, columns: Sequence[str] | None) -> pa.Schema:
         """The batch schema, checked before any generator exists so a bad call fails at the call."""
-        full = self.schema
+        full = layout_arrow_schema(self.layout)
         if columns is None:
             return full
         if not columns:
@@ -175,6 +177,7 @@ class FixedWidthLazySource(LazyFileIdentity, LazySource):
     def _stream(
         self, schema: pa.Schema, batch_rows: int, verify: Callable[[], None] | None
     ) -> Generator[pa.RecordBatch, None, None]:
+        verify = verify or self._data_read()
         failure: str | None = None
         done = 1  # record ordinal of the next batch's first record
         with self._handle() as handle:
@@ -190,8 +193,7 @@ class FixedWidthLazySource(LazyFileIdentity, LazySource):
                 parser.close()
         if failure is not None:
             _raise_failure(failure)  # `batch` is None here: no record is reachable
-        if verify is not None:
-            verify()
+        verify()
 
     def iter_batches(
         self, batch_rows: int, *, columns: list[str] | None = None

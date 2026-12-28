@@ -47,11 +47,24 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
 
+class PartFingerprint(_Model):
+    """One part of an input that is a folder: the file name in it, its digest and its size."""
+
+    name: RelPath
+    fingerprint: Sha256
+    size_bytes: Count
+
+
 class FileFingerprint(_Model):
     path: RelPath
     fingerprint: Sha256 | None
-    fingerprint_method: Literal["full"] | None
+    fingerprint_method: Literal["full", "parts"] | None
     size_bytes: Count | None
+    # Additive to cli-local-1, for an input that is a folder of parts (`path`): the pattern that
+    # chose them and the files, in part order. `fingerprint` is then the digest of the canonical
+    # JSON of `parts` and `size_bytes` their total. Absent for one file, and never stored as null.
+    parts_pattern: Name | None = None
+    parts: tuple[PartFingerprint, ...] | None = None
 
 
 class LayoutColumn(_Model):

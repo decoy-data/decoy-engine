@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NoReturn, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, NoReturn, Protocol, TypeVar, cast
 
 import pyarrow as pa
 
@@ -179,6 +180,27 @@ class PartsLazySource(SetPin, LazyFileIdentity, LazySource):  # type: ignore[mis
         self._identity()
         unmatched: int = self._seen["unmatched"]
         return unmatched
+
+    def part_digests(self) -> list[dict[str, Any]]:
+        """`name`, `fingerprint` (`sha256:` and the digest of the bytes) and `size_bytes` of every
+        pinned part, in part order: the `parts` list of an evidence input entry. The set is held
+        as for a read, so a later read of this source is of the files digested."""
+        verify = self._data_read()
+        pin: tuple[PartPin, ...] = self._seen["identity"]
+        entries = []
+        with self.folder.open_dir(self._policy()) as directory:
+            for position, part in enumerate(pin, start=1):
+
+                def digest(pinned: PartPin = part) -> str:
+                    with directory.open_file(pinned.name) as handle, handle.open_binary() as stream:
+                        found = hashlib.file_digest(cast("Any", stream), "sha256").hexdigest()
+                        self._check_opened(pinned, handle)
+                    return f"sha256:{found}"
+
+                found = self._guarded(position, len(pin), digest)
+                entries.append({"name": part.name, "fingerprint": found, "size_bytes": part.size})
+        verify()
+        return entries
 
     def reads(self, descriptor: Mapping[str, Any]) -> bool:
         """True when `descriptor` describes this folder and pattern."""

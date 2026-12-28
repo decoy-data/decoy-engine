@@ -1,0 +1,101 @@
+{
+  "cli_version": "0.9.0",
+  "engine_version": "0.20.0",
+  "input_fingerprints": {
+    "claims": {
+      "fingerprint": "sha256:6efbd9f9e697a3fa0a75ecd5a373a36568e8217f3ff0608d73cea60bd4ce7682",
+      "fingerprint_method": "parts",
+      "parts": [
+        {
+          "fingerprint": "sha256:a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e",
+          "name": "part-0.parquet",
+          "size_bytes": 4059
+        },
+        {
+          "fingerprint": "sha256:16367aacb67a4a017c8da8ab95682ccb390863780f7114dda0a0e0c55644c7c4",
+          "name": "part-1.parquet",
+          "size_bytes": 77175
+        }
+      ],
+      "parts_pattern": "*.parquet",
+      "path": "data/in/claims",
+      "size_bytes": 81234
+    }
+  },
+  "key_label": "prod-key",
+  "manifest_hash": "sha256:70d816ec694c84cf092792b7d728b91862d577480d0c7a061c69e52055becc65",
+  "output_fingerprints": {
+    "claims": {
+      "fingerprint": "sha256:3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+      "fingerprint_method": "full",
+      "format": "parquet",
+      "path": "data/out/claims.parquet",
+      "size_bytes": 2048
+    },
+    "ledger": {
+      "fingerprint": "sha256:2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6",
+      "fingerprint_method": "full",
+      "format": "fixed_width",
+      "layout": {
+        "columns": [
+          {
+            "name": "id",
+            "start": 0,
+            "width": 8
+          }
+        ]
+      },
+      "path": "data\\out\\ledger.txt",
+      "size_bytes": 99
+    }
+  },
+  "pipeline_fingerprint": "sha256:148de9c5a7a44d19e56cd9ae1a554bf67847afb0c58f6e12fa29ac7ddfca9940",
+  "pipeline_path": "pipelines/claims.yaml",
+  "producer": "decoy-cli",
+  "row_counts": {
+    "claims": 2,
+    "médecins": 1
+  },
+  "run_id": "6f1c2d3e-4a5b-4c6d-8e7f-0123456789ab",
+  "run_timestamp": "2026-11-08T12:00:00.123456+00:00",
+  "schema_version": "cli-evidence/v1",
+  "strategies": [
+    {
+      "column": "email",
+      "strategy": "hash",
+      "table": "claims"
+    },
+    {
+      "column": "x",
+      "strategy": "generate",
+      "table": "claims"
+    }
+  ],
+  "timings": [
+    {
+      "column": "email",
+      "elapsed_ms": 12.5,
+      "peak_memory_delta_kb": null,
+      "strategy_type": "hash"
+    },
+    {
+      "column": "ssn",
+      "elapsed_ms": 3,
+      "peak_memory_delta_kb": 120.5,
+      "strategy_type": "fpe"
+    }
+  ],
+  "warnings": [
+    "no key label set",
+    {
+      "code": "low_distinct_ratio",
+      "column": "email",
+      "detail": {
+        "flag": true,
+        "note": null,
+        "ratio": 0.01
+      },
+      "provider": "faker.name"
+    }
+  ]
+}

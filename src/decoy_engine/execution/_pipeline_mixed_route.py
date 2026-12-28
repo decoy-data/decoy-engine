@@ -55,6 +55,7 @@ from decoy_engine.execution import _chunked_output_sink as _output_sink
 from decoy_engine.execution import _mixed_admission as admission
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._chunked_preresolved import PreResolvedColumn
+from decoy_engine.execution._errors import lazy_source_changed
 from decoy_engine.execution._mixed_fk_bridge import resolve_generate_parent_fk_child
 from decoy_engine.execution._mixed_static import MixedStaticPlan, write_order
 from decoy_engine.execution._stitch import stitch_generate_mask_outputs
@@ -94,8 +95,9 @@ def _generate(ctx: PipelineRunContext) -> tuple[dict[str, pa.Table], tuple[Any, 
 def _runtime_decline(
     static: MixedStaticPlan, ctx: PipelineRunContext, generate_outputs: dict[str, pa.Table]
 ) -> str | None:
-    """Why the route cannot publish THIS run's materialized inputs, else `None`.
-    Nothing has been written when this runs."""
+    """Why the route cannot publish THIS run's materialized inputs, else `None`. A source that
+    is no longer the one the route was planned on is refused, not routed elsewhere. Nothing has
+    been written when this runs."""
     try:
         admission.require_roundtrip_stable_generate_outputs(generate_outputs)
         if static.edge is not None:
@@ -103,11 +105,9 @@ def _runtime_decline(
     except admission.MixedDeclineError as decline:
         return decline.code
     for name, expected in static.source_facts.items():
-        source = ctx.caller_sources.get(name)
-        if not isinstance(source, LazySource) or not _chunked_input.facts_match(
-            _chunked_input.source_facts(source), expected
-        ):
-            return reasons.runtime.LAZY_SOURCE_CHANGED
+        found = _chunked_input.source_facts(ctx.caller_sources[name])
+        if not _chunked_input.facts_match(found, expected):
+            raise lazy_source_changed(name, "the source changed after the route was planned")
     return None
 
 

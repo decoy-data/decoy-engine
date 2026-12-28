@@ -12,12 +12,14 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.csv as pacsv
 import pytest
 
 from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.errors import ConfigError, PipelineValidationError
-from decoy_engine.execution import _mixed_static
+from decoy_engine.execution import _mixed_static, _pipeline_mixed_route
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.generation import synthesize
 from decoy_engine.providers_v2 import get_default_registry
 from tests.parity._f2_mixed_support import (
@@ -450,31 +452,44 @@ def test_a_non_int_non_string_parent_key_falls_back_after_generation(
     assert_outputs_identical(got.outputs, oracle(config, {CHILD: child}).outputs)
 
 
-@pytest.mark.filterwarnings("ignore:Mask-table row count disagrees")
-def test_a_changed_lazy_source_declines_before_publishing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The footer is re-read after generation; if it moved since static admission the
-    route declines to full-frame (which reads the new file) instead of streaming."""
+def _lazy_child(tmp_path: Path, fmt: str, keys: list[str]) -> Any:
+    """A lazy mask source over `keys`, written to the same path on every call."""
+    from decoy_engine.profile import build_lazy_source
     from tests.parity._f2_mixed_support import lazy_source
 
-    child = child_table(pa.array(KEYS, pa.string()))
-    config = mixed_config(tmp_path, child)
-    lazy = lazy_source(tmp_path, child, row_group_size=9)
-    real = _mixed_static.admit_mixed_static
+    table = child_table(pa.array(keys, pa.string()))
+    if fmt == "parquet":
+        return lazy_source(tmp_path, table, row_group_size=9)
+    path = tmp_path / "lazy_accounts.csv"
+    pacsv.write_csv(table, path)
+    descriptor = {"type": "file", "format": "csv", "path": str(path), "has_header": True}
+    return build_lazy_source(CHILD, descriptor)
 
-    def admit_then_change(*args: Any, **kwargs: Any) -> Any:
+
+@pytest.mark.filterwarnings("ignore:Mask-table row count disagrees")
+@pytest.mark.parametrize("fmt", ["parquet", "csv"])
+def test_a_changed_lazy_source_is_refused_before_publishing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fmt: str
+) -> None:
+    """A source that changed after the route was planned is refused: the run reads one file
+    and takes no other route with the new one."""
+    config = mixed_config(tmp_path, child_table(pa.array(KEYS, pa.string())))
+    lazy = _lazy_child(tmp_path, fmt, KEYS)
+    real = _pipeline_mixed_route._generate
+
+    def generate_then_change(*args: Any, **kwargs: Any) -> Any:
         result = real(*args, **kwargs)
-        lazy_source(tmp_path, child_table(pa.array(KEYS[:30], pa.string())), row_group_size=9)
+        _lazy_child(tmp_path, fmt, KEYS[:30])
         return result
 
-    monkeypatch.setattr(_mixed_static, "admit_mixed_static", admit_then_change)
+    fell_back: list[int] = []
+    monkeypatch.setattr(_pipeline_mixed_route, "_generate", generate_then_change)
+    monkeypatch.setattr(_pipeline_mixed_route, "_fall_back", lambda *a: fell_back.append(1))
     sink = RecordingSink()
-    got = run(config, {CHILD: lazy}, sink=sink)
-    assert (
-        got.quality_metrics["execution"]["route_reason"]
-        == "mixed_runtime_declined:lazy_source_changed"
-    )
+    with pytest.raises(ExecutionError) as caught:
+        run(config, {CHILD: lazy}, sink=sink)
+    assert caught.value.code == "lazy_source_changed"
+    assert fell_back == []
     assert sink.calls == []
 
 
