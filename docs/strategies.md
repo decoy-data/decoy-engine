@@ -3003,7 +3003,8 @@ those bytes and never open the path again, so editing the file after compile cha
 seed follows the file's content, not its path: moving the file keeps the output, editing it
 changes the output. A lookup column runs on the resident route only (a plan with one is not
 streamed) and is refused in pinned mode (`pinned_lookup_unsupported`). `unique` is not taken. A
-refusal names the table and column and a reason (`lookup_file_unreadable`, `lookup_file_too_large`,
+refusal names the table and column and a reason (`lookup_file_unreadable`, also for a CSV record with
+a value past the last header name, `lookup_file_too_large`,
 `lookup_file_format_unsupported`, `lookup_column_missing`, `lookup_file_empty`,
 `lookup_weight_invalid`, `lookup_too_many_entries`, and on plan load `lookup_pinned_digest_mismatch`
 and `lookup_not_pinned`), never a cell value or a path.

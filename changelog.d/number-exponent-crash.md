@@ -5,7 +5,7 @@ Python process on Linux without a message, or give a wrong number on any system.
 that is no number, as `1e400` does. An id such as `8849e16348876223060ed1` had the same effect.
 
 - A CSV column with such a cell is read as text, all its cells. The other columns keep their types and
-  values, unless the records are wider than the header and the cell is in the extra first fields.
+  values.
 - `bucketize` reports the cell as a `format_error`, or reads it as 0 when the exponent is negative.
   `top_code` does the same in a pandas `string` column. In an object column it compares the exact
   number, so one above the cap gets `over_label`.
