@@ -1,0 +1,3 @@
+### Added (reader for a folder of Parquet parts, not yet used by any run, SRC-PREFIX-E1, 2026-12-28)
+
+`decoy_engine.profile.parts` reads a local folder of Parquet part files as one table: parts in the order of their file names, one schema for all of them, and one fixed set of files for the life of the reader. No config key reaches it yet, so no output, default, refusal or exit code changes. It adds the reason codes `config/source_file.parts_has_subfolder`, `config/source_file.parts_not_folder`, `config/source_file.parts_not_plain`, `config/source_file.parts_not_regular`, `config/source_file.parts_no_parts`, `config/source_file.parts_schema_mismatch`, `config/source_file.parts_too_many` and `config/source_file.parts_unreadable`.
