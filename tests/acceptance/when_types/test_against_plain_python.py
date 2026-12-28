@@ -254,7 +254,7 @@ MISFITS = {
 def test_a_literal_that_does_not_fit_is_refused_also_without_a_value(name: str, op: str) -> None:
     """The source knows the type of a column that holds no value in this piece."""
     fits = COLUMNS[name][1]
-    kinds = {id(_TEXTS): "text", id(_NUMBERS): "number", id(_TRUTH): "truth"}
+    kinds = {id(_TEXTS): "text", id(_NUMBERS): "number", id(_NARROW): "number", id(_TRUTH): "truth"}
     kind = kinds.get(id(fits), "moment")
     operands = [f"`{name}`"]
     operands += {"text": [f"`{name}` + 'x'"], "number": [f"`{name}` * 2"]}.get(kind, [])
