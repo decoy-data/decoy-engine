@@ -81,14 +81,14 @@ def to_transform_frame(table: pa.Table) -> pd.DataFrame:
 
 def _source_columns(
     config: Mapping[str, Any], name: str, table: pa.Table, ops: Sequence[TransformOp]
-) -> _transforms.SourceColumns:
+) -> _transforms._SourceColumns:
     """The families of `table`'s columns, and a typed view of each that a transform reads by its
     declared type (`config.typed_source_columns`)."""
     families = {field.name: compared_family_of_type(field.type) for field in table.schema}
     entry = find_table_config(config, name) or {}
     typed = typed_source_columns(entry, table.column_names, ops)
     if not typed:
-        return _transforms.SourceColumns(families)
+        return _transforms._SourceColumns(families)
     # Only this table's contracts: the run has compiled the whole config.
     only = {**config, "tables": [entry], "relationships": [], "targets": {}}
     cast = DeclaredCastRun(compile_declared_casting_contract(only))
@@ -101,12 +101,13 @@ def _source_columns(
             values = to_transform_frame(pa.table({column: cells}))[column]
             if getattr(values.dtype, "kind", "O") in "iu" and not values.isna().any():
                 # The nullable type, also without a blank: the evaluator rounds a large unsigned one.
-                values = pd.Series(pd.array(values.to_numpy()))
+                sign = "U" if values.dtype.kind == "u" else ""
+                values = values.astype(f"{sign}Int{8 * values.dtype.itemsize}")
             return values.set_axis(rows)
 
         return read
 
-    return _transforms.SourceColumns(
+    return _transforms._SourceColumns(
         {**families, **{n: compared_family_of_type(t) for n, t in types.items()}},
         {n: view(n) for n in types},
     )
@@ -115,7 +116,7 @@ def _source_columns(
 def _apply_ops(
     table: pa.Table,
     ops: Sequence[TransformOp],
-    source: _transforms.SourceColumns = _transforms.NO_SOURCE,
+    source: _transforms._SourceColumns = _transforms.NO_SOURCE,
 ) -> pa.Table:
     frame = to_transform_frame(table)
     start_columns = list(frame.columns)

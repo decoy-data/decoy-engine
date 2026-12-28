@@ -125,7 +125,7 @@ _EXPRESSION_FAILURES = (
 
 
 @dataclass(frozen=True)
-class SourceColumns:
+class _SourceColumns:
     """What the source says about the columns of a table: the family of each, and a typed view of
     those that the config declares a type for.
 
@@ -147,15 +147,15 @@ class SourceColumns:
         }
         return pd.DataFrame(read, index=df.index, copy=False)
 
-    def after(self, op: TransformOp) -> SourceColumns:
+    def after(self, op: TransformOp) -> _SourceColumns:
         return replace(self, families=families_after(op, self.families))
 
 
-NO_SOURCE = SourceColumns()
+NO_SOURCE = _SourceColumns()
 
 
 def _eval_guarded(
-    df: pd.DataFrame, expression: str, *, label: str, source: SourceColumns = NO_SOURCE
+    df: pd.DataFrame, expression: str, *, label: str, source: _SourceColumns = NO_SOURCE
 ) -> object:
     """`_eval_clamped`, with an expression failure turned into `_EVAL_FAILED`. The evaluator's
     exception quotes the expression, so it is dropped here.
@@ -361,7 +361,7 @@ def reject_config_references_stored_index(
         raise TransformError(reasons.runtime.CONFIG_REFERENCES_STORED_INDEX, column=table)
 
 
-def _apply_filter(df: pd.DataFrame, op: FilterOp, source: SourceColumns) -> pd.DataFrame:
+def _apply_filter(df: pd.DataFrame, op: FilterOp, source: _SourceColumns) -> pd.DataFrame:
     numexpr_missing = False
     mask: object = _EVAL_FAILED
     try:
@@ -414,7 +414,7 @@ def _reject_nested_keys(
             raise TransformError(code)
 
 
-def _apply_sort(df: pd.DataFrame, op: SortOp, source: SourceColumns) -> pd.DataFrame:
+def _apply_sort(df: pd.DataFrame, op: SortOp, source: _SourceColumns) -> pd.DataFrame:
     missing = [c for c in op.by if c not in df.columns]
     if missing:
         raise TransformError(reasons.runtime.SORT_COLUMN_MISSING)
@@ -456,7 +456,7 @@ def _apply_dedupe(df: pd.DataFrame, op: DedupeOp) -> pd.DataFrame:
     return result
 
 
-def _apply_derive(df: pd.DataFrame, op: DeriveOp, source: SourceColumns) -> pd.DataFrame:
+def _apply_derive(df: pd.DataFrame, op: DeriveOp, source: _SourceColumns) -> pd.DataFrame:
     if op.column in df.columns:
         raise TransformError(reasons.runtime.DERIVE_COLUMN_ALREADY_EXISTS)
     numexpr_missing = False
@@ -495,7 +495,7 @@ def _apply_drop_column(df: pd.DataFrame, op: DropColumnOp) -> pd.DataFrame:
 
 @transform_boundary("apply_transform")
 def apply_transform(
-    df: pd.DataFrame, op: TransformOp, *, source: SourceColumns = NO_SOURCE
+    df: pd.DataFrame, op: TransformOp, *, source: _SourceColumns = NO_SOURCE
 ) -> pd.DataFrame:
     """Apply a single transform op. Pure: returns a new DataFrame; never mutates. `source` gives
     what the source says about a column."""
@@ -516,7 +516,7 @@ def apply_transform(
 
 @transform_boundary("apply_transforms")
 def apply_transforms(
-    df: pd.DataFrame, ops: list[TransformOp], *, source: SourceColumns = NO_SOURCE
+    df: pd.DataFrame, ops: list[TransformOp], *, source: _SourceColumns = NO_SOURCE
 ) -> pd.DataFrame:
     """Apply transforms in declared order; each op sees the prior op's output. `source` gives what
     the source says about a column."""
