@@ -3,7 +3,7 @@
 Computes an aggregate (sum / mean / min / max / count) over a named source
 column and fills every row of the target column with the resulting scalar.
 This is the intra-table variant: source and target are in the same table.
-The FK-driven cross-table variant is deferred to SP-10c.
+The FK-driven cross-table variant (`from_table` and `via`) is built too; see docs/strategies.md.
 
 Pattern: SQL aggregate functions (SUM/AVG/MIN/MAX/COUNT) with pandas Series
 (ISO/IEC 9075-1; pandas 2.x Apache-2.0). See: https://pandas.pydata.org/docs

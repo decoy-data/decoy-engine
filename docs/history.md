@@ -4,7 +4,7 @@ Status: current
 
 Old plans, records and archive files are not in the main tree. They stay in git history.
 The tag `docs-history-2026-12` points at the last commit that holds them. Until the tag exists, the
-index stands in for it with commit `b375ab148`.
+index stands in for it with commit `4b11c688c`.
 
 Read an old file:
 
@@ -31,12 +31,12 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/archive/discussions/2026-07-13-de03-output-projection-design.md` | DE-03 — fail-closed output projection: design | 0 | - |
 | `docs/archive/discussions/2026-07-13-de11-pool-size-precedence.md` | DE-11: the `pool_size` precedence problem | 0 | - |
 | `docs/archive/discussions/2026-07-14-de01-optionC-ff1-design.md` | DE-01 Option C: audited NIST FF1 + vault-token fallback — design & analysis | 0 | - |
-| `docs/archive/discussions/2026-07-14-de01-vault-token-for-fpe.md` | DE-01 fast-follow: vault_token for FPE + the partial-prefix limitation | 0 | - |
+| `docs/archive/discussions/2026-07-14-de01-vault-token-for-fpe.md` | DE-01 fast-follow: vault_token for FPE + the partial-prefix limitation | 1 | Kept in `docs/security/de-01-ff1-adoption.md`. |
 | `docs/archive/discussions/2026-07-14-de02-keyprovider-design.md` | DE-02: KeyProvider design (Sprint 4) — decision-ready | 0 | - |
 | `docs/archive/engine-consultant-findings-2026-07-09.md` | Decoy Engine Consultant Findings - 2026-07-09 | 0 | - |
 | `docs/archive/job-performance-sprints.md` | Job Performance Sprint Plan | 0 | - |
 | `docs/archive/relationships-memory-scaling.md` | Masking relationships under memory constraints | 0 | - |
-| `docs/archive/relationships-out-of-core-sprints.md` | Option 4 Sprint Plan: Out-of-Core Relationship Backend | 0 | - |
+| `docs/archive/relationships-out-of-core-sprints.md` | Option 4 Sprint Plan: Out-of-Core Relationship Backend | 1 | Kept in `docs/roadmap/feature-backlog.md` in the CLI repository. |
 | `docs/archive/review-notes/2026-07-12/README.md` | Adversarial Review Evidence Directory - 2026-07-12 | 0 | - |
 | `docs/archive/review-notes/2026-07-12/contracts-tests-operations.md` | Contracts, Tests, Packaging, and Operations Review | 0 | - |
 | `docs/archive/review-notes/2026-07-12/execution-and-integrity.md` | Execution and Data-Integrity Adversarial Review - 2026-07-12 | 0 | - |
@@ -48,7 +48,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-07-06-100m-row-scaling-program.md` | Program: 100M-Row FK Scaling (engine + platform) | 0 | - |
 | `docs/plans/2026-07-07-next-up-roadmap.md` | Next-Up Development Roadmap | 3 | - |
 | `docs/plans/2026-07-09-consultant-f1-f2-bounded-profiling.md` | Program: Bounded-Memory Profiling + Reject-Before-Read (consultant-2026-07-09 F1/F2) | 2 | - |
-| `docs/plans/2026-07-10-oom-avoidance-routing-redesign.md` | OOM-Avoidance Execution-Routing Redesign — Implementation Spec | 23 | - |
+| `docs/plans/2026-07-10-oom-avoidance-routing-redesign.md` | OOM-Avoidance Execution-Routing Redesign — Implementation Spec | 24 | Kept in `docs/benchmarks.md` and `docs/execution-backends.md`. |
 | `docs/plans/2026-07-10-testflight-golden-gate-hardening.md` | Program: Test-Flight Golden-Gate Hardening (TH-1 .. TH-4) | 0 | - |
 | `docs/plans/2026-07-12-adversarial-architecture-review.md` | Adversarial Architecture Review Plan | 0 | - |
 | `docs/plans/2026-07-12-tb-de-remediation-program.md` | Track B + Adversarial-Remediation Program | 0 | - |
@@ -58,10 +58,10 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-07-13-tb4-calibration-results.md` | TB-4 results: MEASURED k_path calibration for the OOM-avoidance estimator | 2 | - |
 | `docs/plans/2026-07-21-test-quality-program.md` | Test-Quality Program (TQ-0 .. TQ-3) | 1 | - |
 | `docs/plans/2026-07-22-dps-established-library-survey.md` | DPS established-library survey | 1 | - |
-| `docs/plans/2026-07-22-dps-scope-b-implementation-guide.md` | Decoy DPS Scope B implementation guide | 0 | - |
+| `docs/plans/2026-07-22-dps-scope-b-implementation-guide.md` | Decoy DPS Scope B implementation guide | 1 | Kept in `docs/distribution-integrity/statistical-generation.md`. |
 | `docs/plans/2026-07-22-dps-scope-b-spike-result.md` | DPS Scope B: dependency spike result (STOP) | 1 | - |
-| `docs/plans/2026-07-22-input-format-parity.md` | Input-Format Parity (fixed-width / delimited / Parquet x local / S3 / GCS): Implementation Guide | 1 | - |
-| `docs/plans/2026-07-22-ooc-b-external-reorder-implementation.md` | OOC-B Final Architecture: Unordered DuckDB Join + Bounded External row_nr Reorder | 0 | - |
+| `docs/plans/2026-07-22-input-format-parity.md` | Input-Format Parity (fixed-width / delimited / Parquet x local / S3 / GCS): Implementation Guide | 2 | Kept in `docs/roadmap/groups/connect.md` in the CLI repository. |
+| `docs/plans/2026-07-22-ooc-b-external-reorder-implementation.md` | OOC-B Final Architecture: Unordered DuckDB Join + Bounded External row_nr Reorder | 1 | Kept in `docs/benchmarks.md` and `docs/benchmarks.md`. |
 | `docs/plans/2026-07-22-ooc-b-milestone-1-sorter-budget.md` | OOC-B Milestone 1: external row_nr sorter + reorder budget ledger | 0 | - |
 | `docs/plans/2026-07-23-dps-codec-implementation-guide.md` | DPS-CODEC implementation guide | 7 | - |
 | `docs/plans/2026-07-24-dp-test-certification-awareness.md` | Plan: DP test certification-awareness (CI fix #4) | 0 | - |
@@ -77,7 +77,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-09-01-p4-slice4-code-set-chunked.md` | P4 slice 4: `code_set` (mask mode) on the chunked route | 3 | - |
 | `docs/plans/2026-09-01-p4-slice5-bucket-perturb-chunked.md` | P4 slice 5: `bucket_perturb` (explicit date_format) on the chunked route | 3 | - |
 | `docs/plans/2026-09-01-p4a-ooc-residency-guard.md` | P4-A (residency): scope the out-of-core never-OOM guarantee honestly | 1 | - |
-| `docs/plans/2026-09-01-p4a1-fk4a-join-free-out-of-core.md` | P4-A.1: FK-4a join-free self-mask on the out-of-core route | 0 | - |
+| `docs/plans/2026-09-01-p4a1-fk4a-join-free-out-of-core.md` | P4-A.1: FK-4a join-free self-mask on the out-of-core route | 1 | Kept in `docs/roadmap/groups/run.md` in the CLI repository. |
 | `docs/plans/2026-09-01-p4a2-bounded-external-sorter.md` | P4-A.2: the bounded external sorter (port + key-generalize `BoundedExternalSorter`) | 0 | - |
 | `docs/plans/2026-09-01-phase5-hard-tail-research.md` | Phase 5: The Hard Tail | 0 | - |
 | `docs/plans/2026-09-02-chunked-fk-cascade-safety.md` | Chunked-FK admission soundness: restrict self-mask to the robust key strategies | 0 | - |
@@ -94,7 +94,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-09-05-native-route-wider-types.md` | Q3 slice 2: widen the native lane to integer, boolean, and timestamp columns | 0 | - |
 | `docs/plans/2026-09-08-ooc-preflight-overreject-recalibration.md` | OOC capacity preflight: advisory build-floor, hard fan-in end-to-end, completion-cap recalibration | 0 | - |
 | `docs/plans/2026-09-08-p5-ner-batch-helper.md` | Phase 5 slice: batched NER inference helper (`iter_ner_spans_batch`) | 7 | - |
-| `docs/plans/2026-09-09-execution-consolidation-and-native-throughput.md` | Execution Consolidation and Native Throughput | 1 | - |
+| `docs/plans/2026-09-09-execution-consolidation-and-native-throughput.md` | Execution Consolidation and Native Throughput | 2 | Kept in `docs/benchmarks.md` and `docs/execution-backends.md`. |
 | `docs/plans/2026-09-13-physical-plan-design.md` | Physical Plan Design (Task 4.1) — v3 | 5 | - |
 | `docs/plans/2026-09-18-polars-masking-removal.md` | PLAN — Remove the dormant Polars MASKING adapter (keep Polars for subsetting) | 0 | - |
 | `docs/plans/2026-09-18-route-activation.md` | Route activation: unified-slice lane as production default (Task 4.6 activation) | 0 | - |
@@ -106,7 +106,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-09-21-worldb-sampler-native-index.md` | Native-ize the World B pool sampler's per-row index derivation | 0 | - |
 | `docs/plans/2026-09-23-distribution-integrity-ks-chisquare.md` | A2: KS + chi-square methods in the distribution-integrity comparator | 3 | - |
 | `docs/plans/2026-09-23-wire-post-validation-suite.md` | A1: Wire the post-validation suite into the run path | 0 | - |
-| `docs/plans/2026-09-24-phase5-native-operator-expansion.md` | Phase 5: Native operator expansion (land categorical + native date_shift; defer code_set/bucketize;  | 0 | - |
+| `docs/plans/2026-09-24-phase5-native-operator-expansion.md` | Phase 5: Native operator expansion (land categorical + native date_shift; defer code_set/bucketize;  | 1 | Kept in `docs/benchmarks.md`. |
 | `docs/plans/2026-09-29-unified-input-formats-csv-fixed-width.md` | Track A: Rust fast-path input-format coverage (CSV + fixed-width) | 0 | - |
 | `docs/plans/2026-09-30-engine-owned-transforms.md` | Engine-owned table transforms (Rust engine program A8) | 0 | - |
 | `docs/plans/2026-09-30-retire-d9-rss-ratio.md` | Retire the D9 peak-memory ratio gate (Rust engine program A7) | 11 | Peak memory is an absolute ceiling, not a ratio to the pandas arm. The rule is in the comment above the gate in scripts/bench-unified-slice/bench_compare.py. |
@@ -181,7 +181,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-10-15-d3a-validators-bounded-ooc.md` | D3a: validators on the bounded out-of-core route | 1 | - |
 | `docs/plans/2026-10-15-d3b-vault-bounded-ooc.md` | D3b: token vault on the bounded out-of-core route | 1 | - |
 | `docs/plans/2026-10-15-d4-reorder-large-string-overflow.md` | D4: fix the reorder-lane Arrow 2GB offset overflow (large-string internally) | 2 | - |
-| `docs/plans/2026-10-15-d4-scale-proof.md` | D4: external-reorder revalidate + 100M/200M FK scale proof | 8 | - |
+| `docs/plans/2026-10-15-d4-scale-proof.md` | D4: external-reorder revalidate + 100M/200M FK scale proof | 9 | Kept in `docs/benchmarks.md`. |
 | `docs/plans/2026-10-15-gap9-native-thread-grant.md` | GAP9: honor the native_threads grant on the sequential + out-of-core routes | 2 | - |
 | `docs/plans/2026-10-15-ooc-null-bearing-int-guard-parity.md` | OOC null-bearing-int ingest-guard parity (fail-closed fix) | 0 | - |
 | `docs/plans/2026-10-15-reorder-parent-size-guard.md` | Reorder-lane parent-size admission guard | 3 | - |
@@ -212,7 +212,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-10-24-parity-e3-engine-surface-hygiene.md` | Parity E3: engine surface hygiene (vestigial knobs, dead config, stale maps) | 0 | - |
 | `docs/plans/2026-10-24-phase-d-dcomp-composite-ooc.md` | Phase D / Dcomp-OOC: composite FK strict parity on the out-of-core route | 1 | - |
 | `docs/plans/2026-10-24-phase-d-dmp-multi-parent-ooc.md` | Phase D / Dmp: multi-parent FK on the out-of-core route (first-hit-wins, declared order) | 1 | - |
-| `docs/plans/2026-10-28-a7-text-redact-speedup-completion-remote.md` | A-7 text-redact detection speedup: completion plan for a remote worker | 0 | - |
+| `docs/plans/2026-10-28-a7-text-redact-speedup-completion-remote.md` | A-7 text-redact detection speedup: completion plan for a remote worker | 1 | Kept in `decoy-engine-native/src/text_redact/scanners.rs`. |
 | `docs/plans/2026-10-28-b10-job-time-estimator-completion-remote.md` | B-10 job-time estimator (engine primitive): completion plan for a remote worker | 0 | - |
 | `docs/plans/2026-10-29-f06-declared-parsing-casting-quarantine.md` | F06: declared parsing, casting, and quarantine | 0 | - |
 | `docs/plans/2026-10-29-f22-atomic-idempotent-publication.md` | F22: atomic and idempotent publication | 0 | - |
@@ -225,34 +225,34 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-10-31-slice0-ooc-fk-typed-seam.md` | Slice 0, item 2: typed FK output in the out-of-core join (14.1), PLAN (revision 3) | 3 | - |
 | `docs/plans/2026-10-31-slice0-vault-key-floor-and-simpleeval.md` | Slice 0, item 1: vault key floor (11.1) and the simpleeval floor (12.3), PLAN (revision 3) | 0 | - |
 | `docs/plans/2026-11-05-scan-multi-fk-discovery.md` | SCAN-MULTI: one scan over many tables, one starter pipeline YAML | 0 | - |
-| `docs/plans/2026-11-06-ci-e1s.md` | CI-E1s: lock security bump, DP certified-row re-pin, audit-guard gaps | 0 | - |
+| `docs/plans/2026-11-06-ci-e1s.md` | CI-E1s: lock security bump, DP certified-row re-pin, audit-guard gaps | 1 | Kept in `docs/ci-regression-gate.md`. |
 | `docs/plans/2026-11-06-layout-map-and-guards.md` | LAYOUT: layout map and placement guards for engine and CLI | 0 | - |
 | `docs/plans/2026-11-07-v1plus-p3.3-card-keep-bin.md` | V1P-3.3: card mask keeps the BIN/IIN and stays Luhn-valid | 0 | - |
-| `docs/plans/2026-11-07-v2-3.1-generalization-hierarchies.md` | V2-3.1: generalization hierarchies for quasi-identifiers | 1 | - |
+| `docs/plans/2026-11-07-v2-3.1-generalization-hierarchies.md` | V2-3.1: generalization hierarchies for quasi-identifiers | 2 | Kept in `src/decoy_engine/anonymize/hierarchies/__init__.py`. |
 | `docs/plans/2026-11-09-gen-fit-shape.md` | GEN-FIT-SHAPE: fitted generation keeps nulls, blanks, precision and resolution (roadmap row 24l) | 0 | - |
-| `docs/plans/2026-11-10-fid-range.md` | FID-RANGE: numeric fidelity scale that one value cannot stretch | 0 | - |
+| `docs/plans/2026-11-10-fid-range.md` | FID-RANGE: numeric fidelity scale that one value cannot stretch | 1 | Kept in `docs/distribution-integrity/snapshot-and-fidelity.md`. |
 | `docs/plans/2026-11-10-gen-cond-cap.md` | GEN-COND-CAP: a raisable `condition_on` joint cap and two warnings (roadmap row 24w) | 0 | - |
-| `docs/plans/2026-11-10-gen-num-shape.md` | GEN-NUM-SHAPE: fitted number columns survive outliers, skew and few distinct values (roadmap row 24u | 0 | - |
+| `docs/plans/2026-11-10-gen-num-shape.md` | GEN-NUM-SHAPE: fitted number columns survive outliers, skew and few distinct values (roadmap row 24u | 1 | Kept in `docs/distribution-integrity/statistical-generation.md`. |
 | `docs/plans/2026-11-19-nonfk-oom.md` | NONFK-OOM: guard and widen the non-FK full-frame path (1.0 row M1) | 4 | - |
-| `docs/plans/2026-11-20-24f-interior-bin-floor.md` | 24f interior bin floor: no plain-fit numeric bin holds 1 to 9 rows, and `numeric_bins` has a ceiling | 0 | - |
-| `docs/plans/2026-11-21-column-shape-rule.md` | COLUMN-SHAPE-RULE: declare a column's type and format only where the engine would otherwise guess | 0 | - |
+| `docs/plans/2026-11-20-24f-interior-bin-floor.md` | 24f interior bin floor: no plain-fit numeric bin holds 1 to 9 rows, and `numeric_bins` has a ceiling | 1 | Kept in `docs/distribution-integrity/snapshot-and-fidelity.md`. |
+| `docs/plans/2026-11-21-column-shape-rule.md` | COLUMN-SHAPE-RULE: declare a column's type and format only where the engine would otherwise guess | 1 | Kept in `docs/roadmap/post-1.0-plan.md` in the CLI repository and `docs/strategies.md`. |
 | `docs/plans/2026-11-21-doc-drift-routes.md` | DOC-DRIFT-ROUTES: route docs that disagree with the code (record section 7, items 1 to 5) | 0 | - |
 | `docs/plans/2026-11-22-expect-off-route.md` | EXPECT-OFF-ROUTE: validators run on the route that was chosen, and the run card reports them | 0 | - |
 | `docs/plans/2026-11-22-signature-sentry.md` | SIGNATURE-SENTRY: a public signature break needs a Breaking line that names it | 1 | - |
 | `docs/plans/2026-11-23-fixed-list-null.md` | FIXED-LIST-NULL: an in-memory source that Parquet cannot store no longer breaks the run, and Parquet | 0 | - |
 | `docs/plans/2026-11-24-f31-audit.md` | F31-AUDIT: outbound text audit and one safe-output boundary | 5 | - |
-| `docs/plans/2026-11-24-postmask-fail-closed-and-ratchet-growth.md` | Post-mask fail-closed and ratchet growth guard | 0 | - |
+| `docs/plans/2026-11-24-postmask-fail-closed-and-ratchet-growth.md` | Post-mask fail-closed and ratchet growth guard | 1 | Kept in `docs/roadmap/decisions.md` in the CLI repository. |
 | `docs/plans/2026-11-25-deliv-be0.md` | DELIV BE0: refuse `delivery: best_effort` at validate in 1.0 | 0 | - |
-| `docs/plans/2026-11-25-f25-g7-1-bounded-cloud-reads.md` | F25 G7-1: bounded cloud reads, acceptance cases | 0 | - |
+| `docs/plans/2026-11-25-f25-g7-1-bounded-cloud-reads.md` | F25 G7-1: bounded cloud reads, acceptance cases | 1 | Kept in `docs/roadmap/corrective/file-access.md` in the CLI repository. |
 | `docs/plans/2026-11-25-f31-ae3-plan-amendment.md` | F31 AE3 plan amendment: one closed rule for log arguments | 4 | - |
 | `docs/plans/2026-11-25-f31-ae5-plan-amendment.md` | F31 AE5 plan amendment: one builder for config loader refusal text | 206 | - |
 | `docs/plans/2026-11-25-fpe-checksum-native-s2.md` | FPE-CHECKSUM-NATIVE slices S2a, S2b-core and S2b: check digits, the Rust batch path, then the keywor | 0 | - |
 | `docs/plans/2026-11-25-gen-stream-all-s1a-round4.md` | GEN-STREAM-ALL S1a, round 4: one Faker footprint rule | 0 | - |
 | `docs/plans/2026-11-25-pm1-number-keys-r5.md` | Post-mask number keys, round 5 | 0 | - |
 | `docs/plans/2026-11-25-post-mask-value-key-round4.md` | Post-mask value key, round 4 | 0 | - |
-| `docs/plans/2026-11-25-prop-fallback.md` | PROP-FALLBACK (row 24zi): quiet fallbacks that weaken output while the run reports success | 0 | - |
+| `docs/plans/2026-11-25-prop-fallback.md` | PROP-FALLBACK (row 24zi): quiet fallbacks that weaken output while the run reports success | 1 | Kept in `src/decoy_engine/execution/_chunked_fk_dtype_safety.py`. |
 | `docs/plans/2026-11-25-run-stream.md` | RUN-STREAM (row 63a): what is left, re-planned on current code | 2 | - |
-| `docs/plans/2026-11-27-f25-g7-3-isolated-materialization-cap.md` | F25 G7-3: materialization cap on the isolated route | 0 | - |
+| `docs/plans/2026-11-27-f25-g7-3-isolated-materialization-cap.md` | F25 G7-3: materialization cap on the isolated route | 1 | Kept in `docs/execution-backends.md`. |
 | `docs/plans/2026-11-27-pm1-canonical-cell-walk.md` | Post-mask canonical cell walk | 0 | - |
 | `docs/plans/2026-11-27-pm1-comparison-redesign.md` | PM-1 comparison authority redesign | 4 | - |
 | `docs/plans/2026-11-28-engine-export-remote-path.md` | ENGINE-EXPORT-REMOTE-PATH: no remote locator in a default library export | 0 | - |
@@ -266,17 +266,17 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-12-25-option-value-rules.md` | OPTION-VALUE-RULES: day bounds, joint_mask column lists and config containers | 0 | - |
 | `docs/plans/2026-12-26-date-format-rules.md` | DATE-FORMAT-RULES: what a `date_format` writes for `date_shift` and `bucket_perturb` | 0 | - |
 | `docs/plans/2026-12-26-key-label-separation.md` | KEY-LABEL-SEPARATION: one root per strategy | 0 | - |
-| `docs/plans/PHASE2-BASELINE.md` | Phase 2 performance baseline (Task 2.0): pandas full-frame oracle on W2 | 1 | - |
+| `docs/plans/PHASE2-BASELINE.md` | Phase 2 performance baseline (Task 2.0): pandas full-frame oracle on W2 | 2 | Kept in `docs/benchmarks.md`. |
 | `docs/plans/PHASE3-C1-BASELINE.md` | Phase 3 C1 baseline (Task 3.0): deterministic-faker pool_quality + JC-3 freeze | 9 | The frozen constants and the pool_quality rule are in scripts/native-baseline/bench_c1_oracle.py. |
 | `docs/plans/PROP-SURFACE-WIDE-PLAN.md` | PROP-SURFACE wide: cut the engine root to its consumed names | 1 | - |
 | `docs/plans/evidence/2026-10-29-f06-build-evidence.md` | F06 build evidence | 0 | - |
 | `docs/plans/evidence/2026-10-29-f06-red-baseline.md` | F06 RED evidence on baseline `fdd08a89` | 0 | - |
-| `docs/plans/evidence/2026-10-30-f06-r2-evidence.md` | F06 r2 evidence (exact-artifact, self-contained) | 1 | - |
+| `docs/plans/evidence/2026-10-30-f06-r2-evidence.md` | F06 r2 evidence (exact-artifact, self-contained) | 2 | Kept in `docs/benchmarks.md`. |
 | `docs/plans/evidence/2026-10-30-f06-r3-evidence.md` | F06 r3 evidence (remediation of the round-2 findings) | 0 | - |
 | `docs/plans/evidence/2026-10-30-f06-r4-evidence.md` | F06 r4 evidence (round-3 fixes) | 0 | - |
 | `docs/plans/evidence/2026-10-30-f06-r5-evidence.md` | F06 r5 evidence | 0 | - |
 | `docs/plans/evidence/2026-10-30-f06-r6-evidence.md` | F06 r6 evidence: stopped on a new referential-integrity defect | 0 | - |
-| `docs/plans/evidence/2026-10-30-f06-r7-evidence.md` | F06 r7 evidence: parse-stage parent quarantine refused unless `orphan_policy: fail` | 0 | - |
+| `docs/plans/evidence/2026-10-30-f06-r7-evidence.md` | F06 r7 evidence: parse-stage parent quarantine refused unless `orphan_policy: fail` | 1 | Kept in `docs/roadmap/corrective/file-access.md` in the CLI repository. |
 | `docs/plans/evidence/2026-10-30-f13-keyed-test-migration-audit.md` | F13 HIGH-1: keyed-test migration audit (fallback removal) | 1 | - |
 | `docs/plans/evidence/2026-10-30-f13-r2-failures-py310-base.txt` | data file (txt) | 0 | - |
 | `docs/plans/evidence/2026-10-30-f13-r2-failures-py310-branch.txt` | data file (txt) | 0 | - |
@@ -385,7 +385,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/gen-cli.md` | GEN-CLI: one path rule and a generation-aware CLI (roadmap row 24o) | 0 | - |
 | `docs/plans/h1-wave-b/manifests/e3.json` | data file (json) | 0 | - |
 | `docs/plans/h1-wave-b/manifests/e5.json` | data file (json) | 0 | - |
-| `docs/plans/locator-credentials.md` | LOCATOR-CREDS: one recognizer and redactor for credentials in file locators | 0 | - |
+| `docs/plans/locator-credentials.md` | LOCATOR-CREDS: one recognizer and redactor for credentials in file locators | 1 | Kept in `docs/security/file-access-policy.md`. |
 | `docs/plans/native-phase3-C1-gate.md` | Phase 3 C1 evidence gate (Task 3.6): engine-leg certification | 2 | - |
 | `docs/plans/native-testing-P3T0-harness.md` | P3-T0 harness precondition: Phase 3 C1 native mutation + coverage harness | 0 | - |
 | `docs/plans/native-testing-P3T1-eligibility-identity.md` | P3-T1 pool identity + C1 eligibility: measurement, fill, and adjudication | 0 | - |
@@ -400,7 +400,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/native-testing-T5-dispatch.md` | T5 dispatch + route integrity: measurement, fill, and adjudication | 0 | - |
 | `docs/plans/native-testing-T6-e2e.md` | T6 end-to-end gate hardening + 100M-row certification | 1 | - |
 | `docs/plans/native-throughput-phase0-acceptance-matrix.md` | Phase 0 Task 0.4: Acceptance matrix | 0 | - |
-| `docs/plans/native-throughput-phase0-baseline.md` | Phase 0 Task 0.2: Authoritative baseline (8-core reference host) | 0 | - |
+| `docs/plans/native-throughput-phase0-baseline.md` | Phase 0 Task 0.2: Authoritative baseline (8-core reference host) | 1 | Kept in `docs/benchmarks.md`. |
 | `docs/plans/native-throughput-phase0-frozen-workloads.md` | Phase 0 Task 0.1: Frozen reference workloads, host, and targets | 0 | - |
 | `docs/plans/native-throughput-phase0-route-inventory.md` | Phase 0 / Task 0.3 - Route and Contract Ownership Inventory | 0 | - |
 | `docs/plans/native-throughput-phase1-task1.1-feasibility.md` | Phase 1 Task 1.1: Feasibility gate result (reference host) | 0 | - |
@@ -410,9 +410,9 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/prop-surface/prop-surface-inventory.csv` | data file (csv) | 1 | - |
 | `docs/plans/reg-release.md` | REG-RELEASE: stamp the reason registry and the CHANGELOG at release time | 0 | - |
 | `docs/plans/size-ceil.md` | SIZE-CEIL: module-size pins become ceilings with headroom | 0 | - |
-| `docs/plans/test-speed-e1-e2.md` | TEST-SPEED E1-E2: build the proof manifest once, run each auto-chunk cell once | 0 | - |
+| `docs/plans/test-speed-e1-e2.md` | TEST-SPEED E1-E2: build the proof manifest once, run each auto-chunk cell once | 1 | Kept in `docs/roadmap/inbox.md` in the CLI repository. |
 | `docs/plans/test-speed-threads-serial-lock.md` | TEST-SPEED: library thread caps per worker, and a host lock for the serial pass | 0 | - |
-| `docs/records/2026-09-30-d9-v2-recert.md` | D9 v2 re-certification (A6 lane timings + A7 absolute memory ceiling) | 0 | - |
+| `docs/records/2026-09-30-d9-v2-recert.md` | D9 v2 re-certification (A6 lane timings + A7 absolute memory ceiling) | 1 | Kept in `docs/benchmarks.md`. |
 | `docs/records/2026-09-30-rust-coverage-evidence-audit.md` | Rust coverage evidence audit: record | 0 | - |
 | `docs/records/2026-10-01-b2-dispatcher-auto-chunk-build.md` | B2 dispatcher auto-chunk: build record | 0 | - |
 | `docs/records/2026-10-02-b6a-incremental-sink-build.md` | B6a incremental output sink: build record | 0 | - |
@@ -440,7 +440,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/records/2026-10-07-c8-iii-a-when-operators-build.md` | C8-iii-a build record: `when:` for text_redact, bucket_perturb and date_shift | 0 | - |
 | `docs/records/2026-10-07-c8-iii-b-numeric-refs-build.md` | C8-iii-b build record | 0 | - |
 | `docs/records/2026-10-07-c8-iii-c-rawdict-when-build.md` | C8-iii-c build record: every `when:` predicate goes through the closed grammar | 0 | - |
-| `docs/records/2026-10-07-file-access-e1-build.md` | File access E1 (engine `FileAccess` policy): build record | 2 | - |
+| `docs/records/2026-10-07-file-access-e1-build.md` | File access E1 (engine `FileAccess` policy): build record | 3 | Kept in `docs/roadmap/corrective/file-access.md` in the CLI repository. |
 | `docs/records/2026-10-07-fpe-reference-empty-build.md` | FPE reference empty strings: build record | 0 | - |
 | `docs/records/2026-10-07-oom-classification-build.md` | Isolated-run OOM classification: build record | 0 | - |
 | `docs/records/2026-10-07-oom-vmdata-monitor-build.md` | Isolated-run memory evidence: build record | 0 | - |
@@ -453,18 +453,18 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/records/2026-10-16-d-audit-compute-matrix.md` | D-audit: compute-admission matrix and no-legacy classification | 1 | - |
 | `docs/records/2026-10-17-f4-mixed-capacity.md` | F4 mixed generate + mask capacity: 1M and 10M light tiers (2026-10-17) | 0 | - |
 | `docs/records/2026-10-18-arrow-fk-resolve-writeback.md` | Arrow-native FK resolve and string write-back for the mixed route (2026-10-18) | 0 | - |
-| `docs/records/2026-10-18-f4a-gen-capacity.md` | F4a: lower-tier generation capacity evidence (2026-10-18) | 2 | - |
+| `docs/records/2026-10-18-f4a-gen-capacity.md` | F4a: lower-tier generation capacity evidence (2026-10-18) | 3 | Kept in `docs/benchmarks.md`. |
 | `docs/records/2026-10-18-gen-dob-anchor-build.md` | Generation: seed-stable date of birth (build record, 2026-10-18) | 0 | - |
-| `docs/records/2026-10-22-c6c-ii-text-redact-lookaround-port-build.md` | C6c-ii follow-up build record: porting the three lookaround detectors into the Rust kernel | 0 | - |
+| `docs/records/2026-10-22-c6c-ii-text-redact-lookaround-port-build.md` | C6c-ii follow-up build record: porting the three lookaround detectors into the Rust kernel | 1 | Kept in `docs/benchmarks.md`. |
 | `docs/records/2026-10-29-f29-e0-inventory.md` | F29 E0: reason-code inventory and freeze | 1 | - |
 | `docs/records/2026-10-29-f29-engine-build.md` | F29 engine build record | 1 | - |
 | `docs/records/2026-10-30-f22-r5-evidence.md` | F22 remediation r5: evidence | 0 | - |
 | `docs/records/2026-10-31-main-health-engine.md` | Main health audit: decoy-engine (2026-10-31) | 0 | - |
 | `docs/records/2026-11-02-f29-c0-consumer-grounding.md` | F29 C0: consumer grounding record, failure-tail census | 0 | - |
-| `docs/records/2026-11-02-f32-e1-labels-build.md` | F32 E1 build, half 2 of 2: ordinal labels, shape cells, no-network sentry | 0 | - |
+| `docs/records/2026-11-02-f32-e1-labels-build.md` | F32 E1 build, half 2 of 2: ordinal labels, shape cells, no-network sentry | 1 | Kept in `docs/roadmap/groups/trust.md` in the CLI repository. |
 | `docs/records/2026-11-02-f32-e1-types-build.md` | F32 E1 build, half 1 of 2: support bundle types | 0 | - |
 | `docs/records/2026-11-02-f34-e0-build.md` | F34 E0 build record: canary report types, verdict policy and the 12 reasons | 1 | - |
-| `docs/records/2026-11-02-f34-e1-build.md` | F34 E1 build: rule M3 normalization and the span matcher | 2 | - |
+| `docs/records/2026-11-02-f34-e1-build.md` | F34 E1 build: rule M3 normalization and the span matcher | 2 | Kept in `docs/roadmap/corrective/engine-native.md` in the CLI repository and `src/decoy_engine/verification/canary/_normalize.py`. |
 | `docs/records/2026-11-02-f34-e2-build.md` | F34 E2: typed canonical text for Arrow cells (build record) | 0 | - |
 | `docs/records/2026-11-03-f30-e1-build.md` | F30 slice E1: engine span recorder `decoy_engine.telemetry` (build) | 0 | - |
 | `docs/records/2026-11-03-f31-e0a-build.md` | F31 E0a: `SafeEvent` type contract and the closed exception label, build record | 0 | - |
@@ -508,7 +508,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/records/2026-11-12-config-explicit-e2b-r1-build.md` | Config-explicit E2b-r1: created-column contract and supplied-source profiling | 0 | - |
 | `docs/records/2026-11-12-config-explicit-e2b-r2-build.md` | Config-explicit E2b-r2: declared-but-missing refusal build record | 0 | - |
 | `docs/records/2026-11-12-config-explicit-e2d-build.md` | CONFIG-EXPLICIT E2d build record | 0 | - |
-| `docs/records/2026-11-12-f34-e3-build.md` | F34 E3 build record: canary scan entry point and report aggregation | 0 | - |
+| `docs/records/2026-11-12-f34-e3-build.md` | F34 E3 build record: canary scan entry point and report aggregation | 1 | Kept in `docs/benchmarks.md`. |
 | `docs/records/2026-11-12-gen-types-e3-build.md` | GEN-TYPES E3 (`lookup`) build record | 0 | - |
 | `docs/records/2026-11-12-lib-evidence-binding-build.md` | LIB evidence project binding build (2026-11-12) | 0 | - |
 | `docs/records/2026-11-12-postscan-ps2a-keys-build.md` | POSTSCAN-STREAM PS-2a build record: declared key checks | 0 | - |
@@ -526,9 +526,9 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/records/2026-11-18-faker-repin-impact.md` | FAKER-MIGRATE S0: what Faker 40.54.0 changes in the engine | 0 | - |
 | `docs/records/2026-11-18-output-metadata-canary.md` | OUTPUT-METADATA-LEAK E0: the canary matrix | 0 | - |
 | `docs/records/2026-11-19-engine-speed-and-route-completeness.md` | Engine speed and route completeness: current state, limits, vision, V1 paths | 0 | - |
-| `docs/records/2026-11-19-gen-windowed-batch-bench.md` | windowed_date batching, S1 benchmark | 0 | - |
+| `docs/records/2026-11-19-gen-windowed-batch-bench.md` | windowed_date batching, S1 benchmark | 1 | Kept in `docs/benchmarks.md`. |
 | `docs/records/2026-11-19-nonfk-oom-baseline.md` | NONFK-OOM S1: baseline memory of the non-FK full-frame fall-through | 1 | - |
-| `docs/records/2026-11-20-gen-windowed-offsets-bench.md` | windowed_date offsets from the index kernel, S2 benchmark | 1 | - |
+| `docs/records/2026-11-20-gen-windowed-offsets-bench.md` | windowed_date offsets from the index kernel, S2 benchmark | 2 | Kept in `docs/benchmarks.md`. |
 | `docs/records/2026-11-25-thermo-nuclear-code-quality-review.md` | Thermo-Nuclear Code Quality Review | 2 | - |
 | `docs/records/2026-11-25-thermo-nuclear-native-transforms.md` | Thermo-Nuclear Evidence: Native and Transforms | 0 | - |
 | `docs/records/2026-11-25-thermo-nuclear-python-architecture.md` | Thermo-Nuclear Evidence: Python Architecture | 0 | - |
@@ -537,7 +537,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/records/2026-11-28-ratchet-burndown-ledger.md` | RATCHET-BURNDOWN guard ledger (slice BD-A0) | 0 | - |
 | `docs/records/2026-12-13-py-floor-compare.md` | Python 3.12.16 compare with the native companion (PF-1) | 0 | - |
 | `docs/records/README.md` | Dated Records | 2 | - |
-| `docs/records/audit-2026-09-30/branch-witness-ledger.md` | Branch-witness ledger | 0 | - |
+| `docs/records/audit-2026-09-30/branch-witness-ledger.md` | Branch-witness ledger | 1 | Kept in `docs/benchmarks.md`. |
 | `docs/records/audit-2026-09-30/environment.json` | data file (json) | 0 | - |
 | `docs/records/audit-2026-09-30/independent-code-audit.md` | Independent code-only audit (2026-09-30) | 0 | - |
 | `docs/records/audit-2026-09-30/preflight.json` | data file (json) | 0 | - |
@@ -545,7 +545,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/records/audit-2026-09-30/runs.jsonl` | data file (jsonl) | 0 | - |
 | `docs/records/audit-2026-09-30/stage-2a-summary.md` | Stage 2a: first probe batch, engine-direct entry point | 0 | - |
 | `docs/records/audit-2026-09-30/stage-2b-summary.md` | Stage 2b: specific checks + remaining entry points | 0 | - |
-| `docs/records/audit-2026-09-30/stage-2c-summary.md` | Stage 2c: FK/relationship shapes, the cycle bug, a real Postgres claim, and the 430s reconciliation | 0 | - |
+| `docs/records/audit-2026-09-30/stage-2c-summary.md` | Stage 2c: FK/relationship shapes, the cycle bug, a real Postgres claim, and the 430s reconciliation | 1 | Kept in `docs/benchmarks.md`. |
 | `docs/records/audit-2026-09-30/stage-2d-summary.md` | Stage 2d: remediating the reviewer's evidence gaps | 0 | - |
 | `docs/records/b2-bench-2026-10-01/b2-bench-1m.json` | data file (json) | 0 | - |
 | `docs/records/b6a-bench-2026-10-02/b6a-bench-3cells.json` | data file (json) | 0 | - |
@@ -576,16 +576,16 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/records/f22-c2-evidence.md` | F22 slice c2: build evidence | 0 | - |
 | `docs/records/gen-inherit-e1-evidence.md` | GEN-INHERIT E1 build evidence | 0 | - |
 | `docs/records/gen-inherit-e2-evidence-addendum.md` | GEN-INHERIT E2 build evidence: addendum | 0 | - |
-| `docs/records/gen-inherit-e2-evidence.md` | GEN-INHERIT E2 build evidence | 0 | - |
+| `docs/records/gen-inherit-e2-evidence.md` | GEN-INHERIT E2 build evidence | 1 | Kept in `docs/roadmap/corrective/generation.md` in the CLI repository. |
 | `docs/records/gen-rel-e1-evidence-addendum.md` | GEN-REL E1 build evidence: merge and review addendum | 0 | - |
 | `docs/records/gen-rel-e1-evidence.md` | GEN-REL E1 build evidence | 0 | - |
 | `docs/records/gen-rel-e2-evidence-addendum.md` | GEN-REL E2 build evidence: addendum | 0 | - |
 | `docs/records/gen-rel-e2-evidence.md` | GEN-REL E2 build evidence | 0 | - |
 | `docs/records/gen-rel-e3a-evidence-addendum.md` | GEN-REL E3a build evidence: addendum | 0 | - |
-| `docs/records/gen-rel-e3a-evidence.md` | GEN-REL E3a build evidence | 0 | - |
+| `docs/records/gen-rel-e3a-evidence.md` | GEN-REL E3a build evidence | 1 | Kept in `docs/roadmap/inbox.md` in the CLI repository and `docs/strategies.md`. |
 | `docs/records/gen-rel-e3b-evidence-addendum.md` | GEN-REL E3b build evidence: addendum | 0 | - |
-| `docs/records/gen-rel-e3b-evidence.md` | GEN-REL E3b build evidence | 0 | - |
-| `docs/records/key-one-e3-faker-speed.md` | KEY-ONE E3: speed of the value-keyed `faker` default | 0 | - |
+| `docs/records/gen-rel-e3b-evidence.md` | GEN-REL E3b build evidence | 1 | Kept in `docs/roadmap/inbox.md` in the CLI repository and `docs/strategies.md` and `docs/strategies.md`. |
+| `docs/records/key-one-e3-faker-speed.md` | KEY-ONE E3: speed of the value-keyed `faker` default | 1 | Kept in `docs/benchmarks.md` and `docs/benchmarks.md`. |
 | `docs/records/reg-release-e2-evidence.md` | REG-RELEASE E2 build evidence | 0 | - |
 | `docs/records/release-r0190-facts.md` | Engine release R-0190: facts for the CLI and platform repin | 2 | - |
 | `docs/records/release-ra-facts.md` | Engine release R-a: facts for the platform and CLI repin | 1 | - |

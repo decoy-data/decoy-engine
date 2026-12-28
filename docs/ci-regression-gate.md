@@ -109,3 +109,7 @@ applied by this change.
 3. A green PR shows the configured required checks green; a deliberately
    broken assertion turns `regression-gate` red.
 4. This map and the comment block in `ci.yml` list the same families.
+
+## Notes kept from closed plans
+
+- The security.yml audit guard refuses dry runs, fix runs, narrowed exports, custom shells and extra env. It does not catch deliberate evasion through $GITHUB_ENV, $GITHUB_PATH or a tool config file, and the audit has no Windows leg, so win32-only pins (colorama, tzdata) are not audited (decided 2026-11-06).

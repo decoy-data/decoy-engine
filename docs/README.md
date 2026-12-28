@@ -19,6 +19,7 @@ The product roadmap and the shipped log are in the [CLI repository](https://gith
 | Reason codes and events | [reasons.md](reasons.md) |
 | Compatibility | [compatibility-contract.md](compatibility-contract.md) and [frozen-surfaces.md](frozen-surfaces.md) |
 | Routes | [execution-backends.md](execution-backends.md) |
+| Measured speed and memory | [benchmarks.md](benchmarks.md) |
 | Supported platforms | [native/supported-matrix.md](native/supported-matrix.md) |
 | Release steps | `scripts/release/` in this repo; the CLI release runbook for the bundle |
 | Testing and contributing | [CONTRIBUTING](../CONTRIBUTING.md) |

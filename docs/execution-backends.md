@@ -826,3 +826,13 @@ Output bytes never depend on the sink.
   A few cells keep a companion-absent Python bridge instead.
 - Generation speed comes from vectorized NumPy, not the companion; installing the companion does
   not change generation throughput.
+
+## Notes kept from closed plans
+
+- Memory decision (decided 2026-07-22): tiered RAM sizing guidance replaces an infinite-scale streaming promise. Keyed FK masking is flat-memory at any row count; full synthetic remap and linked-table generation need RAM by tier; the capacity preflight refuses early ("needs ~X GB, you have Y"). Reason: the single-read out-of-core variant peaked at about 21 GB on 200M rows with an 8 GB budget and was reverted. Check this still matches the current routes before pasting.
+
+- The isolated route refuses to read staged output back only when a strict lower bound on its size is over the host or cgroup memory ceiling (decided 2026-11-27). Swap is not counted: with swap on Linux, or on macOS (memory compressor), a run that fits only with swap can be refused. On Windows the ceiling cannot be detected, so the cap does nothing. The bound counts string offsets, not string bytes, so a string-heavy table can still exhaust driver memory; that ends as `process_out_of_memory`, not a crash.
+
+- out_of_core is not the only route because not every job can stream (cycles, unsupported strategies, when predicates), full_frame is faster on small jobs (1M rows x 3 tables masked in 97 s), and out_of_core needs scratch disk. So out_of_core is the answer when unsure, and full_frame runs only when the byte estimate fits the budget. (decided 2026-07-10)
+
+- Python stays the product and control layer, DuckDB does relational work (scan, join, sort, spill), Arrow is the batch boundary, and Rust runs measured CPU-bound deterministic operators. The pandas full-frame path stays as the compatibility oracle, not the large-job route. A full Rust rewrite was not chosen because masking compute, about 25,000 rows/s on one core at the time, was the measured bottleneck, not relational work (decided 2026-09-09).

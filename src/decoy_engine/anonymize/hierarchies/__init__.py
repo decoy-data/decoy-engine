@@ -18,6 +18,12 @@ Cells are the same value only when equal and of the same type family
 (``decoy_engine.anonymize.type_family``): ``1``, ``1.0`` and ``True`` are three
 values. An object column of datetimes must hold one time zone.
 
+Limits: prefix levels need fixed-length codes (use ``category_hierarchy`` for variable-length
+postcodes). Dates must be typed, ISO weeks are not offered, and decimal columns are refused as
+uncovered. An object column that mixes time zones is refused, including fixed-offset strings
+that span a DST change: convert to one zone first. Labels are strings, so numeric order is not
+kept, and labelling costs about 1 second per level per million distinct floats.
+
 Builders:
 
 - ``interval_hierarchy(widths)``: fixed-width ``[lo, hi)`` intervals

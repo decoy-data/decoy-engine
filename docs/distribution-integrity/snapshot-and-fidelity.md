@@ -261,3 +261,9 @@ Two behaviors to know:
 | Report and policy | `tests/unit/quality/test_report.py`, `test_policy.py` |
 | No raw values in reports | `tests/privacy/` |
 | Platform contract pin | `tests/test_di0_quality_contract.py` in `decoy-platform` |
+
+## Notes kept from closed plans
+
+- Numeric fidelity is under-scored in two cases (decided 2026-11-10). If 90% or more of source rows sit on one value, the scale falls back to the full range, so drift in a far tail is understated; ks_complement still shows the mass shift. With tens of rows, p05/p95 noise can pull a good fit below the 0.8 generation warning.
+
+- A plain fit that releases a numeric shape block keeps one wide histogram bin, so ks_complement_binned and the numeric shape_fidelity method (bin_counts_sorted_tvd) compare against one bin and are less discriminating there; generation still uses the shape block and is unchanged (decided 2026-11-20).

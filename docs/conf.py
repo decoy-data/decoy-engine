@@ -478,4 +478,5 @@ exclude_patterns = [
     # Index pages for readers of the repository, not part of the site.
     "README.md",
     "history.md",
+    "benchmarks.md",
 ]

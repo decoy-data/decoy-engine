@@ -1716,9 +1716,7 @@ the table under [Options are checked per type](#options-are-checked-per-type).
 
 **Carry-forwards (SP-10c and later, not yet built):** FK extensions
 (`cardinality`, `composite_depth`, `null_m2m`); layer-2/3 features
-(`conditioned_on`, `reconciliation_pass`). The FK-driven cross-table aggregate
-(parent.total = sum(child.amount), Gen Gap 4) is also not yet built; it is
-deferred to SP-10c.
+(`conditioned_on`, `reconciliation_pass`).
 
 ```yaml
 # Mask mode: replace an existing column value using source siblings.
@@ -3453,3 +3451,11 @@ stability is NOT guaranteed. `joint_mask` (SP-08) ships with this caveat
 documented; operators must not assume cross-version key stability for
 `joint_mask` outputs. `code_set` (SP-09) carries the same caveat: see the
 cross-version caveat in the `code_set` strategy section above.
+
+## Notes kept from closed plans
+
+- The streamed core and the windowed read still read `anchor` as a same-table name. They never see a column with `anchor_via`, which the streaming check declines first, so no wrong read happens today. (decided 2026-11-13)
+
+- A parent whose children all have a null value gets `sum` 0 and `count` 0, as pandas does. SQL `SUM` gives null there. (decided 2026-11-13)
+
+- An empty-string cell under a date strategy is a row error in V1 (fails closed). Treating "" as absent is a V2 item, because the declared-cast boundary rejects "" before the strategy runs (decided 2026-11-21).
