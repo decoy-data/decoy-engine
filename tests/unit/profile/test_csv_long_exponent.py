@@ -154,6 +154,46 @@ print(json.dumps(read_csv_source(path, plain, table="t").index.tolist()))
     assert json.loads(_run(tmp_path, body)) == CELLS
 
 
+def test_an_index_keeps_ordinary_types(tmp_path: Path) -> None:
+    body = """
+def read(text):
+    open(path, "w").write(text)
+    frame = read_csv_source(path, plain, table="t")
+    return [[list(i) if isinstance(i, tuple) else i for i in frame.index.tolist()],
+            [str(d) for d in frame.dtypes], frame.iloc[:, 1].tolist()]
+print(json.dumps([
+    read("item,amount\\nkey,tag,1e0000000001\\n"),
+    read("item,amount\\nkey,tag,1e2147483648\\n"),
+    read("item,amount\\nk,1e2147483648,tag,5\\n"),
+]))
+"""
+    assert json.loads(_run(tmp_path, body)) == [
+        [["key"], ["object", "float64"], [10.0]],
+        [["key"], ["object", "object"], ["1e2147483648"]],
+        [[["k", "1e2147483648"]], ["object", "object"], ["5"]],
+    ]
+
+
+@pytest.mark.parametrize("sep", [".", "-", "e", "2"])
+def test_a_quoted_number_that_holds_the_delimiter(tmp_path: Path, sep: str) -> None:
+    body = (
+        f"SEP = {sep!r}"
+        + """
+def read(cells):
+    with open(path, "w") as out:
+        out.write(SEP.join(["a", "b"]) + "\\n")
+        out.writelines(SEP.join(['"%s"' % c, "7"]) + "\\n" for c in cells)
+    frame = read_csv_source(path, CsvDialect(delimiter=SEP), table="t")
+    return [frame.a.tolist(), str(frame.b.dtype)]
+print(json.dumps([read(["1.25e2", "3e-2"]), read(["1.25e2147483648", "2e-4294967290"])]))
+"""
+    )
+    assert json.loads(_run(tmp_path, body)) == [
+        [[125.0, 0.03], "int64"],
+        [["1.25e2147483648", "2e-4294967290"], "int64"],
+    ]
+
+
 def test_a_strict_handle_gives_the_same_frame(tmp_path: Path) -> None:
     body = """
 from decoy_engine.fileaccess.adapters.memory import MemoryHandle

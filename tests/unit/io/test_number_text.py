@@ -60,7 +60,13 @@ def test_the_watch_is_quiet_on_ordinary_text(cell: str) -> None:
     assert not _seen(f"a,b\n1,{cell}\n{cell},2\n".encode(), 1 << 16)
 
 
-@pytest.mark.parametrize("delimiter", ["\t", ";", "x", "-", '"', ".", "é"])
+@pytest.mark.parametrize("delimiter", list("0159.eE+-") + ['"'])
+def test_a_delimiter_of_a_number_means_text_first(delimiter: str) -> None:
+    assert LongExponentWatch(delimiter).found
+
+
+@pytest.mark.parametrize("delimiter", ["\t", ";", "x", "|", " ", "é"])
 def test_the_delimiter_ends_a_cell(delimiter: str) -> None:
+    assert not LongExponentWatch(delimiter).found
     data = delimiter.join(["ab", "1e2147483648", "2"]).encode()
     assert _seen(data, 1 << 16, delimiter)

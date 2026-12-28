@@ -28,17 +28,24 @@ Key = Callable[[str], Any]
 Dtype = dict[Any, type[str]] | type[str]
 
 
+def _in_index(index: Any) -> bool:
+    if index.dtype.kind != "O":  # the plain row numbers
+        return False
+    levels = (index.get_level_values(level) for level in range(index.nlevels))
+    return any(shorten_exponent(cell) is not None for level in levels for cell in level)
+
+
 def text_columns(chunks: Iterable[Any], exact: Collection[str] = (), key: Key = str) -> Dtype:
     """The `dtype` that keeps every column with a long exponent as text.
 
     `chunks` is the file with every cell as text; `exact` names columns that are read as text
     already; `key` turns a name into what pandas calls the column. Records with more fields than
-    the header make pandas use the first field as an index, which no name can address: that file
-    is read as text as a whole."""
+    the header make pandas use the first fields as an index, which no name can address: with such
+    a cell in the index the file is read as text as a whole."""
     found: dict[Any, type[str]] = {}
     indexed = False
     for chunk in chunks:
-        indexed = indexed or chunk.index.dtype.kind == "O"
+        indexed = indexed or _in_index(chunk.index)
         for position, name in enumerate(chunk.columns):
             if name in exact or key(name) in found:
                 continue

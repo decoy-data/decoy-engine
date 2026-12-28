@@ -42,6 +42,7 @@ _KEPT = {**dict.fromkeys(b"0123456789", b"0"), **dict.fromkeys(b"eE", b"e"), ord
 _LETTERS = frozenset(b"abcdfghijklmnopqrstuvwxyzABCDFGHIJKLMNOPQRSTUVWXYZ_")
 _CLASSES = b"".join(_KEPT.get(b, b"x" if b in _LETTERS else b",") for b in range(256))
 _DROPPED = b'+-"'  # a sign and a quote can stand inside the number's text
+_NUMBER_MARKS = frozenset('0123456789.eE+-"')
 _EXPONENT = b"e" + b"0" * 10
 _CELL_START = re.compile(rb",(?=[0.])0*(?:\.0*)?e0{10}")
 _CARRY = 64
@@ -51,14 +52,15 @@ class LongExponentWatch:
     """Looks for a long exponent in the bytes of a CSV, piece by piece.
 
     `found` can be true for a file without one (leading zeros in an exponent), never false for a
-    file that has one. The first test is a plain byte search, so an ordinary file costs little."""
+    file that has one. The first test is a plain byte search, so an ordinary file costs little.
+    With a delimiter that can stand inside a quoted number (`"1.5e3"` in a file split at dots) the
+    bytes do not tell where a cell ends, so `found` is true from the start."""
 
     def __init__(self, delimiter: str = ",") -> None:
         marks = delimiter.encode()
         self._classes = bytes(0x2C if b in marks else c for b, c in enumerate(_CLASSES))
-        self._dropped = bytes(b for b in _DROPPED if b not in marks)
         self._tail = b","
-        self.found = False
+        self.found = delimiter in _NUMBER_MARKS
 
     def note(self, piece: bytes) -> bool:
         """`found`, after a look at the next piece."""
@@ -68,7 +70,7 @@ class LongExponentWatch:
             # No exponent here: only the end matters, as the start of a number cut by the piece.
             if len(piece) > 2 * _CARRY:
                 self._tail, piece = b",", piece[-2 * _CARRY :]
-        window = self._tail + piece.translate(self._classes, self._dropped)
+        window = self._tail + piece.translate(self._classes, _DROPPED)
         self.found = _EXPONENT in window and _CELL_START.search(window) is not None
         tail = window[-_CARRY:]
         cell = tail.find(b",")
