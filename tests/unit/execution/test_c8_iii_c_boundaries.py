@@ -169,6 +169,7 @@ def test_unified_slice_mask_raises_the_grammar_code(rows: int) -> None:
     node = SimpleNamespace(
         node_id="n1",
         strategy="redact",
+        table="t",
         columns=["s"],
         execution=SimpleNamespace(when_expression=BAD),
     )
@@ -403,6 +404,7 @@ def test_no_raising_boundary_renders_the_predicate(boundary: str, tmp_path: Path
             node = SimpleNamespace(
                 node_id="n1",
                 strategy="redact",
+                table="t",
                 columns=["s"],
                 execution=SimpleNamespace(when_expression=LEAKY),
             )

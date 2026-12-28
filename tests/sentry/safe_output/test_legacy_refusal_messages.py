@@ -27,7 +27,7 @@ FAMILY: dict[str, int | None] = {
     "NamespaceConfigError": 2,
     "DateShiftWindowError": 2,
 }
-LEGACY_CALLS = 483
+LEGACY_CALLS = 476
 
 
 def _legacy(call: ast.Call) -> bool:

@@ -91,7 +91,11 @@ def compute_when_masks(frame: pd.DataFrame, nodes: Iterable[Any]) -> WhenMasks:
         if binding is None or binding.when_expression is None:
             continue
         series = _eval_predicate(
-            frame, binding.when_expression, node.strategy, column=node.columns[0]
+            frame,
+            binding.when_expression,
+            node.strategy,
+            column=node.columns[0],
+            table=node.table,
         )
         selected = series.to_numpy(dtype=bool, na_value=False)
         if len(selected) != len(frame):

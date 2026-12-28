@@ -27,7 +27,7 @@ from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
-from decoy_engine.contracts.label_text import is_mask_char
+from decoy_engine.contracts.label_text import KEEP_SIDES, is_mask_char
 from decoy_engine.plan._errors import refusal_error
 
 _LENGTH_HINT = (
@@ -99,7 +99,7 @@ def check_truncate_config(config: dict[str, Any]) -> None:
                 raise refusal_error(reasons.plan.TRUNCATE_LENGTH_INVALID, length_refusal)
 
             keep = pc.get("keep")
-            if keep is not None and keep not in ("head", "tail"):
+            if keep is not None and keep not in KEEP_SIDES:
                 keep_refusal = config_refusal(
                     config_root_position(
                         "tables",

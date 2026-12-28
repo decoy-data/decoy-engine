@@ -44,6 +44,7 @@ predicate that masks only selected rows.
 | EXPR-13 | `status: hash` and `zz_email: redact` with `when: "status == 'active'"`, then the same job with `zz_email` renamed `aa_email`. | The rows with source `status` = `active` have a redacted email in both jobs. `status` is hashed on every row. Column names do not change the rows selected. |
 | EXPR-14 | The EXPR-13 job on the full-frame, sequential, chunked and unified routes, with and without the native companion. | Same output on every route. The chunked and unified native lanes run the table (no decline for a column masked earlier). |
 | EXPR-15 | `when: "source.status == 'active'"` and `when: "masked.status == 'active'"`; a column named `a.b` read as `` `a.b` == 'x' ``. | `source.` equals the bare name. `masked.` is refused with `when_masked_reference_unsupported`. The quoted name reads the column `a.b`. |
+| EXPR-16 | A CSV column `code` with `when: "code == 7"`, and a Parquet integer column `age` with `when: "age == '18'"`. Then the two conditions with the literal of the column's type. | The first two are refused with `plan.when_literal_type_mismatch` before any output. The last two mask the matching rows. |
 
 ## Open points
 

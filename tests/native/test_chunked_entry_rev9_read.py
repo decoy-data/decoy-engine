@@ -696,7 +696,7 @@ def test_read_set_is_empty_without_passthrough_columns() -> None:
 
 
 def _read_x_config(*extra: dict[str, Any]) -> dict[str, Any]:
-    return make_config([_when("s", "x != 'q'"), *extra, passthrough("x")])
+    return make_config([_when("s", "x != 9"), *extra, passthrough("x")])
 
 
 def test_masked_column_conversion_failure_is_not_wrapped() -> None:

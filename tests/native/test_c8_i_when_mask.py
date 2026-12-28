@@ -24,6 +24,7 @@ from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution._when_gate import _eval_predicate
 from decoy_engine.execution.native._when_mask import WhenSpec, when_mask
 from decoy_engine.expressions._when_parser import parse_when, when_column_refs
+from decoy_engine.plan import PlanCompileError
 from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.native._b8_support import run_mask_chunked_below_gate
 from tests.native._c8_i_support import (
@@ -130,12 +131,21 @@ def test_a_protected_nullable_integer_reference_treats_a_blank_as_nan() -> None:
 
 def test_an_oracle_error_is_raised_identically() -> None:
     chunk = pa.table({"s": pa.array(["a", "b"])})
-    for expr in ("nope == 1", "s < 1"):
+    for expr in ("nope == 1", "s < True"):
         assert _native_selection(chunk, expr, set()) == _oracle_selection(chunk, expr, set())
     with pytest.raises(StrategyError) as info:
         when_mask(_spec("nope == 1"), chunk, set())
     assert info.value.code == "when_expression_error"
     assert info.value.strategy == "redact"
+
+
+def test_a_condition_of_two_types_is_refused_at_its_place() -> None:
+    chunk = pa.table({"s": pa.array(["a", "b"])})
+    spec = _spec("s == 1")
+    with pytest.raises(PlanCompileError) as info:
+        when_mask(spec, chunk, set(), table="t")
+    assert info.value.code == "when_literal_type_mismatch"
+    assert info.value.path == f"tables.t.columns.{spec.column}.when"
 
 
 def test_a_chunk_with_no_row_gives_an_empty_mask() -> None:
