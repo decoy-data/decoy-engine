@@ -292,7 +292,7 @@ def test_the_object_path_is_taken_only_for_wide_values_or_integer_literals(
 ) -> None:
     """Route witness: with in-range values the answer is the same on either path, so the left
     operand's dtype is the only evidence of which one ran."""
-    import decoy_engine.execution._when_gate as gate
+    from decoy_engine.expressions import _exact_numbers as exact
 
     seen: list[object] = []
 
@@ -303,8 +303,8 @@ def test_the_object_path_is_taken_only_for_wide_values_or_integer_literals(
 
         return call
 
-    for op, real in dict(gate.COMPARE).items():
-        monkeypatch.setitem(gate.COMPARE, op, spied(real))
+    for op, real in dict(exact.COMPARE).items():
+        monkeypatch.setitem(exact.COMPARE, op, spied(real))
     frame = pd.DataFrame({"v": pd.array([1, None, 7], dtype="Int64")})
     _eval(frame, expression)
     assert [str(d) == "object" for d in seen] == [as_python_ints]

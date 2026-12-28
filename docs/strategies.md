@@ -2157,18 +2157,23 @@ print (for example one with a `/`).
 column is compared with a literal of its own type, else it is refused with
 `plan/expression_literal_type_mismatch` by validation when the type is known, and otherwise with
 `runtime/expression_literal_type_mismatch` before the table gives output. A calculation has the type
-of its result: `first_name + 'x'` is text. A blank row counts as in a `when:`, also in an integer column. A list takes
-text, numbers, `True` and `False`; `None` and a column in the list are refused. An expression that
-calculates with a text column (`age * 2`, `abs(age)`) is refused with the same code. Text joins to
-text: `first_name + ' ' + last_name`; a missing part gives a missing result. Two things
-differ from `when:`:
+of its result: `first_name + 'x'` is text. A blank row counts as in a `when:`, also in an integer
+column. A list takes text, numbers, `True` and `False`; `None` and a column in the list are refused.
+An expression that calculates with a text column (`age * 2`, `abs(age)`) is refused with the same
+code. Text joins to text: `first_name + ' ' + last_name`; a missing part gives a missing result.
 
-- A transform reads the source before the declared cast, so a CSV column is text there even with a
-  number `logical_type`. To compare by size, use a source that stores numbers, such as Parquet.
-- A `filter` cannot compare a `date` column with a quoted day. Use a timestamp column. A `derive` can:
-  `day == '2024-01-31'`.
+A `filter`, a `derive` and a `sort` read a column by its declared `logical_type`, as a `when:` does:
+with `logical_type: integer` on a CSV column, `age >= 18` and `age * 2` work, and `sort` puts 9
+before 10. With `logical_type: date`, `day >= '2024-01-31'` works. The table itself keeps its text
+until the declared cast, after the transforms, so `dedupe` still sees `007` and `7` as two rows. A
+cell that does not parse follows the `error_policy` of the column at the first transform that reads
+it ([declared casting](declared-casting.md)).
 
-A comparison of two columns, an attribute (`name.str`) and a column of unknown type are not judged.
+A decimal column compares with the number as it is written: `price == 1.10` finds 1.10. A
+calculation with a decimal column is refused.
+
+A text column beside a column of another type (`code == printed`) is refused too. Two columns of
+other types, an attribute (`name.str`) and a column of unknown type are not judged.
 
 A gate that selects some rows leaves the others as they were, so the column holds the retained
 values beside what the rule produced. They must be the same kind: text, integer, float, decimal,
