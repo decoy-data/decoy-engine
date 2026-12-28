@@ -20,9 +20,10 @@ import pytest
 
 from decoy_engine import CsvDialect, PipelineValidationError, read_csv_source
 from decoy_engine.io.bounded_reader import BoundedReadError, ChunkBudget, iter_csv_chunks
+from decoy_engine.io.csv_widths import RecordWidths
 from decoy_engine.profile import _cloud_readers as cloud
 from decoy_engine.profile import read_csv_bytes
-from decoy_engine.profile._csv_widths import RecordWidths
+from decoy_engine.profile._csv_reader import _record_reader
 from decoy_engine.profile._lazy_csv import CsvLazySource
 from decoy_engine.profile._readers import CsvFileSource
 
@@ -257,7 +258,7 @@ def test_the_count_agrees_with_the_csv_parser_for_any_split() -> None:
         records = list(csv.reader(io.StringIO("h,i\n" + body, newline="")))
         wide = [(n, len(r)) for n, r in enumerate(records) if len(r) > 2]
         for size in (1, 2, 3, 7, len(data)):
-            widths = RecordWidths(",", ValueError)
+            widths = RecordWidths(",", ValueError, _record_reader)
             outcome = None
             try:
                 for start in range(0, len(data), size):
@@ -278,7 +279,7 @@ def test_the_count_agrees_with_the_csv_parser_for_any_split() -> None:
 def test_a_long_quoted_cell_is_counted_in_linear_time() -> None:
     cell = b'"' + b'{""k"": ""v,w""},\n' * 400_000 + b'"'
     data = b"h,i\n" + b"a," + cell + b"\nb,c,d\n"
-    widths = RecordWidths(",", ValueError)
+    widths = RecordWidths(",", ValueError, _record_reader)
     with pytest.raises(ValueError, match=r"record 2 \(line 400003\)"):
         for start in range(0, len(data), 65_536):
             widths.note(data[start : start + 65_536])

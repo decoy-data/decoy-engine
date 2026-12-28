@@ -3,7 +3,7 @@
 `GuardedHandle` wraps a policy-issued `FileHandle` so the parser reads the decompressed file
 through `GuardedBytes`, which refuses a NUL byte and a lone CR. The rule itself lives in
 `decoy_engine.io.csv_bytes`, shared with the cloud and Arrow readers. With a header the same stream
-counts the fields of each record (`_csv_widths`).
+counts the fields of each record (`io.csv_widths`).
 """
 
 from __future__ import annotations

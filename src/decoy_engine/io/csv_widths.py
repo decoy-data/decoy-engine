@@ -23,11 +23,13 @@ from __future__ import annotations
 
 import csv
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
+from typing import Protocol
 
 # The stdlib csv parser caps a field at 131072 characters; pandas has no such cap. Raise it to the
 # platform maximum so a large text or JSON field is not falsely refused, narrowing on platforms where
-# sys.maxsize overflows the C long. The headerless scan of `_csv_reader` relies on it too.
+# sys.maxsize overflows the C long. It holds for every csv read of the process, the headerless scan
+# of `profile/_csv_reader.py` included.
 _limit = sys.maxsize
 while True:
     try:
@@ -38,6 +40,18 @@ while True:
 
 # The refusal for a detail text: positions and counts, never a cell.
 WidthRefusal = Callable[[str], Exception]
+
+
+class Records(Protocol):
+    """What `csv.reader` returns: the records, and how many lines it has read."""
+
+    line_num: int
+
+    def __iter__(self) -> Iterator[list[str]]: ...
+
+
+# (lines, delimiter) -> the records. The CSV reader module owns the engine's one `csv.reader` call.
+ReadRecords = Callable[[Iterable[str], str], Records]
 
 _BOM = b"\xef\xbb\xbf"
 _BLANKS = b" \t"
@@ -50,12 +64,19 @@ class RecordWidths:
     `note` takes the next piece of the file and `end` closes it. Both raise the caller's refusal
     at the first record that is too wide, before the piece with its line end reaches the parser."""
 
-    def __init__(self, delimiter: str, refuse: WidthRefusal, rows: int | None = None) -> None:
+    def __init__(
+        self,
+        delimiter: str,
+        refuse: WidthRefusal,
+        read: ReadRecords,
+        rows: int | None = None,
+    ) -> None:
         self._rows = rows
         self._done = False
         self._delimiter = delimiter
         self._mark = delimiter.encode()
         self._refuse = refuse
+        self._read = read
         self._blanks = _BLANKS.replace(self._mark, b"")
         self._expected: int | None = None  # the header's width, once it is read
         self._started = False
@@ -145,7 +166,7 @@ class RecordWidths:
         # an empty record, or takes it into the record whose quoted field is still open.
         lines = block.decode("utf-8", "surrogateescape").split("\n")
         if self._expected is not None and not before:
-            widths = list(map(len, csv.reader(lines, delimiter=self._delimiter)))
+            widths = list(map(len, self._read(lines, self._delimiter)))
             if widths[-1] == 0 and 1 not in widths and max(widths) <= self._expected:
                 self._records += len(widths) - widths.count(0)
                 self._lines += len(lines) - 1
@@ -154,7 +175,7 @@ class RecordWidths:
 
     def _walk(self, lines: list[str], before: int) -> None:
         """`_count_quoted` record by record: the header, an open field, a blank or a wide record."""
-        reader = csv.reader(lines, delimiter=self._delimiter)
+        reader = self._read(lines, self._delimiter)
         start = 0
         for record in reader:
             width = len(record) + before
@@ -198,4 +219,4 @@ def _closing_quote(block: bytes) -> int:
     return -1
 
 
-__all__ = ["RecordWidths", "WidthRefusal"]
+__all__ = ["ReadRecords", "RecordWidths", "Records", "WidthRefusal"]

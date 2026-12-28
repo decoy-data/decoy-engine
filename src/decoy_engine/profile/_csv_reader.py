@@ -3,17 +3,15 @@
 `read_csv_source` (public) and `CsvFileSource` (profile, validate, compile) both read through
 `_read_csv_rows`, so there is one copy of the headerless width scan in the engine.
 
-With a header, `_csv_widths` counts the fields of each record in the stream pandas reads and
+With a header, `io.csv_widths` counts the fields of each record in the stream pandas reads and
 refuses a record with more fields than the header. A shorter one passes: its last columns are empty.
-
-pandas cannot fail closed on a headerless file whose rows disagree with the declared
-`column_names` either: it pads a short row, and drops or shifts a long one. So a headerless read
-first checks the field count of each consumed record with the stdlib `csv` parser, then reads
-positionally and assigns the declared names.
+pandas cannot fail closed on a headerless file whose rows disagree with `column_names` either: it
+pads a short row, and drops or shifts a long one. So a headerless read first checks the field count
+of each consumed record with the stdlib `csv` parser, then reads by position and assigns the names.
 
 The scan agrees with pandas on line boundaries and quoting for every file it admits:
 
-- `utf-8-sig` strips the BOM pandas strips, and the stdlib field-size cap is lifted (`_csv_widths`).
+- `utf-8-sig` strips the BOM pandas strips, and the stdlib field-size cap is lifted there.
 - A line is skipped only when it is empty or one whitespace-only field with no delimiter,
   which is what pandas' `skip_blank_lines` does.
 - A NUL byte and a lone CR are refused outright, with a header or without. The two parsers
@@ -38,9 +36,9 @@ import dataclasses
 import io
 import os
 import stat
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from functools import partial
-from typing import TYPE_CHECKING, Any, BinaryIO, TextIO, cast, overload
+from typing import TYPE_CHECKING, Any, BinaryIO, cast, overload
 
 import pandas as pd
 
@@ -53,6 +51,7 @@ from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRol
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
 from decoy_engine.fileaccess.adapters.memory import MemoryHandle
 from decoy_engine.io.csv_bytes import GuardedBytes, Refusal, Watch
+from decoy_engine.io.csv_widths import RecordWidths
 from decoy_engine.io.number_text import LongExponentWatch
 from decoy_engine.profile._csv_columns import _positional_lexemes, _projection, _shaped, _zero_rows
 from decoy_engine.profile._csv_decode import (
@@ -63,7 +62,6 @@ from decoy_engine.profile._csv_decode import (
 )
 from decoy_engine.profile._csv_guard import GuardedHandle, is_byte_refusal
 from decoy_engine.profile._csv_numbers import typed_chunks, typed_frame
-from decoy_engine.profile._csv_widths import RecordWidths
 from decoy_engine.validation_result import CODES
 
 if TYPE_CHECKING:
@@ -208,9 +206,8 @@ def _is_blank_record(record: Sequence[str]) -> bool:
     return len(record) <= 1 and (not record or not record[0].strip())
 
 
-def _record_reader(text: TextIO, delimiter: str) -> _csv.Reader:
-    """The module's one `csv.reader`. The NUL and lone-CR refusals live in the byte guard under
-    `text`, so every reader of this module shares that one decision."""
+def _record_reader(text: Iterable[str], delimiter: str) -> _csv.Reader:
+    """The engine's one `csv.reader`, over text that went through the byte guard."""
     return csv.reader(text, delimiter=delimiter)
 
 
@@ -228,8 +225,11 @@ def byte_refusals(table: str) -> tuple[Refusal, Refusal]:
 
 def header_widths(table: str, delimiter: str, rows: int | None) -> RecordWidths:
     """A fresh width check for one read (of `rows` records at most) of a CSV with a header."""
-    code = CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH
-    return RecordWidths(delimiter, lambda detail: source_refusal(code, table, detail), rows)
+
+    def refuse(detail: str) -> PipelineValidationError:
+        return source_refusal(CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH, table, detail)
+
+    return RecordWidths(delimiter, refuse, _record_reader, rows)
 
 
 def _guarded(

@@ -12,7 +12,7 @@ three parts:
    chunk reader hands the framer the guarded stream. A seeded edit that removes a guard turns
    the matching check red.
 
-3. The width check of files with a header (`profile/_csv_widths.py`) sits in the same streams: the
+3. The width check of files with a header (`io/csv_widths.py`) sits in the same streams: the
    local handle, the cloud frame and the cloud window each count the fields of every record, and
    every pandas read passes the literal `index_col=False`, so pandas makes no row labels.
 
