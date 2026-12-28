@@ -109,13 +109,11 @@ def _hint(terms: list[str]) -> re.Pattern[str]:
 #
 # See decoy_engine.detection.name_hints.v1/README.md for the YAML format
 # + contribution conventions.
-from decoy_engine.detection.name_hints.loader import load_name_hint_terms, naming_terms, snake_name
+from decoy_engine.detection.name_hints.loader import NAMING_TERMS, load_name_hint_terms, snake_name
 
 _NAME_HINTS: dict[str, re.Pattern[str]] = {
     det_id: _hint(terms) for det_id, terms in load_name_hint_terms().items()
 }
-# Without the vague terms: a hit says that the column holds the identifier itself.
-_NAMING_HINTS = {det_id: _hint(t) for det_id, t in naming_terms(load_name_hint_terms()).items()}
 
 
 # Per-scan additive name-hint extras. The platform reads its
@@ -530,7 +528,9 @@ def detect_mrn(series: pd.Series, col_name: str) -> DetectorMatch | None:
     ("account", "chart") also needs a digit in the value."""
     if not _hits_name_hint("mrn", col_name):
         return None
-    named = any(_hits_name_hint("mrn", n, _NAMING_HINTS) for n in (col_name, snake_name(col_name)))
+    # Without the vague terms: a hit says that the column holds the identifier itself.
+    naming = {"mrn": _hint(NAMING_TERMS["mrn"])}
+    named = any(_hits_name_hint("mrn", n, naming) for n in (col_name, snake_name(col_name)))
     pattern = _MRN_RE if named else _MRN_WITH_DIGIT_RE
     values = _series_str(series)
     return _evaluate("mrn", values, pattern, name_hint=True, min_rate=NAME_HINT_MIN_RATE)
