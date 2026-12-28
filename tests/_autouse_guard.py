@@ -1,14 +1,15 @@
-"""Fail a test that misses an autouse fixture of a conftest.py above it.
+"""Stop a run in which a test misses an autouse fixture of a conftest.py above it.
 
 A lost fixture does not have to make a test fail: a test can pass because what would have made it
 strict never ran. This reads each conftest.py for functions decorated with `autouse=True` and
-checks before each test that it has them. An autouse fixture that a conftest.py
-only imports is not seen.
+checks every collected item, before any deselection, so `-k`, `xfail` and `--pyargs` cannot hide a
+loss. An autouse fixture that a conftest.py only imports is not seen.
 """
 
 from __future__ import annotations
 
 import ast
+import collections
 import functools
 from pathlib import Path
 
@@ -41,16 +42,29 @@ def _wanted(folder: Path, root: Path) -> tuple[tuple[str, str], ...]:
     return above + tuple((rel, name) for name in names if name)
 
 
-def pytest_runtest_setup(item: pytest.Item) -> None:
-    names = getattr(item, "fixturenames", None)
-    if names is None:
+def check_autouse(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Stop the session when an item lacks an autouse fixture. Call it before any deselection."""
+    root = config.rootpath
+    lost: collections.Counter[tuple[str, str]] = collections.Counter()
+    first: dict[tuple[str, str], str] = {}
+    for item in items:
+        names = getattr(item, "fixturenames", None)
+        if names is None:
+            continue
+        for want in _wanted(item.path.parent, root):
+            if want[1] not in names:
+                lost[want] += 1
+                first.setdefault(want, item.nodeid)
+    if not lost:
         return
-    root = item.config.rootpath
-    lost = [
-        f"{name} of {path}" for path, name in _wanted(item.path.parent, root) if name not in names
-    ]
-    if lost:
-        pytest.fail(
-            "autouse fixtures not applied (tests/_autouse_guard.py): " + ", ".join(lost),
-            pytrace=False,
-        )
+    message = "\n".join(
+        ["autouse fixtures were not applied (tests/_autouse_guard.py):"]
+        + [f"{n} tests lack {w[1]} of {w[0]}, first {first[w]}" for w, n in sorted(lost.items())]
+    )
+    if not hasattr(config, "workerinput"):
+        raise pytest.UsageError(message)
+    # An xdist worker that raises reaches the controller only as a crash. A failed collect report
+    # arrives with its text, and with no items nothing runs.
+    items.clear()
+    report = pytest.CollectReport("tests/_autouse_guard.py", "failed", message, [])
+    config.hook.pytest_collectreport(report=report)

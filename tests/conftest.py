@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from tests import _collection_order, _route_ledger
-from tests._autouse_guard import pytest_runtest_setup  # noqa: F401
+from tests._autouse_guard import check_autouse
 from tests._ci_shard import SHARD_OPTION, parse_shard, selected
 from tests._copy_on_write import copy_on_write  # noqa: F401 - registers the fixture
 from tests._dp_cert import is_certified_dp_env, should_skip_dp
@@ -114,6 +114,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     CI job in `.github/workflows/ci.yml`, which asserts they actually execute
     rather than merely being collected.
     """
+    check_autouse(config, items)  # before the shard, `-m` and `-k` drop anything
     shard = parse_shard(config.getoption("ci_shard"))
     if shard is not None:
         kept = [i for i in items if selected(_rel_posix(i), shard)]
