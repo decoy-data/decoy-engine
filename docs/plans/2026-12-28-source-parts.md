@@ -43,7 +43,7 @@ Facts are sums over parts for rows, null counts and row groups, and the maximum 
 
 ## 5. Pin
 
-The pin is the ordered (name, size, device, inode, size, modified time) of every part, as listed. It is taken at the first read of facts and never replaced by the same object. Every later facts call and the end of every stream and `to_table` list the folder again and compare. The set form lives in `profile/_lazy_identity.py`.
+The pin is the ordered (name, device, inode, size, modified time) of every part, as listed. It is taken at the first read of facts and never replaced by the same object. Every later facts call and the end of every stream and `to_table` list the folder again and compare. The set form lives in `profile/_lazy_identity.py`.
 
 `_agree.py` and the streaming code take an ordered list of (name, size, identity) and a function that opens a name; they do not import the folder listing, so another store can supply the list.
 

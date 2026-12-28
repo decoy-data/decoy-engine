@@ -301,7 +301,9 @@ class PartsLazySource(SetPin, LazyFileIdentity, LazySource):
                     return _retag_table(table, schema)
 
                 tables.append(self._guarded(position, len(pin), read))
-        whole = pa.concat_tables(tables)
+        # From batches: `concat_tables` loses the row count of a table with no columns.
+        batches = [batch for table in tables for batch in table.to_batches()]
+        whole = pa.Table.from_batches(batches, schema=tables[0].schema)
         self._identity()
         return whole
 

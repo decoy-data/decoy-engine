@@ -140,6 +140,7 @@ def test_unknown_or_empty_columns(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="unknown column"):
             call()
     assert [b.num_rows for b in source.iter_batches(4, columns=[])] == [4, 4, 1]
+    assert source.to_table([]).num_rows == 9
 
 
 @pytest.mark.parametrize("bad", [0, -1, True, 1.5, None])
