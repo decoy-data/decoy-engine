@@ -24,6 +24,7 @@ from decoy_engine.providers_v2 import ProviderRegistry, register_faker_provider_
 from decoy_engine.providers_v2._faker_adapter import _unregister_faker_provider_v2
 
 _ENV = "DECOY_PROBE_TEST_SECRET"
+ROWS = 40
 
 
 def _job(tmp_path: Path, rows: int, *, ref: bool = False, **extra: Any) -> tuple[dict, pa.Table]:
@@ -58,6 +59,7 @@ def _run(config: dict, table: pa.Table, **kwargs: Any) -> Any:
 
 
 def _probe_job(config: dict, table: pa.Table, **kwargs: Any) -> _probe.ProbeResult:
+    """A probe whose two sizes differ, so it is not too small to need a measurement."""
     return _probe.probe_peak_bytes(
         config,
         {"t": table},
@@ -111,17 +113,25 @@ def test_a_run_keyed_by_a_ref_is_measured_and_carries_no_notice(
     assert _causes(result) == []
 
 
-def test_a_job_too_small_to_measure_starts_no_child(
-    tmp_path: Path, children: list, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("ref", [True, False], ids=["env-ref", "provider-object"])
+def test_a_small_job_needs_no_measurement_and_says_so_in_the_log_only(
+    tmp_path: Path,
+    children: list,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    ref: bool,
 ) -> None:
     monkeypatch.setenv(_ENV, "ab" * 32)
-    result = _run(*_job(tmp_path, 40, ref=True))
+    with caplog.at_level(logging.INFO, logger=eligibility.__name__):
+        result = _run(*_job(tmp_path, 40, ref=ref))
     assert children == []
-    assert _causes(result) == ["equal_scales"]
+    assert _causes(result) == []
+    assert "memory measurement not needed" in caplog.text
+    assert "memory was not measured" not in caplog.text
 
 
 def test_the_direct_probe_asks_the_same_question(tmp_path: Path, children: list) -> None:
-    assert _probe_job(*_job(tmp_path, 40)).cause == "key_provider_object"
+    assert _probe_job(*_job(tmp_path, ROWS)).cause == "key_provider_object"
     assert children == []
 
 
@@ -139,7 +149,7 @@ def test_what_the_run_holds_beside_its_config_stops_the_child(
 ) -> None:
     monkeypatch.setenv(_ENV, "ab" * 32)
     with eligibility.holding(**held):
-        assert _probe_job(*_job(tmp_path, 40, ref=True)).cause == cause
+        assert _probe_job(*_job(tmp_path, ROWS, ref=True)).cause == cause
     assert children == []
 
 
@@ -147,7 +157,7 @@ def test_a_quarantine_file_of_the_caller_is_not_given_to_a_child(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, children: list
 ) -> None:
     monkeypatch.setenv(_ENV, "ab" * 32)
-    config, table = _job(tmp_path, 40, ref=True)
+    config, table = _job(tmp_path, ROWS, ref=True)
     config["quarantine"] = {"enabled": True, "output_path": str(tmp_path / "users.jsonl")}
     assert _probe_job(config, table).cause == "input_not_passed"
     assert children == []
@@ -157,7 +167,7 @@ def test_a_registered_faker_callback_stops_the_child(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(_ENV, "ab" * 32)
-    config, _ = _job(tmp_path, 40, ref=True)
+    config, _ = _job(tmp_path, ROWS, ref=True)
     config["tables"][0]["columns"][1] = {
         "name": "note",
         "strategy": "faker",
@@ -175,7 +185,7 @@ def test_the_snapshot_holds_its_registry_for_the_same_question(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(_ENV, "ab" * 32)
-    config, table = _job(tmp_path, 40, ref=True)
+    config, table = _job(tmp_path, ROWS, ref=True)
     seen: list[str | None] = []
 
     class _StopError(Exception):

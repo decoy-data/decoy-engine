@@ -29,8 +29,9 @@ pytestmark = pytest.mark.filterwarnings("ignore")
 
 def _table() -> pa.Table:
     # Low cardinality: a near-unique column is a risk column, and a risk column skips the probe.
+    # 20,000 rows and more: below that a job needs no measurement.
     return pa.table(
-        {"s": [f"v{i % 5}" for i in range(400)], "n": pa.array([i % 7 for i in range(400)])}
+        {"s": [f"v{i % 5}" for i in range(40_000)], "n": pa.array([i % 7 for i in range(40_000)])}
     )
 
 
@@ -111,6 +112,8 @@ def _fk_job(tmp_path: Path) -> tuple[dict[str, Any], dict[str, pa.Table]]:
     # Small enough that a measured peak can sit above the raw-bytes floor and inside the budget,
     # large enough that the static estimate does not confirm a fit.
     cfg = _fk_pure_mask_config(tmp_path, n=50_000)
+    # A job keyed only by a provider object starts no probe; the ref is what a child would read.
+    cfg["global_settings"]["mask_secret_ref"] = "env:DECOY_EXPLAIN_TEST_SECRET"
     return cfg, _fk_sources(cfg)
 
 
@@ -280,7 +283,7 @@ def _prepared_job(
 ) -> tuple[dict[str, Any], dict[str, pa.Table]]:
     """A transform-bearing FK job whose tables are all prepared, with the static fit denied and no
     uniqueness risk."""
-    parent, child = fk_tables(40)
+    parent, child = fk_tables(40_000)  # below 20,000 rows no measurement is needed
     cfg = fk_config(
         tmp_path,
         parent,
@@ -293,8 +296,10 @@ def _prepared_job(
         lambda *a, **k: FullFrameFit(False, 1, 2, 3),
         raising=True,
     )
-    # A 40-row table reads as saturated, which the primitive treats as no measurable probe.
+    # These key columns read as saturated, which the primitive treats as no measurable probe.
     monkeypatch.setattr(_probe, "uniqueness_saturation_risk", lambda *a, **k: ())
+    # A job keyed only by a provider object starts no probe; the ref is what a child would read.
+    cfg["global_settings"]["mask_secret_ref"] = "env:DECOY_EXPLAIN_TEST_SECRET"
     return cfg, {"parent": parent, "child": child}
 
 
