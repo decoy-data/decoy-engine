@@ -8,17 +8,26 @@ protocol and the fact cache, so a backend supplies only `_measure()` (its facts 
 and cannot skip or reword a check. The sentry `test_lazy_identity_single_path` keeps backends
 from carrying their own copy.
 
+`SetPin` is the form of that identity for a source that is a set of files. The pin is every
+part's name, size and identity as one listing gave them; it is taken once and never replaced,
+and a later listing that differs is the same refusal (pattern: a Spark file index fixes its
+file list when it is built).
+
 `check_batch_rows` is the one validator of the batch size every lazy backend accepts.
 """
 
 from __future__ import annotations
 
 import numbers
+from collections.abc import Hashable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine._execution_error import lazy_source_changed
+from decoy_engine.errors import PipelineValidationError
 
 if TYPE_CHECKING:
+    import os
     from collections.abc import Callable
 
     from decoy_engine.fileaccess import FileHandle
@@ -99,3 +108,62 @@ class LazyFileIdentity:
                 raise lazy_source_changed(self.table, "the file changed while it was read")
 
         return facts, verify
+
+
+@dataclass(frozen=True)
+class PartPin:
+    """One part of a set as a listing gave it. `identity` is compared for equality only."""
+
+    name: str
+    size: int
+    identity: Hashable
+
+
+def identity_of(st: os.stat_result) -> _Identity:
+    """The identity of one local file from its status."""
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+class SetPin:
+    """The set form of `LazyFileIdentity`: put it before that mixin in the bases.
+
+    The subclass defines `_list_parts()`. The first facts read pins what it returns; from then
+    on every identity read lists again and refuses any difference, so the pin is never taken
+    again by the same object. `_check_opened()` holds each opened part to its pin, which the
+    listings before and after cannot do for a file moved away and back in between."""
+
+    table: str
+    _seen: dict[str, Any]
+
+    def _list_parts(self) -> tuple[PartPin, ...]:
+        """The parts as they are listed now, in part order. Implemented by the source."""
+        raise NotImplementedError
+
+    def _measure(self) -> FooterFacts:
+        """The facts of the pinned parts. Implemented by the source."""
+        raise NotImplementedError
+
+    def _identity(self) -> tuple[PartPin, ...]:
+        pin: tuple[PartPin, ...] | None = self._seen.get("identity")
+        try:
+            now = self._list_parts()
+        except PipelineValidationError:
+            if pin is None:
+                raise
+        else:
+            if pin is None or now == pin:
+                return now
+        raise lazy_source_changed(self.table, "the set of parts changed")
+
+    def _check_opened(self, part: PartPin, handle: FileHandle) -> None:
+        """Refuse when the file behind an open handle is not the pinned part."""
+        if identity_of(handle.stat()) != part.identity:
+            raise lazy_source_changed(self.table, "a part was replaced while it was read")
+
+    def _count_pass(self) -> FooterFacts:
+        pin = self._identity()
+        self._seen["identity"] = pin
+        facts = self._measure()
+        self._identity()
+        self._seen["facts"] = facts
+        return facts
