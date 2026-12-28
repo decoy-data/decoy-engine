@@ -294,7 +294,8 @@ class RecordWidths:
             # A record that began in an earlier block has a quote, so the C parser keeps it.
             blank = not self._open_line and self._is_blank(lines[start], record)
             if blank and not self._c_parser:
-                cuts.update(dict.fromkeys(range(start, reader.line_num)))
+                for at in range(start, reader.line_num):
+                    cuts[at] = None
             if self._expected is None:
                 self._expected = None if blank else width
             elif not blank:
