@@ -77,12 +77,12 @@ def _group(policy: str = "remap") -> Case:
     child = pa.table({"a": [CARDS[0], "9999999999"], "b": ["x", "q"]})
     columns = [
         _column("a", "fpe", namespace="na", provider_config={"charset": "digits"}),
-        _column("b", "shuffle", namespace="nb"),
+        _column("b", "tokenize", namespace="nb"),
     ]
-    plain = [_column("a", "passthrough"), _column("b", "passthrough")]
+    plain = [_column("a", "from_parent"), _column("b", "from_parent")]
     return Case(
         {"p": (parent, columns), "c": (child, plain)},
-        ("fpe", "shuffle"),
+        ("fpe", "tokenize"),
         routes=("full_frame", "sequential"),
         extra={
             "relationships": [

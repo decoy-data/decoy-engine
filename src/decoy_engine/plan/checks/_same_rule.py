@@ -15,11 +15,13 @@ from typing import Any, Final
 
 from decoy_engine.contracts.output_width import redact_with_of
 from decoy_engine.contracts.value_keyed import (
+    composite_default_namespace,
     is_own_scope_default,
     pool_scope_fields,
     resolve_allow_collisions,
     resolve_deterministic,
 )
+from decoy_engine.generation.composite import COMPOSITES
 from decoy_engine.transforms.date_shift import WINDOW_OPTION_NAMES, shift_window
 from decoy_engine.transforms.fpe_options import resolve_fpe_settings
 
@@ -39,6 +41,9 @@ _DEFAULTS: Final[Mapping[str, Mapping[str, Any]]] = {
 _READS_NO_NAMESPACE: Final = frozenset(
     {"bucketize", "geo_generalize", "redact", "text_mask", "text_redact", "top_code", "truncate"}
 )
+# `check_date_preserve_values` refuses this option on a child key: the parent key alone lists the
+# dates, and the child inherits them. So it is no difference between the two.
+_ON_THE_PARENT_ONLY: Final = "preserve_values"
 _WINDOW: Final = frozenset(str(name) for name in WINDOW_OPTION_NAMES)
 
 
@@ -48,6 +53,9 @@ def _options(entry: Entry) -> Any:
     strategy = entry.get("strategy")
     if not isinstance(cfg, Mapping):
         return cfg
+    if entry.get("provider") in COMPOSITES:
+        # The scope names the roles of the bundle, not its columns: they differ between two tables.
+        return composite_default_namespace(entry)
     if strategy == "fpe":
         return resolve_fpe_settings(cfg), cfg.get("fpe_join_group") or None
     if strategy == "faker":
@@ -55,7 +63,7 @@ def _options(entry: Entry) -> Any:
     if strategy == "redact":
         return redact_with_of(dict(cfg))  # an explicit null is a replacement of its own
     # Every other strategy reads a null option as one that is not set.
-    left = {key: value for key, value in cfg.items() if value is not None}
+    left = {k: v for k, v in cfg.items() if v is not None and k != _ON_THE_PARENT_ONLY}
     if strategy == "truncate":
         from_end = left.pop("from_end", False)
         left.setdefault("keep", "tail" if from_end else "head")

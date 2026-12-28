@@ -232,3 +232,22 @@ def test_a_child_rule_that_agrees_runs(tmp_path: Path, name: str, mode: str) -> 
     validate(job(parent, child))
     masked, published = run(tmp_path, job(parent, child), mode)
     assert published == [masked[key] for key in CHILD_KEYS]
+
+
+@pytest.mark.parametrize("mode", PANDAS)
+def test_a_child_takes_the_dates_its_parent_key_preserves(tmp_path: Path, mode: str) -> None:
+    """A child key may not list `preserve_values`: its parent key does. That is no difference."""
+    shift = (
+        "strategy: date_shift, namespace: people, provider_config: {{date_format: '%Y-%m-%d'{}}}"
+    )
+    text = job(shift.format(", preserve_values: ['9999-12-31']"), shift.format(""))
+    validate(text)
+    days = ["2024-03-05", "9999-12-31"]
+    tables = {
+        "customers": {"id": days, "note": ["n"] * 2},
+        "orders": {"customer": days[::-1], "note": ["n"] * 2},
+    }
+    out = run_tables(tmp_path, text, mode, tables)
+    masked = out["customers"].column("id").to_pylist()
+    assert masked[0] != days[0] and masked[1] == days[1]
+    assert out["orders"].column("customer").to_pylist() == masked[::-1]

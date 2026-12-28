@@ -71,6 +71,8 @@ Write one of these on the child:
 The child column must be listed: a file column that its table does not list under `columns` is
 refused.
 
+Leave `preserve_values` off the child: the parent key lists those dates and the child takes them.
+
 A key and its child must hold the same masked values. When the parent key is masked and the child
 declares something else, `decoy validate` and `decoy run` refuse the config with
 `plan.relationship_child_rule_differs`:

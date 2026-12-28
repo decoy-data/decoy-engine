@@ -18,6 +18,13 @@ def same(child: dict[str, Any], parent: dict[str, Any], link: str | None = "n") 
     return same_rule(("b", child), ("a", parent), link=link)
 
 
+def bundle(*columns: str) -> dict[str, Any]:
+    """A `composite_custom` member. Its roles are the providers, whatever the columns are named."""
+    roles = zip(columns, ("person_first_name", "person_last_name"), strict=False)
+    options = {"bundle": [{"column": c, "provider": p} for c, p in roles]}
+    return rule("faker", options, provider="composite_custom", coherent_with=list(columns))
+
+
 FPE = {"charset": "digits"}
 MAIL = {"provider": "person_email"}
 
@@ -45,6 +52,9 @@ MAIL = {"provider": "person_email"}
         (rule("faker", **MAIL), rule("faker", pool_size=10_000, cardinality_mode="reuse", **MAIL)),
         (rule("faker", allow_collisions=True, **MAIL), rule("faker", **MAIL)),
         (rule("shuffle", deterministic=True), rule("shuffle", deterministic="yes")),
+        # The parent key alone may list these dates, and the child inherits them.
+        (rule("date_shift"), rule("date_shift", {"preserve_values": ["9999-12-31"]})),
+        (bundle("a", "b"), bundle("x", "y")),
     ],
 )
 def test_the_same_rule_in_other_words(one: dict[str, Any], other: dict[str, Any]) -> None:
@@ -72,6 +82,7 @@ def test_the_same_rule_in_other_words(one: dict[str, Any], other: dict[str, Any]
         ),
         (rule("hash", provider="composite_name_email"), rule("hash")),
         (rule("shuffle", deterministic=True), rule("shuffle")),
+        (bundle("a", "b"), bundle("a")),
         (rule("hash", namespace="m"), rule("hash", namespace="n")),
     ],
 )
