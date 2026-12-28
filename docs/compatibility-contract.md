@@ -488,6 +488,27 @@ longest value or uniqueness, and the long note in `notes` ends with the same fac
 prints or lists kinds sees one new word, and a note that was one part can now be two. The `integer_key` legend line
 changes its wording. `StarterConfig` fields, the config, its plan hash and masked output do not change.
 
+**Pre-GA change (starter joins, namespaces and fixed-width targets, 2026-12-28).** These rules change what
+`starter_config` suggests. A config already written keeps its output, its plan hash and its artifacts.
+- A column name in two or more csv or parquet tables, where one table's column was hashed because it was recognised by
+  its values and another would get the default `redact`, gets `hash` in one namespace in each, under the shared key
+  claim. A column that a detector or a model decided keeps its rule, and so does one with a value longer than 64
+  characters.
+- Where same-named columns that are hashed hold whole numbers as text in one table and as integers in another, the
+  text column gets `logical_type: integer` with `parse_format: {id: integer/ascii/v1}`, so both get the same tokens.
+  A run stops on a cell of that column that is not a whole number. The column is declared only when the scan read its
+  table whole and every cell is a plain whole number (no `+`, `-0`, leading zero or space, at most 18 digits).
+  Otherwise nothing is declared, and the long notes of both copies say that equal ids do not get equal tokens.
+  `TableScan` gains `plain_number_columns`, which is not persisted.
+- A column name reserved for the engine (`vault`, a name holding `/computed:`) or for the namespace placeholder is not
+  used as a namespace: the namespace is `key-<name>`. `detector_entry` follows the same rule.
+- A default fixed-width target is a layout of its own. A masked field is a `str` field, left-aligned and
+  space-padded. A field too narrow for its rule is widened (`hash` 64, `redact` the width of its word, `faker` 128),
+  every later field starts that much further on, and the column's long note says so. A target passed in `targets` is
+  used as given.
+- A classifier hit that would `hash` a column stored as decimal numbers or as timestamps with no time zone writes
+  `redact`.
+
 **Pre-GA change (number columns, NUMBER-COLUMN-DETECTION, 2026-12-27).** The detectors read a whole number in a
 float column, and a text cell written as `123456789.0` or `1.23456789E+08`, as its written digits. The rule holds in
 `scan_sources`, `profile_columns`, `distribution_snapshot_document` and `run_post_mask`. `NoteKind` gains

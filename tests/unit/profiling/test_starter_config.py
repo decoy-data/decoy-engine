@@ -196,7 +196,10 @@ def test_targets_sit_beside_the_input(sources: dict[str, dict[str, Any]], tmp_pa
         "format": "csv",
         "path": str(tmp_path / "customers.masked.csv"),
     }
-    assert targets["ledger"]["layout"] == _build(sources).config["sources"]["ledger"]["layout"]
+    source = _build(sources).config["sources"]["ledger"]["layout"]["columns"]
+    target = targets["ledger"]["layout"]["columns"]
+    assert [c["name"] for c in target] == [c["name"] for c in source]
+    assert all(t["width"] >= s["width"] for t, s in zip(target, source, strict=True))
     assert targets["events"]["path"] == str(tmp_path / "events.masked.parquet")
 
 

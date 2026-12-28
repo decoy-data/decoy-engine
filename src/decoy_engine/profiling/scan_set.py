@@ -142,6 +142,8 @@ class TableScan:
     model_hits: Mapping[str, tuple[ModelHit, ...]] = field(default_factory=dict)
     # Text columns only, by column name.
     cell_scans: Mapping[str, CellScan] = field(default_factory=dict)
+    # CSV number columns whose every cell read is a plain whole number. Not persisted.
+    plain_number_columns: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -426,9 +428,10 @@ def _read_and_profile(
         del shown
     zero_counts = text.leading_zeros if text is not None and count_zeros else None
     cells = count_text_columns(frame, None if text is None else text.numbers)
+    plain = frozenset[str]() if text is None else text.plain
     del frame, text
     table = _table_scan(name, descriptor, profile, tuple(warned), total, exact, zero_counts, hits)
-    return replace(table, cell_scans=cells)
+    return replace(table, cell_scans=cells, plain_number_columns=plain)
 
 
 def _column_shapes(

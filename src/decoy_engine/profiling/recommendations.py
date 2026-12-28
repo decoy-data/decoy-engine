@@ -63,6 +63,8 @@ class StarterChoice:
     # A rule outside Decoy says that the value may not be kept in any form, so no other starter may
     # replace this `redact`: not even a keyed token.
     must_remove: bool = False
+    # Added to the values-only note, for a kind with a shape-keeping alternative to `hash`.
+    values_only_advice: str = ""
 
 
 @dataclass(frozen=True)
@@ -320,6 +322,10 @@ _DESCRIPTORS: tuple[DetectorDescriptor, ...] = (
                 "The scan detected ICD-10 codes. hash replaces each code with a token, the "
                 "same token for the same code. If you need output that still looks like "
                 "ICD-10, use code_set with provider_config code_set: icd10 instead."
+            ),
+            values_only_advice=(
+                " For output that still looks like ICD-10, use code_set with provider_config "
+                "code_set: icd10."
             ),
         ),
     ),

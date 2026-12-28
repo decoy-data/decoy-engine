@@ -43,6 +43,7 @@ __all__ = [
     "infer_starter_strategy",
     "joined_name",
     "key_named",
+    "unreadable_review",
     "values_only_match",
     "values_only_review",
     "without_name_rule",
@@ -92,6 +93,11 @@ _STORED_DECIMAL_TEMPLATE = (
     "The scan detected {kind}, but the column is stored as decimal numbers, and hash and fpe "
     "cannot read those. redact removes the values. To keep a join, store the column as text or "
     "whole numbers and run decoy init again."
+)
+_STORED_NAIVE_TEMPLATE = (
+    "The scan detected {kind}, but the column is stored as timestamps with no time zone, and "
+    "hash cannot read those. redact removes the values. To keep a join, store the column as "
+    "text and run decoy init again."
 )
 _INTEGER_KEY_REVIEW = (
     "No PII detector fired, but this column is a likely-unique "
@@ -329,8 +335,17 @@ def values_only_match(
     return label in _LOSES_VALUES
 
 
-def values_only_review(looked_like: str) -> str:
-    return _VALUES_ONLY_REVIEW.format(looked_like=looked_like)
+def values_only_review(looked_like: str, detector_id: str) -> str:
+    choice = recommendations.starter_choice(detector_id)
+    advice = choice.values_only_advice if choice is not None else ""
+    return _VALUES_ONLY_REVIEW.format(looked_like=looked_like) + advice
+
+
+def unreadable_review(shape: ColumnShape, looked_like: str) -> str:
+    """The note of a `redact` written because `hash` cannot read the stored `shape`."""
+    decimal = shape is ColumnShape.FLOAT
+    template = _STORED_DECIMAL_TEMPLATE if decimal else _STORED_NAIVE_TEMPLATE
+    return template.format(kind=looked_like)
 
 
 def joined_name(name: str) -> str | None:
@@ -388,19 +403,20 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
         signals = tuple(getattr(m, "detector_id", "?") for m in confident[:3]) if ambiguous else ()
         joined = ", ".join(shown_detector_id(i, name) for i in signals)
         shown = joined or shown_detector_id(top_id, name)
-        if _stored_decimal(shape, top_id):
+        unreadable = base.strategy == VALUES_ONLY_STRATEGY and shape in NOT_HASHABLE_SHAPES
+        if unreadable or _stored_decimal(shape, top_id):
             return StarterDecision(
                 strategy=_FALLBACK.strategy,
-                review=_STORED_DECIMAL_TEMPLATE.format(kind=shown),
+                review=unreadable_review(shape, shown),
                 detector_id=top_id,
                 confidence_bucket=bucket if isinstance(bucket, str) else None,
                 signals=signals,
-                stored_decimal=True,
+                stored_decimal=shape is ColumnShape.FLOAT,
             )
         if values_only_match(field_stats, top_id, base.strategy, base.provider_config):
             return StarterDecision(
                 strategy=VALUES_ONLY_STRATEGY,
-                review=values_only_review(shown),
+                review=values_only_review(shown, top_id),
                 detector_id=top_id,
                 confidence_bucket=bucket if isinstance(bucket, str) else None,
                 signals=signals,

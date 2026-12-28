@@ -9,10 +9,12 @@ schema, `_notes` words every note.
 from decoy_engine.profiling.starter._fit import Fit, column_fit
 from decoy_engine.profiling.starter._keys import (
     KeyRules,
+    Own,
     SharedKey,
     formats_allowed,
     join_claim,
     key_rules,
+    reserved_renames,
 )
 from decoy_engine.profiling.starter._notes import (
     CLOUD_LEAD,
@@ -43,6 +45,7 @@ __all__ = [
     "NoteFacts",
     "NoteKind",
     "NotePart",
+    "Own",
     "SharedKey",
     "cloud_note",
     "column_fit",
@@ -54,5 +57,6 @@ __all__ = [
     "note_legend",
     "one_line",
     "rejected",
+    "reserved_renames",
     "with_join_claim",
 ]

@@ -255,7 +255,6 @@ S = ColumnShape
     [
         (S.TEXT, S.TEXT, True),
         (S.INTEGER, S.INTEGER, True),
-        (S.TEXT, S.INTEGER, False),
         (S.DECIMAL, S.DECIMAL, False),
         (S.DATE, S.TEXT, False),
         (S.INTEGER, S.UNKNOWN, False),
@@ -286,13 +285,27 @@ def test_only_all_text_or_all_integer_groups_form(
         assert "Likely shared key" not in result.notes[(table, "customer_id")]
 
 
-def test_two_text_tables_and_one_integer_table_form_no_group(tmp_path: Path) -> None:
+def test_two_text_tables_and_one_integer_table_group_by_declaring_the_text(tmp_path: Path) -> None:
     pool = {name: {"customer_id": list(range(1, 31))} for name in ("a", "b", "c")}
     scan = _scan(tmp_path, "a", "b", "c", tables=pool)
     scan = _patch(scan, "c", "customer_id", shape=S.INTEGER)
     result = starter_config(scan)
+    assert [g.columns for g in result.shared_keys] == [
+        tuple((name, "customer_id") for name in pool)
+    ]
+    declared = [_entry(result, name, "customer_id").get("logical_type") for name in pool]
+    assert declared == ["integer", "integer", None]
+
+
+def test_text_that_is_not_whole_numbers_forms_no_group_with_integers(tmp_path: Path) -> None:
+    pool = {
+        "a": {"customer_id": [f"C{i}" for i in range(30)]},
+        "b": {"customer_id": list(range(1, 31))},
+    }
+    scan = _patch(_scan(tmp_path, "a", "b", tables=pool), "b", "customer_id", shape=S.INTEGER)
+    result = starter_config(scan)
     assert result.shared_keys == ()
-    assert all(s.inferred_key is None for s in result.suggestions)
+    assert "logical_type" not in _entry(result, "a", "customer_id")
 
 
 def _layout_target(path: Path) -> dict[str, Any]:
