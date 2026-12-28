@@ -37,7 +37,9 @@ from decoy_engine._capacity.adapter_tables import (
     resolve_coded_identity,
 )
 from decoy_engine._capacity.adapter_tables import FILE_ACCESS_FIXED as FILE_ACCESS_FIXED
+from decoy_engine._safe_text._name import approve_name
 from decoy_engine.reasons import Operation, Phase, ReasonCode, ReasonContext, ReasonRecord
+from decoy_engine.reasons._record import approve_ref
 
 _CAPACITY_ERRNOS = frozenset({errno.ENOSPC, errno.EDQUOT})
 _PUBLICATION_OPERATIONS = frozenset(
@@ -425,6 +427,22 @@ def tag_exception(
     """
     _remember(exc, ReasonRecord.for_reason(reason, phase=phase, context=context))
     return exc
+
+
+def locate_failure(exc: BaseException, table: object, column: object) -> None:
+    """Name the table and column of a failure that a value caused.
+
+    Sets `exc.table` and `exc.column` and puts `table.column` on the reason record as
+    `context.object_ref`, the field a caller that shows only the reason can read. A name that
+    fails `approve_name` is left out; no cell and no path reaches either.
+    """
+    named: Any = exc
+    named.table, named.column = approve_name(table), approve_name(column)
+    context = None
+    if named.table is not None and named.column is not None:
+        ref = approve_ref(f"{named.table}.{named.column}")
+        context = ReasonContext.build(object_ref=ref)
+    restore_capture(exc, reason_from_exception(exc, phase=Phase.MASK, context=context))
 
 
 def _stack() -> list[FailureScope]:

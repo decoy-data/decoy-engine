@@ -707,14 +707,15 @@ column that fpe made only in part is left as it is, and the report gives it the 
 | child of an fpe parent key, `remap` | reversed; left, `orphan_policy`, when an orphan got another rule than the matched keys (a chain with no shared `fpe_join_group`) |
 | child of an fpe parent key, `preserve` or `warn` | left, `orphan_policy`. If the mask run had no orphans, set `orphan_policy: fail` in the config you unmask with |
 | child of a one-way parent key | `irreversible` |
-| not listed under `columns` | `untouched`: the config holds no rule for it, so it is left as it is. A member of a composite key follows its parent key. When a rule masked the parent key, the report says the column may still hold the parent's masked value (a self-reference does not) |
+| `passthrough` | `kept`: the column holds its source values. So is a child of a key the run kept. A column that a transform writes, or that a declared cast can turn into null, is `irreversible` |
+| not listed under `columns` | `untouched`: the config holds no rule for it, so it is left as it is. A member of a composite key follows its parent key. When a rule masked the parent key, the report says the column may still hold the parent's masked value (a self-reference does not). A listed key that takes its value through an unlisted one says the same and is not `kept` |
 | child of parent keys with different fpe rules | left, `several_parent_rules` |
 | also written by a `joint_mask` group, or by another column's rule | left, `written_by_joint_mask` or `written_by_another_rule` |
 
 A child comes back in the parent key's spelling: a float key `7654321.0` that matched the integer
 `7654321` comes back as `7654321`. A composite key with one null part is masked to nulls in every
 part, so the other parts are not recoverable. The report counts the rows whose key is null on every
-column of the key, and none of those columns is `untouched`.
+column of the key, and none of those columns is `untouched` or `kept`.
 
 The output is deterministic and reverses with `unmask`. An `fpe` column is reversed by the
 build that masked it: `unmask` has no way to tell which build that was, and an `fpe` column masked

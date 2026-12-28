@@ -47,6 +47,7 @@ from decoy_engine.declared_casting._cleanup import (
     report_cleanup_failure,
 )
 from decoy_engine.declared_casting._eligibility import contract_model
+from decoy_engine.reason_adapter import locate_failure
 
 _R = reasons.runtime
 
@@ -541,7 +542,11 @@ class DeclaredCastRun:
         if col.policy == "fail":
             from decoy_engine.execution._errors import DeclaredCastValueError
 
-            raise DeclaredCastValueError(code=reason, counts=ledger.counts(completeness=K.PARTIAL))
+            error = DeclaredCastValueError(
+                code=reason, counts=ledger.counts(completeness=K.PARTIAL)
+            )
+            locate_failure(error, table, col.name)
+            raise error
 
     # -- quarantine --------------------------------------------------------------------------------
 

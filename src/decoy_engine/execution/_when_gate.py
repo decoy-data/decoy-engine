@@ -39,7 +39,7 @@ from decoy_engine import reasons
 from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts.value_kind import family, kind_of_values
 from decoy_engine.errors import ValidationError
-from decoy_engine.execution._errors import StrategyError
+from decoy_engine.execution._errors import StrategyError, names_the_column
 from decoy_engine.execution._exact_int_sources import (
     LegacyInput,
     gated_context,
@@ -492,6 +492,7 @@ def _snapshot_missing(strategy: str, table: str) -> StrategyError:
     )
 
 
+@names_the_column
 def run_with_when_gate(
     handler: StrategyHandler,
     df: pd.DataFrame,

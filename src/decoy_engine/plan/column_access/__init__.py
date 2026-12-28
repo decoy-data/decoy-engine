@@ -50,6 +50,15 @@ from decoy_engine.plan.column_access._retention import (
     removes_kind,
 )
 from decoy_engine.plan.column_access._transform_ops import transform_op_writes
+from decoy_engine.plan.column_access._unmask_text import (
+    KEPT_DETAIL,
+    MIXED_DETAIL,
+    PARENT_VALUE_NOTE,
+    VAULT_ALSO,
+    fpe_detail,
+    present_columns,
+    run_can_rewrite,
+)
 from decoy_engine.plan.column_access._value_origin import (
     MIXED_CAUSES,
     ORPHAN_POLICY,
@@ -74,16 +83,20 @@ from decoy_engine.plan.column_access._writes import (
 )
 
 __all__ = [
+    "KEPT_DETAIL",
     "MASKS_EVERY_VALUE",
     "MAY_KEEP_A_VALUE",
     "MIXED_CAUSES",
+    "MIXED_DETAIL",
     "ORPHAN_POLICY",
     "OWN_TARGET_CREATES",
     "OWN_TARGET_SOURCE",
+    "PARENT_VALUE_NOTE",
     "PASSTHROUGH_OUTPUT_IS_INPUT",
     "SEVERAL_PARENT_RULES",
     "SIBLING_REFERENCE_KEYS",
     "SURFACE_DECLARATIONS",
+    "VAULT_ALSO",
     "WHEN_GATE",
     "WRITTEN_BY_ANOTHER_RULE",
     "WRITTEN_BY_JOINT_MASK",
@@ -110,6 +123,7 @@ __all__ = [
     "creates_own_target",
     "date_strategy_columns",
     "declared_access",
+    "fpe_detail",
     "group_by_sibling",
     "handler_written_columns",
     "has_when",
@@ -117,9 +131,11 @@ __all__ = [
     "plan_bindings",
     "plan_date_reads",
     "predicate_names",
+    "present_columns",
     "provider_is_composite",
     "removes_kind",
     "resolve_provider_bindings",
+    "run_can_rewrite",
     "scalar_creating_reads",
     "source_anchor_sibling",
     "touched_columns",

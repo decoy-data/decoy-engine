@@ -216,7 +216,7 @@ def test_a_decoder_failure_is_the_coded_value_free_refusal(
         else:
             lazy.to_table()
     exc = err.value
-    assert exc.code == reasons.runtime.CHUNKED_PASSTHROUGH_VALUE_UNREPRESENTABLE
+    assert exc.code == reasons.runtime.SOURCE_DECODE_FAILED
     text = f"{exc!s} {exc!r} {exc.message}"
     for marker in (CANARY, "secret@x.com", "gzipped", "Invalid data", "b'", str(tmp_path)):
         assert marker not in text, marker
@@ -257,7 +257,7 @@ def test_a_rooted_zstd_failure_after_a_valid_batch_is_the_coded_refusal(tmp_path
 
 # V1: the shared reader, not only the lazy wrapper, owns decoder-error translation.
 def _assert_refusal(exc: ExecutionError) -> None:
-    assert exc.code == reasons.runtime.CHUNKED_PASSTHROUGH_VALUE_UNREPRESENTABLE
+    assert exc.code == reasons.runtime.SOURCE_DECODE_FAILED
     text = f"{exc!s} {exc!r} {exc.message}"
     for marker in (CANARY, "secret@x.com", "gzipped", "Invalid data", "b'"):
         assert marker not in text, marker

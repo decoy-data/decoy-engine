@@ -123,7 +123,7 @@ def test_decoder_failures_become_the_decode_refusal(
     )
     with pytest.raises(ExecutionError) as caught:
         list(translating("t", reader))  # type: ignore[arg-type]
-    assert caught.value.code == "chunked_passthrough_value_unrepresentable"
+    assert caught.value.code == "source_decode_failed"
     assert caught.value.__cause__ is None and caught.value.__context__ is None
 
 

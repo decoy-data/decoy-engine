@@ -15,8 +15,11 @@ Codes used in S9:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from functools import wraps
+from inspect import signature
+from typing import Any, Literal, ParamSpec, TypeVar
 
 from decoy_engine import reasons
 from decoy_engine._capacity.codes import MEMORY_FIT_COUNT_KEYS
@@ -27,7 +30,7 @@ from decoy_engine._execution_error import name_repr as name_repr
 from decoy_engine._execution_error import name_text as name_text
 from decoy_engine._execution_error import names_text as names_text
 from decoy_engine.errors import ConfigError
-from decoy_engine.reason_adapter import tag_exception
+from decoy_engine.reason_adapter import locate_failure, tag_exception
 from decoy_engine.reasons import CleanupState, Phase, ReasonCode, ReasonContext
 
 # Strategy names a `StrategyError` may carry that have no scalar handler: the generate-column
@@ -48,10 +51,11 @@ class StrategyError(ExecutionError):
     """A strategy-internal failure, attributed to a named strategy. ``.strategy`` is kept only
     when it is one of `strategy_names()`; the text is the code's summary."""
 
-    _FIELDS = ("strategy",)
+    _FIELDS = ("strategy", "table")
 
     def __init__(self, *, code: str, strategy: str, message: str = "", text: object = None) -> None:
         self.strategy = strategy if type(strategy) is str and strategy in strategy_names() else None
+        self.table: str | None = None  # set by the route that knows it (`locate_failure`)
         super().__init__(code=code, message=message, text=text)
 
 
@@ -118,10 +122,11 @@ class DeclaredCastValueError(ExecutionError):
     """A ``fail``-policy parse or format failure (F06). ``declared_casting_counts`` is value-free
     evidence of how far the run got (`completeness: partial_before_abort`)."""
 
-    _FIELDS = ("declared_casting_counts",)
+    _FIELDS = ("declared_casting_counts", "table")
 
     def __init__(self, *, code: str, counts: dict[str, Any] | None = None) -> None:
         self.declared_casting_counts = counts
+        self.table: str | None = None
         super().__init__(code=code)
 
 
@@ -417,3 +422,23 @@ def text_splice_error(code: str) -> ExecutionError:
         code=reasons.runtime.TEXT_SPLICE_OUTPUT_INVALID,
         message=reasons.get("runtime", "text_splice_output_invalid").summary,
     )
+
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+def names_the_column(run: Callable[_P, _R]) -> Callable[_P, _R]:
+    """A `StrategyError` leaves `run` with the table and column it stopped on: `column` is an
+    argument of `run`, the table is its `ctx.current_table`."""
+
+    @wraps(run)
+    def named(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+        try:
+            return run(*args, **kwargs)
+        except StrategyError as exc:
+            bound: dict[str, Any] = signature(run).bind(*args, **kwargs).arguments
+            locate_failure(exc, getattr(bound["ctx"], "current_table", ""), bound["column"])
+            raise
+
+    return named
