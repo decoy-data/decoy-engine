@@ -8,6 +8,7 @@ caller: these readers take a local path and a budget, nothing else.
 """
 
 from decoy_engine.io import csv_framer
+from decoy_engine.io._read_as_text import as_text, check_handed_over, text_columns
 from decoy_engine.io.bounded_reader import (
     PANDAS_DEFAULT_NA_VALUES,
     BoundedReadError,
@@ -44,7 +45,9 @@ __all__ = [
     "SourceDateTypeUnsupportedError",
     "SourceDateUnrepresentableError",
     "UnsupportedColumnType",
+    "as_text",
     "bind_date_read",
+    "check_handed_over",
     "check_source_dates",
     "check_source_schema",
     "csv_convert_options",
@@ -53,4 +56,5 @@ __all__ = [
     "iter_csv_chunks",
     "iter_parquet_chunks",
     "own_array",
+    "text_columns",
 ]

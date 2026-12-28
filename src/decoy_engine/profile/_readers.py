@@ -45,7 +45,7 @@ from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.pandas_compat import arrow_to_frame
-from decoy_engine.io._read_as_text import Refuse, as_text, check_present, text_columns
+from decoy_engine.io import as_text, text_columns
 from decoy_engine.profile._fixed_width_reader import (
     count_fixed_width_records,
     read_fixed_width_handle,
@@ -55,7 +55,6 @@ from decoy_engine.profile._policy_bound import _PolicyBound
 from decoy_engine.profile._readers_csv import CsvFileSource, estimate_csv_rows
 from decoy_engine.profile.arrow import (
     head_table_from_batches,
-    refuse_text,
     sample_table_frame,
 )
 
@@ -264,11 +263,11 @@ class LazySource:
     def _open(self, handle: FileHandle, **options: Any) -> Any:
         """The opened file, its schema and batches with the `read_as_text` columns as text."""
         return as_text(
-            arrow_adapter.parquet_file(handle, **options), self.read_as_text, self._refuse_text()
+            arrow_adapter.parquet_file(handle, **options), self.read_as_text, self._table_name()
         )
 
-    def _refuse_text(self) -> Refuse:
-        return refuse_text(self.field_key.removeprefix("sources.").removesuffix(".path"))
+    def _table_name(self) -> str:
+        return self.field_key.removeprefix("sources.").removesuffix(".path")
 
     def _handle(self) -> FileHandle:
         if self.access is None:  # pragma: no cover - set in __post_init__
@@ -391,12 +390,15 @@ class LazySource:
         Every other failure is what `pq.read_table` raises."""
         handle = self._handle()
         try:
-            table = arrow_adapter.read_unique_table(handle, columns)
+            if self.read_as_text:
+                self._open(handle).close()  # judges the whole footer; the read may be projected
+            return text_columns(
+                arrow_adapter.read_unique_table(handle, columns),
+                self.read_as_text,
+                self._table_name(),
+            )
         finally:
             handle.close()
-        if columns is None:
-            check_present(table.column_names, self.read_as_text, self._refuse_text())
-        return text_columns(table, self.read_as_text, self._refuse_text())
 
 
 @dataclass(frozen=True)

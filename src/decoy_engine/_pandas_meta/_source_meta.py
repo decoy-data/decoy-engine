@@ -165,16 +165,14 @@ def source_meta_from(value: Any, schema: pa.Schema) -> SourceMeta | MalformedMet
     return SourceMeta(tuple(columns), tuple(schema.names), frozenset(index_names), tuple(owners))
 
 
-def present_fields_meta(schema: pa.Schema, *, retyped: Collection[str] = ()) -> pa.Schema:
+def present_fields_meta(schema: pa.Schema) -> pa.Schema:
     """`schema` carrying only the pandas descriptors of the fields it holds (rule 3c).
 
     A projection keeps the whole `b"pandas"` blob, and pyarrow reads every entry of it, so a
     malformed or mismatched descriptor of a field the schema no longer has breaks or changes the
     read. The reduced blob keeps present entries verbatim. The same object comes back when
     nothing is dropped, when an entry has no non-empty string `field_name` (pyarrow then resolves
-    by position), or when the reduced blob would not validate. A `retyped` field was cast after the
-    file was read, so its stored descriptor (an `Int64` one makes pandas build numbers again) and
-    its mark as the index are dropped too."""
+    by position), or when the reduced blob would not validate."""
     blob = decode_pandas_blob(schema)
     if not isinstance(blob, dict):
         return schema
@@ -188,7 +186,7 @@ def present_fields_meta(schema: pa.Schema, *, retyped: Collection[str] = ()) -> 
         isinstance(n, str) and n for n in named
     ):
         return schema
-    names = set(schema.names) - set(retyped)
+    names = set(schema.names)
     kept_columns = [c for c in columns if c["field_name"] in names]
     kept_index = [i for i in index if not isinstance(i, str) or i in names]
     if len(kept_columns) == len(columns) and len(kept_index) == len(index):
@@ -196,6 +194,36 @@ def present_fields_meta(schema: pa.Schema, *, retyped: Collection[str] = ()) -> 
     reduced = {**blob, "columns": kept_columns, "index_columns": kept_index}
     if isinstance(source_meta_from(reduced, schema), MalformedMeta):
         return schema
+    return schema.with_metadata(
+        {**(schema.metadata or {}), b"pandas": json.dumps(reduced).encode()}
+    )
+
+
+def without_fields_meta(schema: pa.Schema, names: Collection[str]) -> pa.Schema:
+    """`schema` whose pandas footer no longer describes the fields in `names`.
+
+    For a field that is read as another type than the file stores: its descriptor would make
+    pandas build the stored type again, and its mark as the index would take it out of the data
+    columns. `_zone_key` says which field a descriptor belongs to, with or without a `field_name`.
+    Every other entry stays as written. The same object comes back when nothing is dropped."""
+    blob = decode_pandas_blob(schema)
+    if not isinstance(blob, dict):
+        return schema
+    columns, index = blob.get("columns"), blob.get("index_columns")
+    if not isinstance(columns, list) or not isinstance(index, list):
+        return schema
+    index_names = [i for i in index if isinstance(i, str)]
+    n_columns = len(columns) - len(index_names)
+    kept_columns = [
+        c
+        for position, c in enumerate(columns)
+        if not (isinstance(c, dict) and "name" in c)
+        or _zone_key(c, position, n_columns, index_names) not in tuple(names)
+    ]
+    kept_index = [i for i in index if not isinstance(i, str) or i not in names]
+    if len(kept_columns) == len(columns) and len(kept_index) == len(index):
+        return schema
+    reduced = {**blob, "columns": kept_columns, "index_columns": kept_index}
     return schema.with_metadata(
         {**(schema.metadata or {}), b"pandas": json.dumps(reduced).encode()}
     )

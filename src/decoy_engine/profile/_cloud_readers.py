@@ -33,7 +33,7 @@ from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
 from decoy_engine.fileaccess.adapters.memory import StreamHandle
 from decoy_engine.internal.pandas_compat import arrow_to_frame
-from decoy_engine.io._read_as_text import Refuse, as_text
+from decoy_engine.io import as_text
 from decoy_engine.io.csv_bytes import ByteVet, GuardedBytes
 from decoy_engine.io.number_text import LongExponentWatch
 from decoy_engine.profile._cloud_ranges import (
@@ -52,7 +52,7 @@ from decoy_engine.profile._readers import (
     RowCount,
     estimate_csv_rows,
 )
-from decoy_engine.profile.arrow import head_table_from_batches, refuse_text, sample_table_frame
+from decoy_engine.profile.arrow import head_table_from_batches, sample_table_frame
 from decoy_engine.reasons import connector as _connector_reasons
 from decoy_engine.sdk import PermanentError
 
@@ -69,7 +69,7 @@ _CSV_SAMPLE_MAX_BYTES = 64 << 20
 # cheaper than the 65,536-row default and stay inside one row group's decode.
 _PARQUET_FRAME_BATCH_ROWS = 1 << 20
 _CSV_STREAM_PIECE_BYTES = 1 << 20  # CSV `to_frame` streams the object in pieces this size
-_Text = tuple[tuple[str, ...], Refuse]  # a source's `read_as_text` columns and their refusal
+_Text = tuple[tuple[str, ...], str]  # a source's `read_as_text` columns and its table name
 
 
 class SampleWindowExceeded(PermanentError):  # noqa: N818 - coded condition
@@ -96,9 +96,7 @@ def _parquet(size: int, fetch: Fetch, provider: str, text: _Text) -> tuple[Strea
 
 
 def _read_parquet_row_count(size: int, fetch: Fetch, provider: str) -> RowCount:
-    return RowCount(
-        _parquet(size, fetch, provider, ((), refuse_text("")))[1].metadata.num_rows, exact=True
-    )
+    return RowCount(_parquet(size, fetch, provider, ((), ""))[1].metadata.num_rows, exact=True)
 
 
 def _read_parquet_schema(size: int, fetch: Fetch, provider: str, text: _Text) -> pa.Schema:
@@ -402,7 +400,7 @@ class S3ParquetSource:
 
     def __init__(self, descriptor: dict[str, Any], table: str = "source") -> None:
         self._descriptor = descriptor
-        self._text = (read_as_text_columns(descriptor), refuse_text(table))
+        self._text = (read_as_text_columns(descriptor), table)
         _require_str(descriptor, "bucket", "s3")
         _require_str(descriptor, "key", "s3")
 
@@ -503,7 +501,7 @@ class GcsParquetSource:
 
     def __init__(self, descriptor: dict[str, Any], table: str = "source") -> None:
         self._descriptor = descriptor
-        self._text = (read_as_text_columns(descriptor), refuse_text(table))
+        self._text = (read_as_text_columns(descriptor), table)
 
     def _read(self, read: Callable[..., Any], *more: Any) -> Any:
         return _with_gcs_reads(self._descriptor, lambda s, f: read(s, f, "GCS", *more))

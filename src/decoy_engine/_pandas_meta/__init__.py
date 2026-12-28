@@ -30,6 +30,7 @@ from decoy_engine._pandas_meta._source_meta import (
     parse_source_meta,
     present_fields_meta,
     source_meta_from,
+    without_fields_meta,
 )
 
 __all__ = [
@@ -51,4 +52,5 @@ __all__ = [
     "source_meta_from",
     "stored_attrs",
     "stored_index_fields",
+    "without_fields_meta",
 ]
