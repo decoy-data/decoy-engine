@@ -26,7 +26,7 @@ SITES: dict[tuple[str, str], str] = {
     ("profile/_lazy_build.py", "_lazy_parquet"): "reader",
     ("profile/_lazy_build.py", "_resident_parquet"): "reader",
     ("profile/_lazy_build.py", "descriptor_path"): "reader",
-    ("profile/_readers.py", "LazySource.profile_reader"): "reader",
+    ("profile/_readers.py", "LazySource._profile_reader"): "reader",
     ("profile/_readers.py", "ParquetFileSource._lazy"): "reader",
     ("profiling/_scan_integrity.py", "_open_keys"): "reader",
     ("execution/capacity.py", "_resolved_config_copy"): "folder",

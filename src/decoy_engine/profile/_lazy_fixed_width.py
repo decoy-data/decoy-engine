@@ -131,7 +131,7 @@ class FixedWidthLazySource(LazyFileIdentity, LazySource):
         layout = _resolve_layout(descriptor["layout"], path=str(path))
         return cls(path, access=file_access, field_key=field_key, layout=layout, table=table)
 
-    def profile_reader(self) -> ProfileSource:
+    def _profile_reader(self) -> ProfileSource:
         return FixedWidthFileSource(self.path, self.layout, self.access, self.field_key)
 
     @property

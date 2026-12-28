@@ -143,7 +143,7 @@ class CsvLazySource(LazyFileIdentity, LazySource):
             compression=csv_compression(descriptor["path"]),
         )
 
-    def profile_reader(self) -> ProfileSource:
+    def _profile_reader(self) -> ProfileSource:
         return CsvFileSource(
             self.path,
             self.dialect.has_header,

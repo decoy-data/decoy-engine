@@ -91,7 +91,7 @@ def _parts(
 
 def _resident_parquet(descriptor: dict[str, Any], field_key: str, table: str) -> ProfileSource:
     if descriptor.get("parts") is not None:
-        return _parts(table, descriptor, None, field_key).profile_reader()
+        return _parts(table, descriptor, None, field_key)._profile_reader()
     return ParquetFileSource(Path(descriptor_path(descriptor, field_key)), field_key=field_key)
 
 

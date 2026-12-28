@@ -87,13 +87,13 @@ def hold_to_pin(pin: dict[str, _Identity], table: str, handle: FileHandle) -> Fi
         except FileNotFoundError:
             if not pin:
                 return handle
-            found = None
-        if pin.setdefault("identity", found) != found:
-            raise lazy_source_changed(table, "the file was replaced or changed")
+        else:
+            if pin.setdefault("identity", found) == found:
+                return handle
+        raise lazy_source_changed(table, "the file was replaced or changed")
     except BaseException:
         handle.close()
         raise
-    return handle
 
 
 class FooterPin:

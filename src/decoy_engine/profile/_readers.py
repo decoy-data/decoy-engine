@@ -266,7 +266,7 @@ class LazySource(FooterPin):
             FileRequest(FileRole.SOURCE, "read", str(self.path), self.field_key)
         )
 
-    def profile_reader(self) -> ProfileSource:
+    def _profile_reader(self) -> ProfileSource:
         return ParquetFileSource(self.path, self.access, self.field_key, lazy=self)
 
     def iter_batches(
@@ -419,7 +419,7 @@ class ParquetFileSource(_PolicyBound):
     @classmethod
     def from_lazy(cls, lazy: LazySource) -> ProfileSource:
         """A supplied source's own reader: its format, policy and pin."""
-        return lazy.profile_reader()
+        return lazy._profile_reader()
 
     def _lazy(self) -> LazySource:
         return self.lazy or LazySource(self.path, self.access, self.field_key, pins=False)
