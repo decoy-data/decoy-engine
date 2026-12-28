@@ -8,6 +8,7 @@ detector ids and column names. `scan_set.py` builds these models from a scan.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
@@ -30,6 +31,14 @@ if TYPE_CHECKING:
     from decoy_engine.detection.types import CellScan
 
 Strategy = Literal["head", "random", "full"]
+
+
+def finite(value: float | None) -> float | None:
+    """JSON has no NaN or infinity; an undefined rate is None."""
+    if value is None or not math.isfinite(value):
+        return None
+    return float(value)
+
 
 # ---------------------------------------------------------------------------
 # The persisted core

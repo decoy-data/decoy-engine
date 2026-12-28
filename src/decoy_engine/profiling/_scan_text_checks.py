@@ -12,8 +12,7 @@ typed cells: `078291952` is an SSN and its integer is not, and one empty cell tu
 numbers into decimals.
 
 All read through the shared CSV reader (`read_csv_source` with the resolved dialect) and add
-no pandas read of their own. Last, what a scan asks of its reader: that the file stays the same
-(`file_check`) and what the source says each column holds (`column_shapes`).
+no pandas read of their own. Last, `file_check`: a scan asks its reader that the file stays the same.
 """
 
 from __future__ import annotations
@@ -26,7 +25,6 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine._execution_error import lazy_source_changed, source_column_unrepresentable
-from decoy_engine.contracts.column_shape import ColumnShape, classify_column, source_format_for
 from decoy_engine.detection.detectors import run_all_detectors
 from decoy_engine.internal.cell_text import column_text
 from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
@@ -260,15 +258,3 @@ def file_check(name: str, reader: Any, descriptor: dict[str, Any]) -> Callable[[
         return lambda: None
     verify: Callable[[], None] = ask(name, "the file changed while the scan read it")
     return verify
-
-
-def column_shapes(
-    src: Any, reader: Any, descriptor: dict[str, Any], columns: Sequence[str]
-) -> dict[str, ColumnShape]:
-    """What the source says each of ``columns`` holds: its descriptor format first, then the
-    reader's cheap schema (Parquet and resident only; `source_schema` is None for CSV and fixed
-    width, whose format already decides). The classifier is the one type-to-shape mapping."""
-    schema = src.source_schema(reader)
-    types = {f.name: f.type for f in schema} if schema is not None else {}
-    fmt = source_format_for({"t": descriptor}, "t")
-    return {c: classify_column(source_format=fmt, arrow_type=types.get(c)) for c in columns}
