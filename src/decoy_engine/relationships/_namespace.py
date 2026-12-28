@@ -398,6 +398,11 @@ def seed_namespace(
     return written
 
 
+def child_namespace(own: str | None, column: str | None) -> str | None:
+    """The namespace of a nested child: its own, else the one its column's seed carries."""
+    return own or column
+
+
 def _generate_only_namespace(relationship: Relationship) -> str:
     """The private label of an edge between two generate tables, keyed by the parent key.
 

@@ -10,5 +10,3 @@ Breaking: a `filter` transform that compares a column with a literal of another 
 - A blank cell in a `filter` counts as in a `when:`: `!=`, `not in` and `not (...)` keep the row, in every storage form and also in a calculation or a comparison of two columns. In a column of a nullable type, such as an integer column with blanks, the row was dropped. A comparison in a `derive` gives True or False for such a row; it gave an empty cell.
 - A list in a `filter` takes text, numbers, `True` and `False` only. `None`, and a column inside the list, are refused.
 - A column that holds a dictionary compares by its values, not by the order of the dictionary.
-- A `filter` that compares a `date` column with a quoted day is refused. Use a timestamp column, or a `when:`.
-- A transform reads a CSV column as text, also when the column has a number `logical_type`.

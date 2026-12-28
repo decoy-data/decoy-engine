@@ -26,9 +26,8 @@ Task 5.2 P6-final: a custom charset is also restricted to printable ASCII
 trip it. Restricting to this range sidesteps Unicode grapheme segmentation
 entirely (one code point is one symbol, trivially, within it).
 
-Reuses `_CHARSETS` / `check_charset_unique` / `check_charset_ascii_printable`
-from `transforms/fpe.py` as the single source of truth for named charsets and
-these two rules (no duplicated table or check to drift out of sync).
+The rules are in `transforms/fpe_options`, which the description of the options reads too, so a
+nested child is held to them.
 
 The same loop checks the `keep_bin` option through `check_column_keep_bin`, so it
 runs wherever the charset check runs (both compile branches and
@@ -47,15 +46,13 @@ from typing import Any
 from decoy_engine import reasons
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine._error_base import raise_bare
-from decoy_engine.errors import FpeUnencryptableError
 from decoy_engine.plan._checks_fpe_join import check_column_keep_bin
 from decoy_engine.plan._errors import refusal_error
-from decoy_engine.transforms.fpe import (
-    _CHARSETS,
-    FPE_CHARSET_DUPLICATE_TEXT,
-    FPE_CHARSET_NON_ASCII_TEXT,
-    check_charset_ascii_printable,
-    check_charset_unique,
+from decoy_engine.transforms.fpe import FPE_CHARSET_DUPLICATE_TEXT, FPE_CHARSET_NON_ASCII_TEXT
+from decoy_engine.transforms.fpe_options import (
+    fpe_charset_problem,
+    fpe_checksum_charset_problem,
+    fpe_checksum_problem,
 )
 
 
@@ -66,7 +63,7 @@ def check_fpe_charset_config(config: dict[str, Any]) -> None:
     Compile-check ownership table row #25 (Sprint 2 honesty pack S6,
     GATE-1 Q4, 2026-07-04; duplicate-symbol and ASCII rules added Task 5.2).
     Mirrors `FpeStrategyHandler.run` exactly: the charset resolves via
-    `_CHARSETS.get(charset_spec, charset_spec)` (a named charset, e.g.
+    `resolve_fpe_charset` (a named charset, e.g.
     "digits", or a literal charset string), taken AS GIVEN (no silent
     dedup). A duplicate symbol is rejected outright (FF1's alphabet must be
     ordered and unique); a non-ASCII character is rejected (custom fpe
@@ -104,36 +101,23 @@ def check_fpe_charset_config(config: dict[str, Any]) -> None:
             if not isinstance(pc, dict):
                 pc = {}
 
-            charset_spec = pc.get("charset", "digits")
-            resolved = _CHARSETS.get(charset_spec, charset_spec)
-            if not isinstance(resolved, str):
-                resolved = str(resolved)
+            problem = fpe_charset_problem(pc)
             at_charset = config_root_position(
                 "tables", Name(table_name), "columns", Name(col_name), "provider_config", "charset"
             )
-            duplicate = False
-            try:
-                check_charset_unique(charset_spec, resolved)
-            except FpeUnencryptableError:
-                duplicate = True
-            if duplicate:
+            if problem == reasons.plan.FPE_CHARSET_DUPLICATE_SYMBOLS:
                 duplicate_refusal = config_refusal(
                     at_charset, Problem.NOT_ALLOWED, hint=FPE_CHARSET_DUPLICATE_TEXT
                 )
                 raise_bare(
                     refusal_error(reasons.plan.FPE_CHARSET_DUPLICATE_SYMBOLS, duplicate_refusal)
                 )
-            non_ascii = False
-            try:
-                check_charset_ascii_printable(resolved)
-            except FpeUnencryptableError:
-                non_ascii = True
-            if non_ascii:
+            if problem == reasons.plan.FPE_CHARSET_NON_ASCII:
                 ascii_refusal = config_refusal(
                     at_charset, Problem.NOT_ALLOWED, hint=FPE_CHARSET_NON_ASCII_TEXT
                 )
                 raise_bare(refusal_error(reasons.plan.FPE_CHARSET_NON_ASCII, ascii_refusal))
-            if len(resolved) < 2:
+            if problem == reasons.plan.FPE_CHARSET_DEGENERATE:
                 degenerate_refusal = config_refusal(
                     at_charset,
                     Problem.NOT_ALLOWED,
@@ -178,8 +162,6 @@ def check_fpe_checksum_scheme(config: dict[str, Any]) -> None:
     Config-only (no profile, no source data): safe to run in --no-profile
     mode and in ``run_config_only_checks``.
     """
-    from decoy_engine.checksums import classify_fpe_scheme, required_charset
-
     tables = config.get("tables", []) if isinstance(config.get("tables"), list) else []
     for table_entry in tables:
         if not isinstance(table_entry, dict):
@@ -197,11 +179,11 @@ def check_fpe_checksum_scheme(config: dict[str, Any]) -> None:
             if not checksum:
                 continue
             col_name = col_entry.get("name", "?")
-            verdict = classify_fpe_scheme(checksum)
+            problem = fpe_checksum_problem(provider_config)
             at_checksum = config_root_position(
                 "tables", Name(table_name), "columns", Name(col_name), "provider_config", "checksum"
             )
-            if verdict == "unknown":
+            if problem == reasons.plan.FPE_CHECKSUM_UNKNOWN_SCHEME:
                 unknown_refusal = config_refusal(
                     at_checksum,
                     Problem.NOT_ALLOWED,
@@ -212,7 +194,7 @@ def check_fpe_checksum_scheme(config: dict[str, Any]) -> None:
                     ),
                 )
                 raise_bare(refusal_error(reasons.plan.FPE_CHECKSUM_UNKNOWN_SCHEME, unknown_refusal))
-            if verdict == "unsupported":
+            if problem == reasons.plan.FPE_CHECKSUM_IBAN_UNSUPPORTED:
                 iban_refusal = config_refusal(
                     at_checksum,
                     Problem.NOT_ALLOWED,
@@ -227,38 +209,28 @@ def check_fpe_checksum_scheme(config: dict[str, Any]) -> None:
             # Charset-vs-scheme compatibility: a charset missing characters
             # required by the scheme causes values to pass through unmasked
             # (silent no-op).  Fail closed at compile.
-            charset_spec = (
-                provider_config.get("charset", "digits")
-                if isinstance(provider_config, dict)
-                else "digits"
-            )
-            charset_str = _CHARSETS.get(str(charset_spec), str(charset_spec))
-            charset_set = frozenset(charset_str)
-            required = required_charset(checksum)
-            if required is not None:
-                missing = required - charset_set
-                if missing:
-                    at_charset = config_root_position(
-                        "tables",
-                        Name(table_name),
-                        "columns",
-                        Name(col_name),
-                        "provider_config",
-                        "charset",
+            if fpe_checksum_charset_problem(provider_config) is not None:
+                at_charset = config_root_position(
+                    "tables",
+                    Name(table_name),
+                    "columns",
+                    Name(col_name),
+                    "provider_config",
+                    "charset",
+                )
+                incompatible_refusal = config_refusal(
+                    at_charset,
+                    Problem.MISMATCH,
+                    hint=(
+                        "strategy fpe: the charset is missing characters the checksum "
+                        "scheme requires. A charset that cannot represent the scheme "
+                        "alphabet causes source values to pass through unmasked (silent "
+                        "no-op). Use a charset that is a superset of the scheme alphabet "
+                        "(e.g. 'ALPHANUM' for vin, 'digits' for luhn/npi/ean13/isbn13/gtin)"
+                    ),
+                )
+                raise_bare(
+                    refusal_error(
+                        reasons.plan.FPE_CHECKSUM_CHARSET_INCOMPATIBLE, incompatible_refusal
                     )
-                    incompatible_refusal = config_refusal(
-                        at_charset,
-                        Problem.MISMATCH,
-                        hint=(
-                            "strategy fpe: the charset is missing characters the checksum "
-                            "scheme requires. A charset that cannot represent the scheme "
-                            "alphabet causes source values to pass through unmasked (silent "
-                            "no-op). Use a charset that is a superset of the scheme alphabet "
-                            "(e.g. 'ALPHANUM' for vin, 'digits' for luhn/npi/ean13/isbn13/gtin)"
-                        ),
-                    )
-                    raise_bare(
-                        refusal_error(
-                            reasons.plan.FPE_CHECKSUM_CHARSET_INCOMPATIBLE, incompatible_refusal
-                        )
-                    )
+                )

@@ -110,6 +110,30 @@ def decoded(values: pd.Series) -> pd.Series:
     return values
 
 
+class WrittenFloat(float):
+    """A float literal with its spelling, so `1.10` can equal a decimal 1.10
+    (`expressions._exact_numbers` reads it)."""
+
+    text: str
+
+    def __new__(cls, text: str) -> WrittenFloat:
+        number = super().__new__(cls, text)
+        number.text = text
+        return number
+
+    def __neg__(self) -> WrittenFloat:
+        return WrittenFloat(self.text[1:] if self.text.startswith("-") else f"-{self.text}")
+
+
+_LONG_EXPONENT: Final = re.compile(r"-?[0-9.]*[eE][+-]?[0-9]{10}")
+
+
+def has_long_exponent(number: str) -> bool:
+    """Whether the exponent of `number` is written with ten digits or more, zeros included. A float
+    or a decimal may be unable to hold such a number, so no expression takes one."""
+    return _LONG_EXPONENT.match(number.replace("_", "")) is not None
+
+
 # A text that starts with a time. Pandas fills the parts it does not name from today's date.
 _TIME_FIRST: Final = re.compile(
     r"([0-9]{1,2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?(?: ?[AaPp][Mm])?)(.*)", re.DOTALL

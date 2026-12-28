@@ -59,13 +59,8 @@ from typing import Any
 
 import pandas as pd
 
-from decoy_engine import reasons
 from decoy_engine.determinism._derive import derive
-from decoy_engine.plan._errors import PlanCompileError
-
-# Allowed length range (hex characters; must be even so byte count is integer).
-_MIN_LENGTH = 8
-_MAX_LENGTH = 64
+from decoy_engine.transforms.option_lists import refuse_wrong_options
 
 
 @dataclass(frozen=True)
@@ -95,40 +90,13 @@ class GroupKeyConfig:
             cfg: Config dict with required key ``group_by``.
 
         Raises:
-            PlanCompileError: ``group_by`` is missing or empty.
-            PlanCompileError: ``length`` is not even or not in [8, 64].
+            PlanCompileError: ``group_by`` is missing, empty or not text, ``length`` is not an even
+                whole number in [8, 64], or ``prefix`` is not text.
         """
-        group_by = cfg.get("group_by")
-        if not group_by:
-            raise PlanCompileError(
-                code=reasons.plan.GROUP_KEY_GROUP_BY_MISSING,
-                path="provider_config.group_by",
-                message=(
-                    "'group_by' is required for the group_key strategy. "
-                    "Provide the name of the column that partitions rows into "
-                    "groups."
-                ),
-            )
-
-        length = int(cfg.get("length", 16))
-        if length % 2 != 0:
-            raise PlanCompileError(
-                code=reasons.plan.GROUP_KEY_LENGTH_ODD,
-                path="provider_config.length",
-                message=(
-                    f"'length' must be even (hex string of n bytes = 2n characters); got {length}."
-                ),
-            )
-        if length < _MIN_LENGTH or length > _MAX_LENGTH:
-            raise PlanCompileError(
-                code=reasons.plan.GROUP_KEY_LENGTH_OUT_OF_RANGE,
-                path="provider_config.length",
-                message=(f"'length' must be in [{_MIN_LENGTH}, {_MAX_LENGTH}]; got {length}."),
-            )
-
-        prefix = str(cfg.get("prefix", ""))
-
-        return cls(group_by=str(group_by), length=length, prefix=prefix)
+        refuse_wrong_options("group_key", cfg, "group_by", "length", "prefix")
+        return cls(
+            group_by=cfg["group_by"], length=cfg.get("length", 16), prefix=cfg.get("prefix", "")
+        )
 
 
 def apply_group_key(

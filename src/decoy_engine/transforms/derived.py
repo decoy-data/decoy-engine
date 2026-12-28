@@ -73,15 +73,14 @@ from decoy_engine._execution_error import name_repr
 from decoy_engine.errors import ValidationError
 from decoy_engine.expressions import CompiledExpression, column_refs, compile_expr, evaluate
 from decoy_engine.internal.exact_values import (
-    BoundSyntaxError,
     NotRepresentableError,
-    bounds_inverted,
     clip_exact,
     evaluator_scalar,
-    parse_bound,
 )
 from decoy_engine.internal.pandas_missing import is_null_cell
 from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.transforms.option_lists import refuse_wrong_options
+from decoy_engine.transforms.option_lists._bounds import parse_bounds
 
 # Valid null_propagation values.
 _NULL_PROPAGATION_MODES = frozenset({"explicit_null", "sentinel", "default"})
@@ -131,55 +130,15 @@ class DerivedConfig:
             ValidationError: ``expression`` is outside the closed grammar.
             PlanCompileError: ``null_propagation`` value is not recognised.
         """
-        expr = cfg.get("expression")
-        if not expr:
-            raise PlanCompileError(
-                code=reasons.plan.DERIVED_EXPRESSION_MISSING,
-                path="provider_config.expression",
-                message=(
-                    "'expression' is required for the derived strategy. "
-                    "Provide a closed-vocabulary expression using column "
-                    "references and the supported operators (+, -, *, /, //, "
-                    "==, !=, <, >, <=, >=, in, and, or, not, concat() (n-arg), "
-                    "slice(s, start[, end]), days_between(), if/else ternary, "
-                    "literals)."
-                ),
-            )
+        refuse_wrong_options("derived", cfg, "expression")
+        expr = str(cfg["expression"])
 
         # compile_expr raises ValidationError on any expression outside the closed grammar.
-        compiled = compile_expr(str(expr))
+        compiled = compile_expr(expr)
 
+        refuse_wrong_options("derived", cfg, "bounds")
         bounds_raw = cfg.get("bounds")
-        bounds: dict[str, int | float | Decimal] | None = None
-        if bounds_raw is not None:
-            bounds = {}
-            # A non-dict and a non-number bound are one refusal, raised outside the handler so
-            # the bound never reaches the text or a chained error.
-            invalid = not isinstance(bounds_raw, dict)
-            for key in () if invalid else ("min", "max"):
-                val = bounds_raw.get(key)
-                if val is None:
-                    continue
-                try:
-                    bounds[key] = parse_bound(val)
-                except BoundSyntaxError:
-                    invalid = True
-                    break
-            if invalid:
-                raise PlanCompileError(
-                    code=reasons.plan.DERIVED_BOUNDS_INVALID,
-                    path="provider_config.bounds",
-                    message="'bounds' must be a dict whose 'min' and 'max' values are numbers.",
-                )
-            if bounds_inverted(bounds.get("min"), bounds.get("max")):
-                raise PlanCompileError(
-                    code=reasons.plan.DERIVED_BOUNDS_INVERTED,
-                    path="provider_config.bounds",
-                    message=(
-                        "'bounds.min' must not exceed 'bounds.max'. "
-                        "Swap the values or remove one of them."
-                    ),
-                )
+        bounds = None if bounds_raw is None else parse_bounds(bounds_raw)
 
         null_propagation = str(cfg.get("null_propagation", "explicit_null"))
         if null_propagation not in _NULL_PROPAGATION_MODES:
@@ -194,7 +153,7 @@ class DerivedConfig:
             )
 
         return cls(
-            expression=str(expr),
+            expression=expr,
             compiled=compiled,
             bounds=bounds,
             null_propagation=null_propagation,

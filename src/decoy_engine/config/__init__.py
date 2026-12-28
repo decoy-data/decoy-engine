@@ -161,6 +161,7 @@ from decoy_engine.config._transforms import (
     TransformOp,
     final_bindings,
     parse_ops,
+    typed_source_columns,
 )
 
 __all__ = [
@@ -264,6 +265,7 @@ __all__ = [
     "relationship_shape_error",
     "same_batch_option",
     "self_reference_problems",
+    "typed_source_columns",
     "value_key",
     "with_stamped_mask_tables",
 ]

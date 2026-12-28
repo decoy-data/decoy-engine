@@ -54,12 +54,11 @@ import pandas as pd
 from decoy_engine import reasons
 from decoy_engine.determinism._derive import derive
 from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.transforms.option_lists import refuse_wrong_options
+from decoy_engine.transforms.option_lists._computed_rows import DEFAULT_MAX_STEP, DEFAULT_STEP
 
 # Closed enumeration of allowed generator names.
 GROUPED_SERIES_GENERATORS: frozenset[str] = frozenset({"cumcount", "monotone_walk"})
-
-_MIN_STEP = 0
-_MAX_STEP_DEFAULT = 10  # upper bound for monotone_walk integer steps
 
 
 @dataclass(frozen=True)
@@ -105,35 +104,7 @@ class GroupedSeriesConfig:
             PlanCompileError: ``generator`` is set but not in
                 GROUPED_SERIES_GENERATORS.
         """
-        group_by = cfg.get("group_by")
-        if not group_by:
-            raise PlanCompileError(
-                code=reasons.plan.GROUPED_SERIES_GROUP_BY_MISSING,
-                path="provider_config.group_by",
-                message=(
-                    "'group_by' is required for the grouped_series strategy. "
-                    "Provide the name of the column that partitions rows."
-                ),
-            )
-
-        order_by = cfg.get("order_by")
-        if not order_by:
-            raise PlanCompileError(
-                code=reasons.plan.GROUPED_SERIES_ORDER_BY_MISSING,
-                path="provider_config.order_by",
-                message=(
-                    "'order_by' is required for the grouped_series strategy. "
-                    "Provide the name of the column that sorts rows within each "
-                    "group."
-                ),
-            )
-
-        if str(group_by) == str(order_by):
-            raise PlanCompileError(
-                code=reasons.plan.GROUPED_SERIES_GROUP_BY_EQUALS_ORDER_BY,
-                path="provider_config.order_by",
-                message="'group_by' and 'order_by' must name different columns.",
-            )
+        refuse_wrong_options("grouped_series", cfg, "group_by", "order_by")
 
         generator = str(cfg.get("generator", "cumcount"))
         if generator not in GROUPED_SERIES_GENERATORS:
@@ -148,27 +119,15 @@ class GroupedSeriesConfig:
 
         # Defaults differ by generator: cumcount starts at 0, monotone_walk at 1.
         default_start = 0 if generator == "cumcount" else 1
-        start = int(cfg.get("start", default_start))
-        step = int(cfg.get("step", 1))
-        max_step = int(cfg.get("max_step", _MAX_STEP_DEFAULT))
-
-        if step < 0 or step > max_step:
-            raise PlanCompileError(
-                code=reasons.plan.GROUPED_SERIES_STEP_OUT_OF_RANGE,
-                path="provider_config.step",
-                message=(
-                    f"'step' ({step}) must be in [0, max_step ({max_step})]. "
-                    f"Both fields are in provider_config."
-                ),
-            )
+        refuse_wrong_options("grouped_series", cfg, "start", "step", "max_step")
 
         return cls(
-            group_by=str(group_by),
-            order_by=str(order_by),
+            group_by=cfg["group_by"],
+            order_by=cfg["order_by"],
             generator=generator,
-            start=start,
-            step=step,
-            max_step=max_step,
+            start=cfg.get("start", default_start),
+            step=cfg.get("step", DEFAULT_STEP),
+            max_step=cfg.get("max_step", DEFAULT_MAX_STEP),
         )
 
 

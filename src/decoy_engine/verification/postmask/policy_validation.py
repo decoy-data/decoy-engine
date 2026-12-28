@@ -34,6 +34,7 @@ from decoy_engine.verification.postmask._column_facts import (
     cells_distinct_or_error,
     compare_or_failure,
 )
+from decoy_engine.verification.postmask._kept import Kept, with_left_rows
 from decoy_engine.verification.postmask._stream_input import TableBatches
 from decoy_engine.verification.postmask.types import PolicyValidationFinding
 
@@ -277,9 +278,12 @@ def policy_findings(
     output_tables: Mapping[str, TableBatches],
     facts: Mapping[str, Mapping[str, ColumnFacts]],
     failed_tables: Mapping[str, str] | None = None,
+    *,
+    left: Mapping[tuple[str, str], Kept] | None = None,
 ) -> list[PolicyValidationFinding]:
     """`check_policy_validation` from column facts: one finding per configured column of a
-    table that both sides hold. `facts` is `{table: {column: ColumnFacts}}` over the output."""
+    table that both sides hold. `facts` is `{table: {column: ColumnFacts}}` over the output.
+    `left` names the columns whose facts cover only their replaced rows (`_kept`)."""
     findings: list[PolicyValidationFinding] = []
     for table_cfg in config.get("tables") or []:
         table = table_cfg.get("name")
@@ -329,16 +333,14 @@ def policy_findings(
                     )
                 )
                 continue
-            findings.append(
-                _decide(
-                    table,
-                    column,
-                    strategy,
-                    fact.source_distinct,
-                    fact.output_distinct,
-                    fact.bytes_identical,
-                    declared_only=fact.declared_sentinel_rows is not None
-                    and fact.comparable_rows == 0,
-                )
+            finding = _decide(
+                table,
+                column,
+                strategy,
+                fact.source_distinct,
+                fact.output_distinct,
+                fact.bytes_identical,
+                declared_only=fact.declared_sentinel_rows is not None and fact.comparable_rows == 0,
             )
+            findings.append(with_left_rows(finding, fact, (left or {}).get((table, column))))
     return findings

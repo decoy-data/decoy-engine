@@ -925,6 +925,16 @@ assumes a number needs a `null` case. The report gains `detectors` (the runs), `
 `warning_count` rises and `pass_count` falls. A matching `post_scan.dismissed` entry gives `info` with
 `dismissed: true`. The tag, the keys, the `fail` and `error` rules and what blocks a run do not change.
 
+**Pre-GA change to what blocks (kept rows, 2026-12-28).** Rows outside a column's `when:` condition,
+and a child key whose whole key chain keeps every row, are left out of the detector, source
+comparison and policy checks of their column. The column is a `warning` with the number of kept rows
+(without a number where the run removed rows or the column could not be compared),
+so runs that were withheld for them now publish. In a `when:` column of `hash`, `redact`,
+`tokenize` or `text_redact`, one selected row that still holds a source value the rule had to
+change now fails. `docs/relationships.md`
+says which columns are still judged in full. The tag `post-scan-integrity/v3` and its keys do not
+change.
+
 **Rules:**
 
 - **Never mutate the shape under an existing tag.** If you change what
@@ -2551,6 +2561,33 @@ registered or rebound are not checked. An accepted config keeps its output (clas
 artifacts. To migrate: run `decoy validate`, write numbers and booleans without quotes, and set each reported option to
 a value from the table.
 
+**Pre-GA refusal added (more option values, OPTION-VALUES, 2026-12-28).** The rule of the entry above also covers
+`fpe` `charset`, `checksum` and `fpe_join_group` (a `nested` child too, which counts as a member of a group);
+`truncate` `length`; `hash` `truncate`; `code_set` `corpus_source`; `bucketize` `format` and `declared_integer_output`;
+`date_shift` `group_by`; `grouped_series` `group_by`, `order_by`, `start`, `step` and `max_step`; `group_key` `group_by`,
+`length` and `prefix`; `text_mask` `token`; `derived` `expression` and `bounds`; `derived_aggregate` `column` and
+`windowed_date` `anchor`. It covers the options of the built-in providers too, except `person_dob` `tzinfo`: on a `faker`
+column, a composite group and a `composite_custom` bundle item. The tables "Option values" in `docs/strategies.md` have the
+valid values, the defaults and what a null means. `GroupKeyConfig`, `GroupedSeriesConfig`, `DerivedConfig`,
+`DerivedAggregateConfig` and `WindowedDateConfig` follow the same rules in `from_dict`, so a `bounds` side
+that is a boolean, and a name other than `min` and `max`, is refused on a generated `derived` column as well. An accepted config keeps its output (class A, section 4.7), its plan hash
+and its artifacts, with one change of class C: `person_email` with `domain` or `safe` draws with Faker when the `mimesis`
+extra is installed, so the domain or the safe domains are the ones the config asks for. To migrate: run
+`decoy validate`, write numbers and booleans without quotes, give lists as lists, and set each reported option to a value
+from the tables. Pre-GA, this is the dated entry for these changes.
+
+**Pre-GA addition (whole numbers read as text, READ-AS-TEXT, 2026-12-28).** Additive. A Parquet source
+(`file`, `s3` or `gcs`) takes `read_as_text`, a list of columns stored as an integer or as a decimal with scale 0.
+Every reader of the source gives such a column as Arrow `string`, the digits of each value, before any pandas step.
+`LazySource` and `SubsetSource` gain the keyword-only field `read_as_text`, and `iter_parquet_chunks` the keyword-only
+argument. The files that `run_subset` writes hold the column as text. Another stored type, or a supplied table, loader
+table or chunk that holds a declared column as a number, is refused with `source_file.read_as_text_unsupported`; a name
+that the source does not have is refused with `source_file.declared_column_missing`. `pipeline_config_hash` covers the
+declared columns per table when there are any, because they change masked values; it does not cover where the source is.
+An absent key, `null` and an empty list mean the same, stay out of a config dump, and leave the dump, the config hash
+and the plan hash of an existing config as they were. No determinism golden, reason code or artifact shape changes for a
+config without the key.
+
 **Pre-GA refusal added (types in a `when:` condition, WHEN-TYPES, 2026-12-28).** A `when:` that compares a
 text column with a number, or a number column with quoted text, is refused with `plan/when_literal_type_mismatch` by
 `run_config_only_checks`, `compile_plan`, `run_pipeline`, `run_mask_chunked` and `run_mask_pipeline_chunked`. It holds
@@ -2583,10 +2620,19 @@ Re-check: each `not (...)` over such a column.
 expression that compares a column with a literal of another type, or calculates with a text column, is refused with `plan/expression_literal_type_mismatch`: by `run_config_only_checks`, `compile_plan` and
 `run_pipeline` when the type is known (`PlanCompileError`, `path` `tables.<table>.transforms[<n>].expression`,
 `reference` the column), else on the values with `runtime/expression_literal_type_mismatch`, before the table gives output (`TransformError`, `column`). A transform
-reads the source before the declared cast. Additive: text joins to text with `+` in both expressions; that raised
+reads the source before the declared cast (changed by the entry below). Additive: text joins to text with `+` in both expressions; that raised
 `derive_expression_error` or `filter_expression_error` (class D, section 4.7). Every other expression keeps its result.
 No plan hash, artifact shape or config key changes. Re-check: each `filter` that compares a CSV column with an unquoted
 number, or a Parquet number column with a quoted one; with `!=` or `not in` it kept every row; and each such `derive`, which gave one value in every row.
+
+**Pre-GA change (declared types in table transforms, DECLARED-VIEW, 2026-12-28).** A `filter`, `derive` or `sort` reads a
+source column with a `logical_type` through a typed view, with the parser, sentinels and `error_policy` of the declared
+cast. It read the text (class D, section 4.7). The table and the cast after the transforms do not
+change: the cast counts and quarantines the rows that are left, and a transform on the typed column can leave other rows. A comparison of such a column with text is refused with the codes of the entry above, and so is a text
+column beside a column of another type. A decimal column compares with a literal as the decimal that is written, in a
+`when:` too (class D: `price == 1.10` selected nothing). No plan hash, artifact shape or config key changes. Re-check:
+each table with a `logical_type` and a `filter`, `derive` or `sort` on the same column, and each condition over a decimal
+column with a fraction.
 
 ## Pre-GA corpus action item
 
