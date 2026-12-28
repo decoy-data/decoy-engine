@@ -114,6 +114,12 @@ REFUSED = [
     ("parquet", _filter("ok == 'True'"), 0, "ok", "without quotes"),
     ("parquet", _filter("day >= '1970-01-02'"), 0, "day", "Use a timestamp column"),
     ("parquet", _derive("n + 'x'"), 0, "n", "Remove the quotes"),
+    ("csv", _filter("age in [7, None]"), 0, "age", "Put the number in quotes"),
+    ("csv", _filter("age in [None, 7]"), 0, "age", "Leave it out"),
+    ("csv", _filter("age in ['7', first]"), 0, "age", "Leave it out"),
+    ("csv", _filter("first == None"), 0, "first", "Leave it out"),
+    ("parquet", _filter("n not in [7, None]"), 0, "n", "Leave it out"),
+    ("parquet", _filter("ok in [True, b'x']"), 0, "ok", "Leave it out"),
     ("parquet", _derive("n * 2") + _filter("made == '14'"), 1, "made", "Remove the quotes"),
 ]
 
@@ -171,3 +177,11 @@ def test_the_values_are_judged_where_no_schema_was(tmp_path: Path) -> None:
     error = caught.value
     assert getattr(error, "code", None) == "expression_literal_type_mismatch"
     assert "age" in str(error) and "7" not in str(error)
+
+
+@pytest.mark.parametrize("name", ["_v0", "_v1", "_q0"])
+def test_a_name_that_is_no_column_reads_no_other_column(name: str, tmp_path: Path) -> None:
+    config = _config(tmp_path, _filter(f"`last name` == 'Lee' or {name} == 'Ann'"))
+    with pytest.raises(Exception) as caught:
+        run(config, "full_frame")
+    assert getattr(caught.value, "code", None) == "filter_expression_error"

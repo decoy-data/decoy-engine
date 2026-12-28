@@ -140,6 +140,13 @@ def test_a_name_from_an_earlier_derive_can_be_read(tmp_path: Path) -> None:
     assert _made(config, "full_frame") == [1.0, 3.0, 4.0, 2.0]
 
 
+def test_an_error_names_the_column_and_not_the_function(tmp_path: Path) -> None:
+    config = _config(tmp_path, TABLE, _derive("'x' + abs(n)"), listed=True)
+    with pytest.raises(Exception) as caught:
+        run_config_only_checks(config, sources=facts(config))
+    assert getattr(caught.value, "reference", None) == "n"
+
+
 def test_the_reference_is_pandas() -> None:
     """The functions above are those that pandas evaluates."""
     from pandas.core.computation import ops

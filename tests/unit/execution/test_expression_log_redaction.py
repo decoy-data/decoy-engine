@@ -8,6 +8,7 @@ import warnings
 import pandas as pd
 import pytest
 
+from decoy_engine.execution import _when_gate
 from decoy_engine.execution._transforms import FilterOp, apply_transforms
 from decoy_engine.execution._when_gate import _eval_predicate
 from tests.unit._dps_helpers import compile_and_generate
@@ -31,7 +32,15 @@ def _fallback_records(caplog) -> list[logging.LogRecord]:
     return [r for r in caplog.records if "fell back" in r.getMessage()]
 
 
-def test_when_fallback_log_names_the_column_not_the_expression(caplog) -> None:
+def test_when_fallback_log_names_the_column_not_the_expression(caplog, monkeypatch) -> None:
+    # No column type of a `when:` makes pandas fall back any more, so the warning is made here.
+    evaluate = _when_gate._pandas_eval
+
+    def falling_back(*args):
+        warnings.warn("Engine has switched to python", RuntimeWarning, stacklevel=1)
+        return evaluate(*args)
+
+    monkeypatch.setattr(_when_gate, "_pandas_eval", falling_back)
     expr = f"email == '{_SECRET}' and age >= 18"
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)

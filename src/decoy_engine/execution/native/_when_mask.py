@@ -7,8 +7,8 @@ error codes), so the native mask equals the chunked oracle leg's selection for a
 type by construction. The conversion runs inside the oracle leg's carry diagnosis, so a value
 pandas cannot represent raises the same coded error with the same attribution.
 
-Selection rule: a null in a nullable boolean mask is NOT selected, exactly as
-`df.loc[mask]` treats it on the oracle leg.
+Selection rule: the predicate gives a plain True or False for every row, blank ones too, and raises
+when it has no answer for a row. So no missing value is read as "leave the row alone" here.
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ def when_mask(
     mask = _eval_predicate(
         frame, spec.expression, spec.strategy, column=spec.column, table=table or ""
     )
-    return pa.array(mask.to_numpy(dtype=bool, na_value=False), type=pa.bool_())
+    return pa.array(mask.to_numpy(dtype=bool), type=pa.bool_())
 
 
 @dataclass(frozen=True)

@@ -43,6 +43,7 @@ class WhenTypeProblem(Enum):
     # Only in the free expressions of a transform (`expressions._expression_types`).
     TEXT_IN_ARITHMETIC = "text in arithmetic"
     DATE_NOT_COMPARED = "date in a transform"
+    NO_VALUE = "no text, number or truth value"
 
 
 @dataclass(frozen=True)

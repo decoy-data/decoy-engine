@@ -1559,9 +1559,8 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   dict passed to `run_pipeline` is not re-validated. On the chunked route `when:` runs natively for
   `hash`, `redact`, `truncate` and deterministic `categorical` over a `string` source: the row mask
   is the oracle's own predicate function over the oracle's own conversion of the columns the
-  predicate reads, per chunk, so a null in a nullable boolean mask selects nothing, exactly as
-  `df.loc[mask]` does. A target that is not `string`, a predicate outside the grammar and every
-  other strategy keep the oracle leg, with the codes `when_predicate_not_native` and
+  predicate reads, per chunk; every row gets True or False, blank ones too. A target
+  that is not `string`, a predicate outside the grammar and every other strategy keep the oracle leg, with the codes `when_predicate_not_native` and
   `when_predicate_outside_native_subset`. A `when:` picks rows by the row's ORIGINAL values, from
   any column, on every route (2026-11-23, WHEN-READS-SOURCE S2): a predicate that names a column
   an earlier work node masks reads the value the source held, so column order and names no longer
@@ -2549,6 +2548,9 @@ or binary column. An empty text on a timestamp column selected the blank rows an
 and columns of unknown type are not judged. Class D of section 4.7 for the dates; every other condition the rule accepts
 keeps its rows. No plan hash, artifact shape or config key changes. Re-check: each `when:` over a date, timestamp, time,
 binary or boolean column, and each `== True` over a CSV column.
+A blank cell counts the same in every storage form: `!=`, `not in` and `not (...)` select it, also in a pandas nullable
+`string`, `boolean` or `Float64` column (Parquet written by pandas), where a missing answer selected nothing (class D).
+Re-check: each `not (...)` over such a column.
 
 **Pre-GA refusal added (types in table transforms, TRANSFORM-TYPES, 2026-12-28).** A `filter` expression that
 compares a column with a literal of another type, and a `filter` or `derive` expression that calculates with a text
