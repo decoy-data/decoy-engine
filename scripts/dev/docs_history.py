@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import io
 import posixpath
 import re
@@ -30,14 +31,18 @@ import subprocess
 import sys
 import tokenize
 import tomllib
-from collections import defaultdict
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tests.sentry._docstrings import docstring_constants
 
 HISTORY_DIRS = ("docs/plans/", "docs/records/", "docs/archive/", "docs/quality/mutation-ledgers/")
 INDEX = "docs/history.md"
 NOTES = "scripts/dev/docs_history_notes.toml"
 TAG = "docs-history-2026-12"
-CITE = re.compile(r"docs/(?:plans|records|archive|quality/mutation-ledgers)/[A-Za-z0-9._/*-]*[A-Za-z0-9_*/]")
+CITE = re.compile(
+    r"docs/(?:plans|records|archive|quality/mutation-ledgers)/[A-Za-z0-9._/*-]*[A-Za-z0-9_*/]"
+)
 ROW = re.compile(r"^\| `([^`]+)` \|")
 LINK = re.compile(r"\]\(([^)#\s]+)")
 # `E:docs/plans/x.md` names a file in another repository, `branch/name:docs/plans/x.md` one on a branch.
@@ -88,7 +93,9 @@ def notes_of(source: str, suffix: str) -> list[tuple[int, str]]:
     """The comments and docstrings of a source file, as (line, text). A string that is data is not
     a note. This is the one classifier: the history check and the growth check both use it."""
     if suffix == ".rs":
-        return [(n, ln[ln.index("//") :]) for n, ln in enumerate(source.splitlines(), 1) if "//" in ln]
+        return [
+            (n, ln[ln.index("//") :]) for n, ln in enumerate(source.splitlines(), 1) if "//" in ln
+        ]
     notes: list[tuple[int, str]] = []
     try:
         for tok in tokenize.generate_tokens(io.StringIO(source).readline):
@@ -97,13 +104,9 @@ def notes_of(source: str, suffix: str) -> list[tuple[int, str]]:
         tree = ast.parse(source)
     except (tokenize.TokenError, SyntaxError, IndentationError):
         return list(enumerate(source.splitlines(), 1))
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            first = node.body[0] if node.body else None
-            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
-                if isinstance(first.value.value, str):
-                    start = first.value.lineno
-                    notes += [(start + i, s) for i, s in enumerate(first.value.value.splitlines())]
+    for const in docstring_constants(tree):
+        if isinstance(const.value, str):
+            notes += [(const.lineno + i, s) for i, s in enumerate(const.value.splitlines())]
     return notes
 
 
@@ -156,14 +159,6 @@ def scan(root: Path) -> list[tuple[str, int, str, str]]:
     return found
 
 
-def citations(root: Path) -> dict[str, int]:
-    """For each old path, the number of different live files that name it."""
-    files: dict[str, set[str]] = defaultdict(set)
-    for rel, _, path, _ in scan(root):
-        files[path].add(rel)
-    return {path: len(names) for path, names in files.items()}
-
-
 def read_notes(root: Path) -> dict[str, str]:
     path = root / NOTES
     if not path.is_file():
@@ -171,22 +166,28 @@ def read_notes(root: Path) -> dict[str, str]:
     return {k: str(v) for k, v in tomllib.loads(path.read_text(encoding="utf-8")).items()}
 
 
+def _digest(path: str) -> str:
+    """A short digest of a path: it names a left-out file without writing its name."""
+    return hashlib.sha256(path.encode()).hexdigest()[:12]
+
+
 def history_files(root: Path, ref: str) -> list[str]:
-    return sorted(_git(root, "ls-tree", "-r", "--name-only", "-z", ref, "--", *HISTORY_DIRS).split("\0")[:-1])
+    return sorted(
+        _git(root, "ls-tree", "-r", "--name-only", "-z", ref, "--", *HISTORY_DIRS).split("\0")[:-1]
+    )
 
 
 def build(root: Path, ref: str, skip: str | None = None) -> str:
     names = history_files(root, ref)
-    cited = citations(root)
     notes = read_notes(root)
     skip_re = re.compile(skip, re.IGNORECASE) if skip else None
-    rows, skipped = [], 0
+    rows, skipped = [], []
     for path in names:
         title = _title(root, ref, path)
         if skip_re and (skip_re.search(path) or skip_re.search(title)):
-            skipped += 1
+            skipped.append(path)
             continue
-        rows.append(f"| `{path}` | {title} | {cited.get(path, 0)} | {notes.get(path, '-')} |")
+        rows.append(f"| `{path}` | {title} | {notes.get(path, '-')} |")
     sha = _git(root, "rev-parse", "--short", ref).strip()
     head = [
         "# History index",
@@ -215,10 +216,15 @@ def build(root: Path, ref: str, skip: str | None = None) -> str:
         "",
     ]
     if skipped:
-        head += [f"{skipped} files are left out because of their names. Use `git ls-tree` for them.", ""]
+        ids = " ".join(sorted(_digest(p) for p in skipped))
+        head += [
+            f"{len(skipped)} files are left out because of their names. Use `git ls-tree` for them.",
+            f"<!-- left out: {ids} -->",
+            "",
+        ]
     head += [
-        "| Path | What it was | Named by (files) | Where it stands now |",
-        "|---|---|---:|---|",
+        "| Path | What it was | Where it stands now |",
+        "|---|---|---|",
     ]
     return "\n".join([*head, *rows, ""])
 
@@ -258,16 +264,25 @@ def index_problems(root: Path) -> list[str]:
         problems.append("the table rows are not sorted and unique")
     text = (root / INDEX).read_text(encoding="utf-8") if (root / INDEX).is_file() else ""
     m = re.search(r"commit `([0-9a-f]+)`", text)
-    left = re.search(r"(\d+) files are left out", text)
-    ref = TAG if _run(root, "rev-parse", "-q", "--verify", TAG, check=False).returncode == 0 else (m.group(1) if m else "")
+    ref = (
+        TAG
+        if _run(root, "rev-parse", "-q", "--verify", TAG, check=False).returncode == 0
+        else (m.group(1) if m else "")
+    )
     if not ref or _run(root, "cat-file", "-e", ref, check=False).returncode:
-        return [*problems, "the history ref is not in this checkout: fetch the tag or the full history"]
-    expected = history_files(root, ref)
-    missing = len(expected) - len(rows) - (int(left.group(1)) if left else 0)
-    if missing:
-        problems.append(f"the table has {len(rows)} rows, the history ref has {len(expected)} files")
-    elif not set(rows) <= set(expected):
+        return [
+            *problems,
+            "the history ref is not in this checkout: fetch the tag or the full history",
+        ]
+    expected = set(history_files(root, ref))
+    if not set(rows) <= expected:
         problems.append("a row names a file that is not in the history ref")
+    left = re.search(r"<!-- left out: ([0-9a-f ]*)-->", text)
+    named = set(left.group(1).split()) if left else set()
+    if {_digest(p) for p in expected - set(rows)} != named:
+        problems.append(
+            "the files missing from the table are not the files the table says it leaves out"
+        )
     return problems
 
 

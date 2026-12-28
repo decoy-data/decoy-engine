@@ -104,7 +104,7 @@ def test_an_existing_path_passes(tmp_path: Path) -> None:
 
 
 def test_a_listed_path_passes_as_a_mention_but_not_as_a_link(tmp_path: Path) -> None:
-    row = "| `docs/plans/gone.md` | A plan | 1 | - |\n"
+    row = "| `docs/plans/gone.md` | A plan | - |\n"
     repo = _repo(
         tmp_path,
         {
@@ -117,7 +117,7 @@ def test_a_listed_path_passes_as_a_mention_but_not_as_a_link(tmp_path: Path) -> 
 
 
 def test_a_tag_url_to_a_listed_path_passes(tmp_path: Path) -> None:
-    row = "| `docs/plans/gone.md` | A plan | 1 | - |\n"
+    row = "| `docs/plans/gone.md` | A plan | - |\n"
     url = f"https://github.com/o/r/blob/{history.TAG}/docs/plans/gone.md"
     repo = _repo(tmp_path, {"docs/b.md": f"[x]({url})\n", "docs/history.md": row})
     assert history.dangling(repo) == []
@@ -194,19 +194,8 @@ def test_a_page_name_with_a_space_is_read(tmp_path: Path) -> None:
 def test_the_index_is_built_from_a_ref(tmp_path: Path) -> None:
     repo = _repo(tmp_path, {"docs/plans/a.md": "# Plan A\n", "docs/records/b.json": "{}\n"})
     text = history.build(repo, "main")
-    assert "| `docs/plans/a.md` | Plan A | 0 | - |" in text
-    assert "| `docs/records/b.json` | data file (json) | 0 | - |" in text
-
-
-def test_named_by_counts_files_not_mentions(tmp_path: Path) -> None:
-    repo = _repo(
-        tmp_path,
-        {
-            "docs/plans/a.md": "# A\n",
-            "docs/x.md": "[docs/plans/a.md](plans/a.md) again plans/a.md\n",
-        },
-    )
-    assert "| `docs/plans/a.md` | A | 1 | - |" in history.build(repo, "main")
+    assert "| `docs/plans/a.md` | Plan A | - |" in text
+    assert "| `docs/records/b.json` | data file (json) | - |" in text
 
 
 def test_the_hand_written_column_comes_from_the_notes_file(tmp_path: Path) -> None:
@@ -227,9 +216,14 @@ def test_skip_leaves_files_out_and_says_so(tmp_path: Path) -> None:
     assert "1 files are left out" in text
 
 
-def _index_repo(tmp_path: Path, rows: list[str], left_out: int = 0) -> Path:
-    body = "".join(f"| `{p}` | t | 0 | - |\n" for p in rows)
-    note = f"{left_out} files are left out because of their names.\n" if left_out else ""
+def _index_repo(tmp_path: Path, rows: list[str], left_out: tuple[str, ...] = ()) -> Path:
+    body = "".join(f"| `{p}` | t | - |\n" for p in rows)
+    ids = " ".join(sorted(history._digest(p) for p in left_out))
+    note = (
+        f"{len(left_out)} files are left out because of their names.\n<!-- left out: {ids} -->\n"
+        if left_out
+        else ""
+    )
     head = "# History index\n\nindex stands in for it with commit `{sha}`.\n" + note + "\n"
     repo = _repo(
         tmp_path, {"docs/plans/a.md": "#\n", "docs/plans/b.md": "#\n", "docs/history.md": "x"}
@@ -251,7 +245,7 @@ def test_a_complete_index_has_no_problem(tmp_path: Path) -> None:
 
 def test_a_missing_row_is_a_problem(tmp_path: Path) -> None:
     repo = _index_repo(tmp_path, ["docs/plans/a.md"])
-    assert any("history ref has 2 files" in p for p in history.index_problems(repo))
+    assert any("missing from the table" in p for p in history.index_problems(repo))
 
 
 def test_a_duplicate_or_unsorted_row_is_a_problem(tmp_path: Path) -> None:
@@ -261,6 +255,13 @@ def test_a_duplicate_or_unsorted_row_is_a_problem(tmp_path: Path) -> None:
     assert any("sorted and unique" in p for p in history.index_problems(swapped))
 
 
-def test_a_left_out_count_covers_a_missing_row(tmp_path: Path) -> None:
-    repo = _index_repo(tmp_path, ["docs/plans/a.md"], left_out=1)
+def test_a_file_the_table_says_it_leaves_out_is_not_a_problem(tmp_path: Path) -> None:
+    repo = _index_repo(tmp_path, ["docs/plans/a.md"], left_out=("docs/plans/b.md",))
     assert history.index_problems(repo) == []
+
+
+def test_swapping_a_required_row_for_a_left_out_file_is_a_problem(tmp_path: Path) -> None:
+    repo = _index_repo(tmp_path, ["docs/plans/b.md"], left_out=("docs/plans/b.md",))
+    assert history.index_problems(repo) != []
+    other = _index_repo(tmp_path / "o", ["docs/plans/a.md"], left_out=("docs/plans/c.md",))
+    assert history.index_problems(other) != []

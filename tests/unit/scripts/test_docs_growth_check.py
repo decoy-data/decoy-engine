@@ -21,6 +21,8 @@ TABLE = (
     "| # | Item | Repo | State | Plan |\n|---|---|---|---|---|\n"
     "| OPEN-ROW | something open | engine | OPEN | none |\n"
     "| DONE-ROW | something done | engine | CLOSED | none |\n"
+    "| 36 | shipped | engine | MERGED (#404) | none |\n"
+    "| 37 | half shipped | engine | PARTLY MERGED | none |\n"
     "|  | NEW-ROW without a number | engine | OPEN | none |\n"
 )
 
@@ -54,7 +56,7 @@ def repo(tmp_path: Path) -> Path:
             "docs/roadmap/groups/mask.md": TABLE,
             "docs/plans/base.md": "Tracks: OPEN-ROW\n",
             "src/mod.py": "x = 1\n",
-            "src/mod.rs": "fn main() {}\n",
+            "decoy-engine-native/src/mod.rs": "fn main() {}\n",
         },
         "docs: base",
     )
@@ -79,6 +81,13 @@ def test_a_new_plan_without_a_row_fails(repo: Path) -> None:
 def test_a_row_that_is_only_named_in_a_sentence_fails(repo: Path) -> None:
     _commit(repo, {"docs/plans/a.md": "Row: DONE-ROW\n"}, "docs: plan")
     assert any("DONE-ROW is not an open row" in f for f in _findings(repo))
+
+
+def test_a_merged_row_is_not_open_but_a_partly_merged_row_is(repo: Path) -> None:
+    _commit(repo, {"docs/plans/a.md": "Row: 36\n"}, "docs: plan")
+    assert any("36 is not an open row" in f for f in _findings(repo))
+    _commit(repo, {"docs/plans/b.md": "Row: 37\n"}, "docs: plan")
+    assert not any("37 is not" in f for f in _findings(repo))
 
 
 def test_a_row_without_a_number_is_found_by_its_first_word(repo: Path) -> None:
@@ -161,7 +170,7 @@ def test_a_file_in_a_known_folder_passes(repo: Path) -> None:
     [
         ("src/mod.py", "x = 1  # see docs/plans/a.md\n"),
         ("src/mod.py", '"""Module note: docs/records/a.md"""\nx = 1\n'),
-        ("src/mod.rs", "fn main() {} // docs/plans/a.md\n"),
+        ("decoy-engine-native/src/mod.rs", "fn main() {} // docs/plans/a.md\n"),
     ],
 )
 def test_a_new_comment_or_docstring_naming_a_plan_fails(repo: Path, path: str, text: str) -> None:
