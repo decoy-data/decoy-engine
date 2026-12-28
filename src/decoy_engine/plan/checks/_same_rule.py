@@ -56,16 +56,32 @@ def same_options(one: Entry, other: Entry) -> bool:
     )
 
 
-def _bound(found: Iterable[tuple[tuple[str, tuple[str, ...]], str]]) -> Iterator[Any]:
-    """One registry binding per column, the first claim first. A key of several columns binds
-    each of them."""
+def _groups(config: Mapping[str, Any]) -> set[tuple[str, frozenset[str]]]:
+    """Each `coherent_with` group, by its table and columns. Its columns mask under one namespace."""
+    return {
+        (table["name"], frozenset((col["name"], *col["coherent_with"])))
+        for table in config.get("tables") or ()
+        if isinstance(table, Mapping)
+        for col in table.get("columns") or ()
+        if isinstance(col, Mapping) and col.get("coherent_with")
+    }
+
+
+def _bound(
+    found: Iterable[tuple[tuple[str, tuple[str, ...]], str]],
+    groups: set[tuple[str, frozenset[str]]],
+) -> Iterator[Any]:
+    """One registry binding per key, the first claim first. A run looks up the exact key, so one of
+    several columns binds none of them alone; the columns of a group have the group's."""
     from decoy_engine.relationships import NamespaceBinding
 
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, tuple[str, ...]]] = set()
     for (table, columns), namespace in found:
-        new = [(table, c) for c in columns if (table, c) not in seen]
+        grouped = (table, frozenset(columns)) in groups
+        keys = [(table, (c,)) for c in columns] if grouped else [(table, columns)]
+        new = [key for key in keys if key not in seen]
         seen |= {*new}
-        yield NamespaceBinding(namespace, tuple((t, (c,)) for t, c in new))
+        yield NamespaceBinding(namespace, tuple(new))
 
 
 class Namespaces:
@@ -76,8 +92,9 @@ class Namespaces:
 
         declared = list(declared_namespace_bindings(config.get("namespaces")))
         links = list(relationship_namespace_bindings(config.get("relationships")))
-        self._own = NamespaceRegistry(tuple(_bound(declared)))
-        self._all = NamespaceRegistry(tuple(_bound([*declared, *links])))
+        groups = _groups(config)
+        self._own = NamespaceRegistry(tuple(_bound(declared, groups)))
+        self._all = NamespaceRegistry(tuple(_bound([*declared, *links], groups)))
 
     @staticmethod
     def _resolve(registry: Any, table: str, entry: Entry) -> str | None:

@@ -21,7 +21,7 @@ Source patterns:
   `manifest.json` dependency graph (every node + every edge committed
   to the artifact; downstream consumers read, never mutate).
 - Multi-parent FK (WS5, 2026-06-12): a child column referencing multiple
-  parent tables resolves DECLARED-ORDER FIRST-HIT-WINS through the
+  parent tables resolves FIRST-HIT-WINS in `edge_order` through the
   parent maps at execution time (the polymorphic-association pattern);
   a row is an orphan only when absent from every parent map. The one
   declaration error: per-edge orphan policies on a shared child tuple
@@ -66,6 +66,9 @@ class OrphanPolicy(Enum):
     REMAP = "remap"
     WARN = "warn"
     FAIL = "fail"
+
+
+_KeyColumns = tuple[str, tuple[str, ...]]
 
 
 @dataclass(frozen=True)
@@ -131,6 +134,12 @@ class RelationshipGraph:
         )
 
 
+def edge_order(parent: _KeyColumns, child: _KeyColumns) -> tuple[_KeyColumns, _KeyColumns]:
+    """What the edges are sorted by. Of the parents of one child key, the first in this order wins
+    a key that several hold, and its rule masks the orphans under `remap`."""
+    return parent, child
+
+
 def build_relationship_graph(
     relationships: tuple[Relationship, ...],
     *,
@@ -164,7 +173,7 @@ def build_relationship_graph(
       `(child_table, child_columns)` declares FK relationships to
       multiple parent tables whose orphan policies differ. Multi-parent
       itself is supported (WS5, 2026-06-12): the executor resolves
-      declared-order first-hit-wins across the parent maps.
+      first-hit-wins in `edge_order` across the parent maps.
     - `PlanCompileError(code='fk_cycle')`: the FK DAG contains a cycle.
       The error message lists the nodes participating in the cycle.
 
@@ -174,7 +183,7 @@ def build_relationship_graph(
     # Multi-parent FK (capability-gaps WS5, 2026-06-12; replaces the
     # S2-era multi_parent_fk_unsupported rejection): a child column-tuple
     # MAY reference multiple parent tables. Resolution semantics live in
-    # the executor (declared-order first-hit-wins; orphan iff absent from
+    # the executor (first-hit-wins in `edge_order`; orphan iff absent from
     # ALL parents). The one declaration error left: per-edge orphan
     # policies on a shared child tuple must agree -- combining e.g.
     # `remap` with `fail` on one column has no coherent meaning.
@@ -250,11 +259,8 @@ def build_relationship_graph(
     edges_sorted = tuple(
         sorted(
             deduped,
-            key=lambda e: (
-                e.parent_table,
-                e.parent_columns,
-                e.child_table,
-                e.child_columns,
+            key=lambda e: edge_order(
+                (e.parent_table, e.parent_columns), (e.child_table, e.child_columns)
             ),
         )
     )

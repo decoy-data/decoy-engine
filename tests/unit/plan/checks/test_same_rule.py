@@ -95,11 +95,21 @@ def test_the_namespaces_block_is_a_claim() -> None:
     assert same(MAIL, MAIL, config(None, one=["a.k", "b.k"]))
     assert same(MAIL, MAIL, config(None, one=["a.k"]))
     assert not same(MAIL, MAIL, config(None, two=["b.k"]))
-    # A key of several columns binds each of them.
-    assert not same(MAIL, MAIL, config(None, one=["a.j__k"], two=["b.k__j"]))
-    assert same({**MAIL, "namespace": "one"}, MAIL, config(None, one=["a.j__k"]))
     # A hash column masks under what it writes, whatever the block says.
     assert same(rule(namespace="x"), rule(namespace="x"), two)
+
+
+def test_a_key_of_several_columns_binds_each_column_of_a_group_only() -> None:
+    claim = {**MAIL, "namespace": "one"}
+    parent, both = config(None, one=["a.j__k"]), config(None, one=["a.j__k"], two=["b.k__j"])
+    assert not same(claim, MAIL, parent)
+    assert same(MAIL, MAIL, both)
+    group = [{"name": "j"}, {"name": "k", "coherent_with": ["j"]}]
+    tables = [{"name": name, "columns": group} for name in ("a", "b")]
+    assert same(claim, MAIL, {**parent, "tables": tables})
+    assert not same(MAIL, MAIL, {**both, "tables": tables})
+    wider = [{"name": "a", "columns": [{"name": "k", "coherent_with": ["j", "x"]}]}]
+    assert not same(claim, MAIL, {**parent, "tables": wider})
 
 
 def test_a_namespace_the_engine_filled_in_is_not_a_claim() -> None:

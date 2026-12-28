@@ -258,6 +258,79 @@ def test_two_bindings_of_the_namespaces_block_are_a_difference() -> None:
     assert (err.value.code, err.value.path) == (DIFFERS, "tables.orders.columns.customer.strategy")
 
 
+def _two_parents(other: str, *, listed_first: bool) -> str:
+    """The chain of `_chain`, whose last key has the table `other` as a second parent. The last
+    key declares `from_parent`, `orders.customer` has a rule of its own and `other.id` is hashed."""
+    raw = yaml.safe_load(_chain(HASH, REDACT, FOLLOW, below="remap"))
+    end = {"type": "file", "format": "parquet", "path": f"{other}.parquet"}
+    raw["sources"][other], raw["targets"][other] = end, {**end, "path": f"{other}.out.parquet"}
+    column = {"name": "id", **yaml.safe_load("{" + HASH + "}")}
+    raw["tables"].append({"name": other, "columns": [column]})
+    link = {**raw["relationships"][1], "parent": {"table": other, "columns": ["id"]}}
+    raw["relationships"].insert(1 if listed_first else 2, link)
+    return yaml.safe_dump(raw)
+
+
+def _two_parent_data(other: str) -> dict[str, dict[str, list[str]]]:
+    return {
+        "customers": {"id": KEYS, "note": ["n"] * 3},
+        "orders": {"customer": CHILD_KEYS, "note": ["n"] * 3},
+        other: {"id": ["dave44"]},
+        "notes": {"customer": ["alice1", "dave44", "orpha9"]},
+    }
+
+
+@pytest.mark.parametrize("listed_first", [True, False])
+@pytest.mark.parametrize("mode", PANDAS)
+def test_a_middle_rule_that_masks_no_orphan_is_refused(
+    tmp_path: Path, mode: str, listed_first: bool
+) -> None:
+    """The first parent by table name masks the orphans, so the rule of `orders` has no effect."""
+    text = _two_parents("clients", listed_first=listed_first)
+    where = (DIFFERS, "tables.orders.columns.customer.strategy")
+    with pytest.raises(PlanCompileError) as err:
+        validate(text)
+    assert (err.value.code, err.value.path) == where
+    assert "Write from_parent" in str(err.value)
+    with pytest.raises(PlanCompileError) as err:
+        run_tables(tmp_path, text, mode, _two_parent_data("clients"))
+    assert (err.value.code, err.value.path) == where
+    assert not (tmp_path / "published").exists()
+
+
+@pytest.mark.parametrize("listed_first", [True, False])
+@pytest.mark.parametrize("mode", PANDAS)
+def test_the_first_parent_by_table_name_masks_the_orphans(
+    tmp_path: Path, mode: str, listed_first: bool
+) -> None:
+    text = _two_parents("vendors", listed_first=listed_first)
+    validate(text)
+    out = run_tables(tmp_path, text, mode, _two_parent_data("vendors"))
+    held = out["customers"].column("id")[0].as_py(), out["vendors"].column("id")[0].as_py()
+    assert out["notes"].column("customer").to_pylist() == [*held, "REDACTED"]
+
+
+def test_a_binding_of_several_columns_is_not_one_of_a_single_column(tmp_path: Path) -> None:
+    """The run looks up the exact key, so `customers.id` keeps its own scope."""
+    raw = yaml.safe_load(
+        job(
+            "strategy: faker, provider: person_email",
+            "strategy: faker, provider: person_email, namespace: shared",
+        )
+    )
+    del raw["relationships"][0]["namespace"]
+    raw["namespaces"] = {"shared": {"declared_by": ["customers.id__note"]}}
+    where = (DIFFERS, "tables.orders.columns.customer.strategy")
+    with pytest.raises(PlanCompileError) as err:
+        validate(yaml.safe_dump(raw))
+    assert (err.value.code, err.value.path) == where
+    with pytest.raises(PlanCompileError) as err:
+        run(tmp_path, yaml.safe_dump(raw), "full_frame")
+    assert (err.value.code, err.value.path) == where
+    raw["namespaces"]["shared"]["declared_by"] = ["customers.id"]
+    validate(yaml.safe_dump(raw))
+
+
 ACCEPTED = {
     "from_parent": (HASH, "strategy: from_parent", PANDAS),
     "the same rule": (HASH, HASH, ALL),

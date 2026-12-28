@@ -518,7 +518,7 @@ class PandasExecutionAdapter:
         children (1-tuple keys) and composite-FK groups (N-tuple keys).
 
         Multi-parent (WS5, 2026-06-12): `edges` carries one edge per parent
-        the child column-tuple references, in declared config order. The
+        the child column-tuple references, in `edge_order`. The
         maps merge first-hit-wins (setdefault in edge order), so a key in
         two parents resolves to the FIRST declared parent's masked value
         and a row is an orphan only when absent from EVERY parent map.

@@ -96,11 +96,13 @@ its parent key. `vault`, `dtype` and the parsing and casting settings are not pa
 
 A rule on a child has to match every rule its values can come from. In a chain that is the rule at
 the top and, for a relationship with `orphan_policy: remap`, the rule of its parent column, which
-masks the orphans. A child of two parents is compared with both. When those rules differ, only
-`from_parent` fits. A composite key is compared column by column.
+masks the orphans. A child of two parents is compared with both, except that the orphans take the
+rule of one parent only: the first by table name, whatever the order in the config. When those rules
+differ, only `from_parent` fits. A composite key is compared column by column.
 
 A key in the middle of a chain may have a rule of its own when the relationship below it uses
-`orphan_policy: remap`: that rule masks the orphans of the table below. Such a key needs a masking
+`orphan_policy: remap` and it is the first parent of that key: that rule masks the orphans of the
+table below. Such a key needs a masking
 rule and not `from_parent`, and it takes no `when`. The error says to keep the rule and remove the
 `when`.
 

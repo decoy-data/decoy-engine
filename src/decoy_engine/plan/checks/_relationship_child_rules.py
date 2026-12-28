@@ -9,7 +9,7 @@ value really comes from.
 A value reaches a child in one of two ways. A key the parent
 holds takes the parent's output, so the rule is the one at the top of the chain. An orphan under
 `remap` goes to the strategy the immediate parent column declares, one batch of orphans at a time
-and with no `when`.
+and with no `when`. A key with several parents takes the rule of the first (`edge_order`).
 
 - `relationship_child_rule_mismatch`: the child names a masking strategy, and one of those rules
   leaves values as they are in the source, for every row or for some.
@@ -83,6 +83,7 @@ class _Pair:
     child: Column
     policy: Any
     composite: bool
+    masks_orphans: bool  # `remap`, and the parent whose rule the orphans of the child key take
 
 
 def _list(owner: Mapping[str, Any], key: str) -> list[Any]:
@@ -109,8 +110,20 @@ def _edges(config: Mapping[str, Any]) -> Iterator[_Edge]:
 
 
 def _pairs(edges: list[_Edge]) -> list[_Pair]:
+    from decoy_engine.relationships import edge_order
+
+    first: dict[KeyColumns, KeyColumns] = {}
+    for e in sorted(edges, key=lambda e: edge_order(e.parent, e.child)):
+        first.setdefault(e.child, e.parent)
     return [
-        _Pair(e.relationship, (e.parent[0], p), (e.child[0], c), e.policy, len(e.child[1]) > 1)
+        _Pair(
+            relationship=e.relationship,
+            parent=(e.parent[0], p),
+            child=(e.child[0], c),
+            policy=e.policy,
+            composite=len(e.child[1]) > 1,
+            masks_orphans=e.policy == "remap" and first[e.child] == e.parent,
+        )
         for e in edges
         for p, c in zip(e.parent[1], e.child[1], strict=True)
     ]
@@ -198,7 +211,7 @@ class _Keys:
         chain, and the one each `remap` on the way masks its orphans with."""
         above = _pairs_above(column, self.by_child)
         sources = [(pair.parent, rule) for pair, rule in self.tops(above)]
-        sources += [(p.parent, self.entries.get(p.parent)) for p in above if p.policy == "remap"]
+        sources += [(p.parent, self.entries.get(p.parent)) for p in above if p.masks_orphans]
         yield from ((source, rule) for source, rule in sources if rule and _is_mask(rule))
 
     def contradicts_a_parent(self, column: Column, child: Entry, namespaces: Namespaces) -> bool:
@@ -221,7 +234,7 @@ class _Keys:
     def masks_orphans_below(self, column: Column) -> bool:
         """Whether a `remap` relationship masks its orphans with the rule `column` declares."""
         return any(
-            pair.parent == column and pair.policy == "remap"
+            pair.parent == column and pair.masks_orphans
             for pairs in self.by_child.values()
             for pair in pairs
         )

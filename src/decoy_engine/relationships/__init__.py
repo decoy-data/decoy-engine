@@ -45,6 +45,7 @@ from decoy_engine.relationships._graph import (
     RelationshipGraph,
     build_relationship_graph,
     check_orphan_fk_policy_completeness,
+    edge_order,
     normalize_orphan_policy_lookup,
 )
 from decoy_engine.relationships._namespace import (
@@ -67,6 +68,7 @@ __all__ = [
     "build_relationship_graph",
     "check_orphan_fk_policy_completeness",
     "composite_bindings",
+    "edge_order",
     "normalize_orphan_policy_lookup",
     "seed_namespace",
 ]
