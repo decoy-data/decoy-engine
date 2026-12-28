@@ -516,7 +516,7 @@ def test_w1_a_pool_over_the_floor_is_refused_before_building_and_a_fitting_one_i
 
     registry = get_default_registry()
     small = 1_000
-    room = construction_floor(small, strings=True) * 4
+    room = construction_floor(small, strings=True) * 5  # a pool and its own-value index
 
     def make(size: int) -> tuple[OocFakerPoolContext, Any]:
         ctx = OocFakerPoolContext(
