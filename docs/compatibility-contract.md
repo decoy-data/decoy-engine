@@ -2492,6 +2492,20 @@ code, and a `pool_size` that is not an integer with `plan/pool_size_not_integer`
 section 4.7), its plan hash and its artifacts. Re-check: every `provider_config` and `strategy_config` key against `docs/strategies.md`,
 "Unknown options" and the section of the strategy.
 
+**Pre-GA refusal added (option values, OPTION-VALUES, 2026-12-28).** `run_config_only_checks`, `compile_plan` and
+`run_pipeline` refuse a wrong value of these options, on a column and on a `nested` child, before any value is masked:
+`geo_generalize` `type`, `cascade` and `k_threshold`; `fpe` `validate_luhn` and `preserve_separators`; `truncate`
+`from_end`; `code_set` `code_set`, `chapter_preserve` and `mode`; `bucket_perturb` `bucket`; `categorical` `weights`;
+`joint_mask` `reference` and `key_by`; `faker` `locale`. The table "Option values" in `docs/strategies.md` gives the valid
+values. An option that is required is also reported when the column has no `provider_config`. The new code is
+`plan/strategy_option_value_invalid`; a value that has a `plan` reason of its own keeps it. Types are exact: a quoted
+number or boolean is refused. These values ran before: a `k_threshold` below 2, a fraction, a boolean or quoted; a
+quoted or numeric boolean; a null `preserve_separators`; `validate_luhn: true` with a charset that is not digits and no
+`checksum`; a `cascade` with a level after `suppress`; a `joint_mask` `reference` to the ZIP population table; a null or
+numeric `key_by` in mode `gen`; a `locale` that is not text. The options of a provider the caller registered or rebound
+are not checked. A config the rule accepts keeps its output (class A, section 4.7), its plan hash and its artifacts.
+Re-check: each of these options against that table.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering

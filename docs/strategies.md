@@ -49,6 +49,37 @@ The options of a provider that you registered yourself are not checked, because 
 know them. This includes a built-in provider name that you bound to your own function or adapter.
 Pass the same `registry` to `run_config_only_checks` and to the run, so both know your adapter.
 
+## Option values
+
+These options are checked before a run, for a column and for a `nested` child. The message names the
+strategy, the option and the valid values, and does not repeat the value that was written. The path
+names the table, the column and the option. `decoy validate`, `compile_plan` and `run_pipeline` refuse
+the same config.
+
+| Option | Valid values | If not set | Null |
+|---|---|---|---|
+| `geo_generalize.type` | `zip`, `lat_lng` | refused | refused |
+| `geo_generalize.cascade` | a list of the levels of `type` that ends with `suppress`; `suppress` is in it once | refused | refused |
+| `geo_generalize.k_threshold` | a whole number of 2 or more | `20000` | refused |
+| `fpe.preserve_separators` | `true`, `false` | `true` | refused |
+| `fpe.validate_luhn` | `true`, `false`; without a `checksum`, `true` needs a charset of digits only | `false` | not set |
+| `truncate.from_end` | `true`, `false` | `false` | not set |
+| `code_set.code_set` | `hcpcs`, `icd10`, `mcc`, `ndc`, or your own name with a `customer:` source | refused | refused |
+| `code_set.chapter_preserve` | `true`, `false` | `false` | not set |
+| `code_set.mode` | `mask`, `gen` | `mask` | refused |
+| `bucket_perturb.bucket` | `week`, `month`, `quarter` | `month` | refused |
+| `categorical.weights` | one number for each category; none negative, none too small to be drawn | each category has the same chance | not set |
+| `joint_mask.reference` | a shipped `joint_mask` table, or `customer:` and the path of your table | refused | refused |
+| `joint_mask.key_by` | text; in mode `mask`, a column that the table declares | refused | refused |
+| `faker.locale` | a locale that Faker has for the provider, in each spelling that Faker reads | the default locale | not set |
+
+A number or a boolean in quotes is text, so `k_threshold: "20000"` and `from_end: "false"` are
+refused. Write them without quotes. A `customer:` file is opened by the run, not by `decoy validate`.
+
+An option with a reason code of its own keeps it (for example `geo_generalize_invalid_cascade_level`).
+The others are refused with `strategy_option_value_invalid`. The `locale` of a provider that you
+registered yourself is not checked.
+
 ## Output rules
 
 This section is the written rule for what a mask strategy outputs. The rule defines
