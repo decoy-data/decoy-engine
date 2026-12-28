@@ -8,13 +8,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final
 
-from decoy_engine.plan.column_access import (
+from decoy_engine.plan.column_access._transform_ops import transform_op_writes
+from decoy_engine.plan.column_access._value_origin import (
     ORPHAN_POLICY,
     SEVERAL_PARENT_RULES,
     WHEN_GATE,
     WRITTEN_BY_ANOTHER_RULE,
     WRITTEN_BY_JOINT_MASK,
-    transform_op_writes,
 )
 
 if TYPE_CHECKING:

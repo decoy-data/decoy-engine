@@ -62,12 +62,14 @@ from decoy_engine.execution._strategies._fpe import FF1_KEY_LABEL
 from decoy_engine.execution.keys import strategy_key
 from decoy_engine.fileaccess import FileAccess, FileHandle
 from decoy_engine.plan._seed import _normalize_job_seed
-from decoy_engine.plan.column_access import FpeRule, ValueOrigin, ValueOrigins
-from decoy_engine.plan.column_access._unmask_text import (
+from decoy_engine.plan.column_access import (
     KEPT_DETAIL,
     MIXED_DETAIL,
     PARENT_VALUE_NOTE,
     VAULT_ALSO,
+    FpeRule,
+    ValueOrigin,
+    ValueOrigins,
     fpe_detail,
     present_columns,
     run_can_rewrite,
