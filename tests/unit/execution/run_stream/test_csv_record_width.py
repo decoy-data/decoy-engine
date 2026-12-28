@@ -198,7 +198,8 @@ def test_a_plain_sink_keeps_the_tables_it_got_before_the_refusal(
 ) -> None:
     """A plain callable cannot take a table back: that is its contract. A transactional sink can."""
     _good(tmp_path / "t.csv")
-    _write(tmp_path / "u.csv", 2_000, lambda i: i == 1_999)
+    # Past the sample that the run profiles first, so that only the load finds it.
+    _write(tmp_path / "u.csv", 12_000, lambda i: i == 11_999)
     config = _related(tmp_path)
     got: list[str] = []
     text = pa.schema([("id", pa.string()), ("ssn", pa.string())])
