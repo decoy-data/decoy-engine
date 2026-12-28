@@ -18,6 +18,7 @@ import pytest
 from decoy_engine import reasons
 from decoy_engine.execution import ExecutionError
 from decoy_engine.fileaccess._local import LocalHandle
+from decoy_engine.profile import build_declared_source
 from decoy_engine.profiling import scan_set
 
 _BIG = 2**53
@@ -90,3 +91,19 @@ def test_an_unchanged_file_is_checked_with_two_status_calls(
     assert table.profile.row_count == 3
     # The reader of a CSV file asks for its status once itself; the check asks twice.
     assert len(calls) == (3 if fmt == "csv" else 2)
+
+
+@pytest.mark.parametrize("fmt", ["csv", "parquet"])
+def test_every_reader_of_a_declared_file_can_be_asked_for_the_check(
+    fmt: str, tmp_path: Path
+) -> None:
+    # The scan asks the reader and skips one that cannot answer, so each real one must.
+    path = tmp_path / f"t.{fmt}"
+    _write(path, fmt, 1)
+    descriptor: dict[str, Any] = {"type": "file", "format": fmt, "path": str(path)}
+    if fmt == "csv":
+        descriptor["has_header"] = True
+
+    reader: Any = build_declared_source("t", descriptor)
+
+    reader.unchanged_check("t", "changed")()

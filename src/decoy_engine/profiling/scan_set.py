@@ -425,13 +425,16 @@ def _read_and_profile(
 
 
 def _file_check(name: str, reader: Any, descriptor: dict[str, Any]) -> Callable[[], None]:
-    """The check that a local CSV or Parquet file is still the one the first read opened: its
-    reads are paired row by row. Other sources are not checked here."""
-    if descriptor["type"] != "file" or descriptor["format"] not in ("csv", "parquet"):
+    """Asks `reader` to check that a CSV or Parquet file does not change between its reads."""
+    ask = getattr(reader, "unchanged_check", None)
+    if (
+        ask is None
+        or descriptor["type"] != "file"
+        or descriptor["format"] not in ("csv", "parquet")
+    ):
         return lambda: None
-    from decoy_engine.profile._lazy_identity import unchanged_check
-
-    return unchanged_check(name, reader._handle, "the file changed while the scan read it")
+    verify: Callable[[], None] = ask(name, "the file changed while the scan read it")
+    return verify
 
 
 def _column_shapes(
