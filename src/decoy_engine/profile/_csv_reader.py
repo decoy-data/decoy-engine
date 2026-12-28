@@ -38,7 +38,7 @@ import os
 import stat
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from functools import partial
-from typing import TYPE_CHECKING, Any, BinaryIO, cast, overload
+from typing import TYPE_CHECKING, Any, BinaryIO, Unpack, cast, overload
 
 import pandas as pd
 
@@ -53,14 +53,17 @@ from decoy_engine.fileaccess.adapters.memory import MemoryHandle
 from decoy_engine.io.csv_bytes import GuardedBytes, Refusal, Watch
 from decoy_engine.io.csv_widths import RecordWidths, is_blank_record, takes_c_parser
 from decoy_engine.io.number_text import LongExponentWatch
-from decoy_engine.profile._csv_columns import _positional_lexemes, _projection, _shaped, _zero_rows
-from decoy_engine.profile._csv_decode import (
-    csv_compression,
-    csv_is_compressed,
-    is_decoder_failure,
-    refusing,
+from decoy_engine.profile._csv_columns import (
+    CsvModes,
+    _mode_options,
+    _positional_lexemes,
+    _projection,
+    _shaped,
+    _with_dates,
+    _zero_rows,
 )
-from decoy_engine.profile._csv_guard import GuardedHandle, is_byte_refusal
+from decoy_engine.profile._csv_decode import csv_compression, csv_is_compressed, refusing
+from decoy_engine.profile._csv_guard import GuardedHandle, passes_through
 from decoy_engine.profile._csv_numbers import typed_chunks, typed_frame
 from decoy_engine.validation_result import CODES
 
@@ -358,14 +361,6 @@ def _read_chunks(
         raise _unreadable(table, len(names or ()))
 
 
-def _passes(refuse_decoder: bool) -> Callable[[Exception], bool]:
-    """What a strict policy lets through unchanged: the byte refusals, and decoder failures when
-    the caller turns those into its own coded refusal."""
-    if refuse_decoder:
-        return lambda exc: is_byte_refusal(exc) or is_decoder_failure(exc)
-    return is_byte_refusal
-
-
 def _read_csv_rows(
     open_handle: OpenHandle,
     dialect: CsvDialect,
@@ -389,17 +384,14 @@ def _read_rows(
     chunksize: int | None = None,
     dtype: type[str] | None = None,
     lexeme_columns: tuple[str, ...] = (),
-    columns: Sequence[str] | None = None,
-    exact_text: bool = False,
+    columns: Sequence[str] | int | None = None,
     compression: str | None,
     refuse_decoder: bool = True,
+    **modes: Unpack[CsvModes],
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:
     """The shared core: one frame, or an iterator of frames when `chunksize` is set.
 
-    `exact_text` turns off pandas' NA vocabulary for the whole frame, so `NA` and an empty field
-    reach the caller as the text they are (`read_csv_bytes` needs that: `NA` is a country code).
-
-    With `columns`, only those columns are parsed, in the order given.
+    With `columns`, only those columns are parsed, in the order given. `modes`: `CsvModes`.
 
     Converter keys are built here, once: by name with a header, by position headerless
     (pandas ignores a name key when `header=None`). A headerless read scans the whole file
@@ -412,7 +404,7 @@ def _read_rows(
     read_opts: dict[str, Any]
     use: dict[str, Any] = {}
     if columns is not None:
-        use, kept = _projection(dialect, columns)
+        use, kept, columns = _projection(dialect, columns)
     reading: OpenHandle = open_handle
     watch = LongExponentWatch(dialect.delimiter) if dtype is None else None
     if dialect.has_header:
@@ -438,18 +430,13 @@ def _read_rows(
         if nrows is not None and not takes_c_parser(dialect.delimiter):
             nrows += blank  # that parser counts a blank record as a row it was asked for
         read_opts = {"header": None, **_positional_lexemes(lexeme_columns, names)}
-    passes = (
-        _passes(refuse_decoder)
-        if dialect.has_header
-        else (is_decoder_failure if refuse_decoder else None)
-    )
-    kwargs: dict[str, Any] = {"sep": dialect.delimiter, "dtype": dtype, **read_opts, **use}
+    passes = passes_through(headed=dialect.has_header, refuse_decoder=refuse_decoder)
+    typed = _mode_options(modes, names, dtype, whole=chunksize is None)
+    kwargs: dict[str, Any] = {"sep": dialect.delimiter, **typed, **read_opts, **use}
     if dialect.has_header:
         kwargs["compression"] = None  # the guarded stream is already decompressed
     elif compression != "infer":
         kwargs["compression"] = compression
-    if exact_text:
-        kwargs = {**kwargs, "keep_default_na": False, "na_filter": False}
     if nrows is not None:
         kwargs["nrows"] = nrows
 
@@ -458,12 +445,15 @@ def _read_rows(
         if seen and dialect.has_header:
             source = partial(reading, watch=seen.note)  # type: ignore[call-arg]
         merged = {**kwargs, **options}
+        if isinstance(options.get("dtype"), dict):
+            merged["dtype"] = {**(typed["dtype"] or {}), **options["dtype"]}
         run: Callable[..., Any] = _read_chunks if merged.get("chunksize") else _read_whole
         return run(source, merged, names, table, kept, passes)
 
     key: Callable[[str], Any] = names.index if names else str  # headerless: by position
     if chunksize is None:
         frame = typed_frame(read, watch, lexeme_columns, key) if watch else read(None)
+        frame = _with_dates(frame, modes)
         return frame if columns is None else _shaped(frame, columns)
     if dialect.has_header:
         with open_handle() as handle:  # a missing or denied file fails at the call, as headerless
@@ -484,8 +474,9 @@ def read_csv_source(
     chunksize: None = ...,
     file_access: FileAccess | None = ...,
     field_key: str = ...,
-    columns: Sequence[str] | None = ...,
+    columns: Sequence[str] | int | None = ...,
     compression: str | None = ...,
+    **modes: Unpack[CsvModes],
 ) -> pd.DataFrame: ...
 
 
@@ -500,8 +491,9 @@ def read_csv_source(
     chunksize: int,
     file_access: FileAccess | None = ...,
     field_key: str = ...,
-    columns: Sequence[str] | None = ...,
+    columns: Sequence[str] | int | None = ...,
     compression: str | None = ...,
+    **modes: Unpack[CsvModes],
 ) -> Iterator[pd.DataFrame]: ...
 
 
@@ -516,8 +508,9 @@ def read_csv_source(
     chunksize: int | None = None,
     file_access: FileAccess | None = None,
     field_key: str = "source.path",
-    columns: Sequence[str] | None = None,
+    columns: Sequence[str] | int | None = None,
     compression: str | None = "infer",
+    **modes: Unpack[CsvModes],
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:
     """Read the CSV file at `path` under `dialect`.
 
@@ -539,7 +532,8 @@ def read_csv_source(
 
     `columns` parses only the named columns and returns every frame or chunk with exactly
     them, in the order given (not file order). A name the file lacks, or a repeated name, is a
-    `ValueError` that quotes no name; a headerless file maps the names onto `column_names`.
+    `ValueError` that quotes no name; a headerless file maps the names onto `column_names`. A
+    number `n` parses the first n columns. For `modes`, see `CsvModes`.
     """
     if dtype is not None and dtype is not str:
         raise TypeError("read_csv_source: dtype must be None or str")
@@ -560,11 +554,19 @@ def read_csv_source(
         dtype=dtype,
         columns=columns,
         compression=csv_compression(path) if compression == "infer" else compression,
+        **modes,
     )
 
 
-def read_csv_bytes(raw: bytes, *, table: str, field_key: str = "lookup.file") -> pd.DataFrame:
-    """Parse CSV bytes the engine already holds, as exact text.
+def read_csv_bytes(
+    raw: bytes,
+    *,
+    table: str,
+    field_key: str = "lookup.file",
+    dtype: type[str] | None = str,
+    **modes: Unpack[CsvModes],
+) -> pd.DataFrame:
+    """Parse CSV bytes the caller already holds: as exact text, or by the `dtype` and `modes` given.
 
     The one bytes seam of the CSV reader (a pinned lookup file is read once through the file
     policy, then parsed from the plan's bytes with no second open). One fixed dialect: comma
@@ -578,10 +580,10 @@ def read_csv_bytes(raw: bytes, *, table: str, field_key: str = "lookup.file") ->
         lambda: handle,
         CsvDialect(),
         table=table,
-        dtype=str,
-        exact_text=True,
+        dtype=dtype,
         compression=None,
         refuse_decoder=False,
+        **({"exact_text": dtype is str} | modes),
     )
     assert isinstance(frame, pd.DataFrame)  # noqa: S101 - chunksize is None
     return frame
