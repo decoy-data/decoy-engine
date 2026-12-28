@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import random
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -320,3 +321,43 @@ def test_a_filter_takes_a_quoted_day_on_a_parquet_date(tmp_path: Path) -> None:
     config = job(tmp_path, "parquet", table, "", transforms=[_filter("k >= '2024-01-31'")])
     config["tables"][0]["columns"][1].update(strategy="passthrough")
     assert run(config, "full_frame").outputs["t"]["z"].to_pylist() == ["s1", "s2"]
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_a_declared_column_answers_as_the_loop_over_the_parsed_rows(seed: int) -> None:
+    """The property test of the native types, on text that the config declares."""
+    pick = random.Random(seed)
+    text = {"i": ["7", "-3", "", "007", "12"], "d": ["1.10", "", "-2.00", "3.14", "1.1"]}
+    text["day"] = ["2024-01-31", "2024-01-01", "", "2024-02-29", "2024-01-31"]
+    parsed: dict[str, Any] = {"i": int, "d": Decimal, "day": dt.date.fromisoformat}
+    literal = {"i": ["7", "-3", "12"], "d": ["1.10", "-2", "3.14"]}
+    literal["day"] = ["'2024-01-31'", "'2024-02-29'"]
+    blank = {"sentinel_to_null": {"id": "sentinel/exact/v1", "values": [""]}}
+    columns = [
+        {"name": n, "strategy": "passthrough", "error_policy": "fail", **spec, **blank}
+        for n, spec in (("i", INT), ("d", MONEY), ("day", DAY))
+    ]
+    parts, tests = [], []
+    for _ in range(2):
+        name, sign = pick.choice(list(text)), pick.choice(["==", "!=", "<", ">=", "in", "not in"])
+        chosen = pick.sample(literal[name], 2 if "in" in sign else 1)
+        wanted = [parsed[name](one.strip("'")) for one in chosen]
+        parts.append(f"{name} {sign} " + (f"[{', '.join(chosen)}]" if "in" in sign else chosen[0]))
+        tests.append((name, sign, wanted))
+
+    def holds(row: int, name: str, sign: str, wanted: list[Any]) -> bool:
+        cell = text[name][row]
+        if not cell:
+            return sign in ("!=", "not in")
+        value = parsed[name](cell)
+        answers = {"==": value == wanted[0], "!=": value != wanted[0], "<": value < wanted[0]}
+        answers |= {">=": value >= wanted[0], "in": value in wanted, "not in": value not in wanted}
+        return bool(answers[sign])
+
+    joined = pick.choice(["and", "or"])
+    ops = [_filter(f"not ({parts[0]}) {joined} {parts[1]}")]
+    config = {"version": 2, "tables": [{"name": "t", "columns": columns, "transforms": ops}]}
+    kept = apply_table_transforms(config, "t", pa.table({**text, "row": list(range(5))}))
+    answers = [(not holds(r, *tests[0]), holds(r, *tests[1])) for r in range(5)]
+    want = [r for r, a in enumerate(answers) if (all(a) if joined == "and" else any(a))]
+    assert kept["row"].to_pylist() == want, ops
