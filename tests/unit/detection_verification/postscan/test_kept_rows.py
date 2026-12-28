@@ -658,7 +658,7 @@ _FLAGS = ["y" if i < 20 else (None if i < 30 else "n") for i in range(ROWS)]
         (pa.array(_DAYS, pa.date32()), "seen >= '2024-01-21'", 20),
         (pa.array(_DAYS, pa.date32()), "seen >= '2024-01-11' and seen < '2024-01-31'", 20),
         (pa.array(_DAYS, pa.date32()), "seen in ['2024-01-01', '2024-01-02']", 38),
-        (pa.array(_DAYS, pa.timestamp("us")), "seen < '2024-01-11'", 30),
+        (pa.array(_DAYS, pa.date32()).cast(pa.timestamp("us")), "seen < '2024-01-11'", 30),
         (pa.array(_FLAGS), "seen == 'y'", 20),
         (pa.array(_FLAGS), "seen != 'y'", 20),
         (pa.array(_FLAGS), "not (seen == 'y')", 20),
