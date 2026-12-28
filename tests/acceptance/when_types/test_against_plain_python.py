@@ -2,7 +2,8 @@
 
 Every condition is built twice: as text for the engine, and as a function of one row. The rows come
 through the conversion each surface uses, in one piece, row by row, and in a piece that holds only
-blanks. The column names are those that an evaluator could make up for itself.
+blanks. The column names are those that an evaluator could make up for itself. A 32-bit float is out of
+scope: it compares at its own precision, and Python has only the 64-bit one.
 """
 
 from __future__ import annotations
@@ -93,6 +94,15 @@ def _leaf(pick: random.Random, joins: bool) -> tuple[str, Test]:
         # A `when:` reserves the name of a function.
         name = pick.choice([one for one in COLUMNS if joins or one != "abs"])
         text, value, fits = f"{{{name}}}", lambda row: row[name], COLUMNS[name][1]
+    if joins and pick.random() < 0.15:  # a list beside == or != means membership, on either side
+        chosen, equal = pick.sample(list(fits), pick.randint(1, 2)), pick.random() < 0.5
+        wanted = [fits[one] for one in chosen]
+        sides = [text, f"[{', '.join(chosen)}]"]
+        pick.shuffle(sides)
+        return (
+            f" {'==' if equal else '!='} ".join(sides),
+            lambda row: (value(row) is not None and value(row) in wanted) == equal,
+        )
     if pick.random() < 0.35:
         chosen, negated = pick.sample(list(fits), pick.randint(1, 2)), pick.random() < 0.5
         wanted = [fits[one] for one in chosen]
@@ -279,6 +289,37 @@ def test_every_form_of_a_filter_gives_a_blank_an_answer(
     ).convert_dtypes(dtype_backend=backend)
     kept = apply_transform(frame, FilterOp(op="filter", expression=expression))
     assert kept.index.tolist() == rows
+
+
+@pytest.mark.parametrize("dtype", ["bool", "boolean"])
+@pytest.mark.parametrize(
+    ("expression", "rows"),
+    [
+        ("flag.sort_values()", [0]),
+        ("not flag.sort_values()", [1, 2]),
+        ("flag.sort_values() and n > 0", [0]),
+        ("flag.sort_values() == True", [0]),
+    ],
+)
+def test_the_answers_belong_to_their_rows(expression: str, rows: list[int], dtype: Any) -> None:
+    flags = pd.array([True, False, False], dtype=dtype)
+    frame = pd.DataFrame({"flag": flags, "n": [1, 2, 3]}, index=[0, 1, 2])
+    kept = apply_transform(frame, FilterOp(op="filter", expression=expression))
+    assert kept.index.tolist() == rows
+
+
+@pytest.mark.parametrize("dtype", ["bool", "boolean"])
+@pytest.mark.parametrize("expression", ["flag.head(1)", "not flag.head(1)", "flag.head(1) or flag"])
+def test_an_answer_for_some_rows_only_is_refused(expression: str, dtype: Any) -> None:
+    frame = pd.DataFrame({"flag": pd.array([True, False, False], dtype=dtype)})
+    with pytest.raises(_transforms.TransformError):
+        apply_transform(frame, FilterOp(op="filter", expression=expression))
+
+
+def test_a_32_bit_float_compares_at_its_own_precision() -> None:
+    frame = pd.DataFrame({"rate": np.array([0.1, 0.2], dtype="float32")})
+    for surface in ("when", "filter"):
+        assert _answer(frame, "rate == 0.1", surface) == [True, False]
 
 
 @pytest.mark.parametrize("surface", ["when", "filter"])
