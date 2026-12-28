@@ -1,8 +1,9 @@
 """TRS S2b, AT-6 (both skews, section 10a): the core and the wheel come from different builds.
 
 Direction 1: the core as it was before S0 (`OLD_CORE_SHA`) runs against a production wheel built
-from this head. It must still load both legacy text_mask splice symbols and get the old list
-shapes, bytes, decline sentinels and passthrough warnings.
+from this head. Its detector catalog is older than the wheel's, so it refuses the span kernel, and
+text_mask takes its Python path: the bytes and passthrough warnings the same core gives without a
+wheel. The legacy splice exports keep their list shapes and decline sentinel.
 
 Direction 2: this core runs against a companion that has the candidates and both legacy symbols but
 neither additive symbol. The pre-S0 crate reports ABI 3, which this core refuses outright, so the
@@ -36,11 +37,9 @@ SRC = Path(__file__).resolve().parents[3] / "src"
 _OLD_CORE_LEGACY = """
 import logging
 import pyarrow as pa
-from decoy_engine.execution.native import _text_mask_native_splice as spl
-from decoy_engine.execution.native._text_redact_kernel import (
-    load_text_redact_kernel, requested_rust_ids,
-)
-from decoy_engine.transforms.text_mask import mask_cell, mask_cell_with_spans
+from decoy_engine.execution.native import _kernels_scalar as ks, _text_mask_native_splice as spl
+from decoy_engine.execution.native._text_redact_kernel import load_text_redact_kernel
+from decoy_engine.transforms.text_mask import mask_cell
 
 class Count(logging.Handler):
     n = 0
@@ -62,8 +61,7 @@ Count.n = 0
 want = [oracle(v) for v in values]
 want_warnings = Count.n
 
-kernel = load_text_redact_kernel()
-assert kernel is not None, "the old core did not load the new wheel"
+assert load_text_redact_kernel() is None, "the old core did not refuse the new wheel"
 splice = spl.load_splice_kernel()
 assert splice is not None, "the old core lost the legacy splice symbols"
 calls = {"detect_splice": 0, "splice_spans": 0}
@@ -74,36 +72,44 @@ def counted(name, fn):
         return fn(*a, **k)
     return run
 
-splice = spl.SpliceKernel(
+loaded = spl.SpliceKernel(
     counted("splice_spans", splice.splice_spans), counted("detect_splice", splice.detect_splice)
 )
-plan = spl.plan_native_splice(["email"], {"email": "redact"}, "passthrough", "<X>")
-assert plan is not None and plan.rust_ids is not None
-Count.n = 0
-got = spl.splice_batch(
-    values, plan=plan, splice=splice, kernel=kernel, detector_ids=["email"],
-    rust_ids=requested_rust_ids(["email"]),
-    fallback=lambda text, spans: mask_cell_with_spans(text, spans, key, **kw),
-)
-got_warnings = Count.n
-batch_calls = dict(calls)
+ks.load_splice_kernel = lambda: loaded
+
+def job():
+    Count.n = 0
+    out, _notices = ks.native_text_mask(
+        pa.array(values, pa.string()), mask_key=key, column="s", detectors=("email",),
+        per_detector_strategy={"email": "redact"}, unmatched_span_policy="passthrough",
+        token="<X>", date_shift_bounds=(), sub_floor_span_policy=None,
+    )
+    return out.to_pylist(), Count.n
+
+got, got_warnings = job()
+job_calls = dict(calls)
 spans = splice.splice_spans(["a@b.com", None], [[(0, 7, False)], []], "<X>", True)
+sys.modules["decoy_engine_native"] = None  # the same core without a wheel
+ks.load_splice_kernel = spl.load_splice_kernel
+assert spl.load_splice_kernel() is None
+bare, bare_warnings = job()
 print(json.dumps({
-    "got": got, "want": want, "got_warnings": got_warnings, "want_warnings": want_warnings,
-    "calls": batch_calls, "spans": spans,
+    "got": got, "bare": bare, "want": want, "got_warnings": got_warnings,
+    "bare_warnings": bare_warnings, "want_warnings": want_warnings,
+    "calls": job_calls, "spans": spans,
 }))
 """
 
 
 @_NEEDS_BUILD
-def test_an_old_core_keeps_the_legacy_text_mask_splice_on_the_new_wheel(
+def test_an_old_core_refuses_the_new_wheel_and_masks_as_without_one(
     release_wheel: Path, old_core_src: Path
 ) -> None:
     got = run_snippet(_OLD_CORE_LEGACY, wheel_dir=release_wheel, core_src=old_core_src)
-    assert got["got"] == got["want"]
-    assert got["got_warnings"] == got["want_warnings"]
+    assert got["got"] == got["bare"] == got["want"]
+    assert got["got_warnings"] == got["bare_warnings"] == got["want_warnings"]
     assert got["want_warnings"] != 0
-    assert got["calls"] == {"detect_splice": 1, "splice_spans": 0}  # the real legacy call ran
+    assert got["calls"] == {"detect_splice": 0, "splice_spans": 0}  # the refused wheel does no work
     assert got["spans"] == ["<X>", None]  # the old list shape and decline sentinel
 
 

@@ -567,6 +567,18 @@ config valid before stays valid and keeps its output. `pipeline_config_hash` tre
 
 **Changed (no own value in another spelling, OWN-VALUE-FOLD, 2026-12-27).** Breaking, no shim. A source value that differs from a drawn value only in letter case or in outer or repeated spaces is now the same value (canonical caseless matching, Unicode Standard section 3.13.5, with the dotted and the dotless i as one letter). A value-keyed masking `faker` pick, `random_choice`, a nested `faker` child and a composite member drawn from a pool take the second keyed pick where the first matches. In `reuse` no other row moves. In `unique` and `match_source_cardinality` a changed claim can move another value. A set that holds fewer than two values that differ under this comparison refuses with `own_value_no_alternative`, and two such values over a source that holds one of them refuses with `own_value_forced_swap`. Each pool's own-value index is larger, so a run close to a pool byte budget can refuse with `pool_exceeds_cache_budget` or `out_of_core_faker_pool_budget_exceeded`. `code_set`, `categorical`, `shuffle`, the post-run checks and `SEED_PROTOCOL_VERSION` do not change. Mask related tables again together: files masked by different versions can disagree on a moved key. Fixed vector: with the mask key `SHA-256("decoy-probe/v1")`, a `faker` rule with provider `random_choice`, namespace `ns` and elements `Red`, `Green`, `Blue`, `Gold` masks `green` to `Gold` and `Green` to `Red`. Re-pin: any stored output of these draws whose source is a drawn value in another spelling.
 
+**Changed (IBAN spans in free text, IBAN-SPANS, 2026-12-27).** Breaking, no shim. The `iban` detector of
+`text_redact` and `text_mask` reads a number in two ways. For a country in the IBAN registry, it matches two
+letters and two digits followed by the number of letters and digits of that country's length, in either case,
+with a valid structure and mod 97. It also matches capitals, digits and whitespace that pass mod 97 for a country
+in the engine's own list, at any IBAN length: the two letters and two digits written together, then 11 to 34
+such characters, of which the letters and digits make 15 to 34 with the first four. A number that neither way
+accepts, such as `FK97` followed by 11 zeros, is not matched. At most 30 whitespace characters may stand between
+two characters of a number in the first way. Spans that overlap are one span. Stored output can change for
+affected cells; other cells keep their bytes. The companion's detector catalog version is 4, and a companion
+with another version takes the Python path. Column-level detection, `SEED_PROTOCOL_VERSION` and the keys do not
+change. Re-pin: stored output of these strategies for affected cells.
+
 **Pre-GA correction (COLUMN-SHAPE E1a, 2026-11-21).** Breaking for stored artifacts, no shim. A profile
 column now carries `shape` (`text`, `date`, `timestamp_tz`, `timestamp_naive`, `integer`, `float`, `decimal`,
 `decimal_wide`, `boolean`, `other`, `unknown`). Profile JSON gains the field and `schema_version` stays 1: a
