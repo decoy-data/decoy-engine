@@ -172,9 +172,12 @@ def merge_python_result(native: Any, python: Any | None) -> Any:
         if key == "chunked_route":
             continue
         have = metrics.get(key)
-        metrics[key] = (
-            [*have, *value] if isinstance(have, list) and isinstance(value, list) else value
-        )
+        if isinstance(have, list) and isinstance(value, list):
+            metrics[key] = [*have, *value]
+        elif isinstance(have, dict) and isinstance(value, dict):
+            metrics[key] = {**have, **value}  # per column, and the halves share no column
+        else:
+            metrics[key] = value
     route = metrics.get("chunked_route")
     if route is not None:
         elapsed: dict[str, float] = {}

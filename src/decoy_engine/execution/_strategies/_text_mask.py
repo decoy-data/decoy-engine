@@ -69,14 +69,18 @@ _SUB_FLOOR_NOTE = (
 )
 
 
+SPANS_BY_DETECTOR_PREFIX = "handled_"
+
+
 def text_mask_sub_floor_warning(
     notices: Mapping[str, int], *, policy: str | None, column: str
 ) -> QualityWarning:
     """The one aggregate `text_mask_sub_floor_span_handled` warning for `notices`.
 
     Every route builds it here: `TextMaskHandler.run`, the native unified and chunked routes and
-    the out-of-core runners, so the warnings cannot drift. `by_detector` is `name=count` pairs
-    joined with ", " in name order, because `detail` holds scalars only."""
+    the out-of-core runners, so the warnings cannot drift. `detail` holds scalars only: one
+    `handled_<name>` count per detector, which a route that works in parts adds up, and
+    `by_detector`, the same counts as `name=count` pairs joined with ", " in name order."""
     return QualityWarning(
         code=reasons.warning.TEXT_MASK_SUB_FLOOR_SPAN_HANDLED,
         provider="text_mask",
@@ -85,6 +89,7 @@ def text_mask_sub_floor_warning(
             "policy": policy,
             "by_detector": ", ".join(f"{name}={count}" for name, count in sorted(notices.items())),
             "total": sum(notices.values()),
+            **{f"{SPANS_BY_DETECTOR_PREFIX}{name}": count for name, count in notices.items()},
             "note": _SUB_FLOOR_NOTE,
         },
     )

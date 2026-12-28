@@ -7,6 +7,9 @@ Runs AFTER a successful mask job (residual-PII re-scan, FK preservation, policy
 validation). Post-scan phase: the entrypoint is `run_post_mask`, returning a
 `PostMaskReport` under the `"post-scan-integrity/v3"` schema, gated by the
 `post_scan.integrity` config field. Depends on `decoy_engine.detection` only.
+
+`check_unmasked_columns` is the other half, before a run: which sensitive source columns the
+pipeline leaves unmasked (`verification.prerun`).
 """
 
 from decoy_engine.verification.postmask import (
@@ -18,6 +21,7 @@ from decoy_engine.verification.postmask import (
     Severity,
     run_post_mask,
 )
+from decoy_engine.verification.prerun import check_unmasked_columns
 
 __all__ = [
     "SCHEMA_VERSION",
@@ -26,5 +30,6 @@ __all__ = [
     "PostMaskReport",
     "ResidualPIIFinding",
     "Severity",
+    "check_unmasked_columns",
     "run_post_mask",
 ]

@@ -39,6 +39,31 @@ if TYPE_CHECKING:
 _Identity = tuple[int, int, int, int]
 
 
+def identity_of(st: os.stat_result) -> _Identity:
+    """The identity of one local file from its status."""
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+def file_identity(open_handle: Callable[[], FileHandle]) -> _Identity:
+    """(device, inode, size, mtime) of the file behind `open_handle`, from one status call."""
+    with open_handle() as handle:
+        return identity_of(handle.stat())
+
+
+def unchanged_check(
+    table: str, open_handle: Callable[[], FileHandle], detail: str
+) -> Callable[[], None]:
+    """Take the file's identity now and return the check that it is still the same, for a
+    caller that reads one file more than once."""
+    identity = file_identity(open_handle)
+
+    def verify() -> None:
+        if file_identity(open_handle) != identity:
+            raise lazy_source_changed(table, detail)
+
+    return verify
+
+
 def check_batch_rows(batch_rows: object) -> int:
     """`batch_rows` as an `int`, or `ValueError`. A bool, a float (NaN and inf included), a
     string, `None` and anything below 1 are refused, so a bad size fails at the call and never
@@ -83,9 +108,7 @@ class LazyFileIdentity:
         raise NotImplementedError
 
     def _identity(self) -> _Identity:
-        with self._handle() as handle:
-            st = handle.stat()
-        return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+        return file_identity(self._handle)
 
     def footer_facts(self) -> FooterFacts:
         """Routing calls this several times, so the snapshot is reused while a single stat says
@@ -133,11 +156,6 @@ class PartPin:
     name: str
     size: int
     identity: Hashable
-
-
-def identity_of(st: os.stat_result) -> _Identity:
-    """The identity of one local file from its status."""
-    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
 
 
 class SetPin:

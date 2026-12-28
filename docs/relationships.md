@@ -205,6 +205,14 @@ reads `info` with `dismissed: true`. The `policy_validation` section still lists
 their source cannot be dismissed. `post_scan.ner_findings: fail` does not turn the warning on a
 `passthrough` column into a `fail`.
 
+The check before a run (`decoy_engine.verification.check_unmasked_columns`) reads the same entries,
+also without `post_scan.integrity`. It names a key column that a parent link leaves as it is, such
+as a child of a kept parent, a child of a generated parent or an orphan under `preserve` or `warn`.
+It also names a column whose rule is not proven to take out every value of a detected kind. A rule
+that replaces each value, such as `hash`, `faker` or `fpe` over a charset that holds the value's
+characters, is proven. A rule that computes its output from the value, such as `bucketize`,
+`top_code`, `formula` or a long `truncate`, is named for you to confirm.
+
 A sink the engine cannot read back (anything but its own staged Parquet sink) keeps its route and
 receives the output when only relationships are declared; the gate is then deferred and the result
 carries `quality_metrics["post_scan_gate_deferred"]`. An explicit `post_scan.integrity: true` is

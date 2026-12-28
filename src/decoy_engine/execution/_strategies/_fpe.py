@@ -59,6 +59,7 @@ from decoy_engine.execution._adapter import (
     option,
     provider_config_to_dict,
 )
+from decoy_engine.execution._chunked_aggregate import note_checked_values
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.fileaccess import map_in_context
 from decoy_engine.generation.pool._events import QualityWarning
@@ -406,6 +407,7 @@ class FpeStrategyHandler:
                     partial_prefix += 1
         warnings: list[QualityWarning] = []
         total = len(values)
+        note_checked_values(column, total)
         if partial_prefix:
             warnings.append(
                 QualityWarning(
