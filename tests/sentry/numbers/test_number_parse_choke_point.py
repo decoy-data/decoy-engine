@@ -14,7 +14,11 @@ from pathlib import Path
 
 import pytest
 
-SRC = Path(__file__).resolve().parents[3] / "src" / "decoy_engine"
+from tests.sentry.fa.callgraph import Graph, build_graph
+from tests.sentry.fa.resolve import resolve
+from tests.sentry.layout._no_infer_scan import module_hits
+
+SRC = Path(__file__).resolve().parents[3] / "src"
 # Each entry: module, function (dotted when nested), pandas or adapter name, how often it is named.
 PARSER = {("internal/pandas_compat.py", "parse_source_numbers", "to_numeric"): 1}
 # The adapter's two reads and the read of a cloud object's first bytes.
@@ -41,76 +45,60 @@ ADAPTER_NAMES = (
 Sites = Counter[tuple[str, str, str]]
 
 
-def _sites(module: str, text: str, names: tuple[str, ...], owners: set[str]) -> Sites:
-    """How often each function of `module` names one of `names` on a module in `owners`."""
-    tree = ast.parse(text)
-    bound: set[str] = set()
-    direct: dict[str, str] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            bound |= {(a.asname or a.name) for a in node.names if a.name in owners}
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            for a in node.names:
-                if f"{node.module}.{a.name}" in owners:
-                    bound.add(a.asname or a.name)
-                if node.module in owners and a.name in names:
-                    direct[a.asname or a.name] = a.name
+def _sites(graph: Graph, names: tuple[str, ...], owner: str) -> Sites:
+    """How often each function names one of `names` of the module `owner`, by the shared resolver."""
+    targets = {f"{owner}.{name}": name for name in names}
     found: Sites = Counter()
-
-    def named(node: ast.AST) -> str | None:
-        if isinstance(node, ast.Attribute) and ast.unparse(node.value) in bound:
-            return node.attr
-        if isinstance(node, ast.Name):
-            return direct.get(node.id)
-        if (
-            isinstance(node, ast.Call)
-            and ast.unparse(node.func) == "getattr"
-            and len(node.args) > 1
-            and ast.unparse(node.args[0]) in bound
-        ):
-            return getattr(node.args[1], "value", None)
-        return None
-
-    def visit(node: ast.AST, owner: str) -> None:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            owner = f"{owner}.{node.name}" if owner else node.name
-        name = named(node)
-        if name in names:
-            found[module, owner, str(name)] += 1
-        for child in ast.iter_child_nodes(node):
-            visit(child, owner)
-
-    visit(tree, "")
+    for module, (_, is_package) in graph.index.trees.items():
+        path = module.partition(".")[2].replace(".", "/")
+        path = f"{path}/__init__.py" if is_package else f"{path}.py"
+        for hit in module_hits(graph, module):
+            node = hit.node
+            if isinstance(node, ast.Call):
+                named = resolve(node.func, hit.scope, graph.index) == "getattr"
+            else:
+                named = isinstance(node, (ast.Name, ast.Attribute)) and isinstance(
+                    node.ctx, ast.Load
+                )
+            name = targets.get(resolve(node, hit.scope, graph.index) or "") if named else None
+            if name is not None:
+                found[path, hit.label or "", name] += 1
     return found
 
 
-def _live(names: tuple[str, ...], owners: set[str]) -> Sites:
-    out: Sites = Counter()
-    for path in sorted(SRC.rglob("*.py")):
-        text = path.read_text(encoding="utf-8")
-        if any(name in text for name in names):
-            out += _sites(path.relative_to(SRC).as_posix(), text, names, owners)
-    return out
+@pytest.fixture(scope="module")
+def engine() -> Graph:
+    return build_graph(SRC, "decoy_engine")
 
 
-def test_source_cells_become_numbers_in_one_place() -> None:
-    assert _live(("to_numeric",), {"pandas"}) == PARSER
+def _seeded(tmp_path: Path, text: str, names: tuple[str, ...], owner: str = "pandas") -> Sites:
+    package = tmp_path / "pkg" / "sub"
+    package.mkdir(parents=True, exist_ok=True)
+    for folder in (package.parent, package):
+        (folder / "__init__.py").write_text("", encoding="utf-8")
+    (package / "m.py").write_text(text, encoding="utf-8")
+    return _sites(build_graph(tmp_path, "pkg"), names, owner)
 
 
-def test_pandas_reads_a_csv_in_the_known_places() -> None:
-    assert _live(PANDAS_READS, {"pandas"}) == CSV_READS
+def test_source_cells_become_numbers_in_one_place(engine: Graph) -> None:
+    assert _sites(engine, ("to_numeric",), "pandas") == PARSER
 
 
-def test_the_adapter_reads_have_the_known_callers() -> None:
-    assert _live(ADAPTER_NAMES, {"decoy_engine.fileaccess.adapters.pandas"}) == ADAPTER_CALLERS
+def test_pandas_reads_a_csv_in_the_known_places(engine: Graph) -> None:
+    assert _sites(engine, PANDAS_READS, "pandas") == CSV_READS
+
+
+def test_the_adapter_reads_have_the_known_callers(engine: Graph) -> None:
+    owner = "decoy_engine.fileaccess.adapters.pandas"
+    assert _sites(engine, ADAPTER_NAMES, owner) == ADAPTER_CALLERS
 
 
 @pytest.mark.parametrize("extra", ["pd.read_table(f)", "pd.read_csv(f)"])
-def test_another_read_in_a_listed_function_is_seen(extra: str) -> None:
+def test_another_read_in_a_listed_function_is_seen(tmp_path: Path, extra: str) -> None:
     base = "import pandas as pd\ndef read_csv(f):\n    g(pd.read_csv, f)\n"
-    before = _sites("m.py", base, PANDAS_READS, {"pandas"})
-    assert before == {("m.py", "read_csv", "read_csv"): 1}
-    assert _sites("m.py", f"{base}    {extra}\n", PANDAS_READS, {"pandas"}) != before
+    before = _seeded(tmp_path, base, PANDAS_READS)
+    assert before == {("sub/m.py", "read_csv", "read_csv"): 1}
+    assert _seeded(tmp_path, f"{base}    {extra}\n", PANDAS_READS) != before
 
 
 @pytest.mark.parametrize(
@@ -124,10 +112,22 @@ def test_another_read_in_a_listed_function_is_seen(extra: str) -> None:
         "def f(s):\n    import pandas as pd\n    return pd.to_numeric(s)\n",
     ],
 )
-def test_a_seeded_direct_parse_is_seen(text: str) -> None:
-    assert _sites("m.py", text, ("to_numeric",), {"pandas"})
+def test_a_seeded_direct_parse_is_seen(tmp_path: Path, text: str) -> None:
+    assert _seeded(tmp_path, text, ("to_numeric",)).total() == 1
 
 
-def test_the_arrow_reader_and_a_comment_are_not_a_pandas_read() -> None:
+def test_the_arrow_reader_and_a_comment_are_not_a_pandas_read(tmp_path: Path) -> None:
     text = '"""pd.read_csv"""\nimport pyarrow.csv as pa_csv\nx = pa_csv.read_csv("f")\n'
-    assert not _sites("m.py", text, ("read_csv",), {"pandas"})
+    assert not _seeded(tmp_path, text, ("read_csv",))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "from ..files import pandas as adapter\ndef f(h):\n    return adapter.read_csv(h)\n",
+        "from ..files.pandas import read_csv as r\ndef f(h):\n    return r(h)\n",
+    ],
+)
+def test_a_relative_import_of_the_adapter_is_seen(tmp_path: Path, text: str) -> None:
+    found = _seeded(tmp_path, text, ADAPTER_NAMES, "pkg.files.pandas")
+    assert found == {("sub/m.py", "f", "read_csv"): 1}
