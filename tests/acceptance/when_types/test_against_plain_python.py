@@ -19,6 +19,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.config import DeriveOp, FilterOp
+from decoy_engine.execution import _transforms, _when_gate
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution._transforms import apply_transform
 from decoy_engine.execution._transforms_table import to_transform_frame
@@ -144,16 +145,26 @@ PIECES = _pieces()
 
 
 def _arrow_backed(piece: pa.Table) -> pd.DataFrame:
-    """The dates and times as Arrow-backed columns, the rest as every run reads it."""
+    return pd.DataFrame(piece.to_pandas(types_mapper=pd.ArrowDtype))
 
-    def dtype_of(kind: pa.DataType) -> Any:
-        return pd.ArrowDtype(kind) if pa.types.is_timestamp(kind) else None
 
-    return pd.DataFrame(piece.to_pandas(types_mapper=dtype_of))
+def _pandas_nullable(piece: pa.Table) -> pd.DataFrame:
+    """The types a Parquet file written by pandas brings back."""
+    types = {
+        pa.int64(): pd.Int64Dtype(),
+        pa.float64(): pd.Float64Dtype(),
+        pa.bool_(): pd.BooleanDtype(),
+        pa.string(): pd.StringDtype("python"),
+        pa.large_string(): pd.StringDtype("pyarrow"),
+    }
+    return pd.DataFrame(piece.to_pandas(types_mapper=types.get))
+
+
+NULLABLE = {"arrow": _arrow_backed, "pandas nullable": _pandas_nullable}
 
 
 @pytest.mark.parametrize("seed", range(150))
-@pytest.mark.parametrize("frame_of", [lambda t: to_pandas_fk_safe(t, ()), _arrow_backed])
+@pytest.mark.parametrize("frame_of", [lambda t: to_pandas_fk_safe(t, ()), *NULLABLE.values()])
 def test_a_when_selects_the_rows_of_the_loop(frame_of: Any, seed: int) -> None:
     text, test = _condition(random.Random(seed), joins=False)
     condition = _named(text)
@@ -164,7 +175,7 @@ def test_a_when_selects_the_rows_of_the_loop(frame_of: Any, seed: int) -> None:
 
 
 @pytest.mark.parametrize("seed", range(150))
-@pytest.mark.parametrize("frame_of", [to_transform_frame, _arrow_backed])
+@pytest.mark.parametrize("frame_of", [to_transform_frame, *NULLABLE.values()])
 def test_a_filter_keeps_the_rows_of_the_loop(frame_of: Any, seed: int) -> None:
     text, test = _condition(random.Random(seed), joins=True)
     condition = _named(text)
@@ -181,7 +192,7 @@ JOINS: dict[str, Callable[[Row], Any]] = {
 }
 
 
-@pytest.mark.parametrize("frame_of", [to_transform_frame, _arrow_backed])
+@pytest.mark.parametrize("frame_of", [to_transform_frame, *NULLABLE.values()])
 @pytest.mark.parametrize("expression", JOINS)
 def test_a_derive_joins_the_text_of_the_row(expression: str, frame_of: Any) -> None:
     for piece, rows in PIECES:
@@ -189,3 +200,98 @@ def test_a_derive_joins_the_text_of_the_row(expression: str, frame_of: Any) -> N
         made = apply_transform(frame_of(piece), op)["made"]
         got = [None if v is None or v is pd.NA or v is np.nan else v for v in made.tolist()]
         assert got == [JOINS[expression](row) for row in rows]
+
+
+# One column of each nullable type, with its blanks, and a test that is false for no blank row.
+KINDS: dict[str, tuple[Any, str, str]] = {
+    "boolean": (pd.array([True, None, False], dtype="boolean"), "k == True", "k != True"),
+    "Int64": (pd.array([7, None, 3], dtype="Int64"), "k > 5", "k != 7"),
+    "UInt8": (pd.array([7, None, 3], dtype="UInt8"), "k > 5", "k != 7"),
+    "Float64": (pd.array([7.5, None, 3.0], dtype="Float64"), "k > 5", "k != 7.5"),
+    "string": (pd.array(["x", None, "b"], dtype="string[python]"), "k > 'm'", "k != 'x'"),
+    "string pyarrow": (pd.array(["x", None, "b"], dtype="string[pyarrow]"), "k > 'm'", "k != 'x'"),
+    "arrow bool": (
+        pd.array([True, None, False], dtype=pd.ArrowDtype(pa.bool_())),
+        "k == True",
+        "k != True",
+    ),
+    "arrow int": (pd.array([7, None, 3], dtype=pd.ArrowDtype(pa.int32())), "k > 5", "k != 7"),
+    "arrow float": (
+        pd.array([7.5, None, 3], dtype=pd.ArrowDtype(pa.float32())),
+        "k > 5",
+        "k != 7.5",
+    ),
+    "arrow text": (
+        pd.array(["x", None, "b"], dtype=pd.ArrowDtype(pa.string())),
+        "k > 'm'",
+        "k != 'x'",
+    ),
+}
+
+
+@pytest.mark.parametrize("surface", ["when", "filter"])
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_blank_of_a_nullable_type_gets_an_answer(kind: str, surface: str) -> None:
+    values, true_for_first, differs = KINDS[kind]
+    blank = values[1:2]
+    for condition, rows in {
+        true_for_first: [True, False, False],
+        f"not ({true_for_first})": [False, True, True],
+        differs: [False, True, True],
+        f"not ({differs})": [True, False, False],
+    }.items():
+        for cells, want in ((values, rows), (blank, rows[1:2]), (values[:0], [])):
+            assert _answer(pd.DataFrame({"k": cells}), condition, surface) == want, condition
+
+
+def _answer(frame: pd.DataFrame, condition: str, surface: str) -> list[bool]:
+    if surface == "when":
+        return list(_eval_predicate(frame, condition, "redact", column="z").tolist())
+    kept = apply_transform(frame, FilterOp(op="filter", expression=condition)).index
+    return [i in kept for i in frame.index]
+
+
+@pytest.mark.parametrize(
+    ("expression", "rows"),
+    [
+        ("ok", [0]),
+        ("not ok", [1, 2]),
+        ("~ok", [1, 2]),
+        ("ok or n > 5", [0]),
+        ("n != m", [1, 2]),
+        ("n == m", [0]),
+        ("not (n == m)", [1, 2]),
+        ("n * 2 != 14", [1, 2]),
+        ("not (abs(n) > 5)", [1, 2]),
+    ],
+)
+@pytest.mark.parametrize("backend", ["numpy_nullable", "pyarrow"])
+def test_every_form_of_a_filter_gives_a_blank_an_answer(
+    expression: str, rows: list[int], backend: Any
+) -> None:
+    frame = pd.DataFrame(
+        {
+            "ok": pd.array([True, None, False], dtype="boolean"),
+            "n": pd.array([7, None, 3], dtype="Int64"),
+            "m": pd.array([7, 1, None], dtype="Int64"),
+        }
+    ).convert_dtypes(dtype_backend=backend)
+    kept = apply_transform(frame, FilterOp(op="filter", expression=expression))
+    assert kept.index.tolist() == rows
+
+
+@pytest.mark.parametrize("surface", ["when", "filter"])
+def test_a_row_without_an_answer_stops_the_run(surface: str, monkeypatch: Any) -> None:
+    """The guard behind the rule: a missing answer never counts as a no."""
+    hole = pd.Series(pd.array([True, None, False], dtype="boolean"))
+    module, name = {
+        "when": (_when_gate, "_pandas_eval"),
+        "filter": (_transforms, "_eval_guarded"),
+    }[surface]
+    monkeypatch.setattr(module, name, lambda *_a, **_k: hole)
+    frame = pd.DataFrame({"k": ["secret-a", "secret-b", None]})
+    with pytest.raises(Exception) as caught:
+        _answer(frame, "k == 'secret-a'", surface)
+    assert str(getattr(caught.value, "code", "")).endswith("expression_not_boolean")
+    assert "secret" not in str(caught.value)
+    assert caught.value.column == ("z" if surface == "when" else "k")

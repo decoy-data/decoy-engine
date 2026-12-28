@@ -66,7 +66,7 @@ _EXPECTED: dict[str, dict[str, tuple[str, list[bool | None], list[int]]]] = {
     "string_dtype_metadata": {
         "v == 'a'": ("bool", [True, False, False, True], [0, 3]),
         "v != 'a'": ("bool", [False, True, True, False], [1, 2]),
-        "v < 'b'": ("boolean", [True, None, False, True], [0, 3]),
+        "v < 'b'": ("bool", [True, False, False, True], [0, 3]),
         "v in ['a', 'b']": ("bool", [True, False, True, True], [0, 2, 3]),
         "v not in ['a']": ("bool", [False, True, True, False], [1, 2]),
         "not (v == 'a')": ("bool", [False, True, True, False], [1, 2]),

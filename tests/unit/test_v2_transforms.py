@@ -508,7 +508,7 @@ class TestNumexprFallbackSurfaced:
         import logging
         import warnings as _warnings
 
-        df = pd.DataFrame({"age": pd.array([10, 20, 30], dtype="Float64")})
+        df = pd.DataFrame({"age": pd.array([10, 20, 30], dtype="Int64")})
         op = FilterOp(op="filter", expression="age >= 18")
         with _warnings.catch_warnings():
             _warnings.simplefilter("error", RuntimeWarning)  # propagation would raise
