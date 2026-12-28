@@ -22,7 +22,6 @@ from decoy_engine.config import (
     DeriveOp,
     DropColumnOp,
     FilterOp,
-    FixedWidthLayout,
     TransformOp,
     final_bindings,
     parse_ops,
@@ -48,7 +47,7 @@ from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan.checks._column_shapes import source_column_shape
 from decoy_engine.plan.column_access import creates_own_target
 from decoy_engine.profile import declared_columns
-from decoy_engine.profile._fixed_width_reader import layout_arrow_schema
+from decoy_engine.profile._fixed_width_reader import declared_layout_schema
 
 if TYPE_CHECKING:
     from decoy_engine.contracts.column_shape import SourceFacts
@@ -105,10 +104,7 @@ class _SourceTable:
         source = (self.config.get("sources") or {}).get(self.name)
         if not isinstance(source, Mapping) or source.get("format") != "fixed_width":
             return None
-        try:
-            return layout_arrow_schema(FixedWidthLayout.model_validate(source.get("layout")))
-        except pydantic.ValidationError:
-            return None
+        return declared_layout_schema(source.get("layout"))
 
     def columns(self) -> list[str]:
         """The columns of the source: from its schema, else its profile, else the declared ones

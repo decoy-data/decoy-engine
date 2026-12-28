@@ -8,8 +8,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import PlanCompileError, run_config_only_checks
-from decoy_engine.execution import apply_table_transforms
+from decoy_engine import PlanCompileError, apply_table_transforms, run_config_only_checks
 from tests.acceptance.when_types._job import SECRETS, Sink, facts, job, run
 
 ROUTES = ["default", "full_frame", "sequential"]
