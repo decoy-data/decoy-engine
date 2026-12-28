@@ -483,3 +483,36 @@ def test_a_key_that_leads_back_to_itself_is_not_reversed() -> None:
     edges = {("a", ("id",), "b", ("id",)): "fail", ("b", ("id",), "a", ("id",)): "fail"}
     origins = ValueOrigins(config, edges, get_default_registry())
     assert [origins.of(t, "id").fpe for t in ("a", "b")] == [None, None]
+
+
+@pytest.mark.parametrize(
+    ("sources", "noted"),
+    [
+        (["7", "-12", "3.5", "1e+20"], True),
+        (["2024-01-31", "2024-01-31 10:00:00"], True),
+        (["7", "Anna"], False),
+        (["12 Main St", "2024-01-31x"], False),
+    ],
+)
+def test_a_column_restored_from_a_vault_says_that_it_is_text(
+    sources: list[str], noted: bool, tmp_path: Path
+) -> None:
+    config: dict[str, Any] = {
+        "global_settings": {"seed": 7},
+        "tables": [{"name": "t", "columns": [other("x", "hash", namespace="ns", vault=True)]}],
+    }
+    writer = VaultWriter(THROWAWAY_KEY_PROVIDER.mask_key())
+    writer.add([("ns", f"m{i}", source) for i, source in enumerate(sources)])
+    writer.write(tmp_path / "v.bin")
+    table = pa.table({"x": [f"m{i}" for i in range(len(sources))]})
+    result = unmask_pipeline(
+        config,
+        {"t": table},
+        vault_path=str(tmp_path / "v.bin"),
+        key_provider=THROWAWAY_KEY_PROVIDER,
+    )
+    assert result.outputs["t"].column("x").to_pylist() == sources
+    assert result.outputs["t"].column("x").type == pa.string()
+    report = next(r for r in result.columns if r.column == "x")
+    assert report.status == "vault_reversed"
+    assert ("the restored values are text" in report.detail) is noted

@@ -34,7 +34,9 @@ cannot come back. The report counts the rows whose key is null.
 
 Vault statuses: `vault_reversed` (at least one value recovered; the
 detail carries the miss count when partial) and `vault_miss` (zero
-hits, usually the wrong vault for this output). A vaulted column with
+hits, usually the wrong vault for this output). The vault holds text, so a recovered column is
+text whatever the source stored; the detail says so when every value reads as a number or a date.
+A vaulted column with
 no vault supplied stays `irreversible` with a pointer in the detail.
 
 Luhn caveat: fpe columns with `validate_luhn: true` recompute the check
@@ -46,6 +48,7 @@ normalized; the per-column report carries this caveat.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -207,6 +210,13 @@ def _decrypt_column(
         raise
 
 
+# A whole or decimal number, or an ISO date with or without a time, as the vault writes them.
+_NOT_TEXT = re.compile(r"-?[0-9]+(\.[0-9]+)?(e[+-]?[0-9]+)?|[0-9]{4}-[0-9]{2}-[0-9]{2}([ T].*)?")
+_RESTORED_AS_TEXT = (
+    "the restored values are text; convert the column if the source held numbers or dates"
+)
+
+
 def _vault_recover_column(
     table: pa.Table,
     column: str,
@@ -220,6 +230,7 @@ def _vault_recover_column(
     """Replace vault hits in `column`; misses keep the masked value."""
     values = table.column(column).to_pylist()
     recovered: list[Any] = []
+    restored: set[str] = set()
     hits = 0
     total = 0
     for v in values:
@@ -232,6 +243,7 @@ def _vault_recover_column(
             recovered.append(str(v))  # the restored values are text, so the column is
         else:
             recovered.append(source)
+            restored.add(source)
             hits += 1
     misses = total - hits
     if hits == 0 and total > 0:
@@ -247,6 +259,8 @@ def _vault_recover_column(
                 f"vault dropped {vault_ambiguous} ambiguous key(s) at write time "
                 "(conflicting sources for one masked value)"
             )
+        if hits and all(_NOT_TEXT.fullmatch(source) for source in restored):
+            parts.append(_RESTORED_AS_TEXT)
         detail = "; ".join(parts)
     if hits:
         idx = table.schema.get_field_index(column)
