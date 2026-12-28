@@ -27,38 +27,38 @@ from decoy_engine.plan._errors import PlanCompileError, refusal_error
 
 WHEN_REPAIR = {
     WhenTypeProblem.TEXT_WITH_NUMBER: SafeText.const(
-        "The when: condition compares a text column with a number. Put the number in quotes, or "
+        "The expression compares a text column with a number. Put the number in quotes, or "
         "declare the column as a number with logical_type."
     ),
     WhenTypeProblem.TEXT_WITH_BOOLEAN: SafeText.const(
-        "The when: condition compares a text column with True or False. Write the word in quotes, "
+        "The expression compares a text column with True or False. Write the word in quotes, "
         "as the column holds it."
     ),
     WhenTypeProblem.NUMBER_WITH_TEXT: SafeText.const(
-        "The when: condition compares a number column with quoted text. Remove the quotes."
+        "The expression compares a number column with quoted text. Remove the quotes."
     ),
     WhenTypeProblem.BOOLEAN_WITH_TEXT: SafeText.const(
-        "The when: condition compares a true/false column with quoted text. Write True or False "
+        "The expression compares a true/false column with quoted text. Write True or False "
         "without quotes."
     ),
     WhenTypeProblem.NOT_A_DATE: SafeText.const(
-        "The when: condition compares a date column with something that is not a date. Write the "
+        "The expression compares a date column with something that is not a date. Write the "
         "day in quotes as YYYY-MM-DD."
     ),
     WhenTypeProblem.NOT_A_TIMESTAMP: SafeText.const(
-        "The when: condition compares a timestamp column with something that is not a date or time. "
+        "The expression compares a timestamp column with something that is not a date or time. "
         "Write it in quotes as YYYY-MM-DD or YYYY-MM-DD HH:MM:SS."
     ),
     WhenTypeProblem.OFFSET_NOT_WANTED: SafeText.const(
-        "The when: condition compares a timestamp column that has no time zone with a time that has "
+        "The expression compares a timestamp column that has no time zone with a time that has "
         "an offset. Remove the offset."
     ),
     WhenTypeProblem.OFFSET_MISSING: SafeText.const(
-        "The when: condition compares a timestamp column that has a time zone with a time that has "
+        "The expression compares a timestamp column that has a time zone with a time that has "
         "no offset. Add the offset, as in YYYY-MM-DD HH:MM:SS+00:00."
     ),
     WhenTypeProblem.NO_LITERAL: SafeText.const(
-        "The when: condition reads a time or binary column, which no literal can match. Use "
+        "The expression reads a time or binary column, which no literal can match. Use "
         "another column."
     ),
 }

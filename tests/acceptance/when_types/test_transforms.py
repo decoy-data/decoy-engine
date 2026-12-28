@@ -119,7 +119,13 @@ REFUSED = [
     ("csv", _derive("first == None"), 0, "first", "Leave it out"),
     ("csv", _derive("first == 'Ann' or age != 7"), 0, "age", "Put the number in quotes"),
     ("parquet", _derive("ok == 'True'"), 0, "ok", "without quotes"),
-    ("parquet", _derive("day == '1970-01-02'"), 0, "day", "Use a timestamp column"),
+    ("parquet", _derive("day == 'someday'"), 0, "day", "YYYY-MM-DD"),
+    ("parquet", _derive("day == 2"), 0, "day", "YYYY-MM-DD"),
+    ("csv", _derive("first + 'x' in [7]"), 0, "first", "Put the number in quotes"),
+    ("csv", _filter("first + `last name` == 7"), 0, "first", "Put the number in quotes"),
+    ("parquet", _derive("n * 2 == '14'"), 0, "n", "Remove the quotes"),
+    ("parquet", _derive("abs(n) in [7, '7']"), 0, "n", "Remove the quotes"),
+    ("csv", _derive("age in [1 + 1]"), 0, "age", "Put the number in quotes"),
     ("parquet", _derive("n + 'x'"), 0, "n", "Remove the quotes"),
     ("csv", _filter("age in [7, None]"), 0, "age", "Put the number in quotes"),
     ("csv", _filter("age in [None, 7]"), 0, "age", "Leave it out"),
@@ -168,6 +174,50 @@ def test_a_number_type_of_the_column_does_not_reach_a_transform(tmp_path: Path) 
     with pytest.raises(PlanCompileError) as caught:
         run_config_only_checks(config)
     assert caught.value.code == "expression_literal_type_mismatch"
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize(
+    ("expression", "made"),
+    [
+        ("day == '1970-01-02'", [True, False, False, False]),
+        ("day in ['1970-01-02', '1970-01-05']", [True, False, False, True]),
+        ("n in [3 + 4, 2 * 9]", [False, True, True, False]),
+        ("n * 2 == 14", [False, True, False, False]),
+    ],
+)
+def test_a_derive_of_one_type_gives_its_answers(
+    expression: str, made: list[bool], route: str, tmp_path: Path
+) -> None:
+    config = _config(tmp_path, _derive(expression), route, "parquet")
+    run_config_only_checks(config, sources=facts(config))
+    assert _column(config, route, "made") == made
+
+
+@pytest.mark.parametrize("ops", [_derive("age == 7"), _filter("age == 7")])
+def test_a_csv_column_that_is_not_listed_is_text_too(
+    ops: list[dict[str, Any]], tmp_path: Path
+) -> None:
+    config = _config(tmp_path, ops)
+    columns = config["tables"][0]["columns"]
+    columns[:] = [c for c in columns if c["name"] in ("z", "made")]
+    with pytest.raises(PlanCompileError) as caught:
+        run_config_only_checks(config)
+    assert caught.value.reference == "age"
+
+
+def test_a_name_that_is_not_a_source_column_is_not_taken_for_text(tmp_path: Path) -> None:
+    dropped: list[dict[str, Any]] = [{"op": "drop_column", "columns": ["age"]}]
+    for ops in (
+        _filter("index >= 2"),
+        _derive("index % 2", "even") + _filter("even == 0"),
+        dropped + _derive("index + 1", "age") + _filter("age > 2"),
+    ):
+        config = _config(tmp_path, [])
+        columns = config["tables"][0]["columns"]
+        columns[:] = [c for c in columns if c["name"] == "z"]
+        config["tables"][0]["transforms"] = ops
+        run_config_only_checks(config)
 
 
 @pytest.mark.parametrize("ops", [_filter("age == 7"), _derive("age == 7")])

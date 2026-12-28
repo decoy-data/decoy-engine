@@ -19,6 +19,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import apply_table_transforms
 from decoy_engine.config import DeriveOp, FilterOp
 from decoy_engine.execution import _transforms, _when_gate
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
@@ -85,11 +86,15 @@ SIGNS = {
 def _leaf(pick: random.Random, joins: bool) -> tuple[str, Test]:
     """One comparison. `{name}` stands for the column, which the two surfaces quote differently. A
     blank row is selected by `!=` and `not in` alone."""
-    if joins and pick.random() < 0.25:
+    if joins and pick.random() < 0.1:
+        name = pick.choice(["_v0", "_v2", "_w0"])
+        text, value = f"{{{name}}} * 2", lambda row: _twice(row[name])
+        fits: dict[str, Any] = {"14": 14, "-6": -6, "5.0": 5.0, "18": 18}
+    elif joins and pick.random() < 0.25:
         left, right = pick.sample(["_q0", "_t0", "account", "last name"], 2)
         read = [f"{{{left}}}", f"{{{right}}}"]
         text, value = " + ".join(read), lambda row: _join(row[left], row[right])
-        fits: dict[str, Any] = {repr(v): v for v in ("accountx", "77", "b", "_v0ount")}
+        fits = {repr(v): v for v in ("accountx", "77", "b", "_v0ount")}
     else:
         # A `when:` reserves the name of a function.
         name = pick.choice([one for one in COLUMNS if joins or one != "abs"])
@@ -120,6 +125,10 @@ def _leaf(pick: random.Random, joins: bool) -> tuple[str, Test]:
         return bool(SIGNS[sign](*sides))
 
     return f"{literal} {sign} {text}" if flipped else f"{text} {sign} {literal}", holds
+
+
+def _twice(value: float | None) -> float | None:
+    return None if value is None else value * 2
 
 
 def _join(left: str | None, right: str | None) -> str | None:
@@ -221,6 +230,55 @@ def test_a_derive_joins_the_text_of_the_row(expression: str, frame_of: Any) -> N
         made = apply_transform(frame_of(piece), op)["made"]
         got = [None if v is None or v is pd.NA or v is np.nan else v for v in made.tolist()]
         assert got == [JOINS[expression](row) for row in rows]
+
+
+LISTED = [{"name": "z", "strategy": "passthrough"}]
+MISFITS = {
+    "text": ["7", "True", "[7]", "['7', 7]", "[None]", "[3 + 4]"],
+    "number": ["'7'", "['7']", "[7, '7']", "[None]"],
+    "truth": ["'True'", "['x']"],
+    "moment": ["7", "'x'", "['2024-01-01', 7]", "'now'"],
+}
+
+
+@pytest.mark.parametrize("op", ["filter", "derive"])
+@pytest.mark.parametrize("name", COLUMNS)
+def test_a_literal_that_does_not_fit_is_refused_also_without_a_value(name: str, op: str) -> None:
+    """The source knows the type of a column that holds no value in this piece."""
+    fits = COLUMNS[name][1]
+    kinds = {id(_TEXTS): "text", id(_NUMBERS): "number", id(_TRUTH): "truth"}
+    kind = kinds.get(id(fits), "moment")
+    operands = [f"`{name}`"]
+    operands += {"text": [f"`{name}` + 'x'"], "number": [f"`{name}` * 2"]}.get(kind, [])
+    for operand in operands:
+        for literal in MISFITS[kind]:
+            sign = "in" if literal.startswith("[") else "=="
+            step: dict[str, Any] = {"op": op, "expression": f"{operand} {sign} {literal}"}
+            if op == "derive":
+                step["column"] = "made"
+            config = {
+                "version": 2,
+                "tables": [{"name": "t", "columns": LISTED, "transforms": [step]}],
+            }
+            for piece, _rows in PIECES[:3]:
+                with pytest.raises(_transforms.TransformError) as caught:
+                    apply_table_transforms(config, "t", piece)
+                assert caught.value.code == "expression_literal_type_mismatch", step
+
+
+def test_a_known_type_follows_the_transforms() -> None:
+    blank = pa.table({"n": pa.nulls(2, pa.float64()), "s": pa.nulls(2, pa.string())})
+
+    def made(*ops: tuple[str, str]) -> list[Any]:
+        steps = [{"op": "derive", "column": name, "expression": text} for name, text in ops]
+        config = {"version": 2, "tables": [{"name": "t", "columns": LISTED, "transforms": steps}]}
+        return list(apply_table_transforms(config, "t", blank)["last"].to_pylist())
+
+    assert made(("m", "n * 2"), ("last", "m > 3")) == [False, False]
+    assert made(("m", "s + 'x'"), ("last", "m != 'x'")) == [True, True]
+    for wrong in ((("m", "n * 2"), ("last", "m == '3'")), (("m", "s + 'x'"), ("last", "m == 3"))):
+        with pytest.raises(_transforms.TransformError):
+            made(*wrong)
 
 
 # One column of each nullable type, with its blanks, and a test that is false for no blank row.

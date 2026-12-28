@@ -2,10 +2,17 @@ import pathlib, shutil, subprocess, sys
 R=pathlib.Path("/tmp/w98mut")
 E="expressions/_expression_types.py"; D="expressions/_when_dates.py"; V="contracts/value_kind.py"
 M=[
-("mask not aligned","execution/_transforms.py",'if not mask.index.equals(df.index):','if False:'),
-("part not aligned","execution/_transforms.py",'return answer.reindex(index)','return answer'),
-("missing row not refused","execution/_transforms.py",'if not bool(index.isin(answer.index).all()):','if False:'),
-("list on the left",E,'if isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(left, _LISTS):','if False:'),
+("known not used",E,'known.get(n) or compared','compared'),
+("known not carried","execution/_transforms.py",'        known = families_after(op, known)\n',''),
+("known not given","execution/_transforms_table.py",', known=known)',')'),
+("unlisted not read","plan/checks/_literal_types.py",'{*columns, *_unlisted(table)}','columns'),
+("index is text","plan/checks/_literal_types.py",' - EVALUATOR_NAMES',''),
+("drop not followed","plan/checks/_literal_types.py",'after.pop(column, None)','pass'),
+("computed not judged",E,'if values is not None:','if values is not None and isinstance(operand, ast.Name):'),
+("arithmetic is no number",E,'_ANY_NUMBER if _is_arithmetic(item) else _literal','_literal'),
+("any arithmetic",E,'and (not isinstance(n, ast.Constant) or _constant_family(n.value) == NUMBER)',''),
+("date refused in a derive",E,'and not self._dates',''),
+("date taken in a filter",E,'if held == DATE and not self._dates:','if False:'),
 ]
 def go(name):
     p=subprocess.run([sys.executable,"-m","pytest","tests/acceptance/when_types","-q","-p","no:cacheprovider","-n","3","--tb=no","-o",f"pythonpath={R}/src scripts"],capture_output=True,text=True)

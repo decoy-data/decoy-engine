@@ -35,6 +35,7 @@ from decoy_engine.expressions._when_parser import Compare, InList
 from decoy_engine.expressions._when_types import WhenTypeMismatch, WhenTypeProblem, literal_problem
 
 FamilyOf = Callable[[str], "str | None"]
+Families = Mapping[str, "str | None"]
 Evaluate = Callable[[str, dict[str, Any]], Any]
 
 _WORDS = {"&": "and", "|": "or"}
@@ -140,13 +141,28 @@ def columns_read(text: str) -> frozenset[str] | None:
 _LISTS = (ast.List, ast.Tuple, ast.Set)
 # A literal that is no text, number or truth value (`None`, `b'x'`), or a list item that is none.
 _NO_VALUE = object()
+# Stands for the result of `1 + 1`: only its type is judged, and the evaluator calculates it.
+_ANY_NUMBER = 0
+
+
+def _is_arithmetic(node: ast.expr) -> bool:
+    """Whether `node` calculates with numbers only."""
+    parts = (ast.BinOp, ast.UnaryOp, ast.Constant, ast.operator, ast.unaryop, ast.expr_context)
+    return isinstance(node, ast.BinOp) and all(
+        isinstance(n, parts)
+        and (not isinstance(n, ast.Constant) or _constant_family(n.value) == NUMBER)
+        for n in ast.walk(node)
+    )
 
 
 def _literals(node: ast.expr) -> tuple[Any, ...] | None:
     """The values of a literal, or of each item of a list, with `_NO_VALUE` for an item that has
     none. None for anything else."""
     if isinstance(node, _LISTS):
-        return tuple(_literal(item, other=_NO_VALUE) for item in node.elts)
+        return tuple(
+            _ANY_NUMBER if _is_arithmetic(item) else _literal(item, other=_NO_VALUE)
+            for item in node.elts
+        )
     value = _literal(node, other=None)
     return None if value is None else (value,)
 
@@ -161,10 +177,14 @@ def _literal(node: ast.expr, *, other: Any) -> Any:
 
 
 class _Judge:
-    """One walk over an expression: the family of each part, and the first problem met."""
+    """One walk over an expression: the family of each part, and the first problem met. `dates` says
+    that a date column may be compared with a quoted day."""
 
-    def __init__(self, parsed: ParsedExpression, family_of: FamilyOf) -> None:
+    def __init__(
+        self, parsed: ParsedExpression, family_of: FamilyOf, *, dates: bool = True
+    ) -> None:
         self._parsed = parsed
+        self._dates = dates
         self._family_of = family_of
         self.found: WhenTypeMismatch | None = None
 
@@ -227,23 +247,21 @@ class _Judge:
 
     def _comparison(self, node: ast.Compare) -> str:
         sides = [node.left, *node.comparators]
-        for side in sides:
-            self.family(side)
-        for left, right in itertools.pairwise(sides):
-            for column, other in ((left, right), (right, left)):
+        held = [(side, self.family(side)) for side in sides]
+        for left, right in itertools.pairwise(held):
+            for (operand, family), (other, _) in ((left, right), (right, left)):
                 values = _literals(other)
-                if isinstance(column, ast.Name) and values is not None:
-                    self._judge_literals(column, values)
+                if values is not None:
+                    self._judge_literals(operand, family, values)
         return BOOL
 
-    def _judge_literals(self, column: ast.Name, values: tuple[Any, ...]) -> None:
-        held = self._family_of(self._parsed.column(column.id))
+    def _judge_literals(self, column: ast.expr, held: str | None, values: tuple[Any, ...]) -> None:
         for value in values:
             if value is _NO_VALUE:
                 self._report(column, WhenTypeProblem.NO_VALUE)
                 return
             problem = literal_problem(held, value)
-            if held == DATE:  # pandas compares a date column with no literal
+            if held == DATE and not self._dates:
                 problem = WhenTypeProblem.DATE_NOT_COMPARED
             if problem is not None:
                 self._report(column, problem)
@@ -258,10 +276,11 @@ def _constant_family(value: object) -> str | None:
 
 
 def expression_type_mismatch(
-    parsed: ParsedExpression, family_of: FamilyOf
+    parsed: ParsedExpression, family_of: FamilyOf, *, dates: bool
 ) -> WhenTypeMismatch | None:
-    """The first place where the expression meets two types, or None."""
-    judge = _Judge(parsed, family_of)
+    """The first place where the expression meets two types, or None. `dates` says that a date
+    column may be compared with a quoted day."""
+    judge = _Judge(parsed, family_of, dates=dates)
     judge.family(parsed.body)
     return judge.found
 
@@ -281,14 +300,19 @@ class ExpressionBinder(ast.NodeTransformer):
     A test that reads a column with a missing marker of its own (every dtype that is not a NumPy
     one) is evaluated by itself, and each blank in its answer is settled: only `!=` and `not in`
     are true for a blank. So `and`, `or` and `not` combine plain True and False only. `evaluate`
-    runs one expression over the columns it is given."""
+    runs one expression over the columns it is given. `known` gives what a column holds where the
+    source says it: the values of an all-blank column do not."""
 
-    def __init__(self, parsed: ParsedExpression, frame: Any, evaluate: Evaluate) -> None:
+    def __init__(
+        self, parsed: ParsedExpression, frame: Any, evaluate: Evaluate, known: Families
+    ) -> None:
         self._parsed = parsed
         self._evaluate = evaluate
         self._raw = {name: frame[name] for name in _columns_read(parsed, frame)}
         self._plain = {name: decoded(column) for name, column in self._raw.items()}
-        self.families = {n: compared_family_of_values(c) for n, c in self._plain.items()}
+        self.families = {
+            n: known.get(n) or compared_family_of_values(c) for n, c in self._plain.items()
+        }
         self._judge = _Judge(parsed, self.families.get)
         self._prefix = unused_prefix("_v", ast.unparse(parsed.body))
         self.bound: dict[str, Any] = {}
@@ -430,6 +454,7 @@ def first_column_read(text: str, frame: Any) -> str | None:
 __all__ = [
     "EVALUATOR_NAMES",
     "ExpressionBinder",
+    "Families",
     "ParsedExpression",
     "columns_read",
     "expression_family",

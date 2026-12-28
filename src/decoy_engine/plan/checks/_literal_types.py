@@ -37,6 +37,8 @@ from decoy_engine.contracts.value_kind import (
     compared_family_of_type,
 )
 from decoy_engine.expressions._expression_types import (
+    EVALUATOR_NAMES,
+    Families,
     expression_family,
     expression_type_mismatch,
     parse_expression,
@@ -111,6 +113,11 @@ class _SourceTable:
             return None
         return declared_layout_schema(source.get("layout"))
 
+    def lists_only_declared(self) -> bool:
+        """Whether `columns` knows no more than the config: no schema and no profile."""
+        profiled = () if self.profile is None else (t.name for t in self.profile.tables)
+        return self.schema() is None and self.name not in profiled
+
     def columns(self) -> list[str]:
         """The columns of the source: from its schema, else its profile, else the declared ones
         that no rule may create."""
@@ -183,19 +190,41 @@ def check_literal_types(
         check_when_types(table.name, table.entries.values(), held.get)
 
 
+def families_after(op: TransformOp, held: Families) -> dict[str, str | None]:
+    """What each column holds after `op`, when `held` says it before. Validation and the run walk
+    the transforms with this one step."""
+    after = dict(held)
+    if isinstance(op, DropColumnOp):
+        for column in op.columns:
+            after.pop(column, None)
+    if isinstance(op, DeriveOp):
+        parsed = parse_expression(op.expression)
+        after[op.column] = None if parsed is None else expression_family(parsed, held.get)
+    return after
+
+
+def _unlisted(table: _SourceTable) -> set[str]:
+    """The names that the transforms read and the config does not list, for a source whose columns
+    are not known here. A CSV column is text whether it is listed or not."""
+    if not table.lists_only_declared():
+        return set()
+    read: set[str] = set()
+    for op in table.ops:
+        if isinstance(op, (FilterOp, DeriveOp)):
+            parsed = parse_expression(op.expression)
+            read |= set() if parsed is None else set(parsed.names())
+    return {n for n in read - table.entries.keys() - EVALUATOR_NAMES if n != "ilevel_0"}
+
+
 def _check_transforms(table: _SourceTable, columns: list[str]) -> None:
     """Judge each `filter` and `derive` on the columns its step reads."""
-    held = {column: table.family(column, cast=False) for column in columns} if table.ops else {}
+    if not table.ops:
+        return
+    held = {column: table.family(column, cast=False) for column in {*columns, *_unlisted(table)}}
     for index, op in enumerate(table.ops):
-        if isinstance(op, DropColumnOp):
-            for column in op.columns:
-                held.pop(column, None)
-        if not isinstance(op, (FilterOp, DeriveOp)):
-            continue
-        parsed = parse_expression(op.expression)
-        family = None
+        parsed = parse_expression(op.expression) if isinstance(op, (FilterOp, DeriveOp)) else None
         if parsed is not None:
-            found = expression_type_mismatch(parsed, held.get)
+            found = expression_type_mismatch(parsed, held.get, dates=isinstance(op, DeriveOp))
             if found is not None:
                 at = config_root_position(
                     "tables", Name(table.name), "transforms", index, "expression"
@@ -206,9 +235,7 @@ def _check_transforms(table: _SourceTable, columns: list[str]) -> None:
                     text=_TRANSFORM_REPAIR[found.problem],
                     reference=found.reference,
                 )
-            family = expression_family(parsed, held.get)
-        if isinstance(op, DeriveOp):
-            held[op.column] = family
+        held = families_after(op, held)
 
 
-__all__ = ["check_literal_types"]
+__all__ = ["check_literal_types", "families_after"]
