@@ -20,6 +20,7 @@ from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES, build_source_facts
 from decoy_engine.plan import compile_plan
 from decoy_engine.profile import build_lazy_source, profile_source
+from decoy_engine.providers import register_faker_provider, unregister_faker_provider
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.acceptance._f06_support import INT64
 from tests.acceptance.read_as_text._job import ROUTES
@@ -405,6 +406,42 @@ def test_a_resident_route_refuses_a_derived_key_before_any_output(
     sink = Sink()
     _refused(lambda: _run(config, route, sink=sink), "customers", edit="expression")
     assert sink.written == []
+
+
+@pytest.mark.parametrize("route", ["sequential", "full_frame"])
+def test_a_file_number_against_a_derived_text_names_the_edit_of_a_file(
+    route: str, tmp_path: Path
+) -> None:
+    """The run holds tables, so the text says what to do for a file and for a supplied table."""
+    config = _job(tmp_path, "parquet", "csv")
+    pacsv.write_csv(
+        pa.table({"raw": [str(i) for i in IDS], "item": list("xyz")}), tmp_path / "orders.csv"
+    )
+    config["tables"][1]["columns"].append({"name": "raw", "strategy": "passthrough"})
+    config["tables"][1]["transforms"] = [
+        {"op": "derive", "column": "cust_id", "expression": "raw + ''"}
+    ]
+    config = PipelineConfig.model_validate(config).model_dump()
+    _refused(lambda: _run(config, route), "customers", edit="add the column to read_as_text")
+    config["sources"]["customers"]["read_as_text"] = ["cust_id"]
+    _joined(_run(config, route))
+
+
+def test_a_custom_provider_leaves_the_type_to_the_data(tmp_path: Path) -> None:
+    """A registered provider can return numbers: nothing is refused before they are drawn."""
+    register_faker_provider("mixed_keys_id", lambda _fake: IDS[0])
+    try:
+        key = {"type": "faker", "faker_type": "mixed_keys_id"}
+        numbers = _with_generated_parent(tmp_path, key, "parquet")
+        numbers["tables"][0]["row_count"] = 1
+        run_config_only_checks(numbers, sources=_facts(numbers))
+        assert _run(numbers).outputs["orders"]["cust_id"].to_pylist()[0] == IDS[0]
+        text = _with_generated_parent(tmp_path, key, "csv")
+        text["tables"][0]["row_count"] = 1
+        run_config_only_checks(text, sources=_facts(text))
+        _refused(lambda: _run(text), "customers", edit="Generate the key as text")
+    finally:
+        unregister_faker_provider("mixed_keys_id")
 
 
 def test_the_edit_of_a_derived_key_makes_the_job_join(tmp_path: Path) -> None:
