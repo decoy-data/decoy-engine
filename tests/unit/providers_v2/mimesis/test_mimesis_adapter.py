@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -19,10 +20,14 @@ from decoy_engine.generation.pool._builder import PoolBuilder
 from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.generation.pool._pool_adapter import PoolAdapter
 from decoy_engine.plan._errors import PlanCompileError
-from decoy_engine.providers_v2 import get_default_registry
+from decoy_engine.providers_v2 import (
+    faker_callback_reachable,
+    get_default_registry,
+    register_faker_provider_v2,
+)
 from decoy_engine.providers_v2._adapter import ProviderSpec
 from decoy_engine.providers_v2._errors import ProviderError
-from decoy_engine.providers_v2._faker_adapter import FakerAdapter
+from decoy_engine.providers_v2._faker_adapter import FakerAdapter, _unregister_faker_provider_v2
 from decoy_engine.providers_v2.identifiers import (
     deterministic_namespace_completeness,
 )
@@ -43,6 +48,7 @@ from decoy_engine.providers_v2.mimesis._parity import (
     check_length,
     check_null,
 )
+from tests.acceptance.option_values._jobs import provider_job, run
 
 SEED = (0xABCDEF12).to_bytes(8, "big")
 
@@ -459,3 +465,66 @@ class TestRow9MimesisAdopted:
             ]
         }
         deterministic_namespace_completeness(config)  # no raise
+
+
+class TestOptionsGoToFaker:
+    """Mimesis takes no option of a provider, so a draw that sets one goes to the Faker fallback."""
+
+    @staticmethod
+    def _spec(**extra: object) -> ProviderSpec:
+        return ProviderSpec(
+            locale="en_US", deterministic=False, namespace=None, seed=SEED, extra=dict(extra)
+        )
+
+    def _batch(self, **extra: object) -> list[str]:
+        adapter = MimesisAdapter(fallback=FakerAdapter())
+        return list(adapter.generate_batch("person_email", spec=self._spec(**extra), count=20))
+
+    def test_the_domain_is_the_one_the_config_asks_for(self) -> None:
+        assert {email.split("@")[1] for email in self._batch(domain="corp.test")} == {"corp.test"}
+        one = MimesisAdapter(fallback=FakerAdapter()).generate(
+            "person_email", spec=self._spec(domain="corp.test")
+        )
+        assert one.endswith("@corp.test")
+
+    @pytest.mark.parametrize("safe", [True, False])
+    def test_safe_decides_the_domains(self, safe: bool) -> None:
+        drawn = self._batch(safe=safe)
+        assert drawn == list(
+            FakerAdapter().generate_batch("person_email", spec=self._spec(safe=safe), count=20)
+        )
+        assert all("@example." in email for email in drawn) is safe
+
+    @pytest.mark.parametrize("extra", [{}, {"domain": None}, {"domain": ""}])
+    def test_an_option_that_is_not_set_leaves_the_draw_with_mimesis(
+        self, extra: dict[str, object]
+    ) -> None:
+        bare = MimesisAdapter().generate_batch("person_email", spec=self._spec(), count=20)
+        assert self._batch(**extra) == list(bare)
+
+    def test_the_job_writes_the_domain(self, tmp_path: Path) -> None:
+        config = provider_job(tmp_path, "person_email", {"domain": "corp.test"})
+        assert type(get_default_registry().get_adapter("person_email")) is MimesisAdapter
+        cells = run(config).outputs["b"]["city"].to_pylist()
+        assert all(cell.endswith("@corp.test") for cell in cells)
+
+    def test_an_adapter_without_a_fallback_refuses(self) -> None:
+        with pytest.raises(ProviderError) as exc:
+            MimesisAdapter().generate("person_email", spec=self._spec(domain="secret.test"))
+        assert "secret.test" not in str(exc.value)
+
+    def test_validation_and_draw_choose_the_same_adapter(self) -> None:
+        adapter = MimesisAdapter(fallback=FakerAdapter())
+        register_faker_provider_v2("person_email", lambda fake: "x@callback.test")
+        try:
+            for options, reaches in (
+                ({}, False),
+                ({"domain": "a.test"}, True),
+                ({"safe": 1}, True),
+            ):
+                found = faker_callback_reachable("person_email", adapter, "en_US", options)
+                assert found is reaches
+                drawn = adapter.generate("person_email", spec=self._spec(**options))
+                assert (drawn == "x@callback.test") is reaches
+        finally:
+            _unregister_faker_provider_v2("person_email")

@@ -71,13 +71,54 @@ the same config.
 | `joint_mask.reference` | a shipped `joint_mask` table, or `customer:` and the path of your table | refused | refused |
 | `joint_mask.key_by` | text; in mode `mask`, a column that the table declares | refused | refused |
 | `faker.locale` | a locale that Faker has for the provider, in each spelling that Faker reads | the default locale | not set |
+| `fpe.charset` | `digits`, `alpha`, `ALPHA`, `alphanum`, `ALPHANUM`, or a text of 2 or more different printable ASCII characters; it covers the characters that the `checksum` needs | `digits` | refused |
+| `fpe.checksum` | `luhn`, `npi`, `vin`, `isbn13`, `ean13`, `gtin` | no checksum | not set |
+| `fpe.fpe_join_group` | text that two or more `fpe` columns share; a `nested` child counts as a member | no group | not set |
+| `truncate.length` | a whole number of 1 or more | refused | refused |
+| `hash.truncate` | a whole number of 1 or more; more than 64 keeps the whole token | the whole token | not set |
+| `code_set.corpus_source` | `shipped`, or `customer:` and the path of your file | `shipped` | not set |
+| `bucketize.format` | `lower`, `range`, `midpoint`, in any letter case | `lower` | not set |
+| `bucketize.declared_integer_output` | leave it out: the engine sets it from `logical_type` | set by the engine | not set |
+| `date_shift.group_by` | a column that the table declares | no group | not set |
+| `grouped_series.group_by`, `order_by` | two different columns of the table | refused | refused |
+| `grouped_series.start` | a whole number | `0`, or `1` for `monotone_walk` | refused |
+| `grouped_series.step`, `max_step` | whole numbers of 0 or more, with `step` not above `max_step` | `1` and `10` | refused |
+| `group_key.group_by` | a column of the table | refused | refused |
+| `group_key.length` | an even whole number from 8 to 64 | `16` | refused |
+| `group_key.prefix` | text | empty | refused |
+| `text_mask.token` | text | `[REDACTED]` | refused |
+| `derived.expression` | the text of an expression, or a number | refused | refused |
+| `derived.bounds` | a mapping of `min` and `max`; each is a number, the text of a number or null, and `min` is not above `max` | no bounds | not set |
+| `derived_aggregate.column`, `windowed_date.anchor` | a column of the table | refused | refused |
+
+The options of the built-in providers are checked in the same way, for a `faker` column, a composite
+group and an item of a `composite_custom` bundle:
+
+| Option | Valid values | If not set | Null |
+|---|---|---|---|
+| `composite_name_email`, `composite_person`: `domain_pool` | a list of one or more texts | the built-in domains | not set |
+| `composite_name_email`, `composite_person`: `email_format` | text with no placeholder but `{first}`, `{last}` and `{domain}` | `{first}.{last}@{domain}` | refused |
+| `person_email.domain` | text | no fixed domain | not set |
+| `person_email.safe` | `true`, `false` | `true` | refused |
+| `person_dob.minimum_age`, `maximum_age` | whole numbers of 0 or more, with the minimum not above the maximum | `0` and `115` | refused |
+| `address_zip.formatted` | `true`, `false`, with the locale `pt_BR` | `true` | refused |
+| `lorem_text.ext_word_list` | a list of one or more texts | the words of the locale | not set |
+| `lorem_text.max_nb_chars` | a whole number of 5 or more | `200` | refused |
+| `synthetic_member_id.text`, `synthetic_plan_id.text` | text with one or more of the placeholders `#`, `%`, `$`, `!`, `@` | `MBR########`, `PLN######` | refused |
+| `synthetic_mrn.mrn_digit_count` | a whole number of 1 or more | `8` | refused |
+| `synthetic_mrn.mrn_alpha_prefix` | text | empty | refused |
+| `synthetic_mrn.allow_leading_zero` | `true`, `false` | `false` | not set |
+| `synthetic_ndc.ndc_segment_layout` | `[4, 4, 2]`, `[5, 3, 2]`, `[5, 4, 1]`, `[5, 4, 2]` | `[5, 4, 2]` | not set |
+
+`person_email` draws with Faker when `domain` or `safe` is set, also when the `mimesis` extra is
+installed, because Mimesis does not take these options.
 
 A number or a boolean in quotes is text, so `k_threshold: "20000"` and `from_end: "false"` are
 refused. Write them without quotes. A `customer:` file is opened by the run, not by `decoy validate`.
 
 An option with a reason code of its own keeps it (for example `geo_generalize_invalid_cascade_level`).
-The others are refused with `strategy_option_value_invalid`. The `locale` of a provider that you
-registered yourself is not checked.
+The others are refused with `strategy_option_value_invalid`. The `locale` and the options of a provider
+that you registered yourself are not checked.
 
 ## Output rules
 

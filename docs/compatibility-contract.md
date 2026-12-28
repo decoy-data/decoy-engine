@@ -2525,6 +2525,21 @@ registered or rebound are not checked. An accepted config keeps its output (clas
 artifacts. To migrate: run `decoy validate`, write numbers and booleans without quotes, and set each reported option to
 a value from the table.
 
+**Pre-GA refusal added (more option values, OPTION-VALUES, 2026-12-28).** The rule of the entry above also covers
+`fpe` `charset`, `checksum` and `fpe_join_group` (a `nested` child too, which counts as a member of a group);
+`truncate` `length`; `hash` `truncate`; `code_set` `corpus_source`; `bucketize` `format` and `declared_integer_output`;
+`date_shift` `group_by`; `grouped_series` `group_by`, `order_by`, `start`, `step` and `max_step`; `group_key` `group_by`,
+`length` and `prefix`; `text_mask` `token`; `derived` `expression` and `bounds`; `derived_aggregate` `column` and
+`windowed_date` `anchor`. It covers the options of the built-in providers too, except `person_dob` `tzinfo`: on a `faker`
+column, a composite group and a `composite_custom` bundle item. The tables "Option values" in `docs/strategies.md` have the
+valid values, the defaults and what a null means. `GroupKeyConfig`, `GroupedSeriesConfig`, `DerivedConfig`,
+`DerivedAggregateConfig` and `WindowedDateConfig` follow the same rules in `from_dict`, so a `bounds` that is a boolean is
+refused on a generated `derived` column as well. An accepted config keeps its output (class A, section 4.7), its plan hash
+and its artifacts, with one change of class C: `person_email` with `domain` or `safe` draws with Faker when the `mimesis`
+extra is installed, so the domain or the safe domains are the ones the config asks for. To migrate: run
+`decoy validate`, write numbers and booleans without quotes, give lists as lists, and set each reported option to a value
+from the tables. Pre-GA, this is the dated entry for these changes.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering
