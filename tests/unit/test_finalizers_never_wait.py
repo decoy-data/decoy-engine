@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from decoy_engine.progress import SINK_LOCK, PhaseEvent, ProgressChannel, TerminalEvent
+from decoy_engine.run_result import RunResultCollector
 from decoy_engine.telemetry import SpanRecorder
 
 HEAD = """
@@ -226,16 +227,49 @@ def test_a_thread_reads_its_own_event_right_after_it() -> None:
     assert read == ["ok"]
 
 
-def test_a_time_too_large_for_nanoseconds_loses_no_later_event() -> None:
+@pytest.mark.parametrize("large", [1e300, 10**400], ids=["float", "integer"])
+@pytest.mark.parametrize("field", ["ts", "elapsed_s"])
+def test_a_time_too_large_for_nanoseconds_costs_no_span(field: str, large: float) -> None:
+    """The limit is two spans: one that is lost after it took its slot would cost a later one."""
+    spans: list[object] = []
+    recorder = SpanRecorder(spans.append, max_spans=2)
+    for table in ("a", "b"):
+        recorder.on_event(PhaseEvent("mask", "start", table=table))
+    end = PhaseEvent("mask", "finish", table="a")
+    object.__setattr__(end, field, large)  # `elapsed_s` is checked when an event is made
+    recorder.on_event(end)
+    recorder.on_event(PhaseEvent("mask", "finish", table="b"))
+    assert len(spans) == 2 and recorder.dropped == 0
+
+
+def test_a_start_too_large_for_nanoseconds_is_taken() -> None:
     spans: list[object] = []
     recorder = SpanRecorder(spans.append)
-    recorder.on_event(PhaseEvent("mask", "start", table="a", ts=1e300))
-    recorder.on_event(PhaseEvent("mask", "finish", table="a", elapsed_s=1e300))
-    recorder.on_event(TerminalEvent("ok"))
-    assert len(spans) == 1 and recorder.terminal_status == "ok"
+    recorder.on_event(PhaseEvent("mask", "start", table="a", ts=10**400))
+    recorder.on_event(PhaseEvent("mask", "finish", table="a"))
+    assert len(spans) == 1
+
+
+def test_a_snapshot_holds_the_whole_of_an_event_that_falls_into_it() -> None:
+    """A finalizer in the snapshot's own thread passes the reentrant lock."""
+    collector = RunResultCollector()
+    late = [PhaseEvent("mask", "error", table="t", elapsed_s=2.0)]
+
+    class Timed(list):  # type: ignore[type-arg]
+        def copy(self) -> list[object]:
+            found = list(self)
+            if late:
+                collector.on_event(late.pop())
+            return found
+
+    collector._timed = Timed()
+    facts = collector.snapshot()
+    assert facts.errored == {"t"}
+    assert facts.elapsed == {"t": 2.0} and facts.phases == (("mask", 2.0),)
 
 
 def test_event_numbers_are_unique_and_in_order_for_each_thread() -> None:
+    """No finalizer emits here, so the events of one thread do not overlap."""
     seen: list[tuple[int, int | None]] = []
 
     class Sink:
@@ -259,6 +293,30 @@ def test_event_numbers_are_unique_and_in_order_for_each_thread() -> None:
     for ident in {i for i, _ in seen}:
         own = [n for i, n in seen if i == ident]
         assert own == sorted(own)
+
+
+def test_an_event_emitted_while_another_is_built_arrives_first() -> None:
+    """The first one has its number already when the nested one is emitted and delivered."""
+    arrived: list[int | None] = []
+
+    class Sink:
+        def on_event(self, event: PhaseEvent) -> None:
+            arrived.append(event.sequence)
+
+    class Numbers:
+        nested = False
+
+        def __next__(self) -> int:
+            if self.nested:
+                return 2
+            self.nested = True
+            channel.emit(PhaseEvent("mask", "finish"))
+            return 1
+
+    channel = ProgressChannel(Sink())
+    channel._sequence = Numbers()
+    channel.emit(PhaseEvent("mask", "start"))
+    assert arrived == [2, 1]
 
 
 def test_events_of_two_threads_can_arrive_out_of_order() -> None:

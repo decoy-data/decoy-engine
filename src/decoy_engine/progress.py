@@ -77,8 +77,9 @@ SINK_LOCK = threading.RLock()
 class ProgressSink(Protocol):
     """What a caller hands to `run_pipeline(progress=...)`.
 
-    Each event of a channel has its own `sequence` number, and those of one thread arrive in order.
-    Several threads can call the sink at once, so an event can arrive before one with a lower number.
+    Each event of a channel has its own `sequence` number. Events arrive in that order when no two are
+    emitted at the same time. Events of two threads overlap, and so does the event of a finalizer
+    that runs while its thread emits another: these can arrive out of order.
 
     An event can come from a finalizer: a dropped stream reports its last rows when garbage collection
     closes it, on any thread and also inside a locked block of that thread. A sink with a plain

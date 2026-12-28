@@ -30,14 +30,18 @@ Attribute = tuple[str, "str | int | float"]
 
 
 def _seconds(value: object) -> float | None:
-    """A finite non-negative int or float (exact types) as a float, else ``None``."""
-    if (type(value) is int or type(value) is float) and math.isfinite(value) and value >= 0:
-        return float(value)
-    return None
+    """A non-negative int or float (exact types) that fits a finite float, as one, else ``None``."""
+    if type(value) is not int and type(value) is not float:
+        return None
+    try:
+        seconds = float(value)
+    except OverflowError:  # an int past the largest float
+        return None
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
 
 
 def _ns(seconds: float) -> int:
-    """Seconds as whole nanoseconds; anything negative, or not finite as nanoseconds, is zero."""
+    """Seconds as whole nanoseconds; anything negative or too large for a float of them is zero."""
     nanoseconds = (_seconds(seconds) or 0.0) * 1e9
     return round(nanoseconds) if math.isfinite(nanoseconds) else 0
 
@@ -93,6 +97,9 @@ class SpanRecorder:
                 if not self._closed:
                     self._open[key] = started
             return
+        # Read before a span slot is taken: a time that cannot be read must not cost one.
+        stamp = _ns(event.ts)
+        took = None if event.elapsed_s is None else _ns(event.elapsed_s)
         with SINK_LOCK:
             if self._closed:
                 return
@@ -104,14 +111,10 @@ class SpanRecorder:
                 self.dropped += 1
                 return
             self._emitted += 1
-        self._deliver(self._finished(event, start))
+        self._deliver(self._finished(event, start, stamp if took is None else start + took))
 
-    def _finished(self, event: PhaseEvent, start_ns: int) -> SpanRecord:
+    def _finished(self, event: PhaseEvent, start_ns: int, end_ns: int) -> SpanRecord:
         phase = _phase_value(event.name)
-        if event.elapsed_s is not None:
-            end_ns = start_ns + _ns(event.elapsed_s)
-        else:
-            end_ns = _ns(event.ts)
         attrs: dict[str, str | int | float] = {"decoy.phase": phase}
         for key, value in (
             ("decoy.rows_in", _count(event.rows_in)),

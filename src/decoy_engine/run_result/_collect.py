@@ -37,9 +37,12 @@ class RunResultCollector:
     sink on whichever thread emits.
 
     A dropped stream emits from a finalizer, which can run inside a locked block of this object. So
-    each change is one step: a set, a dict or a list takes one entry, and `snapshot` adds up."""
+    each change is one step: a set, a dict or a list takes one entry. `snapshot` copies them, and adds up after the lock."""
 
     def __init__(self) -> None:
+        self._changes = (
+            0  # events counted, so that `snapshot` sees one that fell between its copies
+        )
         self._started: set[str] = set()
         self._finished: dict[str, int | None] = {}
         self._errored: set[str] = set()
@@ -58,6 +61,7 @@ class RunResultCollector:
             elif isinstance(event, RouteEvent):
                 route = event.route
                 with SINK_LOCK:
+                    self._changes += 1
                     self._per_table_route = route in _PER_TABLE_ROUTES
         except Exception:
             # Counted as nothing. Every event field is read before the lock is taken, so a bad
@@ -73,6 +77,7 @@ class RunResultCollector:
         rows_out, seconds = _count(event.rows_out), _seconds(event.elapsed_s)
         work = name in _TABLE_WORK
         with SINK_LOCK:
+            self._changes += 1
             if status != "start" and seconds is not None:
                 self._timed.append((name, table if work else None, seconds))
             if not work:
@@ -98,6 +103,7 @@ class RunResultCollector:
         if table is None or rows_done is None:
             return
         with SINK_LOCK:
+            self._changes += 1
             if final:
                 self._rate_rows[table] = rows_done
             else:
@@ -105,18 +111,26 @@ class RunResultCollector:
 
     def snapshot(self) -> CollectedFacts:
         with SINK_LOCK:
-            phases: dict[str, float] = {}
-            elapsed: dict[str, float] = {}
-            for name, table, seconds in self._timed.copy():
-                phases[name] = phases.get(name, 0.0) + seconds
-                if table is not None:
-                    elapsed[table] = elapsed.get(table, 0.0) + seconds
-            return CollectedFacts(
-                started=frozenset(self._started),
-                finished=dict(self._finished),
-                errored=frozenset(self._errored),
-                rate_rows=dict(self._rate_rows),
-                elapsed=elapsed,
-                aggregate_error=self._aggregate_error,
-                phases=tuple(phases.items()),
-            )
+            while True:  # again when a dropped stream reported its end between two copies
+                before = self._changes
+                timed = self._timed.copy()
+                started, errored = frozenset(self._started), frozenset(self._errored)
+                finished, rate_rows = self._finished.copy(), self._rate_rows.copy()
+                aggregate_error = self._aggregate_error
+                if self._changes == before:
+                    break
+        phases: dict[str, float] = {}
+        elapsed: dict[str, float] = {}
+        for name, table, seconds in timed:
+            phases[name] = phases.get(name, 0.0) + seconds
+            if table is not None:
+                elapsed[table] = elapsed.get(table, 0.0) + seconds
+        return CollectedFacts(
+            started=started,
+            finished=finished,
+            errored=errored,
+            rate_rows=rate_rows,
+            elapsed=elapsed,
+            aggregate_error=aggregate_error,
+            phases=tuple(phases.items()),
+        )
