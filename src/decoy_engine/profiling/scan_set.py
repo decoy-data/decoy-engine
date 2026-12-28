@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 import math
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -348,6 +348,7 @@ def _read_and_profile(
     from decoy_engine.execution._guards import refuse_duplicate_field_names
 
     reader = src.build_declared_source(name, descriptor)
+    verify_unchanged = _file_check(name, reader, descriptor)
     whole = strategy == "full" or sample_rows is None
     positions: pd.Index | None = None
     if sample_rows is None or whole or strategy == "random":
@@ -404,13 +405,15 @@ def _read_and_profile(
             frame = restore_whole_numbers(frame, text.numbers)
 
     row_cap = None if whole else sample_rows
+    shapes = _column_shapes(src, reader, descriptor, [str(c) for c in frame.columns])
+    verify_unchanged()  # after the last read of the file
     profile = profile_columns(
         frame,
         name,
         sample_strategy="full" if whole else strategy,
         sample_row_cap=row_cap,
         file_access=file_access,
-        shapes=_column_shapes(src, reader, descriptor, [str(c) for c in frame.columns]),
+        shapes=shapes,
         text=None if text is None else text.numbers,
     )
     profile = replace(profile, basis=read_basis(profile.sample_strategy, row_cap, reached_end))
@@ -425,6 +428,19 @@ def _read_and_profile(
     del frame, text
     table = _table_scan(name, descriptor, profile, tuple(warned), total, exact, zero_counts, hits)
     return replace(table, cell_scans=cells)
+
+
+def _file_check(name: str, reader: Any, descriptor: dict[str, Any]) -> Callable[[], None]:
+    """Asks `reader` to check that a CSV or Parquet file does not change between its reads."""
+    ask = getattr(reader, "unchanged_check", None)
+    if (
+        ask is None
+        or descriptor["type"] != "file"
+        or descriptor["format"] not in ("csv", "parquet")
+    ):
+        return lambda: None
+    verify: Callable[[], None] = ask(name, "the file changed while the scan read it")
+    return verify
 
 
 def _column_shapes(

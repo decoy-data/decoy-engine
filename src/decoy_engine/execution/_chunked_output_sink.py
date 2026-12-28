@@ -36,7 +36,7 @@ from decoy_engine import fileaccess, reasons
 from decoy_engine._execution_error import name_repr
 from decoy_engine._lexeme import lexeme_columns_by_table
 from decoy_engine.execution._adapter import ExecutionResult
-from decoy_engine.execution._chunked_aggregate import fold_warnings
+from decoy_engine.execution._chunked_aggregate import fold_warnings, with_checked_totals
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._publication_observer import observed_abort, observed_commit
 from decoy_engine.execution._transactional_sink import TransactionalSink
@@ -258,8 +258,8 @@ class OutputEvidenceAccumulator:
 
     The state is O(columns + distinct warnings and corpora), not O(chunks): a streaming
     `GROUP BY` partial state. `append` updates the timing rollup, the conversion total, the
-    stable warning union, the code-set corpora and the per-column route evidence, then drops
-    the `ExecutionResult`. The accessors return exactly what B2's list aggregators return
+    stable warning union with its counts, the code-set corpora and the per-column route
+    evidence, then drops the `ExecutionResult`. The accessors return exactly what B2's list aggregators return
     for the same results (`aggregate_chunk_timings`, `aggregate_chunk_warnings`,
     `aggregate_chunk_code_set_corpora`, `aggregate_chunked_route_evidence`)."""
 
@@ -269,6 +269,7 @@ class OutputEvidenceAccumulator:
         self._elapsed: dict[tuple[str, str], float] = {}
         self._peak: dict[tuple[str, str], int] = {}
         self._warnings: list[Any] = []
+        self._checked: dict[str, int] = {}
         self._corpora: dict[tuple[Any, Any], dict[str, Any]] = {}
         self._route = _RouteFold()
 
@@ -279,7 +280,7 @@ class OutputEvidenceAccumulator:
         self.chunks += 1
         self.boundary_conversion_ms += result.boundary_conversion_ms
         fold_timings(self._elapsed, self._peak, result)
-        fold_warnings(self._warnings, result)
+        fold_warnings(self._warnings, result, self._checked)
         fold_corpora(self._corpora, result)
         fold_route_evidence(self._route, result)
 
@@ -302,7 +303,7 @@ class OutputEvidenceAccumulator:
         )
 
     def warnings(self) -> tuple[Any, ...]:
-        return tuple(self._warnings)
+        return with_checked_totals(self._warnings, self._checked)
 
     def code_set_corpora(self) -> dict[str, Any]:
         return {"code_set_corpora": list(self._corpora.values())} if self._corpora else {}

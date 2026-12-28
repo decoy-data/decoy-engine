@@ -74,16 +74,15 @@ MIXED_FK_CROSS_GENERATE_UNSUPPORTED = reasons.runtime.MIXED_FK_CROSS_GENERATE_UN
 MIXED_FK_TOPOLOGY_UNSUPPORTED = reasons.runtime.MIXED_FK_TOPOLOGY_UNSUPPORTED
 
 
-# Every warning code a mask strategy can declare, classified by whether the chunk-by-chunk run
-# reproduces the full-frame warning. A chunk-invariant code is emitted identically by every chunk,
-# so the chunked merge's equality dedup leaves exactly the oracle's single warning. The others
-# carry a per-frame count or row index, so each chunk emits a chunk-local copy and the merge keeps
-# several partial warnings (with the wrong denominators and order) where the oracle emits one.
+# Every warning code a mask strategy can declare, classified for the mixed route. A
+# chunk-invariant code is emitted identically by every chunk, so the chunked merge's equality dedup
+# leaves exactly the oracle's single warning. The others carry a per-frame count or row index. The
+# mixed route declines them, whether or not the chunked merge adds their counts.
 # A test requires every declared code to appear in exactly one set, so a newly declared code must
 # be classified here before it can be admitted.
 #
-# Deferred: correct cross-chunk warning aggregation (denominators, ordering, partial chunks) to
-# re-admit the count and row-index strategies to the mixed route. v1 declines them.
+# Deferred: re-admitting the count and row-index strategies needs the merged warnings in the
+# oracle's order, and a merge for row indices. v1 declines them.
 CHUNK_INVARIANT_WARNING_CODES: frozenset[str] = frozenset({reasons.warning.FPE_JOIN_GROUP_ACTIVE})
 CHUNK_VARIANT_WARNING_CODES: frozenset[str] = frozenset(
     {

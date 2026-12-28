@@ -32,6 +32,7 @@ from decoy_engine import reasons
 from decoy_engine._pandas_meta import stored_index_fields
 from decoy_engine.contracts.column_shape import NO_SOURCES, SourceFacts
 from decoy_engine.declared_casting._boundary import table_native_date_shapes
+from decoy_engine.execution import _chunked_aggregate as totals
 from decoy_engine.execution import _chunked_dgrn as dgrn
 from decoy_engine.execution import _chunked_oracle
 from decoy_engine.execution._adapter import ExecutionResult
@@ -131,6 +132,7 @@ def _native_chunk_result(
     row_errors: tuple[Any, ...],
     preserved_rows: dict[str, int],
     decision: NativeRouteEvidence,
+    checked: dict[str, int],
 ) -> ExecutionResult:
     elapsed_ms = {col: s * 1000.0 for col, s in elapsed_s.items()}
     return ExecutionResult(
@@ -147,6 +149,7 @@ def _native_chunk_result(
         boundary_conversion_ms=0.0,
         warnings=warnings,
         quality_metrics={
+            **totals.checked_values_metric(checked),
             "chunked_route": chunk_route_evidence(
                 table=table,
                 native_admitted=True,
@@ -160,7 +163,7 @@ def _native_chunk_result(
                 ran_backend=decision.ran_backend,
                 preserved_rows=preserved_rows,
                 oracle_columns=[r.column for r in decision.node_routes if r.route == "oracle"],
-            )
+            ),
         },
         row_errors=row_errors,
     )
@@ -247,29 +250,30 @@ def _native_route(
             format_errors: dict[str, AttributedPositions] = {}
             operator_warnings: list[Any] = []
             preserved_rows: dict[str, int] = {}
-            masked = _mask_chunk_native(
-                chunk,
-                col_seed_by_name=col_seed_by_name,
-                mask_key=key_box.open()[0],
-                evidence=decision,
-                pool_by_column=pool_by_column,
-                native_threads=native_threads,
-                index_kernel=index_kernel,
-                column_elapsed_s=elapsed_s,
-                unconfigured=unconfigured_set,
-                stored_index=stored_index,
-                params_by_column=params_by_column,
-                row_offset=row_offset,
-                format_errors=format_errors,
-                operator_warnings=operator_warnings,
-                raw_chunk=raw_chunk,
-                raw_hex_kernel=raw_hex_kernel,
-                job_seed=plan.seed_envelope.job_seed,
-                when_masks=when.for_chunk(raw_chunk, i),
-                faker_missing=faker_nulls.for_chunk(raw_chunk, i),
-                table=table,
-                preserved_rows=preserved_rows,
-            )
+            with totals.counting_checked_values() as checked:
+                masked = _mask_chunk_native(
+                    chunk,
+                    col_seed_by_name=col_seed_by_name,
+                    mask_key=key_box.open()[0],
+                    evidence=decision,
+                    pool_by_column=pool_by_column,
+                    native_threads=native_threads,
+                    index_kernel=index_kernel,
+                    column_elapsed_s=elapsed_s,
+                    unconfigured=unconfigured_set,
+                    stored_index=stored_index,
+                    params_by_column=params_by_column,
+                    row_offset=row_offset,
+                    format_errors=format_errors,
+                    operator_warnings=operator_warnings,
+                    raw_chunk=raw_chunk,
+                    raw_hex_kernel=raw_hex_kernel,
+                    job_seed=plan.seed_envelope.job_seed,
+                    when_masks=when.for_chunk(raw_chunk, i),
+                    faker_missing=faker_nulls.for_chunk(raw_chunk, i),
+                    table=table,
+                    preserved_rows=preserved_rows,
+                )
             # The one enforcement point: the same call the stock adapter makes, so the warning
             # (and, if a table were ever admitted under `error`, the refusal) cannot drift from the
             # oracle route's. The operator warnings (fpe residual, C6a §3e; text_mask sub-floor,
@@ -290,6 +294,7 @@ def _native_route(
                 read_passthrough=read_passthrough,
                 preserved_rows=preserved_rows,
                 decision=decision,
+                checked=checked,
             )
             # A failing chunk reaches the sink without source values: a mixed table's Python columns
             # still hold theirs, so it goes out empty; otherwise each failed cell is nulled.
