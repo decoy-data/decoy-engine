@@ -60,7 +60,8 @@ def _qa_frame() -> pd.DataFrame:
     """The DI models QA frame: 1,000 rows, seed 31, one rare cell in each of four columns."""
     rng = np.random.default_rng(31)
     n = 1000
-    salary = rng.integers(40, 150, n) * 1000.0
+    # Half a unit on each cell: whole five-digit amounts read as ZIP codes, stored as int or float.
+    salary = rng.integers(40, 150, n) * 1000.0 + 0.5
     salary[0] = 987654.0
     diagnosis = rng.choice(_DX, n).astype(object)
     diagnosis[1] = "RARE-HIV-B20"

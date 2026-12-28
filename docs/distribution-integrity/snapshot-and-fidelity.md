@@ -43,6 +43,14 @@ compute_distribution_snapshot(
 as sensitive (engine #420). Columns the profiler does not flag keep their
 values, including rare labels and exact `min` and `max`.
 
+Its optional argument `detection_text` is the same table as the file writes it, every cell as text. The
+detectors read that frame and the statistics read only `df`. A column is withheld when a detector knows
+its text or its typed form. One case is left out: a number written with two or more decimals, such as
+`30387.00`, is an amount, and only its text says so. Both frames hold the same columns, each once, and
+the same number of rows, and every filled cell of `df` has a text. Otherwise the call raises a
+`ValueError` that names no column. The text of a cell that is empty in `df`, such as `NA` or `nan`, does
+not count.
+
 Top-level shape:
 
 ```json

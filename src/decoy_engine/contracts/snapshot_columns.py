@@ -15,7 +15,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from decoy_engine.contracts.calendar_dates import day_parts, day_text, holds_calendar_dates
+from decoy_engine.contracts.calendar_dates import (
+    day_parts,
+    day_text,
+    holds_calendar_dates,
+    parse_source_dates,
+)
 from decoy_engine.contracts.distribution_sentinels import SentinelCount, parse_declared_days
 from decoy_engine.contracts.distribution_snapshot import DatetimeBucket, encode_datetime_buckets
 
@@ -32,7 +37,7 @@ def utc_naive_datetimes(series: pd.Series) -> pd.Series:
     The rule `internal.pandas_compat.utc_naive_datetimes` states for the fit; repeated here
     because `contracts` cannot import `internal`.
     """
-    stamps = pd.to_datetime(series, errors="coerce").dropna()
+    stamps = parse_source_dates(series).dropna()
     if getattr(stamps.dtype, "tz", None) is not None:
         stamps = stamps.dt.tz_convert("UTC").dt.tz_localize(None)
     return stamps
@@ -40,7 +45,7 @@ def utc_naive_datetimes(series: pd.Series) -> pd.Series:
 
 def _wall_clock(series: pd.Series) -> pd.Series:
     """Datetimes as written, with a zone dropped rather than shifted; unparseable cells dropped."""
-    stamps = pd.to_datetime(series, errors="coerce").dropna()
+    stamps = parse_source_dates(series).dropna()
     if getattr(stamps.dtype, "tz", None) is not None:
         stamps = stamps.dt.tz_localize(None)
     return stamps

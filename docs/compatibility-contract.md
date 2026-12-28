@@ -484,6 +484,25 @@ longest value or uniqueness, and the long note in `notes` ends with the same fac
 prints or lists kinds sees one new word, and a note that was one part can now be two. The `integer_key` legend line
 changes its wording. `StarterConfig` fields, the config, its plan hash and masked output do not change.
 
+**Pre-GA change (number columns, NUMBER-COLUMN-DETECTION, 2026-12-27).** The detectors read a whole number in a
+float column, and a text cell written as `123456789.0` or `1.23456789E+08`, as its written digits. The rule holds in
+`scan_sources`, `profile_columns`, `distribution_snapshot_document` and `run_post_mask`. `NoteKind` gains
+`stored_decimal` with its `NOTE_LEGEND` line, one more refinement of the main kind; a consumer that lists the note
+kinds must add it. No schema tag, key or masked output changes (class A, section 4.7).
+
+**Pre-GA addition (text for detection in a fit, FIT-DETECTION-TEXT, 2026-12-27).** `distribution_snapshot_document`
+gains the optional `detection_text`, the table with every cell as text. A column is withheld when a detector knows its
+text or its typed form, except a number written with two or more decimals, which its text decides. The statistics read
+only `df`. A frame with other columns or another row count, or without text for a filled cell of `df`, raises
+`ValueError`; text for an empty cell of `df` is ignored. Anything but a frame raises `TypeError`. Without the argument nothing changes, and the schema tag and keys stay (class A, section 4.7).
+
+**Pre-GA change (scan reads text, SCAN-READS-TEXT, 2026-12-27).** `scan_sources` gives the detectors the text of the
+columns that hold numbers in a local CSV. In `scan-set/v1`, `dtype` is `integer` for a float column whose non-empty
+scanned cells are all written as whole signed 64-bit numbers, and for an integer column of a Parquet file with a null. The tag, the fields and the reader stay. `diff_scan_documents`
+does not compare `dtype`; a comparison of records from two engine versions can report drift. The scan refuses a file whose
+scanned rows differ between its two reads with `runtime/lazy_source_changed`. `profile_columns` gains the optional
+`text`. A config already written keeps its plan hash and its output (class A, section 4.7).
+
 With `post_scan.distribution`, a column under a `coarsens` strategy (such as `truncate` or `bucketize`) that is 90%
 distinct or more and comes out with fewer distinct values now adds one `distinct_ratio` row of severity `warning`.
 Strategies whose output nulls do not follow their source nulls are not reported. The row has the fields of every

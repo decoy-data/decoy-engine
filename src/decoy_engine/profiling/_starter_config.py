@@ -383,8 +383,7 @@ def _decide_alone(
     hits: Sequence[ModelHit],
 ) -> _Decided:
     """Order: a declared key, then a confident regex match, then the first high-band classifier
-    hit whose detector has a starter entry, then the regex fallback. NER hits and review-band
-    hits add evidence to the note only.
+    hit whose detector has a starter entry, then the regex fallback. Other hits only add evidence.
     """
     if key is not None:
         bare = ColumnSuggestion(table, stats.name, _KEY_STRATEGY, namespace=key[0], is_key=True)
@@ -410,6 +409,7 @@ def _decide_alone(
         signals=decision.signals,
         values_only=decision.values_only,
         for_review=decision.for_review,
+        stored_decimal=decision.stored_decimal,
     )
     return _Decided(_sealed(_named(bare)), decision.review, facts)
 

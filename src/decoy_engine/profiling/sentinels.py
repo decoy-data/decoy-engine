@@ -27,6 +27,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from decoy_engine.contracts.calendar_dates import parse_source_dates
 from decoy_engine.detection.detectors import PreparedValues, _series_str
 from decoy_engine.profiling._value_redaction import _conforms
 from decoy_engine.profiling.types import SentinelFlag
@@ -157,7 +158,7 @@ def _to_date(v: Any) -> date | None:
             pass
     # Fall back to pandas (handles US/EU formats, datetimes with timezones, etc.).
     try:
-        ts = pd.to_datetime(s, errors="coerce")
+        ts = parse_source_dates(s)
         if pd.isna(ts) or not 1 <= ts.year <= 9999:
             return None
         return ts.to_pydatetime().date()

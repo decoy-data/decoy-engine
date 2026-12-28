@@ -85,7 +85,8 @@ def cell_text(value: object) -> str:
 
 
 def column_text(series: pd.Series) -> pd.Series:
-    """The non-null cells of `series` as text, whatever its dtype, index kept."""
+    """The non-null cells of `series` as text, whatever its dtype, index kept. A whole number held
+    as a float reads as its exact digits: the `.0` comes from the storage, not from the data."""
     series = _bytes_as_objects(series)
     return _text(series[series.notna().to_numpy(dtype=bool)])
 
@@ -95,6 +96,34 @@ def detector_text(series: pd.Series) -> list[str | None]:
     written, except that an integral number reads as its exact plain digits, so a PAN or phone
     kept as an int, float or `Decimal("4111111111111111.00")` stays visible."""
     return [None if is_null(c) else _detector_cell(c) for c in _cells(series)]
+
+
+# The two forms an export of a float column gives a whole number: one zero after the point, or
+# `1.23456789E+08` (`1.23456789E8` in Java and Spark). Two zeros are how money is written, so `30387.00` is no match.
+_EXPORTED_WHOLE = re.compile(
+    r"(?P<plain>[+-]?[0-9]+)\.0|(?P<lead>[+-]?[1-9])\.(?P<rest>[0-9]+)[eE]\+?(?P<exp>[0-9]{1,2})"
+)
+
+
+def whole_number_digits(texts: pd.Series) -> pd.Series:
+    """`texts` (stripped cells) with each exported whole number as its written digits; leading
+    zeros stay. `1.23457E+08` does not hold its last digits, so it stays as it is."""
+    exported = texts.str.fullmatch(_EXPORTED_WHOLE).to_numpy(dtype=bool)
+    if not exported.any():
+        return texts
+    read = texts.copy()
+    read[exported] = [_exported_digits(t) for t in texts[exported]]
+    return read
+
+
+def _exported_digits(text: str) -> str:
+    match = _EXPORTED_WHOLE.fullmatch(text)
+    if match is None or match["plain"] is not None:
+        return text if match is None else match["plain"]
+    rest, places = match["rest"], int(match["exp"])
+    if not places or len(rest) < places or rest[places:].strip("0"):
+        return text
+    return f"{match['lead']}{rest[:places]}"
 
 
 def _cells(series: pd.Series) -> list[object]:
@@ -117,10 +146,35 @@ def _text(values: pd.Series) -> pd.Series:
             # which `factorize` depends on, is inferred the same way on every pandas version.
             # A `str` subclass may override `__str__`, so it keeps `cell_text`.
             return values.map(str)
-        return values.map(cell_text)
+        return values.map(_object_cell)
+    if pd.api.types.is_float_dtype(values.dtype):
+        return _float_text(values)
     # A bytes dtype arrives as objects (`_bytes_as_objects`), so this one holds no bytes: numbers,
     # dates and strings keep the vectorised text pandas gives them.
     return values.astype(str)
+
+
+def _object_cell(value: object) -> str:
+    whole = isinstance(value, (float, np.floating)) and value.is_integer()
+    return _detector_cell(value) if whole else cell_text(value)
+
+
+def _float_text(values: pd.Series) -> pd.Series:
+    """Float cells as text, decided cell by cell, so a batch reads a cell as the whole column does."""
+    native = isinstance(values.dtype, np.dtype)
+    numbers = values.to_numpy() if native else values.to_numpy(np.float64, na_value=np.nan)
+    whole = np.isfinite(numbers)
+    whole[whole] = numbers[whole] % 1 == 0
+    if not whole.any():
+        return values.astype(str)
+    text = np.empty(len(values), dtype=object)
+    text[~whole] = values[~whole].astype(str).to_numpy(dtype=object)
+    # The int64 cast is exact below 2**63 and many times faster than the per-cell rule.
+    small = whole & (np.abs(numbers) < 2.0**63)
+    text[small] = np.array([str(n) for n in numbers[small].astype(np.int64).tolist()], dtype=object)
+    large = whole & ~small
+    text[large] = np.array([_detector_cell(n) for n in numbers[large]], dtype=object)
+    return pd.Series(text, index=values.index, dtype=object)
 
 
 def numpy_bytes_as_objects(series: pd.Series) -> pd.Series:
