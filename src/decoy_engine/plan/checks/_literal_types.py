@@ -72,13 +72,18 @@ _TRANSFORM_REPAIR = {
         "The transform calculates with a text column. Text can only be joined to text with +. To "
         "calculate, declare the column as a number with logical_type."
     ),
+    WhenTypeProblem.NUMBER_IN_TEXT: SafeText.const(
+        "The transform joins text to a number column. Text joins to text only: use a text copy of "
+        "the column, one without a logical_type."
+    ),
     WhenTypeProblem.TWO_COLUMNS: SafeText.const(
         "The transform compares a text column with a column of another type. Declare both with the "
-        "same logical_type, or leave both as text."
+        "same logical_type, or compare a text copy of the column, one without a logical_type."
     ),
     WhenTypeProblem.NO_VALUE: SafeText.const(
         "The transform compares a column with something that is no text, number, True or False, "
-        "such as None. Leave it out: a list takes plain values only."
+        "such as None, or with a number whose exponent is out of range. Leave it out: a list takes "
+        "plain values only."
     ),
 }
 

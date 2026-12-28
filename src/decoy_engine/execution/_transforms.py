@@ -125,37 +125,36 @@ _EXPRESSION_FAILURES = (
 
 
 @dataclass(frozen=True)
-class _SourceColumns:
-    """What the source says about the columns of a table: the family of each, and a typed view of
-    those that the config declares a type for.
+class SourceColumns:
+    """What the source says about the columns of a table: the type and the family of each, and a
+    typed view of those that the config declares a type for.
 
     A view reads the rows that are there at this step, for one expression or one sort. It is never
     written back: the declared cast reads the same text later."""
 
+    types: Mapping[str, pa.DataType] = field(default_factory=dict)
     families: Families = field(default_factory=dict)
     views: Mapping[str, Callable[[pd.Index[Any]], pd.Series[Any]]] = field(default_factory=dict)
 
-    def typed(self, df: pd.DataFrame, names: Iterable[str]) -> pd.DataFrame:
-        """`df`, or a frame of the columns `names` with the typed view of each that has one."""
-        wanted = set(names)
-        if not wanted & self.views.keys():
-            return df
-        read = {
-            n: self.views[n](df.index) if n in self.views else df[n]
-            for n in df.columns
-            if n in wanted
-        }
-        return pd.DataFrame(read, index=df.index, copy=False)
 
-    def after(self, op: TransformOp) -> _SourceColumns:
-        return replace(self, families=families_after(op, self.families))
+NO_SOURCE = SourceColumns()
 
 
-NO_SOURCE = _SourceColumns()
+def _typed(source: SourceColumns, df: pd.DataFrame, names: Iterable[str]) -> pd.DataFrame:
+    """`df`, or a frame of the columns `names` with the typed view of each that has one."""
+    wanted = set(names)
+    if not wanted & source.views.keys():
+        return df
+    read = {
+        n: source.views[n](df.index) if n in source.views else df[n]
+        for n in df.columns
+        if n in wanted
+    }
+    return pd.DataFrame(read, index=df.index, copy=False)
 
 
 def _eval_guarded(
-    df: pd.DataFrame, expression: str, *, label: str, source: _SourceColumns = NO_SOURCE
+    df: pd.DataFrame, expression: str, *, label: str, source: SourceColumns = NO_SOURCE
 ) -> object:
     """`_eval_clamped`, with an expression failure turned into `_EVAL_FAILED`. The evaluator's
     exception quotes the expression, so it is dropped here.
@@ -166,7 +165,7 @@ def _eval_guarded(
     parsed = parse_expression(expression)
     if parsed is not None:
         # Outside the handler below: a cell that does not parse has a refusal of its own.
-        df = source.typed(df, parsed.names())
+        df = _typed(source, df, parsed.names())
     try:
         if parsed is not None:
             index = df.index
@@ -361,7 +360,7 @@ def reject_config_references_stored_index(
         raise TransformError(reasons.runtime.CONFIG_REFERENCES_STORED_INDEX, column=table)
 
 
-def _apply_filter(df: pd.DataFrame, op: FilterOp, source: _SourceColumns) -> pd.DataFrame:
+def _apply_filter(df: pd.DataFrame, op: FilterOp, source: SourceColumns) -> pd.DataFrame:
     numexpr_missing = False
     mask: object = _EVAL_FAILED
     try:
@@ -414,7 +413,7 @@ def _reject_nested_keys(
             raise TransformError(code)
 
 
-def _apply_sort(df: pd.DataFrame, op: SortOp, source: _SourceColumns) -> pd.DataFrame:
+def _apply_sort(df: pd.DataFrame, op: SortOp, source: SourceColumns) -> pd.DataFrame:
     missing = [c for c in op.by if c not in df.columns]
     if missing:
         raise TransformError(reasons.runtime.SORT_COLUMN_MISSING)
@@ -425,7 +424,8 @@ def _apply_sort(df: pd.DataFrame, op: SortOp, source: _SourceColumns) -> pd.Data
     result: pd.DataFrame | None = None
     try:
         # The keys are sorted in a frame of their own, by position: the table keeps its text.
-        keys = source.typed(df, op.by).loc[:, op.by].reset_index(drop=True)
+        keys = _typed(source, df, op.by).loc[:, list(dict.fromkeys(op.by))]
+        keys = keys.reset_index(drop=True)
         order = keys.sort_values(by=op.by, ascending=ascending, kind="stable").index
         result = df.iloc[order.to_numpy()]
     except (TypeError, ValueError):
@@ -456,7 +456,7 @@ def _apply_dedupe(df: pd.DataFrame, op: DedupeOp) -> pd.DataFrame:
     return result
 
 
-def _apply_derive(df: pd.DataFrame, op: DeriveOp, source: _SourceColumns) -> pd.DataFrame:
+def _apply_derive(df: pd.DataFrame, op: DeriveOp, source: SourceColumns) -> pd.DataFrame:
     if op.column in df.columns:
         raise TransformError(reasons.runtime.DERIVE_COLUMN_ALREADY_EXISTS)
     numexpr_missing = False
@@ -495,7 +495,7 @@ def _apply_drop_column(df: pd.DataFrame, op: DropColumnOp) -> pd.DataFrame:
 
 @transform_boundary("apply_transform")
 def apply_transform(
-    df: pd.DataFrame, op: TransformOp, *, source: _SourceColumns = NO_SOURCE
+    df: pd.DataFrame, op: TransformOp, *, source: SourceColumns = NO_SOURCE
 ) -> pd.DataFrame:
     """Apply a single transform op. Pure: returns a new DataFrame; never mutates. `source` gives
     what the source says about a column."""
@@ -516,11 +516,11 @@ def apply_transform(
 
 @transform_boundary("apply_transforms")
 def apply_transforms(
-    df: pd.DataFrame, ops: list[TransformOp], *, source: _SourceColumns = NO_SOURCE
+    df: pd.DataFrame, ops: list[TransformOp], *, source: SourceColumns = NO_SOURCE
 ) -> pd.DataFrame:
     """Apply transforms in declared order; each op sees the prior op's output. `source` gives what
     the source says about a column."""
     for op in ops:
         df = apply_transform(df, op, source=source)
-        source = source.after(op)
+        source = replace(source, families=families_after(op, source.families))
     return df

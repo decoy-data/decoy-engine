@@ -111,20 +111,29 @@ def decoded(values: pd.Series) -> pd.Series:
 
 
 class WrittenFloat(float):
-    """A float literal that keeps the decimal that was written, so `1.10` equals a decimal 1.10."""
+    """A float literal with its spelling, so `1.10` can equal a decimal 1.10
+    (`expressions._exact_numbers` reads it)."""
 
-    written: decimal.Decimal
+    text: str
 
     def __new__(cls, text: str) -> WrittenFloat:
         number = super().__new__(cls, text)
-        number.written = decimal.Decimal(text)
+        number.text = text
         return number
 
-    def __neg__(self) -> WrittenFloat:
-        return WrittenFloat(str(self.written.copy_negate()))
+    def __getnewargs__(self) -> tuple[str]:  # type: ignore[override]
+        return (self.text,)  # a copy is made from the spelling
 
-    def __pos__(self) -> WrittenFloat:
-        return self
+    def __neg__(self) -> WrittenFloat:
+        return WrittenFloat(self.text[1:] if self.text.startswith("-") else f"-{self.text}")
+
+
+_LONG_EXPONENT: Final = re.compile(r"[eE][+-]?0*[1-9][0-9]{9}")
+
+
+def exponent_out_of_range(text: str) -> bool:
+    """Whether the number `text` has an exponent that a decimal may be unable to hold."""
+    return _LONG_EXPONENT.search(text) is not None
 
 
 # A text that starts with a time. Pandas fills the parts it does not name from today's date.

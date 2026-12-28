@@ -55,7 +55,9 @@ A `filter`, `derive` or `sort` transform of the table runs before step 2. It rea
 - `fail` stops the run with the code of the cast, at the first transform that reads the bad cell. A row that an earlier transform removed is not read. A sink that commits at the end gets nothing; a plain callback keeps the tables that it got before.
 - `null` and `quarantine` give the transform an empty cell. Nothing is counted or stored then. When the row is left after the transforms, the cast counts it, and `quarantine` stores it once. A `filter` such as `age >= 18` removes a row with an empty cell, and the counts do not show it; `age != 18` keeps it.
 
-To remove the rows with a marker such as `n/a`, declare it in `sentinel_to_null` and filter with `age == age`, which is true for each row that has a value.
+A filter or a `sort` with a `limit` decides which rows are left, so it also decides which bad cells the cast counts and which rows it stores.
+
+To remove the rows with a marker such as `n/a`, declare it in `sentinel_to_null` and filter with `age == age`. That is true for each row that has a value, so it removes the empty cells too. To remove only the marker, or to join the text of the column (`'x' + code`), use a text copy: a second column of the source without a `logical_type`.
 
 ## Error policies
 

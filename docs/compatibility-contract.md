@@ -2579,8 +2579,8 @@ number, or a Parquet number column with a quoted one; with `!=` or `not in` it k
 
 **Pre-GA change (declared types in table transforms, DECLARED-VIEW, 2026-12-28).** A `filter`, `derive` or `sort` reads a
 source column with a `logical_type` through a typed view, with the parser, sentinels and `error_policy` of the declared
-cast. It read the text (class D, section 4.7). The table, the cast after the transforms, its counts and the quarantine
-do not change. A comparison of such a column with text is refused with the codes of the entry above, and so is a text
+cast. It read the text (class D, section 4.7). The table and the cast after the transforms do not
+change: the cast counts and quarantines the rows that are left, and a transform on the typed column can leave other rows. A comparison of such a column with text is refused with the codes of the entry above, and so is a text
 column beside a column of another type. A decimal column compares with a literal as the decimal that is written, in a
 `when:` too (class D: `price == 1.10` selected nothing). No plan hash, artifact shape or config key changes. Re-check:
 each table with a `logical_type` and a `filter`, `derive` or `sort` on the same column, and each condition over a decimal

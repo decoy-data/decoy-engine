@@ -30,6 +30,7 @@ from __future__ import annotations
 from decoy_engine.expressions._expression_types import (
     EVALUATOR_NAMES,
     columns_read,
+    copied_column,
     families_after,
 )
 
@@ -74,6 +75,7 @@ __all__ = [
     "column_refs",
     "columns_read",
     "compile_expr",
+    "copied_column",
     "evaluate",
     "families_after",
     "formula_config_draws",

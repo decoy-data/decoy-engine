@@ -29,6 +29,7 @@ from decoy_engine.contracts.value_kind import (
     WrittenFloat,
     compared_family_of_values,
     decoded,
+    exponent_out_of_range,
 )
 from decoy_engine.expressions._when_dates import (
     column_leaf,
@@ -191,11 +192,13 @@ def _literal(node: ast.expr, *, other: Any) -> Any:
     if isinstance(node, ast.UnaryOp) and isinstance(node.operand, ast.Constant):
         number = node.operand.value
         if isinstance(number, WrittenFloat) and isinstance(node.op, (ast.USub, ast.UAdd)):
-            return -number if isinstance(node.op, ast.USub) else number
+            node = ast.Constant(-number if isinstance(node.op, ast.USub) else number)
     try:
         value = ast.literal_eval(node)
     except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
         return other
+    if isinstance(value, WrittenFloat) and exponent_out_of_range(value.text):
+        return _NO_VALUE
     return value if isinstance(value, (str, int, float)) else _NO_VALUE
 
 
@@ -272,7 +275,10 @@ class _Judge:
             if any(isinstance(n, ast.Name) for n in ast.walk(text)):
                 self._report(text, WhenTypeProblem.TEXT_IN_ARITHMETIC)
             elif across == NUMBER:
-                self._report(other, WhenTypeProblem.NUMBER_WITH_TEXT)
+                mixed = (
+                    WhenTypeProblem.NUMBER_IN_TEXT if joins else WhenTypeProblem.NUMBER_WITH_TEXT
+                )
+                self._report(other, mixed)
         return NUMBER if left == right == NUMBER else None
 
     def _comparison(self, node: ast.Compare) -> str:
@@ -326,6 +332,14 @@ def expression_type_mismatch(
 def expression_family(parsed: ParsedExpression, family_of: FamilyOf) -> str | None:
     """What the result of the expression holds, or None when it is not known."""
     return _Judge(parsed, family_of).family(parsed.body)
+
+
+def copied_column(op: Any) -> str | None:
+    """The column that a `derive` copies as it is, else None."""
+    parsed = parse_expression(op.expression) if op.op == "derive" else None
+    if parsed is None or not isinstance(parsed.body, ast.Name):
+        return None
+    return parsed.column(parsed.body.id)
 
 
 def families_after(op: Any, held: Families) -> dict[str, str | None]:
@@ -535,6 +549,7 @@ __all__ = [
     "Families",
     "ParsedExpression",
     "columns_read",
+    "copied_column",
     "expression_family",
     "expression_type_mismatch",
     "families_after",

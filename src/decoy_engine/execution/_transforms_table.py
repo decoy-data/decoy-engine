@@ -25,7 +25,7 @@ a predicate; dedupe treats them as equal). The emitted values are exact.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
 import pandas as pd
@@ -35,6 +35,8 @@ import pyarrow.compute as pc
 from decoy_engine import reasons
 from decoy_engine.config import (
     SOURCE_ORIGIN,
+    DeriveOp,
+    DropColumnOp,
     TableConfig,
     TransformOp,
     final_bindings,
@@ -46,9 +48,10 @@ from decoy_engine.declared_casting import DeclaredCastRun
 from decoy_engine.execution import _transforms
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution._transforms_gate import find_table_config
+from decoy_engine.expressions import copied_column
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.internal.arrow_widening import null_bearing_int_fields
-from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
+from decoy_engine.plan import compile_declared_casting_contract
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.safe_output import attach_output_metadata
 
@@ -72,52 +75,72 @@ def null_bearing_int_columns(table: pa.Table) -> list[str]:
 
 
 @_transforms.transform_boundary("to_transform_frame")
-def to_transform_frame(table: pa.Table) -> pd.DataFrame:
-    """The pandas frame the ops run on, indexed by source row ordinal."""
-    frame = to_pandas_fk_safe(table, ())
+def to_transform_frame(table: pa.Table, *, nullable: Collection[str] = ()) -> pd.DataFrame:
+    """The pandas frame the ops run on, indexed by source row ordinal. An integer column in
+    `nullable` gets its nullable type also when it has no blank."""
+    frame = to_pandas_fk_safe(table, nullable)
     frame.index = pd.RangeIndex(table.num_rows)
     return frame
 
 
+def _copied_types(
+    types: Mapping[str, pa.DataType], ops: Sequence[TransformOp]
+) -> dict[str, pa.DataType]:
+    """The Arrow type of each `derive` that copies a column as it is. The values alone do not say
+    it when they are all blank, or when no row is left."""
+    held, copies = dict(types), {}
+    for op in ops:
+        if isinstance(op, DropColumnOp):
+            for column in op.columns:
+                held.pop(column, None)
+        elif isinstance(op, DeriveOp):
+            copied = held.get(copied_column(op) or "")
+            held.pop(op.column, None)
+            copies.pop(op.column, None)
+            # A dictionary column says its type itself, also without a value.
+            if copied is not None and not pa.types.is_dictionary(copied):
+                held[op.column] = copies[op.column] = copied
+    return copies
+
+
+def _families(types: Mapping[str, pa.DataType]) -> dict[str, str | None]:
+    return {name: compared_family_of_type(kind) for name, kind in types.items()}
+
+
 def _source_columns(
     config: Mapping[str, Any], name: str, table: pa.Table, ops: Sequence[TransformOp]
-) -> _transforms._SourceColumns:
+) -> _transforms.SourceColumns:
     """The families of `table`'s columns, and a typed view of each that a transform reads by its
     declared type (`config.typed_source_columns`)."""
-    families = {field.name: compared_family_of_type(field.type) for field in table.schema}
+    types = {field.name: field.type for field in table.schema}
     entry = find_table_config(config, name) or {}
     typed = typed_source_columns(entry, table.column_names, ops)
     if not typed:
-        return _transforms._SourceColumns(families)
+        return _transforms.SourceColumns(types, _families(types))
     # Only this table's contracts: the run has compiled the whole config.
     only = {**config, "tables": [entry], "relationships": [], "targets": {}}
     cast = DeclaredCastRun(compile_declared_casting_contract(only))
-    types = {n: t for n, t in cast.typed_views(name).items() if n in typed}
+    types |= {n: t for n, t in cast.typed_views(name).items() if n in typed}
 
     def view(column: str) -> Callable[[pd.Index[Any]], pd.Series[Any]]:
         def read(rows: pd.Index[Any]) -> pd.Series[Any]:
             here = pa.array(rows.to_numpy(dtype="int64"), type=pa.int64())
             cells = cast.typed_view(name, column, table.select([column]).take(here))
-            values = to_transform_frame(pa.table({column: cells}))[column]
-            if getattr(values.dtype, "kind", "O") in "iu" and not values.isna().any():
-                # The nullable type, also without a blank: the evaluator rounds a large unsigned one.
-                sign = "U" if values.dtype.kind == "u" else ""
-                values = values.astype(f"{sign}Int{8 * values.dtype.itemsize}")
-            return values.set_axis(rows)
+            # The nullable type also without a blank: the evaluator rounds a large unsigned one.
+            frame = to_transform_frame(pa.table({column: cells}), nullable={column})
+            return frame[column].set_axis(rows)
 
         return read
 
-    return _transforms._SourceColumns(
-        {**families, **{n: compared_family_of_type(t) for n, t in types.items()}},
-        {n: view(n) for n in types},
-    )
+    return _transforms.SourceColumns(types, _families(types), {n: view(n) for n in typed})
 
 
 def _apply_ops(
     table: pa.Table,
     ops: Sequence[TransformOp],
-    source: _transforms._SourceColumns = _transforms.NO_SOURCE,
+    source: _transforms.SourceColumns = _transforms.NO_SOURCE,
 ) -> pa.Table:
+    copies = _copied_types(source.types, ops)
     frame = to_transform_frame(table)
     start_columns = list(frame.columns)
     frame = _transforms.apply_transforms(frame, list(ops), source=source)
@@ -135,7 +158,7 @@ def _apply_ops(
         else:
             derived: pa.Array | pa.ChunkedArray | None = None
             try:
-                derived = pa.array(frame[name], from_pandas=True)
+                derived = pa.array(frame[name], type=copies.get(name), from_pandas=True)
             except (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError):
                 # Arrow's text can describe the rejected value; the coded refusal is raised below,
                 # outside the handler, so nothing is chained to it.
