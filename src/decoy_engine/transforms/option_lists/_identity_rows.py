@@ -400,7 +400,7 @@ _FAKER = option_row(
         SafeText.const("locale"),
         _TEXT,
         null=NullMeans.NOT_SET,
-        valid=SafeText.const("a locale that the provider has, such as en_US or de_DE"),
+        valid=SafeText.const("a locale that the provider has. Each built-in provider has en_US"),
         owner="decoy_engine.providers_v2:locale_is_served",
         checked=Checked.ROW,
     ),
