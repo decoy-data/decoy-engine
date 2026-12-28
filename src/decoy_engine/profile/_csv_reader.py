@@ -525,11 +525,10 @@ def read_csv_source(
     before pandas sees the handle: a rooted policy hands pandas a descriptor path with no suffix,
     so pandas could not infer it there. A caller that knows the format says so.
 
-    `columns` parses only the named columns and returns every frame or chunk with exactly
-    them, in the order given (not file order). A name the file lacks, or a repeated name, is a
-    `ValueError` that quotes no name; a headerless file maps the names onto `column_names`. A
-    number `n` parses the first n columns.
-
+    `columns` parses only the named columns and returns every frame or chunk with exactly them, in
+    the order given; a number `n` parses the first n. A name the file lacks, here or below, or a
+    repeated name, is a `ValueError` that quotes no name. A headerless file maps the names onto
+    `column_names`.
     `exact_text` keeps `NA` and an empty field as text. `column_types` (`{"zip": str, "day": date}`)
     declares columns of a whole read with `dtype=None`: text, or dates by the rule of pandas'
     `parse_dates` (a column with a cell that is no date stays text).
