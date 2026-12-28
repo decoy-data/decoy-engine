@@ -474,6 +474,18 @@ def test_a_generated_parent_is_judged_on_the_route_that_masks_its_child_in_chunk
     assert sink.written == []
 
 
+def test_a_supplied_child_table_is_judged_on_that_route_too(tmp_path: Path) -> None:
+    config = _with_computed_parent(tmp_path, "parquet")
+    text = pa.table({"cust_id": [str(i) for i in IDS], "item": list("xyz")})
+    sink = Sink()
+    _refused(
+        lambda: _run(config, "chunked", sources={"orders": text}, sink=sink),
+        "customers",
+        edit="Generate the key",
+    )
+    assert sink.written == []
+
+
 def test_a_generated_child_with_keys_of_its_own_is_judged_too(tmp_path: Path) -> None:
     config = _with_generated_parent(tmp_path, {"start": IDS[0], "output_type": "int"}, "parquet")
     own = {"name": "cust_id", "type": "sequence", "start": 1}
