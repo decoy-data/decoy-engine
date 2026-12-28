@@ -101,7 +101,14 @@ _CAP_ROW = option_row(
     OptionSpec(SafeText.const("cap"), _NUMBER, owner=_CAP_RULE, checked=Checked.OWNER),
     OptionSpec(SafeText.const("over_label"), _TEXT, owner=_CAP_RULE, checked=Checked.OWNER),
     OptionSpec(SafeText.const("floor"), _NUMBER, owner=_CAP_RULE, checked=Checked.OWNER),
-    OptionSpec(SafeText.const("under_label"), _TEXT, owner=_CAP_RULE, checked=Checked.OWNER),
+    OptionSpec(
+        SafeText.const("under_label"),
+        _TEXT,
+        null=NullMeans.NOT_SET,
+        null_refused_beside=("floor",),
+        owner=_CAP_RULE,
+        checked=Checked.OWNER,
+    ),
 )
 _CATEGORICAL = option_row(
     SafeText.const("categorical"),
@@ -117,8 +124,8 @@ _CATEGORICAL = option_row(
         _LIST,
         null=NullMeans.NOT_SET,
         valid=SafeText.const(
-            "a list with one number for each category. No number is negative, and none is so small "
-            "beside the others that its category is never drawn"
+            "a list with one number for each category. The numbers are finite and not negative, their "
+            "sum is finite and above 0, and each number above 0 is at least one millionth of the sum"
         ),
         rule=weights_problem,
         checked=Checked.ROW,

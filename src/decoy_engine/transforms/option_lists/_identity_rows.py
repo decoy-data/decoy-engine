@@ -4,32 +4,29 @@ from __future__ import annotations
 
 from decoy_engine import reasons
 from decoy_engine._safe_text import SafeText
+from decoy_engine.contracts.label_text import KEEP_SIDE_NAMES
 from decoy_engine.contracts.option_row import (
     Checked,
     NullMeans,
     OptionRow,
     OptionSpec,
     OptionType,
-    joined_names,
     option_row,
 )
-from decoy_engine.reference_tables._registry import JOINT_MASK_TABLE_NAMES
 from decoy_engine.transforms._codeset_config_checks import (
+    CHAPTER_PRESERVE_OPTION,
+    CODE_SET_NAME_OPTION,
     CORPUS_MODE_NAMES,
-    code_set_name_problem,
 )
-from decoy_engine.transforms._codeset_loader import SHIPPED_CORPUS_LABELS
 from decoy_engine.transforms._fpe_checksum import KEEP_BIN_NAME
 from decoy_engine.transforms.date_shift import WINDOW_BOUND_NAMES
 from decoy_engine.transforms.fpe_options import validate_luhn_problem
-from decoy_engine.transforms.geo_generalize import (
-    GEO_TYPE_NAMES,
-    H3_LEVEL_NAMES,
-    HIPAA_K_THRESHOLD,
-    ZIP_LEVEL_NAMES,
-    cascade_problem,
+from decoy_engine.transforms.geo_generalize import GEO_GENERALIZE_OPTIONS
+from decoy_engine.transforms.joint_mask import (
+    JOINT_MASK_KEY_BY_OPTION,
+    JOINT_MASK_REFERENCE_OPTION,
+    joint_mask_columns_missing,
 )
-from decoy_engine.transforms.joint_mask import joint_mask_reference_problem
 
 __all__ = ["IDENTITY_ROWS", "NER_OPTION_KEYS"]
 
@@ -41,6 +38,7 @@ _MAPPING = (OptionType.MAPPING,)
 
 _REDACT_RULE = "decoy_engine.transforms.text_options:text_redact_option_finding"
 _TEXT_MASK_RULE = "decoy_engine.transforms.text_options:text_mask_option_finding"
+_TEXT_MASK_STRATEGIES = "decoy_engine.plan.checks._text_mask_strategy:check_text_mask_strategies"
 _TRUNCATE_RULE = "decoy_engine.plan._checks_truncate:check_truncate_config"
 _NESTED_RULE = "decoy_engine.plan.checks._nested_rules:check_nested_rules"
 
@@ -81,7 +79,7 @@ _TRUNCATE = option_row(
         _TEXT,
         default="head",
         null=NullMeans.NOT_SET,
-        choices=("head", "tail"),
+        choices=KEEP_SIDE_NAMES,
         owner=_TRUNCATE_RULE,
     ),
     # `keep` wins over it.
@@ -122,7 +120,9 @@ _FPE = option_row(
         _BOOLEAN,
         default=False,
         null=NullMeans.NOT_SET,
-        valid=SafeText.const("true or false, and true needs a charset of digits only"),
+        valid=SafeText.const(
+            "true or false. Without a checksum, true needs a charset of digits only"
+        ),
         rule=validate_luhn_problem,
         checked=Checked.ROW,
     ),
@@ -185,14 +185,14 @@ _TEXT_MASK = option_row(
         SafeText.const("detectors"),
         _LIST,
         null=NullMeans.NOT_SET,
-        owner=_TEXT_MASK_RULE,
+        owner=_TEXT_MASK_STRATEGIES,
         checked=Checked.OWNER,
     ),
     OptionSpec(
         SafeText.const("per_detector_strategy"),
         _MAPPING,
         null=NullMeans.NOT_SET,
-        owner="decoy_engine.plan.checks._text_mask_strategy:check_text_mask_strategies",
+        owner=_TEXT_MASK_STRATEGIES,
         checked=Checked.OWNER,
     ),
     OptionSpec(
@@ -283,89 +283,18 @@ _JOINT_MASK = option_row(
         required=True,
         valid=SafeText.const("a list of the columns that one row of the reference fills"),
         owner="decoy_engine.transforms.joint_mask:joint_mask_columns_problem",
+        is_missing=joint_mask_columns_missing,
         missing=reasons.plan.JOINT_MASK_COLUMNS_MISSING,
     ),
-    OptionSpec(
-        SafeText.const("reference"),
-        _TEXT,
-        required=True,
-        valid=SafeText.literal_template(
-            "one of {tables}, or customer: and the path of your own table",
-            texts={"tables": joined_names(JOINT_MASK_TABLE_NAMES)},
-        ),
-        rule=joint_mask_reference_problem,
-        checked=Checked.ROW,
-        missing=reasons.plan.JOINT_MASK_REFERENCE_MISSING,
-    ),
-    # The run needs the option in both modes and reads the column in mode `mask` only.
-    OptionSpec(
-        SafeText.const("key_by"),
-        _TEXT,
-        required=True,
-        valid=SafeText.const("text that names a column of the table"),
-        names_column=True,
-        any_text_when=("mode", "gen"),
-        checked=Checked.ROW,
-        missing=reasons.plan.JOINT_MASK_KEY_BY_MISSING,
-    ),
+    JOINT_MASK_REFERENCE_OPTION,
+    JOINT_MASK_KEY_BY_OPTION,
     OptionSpec(SafeText.const("mode"), _TEXT, default="mask", choices=("mask", "gen")),
 )
-_GEO_GENERALIZE = option_row(
-    SafeText.const("geo_generalize"),
-    OptionSpec(
-        SafeText.const("type"),
-        _TEXT,
-        required=True,
-        choices=GEO_TYPE_NAMES,
-        checked=Checked.ROW,
-        reason=reasons.plan.GEO_GENERALIZE_UNSUPPORTED_TYPE,
-    ),
-    OptionSpec(
-        SafeText.const("cascade"),
-        _LIST,
-        required=True,
-        valid=SafeText.literal_template(
-            "a list of levels that ends with suppress. The levels of type zip are {zip}, and those "
-            "of type lat_lng are {h3}",
-            texts={"zip": joined_names(ZIP_LEVEL_NAMES), "h3": joined_names(H3_LEVEL_NAMES)},
-        ),
-        rule=cascade_problem,
-        checked=Checked.ROW,
-        reason=reasons.plan.GEO_GENERALIZE_INVALID_CASCADE,
-    ),
-    # A group of one row is every row, so the lowest count that hides anything is 2.
-    OptionSpec(
-        SafeText.const("k_threshold"),
-        _WHOLE,
-        default=HIPAA_K_THRESHOLD,
-        minimum=2,
-        valid=SafeText.const("a whole number of 2 or more"),
-        checked=Checked.ROW,
-        weakens=True,
-    ),
-)
+_GEO_GENERALIZE = option_row(SafeText.const("geo_generalize"), *GEO_GENERALIZE_OPTIONS)
 _CORPUS_ROW = option_row(
     SafeText.const("code_set"),
-    OptionSpec(
-        SafeText.const("code_set"),
-        _TEXT,
-        required=True,
-        valid=SafeText.literal_template(
-            "one of {names}, or a name for your own set when corpus_source is customer: and its path",
-            texts={"names": joined_names(SHIPPED_CORPUS_LABELS)},
-        ),
-        rule=code_set_name_problem,
-        checked=Checked.ROW,
-        missing=reasons.plan.CODE_SET_NAME_MISSING,
-    ),
-    OptionSpec(
-        SafeText.const("chapter_preserve"),
-        _BOOLEAN,
-        default=False,
-        null=NullMeans.NOT_SET,
-        checked=Checked.ROW,
-        weakens=True,
-    ),
+    CODE_SET_NAME_OPTION,
+    CHAPTER_PRESERVE_OPTION,
     OptionSpec(
         SafeText.const("corpus_source"),
         _TEXT,

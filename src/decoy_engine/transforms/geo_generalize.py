@@ -69,6 +69,7 @@ from decoy_engine import reasons
 from decoy_engine._config_text import Problem, config_position, config_refusal
 from decoy_engine._execution_error import ExecutionError
 from decoy_engine._safe_text import SafeText
+from decoy_engine.contracts.option_row import Checked, OptionSpec, OptionType, joined_names
 from decoy_engine.internal.cell_text import parse_latlng
 from decoy_engine.plan._errors import refusal_error
 from decoy_engine.reference_tables import load_table
@@ -99,6 +100,8 @@ _H3_LEVELS = frozenset(map(str, (*H3_LEVEL_NAMES, _SUPPRESS_NAME)))
 # Default HIPAA Safe Harbor population threshold: a geographic unit of 20,000 persons or fewer
 # must be generalised to a coarser level (45 CFR 164.514(b)(2)(i)(B)).
 HIPAA_K_THRESHOLD: int = LARGE_AREA_PEOPLE
+# A group of one row is every row, so the lowest count that hides anything is 2.
+MIN_K_THRESHOLD = 2
 
 # Cascade level label for suppressed rows (no cascade level satisfied the threshold).
 _SUPPRESS_LABEL = "suppressed"
@@ -183,7 +186,7 @@ class GeoGeneralizeConfig:
         return cls(
             type=cfg["type"],
             cascade=list(cfg["cascade"]),
-            k_threshold=int(cfg.get("k_threshold", HIPAA_K_THRESHOLD)),
+            k_threshold=cfg.get("k_threshold", HIPAA_K_THRESHOLD),
         )
 
 
@@ -238,28 +241,58 @@ def cascade_problem(cfg: Mapping[str, Any]) -> str | None:
     return None
 
 
-def validate_geo_generalize_config(cfg: dict[str, Any]) -> None:
-    """Refuse a config with an unknown ``type`` or a ``cascade`` that breaks `cascade_problem`.
+# The options of the strategy: plan compile and `validate_geo_generalize_config` judge the same three.
+GEO_GENERALIZE_OPTIONS = (
+    OptionSpec(
+        SafeText.const("type"),
+        (OptionType.TEXT,),
+        required=True,
+        choices=GEO_TYPE_NAMES,
+        checked=Checked.ROW,
+        reason=reasons.plan.GEO_GENERALIZE_UNSUPPORTED_TYPE,
+    ),
+    OptionSpec(
+        SafeText.const("cascade"),
+        (OptionType.LIST,),
+        required=True,
+        valid=SafeText.literal_template(
+            "a list of levels that ends with suppress. The levels of type zip are {zip}, and those "
+            "of type lat_lng are {h3}",
+            texts={"zip": joined_names(ZIP_LEVEL_NAMES), "h3": joined_names(H3_LEVEL_NAMES)},
+        ),
+        rule=cascade_problem,
+        checked=Checked.ROW,
+        reason=reasons.plan.GEO_GENERALIZE_INVALID_CASCADE,
+    ),
+    OptionSpec(
+        SafeText.const("k_threshold"),
+        (OptionType.WHOLE_NUMBER,),
+        default=HIPAA_K_THRESHOLD,
+        minimum=MIN_K_THRESHOLD,
+        valid=SafeText.const("a whole number of 2 or more"),
+        checked=Checked.ROW,
+        weakens=True,
+    ),
+)
+
+
+def validate_geo_generalize_config(cfg: Mapping[str, Any]) -> None:
+    """Refuse a config with a value that `GEO_GENERALIZE_OPTIONS` does not accept.
 
     Called at execution time, pre-mutation, before any row is processed. Plan compile refuses the
     same values first.
 
     Raises:
-        PlanCompileError: Any validation failure.
+        PlanCompileError: Any validation failure. It never shows the value.
     """
-    if cfg.get("type") not in _SUPPORTED_TYPES:
-        at_type = config_position("provider_config", "type")
-        raise refusal_error(
-            reasons.plan.GEO_GENERALIZE_UNSUPPORTED_TYPE,
-            config_refusal(at_type, Problem.NOT_ALLOWED),
-        )
-    problem = cascade_problem(cfg)
-    if problem is not None:
-        at_cascade = config_position("provider_config", "cascade")
-        raise refusal_error(
-            reasons.plan.STRATEGY_OPTION_VALUE_REASONS[problem],
-            config_refusal(at_cascade, Problem.NOT_ALLOWED),
-        )
+    for spec in GEO_GENERALIZE_OPTIONS:
+        found = spec.problem(cfg)
+        if found is not None:
+            at = config_position("provider_config", str(spec.name))
+            raise refusal_error(
+                reasons.plan.STRATEGY_OPTION_VALUE_REASONS[found.reason],
+                config_refusal(at, Problem.NOT_ALLOWED),
+            )
 
 
 # ── ZIP5 -> ZIP3 -> state helper ──────────────────────────────────────────────

@@ -10,7 +10,7 @@ import pyarrow.compute as pc
 from decoy_engine import reasons
 from decoy_engine._arrow_types import is_text, narrow_text
 from decoy_engine._execution_error import ExecutionError
-from decoy_engine.contracts.label_text import is_utf8_text
+from decoy_engine.contracts.label_text import KEEP_SIDES, is_utf8_text
 from decoy_engine.determinism import derive
 from decoy_engine.internal.pandas_missing import is_null_cell as _is_missing
 from decoy_engine.kernel._canonicalize import canonicalize_derive_source
@@ -191,7 +191,7 @@ def truncate_array(
         type(length) is int
         and 0 < length <= 2**31 - 1
         and type(keep) is str
-        and keep in ("head", "tail")
+        and keep in KEEP_SIDES
         and (mask_char is None or type(mask_char) is str)
         and isinstance(values, (pa.Array, pa.ChunkedArray))
     ):

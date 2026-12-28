@@ -5,10 +5,9 @@ values are transformed or built. This page is the narrative companion to the
 auto-generated API reference: what each strategy does, when to reach for it,
 and the key parameters it reads from the column config.
 
-Parameters not named here fall back to documented defaults; an invalid or
-out-of-range parameter generally degrades to passthrough rather than aborting
-the run (the one-bad-rule-does-not-abort contract carried from V1). Strategies
-marked "needs namespace" require a `namespace` on the column; that namespace is
+Parameters not named here fall back to documented defaults. A value that a strategy cannot use
+is refused, not ignored; "Option values" lists the options that are checked before a run.
+Strategies marked "needs namespace" require a `namespace` on the column; that namespace is
 what keeps masked values stable and joinable.
 
 ## Unknown options
@@ -68,7 +67,7 @@ the same config.
 | `code_set.chapter_preserve` | `true`, `false` | `false` | not set |
 | `code_set.mode` | `mask`, `gen` | `mask` | refused |
 | `bucket_perturb.bucket` | `week`, `month`, `quarter` | `month` | refused |
-| `categorical.weights` | one number for each category; none negative, none too small to be drawn | each category has the same chance | not set |
+| `categorical.weights` | one number for each category: finite, not negative, with a finite sum above 0. A number above 0 is at least one millionth of the sum; 0 means never drawn | each category has the same chance | not set |
 | `joint_mask.reference` | a shipped `joint_mask` table, or `customer:` and the path of your table | refused | refused |
 | `joint_mask.key_by` | text; in mode `mask`, a column that the table declares | refused | refused |
 | `faker.locale` | a locale that Faker has for the provider, in each spelling that Faker reads | the default locale | not set |

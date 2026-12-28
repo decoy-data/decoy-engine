@@ -66,12 +66,20 @@ from decoy_engine._config_text import (
 )
 from decoy_engine._error_base import raise_bare
 from decoy_engine._opaque import OpaqueBox
+from decoy_engine._safe_text import SafeText
+from decoy_engine.contracts.option_row import (
+    Checked,
+    OptionSpec,
+    OptionType,
+    Sibling,
+    joined_names,
+)
 from decoy_engine.determinism import derive, seed_bytes_to_int
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.internal.exact_values import CellColumn, produced_array
 from decoy_engine.plan import refusal_error
 from decoy_engine.reference_tables import ReferenceTable, load_table
-from decoy_engine.reference_tables._registry import JOINT_MASK_TABLES
+from decoy_engine.reference_tables._registry import JOINT_MASK_TABLE_NAMES, JOINT_MASK_TABLES
 
 # DE-02: source label for the secret-derived HMAC key of the mask-mode keyed
 # row selection. `derive(mask_key, namespace, _KEYED_ROW_SOURCE)` yields a
@@ -92,6 +100,12 @@ _KNOWN_TABLES = JOINT_MASK_TABLES
 _KNOWN_TABLE_NAMES: tuple[str, ...] = tuple(sorted(JOINT_MASK_TABLES))
 
 
+def joint_mask_columns_missing(cfg: Mapping[str, Any]) -> bool:
+    """Whether a config gives no `columns`: the key is absent, or its value is null or empty in any
+    form (`[]`, `{}`, `""`, `false`)."""
+    return not cfg.get("columns")
+
+
 def joint_mask_columns_problem(cfg: Any, *, own: str | None) -> str | None:
     """A fixed problem word when a present `columns` list breaks the list rule, else None.
 
@@ -99,9 +113,9 @@ def joint_mask_columns_problem(cfg: Any, *, own: str | None) -> str | None:
     declares the strategy is one of the columns it writes. `own=None` skips the last clause, for
     a caller that judges the list alone. A missing or empty list is not judged here.
     """
-    columns = cfg.get("columns")
-    if not columns:
+    if joint_mask_columns_missing(cfg):
         return None
+    columns = cfg["columns"]
     if not isinstance(columns, list):
         return "not_a_list"
     if any(not isinstance(name, str) or not name for name in columns):
@@ -126,6 +140,33 @@ def joint_mask_reference_problem(cfg: Mapping[str, Any]) -> str | None:
     if reference.startswith(_CUSTOMER_PREFIX) and reference != _CUSTOMER_PREFIX:
         return None
     return None if reference in _KNOWN_TABLES else reasons.plan.JOINT_MASK_REFERENCE_NOT_FOUND
+
+
+# The options that plan compile and `validate_joint_mask_config` both judge. Plan compile also looks
+# `key_by` up in the table, in mode `mask` only: the run needs the option in both modes and reads the
+# column in that one.
+JOINT_MASK_REFERENCE_OPTION = OptionSpec(
+    SafeText.const("reference"),
+    (OptionType.TEXT,),
+    required=True,
+    valid=SafeText.literal_template(
+        "one of {tables}, or customer: and the path of your own table",
+        texts={"tables": joined_names(JOINT_MASK_TABLE_NAMES)},
+    ),
+    rule=joint_mask_reference_problem,
+    checked=Checked.ROW,
+    missing=reasons.plan.JOINT_MASK_REFERENCE_MISSING,
+)
+JOINT_MASK_KEY_BY_OPTION = OptionSpec(
+    SafeText.const("key_by"),
+    (OptionType.TEXT,),
+    required=True,
+    valid=SafeText.const("text. In mode mask it names a column of the table"),
+    names_column=True,
+    any_text_when=Sibling("mode", "gen"),
+    checked=Checked.ROW,
+    missing=reasons.plan.JOINT_MASK_KEY_BY_MISSING,
+)
 
 
 @dataclass(frozen=True)
@@ -202,7 +243,7 @@ def validate_joint_mask_config(
     Raises:
         PlanCompileError: Any validation failure.
     """
-    if "columns" not in cfg or not cfg["columns"]:
+    if joint_mask_columns_missing(cfg):
         raise_bare(
             refusal_error(
                 reasons.plan.JOINT_MASK_COLUMNS_MISSING,
@@ -227,7 +268,19 @@ def validate_joint_mask_config(
             )
         )
 
-    if "key_by" not in cfg:
+    key_problem = JOINT_MASK_KEY_BY_OPTION.problem(cfg)
+    if key_problem is not None and key_problem.reason != reasons.plan.JOINT_MASK_KEY_BY_MISSING:
+        raise_bare(
+            refusal_error(
+                reasons.plan.STRATEGY_OPTION_VALUE_INVALID,
+                config_refusal(
+                    config_position("joint_masks", "key_by"),
+                    Problem.WRONG_TYPE,
+                    expected=Expected.NON_EMPTY_STRING,
+                ),
+            )
+        )
+    if key_problem is not None:
         raise_bare(
             refusal_error(
                 reasons.plan.JOINT_MASK_KEY_BY_MISSING,
@@ -245,7 +298,8 @@ def validate_joint_mask_config(
 
     at_reference = config_position("joint_masks", "reference")
     ref_name = cfg.get("reference")
-    if not ref_name:
+    ref_problem = joint_mask_reference_problem(cfg)
+    if ref_problem == reasons.plan.JOINT_MASK_REFERENCE_MISSING:
         raise_bare(
             refusal_error(
                 reasons.plan.JOINT_MASK_REFERENCE_MISSING,
@@ -255,10 +309,10 @@ def validate_joint_mask_config(
 
     # Inside a host's `at_position` the position carries the table and column, so two joint
     # masks refuse distinguishably without the reference itself being rendered.
-    not_found = False
+    not_found = ref_problem is not None
     invalid = False
     try:
-        tbl = load_table(ref_name)
+        tbl = None if not_found else load_table(str(ref_name))
     except FileNotFoundError:
         # The refusal is raised after this handler closes, with no chain: the rejected
         # `FileNotFoundError` names the config position under a strict policy, and its traceback

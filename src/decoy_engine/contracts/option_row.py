@@ -13,8 +13,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import Enum
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from decoy_engine import reasons
 from decoy_engine._safe_text import SafeText
@@ -22,9 +23,11 @@ from decoy_engine._safe_text import SafeText
 __all__ = [
     "Checked",
     "NullMeans",
+    "OptionProblem",
     "OptionRow",
     "OptionSpec",
     "OptionType",
+    "Sibling",
     "joined_names",
     "option_row",
     "option_table",
@@ -41,6 +44,23 @@ class OptionType(Enum):
     LIST = "list"
     MAPPING = "mapping"
     ANY = "any"
+
+    def holds(self, value: Any) -> bool:
+        """Whether `value` is of this type. A boolean, a quoted number and `7.0` are not whole
+        numbers, and `"false"` is not a boolean."""
+        if self is OptionType.BOOLEAN:
+            return type(value) is bool
+        if self is OptionType.WHOLE_NUMBER:
+            return type(value) is int
+        if self is OptionType.NUMBER:
+            return isinstance(value, (float, Decimal))
+        if self is OptionType.TEXT:
+            return isinstance(value, str)
+        if self is OptionType.LIST:
+            return isinstance(value, (list, tuple))
+        if self is OptionType.MAPPING:
+            return isinstance(value, Mapping)
+        return True
 
 
 class NullMeans(Enum):
@@ -61,16 +81,33 @@ class Checked(Enum):
     PART = "part"  # nobody, for at least one wrong value
 
 
+class Sibling(NamedTuple):
+    """Another option of the same row, and one of its values."""
+
+    option: str
+    value: str
+
+
+class OptionProblem(NamedTuple):
+    """Why a value is refused: the reason code, and what is valid in words when the rule can say it
+    better than the description."""
+
+    reason: str
+    valid: object = None
+
+
 @dataclass(frozen=True)
 class OptionSpec:
     """One option of a strategy. `name` is a `SafeText`.
 
     `choices` are the only values of a text option; as `SafeText` they can be shown. `minimum` and
     `maximum` bound a number. `valid` says in words what is valid when type and choices do not.
-    `rule` returns the reason code of a value that has the right type and is still wrong, given all
-    options of the mapping. `owner` names the code that holds the rule, as `module:name`.
-    `names_column` marks text that names a column of the table, except when the option and value
-    of `any_text_when` are set. `excludes` are options that cannot be set beside this one.
+    `rule` returns the reason code or the `OptionProblem` of a value that has the right type and is
+    still wrong, given all options of the mapping. `is_missing` says when a required option is not
+    set, when that is more than a null or an empty text. `owner` names the code that holds the rule, as `module:name`.
+    `names_column` marks text that names a column of the table, except when the sibling
+    `any_text_when` has its value. `excludes` are options that cannot be set beside this one, and
+    `null_refused_beside` are options beside which a null is refused.
     `weakens` marks an option whose wrong value would have shown more than the config asks for.
     `reason` is the code of a wrong value and `missing` that of a required option that is not set,
     which plan compile then reports whoever checks the value.
@@ -85,15 +122,51 @@ class OptionSpec:
     minimum: int | None = None
     maximum: int | None = None
     valid: object = None
-    rule: Callable[[Mapping[str, Any]], str | None] | None = None
+    rule: Callable[[Mapping[str, Any]], str | OptionProblem | None] | None = None
+    is_missing: Callable[[Mapping[str, Any]], bool] | None = None
     owner: str | None = None
     checked: Checked = Checked.PART
     names_column: bool = False
-    any_text_when: tuple[str, str] | None = None
+    any_text_when: Sibling | None = None
     excludes: tuple[str, ...] = ()
+    null_refused_beside: tuple[str, ...] = ()
     weakens: bool = False
     reason: str = reasons.plan.STRATEGY_OPTION_VALUE_INVALID
     missing: str | None = None
+
+    @property
+    def siblings(self) -> tuple[str, ...]:
+        """The other options of the row that this description names."""
+        when = () if self.any_text_when is None else (self.any_text_when.option,)
+        return (*when, *self.excludes, *self.null_refused_beside)
+
+    def not_given(self, written: Mapping[str, Any]) -> bool:
+        """Whether a required option is not set."""
+        if self.is_missing is not None:
+            return self.is_missing(written)
+        return written.get(str(self.name)) in (None, "")
+
+    def problem(self, written: Mapping[str, Any]) -> OptionProblem | None:
+        """Why the strategy cannot use the value that `written` has for this option, or None.
+
+        Plan compile and the readers of a strategy's own config ask this. Whether a text names a
+        column, and what an adapter can draw, needs more than the options and is not judged here."""
+        if self.required and self.not_given(written):
+            return OptionProblem(self.missing or self.reason)
+        if str(self.name) not in written:
+            return None
+        value = written[str(self.name)]
+        if value is None and self.null is NullMeans.NOT_SET:
+            return None
+        if (
+            not any(kind.holds(value) for kind in self.types)
+            or (self.choices and value not in map(str, self.choices))
+            or (self.minimum is not None and value < self.minimum)
+            or (self.maximum is not None and value > self.maximum)
+        ):
+            return OptionProblem(self.reason)
+        found = self.rule(written) if self.rule is not None else None
+        return OptionProblem(found) if isinstance(found, str) else found
 
 
 @dataclass(frozen=True)
@@ -117,10 +190,22 @@ class OptionRow:
 
 
 def option_row(name: object, *options: object) -> OptionRow:
-    """A row of `SafeText.const` values. An option is an `OptionSpec`, or its bare name."""
+    """A row of `SafeText.const` values. An option is an `OptionSpec`, or its bare name.
+
+    Raises:
+        ValueError: a description names a sibling that the row does not have, or a value that the
+            sibling does not take.
+    """
     specs = tuple(
         option if isinstance(option, OptionSpec) else OptionSpec(option) for option in options
     )
+    by_name = {str(spec.name): spec for spec in specs}
+    for spec in specs:
+        if any(sibling not in by_name for sibling in spec.siblings):
+            raise ValueError("the description of an option names an option that its row lacks")
+        when = spec.any_text_when
+        if when is not None and when.value not in map(str, by_name[when.option].choices):
+            raise ValueError("the description of an option names a value its sibling does not take")
     return OptionRow(cast(SafeText, name), specs)
 
 

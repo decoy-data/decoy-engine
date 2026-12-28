@@ -12,12 +12,14 @@ on a `nested` child:
 - `truncate`: `from_end`.
 - `code_set`: `code_set`, `chapter_preserve` and `mode`.
 - `bucket_perturb`: `bucket`.
-- `categorical`: `weights`, one number for each category.
-- `joint_mask`: `reference`, and `key_by`, a column that the table declares.
+- `categorical`: `weights`, one number for each category. The message names the rule that the list breaks.
+- `joint_mask`: `columns` that are given, `reference`, and `key_by`, which in mode `mask` names a column
+  that the table declares.
 - `faker`: `locale`, one that the provider has.
 
 The message names the strategy, the option and the valid values, and the path names the table and the
 column. The value that was written is not repeated. A value without a reason code of its own gets
 `plan/strategy_option_value_invalid`. A number or boolean in quotes is text and is
-refused. A required option is also reported when the column has no `provider_config`. The output of an
+refused. A required option is also reported when the column has no `provider_config`, and a null
+`provider_config` is an empty one. The output of an
 accepted config does not change. `docs/strategies.md` has a table of the valid values.

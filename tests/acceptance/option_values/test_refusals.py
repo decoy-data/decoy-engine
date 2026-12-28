@@ -25,6 +25,15 @@ MARKER = "zz-Marker-7731"
 WHOLE = "a whole number of 2 or more"
 YES_NO = "true or false"
 
+# What a refusal says is needed -> the weights of two categories that lack it.
+WEIGHTS: dict[str, list[Any]] = {
+    "one number for each category": [[1], [1, 2, 3], [], "11", 3, {"x": 1, "y": 2}],
+    "numbers only": [[True, 1], ["1", 2], [1, None]],
+    "without a negative number": [[-1, 2]],
+    "at least one number above 0": [[0, 0]],
+    "a finite sum": [[1e308, 1e308]],
+    "at least one millionth of the sum": [[1, 1.0e-30]],
+}
 # (strategy, the options that differ from the good set, the option at fault, code, text it shows)
 K_THRESHOLD: list[Any] = [True, False, 0, -5, 1.5, 1, "20000", 20000.0, "abc", None, [2], {}]
 REFUSED: list[tuple[str, dict[str, Any], str, str, str]] = [
@@ -79,22 +88,13 @@ REFUSED: list[tuple[str, dict[str, Any], str, str, str]] = [
         for v in ("mont", "Month", "", None, 3, ["month"])
     ),
     *(
-        ("categorical", {"weights": v}, "weights", NEW, "one number for each category")
-        for v in (
-            [1],
-            [1, 2, 3],
-            [],
-            [True, 1],
-            ["1", 2],
-            [1, None],
-            [-1, 2],
-            [0, 0],
-            [1e308, 1e308],
-            [1, 1.0e-30],
-            "11",
-            3,
-            {"x": 1, "y": 2},
-        )
+        ("categorical", {"weights": v}, "weights", NEW, shown)
+        for shown, values in WEIGHTS.items()
+        for v in values
+    ),
+    *(
+        ("joint_mask", {"columns": v}, "columns", "joint_mask_columns_missing", "a list of the")
+        for v in (None, [], {}, "", (), False, 0)
     ),
     *(
         ("joint_mask", {"reference": v}, "reference", f"joint_mask_reference_{code}", "customer:")
@@ -194,7 +194,7 @@ def test_a_nested_child_is_held_to_the_same_values(
 
 
 @pytest.mark.parametrize("entry", ENTRIES)
-@pytest.mark.parametrize("options", [None, {}])
+@pytest.mark.parametrize("options", ["absent", None, {}])
 @pytest.mark.parametrize(
     ("strategy", "option", "code"),
     [
@@ -206,16 +206,12 @@ def test_a_nested_child_is_held_to_the_same_values(
 def test_a_column_without_options_reports_the_first_one_it_needs(
     tmp_path: Path, entry: str, options: Any, strategy: str, option: str, code: str
 ) -> None:
-    config = job(tmp_path, column_of(strategy, options))
-    error = _refusal(entry, config)
+    column = column_of(strategy, None if options == "absent" else options)
+    if options is None:
+        column["provider_config"] = None
+    error = _refusal(entry, job(tmp_path, column))
     name = GOOD[strategy][0]
     assert (error.code, error.path) == (code, f"tables.b.columns.{name}.provider_config.{option}")
-
-
-@pytest.mark.parametrize("entry", ["config_only_raw", "compile_raw"])
-def test_null_options_mean_none_are_set(tmp_path: Path, entry: str) -> None:
-    config = job(tmp_path, {**column_of("geo_generalize", {}), "provider_config": None})
-    assert _refusal(entry, config).code == "geo_generalize_unsupported_type"
 
 
 @pytest.mark.parametrize("entry", ["config_only", "run"])

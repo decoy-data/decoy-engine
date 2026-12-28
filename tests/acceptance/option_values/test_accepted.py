@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from decoy_engine.plan import run_config_only_checks
-from tests.acceptance.option_values._jobs import GOOD, column_of, compiled, job, run
+from tests.acceptance.option_values._jobs import GOOD, column_of, compiled, job, parsed, run
 
 # (strategy, options that differ from the good set)
 ACCEPTED: list[tuple[str, dict[str, Any]]] = [
@@ -88,6 +88,19 @@ def test_a_null_that_means_not_set_gives_the_output_of_leaving_it_out(
         for given in (options, {**options, option: None})
     ]
     assert out[0] == out[1]
+
+
+def test_null_options_give_the_output_and_the_plan_hash_of_no_options(tmp_path: Path) -> None:
+    column = column_of("faker", None)
+    out = [
+        (run(config).outputs["b"].to_pydict(), compiled(parsed(config)).pipeline_config_hash)
+        for config in (
+            job(tmp_path, column),
+            job(tmp_path, {**column, "provider_config": None}),
+            job(tmp_path, {**column, "provider_config": {}}),
+        )
+    ]
+    assert out[0] == out[1] == out[2]
 
 
 def test_a_customer_table_and_a_customer_code_set_are_not_opened_by_validation(

@@ -15,6 +15,8 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from decoy_engine import reasons
+from decoy_engine._safe_text import SafeText
+from decoy_engine.contracts.option_row import OptionProblem
 
 __all__ = [
     "WEIGHTED_CDF_RES",
@@ -23,6 +25,7 @@ __all__ = [
     "admit_weights",
     "build_cdf",
     "weights_problem",
+    "weights_shape_problem",
 ]
 
 # Resolution for the deterministic-weighted CDF. 1_000_000 supports
@@ -38,8 +41,10 @@ _MAX_DOUBLE_RATIO = float.as_integer_ratio(sys.float_info.max)
 
 
 class WeightFault(Enum):
-    """Why a weights list gives no draw table."""
+    """Why weights give no draw table."""
 
+    NOT_A_LIST = "is not a list"
+    WRONG_COUNT = "does not have one weight for each category"
     NOT_A_NUMBER = "is not a number"
     NOT_FINITE = "is NaN or infinite"
     NEGATIVE = "is negative"
@@ -53,6 +58,30 @@ class WeightProblem(NamedTuple):
 
     fault: WeightFault
     place: int = -1
+
+
+# What a list without the fault is, for a message.
+_VALID: Mapping[WeightFault, object] = {
+    WeightFault.NOT_A_LIST: SafeText.const("a list with one number for each category"),
+    WeightFault.WRONG_COUNT: SafeText.const("a list with one number for each category"),
+    WeightFault.NOT_A_NUMBER: SafeText.const("a list of numbers only, without quotes"),
+    WeightFault.NOT_FINITE: SafeText.const("a list of finite numbers"),
+    WeightFault.NEGATIVE: SafeText.const("a list without a negative number"),
+    WeightFault.SUM_TOO_LARGE: SafeText.const("a list with a finite sum"),
+    WeightFault.SUM_ZERO: SafeText.const("a list with at least one number above 0"),
+    WeightFault.NEVER_DRAWN: SafeText.const(
+        "a list in which each number above 0 is at least one millionth of the sum"
+    ),
+}
+
+
+def weights_shape_problem(weights: Any, categories: Any) -> WeightProblem | None:
+    """The fault of weights that are not a list with one entry for each category, or None."""
+    if not isinstance(weights, (list, tuple)):
+        return WeightProblem(WeightFault.NOT_A_LIST)
+    if not isinstance(categories, (list, tuple)) or len(weights) != len(categories):
+        return WeightProblem(WeightFault.WRONG_COUNT)
+    return None
 
 
 def admit_weights(weights: Sequence[Any]) -> list[Any] | WeightProblem:
@@ -131,17 +160,16 @@ def build_cdf(weights: Sequence[Any]) -> list[int] | WeightProblem:
     return cdf
 
 
-def weights_problem(config: Mapping[str, Any]) -> str | None:
-    """The plan reason of a `weights` value that gives no draw table for `categories`, or None.
+def weights_problem(config: Mapping[str, Any]) -> OptionProblem | None:
+    """Why the `weights` of a config give no draw table for its `categories`, or None.
 
     A run draws from the table, so what this accepts is what a run can use. `categories` itself has
     its own check."""
-    weights, categories = config.get("weights"), config.get("categories")
-    if (
-        isinstance(weights, (list, tuple))
-        and isinstance(categories, (list, tuple))
-        and len(weights) == len(categories)
-    ):
-        if not isinstance(build_cdf(weights), WeightProblem):
-            return None
-    return reasons.plan.STRATEGY_OPTION_VALUE_INVALID
+    weights = config.get("weights")
+    found = weights_shape_problem(weights, config.get("categories"))
+    if found is None:
+        table = build_cdf(weights)  # type: ignore[arg-type]
+        found = table if isinstance(table, WeightProblem) else None
+    if found is None:
+        return None
+    return OptionProblem(reasons.plan.STRATEGY_OPTION_VALUE_INVALID, _VALID[found.fault])

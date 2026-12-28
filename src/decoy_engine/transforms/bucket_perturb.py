@@ -103,8 +103,7 @@ def _bucket_start_and_size(date: datetime.date, bucket: str) -> tuple[datetime.d
     # validate_bucket_perturb_config should catch this before apply_bucket_perturb
     # is called; this raise is the second line of defense.
     raise ValueError(
-        f"bucket_perturb: unrecognized bucket {bucket!r}. "
-        f"Supported values: {sorted(_VALID_BUCKETS)}."
+        f"bucket_perturb: unrecognized bucket. Supported values: {sorted(_VALID_BUCKETS)}."
     )
 
 
@@ -323,8 +322,7 @@ def validate_bucket_perturb_config(cfg: dict[str, Any], shape: ColumnShape | Non
         )
     if bucket not in _VALID_BUCKETS:
         raise ValueError(
-            f"bucket_perturb: unsupported bucket {bucket!r}. "
-            f"Supported values: {sorted(_VALID_BUCKETS)}."
+            f"bucket_perturb: unsupported bucket. Supported values: {sorted(_VALID_BUCKETS)}."
         )
     if "date_format" in cfg:
         problem = date_format_problem(cfg["date_format"], bucket=bucket)

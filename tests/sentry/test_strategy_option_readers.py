@@ -11,15 +11,23 @@ on a name that holds an option mapping: the usual ones (`_RECEIVERS`), and any n
   reads an option has an owner row.
 - Any other module reads only keys that some strategy or provider lists.
 - A key the scan cannot resolve to a string is a failure, unless `_COMPUTED` names it.
+- `OptionRow.written(...)` gives the options of a row that a config sets. A literal read of that
+  mapping is held to the lists as every other read is. A read by a description is not a new name:
+  its key is the name of the `OptionSpec`, or a sibling that `option_row` has looked up in the row.
 """
 
 from __future__ import annotations
 
 import ast
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
+from decoy_engine._safe_text import SafeText
 from decoy_engine.config import PipelineConfig
+from decoy_engine.contracts.option_row import OptionSpec, Sibling, option_row
 from decoy_engine.providers_v2.option_lists import BUNDLE_ITEM_KEYS, PROVIDER_OPTION_KEYS
 from decoy_engine.transforms.option_lists import (
     DERIVED_BOUNDS_KEYS,
@@ -58,6 +66,8 @@ _RECEIVERS = frozenset(
         "provider_config",
         "rng_config",
         "strategy_config",
+        "written",
+        "written()",
     }
 )
 _OPTION_FIELDS = ("provider_config", "strategy_config")
@@ -171,6 +181,22 @@ def _strings(node: ast.expr | None, names: Mapping[str, tuple[str, ...]]) -> tup
     return None
 
 
+def _uses_descriptions(tree: ast.AST) -> bool:
+    """Whether a module defines or imports `OptionSpec`."""
+    return any(
+        (isinstance(node, ast.ClassDef) and node.name == "OptionSpec")
+        or (isinstance(node, ast.ImportFrom) and any(a.name == "OptionSpec" for a in node.names))
+        for node in ast.walk(tree)
+    )
+
+
+def _is_described(key: ast.expr) -> bool:
+    """`str(spec.name)` or `when.option`: a name that an `OptionSpec` holds."""
+    if isinstance(key, ast.Call) and _receiver(key) == "str()" and len(key.args) == 1:
+        return isinstance(key.args[0], ast.Attribute) and key.args[0].attr == "name"
+    return isinstance(key, ast.Attribute) and key.attr == "option"
+
+
 def _bindings(node: ast.AST) -> Iterator[tuple[ast.expr, ast.expr | None]]:
     """`(target, value)` of an assignment or a loop, with a tuple loop target taken apart."""
     if isinstance(node, ast.Assign) and len(node.targets) == 1:
@@ -228,7 +254,7 @@ def _is_option_mapping(value: ast.expr) -> bool:
         return isinstance(value.slice, ast.Constant) and value.slice.value in _OPTION_FIELDS
     if isinstance(value, ast.Call):
         name = _receiver(value.func)
-        if name in {"provider_config_to_dict", "_provider_config"}:
+        if name in {"provider_config_to_dict", "_provider_config", "written"}:
             return True
         first = value.args[0] if value.args else None
         if name == "get":
@@ -260,8 +286,9 @@ def option_reads(root: Path = SRC) -> tuple[dict[str, set[str]], set[tuple[str, 
         tree = ast.parse(path.read_text(encoding="utf-8"))
         names = _bound_names(tree, imported)
         receivers = _RECEIVERS | _option_names(tree)
+        described = _uses_descriptions(tree)
         for receiver, key in _reads(tree):
-            if _receiver(receiver) not in receivers:
+            if _receiver(receiver) not in receivers or (described and _is_described(key)):
                 continue
             keys = _strings(key, names)
             if keys is None:
@@ -349,3 +376,49 @@ def test_the_scan_sees_each_form_of_a_read(tmp_path: Path) -> None:
     reads, unresolved = option_reads(tmp_path)
     assert reads == {"plan/m.py": set("abcdefghijklm")}
     assert unresolved == {("plan/m.py", "node.name")}
+
+
+def test_the_scan_follows_the_options_that_a_row_selects(tmp_path: Path) -> None:
+    (tmp_path / "plan").mkdir()
+    (tmp_path / "plan" / "m.py").write_text(
+        "from decoy_engine.contracts.option_row import OptionSpec\n"
+        "def run(row, spec, when, node, config):\n"
+        "    written = row.written(config)\n"
+        "    written.get(str(spec.name)), written[when.option], written.get('no_such_option')\n"
+        "    chosen = row.written(config)\n"
+        "    chosen.get('b'), row.written(config).get('c'), written.get(node.name)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "plan" / "n.py").write_text(
+        "def run(written, node):\n    written.get(str(node.name))\n", encoding="utf-8"
+    )
+    reads, unresolved = option_reads(tmp_path)
+    assert reads == {"plan/m.py": {"no_such_option", "b", "c"}}
+    assert unresolved == {("plan/m.py", "node.name"), ("plan/n.py", "str(node.name)")}
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        OptionSpec(SafeText.const("a"), any_text_when=Sibling("modee", "x")),
+        OptionSpec(SafeText.const("a"), any_text_when=Sibling("mode", "xx")),
+        OptionSpec(SafeText.const("a"), excludes=("modee",)),
+        OptionSpec(SafeText.const("a"), null_refused_beside=("modee",)),
+    ],
+    ids=["sibling", "value", "excludes", "null"],
+)
+def test_a_row_refuses_a_sibling_it_does_not_have(spec: OptionSpec) -> None:
+    mode = OptionSpec(SafeText.const("mode"), choices=("x", "y"))
+    row = option_row(
+        SafeText.const("s"),
+        mode,
+        replace(
+            spec,
+            any_text_when=Sibling("mode", "x"),
+            excludes=("mode",),
+            null_refused_beside=("mode",),
+        ),
+    )
+    assert row.keys == ("mode", "a")
+    with pytest.raises(ValueError, match="description of an option"):
+        option_row(SafeText.const("s"), mode, spec)

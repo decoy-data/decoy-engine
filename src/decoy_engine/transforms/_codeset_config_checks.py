@@ -32,8 +32,19 @@ from decoy_engine._config_text import (
 )
 from decoy_engine._error_base import raise_bare
 from decoy_engine._safe_text import SafeText
+from decoy_engine.contracts.option_row import (
+    Checked,
+    NullMeans,
+    OptionSpec,
+    OptionType,
+    joined_names,
+)
 from decoy_engine.plan import refusal_error
-from decoy_engine.transforms._codeset_loader import _SHIPPED_CORPORA, SHIPPED_CORPUS_NAMES
+from decoy_engine.transforms._codeset_loader import (
+    _SHIPPED_CORPORA,
+    SHIPPED_CORPUS_LABELS,
+    SHIPPED_CORPUS_NAMES,
+)
 from decoy_engine.transforms._codeset_provenance import RESERVED_LICENSED_NAMES
 
 # The modes, as text for a message.
@@ -58,6 +69,29 @@ def code_set_name_problem(cfg: Mapping[str, Any]) -> str | None:
     return None if name in _SHIPPED_CORPORA else reasons.plan.CODE_SET_CORPUS_NOT_FOUND
 
 
+# The options that plan compile and the config readers of the strategy both judge.
+CODE_SET_NAME_OPTION = OptionSpec(
+    SafeText.const("code_set"),
+    (OptionType.TEXT,),
+    required=True,
+    valid=SafeText.literal_template(
+        "one of {names}, or a name for your own set when corpus_source is customer: and its path",
+        texts={"names": joined_names(SHIPPED_CORPUS_LABELS)},
+    ),
+    rule=code_set_name_problem,
+    checked=Checked.ROW,
+    missing=reasons.plan.CODE_SET_NAME_MISSING,
+)
+CHAPTER_PRESERVE_OPTION = OptionSpec(
+    SafeText.const("chapter_preserve"),
+    (OptionType.BOOLEAN,),
+    default=False,
+    null=NullMeans.NOT_SET,
+    checked=Checked.ROW,
+    weakens=True,
+)
+
+
 def validate_code_set_config(cfg: dict[str, Any]) -> None:
     """Validate a code_set config dict; raise PlanCompileError on any failure.
 
@@ -70,6 +104,7 @@ def validate_code_set_config(cfg: dict[str, Any]) -> None:
         (HC-2 D2b). Checked BEFORE the shipped-corpus lookup below so the
         error is the specific licensing one, not the generic "not found"
         (reserved names are deliberately absent from ``_SHIPPED_CORPORA``).
+      - ``chapter_preserve`` (when present) is a boolean.
       - When ``corpus_source`` is not a ``customer:`` prefix (i.e. a shipped
         load), the name must be a known shipped corpus.
 
@@ -139,6 +174,15 @@ def validate_code_set_config(cfg: dict[str, Any]) -> None:
                         "set corpus_source: customer:<path> to your own licensed copy"
                     ),
                 ),
+            )
+        )
+
+    if CHAPTER_PRESERVE_OPTION.problem(cfg) is not None:
+        at_chapter = config_position("provider_config", "chapter_preserve")
+        raise_bare(
+            refusal_error(
+                reasons.plan.STRATEGY_OPTION_VALUE_INVALID,
+                config_refusal(at_chapter, Problem.WRONG_TYPE, expected=Expected.BOOLEAN),
             )
         )
 

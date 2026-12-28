@@ -18,9 +18,10 @@ from faker.config import AVAILABLE_LOCALES
 from decoy_engine.contracts.option_row import Checked, NullMeans, OptionSpec, OptionType
 from decoy_engine.plan import PlanCompileError, run_config_only_checks
 from decoy_engine.plan.checks._option_keys import check_strategy_options
-from decoy_engine.plan.checks._option_values import _has_type, valid_values
+from decoy_engine.plan.checks._option_values import valid_values
 from decoy_engine.plan.column_access import config_declarations, resolve_provider_bindings
 from decoy_engine.providers_v2 import (
+    faker_callback_reachable,
     get_default_registry,
     locale_is_served,
     register_faker_provider_v2,
@@ -163,13 +164,12 @@ def test_a_description_is_complete(strategy: str, spec: OptionSpec) -> None:
         assert spec.default is None and spec.null is NullMeans.REFUSED
     if spec.choices and spec.default is not None:
         assert spec.default in map(str, spec.choices)
-    assert set(spec.excludes) <= set(STRATEGY_OPTION_KEYS[strategy].keys)
     assert strategy in BASE or spec.checked is Checked.PART
 
 
 def test_each_sample_has_its_own_type_only() -> None:
     for kind, value in SAMPLES.items():
-        assert [k for k in SAMPLES if _has_type(value, k)] == [kind]
+        assert [k for k in SAMPLES if k.holds(value)] == [kind]
 
 
 @pytest.mark.parametrize("strategy", BASE)
@@ -203,8 +203,12 @@ def test_a_value_outside_the_range_or_the_choices_is_refused(
 
 @pytest.mark.parametrize(("strategy", "spec"), _specs(Checked.ROW, Checked.OWNER))
 def test_a_null_does_what_the_description_says(strategy: str, spec: OptionSpec) -> None:
-    if spec.null is NullMeans.REFUSED:
+    if spec.null is NullMeans.REFUSED or spec.null_refused_beside:
         _refused(strategy, spec, None)
+        beside = [key for key in BASE[strategy] if key not in spec.null_refused_beside]
+        if spec.null is NullMeans.NOT_SET:
+            options = {key: BASE[strategy][key] for key in beside} | {str(spec.name): None}
+            run_config_only_checks(_config(strategy, options))
     elif strategy != "bucketize" and str(spec.name) != "date_format":
         _check(strategy, spec, None)  # `width` and `date_format` are needed in these columns
 
@@ -245,6 +249,44 @@ def test_a_locale_is_judged_for_the_provider(provider: str, locale: str, served:
 def test_an_adapter_of_its_own_answers_from_its_declared_locales(locale: str, served: bool) -> None:
     adapter = get_default_registry().get_adapter("synthetic_ssn")
     assert locale_is_served("synthetic_ssn", adapter, locale) is served
+
+
+class _Chain:
+    """An adapter that hands every locale to `following`."""
+
+    backend_type = "chain"
+    backend_version = "1"
+
+    def __init__(self, following: Any) -> None:
+        self._following = following
+
+    def serving_adapter(self, locale: str | None) -> Any:
+        return self._following
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_a_wrapped_adapter_gives_the_answer_of_the_one_that_draws(wrapped: bool) -> None:
+    faker = get_default_registry().get_adapter("person_name")
+    adapter: Any = _Chain(faker) if wrapped else faker
+    assert locale_is_served("person_name", adapter, "de_DE")
+    assert not locale_is_served("person_name", adapter, "xx_XX")
+    assert not faker_callback_reachable("person_name", adapter, "de_DE")
+    register_faker_provider_v2("person_name", lambda fake: "x")
+    try:
+        assert faker_callback_reachable("person_name", adapter, "de_DE")
+    finally:
+        _unregister_faker_provider_v2("person_name")
+
+
+def test_a_locale_without_a_fallback_is_not_served_and_reaches_no_callback() -> None:
+    adapter: Any = _Chain(None)
+    assert not locale_is_served("person_name", adapter, "de_DE")
+    register_faker_provider_v2("person_name", lambda fake: "x")
+    try:
+        assert not faker_callback_reachable("person_name", adapter, "de_DE")
+        assert faker_callback_reachable("person_name", object(), "de_DE")  # type: ignore[arg-type]
+    finally:
+        _unregister_faker_provider_v2("person_name")
 
 
 def test_the_locale_of_a_provider_the_caller_supplies_is_not_judged() -> None:

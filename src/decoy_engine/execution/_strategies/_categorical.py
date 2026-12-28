@@ -61,6 +61,7 @@ from decoy_engine.contracts.category_weights import (
     WeightProblem,
     admit_weights,
     build_cdf,
+    weights_shape_problem,
 )
 from decoy_engine.contracts.value_keyed import (
     category_label_kind,
@@ -172,7 +173,7 @@ def _categorical_config(cfg: dict[str, Any]) -> tuple[list[Any], list[Any] | Non
     weights_raw = cfg.get("weights")
     weights: list[Any] | None = None
     if weights_raw is not None:
-        if not isinstance(weights_raw, (list, tuple)) or len(weights_raw) != len(categories):
+        if weights_shape_problem(weights_raw, categories) is not None:
             raise StrategyError(
                 code=reasons.runtime.CATEGORICAL_WEIGHTS_SHAPE,
                 strategy="categorical",

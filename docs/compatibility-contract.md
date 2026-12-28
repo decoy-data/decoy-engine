@@ -2497,18 +2497,21 @@ section 4.7), its plan hash and its artifacts. Re-check: every `provider_config`
 "Unknown options" and the section of the strategy.
 
 **Pre-GA refusal added (option values, OPTION-VALUES, 2026-12-28).** `run_config_only_checks`, `compile_plan` and
-`run_pipeline` refuse a wrong value of these options, on a column and on a `nested` child, before any value is masked:
-`geo_generalize` `type`, `cascade` and `k_threshold`; `fpe` `validate_luhn` and `preserve_separators`; `truncate`
-`from_end`; `code_set` `code_set`, `chapter_preserve` and `mode`; `bucket_perturb` `bucket`; `categorical` `weights`;
-`joint_mask` `reference` and `key_by`; `faker` `locale`. The table "Option values" in `docs/strategies.md` gives the valid
-values. An option that is required is also reported when the column has no `provider_config`. The new code is
-`plan/strategy_option_value_invalid`; a value that has a `plan` reason of its own keeps it. Types are exact: a quoted
-number or boolean is refused. These values ran before: a `k_threshold` below 2, a fraction, a boolean or quoted; a
-quoted or numeric boolean; a null `preserve_separators`; `validate_luhn: true` with a charset that is not digits and no
-`checksum`; a `cascade` with a level after `suppress`; a `joint_mask` `reference` to the ZIP population table; a null or
-numeric `key_by` in mode `gen`; a `locale` that is not text. The options of a provider the caller registered or rebound
-are not checked. A config the rule accepts keeps its output (class A, section 4.7), its plan hash and its artifacts.
-Re-check: each of these options against that table.
+`run_pipeline` accept only these values, on a column and on a `nested` child. `geo_generalize`: a `type` of `zip` or
+`lat_lng`, a `cascade` of its levels that ends with `suppress`, and a `k_threshold` that is a whole number of 2 or more.
+`fpe` `preserve_separators` and `validate_luhn`, `truncate` `from_end` and `code_set` `chapter_preserve`: `true` or
+`false`; without a `checksum`, `validate_luhn: true` needs a charset of digits. `code_set`: a shipped `code_set` or a
+name with a `customer:` source, and a `mode` of `mask` or `gen`. `bucket_perturb` `bucket`: `week`, `month` or `quarter`.
+`categorical` `weights`: one number for each category. `joint_mask`: `columns` that are given, a `reference` that is a
+shipped `joint_mask` table or a `customer:` file, and a text `key_by` that names a declared column in mode `mask`.
+`faker` `locale`: one that the provider has. Types are exact, so a number or boolean in quotes is text. The table "Option values" in
+`docs/strategies.md` has the defaults and what a null means. A null `provider_config` is an empty one, and a required
+option is also reported when the column has none. A value that breaks the rule is refused before any value is masked,
+with its own `plan` reason or with `plan/strategy_option_value_invalid`. `GeoGeneralizeConfig.from_dict`,
+`CodeSetConfig.from_dict` and `validate_joint_mask_config` follow the same rules. The options of a provider the caller
+registered or rebound are not checked. An accepted config keeps its output (class A, section 4.7), its plan hash and its
+artifacts. To migrate: run `decoy validate`, write numbers and booleans without quotes, and set each reported option to
+a value from the table.
 
 ## Pre-GA corpus action item
 
