@@ -10,7 +10,16 @@ import stat
 from pathlib import Path
 
 import pytest
-from _gates_harness import BASH, GIT, diff_clone, gates, pytest_argvs, recording_venv, seeded_clone
+from _gates_harness import (
+    BASH,
+    GIT,
+    diff_clone,
+    gates,
+    git,
+    pytest_argvs,
+    recording_venv,
+    seeded_clone,
+)
 from _gates_harness import run as _run
 
 pytestmark = pytest.mark.skipif(BASH is None or GIT is None, reason="needs bash and git")
@@ -51,10 +60,47 @@ def test_shards_cover_every_file_with_no_overlap(tmp_path: Path, n: int) -> None
     assert sum(len(p) for p in parts) == len(FILES), parts
 
 
-def test_shard_deals_round_robin_over_the_sorted_files(tmp_path: Path) -> None:
+def test_a_short_list_is_dealt_one_by_one(tmp_path: Path) -> None:
     clone = diff_clone(tmp_path, FILES)
     assert _shard(clone, "1/2") == {"test_f1.py", "test_f3.py", "test_f5.py"}
     assert _shard(clone, "2/2") == {"test_f2.py", "test_f4.py"}
+
+
+def test_two_shards_deal_nine_of_every_twenty_files_to_shard_one(tmp_path: Path) -> None:
+    # Shard 1 also runs the lint, type, sentry, layer and licence steps, so it takes fewer files.
+    files = {f"tests/_deal/test_d{i:02}.py": FILES["tests/_shard/test_f1.py"] for i in range(40)}
+    clone = diff_clone(tmp_path, files)
+    venv, log = recording_venv(tmp_path)
+    for spec, want in (
+        ("1/2", [i for i in range(40) if i % 20 in range(0, 18, 2)]),
+        ("2/2", [i for i in range(40) if i % 20 not in range(0, 18, 2)]),
+        ("3/3", list(range(2, 40, 3))),  # any other N stays one by one
+    ):
+        log.with_suffix(".jsonl").unlink(missing_ok=True)
+        rc, out = gates(clone, venv, "--steps", "tests", "--shard", spec, "tests/_deal")
+        assert rc == 0, out
+        got = sorted(a for argv in pytest_argvs(log) for a in argv if a.startswith("tests/_deal/"))
+        assert got == [f"tests/_deal/test_d{i:02}.py" for i in want], out
+
+
+def test_every_file_of_the_whole_suite_runs_in_exactly_one_shard(tmp_path: Path) -> None:
+    clone = diff_clone(tmp_path, {"docs/records/shard-probe.md": "# probe\n"})
+    venv, log = recording_venv(tmp_path)
+
+    def dealt(spec: str) -> list[str]:
+        log.with_suffix(".jsonl").unlink(missing_ok=True)
+        rc, out = gates(clone, venv, "--full", "--steps", "tests", "--shard", spec)
+        assert rc == 0, out
+        return [a for argv in pytest_argvs(log) for a in argv if a.startswith("tests/")]
+
+    tracked = git(clone, "ls-files", "--", "tests").splitlines()
+    every = sorted(f for f in tracked if re.search(r"(^|/)test_[^/]*\.py$", f) and f != LAYER)
+    for n in (1, 2, 3):
+        parts = [dealt(f"{i}/{n}") for i in range(1, n + 1)]
+        assert sorted(f for part in parts for f in part) == every, n
+        if n == 2:
+            share = len(parts[0]) / len(every)
+            assert 0.40 <= share <= 0.47, share
 
 
 def test_full_mode_shards_split_the_whole_tests_directory(tmp_path: Path) -> None:

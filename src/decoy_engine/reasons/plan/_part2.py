@@ -41,6 +41,7 @@ __all__ = [
     "DP_SNAPSHOT_PROVENANCE_UNCERTIFIED",
     "DP_SNAPSHOT_QUERY_COUNT_MISMATCH",
     "DP_SNAPSHOT_RELEASE_SHAPE_UNSUPPORTED",
+    "EXPRESSION_LITERAL_TYPE_MISMATCH",
     "FAKER_REQUIRES_PROVIDER",
     "FK_CYCLE",
     "FPE_CHARSET_DEGENERATE",
@@ -376,9 +377,15 @@ VAULT_REQUIRES_CRYPTOGRAPHY = _d("vault_requires_cryptography", "Vault requires 
 VAULT_REQUIRES_NAMESPACE = _d("vault_requires_namespace", "Vault requires namespace.")
 VAULT_STRATEGY_REVERSIBLE = _d("vault_strategy_reversible", "Vault strategy reversible.")
 VAULT_STRATEGY_UNMASKED = _d("vault_strategy_unmasked", "Vault strategy unmasked.")
+EXPRESSION_LITERAL_TYPE_MISMATCH = _d(
+    "expression_literal_type_mismatch",
+    "A transform compares or calculates with a column and a value of another type.",
+    phases=(Phase.CONFIGURATION, Phase.COMPILE, Phase.MASK),
+    since=UNRELEASED,
+)
 WHEN_LITERAL_TYPE_MISMATCH = _d(
     "when_literal_type_mismatch",
-    "A when: condition compares a text column with a number, or a number column with quoted text.",
+    "A when: condition compares a column with a literal of another type.",
     phases=(Phase.CONFIGURATION, Phase.COMPILE, Phase.MASK),
     since=UNRELEASED,
 )

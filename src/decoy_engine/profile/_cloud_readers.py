@@ -5,14 +5,12 @@ GetObject Range / GCS objects.get Range; all vendor-standard). Every read is a
 byte range pinned to the version seen with the size (S3 `IfMatch` on the HEAD
 ETag, GCS `ifGenerationMatch`), so a Parquet footer + one Arrow batch, a CSV's
 first `<= sample_rows` rows, or a whole frame streamed in pieces never asks for
-the whole object in one response and never mixes two versions of it -- the
-cloud analogue of the local footer/`nrows` readers in `_readers.py`.
+the whole object in one response and never mixes two versions of it.
 
 Companion to `profile/_readers.py`. The engine never sees raw secrets:
 `credentials_ref` is opaque and the SDKs walk their default credential chain.
 Error bodies are wrapped so the raw SDK exception string (which can carry
-endpoint URLs / request metadata) never reaches job logs, preserving the QA-7
-F2 hygiene the eager loaders established.
+endpoint URLs / request metadata) never reaches job logs.
 """
 
 from __future__ import annotations
@@ -29,11 +27,12 @@ from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine._lexeme import LEXEME_KEY, pandas_lexeme_kwargs
 from decoy_engine.connectors import _clients
 from decoy_engine.contracts.read_as_text import read_as_text_columns
+from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
 from decoy_engine.fileaccess.adapters.memory import StreamHandle
 from decoy_engine.internal.pandas_compat import arrow_to_frame
-from decoy_engine.io import as_text
+from decoy_engine.io import open_text_parquet
 from decoy_engine.io.csv_bytes import ByteVet, GuardedBytes
 from decoy_engine.io.number_text import LongExponentWatch
 from decoy_engine.profile._cloud_ranges import (
@@ -45,13 +44,9 @@ from decoy_engine.profile._cloud_ranges import (
 )
 from decoy_engine.profile._csv_guard import is_byte_refusal
 from decoy_engine.profile._csv_numbers import text_columns, typed_frame
-from decoy_engine.profile._csv_reader import byte_refusals
-from decoy_engine.profile._readers import (
-    PROOF_READ_ERRORS,
-    ProfileSource,
-    RowCount,
-    estimate_csv_rows,
-)
+from decoy_engine.profile._csv_reader import byte_refusals, header_widths
+from decoy_engine.profile._readers import ProfileSource, RowCount, is_row_error
+from decoy_engine.profile._readers_csv import _csv_row_count_from_window
 from decoy_engine.profile.arrow import head_table_from_batches, sample_table_frame
 from decoy_engine.reasons import connector as _connector_reasons
 from decoy_engine.sdk import PermanentError
@@ -92,7 +87,7 @@ def _parquet(size: int, fetch: Fetch, provider: str, text: _Text) -> tuple[Strea
     )
     handle = StreamHandle(stream, provider)
     # pre_buffer=False: one request per column chunk, never a coalesced row-group read.
-    return handle, as_text(arrow_adapter.parquet_file(handle, pre_buffer=False), *text)
+    return handle, open_text_parquet(handle, *text, pre_buffer=False)
 
 
 def _read_parquet_row_count(size: int, fetch: Fetch, provider: str) -> RowCount:
@@ -137,19 +132,28 @@ def _read_parquet_frame(size: int, fetch: Fetch, provider: str, text: _Text) -> 
     )
 
 
-def _typed_csv_frame(size: int, fetch: Fetch, provider: str, lexemes: Any) -> Any:
-    read = partial(_read_csv_frame, size, fetch, provider, lexemes)
+def _typed_csv_frame(
+    size: int, fetch: Fetch, provider: str, lexemes: Any, table: str | None = None
+) -> Any:
+    read = partial(_read_csv_frame, size, fetch, provider, lexemes, table)
     return typed_frame(read, LongExponentWatch(), lexemes or (), text_rows=None)
 
 
 def _read_csv_frame(
-    size: int, fetch: Fetch, provider: str, lexemes: Any, watch: Any = None, **options: Any
+    size: int,
+    fetch: Fetch,
+    provider: str,
+    lexemes: Any,
+    table: str | None = None,
+    watch: Any = None,
+    **options: Any,
 ) -> pd.DataFrame:
     raw = _RangeFileReader(size, fetch, provider, piece=_CSV_STREAM_PIECE_BYTES)
     guarded = GuardedBytes(
         lambda: io.BufferedReader(raw, _CSV_STREAM_PIECE_BYTES),
         *byte_refusals(provider),
         watch and watch.note,
+        header_widths(table or provider, ",", None),
     )
     options = {**pandas_lexeme_kwargs(lexemes), **options}
     with StreamHandle(cast("BinaryIO", guarded), provider) as handle:
@@ -189,44 +193,29 @@ def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
         window *= 2
 
 
-def _csv_row_count_from_window(size: int, window: bytes) -> RowCount:
-    """Estimate CSV rows from the object size and a leading byte window.
-
-    Splits the window into header + data lines to measure mean row width, then
-    scales to the full object size. Mirrors the local CSV estimate so cloud and
-    local CSV counts are flagged and computed the same way.
-    """
-    lines = window.split(b"\n")
-    if not lines:
-        return RowCount(0, exact=False)
-    header_bytes = len(lines[0]) + 1  # + the split-stripped newline
-    # Drop the header and a possibly-truncated final fragment; keep whole lines.
-    data_lines = [len(line) + 1 for line in lines[1:-1] if line]
-    return estimate_csv_rows(size, header_bytes, data_lines)
-
-
 def _csv_sample_from_window(
-    window: bytes, size: int, sample_rows: int, lexeme_columns: Any = None
+    window: bytes, size: int, sample_rows: int, lexeme_columns: Any = None, table: str = "source"
 ) -> pd.DataFrame:
     """Parse up to `sample_rows` rows from a leading CSV byte window.
 
-    If the window is a prefix of a larger object it may end mid-row; the last
-    fragment is dropped before parsing so `read_csv` never sees a torn line.
-    The parser settings are the ones `main` used: `low_memory=False` would hold a wide window's
-    whole token table at once. A column that mixes numbers and text across parser chunks comes
-    back as objects of both kinds; `_csv_schema_from_window` settles its type.
+    A prefix of a larger object may end mid-row; the last fragment is dropped before parsing.
+    `low_memory=False` would hold a wide window's whole token table at once. A column that mixes
+    numbers and text comes back as objects of both kinds; `_csv_schema_from_window` settles its type.
 
-    A `UnicodeDecodeError` holds the input bytes in its arguments, so it leaves as a new one
-    with none (the proof read still tells it apart from a parse failure by type).
+    A `UnicodeDecodeError` holds the input bytes, so it leaves as a new one with none.
     """
     if len(window) < size:
-        # One copy up to the last newline (`BytesIO` shares a `bytes` object it is given).
-        # Both callers hand over a prefix that holds a newline.
+        # One copy up to the last newline; both callers hand over a prefix that holds one.
         window = window[: window.rfind(b"\n") + 1]
+    widths = header_widths(table, ",", sample_rows)
+    whole = len(window) >= size
+    window = widths.feed(window)
+    if whole:
+        window += widths.end()
     frame, typed = pd.DataFrame(), pandas_lexeme_kwargs(lexeme_columns)
     try:
         for options in [{"dtype": str}, typed] if LongExponentWatch().note(window) else [typed]:
-            frame = pd.read_csv(io.BytesIO(window), nrows=sample_rows, **options)
+            frame = pd.read_csv(io.BytesIO(window), nrows=sample_rows, index_col=False, **options)
             if options is not typed:
                 typed["dtype"] = text_columns([frame], lexeme_columns or ())
         return frame
@@ -236,14 +225,16 @@ def _csv_sample_from_window(
 
 
 def _csv_schema_from_window(
-    window: bytes, size: int, lexeme_columns: Any, provider: str
+    window: bytes, size: int, lexeme_columns: Any, provider: str, table: str | None = None
 ) -> pa.Schema:
     """The Arrow schema of a CSV's leading window.
 
     An object column whose non-null values are not all text (numbers and text from different
-    parser chunks) is text, except a column of only booleans (True/False with NA), which stays boolean, as `low_memory=False` would have made it. The conversion is guarded:
-    Arrow's error text names the cell it could not convert."""
-    head = _csv_sample_from_window(window, size, _CSV_ESTIMATE_ROWS, lexeme_columns)
+    parser chunks) is text, except a column of only booleans, which stays boolean. The conversion
+    is guarded: Arrow's error text names the cell it could not convert."""
+    head = _csv_sample_from_window(
+        window, size, _CSV_ESTIMATE_ROWS, lexeme_columns, table or provider
+    )
     for position, dtype in enumerate(head.dtypes):
         column = head.iloc[:, position]
         values = column.dropna()
@@ -262,20 +253,19 @@ def _csv_rows_from_ranges(
     n: int,
     provider: str,
     lexeme_columns: Any = None,
+    table: str | None = None,
 ) -> pd.DataFrame:
     """The first `n` data rows of a CSV object, fewer only when the object has fewer.
 
-    Fetches the first window, then ranged windows of doubling size appended to the buffer
-    (a byte is never fetched twice), until the buffer cut at its last newline parses to
-    `n + 1` rows or the buffer is the whole object. One row past `n` proves the `n`-th row
-    was complete. A prefix that ends `n` lines or fewer cannot hold `n + 1` rows and is not
-    parsed, so a sample that needs the whole object costs one parse, not one per window.
-    A `ParserError` on a prefix may be a quoted field cut open at the last newline, so it
-    fetches again; on the whole object it is raised as `to_frame` would.
-    A ranged response shorter than asked means the object shrank or the store misbehaved;
-    it raises `source_changed` rather than looping or returning a short frame. The bytes
-    fetched stop at `_CSV_SAMPLE_MAX_BYTES`; rows not found by then on a larger object raise
-    `SampleWindowExceeded`.
+    Fetches the first window, then ranged windows of doubling size appended to the buffer (a byte is
+    never fetched twice), until the buffer cut at its last newline parses to `n + 1` rows or the
+    buffer is the whole object. One row past `n` proves row `n` complete. A prefix that ends `n`
+    lines or fewer cannot hold `n + 1` rows and is not parsed, so a sample that needs the whole
+    object costs one parse, not one per window. A row error on a prefix may be a quoted field cut
+    open at the last newline, so it fetches again; on the whole object it is raised as `to_frame`
+    would. A record with too many fields is no such cut, so that refusal decides at once. A ranged response shorter than asked raises `source_changed`: the object shrank or the
+    store misbehaved. The bytes fetched stop at `_CSV_SAMPLE_MAX_BYTES`; rows not found by then on a
+    larger object raise `SampleWindowExceeded`.
     """
     buffer = b""
     window = _CSV_SAMPLE_WINDOW_BYTES
@@ -297,18 +287,24 @@ def _csv_rows_from_ranges(
         if whole or _line_ends(buffer) > n:
             # An earlier window's frame is released before the next parse, so the peak is
             # one frame on top of the fetched bytes, not two.
-            frame = None
+            frame, last = None, whole
             try:
-                frame = _csv_sample_from_window(buffer, size, n + 1, lexeme_columns)
-            except PROOF_READ_ERRORS:
-                pass
+                frame = _csv_sample_from_window(
+                    buffer, size, n + 1, lexeme_columns, table or provider
+                )
+            except Exception as exc:
+                if not is_row_error(exc):
+                    raise
+                last = whole or isinstance(exc, PipelineValidationError)
             if frame is None:
-                if whole:
+                if last:
                     # Row `n + 1` is on the object and does not parse: a row exists past `n`,
                     # which is all the proof asks. The `n` rows themselves must still parse,
                     # and an error there is raised as `to_frame` would. Read outside the
                     # `except` block so the first error is not left as the second's context.
-                    return _csv_sample_from_window(buffer, size, n, lexeme_columns)
+                    return _csv_sample_from_window(
+                        buffer, size, n, lexeme_columns, table or provider
+                    )
             elif len(frame) <= n:
                 if whole:
                     return frame
@@ -316,7 +312,7 @@ def _csv_rows_from_ranges(
                 # Row `n + 1` only proved row `n` complete; the sample is parsed again from
                 # `n` rows so that row cannot change a column's inferred type.
                 frame = None
-                return _csv_sample_from_window(buffer, size, n, lexeme_columns)
+                return _csv_sample_from_window(buffer, size, n, lexeme_columns, table or provider)
         if not whole and len(buffer) >= _CSV_SAMPLE_MAX_BYTES:
             raise SampleWindowExceeded()
         window *= 2
@@ -398,9 +394,9 @@ def _s3_range(
 class S3ParquetSource:
     """Bounded `ProfileSource` for an S3 Parquet object (footer + column chunk reads)."""
 
-    def __init__(self, descriptor: dict[str, Any], table: str = "source") -> None:
+    def __init__(self, descriptor: dict[str, Any], table: str | None = None) -> None:
         self._descriptor = descriptor
-        self._text = (read_as_text_columns(descriptor), table)
+        self._text = (read_as_text_columns(descriptor), table or "source")
         _require_str(descriptor, "bucket", "s3")
         _require_str(descriptor, "key", "s3")
 
@@ -428,8 +424,9 @@ class S3CsvSource:
     until it holds the rows asked for or the object ends, and refuses past 64 MiB. `to_frame`
     streams the object to pandas in pinned 1 MiB ranges."""
 
-    def __init__(self, descriptor: dict[str, Any]) -> None:
+    def __init__(self, descriptor: dict[str, Any], table: str | None = None) -> None:
         self._descriptor = descriptor
+        self._table = table
         _require_str(descriptor, "bucket", "s3")
         _require_str(descriptor, "key", "s3")
 
@@ -444,22 +441,24 @@ class S3CsvSource:
     def schema(self) -> pa.Schema:
         size, window = self._size_and_window()
         # The sample parser trims a window cut mid-row to whole lines first.
-        return _csv_schema_from_window(window, size, self._descriptor.get(LEXEME_KEY), "S3")
+        return _csv_schema_from_window(
+            window, size, self._descriptor.get(LEXEME_KEY), "S3", self._table
+        )
 
     def sample_frame(self, sample_rows: int) -> pd.DataFrame:
         size, fetch = _s3_bind(self._descriptor)
         lexemes = self._descriptor.get(LEXEME_KEY)
-        return _csv_rows_from_ranges(size, fetch, sample_rows, "S3", lexemes)
+        return _csv_rows_from_ranges(size, fetch, sample_rows, "S3", lexemes, self._table)
 
     def to_frame(self) -> pd.DataFrame:
         size, fetch = _s3_bind(self._descriptor)
-        return _typed_csv_frame(size, fetch, "S3", self._descriptor.get(LEXEME_KEY))
+        return _typed_csv_frame(size, fetch, "S3", self._descriptor.get(LEXEME_KEY), self._table)
 
 
-def build_s3_profile_source(descriptor: dict[str, Any], table: str = "source") -> ProfileSource:
+def build_s3_profile_source(descriptor: dict[str, Any], table: str | None = None) -> ProfileSource:
     fmt = descriptor.get("format")
     if fmt == "csv":
-        return S3CsvSource(descriptor)
+        return S3CsvSource(descriptor, table)
     if fmt == "parquet":
         return S3ParquetSource(descriptor, table)
     raise NotImplementedError(
@@ -499,9 +498,9 @@ def _with_gcs_reads(descriptor: dict[str, Any], consume: Callable[[int, Fetch], 
 class GcsParquetSource:
     """Bounded `ProfileSource` for a GCS Parquet object (footer + column chunk reads)."""
 
-    def __init__(self, descriptor: dict[str, Any], table: str = "source") -> None:
+    def __init__(self, descriptor: dict[str, Any], table: str | None = None) -> None:
         self._descriptor = descriptor
-        self._text = (read_as_text_columns(descriptor), table)
+        self._text = (read_as_text_columns(descriptor), table or "source")
 
     def _read(self, read: Callable[..., Any], *more: Any) -> Any:
         return _with_gcs_reads(self._descriptor, lambda s, f: read(s, f, "GCS", *more))
@@ -523,14 +522,11 @@ class GcsParquetSource:
 
 
 class GcsCsvSource:
-    """`ProfileSource` for a GCS CSV object.
+    """`ProfileSource` for a GCS CSV object, read as `S3CsvSource` reads one."""
 
-    The row estimate and schema read one leading window. `sample_frame` reads ranged windows
-    until it holds the rows asked for or the object ends, and refuses past 64 MiB. `to_frame`
-    streams the object to pandas in pinned 1 MiB ranges."""
-
-    def __init__(self, descriptor: dict[str, Any]) -> None:
+    def __init__(self, descriptor: dict[str, Any], table: str | None = None) -> None:
         self._descriptor = descriptor
+        self._table = table
 
     def _size_and_window(self) -> tuple[int, bytes]:
         def window(size: int, fetch: Fetch) -> tuple[int, bytes]:
@@ -546,27 +542,29 @@ class GcsCsvSource:
     def schema(self) -> pa.Schema:
         size, window = self._size_and_window()
         # The sample parser trims a window cut mid-row to whole lines first.
-        return _csv_schema_from_window(window, size, self._descriptor.get(LEXEME_KEY), "GCS")
+        return _csv_schema_from_window(
+            window, size, self._descriptor.get(LEXEME_KEY), "GCS", self._table
+        )
 
     def sample_frame(self, sample_rows: int) -> pd.DataFrame:
         return _with_gcs_reads(
             self._descriptor,
             lambda size, fetch: _csv_rows_from_ranges(
-                size, fetch, sample_rows, "GCS", self._descriptor.get(LEXEME_KEY)
+                size, fetch, sample_rows, "GCS", self._descriptor.get(LEXEME_KEY), self._table
             ),
         )
 
     def to_frame(self) -> pd.DataFrame:
         lexemes = self._descriptor.get(LEXEME_KEY)
         return _with_gcs_reads(
-            self._descriptor, lambda s, f: _typed_csv_frame(s, f, "GCS", lexemes)
+            self._descriptor, lambda s, f: _typed_csv_frame(s, f, "GCS", lexemes, self._table)
         )
 
 
-def build_gcs_profile_source(descriptor: dict[str, Any], table: str = "source") -> ProfileSource:
+def build_gcs_profile_source(descriptor: dict[str, Any], table: str | None = None) -> ProfileSource:
     fmt = descriptor.get("format")
     if fmt == "csv":
-        return GcsCsvSource(descriptor)
+        return GcsCsvSource(descriptor, table)
     if fmt == "parquet":
         return GcsParquetSource(descriptor, table)
     raise NotImplementedError(

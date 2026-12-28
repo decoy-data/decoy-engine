@@ -2,7 +2,7 @@
 
 A CSV file gives an ID as text and a Parquet file can hold the same ID as a number. Decoy keys the
 two differently, so the user names the column on the Parquet source and every reader then sees
-text. `as_text` wraps an opened Parquet file: its schema and each batch already hold text, so no
+text. `open_text_parquet` wraps the opened Parquet file: its schema and each batch already hold text, so no
 later step, pandas least of all, can widen or round the number first.
 
 Only a type whose schema proves whole numbers is taken: an integer, or a decimal with scale 0. A
@@ -25,6 +25,8 @@ from decoy_engine import reasons
 from decoy_engine._arrow_types import is_text, type_kind
 from decoy_engine._pandas_meta import without_fields_meta
 from decoy_engine.errors import PipelineValidationError
+from decoy_engine.fileaccess import FileHandle
+from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 
 if TYPE_CHECKING:
     import pyarrow.parquet as pq
@@ -103,7 +105,7 @@ def _text_schema(schema: pa.Schema, columns: Collection[str], table: str) -> pa.
     return without_fields_meta(out, held) if held else out
 
 
-def text_columns(source: _Rows, columns: Collection[str], table: str) -> _Rows:
+def _text_columns(source: _Rows, columns: Collection[str], table: str) -> _Rows:
     """`source` with each declared column it holds as the text of its digits; an empty cell stays
     empty. A projected read may lack a declared column."""
     stored = source.schema  # one object: each access builds another
@@ -138,7 +140,7 @@ class TextParquetFile:
 
     def iter_batches(self, **kwargs: Any) -> Iterator[pa.RecordBatch]:
         for batch in self._file.iter_batches(**kwargs):
-            yield text_columns(batch, self._columns, self._table)
+            yield _text_columns(batch, self._columns, self._table)
 
     def close(self) -> None:
         self._file.close()
@@ -155,9 +157,12 @@ class TextParquetFile:
         self.close()
 
 
-def as_text(file: pq.ParquetFile, columns: Collection[str], table: str) -> Any:
-    """`file` itself when nothing is declared, else its text view. The footer of the whole file is
-    judged here, before any read; a refusal closes the file."""
+def open_text_parquet(
+    handle: FileHandle, columns: Collection[str], table: str, **options: Any
+) -> Any:
+    """The opened source file, with the `read_as_text` columns of `table` as text. The footer of
+    the whole file is judged here, before any read; a refusal closes the file."""
+    file = arrow_adapter.parquet_file(handle, **options)
     if not columns:
         return file
     try:
@@ -167,4 +172,14 @@ def as_text(file: pq.ParquetFile, columns: Collection[str], table: str) -> Any:
         raise
 
 
-__all__ = ["TextParquetFile", "as_text", "check_handed_over", "text_columns"]
+def read_text_table(
+    handle: FileHandle, columns: Collection[str], table: str, projection: list[str] | None
+) -> pa.Table:
+    """`read_unique_table` of the whole file or of `projection`, with the same columns as text.
+    The footer is judged first, because a projection can leave a declared column out."""
+    if columns:
+        open_text_parquet(handle, columns, table).close()
+    return _text_columns(arrow_adapter.read_unique_table(handle, projection), columns, table)
+
+
+__all__ = ["TextParquetFile", "check_handed_over", "open_text_parquet", "read_text_table"]

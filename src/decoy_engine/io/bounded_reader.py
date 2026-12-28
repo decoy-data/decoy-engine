@@ -34,7 +34,7 @@ from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess import FileAccess, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.io import csv_framer as framer
-from decoy_engine.io._read_as_text import as_text
+from decoy_engine.io._read_as_text import open_text_parquet
 from decoy_engine.io.csv_bytes import GuardedBytes
 
 # pandas' default `na_values`, the set the full-frame CSV read (`read_csv(dtype=str)`)
@@ -351,10 +351,8 @@ def iter_parquet_chunks(
     ) as handle:
         schema = arrow_adapter.read_metadata(handle).schema.to_arrow_schema()
         dictionary_columns = [f.name for f in schema if str(f.type) in _STRING_TYPES]
-        parquet_file = as_text(
-            arrow_adapter.parquet_file(handle, read_dictionary=dictionary_columns or None),
-            read_as_text,
-            table,
+        parquet_file = open_text_parquet(
+            handle, read_as_text, table, read_dictionary=dictionary_columns or None
         )
         row_base = 0
         for group in range(parquet_file.num_row_groups):

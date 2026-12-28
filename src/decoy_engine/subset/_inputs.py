@@ -19,7 +19,7 @@ from decoy_engine import fileaccess
 from decoy_engine.fileaccess import FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.fileaccess.adapters import polars as polars_adapter
-from decoy_engine.io import as_text
+from decoy_engine.io import open_text_parquet
 from decoy_engine.profile import LazySource
 from decoy_engine.subset._keys import RI
 from decoy_engine.subset._types import SubsetSource
@@ -112,7 +112,7 @@ class ParquetPathInput:
         )
 
     def _open_text(self, handle: FileHandle) -> Any:
-        return as_text(arrow_adapter.parquet_file(handle), self.source.read_as_text, self.name)
+        return open_text_parquet(handle, self.source.read_as_text, self.name)
 
     def _text_rows(
         self, columns: Sequence[str] | None, indices: Sequence[int] | None = None

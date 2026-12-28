@@ -30,8 +30,8 @@ require restarting the engine.
 
 from __future__ import annotations
 
-import re
 import stat
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -111,9 +111,31 @@ def naming_terms(terms: dict[str, list[str]]) -> dict[str, list[str]]:
     }
 
 
-def snake_name(name: str) -> str:
-    """`name` with `-`, `.` and camel case written as `_`, the way the terms are."""
-    return re.sub(r"[.-]|(?<=[a-z0-9])(?=[A-Z])", "_", name)
+@lru_cache(maxsize=1024)
+def name_readings(name: str) -> tuple[str, ...]:
+    """The readings of `name`; a hint counts when one of them holds the term.
+
+    As written, with `_` for white space; with `_` for each separator and before a capital that
+    follows a small letter or a digit (`IPv4_Address`); and also before the last capital of an
+    acronym that a small letter follows (`IP_Address`). No single split is right for every name,
+    so none has to be. The one reading of a column name, and of a term, for every name hint.
+    """
+    written = "".join("_" if char.isspace() else char for char in name)
+    return tuple(dict.fromkeys((written, _apart(name), _apart(name, acronyms=True))))
+
+
+def _apart(name: str, *, acronyms: bool = False) -> str:
+    """`name` with `_` between its words. `str` tells the case, so `caféName` splits too."""
+    out: list[str] = []
+    for before, char, after in zip(" " + name, name, name[1:] + " ", strict=False):
+        starts_word = char.isupper() and (
+            before.islower()
+            or before.isdigit()
+            or (acronyms and before.isupper() and after.islower())
+        )
+        separator = char.isspace() or char in ".-"
+        out.append("_" if separator else f"_{char}" if starts_word else char)
+    return "".join(out)
 
 
 def _refuse(refusal: Refusal) -> NameHintLoaderError:
