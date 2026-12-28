@@ -33,6 +33,7 @@ ACCEPTED: list[tuple[str, dict[str, Any]]] = [
     ("categorical", {"weights": None}),
     ("categorical", {"weights": [1, 0.5]}),
     ("categorical", {"weights": [0, 3]}),
+    ("categorical", {"weights": [1, 1_999_999]}),
     ("joint_mask", {"mode": "gen", "key_by": "no_such_column"}),
     ("joint_mask", {"mode": "gen", "key_by": "card"}),
     ("faker", {"locale": None}),

@@ -58,8 +58,8 @@ def test_a_valid_chapter_preserve_is_read(value: Any, read: bool) -> None:
     [
         ({"columns": ["zip3"], "reference": "us_zip3_population"}, "reference_not_found"),
         ({"reference": MARKER}, "reference_not_found"),
-        ({"reference": None}, "reference_missing"),
-        ({"key_by": None}, "key_by_missing"),
+        *(({"reference": v}, "reference_missing") for v in (None, "", [])),
+        *(({"key_by": v}, "key_by_missing") for v in (None, "", [])),
         *(({"columns": v}, "columns_missing") for v in (None, False, {}, (), [], "")),
     ],
     ids=str,
@@ -71,6 +71,16 @@ def test_a_wrong_joint_mask_config_is_refused(changed: dict[str, Any], code: str
 @pytest.mark.parametrize("value", [5, True, [MARKER]])
 def test_a_key_by_that_is_no_text_is_refused(value: Any) -> None:
     assert _refused(validate_joint_mask_config, {**JOINT, "key_by": value}) == NEW
+
+
+@pytest.mark.parametrize("value", [5, True, [MARKER]])
+def test_a_reference_that_is_no_text_is_refused(value: Any) -> None:
+    assert _refused(validate_joint_mask_config, {**JOINT, "reference": value}) == NEW
+
+
+def test_an_unknown_code_set_is_reported_before_its_other_options() -> None:
+    code = _refused(CodeSetConfig.from_dict, {"code_set": "icd9", "chapter_preserve": "false"})
+    assert code == "code_set_corpus_not_found"
 
 
 def test_a_valid_joint_mask_config_passes() -> None:

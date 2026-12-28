@@ -32,7 +32,7 @@ WEIGHTS: dict[str, list[Any]] = {
     "without a negative number": [[-1, 2]],
     "at least one number above 0": [[0, 0]],
     "a finite sum": [[1e308, 1e308]],
-    "at least one millionth of the sum": [[1, 1.0e-30]],
+    "gets no slot of the draw": [[1, 1.0e-30], [2_000_001, 1]],
 }
 # (strategy, the options that differ from the good set, the option at fault, code, text it shows)
 K_THRESHOLD: list[Any] = [True, False, 0, -5, 1.5, 1, "20000", 20000.0, "abc", None, [2], {}]
@@ -103,6 +103,7 @@ REFUSED: list[tuple[str, dict[str, Any], str, str, str]] = [
             ("us_zip3_population", "not_found"),
             ("customer:", "not_found"),
             ("", "missing"),
+            ([], "missing"),
             (None, "missing"),
         )
     ),
@@ -114,6 +115,7 @@ REFUSED: list[tuple[str, dict[str, Any], str, str, str]] = [
             (5, NEW),
             (["card"], NEW),
             ("", "joint_mask_key_by_missing"),
+            ([], "joint_mask_key_by_missing"),
             (None, "joint_mask_key_by_missing"),
         )
     ),

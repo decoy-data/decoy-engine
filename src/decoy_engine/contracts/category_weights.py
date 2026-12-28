@@ -70,7 +70,8 @@ _VALID: Mapping[WeightFault, object] = {
     WeightFault.SUM_TOO_LARGE: SafeText.const("a list with a finite sum"),
     WeightFault.SUM_ZERO: SafeText.const("a list with at least one number above 0"),
     WeightFault.NEVER_DRAWN: SafeText.const(
-        "a list in which each number above 0 is at least one millionth of the sum"
+        "a list without a positive weight so small that it gets no slot of the draw, which is "
+        "below about one millionth of the total"
     ),
 }
 

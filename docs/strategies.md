@@ -67,7 +67,7 @@ the same config.
 | `code_set.chapter_preserve` | `true`, `false` | `false` | not set |
 | `code_set.mode` | `mask`, `gen` | `mask` | refused |
 | `bucket_perturb.bucket` | `week`, `month`, `quarter` | `month` | refused |
-| `categorical.weights` | one number for each category: finite, not negative, with a finite sum above 0. A number above 0 is at least one millionth of the sum; 0 means never drawn | each category has the same chance | not set |
+| `categorical.weights` | one number for each category: finite, not negative, with a finite sum above 0. A positive weight so small that it gets no slot of the draw, below about one millionth of the total, is refused; 0 means never drawn | each category has the same chance | not set |
 | `joint_mask.reference` | a shipped `joint_mask` table, or `customer:` and the path of your table | refused | refused |
 | `joint_mask.key_by` | text; in mode `mask`, a column that the table declares | refused | refused |
 | `faker.locale` | a locale that Faker has for the provider, in each spelling that Faker reads | the default locale | not set |
