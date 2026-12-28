@@ -1,9 +1,10 @@
 # License policy
 
 What installing `decoy-engine` may pull in, and how `NOTICE` (shipped in the wheel as a
-license file) is kept true. The engine itself is FSL-1.1-ALv2 (`LICENSE`); this policy covers
-third-party packages only, so the FSL entry under "Not allowed" below is about dependencies, not
-the engine or `decoy-engine-native`, which are first party.
+license file) is kept true. The engine itself is FSL-1.1-ALv2 (`LICENSE`), and its licensor is
+Cameron Keeperman. This policy covers third-party packages only, so the FSL entry under "Not
+allowed" below is about dependencies, not the engine or `decoy-engine-native`, which are first
+party.
 
 ## Scope
 
@@ -94,7 +95,3 @@ labels SDV MIT, Apache, BSD, ISC or PSF without saying BUSL.
    `scripts/dev/licenses_write.sh`, and commit `NOTICE`.
 2. A license outside the allowlist needs a maintainer decision recorded in
    `license_policy.json` with a reason. Do not loosen `allowed` to make a check pass.
-
-## Owner items
-
-- The licensor entity name: `NOTICE` carries a marked placeholder until it is decided.
