@@ -45,7 +45,6 @@ surface is "your config is wrong" not "your data is wrong."
 
 from __future__ import annotations
 
-import ast
 import logging
 import warnings
 from collections.abc import Callable, Mapping
@@ -70,6 +69,7 @@ from decoy_engine.contracts.value_kind import compared_family_of_values
 from decoy_engine.expressions._expression_types import (
     ParsedExpression,
     expression_type_mismatch,
+    free_functions,
     join_text,
     parse_expression,
 )
@@ -125,7 +125,7 @@ _EXPRESSION_FAILURES = (
 
 def _families_read(df: pd.DataFrame, parsed: ParsedExpression) -> dict[str, str | None]:
     """What each column that the expression reads holds, from its values."""
-    named = {parsed.column(n.id) for n in ast.walk(parsed.body) if isinstance(n, ast.Name)}
+    named = parsed.names()
     return {
         str(name): compared_family_of_values(df[name])
         for name in df.columns
@@ -153,6 +153,10 @@ def _eval_guarded(df: pd.DataFrame, expression: str, *, label: str) -> object:
             if not isinstance(result, str):
                 return result
             expression = result
+            parsed = parse_expression(expression) or parsed
+        freed = free_functions(parsed, df)
+        if freed is not None:
+            expression, df = freed
     try:
         return _eval_clamped(df, expression, label=label)
     except _EXPRESSION_FAILURES:

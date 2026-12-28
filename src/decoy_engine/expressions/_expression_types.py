@@ -10,6 +10,7 @@ left to the evaluator.
 from __future__ import annotations
 
 import ast
+import copy
 import io
 import itertools
 import tokenize
@@ -35,6 +36,27 @@ class ParsedExpression:
     def column(self, name: str) -> str:
         return self.columns.get(name, name)
 
+    def functions(self) -> list[ast.Name]:
+        """The name of each function that is called."""
+        calls = (n.func for n in ast.walk(self.body) if isinstance(n, ast.Call))
+        return [func for func in calls if isinstance(func, ast.Name)]
+
+    def names(self) -> frozenset[str]:
+        """The names that are read as values: every one but a called function."""
+        called = {id(func) for func in self.functions()}
+        return frozenset(
+            self.column(n.id)
+            for n in ast.walk(self.body)
+            if isinstance(n, ast.Name) and id(n) not in called
+        )
+
+
+def _unused(name: str, text: str) -> str:
+    """`name`, made longer until `text` does not hold it."""
+    while name in text:
+        name = f"_{name}"
+    return name
+
 
 def _without_backticks(text: str) -> tuple[str, dict[str, str]]:
     """`text` with a stand-in for each name in backticks, and the names by stand-in. A backtick
@@ -46,7 +68,7 @@ def _without_backticks(text: str) -> tuple[str, dict[str, str]]:
         char = text[at]
         end = text.find("`", at + 1) if char == "`" and not quote else -1
         if end > at + 1:
-            name = f"_q{len(columns)}"
+            name = _unused(f"_q{len(columns)}", text)
             columns[name] = text[at + 1 : end]
             out.append(name)
             at = end + 1
@@ -76,6 +98,31 @@ def parse_expression(text: str) -> ParsedExpression | None:
     except (SyntaxError, ValueError, tokenize.TokenError, RecursionError, MemoryError):
         return None
     return ParsedExpression(body, columns)
+
+
+# The nodes whose names are known to be columns, or no names at all. Any other node may bind or hide
+# a name, so `columns_read` declines it.
+_READABLE = (
+    *(ast.BoolOp, ast.BinOp, ast.UnaryOp, ast.Compare, ast.Call, ast.keyword, ast.Attribute),
+    *(ast.Subscript, ast.Slice, ast.List, ast.Tuple, ast.Name, ast.Constant),
+    *(ast.boolop, ast.operator, ast.unaryop, ast.cmpop, ast.expr_context),
+)
+# Names that pandas gives a meaning of its own when the frame has no such column.
+EVALUATOR_NAMES = frozenset({"inf", "Inf", "index"})
+
+
+def columns_read(text: str) -> frozenset[str] | None:
+    """The names `text` reads as columns, or None when it cannot be told: the caller then takes every
+    column as read. A function that is called is no column, and neither is a keyword."""
+    parsed = parse_expression(text)
+    if parsed is None:
+        return None
+    for node in ast.walk(parsed.body):
+        if not isinstance(node, _READABLE):
+            return None
+        if isinstance(node, ast.Constant) and isinstance(node.value, bytes):
+            return None
+    return parsed.names()
 
 
 def _literals(node: ast.expr) -> tuple[Any, ...] | None:
@@ -234,10 +281,35 @@ def join_text(parsed: ParsedExpression, family_of: FamilyOf, frame: Any) -> tupl
     return ast.unparse(body), frame.assign(**named, **joined)
 
 
+def free_functions(parsed: ParsedExpression, frame: Any) -> tuple[str, Any] | None:
+    """The expression and frame when a column carries the name of a function that is called, else
+    None. Pandas would call the column, so the column gets a stand-in name for the evaluation."""
+    clashing = {f.id for f in parsed.functions()} & set(frame.columns)
+    if not clashing:
+        return None
+    text = ast.unparse(parsed.body)
+    stand_ins = {name: _unused(f"_c{i}", text) for i, name in enumerate(sorted(clashing))}
+    called = {(f.lineno, f.col_offset) for f in parsed.functions()}
+
+    class Rename(ast.NodeTransformer):
+        def visit_Name(self, node: ast.Name) -> ast.expr:
+            if (node.lineno, node.col_offset) in called or node.id not in stand_ins:
+                return node
+            return ast.Name(stand_ins[node.id], ast.Load())
+
+    named = {stand_in: frame[column] for stand_in, column in parsed.columns.items()}
+    moved = {stand_ins[name]: frame[name] for name in clashing}
+    body = Rename().visit(copy.deepcopy(parsed.body))
+    return ast.unparse(body), frame.drop(columns=sorted(clashing)).assign(**named, **moved)
+
+
 __all__ = [
+    "EVALUATOR_NAMES",
     "ParsedExpression",
+    "columns_read",
     "expression_family",
     "expression_type_mismatch",
+    "free_functions",
     "join_text",
     "parse_expression",
 ]
