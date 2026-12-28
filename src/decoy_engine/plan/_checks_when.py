@@ -229,8 +229,9 @@ def check_when_types(
 def _source_schema(config: Mapping[str, Any], table: str, sources: SourceFacts) -> Any:
     """The Arrow schema of the source, when it is known without a read: the one the caller holds,
     else the one a fixed-width layout declares."""
-    if table in sources.resident:
-        return sources.schemas.get(table)
+    schema = sources.schemas.get(table)
+    if schema is not None or table in sources.resident:
+        return schema
     source = (config.get("sources") or {}).get(table)
     if not isinstance(source, Mapping) or source.get("format") != "fixed_width":
         return None
