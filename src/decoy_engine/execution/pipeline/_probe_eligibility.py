@@ -138,7 +138,7 @@ def with_probe_notice(result: Any) -> Any:
         QualityWarning(
             code=reasons.warning.MEMORY_NOT_MEASURED,
             provider="memory_probe",
-            column="",
+            column=None,
             detail={"cause": cause, "message": f"Memory was not measured: {CAUSES[cause]}"},
         )
         for cause in (_RUN.get() or (None, False, {}))[2]
