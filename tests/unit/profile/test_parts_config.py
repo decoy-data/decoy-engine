@@ -8,13 +8,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from pydantic import ValidationError
 
-from decoy_engine import run_pipeline
 from decoy_engine import profile as profile_module
+from decoy_engine import run_pipeline
 from decoy_engine.config import FileSource
 from decoy_engine.errors import DecoyError
 from decoy_engine.profile import build_declared_source, build_lazy_source, profile_source
@@ -28,7 +27,11 @@ from decoy_engine.subset import subset_inputs_from_config
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.unit.profile import _parts_support as s
 
-_NAMES = {"PartsLazySource": PartsLazySource}
+_SEEDS = {
+    "seeds": [
+        {"table": "t", "mode": "filter", "predicates": [{"column": "n", "op": "lt", "value": 20}]}
+    ]
+}
 
 
 def _refused(call: Callable[[], Any], code: str) -> None:
@@ -294,7 +297,7 @@ def test_the_subset_stage_reads_the_parts(tmp_path: Path) -> None:
             {"t": s.descriptor(path, parts=parts)},
             s.ONE_TABLE,
             tmp_path / "out",
-            subset={"seeds": [{"table": "t", "where": "n < 20"}]},
+            subset=_SEEDS,
         )
         outputs.append(
             run_pipeline(
@@ -313,7 +316,7 @@ def test_standalone_subset_refuses_a_parts_source(tmp_path: Path) -> None:
         {"t": s.descriptor(folder, parts=True)},
         s.ONE_TABLE,
         tmp_path / "out",
-        subset={"seeds": [{"table": "t", "where": "n < 20"}]},
+        subset=_SEEDS,
     )
     _refused(lambda: subset_inputs_from_config(cfg), "parts_format_unsupported")
 

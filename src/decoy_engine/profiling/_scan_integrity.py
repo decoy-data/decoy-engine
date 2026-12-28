@@ -323,7 +323,7 @@ def _open_keys(
 
         return KeyBatches(text_schema, csv_batches)
     if fmt == "parquet":
-        lazy = src.LazySource(Path(descriptor["path"]), field_key=key)
+        lazy = src.build_lazy_source(name, dict(descriptor))
         file_schema = lazy.schema
         if any(c not in file_schema.names for c in columns):
             raise _missing(position, name)

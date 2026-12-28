@@ -84,6 +84,10 @@ def _delivered(cfg: dict[str, Any], target: Path, **options: Any) -> tuple[Any, 
         key_provider=THROWAWAY_KEY_PROVIDER,
         **options,
     )
+    if result.outputs:  # a route that returns its outputs: deliver them here
+        target.mkdir()
+        for name, data in result.outputs.items():
+            pq.write_table(data, target / f"{name}.parquet")
     files = {p.name: p.read_bytes() for p in sorted(target.glob("*.parquet"))}
     assert sorted(files) == sorted(f"{name}.parquet" for name in cfg["sources"])
     return result, files

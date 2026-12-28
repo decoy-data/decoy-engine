@@ -90,11 +90,13 @@ __all__ = [
     "SOURCE_FILE_MISSING_PATH",
     "SOURCE_FILE_NO_HEADER_COLUMNS",
     "SOURCE_FILE_NUL_BYTE",
+    "SOURCE_FILE_PARTS_FORMAT_UNSUPPORTED",
     "SOURCE_FILE_PARTS_HAS_SUBFOLDER",
     "SOURCE_FILE_PARTS_NOT_FOLDER",
     "SOURCE_FILE_PARTS_NOT_PLAIN",
     "SOURCE_FILE_PARTS_NOT_REGULAR",
     "SOURCE_FILE_PARTS_NO_PARTS",
+    "SOURCE_FILE_PARTS_PATTERN_INVALID",
     "SOURCE_FILE_PARTS_SCHEMA_MISMATCH",
     "SOURCE_FILE_PARTS_TOO_MANY",
     "SOURCE_FILE_PARTS_UNREADABLE",
@@ -186,6 +188,11 @@ SOURCE_FILE_UNDECLARED_TABLE = _d(
 )
 SOURCE_FILE_LONE_CR = _d("source_file.lone_cr", "Source file lone CR.")
 SOURCE_FILE_NUL_BYTE = _d("source_file.nul_byte", "Source file NUL byte.")
+SOURCE_FILE_PARTS_FORMAT_UNSUPPORTED = _d(
+    "source_file.parts_format_unsupported",
+    "Source parts are not supported for this format or command.",
+    since=UNRELEASED,
+)
 SOURCE_FILE_PARTS_HAS_SUBFOLDER = _d(
     "source_file.parts_has_subfolder", "Source parts folder has a subfolder.", since=UNRELEASED
 )
@@ -202,6 +209,9 @@ SOURCE_FILE_PARTS_NOT_REGULAR = _d(
 )
 SOURCE_FILE_PARTS_NO_PARTS = _d(
     "source_file.parts_no_parts", "Source parts folder has no matching part.", since=UNRELEASED
+)
+SOURCE_FILE_PARTS_PATTERN_INVALID = _d(
+    "source_file.parts_pattern_invalid", "Source parts pattern is invalid.", since=UNRELEASED
 )
 SOURCE_FILE_PARTS_SCHEMA_MISMATCH = _d(
     "source_file.parts_schema_mismatch", "Source parts do not have one schema.", since=UNRELEASED

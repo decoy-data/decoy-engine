@@ -113,8 +113,9 @@ class LocalPartsFolder:
     def open_dir(self, access: FileAccess) -> DirHandle:
         return access.open_dir(FileRequest(FileRole.SOURCE, "read_dir", self.path, self.field_key))
 
-    def list_parts(self, access: FileAccess) -> tuple[PartPin, ...]:
-        """The parts as they are now; at least one. A policy denial passes unchanged."""
+    def list_parts(self, access: FileAccess) -> tuple[tuple[PartPin, ...], int]:
+        """The parts as they are now, at least one, and the count of files left out. A policy
+        denial passes unchanged."""
         try:
             with self.open_dir(access) as directory:
                 listing = list_folder(directory, self.pattern, self.table)
@@ -134,7 +135,7 @@ class LocalPartsFolder:
             )
         else:
             if listing.parts:
-                return listing.parts
+                return listing.parts, listing.unmatched
             refusal = source_refusal(
                 codes.SOURCE_FILE_PARTS_NO_PARTS,
                 self.table,

@@ -34,12 +34,18 @@ from decoy_engine._execution_error import lazy_source_changed as lazy_source_cha
 from decoy_engine.config._csv_dialect import CsvDialect
 from decoy_engine.profile._csv_reader import csv_compression, read_csv_source, resolve_csv_dialect
 from decoy_engine.profile._lazy_identity import LazyFileIdentity, check_batch_rows
-from decoy_engine.profile._readers import FooterFacts, LazySource, OpenedLazyBatches
+from decoy_engine.profile._readers import (
+    CsvFileSource,
+    FooterFacts,
+    LazySource,
+    OpenedLazyBatches,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
     from decoy_engine.fileaccess import FileAccess
+    from decoy_engine.profile._readers import ProfileSource
 
 # Rows per chunk in the counting pass; only the counts survive each chunk.
 _FACTS_CHUNK_ROWS = 65_536
@@ -135,6 +141,17 @@ class CsvLazySource(LazyFileIdentity, LazySource):
             dialect=dialect,
             table=table,
             compression=csv_compression(descriptor["path"]),
+        )
+
+    def profile_reader(self) -> ProfileSource:
+        return CsvFileSource(
+            self.path,
+            self.dialect.has_header,
+            None if self.dialect.column_names is None else list(self.dialect.column_names),
+            self.dialect.delimiter,
+            access=self.access,
+            field_key=self.field_key,
+            table=self.table,
         )
 
     def _chunks(self, batch_rows: int, columns: list[str] | None = None) -> Iterator[pd.DataFrame]:

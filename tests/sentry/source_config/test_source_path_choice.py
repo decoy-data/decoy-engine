@@ -21,7 +21,31 @@ ROOT = Path(__file__).parents[3]
 SRC = ROOT / "src" / "decoy_engine"
 CONSTRUCTORS = {"LazySource", "ParquetFileSource"}
 
-SITES: dict[tuple[str, str], str] = {}
+SITES: dict[tuple[str, str], str] = {
+    ("profile/_declared_columns.py", "_descriptor_columns"): "reader",
+    ("profile/_lazy_build.py", "_lazy_parquet"): "reader",
+    ("profile/_lazy_build.py", "_resident_parquet"): "reader",
+    ("profile/_lazy_build.py", "descriptor_path"): "reader",
+    ("profile/_readers.py", "LazySource.profile_reader"): "reader",
+    ("profile/_readers.py", "ParquetFileSource._lazy"): "reader",
+    ("profiling/_scan_integrity.py", "_open_keys"): "reader",
+    ("execution/capacity.py", "_resolved_config_copy"): "folder",
+    ("profile/parts/_source.py", "PartsLazySource.reads"): "folder",
+    ("profiling/_starter_targets.py", "_default_target"): "folder",
+    ("profiling/_starter_targets.py", "allocate_targets"): "folder",
+    ("profile/_lazy_csv.py", "CsvLazySource.from_descriptor"): "refuses",
+    ("profile/_lazy_fixed_width.py", "FixedWidthLazySource.from_descriptor"): "refuses",
+    ("profiling/scan_set.py", "_read_and_profile"): "refuses",
+    ("profiling/scan_set.py", "_text_frames"): "refuses",
+    ("subset/_api.py", "subset_inputs_from_config"): "refuses",
+    ("declared_casting/_stream.py", "stage_typed_sources"): "scratch",
+    ("execution/_isolated_worker.py", "_load_sources"): "scratch",
+    ("execution/out_of_core/_stage.py", "MaskedKeyStager.source"): "scratch",
+    ("config/_sources.py", "<module>"): "other",
+    ("execution/out_of_core/_spill_estimate.py", "_config_target_dirs"): "other",
+    ("execution/pipeline/_route_summary.py", "_is_declaration"): "other",
+    ("signed_evidence/_statement.py", "_artifact"): "other",
+}
 
 PROOFS = {
     "reader": "tests/unit/profile/test_parts_config.py::test_both_builders_read_the_parts",

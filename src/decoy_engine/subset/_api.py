@@ -371,6 +371,12 @@ def subset_inputs_from_config(
     sources: dict[str, SubsetSource] = {}
     for name, src in config.get("sources", {}).items():
         kind = src.get("type")
+        if src.get("parts") is not None:
+            raise SubsetConfigError(
+                code=reasons.config.SOURCE_FILE_PARTS_FORMAT_UNSUPPORTED,
+                message=f"table {name!r}: standalone subsetting reads one file per table, "
+                "not a folder of parts",
+            )
         if kind == "file":
             sources[name] = SubsetSource(path=src["path"], format=src["format"])
         elif kind in _REMOTE_SOURCE_TYPES and name in (local_copies or {}):

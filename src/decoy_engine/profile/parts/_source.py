@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import functools
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, Protocol, TypeVar
 
 import pyarrow as pa
@@ -41,7 +42,7 @@ from decoy_engine.profile.parts._agree import agree
 from decoy_engine.reasons import config as codes
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterator, Sequence
+    from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 
     from decoy_engine.fileaccess import DirHandle, FileAccess
 
@@ -51,8 +52,9 @@ _T = TypeVar("_T")
 class PartsFolder(Protocol):
     """Where the parts of a set come from."""
 
-    def list_parts(self, access: FileAccess) -> tuple[PartPin, ...]:
-        """The parts as they are now, in part order; at least one."""
+    def list_parts(self, access: FileAccess) -> tuple[tuple[PartPin, ...], int]:
+        """The parts as they are now, in part order, at least one; and how many other files
+        the pattern leaves out."""
         ...
 
     def open_dir(self, access: FileAccess) -> DirHandle:
@@ -168,7 +170,23 @@ class PartsLazySource(SetPin, LazyFileIdentity, LazySource):  # type: ignore[mis
         raise NotImplementedError("a parts source has no single file")
 
     def _list_parts(self) -> tuple[PartPin, ...]:
-        return self.folder.list_parts(self._policy())
+        parts, self._seen["unmatched"] = self.folder.list_parts(self._policy())
+        return parts
+
+    @property
+    def unmatched_files(self) -> int:
+        """Files of the folder that the pattern leaves out, by a listing made now."""
+        self._identity()
+        unmatched: int = self._seen["unmatched"]
+        return unmatched
+
+    def reads(self, descriptor: Mapping[str, Any]) -> bool:
+        """True when `descriptor` describes this folder and pattern."""
+        return (
+            descriptor.get("type") == "file"
+            and descriptor.get("parts") == self.pattern
+            and Path(str(descriptor.get("path"))) == self.path
+        )
 
     def _guarded(self, position: int, total: int, step: Callable[[], _T]) -> _T:
         """`step()` on one part. A changed set answers first; then any library failure is the

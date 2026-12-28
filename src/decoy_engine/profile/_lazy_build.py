@@ -30,6 +30,7 @@ from decoy_engine.profile._readers import (
     ProfileSource,
     _at,
 )
+from decoy_engine.profile.parts import PartsLazySource, parts_source
 
 if TYPE_CHECKING:
     from decoy_engine.fileaccess import FileAccess
@@ -76,7 +77,21 @@ def _resident_csv(descriptor: dict[str, Any], field_key: str, table: str) -> Pro
     )
 
 
+def _parts(
+    table: str, descriptor: dict[str, Any], file_access: FileAccess | None, field_key: str
+) -> PartsLazySource:
+    return parts_source(
+        descriptor_path(descriptor, field_key),
+        descriptor["parts"],
+        table=table,
+        file_access=file_access,
+        field_key=field_key,
+    )
+
+
 def _resident_parquet(descriptor: dict[str, Any], field_key: str, table: str) -> ProfileSource:
+    if descriptor.get("parts") is not None:
+        return _parts(table, descriptor, None, field_key).profile_reader()
     return ParquetFileSource(Path(descriptor_path(descriptor, field_key)), field_key=field_key)
 
 
@@ -99,6 +114,8 @@ def _lazy_parquet(
     table: str, descriptor: dict[str, Any], file_access: FileAccess | None
 ) -> LazySource | None:
     field_key = f"sources.{table}.path"
+    if descriptor.get("parts") is not None:
+        return _parts(table, descriptor, file_access, field_key)
     return LazySource(Path(descriptor_path(descriptor, field_key)), file_access, field_key)
 
 

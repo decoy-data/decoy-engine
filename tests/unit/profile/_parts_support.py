@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,7 @@ def table(rows: int = 64, start: int = 0) -> pa.Table:
 
 def write_folder(folder: Path, data: pa.Table, cuts: tuple[int, ...] = CUTS) -> Path:
     folder.mkdir(exist_ok=True)
-    for index, (low, high) in enumerate(zip(cuts, cuts[1:], strict=False)):
+    for index, (low, high) in enumerate(pairwise(cuts)):
         pq.write_table(data.slice(low, high - low), folder / f"part-{index:03d}.parquet")
     return folder
 

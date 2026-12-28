@@ -99,6 +99,14 @@ class FileSource(BaseModel):
     type: Literal["file"]
     format: Literal["csv", "parquet", "fixed_width"]
     path: str = Field(json_schema_extra={"x-decoy-path": True})
+    parts: str | None = Field(
+        default=None,
+        description=(
+            "parquet only. `path` names a folder, and the files in it whose names match this "
+            "pattern are read as one table, in name order. `*` is any run of characters and "
+            "`?` is one; `/`, `\\`, `[`, `]`, `**` and an empty text are refused."
+        ),
+    )
     layout: FixedWidthLayout | None = Field(
         default=None,
         description=(
@@ -167,6 +175,23 @@ class FileSource(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _validate_parts(self) -> FileSource:
+        if self.parts is None:
+            return self
+        if self.format != "parquet":
+            raise PydanticCustomError(
+                reasons.config.SOURCE_FILE_PARTS_FORMAT_UNSUPPORTED,
+                "FileSource: `parts` is only valid when format='parquet'",
+            )
+        if not self.parts or "**" in self.parts or set(self.parts) & set("/\\[]"):
+            raise PydanticCustomError(
+                reasons.config.SOURCE_FILE_PARTS_PATTERN_INVALID,
+                "FileSource: `parts` is a file-name pattern with `*` and `?`; `/`, a backslash, "
+                "brackets, `**` and an empty text are refused",
+            )
+        return self
+
+    @model_validator(mode="after")
     def _validate_delimited_params(self) -> FileSource:
         # The delimited-dialect fields are csv-only. `delimiter` has a non-None
         # default, so "was it set on a non-csv source?" is read from
@@ -207,6 +232,8 @@ class FileSource(BaseModel):
         # does. (`pipeline_config_hash` excludes `sources`; the physical plan hash
         # sees the dump.) `exclude_none` would also drop `layout: None`, which stays.
         data: dict[str, Any] = handler(self)
+        if data.get("parts") is None:
+            data.pop("parts", None)
         for name in CSV_DIALECT_DEFAULTS._fields:
             if name == "has_header":
                 continue

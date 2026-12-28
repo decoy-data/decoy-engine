@@ -34,12 +34,18 @@ from decoy_engine.profile._fixed_width_reader import (
     layout_arrow_schema,
 )
 from decoy_engine.profile._lazy_identity import LazyFileIdentity, check_batch_rows
-from decoy_engine.profile._readers import FooterFacts, LazySource, OpenedLazyBatches
+from decoy_engine.profile._readers import (
+    FixedWidthFileSource,
+    FooterFacts,
+    LazySource,
+    OpenedLazyBatches,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
 
     from decoy_engine.fileaccess import FileAccess
+    from decoy_engine.profile._readers import ProfileSource
 
 _TO_TABLE_ROWS = 65_536
 
@@ -124,6 +130,9 @@ class FixedWidthLazySource(LazyFileIdentity, LazySource):
         path = Path(descriptor["path"])
         layout = _resolve_layout(descriptor["layout"], path=str(path))
         return cls(path, access=file_access, field_key=field_key, layout=layout, table=table)
+
+    def profile_reader(self) -> ProfileSource:
+        return FixedWidthFileSource(self.path, self.layout, self.access, self.field_key)
 
     @property
     def schema(self) -> pa.Schema:

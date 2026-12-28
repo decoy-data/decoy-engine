@@ -7,6 +7,7 @@ no public surface: `_starter_config` imports these names.
 from __future__ import annotations
 
 import copy
+import os
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -72,7 +73,13 @@ def _default_target(table: TableScan, used_dirs: set[str], shared: bool) -> dict
     if descriptor["type"] == "file":
         path = Path(descriptor["path"])
         middle = f".{_UNSAFE_NAME.sub('_', table.name)}" if shared else ""
-        target["path"] = str(path.with_name(f"{path.stem}{middle}.masked{path.suffix}"))
+        stem, suffix = path.stem, path.suffix
+        if descriptor.get("parts") is not None:
+            # A folder keeps its whole name, and its output goes beside it, never in it.
+            if path.name in ("", ".."):
+                path = Path(os.path.abspath(path))
+            stem, suffix = path.name, ".parquet"
+        target["path"] = str(path.with_name(f"{stem}{middle}.masked{suffix}"))
         if descriptor.get("layout"):
             target["layout"] = copy.deepcopy(descriptor["layout"])
     else:

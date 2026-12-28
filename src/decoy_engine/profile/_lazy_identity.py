@@ -13,6 +13,9 @@ part's name, size and identity as one listing gave them; it is taken once and ne
 and a later listing that differs is the same refusal (pattern: a Spark file index fixes its
 file list when it is built).
 
+A Parquet file has a footer and no fact cache, so its form is `hold_to_pin`: every handle the
+source opens is compared with the first one.
+
 `check_batch_rows` is the one validator of the batch size every lazy backend accepts.
 """
 
@@ -47,6 +50,19 @@ def check_batch_rows(batch_rows: object) -> int:
     ):
         raise ValueError(f"batch_rows must be an int >= 1, got {batch_rows!r}")
     return int(batch_rows)
+
+
+def hold_to_pin(pin: dict[str, _Identity], table: str, handle: FileHandle) -> FileHandle:
+    """The pin of one footer-backed file: `handle`, when it is the file first opened under
+    `pin`. Taken once and never replaced; a different file closes the handle and refuses."""
+    try:
+        found = identity_of(handle.stat())
+        if pin.setdefault("identity", found) != found:
+            raise lazy_source_changed(table, "the file was replaced or changed")
+    except BaseException:
+        handle.close()
+        raise
+    return handle
 
 
 class LazyFileIdentity:

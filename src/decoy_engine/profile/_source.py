@@ -61,6 +61,7 @@ from decoy_engine.profile._readers_resident import ResidentTableSource
 from decoy_engine.profile._types import Profile, Relationship, TableProfile
 from decoy_engine.profile._walk import walk_dataframe
 from decoy_engine.profile.arrow import ArrowSampleSource
+from decoy_engine.profile.parts import PartsLazySource
 from decoy_engine.safe_output import safe_error_type
 
 if TYPE_CHECKING:
@@ -161,8 +162,13 @@ def profile_source(
     for table_name in (*sources, *(n for n in supplied if n not in sources)):
         # A descriptor stays the profile's source for its table (a resident table may be a
         # pre-filtered view of that file, and routing cross-checks the two); a table with no
-        # descriptor has nothing else to be profiled from.
-        given = None if table_name in sources else supplied.get(table_name)
+        # descriptor has nothing else to be profiled from. A supplied parts source over the
+        # described folder is read, so the profile and the run hold one set of parts.
+        given = supplied.get(table_name)
+        if table_name in sources and not (
+            isinstance(given, PartsLazySource) and given.reads(sources[table_name])
+        ):
+            given = None
         walk: dict[str, Any] = {
             "table_name": table_name,
             "declared_pk_cols": pk_cols_per_table.get(table_name, frozenset()),
