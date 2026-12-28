@@ -1,6 +1,6 @@
 # P4 FK-4a: independent-remap fast path (no-join FK for hash/fpe + remap edges)
 
-Status: plan (authored 2026-09-02 overnight, senior; awaiting second reviewer plan review
+Status: record
 before build). Held target branch `feat/native-phase3`; Phase 4 merges once at
 the end. INDEPENDENT of the bounded-reorder route work (Task 4/6/7) -- shares no
 code with it.

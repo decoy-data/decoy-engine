@@ -1,6 +1,6 @@
 # Parity E2: promote platform data-plane modules into the engine
 
-Status: plan, PRE-RELEASE (2026-10-24). Not build-ready until plan review. Part of the parity program
+Status: record
 (`decoy-platform/docs/plans/2026-10-24-cli-platform-parity-program.md`); source finding: parity audit §5
 ("Data semantics that live platform-side") and §7. Platform adoption half: `decoy-platform/docs/plans/
 2026-10-24-parity-p2-adopt-engine-data-plane.md`.

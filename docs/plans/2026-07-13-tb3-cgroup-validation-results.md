@@ -1,3 +1,5 @@
+Status: record
+
 # TB-3 results: local cgroup-capped validation of the OOM-avoidance router
 
 - Status: record, all three proofs GREEN (2026-07-13).

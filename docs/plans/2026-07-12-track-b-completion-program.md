@@ -1,3 +1,5 @@
+Status: record
+
 # Track B Completion Program — Autoroute to Avoid OOM at Any Size
 
 - Status: plan (Track B selected 2026-07-12).

@@ -9,7 +9,7 @@ index stands in for it with commit `b375ab148`.
 Read an old file:
 
 ```
-git show docs-history-2026-12:docs/plans/NAME.md
+git show docs-history-2026-12:docs/plans/<name>.md
 git ls-tree -r --name-only docs-history-2026-12 docs/plans docs/records docs/archive
 git grep -n WORDS docs-history-2026-12 -- docs/plans docs/records docs/archive
 ```
@@ -109,7 +109,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-09-24-phase5-native-operator-expansion.md` | Phase 5: Native operator expansion (land categorical + native date_shift; defer code_set/bucketize;  | 0 | - |
 | `docs/plans/2026-09-29-unified-input-formats-csv-fixed-width.md` | Track A: Rust fast-path input-format coverage (CSV + fixed-width) | 0 | - |
 | `docs/plans/2026-09-30-engine-owned-transforms.md` | Engine-owned table transforms (Rust engine program A8) | 0 | - |
-| `docs/plans/2026-09-30-retire-d9-rss-ratio.md` | Retire the D9 peak-memory ratio gate (Rust engine program A7) | 10 | Peak memory is an absolute ceiling, not a ratio to the pandas arm. The rule is in the comment above the gate in scripts/bench-unified-slice/bench_compare.py. |
+| `docs/plans/2026-09-30-retire-d9-rss-ratio.md` | Retire the D9 peak-memory ratio gate (Rust engine program A7) | 11 | Peak memory is an absolute ceiling, not a ratio to the pandas arm. The rule is in the comment above the gate in scripts/bench-unified-slice/bench_compare.py. |
 | `docs/plans/2026-09-30-rust-coverage-evidence-audit.md` | Rust coverage evidence audit | 6 | - |
 | `docs/plans/2026-09-30-rust-engine-program.md` | Rust engine program | 0 | - |
 | `docs/plans/2026-09-30-unified-lane-timings.md` | Unified lane per-column timings (Rust engine program A6) | 1 | - |
@@ -267,7 +267,7 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/plans/2026-12-26-date-format-rules.md` | DATE-FORMAT-RULES: what a `date_format` writes for `date_shift` and `bucket_perturb` | 0 | - |
 | `docs/plans/2026-12-26-key-label-separation.md` | KEY-LABEL-SEPARATION: one root per strategy | 0 | - |
 | `docs/plans/PHASE2-BASELINE.md` | Phase 2 performance baseline (Task 2.0): pandas full-frame oracle on W2 | 1 | - |
-| `docs/plans/PHASE3-C1-BASELINE.md` | Phase 3 C1 baseline (Task 3.0): deterministic-faker pool_quality + JC-3 freeze | 8 | The frozen constants and the pool_quality rule are in scripts/native-baseline/bench_c1_oracle.py. |
+| `docs/plans/PHASE3-C1-BASELINE.md` | Phase 3 C1 baseline (Task 3.0): deterministic-faker pool_quality + JC-3 freeze | 9 | The frozen constants and the pool_quality rule are in scripts/native-baseline/bench_c1_oracle.py. |
 | `docs/plans/PROP-SURFACE-WIDE-PLAN.md` | PROP-SURFACE wide: cut the engine root to its consumed names | 1 | - |
 | `docs/plans/evidence/2026-10-29-f06-build-evidence.md` | F06 build evidence | 0 | - |
 | `docs/plans/evidence/2026-10-29-f06-red-baseline.md` | F06 RED evidence on baseline `fdd08a89` | 0 | - |
@@ -529,14 +529,14 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/records/2026-11-19-gen-windowed-batch-bench.md` | windowed_date batching, S1 benchmark | 0 | - |
 | `docs/records/2026-11-19-nonfk-oom-baseline.md` | NONFK-OOM S1: baseline memory of the non-FK full-frame fall-through | 1 | - |
 | `docs/records/2026-11-20-gen-windowed-offsets-bench.md` | windowed_date offsets from the index kernel, S2 benchmark | 1 | - |
-| `docs/records/2026-11-25-thermo-nuclear-code-quality-review.md` | Thermo-Nuclear Code Quality Review | 1 | - |
+| `docs/records/2026-11-25-thermo-nuclear-code-quality-review.md` | Thermo-Nuclear Code Quality Review | 2 | - |
 | `docs/records/2026-11-25-thermo-nuclear-native-transforms.md` | Thermo-Nuclear Evidence: Native and Transforms | 0 | - |
 | `docs/records/2026-11-25-thermo-nuclear-python-architecture.md` | Thermo-Nuclear Evidence: Python Architecture | 0 | - |
-| `docs/records/2026-11-25-thermo-nuclear-remediation.md` | Thermo-Nuclear Remediation Register | 1 | - |
+| `docs/records/2026-11-25-thermo-nuclear-remediation.md` | Thermo-Nuclear Remediation Register | 3 | - |
 | `docs/records/2026-11-25-thermo-nuclear-tests-contracts.md` | Thermo-Nuclear Evidence: Tests and Contracts | 0 | - |
 | `docs/records/2026-11-28-ratchet-burndown-ledger.md` | RATCHET-BURNDOWN guard ledger (slice BD-A0) | 0 | - |
 | `docs/records/2026-12-13-py-floor-compare.md` | Python 3.12.16 compare with the native companion (PF-1) | 0 | - |
-| `docs/records/README.md` | Dated Records | 1 | - |
+| `docs/records/README.md` | Dated Records | 2 | - |
 | `docs/records/audit-2026-09-30/branch-witness-ledger.md` | Branch-witness ledger | 0 | - |
 | `docs/records/audit-2026-09-30/environment.json` | data file (json) | 0 | - |
 | `docs/records/audit-2026-09-30/independent-code-audit.md` | Independent code-only audit (2026-09-30) | 0 | - |

@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 Created: 2026-09-09
 Primary repo: `decoy-engine`
 Related repo: `decoy-platform`

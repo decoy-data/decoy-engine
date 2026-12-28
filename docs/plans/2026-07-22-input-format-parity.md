@@ -1,3 +1,5 @@
+Status: record
+
 # Input-Format Parity (fixed-width / delimited / Parquet x local / S3 / GCS): Implementation Guide
 
 - **Date:** 2026-07-22

@@ -1,6 +1,6 @@
 # P4-A.1: FK-4a join-free self-mask on the out-of-core route
 
-Status: plan
+Status: record
 
 > Part 2 Phase 4, slice P4-A (FK streaming), sub-slice 1. Design doc:
 > `docs/plans/2026-08-31-part2-phase4-plan.md`. Ledger: auto-memory

@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 # Part 2 Phase 4: global and relational streaming (research + per-strategy design)
 

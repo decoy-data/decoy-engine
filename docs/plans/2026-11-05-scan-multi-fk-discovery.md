@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 # SCAN-MULTI: one scan over many tables, one starter pipeline YAML
 

@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 # Custom-Strategy SDK Implementation Plan
 
 **Goal:** Let a user register a custom masking algorithm

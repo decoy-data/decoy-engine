@@ -1,6 +1,6 @@
 # F33: Unified signed evidence and offline verification
 
-Status: plan
+Status: record
 
 Summary: Authenticate a versioned evidence statement and its artifact inventory, verify it offline with independently trusted public keys, and prevent strict publication when required checks are inconclusive.
 

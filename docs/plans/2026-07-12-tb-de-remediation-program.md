@@ -1,3 +1,5 @@
+Status: record
+
 # Track B + Adversarial-Remediation Program
 
 - Status: plan (opened 2026-07-12).

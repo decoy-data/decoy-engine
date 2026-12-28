@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 Summary: Make every engine temporary byte an owned, quota-enforced, encrypted resource, with fenced cleanup and explicit recovery semantics.
 

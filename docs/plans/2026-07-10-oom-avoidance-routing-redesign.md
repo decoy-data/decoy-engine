@@ -1,3 +1,5 @@
+Status: record
+
 # OOM-Avoidance Execution-Routing Redesign — Implementation Spec
 
 - **Date:** 2026-07-10

@@ -1,4 +1,4 @@
-Status: plan (Phase D program plan; plan review approved. Program/sequencing plan complete; each sub-slice (D0..) gets its own build-plan + gate. rev 5 folds the final LOW. LANDED to main 2026-10-13 with the reconciliation note below; several slices have since shipped.)
+Status: record
 
 # Phase D: Rust/native FK routes
 

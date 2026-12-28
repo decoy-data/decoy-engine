@@ -20,6 +20,7 @@ path, or be listed in the index.
 from __future__ import annotations
 
 import argparse
+import posixpath
 import re
 import subprocess
 import sys
@@ -41,6 +42,9 @@ EXCLUDE = (
     ":!tests/sentry/baselines/docs-dead-paths.json",
     ":!tests/sentry/release/test_docs_history_index.py",
     ":!tests/unit/release/test_docs_growth_check.py",
+    ":!tests/unit/scripts/test_docs_growth_check.py",
+    ":!scripts/dev/check_docs_growth.py",
+    ":!scripts/dev/docs_history.py",
     ":!tests/unit/release/test_hygiene_check.py",
     ":!packaging_tools/staged_licences",
 )
@@ -69,10 +73,39 @@ def _title(root: Path, ref: str, path: str) -> str:
     return Path(path).stem
 
 
+LINK = re.compile(r"\]\(([^)#\s]+)")
+
+
+def _relative_links(root: Path) -> list[str]:
+    """History paths that a Markdown page names with a relative link such as `../plans/a.md`."""
+    done = _run(
+        root,
+        "grep",
+        "-I",
+        "-l",
+        "-E",
+        r"\]\([^)]*(plans|records|archive)/",
+        "--",
+        "*.md",
+        *EXCLUDE,
+        check=False,
+    )
+    found = []
+    for rel in done.stdout.split():
+        base = posixpath.dirname(rel)
+        for target in LINK.findall((root / rel).read_text(encoding="utf-8", errors="replace")):
+            if "://" in target or target.startswith(("/", "mailto:")):
+                continue
+            joined = posixpath.normpath(posixpath.join(base, target))
+            if joined.startswith(HISTORY_DIRS) or joined + "/" in HISTORY_DIRS:
+                found.append(joined)
+    return found
+
+
 def citations(root: Path) -> Counter[str]:
     """Count the history paths that tracked files outside the history folders name."""
     done = _run(root, "grep", "-I", "-h", "-o", "-E", CITED, "--", ".", *EXCLUDE, check=False)
-    return Counter(done.stdout.split())
+    return Counter(done.stdout.split()) + Counter(_relative_links(root))
 
 
 def read_notes(root: Path) -> dict[str, str]:

@@ -1,5 +1,5 @@
 ---
-Status: plan
+Status: record
 Created: 2026-08-26
 Updated: 2026-08-28 (Part 1 hot-path scope and evidence-gated Part 2)
 Author: senior (principal-engineer authoring), for the maintainer

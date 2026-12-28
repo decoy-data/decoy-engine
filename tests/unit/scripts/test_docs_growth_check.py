@@ -63,7 +63,7 @@ def test_a_clean_change_passes(repo: Path) -> None:
 
 def test_a_new_plan_without_a_row_fails(repo: Path) -> None:
     _commit(repo, {"docs/plans/2026-12-28-a.md": "Status: plan\n\n# A\n"}, "docs: plan")
-    assert any("needs a `Row: ID` line" in f for f in _findings(repo))
+    assert any("needs a `Row: ID` or `Tracks:" in f for f in _findings(repo))
 
 
 def test_a_new_plan_with_an_unknown_row_fails(repo: Path) -> None:
@@ -119,3 +119,43 @@ def test_an_unreadable_base_exits_2(repo: Path) -> None:
 def test_the_cli_exit_code_is_1_on_a_finding(repo: Path) -> None:
     _commit(repo, {"docs/extra.md": "x\n"}, "docs: page")
     assert growth.main(["--base", "main", "--repo", str(repo)]) == 1
+
+
+def test_a_new_plan_with_a_tracks_line_passes(repo: Path) -> None:
+    _commit(repo, {"docs/plans/a.md": "Status: plan\nTracks: issue 12\n\n# A\n"}, "docs: plan")
+    assert _findings(repo) == []
+
+
+def test_a_new_record_needs_a_tracks_line(repo: Path) -> None:
+    _commit(repo, {"docs/records/r.md": "# R\n"}, "docs: record")
+    assert any("a new record needs a `Tracks:" in f for f in _findings(repo))
+    _commit(repo, {"docs/records/s.md": "Tracks: SOME-ROW\n# S\n"}, "docs: record")
+    assert not any("s.md" in f for f in _findings(repo))
+
+
+def test_a_long_new_stub_fails(repo: Path) -> None:
+    _commit(repo, {"docs/plans/stubs/s.md": "word " * (growth.STUB_WORDS + 1)}, "docs: stub")
+    assert any("a stub stays under" in f for f in _findings(repo))
+
+
+def test_the_tree_rule_names_a_plan_without_a_reason(repo: Path) -> None:
+    _commit(
+        repo,
+        {
+            "docs/plans/none.md": "Status: plan\n# No reason\n",
+            "docs/plans/rec.md": "Status: record\n# Done\n",
+            "docs/plans/trk.md": "Status: plan\nTracks: issue 3\n",
+            "docs/plans/row.md": "Status: plan\nRoadmap row: SOME-ROW\n",
+            "docs/plans/stubs/idea.md": "# Idea\n",
+        },
+        "docs: plans",
+    )
+    assert growth.plan_findings(repo) == [
+        "docs/plans/base.md: no open row, no `Tracks:` line, not a record",
+        "docs/plans/none.md: no open row, no `Tracks:` line, not a record",
+    ]
+
+
+def test_the_tree_rule_rejects_a_row_that_left_the_roadmap(repo: Path) -> None:
+    _commit(repo, {"docs/plans/gone.md": "Roadmap row: CLOSED-ROW\n"}, "docs: plan")
+    assert any(f.startswith("docs/plans/gone.md") for f in growth.plan_findings(repo))

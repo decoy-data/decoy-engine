@@ -1,4 +1,5 @@
 Status: plan
+Tracks: the generation speed program (CLI docs/ROADMAP.md)
 
 # Generate speed catalog: every provider and strategy on every generate route
 

@@ -1,6 +1,6 @@
 # Test-Quality Program (TQ-0 .. TQ-3)
 
-Status: plan
+Status: record
 
 **Written:** 2026-07-21. **Purpose:** move test quality from reflective (audit
 the existing 368-file suite after the fact) to proactive (make weakly-tested

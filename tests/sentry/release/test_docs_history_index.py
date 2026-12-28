@@ -143,3 +143,38 @@ def test_the_owner_page_links_resolve() -> None:
 def test_every_note_belongs_to_an_indexed_path() -> None:
     notes = history.read_notes(ROOT)
     assert sorted(set(notes) - history.indexed_paths(ROOT)) == []
+
+
+def test_every_plan_has_an_open_row_or_a_tracks_line() -> None:
+    assert growth.plan_findings(ROOT) == []
+
+
+def test_a_relative_link_to_a_missing_old_page_fails(tmp_path: Path) -> None:
+    repo = _repo(
+        tmp_path, {"docs/roadmap/a.md": "[x](../plans/gone.md) [y](https://e.com/plans/z.md)\n"}
+    )
+    assert history.dangling(repo) == ["docs/plans/gone.md"]
+
+
+def test_a_link_to_a_listed_old_page_passes(tmp_path: Path) -> None:
+    row = "| `docs/archive/old.md` | Old | 1 | - |\n"
+    repo = _repo(
+        tmp_path, {"docs/roadmap/a.md": "[x](../archive/old.md)\n", "docs/history.md": row}
+    )
+    assert history.dangling(repo) == []
+
+
+def test_a_blob_link_and_a_toml_and_a_json_entry_are_read(tmp_path: Path) -> None:
+    repo = _repo(
+        tmp_path,
+        {
+            "docs/x.md": "https://github.com/o/r/blob/main/docs/records/a.md\n",
+            "ci/x.toml": 'path = "docs/plans/b.md"\n',
+            "tests/base.json": '{"docs/archive/c.md": {}}\n',
+        },
+    )
+    assert history.dangling(repo) == [
+        "docs/archive/c.md",
+        "docs/plans/b.md",
+        "docs/records/a.md",
+    ]

@@ -1,3 +1,5 @@
+Status: record
+
 # TB-4 results: MEASURED k_path calibration for the OOM-avoidance estimator
 
 - Status: record (2026-07-13). Two OOM-unsafe placeholders found and fixed.
