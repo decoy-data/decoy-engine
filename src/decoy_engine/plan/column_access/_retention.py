@@ -89,7 +89,7 @@ def must_change(entry: Mapping[str, Any], registry: Any) -> MustChange | None:
         return None
     options = entry.get("provider_config")
     options = options if isinstance(options, Mapping) else {}
-    listed = tuple(d for d in SPAN_DETECTOR_IDS if _lists(options, d))
+    listed = tuple(d for d in SPAN_DETECTOR_IDS if _spans_cover(options, d))
     return MustChange(tuple(sorted(listed)))
 
 
@@ -111,7 +111,7 @@ def removes_kind(entry: Mapping[str, Any], kind: Kind | None, registry: Any) -> 
     if strategy == "truncate":
         return _cuts(options.get("length"), kind)
     if strategy == "text_redact":
-        return _spans_cover(options, kind)
+        return _removes_span_kind(options, kind)
     if strategy == "text_mask":
         return _text_mask_removes(options, kind)
     if strategy == "geo_generalize":
@@ -135,15 +135,15 @@ def _cuts(length: Any, kind: Kind | None) -> bool:
     return shortest is not None and isinstance(length, int) and length < shortest
 
 
-def _spans_cover(options: Mapping[str, Any], kind: Kind | None) -> bool:
+def _removes_span_kind(options: Mapping[str, Any], kind: Kind | None) -> bool:
     """A span rule replaces what its own regex detectors match. A model finding can be in text
     no regex matches, so only a regex kind the rule lists (or all of them) is covered."""
     if kind is None or kind[1] != "regex" or kind[0] not in SPAN_DETECTOR_IDS:
         return False
-    return _lists(options, kind[0])
+    return _spans_cover(options, kind[0])
 
 
-def _lists(options: Mapping[str, Any], detector_id: str) -> bool:
+def _spans_cover(options: Mapping[str, Any], detector_id: str) -> bool:
     """Whether a span rule runs `detector_id`. An empty or null list means every detector, as in
     the handlers. A tuple, so that a bare string (which the plan check refuses) never matches as
     a substring."""
@@ -157,6 +157,6 @@ def _text_mask_removes(options: Mapping[str, Any], kind: Kind | None) -> bool:
     if "passthrough" in overrides.values():
         return False
     # By default the text no detector matched is replaced too, so every kind goes.
-    return options.get("unmatched_span_policy", "redact") != "passthrough" or _spans_cover(
+    return options.get("unmatched_span_policy", "redact") != "passthrough" or _removes_span_kind(
         options, kind
     )
