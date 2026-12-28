@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import random
 import warnings
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
@@ -183,8 +183,10 @@ def profile_source(
             reader = ParquetFileSource.from_lazy(given)
         else:
             reader = ResidentTableSource(given)
+        held = _hold_while_profiled(table_name, supplied.get(table_name), reader)
         fmt = source_format_for(sources, table_name, resident=supplied)
         tables.append(_profile_one_source(reader, residency=residency, source_format=fmt, **walk))
+        held()
 
     return Profile(
         schema_version=1,
@@ -235,6 +237,18 @@ def _passes_through(exc: Exception) -> bool:
         or reason_adapter.carries_registered_code(exc)
         or isinstance(exc, DuplicateFieldNamesError)
     )
+
+
+def _hold_while_profiled(table: str, supplied: object, reader: ProfileSource) -> Callable[[], None]:
+    """The reader of a described file opens it by path: a supplied lazy source over that file
+    holds it to its pin before the profile, and the returned check does so after."""
+    if (
+        isinstance(supplied, LazySource)
+        and not isinstance(supplied, PartsLazySource)
+        and getattr(reader, "path", None) == supplied.path
+    ):
+        return supplied.unchanged_check(table, "the file changed while it was profiled")
+    return lambda: None
 
 
 def _profile_one_source(

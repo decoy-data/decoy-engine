@@ -144,6 +144,7 @@ class CsvLazySource(LazyFileIdentity, LazySource):
         )
 
     def _profile_reader(self) -> ProfileSource:
+        self._data_read()
         return CsvFileSource(
             self.path,
             self.dialect.has_header,
@@ -183,6 +184,7 @@ class CsvLazySource(LazyFileIdentity, LazySource):
 
     @property
     def schema(self) -> pa.Schema:
+        self._data_read()
         return self.preflight()
 
     def _measure(self) -> FooterFacts:
@@ -218,11 +220,13 @@ class CsvLazySource(LazyFileIdentity, LazySource):
         return self._stream(check_batch_rows(batch_rows), columns)
 
     def _stream(self, batch_rows: int, columns: list[str] | None) -> Iterator[pa.RecordBatch]:
+        verify = self._data_read()
         names = self.preflight().names if columns is None else columns
         schema = _text_schema(list(names))
         with _closing(self._chunks(batch_rows, columns)) as chunks:
             for frame in chunks:
                 yield _batch(frame, schema)
+        verify()
 
     def open_batches(
         self,
@@ -247,10 +251,12 @@ class CsvLazySource(LazyFileIdentity, LazySource):
 
     def to_table(self, columns: list[str] | None = None) -> pa.Table:
         """Read the file (or just `columns`) into memory as text. Fallback for small jobs."""
+        verify = self._data_read()
         names = self.preflight().names if columns is None else columns
         schema = _text_schema(list(names))
         with _closing(self._chunks(_FACTS_CHUNK_ROWS, columns)) as chunks:
             batches = [_batch(frame, schema) for frame in chunks]
+        verify()
         return pa.Table.from_batches(batches, schema=schema)
 
 

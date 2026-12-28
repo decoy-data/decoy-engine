@@ -540,6 +540,13 @@ file, and every later read of another file, or of one changed since, is refused 
 also when rows, schema and null counts are the same. A file source takes `parts`: `path` then names a folder whose
 matching files are one table. A config without the key keeps its plan hash and its output.
 
+**Pre-GA change (one file per run for CSV and fixed width, SRC-PREFIX, 2026-12-28).** A CSV or fixed-width
+`LazySource` pins its file on the first read. A file replaced, rewritten or removed between that read and the end of
+the last data read is refused with `runtime/lazy_source_changed`, and nothing is published. The facts accessors of a
+reused source still count a changed file again; its data reads stay held to the pinned one. `profile_source` holds a
+supplied lazy source over a described file while it profiles it. `run_pipeline_isolated`'s worker process reads the
+source paths again. An unchanged file keeps its plan hash and its output.
+
 With `post_scan.distribution`, a column under a `coarsens` strategy (such as `truncate` or `bucketize`) that is 90%
 distinct or more and comes out with fewer distinct values now adds one `distinct_ratio` row of severity `warning`.
 Strategies whose output nulls do not follow their source nulls are not reported. The row has the fields of every

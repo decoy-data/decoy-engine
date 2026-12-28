@@ -1,12 +1,13 @@
 """The one place a file-backed lazy source checks that its file is still the one it described.
 
-A lazy source reads a file twice: once for the routing facts and once for the batches. A file
-replaced or edited in between would be routed on one file and read as another. The identity
-(device, inode, size, mtime) is taken around the counting pass and again when the batch read
-ends; any change is refused with `runtime.lazy_source_changed`. `LazyFileIdentity` holds that
-protocol and the fact cache, so a backend supplies only `_measure()` (its facts for one file)
-and cannot skip or reword a check. The sentry `test_lazy_identity_single_path` keeps backends
-from carrying their own copy.
+A lazy source reads a file several times: for the routing facts, for the profile and for the
+data. A file replaced or edited in between would be routed on one file and read as another.
+The first read pins the file's identity (device, inode, size, mtime) with the pin every
+`LazySource` holds; each later data read, and the profile's reader, is held to that pin when
+it starts and when it ends, and any change is refused with `runtime.lazy_source_changed`.
+`LazyFileIdentity` holds that protocol and the fact cache, so a backend supplies only
+`_measure()` (its facts for one file) and cannot skip or reword a check. The sentry
+`test_lazy_identity_single_path` keeps backends from carrying their own copy.
 
 `SetPin` is the form of that identity for a source that is a set of files. The pin is every
 part's name, size and identity as one listing gave them; it is taken once and never replaced,
@@ -99,22 +100,30 @@ def hold_to_pin(pin: dict[str, _Identity], table: str, handle: FileHandle) -> Fi
 class LazyFileIdentity:
     """Mixin for a `LazySource` backed by one local file with no footer to read facts from.
 
-    The subclass defines `_measure()`; `footer_facts()`, `_count_pass()` and `_open_facts()`
-    are the shared protocol. Put it before `LazySource` in the bases."""
+    The subclass defines `_measure()`; `footer_facts()`, `_count_pass()`, `_data_read()` and
+    `_open_facts()` are the shared protocol. Put it before `LazySource` in the bases."""
 
     table: str
     _seen: dict[str, Any]
+    _pin: dict[str, Any]
 
     if TYPE_CHECKING:
 
         def _handle(self) -> FileHandle: ...
+
+        def _pinned(self, pin: dict[str, Any] | None = None) -> FileHandle: ...
 
     def _measure(self) -> FooterFacts:
         """The facts for the file as it is now. Implemented by the backend."""
         raise NotImplementedError
 
     def _identity(self) -> _Identity:
-        return file_identity(self._handle)
+        try:
+            return file_identity(self._handle)
+        except FileNotFoundError:
+            if not self._pin:
+                raise
+        raise lazy_source_changed(self.table, "the file was removed")
 
     def footer_facts(self) -> FooterFacts:
         """Routing calls this several times, so the snapshot is reused while a single stat says
@@ -131,7 +140,9 @@ class LazyFileIdentity:
         return None
 
     def _count_pass(self) -> FooterFacts:
-        """`_measure()` between two identity reads."""
+        """`_measure()` between two identity reads. The first one pins the file."""
+        if not self._pin:
+            self._data_read()
         before = self._identity()
         facts = self._measure()
         if self._identity() != before:
@@ -140,19 +151,20 @@ class LazyFileIdentity:
         self._seen["identity"] = before
         return facts
 
-    def _open_facts(self) -> tuple[FooterFacts, Callable[[], None]]:
-        """The facts for one batch read and the check to run when it ends. The facts are the
-        ones routing took when the file is unchanged since, else a file that moved is refused."""
-        if "facts" in self._seen and self._identity() != self._seen["identity"]:
-            raise lazy_source_changed(self.table, "the file changed since its facts were read")
-        facts: FooterFacts = self._seen["facts"] if "facts" in self._seen else self.footer_facts()
-        identity: _Identity = self._seen["identity"]
+    def _data_read(self) -> Callable[[], None]:
+        """Hold the file to the pin as a read of its content starts, and return the check for
+        its end. The first of either takes the pin."""
 
         def verify() -> None:
-            if self._identity() != identity:
-                raise lazy_source_changed(self.table, "the file changed while it was read")
+            self._pinned().close()
 
-        return facts, verify
+        verify()
+        return verify
+
+    def _open_facts(self) -> tuple[FooterFacts, Callable[[], None]]:
+        """The facts for one batch read and the check to run when it ends."""
+        verify = self._data_read()
+        return self.footer_facts(), verify
 
 
 @dataclass(frozen=True)
@@ -182,6 +194,10 @@ class SetPin:
     def _measure(self) -> FooterFacts:
         """The facts of the pinned parts. Implemented by the source."""
         raise NotImplementedError
+
+    def _data_read(self) -> Callable[[], None]:
+        """A set is held by listing it again."""
+        return self.unchanged_check(self.table, "the set of parts changed")
 
     def unchanged_check(self, table: str, detail: str) -> Callable[[], None]:
         """Pin the set now and return the check: the parts listed again are the pinned ones."""
