@@ -14,10 +14,14 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine.execution import run_mask_pipeline_chunked
+from decoy_engine.execution import ExecutionResult, run_mask_pipeline_chunked
 from decoy_engine.execution._chunked import aggregate_chunk_warnings
 from decoy_engine.execution._chunked_output_sink import OutputEvidenceAccumulator
 from decoy_engine.execution._pipeline import run_pipeline
+from decoy_engine.execution.native import _dispatch, _fpe_ext
+from decoy_engine.execution.native._chunked_entry import run_mask_chunked
+from decoy_engine.execution.native._crypto_reference import reference_fpe
+from decoy_engine.execution.native.chunked._mixed_route import merge_python_result
 
 TABLE = "t"
 ENGINE = "0.1.0"
@@ -240,3 +244,44 @@ def test_equal_warnings_without_a_count_come_once_in_first_emission_order(tmp_pa
     ]
     key = lambda w: (w.code, w.column)
     assert sorted(merged, key=key) == sorted(full.warnings, key=key)
+
+
+def test_the_native_leg_counts_the_checked_values(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The reference kernel stands in for the compiled one, so the native leg runs anywhere.
+    reference = reference_fpe()
+
+    class Kernel:
+        def run(self, values: Any, *, forward: bool, native_threads: Any, **kwargs: Any) -> Any:
+            assert forward
+            return reference.encrypt_batch(values, **kwargs)
+
+    for module in (_dispatch, _fpe_ext):
+        monkeypatch.setattr(module, "load_compiled_fpe_kernel", Kernel)
+    columns, chunks, _ = _case("fpe_partial")
+    table = pa.concat_tables(chunks)
+    path = str(tmp_path / "source.parquet")
+    pq.write_table(table, path)
+    sink: list[Any] = []
+    evidence: list[Any] = []
+    list(
+        run_mask_chunked(
+            _config(columns, path),
+            list(chunks),
+            table=TABLE,
+            engine_version=ENGINE,
+            chunk_result_sink=sink,
+            route_evidence_sink=evidence,
+        )
+    )
+    assert evidence[0].native_admitted, evidence[0].reroute_reason
+    (warning,) = aggregate_chunk_warnings(sink)
+    assert (warning.detail["affected_values"], warning.detail["total_values"]) == (4, 10)
+
+
+def test_the_two_halves_of_a_split_chunk_keep_both_columns_checked_values() -> None:
+    native = ExecutionResult(outputs={}, quality_metrics={"checked_values": {"a": 3}})
+    python = ExecutionResult(outputs={}, quality_metrics={"checked_values": {"b": 4}})
+    merged = merge_python_result(native, python)
+    assert merged.quality_metrics["checked_values"] == {"a": 3, "b": 4}

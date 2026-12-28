@@ -70,10 +70,10 @@ def checked_values_metric(counts: dict[str, int]) -> dict[str, Any]:
 
 def note_checked_values(column: str, values: int) -> None:
     """Report that a share warning of `column` is taken over `values` values. A no-op unless the
-    chunked lane is collecting."""
+    chunked lane is collecting. A chunk masks a column once, so a second report replaces."""
     counts = _checked.get()
     if counts is not None:
-        counts[column] = counts.get(column, 0) + values
+        counts[column] = values
 
 
 def _added(old: Any, new: Any) -> Any:
