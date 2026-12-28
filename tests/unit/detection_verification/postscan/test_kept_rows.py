@@ -557,7 +557,7 @@ def test_an_ner_hit_on_left_rows_is_not_promoted(
         {"t": frame},
         config=config,
         detectors=detectors,
-        _kept={("t", "notes"): KeptRows(mask, mask)},
+        _kept={("t", "notes"): KeptRows.of(mask, mask)},
     )
     (finding,) = [f for f in report["residual_pii"] if f["source"] == "ner"]
     assert (finding["severity"], finding["promoted"]) == (severity, severity == "fail")
@@ -591,3 +591,57 @@ def test_only_a_fully_kept_column_is_told_to_add_a_dismissal(
     (finding,) = _findings(_run(config, sources), "residual_pii", "t", "v")
     assert ("add a post_scan.dismissed entry" in finding["message"]) is advised
     assert ("would also cover the rows the rule replaces" in finding["message"]) is not advised
+
+
+def _one_survivor(tmp: Path, rule: dict[str, Any], values: list[str], survivors: int = 1) -> Any:
+    """The gate over 20 covered rows of which `survivors` kept their source value."""
+    config, sources = _gated(tmp, values, rule, 20)
+    out = [*values[:survivors], *["x"] * (20 - survivors), *values[20:]]
+    return _gate(config, sources, t=sources["t"].set_column(0, "v", pa.array(out)))
+
+
+def _text_redact(*detectors: str) -> dict[str, Any]:
+    return {"strategy": "text_redact", "provider_config": {"detectors": list(detectors)}}
+
+
+@pytest.mark.parametrize(
+    ("rule", "values"),
+    [
+        (_text_redact("email"), EMAILS),
+        (_text_redact(), EMAILS),
+        (_text_redact("email"), NOTES),
+        ({"strategy": "tokenize"}, EMAILS),
+    ],
+    ids=["listed detector", "every detector", "span inside text", "tokenize"],
+)
+def test_one_survivor_blocks_where_the_rule_cannot_return_it(
+    tmp_path: Path, rule: dict[str, Any], values: list[str]
+) -> None:
+    with pytest.raises(PostScanBlockedError) as caught:
+        _one_survivor(tmp_path, rule, values)
+    (failed, *_) = [f for f in caught.value.report["residual_pii"] if f["severity"] == "fail"]
+    assert (failed["detector_id"], failed["sample_match_count"]) == ("email", 1)
+    assert not _one_survivor(tmp_path, rule, values, 0)["verdict"]["blocking"]
+
+
+@pytest.mark.parametrize(
+    ("rule", "values"),
+    [
+        (_text_redact("ssn"), EMAILS),
+        ({"strategy": "bucketize", "provider_config": {"width": 10, "format": "lower"}}, SSNS),
+    ],
+    ids=["detector the rule does not list", "bucketize boundary value"],
+)
+def test_one_survivor_the_rule_may_return_stays_on_the_threshold(
+    tmp_path: Path, rule: dict[str, Any], values: list[str]
+) -> None:
+    assert not _one_survivor(tmp_path, rule, values)["verdict"]["blocking"]
+
+
+def test_no_row_array_is_held_for_a_column(tmp_path: Path) -> None:
+    config, sources = _family(tmp_path, GATED_HASH, FROM_PARENT)
+    kept = KeptState(config).rows(list(sources), sources, _opener, False)
+    child = kept[("c", "pid")]
+    assert (child.parent, child.masks) == ("p.id", None)
+    for entry in kept.values():
+        assert not [v for v in vars(entry).values() if isinstance(v, np.ndarray)]
