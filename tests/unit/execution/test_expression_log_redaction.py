@@ -142,7 +142,7 @@ def test_run_with_when_gate_passes_the_target_column(monkeypatch) -> None:
 
     seen: dict[str, object] = {}
 
-    def spy(pdf, expression, strategy, *, column=None):  # type: ignore[no-untyped-def]
+    def spy(pdf, expression, strategy, *, column=None, table=""):  # type: ignore[no-untyped-def]
         seen["column"] = column
         return pd.Series([False] * len(pdf), index=pdf.index)
 

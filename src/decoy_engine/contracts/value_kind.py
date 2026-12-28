@@ -31,13 +31,15 @@ TEMPORAL: Final = "temporal"
 BINARY: Final = "binary"
 NULL: Final = "null"
 UNKNOWN: Final = "unknown"
+# The family of `integer`, `float` and `decimal`.
+NUMBER: Final = "number"
 
 _NUMBER_KINDS: Final = frozenset({INTEGER, FLOAT, DECIMAL})
 
 
 def family(kind: str) -> str:
     """The family of a kind: `number` for integer, float and decimal, else the kind itself."""
-    return "number" if kind in _NUMBER_KINDS else kind
+    return NUMBER if kind in _NUMBER_KINDS else kind
 
 
 def _is_string_view(arrow_type: pa.DataType) -> bool:

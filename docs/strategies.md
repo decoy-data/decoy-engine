@@ -2082,7 +2082,7 @@ and before a compiled `Plan` is executed. A `when:` that is not a string is refu
 same error code and is never silently dropped. The accepted forms are:
 
 - A comparison of one column and one literal, in either order: `==`, `!=`, `<`,
-  `<=`, `>`, `>=`. Example: `age >= 18`, `'DE' == country`.
+  `<=`, `>`, `>=`. Example: `age >= 18` on a number column, `'DE' == country`.
 - Membership in a non-empty literal list: `status in ['a', 'b']`,
   `status not in ['x']`.
 - `and`, `or`, `not` and parentheses.
@@ -2098,6 +2098,36 @@ same error code and is never silently dropped. The accepted forms are:
 - Literals are integers in the int64 range, finite floats, `True`, `False` and
   strings in single or double quotes. A string holds no backslash, no quote
   character and no control character.
+
+A condition compares a column with a literal of its own type. A text column with a number, or a
+number column with quoted text, is refused with
+`plan/when_literal_type_mismatch` for every operator, each item of an `in` or `not in` list, and
+each part of `and`, `or` and `not`. The type is that of the column the condition reads: after its
+declared cast and the table's `transforms`, before any masking rule.
+
+| The column holds | Write | Refused |
+|---|---|---|
+| Text, and each CSV column with no `logical_type` | `code == '7'`, `code > 'M'`, `code >= ''` | `code == 7`, `code in [7, 14]` |
+| Numbers: integer, float or decimal, a CSV column with a number `logical_type`, or a fixed-width column whose layout says `int` or `float` | `age >= 18`, `age in [7, 14]` | `age == '18'`, `age != ''` |
+| Timestamps | `seen >= '2024-01-31'` | |
+| Booleans | `active == True` | |
+
+To compare a CSV column by size, declare it as a number ([declared casting](declared-casting.md)):
+quoted digits compare as text, so `'9' > '18'`.
+
+This check does not judge the other types. A `date` column (a day with no time) has no literal of its
+type yet: `day == '2024-01-31'` selects no row, and an ordering test stops the run with
+`runtime/when_expression_error`. Compare a text column or a timestamp. For a timestamp with a time
+zone, write the offset: `seen == '2024-01-31 00:00:00+00:00'`.
+
+`compile_plan` and `run_pipeline` read the types from the sources. `run_config_only_checks` knows
+the CSV columns, the types of a fixed-width layout and the declared columns, and any schema given in `sources`. A column whose type is
+not known before the run (one that a `derive` transform makes) is checked on its values, before the
+table gives any output. A stream of chunks is judged by its known schema before the first chunk, and
+is refused at the chunk where the type changes; the chunks before it are already delivered. A
+per-table entry judges only the table it masks. The error carries the place of the condition in
+`path`, and the compared column in `reference`. `reference` is empty for a name that is not safe to
+print (for example one with a `/`).
 
 A gate that selects some rows leaves the others as they were, so the column holds the retained
 values beside what the rule produced. They must be the same kind: text, integer, float, decimal,
@@ -2126,7 +2156,7 @@ subscripts, `@` references, comparing two columns, chained comparisons, `None`, 
 lists, bare references, bytes and f-string literals, a dotted name with no quote and
 names with characters other than ASCII letters, digits and `_` unless they are quoted
 with backticks (see the next paragraph). There is no null
-check in the grammar. `x >= ''` (string) and `x < 0 or x >= 0` (numeric) select the
+check in the grammar. `x >= ''` (text column) and `x < 0 or x >= 0` (number column) select the
 non-null rows. Their negations select the null rows only on numpy-backed columns; on a
 pandas nullable dtype (`string`, `Float64`, including Parquet written by pandas)
 the negation selects no rows, so there is no way to gate on "is null" there (see the
