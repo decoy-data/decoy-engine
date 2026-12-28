@@ -66,9 +66,8 @@ from decoy_engine.config import (
     TransformOp,
 )
 from decoy_engine.expressions._expression_types import (
-    bind_expression,
+    ExpressionBinder,
     expression_type_mismatch,
-    families_read,
     parse_expression,
 )
 from decoy_engine.reasons import CodedRefusal
@@ -126,19 +125,20 @@ def _eval_guarded(df: pd.DataFrame, expression: str, *, label: str) -> object:
     exception quotes the expression, so it is dropped here.
 
     The type rule is applied to the values first, for what the compile check could not know. The
-    evaluator then reads a frame of its own (`bind_expression`), so no label of `df` can meet a
+    evaluator then reads a frame of its own (`ExpressionBinder`), so no label of `df` can meet a
     name of the evaluation."""
     parsed = parse_expression(expression)
     try:
         if parsed is not None:
-            held = families_read(parsed, df)
-            found = expression_type_mismatch(parsed, held.get, comparisons=label == "filter")
+            binder = ExpressionBinder(parsed, df)
+            held = binder.families.get
+            found = expression_type_mismatch(parsed, held, comparisons=label == "filter")
             if found is not None:
                 raise TransformError(
                     reasons.runtime.EXPRESSION_LITERAL_TYPE_MISMATCH, column=found.reference
                 )
-            text, bound = bind_expression(parsed, df)
-            df = pd.DataFrame(bound, index=df.index, copy=False)
+            text = binder.expression()
+            df = pd.DataFrame(binder.bound, index=df.index, copy=False)
             if text is None:
                 return df.iloc[:, 0]
             expression = text

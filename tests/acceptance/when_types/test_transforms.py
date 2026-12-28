@@ -177,3 +177,11 @@ def test_the_values_are_judged_where_no_schema_was(tmp_path: Path) -> None:
     error = caught.value
     assert getattr(error, "code", None) == "expression_literal_type_mismatch"
     assert "age" in str(error) and "7" not in str(error)
+
+
+@pytest.mark.parametrize("name", ["_v0", "_v1", "_q0"])
+def test_a_name_that_is_no_column_reads_no_other_column(name: str, tmp_path: Path) -> None:
+    config = _config(tmp_path, _filter(f"`last name` == 'Lee' or {name} == 'Ann'"))
+    with pytest.raises(Exception) as caught:
+        run(config, "full_frame")
+    assert getattr(caught.value, "code", None) == "filter_expression_error"

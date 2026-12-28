@@ -234,7 +234,7 @@ def expression_family(parsed: ParsedExpression, family_of: FamilyOf) -> str | No
     return _Judge(parsed, family_of).family(parsed.body)
 
 
-class _Binder(ast.NodeTransformer):
+class ExpressionBinder(ast.NodeTransformer):
     """Rewrites an expression onto a frame of its own.
 
     Each column it reads, each test of a timestamp column and each joined text becomes a column of
@@ -245,10 +245,17 @@ class _Binder(ast.NodeTransformer):
         self._parsed = parsed
         self._raw = {name: frame[name] for name in _columns_read(parsed, frame)}
         self._plain = {name: decoded(column) for name, column in self._raw.items()}
-        self._families = {n: compared_family_of_values(c) for n, c in self._plain.items()}
-        self._judge = _Judge(parsed, self._families.get)
+        self.families = {n: compared_family_of_values(c) for n, c in self._plain.items()}
+        self._judge = _Judge(parsed, self.families.get)
         self._prefix = unused_prefix("_v", ast.unparse(parsed.body))
         self.bound: dict[str, Any] = {}
+
+    def expression(self) -> str | None:
+        """The expression over the reserved names of `bound`, or None when the one bound value is
+        the result: a join or a test that is the whole expression."""
+        body = self.visit(copy.deepcopy(self._parsed.body))
+        whole = isinstance(body, ast.Name) and not isinstance(self._parsed.body, ast.Name)
+        return None if whole else ast.unparse(body)
 
     def _bind(self, value: Any) -> ast.expr:
         name = f"{self._prefix}{len(self.bound)}"
@@ -290,7 +297,7 @@ class _Binder(ast.NodeTransformer):
             leaf = self._leaf(column, op, other, literal_first=first)
             if leaf is not None:
                 cells = self._plain[leaf.ref]
-                mask = column_leaf(cells, self._families[leaf.ref], leaf)
+                mask = column_leaf(cells, self.families[leaf.ref], leaf)
                 if mask is not None:
                     return self._bind(mask)
         return ast.Compare(self._operand(left), [op], [self._operand(right)])
@@ -307,7 +314,7 @@ class _Binder(ast.NodeTransformer):
         if not isinstance(column, ast.Name):
             return None
         name = self._parsed.column(column.id)
-        held, values = self._families.get(name), _literals(other)
+        held, values = self.families.get(name), _literals(other)
         if name not in self._plain or not values:
             return None
         if any(value is _NO_VALUE or literal_problem(held, value) for value in values):
@@ -335,28 +342,10 @@ def _columns_read(parsed: ParsedExpression, frame: Any) -> list[str]:
     return [name for name in frame.columns if name in named and frame[name].ndim == 1]
 
 
-def families_read(parsed: ParsedExpression, frame: Any) -> dict[str, str | None]:
-    """What each column that the expression reads holds."""
-    return {
-        name: compared_family_of_values(decoded(frame[name]))
-        for name in _columns_read(parsed, frame)
-    }
-
-
-def bind_expression(parsed: ParsedExpression, frame: Any) -> tuple[str | None, dict[str, Any]]:
-    """The expression over reserved names, and the columns by those names (`_Binder`). The text is
-    None when the one bound value is the result: a join or a test that is the whole expression."""
-    binder = _Binder(parsed, frame)
-    body = binder.visit(copy.deepcopy(parsed.body))
-    whole = isinstance(body, ast.Name) and not isinstance(parsed.body, ast.Name)
-    return None if whole else ast.unparse(body), binder.bound
-
-
 __all__ = [
+    "ExpressionBinder",
     "ParsedExpression",
-    "bind_expression",
     "expression_family",
     "expression_type_mismatch",
-    "families_read",
     "parse_expression",
 ]
