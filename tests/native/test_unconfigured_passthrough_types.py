@@ -334,7 +334,7 @@ def test_far_unconfigured_date_is_refused_on_each_route(name: str, route: str) -
 
 # ---------------------------------------------------------------------------
 # CHUNKED-STRUCT: untouched nested columns keep their source type on every route that
-# rebuilds output from pandas (docs/plans/2026-11-21-chunked-struct.md, AT-2 and AT-4).
+# rebuilds output from pandas (the `chunked-struct` plan (2026-11-21), AT-2 and AT-4).
 # ---------------------------------------------------------------------------
 
 _NESTED = ("addr", "tags", "attrs")

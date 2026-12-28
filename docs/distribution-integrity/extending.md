@@ -90,7 +90,7 @@ Check whether it moves the certified profile. If it does, follow
 
 ## Open defects
 
-Measured in the ten-question QA pass, `docs/records/2026-11-10-cli-qa-generation-distribution-models.md`
+Measured in the ten-question QA pass, the `cli-qa-generation-distribution-models` record (2026-11-10)
 in the `decoy` repo, and re-tested on engine `5c24a75e`. IDs below are that
 record's. It holds the evidence, the repro steps, the re-test numbers and a
 mapping to roadmap rows. Locations are file and function names on current engine main.
@@ -155,7 +155,7 @@ mapping to roadmap rows. Locations are file and function names on current engine
 ## Gaps by program stage
 
 The platform program fixes the order: measure, persist, improve, gate
-(`docs/plans/2026-10-16-distribution-integrity-program.md` in
+(the `distribution-integrity-program` plan (2026-10-16) in
 `decoy-platform`).
 
 | Stage | State |

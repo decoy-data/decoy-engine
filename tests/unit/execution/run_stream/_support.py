@@ -1,4 +1,4 @@
-"""Builders for the RUN-STREAM engine slices (docs/plans/2026-11-08-run-stream.md, section 8)."""
+"""Builders for the RUN-STREAM engine slices (the `run-stream` plan (2026-11-08), section 8)."""
 
 from __future__ import annotations
 

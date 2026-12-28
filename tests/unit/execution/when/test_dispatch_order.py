@@ -1,5 +1,5 @@
 """Write and ordering model, acceptance tests 8, 9, 11 and 13 (writers and readers of one
-column). Plan: `docs/plans/2026-11-22-when-reads-source.md`, "Write and ordering model"."""
+column). Plan: the `when-reads-source` plan (2026-11-22), "Write and ordering model"."""
 
 from __future__ import annotations
 

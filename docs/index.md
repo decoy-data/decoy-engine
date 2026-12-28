@@ -70,7 +70,7 @@ link to GitHub rather than into the rendered API reference.
 - [License policy](license-policy.md): allowed licenses, named exceptions, and how NOTICE is generated and checked.
 - Engine-scoped implementation plans, decision records, and the findings register live in `docs/plans/`, `docs/decisions/`, and `docs/remediation-source.md` (working docs, not guides).
 - The V1 QA checklist (expected behaviour and checks per engine area, no results) lives in `docs/qa/`; start at `docs/qa/README.md`.
-- Shipped-work history (sprint plans, review snapshots, superseded design discussions) is kept in `docs/archive/` for context; see `docs/archive/README.md`. None of it is current how-to guidance.
+- Shipped-work history (sprint plans, review snapshots, superseded design discussions) is behind the history tag. `docs/history.md` lists it. None of it is current how-to guidance.
 
 ---
 

@@ -9,7 +9,7 @@ kernel criteria (targets 1, 2, 3) are not derived from measurement and stay hard
 
 ## Environment
 
-- Host: single-org devbox, 12 GiB RAM, 2 GiB swap. Engine venv the repo `.venv`.
+- Host: single-org development machine, 12 GiB RAM, 2 GiB swap. Engine venv the repo `.venv`.
 - Captured 2026-08-29. Engine at `feat/native-phase1` off engine main.
 - Harness (committed for reproducibility): `scripts/native-baseline/bench_driver.py` (spawns one
   fresh process per rep, samples the child's `VmHWM` externally) and `scripts/native-baseline/bench_worker.py`

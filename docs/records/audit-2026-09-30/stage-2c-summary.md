@@ -202,7 +202,7 @@ No service this host lacks was needed for this item: Postgres was reachable (the
 `v3-0-fix-pg` container), the flag-off legacy claim path needs no cgroup supervisor or
 adaptive-scheduler infrastructure. The flag-ON path (`scheduler_claim_loop.claim_one_flag_on`,
 entry point 4's adaptive scheduler) still needs the cgroup job supervisor socket and cgroup
-v2 delegation this devbox lacks (confirmed absent in `preflight.json`, unchanged since stage
+v2 delegation this development machine lacks (confirmed absent in `preflight.json`, unchanged since stage
 2a/2b) -- not attempted, per the plan's own instruction, and distinct from this item, which
 only required the flag-off path.
 
@@ -318,7 +318,7 @@ B128's reorder branch not forced).
   built. Reduces to plain multi-table generation with no FK-routing decision to witness (see
   scope A above for the reasoning).
 - **Entry point 4** (adaptive-scheduler `DispatchPlan` worker, flag ON): not attempted --
-  this devbox still lacks the cgroup job supervisor socket and cgroup v2 delegation
+  this development machine still lacks the cgroup job supervisor socket and cgroup v2 delegation
   (`preflight.json`, unchanged since stage 2a/2b). The flag-OFF claim path used for scope C
   does not need this infrastructure.
 - **100M rerun of the native_streaming lane on current code**: explicitly out of scope per

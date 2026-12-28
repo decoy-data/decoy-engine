@@ -1,6 +1,6 @@
 """FAKER-NATIVE-WIDEN: every poolable string Faker provider runs native under the default pool.
 
-Plan: docs/plans/2026-11-22-faker-native-widen.md (revision 6 plus Amendment A1). The one
+Plan: the `faker-native-widen` plan (2026-11-22) (revision 6 plus Amendment A1). The one
 admission fact is `OPERATORS["faker"].provider_allowlist`; each cell here proves a provider on that
 list takes the same route, and gives the same output, as the forced full-frame run.
 

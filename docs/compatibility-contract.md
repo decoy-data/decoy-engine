@@ -1098,10 +1098,9 @@ no longer a raw UTF-8 identity string; it is the framed wire format
 `build_ff1_tweak` builds (version byte, scope byte, big-endian UTF-8-length
 field, identity bytes -- see `docs/native/crypto-testing-reference.md` §3.2).
 See `docs/security/de-01-ff1-adoption.md` for the conformance claim, key/tweak
-model, and documented leakage; `docs/quality/mutation-ledgers/transforms_ff1.md`
-for the crypto-crown-jewel mutation ledger (superseding the retired
-Feistel-era `transforms_fpe.md` ledger for `_ff1.py` itself -- `fpe.py`'s own
-wrapper-layer ledger is unaffected). A v6 vault cannot be unmasked under v7.
+model, and documented leakage. The mutation grading of the FF1 primitive
+(the crypto crown jewel) is in `docs/quality/tq-coverage-audit.md`; the ledger text is behind
+the history tag. A v6 vault cannot be unmasked under v7.
 
 **Text normalization is pinned to one Unicode version (2026-12-12).** Before hashing,
 text is normalized with Unicode NFC. The compiled companion (Rust) carries Unicode 17.0.0
@@ -1200,8 +1199,7 @@ a reference are unchanged. No `SEED_PROTOCOL_VERSION` change.
 cell text. Output of such a formula changes (`a * 2` was `'11'`, is `2`), a column a formula
 reads keeps its numeric Parquet type unless another reader needs it as text, and a formula that
 raises fails the run instead of writing nulls. No seed draw moves and
-`SEED_PROTOCOL_VERSION` is unchanged. The refreeze is recorded in
-`docs/records/2026-11-13-formula-typing-refreeze.md`.
+`SEED_PROTOCOL_VERSION` is unchanged. The record of the refreeze, with the before and after digests and the fixture changes, is `docs/records/2026-11-13-formula-typing-refreeze.md` at the tag `docs-history-2026-12`.
 
 **2026-11-14, joint_mask streams and composite seeds (pre-GA break).** The null-key fallback of
 `joint_mask` mask mode and all of `joint_mask` gen mode seed NumPy from
@@ -2433,8 +2431,8 @@ set, the `RowError` and `RowErrorRecord` shapes and the golden baselines do not 
 4. A `derived` column with `null_propagation: sentinel` or `default` can raise
    `derived_evaluation_failed` on a newly missing operand, so the job fails before quarantine where
    it used to quarantine the row. The default `explicit_null` propagates null. A
-   `derived_aggregate` reads the missing input and its result can change on every surviving row:
-   before, a raw failed maximum could be broadcast into published rows, and that leak is closed.
+   `derived_aggregate` reads the missing input and its result can change on every surviving row.
+   A failed maximum is never written to published rows.
 5. Post-mask declared formatting sees null and cannot add a second format disposition for the cell.
 
 **Redact and joint_mask integers stay exact (EXACT-PRODUCED-INTS E4, 2026-12-20).** `redact` (a

@@ -2,7 +2,7 @@
 oracle (`_main_order_oracle`, `_runner.py` at `8ee461e0f`) does, in the same order, and raises the
 same code when it does not.
 
-Plan: `docs/plans/2026-11-22-when-reads-source.md`, revision 2.6, "Differential ordering test".
+Plan: the `when-reads-source` plan (2026-11-22), revision 2.6, "Differential ordering test".
 A plan that sorts on main and raises or reorders here is a defect in the S2a code, not in this test.
 """
 

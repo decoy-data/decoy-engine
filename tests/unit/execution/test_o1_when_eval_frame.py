@@ -1,7 +1,7 @@
 """O1 acceptance (AT-O1c, AT-O1d): `when_eval_frame` and the predicate evaluator against the
 Python-integer reference, for every ingestion dtype a route can hand them.
 
-Plan: `docs/plans/2026-11-18-freeze-batch.md` rev 3.2, sections 4.3 and 8.
+Plan: the `freeze-batch` plan (2026-11-18) rev 3.2, sections 4.3 and 8.
 """
 
 from __future__ import annotations

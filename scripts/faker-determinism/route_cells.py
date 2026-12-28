@@ -10,7 +10,7 @@ adds a cell with no list edit.
 
 Only digests and exception class names leave this module. It imports no engine module at the top
 (the worker starts its frozen clock first); the engine seams arrive as the `access` argument.
-Plan: docs/plans/2026-11-18-faker-migrate.md, section 4.6.
+Plan: the `faker-migrate` plan (2026-11-18), section 4.6.
 """
 
 from __future__ import annotations

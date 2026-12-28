@@ -1,6 +1,6 @@
 """WHEN-READS-SOURCE S1: the `when:` reference prefixes and backtick quoting.
 
-Plan: docs/plans/2026-11-22-when-reads-source.md, section 9 (T-S1 to T-S6). A reference is a bare
+Plan: the `when-reads-source` plan (2026-11-22), section 9 (T-S1 to T-S6). A reference is a bare
 name, `source.<name>` (the same thing), `masked.<name>` (refused in V1) or a backtick-quoted name.
 """
 

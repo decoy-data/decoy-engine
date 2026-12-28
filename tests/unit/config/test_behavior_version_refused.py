@@ -4,7 +4,7 @@ This pins what happens when a 1.1 pipeline, which carries the key, runs on a 1.0
 validated route (`parse_pipeline_config`) rejects it as an unknown key under `global_settings`.
 There is no mutation by design. The test is meant to go red when BV-E1 adds the key; BV-E1 then
 replaces it with BV-2 (refusal of unlisted versions) and BV-4 (the default is accepted).
-Plan: docs/plans/2026-12-10-1-1d-behavior-version.md, section 6, row BV-10.
+Plan: the `1-1d-behavior-version` plan (2026-12-10), section 6, row BV-10.
 """
 
 from __future__ import annotations

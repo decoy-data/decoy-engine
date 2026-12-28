@@ -8,7 +8,7 @@ a file that does not parse, or a failed proof (see `proof`) exits 2 and names th
 
 Rows: `convert|done|hand <path>:<line> <Class> [reason]`, `import <path>`, then a `summary` line.
 Rows never carry source text. The tool reads source as text and imports no engine module.
-Plan: docs/plans/2026-12-06-f31-ae1c1-codemod.md. AE1c2 runs it on `src/`.
+Plan: the `f31-ae1c1-codemod` plan (2026-12-06). AE1c2 runs it on `src/`.
 """
 
 from __future__ import annotations

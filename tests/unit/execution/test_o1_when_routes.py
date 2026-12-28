@@ -1,7 +1,7 @@
 """O1 acceptance (AT-O1a, AT-O1b, AT-O1f): `when:` on integer columns is exact beyond 2**53 and
 selects blank rows by one NaN-style rule on every route and column class.
 
-Plan: `docs/plans/2026-11-18-freeze-batch.md` rev 3.2, sections 4.3 and 8. Every cell first asserts
+Plan: the `freeze-batch` plan (2026-11-18) rev 3.2, sections 4.3 and 8. Every cell first asserts
 the route-owned witness of the lane that ran (the pipeline's own metrics, or a recorder around the
 chunked leg's adapter), so a cell that silently ran elsewhere cannot pass. The expected selection is
 the Python-integer reference in `_o1_when_support.py`.
