@@ -153,21 +153,8 @@ PROVIDER: list[tuple[str, dict[str, Any], str, str, str]] = [
         for v in ("ID", "", None, 5)
     ),
 ]
-# Items of a `composite_custom` bundle, with the providers that run there only.
+# Items of a `composite_custom` bundle.
 BUNDLED: list[tuple[str, dict[str, Any], str, str]] = [
-    *(
-        ("synthetic_mrn", {"allow_leading_zero": v}, "allow_leading_zero", YES_NO)
-        for v in ("false", 1)
-    ),
-    *(
-        ("synthetic_mrn", {"mrn_digit_count": v}, "mrn_digit_count", WHOLE)
-        for v in (8.9, "8", 0, True, None)
-    ),
-    *(("synthetic_mrn", {"mrn_alpha_prefix": v}, "mrn_alpha_prefix", "text") for v in (None, 5)),
-    *(
-        ("synthetic_ndc", {"ndc_segment_layout": v}, "ndc_segment_layout", "[5, 4, 2]")
-        for v in ([9, 9, 9], "5-4-2", [5.9, 4, 2], [5.0, 4, 2], [5, 4], [], 542)
-    ),
     ("person_email", {"safe": "false"}, "safe", YES_NO),
     ("person_dob", {"minimum_age": True}, "minimum_age", WHOLE),
     ("address_zip", {"formatted": True}, "formatted", "pt_BR"),
@@ -366,13 +353,6 @@ ACCEPTED_PROVIDER: list[tuple[str, dict[str, Any]]] = [
     ("synthetic_member_id", {"text": "ID%%%%"}),
     ("synthetic_plan_id", {"text": "P$$@!"}),
 ]
-# A mask cannot draw these two providers yet, so their options are judged and not run.
-JUDGED_ONLY = [
-    bundle("synthetic_mrn", {"mrn_digit_count": 5, "mrn_alpha_prefix": "M"}),
-    bundle("synthetic_mrn", {"allow_leading_zero": None}),
-    bundle("synthetic_ndc", {"ndc_segment_layout": [5, 4, 1]}),
-    bundle("synthetic_ndc", {"ndc_segment_layout": None}),
-]
 
 
 @pytest.mark.parametrize(("provider", "options"), ACCEPTED_PROVIDER, ids=str)
@@ -381,13 +361,6 @@ def test_an_accepted_provider_option_runs(
 ) -> None:
     config = provider_job(tmp_path, provider, options)
     assert run(config).outputs["b"].num_rows == 3
-
-
-@pytest.mark.parametrize("options", JUDGED_ONLY, ids=str)
-def test_an_accepted_option_of_a_bundle_item_validates(
-    tmp_path: Path, options: dict[str, Any]
-) -> None:
-    ENTRIES["config_only"](provider_job(tmp_path, "composite_custom", options))
 
 
 @pytest.mark.parametrize("entry", ENTRIES)

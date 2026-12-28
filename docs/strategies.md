@@ -41,8 +41,15 @@ The `composite_` providers do not take `pool_size` or `locale`: their draws use 
 and locale. A composite writes its members, so a member takes the options of the composite only,
 whatever strategy it names.
 
+A group uses the options of its first column. Another column of the group writes the same options or
+none. Different options are refused with `composite_wiring_inconsistent`, which names both columns.
+
 An item of a `composite_custom` bundle takes `column`, `provider` and `config`, and its `config`
-takes the options of the item's provider. The `bounds` of a `derived` column take `min` and `max`.
+takes the options of the item's provider. The provider needs a pool of values. These have none and
+are refused in a bundle: the other `composite_` providers, `address_full`, `uuid`,
+`random_int_range`, `random_choice`, and `synthetic_cusip`, `synthetic_ein`, `synthetic_iban`,
+`synthetic_icd10`, `synthetic_mrn`, `synthetic_ndc`, `synthetic_npi`, `synthetic_pan` and
+`synthetic_ssn`. The `bounds` of a `derived` column take `min` and `max`.
 
 The options of a provider that you registered yourself are not checked, because the engine does not
 know them. This includes a built-in provider name that you bound to your own function or adapter.
@@ -109,6 +116,10 @@ group and an item of a `composite_custom` bundle:
 | `synthetic_mrn.mrn_alpha_prefix` | text | empty | refused |
 | `synthetic_mrn.allow_leading_zero` | `true`, `false` | `false` | not set |
 | `synthetic_ndc.ndc_segment_layout` | `[4, 4, 2]`, `[5, 3, 2]`, `[5, 4, 1]`, `[5, 4, 2]` | `[5, 4, 2]` | not set |
+
+The options of `synthetic_mrn` have no effect today: a mask refuses the provider, and a generated
+column does not take them. The same is true for the option of `synthetic_ndc`. To mask such a column
+and keep its shape, use `fpe`.
 
 A `lorem_text` whose word list never fits its limit cannot be drawn. With `max_nb_chars` below 25, no
 text of `ext_word_list` is empty and one is shorter than the limit. From 25 on, the shortest sentence is

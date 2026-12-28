@@ -2634,6 +2634,16 @@ column beside a column of another type. A decimal column compares with a literal
 each table with a `logical_type` and a `filter`, `derive` or `sort` on the same column, and each condition over a decimal
 column with a fraction.
 
+**Pre-GA refusal added (composite groups, SYNTHETIC-IDS, 2026-12-28).** `run_config_only_checks`, `compile_plan` and
+each run entry refuse a composite group whose columns write different provider options, with
+`plan/composite_wiring_inconsistent`. The `path` names the column whose options are not used, and `reference` names the
+first column of the group, whose options are. A bundle is compared by column, so the order of its items is no difference.
+This is the only config that ran before and is refused now. To migrate: write the options you want on the first column of
+the group, and write the same options or none on the others. The same entries refuse a `composite_custom` bundle that a run
+cannot draw: an unknown provider, a provider with no pool, a composite inside a bundle, more than 4 items, or an item with a
+missing or wrong `column` or `provider`. Such a config stopped at the run before. An accepted config keeps its output
+(class A, section 4.7), its plan hash and its artifacts.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering
