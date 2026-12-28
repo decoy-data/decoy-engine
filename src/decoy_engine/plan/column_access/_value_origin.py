@@ -69,8 +69,8 @@ class ValueOrigin:
     made some and something else may have made the rest. With neither, `kept` says no rule changed
     the column. `null_loses_key` says a null may stand for a key of which only one part was null:
     masking writes a null to every column of such a key. `may_hold_parent_value` marks a foreign
-    key the config does not list: the out-of-core join can have written a masked parent value into
-    it."""
+    key that is, or takes its value through, a key the config does not list: the out-of-core join
+    can have written a masked parent value into it."""
 
     fpe: FpeRule | None
     cause: str | None
@@ -167,22 +167,24 @@ class ValueOrigins:
         )
 
     def _below_a_masked_key(self, column: Column) -> bool:
-        """Whether an unlisted foreign key leads up to a key that a rule changed. A
-        self-reference is excluded: the out-of-core route, the only writer of an unlisted key,
-        refuses it."""
-        waiting, seen = [column], set()
+        """Whether an unlisted foreign key on the way up can have carried a changed key value
+        into `column`. A listed key in between takes the value of the unlisted key above it, so
+        the walk goes on through it. A self-reference is excluded: the out-of-core route, the
+        only writer of an unlisted key, refuses it."""
+        waiting, seen = [(column, False)], set()
         while waiting:
-            current = waiting.pop()
-            if current in seen or current in self._entries:
+            current, unlisted = waiting.pop()
+            if (current, unlisted) in seen:
                 continue
-            seen.add(current)
+            seen.add((current, unlisted))
+            unlisted = unlisted or current not in self._entries
             for parent, _, _ in self._parents.get(current, ()):
                 if parent[0] == current[0]:
                     continue
                 above = self._makers(parent)
-                if above.fpe or above.one_way:
+                if unlisted and (above.fpe or above.one_way):
                     return True
-                waiting.append(parent)
+                waiting.append((parent, unlisted))
         return False
 
     def _makers(self, column: Column) -> _Makers:

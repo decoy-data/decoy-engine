@@ -18,6 +18,7 @@ What reverses and what does not:
 | faker / categorical / reference / composite | irreversible | substitution without stored mapping (unless vaulted) |
 | date_shift / shuffle | irreversible   | per-row offsets / permutation not stored |
 | text_redact          | irreversible   | span contents destroyed |
+| passthrough, or a child of a kept parent key | kept | the run kept the column; it holds its source values |
 | (no strategy)        | untouched      | passed through unchanged |
 | fpe on some cells only | not_reversed_mixed | the config does not prove how every cell was made; see below |
 
@@ -52,6 +53,15 @@ import pyarrow as pa
 
 from decoy_engine import fileaccess, reasons
 from decoy_engine._execution_error import name_repr
+from decoy_engine._unmask_text import (
+    KEPT_DETAIL,
+    MIXED_DETAIL,
+    PARENT_VALUE_NOTE,
+    VAULT_ALSO,
+    fpe_detail,
+    present_columns,
+    run_can_rewrite,
+)
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.config import generate_columns_of, with_stamped_mask_tables
 from decoy_engine.determinism import derive
@@ -61,16 +71,7 @@ from decoy_engine.execution._strategies._fpe import FF1_KEY_LABEL
 from decoy_engine.execution.keys import strategy_key
 from decoy_engine.fileaccess import FileAccess, FileHandle
 from decoy_engine.plan._seed import _normalize_job_seed
-from decoy_engine.plan.column_access import (
-    ORPHAN_POLICY,
-    SEVERAL_PARENT_RULES,
-    WHEN_GATE,
-    WRITTEN_BY_ANOTHER_RULE,
-    WRITTEN_BY_JOINT_MASK,
-    FpeRule,
-    ValueOrigin,
-    ValueOrigins,
-)
+from decoy_engine.plan.column_access import FpeRule, ValueOrigin, ValueOrigins
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.transforms.fpe import (
     FF1_TWEAK_SCOPE_COLUMN,
@@ -80,54 +81,10 @@ from decoy_engine.transforms.fpe import (
     check_charset_unique,
     fpe_decrypt_value,
 )
-from decoy_engine.transforms.fpe_options import FpeSettings
 
 if TYPE_CHECKING:
     from decoy_engine.keyprovider import KeyProvider
-
-_LUHN_CAVEAT = (
-    "validate_luhn recomputes the check digit on decrypt; round trip is "
-    "byte-exact iff the source was Luhn-valid"
-)
-_CHECKSUM_CAVEAT = (
-    "checksum={scheme} recomputes the check digit on decrypt; round trip is "
-    "byte-exact iff the source was valid for the scheme"
-)
-_FPE_UNVERIFIED_CAVEAT = (
-    "UNVERIFIED: FF1 is unauthenticated, so a wrong key yields a plausible-looking "
-    "but WRONG plaintext with no signal that it is wrong. This caveat applies "
-    "regardless of whether a mask secret was supplied (Task 5.2 P4); there is "
-    "no authenticated-reversal mode for FF1 today."
-)
-
-# Why a column stays as it is, and what the user can do. Fixed text: no config value, no cell.
-_MIXED_DETAIL = {
-    WHEN_GATE: (
-        "left as it is: a `when:` gate masked some rows only, and the masked data does not say "
-        "which. Unmask the rows of the gate on their own, with a config that has no `when:` on "
-        "the gated column."
-    ),
-    ORPHAN_POLICY: (
-        "left as it is: an orphan key did not get the rule the other keys got, and the masked "
-        "data does not say which rows held one. If the mask run had no orphan keys, set "
-        "`orphan_policy: fail` on the relationship in the config you unmask with."
-    ),
-    WRITTEN_BY_JOINT_MASK: (
-        "left as it is: a `joint_mask` group also writes this column, so its values are not "
-        "only fpe output. They cannot be recovered."
-    ),
-    WRITTEN_BY_ANOTHER_RULE: (
-        "left as it is: another column's rule also writes this column, so its values are not "
-        "only fpe output. They cannot be recovered."
-    ),
-    SEVERAL_PARENT_RULES: (
-        "left as it is: the column references parent keys that were masked with different rules, "
-        "and the masked data does not say which parent a row used. Give the parent keys one "
-        "`fpe_join_group` before the next mask run to make the column reversible."
-    ),
-}
-_VAULT_ALSO = " The column declares vault: true, so the mask run's vault file recovers it too."
-
+    from decoy_engine.transforms.fpe_options import FpeSettings
 
 @dataclass(frozen=True)
 class UnmaskColumnReport:
@@ -137,7 +94,8 @@ class UnmaskColumnReport:
     column: str
     strategy: str | None
     # reversed | reversed_unverified (fpe under the non-secret fallback, DE-02) |
-    # vault_reversed | vault_miss | irreversible | untouched | table_missing | not_reversed_mixed
+    # vault_reversed | vault_miss | irreversible | kept (the column holds its source values) |
+    # untouched | table_missing | not_reversed_mixed
     status: str
     detail: str = ""
     # For `not_reversed_mixed`: one of `column_access.MIXED_CAUSES`. Empty for every other status.
@@ -295,14 +253,6 @@ def _vault_recover_column(
     )
 
 
-def _present_columns(table_cfg: dict[str, Any], table: pa.Table) -> list[dict[str, Any]]:
-    """The configured columns `table` holds, in config order, then a bare entry per other column."""
-    present = set(table.schema.names)
-    configured = [c for c in table_cfg.get("columns") or [] if c.get("name") in present]
-    others = sorted(present - {c["name"] for c in configured})
-    return [*configured, *({"name": column} for column in others)]
-
-
 def _with_lost_keys(
     report: UnmaskColumnReport, warning: str, rows: int, total: int
 ) -> tuple[UnmaskColumnReport, str]:
@@ -314,7 +264,7 @@ def _with_lost_keys(
     )
     if rows == total:
         report = replace(report, status="irreversible", cause="")
-    elif report.status == "untouched":
+    elif report.status in ("untouched", "kept"):
         report = replace(report, status="irreversible")
     named = f"column {name_repr(report.column)} in table {name_repr(report.table)}:"
     return (
@@ -329,6 +279,7 @@ def _settle_column(
     col_cfg: dict[str, Any],
     origin: ValueOrigin,
     *,
+    rewritten: bool,
     vault_map: dict[tuple[str, str], str] | None,
     vault_ambiguous: int,
 ) -> tuple[pa.Table, UnmaskColumnReport, str, FpeRule | None]:
@@ -340,6 +291,7 @@ def _settle_column(
         table_name,
         col_cfg,
         origin,
+        rewritten=rewritten,
         vault_map=vault_map,
         vault_ambiguous=vault_ambiguous,
     )
@@ -354,6 +306,7 @@ def _decide_column(
     col_cfg: dict[str, Any],
     origin: ValueOrigin,
     *,
+    rewritten: bool,
     vault_map: dict[tuple[str, str], str] | None,
     vault_ambiguous: int,
 ) -> tuple[pa.Table, UnmaskColumnReport, str, FpeRule | None]:
@@ -391,10 +344,10 @@ def _decide_column(
                     "decryption key cannot be derived."
                 ),
             )
-        detail = _fpe_detail(origin.fpe.settings)
+        detail = fpe_detail(origin.fpe.settings)
         return table, reported("reversed_unverified", detail), "", origin.fpe
     if origin.cause is not None:
-        detail = _MIXED_DETAIL[origin.cause] + (_VAULT_ALSO if vaulted else "")
+        detail = MIXED_DETAIL[origin.cause] + (VAULT_ALSO if vaulted else "")
         report = reported("not_reversed_mixed", detail, origin.cause)
         return table, report, warned(detail), None
     if vaulted:
@@ -408,11 +361,18 @@ def _decide_column(
     if strategy is None and origin.kept:
         detail = "not listed in the config; left as it is"
         if origin.may_hold_parent_value:
-            detail += ". It is a foreign key, so it may still hold its parent's masked value."
+            detail += f". {PARENT_VALUE_NOTE}"
         return table, reported("untouched", detail), "", None
     if strategy in (None, "fpe"):
         status = "untouched" if origin.kept else "irreversible"
-        return table, reported(status, "the column holds no fpe output; left as it is"), "", None
+        detail = "the column holds no fpe output; left as it is"
+        if origin.kept and origin.may_hold_parent_value:
+            detail += f". {PARENT_VALUE_NOTE}"
+        return table, reported(status, detail), "", None
+    if origin.kept and origin.may_hold_parent_value:
+        return table, reported("irreversible", f"left as it is. {PARENT_VALUE_NOTE}"), "", None
+    if origin.kept and not rewritten:
+        return table, reported("kept", KEPT_DETAIL), "", None
     detail = f"{strategy} does not retain the information needed to invert"
     return table, reported("irreversible", detail), "", None
 
@@ -422,17 +382,6 @@ def _rule_tweak(rule: FpeRule) -> bytes:
     return build_ff1_tweak(
         FF1_TWEAK_SCOPE_JOIN_GROUP if kind == "group" else FF1_TWEAK_SCOPE_COLUMN, identity
     )
-
-
-def _fpe_detail(settings: FpeSettings) -> str:
-    """The caveats of an fpe reversal. FF1 is unauthenticated, so a wrong key gives plausible but
-    wrong text with no signal, with or without a secret: the status is never a plain `reversed`.
-    A check digit is recomputed, not stored, so it is exact only for a source that was valid."""
-    if settings.checksum is not None:
-        return f"{_CHECKSUM_CAVEAT.format(scheme=settings.checksum)} {_FPE_UNVERIFIED_CAVEAT}"
-    if settings.validate_luhn:
-        return f"{_LUHN_CAVEAT} {_FPE_UNVERIFIED_CAVEAT}"
-    return _FPE_UNVERIFIED_CAVEAT
 
 
 @fileaccess.entry_point
@@ -553,12 +502,13 @@ def unmask_pipeline(
             outputs[name] = table
             continue
 
-        for col_cfg in _present_columns(table_cfg, table):
+        for col_cfg in present_columns(table_cfg, table):
             table, report, warning, rule = _settle_column(
                 table,
                 name,
                 col_cfg,
                 origins.of(name, col_cfg["name"]),
+                rewritten=run_can_rewrite(table_cfg, col_cfg),
                 vault_map=vault_map,
                 vault_ambiguous=vault_ambiguous,
             )
