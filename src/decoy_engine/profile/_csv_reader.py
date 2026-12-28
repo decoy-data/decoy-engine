@@ -55,16 +55,16 @@ from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRol
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
 from decoy_engine.fileaccess.adapters.memory import MemoryHandle
 from decoy_engine.io.csv_bytes import GuardedBytes, Refusal, Watch
-from decoy_engine.io.number_text import LongExponentFound, LongExponentWatch
-from decoy_engine.profile._csv_columns import _projection, _shaped
+from decoy_engine.io.number_text import LongExponentWatch
+from decoy_engine.profile._csv_columns import _positional_lexemes, _projection, _shaped, _zero_rows
 from decoy_engine.profile._csv_decode import (
     csv_compression,
     csv_is_compressed,
     is_decoder_failure,
     refusing,
 )
-from decoy_engine.profile._csv_guard import GuardedHandle, is_guard_signal
-from decoy_engine.profile._csv_numbers import TEXT_CHUNK_ROWS, Dtype, typed_chunks, typed_frame
+from decoy_engine.profile._csv_guard import GuardedHandle, is_byte_refusal
+from decoy_engine.profile._csv_numbers import typed_chunks, typed_frame
 from decoy_engine.validation_result import CODES
 
 if TYPE_CHECKING:
@@ -226,11 +226,6 @@ def _record_reader(text: TextIO, delimiter: str) -> _csv.Reader:
     return csv.reader(text, delimiter=delimiter)
 
 
-def _positional_lexemes(columns: tuple[str, ...], names: list[str]) -> dict[str, dict[int, type]]:
-    """Headerless files key converters by position, so map the declared names onto it."""
-    return pandas_lexeme_kwargs([names.index(c) for c in columns if c in names])
-
-
 _NUL_DETAIL = "contains a NUL byte, which is not valid in a text delimited file"
 _LONE_CR_DETAIL = "contains a lone carriage return (only LF and CRLF line endings are supported)"
 
@@ -258,7 +253,7 @@ def _scan_record_widths(
     table: str,
     nrows: int | None,
     compression: str | None = "infer",
-    watch: Watch | None = None,
+    watch: LongExponentWatch | None = None,
 ) -> None:
     """Refuse when a consumed record's field count differs from the declared names.
 
@@ -267,7 +262,11 @@ def _scan_record_widths(
     """
     expected = len(dialect.column_names or ())
     consumed = 0
-    with _guarded(open_handle, compression, table, watch) as guarded:
+
+    def note(piece: bytes) -> bool:
+        return watch is not None and watch.note(piece) and False  # the scan reads to its end
+
+    with _guarded(open_handle, compression, table, note) as guarded:
         reader = _record_reader(guarded.text("utf-8-sig"), dialect.delimiter)
         for record in reader:
             if _is_blank_record(record):
@@ -288,23 +287,6 @@ def _scan_record_widths(
             table,
             f"has no data rows to read against its {expected} declared column_names",
         )
-
-
-def _zero_rows(
-    open_handle: OpenHandle, names: list[str], *, chunked: bool
-) -> pd.DataFrame | Iterator[pd.DataFrame]:
-    """The headerless `nrows=0` result, without tokenizing a byte of content.
-
-    Opening the handle runs the file-access policy and `stat` proves the file exists, so a
-    missing or denied path fails here as it does for any read. The empty frame matches what
-    pandas returns for `nrows=0` (object columns, empty RangeIndex); a chunked read yields
-    no chunk, as pandas does.
-    """
-    with open_handle() as handle:
-        handle.stat()
-    if chunked:
-        return iter(())
-    return pd.DataFrame({name: pd.Series(dtype=object) for name in names})
 
 
 def _unreadable(table: str, expected: int) -> PipelineValidationError:
@@ -380,19 +362,12 @@ def _read_chunks(
         raise _unreadable(table, len(names or ()))
 
 
-def _unless_found(watch: LongExponentWatch, source: OpenHandle) -> OpenHandle:
-    """`source`, unless the headerless scan already saw a long exponent."""
-    if watch.found:
-        raise LongExponentFound
-    return source
-
-
 def _passes(refuse_decoder: bool) -> Callable[[Exception], bool]:
     """What a strict policy lets through unchanged: the byte refusals, and decoder failures when
     the caller turns those into its own coded refusal."""
     if refuse_decoder:
-        return lambda exc: is_guard_signal(exc) or is_decoder_failure(exc)
-    return is_guard_signal
+        return lambda exc: is_byte_refusal(exc) or is_decoder_failure(exc)
+    return is_byte_refusal
 
 
 def _read_csv_rows(
@@ -445,14 +420,11 @@ def _read_rows(
     if columns is not None:
         use, kept = _projection(dialect, columns)
     reading: OpenHandle = open_handle
-    watched: OpenHandle = open_handle
     watch = LongExponentWatch(dialect.delimiter) if dtype is None else None
     if dialect.has_header:
         # pandas reads the guarded, already decompressed stream, so the check sees exactly the
         # bytes it consumes (the header included, read-ahead included).
         reading = partial(_guarded, open_handle, compression, table)  # type: ignore[assignment]
-        if watch is not None:
-            watched = partial(reading, watch=watch.refuse)
         read_opts = pandas_lexeme_kwargs(lexeme_columns)
     else:
         names = list(dialect.column_names or ())
@@ -466,12 +438,7 @@ def _read_rows(
             )
         # pandas opens the file itself here, so this scan is what sees the bytes first.
         _scan_record_widths(
-            open_handle,
-            dialect,
-            table=table,
-            nrows=nrows,
-            compression=compression,
-            watch=watch.note if watch else None,
+            open_handle, dialect, table=table, nrows=nrows, compression=compression, watch=watch
         )
         read_opts = {"header": None, **_positional_lexemes(lexeme_columns, names)}
     passes = (
@@ -489,45 +456,22 @@ def _read_rows(
     if nrows is not None:
         kwargs["nrows"] = nrows
 
-    def whole(source: OpenHandle, **options: Any) -> pd.DataFrame:
-        return _read_whole(source, {**kwargs, **options}, names, table, kept, passes)
+    def read(seen: LongExponentWatch | None, **options: Any) -> Any:
+        source = partial(reading, watch=seen.note) if seen and dialect.has_header else reading
+        merged = {**kwargs, **options}
+        run: Callable[..., Any] = _read_chunks if merged.get("chunksize") else _read_whole
+        return run(source, merged, names, table, kept, passes)
 
-    def chunks_of(source: OpenHandle, **options: Any) -> Iterator[pd.DataFrame]:
-        return _read_chunks(source, {**kwargs, **options}, names, table, kept, passes)
-
-    def keyed(found: Dtype) -> Any:
-        # A headerless file knows its columns by position until the names are assigned.
-        if names is None or not isinstance(found, dict):
-            return found
-        return {names.index(name): str for name in found}
-
-    # Without the converters: pandas warns, with the column name, about a converter plus a dtype.
-    text = partial(chunks_of, reading, dtype=str, converters=None, chunksize=TEXT_CHUNK_ROWS)
+    # pandas knows the columns of a headerless file by position.
+    key: Callable[[str], Any] = str if names is None else names.index
     if chunksize is None:
-        frame = (
-            whole(reading)
-            if watch is None
-            else typed_frame(
-                lambda: whole(_unless_found(watch, watched)),
-                text,
-                lambda found: whole(reading, dtype=keyed(found)),
-                exact=lexeme_columns,
-            )
-        )
+        frame = typed_frame(read, watch, lexeme_columns, key) if watch else read(None)
         return frame if columns is None else _shaped(frame, columns)
     if dialect.has_header:
         with open_handle() as handle:  # a missing or denied file fails at the call, as headerless
             handle.stat()
-    chunks = (
-        chunks_of(reading, chunksize=chunksize)
-        if watch is None
-        else typed_chunks(
-            lambda: chunks_of(_unless_found(watch, watched), chunksize=chunksize),
-            text,
-            lambda found: chunks_of(reading, chunksize=chunksize, dtype=keyed(found)),
-            exact=lexeme_columns,
-        )
-    )
+    kwargs["chunksize"] = chunksize
+    chunks = typed_chunks(read, watch, lexeme_columns, key) if watch else read(None)
     return chunks if columns is None else _shaped(chunks, columns)
 
 

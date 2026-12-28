@@ -33,15 +33,16 @@ from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
 from decoy_engine.fileaccess.adapters.memory import StreamHandle
 from decoy_engine.internal.pandas_compat import arrow_to_frame
-from decoy_engine.io.csv_bytes import ByteVet, GuardedBytes, Watch
+from decoy_engine.io.csv_bytes import ByteVet, GuardedBytes
 from decoy_engine.io.number_text import LongExponentWatch
 from decoy_engine.profile._cloud_ranges import (
     _RANGE_PIECE_BYTES,
     Fetch,
     _fetch_span,
+    _line_ends,
     _RangeFileReader,
 )
-from decoy_engine.profile._csv_guard import is_guard_signal
+from decoy_engine.profile._csv_guard import is_byte_refusal
 from decoy_engine.profile._csv_numbers import text_columns, typed_frame
 from decoy_engine.profile._csv_reader import byte_refusals
 from decoy_engine.profile._readers import (
@@ -66,8 +67,7 @@ _CSV_SAMPLE_MAX_BYTES = 64 << 20
 # `to_frame` Parquet batches this many rows: fewer, larger chunks make the Arrow-to-pandas copy
 # cheaper than the 65,536-row default and stay inside one row group's decode.
 _PARQUET_FRAME_BATCH_ROWS = 1 << 20
-# CSV `to_frame` streams the object to pandas in pieces this size.
-_CSV_STREAM_PIECE_BYTES = 1 << 20
+_CSV_STREAM_PIECE_BYTES = 1 << 20  # CSV `to_frame` streams the object in pieces this size
 
 
 class SampleWindowExceeded(PermanentError):  # noqa: N818 - coded condition
@@ -147,35 +147,24 @@ def _read_parquet_frame(size: int, fetch: Fetch, provider: str) -> pd.DataFrame:
     )
 
 
+def _typed_csv_frame(size: int, fetch: Fetch, provider: str, lexemes: Any) -> Any:
+    read = partial(_read_csv_frame, size, fetch, provider, lexemes)
+    return typed_frame(read, LongExponentWatch(), lexemes or (), text_rows=None)
+
+
 def _read_csv_frame(
-    size: int,
-    fetch: Fetch,
-    provider: str,
-    lexeme_columns: Any,
-    watch: Watch | None = None,
-    **options: Any,
+    size: int, fetch: Fetch, provider: str, lexemes: Any, watch: Any = None, **options: Any
 ) -> pd.DataFrame:
     raw = _RangeFileReader(size, fetch, provider, piece=_CSV_STREAM_PIECE_BYTES)
     guarded = GuardedBytes(
-        lambda: io.BufferedReader(raw, _CSV_STREAM_PIECE_BYTES), *byte_refusals(provider), watch
+        lambda: io.BufferedReader(raw, _CSV_STREAM_PIECE_BYTES),
+        *byte_refusals(provider),
+        watch and watch.note,
     )
-    options = {**pandas_lexeme_kwargs(lexeme_columns), **options}
+    options = {**pandas_lexeme_kwargs(lexemes), **options}
     with StreamHandle(cast("BinaryIO", guarded), provider) as handle:
-        # The strict handle turns any stream error into a read error; the two byte refusals
-        # are the coded answer for a bad object, so they cross it unchanged. So does the signal
-        # that a second read is needed.
-        return pandas_adapter.read_csv(handle, decoder_passthrough=is_guard_signal, **options)
-
-
-def _typed_csv_frame(size: int, fetch: Fetch, provider: str, lexeme_columns: Any) -> pd.DataFrame:
-    read = partial(_read_csv_frame, size, fetch, provider, lexeme_columns)
-    frame: pd.DataFrame = typed_frame(
-        lambda: read(LongExponentWatch().refuse),
-        lambda: [read(dtype=str, converters=None)],
-        lambda found: read(dtype=found),
-        exact=lexeme_columns or (),
-    )
-    return frame
+        # The strict handle makes any stream error a read error; the coded byte refusals cross it.
+        return pandas_adapter.read_csv(handle, decoder_passthrough=is_byte_refusal, **options)
 
 
 def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
@@ -244,12 +233,9 @@ def _csv_sample_from_window(
         # One copy up to the last newline (`BytesIO` shares a `bytes` object it is given).
         # Both callers hand over a prefix that holds a newline.
         window = window[: window.rfind(b"\n") + 1]
-    watch = LongExponentWatch()
-    watch.note(window)
-    typed: dict[str, Any] = pandas_lexeme_kwargs(lexeme_columns)
-    frame = pd.DataFrame()
+    frame, typed = pd.DataFrame(), pandas_lexeme_kwargs(lexeme_columns)
     try:
-        for options in [{"dtype": str}, typed] if watch.found else [typed]:
+        for options in [{"dtype": str}, typed] if LongExponentWatch().note(window) else [typed]:
             frame = pd.read_csv(io.BytesIO(window), nrows=sample_rows, **options)
             if options is not typed:
                 typed["dtype"] = text_columns([frame], lexeme_columns or ())
@@ -278,12 +264,6 @@ def _csv_schema_from_window(
         ):
             head.isetitem(position, column.where(column.isna(), column.astype(str)))
     return arrow_adapter.table_from_pandas(provider, head).schema
-
-
-def _line_ends(data: bytes) -> int:
-    """How many lines `data` ends: a bound on the rows in it. The bytes are vetted, so a line
-    ends at an LF (alone or after a CR); a trailing CR is undecided and ends nothing yet."""
-    return data.count(b"\n")
 
 
 def _csv_rows_from_ranges(

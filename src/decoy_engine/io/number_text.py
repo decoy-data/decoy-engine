@@ -37,10 +37,6 @@ def shorten_exponent(cell: object) -> str | bytes | None:
     return short.encode("latin-1") if isinstance(cell, bytes) else short
 
 
-class LongExponentFound(Exception):  # noqa: N818 - a signal to the reader, never shown
-    """The bytes a typed CSV read is about to parse hold a long exponent."""
-
-
 # Every digit becomes 0, a letter other than `e` becomes x, everything else ends a cell.
 _KEPT = {**dict.fromkeys(b"0123456789", b"0"), **dict.fromkeys(b"eE", b"e"), ord("."): b"."}
 _LETTERS = frozenset(b"abcdfghijklmnopqrstuvwxyzABCDFGHIJKLMNOPQRSTUVWXYZ_")
@@ -64,9 +60,10 @@ class LongExponentWatch:
         self._tail = b","
         self.found = False
 
-    def note(self, piece: bytes) -> None:
+    def note(self, piece: bytes) -> bool:
+        """`found`, after a look at the next piece."""
         if self.found:
-            return
+            return True
         if b"e" not in self._tail and b"e" not in piece and b"E" not in piece:
             # No exponent here: only the end matters, as the start of a number cut by the piece.
             if len(piece) > 2 * _CARRY:
@@ -76,17 +73,11 @@ class LongExponentWatch:
         tail = window[-_CARRY:]
         cell = tail.find(b",")
         self._tail = tail[cell:] if cell >= 0 else b"," + tail
-
-    def refuse(self, piece: bytes) -> None:
-        """`note`, and stop the parser before it converts this piece."""
-        self.note(piece)
-        if self.found:
-            raise LongExponentFound
+        return self.found
 
 
 __all__ = [
     "LONG_EXPONENT",
-    "LongExponentFound",
     "LongExponentWatch",
     "shorten_exponent",
 ]

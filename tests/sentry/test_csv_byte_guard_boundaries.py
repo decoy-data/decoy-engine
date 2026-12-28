@@ -164,7 +164,7 @@ def _cloud_frame(s: dict[str, str]) -> list[str]:
     reads = _calls_named(s, rel, func, "read_csv")
     passthrough = [_keyword(r, "decoder_passthrough") for r in reads]
     if not reads or not all(
-        isinstance(p, ast.Name) and p.id == "is_guard_signal" for p in passthrough
+        isinstance(p, ast.Name) and p.id == "is_byte_refusal" for p in passthrough
     ):
         out.append(f"{rel}::{func} read_csv does not pass the byte refusals through")
     return out
@@ -302,7 +302,7 @@ def test_removing_the_guard_at_the_cloud_call_is_red(tree: dict[str, str]) -> No
 def test_dropping_the_byte_refusal_pass_through_at_the_cloud_call_is_red(
     tree: dict[str, str],
 ) -> None:
-    seeded = swap(tree, CLOUD, "decoder_passthrough=is_guard_signal, ", "")
+    seeded = swap(tree, CLOUD, "decoder_passthrough=is_byte_refusal, ", "")
     assert problems(seeded) == [
         f"{CLOUD}::_read_csv_frame read_csv does not pass the byte refusals through"
     ]

@@ -11,8 +11,10 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from decoy_engine._lexeme import pandas_lexeme_kwargs
+
 if TYPE_CHECKING:
-    from decoy_engine.profile._csv_reader import CsvDialect
+    from decoy_engine.profile._csv_reader import CsvDialect, OpenHandle
 
 
 def _ordered(frame: pd.DataFrame, columns: Sequence[str]) -> pd.DataFrame:
@@ -64,3 +66,25 @@ def _projection(
         raise ValueError("read_csv_source: columns names a column the file does not have")
     positions = sorted(declared.index(c) for c in columns)
     return {"usecols": positions}, [declared[p] for p in positions]
+
+
+def _zero_rows(
+    open_handle: OpenHandle, names: list[str], *, chunked: bool
+) -> pd.DataFrame | Iterator[pd.DataFrame]:
+    """The headerless `nrows=0` result, without tokenizing a byte of content.
+
+    Opening the handle runs the file-access policy and `stat` proves the file exists, so a
+    missing or denied path fails here as it does for any read. The empty frame matches what
+    pandas returns for `nrows=0` (object columns, empty RangeIndex); a chunked read yields
+    no chunk, as pandas does.
+    """
+    with open_handle() as handle:
+        handle.stat()
+    if chunked:
+        return iter(())
+    return pd.DataFrame({name: pd.Series(dtype=object) for name in names})
+
+
+def _positional_lexemes(columns: tuple[str, ...], names: list[str]) -> dict[str, dict[int, type]]:
+    """Headerless files key converters by position, so map the declared names onto it."""
+    return pandas_lexeme_kwargs([names.index(c) for c in columns if c in names])
