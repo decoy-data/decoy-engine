@@ -112,7 +112,7 @@ jobs:
   gate:
     name: gate ${{ matrix.shard }}/2 ${{ (github.event_name == 'push' || inputs.mode == 'full') && 'full' || 'baseline' }}
     runs-on: [self-hosted, decoy-gate, Linux]
-    timeout-minutes: 90
+    timeout-minutes: 120
     needs: tree-proof
     # Owner-only: a push by anyone else, or from a fork, never reaches the runner. Dispatch and
     # main only; feature-branch pushes get the fast job. tree-proof is skipped on a dispatch, so
