@@ -55,7 +55,7 @@ class KeptState:
         self._removed: dict[str, set[int]] = {}
 
     def note_removed(self, table: str, removed: Collection[int]) -> None:
-        self._removed.setdefault(table, set()).update(removed)
+        self._removed[table] = self._removed.get(table, set()) | set(removed)
 
     def rows(
         self, tables: Collection[str], sources: Mapping[str, Any], opener: Opener, raw: bool
@@ -91,8 +91,9 @@ class KeptState:
                 if replaced is None or replaced.all():
                     continue
                 left = ~replaced
-                output = np.delete(left, sorted(self._removed.get(name, ())))
-                kept[(name, column)] = KeptRows(source=left, output=output)
+                stayed = np.ones(len(left), dtype=bool)
+                stayed[sorted(self._removed.get(name, ()))] = False
+                kept[(name, column)] = KeptRows(source=left, output=left[stayed])
         return kept
 
 

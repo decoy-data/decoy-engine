@@ -13,9 +13,9 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
-import pandas as pd
 import pyarrow as pa
 
 from decoy_engine.profiling import passes_through
@@ -176,12 +176,12 @@ def left_residual_finding(
 
 
 def model_frames(
-    frames: Mapping[str, pd.DataFrame], kept: Mapping[Column, KeptRows]
-) -> tuple[dict[str, pd.DataFrame], list[tuple[str, int, bool, pd.DataFrame]]]:
+    frames: Mapping[str, Any], kept: Mapping[Column, KeptRows]
+) -> tuple[dict[str, Any], list[tuple[str, int, bool, Any]]]:
     """For the model passes: the frames with each left cell blanked, and each column's left
     cells alone with their number and whether they are all of its rows."""
     covered = dict(frames)
-    left: list[tuple[str, int, bool, pd.DataFrame]] = []
+    left: list[tuple[str, int, bool, Any]] = []
     for (table, column), rows in kept.items():
         frame = covered.get(table)
         if frame is None or column not in frame.columns or len(frame) != len(rows.output):
@@ -197,10 +197,11 @@ def model_frames(
 def left_model_findings(
     findings: Sequence[ResidualPIIFinding], rows: int, whole: bool
 ) -> list[ResidualPIIFinding]:
-    """A model pass over left cells only: each hit is a warning, whatever the strategy."""
+    """A model pass over left cells only: each hit is a warning, whatever the strategy. A row
+    with no detector says the pass could not run, and stays as it is."""
     return [
         finding
-        if finding.severity == "error"
+        if not finding.detector_id
         else replace(
             finding,
             severity="warning",

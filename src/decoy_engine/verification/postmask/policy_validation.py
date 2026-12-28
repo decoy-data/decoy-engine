@@ -343,9 +343,9 @@ def policy_findings(
                 declared_only=fact.declared_sentinel_rows is not None and fact.comparable_rows == 0,
             )
             kept = (left or {}).get((table, column))
-            # Left rows replace the verdict with their warning, unless a replaced row that held a
-            # value is unchanged.
-            if kept is not None and (finding.severity != "fail" or fact.comparable_rows == 0):
+            # The warning for left rows takes the place of an informational verdict, and of one
+            # over replaced rows that hold no value. A verdict on an unchanged value stands.
+            if kept is not None and (finding.severity == "info" or fact.comparable_rows == 0):
                 finding = left_policy_finding(fact, strategy, kept.rows)
             findings.append(finding)
     return findings
