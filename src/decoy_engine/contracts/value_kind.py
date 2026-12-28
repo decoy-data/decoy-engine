@@ -125,13 +125,13 @@ class WrittenFloat(float):
         return WrittenFloat(self.text[1:] if self.text.startswith("-") else f"-{self.text}")
 
 
-_LONG_EXPONENT: Final = re.compile(r"[eE][+-]?[0-9]{10}")
+_LONG_EXPONENT: Final = re.compile(r"-?[0-9.]*[eE][+-]?[0-9]{10}")
 
 
 def has_long_exponent(number: str) -> bool:
     """Whether the exponent of `number` is written with ten digits or more, zeros included. A float
     or a decimal may be unable to hold such a number, so no expression takes one."""
-    return _LONG_EXPONENT.search(number.replace("_", "")) is not None
+    return _LONG_EXPONENT.match(number.replace("_", "")) is not None
 
 
 # A text that starts with a time. Pandas fills the parts it does not name from today's date.

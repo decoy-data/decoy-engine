@@ -92,9 +92,11 @@ def python_number_leaf(cells: Any, held: str | None, leaf: Compare | InList) -> 
 
 
 def _boxed_leaf(cells: Any, wanted: list[Any], leaf: Compare | InList) -> Any:
-    """`leaf` on Python numbers, which compare exactly with each other."""
+    """`leaf` on Python numbers, which compare exactly with each other. A NumPy integer in an object
+    column does not, so it becomes a Python one."""
     present = cells.notna().to_numpy(dtype=bool)
-    values = cells.to_numpy(dtype=object)[present]
+    held = cells.to_numpy(dtype=object)[present]
+    values = np.array([int(v) if isinstance(v, np.integer) else v for v in held], dtype=object)
     op, negated = direction(leaf)
     hit = np.zeros(len(cells), dtype=bool)
     hit[present] = reduce(operator.or_, [_plain(COMPARE[op](values, x)) for x in wanted])
