@@ -13,6 +13,7 @@ from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._transforms import TransformError
 from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan.column_access import run_can_rewrite
 from decoy_engine.unmask import UnmaskColumnReport
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.acceptance.key_purposes._run import ROUTE_KWARGS, build_config
@@ -58,7 +59,6 @@ def test_a_child_of_a_kept_parent_key_is_kept(tmp_path: Path) -> None:
     ("entry", "transforms"),
     [
         ({}, [{"op": "derive", "column": "note", "expression": "note"}]),
-        ({}, [{"op": "mystery"}]),
         ({**TEXT, "sentinel_to_null": {"id": "sentinel/exact/v1", "values": ["-"]}}, []),
         ({**TEXT, "error_policy": "null"}, []),
     ],
@@ -71,6 +71,12 @@ def test_a_passthrough_column_the_run_can_change_is_not_kept(
     config = {"global_settings": {"seed": 7}, "tables": [table]}
     report = _reports(config, {"t": pa.table({"note": ["n"]})})["t.note"]
     assert report.status == "irreversible"
+
+
+def test_an_op_whose_writes_cannot_be_named_counts_as_a_writer() -> None:
+    """Config validation refuses such an op today, so the rule is asked for directly."""
+    column = other("note", "passthrough")
+    assert run_can_rewrite({"name": "t", "transforms": [{"op": "mystery"}]}, column)
 
 
 def test_an_op_that_writes_no_cell_leaves_the_column_kept() -> None:
