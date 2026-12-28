@@ -86,10 +86,11 @@ SIGNS = {
 def _leaf(pick: random.Random, joins: bool) -> tuple[str, Test]:
     """One comparison. `{name}` stands for the column, which the two surfaces quote differently. A
     blank row is selected by `!=` and `not in` alone."""
+    fits: dict[str, Any]
     if joins and pick.random() < 0.1:
         name = pick.choice(["_v0", "_v2", "_w0"])
         text, value = f"{{{name}}} * 2", lambda row: _twice(row[name])
-        fits: dict[str, Any] = {"14": 14, "-6": -6, "5.0": 5.0, "18": 18}
+        fits = {"14": 14, "-6": -6, "5.0": 5.0, "18": 18}
     elif joins and pick.random() < 0.25:
         left, right = pick.sample(["_q0", "_t0", "account", "last name"], 2)
         read = [f"{{{left}}}", f"{{{right}}}"]
