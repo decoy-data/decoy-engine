@@ -5,8 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
 import pytest
 
+from decoy_engine import plan as engine_plan
+from decoy_engine import profile as engine_profile
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import _pipeline_generate_mask, run_pipeline
 from decoy_engine.execution.physical import _snapshot
@@ -34,8 +37,20 @@ def _sources(config: dict[str, Any]) -> dict[str, Any]:
     return {n: build_lazy_source(n, spec) for n, spec in config["sources"].items()}
 
 
+def _text_job(folder: Path) -> dict[str, Any]:
+    keys = [str(i) for i in IDS]
+    parent = pa.table({"cust_id": keys, "who": list("abc")})
+    child = pa.table({"cust_id": keys, "item": list("xyz")})
+    return _job(folder, "parquet", "parquet", tables=(parent, child))
+
+
 def _subset(config: dict[str, Any]) -> dict[str, Any]:
-    seed = {"table": "customers", "mode": "keys", "key_columns": ["cust_id"], "keys": [[IDS[0]]]}
+    seed = {
+        "table": "customers",
+        "mode": "keys",
+        "key_columns": ["cust_id"],
+        "keys": [[str(IDS[0])]],
+    }
     config["subset"] = {"seeds": [seed]}
     return PipelineConfig.model_validate(config).model_dump()
 
@@ -44,7 +59,7 @@ def _subset(config: dict[str, Any]) -> dict[str, Any]:
 def test_a_run_opens_each_file_as_often_as_without_the_judge(
     mode: str, tmp_path: Path, opens: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config = _job(tmp_path, "parquet", "parquet")
+    config = _text_job(tmp_path)
     route = {} if mode == "subset" else {"execution_mode": mode}
     config = _subset(config) if mode == "subset" else config
 
@@ -69,9 +84,9 @@ def test_a_run_opens_each_file_as_often_as_without_the_judge(
 def test_a_capture_opens_no_file_between_the_profile_and_the_plan(
     tmp_path: Path, opens: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config = _job(tmp_path, "parquet", "parquet")
+    config = _text_job(tmp_path)
     at: dict[str, int] = {}
-    profile, compiled = _snapshot.profile_source, _snapshot.compile_plan
+    profile, compiled = engine_profile.profile_source, engine_plan.compile_plan
 
     def profiled(*args: Any, **kwargs: Any) -> Any:
         found = profile(*args, **kwargs)
@@ -82,7 +97,7 @@ def test_a_capture_opens_no_file_between_the_profile_and_the_plan(
         at["plan"] = len(opens)
         return compiled(*args, **kwargs)
 
-    monkeypatch.setattr(_snapshot, "profile_source", profiled)
-    monkeypatch.setattr(_snapshot, "compile_plan", planned)
+    monkeypatch.setattr(engine_profile, "profile_source", profiled)
+    monkeypatch.setattr(engine_plan, "compile_plan", planned)
     _snapshot.capture_physical_plan_inputs(config, _sources(config), engine_version="e")
     assert at["profile"] == at["plan"] > 0
