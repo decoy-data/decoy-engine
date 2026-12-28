@@ -2077,26 +2077,27 @@ same error code and is never silently dropped. The accepted forms are:
   strings in single or double quotes. A string holds no backslash, no quote
   character and no control character.
 
-A condition compares a column with a literal of its own type. A text column with a number, or a
-number column with quoted text, is refused with
+A condition compares a column with a literal of its own type. Any other pair is refused with
 `plan/when_literal_type_mismatch` for every operator, each item of an `in` or `not in` list, and
-each part of `and`, `or` and `not`. The type is that of the column the condition reads: after its
-declared cast and the table's `transforms`, before any masking rule.
+each part of `and`, `or` and `not`; the error says which edit repairs it. The type is that of the
+column the condition reads: after its declared cast and the table's `transforms`, before any masking
+rule.
 
 | The column holds | Write | Refused |
 |---|---|---|
-| Text, and each CSV column with no `logical_type` | `code == '7'`, `code > 'M'`, `code >= ''` | `code == 7`, `code in [7, 14]` |
+| Text, and each CSV column with no `logical_type` | `code == '7'`, `code > 'M'`, `code >= ''`, `active == 'True'` | `code == 7`, `code in [7, 14]`, `active == True` |
 | Numbers: integer, float or decimal, a CSV column with a number `logical_type`, or a fixed-width column whose layout says `int` or `float` | `age >= 18`, `age in [7, 14]` | `age == '18'`, `age != ''` |
-| Timestamps | `seen >= '2024-01-31'` | |
-| Booleans | `active == True` | |
+| `date` (a day with no time) | `day == '2024-01-31'`, `day in ['2024-01-30', '2024-01-31']` | any text that is not a real day written `YYYY-MM-DD`, a number |
+| Timestamps with no time zone | `seen >= '2024-01-31'`, `seen == '2024-01-31 08:00:00'` | a time with an offset, a text that is no time, `now`, `today`, a time with no day |
+| Timestamps with a time zone | `seen >= '2024-01-31 00:00:00+00:00'` | a time with no offset, a zone name that is not known (`EST`) |
+| Booleans | `active == True`, `active == 1` | `active == 'True'` |
+| Times and binary data | nothing: compare another column | every literal |
 
 To compare a CSV column by size, declare it as a number ([declared casting](declared-casting.md)):
 quoted digits compare as text, so `'9' > '18'`.
 
-This check does not judge the other types. A `date` column (a day with no time) has no literal of its
-type yet: `day == '2024-01-31'` selects no row, and an ordering test stops the run with
-`runtime/when_expression_error`. Compare a text column or a timestamp. For a timestamp with a time
-zone, write the offset: `seen == '2024-01-31 00:00:00+00:00'`.
+A number column may be compared with `True` (1) and `False` (0). A list, a struct and a duration are
+not judged.
 
 `compile_plan` and `run_pipeline` read the types from the sources. `run_config_only_checks` knows
 the CSV columns, the types of a fixed-width layout and the declared columns, and any schema given in `sources`. A column whose type is
@@ -2106,6 +2107,23 @@ is refused at the chunk where the type changes; the chunks before it are already
 per-table entry judges only the table it masks. The error carries the place of the condition in
 `path`, and the compared column in `reference`. `reference` is empty for a name that is not safe to
 print (for example one with a `/`).
+
+**Types in a table's `transforms`.** A `filter` or `derive` expression follows the same rule: a
+column is compared with a literal of its own type, else it is refused with
+`plan/expression_literal_type_mismatch` by validation when the type is known, and otherwise with
+`runtime/expression_literal_type_mismatch` before the table gives output. A calculation has the type
+of its result: `first_name + 'x'` is text. A blank row counts as in a `when:`, also in an integer column. A list takes
+text, numbers, `True` and `False`; `None` and a column in the list are refused. An expression that
+calculates with a text column (`age * 2`, `abs(age)`) is refused with the same code. Text joins to
+text: `first_name + ' ' + last_name`; a missing part gives a missing result. Two things
+differ from `when:`:
+
+- A transform reads the source before the declared cast, so a CSV column is text there even with a
+  number `logical_type`. To compare by size, use a source that stores numbers, such as Parquet.
+- A `filter` cannot compare a `date` column with a quoted day. Use a timestamp column. A `derive` can:
+  `day == '2024-01-31'`.
+
+A comparison of two columns, an attribute (`name.str`) and a column of unknown type are not judged.
 
 A gate that selects some rows leaves the others as they were, so the column holds the retained
 values beside what the rule produced. They must be the same kind: text, integer, float, decimal,
@@ -2135,12 +2153,8 @@ lists, bare references, bytes and f-string literals, a dotted name with no quote
 names with characters other than ASCII letters, digits and `_` unless they are quoted
 with backticks (see the next paragraph). There is no null
 check in the grammar. `x >= ''` (text column) and `x < 0 or x >= 0` (number column) select the
-non-null rows. Their negations select the null rows only on numpy-backed columns; on a
-pandas nullable dtype (`string`, `Float64`, including Parquet written by pandas)
-the negation selects no rows, so there is no way to gate on "is null" there (see the
-CHANGELOG migration table). An integer column is the exception: every integer column
-follows the rule in the next paragraph, whatever its role. A name that pandas would not
-read as a column is reserved and refused as a reference: the numexpr function
+non-null rows, and their negations select the null rows, in every storage form of
+the column. A name that pandas would not read as a column is reserved and refused as a reference: the numexpr function
 names (`sin`, `abs`, `where` and the rest), the pandas eval names (`inf`, `nan`,
 `index`, `columns`, `Timestamp`, `datetime`, `list`, `tuple`) and the Python
 keywords. Nine more words are held back for later grammar and are refused too: `null`,
@@ -2152,13 +2166,14 @@ An integer column compares exactly on every route, including values and literals
 2**53, and a blank integer cell is treated as `NaN`: `!=`, `not in` and `not (...)` around a
 comparison that is false for it select the blank row, and `==`, `in` and the ordering tests do
 not. This holds for plain columns and for FK keys, declared integers, `date_shift` anchors,
-`top_code` columns and `group_key` siblings alike. A null cell in any other column behaves as
-pandas treats it.
+`top_code` columns and `group_key` siblings alike. A 32-bit float column compares at its own
+precision, so `rate == 0.1` and `rate in [0.1]` find the 0.1 that the column holds.
 
 A null cell equals no literal, so `==`, `in` and
-the ordering tests do not select it, while `!=`, `not in` and `not (...)` do. A
-nullable column can give a missing result for a test, and a missing result
-selects nothing. The native chunked route takes the selection from the same pandas
+the ordering tests do not select it, while `!=`, `not in` and `not (...)` do. This holds for every
+storage form of the column, also for the nullable types that Parquet written by pandas brings back
+(`string`, `boolean`, `Float64`). A condition that gives no answer for a row stops the run with
+`when_expression_not_boolean`. The native chunked route takes the selection from the same pandas
 call the chunked pandas path makes for the same chunk, so the two agree at identical
 chunking. A whole-frame run can select differently for a numeric column whose
 representation depends on the rows present (an integer column with nulls is read as
@@ -2984,7 +2999,8 @@ those bytes and never open the path again, so editing the file after compile cha
 seed follows the file's content, not its path: moving the file keeps the output, editing it
 changes the output. A lookup column runs on the resident route only (a plan with one is not
 streamed) and is refused in pinned mode (`pinned_lookup_unsupported`). `unique` is not taken. A
-refusal names the table and column and a reason (`lookup_file_unreadable`, `lookup_file_too_large`,
+refusal names the table and column and a reason (`lookup_file_unreadable`, also for a CSV record with
+a value past the last header name, `lookup_file_too_large`,
 `lookup_file_format_unsupported`, `lookup_column_missing`, `lookup_file_empty`,
 `lookup_weight_invalid`, `lookup_too_many_entries`, and on plan load `lookup_pinned_digest_mismatch`
 and `lookup_not_pinned`), never a cell value or a path.

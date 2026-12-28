@@ -38,6 +38,9 @@ CONTRACT = f"{F29}/consumer-contract.json"
 BASE_SRC = "tests/sentry/_baseline_sources.py"
 RENUM = "Registry renumbered at merge from"
 COPY = ("CHANGELOG.md", "docs/reasons.md", "docs/compatibility-contract.md", F29, BASE_SRC)
+# The scratch tree's package root. The tool imports only `decoy_engine.reasons`, and the real root
+# loads the whole engine in each of the many child processes these cases start.
+PACKAGE_ROOT = "from decoy_engine.release import __version__ as __version__\n"
 
 
 def git_res(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -161,6 +164,7 @@ def seed(tmp_path_factory) -> Path:
     shutil.copytree(
         ROOT / "src", dest / "src", ignore=shutil.ignore_patterns("__pycache__", "*.pyc")
     )
+    (dest / "src/decoy_engine/__init__.py").write_text(PACKAGE_ROOT)
     for rel in COPY:
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         (shutil.copytree if (ROOT / rel).is_dir() else shutil.copy)(ROOT / rel, dest / rel)
@@ -236,6 +240,10 @@ def added_tokens(repo: Path, version: str) -> list[str]:
     diff = git(repo, "diff", "-U0", "main", "HEAD").splitlines()
     pat = re.compile(rf"(?<![\w.]){re.escape(version)}(?!\w|\.\d)")
     return [x for x in diff if x.startswith("+") and not x.startswith("+++") and pat.search(x) and RENUM not in x]  # fmt: skip
+
+
+def test_the_scratch_package_root_hides_no_reason(seed):
+    assert live(seed) == live(ROOT)
 
 
 def test_second_slice_is_renumbered_and_every_artifact_agrees(repo):  # AT-R1
