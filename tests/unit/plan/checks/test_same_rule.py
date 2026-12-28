@@ -97,6 +97,7 @@ def test_the_namespaces_block_is_a_claim() -> None:
     assert not same(MAIL, MAIL, config(None, two=["b.k"]))
     # A key of several columns binds each of them.
     assert not same(MAIL, MAIL, config(None, one=["a.j__k"], two=["b.k__j"]))
+    assert same({**MAIL, "namespace": "one"}, MAIL, config(None, one=["a.j__k"]))
     # A hash column masks under what it writes, whatever the block says.
     assert same(rule(namespace="x"), rule(namespace="x"), two)
 
