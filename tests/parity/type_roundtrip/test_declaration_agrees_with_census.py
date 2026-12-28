@@ -59,7 +59,7 @@ WITH_VALUES = {
     "without companion": {
         "matrix": (1302, 462, 914, 10, 0), "variant": (252, 210, 400, 20, 0),
         "gated": (420, 42, 84, 0, 0), "provider": (144, 8, 16, 0, 0),
-        "declared": (24, 9, 18, 0, 0), "linked": (168, 72, 124, 20, 0),
+        "declared": (24, 9, 18, 0, 0), "linked": (72, 24, 44, 4, 0),
         "joint_mask": (12, 0, 0, 0, 0), "transform": (126, 0, 0, 0, 0),
         "several": (90, 45, 90, 0, 0),
         "allnull-chunk": (651, 231, 678, 15, 0), "norows-chunk": (651, 231, 693, 0, 0),
@@ -69,7 +69,7 @@ WITH_VALUES = {
 DEGENERATE = {
     "without companion": {
         "matrix": (685, 229, 10), "variant": (316, 84, 20), "gated": (84, 0, 0),
-        "provider": (16, 0, 0), "declared": (12, 6, 0), "linked": (4, 120, 20),
+        "provider": (16, 0, 0), "declared": (12, 6, 0), "linked": (4, 40, 4),
         "joint_mask": (0, 0, 0), "transform": (0, 0, 0),
         "several": (50, 40, 0),
     },
@@ -211,7 +211,7 @@ def test_no_cell_with_values_differs_from_its_declared_type() -> None:
         }
         assert counted == WITH_VALUES[token_set]
         total = sum(tally.values(), collections.Counter())
-        assert (total["jobs"], total["answered jobs"], total["rows"]) == (2487, 859, 3840)
+        assert (total["jobs"], total["answered jobs"], total["rows"]) == (2463, 847, 3744)
 
 
 def test_the_drift_cells_are_the_counted_ones() -> None:
@@ -260,7 +260,7 @@ def test_no_answered_column_differs_from_its_published_type() -> None:
                             if found != str(declared):
                                 differ.append((group, label, source, route, shape, key, found))
     assert differ == []
-    assert compared == 15910 * len(_token_sets())
+    assert compared == 15750 * len(_token_sets())
 
 
 # --- one step away from the census -----------------------------------------------------------
@@ -294,7 +294,7 @@ def test_no_answer_outside_the_census() -> None:
                 answered += 1
                 if str(source) not in own and not (name in SINGLE and (entry, str(source)) in ran):
                     outside.append((name, label, str(source)))
-    assert (asked, answered, outside) == (3840, 383, [])
+    assert (asked, answered, outside) == (3600, 371, [])
 
     changes = {key: {key: value} for key, value in UNVARIED.items()}
     changes["unknown option"] = {}
@@ -321,7 +321,7 @@ def test_no_answer_outside_the_census() -> None:
                 gated_copy = changed == "when" and column["strategy"] == "passthrough"
                 if isinstance(answers[key], pa.DataType) and not (gated_copy and name != "linked"):
                     typed.append((name, label, source, key, changed))
-    assert (asked, typed) == (5228, [])
+    assert (asked, typed) == (4916, [])
 
 
 def _additions(config: dict[str, Any], schemas: dict[str, pa.Schema]) -> Iterator[tuple[Any, ...]]:
@@ -377,4 +377,4 @@ def test_one_added_element_leaves_no_column_answered() -> None:
             if any(isinstance(a, pa.DataType) for a in found.values()):
                 answered.append((added, name, label, source))
     assert (len(answered), answered[:5]) == (0, [])
-    assert (jobs, columns) == (7362, 38784)
+    assert (jobs, columns) == (7074, 37272)

@@ -276,16 +276,12 @@ def _declared() -> Group:
 
 
 # label: (parent key entry, child FK entry)
+# A masked parent key with another rule on its child is refused at plan compile, so it has no row.
 _LINKS: dict[str, tuple[Entry, Entry]] = {
-    "hash>passthrough": (_HASH, _COPY),
     "passthrough>hash": (_COPY, _HASH),
-    "hash>redact[0]": (_HASH, _ZERO),
-    "hash>redact['X']": (_HASH, _TEXT),
     "hash>hash": (_HASH, _HASH),
-    "hash>truncate": (_HASH, _CUT),
     "passthrough>passthrough": (_COPY, _COPY),
     "passthrough>redact[0]": (_COPY, _ZERO),
-    "redact[0]>passthrough": (_ZERO, _COPY),
 }
 _MODES: dict[str, dict[str, Any]] = {
     "full_frame": {"execution_mode": "full_frame", "auto_chunk": False},
@@ -298,12 +294,8 @@ _LINKED_TABLES = ("parent", "child")
 _PAYLOADS: dict[str, Entry] = {
     "hash": {**_HASH, "namespace": "payload"},
     "redact[0]": _ZERO,
-    "truncate": _CUT,
 }
 _PAYLOAD_LABELS = (
-    "hash>passthrough+hash",
-    "hash>passthrough+redact[0]",
-    "hash>passthrough+truncate",
     "passthrough>passthrough+hash",
     "passthrough>passthrough+redact[0]",
 )
