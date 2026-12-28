@@ -12,6 +12,7 @@ whose chain replaces some rows; keep a composite key with null parts; need more 
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -645,3 +646,46 @@ def test_no_row_array_is_held_for_a_column(tmp_path: Path) -> None:
     assert (child.parent, child.masks) == ("p.id", None)
     for entry in kept.values():
         assert not [v for v in vars(entry).values() if isinstance(v, np.ndarray)]
+
+
+_DAYS = [dt.date(2024, 1, 1) + dt.timedelta(days=i) for i in range(ROWS)]
+_FLAGS = ["y" if i < 20 else (None if i < 30 else "n") for i in range(ROWS)]
+
+
+@pytest.mark.parametrize(
+    ("column", "when", "kept"),
+    [
+        (pa.array(_DAYS, pa.date32()), "seen >= '2024-01-21'", 20),
+        (pa.array(_DAYS, pa.date32()), "seen >= '2024-01-11' and seen < '2024-01-31'", 20),
+        (pa.array(_DAYS, pa.date32()), "seen in ['2024-01-01', '2024-01-02']", 38),
+        (pa.array(_DAYS, pa.timestamp("us")), "seen < '2024-01-11'", 30),
+        (pa.array(_FLAGS), "seen == 'y'", 20),
+        (pa.array(_FLAGS), "seen != 'y'", 20),
+        (pa.array(_FLAGS), "not (seen == 'y')", 20),
+        (pa.array(_FLAGS), "seen not in ['y', 'n']", 30),
+        (pa.array(_DAYS[:30] + [None] * 10, pa.date32()), "seen < '2024-01-21'", 20),
+    ],
+    ids=[
+        "day",
+        "day range",
+        "day list",
+        "timestamp",
+        "equal",
+        "differs",
+        "not",
+        "not in",
+        "blank day",
+    ],
+)
+@pytest.mark.parametrize("sink", [False, True], ids=["resident", "staged"])
+def test_the_kept_rows_are_those_the_run_left(
+    tmp_path: Path, column: pa.Array, when: str, kept: int, sink: bool
+) -> None:
+    table = pa.table({"v": EMAILS, "seen": column})
+    config, sources = _config(
+        tmp_path, {"t": (table, [{"name": "v", "strategy": "redact", "when": when}])}
+    )
+    knobs: dict[str, Any] = {}
+    if sink:
+        knobs["sink"] = ParquetTransactionalSink(tmp_path / "published")
+    _assert_left(_run(config, sources, **knobs), "t", "v", kept)
