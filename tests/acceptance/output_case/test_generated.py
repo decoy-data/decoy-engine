@@ -22,6 +22,7 @@ from decoy_engine.generation._plan_entry import generate_tables_streamed
 from decoy_engine.generation.pool._errors import GenerationError
 from decoy_engine.generation.synthesize import generate_tables
 from decoy_engine.plan import PlanCompileError, compile_plan, run_config_only_checks
+from decoy_engine.plan.checks._letter_case import check_letter_case
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.unit._dps_helpers import empty_profile
 from tests.unit.generation.kinds._support import cfg, table
@@ -148,7 +149,7 @@ def test_a_setting_without_a_meaning_is_refused_before_a_run(
         with pytest.raises(PlanCompileError) as caught:
             entry()
         assert caught.value.code == code
-        assert "tables.t.generate_columns.x.letter_case" in str(caught.value)
+        assert caught.value.path == "tables.t.generate_columns.x.letter_case"
         assert "secret" not in str(caught.value)
 
 
@@ -201,3 +202,22 @@ def test_the_byte_cap_covers_the_growth_of_a_cased_value() -> None:
     assert faker_payload_bound({**column, "letter_case": "upper"}) == 3 * plain
     worst = "\u03b0" * 100
     assert len(apply_letter_case(worst, "upper").encode()) == 3 * len(worst.encode())
+
+
+@pytest.mark.parametrize(("word", "accepted"), [("upper", True), ("lower", False)])
+def test_a_masked_child_of_a_generated_key_names_that_keys_word(word: str, accepted: bool) -> None:
+    parent = table("p", 5, [_faker("k", "last_name", letter_case="upper")])
+    child = {"name": "k", "strategy": "faker", "provider": "person_last_name"}
+    child["provider_config"] = {"letter_case": word}
+    link = {"table": "c", "columns": ["k"]}
+    relationship = {"parent": {"table": "p", "columns": ["k"]}, "children": [link]}
+    config = {
+        "tables": [parent, {"name": "c", "columns": [child]}],
+        "relationships": [{**relationship, "orphan_policy": "fail"}],
+    }
+    if accepted:
+        check_letter_case(config)
+        return
+    with pytest.raises(PlanCompileError) as caught:
+        check_letter_case(config)
+    assert caught.value.code == reasons.plan.LETTER_CASE_RELATIONSHIP_DIFFERS

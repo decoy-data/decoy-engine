@@ -1,4 +1,4 @@
-"""`letter_case`: the case of the fakes a masked `faker` column delivers.
+"""`letter_case`: the case of the fakes a `faker` column delivers, masked or generated.
 
 One owner of the words, the map and the lists of who takes the option.
 
@@ -24,6 +24,7 @@ import unicodedata2
 
 __all__ = [
     "LETTER_CASES",
+    "LETTER_CASE_FAKER_TYPES",
     "LETTER_CASE_KEY",
     "LETTER_CASE_PROVIDERS",
     "LETTER_CASE_STRATEGIES",
@@ -49,6 +50,23 @@ LETTER_CASE_PROVIDERS = frozenset(
         "person_full_name",
         "person_last_name",
         "person_name",
+    }
+)
+
+# The generated `faker_type`s that take it, a closed list as above: names and their parts, jobs,
+# companies, places, addresses, emails and running text.
+LETTER_CASE_FAKER_TYPES = frozenset(
+    {
+        *(
+            f"{part}{form}"
+            for part in ("first_name", "last_name", "name", "prefix", "suffix")
+            for form in ("", "_female", "_male", "_nonbinary")
+        ),
+        *("job", "job_female", "job_male", "company", "user_name"),
+        *("address", "street_address", "street_name", "city", "state", "country"),
+        *("email", "safe_email", "free_email", "company_email"),
+        *("ascii_email", "ascii_safe_email", "ascii_free_email", "ascii_company_email"),
+        *("word", "sentence", "paragraph", "text"),
     }
 )
 

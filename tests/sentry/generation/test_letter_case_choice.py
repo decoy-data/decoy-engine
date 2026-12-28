@@ -113,4 +113,4 @@ def test_one_helper_applies_the_map_to_drawn_values() -> None:
         for path in SRC.rglob("*.py")
         if "apply_letter_case(" in path.read_text(encoding="utf-8")
     }
-    assert callers == {"contracts/letter_case.py", "generation/_cased.py"}
+    assert callers == {"contracts/letter_case.py", "generation/pool/_cased.py"}

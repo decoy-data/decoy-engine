@@ -31,9 +31,10 @@ import numpy as np
 from decoy_engine import reasons
 from decoy_engine._canonical import seed_fingerprint_bytes
 from decoy_engine._opaque import OpaqueBox
-from decoy_engine.contracts.letter_case import apply_letter_case, split_letter_case
+from decoy_engine.contracts.letter_case import split_letter_case
 from decoy_engine.determinism import derive, purpose_source
-from decoy_engine.generation.pool._errors import GenerationError, PoolCapacityError
+from decoy_engine.generation.pool._cased import cased
+from decoy_engine.generation.pool._errors import PoolCapacityError
 from decoy_engine.generation.pool._value_pool import ValuePool, _freeze_array
 from decoy_engine.providers_v2 import ProviderRegistry, ProviderSpec
 
@@ -89,17 +90,6 @@ def _binding_token(registry: ProviderRegistry, provider: str) -> str:
         return "unbound"
     cls = type(adapter)
     return f"{cls.__module__}.{cls.__qualname__}#{_adapter_serial(adapter)}"
-
-
-def _cased(value: Any, word: str) -> Any:
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise GenerationError(
-            code=reasons.runtime.LETTER_CASE_REQUIRES_TEXT,
-            message="A provider of a column with letter_case returned a value that is not text.",
-        )
-    return apply_letter_case(value, word)
 
 
 def _derive_pool_seed(
@@ -259,7 +249,7 @@ class PoolBuilder:
             if letter_case is not None:
                 # Cased before the pool is frozen and counted, so every draw and every
                 # uniqueness mode works on the text that is delivered.
-                raw_values = [_cased(value, letter_case) for value in raw_values]
+                raw_values = [cased(value, letter_case) for value in raw_values]
             values = np.array(list(raw_values), dtype=object)
             values = _freeze_array(values)
 

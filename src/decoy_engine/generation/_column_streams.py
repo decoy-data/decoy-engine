@@ -53,6 +53,7 @@ from decoy_engine.generation.pool import (
     faker_pool_resident_bytes,
     int_from_index,
 )
+from decoy_engine.generation.pool._cased import cased_provider
 from decoy_engine.generation.relational import check_reference_pool, draw_reference_keys
 from decoy_engine.generation.statistical._stream import (
     open_statistical_stream,
@@ -264,7 +265,9 @@ class PerRowFakerStream:
             col.get("locale"), instance_default_locale, seed, _get_default_faker
         )
         providers = get_faker_providers(self._inst, provider_snapshot=provider_snapshot)
-        self._provider = providers.get(faker_type) or providers["word"]
+        self._provider = cased_provider(
+            providers.get(faker_type) or providers["word"], col.get("letter_case")
+        )
         if pre_seed is not None:
             self._inst.seed_instance(pre_seed)
 
@@ -570,6 +573,7 @@ def _pooled_faker_stream(
         pool_size=_faker_pool.pool_size_for(pool.rows),
         build_order=_faker_pool.pool_in_build_order(pool.rows),
         provider_snapshot=provider_snapshot,
+        letter_case=col.get("letter_case"),
     )
     if selector is None:
         reservation.release()

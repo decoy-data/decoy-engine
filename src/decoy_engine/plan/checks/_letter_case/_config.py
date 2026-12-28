@@ -1,4 +1,4 @@
-"""Plan-time rules for `letter_case` (`contracts/letter_case.py`).
+"""Plan-time rules for `letter_case` (`contracts/letter_case.py`), masked and generated columns.
 
 The rules read the config alone, so `decoy validate`, `compile_plan` and `run_pipeline` refuse the
 same config before any data is read. Each refusal has a registered code, the registry summary as
@@ -11,12 +11,13 @@ top of the chain and, under `remap`, that of the parent column whose declaration
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine._config_text import Name, Refusal, config_root_position
 from decoy_engine.contracts.letter_case import (
+    LETTER_CASE_FAKER_TYPES,
     LETTER_CASE_KEY,
     LETTER_CASE_PROVIDERS,
     LETTER_CASE_STRATEGIES,
@@ -72,6 +73,33 @@ def _check_site(site: StrategySite) -> None:
         raise refusal_error(reasons.plan.LETTER_CASE_INVALID, at)
 
 
+def _generated(config: Mapping[str, Any]) -> Iterator[tuple[Any, Mapping[str, Any]]]:
+    """Each `(table name, generate column)` that names a word."""
+    tables = config.get("tables")
+    for table in tables if isinstance(tables, list) else ():
+        for col in (table.get("generate_columns") or ()) if isinstance(table, Mapping) else ():
+            if isinstance(col, Mapping) and LETTER_CASE_KEY in col:
+                yield table.get("name"), col
+
+
+def _check_generated(table: Any, col: Mapping[str, Any]) -> None:
+    at = refusal(
+        config_root_position(
+            "tables",
+            Name(table),
+            "generate_columns",
+            Name(col.get("name")),
+            Name(LETTER_CASE_KEY),
+        )
+    )
+    faker_type = col.get("faker_type", "word")
+    takes = col.get("type") == "faker" and isinstance(faker_type, str)
+    if not (takes and faker_type in LETTER_CASE_FAKER_TYPES):
+        raise refusal_error(reasons.plan.LETTER_CASE_UNSUPPORTED, at)
+    if col[LETTER_CASE_KEY] not in LETTER_CASES:
+        raise refusal_error(reasons.plan.LETTER_CASE_INVALID, at)
+
+
 def _heads(column: _ColumnKey, parents: Mapping[_ColumnKey, list[_ColumnKey]]) -> list[_ColumnKey]:
     """The key columns at the top of every chain above `column`, itself when nothing is above it.
     A cycle has no top, so then every column of the walk is one. Each column is visited once."""
@@ -94,6 +122,8 @@ def _check_relationships(config: Mapping[str, Any]) -> None:
             if _names_word(site)
         ]
         words[(str(table), str(col.get("name")))] = found
+    for table, col in _generated(config):
+        words[(str(table), str(col.get("name")))] = [(None, col[LETTER_CASE_KEY])]
     pairs = list(key_pairs(config))
     parents: dict[_ColumnKey, list[_ColumnKey]] = {}
     for _, _, parent, child in pairs:
@@ -120,4 +150,6 @@ def check_letter_case(config: Mapping[str, Any]) -> None:
     for site in strategy_sites(config):
         if _names_word(site):
             _check_site(site)
+    for table, col in _generated(config):
+        _check_generated(table, col)
     _check_relationships(config)

@@ -277,6 +277,8 @@ _BASE_OPTIONS: Mapping[str, TypeOptions] = {
             "faker_type": _S,
             "locale": OptionSpec(_locale),
             "faker_kwargs": _M,
+            # The plan check `plan.checks._letter_case` holds its words and the types that take it.
+            "letter_case": OptionSpec(),
         },
         required=("faker_type",),
     ),

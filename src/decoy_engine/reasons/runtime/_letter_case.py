@@ -1,4 +1,4 @@
-"""Catalog of the ``runtime`` namespace: the ``letter_case`` option of a masked faker column."""
+"""Catalog of the ``runtime`` namespace: the ``letter_case`` option of a faker column."""
 
 from __future__ import annotations
 

@@ -63,6 +63,7 @@ from decoy_engine.generation.kinds import (
 from decoy_engine.generation.kinds._lookup import lookup_column_values
 from decoy_engine.generation.kinds._provider import provider_table_values
 from decoy_engine.generation.pool import key_column_set
+from decoy_engine.generation.pool._cased import cased_provider
 from decoy_engine.generation.relational import reference_draw_extras, reference_policies
 from decoy_engine.generation.relational._aggregate import aggregate_values, with_aggregates
 from decoy_engine.generation.relational._self_reference import reference_parents, self_reference
@@ -482,7 +483,9 @@ def _faker(
         locale, instance_default_locale, seed, _get_default_faker
     )
     providers = get_faker_providers(faker_inst, provider_snapshot=provider_snapshot)
-    provider_func = providers.get(faker_type) or providers["word"]
+    provider_func = cased_provider(
+        providers.get(faker_type) or providers["word"], col.get("letter_case")
+    )
     out: list[Any] = []
     # No lock: every path above yields an instance no other thread touches (thread-local default, or
     # a fresh make_faker construction), so the seed_instance + provider_func pair cannot race. The

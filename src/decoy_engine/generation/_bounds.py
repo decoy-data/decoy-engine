@@ -34,6 +34,7 @@ from decoy_engine.generation.kinds import (
     parametric_payload_bound,
 )
 from decoy_engine.generation.pool import STR_OBJECT_OVERHEAD_BYTES
+from decoy_engine.generation.pool._cased import covers_letter_case
 from decoy_engine.generation.relational import inherit_index_total
 
 if TYPE_CHECKING:
@@ -105,6 +106,7 @@ def _int_width(value: int) -> int:
     return len(str(abs(value))) + (1 if value < 0 else 0)
 
 
+@covers_letter_case
 def faker_payload_bound(
     col: dict[str, Any], provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None
 ) -> int | None:

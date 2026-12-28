@@ -63,6 +63,8 @@ _EXCLUDED_FROM_FINGERPRINT = frozenset(
         # GEN-TYPES E2: how a value is printed, not which value is drawn; adding it must not
         # re-seed the column (the values before the cast stay equal).
         "output_type",
+        # How a drawn value is written, as `output_type`.
+        "letter_case",
         "_table",
     }
 )

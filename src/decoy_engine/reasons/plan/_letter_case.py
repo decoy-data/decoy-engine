@@ -1,4 +1,4 @@
-"""Catalog of the ``plan`` namespace: the ``letter_case`` option of a masked faker column."""
+"""Catalog of the ``plan`` namespace: the ``letter_case`` option of a faker column."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ LETTER_CASE_RELATIONSHIP_DIFFERS = _d(
 )
 LETTER_CASE_UNSUPPORTED = _d(
     "letter_case_unsupported",
-    "This strategy, provider or coherent group does not take letter_case.",
+    "This strategy, provider, generator or coherent group does not take letter_case.",
     phases=_BOTH,
     since=UNRELEASED,
 )
