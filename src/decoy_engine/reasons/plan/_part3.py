@@ -55,6 +55,7 @@ __all__ = [
     "PLAN_VERSION_UNSUPPORTED",
     "POOL_SIZE_NOT_INTEGER",
     "REFERENCE_WEIGHTS_LENGTH_MISMATCH",
+    "RELATIONSHIP_CHILD_RULE_DIFFERS",
     "RELATIONSHIP_CHILD_RULE_MISMATCH",
     "RELATIONSHIP_KEY_ORDER_UNSUPPORTED",
     "RELATIONSHIP_ORPHAN_POLICY_UNMASKED",
@@ -300,6 +301,13 @@ REFERENCE_WEIGHTS_LENGTH_MISMATCH = _d(
     "reference_weights_length_mismatch",
     "Reference weights count does not match the parent sequence row count.",
     since="1.13.0",
+)
+RELATIONSHIP_CHILD_RULE_DIFFERS = _d(
+    "relationship_child_rule_differs",
+    "A foreign key column and its parent key have different rules, but a key and its child must hold "
+    "the same masked values. Write from_parent on the child, or give it the rule of the parent key. "
+    "Either one takes no when.",
+    since=UNRELEASED,
 )
 RELATIONSHIP_CHILD_RULE_MISMATCH = _d(
     "relationship_child_rule_mismatch",

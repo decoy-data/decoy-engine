@@ -39,7 +39,7 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine.generation.statistical._degenerate import refuse_degenerate
-from decoy_engine.internal.pandas_compat import finite_numeric_cells
+from decoy_engine.internal.pandas_compat import finite_numeric_cells, parse_source_numbers
 from decoy_engine.profiling import MIN_RELEASE_COUNT
 from decoy_engine.quality import CATEGORICAL_DISTINCT_CAP
 
@@ -102,7 +102,7 @@ def _exact_values(cells: pd.Series, n: int) -> dict[str, Any] | None:
 
 def _finite_cells(series: pd.Series) -> pd.Series:
     """The cells in their source dtype (an int64 never passes through float) minus nan and inf."""
-    as_float = pd.to_numeric(series, errors="coerce").to_numpy(dtype=float, na_value=np.nan)
+    as_float = parse_source_numbers(series).to_numpy(dtype=float, na_value=np.nan)
     return series[np.isfinite(as_float)]
 
 
