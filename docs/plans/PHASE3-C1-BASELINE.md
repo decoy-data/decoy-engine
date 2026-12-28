@@ -14,7 +14,7 @@ predate the numbers.
 
 ## Environment
 
-- Host: single-org devbox, 12 GiB RAM, 2 GiB swap (the same box Phase 2's
+- Host: single-org development machine, 12 GiB RAM, 2 GiB swap (the same box Phase 2's
   baseline was captured on; see `docs/plans/PHASE2-BASELINE.md`).
 - Engine at `feat/native-phase3` off `feat/native-phase2-task2.7`.
 - Harness (committed for reproducibility, next commit on this doc):

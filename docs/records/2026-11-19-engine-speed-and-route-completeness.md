@@ -189,7 +189,7 @@ scale.
 | W2 (3 hash, 3 passthrough, 2 redact, 2 truncate) | native, 1 thread, before cached HKDF | 100M | 1,572 s, RSS 463 MB | measured, n=1 | `docs/plans/native-throughput-phase0-baseline.md` |
 | W2 after cached HKDF | native, 1 / 2 / 4 / 8 threads | 100M | 314 / 182 / 117 / 126 s, RSS about 0.5 GB | measured, raw in platform repo | GAP9 plan, bench notes |
 | W2 | pandas oracle | 1M / 4M | 22.5k rows/s, RSS 1.4 / 5.0 GB | measured | phase-0 baseline |
-| 10M "laptop demo" | native W2 | 10M | 43 to 80 s | extrapolated from 100M plus one devbox run | vault speed-demo note |
+| 10M "laptop demo" | native W2 | 10M | 43 to 80 s | extrapolated from 100M plus one development machine run | vault speed-demo note |
 | FK chain 20M/35M/45M, keys only masked | OOC batch | 100M | 77 to 86 min, RSS 3.8 GB | measured | `docs/plans/2026-10-15-d4-scale-proof.md` |
 | Synthea A-2, 40 columns | OOC | 1M / 10M | 43k / 39k rows/s | measured, record on branch `gate/rwa-scale-docfix` | vault A-2 note |
 | Synthea A-2 | OOC | 100M | about 45 min | projected only (owner: no paid run) | same |

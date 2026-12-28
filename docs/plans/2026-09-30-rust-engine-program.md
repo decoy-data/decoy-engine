@@ -31,7 +31,7 @@ A fast mask and generate engine at every size up to 100M+ rows, with **no pandas
 
 **Docs.** Every slice updates the roadmap, the shipped log, the compatibility / support matrix and the affected public docs.
 
-**Gates.** Senior plan, plan review, builder build, reviewer, final second review. A Rust slice merges under the maintainer's standing rule (reviewer approved, final second review approved, CI green, passes the applicable parity contract, faster, within its declared memory ceiling); anything short of that stops for the maintainer. Platform and CLI slices merge only with the maintainer's go. One writer per worktree; one heavy test process at a time on the devbox.
+**Gates.** Senior plan, plan review, builder build, reviewer, final second review. A Rust slice merges under the maintainer's standing rule (reviewer approved, final second review approved, CI green, passes the applicable parity contract, faster, within its declared memory ceiling); anything short of that stops for the maintainer. Platform and CLI slices merge only with the maintainer's go. One writer per worktree; one heavy test process at a time on the development machine.
 
 ## Phase A: prerequisites (correctness and security)
 
