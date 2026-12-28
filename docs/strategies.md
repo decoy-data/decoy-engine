@@ -2099,8 +2099,9 @@ print (for example one with a `/`).
 
 **Types in a table's `transforms`.** A `filter` or `derive` expression follows the same rule: a
 column is compared with a literal of its own type, else it is refused with
-`plan/expression_literal_type_mismatch`, by validation when the type is known and before the table
-gives output otherwise. A blank row counts as in a `when:`, also in an integer column. A list takes
+`plan/expression_literal_type_mismatch` by validation when the type is known, and otherwise with
+`runtime/expression_literal_type_mismatch` before the table gives output. A calculation has the type
+of its result: `first_name + 'x'` is text. A blank row counts as in a `when:`, also in an integer column. A list takes
 text, numbers, `True` and `False`; `None` and a column in the list are refused. An expression that
 calculates with a text column (`age * 2`, `abs(age)`) is refused with the same code. Text joins to
 text: `first_name + ' ' + last_name`; a missing part gives a missing result. Two things
@@ -2108,7 +2109,8 @@ differ from `when:`:
 
 - A transform reads the source before the declared cast, so a CSV column is text there even with a
   number `logical_type`. To compare by size, use a source that stores numbers, such as Parquet.
-- A `date` column cannot be compared with a quoted day. Use a timestamp column.
+- A `filter` cannot compare a `date` column with a quoted day. Use a timestamp column. A `derive` can:
+  `day == '2024-01-31'`.
 
 A comparison of two columns, an attribute (`name.str`) and a column of unknown type are not judged.
 

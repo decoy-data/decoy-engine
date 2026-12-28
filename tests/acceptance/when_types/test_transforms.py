@@ -126,6 +126,7 @@ REFUSED = [
     ("parquet", _derive("n * 2 == '14'"), 0, "n", "Remove the quotes"),
     ("parquet", _derive("abs(n) in [7, '7']"), 0, "n", "Remove the quotes"),
     ("csv", _derive("age in [1 + 1]"), 0, "age", "Put the number in quotes"),
+    ("csv", _derive("age in ['a' + 'b']"), 0, "age", "Leave it out"),
     ("parquet", _derive("n + 'x'"), 0, "n", "Remove the quotes"),
     ("csv", _filter("age in [7, None]"), 0, "age", "Put the number in quotes"),
     ("csv", _filter("age in [None, 7]"), 0, "age", "Leave it out"),
@@ -212,6 +213,7 @@ def test_a_name_that_is_not_a_source_column_is_not_taken_for_text(tmp_path: Path
         _filter("index >= 2"),
         _derive("index % 2", "even") + _filter("even == 0"),
         dropped + _derive("index + 1", "age") + _filter("age > 2"),
+        dropped + _filter("age == 7"),  # the run refuses the name, and no type is known for it
     ):
         config = _config(tmp_path, [])
         columns = config["tables"][0]["columns"]
