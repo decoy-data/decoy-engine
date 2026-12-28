@@ -85,11 +85,16 @@ SIGNS = {
 def _leaf(pick: random.Random, joins: bool) -> tuple[str, Test]:
     """One comparison. `{name}` stands for the column, which the two surfaces quote differently. A
     blank row is selected by `!=` and `not in` alone."""
-    if joins and pick.random() < 0.25:
+    fits: dict[str, Any]
+    if joins and pick.random() < 0.1:
+        name = pick.choice(["_v0", "_v2", "_w0"])
+        text, value = f"{{{name}}} * 2", lambda row: _twice(row[name])
+        fits = {"14": 14, "-6": -6, "5.0": 5.0, "18": 18}
+    elif joins and pick.random() < 0.25:
         left, right = pick.sample(["_q0", "_t0", "account", "last name"], 2)
         read = [f"{{{left}}}", f"{{{right}}}"]
         text, value = " + ".join(read), lambda row: _join(row[left], row[right])
-        fits: dict[str, Any] = {repr(v): v for v in ("accountx", "77", "b", "_v0ount")}
+        fits = {repr(v): v for v in ("accountx", "77", "b", "_v0ount")}
     else:
         # A `when:` reserves the name of a function.
         name = pick.choice([one for one in COLUMNS if joins or one != "abs"])
@@ -120,6 +125,10 @@ def _leaf(pick: random.Random, joins: bool) -> tuple[str, Test]:
         return bool(SIGNS[sign](*sides))
 
     return f"{literal} {sign} {text}" if flipped else f"{text} {sign} {literal}", holds
+
+
+def _twice(value: float | None) -> float | None:
+    return None if value is None else value * 2
 
 
 def _join(left: str | None, right: str | None) -> str | None:

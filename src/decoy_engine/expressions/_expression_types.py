@@ -330,7 +330,9 @@ class ExpressionBinder(ast.NodeTransformer):
 
     def _test(self, left: ast.expr, op: ast.cmpop, right: ast.expr) -> ast.expr:
         if isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(left, _LISTS):
-            left, right = right, left  # a list means membership on either side
+            left, right = right, left
+        if isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(right, _LISTS):
+            op = ast.In() if isinstance(op, ast.Eq) else ast.NotIn()  # what a list means there
         for column, other, first in ((left, right, False), (right, left, True)):
             leaf = self._leaf(column, op, other, literal_first=first)
             if leaf is not None:
@@ -358,11 +360,11 @@ class ExpressionBinder(ast.NodeTransformer):
             return None
         if any(value is _NO_VALUE or literal_problem(held, value) for value in values):
             return None
-        listed = isinstance(other, _LISTS)
-        if isinstance(op, (ast.In, ast.NotIn)) or listed:
-            if literal_first or not isinstance(op, (ast.In, ast.NotIn, ast.Eq, ast.NotEq)):
-                return None
-            return InList(name, values, negated=isinstance(op, (ast.NotIn, ast.NotEq)))
+        if isinstance(op, (ast.In, ast.NotIn)):
+            negated = isinstance(op, ast.NotIn)
+            return None if literal_first else InList(name, values, negated=negated)
+        if isinstance(other, _LISTS):
+            return None
         return Compare(name, _SIGNS[type(op)], values[0], literal_first=literal_first)
 
 
