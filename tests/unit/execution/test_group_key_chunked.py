@@ -920,7 +920,7 @@ class TestOrderingRegressions:
         # must see it. Injected post-validation, mirroring the DGRN test's
         # `_when_bearing_windowed_date_cfg`.
         cfg = _config(tmp_path, columns)
-        cfg["tables"][0]["columns"][0]["when"] = "amount > 0"
+        cfg["tables"][0]["columns"][0]["when"] = "amount > '0'"
 
         plan, registry, graph = _compile_test_plan(cfg, table, table="people")
         ordered = order_work(build_work_list(plan, registry), graph)

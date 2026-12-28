@@ -1,4 +1,4 @@
-"""The options each mask strategy reads, and the plan check that refuses any other.
+"""The options each mask strategy reads, and the plan check that refuses any other option or value.
 
 A `provider_config` key (a nested child's `strategy_config` key, a key of a `composite_custom`
 bundle item or of the `derived` bounds) that the engine does not read is refused with
@@ -7,6 +7,8 @@ bundle item or of the `derived` bounds) that the engine does not read is refused
 closest of them when the key looks like a misspelling. All of that is engine-owned text: a key the
 config wrote can hold user text, so it is never shown, and the path ends at the mapping that
 holds it.
+
+The values are judged after the keys, by `_option_values`.
 
 The lists are `transforms.option_lists` (strategies) and `providers_v2.option_lists` (built-in
 providers).
@@ -31,9 +33,10 @@ from decoy_engine._config_text import (
     config_root_position,
 )
 from decoy_engine._safe_text import SafeText
-from decoy_engine.contracts.option_row import OptionRow
+from decoy_engine.contracts.option_row import OptionRow, joined_names
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan._pool_size import resolve_pool_size
+from decoy_engine.plan.checks._option_values import check_option_values
 from decoy_engine.plan.checks._strategy_sites import StrategySite, strategy_sites
 from decoy_engine.plan.column_access import ProviderBindings
 from decoy_engine.providers_v2.option_lists import BUNDLE_ITEM_KEYS, PROVIDER_OPTION_KEYS
@@ -73,6 +76,13 @@ def _provider_row(provider: Any, locale: Any, registry: Any) -> OptionRow | None
     if faker_callback_reachable(provider, adapter, locale):
         return None
     return PROVIDER_OPTION_KEYS[provider]
+
+
+def _adapter(provider: str) -> Any:
+    """The adapter of a provider that `_provider_row` knows, which is the engine's own."""
+    from decoy_engine.providers_v2 import get_default_registry
+
+    return get_default_registry().get_adapter(provider)
 
 
 def _strategy_options(
@@ -176,21 +186,12 @@ def _closest(key: Any, options: tuple[SafeText, ...]) -> SafeText | None:
     return by_name[found[0]] if found else None
 
 
-def _joined(options: tuple[SafeText, ...]) -> object:
-    listed: object = options[0]
-    for option in options[1:]:
-        listed = SafeText.literal_template(
-            "{listed}, {option}", texts={"listed": listed, "option": option}
-        )
-    return listed
-
-
 def _text(found: _Mapping, close: SafeText | None) -> object:
     if not found.options:
         return SafeText.literal_template(
             "{reader} takes no options, and one is set.", texts={"reader": found.reader}
         )
-    texts = {"reader": found.reader, "listed": _joined(found.options), "close": close}
+    texts = {"reader": found.reader, "listed": joined_names(found.options), "close": close}
     if close is None:
         return SafeText.literal_template(
             "{reader} does not know one of the options set. It takes: {listed}.", texts=texts
@@ -215,14 +216,17 @@ def _refusal(at: ConfigPosition, text: object) -> PlanCompileError:
 def check_strategy_options(
     config: Mapping[str, Any], bindings: ProviderBindings, registry: Any
 ) -> None:
-    """Refuse the first column, nested child or bundle item that sets an option nothing reads.
+    """Refuse the first column, nested child or bundle item that sets an option nothing reads, then
+    the first column or nested child that sets an option to a value its strategy cannot use.
 
     `registry` is the provider registry of the run (`None`: the default one). `bindings` are the
     config's bindings under it: they say which column is a composite member. The options of a
     provider that the caller registered or rebound are not checked.
 
     Raises:
-        PlanCompileError: `strategy_option_unknown`, or a refusal of the column's `pool_size`.
+        PlanCompileError: `strategy_option_unknown`, a refusal of the column's `pool_size`, or
+            the reason in the description of the option (`strategy_option_value_invalid` when it
+            has none of its own).
     """
     for found in _mappings(config, bindings, registry):
         known = {str(option) for option in found.options}
@@ -230,3 +234,15 @@ def check_strategy_options(
         if unknown:
             text = _text(found, _closest(unknown[0], found.options))
             raise _refusal(config_root_position(*found.segments), text)
+    for site in strategy_sites(config):
+        if not isinstance(site.strategy, str) or site.strategy not in STRATEGY_OPTION_KEYS:
+            continue
+        if not site.nested and bindings.is_composite(site.table, site.column):
+            continue  # a composite writes its members, so the options of their strategy are unused
+        adapter = None
+        if site.strategy == "faker":
+            locale = site.config.get("locale") if isinstance(site.config, Mapping) else None
+            if _provider_row(site.provider, locale, registry) is None:
+                continue
+            adapter = _adapter(site.provider)
+        check_option_values(STRATEGY_OPTION_KEYS[site.strategy], site, _segments(site), adapter)

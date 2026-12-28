@@ -149,6 +149,12 @@ class ColumnConfig(BaseModel):
     error_policy: str | None = None
     output_format: Any = None
 
+    @field_validator("provider_config", mode="before")
+    @classmethod
+    def _null_options_are_empty(cls, value: Any) -> Any:
+        """`provider_config:` with nothing after it sets no options, as in a raw config."""
+        return {} if value is None else value
+
     @field_validator("logical_type", mode="before")
     @classmethod
     def _f06_logical(cls, value: Any) -> Any:

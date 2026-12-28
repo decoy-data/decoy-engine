@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
     from decoy_engine.profile._types import Profile
 
-__all__ = ["build_column_shapes", "shape_reading_columns"]
+__all__ = ["build_column_shapes", "shape_reading_columns", "source_column_shape"]
 
 
 def _reads_shape(col: Mapping[str, Any]) -> bool:
@@ -79,6 +79,34 @@ def _from_schema(
     return classify_column(source_format=source_format, arrow_type=schema.field(column).type)
 
 
+def source_column_shape(
+    config: Mapping[str, Any],
+    table: str,
+    column: str,
+    entry: Mapping[str, Any] | None,
+    *,
+    profile: Profile | None = None,
+    sources: SourceFacts,
+) -> ColumnShape:
+    """The shape of one source column, after its declared cast. ``entry`` is its config entry, or
+    None when the config lists no such column."""
+    if entry is not None and entry.get("logical_type") is not None:
+        return declared_shape(
+            logical_type=entry["logical_type"], parse_format=entry.get("parse_format")
+        )
+    fmt = source_format_for(config.get("sources"), table, resident=sources.resident)
+    if fmt in TEXT_SOURCE_FORMATS:
+        return ColumnShape.TEXT
+    # A resident table's own schema outranks the profile, which may have read a
+    # descriptor file for the same table; any other table is read profile first.
+    observed = _profiled(profile, table, column)
+    from_schema = _from_schema(sources.schemas, table, column, fmt)
+    first, second = (
+        (from_schema, observed) if table in sources.resident else (observed, from_schema)
+    )
+    return second if first is ColumnShape.UNKNOWN else first
+
+
 def build_column_shapes(
     config: Mapping[str, Any],
     *,
@@ -92,21 +120,9 @@ def build_column_shapes(
     out: dict[tuple[str, str], ColumnShape] = {}
     for table, col in shape_reading_columns(config):
         name = col["name"]
-        fmt = source_format_for(config.get("sources"), table, resident=sources.resident)
-        if col.get("logical_type") is not None:
-            shape = declared_shape(
-                logical_type=col["logical_type"], parse_format=col.get("parse_format")
-            )
-        elif col.get("strategy") == "nested" or fmt in TEXT_SOURCE_FORMATS:
+        if col.get("logical_type") is None and col.get("strategy") == "nested":
             shape = ColumnShape.TEXT
         else:
-            # A resident table's own schema outranks the profile, which may have read a
-            # descriptor file for the same table; any other table is read profile first.
-            observed = _profiled(profile, table, name)
-            from_schema = _from_schema(sources.schemas, table, name, fmt)
-            first, second = (
-                (from_schema, observed) if table in sources.resident else (observed, from_schema)
-            )
-            shape = second if first is ColumnShape.UNKNOWN else first
+            shape = source_column_shape(config, table, name, col, profile=profile, sources=sources)
         out[(table, name)] = shape
     return dict(sorted(out.items()))
