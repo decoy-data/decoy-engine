@@ -409,7 +409,8 @@ class RowErrorsFailedError(DecoyError):
     can inspect which rows failed without re-running the mask pass. The
     message summarizes counts by ``(table, column, trigger)`` and never
     embeds a cell value (the records themselves carry no cell values either;
-    see ``execution._row_errors.RowError``).
+    see ``execution._row_errors.RowError``). ``.table`` and ``.column`` name
+    the first failing column in table and column order, or are None.
     """
 
     def __init__(
@@ -424,6 +425,10 @@ class RowErrorsFailedError(DecoyError):
         # describe every observed error; `.records` stays the uncovered subset.
         self.summary = summary
         self.summaries_by_table = summaries_by_table
+        self.table: str | None = None
+        self.column: str | None = None
+        self.table: str | None = None
+        self.column: str | None = None
         counts: dict[tuple[str, str, str], int] = {}
         for r in records:
             key = (r.table, r.column, r.trigger)
@@ -439,6 +444,12 @@ class RowErrorsFailedError(DecoyError):
             f"trigger): {by_key}. Enable quarantine with trigger(s) {triggers} to route "
             "failing rows to a separate output instead of failing the job."
         )
+        if counts:
+            from decoy_engine._failure_location import (
+                locate_failure,  # late: it imports this module
+            )
+
+            locate_failure(self, *min(counts)[:2])
 
     def __reduce__(self) -> tuple[Any, ...]:
         """Rebuild from the metadata-only records and summaries: `args` holds only the message."""

@@ -24,6 +24,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import name_repr
+from decoy_engine._failure_location import locate_failure
 from decoy_engine.contracts import (
     declared_casting as C,  # noqa: N812 -- short alias for the contract namespace
 )
@@ -541,7 +542,11 @@ class DeclaredCastRun:
         if col.policy == "fail":
             from decoy_engine.execution._errors import DeclaredCastValueError
 
-            raise DeclaredCastValueError(code=reason, counts=ledger.counts(completeness=K.PARTIAL))
+            error = DeclaredCastValueError(
+                code=reason, counts=ledger.counts(completeness=K.PARTIAL)
+            )
+            locate_failure(error, table, col.name)
+            raise error
 
     # -- quarantine --------------------------------------------------------------------------------
 

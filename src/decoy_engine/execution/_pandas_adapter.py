@@ -25,6 +25,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._failure_location import locate_failure
 from decoy_engine.declared_casting._boundary import (
     declared_date_shift_columns,
     plan_column_shapes,
@@ -36,7 +37,7 @@ from decoy_engine.execution._adapter import (
     TokenVaultWriter,
 )
 from decoy_engine.execution._chunked_carry import untouched_columns
-from decoy_engine.execution._errors import ExecutionError, name_repr, names_text
+from decoy_engine.execution._errors import ExecutionError, StrategyError, name_repr, names_text
 from decoy_engine.execution._exact_int_sources import ingest_tables
 from decoy_engine.execution._faker_degenerate_pin import apply_degenerate_faker_pin
 from decoy_engine.execution._fk_keys import (
@@ -441,15 +442,19 @@ class PandasExecutionAdapter:
             # plan_slice.when is None (byte-identical to calling handler.run()
             # directly). When set, it evaluates the predicate via numexpr
             # (scope-clamped per C1) and routes only matching rows through.
-            frames[node.table], node_warnings = run_with_when_gate(
-                handler,
-                df,
-                node.columns[0],
-                plan_slice,
-                ctx,
-                op.outputs,
-                run.selection if run else None,
-            )
+            try:
+                frames[node.table], node_warnings = run_with_when_gate(
+                    handler,
+                    df,
+                    node.columns[0],
+                    plan_slice,
+                    ctx,
+                    op.outputs,
+                    run.selection if run else None,
+                )
+            except StrategyError as exc:
+                locate_failure(exc, node.table, node.columns[0])
+                raise
         return node_warnings
 
     def run_sequential(

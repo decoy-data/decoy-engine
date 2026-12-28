@@ -48,10 +48,11 @@ class StrategyError(ExecutionError):
     """A strategy-internal failure, attributed to a named strategy. ``.strategy`` is kept only
     when it is one of `strategy_names()`; the text is the code's summary."""
 
-    _FIELDS = ("strategy",)
+    _FIELDS = ("strategy", "table")
 
     def __init__(self, *, code: str, strategy: str, message: str = "", text: object = None) -> None:
         self.strategy = strategy if type(strategy) is str and strategy in strategy_names() else None
+        self.table: str | None = None  # set by the route that knows it (`locate_failure`)
         super().__init__(code=code, message=message, text=text)
 
 
@@ -118,10 +119,11 @@ class DeclaredCastValueError(ExecutionError):
     """A ``fail``-policy parse or format failure (F06). ``declared_casting_counts`` is value-free
     evidence of how far the run got (`completeness: partial_before_abort`)."""
 
-    _FIELDS = ("declared_casting_counts",)
+    _FIELDS = ("declared_casting_counts", "table")
 
     def __init__(self, *, code: str, counts: dict[str, Any] | None = None) -> None:
         self.declared_casting_counts = counts
+        self.table: str | None = None
         super().__init__(code=code)
 
 
