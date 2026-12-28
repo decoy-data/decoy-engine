@@ -50,6 +50,13 @@ protected_quarantine:
 4. The masking strategy runs on the typed value.
 5. **Format**: `output_format` renders the masked value; a failure follows the same `error_policy`. The formatter runs the parser as an exact-inverse oracle on what it emitted.
 
+A `filter`, `derive` or `sort` transform of the table runs before step 2. It reads a declared column through a typed view: the same sentinels, parser and `error_policy`, for that one transform. The table keeps its text, and steps 2 and 3 read it again for the rows that are left. In the view:
+
+- `fail` stops the run with the code of the cast, at the first transform that reads the bad cell. A row that an earlier transform removed is not read. A sink that commits at the end gets nothing; a plain callback keeps the tables that it got before.
+- `null` and `quarantine` give the transform an empty cell. Nothing is counted or stored then. When the row is left after the transforms, the cast counts it, and `quarantine` stores it once. A `filter` such as `age >= 18` removes a row with an empty cell, and the counts do not show it; `age != 18` keeps it.
+
+To remove the rows with a marker such as `n/a`, declare it in `sentinel_to_null` and filter with `age == age`, which is true for each row that has a value.
+
 ## Error policies
 
 | Policy | Scope | Effect |

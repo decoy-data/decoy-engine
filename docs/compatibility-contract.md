@@ -2572,10 +2572,19 @@ Re-check: each `not (...)` over such a column.
 expression that compares a column with a literal of another type, or calculates with a text column, is refused with `plan/expression_literal_type_mismatch`: by `run_config_only_checks`, `compile_plan` and
 `run_pipeline` when the type is known (`PlanCompileError`, `path` `tables.<table>.transforms[<n>].expression`,
 `reference` the column), else on the values with `runtime/expression_literal_type_mismatch`, before the table gives output (`TransformError`, `column`). A transform
-reads the source before the declared cast. Additive: text joins to text with `+` in both expressions; that raised
+reads the source before the declared cast (changed by the entry below). Additive: text joins to text with `+` in both expressions; that raised
 `derive_expression_error` or `filter_expression_error` (class D, section 4.7). Every other expression keeps its result.
 No plan hash, artifact shape or config key changes. Re-check: each `filter` that compares a CSV column with an unquoted
 number, or a Parquet number column with a quoted one; with `!=` or `not in` it kept every row; and each such `derive`, which gave one value in every row.
+
+**Pre-GA change (declared types in table transforms, DECLARED-VIEW, 2026-12-28).** A `filter`, `derive` or `sort` reads a
+source column with a `logical_type` through a typed view, with the parser, sentinels and `error_policy` of the declared
+cast. It read the text (class D, section 4.7). The table, the cast after the transforms, its counts and the quarantine
+do not change. A comparison of such a column with text is refused with the codes of the entry above, and so is a text
+column beside a column of another type. A decimal column compares with a literal as the decimal that is written, in a
+`when:` too (class D: `price == 1.10` selected nothing). No plan hash, artifact shape or config key changes. Re-check:
+each table with a `logical_type` and a `filter`, `derive` or `sort` on the same column, and each condition over a decimal
+column with a fraction.
 
 ## Pre-GA corpus action item
 
