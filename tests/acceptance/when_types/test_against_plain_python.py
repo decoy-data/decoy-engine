@@ -93,7 +93,7 @@ def _leaf(pick: random.Random, joins: bool) -> tuple[str, Test]:
     fits: dict[str, Any]
     if joins and pick.random() < 0.05:
         text, value = "{rate} * 2", lambda row: _twice(row["rate"])
-        fits = {str(2 * v): float(np.float32(2 * v)) for v in (0.1, 0.25, 1.1, 0.3)}
+        fits = {"0.5": 0.5, "-6": -6, "0.3": 0.3}  # the same answer at 32 and at 64 bits
     elif joins and pick.random() < 0.1:
         name = pick.choice(["_v0", "_v2", "_w0"])
         text, value = f"{{{name}}} * 2", lambda row: _twice(row[name])
