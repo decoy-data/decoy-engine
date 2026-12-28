@@ -20,7 +20,7 @@ INTEGER = {
     "error_policy": "fail",
 }
 # A strategy that writes its column without a read of it. The column is in the source all the same.
-MADE = {"strategy": "derived", "provider_config": {"expression": "concat(z, 'x')"}}
+MADE = {"strategy": "derived", "provider_config": {"expression": 'concat(z, "x")'}}
 WAYS = ["config only", "with the footer", "default", "full_frame", "sequential"]
 
 
@@ -132,4 +132,4 @@ def test_a_strategy_that_needs_a_number_has_one_answer(way: str, tmp_path: Path)
             continue
         with pytest.raises(PlanCompileError) as caught:
             _try(config, way)
-        assert caught.value.code == "column_shape_mismatch"
+        assert caught.value.code == "column_shape_required"
