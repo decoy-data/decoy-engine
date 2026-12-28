@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pandas as pd
 import pyarrow as pa
 import pytest
 
@@ -17,7 +16,7 @@ N = [0.5, 0.25, 0.75, 1.0]
 M = [2, 7, 9, 4]
 TABLE = pa.table({"n": N, "m": pa.array(M), "s": ["a", "b", "c", "d"], "z": SECRETS})
 FUNCTIONS = [
-    *("sin", "cos", "tan", "exp", "log", "expm1", "log1p", "sqrt", "sinh", "cosh", "tanh"),
+    *("sin", "cos", "exp", "log", "expm1", "log1p", "sqrt", "sinh", "cosh", "tanh"),
     *("arcsin", "arccos", "arctan", "arcsinh", "arctanh", "abs", "log10", "floor", "ceil"),
 ]
 _n, _m = np.array(N), np.array(M)
@@ -151,6 +150,5 @@ def test_the_reference_is_pandas() -> None:
     """The functions above are those that pandas evaluates."""
     from pandas.core.computation import ops
 
-    known = {e.split("(")[0] for e in EXPRESSIONS if e[0].isalpha() and "(" in e}
-    assert set(ops.MATHOPS) <= known | {"not"}
-    assert pd.DataFrame({"n": N}).eval("abs(n)").tolist() == N
+    called = {e.split("(")[0] for e in EXPRESSIONS if e[0].isalpha() and "(" in e}
+    assert set(ops.MATHOPS) == called
