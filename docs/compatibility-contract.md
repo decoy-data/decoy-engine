@@ -2492,6 +2492,18 @@ code, and a `pool_size` that is not an integer with `plan/pool_size_not_integer`
 section 4.7), its plan hash and its artifacts. Re-check: every `provider_config` and `strategy_config` key against `docs/strategies.md`,
 "Unknown options" and the section of the strategy.
 
+**Pre-GA refusal added (types in a `when:` condition, WHEN-TYPES, 2026-12-28).** A `when:` that compares a
+text column with a number, or a number column with quoted text, is refused with `plan/when_literal_type_mismatch` by
+`run_config_only_checks`, `compile_plan`, `run_pipeline`, `run_mask_chunked` and `run_mask_pipeline_chunked`. It holds
+for each comparison and each item of an `in` or `not in` list, whatever `and`, `or` or `not` surrounds it. A CSV or
+fixed-width column with no `logical_type` is text. Booleans, dates and columns of unknown type are not judged. A type
+that is not known at compile is judged on the values, before the run gives output; a stream of chunks refuses the first
+chunk that cannot match. The error is a `PlanCompileError` subclass with the added field `reference`, the compared
+column; its text holds no name, condition or value. `run_config_only_checks` gains an optional `sources: SourceFacts`,
+read by its column shape checks too. Additive: the default gives the former result. A config the rule accepts keeps its
+output (class A, section 4.7), its plan hash and its artifacts. Re-check: each `when:` with an unquoted number over a
+CSV column, and each with a quoted number over a Parquet number column.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering
