@@ -100,6 +100,17 @@ CASES: dict[str, tuple[dict[str, Any], list[Any], list[Any], str, dict[str, list
         "fpe_partial_plaintext_disclosure",
         {},
     ),
+    "text_mask": (
+        {
+            "strategy": "text_mask",
+            "namespace": "n",
+            "provider_config": {"sub_floor_span": "redact", "unmatched_span_policy": "passthrough"},
+        },
+        ["hello", "world"],
+        ["zip 12345", "zip 23456 and 34567", "ssn 123-45-6789 zip 45678"],
+        "text_mask_sub_floor_span_handled",
+        {},
+    ),
 }
 
 
@@ -176,6 +187,19 @@ def test_an_fpe_total_counts_the_chunks_that_warn_about_nothing(tmp_path: Any) -
     _, _, sink = _run_both(columns, chunks, tmp_path)
     (warning,) = aggregate_chunk_warnings(sink)
     assert (warning.detail["affected_values"], warning.detail["total_values"]) == (4, 10)
+
+
+def test_the_text_mask_breakdown_adds_up_per_detector(tmp_path: Any) -> None:
+    columns, chunks, _ = _case("text_mask")
+    full, _, sink = _run_both(columns, chunks, tmp_path)
+    (warning,) = aggregate_chunk_warnings(sink)
+    (expected,) = full.warnings
+    assert warning.detail["by_detector"] == expected.detail["by_detector"]
+    by_detector = dict(p.split("=") for p in expected.detail["by_detector"].split(", "))
+    assert {k: warning.detail[f"handled_{k}"] for k in by_detector} == {
+        k: int(v) for k, v in by_detector.items()
+    }
+    assert warning.detail["total"] == sum(int(v) for v in by_detector.values())
 
 
 def test_the_auto_chunk_lane_reports_the_full_frame_warnings(tmp_path: Any) -> None:

@@ -40,6 +40,7 @@ CHUNK_COUNTED_WARNING_CODES: frozenset[str] = CHUNK_SUMMED_WARNING_CODES | froze
         reasons.warning.EMAIL_MASK_MALFORMED_VALUES,
         reasons.warning.FPE_PARTIAL_PLAINTEXT_DISCLOSURE,
         reasons.warning.IP_PREFIX_MALFORMED_VALUES,
+        reasons.warning.TEXT_MASK_SUB_FLOOR_SPAN_HANDLED,
         reasons.warning.TOP_CODE_GENERALIZED,
     }
 )
@@ -80,7 +81,24 @@ def _added(old: Any, new: Any) -> Any:
     detail = dict(old.detail)
     for key, value in new.detail.items():
         detail[key] = detail.get(key, 0) + value if type(value) is int else value
+    if old.code == reasons.warning.TEXT_MASK_SUB_FLOOR_SPAN_HANDLED:
+        return _text_mask_total(old.column, detail)
     return dataclasses.replace(old, detail=detail)
+
+
+def _text_mask_total(column: str, detail: dict[str, Any]) -> Any:
+    """The text_mask warning of the added counts, so its text is built from them once."""
+    from decoy_engine.execution._strategies._text_mask import (
+        SPANS_BY_DETECTOR_PREFIX,
+        text_mask_sub_floor_warning,
+    )
+
+    notices = {
+        key.removeprefix(SPANS_BY_DETECTOR_PREFIX): count
+        for key, count in detail.items()
+        if key.startswith(SPANS_BY_DETECTOR_PREFIX)
+    }
+    return text_mask_sub_floor_warning(notices, policy=detail["policy"], column=column)
 
 
 def fold_warnings(seen: list[Any], result: Any, checked: dict[str, int]) -> None:
