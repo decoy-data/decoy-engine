@@ -26,6 +26,7 @@ from collections.abc import Callable
 from typing import Any, BinaryIO
 
 Refusal = Callable[[], Exception]
+Watch = Callable[[bytes], bool]
 
 _PIECE = 1 << 16
 
@@ -68,11 +69,17 @@ class GuardedBytes(io.BufferedIOBase):
     """
 
     def __init__(
-        self, open_source: Callable[[], BinaryIO], on_nul: Refusal, on_lone_cr: Refusal
+        self,
+        open_source: Callable[[], BinaryIO],
+        on_nul: Refusal,
+        on_lone_cr: Refusal,
+        watch: Watch | None = None,
     ) -> None:
         super().__init__()
         self._open_source = open_source
         self._vet = ByteVet(on_nul, on_lone_cr)
+        # Sees each vetted piece before the parser does; True ends the stream before that piece.
+        self._watch = watch
         self._source: BinaryIO | None = None
         self._ready = b""
 
@@ -89,7 +96,7 @@ class GuardedBytes(io.BufferedIOBase):
                 return b""
             data = self._vet.feed(chunk)
             if data:
-                return data
+                return b"" if self._watch is not None and self._watch(data) else data
 
     def read(self, size: int | None = -1) -> bytes:
         if size is None or size < 0:
@@ -125,4 +132,4 @@ class GuardedBytes(io.BufferedIOBase):
         return self.readinto(buffer)
 
 
-__all__ = ["ByteVet", "GuardedBytes", "Refusal"]
+__all__ = ["ByteVet", "GuardedBytes", "Refusal", "Watch"]

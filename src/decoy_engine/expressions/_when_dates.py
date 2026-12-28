@@ -35,9 +35,11 @@ from decoy_engine.expressions._when_parser import (
 )
 
 _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-_FLIPPED = {"<": ">", ">": "<", "<=": ">=", ">=": "<=", "==": "==", "!=": "!="}
-_COMPARE = {
+# The one table of the six comparisons: what each becomes with its sides swapped, and what it does.
+FLIPPED = {"<": ">", ">": "<", "<=": ">=", ">=": "<=", "==": "==", "!=": "!="}
+COMPARE = {
     "==": operator.eq,
+    "!=": operator.ne,
     "<": operator.lt,
     "<=": operator.le,
     ">": operator.gt,
@@ -86,9 +88,9 @@ def _tested(cells: Any, wanted: list[Any], leaf: Compare | InList) -> Any:
     if isinstance(leaf, InList):
         op, negated = "==", leaf.negated
     else:
-        op = _FLIPPED[leaf.op] if leaf.literal_first else leaf.op
+        op = FLIPPED[leaf.op] if leaf.literal_first else leaf.op
         op, negated = ("==", True) if op == "!=" else (op, False)
-    hit = reduce(operator.or_, [_plain(_COMPARE[op](cells, one)) for one in wanted])
+    hit = reduce(operator.or_, [_plain(COMPARE[op](cells, one)) for one in wanted])
     return ~hit if negated else hit
 
 
@@ -132,4 +134,4 @@ def lift_dates(ast: WhenExpr, frame: Any) -> tuple[WhenExpr, Any]:
     return tested, frame.assign(**lifted) if lifted else frame
 
 
-__all__ = ["column_leaf", "date_leaf", "is_iso_date", "lift_dates"]
+__all__ = ["COMPARE", "FLIPPED", "column_leaf", "date_leaf", "is_iso_date", "lift_dates"]

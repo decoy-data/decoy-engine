@@ -24,7 +24,7 @@ from decoy_engine.contracts.calendar_dates import (
 )
 from decoy_engine.contracts.distribution_snapshot import MAX_SAMPLED_YEAR
 from decoy_engine.detection.types import DetectorMatch
-from decoy_engine.internal.pandas_compat import histogram_for_range
+from decoy_engine.internal.pandas_compat import histogram_for_range, parse_source_numbers
 from decoy_engine.profiling._value_redaction import MIN_RELEASE_COUNT, Rule
 from decoy_engine.profiling.types import Distribution
 
@@ -68,7 +68,7 @@ def _bin_counts_and_labels(series: pd.Series) -> tuple[list[int], list[str]]:
 
 def _distribution_numeric(non_null: pd.Series) -> Distribution | None:
     """10 equal-width bins between min and max, with counts + min/max/mean."""
-    series = pd.to_numeric(non_null, errors="coerce").dropna()
+    series = parse_source_numbers(non_null).dropna()
     series = series[np.isfinite(series.to_numpy(dtype=float))]  # pd.cut rejects inf
     if len(series) == 0:
         return None

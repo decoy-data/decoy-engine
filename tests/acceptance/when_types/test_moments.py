@@ -70,6 +70,8 @@ def test_a_filter_and_a_when_choose_the_same_rows(
         ("'2024-01-01' < seen < '9999-12-31'", [0]),
         ("seen == ['2024-01-01', '9999-12-31']", [1, 3]),
         ("seen != ['2024-01-01', '9999-12-31']", [0, 2]),
+        ("['2024-01-01', '9999-12-31'] == seen", [1, 3]),
+        ("['2024-01-01', '9999-12-31'] != seen", [0, 2]),
     ],
 )
 def test_the_forms_that_only_a_filter_has(condition: str, rows: list[int], tmp_path: Path) -> None:

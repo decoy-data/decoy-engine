@@ -96,23 +96,21 @@ def test_a_lost_composite_key_is_counted_whatever_the_column_rule(
             return fpe(name)
         return other(name, strategy, namespace="ns")
 
-    as_masked = "passthrough" if (parent, child) == ("passthrough", "fpe") else child
+    differs = child == "fpe"
     case = Case(
         {
             "p": (pa.table({"a": [A, B], "b": [C, D]}), [rule("a", parent), rule("b", parent)]),
             "c": (
                 pa.table({"x": [A, None], "y": [C, D]}),
-                [rule("x", as_masked), rule("y", as_masked)],
+                [rule("x", child), rule("y", child)],
             ),
         },
         {},
         [edge("p", ["a", "b"], "c", ["x", "y"], "fail")],
+        # A mask run refuses fpe under a parent key it does not match; a config can still say it.
+        masked_as_from_parent=("x", "y") if differs else (),
     )
-    config, masked, result = masked_and_unmasked(tmp_path, case, "full_frame")
-    if as_masked != child:
-        # A mask run refuses fpe under an unmasked parent; a hand-written config can still say it.
-        config["tables"][1]["columns"] = [rule("x", child), rule("y", child)]
-        result = unmask_pipeline(config, masked, key_provider=THROWAWAY_KEY_PROVIDER)
+    _, masked, result = masked_and_unmasked(tmp_path, case, "full_frame")
     assert texts(masked["c"], "y")[1] is None
     reports = {r.column: r for r in result.columns if r.table == "c"}
     for column in ("x", "y"):
@@ -157,7 +155,10 @@ def test_an_unlisted_key_of_a_masked_parent_says_it_may_hold_the_masked_value(
     case = Case(
         {
             "p": (pa.table({"id": [A, B]}), [other("id", "hash", namespace="ns")]),
-            "c": (pa.table({"fk": [B, A], "x": [A, B]}), [other("fk", "passthrough"), fpe("x")]),
+            "c": (
+                pa.table({"fk": [B, A], "x": [A, B]}),
+                [other("fk", "hash", namespace="ns"), fpe("x")],
+            ),
         },
         {},
         [edge("p", ["id"], "c", ["fk"], "fail")],
@@ -410,6 +411,7 @@ def test_a_vaulted_child_reverses_from_its_parent_without_the_vault(tmp_path: Pa
         },
         {},
         [edge("p", ["id"], "c", ["fk"], "fail")],
+        masked_as_from_parent=("fk",),
     )
     config, masked, result = masked_and_unmasked(tmp_path, case, "full_frame")
     assert texts(result.outputs["c"], "fk") == [B, A]

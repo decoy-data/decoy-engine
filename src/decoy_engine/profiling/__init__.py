@@ -64,7 +64,11 @@ from decoy_engine.profiling.bound_baseline import (
     bind_baseline,
     evaluate_drift,
 )
-from decoy_engine.profiling.cell_format import ascii_digits_mask, leading_zero_mask
+from decoy_engine.profiling.cell_format import (
+    ascii_digits_mask,
+    leading_zero_mask,
+    long_exponent_mask,
+)
 from decoy_engine.profiling.pre_scan import (
     PreScanBlockedError,
     PreScanFailedError,
@@ -193,6 +197,7 @@ __all__ = [
     "key_facts",
     "known_detector_ids",
     "leading_zero_mask",
+    "long_exponent_mask",
     "note_legend",
     "passes_through",
     "pii_bucket",

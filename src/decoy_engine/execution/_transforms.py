@@ -135,7 +135,12 @@ def _eval_guarded(df: pd.DataFrame, expression: str, *, label: str) -> object:
 
             def evaluate(part: str, read: dict[str, Any]) -> object:
                 frame = pd.DataFrame(read, index=index, copy=False)
-                return _eval_clamped(frame, part, label=label)
+                answer = _eval_clamped(frame, part, label=label)
+                if not isinstance(answer, pd.Series) or answer.index.equals(index):
+                    return answer
+                if not bool(index.isin(answer.index).all()):
+                    raise ValueError("a part of the expression has no answer for some rows")
+                return answer.reindex(index)
 
             binder = ExpressionBinder(parsed, df, evaluate)
             held = binder.families.get
@@ -343,12 +348,14 @@ def _apply_filter(df: pd.DataFrame, op: FilterOp) -> pd.DataFrame:
     # QA-3 F4 closure on the masking-side `when_gate`.
     if not isinstance(mask, pd.Series) or not pd.api.types.is_bool_dtype(mask.dtype):
         raise TransformError(reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN)
-    if bool(mask.isna().any()):
+    # A method such as `sort_values` gives the answers in another order than that of the rows.
+    kept = mask if mask.index.equals(df.index) else mask.reindex(df.index)
+    if bool(kept.isna().any()):
         # Every test settles its blanks, so this is a fault of the engine. A row with no answer is
         # never dropped or kept in silence.
         read = first_column_read(op.expression, df)
         raise TransformError(reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN, column=read)
-    return df[mask.to_numpy(dtype=bool)]
+    return df[kept.to_numpy(dtype=bool)]
 
 
 _NESTED = (list, tuple, dict, set, np.ndarray)
