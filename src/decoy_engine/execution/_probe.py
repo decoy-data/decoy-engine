@@ -58,7 +58,11 @@ from decoy_engine.execution._probe_scale import (
     DEFAULT_PROBE_FLOOR_ROWS,
     downscale_job,
 )
-from decoy_engine.execution.pipeline._probe_eligibility import noted, probe_obstacle
+from decoy_engine.execution.pipeline._probe_eligibility import (
+    NOT_NEEDED,
+    noted,
+    probe_obstacle,
+)
 
 __all__ = [
     "DEFAULT_PROBE_FRACTIONS",
@@ -181,7 +185,7 @@ class ProbeResult:
     # Set by `risk_policy="measure"`: a column near its cardinality ceiling means a small-N
     # probe can under-state the peak, so a measured fit is not proof.
     uniqueness_risk: bool = False
-    # Why nothing was measured, a key of `_probe_eligibility.CAUSES`; None when the runs say it.
+    # A key of `_probe_eligibility.CAUSES` or `NOT_NEEDED`; None when the runs say it.
     cause: str | None = None
 
     def __post_init__(self) -> None:
@@ -320,23 +324,24 @@ def _no_child(
     real_child: bool,
     handed: Mapping[str, Any],
 ) -> ProbeResult | None:
-    """The result of a probe that must not start a run, or None."""
-    cause = probe_obstacle(config, handed) if real_child else None
-    if cause is not None:
-        return ProbeResult(conclusive=False, reason=f"probe not run: {cause}", cause=cause)
+    """The result of a probe that must not start a run, or None. A job too small to need a
+    measurement is judged first; then whether a child could measure it."""
     low, high = (
         downscale_job(config, sources, f, floor_rows=floor_rows).row_counts.get(reference_table)
         for f in probe_fractions
     )
     if low is None or low != high:
-        return None
+        cause = probe_obstacle(config, handed) if real_child else None
+        if cause is None:
+            return None
+        return ProbeResult(conclusive=False, reason=f"probe not run: {cause}", cause=cause)
     return ProbeResult(
         conclusive=False,
         reason=(
             f"degenerate probe pair: both scales floored to the same {low} rows -- no slope is "
             "measurable (reduce floor_rows or widen probe_fractions)"
         ),
-        cause="equal_scales",
+        cause=NOT_NEEDED,
     )
 
 
@@ -436,6 +441,18 @@ def probe_peak_bytes(
             f"probe_fractions must be an increasing pair in (0, 1], got {probe_fractions}."
         )
 
+    skipped = _no_child(
+        config,
+        sources,
+        reference_table=reference_table,
+        probe_fractions=probe_fractions,
+        floor_rows=floor_rows,
+        real_child=run_isolated is run_pipeline_isolated,
+        handed=run_pipeline_kwargs,
+    )
+    if skipped is not None:
+        return skipped
+
     if uniqueness_risk_columns and risk_policy == "skip":
         return ProbeResult(
             conclusive=False,
@@ -462,18 +479,6 @@ def probe_peak_bytes(
         # run, even one started from a copied callback context, measures as usual.
         deferred.append(_DEFERRED_REASON)
         return ProbeResult(conclusive=False, reason=_DEFERRED_REASON)
-
-    skipped = _no_child(
-        config,
-        sources,
-        reference_table=reference_table,
-        probe_fractions=probe_fractions,
-        floor_rows=floor_rows,
-        real_child=run_isolated is run_pipeline_isolated,
-        handed=run_pipeline_kwargs,
-    )
-    if skipped is not None:
-        return skipped
 
     points: list[ProbePoint] = []
     for fraction in (low_frac, high_frac):

@@ -18,6 +18,10 @@ from decoy_engine import reasons
 
 _LOG = logging.getLogger(__name__)
 
+# Not a cause: a job this small needs no measurement, so its result carries no warning.
+NOT_NEEDED = "not_needed"
+
+# Why memory could not be measured.
 CAUSES = {
     "key_provider_object": "the mask key is a provider object; name "
     "global_settings.mask_secret_ref in the config to have memory measured.",
@@ -25,7 +29,6 @@ CAUSES = {
     "faker_callback": "a column draws from a registered Faker callback.",
     "input_not_passed": "the run holds a derive_key, base_dir, instance_default_locale or "
     "quarantine file that a measuring process does not get.",
-    "equal_scales": "the job is too small: both probe sizes hold the same rows.",
     "child_failed": "the measuring process did not finish.",
     "no_usable_fit": "the two measurements gave no usable slope.",
     "not_attempted": "this job's shape cannot be measured from a sample.",
@@ -112,7 +115,7 @@ def note_unmeasured(cause: str) -> None:
 
 
 def noted(probe: Callable[..., Any]) -> Callable[..., Any]:
-    """Note the cause of every probe that was to measure and has no number."""
+    """Log a probe that needs no measurement; note the cause of one that could not measure."""
 
     @functools.wraps(probe)
     def wrapper(config: Any, sources: Any, **kwargs: Any) -> Any:
@@ -121,7 +124,9 @@ def noted(probe: Callable[..., Any]) -> Callable[..., Any]:
         except Exception:
             note_unmeasured("child_failed")
             raise
-        if not result.conclusive and kwargs.get("deferred") is None:
+        if result.cause == NOT_NEEDED:
+            _LOG.info("memory measurement not needed: both probe sizes hold the same rows")
+        elif not result.conclusive and kwargs.get("deferred") is None:
             note_unmeasured(
                 result.cause or ("no_usable_fit" if result.low_point else "child_failed")
             )
