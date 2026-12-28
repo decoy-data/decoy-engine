@@ -1,8 +1,10 @@
 """Sentry: no finalizer in the engine waits for a lock.
 
-Garbage collection can run a finalizer inside a `with lock:` block of its own thread, and the process
-then hangs. State that a finalizer changes goes through `decoy_engine._inbox.Inbox`: `post` never
-waits. An `RLock` does not hang, but it lets the finalizer in the middle of the holder's change.
+Garbage collection can run a finalizer inside a `with lock:` block of its own thread. With a plain
+lock the process then hangs. Best is no lock: single steps such as `set.discard`. An `RLock` is
+allowed, but two of them are not enough: a finalizer runs on any thread, so two threads can each hold
+one and wait for the other. The engine's sinks share `SINK_LOCK` for that reason, and the second test
+below keeps it at that one.
 
 The roots are the callback of each `weakref.finalize`, each `__del__`, and the cleanup of each
 generator (`finally`, and a handler that catches `GeneratorExit`): the collector closes a dropped one.
@@ -22,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[2] / "src"
-_LOCKS = {"Lock", "RLock", "Condition", "Semaphore", "BoundedSemaphore"}
+_LOCKS = {"Lock", "Condition", "Semaphore", "BoundedSemaphore"}
 _CAUGHT_AT_CLOSE = {"BaseException", "GeneratorExit"}
 _Function = ast.FunctionDef | ast.AsyncFunctionDef
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
@@ -45,14 +47,14 @@ def _own(body: list[ast.stmt]) -> Iterator[ast.AST]:
 
 @dataclass
 class _Module:
-    """One module: its functions, the names it imports, and the names it binds to a lock."""
+    """One module: its functions, the names it imports, and the names it binds to a lock, each with
+    whether the lock is reentrant."""
 
     name: str
     tree: ast.Module
     functions: dict[str, _Function] = field(default_factory=dict)
     imports: dict[str, Key] = field(default_factory=dict)
-    locks: set[str] = field(default_factory=set)
-    inboxes: set[str] = field(default_factory=set)
+    locks: dict[str, bool] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for node in self.tree.body:
@@ -67,10 +69,9 @@ class _Module:
                 for alias in node.names:
                     self.imports[alias.asname or alias.name] = (node.module, alias.name)
             targets, value = _assigned(node)
-            if isinstance(value, ast.Call) and _last(value.func) in _LOCKS:
-                self.locks |= {_last(target) for target in targets}
-            if isinstance(value, ast.Call) and _last(value.func) == "Inbox":
-                self.inboxes |= {_last(target) for target in targets}
+            if isinstance(value, ast.Call) and _last(value.func) in (*_LOCKS, "RLock"):
+                reentrant = _last(value.func) == "RLock"
+                self.locks |= {_last(target): reentrant for target in targets}
 
 
 def _assigned(node: ast.AST) -> tuple[list[ast.expr], ast.expr | None]:
@@ -123,16 +124,18 @@ def _as_calls(given: list[ast.expr], function: _Function) -> list[ast.stmt]:
     return [ast.Expr(ast.Call(func=target, args=[], keywords=[])) for target in called]
 
 
-def _waits(node: ast.AST, module: _Module) -> str | None:
-    """The lock that `node` waits for, if any."""
+def _waits(node: ast.AST, module: _Module, modules: dict[str, _Module]) -> tuple[str, bool] | None:
+    """The lock that `node` waits for, with whether it is reentrant."""
     if isinstance(node, ast.With):
         for item in node.items:
-            if _last(item.context_expr) in module.locks | module.inboxes:
-                return _last(item.context_expr)
+            name = _last(item.context_expr)
+            home, original = module.imports.get(name, (module.name, name))
+            if home in modules and original in modules[home].locks:
+                return f"{home}.{original}", modules[home].locks[original]
     if isinstance(node, ast.Call) and _last(node.func) == "acquire":
         blocking = next((k.value for k in node.keywords if k.arg == "blocking"), None)
         if not (isinstance(blocking, ast.Constant) and blocking.value is False):
-            return "acquire"
+            return "acquire", False
     return None
 
 
@@ -151,9 +154,14 @@ def _called(node: ast.AST, module: _Module, owner: str) -> Key | None:
 
 
 def findings(sources: dict[str, str]) -> list[str]:
-    """`module: root -> function waits for lock` for each lock a finalizer can wait for."""
+    """`module: root -> function waits for lock` for each plain lock a finalizer can wait for."""
+    return sorted(line for line, reentrant in reached(sources).items() if not reentrant)
+
+
+def reached(sources: dict[str, str]) -> dict[str, bool]:
+    """Every lock that a finalizer can wait for, with whether it is reentrant."""
     modules = {name: _Module(name, ast.parse(text)) for name, text in sources.items()}
-    found: set[str] = set()
+    found: dict[str, bool] = {}
     for module in modules.values():
         for label, root_owner, body in _roots(module):
             seen: set[Key] = set()
@@ -161,9 +169,10 @@ def findings(sources: dict[str, str]) -> list[str]:
             while waiting:
                 here, owner, name, statements = waiting.pop()
                 for node in _own(statements):
-                    lock = _waits(node, here)
+                    lock = _waits(node, here, modules)
                     if lock is not None:
-                        found.add(f"{module.name}: {label} -> {here.name}.{name} waits for {lock}")
+                        line = f"{module.name}: {label} -> {here.name}.{name} waits for {lock[0]}"
+                        found[line] = lock[1]
                     key = _called(node, here, owner)
                     if key is None or key in seen or key[0] not in modules:
                         continue
@@ -172,7 +181,7 @@ def findings(sources: dict[str, str]) -> list[str]:
                     if target is not None:
                         parent = key[1].rpartition(".")[0]
                         waiting.append((modules[key[0]], parent, key[1], target.body))
-    return sorted(found)
+    return found
 
 
 def _engine() -> dict[str, str]:
@@ -185,6 +194,21 @@ def _engine() -> dict[str, str]:
 
 def test_no_finalizer_of_the_engine_waits_for_a_lock() -> None:
     assert findings(_engine()) == []
+
+
+def test_the_sinks_share_one_lock() -> None:
+    """`SINK_LOCK` is reached through a sink, a call that the scan does not follow. A second reentrant
+    lock would need an order between the two, and no finalizer keeps one."""
+    sources = _engine()
+    assert reached(sources) == {}
+    users = [name for name, text in sources.items() if "SINK_LOCK" in text]
+    assert users == [
+        "decoy_engine._progress_events",
+        "decoy_engine.run_result._collect",
+        "decoy_engine.telemetry._recorder",
+    ]
+    for name in users[1:]:
+        assert not _Module(name, ast.parse(sources[name])).locks
 
 
 def test_the_scan_reaches_the_finalizers_of_the_engine() -> None:
@@ -220,7 +244,7 @@ def test_each_kind_of_finalizer_is_followed() -> None:
     for case in cases:
         assert len(_scan(_TAKES + case)) == 1, case
     moved = "from n import forget\nclass A:\n    def __del__(self):\n        forget()\n"
-    assert _scan(moved, n=_HEAD + _TAKES) == ["m: A.__del__ -> n.forget waits for _LOCK"]
+    assert _scan(moved, n=_HEAD + _TAKES) == ["m: A.__del__ -> n.forget waits for n._LOCK"]
 
 
 def test_what_cannot_hang_is_no_finding() -> None:
@@ -229,9 +253,12 @@ def test_what_cannot_hang_is_no_finding() -> None:
         "class A:\n    def close(self):\n        forget()\n",
         "def g():\n    try:\n        yield\n    except ValueError:\n        forget()\n",
         "def g():\n    try:\n        pass\n    finally:\n        forget()\n    yield\n",
-        "BOX = Inbox(print)\nclass A:\n    def __del__(self):\n        BOX.post(1)\n",
+        "_R = threading.RLock()\nclass A:\n    def __del__(self):\n        with _R:\n            pass\n",
     ]
     for case in cases:
         assert _scan(_TAKES + case) == [], case
-    entered = "BOX = Inbox(print)\nclass A:\n    def __del__(self):\n        with BOX:\n            pass\n"
-    assert len(_scan(entered)) == 1
+
+
+def test_an_imported_lock_is_followed() -> None:
+    body = "from n import _LOCK as held\nclass A:\n    def __del__(self):\n        with held:\n            pass\n"
+    assert _scan(body, n=_HEAD) == ["m: A.__del__ -> m.A.__del__ waits for n._LOCK"]

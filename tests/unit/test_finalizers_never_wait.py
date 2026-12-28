@@ -11,11 +11,14 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
 
-from decoy_engine._inbox import Inbox
+from decoy_engine._progress_events import SINK_LOCK
+from decoy_engine.progress import PhaseEvent, ProgressChannel, TerminalEvent
+from decoy_engine.telemetry import SpanRecorder
 
 HEAD = """
 import gc, os, sys
@@ -25,12 +28,16 @@ class Cycle:
     def __init__(self, held):
         self.held, self.me = held, self
 
-def collecting(base, method):
-    "A `base` that collects garbage each time `method` runs."
-    def run(self, *args):
-        gc.collect()
-        return getattr(base, method)(self, *args)
-    return type("Collecting", (base,), {method: run})
+def collecting(base, *methods):
+    "A `base` that collects garbage before and after each of `methods`."
+    def around(method):
+        def run(self, *args):
+            gc.collect()
+            result = getattr(base, method)(self, *args)
+            gc.collect()
+            return result
+        return run
+    return type("Collecting", (base,), {m: around(m) for m in methods})
 """
 
 SCRATCH = """
@@ -43,19 +50,29 @@ def drop(kind):
         held = ScratchArena.fresh()
         path = held._root.path
     else:
-        held = protected_scratch_dir("decoy-test-")
+        held = protected_scratch_dir(prefix="decoy-test-")
         path = str(held.__enter__())
     Cycle(held)
     return path
 
+class Late(set):
+    "Collects just after a lookup took its copy, so what it finds can be gone."
+    def copy(self):
+        found = set(self)
+        gc.collect()
+        return found
+
 live = ScratchArena.fresh()
-path = drop(sys.argv[1])
-assert os.path.isdir(path)
-_protected_dir._ISSUED = collecting(set, "__iter__")(_protected_dir._ISSUED)
+for kind in (collecting(set, "copy", "__iter__"), Late):
+    path = drop(sys.argv[1])
+    assert os.path.isdir(path)
+    _protected_dir._ISSUED = kind(set(_protected_dir._ISSUED))
+    asked = live._root.path if kind is not Late else path
+    expected = asked if kind is not Late else None
+    assert _protected_dir._live_root(asked) == expected
+    assert not os.path.exists(path)
+    assert path not in set(_protected_dir._ISSUED)
 assert _protected_dir._live_root(live._root.path) == live._root.path
-assert not os.path.exists(path)
-assert _protected_dir._live_root(path) is None
-assert path not in set(_protected_dir._ISSUED)
 """
 
 PROGRESS = """
@@ -99,21 +116,28 @@ abandon()
 if sys.argv[1] == "channel":
     channel._sequence = Counter()
 elif sys.argv[1] == "collector":
-    sink._phases = collecting(dict, "__setitem__")(sink._phases)
+    sink._started = collecting(set, "add")(sink._started)
+    sink._finished = collecting(dict, "__setitem__")()
 else:
-    sink._open = collecting(dict, "__setitem__")(sink._open)
+    sink._open = collecting(dict, "__setitem__", "pop", "items")(sink._open)
 started = channel.phase_start("mask", table="u")
 channel.phase_finish("mask", started, table="u", rows_out=3)
+abandon()
 
 if sys.argv[1] == "channel":
-    numbers = [e.sequence for e in sink if isinstance(e.sequence, int)]
-    assert len(numbers) == len(set(numbers)) and len(sink) == 5, sink
+    gc.collect()
+    numbers = [e.sequence for e in sink]
+    assert len(numbers) == len(set(numbers)) == 8, numbers
 elif sys.argv[1] == "collector":
+    gc.collect()
     facts = sink.snapshot()
-    assert facts.errored == {"t"} and facts.rate_rows == {"t": 5}
-    assert facts.finished == {"u": 3}
+    assert facts.errored == {"t"} and facts.finished == {"u": 3}
+    assert facts.rate_rows == {"t": 5} and set(facts.elapsed) == {"t", "u"}
+    assert len(sink._timed) == 3
 else:
-    assert sorted(span.ok for span in spans) == [False, True]
+    sink.close()  # the second stream is collected inside it, and it has ended already
+    assert sorted(span.ok for span in spans) == [False, False, True]
+    assert sink.unmatched == sink.dropped == 0 and not sink._open
 """
 
 
@@ -145,68 +169,116 @@ def test_a_collected_object_does_not_wait_for_its_own_thread(
     assert not any(tmp_path.iterdir()), "a folder is left"
 
 
-def test_an_item_posted_under_the_lock_is_applied_in_order_after_it() -> None:
-    seen: list[int] = []
-    inbox: Inbox[int] = Inbox(seen.append)
-    inbox.post(1)
-    assert seen == [1]
-    with inbox:
-        inbox.post(2)
-        inbox.post(3)
-        assert seen == [1]
-    assert seen == [1, 2, 3]
+def test_a_nested_event_during_close_delivers_each_span_once() -> None:
+    """The callback ends the recorder again, as a caller that cleans up twice does."""
+    spans: list[object] = []
+
+    def on_span(span: object) -> None:
+        spans.append(span)
+        recorder.on_event(PhaseEvent("mask", "finish", table="a"))
+        recorder.close()
+
+    recorder = SpanRecorder(on_span)
+    for table in ("a", "b"):
+        recorder.on_event(PhaseEvent("mask", "start", table=table))
+    done = threading.Thread(target=recorder.close, daemon=True)
+    done.start()
+    done.join(20)
+    assert not done.is_alive()
+    assert len(spans) == 2
+    assert recorder.callback_failures == recorder.unmatched == 0
 
 
-def test_an_item_posted_while_items_are_applied_waits_its_turn() -> None:
-    seen: list[int] = []
+def test_a_caller_s_code_runs_without_the_shared_lock() -> None:
+    """Another thread takes the lock inside the callback: it is free, so no run waits for it."""
+    free: list[bool] = []
 
-    def apply(item: int) -> None:
-        if item < 3:
-            inbox.post(item + 1)
-        seen.append(item)
+    def on_span(span: object) -> None:
+        def take() -> None:
+            free.append(SINK_LOCK.acquire(timeout=20))
+            SINK_LOCK.release()
 
-    inbox: Inbox[int] = Inbox(apply)
-    inbox.post(1)
-    assert seen == [1, 2, 3]
+        other = threading.Thread(target=take)
+        other.start()
+        other.join()
+
+    recorder = SpanRecorder(on_span)
+    for table in ("a", "b"):
+        recorder.on_event(PhaseEvent("mask", "start", table=table))
+    recorder.on_event(PhaseEvent("mask", "finish", table="a"))
+    recorder.close()
+    assert free == [True, True]
 
 
-def test_a_reader_sees_every_post_made_before_it() -> None:
-    total = [0]
-    inbox: Inbox[int] = Inbox(lambda n: total.__setitem__(0, total[0] + n))
+def test_a_thread_reads_its_own_event_right_after_it() -> None:
+    recorder = SpanRecorder(lambda span: None)
+    read: list[str | None] = []
+
+    def post() -> None:
+        recorder.on_event(TerminalEvent("ok"))
+        read.append(recorder.terminal_status)
+
+    with SINK_LOCK:  # this thread is in the middle of a change
+        thread = threading.Thread(target=post, daemon=True)
+        thread.start()
+        time.sleep(0.2)
+        assert read == []
+    thread.join(20)
+    assert read == ["ok"]
+
+
+def test_a_time_too_large_for_nanoseconds_loses_no_later_event() -> None:
+    spans: list[object] = []
+    recorder = SpanRecorder(spans.append)
+    recorder.on_event(PhaseEvent("mask", "start", table="a", ts=1e300))
+    recorder.on_event(PhaseEvent("mask", "finish", table="a", elapsed_s=1e300))
+    recorder.on_event(TerminalEvent("ok"))
+    assert len(spans) == 1 and recorder.terminal_status == "ok"
+
+
+def test_event_numbers_are_unique_and_in_order_for_each_thread() -> None:
+    seen: list[tuple[int, int | None]] = []
+
+    class Sink:
+        def on_event(self, event: PhaseEvent) -> None:
+            seen.append((threading.get_ident(), event.sequence))
+
+    channel = ProgressChannel(Sink())
+    ready = threading.Barrier(4)
 
     def work() -> None:
-        for _ in range(2000):
-            inbox.post(1)
-            with inbox:
-                pass
+        ready.wait()
+        for _ in range(500):
+            channel.emit(PhaseEvent("mask", "start"))
 
     threads = [threading.Thread(target=work) for _ in range(4)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
-    with inbox:
-        assert total == [8000]
-    assert not inbox._items
+    assert sorted(n for _, n in seen) == list(range(1, 2001))
+    for ident in {i for i, _ in seen}:
+        own = [n for i, n in seen if i == ident]
+        assert own == sorted(own)
 
 
-def test_a_failure_to_apply_frees_the_lock() -> None:
-    def apply(item: int) -> None:
-        raise ValueError
+def test_events_of_two_threads_can_arrive_out_of_order() -> None:
+    """The channel promises no order between threads: a slow sink call holds nobody else up."""
+    arrived: list[int | None] = []
+    entered, leave = threading.Event(), threading.Event()
 
-    inbox: Inbox[int] = Inbox(apply)
-    with pytest.raises(ValueError):
-        inbox.post(1)
-    inbox._items.append(1)
-    with pytest.raises(ValueError), inbox:
-        pass
-    assert inbox._lock.acquire(blocking=False)
+    class Sink:
+        def on_event(self, event: PhaseEvent) -> None:
+            if event.sequence == 1:
+                entered.set()
+                leave.wait(20)
+            arrived.append(event.sequence)
 
-
-def test_a_reader_applies_what_another_thread_has_only_queued() -> None:
-    """Between the two steps of `post`, a reader on another thread can get the lock first."""
-    seen: list[int] = []
-    inbox: Inbox[int] = Inbox(seen.append)
-    inbox._items.append(1)
-    with inbox:
-        assert seen == [1]
+    channel = ProgressChannel(Sink())
+    slow = threading.Thread(target=channel.emit, args=(PhaseEvent("mask", "start"),))
+    slow.start()
+    assert entered.wait(20)
+    channel.emit(PhaseEvent("mask", "finish"))
+    leave.set()
+    slow.join(20)
+    assert arrived == [2, 1]

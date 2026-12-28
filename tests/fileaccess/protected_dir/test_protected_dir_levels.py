@@ -98,3 +98,26 @@ def test_owned_private_needs_the_effective_owner_and_no_group_or_other_bits(
     os.chmod(target, 0o700)
     foreign = os.stat_result((stat.S_IFDIR | 0o700, 0, 0, 1, os.geteuid() + 1, 0, 0, 0, 0, 0))
     assert not pd._owned_private(foreign)
+
+
+def test_one_removal_never_ends_the_protection_of_another_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The list holds one entry per path, with no count. Each path has one owner: its directory is made
+    by an exclusive create, so a second owner of a live path is refused and takes another name."""
+    tokens = iter(["a" * 16, "a" * 16, "b" * 16])
+    monkeypatch.setattr(pd.secrets, "token_hex", lambda size: next(tokens))
+    with CleanupLedger() as first, CleanupLedger() as second:
+        one = pd.allocate_protected_dir(first, prefix="decoy-owner-")
+        two = pd.allocate_protected_dir(second, prefix="decoy-owner-")
+        assert one != two
+        assert second.remove(two)
+        assert pd._live_root(path_key(one)) == path_key(one)
+        monkeypatch.undo()
+        inner = pd.allocate_protected_dir(second, parent=one, prefix="decoy-owner-")
+        assert second.remove(inner)  # a root inside another one has an entry of its own
+        assert pd._live_root(path_key(inner)) == path_key(one)
+        nested = pd.allocate_protected_dir(second, parent=one, prefix="decoy-owner-")
+        pd._unregister(one)
+        assert pd._live_root(path_key(nested)) == path_key(nested)
+        pd._register(one)

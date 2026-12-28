@@ -69,9 +69,13 @@ from decoy_engine.reasons import Phase, ReasonRecord, approve_ref
 class ProgressSink(Protocol):
     """What a caller hands to `run_pipeline(progress=...)`.
 
+    Each event of a channel has its own `sequence` number, and those of one thread arrive in order.
+    Several threads can call the sink at once, so an event can arrive before one with a lower number.
+
     An event can come from a finalizer: a dropped stream reports its last rows when garbage collection
-    closes it. A sink with a lock of its own must not wait for it there (`threading.RLock`, or a
-    queue)."""
+    closes it, on any thread and also inside a locked block of that thread. A sink with a plain
+    `threading.Lock` or a `queue.Queue` can then wait for itself. Use `queue.SimpleQueue`, whose `put`
+    is reentrant, or a `threading.RLock`, which covers a second entry by the same thread only."""
 
     def on_event(self, event: ProgressEvent) -> None: ...
 
@@ -175,8 +179,8 @@ class ProgressChannel:
         self._rates: dict[str, _Rate] = {}
         self._open_phases: dict[tuple[str, str | None], float] = {}
         self._started = time.perf_counter()
-        # `next` on it is atomic. A lock here would hang: garbage collection can close a dropped
-        # stream inside the locked block, and the stream reports its last rows through `emit`.
+        # `next` on it is one C call, so it needs no lock. Garbage collection can close a dropped
+        # stream at any step, and the stream reports its last rows through `emit`: it must not wait.
         self._sequence = itertools.count(1)
         self._retry_floor: dict[tuple[str, int | None], int] = {}
         self._checkpoint_floor = -1
