@@ -1,19 +1,18 @@
 """A config that keeps rows on purpose passes the post-scan, and the check stays strict.
 
-Rows outside a `when:` condition and child rows whose parent key was not replaced keep their
-source value. Each such column gets a warning with the number of rows. A row the config replaces
-that still holds its source value blocks, as in a column with no such rows. All values are made up.
+Rows outside a `when:` condition keep their source value, and so does a child key whose whole key
+chain keeps every row. Each such column gets a warning with the number of rows. Any other child
+key is judged in full. A row a rule replaces that still holds its source value is judged as in a
+column with no such rows, and under a rule that replaces the whole value one detected survivor
+blocks. All values are made up.
 
-Mutations: judge the left rows too; treat every row of a gated column as left; drop the warning;
-count an orphan as replaced under `preserve`; count it as left under `remap`; report no detector
-hit on left rows.
+Mutations: judge the left rows too; treat every row of a gated column as left; keep a child column
+whose chain replaces some rows; keep a composite key with null parts; need more than one survivor.
 """
 
 from __future__ import annotations
 
-import datetime as dt
 from collections.abc import Sequence
-from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -222,16 +221,58 @@ def test_covered_rows_that_keep_their_source_value_block(tmp_path: Path, strateg
         _gate(config, sources)
 
 
-def test_covered_rows_that_keep_a_detected_value_block_a_redact(tmp_path: Path) -> None:
-    config, sources = _gated(tmp_path, EMAILS, {"strategy": "redact"}, 20)
+@pytest.mark.parametrize("strategy", ["hash", "redact"])
+@pytest.mark.parametrize("covered", [20, ROWS], ids=["some rows left", "every row covered"])
+def test_one_covered_survivor_blocks_a_whole_value_rule(
+    tmp_path: Path, strategy: str, covered: int
+) -> None:
+    config, sources = _gated(tmp_path, EMAILS, WHEN_RULES[strategy][1], covered)
 
-    def output(kept_covered: int) -> pa.Table:
-        values = [*EMAILS[:kept_covered], *["x"] * (20 - kept_covered), *EMAILS[20:]]
+    def output(survivors: int) -> pa.Table:
+        masked = ["x"] * (covered - survivors)
+        values = [*EMAILS[:survivors], *masked, *EMAILS[covered:]]
         return sources["t"].set_column(0, "v", pa.array(values))
 
-    with pytest.raises(PostScanBlockedError):
-        _gate(config, sources, t=output(12))
-    _assert_left(_gate(config, sources, t=output(0)), "t", "v", 20)
+    with pytest.raises(PostScanBlockedError) as caught:
+        _gate(config, sources, t=output(1))
+    (failed, *_) = [f for f in caught.value.report["residual_pii"] if f["severity"] == "fail"]
+    assert failed["sample_match_count"] == 1 and failed["detector_id"] == "email"
+    assert EMAILS[0] not in failed["message"]
+    assert not _gate(config, sources, t=output(0))["verdict"]["blocking"]
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [WHEN_RULES["categorical"][1], WHEN_RULES["shuffle"][1], WHEN_RULES["fpe"][1]],
+    ids=["categorical", "shuffle", "fpe"],
+)
+def test_a_rule_that_may_return_a_value_stays_on_the_threshold(
+    tmp_path: Path, rule: dict[str, Any]
+) -> None:
+    config, sources = _gated(tmp_path, EMAILS, rule, 20)
+    output = sources["t"].set_column(0, "v", pa.array([EMAILS[0], *["x"] * 19, *EMAILS[20:]]))
+    assert not _gate(config, sources, t=output)["verdict"]["blocking"]
+
+
+def test_a_left_row_warning_gives_the_number_of_matches(tmp_path: Path) -> None:
+    values = [*EMAILS[:10], *EMAILS[:30], *[None] * 20]
+    table = pa.table({"v": values, "flag": ["y"] * 10 + ["n"] * 50})
+    config, sources = _config(
+        tmp_path, {"t": (table, [{"name": "v", "strategy": "redact", "when": "flag == 'y'"}])}
+    )
+    (finding,) = _findings(_run(config, sources), "residual_pii", "t", "v")
+    assert "30 matches among 50 kept rows" in finding["message"]
+    assert finding["sample_match_count"] == 30
+
+
+def test_a_failure_still_states_the_number_of_kept_rows(tmp_path: Path) -> None:
+    words = [f"word {i}" for i in range(ROWS)]
+    config, sources = _gated(tmp_path, words, {"strategy": "redact"}, 30)
+    with pytest.raises(PostScanBlockedError) as caught:
+        _gate(config, sources)
+    (policy,) = _findings(caught.value.report, "policy_validation", "t", "v")
+    assert policy["severity"] == "fail"
+    assert "10 other rows are kept on purpose" in policy["message"]
 
 
 KEYS = EMAILS[:30]
@@ -312,44 +353,119 @@ def test_a_child_of_a_dismissed_key_passes(tmp_path: Path, child_rule: dict[str,
     _assert_left(report, "c", "pid", len(CHILD_KEYS))
 
 
-def test_a_child_of_a_gated_parent_passes_and_counts_the_rows_it_keeps(tmp_path: Path) -> None:
+def _assert_judged_in_full(report: dict[str, Any], table: str, column: str) -> None:
+    (policy,) = _findings(report, "policy_validation", table, column)
+    assert policy["severity"] == "info"
+    assert "on purpose" not in policy["message"]
+
+
+def test_a_child_of_a_gated_parent_is_judged_in_full(tmp_path: Path) -> None:
     config, sources = _family(tmp_path, GATED_HASH, FROM_PARENT)
     report = _run(config, sources)
     _assert_left(report, "p", "id", 30)
-    _assert_left(report, "c", "pid", 21)  # 20 keys of left parent rows and the orphan
+    _assert_judged_in_full(report, "c", "pid")
 
 
-def test_orphans_kept_by_the_policy_pass(tmp_path: Path) -> None:
+def test_a_blocked_child_of_a_gated_parent_is_told_where_to_look(tmp_path: Path) -> None:
+    config, sources = _family(tmp_path, GATED_HASH, FROM_PARENT, keys=EMAILS[10:30])
+    with pytest.raises(PostScanBlockedError) as caught:
+        _run(config, sources)
+    report = caught.value.report
+    failed = [
+        f
+        for section in ("residual_pii", "policy_validation")
+        for f in _findings(report, section, "c", "pid")
+        if f["severity"] == "fail"
+    ]
+    assert failed
+    for finding in failed:
+        assert "The parent key p.id has a 'when:' condition" in finding["message"]
+        assert not [v for v in VALUES if v in finding["message"]]
+
+
+def test_orphans_among_masked_keys_are_judged_in_full(tmp_path: Path) -> None:
     keys = [*EMAILS[:2], *[f"gone{i}@realmail.com" for i in range(20)]]
     config, sources = _family(tmp_path, HASH, FROM_PARENT, keys=keys)
-    _assert_left(_run(config, sources), "c", "pid", 20)
+    _assert_judged_in_full(_run(config, sources), "c", "pid")
 
 
-@pytest.mark.parametrize("policy", ["preserve", "remap"])
+def _masked_parent(sources: dict[str, pa.Table]) -> pa.Table:
+    return sources["p"].set_column(0, "id", pa.array([f"masked-{i}-z" for i in range(ROWS)]))
+
+
+@pytest.mark.parametrize("policy", ["preserve", "warn", "remap"])
 def test_a_child_row_of_a_masked_key_that_keeps_its_value_blocks(
     tmp_path: Path, policy: str
 ) -> None:
     config, sources = _family(tmp_path, HASH, FROM_PARENT, policy)
-    masked = sources["p"].set_column(0, "id", pa.array([f"masked-{i}-z" for i in range(ROWS)]))
     with pytest.raises(PostScanBlockedError):
-        _gate(config, sources, p=masked)
+        _gate(config, sources, p=_masked_parent(sources))
 
 
-@pytest.mark.parametrize(("policy", "blocks"), [("remap", True), ("preserve", False)])
-def test_an_unchanged_orphan_blocks_only_where_the_policy_masks_it(
-    tmp_path: Path, policy: str, blocks: bool
+def test_unchanged_remap_orphans_block_when_the_parent_condition_selects_no_row(
+    tmp_path: Path,
 ) -> None:
     keys = [f"gone{i}@realmail.com" for i in range(20)]
-    config, sources = _family(tmp_path, HASH, FROM_PARENT, policy, keys=keys)
-    masked = sources["p"].set_column(0, "id", pa.array([f"masked-{i}-z" for i in range(ROWS)]))
-    if blocks:
-        with pytest.raises(PostScanBlockedError):
-            _gate(config, sources, p=masked)
-    else:
-        _assert_left(_gate(config, sources, p=masked), "c", "pid", 20)
+    none = {"strategy": "hash", "when": "flag == 'z'"}
+    config, sources = _family(tmp_path, none, FROM_PARENT, "remap", keys=keys)
+    with pytest.raises(PostScanBlockedError):
+        _gate(config, sources)
 
 
-def test_a_composite_key_child_of_a_gated_parent_passes(tmp_path: Path) -> None:
+@pytest.mark.parametrize("policy", ["preserve", "warn", "remap"])
+def test_a_child_of_a_kept_key_is_kept_whole_under_every_policy(
+    tmp_path: Path, policy: str
+) -> None:
+    config, sources = _family(tmp_path, KEPT, FROM_PARENT, policy)
+    _assert_left(_gate(config, sources), "c", "pid", len(CHILD_KEYS))
+
+
+@pytest.mark.parametrize("first", [KEPT, HASH], ids=["kept first", "masked first"])
+def test_a_child_of_two_parents_with_different_answers_is_judged_in_full(
+    tmp_path: Path, first: dict[str, Any]
+) -> None:
+    second = HASH if first is KEPT else KEPT
+    config, sources = _family(tmp_path, first, FROM_PARENT)
+    config["tables"].insert(
+        0, {"name": "q", "columns": [{"name": "id", "namespace": "n", **second}]}
+    )
+    sources["q"] = pa.table({"id": EMAILS})
+    config["relationships"].insert(
+        0, {**config["relationships"][0], "parent": {"table": "q", "columns": ["id"]}}
+    )
+    assert KeptState(config).rows(list(sources), sources, _opener, False).keys() == set()
+
+
+def _opener(name: str, table: pa.Table, raw: bool) -> Any:
+    return from_table(name, table)
+
+
+@pytest.mark.parametrize(
+    ("second_part", "whole"), [(SSNS[0], True), (None, False)], ids=["complete", "null part"]
+)
+def test_a_composite_child_is_kept_whole_only_without_null_parts(
+    second_part: str | None, whole: bool
+) -> None:
+    config = {
+        "tables": [
+            {"name": "p", "columns": [{"name": c, "strategy": "passthrough"} for c in "ab"]},
+            {"name": "c", "columns": [{"name": c, "strategy": "from_parent"} for c in "ab"]},
+        ],
+        "relationships": [
+            {
+                "parent": {"table": "p", "columns": ["a", "b"]},
+                "children": [{"table": "c", "columns": ["a", "b"]}],
+                "orphan_policy": "preserve",
+            }
+        ],
+    }
+    child = pa.table({"a": [EMAILS[0], EMAILS[1]], "b": [SSNS[0], second_part]})
+    sources = {"p": pa.table({"a": EMAILS, "b": SSNS}), "c": child}
+    kept = KeptState(config).rows(["p", "c"], sources, _opener, False)
+    assert (("c", "a") in kept) is whole
+
+
+def test_a_composite_key_child_of_a_gated_parent_is_judged_in_full(tmp_path: Path) -> None:
     flags = ["y" if i < 10 else "n" for i in range(ROWS)]
     parent = pa.table({"a": EMAILS, "b": SSNS, "flag": flags})
     child = pa.table({"a": [*EMAILS[:30], None], "b": [*SSNS[:30], SSNS[0]]})
@@ -377,8 +493,8 @@ def test_a_composite_key_child_of_a_gated_parent_passes(tmp_path: Path) -> None:
         ],
     )
     report = _run(config, sources)
-    _assert_left(report, "c", "a", 20)
-    _assert_left(report, "c", "b", 20)
+    _assert_judged_in_full(report, "c", "a")
+    _assert_judged_in_full(report, "c", "b")
 
 
 def test_a_column_another_rule_writes_is_judged_in_full() -> None:
@@ -461,78 +577,6 @@ def test_a_child_of_a_parent_with_transforms_is_judged_in_full(tmp_path: Path) -
     masked = sources["p"].set_column(0, "id", pa.array([f"masked-{i}-z" for i in range(ROWS)]))
     with pytest.raises(PostScanBlockedError):
         _gate(config, sources, p=masked)
-
-
-_DAY = dt.datetime(2020, 1, 1)
-
-
-_NOON = dt.datetime(2020, 1, 1, 12, tzinfo=dt.timezone.utc)
-
-
-@pytest.mark.parametrize(
-    ("parent", "child", "orphan"),
-    [
-        # Text, integers and dates: the run's equality is exact, so an orphan is one.
-        (pa.array(["a"]), pa.array(["a"]).dictionary_encode(), False),
-        (pa.array(["a"]), pa.array(["b"], pa.large_string()), True),
-        (pa.array([7], pa.int32()), pa.array([7], pa.int64()), False),
-        (pa.array([7]), pa.array(["7"]), True),
-        (pa.array([_DAY.date()]), pa.array([_DAY.date()], pa.date64()), False),
-        (pa.array([_DAY.date()]), pa.array([dt.date(2021, 1, 1)]), True),
-        # Any other type is judged in full: nothing is left on the strength of a key.
-        (pa.array([Decimal("7.00")], pa.decimal128(5, 2)), pa.array([8]), False),
-        (pa.array([7.0]), pa.array([8]), False),
-        (pa.array([True]), pa.array([0]), False),
-        (pa.array([b"a"]), pa.array([b"b"]), False),
-        (pa.array([_DAY], pa.timestamp("us")), pa.array(["2020-01-01"]), False),
-        (
-            pa.array([_NOON], pa.timestamp("ns", tz="UTC")),
-            pa.array([_NOON], pa.timestamp("us", tz="Europe/Paris")),
-            False,
-        ),
-        (
-            pa.array([_NOON], pa.timestamp("s", tz="+05:00")),
-            pa.array([_NOON], pa.timestamp("ms", tz="UTC")),
-            False,
-        ),
-    ],
-    ids=[
-        "text",
-        "text-orphan",
-        "int",
-        "int-text",
-        "date",
-        "date-orphan",
-        "decimal",
-        "float",
-        "bool",
-        "binary",
-        "timestamp",
-        "zone-name",
-        "zone-offset",
-    ],
-)
-def test_child_keys_match_as_the_run_matches_them(
-    parent: pa.Array, child: pa.Array, orphan: bool
-) -> None:
-    config = {
-        "tables": [
-            {"name": "p", "columns": [{"name": "id", "strategy": "redact"}]},
-            {"name": "c", "columns": [{"name": "pid", "strategy": "from_parent"}]},
-        ],
-        "relationships": [
-            {
-                "parent": {"table": "p", "columns": ["id"]},
-                "children": [{"table": "c", "columns": ["pid"]}],
-                "orphan_policy": "preserve",
-            }
-        ],
-    }
-    sources = {"p": pa.table({"id": parent}), "c": pa.table({"pid": child})}
-    kept = KeptState(config).rows(
-        ["p", "c"], sources, lambda name, table, raw: from_table(name, table), False
-    )
-    assert (("c", "pid") in kept) is orphan
 
 
 @pytest.mark.parametrize(("covered", "advised"), [(20, False), (0, True)])
