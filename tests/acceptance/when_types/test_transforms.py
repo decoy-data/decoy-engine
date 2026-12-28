@@ -38,6 +38,9 @@ def _config(tmp_path: Path, ops: list[dict[str, Any]], route: str = "", fmt: str
     table = PEOPLE if fmt == "csv" else TYPED
     made = [op["column"] for op in ops if op["op"] == "derive"]
     config = job(tmp_path, fmt, table, "", transforms=ops, edge=route == "sequential")
+    for entry in config["tables"][-1]["columns"]:
+        if entry["name"] == "z":
+            entry.update(strategy="passthrough")
     for column in made:
         config["tables"][-1]["columns"].append({"name": column, "strategy": "passthrough"})
     return config
@@ -101,7 +104,7 @@ REFUSED = [
     ("csv", _derive("age * 2"), 0, "age", "calculates with a text column"),
     ("csv", _derive("age + 1"), 0, "age", "calculates with a text column"),
     ("csv", _derive("-age"), 0, "age", "calculates with a text column"),
-    ("csv", _derive("abs(age)"), 0, "age", "calculates with a text column"),
+    ("csv", _filter("abs(age) > 3"), 0, "age", "calculates with a text column"),
     ("csv", _derive("first + `last name`") + _filter("made > 3"), 1, "made", "in quotes"),
     ("parquet", _filter("n == '7'"), 0, "n", "Remove the quotes"),
     ("parquet", _filter("ok == 'True'"), 0, "ok", "without quotes"),
@@ -136,6 +139,12 @@ def test_two_types_are_refused_with_the_edit(
     assert edit in str(error)
     assert ops[step]["expression"] not in str(error)
     assert sink.written == []
+
+
+def test_a_comparison_in_a_derive_is_not_judged(tmp_path: Path) -> None:
+    config = _config(tmp_path, _derive("age == 7"))
+    run_config_only_checks(config)
+    assert _column(config, "full_frame", "made") == [False] * 4
 
 
 def test_a_number_type_of_the_column_does_not_reach_a_transform(tmp_path: Path) -> None:
