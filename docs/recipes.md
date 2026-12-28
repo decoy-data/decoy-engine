@@ -227,7 +227,38 @@ domain_for("email")  # Domain.CONTACT
 
 The same `domain` appears on each `FieldStats` and `DetectorMatch` in the profile.
 
-## (e) Use Decoy in CI
+## (e) Repair a CSV with records wider than its header
+
+Decoy reads each value under the header name at its position. When a record has more fields than the
+header, that name is not certain, so `scan`, `init`, `fit` and `run` stop with
+`source_file.column_count_mismatch` and write no output:
+
+```
+source_file.column_count_mismatch: source people record 1 (line 2) has 3 fields but the header has 2; ...
+```
+
+`record` counts the data records from 1 and `line` is the line of the file where that record starts.
+Look at that line next to the header, find the cause and repair a copy of the file:
+
+| Cause | Repair |
+|---|---|
+| The first field of each record has no name in the header, as in files of R `write.table`. | Put the missing name in front of the header, and add the column to the config: `sed '1s/^/row_name,/' people.csv > fixed.csv` |
+| Each record ends with a delimiter and the header does not. | Remove it from the records: `sed -E '2,$s/,(\r?)$/\1/' people.csv > fixed.csv`. Do this only when every record has it and no quoted value holds a line break. |
+| A value holds the delimiter and is not in quotes. | Export the file again with quotes around such values. |
+| Some records are damaged. | Correct or remove them. |
+
+After the repair, run `decoy scan fixed.csv` and compare the kinds it finds with the column names. A
+delimiter at the end of each record is not removed for you: a file with an unnamed first column and
+an empty last column looks the same, and there each value stands one place too far to the right.
+
+A record with fewer fields than the header is read; its last columns are empty. When the header ends
+with a delimiter too, the widths agree and the last column has the name `Unnamed: N`, with N its
+position counted from 0. A file without a header (`has_header: false`) must have the declared number
+of fields in every record.
+
+A command that reads a sample checks the records it reads. A `run` checks every record.
+
+## (f) Use Decoy in CI
 
 Two patterns. First, validate every pipeline config in the repo so a broken
 config fails the build before any run:
