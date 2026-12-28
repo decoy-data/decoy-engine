@@ -36,11 +36,15 @@ if TYPE_CHECKING:
 _Identity = tuple[int, int, int, int]
 
 
+def identity_of(st: os.stat_result) -> _Identity:
+    """The identity of one local file from its status."""
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+
+
 def file_identity(open_handle: Callable[[], FileHandle]) -> _Identity:
     """(device, inode, size, mtime) of the file behind `open_handle`, from one status call."""
     with open_handle() as handle:
-        st = handle.stat()
-    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+        return identity_of(handle.stat())
 
 
 def unchanged_check(
@@ -136,11 +140,6 @@ class PartPin:
     name: str
     size: int
     identity: Hashable
-
-
-def identity_of(st: os.stat_result) -> _Identity:
-    """The identity of one local file from its status."""
-    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
 
 
 class SetPin:
