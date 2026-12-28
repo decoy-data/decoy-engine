@@ -49,9 +49,8 @@ from decoy_engine import reasons
 from decoy_engine.detection import NAME_HINT_GATED_DETECTORS
 from decoy_engine.detection.detectors import run_all_detectors
 from decoy_engine.internal.cell_identity import IdentityFailure
-from decoy_engine.plan.column_access import MustChange, TableWrites, may_write, must_change
+from decoy_engine.plan.column_access import TableWrites, may_write
 from decoy_engine.profiling import passes_through
-from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.verification.postmask._base_grade import (
     NO_OP_BY_DESIGN,
     UNCONFIGURED_CLAUSE,
@@ -192,13 +191,6 @@ def configured_columns(
             if isinstance(col_name, str) and isinstance(col_cfg.get("strategy"), str):
                 entries[(table_name, col_name)] = col_cfg
     return entries
-
-
-def must_change_columns(config: Mapping[str, Any]) -> dict[tuple[str, str], MustChange]:
-    """The columns where a detected cell left as it was is a failure on its own (`must_change`)."""
-    registry = get_default_registry()
-    rules = {c: must_change(e, registry) for c, e in configured_columns(config).items()}
-    return {column: rule for column, rule in rules.items() if rule is not None}
 
 
 def is_source_identity_finding(finding: ResidualPIIFinding) -> bool:

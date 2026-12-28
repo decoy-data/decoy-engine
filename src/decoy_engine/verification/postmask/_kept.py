@@ -28,8 +28,9 @@ from decoy_engine.detection.detectors import counting_scope, iter_spans, run_all
 from decoy_engine.internal.cell_identity import cells_same, read_cells
 from decoy_engine.internal.cell_text import column_text
 from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
-from decoy_engine.plan.column_access import MustChange
+from decoy_engine.plan.column_access import MustChange, must_change
 from decoy_engine.profiling import KEY_BATCH_ROWS, passes_through
+from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.verification.postmask._base_grade import CONFIRM_KEPT
 from decoy_engine.verification.postmask._column_facts import (
     ColumnFacts,
@@ -72,6 +73,13 @@ class Kept:
     whole: bool = False
     survivor: DetectorRate | None = None
     parent: str | None = None
+
+
+def must_change_columns(entries: Mapping[Column, Mapping[str, Any]]) -> dict[Column, MustChange]:
+    """The configured columns where a detected cell left as it was is a failure on its own."""
+    registry = get_default_registry()
+    rules = {c: must_change(e, registry) for c, e in entries.items()}
+    return {column: rule for column, rule in rules.items() if rule is not None}
 
 
 def _advice(whole: bool) -> str:
