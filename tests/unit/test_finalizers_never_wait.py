@@ -16,8 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from decoy_engine._progress_events import SINK_LOCK
-from decoy_engine.progress import PhaseEvent, ProgressChannel, TerminalEvent
+from decoy_engine.progress import SINK_LOCK, PhaseEvent, ProgressChannel, TerminalEvent
 from decoy_engine.telemetry import SpanRecorder
 
 HEAD = """

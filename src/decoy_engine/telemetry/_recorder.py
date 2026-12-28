@@ -16,8 +16,13 @@ import math
 import time
 from collections.abc import Callable
 
-from decoy_engine._progress_events import SINK_LOCK
-from decoy_engine.progress import PhaseEvent, ProgressEvent, TerminalEvent, safe_error_class
+from decoy_engine.progress import (
+    SINK_LOCK,
+    PhaseEvent,
+    ProgressEvent,
+    TerminalEvent,
+    safe_error_class,
+)
 from decoy_engine.reasons import ReasonRecord
 from decoy_engine.telemetry._vocab import PHASE_VALUES, SpanRecord, reason_value
 

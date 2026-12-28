@@ -8,8 +8,7 @@ it is being kept.
 
 from __future__ import annotations
 
-from decoy_engine._progress_events import SINK_LOCK
-from decoy_engine.progress import PhaseEvent, ProgressEvent, RateSample, RouteEvent
+from decoy_engine.progress import SINK_LOCK, PhaseEvent, ProgressEvent, RateSample, RouteEvent
 from decoy_engine.reasons import Phase, approve_name
 from decoy_engine.run_result._project import CollectedFacts
 

@@ -65,6 +65,14 @@ from decoy_engine.reasons import Phase, ReasonRecord, approve_ref
 # ---------------------------------------------------------------------------
 
 
+# The one lock of the engine's own sinks (`RunResultCollector`, `SpanRecorder`), shared by every run in
+# the process. A finalizer can reach any sink from any thread. With a lock per sink, two threads that
+# each hold one could wait for the other's. It is reentrant for a finalizer that runs in the holder's
+# own thread. A block under it only changes counters: no caller's code, no IO, and the state is whole at
+# every step.
+SINK_LOCK = threading.RLock()
+
+
 @runtime_checkable
 class ProgressSink(Protocol):
     """What a caller hands to `run_pipeline(progress=...)`.

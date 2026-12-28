@@ -101,15 +101,16 @@ def test_owned_private_needs_the_effective_owner_and_no_group_or_other_bits(
 
 
 def test_one_removal_never_ends_the_protection_of_another_owner(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The list holds one entry per path, with no count. Each path has one owner: its directory is made
     by an exclusive create, so a second owner of a live path is refused and takes another name."""
     tokens = iter(["a" * 16, "a" * 16, "b" * 16])
     monkeypatch.setattr(pd.secrets, "token_hex", lambda size: next(tokens))
+    # A parent of our own: the search for the temp directory would take tokens for its probe.
     with CleanupLedger() as first, CleanupLedger() as second:
-        one = pd.allocate_protected_dir(first, prefix="decoy-owner-")
-        two = pd.allocate_protected_dir(second, prefix="decoy-owner-")
+        one = pd.allocate_protected_dir(first, parent=tmp_path, prefix="decoy-owner-")
+        two = pd.allocate_protected_dir(second, parent=tmp_path, prefix="decoy-owner-")
         assert one != two
         assert second.remove(two)
         assert pd._live_root(path_key(one)) == path_key(one)

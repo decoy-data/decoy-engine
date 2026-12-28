@@ -373,6 +373,7 @@ def test_span_record_refuses_open_values(name, start, end, attributes) -> None:
 
 
 def test_close_keeps_the_span_limit_and_counts_the_rest() -> None:
+    t = _telemetry()
     spans: list[Any] = []
     recorder = t.SpanRecorder(spans.append, max_spans=2)
     for table in ("a", "b", "c", "d"):
@@ -384,6 +385,7 @@ def test_close_keeps_the_span_limit_and_counts_the_rest() -> None:
 
 
 def test_a_closed_recorder_keeps_no_start() -> None:
+    t = _telemetry()
     recorder = t.SpanRecorder(lambda span: None)
     recorder.close()
     recorder.on_event(progress.PhaseEvent("mask", "start", table="a"))

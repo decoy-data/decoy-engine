@@ -203,7 +203,7 @@ def test_the_sinks_share_one_lock() -> None:
     assert reached(sources) == {}
     users = [name for name, text in sources.items() if "SINK_LOCK" in text]
     assert users == [
-        "decoy_engine._progress_events",
+        "decoy_engine.progress",
         "decoy_engine.run_result._collect",
         "decoy_engine.telemetry._recorder",
     ]

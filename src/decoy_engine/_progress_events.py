@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import builtins
 import math
-import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -28,13 +27,6 @@ _BYTE_BASES = frozenset({"arrow_logical", "stored_output"})
 RetryScope = Literal["operation", "attempt", "route"]
 RetryState = Literal["not_scheduled", "scheduled", "running", "exhausted"]
 CheckpointState = Literal["unsupported", "none", "writing", "committed", "failed"]
-
-# The one lock of the engine's own sinks (`RunResultCollector`, `SpanRecorder`), shared by every run in
-# the process. A finalizer can reach any sink from any thread. With a lock per sink, two threads that
-# each hold one could wait for the other's. It is reentrant for a finalizer that runs in the holder's
-# own thread. A block under it only changes counters: no caller's code, no IO, and the state is whole at
-# every step.
-SINK_LOCK = threading.RLock()
 
 # ---------------------------------------------------------------------------
 # Validation (strict at construction; the channel sanitizes the values it computes)
