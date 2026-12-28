@@ -20,7 +20,6 @@ from decoy_engine._safe_text import SafeText
 from decoy_engine.config import (
     SOURCE_ORIGIN,
     DeriveOp,
-    DropColumnOp,
     FilterOp,
     TransformOp,
     final_bindings,
@@ -36,10 +35,9 @@ from decoy_engine.contracts.value_kind import (
     TIMESTAMP_TZ,
     compared_family_of_type,
 )
+from decoy_engine.expressions import families_after
 from decoy_engine.expressions._expression_types import (
     EVALUATOR_NAMES,
-    Families,
-    expression_family,
     expression_type_mismatch,
     parse_expression,
 )
@@ -190,19 +188,6 @@ def check_literal_types(
         check_when_types(table.name, table.entries.values(), held.get)
 
 
-def families_after(op: TransformOp, held: Families) -> dict[str, str | None]:
-    """What each column holds after `op`, when `held` says it before. Validation and the run walk
-    the transforms with this one step."""
-    after = dict(held)
-    if isinstance(op, DropColumnOp):
-        for column in op.columns:
-            after.pop(column, None)
-    if isinstance(op, DeriveOp):
-        parsed = parse_expression(op.expression)
-        after[op.column] = None if parsed is None else expression_family(parsed, held.get)
-    return after
-
-
 def _unlisted(table: _SourceTable) -> set[str]:
     """The names that the transforms read and the config does not list, for a source whose columns
     are not known here. A CSV column is text whether it is listed or not."""
@@ -238,4 +223,4 @@ def _check_transforms(table: _SourceTable, columns: list[str]) -> None:
         held = families_after(op, held)
 
 
-__all__ = ["check_literal_types", "families_after"]
+__all__ = ["check_literal_types"]
