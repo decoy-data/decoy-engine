@@ -54,6 +54,15 @@ def test_chain_rooted_at_a_missing_source_column_is_not_created() -> None:
     assert _created(columns) == frozenset()
 
 
+def test_a_made_column_with_the_name_of_a_constant_is_the_column() -> None:
+    def ops(source: str) -> list[dict[str, Any]]:
+        made = {"op": "derive", "column": "inf", "expression": f"{source} + 1"}
+        return [made, {"op": "derive", "column": "y", "expression": "inf + 1"}]
+
+    assert _created([], ops("a")) == {"inf", "y"}
+    assert _created([], ops("nope")) == frozenset()
+
+
 def test_mixed_transform_derive_and_column_derive_chain_is_created() -> None:
     transforms = [{"op": "derive", "column": "t1", "expression": "a + 1"}]
     columns = [_derived("x", "t1 + 1"), _derived("y", "x + b")]
