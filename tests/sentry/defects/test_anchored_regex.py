@@ -162,5 +162,5 @@ def test_the_hint_pattern_builder_refuses_a_trailing_newline() -> None:
     from decoy_engine.detection import detectors
 
     compiled = detectors._hint(["email"])
-    assert compiled.match("user_email") is not None
-    assert compiled.match("user_email\n") is None
+    assert compiled.search("user_email") is not None
+    assert compiled.search("user_email\n") is None
