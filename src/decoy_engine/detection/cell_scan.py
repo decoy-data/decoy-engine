@@ -185,3 +185,25 @@ def count_cells(series: pd.Series) -> CellScan:
                 by_kind[kind] += 1
     hits = tuple(CellHit(kind, n) for kind, n in by_kind.items() if n)
     return CellScan(cells_checked=checked, cells_hit=hit, detectors=hits)
+
+
+def _holds_text(column: pd.Series) -> bool:
+    """True for a column with a text cell. The cells decide, not a profiled type: a text column
+    with an empty cell, or with a parser chunk of digits, profiles as `mixed`."""
+    return column.dtype.kind not in "biufcmM" and any(isinstance(c, str) for c in column.array)
+
+
+def count_text_columns(
+    frame: pd.DataFrame, written: pd.DataFrame | None = None
+) -> dict[str, CellScan]:
+    """`count_cells` for each column of `frame` that holds text, by the column's name as text.
+
+    `frame` decides which columns: a column typed as numbers is not one, though `written` holds
+    its text. `written` gives some columns as the source writes them, row for row; a text column
+    found there is counted from it, so a count does not turn on how a parser typed a cell."""
+    read = {} if written is None else {str(name): column for name, column in written.items()}
+    return {
+        str(name): count_cells(read.get(str(name), column))
+        for name, column in frame.items()
+        if _holds_text(column)
+    }

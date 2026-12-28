@@ -472,11 +472,36 @@ source and target are `csv` or `parquet`, and it is stored as text or a whole nu
 `name`, and `NoteKind` gains `name_key` with its `NOTE_LEGEND` line. A consumer that indexes by `decided_by` must read
 `DECIDED_BY`. A unique whole number column that a classifier calls a card security code gets `redact`. A config already written keeps its output, its plan hash and its artifacts.
 
+**Pre-GA change (starter ZIP rule, INIT-STARTERS, 2026-12-27).** `starter_config` and the starter review now write
+`geo_generalize` with `type: zip` and `cascade: [zip3, suppress]` for a ZIP column, where they wrote `truncate` with
+`length: 3`. A cell that is not a 5 or 9 digit ZIP code comes out empty, and so does one whose 3-digit area is
+withheld. In Parquet an empty (null) cell becomes empty text. `NoteKind` gains `can_be_empty` with its `NOTE_LEGEND`
+line. A config already written keeps its output, its plan hash and its artifacts.
+
 **Pre-GA change (starter notes name a column that no longer fits, INIT-STARTERS, 2026-12-27).** `NoteKind` gains
 `schema_fit` with its `NOTE_LEGEND` line. It is the last part of a short note whose rule can change the column's type,
 longest value or uniqueness, and the long note in `notes` ends with the same facts as sentences. A front end that
 prints or lists kinds sees one new word, and a note that was one part can now be two. The `integer_key` legend line
 changes its wording. `StarterConfig` fields, the config, its plan hash and masked output do not change.
+
+**Pre-GA change (number columns, NUMBER-COLUMN-DETECTION, 2026-12-27).** The detectors read a whole number in a
+float column, and a text cell written as `123456789.0` or `1.23456789E+08`, as its written digits. The rule holds in
+`scan_sources`, `profile_columns`, `distribution_snapshot_document` and `run_post_mask`. `NoteKind` gains
+`stored_decimal` with its `NOTE_LEGEND` line, one more refinement of the main kind; a consumer that lists the note
+kinds must add it. No schema tag, key or masked output changes (class A, section 4.7).
+
+**Pre-GA addition (text for detection in a fit, FIT-DETECTION-TEXT, 2026-12-27).** `distribution_snapshot_document`
+gains the optional `detection_text`, the table with every cell as text. A column is withheld when a detector knows its
+text or its typed form, except a number written with two or more decimals, which its text decides. The statistics read
+only `df`. A frame with other columns or another row count, or without text for a filled cell of `df`, raises
+`ValueError`; text for an empty cell of `df` is ignored. Anything but a frame raises `TypeError`. Without the argument nothing changes, and the schema tag and keys stay (class A, section 4.7).
+
+**Pre-GA change (scan reads text, SCAN-READS-TEXT, 2026-12-27).** `scan_sources` gives the detectors the text of the
+columns that hold numbers in a local CSV. In `scan-set/v1`, `dtype` is `integer` for a float column whose non-empty
+scanned cells are all written as whole signed 64-bit numbers, and for an integer column of a Parquet file with a null. The tag, the fields and the reader stay. `diff_scan_documents`
+does not compare `dtype`; a comparison of records from two engine versions can report drift. The scan refuses a file whose
+scanned rows differ between its two reads with `runtime/lazy_source_changed`. `profile_columns` gains the optional
+`text`. A config already written keeps its plan hash and its output (class A, section 4.7).
 
 With `post_scan.distribution`, a column under a `coarsens` strategy (such as `truncate` or `bucketize`) that is 90%
 distinct or more and comes out with fewer distinct values now adds one `distinct_ratio` row of severity `warning`.
@@ -496,6 +521,13 @@ starts at three digits (`cascade: [zip3, state, suppress]`), so a config made fr
 expected fields and the other field rules are those of `2026-06-29`. The engine ships one version of each disguise and
 nothing looks up an older one, because a config holds the rules themselves. An existing `hipaa` config keeps the cascade
 it holds and gets the ZIP behaviour of the entry above from the engine. A tool that compares a recorded version with the shipped one, such as a template check, sees the new date.
+
+**Pre-GA change (ZIP rule in chunks, ZIP-CHUNKS, 2026-12-27).** Additive. A `geo_generalize` column with `type: zip`,
+no step but `zip3` before `suppress`, a `k_threshold` of 20,000 or less and no `when:` is admitted by `run_mask_chunked`,
+`run_mask_pipeline_chunked`, the automatic chunked route, the mixed route and the out-of-core route. Every other cascade
+keeps its refusal. Masked values and warning counts are those of the full-frame route. The chunked routes write the column
+as `string`, also for a chunk without rows. `OUT_OF_CORE_SUPPORTED_STRATEGIES` gains `geo_generalize`; as for `code_set`,
+membership means that some configs are admitted. No config key, plan hash, reason code or artifact shape changes.
 
 **Pre-GA change (`gdpr` disguise text, 2026-12-27).** The `gdpr` disguise is version `2026-12-27`. The `why` text of its
 ZIP rule says that the first 3 digits stay and that small areas stay visible. Every rule, trigger and expected field is

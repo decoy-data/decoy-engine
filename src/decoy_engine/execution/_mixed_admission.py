@@ -46,6 +46,7 @@ import pyarrow.compute as pc
 from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import is_nested_type
 from decoy_engine.errors import DecoyError
+from decoy_engine.execution._chunked_aggregate import CHUNK_SUMMED_WARNING_CODES
 
 if TYPE_CHECKING:
     from decoy_engine.relationships._graph import RelationshipEdge, RelationshipGraph
@@ -91,8 +92,6 @@ CHUNK_VARIANT_WARNING_CODES: frozenset[str] = frozenset(
         reasons.warning.TOP_CODE_GENERALIZED,
         reasons.warning.EMAIL_MASK_MALFORMED_VALUES,
         reasons.warning.IP_PREFIX_MALFORMED_VALUES,
-        reasons.warning.GEO_GENERALIZE_CASCADE,
-        reasons.warning.GEO_GENERALIZE_ZIP_UNREADABLE,
         reasons.warning.NESTED_CELL_JSON_PARSE_ERROR,
         reasons.warning.NESTED_JSONPATH_PATH_OVERLAP,
         reasons.warning.NESTED_CELL_OVERSIZED,
@@ -108,8 +107,8 @@ def chunk_unstable_warning_column(columns: Iterable[Any]) -> tuple[str, str] | N
     """`(column, strategy)` of the first mask column whose warnings are not chunk-invariant.
 
     A column is admitted only when every warning code its strategy declares
-    (`capabilities_for(...).warning_codes`) is in `CHUNK_INVARIANT_WARNING_CODES`. A code that is
-    not there, classified variant or not classified at all, declines, and so does a strategy with
+    (`capabilities_for(...).warning_codes`) is in `CHUNK_INVARIANT_WARNING_CODES`, or adds up over
+    the chunks (`CHUNK_SUMMED_WARNING_CODES`). A code that is not there, classified variant or not classified at all, declines, and so does a strategy with
     no capability entry: anything that cannot be shown chunk-invariant fails closed.
     """
     from decoy_engine.execution.native._capabilities import capabilities_for
@@ -122,7 +121,7 @@ def chunk_unstable_warning_column(columns: Iterable[Any]) -> tuple[str, str] | N
             codes = capabilities_for(strategy).warning_codes
         except KeyError:
             return str(c.get("name")), strategy
-        if any(code not in CHUNK_INVARIANT_WARNING_CODES for code in codes):
+        if not set(codes) <= CHUNK_INVARIANT_WARNING_CODES | CHUNK_SUMMED_WARNING_CODES:
             return str(c.get("name")), strategy
     return None
 

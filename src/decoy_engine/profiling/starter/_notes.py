@@ -4,10 +4,10 @@ A column has two notes. The long note is the full advice sentence a config has a
 (`long_note`). The short note (`ColumnNote`) is a few words a front end prints beside the column;
 `note_legend` explains each kind once. The main kind of a short note comes from
 `ColumnSuggestion.decided_by` in `main_part` and nowhere else, so the notes and a count of
-suggestions by rule cannot disagree. Four refinements say what `decided_by` cannot: `ambiguous`,
-`values_only`, `date_no_format` and `not_hashable`. The `schema_fit` part, last on a line, says
-what the rule changes about the column's type, length and uniqueness (`_fit`); the long note ends
-with the same facts as sentences.
+suggestions by rule cannot disagree. Five refinements say what `decided_by` cannot: `ambiguous`,
+`values_only`, `stored_decimal`, `date_no_format` and `not_hashable`. The `schema_fit` part, last
+on a line, says what the rule changes about the column's type, length and uniqueness (`_fit`); the
+long note ends with the same facts as sentences.
 
 Every text here holds names, detector ids, strategy names and stored shapes, never a cell value,
 a model id, a version or a rate. Those stay in the long note.
@@ -89,12 +89,13 @@ def one_line(text: str) -> str:
 
 class NoteKind(str, Enum):
     """The kinds of short note, in legend order. The main kinds are `decided_by` words and the
-    four refinements; the rest add to a main kind or stand alone (`cloud`)."""
+    five refinements; the rest add to a main kind or stand alone (`cloud`)."""
 
     REGEX = "regex"
     CLASSIFIER = "classifier"
     AMBIGUOUS = "ambiguous"
     VALUES_ONLY = "values_only"
+    STORED_DECIMAL = "stored_decimal"
     DECLARED_KEY = "declared_key"
     SHARED_KEY = "shared_key"
     INTEGER_KEY = "integer_key"
@@ -106,6 +107,7 @@ class NoteKind(str, Enum):
     LEADING_ZEROS = "leading_zeros"
     PLACEHOLDER = "placeholder"
     REJECTED = "rejected"
+    CAN_BE_EMPTY = "can_be_empty"
     SCHEMA_FIT = "schema_fit"
     CLOUD = "cloud"
 
@@ -147,6 +149,7 @@ class NoteFacts:
     replaced: bool = False
     values_only: bool = False
     for_review: bool = False
+    stored_decimal: bool = False
 
 
 def _part(kind: NoteKind, text: str) -> NotePart:
@@ -173,6 +176,7 @@ def main_part(
     *,
     signals: Sequence[str] = (),
     values_only: bool = False,
+    stored_decimal: bool = False,
     date_no_format: bool = False,
     others: Sequence[Slot] = (),
     has_evidence: bool = False,
@@ -183,6 +187,9 @@ def main_part(
     if values_only:
         found = _either(signals) if signals else suggestion.detector_id
         return _part(NoteKind.VALUES_ONLY, f"values look like {found}, name gives no hint")
+    if stored_decimal:
+        found = _either(signals) if signals else suggestion.detector_id
+        return _part(NoteKind.STORED_DECIMAL, f"found {found}, stored as decimal numbers")
     if by == "regex":
         if signals:
             return _part(NoteKind.AMBIGUOUS, f"found {_either(signals)}")
@@ -226,7 +233,8 @@ def _fit_short(fit: Fit) -> str:
     parts = (
         f"{fit.was} becomes text" if fit.was else "",
         f"{fit.width} characters" if fit.width is not None else "",
-        f"at most {fit.limit} characters" if fit.limit is not None else "",
+        # A rule that can empty a cell says that first; its note line has no room for the cut.
+        f"at most {fit.limit} characters" if fit.limit is not None and not fit.empties else "",
         f"every value is {fit.word}" if fit.word else "",
         "length can change" if fit.length_varies else "",
         "values can repeat" if fit.repeats else "",
@@ -308,14 +316,17 @@ def column_note(
                 suggestion,
                 signals=facts.signals,
                 values_only=facts.values_only,
+                stored_decimal=facts.stored_decimal,
                 date_no_format=facts.date_no_format,
                 others=others,
                 has_evidence=facts.for_review or bool(hits or confident_matches(stats)),
             )
         )
+    if fit is not None and fit.empties:
+        parts.append(_part(NoteKind.CAN_BE_EMPTY, "a cell can come out empty"))
     parts += _extras(hits, (suggestion.detector_id, regex_id), placeholder=placeholder, zeros=zeros)
-    if fit is not None:
-        parts.append(_part(NoteKind.SCHEMA_FIT, _fit_short(fit)))
+    if fit is not None and (said := _fit_short(fit)):
+        parts.append(_part(NoteKind.SCHEMA_FIT, said))
     return ColumnNote(tuple(parts), facts.group or facts.copies)
 
 
@@ -338,6 +349,7 @@ NOTE_LEGEND: Mapping[NoteKind, str] = {
     NoteKind.CLASSIFIER: "model found X: an optional model read the column as X; the rule is its default.",
     NoteKind.AMBIGUOUS: "found X or Y: two detectors fit about equally; the rule follows the first one.",
     NoteKind.VALUES_ONLY: "values look like X, name gives no hint: hash, which keeps different values apart.",
+    NoteKind.STORED_DECIMAL: "found X, stored as decimal numbers: redact, because hash and fpe cannot read decimals.",
     NoteKind.DECLARED_KEY: "key of a declared relationship: hash in one namespace keeps the join.",
     NoteKind.SHARED_KEY: "shared key with X: the same key name is in other tables; hash in one namespace keeps the join.",
     NoteKind.INTEGER_KEY: "unique whole numbers, likely a key: a join needs hash, one namespace and the same stored type.",
@@ -349,6 +361,7 @@ NOTE_LEGEND: Mapping[NoteKind, str] = {
     NoteKind.LEADING_ZEROS: "leading zeros in sample: decoy run reads CSV as text; check that the rule keeps them.",
     NoteKind.PLACEHOLDER: "set the namespace: a declared key has a placeholder; set a real one before running.",
     NoteKind.REJECTED: "rejected, suggested X: a review turned down the suggested rule, so the column is redact.",
+    NoteKind.CAN_BE_EMPTY: "a cell can come out empty: not a 5 or 9 digit ZIP code, or its 3-digit area is withheld.",
     NoteKind.SCHEMA_FIT: "becomes X, X characters, can repeat: the output may not fit the old type, length or unique rule.",
     NoteKind.CLOUD: "S3 and GCS are not read or written yet: the target is a local masked/ directory.",
 }

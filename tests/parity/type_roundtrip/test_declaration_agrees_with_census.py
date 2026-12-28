@@ -57,21 +57,21 @@ UNMEASURED_TYPES = (
 # fmt: off
 WITH_VALUES = {
     "without companion": {
-        "matrix": (1302, 462, 904, 20, 0), "variant": (252, 210, 400, 20, 0),
+        "matrix": (1302, 462, 914, 10, 0), "variant": (252, 210, 400, 20, 0),
         "gated": (420, 42, 84, 0, 0), "provider": (144, 8, 16, 0, 0),
         "declared": (24, 9, 18, 0, 0), "linked": (168, 72, 124, 20, 0),
         "joint_mask": (12, 0, 0, 0, 0), "transform": (126, 0, 0, 0, 0),
-        "several": (90, 45, 87, 3, 0),
-        "allnull-chunk": (651, 231, 663, 30, 0), "norows-chunk": (651, 231, 693, 0, 0),
+        "several": (90, 45, 90, 0, 0),
+        "allnull-chunk": (651, 231, 678, 15, 0), "norows-chunk": (651, 231, 693, 0, 0),
     },
 }
 # The all-null and zero-row cells of answered rows: (conform, drift, refused).
 DEGENERATE = {
     "without companion": {
-        "matrix": (680, 224, 20), "variant": (316, 84, 20), "gated": (84, 0, 0),
+        "matrix": (685, 229, 10), "variant": (316, 84, 20), "gated": (84, 0, 0),
         "provider": (16, 0, 0), "declared": (12, 6, 0), "linked": (4, 120, 20),
         "joint_mask": (0, 0, 0), "transform": (0, 0, 0),
-        "several": (49, 38, 3),
+        "several": (50, 40, 0),
     },
 }
 # The companion moves only all-null and zero-row types, and no count.
@@ -260,7 +260,7 @@ def test_no_answered_column_differs_from_its_published_type() -> None:
                             if found != str(declared):
                                 differ.append((group, label, source, route, shape, key, found))
     assert differ == []
-    assert compared == 15798 * len(_token_sets())
+    assert compared == 15910 * len(_token_sets())
 
 
 # --- one step away from the census -----------------------------------------------------------

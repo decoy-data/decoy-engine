@@ -13,7 +13,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from decoy_engine.config import classify_table_kinds
-from decoy_engine.execution._chunked_fk_vocab import CHUNK_SAFE_STRATEGIES
+from decoy_engine.execution._chunked_fk_vocab import (
+    CHUNK_SAFE_STRATEGIES,
+    is_own_cell_zip_rule,
+)
 
 # The column option is `deterministic` (`_strategies/_faker.py`, `_categorical.py`).
 SAMPLE_EXACT_WHEN_DETERMINISTIC: frozenset[str] = frozenset({"faker", "categorical"})
@@ -25,7 +28,7 @@ _WHOLE_COLUMN_MODES = frozenset({"unique", "match_source_cardinality", "scale_so
 
 def is_sample_exact(strategy: str, column: Mapping[str, Any]) -> bool:
     """True when the strategy gives a sampled row the same value as the full run."""
-    if strategy in CHUNK_SAFE_STRATEGIES:
+    if strategy in CHUNK_SAFE_STRATEGIES or is_own_cell_zip_rule(column):
         return True
     # An absent option reads as false, the config default.
     return strategy in SAMPLE_EXACT_WHEN_DETERMINISTIC and bool(column.get("deterministic", False))

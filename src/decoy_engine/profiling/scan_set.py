@@ -37,11 +37,12 @@ from pydantic import TypeAdapter
 from pydantic import ValidationError as _PydanticValidationError
 
 from decoy_engine import reason_adapter, reasons
+from decoy_engine._execution_error import lazy_source_changed
 from decoy_engine._field_names import repeated_names
 from decoy_engine.config import PipelineConfigError, SourceDescriptor
 from decoy_engine.config._pre_scan import PreScanConfig
 from decoy_engine.contracts.column_shape import ColumnShape, classify_column, source_format_for
-from decoy_engine.detection.cell_scan import CellScan, count_cells
+from decoy_engine.detection.cell_scan import CellScan, count_text_columns
 from decoy_engine.detection.types import DetectorRun
 from decoy_engine.errors import DecoyError, PipelineValidationError
 from decoy_engine.fileaccess import (
@@ -64,8 +65,6 @@ from decoy_engine.profiling._model_pass import (
 )
 from decoy_engine.profiling._scan_core import (
     _RUN_CORE,
-    CellHitCore,
-    CellScanCore,
     FieldCore,
     ModelHitCore,
     ModelRefCore,
@@ -74,9 +73,19 @@ from decoy_engine.profiling._scan_core import (
     Strategy,
     TableCore,
     WarningRefCore,
+    cell_scan_core,
 )
 from decoy_engine.profiling._scan_integrity import RelationshipFacts
-from decoy_engine.profiling._scan_text_checks import count_leading_zeros, header_looks_like_data
+from decoy_engine.profiling._scan_text_checks import (
+    SourceText,
+    frame_for_models,
+    header_looks_like_data,
+    number_columns,
+    read_source_text,
+    restore_whole_numbers,
+    stored_integers,
+    text_is_missing,
+)
 from decoy_engine.profiling.profiler import profile_columns
 from decoy_engine.profiling.types import ColumnProfile, FieldStats
 from decoy_engine.safe_output import safe_error_type
@@ -340,18 +349,22 @@ def _read_and_profile(
 
     reader = src.build_declared_source(name, descriptor)
     whole = strategy == "full" or sample_rows is None
+    positions: pd.Index | None = None
     if sample_rows is None or whole or strategy == "random":
-        frame = reader.to_frame()
+        frame = stored_integers(name, reader, src.source_schema(reader), reader.to_frame())
         total, exact = len(frame), True
         # A random read keeps everything when the source fits the cap: no sampling happened.
         reached_end = sample_rows is None or whole or len(frame) <= sample_rows
         if not whole and sample_rows is not None and len(frame) > sample_rows:
-            frame = frame.sample(n=sample_rows, random_state=_RANDOM_SEED).reset_index(drop=True)
+            frame = frame.sample(n=sample_rows, random_state=_RANDOM_SEED)
+            positions = frame.index
+            frame = frame.reset_index(drop=True)
     else:
         # One row past the cap: under the `sample_frame` contract a short read is the end of the
         # source, so a frame of `cap + 1` rows proves the table is larger than the sample.
         count = reader.row_count()
         frame = reader.sample_frame(sample_rows + 1)
+        frame = stored_integers(name, reader, src.source_schema(reader), frame)
         reached_end = len(frame) <= sample_rows
         if reached_end:
             total, exact = len(frame), True
@@ -362,7 +375,8 @@ def _read_and_profile(
 
     is_csv = descriptor["type"] == "file" and descriptor["format"] == "csv"
     warned: list[reasons.ReasonRef] = []
-    zero_counts: dict[str, int] | None = None
+    text: SourceText | None = None
+    count_zeros = is_csv and (whole or strategy == "head")
     if is_csv:
         dialect = src.resolve_csv_dialect(descriptor)
         key = f"sources.{name}.path"
@@ -373,10 +387,21 @@ def _read_and_profile(
             if header_looks_like_data([str(c) for c in header.columns]):
                 warned.append(reasons.warning.SCAN_HEADER_SUSPECT.spec.ref)
             del header
-        if whole or strategy == "head":
-            zero_counts = count_leading_zeros(
-                _text_frames(src, descriptor, dialect, name, key, None if whole else sample_rows)
+        head_rows = None if whole or strategy == "random" else sample_rows
+        numbers = number_columns(frame)
+        # A random scan counts no leading zeros, so it reads the number columns only.
+        columns = None if count_zeros else numbers
+        if count_zeros or numbers:
+            text = read_source_text(
+                _text_frames(src, descriptor, dialect, name, key, head_rows, columns),
+                numbers,
+                positions,
+                count_zeros=count_zeros,
             )
+            rows = len(frame) if positions is None else total
+            if text.rows != rows or text_is_missing(frame, text.numbers):
+                raise lazy_source_changed(name, "the scan read it twice and the rows differ")
+            frame = restore_whole_numbers(frame, text.numbers)
 
     row_cap = None if whole else sample_rows
     profile = profile_columns(
@@ -386,20 +411,20 @@ def _read_and_profile(
         sample_row_cap=row_cap,
         file_access=file_access,
         shapes=_column_shapes(src, reader, descriptor, [str(c) for c in frame.columns]),
+        text=None if text is None else text.numbers,
     )
     profile = replace(profile, basis=read_basis(profile.sample_strategy, row_cap, reached_end))
     models, position = model_pass
-    hits = {} if models is None else models.run(frame, name, position)
-    cells = {str(c): count_cells(frame[c]) for c in frame.columns if _holds_text(frame[c])}
-    del frame
+    hits: Mapping[str, tuple[ModelHit, ...]] = {}
+    if models is not None:
+        shown = frame if text is None else frame_for_models(frame, text.numbers)
+        hits = models.run(shown, name, position)
+        del shown
+    zero_counts = text.leading_zeros if text is not None and count_zeros else None
+    cells = count_text_columns(frame, None if text is None else text.numbers)
+    del frame, text
     table = _table_scan(name, descriptor, profile, tuple(warned), total, exact, zero_counts, hits)
     return replace(table, cell_scans=cells)
-
-
-def _holds_text(column: pd.Series) -> bool:
-    """True for a column with a text cell. The cells decide, not the profiled type: a text column
-    with an empty cell, or with a parser chunk of digits, profiles as `mixed`."""
-    return column.dtype.kind not in "biufcmM" and any(isinstance(c, str) for c in column.array)
 
 
 def _column_shapes(
@@ -421,12 +446,19 @@ def _text_frames(
     name: str,
     key: str,
     head_rows: int | None,
+    columns: Sequence[str] | None,
 ) -> Iterator[pd.DataFrame]:
-    """The sampled rows again, as text. A head sample is one bounded read; a whole table is
-    read in chunks so only one is alive at a time."""
+    """The source again, as text; `columns` limits what is parsed. A head sample is one bounded
+    read; anything else is read in chunks so only one is alive at a time."""
     if head_rows is not None:
         yield src.read_csv_source(
-            descriptor["path"], dialect, table=name, dtype=str, nrows=head_rows, field_key=key
+            descriptor["path"],
+            dialect,
+            table=name,
+            dtype=str,
+            nrows=head_rows,
+            field_key=key,
+            columns=columns,
         )
         return
     yield from src.read_csv_source(
@@ -436,6 +468,7 @@ def _text_frames(
         dtype=str,
         chunksize=_LEADING_ZERO_CHUNK_ROWS,
         field_key=key,
+        columns=columns,
     )
 
 
@@ -477,14 +510,6 @@ def _finite(value: float | None) -> float | None:
     return float(value)
 
 
-def _cell_core(scan: CellScan) -> CellScanCore:
-    return CellScanCore(
-        cells_checked=scan.cells_checked,
-        cells_hit=scan.cells_hit,
-        detectors=[CellHitCore(detector_id=h.detector_id, cells=h.cells) for h in scan.detectors],
-    )
-
-
 def _field_core(
     f: FieldStats,
     name: str,
@@ -508,7 +533,7 @@ def _field_core(
         model_hits=[
             ModelHitCore(**{**asdict(h), "model": ModelRefCore(**asdict(h.model))}) for h in hits
         ],
-        cell_scan=None if cells is None else _cell_core(cells),
+        cell_scan=None if cells is None else cell_scan_core(cells),
     )
 
 

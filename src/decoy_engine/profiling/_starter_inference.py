@@ -81,6 +81,11 @@ _AMBIGUOUS_TEMPLATE = (
     "picked {chosen} but the column may need a different strategy; review "
     "before running."
 )
+_STORED_DECIMAL_TEMPLATE = (
+    "The scan detected {kind}, but the column is stored as decimal numbers, and hash and fpe "
+    "cannot read those. redact removes the values. To keep a join, store the column as text or "
+    "whole numbers and run decoy init again."
+)
 _INTEGER_KEY_REVIEW = (
     "No PII detector fired, but this column is a likely-unique "
     "integer (possible FK key). Hash preserves joinability; "
@@ -130,7 +135,8 @@ class StarterDecision:
     holds the detector ids the ambiguous review copy lists, and only then. `values_only` says
     `values_only_match` decided the column: `hash` with its own review. `name_key` says no
     detector matched and the column's name alone made it `hash`. `for_review` says `redact` was
-    kept although something was recognised, so the note asks for a look.
+    kept although something was recognised, so the note asks for a look. `stored_decimal` says a
+    detector matched whole numbers stored as decimals, so the column is `redact`.
     """
 
     strategy: str
@@ -144,6 +150,7 @@ class StarterDecision:
     values_only: bool = False
     name_key: bool = False
     for_review: bool = False
+    stored_decimal: bool = False
 
 
 _FALLBACK = StarterDecision(strategy="redact", review=_FALLBACK_REVIEW)
@@ -280,6 +287,15 @@ def confident_matches(field_stats: Any) -> list[Any]:
     return confident
 
 
+def _stored_decimal(shape: Any, detector_id: str) -> bool:
+    """Whether the column keeps `redact` because its source stores it as decimal numbers. A kind
+    whose own choice is `redact` keeps that choice and its note."""
+    choice = recommendations.starter_choice(detector_id)
+    return (
+        shape is ColumnShape.FLOAT and choice is not None and choice.strategy != _FALLBACK.strategy
+    )
+
+
 def values_only_match(
     field_stats: Any,
     detector_id: str,
@@ -336,6 +352,7 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
       4. Otherwise `redact` with the louder review.
 
     The choice of step 1 becomes `hash`, with its own review, when `values_only_match` says so.
+    It becomes `redact`, with its own review, when the source stores the column as decimal numbers.
 
     Reads attributes only, so any object with `name`, `detector_matches`, `inferred_type`,
     `is_likely_unique` and `shape` works.
@@ -360,6 +377,15 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
         )
         signals = tuple(getattr(m, "detector_id", "?") for m in confident[:3]) if ambiguous else ()
         joined = ", ".join(signals)
+        if _stored_decimal(shape, top_id):
+            return StarterDecision(
+                strategy=_FALLBACK.strategy,
+                review=_STORED_DECIMAL_TEMPLATE.format(kind=joined or top_id),
+                detector_id=top_id,
+                confidence_bucket=bucket if isinstance(bucket, str) else None,
+                signals=signals,
+                stored_decimal=True,
+            )
         if values_only_match(field_stats, top_id, base.strategy, base.provider_config):
             return StarterDecision(
                 strategy=VALUES_ONLY_STRATEGY,

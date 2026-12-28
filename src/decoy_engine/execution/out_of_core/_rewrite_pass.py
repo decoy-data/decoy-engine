@@ -21,13 +21,11 @@ import pyarrow.compute as pc
 
 from decoy_engine._arrow_types import TextWidthState
 from decoy_engine.declared_casting import _stream as _declared
-from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._fk_resolve import orphan_fk_violation_error, orphan_fk_warning
 from decoy_engine.execution._output_projection import (
     UnconfiguredColumnPolicy,
     enforce_output_projection,
 )
-from decoy_engine.execution._strategies._text_mask import text_mask_sub_floor_warning
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution.out_of_core import _join as _join_ooc
 from decoy_engine.execution.out_of_core import _runner
@@ -38,7 +36,12 @@ from decoy_engine.execution.out_of_core._emit import (
     empty_output_table,
 )
 from decoy_engine.execution.out_of_core._hash_run import OocHashRun, fk_child_skip_columns
-from decoy_engine.execution.out_of_core._mask import aligned_pieces, masked_output_type, table_seed
+from decoy_engine.execution.out_of_core._mask import (
+    aligned_pieces,
+    counted_warnings,
+    masked_output_type,
+    table_seed,
+)
 from decoy_engine.execution.out_of_core._memory_estimate import resolve_phase_memory_limits
 from decoy_engine.execution.out_of_core._relation import build_parent_key_relation_aligned
 from decoy_engine.execution.out_of_core._stream_driver_support import (
@@ -144,7 +147,7 @@ def _stream_table(
         # whole stream is consumed, matching the full-frame handler's per-column
         # aggregate (never per-batch, which would fragment one column's notice
         # across however many batches the stream happened to use).
-        text_mask_sub_floor_totals: dict[str, dict[str, int]] = {}
+        counted_rows: dict[str, dict[str, int]] = {}
         # One width state per pass-through text column, shared by every batch of the table.
         text_widths = (run_widths if run_widths is not None else {}).setdefault(table_name, {})
         # Phase-local caps (Part A): a resident-path joiner stays live
@@ -225,7 +228,7 @@ def _stream_table(
                         skip_columns=skip_columns,
                         mask_key=mask_key,
                         code_set_corpus_records=code_set_corpus_records,
-                        sub_floor_totals=text_mask_sub_floor_totals,
+                        sub_floor_totals=counted_rows,
                         hash_plan=hash_plan,
                         text_widths=text_widths,
                         fixed_schema=sink is not None,
@@ -297,29 +300,8 @@ def _stream_table(
             for edge, total in zip(incoming_edges, orphan_totals, strict=True):
                 if total and edge.orphan_policy is OrphanPolicy.WARN:
                     warnings.append(orphan_fk_warning(edge, total))
-            # Same deferred-commit reasoning as the code_set
-            # block above -- the whole stream has been consumed by now, so
-            # `text_mask_sub_floor_totals` holds the table's true aggregate.
-            # `table_seed` re-resolves the per-column config to read each
-            # column's `sub_floor_span` policy for the warning (mask_batch itself
-            # already re-resolved the same seed on every batch; this is one more
-            # cheap lookup, not a second masking pass).
-            if text_mask_sub_floor_totals:
-                table_column_seed = table_seed(plan, table_name)
-                if table_column_seed is not None:
-                    for column, column_seed in table_column_seed.per_column:
-                        by_detector = text_mask_sub_floor_totals.get(column)
-                        if not by_detector:
-                            continue
-                        cfg = provider_config_to_dict(column_seed.provider_config)
-                        policy = cfg.get("sub_floor_span")
-                        warnings.append(
-                            text_mask_sub_floor_warning(
-                                by_detector,
-                                policy=str(policy) if policy is not None else None,
-                                column=column,
-                            )
-                        )
+            # The whole stream is consumed, so `counted_rows` holds the totals of the table.
+            warnings.extend(counted_warnings(plan, table_name, counted_rows))
         finally:
             for joiner in joiners:
                 joiner.close()

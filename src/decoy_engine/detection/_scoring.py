@@ -19,9 +19,10 @@ from typing import NamedTuple
 import numpy as np
 import pandas as pd
 
+from decoy_engine.contracts.calendar_dates import parse_source_dates
 from decoy_engine.detection.domains import domain_for
 from decoy_engine.detection.types import DetectorMatch
-from decoy_engine.internal.cell_text import column_text
+from decoy_engine.internal.cell_text import column_text, whole_number_digits
 
 # ── thresholds ──
 #
@@ -56,7 +57,8 @@ class PreparedValues:
         self.codes: np.ndarray = codes
         self.raw_uniques: pd.Series = pd.Series(uniques.astype(object))
         # Stripping the distinct values is the same as stripping every cell.
-        self.uniques: pd.Series = self.raw_uniques.str.strip()
+        # `raw_uniques` keeps the cell as written, for the lengths and the date parse of a run.
+        self.uniques: pd.Series = whole_number_digits(self.raw_uniques.str.strip())
         self.counts: np.ndarray = np.bincount(codes, minlength=len(uniques))
 
     def length_stats(self) -> tuple[int, int, float]:
@@ -192,7 +194,7 @@ def _every_hit_parses(
     """
     if len(raw_hits) == 0 or not bool(stripped_hits.str.fullmatch(pattern).all()):
         return False
-    return not bool(pd.to_datetime(raw_hits, format=label, errors="coerce").isna().any())
+    return not bool(parse_source_dates(raw_hits, format=label).isna().any())
 
 
 def _evaluate(

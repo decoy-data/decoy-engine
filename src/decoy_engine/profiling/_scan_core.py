@@ -8,7 +8,7 @@ detector ids and column names. `scan_set.py` builds these models from a scan.
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, Union
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 from pydantic_core import PydanticCustomError
@@ -25,6 +25,9 @@ from decoy_engine.detection._ner_rate import RateBucket
 from decoy_engine.profiling._basis import Basis, key_claim_allowed
 from decoy_engine.profiling._model_pass import Band
 from decoy_engine.profiling._scan_integrity import Status
+
+if TYPE_CHECKING:
+    from decoy_engine.detection.cell_scan import CellScan
 
 Strategy = Literal["head", "random", "full"]
 
@@ -104,6 +107,15 @@ class CellScanCore(_Core, _CellCountRules):
     cells_checked: int
     cells_hit: int
     detectors: list[CellHitCore]
+
+
+def cell_scan_core(scan: CellScan) -> CellScanCore:
+    """The record form of one column's counts."""
+    return CellScanCore(
+        cells_checked=scan.cells_checked,
+        cells_hit=scan.cells_hit,
+        detectors=[CellHitCore(detector_id=h.detector_id, cells=h.cells) for h in scan.detectors],
+    )
 
 
 class FieldCore(_Core):

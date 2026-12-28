@@ -47,6 +47,7 @@ from decoy_engine.profiling._distributions import (
     labels_read_as_sentences,
     mark_far_year,
 )
+from decoy_engine.profiling._scan_text_checks import detection_text_for, with_typed_finds
 from decoy_engine.profiling._value_redaction import (
     DATA_RULES,
     MIN_RELEASE_COUNT,
@@ -549,6 +550,7 @@ def distribution_snapshot_document(
     profile_row_cap: int | None = None,
     padded_code_columns: Collection[str] = (),
     preserve_values_by_column: Mapping[str, Sequence[str]] | None = None,
+    detection_text: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     """The snapshot JSON to write for `df`: the raw snapshot with sensitive columns' values withheld.
 
@@ -557,7 +559,8 @@ def distribution_snapshot_document(
     keeps every value and adds a `raw` policy marker. `profile_row_cap` limits the rows the
     sensitivity profile sees. A withheld digit-code column in `padded_code_columns` keeps lengths only.
     `preserve_values_by_column` (column to ISO dates) adds exact `stats.sentinels` counts: real dates,
-    so it needs `include_values=True`.
+    so it needs `include_values=True`. `detection_text` is `df` as the file writes it, for the
+    detectors; the statistics read only `df`. The columns and rows must pair, else a `ValueError`.
     """
     if type(include_values) is not bool:
         raise TypeError(f"include_values must be a bool, not {type(include_values).__name__}")
@@ -586,8 +589,11 @@ def distribution_snapshot_document(
     if not include_values and contingency_top_k > DEFAULT_CONTINGENCY_TOP_K:
         _refuse_raised_cap_on_raw_kinds(doc)
     profiled = df if profile_row_cap is None else df.head(profile_row_cap)
-    profile = profile_columns(profiled, source_label)
+    text = detection_text_for(df, detection_text, profile_row_cap)
+    profile = profile_columns(profiled, source_label, text=text)
     names = value_sensitive_names(profile.to_dict()["fields"])
+    if text is not None:
+        names = with_typed_finds(profiled, text, names)
     if not include_values:
         names = _floor_document(df, doc, names, padded_code_columns, numeric_bins=numeric_bins)
     return stamp_value_policy(doc, names, include_values=include_values)

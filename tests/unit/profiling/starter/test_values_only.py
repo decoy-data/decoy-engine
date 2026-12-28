@@ -83,9 +83,9 @@ def test_values_alone_give_hash(tmp_path: Path, column: str, values: list[str]) 
 @pytest.mark.parametrize(
     ("column", "values", "strategy"),
     [
-        ("zip", ZIP_LIKE, "truncate"),
-        ("postal_code", FEW_ZIP_LIKE, "truncate"),
-        ("customer_zip", ZIP_LIKE, "truncate"),
+        ("zip", ZIP_LIKE, "geo_generalize"),
+        ("postal_code", FEW_ZIP_LIKE, "geo_generalize"),
+        ("customer_zip", ZIP_LIKE, "geo_generalize"),
         ("ip_address", ADDRESSES, "redact"),
         ("url", LINKS, "redact"),
     ],
@@ -141,10 +141,16 @@ def test_a_shape_hash_can_read_is_hashed(shape: ColumnShape) -> None:
     assert infer_starter_strategy(_stats(shape)).strategy == "hash"
 
 
-@pytest.mark.parametrize("shape", [ColumnShape.FLOAT, ColumnShape.TIMESTAMP_NAIVE])
-def test_a_shape_hash_cannot_read_keeps_the_masking_choice(shape: ColumnShape) -> None:
-    got = infer_starter_strategy(_stats(shape))
-    assert got.strategy == "truncate"
+def test_a_shape_hash_cannot_read_keeps_the_masking_choice() -> None:
+    got = infer_starter_strategy(_stats(ColumnShape.TIMESTAMP_NAIVE))
+    assert got.strategy == "geo_generalize"
+    assert WHY not in got.review
+
+
+def test_a_column_stored_as_decimals_is_redacted_with_its_own_note() -> None:
+    got = infer_starter_strategy(_stats(ColumnShape.FLOAT))
+    assert (got.strategy, got.stored_decimal, got.values_only) == ("redact", True, False)
+    assert "stored as decimal numbers" in got.review
     assert WHY not in got.review
 
 

@@ -96,6 +96,16 @@ def test_hash_node_is_native_with_determinate_schema() -> None:
     assert req.required_input_columns == ("c",)
 
 
+def test_the_decline_code_of_a_zip_rule_says_whether_it_reads_the_column() -> None:
+    own = (("cascade", ["zip3", "suppress"]), ("type", "zip"))
+    counted = (("cascade", ["zip5", "suppress"]), ("type", "zip"))
+    for config, code in ((own, "no_native_operator"), (counted, "kernel_less_whole_column")):
+        node = _scalar_node("geo_generalize", provider_config=config)
+        req = requirements_for(node, plan=None, profile=_profile())
+        assert req.fallback_policy == "python_only"
+        assert req.rejection is not None and req.rejection.value == code
+
+
 def test_date_shift_with_explicit_format_needs_no_prepass() -> None:
     node = _scalar_node("date_shift", provider_config=(("date_format", "%Y-%m-%d"),))
     req = requirements_for(node, plan=None, profile=_profile())

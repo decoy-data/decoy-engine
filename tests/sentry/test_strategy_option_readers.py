@@ -109,6 +109,7 @@ _OWNERS: Mapping[str, tuple[str, ...]] = {
     "transforms/text_mask.py": ("text_mask",),
     "transforms/text_options/_rule.py": ("text_redact", "text_mask"),
     "transforms/windowed_date.py": ("windowed_date",),
+    "transforms/zip_codes/_own_cell.py": ("geo_generalize",),
 }
 # Listed options that a module without an owner row reads.
 _READ_ELSEWHERE = {

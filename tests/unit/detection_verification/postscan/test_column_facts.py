@@ -203,16 +203,16 @@ def test_large_table_uneven_batches(tmp_path: Path) -> None:
 
 
 def test_nullable_integers_are_read_as_whole_numbers(tmp_path: Path) -> None:
-    """Plain `to_pandas()` turns an integer column with a null into floats ("10005.0"), which no
-    digit detector matches. The facts read whole numbers, so `us_zip` now fires."""
+    """Plain `to_pandas()` turns an integer column with a null into floats. The detectors read them
+    as whole numbers, as the facts do, so `us_zip` fires on both."""
     out = pa.table(
         {"zip": pa.array([10_000 + k if k % 6 else None for k in range(60)], pa.int64())}
     )
-    old_reading = run_all_detectors(out["zip"].to_pandas(), "zip")
+    float_reading = run_all_detectors(out["zip"].to_pandas(), "zip")
     facts = column_facts(
         None, from_table("t", out), ["zip"], batch_rows=7, scratch=tmp_path, memory_limit=LIMIT
     )
-    assert "us_zip" not in [m.detector_id for m in old_reading]
+    assert [m.detector_id for m in float_reading] == ["us_zip"]
     assert [d.detector_id for d in facts["zip"].detectors] == ["us_zip"]
 
 
