@@ -76,7 +76,7 @@ def test_a_run_opens_each_file_as_often_as_without_the_judge(
 
     judged = run()
     monkeypatch.setattr(_relationship_keys, "_pairs", lambda _config: iter(()))
-    monkeypatch.setattr(_relationship_keys, "edge_schemas", lambda *_tables: {})
+    monkeypatch.setattr(_pipeline_generate_mask, "refuse_unmatchable_keys", lambda *_args: None)
     monkeypatch.setattr(_pipeline_generate_mask, "edge_schemas", lambda *_tables: {})
     assert judged == run()
 
