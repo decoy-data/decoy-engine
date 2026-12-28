@@ -1,4 +1,7 @@
-"""pandas adapter: CSV and Parquet reads over a policy-issued file handle."""
+"""pandas adapter: CSV and Parquet reads over a policy-issued file handle.
+
+A CSV read never makes row labels from the file (`index_col=False`). By default pandas takes the
+first fields as labels when a record has more fields than the header, and every value moves."""
 
 from __future__ import annotations
 
@@ -31,6 +34,7 @@ def read_csv(
         (),
         pd.read_csv,
         handle.library_path(),
+        index_col=False,
         decoder_passthrough=decoder_passthrough,
         **kwargs,
     )
@@ -67,6 +71,7 @@ def read_csv_parser_errors(
         PARSER_ERRORS,
         pd.read_csv,
         handle.library_path(),
+        index_col=False,
         decoder_passthrough=decoder_passthrough,
         **kwargs,
     )

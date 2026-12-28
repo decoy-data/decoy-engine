@@ -17,6 +17,8 @@ tables passed to `run_pipeline`, lazy sources, and the transactional sink.
   `config.source_file.undeclared_table`).
 - A declared column that the source does not have is refused before any masking.
 - Reader errors name the table, line and counts. They never quote a cell.
+- Empty extra fields at the end of a CSV record are dropped. A record with an extra field that holds
+  something is refused. A record with fewer fields is read with empty last columns.
 - Fixed-width sources need a `layout`. A layout is forbidden on CSV and Parquet.
 - A transactional sink publishes every output file at once or none of them. A
   pre-existing non-empty target makes the commit fail closed.
@@ -32,7 +34,8 @@ tables passed to `run_pipeline`, lazy sources, and the transactional sink.
 | SRC-03 | `has_header: true` together with `column_names`. | Refused. |
 | SRC-04 | CSV whose file has a column the config does not declare. | Refused with `config.source_file.undeclared_column` before any row is read. |
 | SRC-05 | Config declares a column the file does not have. | Refused before masking. `decoy validate` reports the same problem. |
-| SRC-06 | CSV with one row holding too many fields, one with a NUL byte, one with a lone carriage return. | Each refused. The message gives table, line and counts, and no cell text. |
+| SRC-06 | CSV with every row, only the first row or only the last row holding a value past the last header name, one with a NUL byte, one with a lone carriage return. | Each refused, with no output file from `decoy run`. The message gives table, line and counts, and no cell text. |
+| SRC-06b | The same table twice as CSV, once with one or more delimiters at the end of some or all rows. | Same output for both, and no warning. |
 | SRC-07 | Pipe-delimited and tab-delimited CSV with `delimiter` set. | Read correctly. Output columns match the source columns. |
 | SRC-08 | Fixed-width source with a valid layout; then with a record that is too short. | First reads and masks. Second is refused naming file, line, column and length, never the value. |
 | SRC-09 | `layout` set on a CSV source; fixed-width source with no layout. | Both refused at validation. |

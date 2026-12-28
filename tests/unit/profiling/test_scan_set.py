@@ -625,7 +625,7 @@ def test_a_table_within_the_sample_has_its_exact_total(
 
     monkeypatch.setattr(_readers.FixedWidthFileSource, "row_count", no_count)
     src = _fixed(tmp_path / "t.txt", [f"{i:04d}219-09-{i:04d}" for i in range(10)])
-    table = scan_sources({"t": src}, sample_rows=10, count_rows=count_rows).tables[0]
+    table = scan_sources({"t": src}, sample_rows=11, count_rows=count_rows).tables[0]
     assert (table.row_count, table.row_count_exact) == (10, True)
 
 

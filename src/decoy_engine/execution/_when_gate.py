@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import logging
 import math
-import operator
 import warnings
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
@@ -37,7 +36,10 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import name_repr
-from decoy_engine.contracts.value_kind import family, kind_of_values
+from decoy_engine._safe_text._name import approve_name
+from decoy_engine.contracts.value_kind import (
+    compared_family_of_values,
+)
 from decoy_engine.errors import ValidationError
 from decoy_engine.execution._errors import StrategyError, names_the_column
 from decoy_engine.execution._exact_int_sources import (
@@ -51,6 +53,7 @@ from decoy_engine.execution.keys import strategy_context
 from decoy_engine.execution.work_order.commits import stitch_rows
 from decoy_engine.execution.work_order.exact_outputs import record_proven_column
 from decoy_engine.execution.work_order.rows import snapshot_rows
+from decoy_engine.expressions._when_dates import COMPARE, FLIPPED, lift_dates
 from decoy_engine.expressions._when_parser import (
     Compare,
     InList,
@@ -125,16 +128,11 @@ def _closed_grammar_error(
 def _require_matching_types(
     frame: pd.DataFrame, expression: str, *, table: str, column: str | None
 ) -> None:
-    """The type rule of `when:` on the frame the predicate reads, for what the compile check could
-    not know: a derived column, a file with no known schema, a later chunk of another type. A
-    column with no value in the frame has nothing to compare, so it is not judged."""
+    """The type rule of `when:` on the values, for a type the compile check could not know."""
 
     def family_of(name: str) -> str | None:
         held = frame[name] if name in frame.columns else None
-        if not isinstance(held, pd.Series):  # absent, or a repeated label
-            return None
-        families = {family(kind) for kind in kind_of_values(held)}
-        return families.pop() if len(families) == 1 else None
+        return compared_family_of_values(held) if isinstance(held, pd.Series) else None
 
     refuse_when_type_mismatch(parse_when_cached(expression), family_of, table=table, column=column)
 
@@ -191,17 +189,6 @@ def when_eval_frame(
             return frame
         data[name] = _exact_column(col, literals.get(name, ()))
     return pd.DataFrame(data, index=frame.index)
-
-
-_FLIP = {"<": ">", ">": "<", "<=": ">=", ">=": "<=", "==": "==", "!=": "!="}
-_CMP = {
-    "==": operator.eq,
-    "!=": operator.ne,
-    "<": operator.lt,
-    "<=": operator.le,
-    ">": operator.gt,
-    ">=": operator.ge,
-}
 
 
 def _is_number(x: object) -> bool:
@@ -264,7 +251,7 @@ def _int_leaf(col: pd.Series, node: Compare | InList, wide_col: bool) -> np.ndar
     if isinstance(node, InList):
         op, null_out = ("in", node.negated)
     else:
-        op = _FLIP[node.op] if node.literal_first else node.op
+        op = FLIPPED[node.op] if node.literal_first else node.op
         null_out = op == "!="
     wide = wide_col or any(isinstance(x, int) and abs(x) > _EXACT_FLOAT_INT for x in nums)
     if wide:
@@ -272,7 +259,7 @@ def _int_leaf(col: pd.Series, node: Compare | InList, wide_col: bool) -> np.ndar
         if isinstance(node, InList):
             hit = obj.isin(list(values)).to_numpy(dtype=bool)
             return ~hit if node.negated else hit
-        return np.asarray(_CMP[op](obj, node.value), dtype=bool)
+        return np.asarray(COMPARE[op](obj, node.value), dtype=bool)
     nullable = not isinstance(col.dtype, np.dtype)
     blank = col.isna().to_numpy() if nullable else None
     if isinstance(node, InList):
@@ -290,11 +277,11 @@ def _int_leaf(col: pd.Series, node: Compare | InList, wide_col: bool) -> np.ndar
         return out
     op2, number = bound
     if nullable:
-        return np.asarray(_CMP[op2](col, number).to_numpy(dtype=bool, na_value=null_out))
+        return np.asarray(COMPARE[op2](col, number).to_numpy(dtype=bool, na_value=null_out))
     data = col.to_numpy()
     if data.dtype == np.uint64:
         data = data.astype(np.int64)
-    return np.asarray(_CMP[op2](data, number), dtype=bool)
+    return np.asarray(COMPARE[op2](data, number), dtype=bool)
 
 
 def _exact_int_mask(pdf: pd.DataFrame, ast: WhenExpr, strategy_leaf: Any) -> pd.Series | None:
@@ -380,6 +367,7 @@ def _eval_predicate(
             # predicate over a frame built under the aliases (`alias_reads`).
             ast, aliases = alias_reads(parse_when_cached(expression))
             source = _aliased_frame(pdf, aliases)
+            ast, source = lift_dates(ast, source)
             # A column that is not an integer is read by the pandas evaluator, one comparison at
             # a time, under the same empty scopes and the same closed grammar.
             mask = _exact_int_mask(
@@ -388,7 +376,7 @@ def _eval_predicate(
                 lambda leaf: _pandas_eval(source, render_leaf(leaf), "numexpr"),
             )
             if mask is None:
-                pdf = when_eval_frame(source, list(aliases), when_literals_by_ref(ast))
+                pdf = when_eval_frame(source, list(source.columns), when_literals_by_ref(ast))
                 # numexpr has no object arithmetic: exact integers use pandas' own Python engine.
                 exact = any(
                     pdf[c].dtype == object and pd.api.types.is_integer_dtype(source[c].dtype)
@@ -433,20 +421,17 @@ def _eval_predicate(
             ),
         )
 
-    # QA-3 F4: accept pandas nullable BooleanDtype too (Arrow-backed columns, NaN in a column);
-    # `is_bool_dtype` covers numpy bool and the nullable dtype.
-    if not isinstance(mask, pd.Series) or not pd.api.types.is_bool_dtype(mask.dtype):
-        raise StrategyError(
-            code=reasons.runtime.WHEN_EXPRESSION_NOT_BOOLEAN,
-            strategy=strategy,
-            message=(
-                f"when expression on column {name_repr(column)} did not produce a "
-                f"boolean Series (got {type(mask).__name__}"
-                + (f", dtype={mask.dtype}" if isinstance(mask, pd.Series) else "")
-                + ")"
-            ),
-        )
-    return mask
+    # QA-3 F4: a nullable boolean column is a mask too. A row it has no answer for is a fault of the
+    # engine (each comparison settles its blanks), and must not count as one to leave alone.
+    if (
+        not isinstance(mask, pd.Series)
+        or not pd.api.types.is_bool_dtype(mask.dtype)
+        or bool(mask.isna().any())
+    ):
+        error = StrategyError(code=reasons.runtime.WHEN_EXPRESSION_NOT_BOOLEAN, strategy=strategy)
+        error.column = None if column is None else approve_name(column)
+        raise error
+    return pd.Series(mask.to_numpy(dtype=bool), index=mask.index)
 
 
 def when_source_frame(

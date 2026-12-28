@@ -32,6 +32,7 @@ runner; the runner imports it through the re-export shim at its old path.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
@@ -42,6 +43,7 @@ import pyarrow.parquet as pq
 from decoy_engine import fileaccess
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine._safe_text import SafeText
+from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.pandas_compat import arrow_to_frame
@@ -53,6 +55,7 @@ from decoy_engine.profile._lazy_identity import check_batch_rows, hold_to_pin, u
 from decoy_engine.profile._policy_bound import _PolicyBound
 from decoy_engine.profile._readers_csv import CsvFileSource, estimate_csv_rows
 from decoy_engine.profile.arrow import head_table_from_batches, sample_table_frame
+from decoy_engine.validation_result import CODES
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -335,14 +338,8 @@ class LazySource:
             handle.close()
             raise
         try:
-            return OpenedLazyBatches(
-                parquet_file,
-                batch_rows,
-                use_threads,
-                self._held(read, handle),
-                columns,
-                lambda: self._held(read, handle),
-            )
+            held = partial(self._held, read, handle)
+            return OpenedLazyBatches(parquet_file, batch_rows, use_threads, held(), columns, held)
         except BaseException:
             parquet_file.close()
             handle.close()
@@ -488,6 +485,13 @@ class FixedWidthFileSource(_PolicyBound):
 PROOF_READ_ERRORS: tuple[type[Exception], ...] = (pd.errors.ParserError, UnicodeDecodeError)
 
 
+def is_row_error(exc: Exception) -> bool:
+    """`PROOF_READ_ERRORS`, or the refusal of a CSV record with more fields than the header."""
+    if isinstance(exc, PipelineValidationError):
+        return exc.code == CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH
+    return isinstance(exc, PROOF_READ_ERRORS)
+
+
 def has_row_beyond(read_sample: Callable[[int], pd.DataFrame], n: int) -> bool:
     """Whether the source holds a row after the first `n`.
 
@@ -497,7 +501,9 @@ def has_row_beyond(read_sample: Callable[[int], pd.DataFrame], n: int) -> bool:
     caught; the `n`-row read that builds the sample runs before this and keeps its own."""
     try:
         return len(read_sample(n + 1)) > n
-    except PROOF_READ_ERRORS:
+    except Exception as exc:
+        if not is_row_error(exc):
+            raise
         return True
 
 
@@ -539,11 +545,11 @@ def build_profile_source(
     if src_type == "s3":
         from decoy_engine.profile._cloud_readers import build_s3_profile_source
 
-        return build_s3_profile_source(descriptor)
+        return build_s3_profile_source(descriptor, table)
     if src_type == "gcs":
         from decoy_engine.profile._cloud_readers import build_gcs_profile_source
 
-        return build_gcs_profile_source(descriptor)
+        return build_gcs_profile_source(descriptor, table)
     raise NotImplementedError(
         f"profile_source: unsupported source type "
         f"{fileaccess.shown(repr(src_type), _at(field_key, 'type'))}. "
@@ -589,4 +595,5 @@ __all__ = [
     "estimate_csv_rows",
     "footer_facts_of",
     "has_row_beyond",
+    "is_row_error",
 ]
