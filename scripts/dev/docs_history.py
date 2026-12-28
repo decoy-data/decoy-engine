@@ -94,7 +94,7 @@ def _title(root: Path, ref: str, path: str) -> str:
     for line in done.stdout.splitlines():
         if line.startswith("# "):
             title = line[2:].strip().replace("|", "/")[:100]
-            # A review verdict or a review round is not text for the public index.
+            # A title with a verdict word or a numbered round is not text for the public index.
             return Path(path).stem.replace("-", " ") if REVIEW_WORDS.search(title) else title
     return Path(path).stem
 
