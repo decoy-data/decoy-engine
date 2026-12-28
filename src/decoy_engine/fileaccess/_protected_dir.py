@@ -30,12 +30,12 @@ import secrets
 import stat
 import sys
 import tempfile
-import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 from decoy_engine import reasons
+from decoy_engine._inbox import Inbox
 from decoy_engine._safe_text import SafeText
 from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess import _osflags
@@ -56,7 +56,6 @@ from decoy_engine.fileaccess.cleanup import CleanupLedger
 _MODE = 0o700
 _REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT: junction, mount point, placeholder
 _ISSUED: set[str] = set()
-_LOCK = threading.Lock()
 _WHAT = "a protected scratch directory"
 
 
@@ -88,9 +87,18 @@ class ProtectedDirAclFailed(DecoyError, OSError):  # noqa: N818 - the plan names
 # -- the issued-root registry ------------------------------------------------------------------
 
 
+def _forget(key: str) -> None:
+    _ISSUED.discard(key)
+
+
+# Guards ``_ISSUED``. A dropped arena or directory is removed by a finalizer, which garbage collection
+# can run inside a locked block of the same thread, so a removal is posted and never waits.
+_REMOVED: Inbox[str] = Inbox(_forget)
+
+
 def _live_root(key: str) -> str | None:
     """The root this module issued (and has not removed) that holds ``key``, else None."""
-    with _LOCK:
+    with _REMOVED:
         return next((r for r in _ISSUED if key == r or key.startswith(r + os.sep)), None)
 
 
@@ -111,13 +119,14 @@ def _vet_live(raw: str, path: str, root: str) -> None:
 
 def _register(path: str | os.PathLike[str]) -> None:
     """Make ``path`` a live issued root: it and its children are the engine's own paths."""
-    with _LOCK:
-        _ISSUED.add(path_key(path))
+    key = path_key(path)
+    with _REMOVED:
+        _ISSUED.add(key)
 
 
 def _unregister(path: str | os.PathLike[str]) -> None:
-    with _LOCK:
-        _ISSUED.discard(path_key(path))
+    """Forget a removed root. A finalizer calls this, so it never waits for the lock."""
+    _REMOVED.post(path_key(path))
 
 
 def _owned_private(found: os.stat_result) -> bool:

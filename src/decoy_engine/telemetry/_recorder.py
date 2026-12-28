@@ -13,15 +13,17 @@ the same phase on two threads stay two spans without a table name ever leaving t
 from __future__ import annotations
 
 import math
-import threading
 import time
+from collections import deque
 from collections.abc import Callable
 
+from decoy_engine._inbox import Inbox
 from decoy_engine.progress import PhaseEvent, ProgressEvent, TerminalEvent, safe_error_class
 from decoy_engine.reasons import ReasonRecord
 from decoy_engine.telemetry._vocab import PHASE_VALUES, SpanRecord, reason_value
 
 Attribute = tuple[str, "str | int | float"]
+_CALLBACK_FAILED = object()
 
 
 def _seconds(value: object) -> float | None:
@@ -52,6 +54,9 @@ class SpanRecorder:
     last terminal status: a nested run emits its terminal before the outer run ends and some
     routes emit none, so the owner calls ``close()`` when its run ends, which closes every
     still-open phase as not ok. ``close()`` is idempotent; events after it are ignored.
+
+    A dropped stream reports its end from a finalizer, which can run inside this object's own locked
+    block. So an event is posted and never waits for the lock, and spans are delivered outside it.
     """
 
     def __init__(self, on_span: Callable[[SpanRecord], None], *, max_spans: int = 256) -> None:
@@ -59,7 +64,8 @@ class SpanRecorder:
             raise ValueError("max_spans must be a non-negative integer")
         self._on_span = on_span
         self._max = max_spans
-        self._lock = threading.Lock()
+        self._events: Inbox[object] = Inbox(self._apply)
+        self._ready: deque[SpanRecord] = deque()
         self._open: dict[tuple[str, str | None], int] = {}
         self._emitted = 0
         self._closed = False
@@ -69,33 +75,32 @@ class SpanRecorder:
         self.terminal_status: str | None = None
 
     def on_event(self, event: ProgressEvent) -> None:
-        if type(event) is PhaseEvent:
+        self._events.post(event)
+        self._deliver()
+
+    def _apply(self, event: object) -> None:
+        if event is _CALLBACK_FAILED:
+            self.callback_failures += 1
+        elif self._closed:
+            return
+        elif type(event) is PhaseEvent:
             self._on_phase(event)
         elif type(event) is TerminalEvent:
-            with self._lock:
-                if not self._closed:
-                    self.terminal_status = event.status if event.status in ("ok", "error") else None
+            self.terminal_status = event.status if event.status in ("ok", "error") else None
 
     def _on_phase(self, event: PhaseEvent) -> None:
         key = (event.name, event.table)
         if event.status == "start":
-            with self._lock:
-                if not self._closed:
-                    self._open[key] = _ns(event.ts)
+            self._open[key] = _ns(event.ts)
             return
-        with self._lock:
-            if self._closed:
-                return
-            start = self._open.pop(key, None)
-            if start is None:
-                self.unmatched += 1
-                return
-            if self._emitted >= self._max:
-                self.dropped += 1
-                return
-            record = self._finished(event, start)
+        start = self._open.pop(key, None)
+        if start is None:
+            self.unmatched += 1
+        elif self._emitted >= self._max:
+            self.dropped += 1
+        else:
+            self._ready.append(self._finished(event, start))
             self._emitted += 1
-        self._deliver(record)
 
     def _finished(self, event: PhaseEvent, start_ns: int) -> SpanRecord:
         phase = _phase_value(event.name)
@@ -132,8 +137,7 @@ class SpanRecorder:
 
     def close(self) -> None:
         """End every still-open phase as not ok; later calls do nothing."""
-        records: list[SpanRecord] = []
-        with self._lock:
+        with self._events:
             if self._closed:
                 return
             self._closed = True
@@ -145,7 +149,7 @@ class SpanRecorder:
                     self.dropped += 1
                     continue
                 phase = _phase_value(name)
-                records.append(
+                self._ready.append(
                     SpanRecord(
                         f"decoy.phase.{phase}",
                         start,
@@ -155,12 +159,16 @@ class SpanRecorder:
                     )
                 )
                 self._emitted += 1
-        for record in records:
-            self._deliver(record)
+        self._deliver()
 
-    def _deliver(self, record: SpanRecord) -> None:
-        try:
-            self._on_span(record)
-        except Exception:
-            with self._lock:
-                self.callback_failures += 1
+    def _deliver(self) -> None:
+        """Hand over the finished spans, each once, on whichever thread gets to it first."""
+        while self._ready:
+            try:
+                record = self._ready.popleft()
+            except IndexError:  # another thread took the last one
+                return
+            try:
+                self._on_span(record)
+            except Exception:
+                self._events.post(_CALLBACK_FAILED)

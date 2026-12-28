@@ -32,6 +32,7 @@ stores anything.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
@@ -66,7 +67,11 @@ from decoy_engine.reasons import Phase, ReasonRecord, approve_ref
 
 @runtime_checkable
 class ProgressSink(Protocol):
-    """What a caller hands to `run_pipeline(progress=...)`."""
+    """What a caller hands to `run_pipeline(progress=...)`.
+
+    An event can come from a finalizer: a dropped stream reports its last rows when garbage collection
+    closes it. A sink with a lock of its own must not wait for it there (`threading.RLock`, or a
+    queue)."""
 
     def on_event(self, event: ProgressEvent) -> None: ...
 
@@ -170,8 +175,9 @@ class ProgressChannel:
         self._rates: dict[str, _Rate] = {}
         self._open_phases: dict[tuple[str, str | None], float] = {}
         self._started = time.perf_counter()
-        self._sequence = 0
-        self._lock = threading.Lock()
+        # `next` on it is atomic. A lock here would hang: garbage collection can close a dropped
+        # stream inside the locked block, and the stream reports its last rows through `emit`.
+        self._sequence = itertools.count(1)
         self._retry_floor: dict[tuple[str, int | None], int] = {}
         self._checkpoint_floor = -1
         self.sink_failures = 0
@@ -188,10 +194,7 @@ class ProgressChannel:
             return
         try:
             if event.sequence is None:
-                with self._lock:
-                    self._sequence += 1
-                    sequence = self._sequence
-                event = dataclasses.replace(event, sequence=sequence)
+                event = dataclasses.replace(event, sequence=next(self._sequence))
             self._sink.on_event(event)
         except Exception:
             self.sink_failures += 1
