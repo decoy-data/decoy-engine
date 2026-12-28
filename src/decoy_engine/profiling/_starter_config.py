@@ -25,13 +25,8 @@ from types import MappingProxyType
 from typing import Any, Literal, NamedTuple
 
 from decoy_engine import reasons
-from decoy_engine.config import (
-    NAMESPACE_PLACEHOLDER_PREFIX,
-    PipelineConfig,
-    PipelineConfigError,
-    parse_pipeline_config,
-)
-from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.config import PipelineConfigError
+from decoy_engine.contracts.column_shape import NOT_HASHABLE_SHAPES, ColumnShape
 from decoy_engine.contracts.strategy_requirements import requirement_applies, requirements_for
 from decoy_engine.detection.types import DetectorSource, ModelRef
 from decoy_engine.profiling import recommendations
@@ -44,6 +39,8 @@ from decoy_engine.profiling._starter_inference import (
     confident_matches,
     format_needed,
     infer_starter_strategy,
+    must_remove,
+    unreadable_review,
     values_only_match,
     values_only_review,
     without_name_rule,
@@ -51,7 +48,11 @@ from decoy_engine.profiling._starter_inference import (
 from decoy_engine.profiling._starter_targets import (
     allocate_targets,
     check_relationship_shapes,
+    check_starter_config,
+    declared_key_namespaces,
+    fit_fixed_width,
     refuse_shared_destinations,
+    swap_placeholder_namespaces,
 )
 from decoy_engine.profiling.scan_set import SCAN_SET_SCHEMA, ScanSet
 from decoy_engine.profiling.starter import (
@@ -62,6 +63,7 @@ from decoy_engine.profiling.starter import (
     KeyRules,
     NoteFacts,
     NotePart,
+    Own,
     SharedKey,
     cloud_note,
     column_fit,
@@ -70,6 +72,7 @@ from decoy_engine.profiling.starter import (
     key_rules,
     long_note,
     one_line,
+    reserved_renames,
 )
 from decoy_engine.safe_output import ConfigProblem
 
@@ -88,7 +91,6 @@ __all__ = [
 _KEY_STRATEGY = "hash"
 _REDACT = "redact"
 _DATE_FALLBACK_STRATEGY = _REDACT
-_CHECK_NAMESPACE = "starter-check"
 
 
 DecidedBy = Literal[
@@ -219,7 +221,17 @@ def starter_config(
     check_relationship_shapes(scan, relationships)
     keys = declared_key_namespaces(relationships)
     allocated = allocate_targets(scan, targets or {})
-    rules = key_rules(scan, keys, allocated)
+
+    def own(table: Any, stats: Any) -> Own:
+        decision = _infer(stats, table.descriptor, allocated[table.name])
+        hits = table.model_hits.get(stats.name, ())
+        alone = _decide_alone(table.name, stats, decision, None, hits)
+        s = alone.suggestion
+        plain = s.strategy == _REDACT and not s.detector_id and not confident_matches(stats)
+        removed = any(h.source == "classifier" and must_remove(h.detector_id) for h in hits)
+        return Own(s.strategy, alone.facts.values_only, plain and not removed)
+
+    rules = key_rules(scan, keys, allocated, own)
     suggestions: list[ColumnSuggestion] = []
     notes: dict[tuple[str, str], str] = {}
     short: dict[tuple[str, str], ColumnNote] = {}
@@ -234,12 +246,10 @@ def starter_config(
             short[(table.name, "")] = cloud_note()
         columns = []
         for stats in table.profile.fields:
-            decision = infer_starter_strategy(stats)
-            if decision.name_key and not formats_allowed(table.descriptor, allocated[table.name]):
-                decision = without_name_rule()
+            decision = _infer(stats, table.descriptor, allocated[table.name])
             key = keys.get((table.name, stats.name))
             hits = table.model_hits.get(stats.name, ())
-            suggestion, lead, noted = _decide(table.name, stats, decision, key, hits, rules)
+            suggestion, lead, noted, kept = _decide(table.name, stats, decision, key, hits, rules)
             suggestions.append(suggestion)
             columns.append(dict(suggestion.entry))
             keyed = key is not None or suggestion.inferred_key is not None
@@ -253,10 +263,17 @@ def starter_config(
             )
             if suggestion.inferred_key == "shared":
                 was = _decide_alone(table.name, stats, decision, key, hits)[0].strategy
-                body = long_note(table, stats, "", key, hits, keyed, fit)
+                body = long_note(table, stats, kept, key, hits, keyed, fit)
                 facts[slot] = (body, was, bool(stats.is_likely_unique))
                 body_parts[slot] = short[slot].parts[1:]  # after the claim, as first shown
         tables.append({"name": table.name, "columns": columns})
+        if table.name not in (targets or {}):
+            for column, said in fit_fixed_width(allocated[table.name], columns).items():
+                slot = (table.name, column)
+                notes[slot] = f"{notes[slot]} {said}"
+                if slot in facts:
+                    body, was, unique = facts[slot]
+                    facts[slot] = (f"{body} {said}", was, unique)
 
     config: dict[str, Any] = {
         "version": 2,
@@ -284,33 +301,12 @@ def starter_config(
     )
 
 
-def declared_key_namespaces(
-    relationships: Sequence[Mapping[str, Any]],
-) -> dict[tuple[str, str], tuple[str, bool]]:
-    """(table, column) -> (namespace, is_placeholder) for every declared key column."""
-    found: dict[tuple[str, str], tuple[str, bool]] = {}
-    for position, rel in enumerate(relationships, start=1):
-        declared = rel.get("namespace")
-        placeholder = declared is None
-        namespace = f"{NAMESPACE_PLACEHOLDER_PREFIX}{position}" if placeholder else str(declared)
-        ends = [rel["parent"], *rel["children"]]
-        for end in ends:
-            for column in end["columns"]:
-                slot = (end["table"], column)
-                if slot in found and found[slot][0] != namespace:
-                    raise PipelineConfigError.from_problems(
-                        [
-                            ConfigProblem(
-                                str(reasons.config.NAMESPACE_AMBIGUITY),
-                                f"relationships[{position - 1}]",
-                                "A key column is named by two relationships with different "
-                                "namespaces.",
-                            )
-                        ],
-                        prefix="starter config input is invalid",
-                    )
-                found[slot] = (namespace, placeholder)
-    return found
+def _infer(stats: Any, source: Any, target: Any) -> StarterDecision:
+    """The regex decision, without the name rule where the files cannot hold a token."""
+    decision = infer_starter_strategy(stats)
+    if decision.name_key and not formats_allowed(source, target):
+        return without_name_rule()
+    return decision
 
 
 def _refuse_header_suspect(scan: ScanSet) -> None:
@@ -337,6 +333,7 @@ class _Decided(NamedTuple):
     suggestion: ColumnSuggestion
     lead: str
     facts: NoteFacts = NoteFacts()
+    kept: str = ""  # the part of the lead that a review's rewrite of the claim keeps
 
 
 def _decide(
@@ -354,9 +351,14 @@ def _decide(
     type `hash` cannot read never keeps `hash`. A declared key is never touched.
     """
     alone = _decide_alone(table, stats, decision, key, hits)
+    space = rules.renamed.get(stats.name)
+    if space is not None and key is None and alone.suggestion.namespace is not None:
+        entry = MappingProxyType({**alone.suggestion.entry, "namespace": space})
+        renamed = dataclasses.replace(alone.suggestion, namespace=space, entry=entry)
+        alone = alone._replace(suggestion=renamed)
     call = None if alone.suggestion.is_key else rules.call(table, stats.name)
     if call is None:
-        return alone
+        return _readable(alone, stats)
     if call.namespace is None:
         sentence = one_line(call.head)
         warned = dataclasses.replace(alone.facts, copies=call.members, shape=call.shape)
@@ -367,8 +369,28 @@ def _decide(
     bare = ColumnSuggestion(
         table, stats.name, _KEY_STRATEGY, namespace=call.namespace, inferred_key="shared"
     )
-    lead = one_line(f"{call.head}{alone.suggestion.strategy}{call.tail}")
-    return _Decided(_sealed(bare), lead, NoteFacts(group=call.members))
+    own = alone.lead if call.keep_lead and alone.facts.values_only else ""
+    kept = " ".join(part for part in (call.after, own) if part)
+    lead = " ".join(p for p in (f"{call.head}{alone.suggestion.strategy}{call.tail}", kept) if p)
+    suggestion = _sealed(bare)
+    if call.fields:
+        declared = {**suggestion.entry, **copy.deepcopy(dict(call.fields))}
+        suggestion = dataclasses.replace(suggestion, entry=MappingProxyType(declared))
+    return _Decided(suggestion, one_line(lead), NoteFacts(group=call.members), one_line(kept))
+
+
+def _readable(alone: _Decided, stats: Any) -> _Decided:
+    """`alone`, or `redact` where it says `hash` and `hash` cannot read the stored shape. A
+    declared key keeps its `hash`."""
+    chosen = alone.suggestion
+    shape = getattr(stats, "shape", ColumnShape.UNKNOWN)
+    hashed = chosen.strategy == _KEY_STRATEGY and not chosen.is_key
+    if not hashed or shape not in NOT_HASHABLE_SHAPES:
+        return alone
+    entry = MappingProxyType(build_entry(_REDACT, chosen.column))
+    redact = dataclasses.replace(chosen, strategy=_REDACT, namespace=None, entry=entry)
+    facts = dataclasses.replace(alone.facts, stored_decimal=shape is ColumnShape.FLOAT)
+    return _Decided(redact, unreadable_review(shape, chosen.detector_id or "a key"), facts)
 
 
 def _sealed(bare: ColumnSuggestion) -> ColumnSuggestion:
@@ -415,8 +437,12 @@ def _decide_alone(
 
 
 def _named(bare: ColumnSuggestion) -> ColumnSuggestion:
-    """`bare` with the column name as its namespace, where the strategy requires one."""
-    return dataclasses.replace(bare, namespace=bare.column) if _needs_namespace(bare) else bare
+    """`bare` with the column name as its namespace, where the strategy requires one. A reserved
+    name gets another one."""
+    if not _needs_namespace(bare):
+        return bare
+    space = reserved_renames({bare.column}).get(bare.column, bare.column)
+    return dataclasses.replace(bare, namespace=space)
 
 
 def _classifier_suggestion(table: str, stats: Any, hit: ModelHit) -> _Decided | None:
@@ -447,7 +473,7 @@ def _classifier_suggestion(table: str, stats: Any, hit: ModelHit) -> _Decided | 
         stats, hit.detector_id, entry["strategy"], entry.get("provider_config", {})
     )
     if values_only:
-        note = values_only_review(hit.detector_id)
+        note = values_only_review(hit.detector_id, hit.detector_id)
         entry = dict(
             _sealed(_named(ColumnSuggestion(table, stats.name, VALUES_ONLY_STRATEGY))).entry
         )
@@ -556,45 +582,3 @@ def _entry(s: ColumnSuggestion) -> dict[str, Any]:
         provider_config=s.provider_config,
         namespace=s.namespace,
     )
-
-
-def _problems_of(raw: dict[str, Any]) -> tuple[ConfigProblem, ...] | None:
-    """The value-free problems `raw` fails with, or None when it validates."""
-    try:
-        parse_pipeline_config(raw)
-    except PipelineConfigError as err:
-        return err.problems
-    return None
-
-
-def swap_placeholder_namespaces(config: dict[str, Any]) -> tuple[dict[str, Any], int]:
-    """A copy of `config` with every placeholder namespace set to a real one, and how many."""
-    swapped = copy.deepcopy(config)
-    placeholders = 0
-    for table in swapped["tables"]:
-        for column in table["columns"]:
-            if str(column.get("namespace", "")).startswith(NAMESPACE_PLACEHOLDER_PREFIX):
-                column["namespace"] = _CHECK_NAMESPACE
-                placeholders += 1
-    return swapped, placeholders
-
-
-def check_starter_config(config: dict[str, Any]) -> PipelineConfig:
-    """Validate the config; a placeholder must be the only thing that fails it.
-
-    A failure here is a builder bug, so the error names codes and locations, never values.
-    """
-    expected = str(reasons.config.NAMESPACE_PLACEHOLDER_UNSET)
-    swapped, placeholders = swap_placeholder_namespaces(config)
-    failed = _problems_of(swapped)
-    if failed is not None:
-        raise PipelineConfigError.from_problems(failed, prefix="starter config failed validation")
-    validated = parse_pipeline_config(swapped)
-    if not placeholders:
-        return validated
-    problems = _problems_of(config)
-    if problems is None:
-        raise PipelineConfigError("starter config accepted a placeholder namespace")
-    if problems and all(p.code == expected for p in problems):
-        return validated
-    raise PipelineConfigError.from_problems(problems, prefix="starter config failed validation")
