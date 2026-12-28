@@ -8,4 +8,9 @@ repeated spaces: `RIVERA` and `Rivera` are one value. This holds for pooled `fak
 source under this comparison takes the second keyed pick. In `reuse` mode every other row keeps its
 value. In `unique` and `match_source_cardinality` another value can move with a changed pick. A
 two-value set over one of its values, in any letter case, is refused (`own_value_forced_swap`).
-Each pool's own-value index counts toward the pool byte budgets.
+Each pool's own-value index counts toward the pool byte budgets, and it is now larger: per slot of a
+10,000-value pool, `lorem_text` goes from 417 to 604 bytes and `person_email` from 290 to 351, and
+pools with few distinct values (first and last names, states) grow by under 5 bytes. A run close to
+a pool budget can be refused (`pool_exceeds_cache_budget`,
+`out_of_core_faker_pool_budget_exceeded`): lower `pool_size`, or mask fewer pooled columns in one
+out-of-core run.
