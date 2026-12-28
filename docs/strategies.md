@@ -228,6 +228,9 @@ These members are picked from a pool and never delivered as the row's own source
 | `composite_custom` | every bundle slot (1 to 4) | none |
 | `composite_address` | `street_address` | the locality, which has its own exclusion (see Address groups) |
 
+The rule covers the picks named above. It does not cover `joint_mask`, which takes a whole row of the
+reference table by key, or the `faker` spans of `text_mask`, which are drawn by key from the span.
+
 A member whose source cell is null stays null. Members compare as above, so a source in capitals
 never gets the same name back. The second pick uses the group namespace plus
 `/computed:own-value`, and a member whose first pick was allowed keeps its output. A
