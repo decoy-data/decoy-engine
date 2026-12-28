@@ -1,7 +1,8 @@
 """A CSV value is read under the header name at its position, or the file is refused.
 
-A record with more fields than the header has no safe reading. Every reader refuses it, with the
-table, the record, the line and both counts, and with no cell.
+Extra fields that are all empty are dropped, as a spreadsheet or an export with a delimiter at the
+end writes them. An extra field that holds something has no name: every reader refuses the record,
+with the table, the record, the line and both counts, and with no cell.
 """
 
 from __future__ import annotations
@@ -102,8 +103,10 @@ WIDE = {
     "the third record": _rows(9, lambda i: i == 2),
     "the last record": _rows(9, lambda i: i == 8),
     "the last record without a line end": _rows(9, lambda i: i == 8)[:-1],
-    "a delimiter at every end": _rows(9, lambda i: True, ","),
-    "a delimiter at one end": _rows(9, lambda i: i == 4, ","),
+    "a blank": _rows(9, lambda i: i == 4, ", "),
+    "an empty field, then a value": _rows(9, lambda i: i == 4, ",,x"),
+    "a value, then an empty field": _rows(9, lambda i: i == 4, ",x,"),
+    "a quoted quote": _rows(9, lambda i: i == 4, ',""""'),
     "quoted extra field": _rows(9, lambda i: i == 4, ',"a,b"'),
 }
 
@@ -153,9 +156,9 @@ def test_the_refusal_says_where_and_how_to_repair(tmp_path: Path) -> None:
     with pytest.raises(PipelineValidationError) as info:
         _text(path)
     assert str(info.value) == (
-        f"{CODE}: source people record 3 (line 8) has 3 fields but the header has 2; "
-        "remove the extra fields or a delimiter at the end of the record, "
-        "or name every field in the header"
+        f"{CODE}: source people record 3 (line 8) has 3 fields but the header has 2, "
+        "and the extra fields are not all empty; put quotes around a value that holds the "
+        "delimiter, remove the extra fields, or name every field in the header"
     )
 
 
@@ -266,34 +269,44 @@ def test_the_arrow_chunk_reader_refuses_too(tmp_path: Path) -> None:
         assert SSN not in str(info.value)
 
 
-def test_the_count_agrees_with_the_csv_parser_for_any_split() -> None:
+def _fed(data: bytes, size: int, delimiter: str = ",") -> bytes:
+    """What the check hands to pandas for a file that comes in pieces of `size`."""
+    widths = RecordWidths(delimiter, ValueError, _record_reader)
+    pieces = [widths.feed(data[at : at + size]) for at in range(0, len(data), size)]
+    return b"".join(pieces) + widths.end()
+
+
+def _records(text: str, delimiter: str = ",") -> list[list[str]]:
+    return list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
+
+
+def test_the_count_and_the_cut_agree_with_the_csv_parser_for_any_split() -> None:
     rng = random.Random(96)
-    alphabet = ['"', '"', ",", ",", "\n", "\r\n", "a", " ", "é"]
-    refused = 0
-    for _ in range(4_000):
-        body = "".join(rng.choice(alphabet) for _ in range(rng.randint(1, 40)))
-        data = ("h,i\n" + body).encode()
-        records = list(csv.reader(io.StringIO("h,i\n" + body, newline="")))
-        wide = [(n, len(r)) for n, r in enumerate(records) if len(r) > 2]
-        for size in (1, 2, 3, 7, len(data)):
-            widths = RecordWidths(",", ValueError, _record_reader)
-            outcome = None
+    alphabet = ['"', '"', '""', ",", ",", ",", "\n", "\r\n", "a", " ", "é"]
+    refused = cut = 0
+    for _ in range(6_000):
+        body = "h,i\n" + "".join(rng.choice(alphabet) for _ in range(rng.randint(1, 40)))
+        records = _records(body)
+        wide = [r for r in records if any(r[2:])]
+        for size in (1, 2, 3, 7, len(body.encode())):
             try:
-                for start in range(0, len(data), size):
-                    widths.note(data[start : start + size])
-                widths.end()
+                out = _fed(body.encode(), size).decode()
             except ValueError as exc:
                 text = str(exc).split(" has ")[1].removeprefix("at least ")
-                outcome = int(text.split()[0]), "at least" not in str(exc)
-            if wide:
+                found = int(text.split()[0])
                 refused += 1
-                # A wide record can be refused while its last field is still open.
-                assert outcome is not None, (body, size)
-                found, exact = outcome
-                assert found == wide[0][1] if exact else 2 < found <= wide[0][1], (body, size)
+                if not wide and _records(body + "\nend")[-1] != ["end"]:
+                    continue  # a quote that never closes: pandas refuses the file too
+                assert wide, (body, size)
+                assert 2 < found <= len(wide[0]), (body, size)
+                assert "at least" in str(exc) or found == len(wide[0]), (body, size)
             else:
-                assert outcome is None, (body, size)
+                assert not wide, (body, size)
+                assert _records(out) == [r[:2] for r in records], (body, size)
+                cut += out != body
+                assert out == body or any(len(r) > 2 for r in records), (body, size)
     assert refused > 1_000
+    assert cut > 500
 
 
 PARSERS = [(",", True), ("§", False)]
@@ -303,21 +316,10 @@ PARSERS = [(",", True), ("§", False)]
 def test_the_header_and_the_records_are_those_of_pandas(delimiter: str, c_parser: bool) -> None:
     """Which records count as blank differs between the two parsers of pandas."""
     rng = random.Random(41)
-    cells = [
-        "a",
-        "",
-        '""',
-        '" "',
-        " ",
-        "\t",
-        '"\n"',
-        '"\n \n"',
-        '"b\nc"',
-        f'"{delimiter}"',
-        "\u00a0",
-    ]
+    cells = ["a", "", "", '""', '" "', " ", "\t", '"\n"', '"\n \n"', '"b\nc"', f'"{delimiter}"']
+    cells.append("\u00a0")
     checked = 0
-    for _ in range(1_500):
+    for _ in range(2_000):
         lines = [
             delimiter.join(rng.choices(cells, k=rng.choice([1, 1, 1, 2, 2, 3])))
             for _ in range(rng.randint(1, 7))
@@ -327,31 +329,31 @@ def test_the_header_and_the_records_are_those_of_pandas(delimiter: str, c_parser
         for size in (1, 5, len(data)):
             widths = RecordWidths(delimiter, ValueError, _record_reader)
             try:
-                for start in range(0, len(data), size):
-                    widths.note(data[start : start + size])
-                widths.end()
+                out = b"".join(
+                    widths.feed(data[at : at + size]) for at in range(0, len(data), size)
+                )
+                out += widths.end()
             except ValueError:
                 continue
             assert widths._c_parser is c_parser
             try:
-                frame = _pandas(text, delimiter)
+                frame = _pandas(out, delimiter)
             except pd.errors.EmptyDataError:
                 assert widths._expected is None, (text, size)
                 continue
             except ValueError:  # pandas refuses the file by itself
                 continue
             checked += 1
-            assert (widths._expected, widths._records) == (len(frame.columns), len(frame)), (
-                text,
-                size,
-            )
+            found = (len(frame.columns), len(frame))
+            assert (widths._expected, widths._records) == found, (text, size)
     assert checked > 1_000
 
 
-def _pandas(text: str, delimiter: str) -> pd.DataFrame:
+def _pandas(data: bytes, delimiter: str) -> pd.DataFrame:
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", pd.errors.ParserWarning)
-        return pd.read_csv(io.BytesIO(text.encode()), sep=delimiter, dtype=str, index_col=False)
+        warnings.simplefilter("error")
+        warnings.filterwarnings("ignore", "Falling back to the 'python' engine")
+        return pd.read_csv(io.BytesIO(data), sep=delimiter, dtype=str, index_col=False)
 
 
 @pytest.mark.filterwarnings("ignore:Falling back to the 'python' engine")
@@ -370,7 +372,7 @@ def test_a_record_that_opens_in_its_first_field_does_not_move_later_lines() -> N
     widths = RecordWidths(",", ValueError, _record_reader)
     for piece in (b'a,b\n"1\n', b'1","2,2"\n', b'"3,3",4\n', b'5,"6,6",7\n'):
         try:
-            widths.note(piece)
+            widths.feed(piece)
         except ValueError as exc:
             assert str(exc).startswith("record 3 (line 5) has 3 fields but")
             return
@@ -380,10 +382,10 @@ def test_a_record_that_opens_in_its_first_field_does_not_move_later_lines() -> N
 def test_an_open_record_is_said_to_have_at_least_so_many_fields() -> None:
     widths = RecordWidths(",", ValueError, _record_reader)
     with pytest.raises(ValueError, match=r"record 1 \(line 2\) has at least 3 fields but"):
-        widths.note(b'a,b\n1,2,"begin\n')
+        widths.feed(b'a,b\n1,2,"begin\n')
     whole = RecordWidths(",", ValueError, _record_reader)
     with pytest.raises(ValueError, match=r"record 1 \(line 2\) has 5 fields but"):
-        whole.note(b'a,b\n1,2,"begin\nend",4,5\n')
+        whole.feed(b'a,b\n1,2,"begin\nend",4,5\n')
 
 
 @pytest.mark.parametrize("rows", [1, 2])
@@ -429,7 +431,7 @@ def test_a_long_quoted_cell_is_counted_in_linear_time() -> None:
     widths = RecordWidths(",", ValueError, _record_reader)
     with pytest.raises(ValueError, match=r"record 2 \(line 400003\)"):
         for start in range(0, len(data), 65_536):
-            widths.note(data[start : start + 65_536])
+            widths.feed(data[start : start + 65_536])
 
 
 def test_pandas_never_makes_an_index_for_a_file_that_is_read(tmp_path: Path) -> None:
@@ -444,7 +446,7 @@ def test_pandas_never_makes_an_index_for_a_file_that_is_read(tmp_path: Path) -> 
             for _ in range(rng.randint(1, 6))
         ]
         path.write_text("id,ssn\n" + "\n".join(lines) + "\n", newline="")
-        wide = any(r > 2 for r in map(_field_count, lines))
+        wide = any(any(_fields(line)[2:]) for line in lines)
         try:
             frame = _text(path)
         except PipelineValidationError:
@@ -456,5 +458,131 @@ def test_pandas_never_makes_an_index_for_a_file_that_is_read(tmp_path: Path) -> 
     assert read > 50
 
 
-def _field_count(line: str) -> int:
-    return len(line.replace("b,c", "bc").split(","))
+def _fields(line: str) -> list[str]:
+    return line.replace("b,c", "bc").split(",")
+
+
+# ---------------------------------------------------------------- empty extra fields
+
+NAMES = [f"r{i}" for i in range(9)]
+VALUES = [f"s{i}" for i in range(9)]
+
+
+def _pairs(end: Callable[[int], str], quote: str = "", line_end: str = "\n") -> str:
+    rows = (f"{quote}r{i}{quote},{quote}s{i}{quote}{end(i)}{line_end}" for i in range(9))
+    return f"id,ssn{line_end}" + "".join(rows)
+
+
+EMPTY_EXTRA = {
+    "one for every record": _pairs(lambda i: ","),
+    "three for every record": _pairs(lambda i: ",,,"),
+    "another number for each record": _pairs(lambda i: "," * i),
+    "the first record": _pairs(lambda i: "," * (i == 0)),
+    "a later record": _pairs(lambda i: ",," * (i == 4)),
+    "the last record": _pairs(lambda i: "," * (i == 8)),
+    "no last line end": _pairs(lambda i: ",")[:-1],
+    "quoted empty text": _pairs(lambda i: ',"",'),
+    "quoted fields": _pairs(lambda i: ',""', quote='"'),
+    "crlf": _pairs(lambda i: ",", line_end="\r\n"),
+    "a byte order mark": "\ufeff" + _pairs(lambda i: ","),
+    "empty lines between": _pairs(lambda i: "," + "\n" * (i % 2)),
+}
+NO_ROWS = ("header only", "lazy facts", "cloud schema")
+
+
+@pytest.mark.parametrize("name", [n for n in READERS if n not in NO_ROWS])
+@pytest.mark.parametrize("text", EMPTY_EXTRA.values(), ids=EMPTY_EXTRA)
+def test_empty_extra_fields_are_dropped_and_no_value_moves(
+    tmp_path: Path, text: str, name: str
+) -> None:
+    path = tmp_path / "t.csv"
+    path.write_text(text, encoding="utf-8", newline="")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        read = READERS[name](path)
+    frame = read.to_pandas() if isinstance(read, pa.Table) else read
+    assert set(frame.columns) <= {"id", "ssn"}
+    assert frame["ssn"].tolist() == VALUES
+    if name != "lazy columns":
+        assert frame["id"].tolist() == NAMES
+    assert frame.reset_index(drop=True).index.equals(pd.RangeIndex(9))
+
+
+@pytest.mark.parametrize("extra", [",", ",,,", ',""'])
+@pytest.mark.parametrize("quote", ["", '"'])
+def test_empty_extra_fields_in_a_large_file(tmp_path: Path, extra: str, quote: str) -> None:
+    path = tmp_path / "t.csv"
+    count = 300_000
+    rows = (f"{quote}r{i}{quote},s{i}{extra if i % 3 else ''}\n" for i in range(count))
+    path.write_text("id,ssn\n" + "".join(rows))
+    names, values = [f"r{i}" for i in range(count)], [f"s{i}" for i in range(count)]
+    frames = [
+        _text(path),
+        read_csv_source(path, HEADER, table="people"),
+        _text(path, columns=["ssn", "id"]),
+        pd.concat(_text(path, chunksize=65_536)),
+        pd.concat(_text(path, chunksize=65_536, columns=["id", "ssn"])),
+        _lazy(path).to_table().to_pandas(),
+        _cloud_frame(path),
+    ]
+    for frame in frames:
+        assert frame["id"].tolist() == names
+        assert frame["ssn"].tolist() == values
+    assert _lazy(path).footer_facts().num_rows == count
+
+
+def test_a_record_keeps_its_own_empty_fields(tmp_path: Path) -> None:
+    path = tmp_path / "t.csv"
+    path.write_text('id,ssn,note\nr0,,,\n,s1,,\nr2,s2\n"a,\nb",,,,\n"c\n,",s4,"",""\n')
+    rows = _text(path).astype(object).where(_text(path).notna(), None).values.tolist()
+    assert rows == [
+        ["r0", None, None],
+        [None, "s1", None],
+        ["r2", "s2", None],
+        ["a,\nb", None, None],
+        ["c\n,", "s4", None],
+    ]
+
+
+@pytest.mark.parametrize("line_end", ["\n", "\r\n"])
+def test_a_file_with_one_column_keeps_its_empty_records(tmp_path: Path, line_end: str) -> None:
+    path = tmp_path / "t.csv"
+    path.write_text(line_end.join(["id", "r0,", ",", ",,", " ,", "", "r4", ""]), newline="")
+    for frame in (_text(path), pd.concat(_text(path, chunksize=1))):
+        assert frame["id"].astype(object).where(frame["id"].notna(), None).tolist() == [
+            "r0",
+            None,
+            None,
+            " ",
+            "r4",
+        ]
+
+
+@pytest.mark.filterwarnings("ignore:Falling back to the 'python' engine")
+def test_empty_extra_fields_with_other_delimiters(tmp_path: Path) -> None:
+    path = tmp_path / "t.csv"
+    for delimiter in (";", "\t", "|", " ", "x", "§"):
+        text = 'id,n\n1,2,\n3,4,,\n5,6,""\n"7\n,",8,\n'.replace(",", delimiter)
+        path.write_text(text, encoding="utf-8")
+        frame = read_csv_source(path, CsvDialect(delimiter=delimiter), table="t", dtype=str)
+        assert frame.values.tolist() == [
+            ["1", "2"],
+            ["3", "4"],
+            ["5", "6"],
+            [f"7\n{delimiter}", "8"],
+        ]
+    path.write_text("id\n1§\n§\n", encoding="utf-8")
+    with pytest.raises(PipelineValidationError, match="record 2 "):  # its parser drops such a row
+        read_csv_source(path, CsvDialect(delimiter="§"), table="t", dtype=str)
+
+
+def test_headerless_and_arrow_readers_refuse_empty_extra_fields(tmp_path: Path) -> None:
+    path = tmp_path / "t.csv"
+    path.write_text("r0,s0,\n")
+    bare = CsvDialect(has_header=False, column_names=("id", "ssn"))
+    with pytest.raises(PipelineValidationError, match="line 1 has 3 fields"):
+        read_csv_source(path, bare, table="people")
+    path.write_text("id,ssn\nr0,s0,\n")
+    budget = ChunkBudget(chunk_budget_bytes=1 << 20, max_chunk_rows=100, max_row_bytes=1 << 16)
+    with pytest.raises(BoundedReadError, match="csv_malformed"):
+        list(iter_csv_chunks(str(path), budget, table="people"))

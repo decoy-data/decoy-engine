@@ -7,10 +7,12 @@ The rule `ssn: redact` must cover the field under `ssn` and `id: passthrough` on
 from __future__ import annotations
 
 import copy
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -50,7 +52,6 @@ def _write(path: Path, rows: int, wide: Callable[[int], bool], extra: str = ",x"
 
 FILES: dict[str, Callable[[Path], None]] = {
     "every record": lambda p: _write(p, 2_000, lambda i: True),
-    "a delimiter at every end": lambda p: _write(p, 2_000, lambda i: True, ","),
     "the first record": lambda p: _write(p, 2_000, lambda i: i == 0),
     "the start of a block": lambda p: _write(p, ROWS, lambda i: i == 65_536),
     "the last record": lambda p: _write(p, ROWS, lambda i: i == ROWS - 1),
@@ -225,13 +226,31 @@ def test_a_plain_sink_keeps_the_tables_it_got_before_the_refusal(
     assert _left(tmp_path) == []
 
 
-@pytest.mark.parametrize("extra", [",x", ","])
-def test_a_scan_sample_is_not_refused_for_the_row_after_it(tmp_path: Path, extra: str) -> None:
-    _write(tmp_path / "t.csv", 40, lambda i: i == 5, extra)
+def test_a_scan_sample_is_not_refused_for_the_row_after_it(tmp_path: Path) -> None:
+    _write(tmp_path / "t.csv", 40, lambda i: i == 5)
     scan = scan_sources(_source(tmp_path), sample_rows=5).tables[0]
     assert (scan.profile.row_count, scan.row_count >= 6, scan.row_count_exact) == (5, True, False)
     with pytest.raises(PipelineValidationError, match=r"record 6 \(line 7\)"):
         scan_sources(_source(tmp_path), sample_rows=6)
+
+
+@pytest.mark.parametrize("case", ROUTES.values(), ids=ROUTES)
+@pytest.mark.parametrize("extra", [",", ',,""'])
+def test_empty_extra_fields_change_no_output(tmp_path: Path, extra: str, case: Case) -> None:
+    written = []
+    for name, wide in (("plain", False), ("extra", True)):
+        root = tmp_path / name
+        root.mkdir()
+        for table in ("t.csv", "u.csv"):
+            _write(root / table, 3_000, lambda i, wide=wide: wide and i % 2 == 0, extra)  # type: ignore[misc]
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", pd.errors.ParserWarning)
+            written.append(_run(root, case))
+    plain, extended = written
+    assert plain.keys() == extended.keys()
+    for name, table in plain.items():
+        assert extended[name].to_pydict() == table.to_pydict()
+        assert set(table.column("ssn").to_pylist()) == {"REDACTED"}
 
 
 def _source(root: Path) -> dict[str, Any]:
@@ -271,7 +290,7 @@ SAMPLES: dict[str, Callable[[Path], Any]] = {
     "init of a sample": lambda r: starter_config(scan_sources(_source(r), sample_rows=50)),
     "profile": lambda r: profile_source(_flat(r), sample_rows=50, seed=1),
 }
-EARLY = ("every record", "a delimiter at every end", "the first record")
+EARLY = ("every record", "the first record")
 
 
 @pytest.mark.parametrize(

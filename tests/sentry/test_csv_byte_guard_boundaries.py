@@ -261,14 +261,14 @@ def width_problems(s: dict[str, str]) -> list[str]:
         and isinstance(c.func.value, ast.Name)
         and c.func.value.id in checks
     }
-    if used != {"note", "end"}:
+    if used != {"feed", "end"}:
         out.append("the cloud window does not count fields")
     handle = _functions(ast.parse(s["profile/_csv_guard.py"]))["GuardedHandle.library_path"]
     streams = [c for c in _called(handle) if _name_of(c) == "GuardedBytes"]
     if not streams or not all("self._check" in map(ast.unparse, c.args) for c in streams):
         out.append("the local handle does not pass its width check to the stream")
     refill = _functions(ast.parse(s["io/csv_bytes.py"]))["GuardedBytes._refill"]
-    if not {"self._check.note", "self._check.end"} <= {
+    if not {"self._check.feed", "self._check.end"} <= {
         ast.unparse(c.func) for c in _called(refill)
     }:
         out.append("the guarded stream does not run its check")
@@ -458,7 +458,7 @@ def test_a_headed_local_read_that_skips_the_guard_is_red(tree: dict[str, str]) -
             "",
             "the cloud frame does not count fields",
         ),
-        (CLOUD, "    widths.note(window)\n", "", "the cloud window does not count fields"),
+        (CLOUD, "    window = widths.feed(window)\n", "", "the cloud window does not count fields"),
         (
             "profile/_csv_reader.py",
             "None if widths is None else widths()",
@@ -479,8 +479,8 @@ def test_a_headed_local_read_that_skips_the_guard_is_red(tree: dict[str, str]) -
         ),
         (
             "io/csv_bytes.py",
-            "                    self._check.end()\n",
-            "                    pass\n",
+            "if self._check is None else self._check.end()",
+            "if self._check is None else self._vet.end()",
             "the guarded stream does not run its check",
         ),
         (

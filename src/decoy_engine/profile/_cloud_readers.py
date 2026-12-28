@@ -218,9 +218,10 @@ def _csv_sample_from_window(
         # One copy up to the last newline; both callers hand over a prefix that holds one.
         window = window[: window.rfind(b"\n") + 1]
     widths = header_widths(table, ",", sample_rows)
-    widths.note(window)
-    if len(window) >= size:
-        widths.end()
+    whole = len(window) >= size
+    window = widths.feed(window)
+    if whole:
+        window += widths.end()
     frame, typed = pd.DataFrame(), pandas_lexeme_kwargs(lexeme_columns)
     try:
         for options in [{"dtype": str}, typed] if LongExponentWatch().note(window) else [typed]:
