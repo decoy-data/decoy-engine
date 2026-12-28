@@ -258,8 +258,8 @@ class OutputEvidenceAccumulator:
 
     The state is O(columns + distinct warnings and corpora), not O(chunks): a streaming
     `GROUP BY` partial state. `append` updates the timing rollup, the conversion total, the
-    stable warning union with its counts, the code-set corpora and the per-column route evidence, then drops
-    the `ExecutionResult`. The accessors return exactly what B2's list aggregators return
+    stable warning union with its counts, the code-set corpora and the per-column route
+    evidence, then drops the `ExecutionResult`. The accessors return exactly what B2's list aggregators return
     for the same results (`aggregate_chunk_timings`, `aggregate_chunk_warnings`,
     `aggregate_chunk_code_set_corpora`, `aggregate_chunked_route_evidence`)."""
 
