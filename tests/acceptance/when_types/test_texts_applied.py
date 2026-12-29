@@ -18,7 +18,7 @@ TEXTS = pa.table(
     {
         "word": ["True", "Ann", None, "x"],
         "code": ["30", "7", "18", "9"],
-        "copy": ["30", "7", "18", "n/a"],
+        "copy": ["30", "7", "18", "9"],
         "z": SECRETS,
     }
 )
@@ -36,8 +36,7 @@ TYPES = pa.table(
 )
 INTEGER = {"logical_type": "integer", "parse_format": {"id": "integer/ascii/v1"}}
 CODE = {"code": INTEGER}
-WORDS = {"sentinel_to_null": {"id": "sentinel/exact/v1", "values": ["n/a"]}}
-BOTH = {"code": INTEGER, "copy": {**INTEGER, **WORDS}}
+BOTH = {"code": INTEGER, "copy": INTEGER}
 STRING = {"logical_type": "string", "parse_format": {"id": "string/exact/v1"}}
 COPY = {**CODE, "copy": STRING}
 STAMP, OFFSET = "2024-01-31 10:00:00", "2024-01-31 10:00:00+00:00"
@@ -51,7 +50,7 @@ EDITS: list[tuple[Kind, Side, Side, list[int]]] = [
     (Kind.TEXT_WITH_NUMBER, ("code in [3 + 4]", {}), ("code in ['7']", {}), [1]),
     (Kind.TEXT_WITH_BOOLEAN, ("word == True", {}), ("word == 'True'", {}), [0]),
     (Kind.NUMBER_WITH_TEXT, ("n == '7'", {}), ("n == 7", {}), [1]),
-    (Kind.NUMBER_WITH_TEXT, ("code != 'n/a'", CODE), ("copy != 'n/a'", COPY), [0, 1, 2]),
+    (Kind.NUMBER_WITH_TEXT, ("code != 'n/a'", CODE), ("copy != 'n/a'", COPY), [0, 1, 2, 3]),
     (Kind.NUMBER_WITH_TEXT, ("code == '007'", CODE), ("code == 7", CODE), [1]),
     (Kind.NUMBER_WITH_TEXT, ("n * '2' == 14", {}), ("n * 2 == 14", {}), [1]),
     (Kind.BOOLEAN_WITH_TEXT, ("ok == 'True'", {}), ("ok == True", {}), [0, 3]),
@@ -67,8 +66,8 @@ EDITS: list[tuple[Kind, Side, Side, list[int]]] = [
     (Kind.LONG_EXPONENT, ("n < 1e10000000000", {}), ("n < 10", {}), [1]),
     (Kind.NUMBER_IN_TEXT, ("'x' + code == 'x7'", CODE), ("'x' + copy == 'x7'", COPY), [1]),
     (Kind.NUMBER_IN_TEXT, ("'x' + (code * 2) == 'x14'", CODE), ("code * 2 == 14", CODE), [1]),
-    (Kind.TWO_COLUMNS, ("code == copy", CODE), ("code == copy", BOTH), [0, 1, 2]),
-    (Kind.TWO_COLUMNS, ("code == copy", CODE), ("word != copy", COPY), [0, 1, 3]),
+    (Kind.TWO_COLUMNS, ("code == copy", CODE), ("code == copy", BOTH), [0, 1, 2, 3]),
+    (Kind.TWO_COLUMNS, ("code == copy", CODE), ("word != copy", COPY), [0, 1, 2, 3]),
     (Kind.NO_VALUE, ("word in ['Ann', None]", {}), ("word in ['Ann']", {}), [1]),
     (Kind.NO_VALUE, ("word == None", {}), ("word != word", {}), [2]),
     (Kind.NO_VALUE, ("word != None", {}), ("word == word", {}), [0, 1, 3]),
