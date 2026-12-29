@@ -2682,8 +2682,8 @@ child gets the settings of Python, the shared library loader, the temporary fold
 allocators, Arrow, numpy, numexpr and polars, and `DECOY_ML_DISABLED`, `DECOY_PACK_REQUIRE_SIGNATURE` and
 `DECOY_NATIVE_MASK_THREAD_KNEE`. A child can get these credentials, and only when its job asks for them: the variable that
 `mask_secret_ref: env:NAME` names; the variable that `credentials_ref: env:NAME` of a source names; `DECOY_PACK_SIGNING_KEY`
-when the post-scan uses the `classifier` detector; `AWS_*` and `BOTO_CONFIG` for a source of type `s3`; and the variables that
-the Google client reads for its sign-in and project for a source of type `gcs`. A cloud source also adds the proxy and
+when the post-scan uses the `classifier` detector; `AWS_*`, `BOTO_CONFIG` and one proxy setting of the AWS client for a source of type `s3`; and the variables that
+the Google client reads for its sign-in and project, `NETRC` among them, for a source of type `gcs`. A cloud source also adds the proxy and
 certificate settings, because the child checks the columns of the source again. A proxy address can hold a password. The type
 of a target adds nothing, because the parent publishes. The names are exact, except `AWS_*`. To migrate: a GCS sign-in through
 an AWS identity needs a credentials file, because a `gcs` source does not add `AWS_*`. A job that needs another variable runs
