@@ -41,9 +41,6 @@ The `composite_` providers do not take `pool_size` or `locale`: their draws use 
 and locale. A composite writes its members, so a member takes the options of the composite only,
 whatever strategy it names.
 
-A group uses the options of its first column. Another column of the group writes the same options or
-none. Different options are refused with `composite_wiring_inconsistent`, which names both columns.
-
 An item of a `composite_custom` bundle takes `column`, `provider` and `config`, and its `config`
 takes the options of the item's provider. The provider needs a pool of values. These have none and
 are refused in a bundle: the other `composite_` providers, `address_full`, `uuid`,

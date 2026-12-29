@@ -160,69 +160,6 @@ def test_a_bundle_draws_with_the_registry_of_the_run(tmp_path: Path) -> None:
         run_config_only_checks(config)
 
 
-@pytest.mark.parametrize(
-    ("first", "second"),
-    [
-        ({"bundle": [NAME, CITY]}, {"bundle": [{**NAME, "provider": "address_city"}, CITY]}),
-        ({"bundle": [NAME, CITY]}, {"bundle": [NAME, {**CITY, "config": {"locale": "de_DE"}}]}),
-    ],
-    ids=["provider", "options"],
-)
-def test_two_columns_of_a_group_with_different_bundles_are_refused(
-    tmp_path: Path, first: dict[str, Any], second: dict[str, Any]
-) -> None:
-    config = _job(tmp_path, _group(first, second))
-    with pytest.raises(PlanCompileError) as exc:
-        run_config_only_checks(config)
-    assert exc.value.code == "composite_wiring_inconsistent"
-    assert (exc.value.path, exc.value.reference) == ("tables.t.columns.d.provider_config", "c")
-    assert _ran(config) == "composite_wiring_inconsistent"
-
-
-def test_the_order_of_the_items_is_no_difference(tmp_path: Path) -> None:
-    swapped = _group({"bundle": [NAME, CITY]}, {"bundle": [{**CITY, "config": {}}, NAME]})
-    same = _run(_job(tmp_path, _items(NAME, CITY)))
-    assert _run(_job(tmp_path, swapped)).equals(same)
-
-
-PERSON = pa.table({n: ["a", "b"] for n in ("first_name", "last_name", "email")})
-
-
-@pytest.mark.parametrize(
-    ("options", "column"),
-    [
-        (({"domain_pool": ["a.test"]}, None, None), None),
-        (({"domain_pool": ["a.test"]}, {"domain_pool": ["a.test"]}, None), None),
-        (({"domain_pool": ["a.test"]}, None, {"domain_pool": ["b.test"]}), "email"),
-        ((None, None, {"domain_pool": ["a.test"]}), "email"),
-    ],
-    ids=["first", "same", "different", "last only"],
-)
-def test_the_options_of_a_group_are_those_of_its_first_column(
-    tmp_path: Path, options: tuple[Any, ...], column: str | None
-) -> None:
-    names = PERSON.column_names
-    columns = [
-        {
-            "name": name,
-            "strategy": "faker",
-            "provider": "composite_name_email",
-            "coherent_with": [other for other in names if other != name],
-            **({} if written is None else {"provider_config": written}),
-        }
-        for name, written in zip(names, options, strict=True)
-    ]
-    config = _job(tmp_path, columns, PERSON)
-    if column is None:
-        cells = _run(config, PERSON).column("email").to_pylist()
-        assert all(cell.endswith("@a.test") for cell in cells)
-        return
-    with pytest.raises(PlanCompileError) as exc:
-        run_config_only_checks(config)
-    assert exc.value.path == f"tables.t.columns.{column}.provider_config"
-    assert exc.value.reference == "first_name"
-
-
 _SETTING = re.compile(r"(provider|charset|checksum|code_set): (\w+)")
 
 
