@@ -439,3 +439,19 @@ def test_a_companion_that_fails_its_fpe_self_test_loads_as_none(
         assert got == want
     finally:
         nfpe.load_fpe_batch.cache_clear()
+
+
+@pytest.mark.parametrize("sub_floor", [None, "redact", "synthetic"])
+def test_a_digit_that_is_not_ascii_never_reaches_the_kernel(
+    sub_floor: str | None, paths: _Paths
+) -> None:
+    cells = [
+        "call 312-55\uff15-018\u0668",
+        "ssn 123-45-67\u0668\uff15",
+        "zip 90210-12\uff15\u0668",
+    ]
+    got = _native(cells, sub_floor_span_policy=sub_floor, **FPE_ONLY)
+    assert got == _oracle(cells, sub_floor_span_policy=sub_floor, **FPE_ONLY)
+    assert got[1] == {"us_phone": 1, "ssn": 1, "us_zip": 1}
+    assert not any(digit in cell for cell in got[0] for digit in "\uff15\u0668")
+    assert paths.kernel_rows == 0

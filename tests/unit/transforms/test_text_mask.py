@@ -20,7 +20,7 @@ import pytest
 
 from decoy_engine.checksums import validate as _checksum_validate
 from decoy_engine.detection.detectors import _SPAN_DETECTORS, Span
-from decoy_engine.errors import ConfigError
+from decoy_engine.errors import ConfigError, FpeUnencryptableError
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.text_mask import (
     _DEFAULT_TOKEN,
@@ -790,10 +790,12 @@ class TestMaskFpeDispatch:
         with pytest.raises(KeyError):
             _mask_fpe("12345678", _SEED, "unknown_det_xyz")
 
-    def test_all_out_of_charset_span_is_redacted(self) -> None:
+    def test_all_out_of_charset_span_fails_closed(self) -> None:
         """An all-separator match has no in-charset content to FF1 at all (DE-01);
-        it follows the `sub_floor_span` rule, which writes the token when unset."""
-        assert _mask_fpe("--", _SEED, "ssn", "[X]") == "[X]"
+        this propagates rather than falling back to a token, per the plan's removal
+        of the old catch-all `except -> static token` fallback."""
+        with pytest.raises(FpeUnencryptableError):
+            _mask_fpe("--", _SEED, "ssn", "[X]")
 
 
 class TestSyntheticSpanValue:
@@ -992,11 +994,13 @@ class TestMaskSpanDispatch:
         with pytest.raises(ConfigError):
             _mask_span(sp, _SEED, "no_such_strategy", {"token": "[X]"})
 
-    def test_fpe_all_out_of_charset_span_is_redacted(self) -> None:
-        """An all-separator match has no in-charset content to FF1 (DE-01), so it follows the
-        `sub_floor_span` rule, which writes the token when unset."""
+    def test_fpe_all_out_of_charset_span_fails_closed(self) -> None:
+        """An all-separator match has no in-charset content to FF1 (DE-01); this
+        propagates through `_mask_span` rather than falling back to a token,
+        per the plan's removal of the old catch-all fallback."""
         sp = Span("ssn", 0, 2, "--")
-        assert _mask_span(sp, _SEED, "fpe", {"token": "[X]"}) == "[X]"
+        with pytest.raises(FpeUnencryptableError):
+            _mask_span(sp, _SEED, "fpe", {"token": "[X]"})
 
     def test_date_shift_uses_cfg_bounds(self) -> None:
         sp = Span("iso_date", 0, 10, "1990-01-15")

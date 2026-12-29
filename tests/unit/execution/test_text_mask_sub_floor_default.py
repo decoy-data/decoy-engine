@@ -9,7 +9,9 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.detection.detectors import Span
 from decoy_engine.execution import run_pipeline
+from decoy_engine.transforms.text_mask import _mask_span
 from tests.native._chunked_entry_support import key_provider
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution.test_text_option_routes import LINKED, SINGLE, _on_route
@@ -27,17 +29,40 @@ def test_the_plain_form_redacts_a_five_digit_zip_on_every_route(route: str, tmp_
     assert plain[0] == "[REDACTED]" * 3 and plain[3] is None
 
 
+# A full-width 5 (U+FF15) and an Arabic-Indic 8 (U+0668) in a phone number, an SSN and a ZIP+4,
+# and a ZIP written in full-width digits only.
+_FOREIGN = [
+    "call 312-55\uff15-018\u0668",
+    "ssn 123-45-67\u0668\uff15",
+    "zip 90210-12\uff15\u0668",
+    "zip \uff19\uff10\uff12\uff11\uff10",
+]
+
+
 @pytest.mark.parametrize("policy", [None, "redact", "synthetic"])
 @pytest.mark.parametrize("route", SINGLE + LINKED)
-def test_a_zip_in_full_width_digits_gets_the_token(
+def test_a_span_with_a_digit_that_is_not_ascii_gets_the_token(
     route: str, policy: str | None, tmp_path: Path
 ) -> None:
-    # The detector takes any decimal digit, the cipher only ASCII ones.
     column: dict[str, Any] = {"strategy": "text_mask"}
     if policy is not None:
         column["provider_config"] = {"sub_floor_span": policy}
-    cells = ["zip \uff19\uff10\uff12\uff11\uff10 ok", "clean"] * 5
-    assert _on_route(column, cells, route, tmp_path / "plain")[0] == "[REDACTED]" * 3
+    out = _on_route(column, _FOREIGN * 5, route, tmp_path / "plain")
+    assert out[:4] == ["[REDACTED]" * 2] * 4
+
+
+@pytest.mark.parametrize(
+    ("detector", "strategy"),
+    [("us_phone", "fpe"), ("ssn", "fpe"), ("person_name", "faker"), ("iso_date", "date_shift")],
+)
+def test_no_strategy_that_rewrites_a_span_keeps_its_foreign_digit(
+    detector: str, strategy: str
+) -> None:
+    notices: dict[str, int] = {}
+    span = Span(detector, 0, 10, "1990-01-1\uff15")
+    masked = _mask_span(span, b"k" * 32, strategy, {}, sub_floor_notices=notices)
+    assert masked == "[REDACTED]"
+    assert notices == {detector: 1}
 
 
 @pytest.fixture(autouse=True)

@@ -322,11 +322,10 @@ def _apply_sub_floor_span_policy(
             reason_code,
             sub_floor_span_policy,
         )
+        if sub_floor_span_policy == "redact":
+            return token
         charset_name, checksum = _FPE_CONFIG[detector_id]
         charset = _CHARSETS.get(charset_name, charset_name)
-        # With no character to replace, a synthetic value would be the value itself.
-        if sub_floor_span_policy == "redact" or not set(charset) & set(matched_text):
-            return token
         return _synthetic_span_value(seed_key, matched_text, charset, checksum)
     except BaseException:
         del seed_key
@@ -382,8 +381,7 @@ def _mask_fpe(
                 checksum=checksum,
             )
         except FpeUnencryptableError as exc:
-            # Too short, or no character the cipher takes at all (full-width digits).
-            if exc.code != "fpe.unencryptable_domain" and set(charset) & set(matched_text):
+            if exc.code != "fpe.unencryptable_domain":
                 raise
             return _apply_sub_floor_span_policy(
                 matched_text,
@@ -472,6 +470,14 @@ def _mask_date_shift(
         raise
 
 
+# The span strategies that build their output from the value: they encrypt it or draw for it.
+_REWRITES_DIGITS = frozenset({"fpe", "faker", "date_shift"})
+
+
+def _has_non_ascii_digit(text: str) -> bool:
+    return any(char.isdigit() and not char.isascii() for char in text)
+
+
 def _mask_span(
     span: Span,
     mask_key: bytes,
@@ -499,6 +505,18 @@ def _mask_span(
                 f"text_mask: strategy {strategy!r} cannot be applied to detector "
                 f"{span.detector_id!r}.",
                 code=reasons.config.MASK_TEXT_MASK_STRATEGY_UNSUPPORTED,
+            )
+        if strategy in _REWRITES_DIGITS and _has_non_ascii_digit(span.matched_text):
+            # The detectors take any digit; the cipher and the draws keep or misread one that
+            # is not ASCII. The whole span gets the token, counted like a sub-floor span.
+            return _apply_sub_floor_span_policy(
+                span.matched_text,
+                b"",
+                span.detector_id,
+                str(cfg.get("token", _DEFAULT_TOKEN)),
+                reason_code=reasons.runtime.SUB_MINIMUM_DOMAIN,
+                sub_floor_span_policy="redact",
+                sub_floor_notices=sub_floor_notices,
             )
         if strategy == "fpe":
             return _mask_fpe(
