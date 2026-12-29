@@ -86,8 +86,8 @@ def _resolve(code: object, column: object) -> tuple[ReasonCode, str | None]:
 
 
 class TypeProblem(str, Enum):
-    """What two types an expression meets, and so which edit repairs it. The list is closed; a kind
-    holds no part of the config."""
+    """Experimental: what two types an expression meets, and so which edit repairs it. The list is
+    closed; a kind holds no part of the config."""
 
     TEXT_WITH_NUMBER = "text_with_number"
     TEXT_WITH_BOOLEAN = "text_with_boolean"
@@ -125,9 +125,10 @@ _PROBLEM_TEXTS = {
     ),
     TypeProblem.NUMBER_WITH_TEXT: SafeText.const(
         "The expression uses quoted text with a number column. Write a number without quotes and "
-        "without leading zeros, for example 25. To find a word such as n/a, add a second column to "
-        "the source with the same values, declare it with logical_type: string and parse_format: "
-        "{id: string/exact/v1}, and compare that column."
+        "without leading zeros, for example 25. To find a word such as n/a, compare a second source "
+        "column with the same values, declared with logical_type: string and parse_format: {id: "
+        "string/exact/v1}, and list the word on the number column in sentinel_to_null: {id: "
+        "sentinel/exact/v1, values: [n/a]}. See docs/declared-casting.md."
     ),
     TypeProblem.BOOLEAN_WITH_TEXT: SafeText.const(
         "The expression compares a true/false column with quoted text. Write True or False "
@@ -161,15 +162,15 @@ _PROBLEM_TEXTS = {
     ),
     TypeProblem.NUMBER_IN_TEXT: SafeText.const(
         "The transform joins text to a number, and text joins to text only. To join a number "
-        "column, add a second column to the source with the same values, declare it with "
-        "logical_type: string and parse_format: {id: string/exact/v1}, and join that column. A "
-        "derived copy stays a number, and a calculated number cannot be joined to text."
+        "column, add a source column that holds the same values stored as text, and join that one. "
+        "In a CSV file, declare it with logical_type: string and parse_format: {id: "
+        "string/exact/v1}. A calculated number cannot be joined to text."
     ),
     TypeProblem.TWO_COLUMNS: SafeText.const(
-        "The transform compares a text column with a column of another type. Declare both with the "
-        "same logical_type and a parse_format for it, or compare a second source column that holds "
-        "the same values and is declared with logical_type: string and parse_format: {id: "
-        "string/exact/v1}."
+        "The transform compares a text column with a column of another type. If the values allow "
+        "it, declare the text column as that type, for a number with logical_type: integer and "
+        "parse_format: {id: integer/ascii/v1}, and leave the other column as it is. See "
+        "docs/declared-casting.md for other cases."
     ),
     TypeProblem.NO_VALUE: SafeText.const(
         "The transform compares a column with something that is no text, number, True or False, "
@@ -184,7 +185,8 @@ _PROBLEM_TEXTS = {
 
 
 def type_problem_text(problem: str) -> SafeText:
-    """What is wrong and what to write, for the `problem` of an error. The text is fixed."""
+    """Experimental: what is wrong and what to write, for the `problem` of an error. The text is
+    fixed."""
     token = TypeProblem.token(problem)
     if token is None:
         raise TypeError("type_problem_text takes a TypeProblem")

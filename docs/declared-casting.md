@@ -57,7 +57,9 @@ A `filter`, `derive` or `sort` transform of the table runs before step 2. It rea
 
 A filter or a `sort` with a `limit` decides which rows are left, so it also decides which bad cells the cast counts and which rows it stores.
 
-To remove the rows with a marker such as `n/a`, declare it in `sentinel_to_null` and filter with `age == age`. That is true for each row that has a value, so it removes the empty cells too. To remove only the marker, or to join the text of the column (`'x' + code`), use a text copy: a second column of the source with `logical_type: string`, `parse_format: {id: string/exact/v1}` and no `sentinel_to_null`. A `derive` cannot make it, because a derived copy stays a number. A copy without a `logical_type` reads `n/a` as an empty cell.
+To remove the rows with a marker such as `n/a`, declare it in `sentinel_to_null` and filter with `age == age`. That is true for each row that has a value, so it removes the empty cells too. To remove only the marker, or to join the text of the column (`'x' + code`), use a text copy: a second column of the source with `logical_type: string`, `parse_format: {id: string/exact/v1}` and no `sentinel_to_null`. A `derive` cannot make it, because a derived copy stays a number. A copy without a `logical_type` reads `n/a` as an empty cell. When the filter keeps the rows with the marker (`copy == 'n/a'`), list the word in `sentinel_to_null` on the number column too, or its cast fails on those rows.
+
+A file with typed columns, such as Parquet, cannot declare a number column again, as a number or as text. To compare a text column with a number column there, declare the text column as a number if its values allow it. To join a number column to text, add a source column that holds the same values stored as text. There is no declared true/false type, so compare a true/false column with a source column that holds its values as text.
 
 ## Error policies
 

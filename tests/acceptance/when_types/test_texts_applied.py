@@ -11,6 +11,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine import PlanCompileError, run_config_only_checks
+from decoy_engine.execution._errors import DeclaredCastRouteError, DeclaredCastValueError
 from decoy_engine.reasons import TypeProblem as Kind
 from decoy_engine.reasons import type_problem_text
 from tests.acceptance.when_types._job import SECRETS, facts, job, run
@@ -78,19 +79,38 @@ EDITS: list[tuple[Kind, Side, Side, list[int]]] = [
 ]
 
 
-def _config(folder: Path, side: Side) -> dict[str, Any]:
-    expression, declared = side
-    csv = "code" in expression or "copy" in expression
+def _job(
+    folder: Path, fmt: str, table: pa.Table, expression: str, declared: dict[str, Any]
+) -> dict[str, Any]:
+    """A job that filters `table` by `expression` and passes `z` through."""
     config = job(
         folder,
-        "csv" if csv else "parquet",
-        TEXTS if csv else TYPES,
+        fmt,
+        table,
         "",
         transforms=[{"op": "filter", "expression": expression}],
         declared=declared,
     )
     config["tables"][0]["columns"][-1] = {"name": "z", "strategy": "passthrough"}
     return config
+
+
+def _config(folder: Path, side: Side) -> dict[str, Any]:
+    expression, declared = side
+    csv = "code" in expression or "copy" in expression
+    fmt, table = ("csv", TEXTS) if csv else ("parquet", TYPES)
+    return _job(folder, fmt, table, expression, declared)
+
+
+def _refused(config: dict[str, Any], kind: Kind) -> None:
+    with pytest.raises(PlanCompileError) as caught:
+        run_config_only_checks(config, sources=facts(config))
+    assert caught.value.problem == kind
+
+
+def _kept(config: dict[str, Any]) -> list[str]:
+    run_config_only_checks(config, sources=facts(config))
+    return run(config, "default").outputs["t"]["z"].to_pylist()
 
 
 def test_each_kind_has_an_edit() -> None:
@@ -101,14 +121,8 @@ def test_each_kind_has_an_edit() -> None:
 def test_the_edit_of_the_text_works(
     kind: Kind, wrong: Side, edited: Side, rows: list[int], tmp_path: Path
 ) -> None:
-    config = _config(tmp_path, wrong)
-    with pytest.raises(PlanCompileError) as caught:
-        run_config_only_checks(config, sources=facts(config))
-    assert caught.value.problem == kind
-
-    config = _config(tmp_path, edited)
-    run_config_only_checks(config, sources=facts(config))
-    assert run(config, "default").outputs["t"]["z"].to_pylist() == [SECRETS[i] for i in rows]
+    _refused(_config(tmp_path, wrong), kind)
+    assert _kept(_config(tmp_path, edited)) == [SECRETS[i] for i in rows]
 
 
 @pytest.mark.parametrize("kind", Kind)
@@ -122,3 +136,58 @@ def test_a_text_that_names_a_declaration_writes_it_whole(kind: Kind) -> None:
         assert {"logical_type": logical, "parse_format": {"id": identifier}} in (INTEGER, STRING)
     if "logical_type" in text:
         assert "parse_format" in text
+    if "sentinel_to_null" in text:
+        sentinel = WORDS["sentinel_to_null"]
+        written = f"{{id: {sentinel['id']}, values: [{sentinel['values'][0]}]}}"
+        assert f"sentinel_to_null: {written}" in text
+
+
+# The marker stands in the same rows of both columns, as a second column with the same values has it.
+MARKED = pa.table(
+    {"code": ["30", "7", "18", "n/a"], "copy": ["30", "7", "18", "n/a"], "z": SECRETS}
+)
+BOTH_HOLD_IT = {"code": {**INTEGER, **WORDS}, "copy": STRING}
+
+
+@pytest.mark.parametrize(("test", "rows"), [("!=", [0, 1, 2]), ("==", [3])])
+def test_the_edit_for_a_marker_works_when_both_columns_hold_it(
+    test: str, rows: list[int], tmp_path: Path
+) -> None:
+    wrong = _job(tmp_path, "csv", MARKED, f"code {test} 'n/a'", CODE)
+    _refused(wrong, Kind.NUMBER_WITH_TEXT)
+
+    edited = _job(tmp_path, "csv", MARKED, f"copy {test} 'n/a'", BOTH_HOLD_IT)
+    assert _kept(edited) == [SECRETS[i] for i in rows]
+
+
+def test_a_kept_marker_needs_the_list_on_the_number_column(tmp_path: Path) -> None:
+    config = _job(tmp_path, "csv", MARKED, "copy == 'n/a'", COPY)
+    with pytest.raises(DeclaredCastValueError):
+        _kept(config)
+
+
+# Typed input: the number is stored as int64, so only a text column can be declared.
+NUMBERS = pa.array([30, 7, 18, 9], pa.int64())
+
+
+def test_two_columns_of_a_typed_file_are_repaired_at_the_text_column(tmp_path: Path) -> None:
+    table = pa.table({"num": NUMBERS, "txt": ["30", "8", "18", "9"], "z": SECRETS})
+    _refused(_job(tmp_path, "parquet", table, "num == txt", {}), Kind.TWO_COLUMNS)
+
+    edited = _job(tmp_path, "parquet", table, "num == txt", {"txt": INTEGER})
+    assert _kept(edited) == [SECRETS[i] for i in (0, 2, 3)]
+
+
+def test_a_text_join_of_a_typed_file_takes_a_column_stored_as_text(tmp_path: Path) -> None:
+    table = pa.table({"num": NUMBERS, "txt": ["30", "7", "18", "9"], "z": SECRETS})
+    _refused(_job(tmp_path, "parquet", table, "'x' + num == 'x7'", {}), Kind.NUMBER_IN_TEXT)
+
+    edited = _job(tmp_path, "parquet", table, "'x' + txt == 'x7'", {})
+    assert _kept(edited) == [SECRETS[1]]
+
+
+@pytest.mark.parametrize("declared", [INTEGER, STRING])
+def test_an_int64_column_cannot_be_declared_again(declared: dict[str, Any], tmp_path: Path) -> None:
+    table = pa.table({"num": NUMBERS, "z": SECRETS})
+    with pytest.raises(DeclaredCastRouteError):
+        _kept(_job(tmp_path, "parquet", table, "z != 's0'", {"num": declared}))
