@@ -2642,7 +2642,8 @@ This is the only config that ran before and is refused now. To migrate: write th
 the group, and write the same options or none on the others. The same entries refuse a `composite_custom` bundle that a run
 cannot draw: an unknown provider, a provider with no pool, a composite inside a bundle, more than 4 items, or an item with a
 missing or wrong `column` or `provider`. They also refuse a `nested` column in the single form whose child is `faker` and
-that names no `provider` (`plan/nested_rule_faker_provider_missing`): name the provider on the column. Such configs stopped
+that names no `provider` (`plan/nested_rule_faker_provider_missing`): name the provider on the column. A `faker`
+child with a composite provider is refused too (`plan/non_poolable_provider_with_pool_backend`). Such configs stopped
 at the run before, as soon as there was a value to mask. An accepted config keeps its output
 (class A, section 4.7), its plan hash and its artifacts.
 

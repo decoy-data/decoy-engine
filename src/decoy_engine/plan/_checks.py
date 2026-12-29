@@ -60,16 +60,19 @@ def _is_integer_dtype(dtype: str) -> bool:
 
 
 def _judging_registry(site: ProviderSite, registry: Any) -> Any:
-    """The registry that knows the provider of `site`, or None when the caller rebound
-    `composite_custom` and so owns its bundle. A bundle draws in the run's registry."""
+    """The registry that knows the provider of `site`, or None when the caller rebound the
+    composite and so owns what it means. A bundle and a composite are read in the run's registry."""
     from decoy_engine.providers_v2 import get_default_registry
 
     default = get_default_registry()
-    if not site.bundled or registry is None:
+    composite = "composite_custom" if site.bundled else site.provider
+    if registry is None or not (site.bundled or str(composite).startswith("composite_")):
         return default
-    own = registry.has("composite_custom") and registry.get_adapter(
-        "composite_custom"
-    ) is default.get_adapter("composite_custom")
+    if not default.has(composite):
+        return default
+    own = registry.has(composite) and registry.get_adapter(composite) is default.get_adapter(
+        composite
+    )
     return registry if own else None
 
 
@@ -135,8 +138,9 @@ def check_non_poolable_provider_with_pool_backend(
             continue  # unknown_provider (row 2) owns missing/unknown
         caps = judge.get_capabilities(site.provider)
         # A computed draw builds no pool; `check_computed_draws` owns its refusals. A bundle has
-        # nothing but pools.
-        if not caps.poolable and (site.bundled or caps.draw != "computed"):
+        # nothing but pools, and a nested child writes one value, which no composite draws.
+        no_pool = not caps.poolable and (site.bundled or caps.draw != "computed")
+        if no_pool or (site.nested and caps.backend_type == "composite"):
             raise PlanCompileError(
                 code=reasons.plan.NON_POOLABLE_PROVIDER_WITH_POOL_BACKEND,
                 path=site.path,

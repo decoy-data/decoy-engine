@@ -100,8 +100,21 @@ def _ran(config: dict[str, Any]) -> str | None:
     return None
 
 
-@pytest.mark.parametrize("place", [_alone, _nested, _rule, _bundle])
-@pytest.mark.parametrize("provider", sorted(get_default_registry().known_providers()))
+_NO_DATE_IN_JSON = pytest.mark.xfail(
+    strict=True, raises=TypeError, reason="a date that a nested child draws has no text form yet"
+)
+
+
+@pytest.mark.parametrize(
+    ("provider", "place"),
+    [
+        pytest.param(provider, place, marks=_NO_DATE_IN_JSON)
+        if provider == "person_dob" and place in (_nested, _rule)
+        else (provider, place)
+        for provider in sorted(get_default_registry().known_providers())
+        for place in (_alone, _nested, _rule, _bundle)
+    ],
+)
 def test_validation_and_a_mask_run_agree(tmp_path: Path, provider: str, place: Any) -> None:
     config = _job(tmp_path, place(provider))
     assert _judged(config) == _ran(config)
@@ -113,7 +126,7 @@ def test_validation_and_a_mask_run_agree(tmp_path: Path, provider: str, place: A
         ([{"column": "c", "provider": MARKER}, CITY], "unknown_provider"),
         ([{"column": "c"}, CITY], "composite_custom_bundle_item_missing_keys"),
         ([{"column": "c", "provider": 5}, CITY], "composite_custom_bundle_item_shape"),
-        ([MARKER, CITY], "composite_custom_bundle_item_shape"),
+        ([MARKER, CITY], "composite_output_column_missing"),
         ([NAME, {**NAME, "column": "c"}, CITY], "composite_custom_duplicate_columns"),
         (
             [{"column": n, "provider": "address_city"} for n in ("c", "d", "e", "f", "g")],

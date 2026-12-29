@@ -151,6 +151,7 @@ class ProviderSite:
     label: str
     # An item of a `composite_custom` bundle: it always draws from a pool, in the run's registry.
     bundled: bool = False
+    nested: bool = False
 
 
 def provider_sites(config: Mapping[str, Any]) -> Iterator[ProviderSite]:
@@ -165,7 +166,10 @@ def provider_sites(config: Mapping[str, Any]) -> Iterator[ProviderSite]:
     for site in strategy_sites(config):
         if site.provider is None or (site.nested and site.strategy != "faker"):
             continue
-        yield ProviderSite(site.provider_path, site.provider, site.strategy == "faker", site.label)
+        pooled = site.strategy == "faker"
+        yield ProviderSite(
+            site.provider_path, site.provider, pooled, site.label, nested=site.nested
+        )
         if site.strategy != "faker" or site.provider != "composite_custom" or site.nested:
             continue
         bundle = site.config.get("bundle") if isinstance(site.config, Mapping) else None
