@@ -21,7 +21,8 @@ from typing import Any
 
 import numpy as np
 
-from decoy_engine.contracts.value_kind import integer_column
+from decoy_engine.contracts.value_kind import BOOL, integer_column, kind_of_values
+from decoy_engine.expressions._exact_numbers import python_numbers
 
 Range = tuple[int, int]
 
@@ -65,6 +66,12 @@ class _Cells:
     present: np.ndarray | None = None
 
 
+def _calculable(column: Any) -> Any:
+    """`column`, but yes, no and blank as a type that calculates: pandas holds them as objects."""
+    boxed = getattr(getattr(column, "dtype", None), "kind", "") == "O"
+    return column.astype("boolean") if boxed and kind_of_values(column) == {BOOL} else column
+
+
 def _kind(value: Any) -> str:
     if isinstance(value, (bool, np.bool_)):
         return "b"
@@ -80,15 +87,17 @@ class IntegerParts:
     def __init__(
         self, columns: Mapping[str, Any], index: Any, evaluated: Callable[[ast.expr], Any]
     ) -> None:
-        self._columns = columns
+        self._columns = {name: _calculable(column) for name, column in columns.items()}
         self._index = index
         self._evaluated = evaluated
         self._operands: dict[str, _Operand | None] = {}
 
     def widened(self, name: str, column: Any) -> Any:
         """`column` in the 64-bit type a calculation needs; one of no whole numbers unchanged."""
-        if _kind(self._columns.get(name)) not in ("i", "u"):
+        whole = self._columns.get(name)
+        if _kind(whole) not in ("i", "u"):
             return column
+        column = whole  # an encoded column as the numbers it stands for
         held = self._operand(ast.Name(name, ast.Load()))
         if held is None or held.range is None:
             return column.astype("UInt64")  # numexpr has no unsigned type; pandas reads this one
@@ -234,7 +243,7 @@ def _cells(value: Any, *, exact: bool) -> _Cells:
         value = value.fillna(False if value.dtype.kind == "b" else 0)
     kind = "uint64" if value.dtype.kind == "u" else "int64"
     values = np.asarray(value).astype(kind)
-    return _Cells(values.astype(object) if exact else values.astype("int64"), present)
+    return _Cells(python_numbers(values) if exact else values.astype("int64"), present)
 
 
 def _calculated(part: _Operand | _Step, *, exact: bool) -> _Cells:

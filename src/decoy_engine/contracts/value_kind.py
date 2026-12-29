@@ -108,7 +108,9 @@ def decoded(values: pd.Series) -> pd.Series:
     if isinstance(dtype, pd.CategoricalDtype):
         plain: Any = dtype.categories.dtype
         if getattr(plain, "kind", "O") in "iu" and bool(values.isna().any()):
-            plain = pd.array(dtype.categories[:0]).dtype  # the nullable type of the same width
+            plain = pd.array(
+                dtype.categories.to_numpy()[:0]
+            ).dtype  # the nullable type of the same width
         return values.astype(plain)
     if isinstance(dtype, pd.ArrowDtype) and pa.types.is_dictionary(dtype.pyarrow_dtype):
         return values.astype(pd.ArrowDtype(dtype.pyarrow_dtype.value_type))
