@@ -129,6 +129,11 @@ def test_empty_cells_do_not_count(tmp_path: Path) -> None:
     assert "ssn" in _detected(scan_sources({"t": _source(tmp_path, "custno", array)}))
 
 
+def test_a_frame_of_arrow_decimals_is_read_the_same() -> None:
+    frame = pa.table({"custno": _column(_SSNS, 38, 10)}).to_pandas(types_mapper=pd.ArrowDtype)
+    assert detect_pii_classes(frame, "t")["custno"].value == "ssn"
+
+
 def test_text_that_is_written_as_money_stays_as_written() -> None:
     assert detect_pii_classes(pd.DataFrame({"custno": [f"{v}.00" for v in _SSNS]}), "t") == {}
 
@@ -147,9 +152,9 @@ def test_a_sample_scan_answers_for_the_whole_file(
     assert scan.tables[0].decimal_columns == {"custno": (22, 2, not cents)}
 
 
-def test_a_source_that_cannot_be_read_again_proves_nothing() -> None:
+def test_a_cloud_source_is_not_read_again_and_proves_nothing() -> None:
     table = pa.table({"custno": _column(_SSNS, 22, 2)})
-    found = decimal_columns(object(), table.schema, table.to_pandas(), reached_end=False)
+    found = decimal_columns({"type": "s3"}, table.schema, table.to_pandas(), reached_end=False)
     assert found == {"custno": (22, 2, False)}
 
 

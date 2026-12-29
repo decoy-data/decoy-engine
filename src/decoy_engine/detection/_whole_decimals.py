@@ -43,11 +43,18 @@ def batches_are_whole(batches: Iterable[pa.RecordBatch]) -> bool:
     return all(all_whole(batch.column(0)) for batch in batches)
 
 
+def _holds_decimals(series: pd.Series) -> bool:
+    kind = series.dtype
+    if isinstance(kind, pd.ArrowDtype):
+        return bool(pa.types.is_decimal(kind.pyarrow_dtype))
+    # An object column only: a column of text or of floats holds no Decimal.
+    return kind == object and pd.api.types.infer_dtype(series, skipna=True) == "decimal"
+
+
 def read_as_numbers(series: pd.Series, texts: pd.Series) -> pd.Series:
     """`texts`, the distinct texts of the cells of `series`, as the detectors read them: the plain
     digits for a column of whole decimals, unchanged for any other column."""
-    # A cheap test first: a column of text or of floats holds no Decimal.
-    if pd.api.types.infer_dtype(series, skipna=True) != "decimal":
+    if not _holds_decimals(series):
         return texts
     stated = (_STATED.get() or {}).get(str(series.name))
     written = pa.array(texts.to_numpy(), pa.string())

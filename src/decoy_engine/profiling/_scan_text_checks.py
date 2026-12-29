@@ -240,12 +240,12 @@ def restore_whole_numbers(frame: pd.DataFrame, text: pd.DataFrame) -> pd.DataFra
 
 
 def decimal_columns(
-    reader: Any, schema: Any, frame: pd.DataFrame, *, reached_end: bool
+    descriptor: Mapping[str, Any], schema: Any, frame: pd.DataFrame, *, reached_end: bool
 ) -> dict[str, tuple[int, int, bool]]:
     """Each column a source stores as decimals, with its precision, its places and whether the
     whole column holds whole numbers. `hash` reads the places: 5 and 5.00 get two tokens. Where
-    the column has places and `frame` is a sample, the column is read again; a source that cannot
-    be read again proves nothing, so the answer is no."""
+    the column has places and `frame` is a sample, the column is read again from a local file. A
+    cloud object is not read again, so it proves nothing and the answer is no."""
     found: dict[str, tuple[int, int, bool]] = {}
     for field in schema or ():
         kind = field.type
@@ -257,7 +257,7 @@ def decimal_columns(
             if reached_end:
                 whole = all_whole(pa.array(cells, type=kind))
             else:
-                whole = _file_is_whole(reader, field.name)
+                whole = _file_is_whole(descriptor, field.name)
         found[field.name] = (kind.precision, kind.scale, whole)
     return found
 
@@ -267,15 +267,13 @@ def whole_answers(found: Mapping[str, tuple[int, int, bool]]) -> dict[str, bool]
     return {name: whole for name, (_, places, whole) in found.items() if places > 0}
 
 
-def _file_is_whole(reader: Any, column: str) -> bool:
+def _file_is_whole(descriptor: Mapping[str, Any], column: str) -> bool:
     # Imported here because decoy_engine.profile imports this package.
-    from decoy_engine.profile import LazySource, ParquetFileSource
+    from decoy_engine.profile import build_lazy_source
 
-    if not isinstance(reader, ParquetFileSource):
+    if descriptor.get("type") != "file":
         return False
-    source = LazySource(
-        reader.path, reader.access, reader.field_key, read_as_text=reader.read_as_text
-    )
+    source = build_lazy_source("source", dict(descriptor))
     return batches_are_whole(source.iter_batches(KEY_BATCH_ROWS, columns=[column]))
 
 

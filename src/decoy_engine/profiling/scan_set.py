@@ -409,7 +409,7 @@ def _read_and_profile(
             frame = restore_whole_numbers(frame, text.numbers)
 
     row_cap = None if whole else sample_rows
-    found = decimal_columns(reader, src.source_schema(reader), frame, reached_end=reached_end)
+    found = decimal_columns(descriptor, src.source_schema(reader), frame, reached_end=reached_end)
     with stated_columns(whole_answers(found)):
         profile = profile_columns(
             frame,
