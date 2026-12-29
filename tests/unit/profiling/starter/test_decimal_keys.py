@@ -6,6 +6,7 @@ is a whole number and the values look unique. An amount carries neither sign and
 
 from __future__ import annotations
 
+import dataclasses
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -14,11 +15,14 @@ import pyarrow as pa
 import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 import pytest
+import yaml
 
 from decoy_engine.config import PipelineConfig
+from decoy_engine.detection.types import ModelRef
 from decoy_engine.execution import run_pipeline
 from decoy_engine.profile import build_lazy_source
 from decoy_engine.profiling import scan_sources, starter_config
+from decoy_engine.profiling._model_pass import ModelHit
 from decoy_engine.profiling.starter import NoteKind
 
 ROWS = 1500
@@ -166,7 +170,7 @@ def test_keys_that_are_written_in_two_ways_are_no_shared_key(
     assert started.shared_keys == ()
 
 
-@pytest.mark.parametrize("extra", [KEY_FORMS["dec_12_2"], _decimals([None] * ROWS, 12, 0)])
+@pytest.mark.parametrize("extra", [KEY_FORMS["dec_12_2"], _decimals([None] * ROWS, 12, 2)])
 def test_another_form_leaves_a_shared_text_key_as_it_was(tmp_path: Path, extra: pa.Array) -> None:
     text = pa.array([str(i) for i in KEYS])
     sources = {
@@ -178,30 +182,157 @@ def test_another_form_leaves_a_shared_text_key_as_it_was(tmp_path: Path, extra: 
     assert group.columns == (("customers", "customer_id"), ("orders", "customer_id"))
 
 
-def test_a_csv_key_joins_a_decimal_key_with_the_edit_the_note_names(tmp_path: Path) -> None:
+def test_the_places_of_an_empty_decimal_come_from_the_file_schema(tmp_path: Path) -> None:
+    """A parent whose sampled rows are all empty still has its places, so it joins its child."""
+    late = [None] * 100 + KEYS[100:]
     sources = {
         "customers": _write(
-            tmp_path, "customers", pa.table({"customer_id": KEY_FORMS["dec_12_2"]})
+            tmp_path, "customers", pa.table({"customer_id": _decimals(late, 38, 10)})
         ),
-        "orders": _write(
-            tmp_path, "orders", pa.table({"customer_id": pa.array(KEYS, pa.int64())}), "csv"
-        ),
+        "orders": _write(tmp_path, "orders", pa.table({"CUSTOMER_ID": KEY_FORMS["dec_38_10"]})),
     }
-    started = starter_config(scan_sources(sources))
-    slot = ("customers", "customer_id")
-    assert started.shared_keys == ()
-    assert "logical_type: decimal" in started.reasons[slot].short
-    assert NoteKind.STAYS_NUMBER in started.reasons[slot].kinds
-    edit = "logical_type: decimal and parse_format: {id: decimal/plain/v1, precision: 38, scale: N}"
-    assert edit in started.notes[slot]
-    column = {"customers": "customer_id", "orders": "customer_id"}
-    before = _run(started.config, column)
-    assert not set(before["customers"]) & set(before["orders"])
+    scan = scan_sources(sources, sample_rows=100)
+    assert scan.tables[0].decimal_columns == {"customer_id": (38, 10, False)}
+    (group,) = starter_config(scan).shared_keys
+    assert group.columns == (("customers", "customer_id"), ("orders", "CUSTOMER_ID"))
 
-    (orders,) = [t for t in started.config["tables"] if t["name"] == "orders"]
-    orders["columns"][0]["logical_type"] = "decimal"
-    orders["columns"][0]["parse_format"] = {"id": "decimal/plain/v1", "precision": 38, "scale": 2}
-    after = _run(started.config, column)
-    assert after["customers"] == before["customers"]
-    assert after["orders"] == after["customers"]
-    assert len(set(after["orders"])) == ROWS
+
+@pytest.mark.parametrize(
+    "sample", [{"sample_rows": 100}, {"sample_rows": 100, "strategy": "random"}]
+)
+def test_a_sample_cannot_say_that_places_are_always_zero(
+    tmp_path: Path, sample: dict[str, Any]
+) -> None:
+    whole = [str(i) for i in KEYS]
+    later = whole[:100] + [f"{i}.37" for i in KEYS[100:]]
+    if "strategy" in sample:  # every sampled row is whole, whichever rows the sample takes
+        later = whole
+    source = _write(
+        tmp_path,
+        "t",
+        pa.table({"amount": _decimals(later, 12, 2), "customer_id": _decimals(later, 12, 2)}),
+    )
+    started = starter_config(scan_sources({"t": source}, **sample))
+    rules = {c["name"]: c["strategy"] for c in started.config["tables"][0]["columns"]}
+    assert rules == {"amount": "redact", "customer_id": "hash"}
+
+
+@pytest.mark.parametrize("sample_rows", [ROWS, ROWS + 1, None])
+def test_a_read_of_the_whole_file_can_say_it(tmp_path: Path, sample_rows: int | None) -> None:
+    source = _write(tmp_path, "t", pa.table({"custno": KEY_FORMS["dec_38_10"]}))
+    started = starter_config(scan_sources({"t": source}, sample_rows=sample_rows))
+    assert started.suggestions[0].strategy == "hash"
+
+
+def test_a_sample_is_enough_for_a_decimal_without_places(tmp_path: Path) -> None:
+    source = _write(tmp_path, "t", pa.table({"custno": KEY_FORMS["dec_12_0"]}))
+    started = starter_config(scan_sources({"t": source}, sample_rows=100))
+    assert started.suggestions[0].strategy == "hash"
+
+
+@pytest.mark.parametrize("form", ["int", "dec_12_0", "text"])
+def test_a_kind_that_must_be_removed_is_in_no_shared_key(tmp_path: Path, form: str) -> None:
+    codes = [100 + i % 800 for i in range(ROWS)]
+    values = {
+        "int": pa.array(codes, pa.int64()),
+        "dec_12_0": _decimals(codes, 12, 0),
+        "text": pa.array([str(c) for c in codes]),
+    }[form]
+    table = pa.table({"cvv_id": values})
+    sources = {n: _write(tmp_path, n, table) for n in ("cards", "payments")}
+    started = starter_config(scan_sources(sources))
+    assert started.shared_keys == ()
+    assert [t["columns"][0]["strategy"] for t in started.config["tables"]] == ["redact"] * 2
+
+
+@pytest.mark.parametrize("band", ["high", "review"])
+def test_a_model_that_says_must_be_removed_ends_the_shared_key(tmp_path: Path, band: str) -> None:
+    table = pa.table({"customer_id": pa.array([f"w{i}" for i in KEYS])})
+    scan = scan_sources({n: _write(tmp_path, n, table) for n in ("a", "b", "c")})
+    hit = ModelHit("classifier", "cvv", ModelRef("lgbm-v1", "0.1.0"), band, None)  # type: ignore[arg-type]
+    flagged = dataclasses.replace(scan.tables[0], model_hits={"customer_id": (hit,)})
+    started = starter_config(dataclasses.replace(scan, tables=(flagged, *scan.tables[1:])))
+    (group,) = started.shared_keys
+    assert group.columns == (("b", "customer_id"), ("c", "customer_id"))
+    assert started.config["tables"][0]["columns"][0]["strategy"] == "redact"
+
+
+def test_the_long_note_of_a_decimal_key_does_not_call_it_an_integer(tmp_path: Path) -> None:
+    source = _write(tmp_path, "t", pa.table({"custno": KEY_FORMS["dec_38_10"]}))
+    note = starter_config(scan_sources({"t": source})).notes[("t", "custno")]
+    assert "stored as decimal numbers, every value the scan read is a whole number" in note
+    assert "integer" not in note
+
+
+def _two_files(tmp_path: Path, parquet: pa.Array, text: list[str]) -> Any:
+    """A Parquet key and a CSV key whose names differ in case, so their namespaces differ."""
+    sources = {
+        "customers": _write(tmp_path, "customers", pa.table({"customer_id": parquet})),
+        "orders": _write(tmp_path, "orders", pa.table({"CUSTOMER_ID": pa.array(text)}), "csv"),
+    }
+    return starter_config(scan_sources(sources))
+
+
+_SIDES = {"customers": "customer_id", "orders": "CUSTOMER_ID"}
+
+
+def _matched(config: dict[str, Any]) -> int:
+    masked = _run(config, _SIDES)
+    return len(set(masked["customers"]) & set(masked["orders"]))
+
+
+def _one_namespace(config: dict[str, Any]) -> dict[str, Any]:
+    """Give the CSV column the namespace of the Parquet column, as the note says."""
+    columns = {t["name"]: t["columns"][0] for t in config["tables"]}
+    columns["orders"]["namespace"] = columns["customers"]["namespace"]
+    return columns["orders"]
+
+
+@pytest.mark.parametrize(
+    "parquet, spelled",
+    [
+        (KEY_FORMS["dec_12_0"], [str(i) for i in KEYS]),
+        (KEY_FORMS["dec_12_2"], [f"{i}.00" for i in KEYS]),
+        (
+            pa.array([Decimal(i) for i in KEYS], pa.decimal256(40, 2)),
+            [f"{i}.00" for i in KEYS],
+        ),
+    ],
+    ids=["no_places", "with_places", "too_wide_to_declare"],
+)
+def test_the_same_spelling_and_namespace_join_a_csv_key(
+    tmp_path: Path, parquet: pa.Array, spelled: list[str]
+) -> None:
+    started = _two_files(tmp_path, parquet, spelled)
+    note = started.notes[("customers", "customer_id")]
+    assert "the same namespace" in note and "spell" in note
+    assert _matched(started.config) == 0
+    _one_namespace(started.config)
+    assert _matched(started.config) == ROWS
+
+
+@pytest.mark.parametrize("precision, scale", [(12, 2), (38, 10)])
+def test_the_declaration_the_note_names_joins_a_csv_key_without_places(
+    tmp_path: Path, precision: int, scale: int
+) -> None:
+    started = _two_files(tmp_path, _decimals(KEYS, precision, scale), [str(i) for i in KEYS])
+    slot = ("customers", "customer_id")
+    note = started.notes[slot]
+    assert "logical_type: decimal" in note
+    short = started.reasons[slot].short
+    assert f"declaring it decimal with scale {scale}" in short
+    assert NoteKind.STAYS_NUMBER in started.reasons[slot].kinds
+    orders = _one_namespace(started.config)
+    assert _matched(started.config) == 0
+    orders["logical_type"] = "decimal"
+    orders["parse_format"] = yaml.safe_load(note.split("parse_format: ")[1].split("}")[0] + "}")
+    assert orders["parse_format"]["scale"] == scale
+    assert _matched(started.config) == ROWS
+
+
+def test_the_note_offers_no_declaration_for_a_key_the_format_cannot_hold(tmp_path: Path) -> None:
+    wide = pa.array([Decimal(i) for i in KEYS], pa.decimal256(40, 2))
+    started = _two_files(tmp_path, wide, [str(i) for i in KEYS])
+    slot = ("customers", "customer_id")
+    assert "logical_type" not in started.notes[slot] + started.reasons[slot].short
+    assert "spelled the same" in started.reasons[slot].short
