@@ -1,0 +1,161 @@
+"""The starter config gives an ID one masked value, whatever file type stores it.
+
+`starter_config` writes `read_as_text` for each whole-number Parquet column that it hashes. The
+files here hold the same customer IDs: as integers in Parquet and as text in CSV.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pyarrow as pa
+import pyarrow.csv as pacsv
+import pyarrow.parquet as pq
+import pytest
+
+from decoy_engine import run_config_only_checks, scan_sources
+from decoy_engine.config import PipelineConfig
+from decoy_engine.execution import run_pipeline, strategy_catalog
+from decoy_engine.profile import build_lazy_source
+from decoy_engine.profiling import scan_set_to_dict, starter_config
+from decoy_engine.profiling.scan_diff import diff_scan_documents
+from decoy_engine.validation.starter_review import (
+    ReviewDecision,
+    ReviewVerdict,
+    apply_review,
+)
+from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+
+IDS = [7000001 + 13 * i for i in range(90)]
+
+
+def _write(folder: Path, name: str, table: pa.Table) -> dict[str, Any]:
+    path = folder / name
+    source: dict[str, Any] = {"type": "file", "format": path.suffix[1:], "path": str(path)}
+    if path.suffix == ".csv":
+        pacsv.write_csv(table, path)
+        return {**source, "has_header": True}
+    pq.write_table(table, path)
+    return source
+
+
+def _files(folder: Path) -> dict[str, Any]:
+    customers = pa.table({"cust_id": pa.array(IDS), "age": pa.array([i % 60 for i in range(90)])})
+    orders = pa.table({"cust_id": pa.array(IDS * 2), "amount": pa.array(range(180))})
+    return {
+        "customers": _write(folder, "customers.parquet", customers),
+        "orders": _write(folder, "orders.csv", orders),
+    }
+
+
+def _masked(config: dict[str, Any]) -> dict[str, list[Any]]:
+    config = PipelineConfig.model_validate(config).model_dump()
+    out = run_pipeline(
+        config,
+        sources={n: build_lazy_source(n, spec) for n, spec in config["sources"].items()},
+        engine_version="starter",
+        key_provider=THROWAWAY_KEY_PROVIDER,
+    )
+    return {name: table["cust_id"].to_pylist() for name, table in out.outputs.items()}
+
+
+def test_one_starter_over_both_files_joins_every_row(tmp_path: Path) -> None:
+    started = starter_config(scan_sources(_files(tmp_path)))
+    assert started.config["sources"]["customers"]["read_as_text"] == ["cust_id"]
+    assert "read_as_text" not in started.config["sources"]["orders"]
+    (group,) = started.shared_keys
+    assert group.columns == (("customers", "cust_id"), ("orders", "cust_id"))
+    masked = _masked(started.config)
+    assert masked["orders"] == masked["customers"] * 2
+    assert len(set(masked["customers"])) == len(IDS)
+    assert not set(masked["customers"]) & {str(i) for i in IDS}
+
+
+def test_two_separate_starters_agree(tmp_path: Path) -> None:
+    files = _files(tmp_path)
+    masked = [_masked(starter_config(scan_sources({n: f})).config)[n] for n, f in files.items()]
+    assert masked[1] == masked[0] * 2
+
+
+def test_the_keys_of_a_declared_relationship_get_the_line(tmp_path: Path) -> None:
+    relation = {
+        "parent": {"table": "customers", "columns": ["cust_id"]},
+        "children": [{"table": "orders", "columns": ["cust_id"]}],
+        "orphan_policy": "fail",
+        "namespace": "cust",
+    }
+    started = starter_config(scan_sources(_files(tmp_path)), relationships=[relation])
+    assert started.config["sources"]["customers"]["read_as_text"] == ["cust_id"]
+    run_config_only_checks(started.config)
+    masked = _masked(started.config)
+    assert masked["orders"] == masked["customers"] * 2
+
+
+def test_only_a_hashed_column_gets_the_line_and_its_note_says_why(tmp_path: Path) -> None:
+    started = starter_config(scan_sources(_files(tmp_path)))
+    entries = {c["name"]: c["strategy"] for c in started.config["tables"][0]["columns"]}
+    assert entries["cust_id"] == "hash" and entries["age"] != "hash"
+    slot = ("customers", "cust_id")
+    assert "read as text" in started.reasons[slot].short
+    note = started.notes[slot]
+    assert "read_as_text" in note and "quotes" in note and "00123" in note
+    for other in (("customers", "age"), ("orders", "cust_id")):
+        assert "read_as_text" not in started.notes.get(other, "")
+        assert "read as text" not in started.reasons[other].short
+
+
+def test_a_line_of_the_user_stays(tmp_path: Path) -> None:
+    files = _files(tmp_path)
+    files["customers"]["read_as_text"] = ["age"]
+    started = starter_config(scan_sources(files))
+    assert started.config["sources"]["customers"]["read_as_text"] == ["age", "cust_id"]
+    decision = ReviewDecision("customers", "cust_id", ReviewVerdict.REJECT)
+    reviewed = apply_review(started, [decision])
+    assert reviewed.config["sources"]["customers"]["read_as_text"] == ["age"]
+
+
+def _edit(column: str, strategy: str, **options: Any) -> ReviewDecision:
+    entry = {"strategy": strategy, **options}
+    return ReviewDecision("customers", column, ReviewVerdict.EDIT, entry=entry)
+
+
+def test_a_review_writes_the_lines_of_the_final_strategies(tmp_path: Path) -> None:
+    started = starter_config(scan_sources(_files(tmp_path)))
+    numeric = apply_review(started, [_edit("cust_id", "bucketize", width=1000)])
+    assert "read_as_text" not in numeric.config["sources"]["customers"]
+    both = apply_review(started, [_edit("age", "hash")])
+    assert both.config["sources"]["customers"]["read_as_text"] == ["cust_id", "age"]
+    back = apply_review(numeric, [_edit("cust_id", "hash")])
+    assert back.config["sources"]["customers"]["read_as_text"] == ["cust_id"]
+    dropped = apply_review(started, [ReviewDecision("customers", "cust_id", ReviewVerdict.DROP)])
+    assert "read_as_text" not in dropped.config["sources"]["customers"]
+    skipped = apply_review(started, [])
+    assert skipped.config == started.config and skipped.notes == started.notes
+
+
+def test_a_decimal_key_gets_no_line_and_its_note_names_it(tmp_path: Path) -> None:
+    """The scan does not record the scale, so it cannot tell whole numbers from others."""
+    files = _files(tmp_path)
+    ids = pa.array(IDS).cast(pa.decimal128(12, 0))
+    files["customers"] = _write(tmp_path, "customers.parquet", pa.table({"cust_id": ids}))
+    started = starter_config(scan_sources(files))
+    assert "read_as_text" not in started.config["sources"]["customers"]
+    assert "read_as_text" in started.notes[("customers", "cust_id")]
+
+
+def test_no_entry_that_a_starter_or_a_review_writes_holds_a_condition(tmp_path: Path) -> None:
+    """A condition with a bare number would be refused on a column that is read as text."""
+    started = starter_config(scan_sources(_files(tmp_path)))
+    assert not any("when" in c for t in started.config["tables"] for c in t["columns"])
+    assert not any(o.name == "when" for s in strategy_catalog() for o in s.options)
+
+
+@pytest.mark.parametrize("saved_first", [True, False])
+def test_the_line_is_no_drift_against_the_scan_it_came_from(
+    saved_first: bool, tmp_path: Path
+) -> None:
+    before = scan_sources(_files(tmp_path))
+    after = scan_sources(starter_config(before).config["sources"])
+    pair = (before, after) if saved_first else (after, before)
+    assert not diff_scan_documents(*(scan_set_to_dict(s, detail=False) for s in pair)).drift
