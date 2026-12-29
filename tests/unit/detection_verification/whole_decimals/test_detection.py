@@ -7,8 +7,9 @@ reader that holds only a sample or a batch of it gives the same verdict.
 
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from pathlib import Path
+from random import Random
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,12 +19,15 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import scan_set_to_dict, scan_sources
+from decoy_engine.detection.detectors import detect_ssn
+from decoy_engine.profile import LazySource
 from decoy_engine.profile._pii import detect_pii_classes
-from decoy_engine.profiling import starter_config
+from decoy_engine.profile._walk import walk_dataframe
+from decoy_engine.profiling import distribution_snapshot_document, profile_columns, starter_config
 from decoy_engine.profiling._scan_text_checks import decimal_columns
 from decoy_engine.verification import check_unmasked_columns, run_post_mask
 from decoy_engine.verification.postmask._column_facts import column_facts
-from decoy_engine.verification.postmask._kept import _survivor, rows_of
+from decoy_engine.verification.postmask._kept import KeptRows, _survivor, rows_of
 from decoy_engine.verification.postmask._stream_input import from_table
 
 ROWS = 200
@@ -46,7 +50,7 @@ SENSITIVE: dict[str, tuple[list[int], str, str]] = {
     "card_number": (
         [int(_luhn(str(411111110000000 + 11 * i))) for i in range(ROWS)],
         "pan",
-        "fpe",
+        "redact",
     ),
     "mrn": ([48213000 + 13 * i for i in range(ROWS)], "mrn", "hash"),
     "cvv": (_CODES, "cvv", "redact"),
@@ -206,4 +210,138 @@ def test_whole_amounts_are_named_like_integers_and_can_be_confirmed(tmp_path: Pa
         "strategy": "passthrough",
     }
     confirmed = {**fail, "post_scan": {"dismissed": [entry]}}
+    assert check_unmasked_columns(confirmed, core).status == "passed"
+
+
+def test_the_spelling_a_context_gives_a_zero_changes_nothing() -> None:
+    cells = [Decimal(f"{v}.0000000000") for v in _SSNS] + [Decimal("0E-10")]
+    with localcontext() as context:
+        context.capitals = 0
+        assert detect_ssn(pd.Series(cells, name="ssn"), "ssn") is not None
+
+
+def _one_cent_after(rows: int) -> list[Any]:
+    """Whole SSN-shaped amounts, with cents only after the first `rows`."""
+    return [*_SSNS[:rows], *[f"{v}.37" for v in _SSNS[rows:]]]
+
+
+def test_a_sample_that_the_profiler_takes_keeps_the_answer_of_the_column() -> None:
+    cells: list[Any] = [*[v for v in _SSNS], "1.37"]
+    frame = pa.table({"custno": _column(cells, 22, 2)}).to_pandas()
+    profile = profile_columns(frame, "t", sample_strategy="head", sample_row_cap=len(cells) - 1)
+    assert profile.fields[0].detector_matches == []
+
+
+def test_a_bounded_frame_of_a_longer_source_proves_nothing() -> None:
+    frame = pa.table({"custno": _column(_SSNS, 22, 2)}).to_pandas()
+    options: dict[str, Any] = {
+        "table_name": "t",
+        "declared_pk_cols": frozenset(),
+        "fk_specs": {},
+        "sample_rows": None,
+        "rng": Random(1),
+        "run_pii_detection": True,
+    }
+    whole = walk_dataframe(frame, **options)
+    part = walk_dataframe(frame, total_row_count=10 * ROWS, **options)
+    assert whole.columns[0].pii_class is not None
+    assert part.columns[0].pii_class is None
+
+
+@pytest.mark.parametrize("cents", [False, True])
+def test_a_capped_snapshot_keeps_the_answer_of_the_column(cents: bool) -> None:
+    values: list[Any] = [_SSNS[i % 5] for i in range(100)]
+    values += [f"{_SSNS[0]}.37" if cents else _SSNS[0]] * 100
+    frame = pa.table({"amount": _column(values, 22, 2)}).to_pandas()
+    doc = distribution_snapshot_document(frame, profile_row_cap=100)
+    withheld = doc["columns"]["amount"].get("values_withheld", False)
+    assert withheld is not cents
+
+
+@pytest.mark.parametrize("resident", [True, False], ids=["resident", "batched"])
+@pytest.mark.parametrize("cents", [False, True])
+def test_a_when_split_keeps_the_answer_of_the_column(
+    tmp_path: Path, cents: bool, resident: bool
+) -> None:
+    """The mask did not fire on the replaced rows. They are whole; the kept rows hold the cents."""
+    values: list[Any] = [*_SSNS, *[f"{v}.37" if cents else v for v in _SSNS]]
+    kept = pd.Series(range(2 * ROWS)).ge(ROWS).to_numpy()
+    table = pa.table({"custno": _column(values, 22, 2), "flag": pa.array((~kept).astype(int))})
+    rule = {"name": "custno", "strategy": "redact", "when": "flag == 1"}
+    config = {
+        "version": 2,
+        "tables": [{"name": "t", "columns": [rule, {"name": "flag", "strategy": "passthrough"}]}],
+        "post_scan": {"integrity": True},
+    }
+    rows = KeptRows.of(kept, kept)
+    if resident:
+        frame = table.to_pandas()
+        report = run_post_mask(
+            {"t": frame}, {"t": frame.copy()}, config=config, _kept={("t", "custno"): rows}
+        )
+        fails = [r for r in report["residual_pii"] if r["severity"] == "fail"]
+        assert bool(fails) is not cents
+    else:
+        source = from_table("t", table)
+        part = rows_of(source, "custno", ~kept)
+        facts = column_facts(None, part, ["custno"], scratch=tmp_path, memory_limit="256MB")
+        assert bool(facts["custno"].detectors) is not cents
+
+
+@pytest.mark.parametrize("scale", [0, 2])
+def test_an_all_empty_sample_leaves_the_answer_to_the_file(tmp_path: Path, scale: int) -> None:
+    late = [None] * 100 + _SSNS[100:]
+    source = _source(tmp_path, "custno", _column(late, 22, scale))
+    sampled = scan_sources({"t": source}, sample_rows=100).tables[0].decimal_columns
+    whole = scan_sources({"t": source}, sample_rows=None).tables[0].decimal_columns
+    assert sampled["custno"][:3] == whole["custno"][:3] == (22, scale, True)
+
+
+@pytest.mark.parametrize("scale", [0, 2])
+def test_an_all_empty_file_holds_no_whole_number(tmp_path: Path, scale: int) -> None:
+    source = _source(tmp_path, "custno", _column([None] * ROWS, 22, scale))
+    found = scan_sources({"t": source}, sample_rows=100).tables[0].decimal_columns
+    assert found["custno"][2] is False
+
+
+def test_the_second_read_is_bounded_and_names_the_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[str, dict[str, Any]]] = []
+    opened = LazySource.open_batches
+
+    def spy(self: LazySource, batch_rows: int, **options: Any) -> Any:
+        seen.append((self.field_key, options))
+        return opened(self, batch_rows, **options)
+
+    monkeypatch.setattr(LazySource, "open_batches", spy)
+    source = _source(tmp_path, "custno", _column(_SSNS, 22, 2))
+    scan_sources({"people": source}, sample_rows=100)
+    ((field_key, options),) = [s for s in seen if s[1].get("columns") == ["custno"]]
+    assert field_key == "sources.people.path"
+    assert options["pre_buffer"] is False
+    assert options["buffer_size"] > 0
+
+
+@pytest.mark.parametrize("rule", ["kept_rows", "no_rule"])
+def test_the_dismissal_the_changelog_describes_is_the_one_that_counts(
+    tmp_path: Path, rule: str
+) -> None:
+    source = _source(tmp_path, "custno", _column(_SSNS, 22, 2))
+    core = scan_set_to_dict(scan_sources({"t": source}), detail=False)
+    columns = (
+        [] if rule == "no_rule" else [{"name": "custno", "strategy": "hash", "when": "custno > 0"}]
+    )
+    config = {
+        "version": 2,
+        "tables": [{"name": "t", "columns": columns}],
+        "pre_scan": {"on_findings": "fail"},
+    }
+    (finding,) = check_unmasked_columns(config, core).findings
+    expected = None if rule == "no_rule" else "passthrough"
+    assert finding.confirm_strategy == expected
+    entry = {"table": "t", "column": "custno", "detector_id": "ssn", "source": "regex"}
+    if expected:
+        entry["strategy"] = expected
+    confirmed = {**config, "post_scan": {"dismissed": [entry]}}
     assert check_unmasked_columns(confirmed, core).status == "passed"
