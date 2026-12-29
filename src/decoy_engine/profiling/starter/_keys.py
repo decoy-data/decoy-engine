@@ -10,23 +10,32 @@ builds the suggestion; this module only says what to write and why.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
-from decoy_engine.config import NAMESPACE_PLACEHOLDER_PREFIX
-from decoy_engine.contracts.column_shape import NOT_HASHABLE_SHAPES
+from decoy_engine import reasons
+from decoy_engine.config import NAMESPACE_PLACEHOLDER_PREFIX, PipelineConfigError
+from decoy_engine.contracts.column_shape import NOT_HASHABLE_SHAPES, ColumnShape
 from decoy_engine.profiling._starter_inference import ELIGIBLE_SHAPES, joined_name, key_named
 from decoy_engine.profiling.scan_set import ScanSet
+from decoy_engine.safe_output import ConfigProblem
 
-__all__ = ["KeyRules", "SharedKey", "formats_allowed", "join_claim", "key_rules"]
+__all__ = [
+    "KeyRules",
+    "SharedKey",
+    "declared_key_namespaces",
+    "formats_allowed",
+    "join_claim",
+    "key_rules",
+]
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 # These name each table's own key, so they are never one shared key.
 GENERIC_NAME = re.compile(r"id|key|uuid|guid|pk|rowid")
-# A member needs a shape on `ELIGIBLE_SHAPES`, and a group one stored type: text digits and the
-# same integer get different tokens.
+# A member needs a shape on `ELIGIBLE_SHAPES`, and a group one type as Decoy reads it: text digits
+# and the same integer get different tokens.
 ALLOWED_FORMATS = frozenset({"csv", "parquet"})
 _FALLBACK_PREFIX = "key-"
 _LISTED = 4
@@ -41,6 +50,10 @@ _NOT_HASHABLE = (
     "so the key is not kept. Store the key as text or as a whole number, then run decoy init "
     "again."
 )
+_DECIMAL_KEY = (
+    " For a decimal type with scale 0 in a Parquet file you can also add read_as_text: [column] to "
+    "its source and set hash here. decoy init does not, because the scan does not see the scale."
+)
 
 
 @dataclass(frozen=True)
@@ -48,8 +61,8 @@ class SharedKey:
     """One group of same-named key columns that share a namespace.
 
     `columns` are `(table, column)` pairs in scan order. A group forms only when its members
-    span two or more tables, all read and write csv or parquet, and share one stored shape (text
-    or integer), the cases whose `hash` bytes are known to match.
+    span two or more tables, all read and write csv or parquet, and are read as one type (text, also
+    an integer in `read_as_text`, or integer), the cases whose `hash` bytes are known to match.
     """
 
     namespace: str
@@ -83,18 +96,21 @@ def key_rules(
     scan: ScanSet,
     declared: Mapping[tuple[str, str], tuple[str, bool]],
     targets: Mapping[str, Mapping[str, Any]],
+    whole: Collection[tuple[str, str]] = (),
 ) -> KeyRules:
     """The groups of `scan` and the call for each member column.
 
     `declared` maps the (table, column) slots of declared relationships to their namespace and
     placeholder flag: a name group that holds one slot is dropped, so declared input wins, and
     no inferred group takes a declared namespace. `targets` are the allocated targets: a member
-    whose source or target format is not on the allowlist stays out of every group.
+    whose source or target format is not on the allowlist stays out of every group. `whole` are
+    the integer columns that Decoy reads as text once they are hashed, so they group with text.
     """
     declared_slots = set(declared)
     eligible = {
         t.name for t in scan.tables if formats_allowed(t.descriptor, targets.get(t.name, {}))
     }
+    decimals = _decimal_columns(scan)
     names: dict[str, list[tuple[str, Any]]] = {}
     for scanned in scan.tables:
         for stats in scanned.profile.fields:
@@ -119,13 +135,16 @@ def key_rules(
                 copies = tuple(s for s in slots if s != (table, stats.name))
                 shared = f" shared with {_listed([f'{t}.{c}' for t, c in copies])}"
                 sentence = _NOT_HASHABLE.format(shared=shared, shape=stats.shape.value)
+                if (table, stats.name) in decimals:
+                    sentence += _DECIMAL_KEY
                 calls[(table, stats.name)] = KeyCall(
                     None, sentence, members=copies, shape=stats.shape.value
                 )
         usable = [(t, s) for t, s in members if t in eligible and s.shape in ELIGIBLE_SHAPES]
+        read_as = {ColumnShape.TEXT if (t, s.name) in whole else s.shape for t, s in usable}
         if (
             len({t for t, _ in usable}) < 2
-            or len({s.shape for _, s in usable}) != 1
+            or len(read_as) != 1
             or not any(key_named(s.name) for _, s in usable)
         ):
             continue
@@ -137,6 +156,35 @@ def key_rules(
         for slot in used:
             calls[slot] = call
     return KeyRules(tuple(groups), MappingProxyType(calls))
+
+
+def declared_key_namespaces(
+    relationships: Sequence[Mapping[str, Any]],
+) -> dict[tuple[str, str], tuple[str, bool]]:
+    """(table, column) -> (namespace, is_placeholder) for every declared key column."""
+    found: dict[tuple[str, str], tuple[str, bool]] = {}
+    for position, rel in enumerate(relationships, start=1):
+        declared = rel.get("namespace")
+        placeholder = declared is None
+        namespace = f"{NAMESPACE_PLACEHOLDER_PREFIX}{position}" if placeholder else str(declared)
+        ends = [rel["parent"], *rel["children"]]
+        for end in ends:
+            for column in end["columns"]:
+                slot = (end["table"], column)
+                if slot in found and found[slot][0] != namespace:
+                    raise PipelineConfigError.from_problems(
+                        [
+                            ConfigProblem(
+                                str(reasons.config.NAMESPACE_AMBIGUITY),
+                                f"relationships[{position - 1}]",
+                                "A key column is named by two relationships with different "
+                                "namespaces.",
+                            )
+                        ],
+                        prefix="starter config input is invalid",
+                    )
+                found[slot] = (namespace, placeholder)
+    return found
 
 
 def _claim_parts(members: list[tuple[str, str]], unique_in: list[str]) -> tuple[str, str]:
@@ -152,6 +200,16 @@ def join_claim(members: list[tuple[str, str]], unique_in: list[str], suggested: 
     membership without editing any other note text."""
     head, tail = _claim_parts(members, unique_in)
     return _CONTROL.sub(" ", f"{head}{suggested}{tail}")
+
+
+def _decimal_columns(scan: ScanSet) -> set[tuple[str, str]]:
+    return {
+        (table.name, stats.name)
+        for table in scan.tables
+        if table.descriptor.get("format") == "parquet"
+        for stats in table.profile.fields
+        if stats.shape in (ColumnShape.DECIMAL, ColumnShape.DECIMAL_WIDE)
+    }
 
 
 def formats_allowed(source: Mapping[str, Any], target: Mapping[str, Any]) -> bool:

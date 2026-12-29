@@ -66,10 +66,14 @@ from decoy_engine.profiling.starter import (
     cloud_note,
     column_fit,
     column_note,
+    declared_key_namespaces,
     formats_allowed,
     key_rules,
     long_note,
     one_line,
+    reads_as_text,
+    whole_number_columns,
+    write_text_reads,
 )
 from decoy_engine.safe_output import ConfigProblem
 
@@ -195,6 +199,8 @@ class StarterConfig:
     reasons: Mapping[tuple[str, str], ColumnNote] = field(default_factory=_no_reasons)
     # slot -> the short parts of each shared key member that are not its join claim.
     shared_parts: Mapping[tuple[str, str], tuple[NotePart, ...]] = field(default_factory=dict)
+    # The integer columns of the Parquet sources: `read_as_text` names those that are hashed.
+    whole_numbers: frozenset[tuple[str, str]] = frozenset()
 
 
 def starter_config(
@@ -219,7 +225,8 @@ def starter_config(
     check_relationship_shapes(scan, relationships)
     keys = declared_key_namespaces(relationships)
     allocated = allocate_targets(scan, targets or {})
-    rules = key_rules(scan, keys, allocated)
+    whole = whole_number_columns(scan)
+    rules = key_rules(scan, keys, allocated, whole)
     suggestions: list[ColumnSuggestion] = []
     notes: dict[tuple[str, str], str] = {}
     short: dict[tuple[str, str], ColumnNote] = {}
@@ -246,14 +253,22 @@ def starter_config(
             slot = (table.name, stats.name)
             zeros = table.leading_zero_counts.get(stats.name) or 0
             fit = column_fit(suggestion.entry, stats)
-            notes[slot] = long_note(table, stats, lead, key, hits, keyed, fit)
+            text = reads_as_text(slot, suggestion.entry, whole)
+            notes[slot] = long_note(table, stats, lead, key, hits, keyed, fit, text)
             placeholder = key is not None and key[1]
             short[slot] = column_note(
-                suggestion, noted, stats, hits, placeholder=placeholder, zeros=zeros, fit=fit
+                suggestion,
+                noted,
+                stats,
+                hits,
+                placeholder=placeholder,
+                zeros=zeros,
+                fit=fit,
+                as_text=text,
             )
             if suggestion.inferred_key == "shared":
                 was = _decide_alone(table.name, stats, decision, key, hits)[0].strategy
-                body = long_note(table, stats, "", key, hits, keyed, fit)
+                body = long_note(table, stats, "", key, hits, keyed, fit, text)
                 facts[slot] = (body, was, bool(stats.is_likely_unique))
                 body_parts[slot] = short[slot].parts[1:]  # after the claim, as first shown
         tables.append({"name": table.name, "columns": columns})
@@ -270,6 +285,7 @@ def starter_config(
         config["scan_baseline"] = {"path": baseline_path, "schema": SCAN_SET_SCHEMA}
         if baseline_sha256 is not None:
             config["scan_baseline"]["sha256"] = baseline_sha256
+    write_text_reads(config, whole)
     refuse_shared_destinations(allocated, [t["name"] for t in tables])
     check_starter_config(config)
     return StarterConfig(
@@ -281,36 +297,8 @@ def starter_config(
         shared_facts=MappingProxyType(facts),
         reasons=MappingProxyType(short),
         shared_parts=MappingProxyType(body_parts),
+        whole_numbers=whole,
     )
-
-
-def declared_key_namespaces(
-    relationships: Sequence[Mapping[str, Any]],
-) -> dict[tuple[str, str], tuple[str, bool]]:
-    """(table, column) -> (namespace, is_placeholder) for every declared key column."""
-    found: dict[tuple[str, str], tuple[str, bool]] = {}
-    for position, rel in enumerate(relationships, start=1):
-        declared = rel.get("namespace")
-        placeholder = declared is None
-        namespace = f"{NAMESPACE_PLACEHOLDER_PREFIX}{position}" if placeholder else str(declared)
-        ends = [rel["parent"], *rel["children"]]
-        for end in ends:
-            for column in end["columns"]:
-                slot = (end["table"], column)
-                if slot in found and found[slot][0] != namespace:
-                    raise PipelineConfigError.from_problems(
-                        [
-                            ConfigProblem(
-                                str(reasons.config.NAMESPACE_AMBIGUITY),
-                                f"relationships[{position - 1}]",
-                                "A key column is named by two relationships with different "
-                                "namespaces.",
-                            )
-                        ],
-                        prefix="starter config input is invalid",
-                    )
-                found[slot] = (namespace, placeholder)
-    return found
 
 
 def _refuse_header_suspect(scan: ScanSet) -> None:

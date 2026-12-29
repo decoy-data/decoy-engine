@@ -43,7 +43,13 @@ from decoy_engine.profiling import (
     declared_key_namespaces,
     swap_placeholder_namespaces,
 )
-from decoy_engine.profiling.starter import ColumnNote, join_claim, rejected, with_join_claim
+from decoy_engine.profiling.starter import (
+    ColumnNote,
+    join_claim,
+    rejected,
+    with_join_claim,
+    write_text_reads,
+)
 from decoy_engine.reasons import ReasonCode
 
 __all__ = [
@@ -294,6 +300,7 @@ def apply_review(
         reasons.pop(slot, None)
     for table_name in sorted(dropped):
         _drop(tables[table_name], dropped[table_name])
+    write_text_reads(config, starter.whole_numbers)
     problems = _validation_problems(config, file_access, base_dir)
     if problems:
         raise ReviewEntryError(f"the reviewed config fails validation ({problems})")

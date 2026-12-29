@@ -77,6 +77,12 @@ _LEADING_ZERO_NOTE = (
     "The scan read it as a number, but `decoy run` reads CSV as text, so check that the "
     "strategy keeps leading zeros."
 )
+_READ_AS_TEXT_NOTE = (
+    "The file stores this column as whole numbers. read_as_text in its source lets Decoy read the "
+    "digits as text, so the same ID gets the same token when another file, or another run with the "
+    "same secret, holds it as text. A condition on this column needs quotes. 00123 and 123 stay two "
+    "different IDs."
+)
 
 
 # The plural of what a column held before it became text.
@@ -105,6 +111,7 @@ class NoteKind(str, Enum):
     NOT_HASHABLE = "not_hashable"
     MODEL_SAYS = "model_says"
     LEADING_ZEROS = "leading_zeros"
+    READ_AS_TEXT = "read_as_text"
     PLACEHOLDER = "placeholder"
     REJECTED = "rejected"
     CAN_BE_EMPTY = "can_be_empty"
@@ -299,6 +306,7 @@ def column_note(
     placeholder: bool,
     zeros: int,
     fit: Fit | None = None,
+    as_text: bool = False,
 ) -> ColumnNote:
     """The short note of one column: the not-hashable warning, then the main part, then the
     extras, in the order of the long note, then what the rule changes (`fit`)."""
@@ -325,6 +333,8 @@ def column_note(
     if fit is not None and fit.empties:
         parts.append(_part(NoteKind.CAN_BE_EMPTY, "a cell can come out empty"))
     parts += _extras(hits, (suggestion.detector_id, regex_id), placeholder=placeholder, zeros=zeros)
+    if as_text:
+        parts.append(_part(NoteKind.READ_AS_TEXT, "read as text"))
     if fit is not None and (said := _fit_short(fit)):
         parts.append(_part(NoteKind.SCHEMA_FIT, said))
     return ColumnNote(tuple(parts), facts.group or facts.copies)
@@ -359,6 +369,7 @@ NOTE_LEGEND: Mapping[NoteKind, str] = {
     NoteKind.NOT_HASHABLE: "key stored as X, hash cannot read it: store the key as text or a whole number, then scan again.",
     NoteKind.MODEL_SAYS: "model says X: an optional model also flagged this; init --json shows the model and rate.",
     NoteKind.LEADING_ZEROS: "leading zeros in sample: decoy run reads CSV as text; check that the rule keeps them.",
+    NoteKind.READ_AS_TEXT: "read as text: read_as_text in the source makes the whole numbers equal the same IDs in a CSV file.",
     NoteKind.PLACEHOLDER: "set the namespace: a declared key has a placeholder; set a real one before running.",
     NoteKind.REJECTED: "rejected, suggested X: a review turned down the suggested rule, so the column is redact.",
     NoteKind.CAN_BE_EMPTY: "a cell can come out empty: not a 5 or 9 digit ZIP code, or its 3-digit area is withheld.",
@@ -381,6 +392,7 @@ def long_note(
     hits: Sequence[ModelHit],
     keyed: bool,
     fit: Fit | None = None,
+    as_text: bool = False,
 ) -> str:
     parts = [lead]
     evidence = _evidence(stats, hits, keyed=keyed)
@@ -391,6 +403,8 @@ def long_note(
     zeros = table.leading_zero_counts.get(stats.name)
     if zeros:
         parts.append(_LEADING_ZERO_NOTE.format(count=zeros))
+    if as_text:
+        parts.append(_READ_AS_TEXT_NOTE)
     if fit is not None:
         parts.append(_fit_long(fit))
     return " ".join(p for p in parts if p)
