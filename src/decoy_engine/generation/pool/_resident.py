@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
-from decoy_engine.config import generate_columns_of
 from decoy_engine.internal.faker_locale import (
     DEFAULT_GENERATE_LOCALE,
     effective_locale,
@@ -141,6 +140,9 @@ def run_faker_footprint(
     each column's locale; admission, bounds and the per-row path also open the default Faker.
     A malformed config yields nothing here: the plan check that follows refuses it by its code.
     """
+    # Here and not above: a pool draw imports this package and reads no config.
+    from decoy_engine.config import generate_columns_of
+
     found: set[str] = set()
     instances = 0
     try:
