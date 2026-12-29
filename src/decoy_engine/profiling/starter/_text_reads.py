@@ -65,11 +65,21 @@ def stored_numbers(scan: ScanSet) -> dict[Slot, Stored]:
     found: dict[Slot, Stored] = {}
     for table in scan.tables:
         parquet = table.descriptor.get("format") == "parquet"
+        by_layout = _layout_numbers(table.descriptor)
         for stats in table.profile.fields:
-            kind = _stored(stats.shape, parquet)
+            kind = Stored.FIXED if stats.name in by_layout else _stored(stats.shape, parquet)
             if kind is not None:
                 found[(table.name, stats.name)] = kind
     return found
+
+
+def _layout_numbers(descriptor: Mapping[str, Any]) -> set[str]:
+    """The columns that a fixed-width layout reads as numbers. The scan calls every column of
+    such a file text, but a run reads it by its layout."""
+    if descriptor.get("format") != "fixed_width":
+        return set()
+    columns = (descriptor.get("layout") or {}).get("columns") or ()
+    return {c["name"] for c in columns if c.get("type") in ("int", "float")}
 
 
 def _stored(shape: ColumnShape, parquet: bool) -> Stored | None:

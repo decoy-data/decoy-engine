@@ -384,7 +384,7 @@ NOTE_LEGEND: Mapping[NoteKind, str] = {
     NoteKind.MODEL_SAYS: "model says X: an optional model also flagged this; init --json shows the model and rate.",
     NoteKind.LEADING_ZEROS: "leading zeros in sample: decoy run reads CSV as text; check that the rule keeps them.",
     NoteKind.READ_AS_TEXT: "read as text: read_as_text in the source makes a whole number equal the same ID stored as text.",
-    NoteKind.STAYS_NUMBER: "stays a number: this key or a related one cannot be read as text, so it differs from an ID stored as text.",
+    NoteKind.STAYS_NUMBER: "stays a number: it or a related key is not read as text; the same ID stored as text differs.",
     NoteKind.PLACEHOLDER: "set the namespace: a declared key has a placeholder; set a real one before running.",
     NoteKind.REJECTED: "rejected, suggested X: a review turned down the suggested rule, so the column is redact.",
     NoteKind.CAN_BE_EMPTY: "a cell can come out empty: not a 5 or 9 digit ZIP code, or its 3-digit area is withheld.",
