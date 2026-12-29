@@ -160,16 +160,16 @@ def test_the_names_are_checked_against_the_whole_header(
 
 
 @pytest.mark.parametrize("read", [_from_file, _from_bytes], ids=["file", "bytes"])
-def test_a_repeated_name(tmp_path: Path, read: Read) -> None:
+@pytest.mark.parametrize("kind", [str, date])
+def test_a_repeated_name_means_the_first_and_makes_the_others_text(
+    tmp_path: Path, read: Read, kind: type
+) -> None:
     path = tmp_path / "twice.csv"
     path.write_text("day,day\n2024-01-01,7\n")
-    with pytest.raises(ValueError, match="a date column the file has twice"):
-        read(path, HEADED, column_types={"day": date})
-    # As with the `dtype` of pandas, both columns of the name are text.
-    assert read(path, HEADED, column_types={"day": str}).iloc[0].tolist() == ["2024-01-01", "7"]
+    first = "2024-01-01" if kind is str else pd.Timestamp("2024-01-01")
+    assert read(path, HEADED, column_types={"day": kind}).iloc[0].tolist() == [first, "7"]
     path.write_text("day,day.1\n2024-01-01,7\n")  # two names, none repeated
-    got = read(path, HEADED, column_types={"day": date})
-    assert got.iloc[0].tolist() == [pd.Timestamp("2024-01-01"), 7]
+    assert read(path, HEADED, column_types={"day": kind}).iloc[0].tolist() == [first, 7]
 
 
 OPTIONS: dict[str, dict[str, Any]] = {

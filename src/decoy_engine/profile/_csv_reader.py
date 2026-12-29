@@ -446,8 +446,7 @@ def _read_rows(
     if chunksize is None:
         frame = typed_frame(read, watch, lexeme_columns, key) if watch else read(None)
         if column_types:
-            first = partial(read, None, header=None, nrows=1, dtype=str, usecols=None)
-            frame = _with_dates(frame, column_types, use, lambda: first().iloc[0].tolist())
+            frame = _with_dates(frame, column_types, use)
         return frame if columns is None else _shaped(frame, columns)
     if dialect.has_header:
         with open_handle() as handle:  # a missing or denied file fails at the call, as headerless
@@ -533,7 +532,8 @@ def read_csv_source(
     `column_names`.
     `exact_text` reads every cell as the text it is, `NA` and an empty field too. `column_types` (`{"zip": str, "day": date}`)
     declares columns of a whole read with `dtype=None`: text, or dates by the rule of pandas'
-    `parse_dates` (a column with a cell that is no date stays text).
+    `parse_dates` (a column with a cell that is no date stays text). A repeated name means the
+    first of its columns, and the others are text, as with the `dtype` of pandas.
     """
     if chunksize is not None and (not isinstance(chunksize, int) or chunksize < 1):
         raise ValueError("read_csv_source: chunksize must be a positive integer")

@@ -7,7 +7,7 @@ restored here for every frame and chunk. No message here quotes a column name.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
@@ -62,19 +62,13 @@ def _known(types: ColumnTypes, header: Collection[str]) -> None:
         raise ValueError("read_csv_source: column_types names a column the file does not have")
 
 
-def _with_dates(
-    frame: pd.DataFrame, types: ColumnTypes, use: dict[str, Any], raw_header: Callable[[], Any]
-) -> pd.DataFrame:
+def _with_dates(frame: pd.DataFrame, types: ColumnTypes, use: dict[str, Any]) -> pd.DataFrame:
     """`frame` with the date columns of `types`, read as text, parsed. `use` is its projection."""
     kept = use.get("usecols")
-    header = kept.header if isinstance(kept, _Kept) else frame.columns
-    dates = [c for c, kind in types.items() if kind is date]
     if not isinstance(kept, list):  # headerless names were checked before the read
-        _known(types, header)
-    # pandas numbers a repeated name (`day.1`) and gives it the text type of the first one.
-    if any(f"{c}.1" in header for c in dates) and any(raw_header().count(c) > 1 for c in dates):
-        raise ValueError("read_csv_source: column_types names a date column the file has twice")
-    for name in [c for c in dates if c in frame.columns and len(frame)]:
+        _known(types, kept.header if isinstance(kept, _Kept) else frame.columns)
+    dates = [c for c, kind in types.items() if kind is date and c in frame.columns]
+    for name in dates if len(frame) else ():
         with contextlib.suppress(ValueError, TypeError):  # a cell that is no date
             cells = frame[name].to_numpy(dtype=object)
             frame[name] = parse_source_dates(cells, errors="raise").to_numpy()
