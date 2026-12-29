@@ -14,7 +14,6 @@ is read: the duplicate and its unique control raise the same refusal and the spy
 
 from __future__ import annotations
 
-import os
 import sys
 import textwrap
 from dataclasses import dataclass, fields
@@ -30,6 +29,7 @@ from decoy_engine.execution import _guards
 from decoy_engine.execution._transforms import TransformError
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.reason_adapter import reason_from_exception
+from tests._child_module import install_child_module
 from tests._declared_schema import chunked_entry_kwargs, declare_rest
 from tests._keyed_secret import THROWAWAY_SECRET
 from tests.unit.execution._transform_testkit import ENGINE_VERSION, fk_config
@@ -412,70 +412,66 @@ ISOLATED_CELLS: list[Cell] = [
     ),
 ]
 
+# `child_spy` puts `_LOG` at the top of the file.
 _SITECUSTOMIZE = textwrap.dedent(
     """
-    import os, sys
-    _LOG = os.environ.get("DECOY_T10_SPY")
-    if _LOG:
-        def _log(line):
-            with open(_LOG, "a", encoding="utf-8") as fh:
-                fh.write(line + "\\n")
-        from decoy_engine.execution import _fk_keys
-        _real_convert = _fk_keys.to_pandas_fk_safe
-        def _convert(table, cols, **kw):
-            _log("convert")
-            return _real_convert(table, cols, **kw)
-        _fk_keys.to_pandas_fk_safe = _convert
-        import decoy_engine.execution
-        from decoy_engine.execution import _guards
-        from decoy_engine.execution._strategies import SCALAR_HANDLERS
-        for _m in list(sys.modules.values()):
-            if getattr(_m, "__name__", "").startswith("decoy_engine"):
-                for _k, _v in list(vars(_m).items()):
-                    if _v is _real_convert:
-                        setattr(_m, _k, _convert)
-        _shared = getattr(_guards, "refuse_duplicate_field_names", None)
-        if _shared is not None:
-            def _shared_spy(*a, **k):
-                try:
-                    return _shared(*a, **k)
-                except BaseException:
-                    _log("shared-raise")
-                    raise
-            _guards.refuse_duplicate_field_names = _shared_spy
-        import decoy_engine.execution.out_of_core._batch_join
-        import decoy_engine.execution.out_of_core._relation
-        import decoy_engine.execution.out_of_core._stream_join
-        from decoy_engine.execution.out_of_core import _mask as _ooc
-        _real_mask = _ooc.mask_column
-        def _mask_spy(*a, **k):
-            _log("handler")
-            return _real_mask(*a, **k)
-        for _m in list(sys.modules.values()):
-            if getattr(_m, "__name__", "").startswith("decoy_engine"):
-                for _k, _v in list(vars(_m).items()):
-                    if _v is _real_mask:
-                        setattr(_m, _k, _mask_spy)
-        for _cls in {type(h) for h in SCALAR_HANDLERS.values()}:
-            def _make(real):
-                def run(self, df, column, plan, ctx):
-                    _log("handler")
-                    return real(self, df, column, plan, ctx)
-                return run
-            _cls.run = _make(_cls.run)
+    import sys
+    def _log(line):
+        with open(_LOG, "a", encoding="utf-8") as fh:
+            fh.write(line + "\\n")
+    from decoy_engine.execution import _fk_keys
+    _real_convert = _fk_keys.to_pandas_fk_safe
+    def _convert(table, cols, **kw):
+        _log("convert")
+        return _real_convert(table, cols, **kw)
+    _fk_keys.to_pandas_fk_safe = _convert
+    import decoy_engine.execution
+    from decoy_engine.execution import _guards
+    from decoy_engine.execution._strategies import SCALAR_HANDLERS
+    for _m in list(sys.modules.values()):
+        if getattr(_m, "__name__", "").startswith("decoy_engine"):
+            for _k, _v in list(vars(_m).items()):
+                if _v is _real_convert:
+                    setattr(_m, _k, _convert)
+    _shared = getattr(_guards, "refuse_duplicate_field_names", None)
+    if _shared is not None:
+        def _shared_spy(*a, **k):
+            try:
+                return _shared(*a, **k)
+            except BaseException:
+                _log("shared-raise")
+                raise
+        _guards.refuse_duplicate_field_names = _shared_spy
+    import decoy_engine.execution.out_of_core._batch_join
+    import decoy_engine.execution.out_of_core._relation
+    import decoy_engine.execution.out_of_core._stream_join
+    from decoy_engine.execution.out_of_core import _mask as _ooc
+    _real_mask = _ooc.mask_column
+    def _mask_spy(*a, **k):
+        _log("handler")
+        return _real_mask(*a, **k)
+    for _m in list(sys.modules.values()):
+        if getattr(_m, "__name__", "").startswith("decoy_engine"):
+            for _k, _v in list(vars(_m).items()):
+                if _v is _real_mask:
+                    setattr(_m, _k, _mask_spy)
+    for _cls in {type(h) for h in SCALAR_HANDLERS.values()}:
+        def _make(real):
+            def run(self, df, column, plan, ctx):
+                _log("handler")
+                return real(self, df, column, plan, ctx)
+            return run
+        _cls.run = _make(_cls.run)
     """
 )
 
 
 @pytest.fixture
 def child_spy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    site = tmp_path / "spy_site"
-    site.mkdir()
-    (site / "sitecustomize.py").write_text(_SITECUSTOMIZE, encoding="utf-8")
     log = tmp_path / "spy.log"
-    existing = os.environ.get("PYTHONPATH", "")
-    monkeypatch.setenv("PYTHONPATH", f"{site}{os.pathsep}{existing}" if existing else str(site))
-    monkeypatch.setenv("DECOY_T10_SPY", str(log))
+    install_child_module(
+        monkeypatch, tmp_path / "spy_site", "sitecustomize", _SITECUSTOMIZE, _LOG=str(log)
+    )
     return log
 
 
