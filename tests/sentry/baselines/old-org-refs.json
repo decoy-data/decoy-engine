@@ -1,18 +1,14 @@
 {
- "sentry_id": "old-org-refs",
- "created_in": "CLI-REL-E1",
- "entries": {
-  ".github/workflows/gate-selfhosted.yml": {
-   "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
-   "max": 4
-  },
-  "CHANGELOG.md": {
-   "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
-   "max": 1
-  },
-  "scripts/dev/gate_tree_proof.py": {
-   "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
-   "max": 1
+  "sentry_id": "old-org-refs",
+  "created_in": "CLI-REL-E1",
+  "entries": {
+    ".github/workflows/gate-selfhosted.yml": {
+      "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
+      "max": 4
+    },
+    "scripts/dev/gate_tree_proof.py": {
+      "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
+      "max": 1
+    }
   }
- }
 }

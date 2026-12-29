@@ -318,7 +318,18 @@ def test_at8_the_0_28_3_break_the_gates_missed_is_found(tmp_path) -> None:
     assert "VaultWriter: Parameter was added as required (prepared)" in found
     assert "VaultWriter: Parameter was removed (mask_key)" in found
     # pass-after: the corrected 0.28.3 notes announce every one of them
-    lines = sig.pending_breaking_lines(ROOT, "0.28.2")
+    shipped = tmp_path / "shipped"
+    shipped.mkdir()
+    (shipped / "CHANGELOG.md").write_text(
+        subprocess.run(  # noqa: S603 - fixed git executable, literal arguments
+            ["git", "-C", str(ROOT), "show", "v0.28.3:CHANGELOG.md"],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout,
+        encoding="utf-8",
+    )
+    lines = sig.pending_breaking_lines(shipped, "0.28.2")
     breaks = sig.signature_breaks(base, head, sc)
     assert sig.unannounced(breaks, lines, (), "v0.28.2") == []
 

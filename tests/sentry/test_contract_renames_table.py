@@ -10,6 +10,7 @@ import importlib
 import re
 from pathlib import Path
 
+from tests._changelog import released_section
 from tests.sentry.test_no_residual_removed_surface import RETIRED_NAME
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -72,10 +73,7 @@ def test_symbol_rows_resolve() -> None:
 
 
 def _section(version: str) -> str:
-    text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    m = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.S | re.M)
-    assert m, f"CHANGELOG has no section for {version}"
-    return re.sub(r"[\s`'\"]", "", m.group(1))
+    return re.sub(r"[\s`'\"]", "", released_section(version))
 
 
 # Released CHANGELOG sections are pinned, so two renames stay recorded under the wrong release
