@@ -30,7 +30,7 @@ from decoy_engine.detection._whole_decimals import all_whole, batches_are_whole
 from decoy_engine.detection.detectors import run_all_detectors
 from decoy_engine.internal.cell_text import column_text
 from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
-from decoy_engine.profiling._scan_integrity import KEY_BATCH_ROWS
+from decoy_engine.profiling._scan_integrity import column_batches
 from decoy_engine.profiling.cell_format import leading_zero_mask
 
 # Detectors that recognise a value by its own shape. A name-hinted detector (person name,
@@ -268,13 +268,9 @@ def whole_answers(found: Mapping[str, tuple[int, int, bool]]) -> dict[str, bool]
 
 
 def _file_is_whole(descriptor: Mapping[str, Any], column: str) -> bool:
-    # Imported here because decoy_engine.profile imports this package.
-    from decoy_engine.profile import build_lazy_source
-
     if descriptor.get("type") != "file":
         return False
-    source = build_lazy_source("source", dict(descriptor))
-    return batches_are_whole(source.iter_batches(KEY_BATCH_ROWS, columns=[column]))
+    return batches_are_whole(column_batches("source", descriptor, column).batches())
 
 
 def frame_for_models(frame: pd.DataFrame, text: pd.DataFrame) -> pd.DataFrame:

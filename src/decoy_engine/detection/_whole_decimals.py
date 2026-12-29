@@ -12,7 +12,6 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
 
@@ -50,25 +49,11 @@ def batches_are_whole(batches: Iterable[pa.RecordBatch]) -> bool:
     return all(all_whole(batch.column(0)) for batch in batches)
 
 
-def _holds_decimals(series: pd.Series) -> bool:
-    kind = series.dtype
-    if isinstance(kind, pd.ArrowDtype):
-        return bool(pa.types.is_decimal(kind.pyarrow_dtype))
-    # An object column only: a column of text or of floats holds no Decimal.
-    return (
-        pd.api.types.is_object_dtype(kind)
-        and pd.api.types.infer_dtype(series, skipna=True) == "decimal"
-    )
+def stated(column: str) -> bool | None:
+    """What a reader stated about `column`, or None when it stated nothing."""
+    return (_STATED.get() or {}).get(column)
 
 
-def read_as_numbers(series: pd.Series, texts: pd.Series) -> pd.Series:
-    """`texts`, the distinct texts of the cells of `series`, as the detectors read them: the plain
-    digits for a column of whole decimals, unchanged for any other column."""
-    if not _holds_decimals(series):
-        return texts
-    stated = (_STATED.get() or {}).get(str(series.name))
-    written = pa.array(texts.to_numpy(), pa.string())
-    if not (all_whole(written) if stated is None else stated):
-        return texts
-    digits = pc.replace_substring_regex(written, _PLACES, "").to_numpy(zero_copy_only=False)
-    return pd.Series(digits.astype(object), index=texts.index)
+def plain_digits(written: pa.Array) -> pa.Array:
+    """The texts of whole decimals without their places: `321.00` reads `321`."""
+    return pc.replace_substring_regex(written, _PLACES, "")

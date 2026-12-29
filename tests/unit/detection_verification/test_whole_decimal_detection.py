@@ -37,7 +37,7 @@ def _luhn(body: str) -> str:
     return body + str((10 - total % 10) % 10)
 
 
-_SSNS = [321540000 + 7 * i for i in range(ROWS)]
+_SSNS = [321540001 + 7 * i for i in range(ROWS)]
 _CODES = [100 + i % 800 for i in range(ROWS)]
 # column name -> (values, the detector that names them, the strategy `init` picks)
 SENSITIVE: dict[str, tuple[list[int], str, str]] = {
@@ -161,7 +161,7 @@ def test_a_cloud_source_is_not_read_again_and_proves_nothing() -> None:
 
 @pytest.mark.parametrize("cents", [False, True])
 def test_batches_answer_for_the_whole_column(tmp_path: Path, cents: bool) -> None:
-    values: list[Any] = [*_SSNS, *[f"{v}.37" if cents else v for v in _SSNS]]
+    values: list[Any] = [*_SSNS, *_SSNS, *[f"{v}.37" if cents else v for v in _SSNS]]
     table = from_table("t", pa.table({"custno": _column(values, 22, 2)}))
     facts = column_facts(
         None, table, ["custno"], batch_rows=50, scratch=tmp_path, memory_limit="256MB"
@@ -171,9 +171,9 @@ def test_batches_answer_for_the_whole_column(tmp_path: Path, cents: bool) -> Non
 
 @pytest.mark.parametrize("cents", [False, True])
 def test_a_part_of_the_rows_keeps_the_answer_of_the_column(tmp_path: Path, cents: bool) -> None:
-    values: list[Any] = [*_SSNS, *[f"{v}.37" if cents else v for v in _SSNS]]
+    values: list[Any] = [*_SSNS, *_SSNS, *[f"{v}.37" if cents else v for v in _SSNS]]
     table = from_table("t", pa.table({"custno": _column(values, 22, 2)}))
-    whole_rows = rows_of(table, "custno", pd.Series(range(2 * ROWS)).lt(ROWS).to_numpy())
+    whole_rows = rows_of(table, "custno", pd.Series(range(3 * ROWS)).lt(ROWS).to_numpy())
     facts = column_facts(None, whole_rows, ["custno"], scratch=tmp_path, memory_limit="256MB")
     assert ("ssn" in [d.detector_id for d in facts["custno"].detectors]) is not cents
 

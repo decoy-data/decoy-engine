@@ -14,13 +14,15 @@ import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from decimal import Decimal
 from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 from decoy_engine.contracts.calendar_dates import parse_source_dates
-from decoy_engine.detection._whole_decimals import read_as_numbers
+from decoy_engine.detection._whole_decimals import all_whole, plain_digits, stated
 from decoy_engine.detection.domains import domain_for
 from decoy_engine.detection.types import DetectorMatch
 from decoy_engine.internal.cell_text import column_text, whole_number_digits
@@ -59,9 +61,33 @@ class PreparedValues:
         self.raw_uniques: pd.Series = pd.Series(uniques.astype(object))
         # Stripping the distinct values is the same as stripping every cell.
         # `raw_uniques` keeps the cell as written, for the lengths and the date parse of a run.
-        read = read_as_numbers(series, self.raw_uniques)
+        read = self._read_decimals(series, self.raw_uniques)
         self.uniques: pd.Series = whole_number_digits(read.str.strip())
         self.counts: np.ndarray = np.bincount(codes, minlength=len(uniques))
+
+    @staticmethod
+    def _read_decimals(series: pd.Series, texts: pd.Series) -> pd.Series:
+        """`texts`, the distinct texts of the cells of `series`, as the detectors read them: the
+        plain digits for a column of whole decimals, unchanged for any other column."""
+        if not PreparedValues._holds_decimals(series):
+            return texts
+        written = pa.array(texts.to_numpy(), pa.string())
+        answer = stated(str(series.name))
+        if not (all_whole(written) if answer is None else answer):
+            return texts
+        digits = plain_digits(written).to_numpy(zero_copy_only=False)
+        return pd.Series(digits.astype(object), index=texts.index)
+
+    @staticmethod
+    def _holds_decimals(series: pd.Series) -> bool:
+        kind = series.dtype
+        if isinstance(kind, pd.ArrowDtype):
+            return bool(pa.types.is_decimal(kind.pyarrow_dtype))
+        if not pd.api.types.is_object_dtype(kind):
+            return False
+        # A column of text stops at its first cell.
+        cells = series.dropna().to_numpy()
+        return len(cells) > 0 and all(isinstance(cell, Decimal) for cell in cells)
 
     def length_stats(self) -> tuple[int, int, float]:
         """(min, max, mean) of the unstripped string length over every cell."""

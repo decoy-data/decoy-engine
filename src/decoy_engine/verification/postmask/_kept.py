@@ -110,9 +110,10 @@ def rows_of(table: TableBatches, column: str, mask: np.ndarray) -> TableBatches:
             offset += batch.num_rows
 
     schema = pa.schema([table.schema.field(table.schema.names.index(column))])
-    subset = TableBatches(table.name, schema, int(mask.sum()), read, table.bounded)
-    subset.whole_columns.update(table.whole_answer(column))
-    return subset
+    answers = table.whole_answer(column)
+    return TableBatches(
+        table.name, schema, int(mask.sum()), read, table.bounded, whole_columns=answers
+    )
 
 
 def judge_left_rows(
@@ -229,6 +230,7 @@ def _survivor(
             types_mapper=exact_int_types_mapper,
             name=column,
         )
+        series.name = column  # a filtered array loses its name
         with output.reading(column):
             found = _detected(series, column, rule)
         for detector, n in found.items():
