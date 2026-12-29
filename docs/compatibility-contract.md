@@ -1046,6 +1046,7 @@ mask-strategy/derived/v1   mask-strategy/bucket_perturb/v1   mask-strategy/deriv
 mask-strategy/grouped_series/v1   mask-strategy/windowed_date/v1   mask-strategy/group_key/v1
 mask-strategy/tokenize/v1   mask-strategy/composite/v1   mask-strategy/group/v1
 code_set/keyed-access/v1   faker/pool-build/v1   faker/one-to-one-order/v1
+grouped_series/no-group/v1
 ```
 
 **Rules:**
