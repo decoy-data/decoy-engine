@@ -192,7 +192,7 @@ def test_the_places_of_an_empty_decimal_come_from_the_file_schema(tmp_path: Path
         "orders": _write(tmp_path, "orders", pa.table({"CUSTOMER_ID": KEY_FORMS["dec_38_10"]})),
     }
     scan = scan_sources(sources, sample_rows=100)
-    assert scan.tables[0].decimal_columns == {"customer_id": (38, 10, False)}
+    assert scan.tables[0].decimal_columns["customer_id"][:3] == (38, 10, False)
     (group,) = starter_config(scan).shared_keys
     assert group.columns == (("customers", "customer_id"), ("orders", "CUSTOMER_ID"))
 
@@ -333,7 +333,7 @@ def test_the_declaration_the_note_names_joins_a_csv_key_without_places(
     note = started.notes[slot]
     assert "logical_type: decimal" in note
     short = started.reasons[slot].short
-    assert f"declaring it decimal with scale {scale}" in short
+    assert f"or declared decimal with scale {scale}" in short
     assert NoteKind.STAYS_NUMBER in started.reasons[slot].kinds
     orders = _one_namespace(started.config)
     assert _matched(started.config) == 0
@@ -343,9 +343,53 @@ def test_the_declaration_the_note_names_joins_a_csv_key_without_places(
     assert _matched(started.config) == ROWS
 
 
-def test_the_note_offers_no_declaration_for_a_key_the_format_cannot_hold(tmp_path: Path) -> None:
-    wide = pa.array([Decimal(i) for i in KEYS], pa.decimal256(40, 2))
-    started = _two_files(tmp_path, wide, [str(i) for i in KEYS])
+def _wide(values: list[Any], precision: int, scale: int) -> pa.Array:
+    cells = [Decimal(v) for v in values]
+    return pa.array(cells, pa.decimal256(precision, scale))
+
+
+@pytest.mark.parametrize(
+    "array, spelled",
+    [
+        (_wide(KEYS, 40, 2), [str(i) for i in KEYS]),
+        (_decimals(list(range(1, 10)), 38, 37), [str(i) for i in range(1, 10)]),
+    ],
+    ids=["a_wide_type_with_small_values", "one_integer_digit"],
+)
+def test_the_declaration_is_offered_wherever_the_values_read_fit(
+    tmp_path: Path, array: pa.Array, spelled: list[str]
+) -> None:
+    started = _two_files(tmp_path, array, spelled)
+    note = started.notes[("customers", "customer_id")]
+    orders = _one_namespace(started.config)
+    orders["logical_type"] = "decimal"
+    orders["parse_format"] = yaml.safe_load(note.split("parse_format: ")[1].split("}")[0] + "}")
+    assert _matched(started.config) == len(spelled)
+
+
+@pytest.mark.parametrize(
+    "array",
+    [_wide([10**37, *KEYS], 60, 2), _wide(KEYS, 40, 37), _wide(KEYS, 45, 40)],
+    ids=["a_value_too_long", "too_many_places_for_the_values", "more_places_than_the_format"],
+)
+def test_no_declaration_is_offered_that_the_values_read_do_not_fit(
+    tmp_path: Path, array: pa.Array
+) -> None:
+    source = _write(tmp_path, "customers", pa.table({"customer_id": array}))
+    started = starter_config(scan_sources({"customers": source}))
     slot = ("customers", "customer_id")
     assert "logical_type" not in started.notes[slot] + started.reasons[slot].short
     assert "spelled the same" in started.reasons[slot].short
+
+
+@pytest.mark.parametrize("array", [KEY_FORMS["dec_12_2"], _wide(KEYS, 45, 40)])
+def test_the_note_gives_the_spelling_as_one_edit_that_is_enough(
+    tmp_path: Path, array: pa.Array
+) -> None:
+    source = _write(tmp_path, "customers", pa.table({"customer_id": array}))
+    note = starter_config(scan_sources({"customers": source})).notes[("customers", "customer_id")]
+    example = "123." + "0" * array.type.scale
+    assert (
+        f"A CSV file joins when it holds each ID with that spelling, for example {example}." in note
+    )
+    assert "only if" not in note

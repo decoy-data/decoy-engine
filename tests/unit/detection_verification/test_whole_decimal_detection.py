@@ -150,13 +150,13 @@ def test_a_sample_scan_answers_for_the_whole_file(
     source = _source(tmp_path, "custno", _column(values, 22, 2))
     scan = scan_sources({"t": source}, **sample)
     assert ("ssn" in _detected(scan)) is not cents
-    assert scan.tables[0].decimal_columns == {"custno": (22, 2, not cents)}
+    assert scan.tables[0].decimal_columns["custno"][:3] == (22, 2, not cents)
 
 
 def test_a_cloud_source_is_not_read_again_and_proves_nothing() -> None:
     table = pa.table({"custno": _column(_SSNS, 22, 2)})
     found = decimal_columns({"type": "s3"}, table.schema, table.to_pandas(), reached_end=False)
-    assert found == {"custno": (22, 2, False)}
+    assert found["custno"][:3] == (22, 2, False)
 
 
 @pytest.mark.parametrize("cents", [False, True])

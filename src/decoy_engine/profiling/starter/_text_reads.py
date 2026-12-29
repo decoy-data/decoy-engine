@@ -28,6 +28,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.contracts.declared_casting import MAX_PRECISION
 from decoy_engine.contracts.read_as_text import READ_AS_TEXT_KEY
 from decoy_engine.expressions._expression_types import columns_read
 
@@ -70,16 +71,16 @@ class TextReads:
 
     stored: Mapping[Slot, Stored] = field(default_factory=lambda: MappingProxyType({}))
     written: frozenset[Slot] = frozenset()
-    # (precision, places) of each column that a Parquet file stores as decimals.
-    decimals: Mapping[Slot, tuple[int, int]] = field(default_factory=lambda: MappingProxyType({}))
+    # (places, whether `decimal/plain/v1` can declare the values read) of each Parquet decimal.
+    decimals: Mapping[Slot, tuple[int, bool]] = field(default_factory=lambda: MappingProxyType({}))
 
     @classmethod
     def of(cls, scan: ScanSet) -> TextReads:
         """What `scan` says about its columns of numbers, before a starter writes a line."""
         decimals = {
-            (table.name, column): (precision, places)
+            (table.name, column): (places, places > 0 and places + digits <= MAX_PRECISION)
             for table in scan.tables
-            for column, (precision, places, _) in table.decimal_columns.items()
+            for column, (_, places, _, digits) in table.decimal_columns.items()
         }
         return cls(stored_numbers(scan), decimals=MappingProxyType(decimals))
 

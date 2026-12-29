@@ -427,29 +427,28 @@ def long_note(
     return " ".join(p for p in parts if p)
 
 
-def _read_note(read: TextRead, decimal: tuple[int, int] | None) -> tuple[str, str]:
-    """The long and the short words for `read`. `decimal`: (precision, places) of the column. A
-    decimal with places is offered as a declaration only where `decimal/plain/v1` can hold it."""
+def _read_note(read: TextRead, decimal: tuple[int, bool] | None) -> tuple[str, str]:
+    """The long and the short words for `read`. `decimal`: (places, declarable) of the column.
+    The same spelling is one edit that always joins; the declaration is offered beside it only
+    where it can hold the values read."""
     long, short = _TEXT_READ_NOTES[read], "stays a number"
-    if read is not TextRead.DECIMAL or decimal is None or not decimal[1]:
+    if read is not TextRead.DECIMAL or decimal is None or not decimal[0]:
         return long, short
-    precision, places = decimal
-    long = f"{long} Here each ID has {places} decimal places, so 123 is not the ID in this file."
-    if 0 < places <= MAX_PRECISION and precision <= MAX_PRECISION:
-        declared = f"{{id: decimal/plain/v1, precision: {MAX_PRECISION}, scale: {places}}}"
-        return (
-            f"{long} A CSV column that writes 123 can join with the same namespace and with "
-            f"logical_type: decimal and parse_format: {declared} on that column.",
-            f"{short}; a CSV ID without places joins after declaring it decimal with scale "
-            f"{places}",
-        )
+    places, declarable = decimal
+    spelled = f"that spelling, for example 123.{'0' * places}" if places > 0 else "its spelling"
+    long = f"{long} A CSV file joins when it holds each ID with {spelled}."
+    short = f"{short}; a CSV ID joins when spelled the same"
+    if not declarable:
+        return long, short
+    declared = f"{{id: decimal/plain/v1, precision: {MAX_PRECISION}, scale: {places}}}"
     return (
-        f"{long} A CSV column joins only if each ID in it is spelled the same, with its places.",
-        f"{short}; a CSV ID joins only if spelled the same",
+        f"{long} A CSV column that writes 123 can instead be declared with logical_type: decimal "
+        f"and parse_format: {declared}; the values the scan read fit it.",
+        f"{short}, or declared decimal with scale {places}",
     )
 
 
-def _without_text_reads(note: str, decimal: tuple[int, int] | None) -> str:
+def _without_text_reads(note: str, decimal: tuple[int, bool] | None) -> str:
     """`note` without the sentences of `_with_text_read`, for a review that decides again."""
     for read in TextRead:
         note = note.removesuffix(_read_note(read, decimal)[0]).rstrip()
@@ -460,7 +459,7 @@ def _with_text_read(
     note: str,
     short: ColumnNote | None,
     read: TextRead | None,
-    decimal: tuple[int, int] | None,
+    decimal: tuple[int, bool] | None,
 ) -> tuple[str, ColumnNote | None]:
     """The long and the short note of a column with what `read` says. The long note ends with it;
     in the short note it stands before the schema part. Any earlier word on it goes."""

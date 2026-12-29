@@ -241,12 +241,13 @@ def restore_whole_numbers(frame: pd.DataFrame, text: pd.DataFrame) -> pd.DataFra
 
 def decimal_columns(
     descriptor: Mapping[str, Any], schema: Any, frame: pd.DataFrame, *, reached_end: bool
-) -> dict[str, tuple[int, int, bool]]:
-    """Each column a source stores as decimals, with its precision, its places and whether the
-    whole column holds whole numbers. `hash` reads the places: 5 and 5.00 get two tokens. Where
-    the column has places and `frame` is a sample, the column is read again from a local file. A
-    cloud object is not read again, so it proves nothing and the answer is no."""
-    found: dict[str, tuple[int, int, bool]] = {}
+) -> dict[str, tuple[int, int, bool, int]]:
+    """Each column a source stores as decimals, with its precision, its places, whether the
+    whole column holds whole numbers and the integer digits of the longest value read. `hash`
+    reads the places: 5 and 5.00 get two tokens. Where the column has places and `frame` is a
+    sample, the column is read again from a local file. A cloud object is not read again, so it
+    proves nothing and the answer is no."""
+    found: dict[str, tuple[int, int, bool, int]] = {}
     for field in schema or ():
         kind = field.type
         if not pa.types.is_decimal(kind) or field.name not in frame:
@@ -258,13 +259,14 @@ def decimal_columns(
                 whole = all_whole(pa.array(cells, type=kind))
             else:
                 whole = _file_is_whole(descriptor, field.name)
-        found[field.name] = (kind.precision, kind.scale, whole)
+        digits = max((cell.adjusted() + 1 for cell in cells if cell), default=0)
+        found[field.name] = (kind.precision, kind.scale, whole, max(digits, 0))
     return found
 
 
-def whole_answers(found: Mapping[str, tuple[int, int, bool]]) -> dict[str, bool]:
+def whole_answers(found: Mapping[str, tuple[int, int, bool, int]]) -> dict[str, bool]:
     """What the detectors are told about the decimal columns with places of `decimal_columns`."""
-    return {name: whole for name, (_, places, whole) in found.items() if places > 0}
+    return {name: whole for name, (_, places, whole, _) in found.items() if places > 0}
 
 
 def _file_is_whole(descriptor: Mapping[str, Any], column: str) -> bool:

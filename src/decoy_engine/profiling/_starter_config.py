@@ -240,7 +240,7 @@ def starter_config(
             short[(table.name, "")] = cloud_note()
         columns = []
         for stats in table.profile.fields:
-            whole = table.decimal_columns.get(stats.name, (0, 0, False))[2]
+            whole = table.decimal_columns.get(stats.name, (0, 0, False, 0))[2]
             decision = infer_starter_strategy(stats, whole_decimal=whole)
             if decision.name_key and not formats_allowed(table.descriptor, allocated[table.name]):
                 decision = without_name_rule()
