@@ -2,7 +2,6 @@
 Memory monitoring utilities for the decoy_engine package.
 """
 
-import sys
 from typing import Any
 
 from decoy_engine.safe_output import safe_error_type
@@ -11,9 +10,11 @@ from decoy_engine.safe_output import safe_error_type
 def windows_physical_bytes() -> int | None:
     """Total physical memory from `GlobalMemoryStatusEx`, or None off Windows or when the call
     fails. A job object's limit is not read."""
-    if sys.platform != "win32":
-        return None
     import ctypes
+
+    windll = getattr(ctypes, "windll", None)  # only Windows has it
+    if windll is None:
+        return None
 
     class _Status(ctypes.Structure):
         _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
@@ -31,7 +32,7 @@ def windows_physical_bytes() -> int | None:
 
     status = _Status()
     status.length = ctypes.sizeof(status)
-    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+    if not windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
         return None
     return int(status.total_phys) or None
 
