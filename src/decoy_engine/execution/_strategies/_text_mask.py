@@ -17,9 +17,8 @@ Config keys accepted via ``plan.provider_config``:
                                           "synthetic": how to handle an fpe span
                                           match whose domain falls below the FF1
                                           minimum (e.g. a 5-digit us_zip) or that
-                                          fails checksum validation. No default;
-                                          required if any configured detector's
-                                          fpe strategy can produce such a match.
+                                          fails checksum validation. Unset means
+                                          "redact".
   ner                   bool | dict       TX-2 (2026-07-20): opt-in NER spans for
                                           person_name/location, mirroring
                                           `_text_redact.TextRedactHandler.run`
@@ -59,6 +58,7 @@ from decoy_engine.execution._strategies._ner_config import (
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.text_mask import mask_cell
+from decoy_engine.transforms.text_options import SUB_FLOOR_SPAN_DEFAULT
 
 # The note every route attaches to the sub-floor warning.
 _SUB_FLOOR_NOTE = (
@@ -82,7 +82,7 @@ def text_mask_sub_floor_warning(
         provider="text_mask",
         column=column,
         detail={
-            "policy": policy,
+            "policy": policy or SUB_FLOOR_SPAN_DEFAULT,
             "by_detector": ", ".join(f"{name}={count}" for name, count in sorted(notices.items())),
             "total": sum(notices.values()),
             "note": _SUB_FLOOR_NOTE,

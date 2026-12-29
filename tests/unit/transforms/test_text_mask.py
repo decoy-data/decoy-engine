@@ -790,12 +790,10 @@ class TestMaskFpeDispatch:
         with pytest.raises(KeyError):
             _mask_fpe("12345678", _SEED, "unknown_det_xyz")
 
-    def test_all_out_of_charset_span_fails_closed(self) -> None:
+    def test_all_out_of_charset_span_is_redacted(self) -> None:
         """An all-separator match has no in-charset content to FF1 at all (DE-01);
-        this propagates rather than falling back to a token, per the plan's removal
-        of the old catch-all `except -> static token` fallback."""
-        with pytest.raises(FpeUnencryptableError):
-            _mask_fpe("--", _SEED, "ssn", "[X]")
+        it follows the `sub_floor_span` rule, which writes the token when unset."""
+        assert _mask_fpe("--", _SEED, "ssn", "[X]") == "[X]"
 
 
 class TestSyntheticSpanValue:

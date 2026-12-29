@@ -241,6 +241,7 @@ _TEXT_MASK = option_row(
     OptionSpec(
         SafeText.const("sub_floor_span"),
         _TEXT,
+        default="redact",
         null=NullMeans.NOT_SET,
         owner="decoy_engine.transforms.text_options:SUB_FLOOR_SPAN_POLICIES",
         checked=Checked.OWNER,

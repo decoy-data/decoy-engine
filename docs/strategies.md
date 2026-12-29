@@ -1051,16 +1051,12 @@ clinical notes or support tickets.
   not covered by any detector match. See the policy table below.
 - `token` (str, default `[REDACTED]`): replacement token for the `redact`
   unmatched policy and for per-span `redact` dispatch.
-- `sub_floor_span` (str, `"redact"` or `"synthetic"`, no default): required
-  whenever the configured detectors can produce an `fpe`-dispatched span
-  below FF1's minimum admissible domain (a bare 5-digit ZIP match is the
-  common case; a 9-digit ZIP+4 match on the same detector still clears the
-  floor and uses FF1 normally). `redact` replaces the span with `token`;
+- `sub_floor_span` (str, `"redact"` or `"synthetic"`, default `"redact"`): what
+  to write for an `fpe`-dispatched span below FF1's minimum admissible domain
+  (a bare 5-digit ZIP match is the common case; a 9-digit ZIP+4 match on the
+  same detector still clears the floor and uses FF1 normally). `redact` replaces the span with `token`;
   `synthetic` replaces it with a deterministic, valid-format synthetic value
-  of the span's type. Both are non-reversible. Leaving this unset raises a
-  fail-closed error the first time a sub-floor span is actually matched at
-  runtime (there is no plan-compile-time prediction of which values a run
-  will see, and no silent default). See
+  of the span's type. Both are non-reversible. See
   [docs/security/de-01-ff1-adoption.md](security/de-01-ff1-adoption.md) for
   why the floor exists and what handling it emits (a
   `text_mask_sub_floor_span_handled` warning, not a silent substitution).
@@ -1152,9 +1148,9 @@ columns:
       unmatched_span_policy: passthrough
       token: "[REDACTED]"
 
-# ZIP via FPE: a bare 5-digit match is below FF1's floor and needs a
-# sub_floor_span policy; a 9-digit ZIP+4 match on the same detector clears
-# the floor and always uses FF1.
+# ZIP via FPE: a bare 5-digit match is below FF1's floor and follows
+# sub_floor_span (redacted when unset); a 9-digit ZIP+4 match on the same
+# detector clears the floor and always uses FF1.
 columns:
   - name: address_line
     strategy: text_mask

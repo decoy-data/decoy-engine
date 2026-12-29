@@ -82,7 +82,7 @@ def text_mask_unsupported_pair_error(column: str | None) -> StrategyError:
 
 
 def text_mask_fail_closed_error(column: str | None) -> StrategyError:
-    """The value-free `StrategyError` a sub-floor fpe span with no `sub_floor_span` policy maps to.
+    """The value-free `StrategyError` a sub-floor fpe span with an unknown `sub_floor_span` maps to.
 
     The handler, the native routes and the out-of-core route all raise this one error, so a
     consumer keying on the code or the text sees the same event on every route."""

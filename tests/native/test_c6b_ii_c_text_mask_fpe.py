@@ -300,13 +300,11 @@ def test_preserve_separators_exact() -> None:
         ]
 
 
-def test_unset_sub_floor_policy_raises_like_the_oracle() -> None:
+def test_unset_sub_floor_policy_redacts_like_the_oracle() -> None:
     cells = ["phone 415-555-0132", "zip 94105 here", "zip 94105 again"]
-    with pytest.raises(StrategyError) as native_exc:
-        _native(cells, **FPE_ONLY)
-    with pytest.raises(FpeUnencryptableError):
-        _oracle(cells, **FPE_ONLY)
-    assert native_exc.value.code == "fpe_unencryptable_domain"
+    got = _native(cells, **FPE_ONLY)
+    assert got == _oracle(cells, **FPE_ONLY)
+    assert got[1] == {"us_zip": 2}
 
 
 def test_exception_order_and_notices_before_the_failure(paths: _Paths) -> None:
