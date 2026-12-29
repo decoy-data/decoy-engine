@@ -484,11 +484,14 @@ source and target are `csv` or `parquet`, and it is stored as text or a whole nu
 
 **Pre-GA change (starter hashes a decimal key, INIT-STARTERS, 2026-12-29).** `starter_config` now writes `hash` where it
 wrote `redact` for a column that a Parquet source stores as a decimal, when no detector decided it and its name says key,
-or every value is a whole number and the values look unique. A column with neither sign keeps `redact`, and so does a
-`float` column, which `hash` cannot read. `hash` reads the written digits of a decimal, so two decimal keys join when
-they have the same number of places; a shared key group holds decimals with places only together with decimals of the
-same places. `TableScan` gains `decimal_columns` (default empty), which a saved scan does not carry. A config already
-written keeps its output, its plan hash and its artifacts.
+or every value is a whole number and the values look unique. For a decimal with places the second sign needs the whole
+file read; a sample is not enough. A column with neither sign keeps `redact`, and so does a `float` column, which `hash`
+cannot read. `hash` reads the written digits of a decimal, so two decimal keys join when they have the same number of
+places; a shared key group holds decimals with places only together with decimals of the same places. A column in which
+a detector or a classifier saw a kind that must be removed is in no shared key group, whatever its type, so it no longer
+gets `hash` because another table has a column of the same name. `TableScan` gains `decimal_columns` and `TextReads`
+gains `decimals` (both default empty); a saved scan carries neither. A config already written keeps its output, its plan
+hash and its artifacts.
 
 **Pre-GA change (starter ZIP rule, INIT-STARTERS, 2026-12-27).** `starter_config` and the starter review now write
 `geo_generalize` with `type: zip` and `cascade: [zip3, suppress]` for a ZIP column, where they wrote `truncate` with
