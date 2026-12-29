@@ -61,6 +61,7 @@ from decoy_engine.plan._types import (
     TableSeed,
 )
 from decoy_engine.plan.checks._ner_models import run_ner_models
+from decoy_engine.plan.checks._relationship_keys import NamespaceTypeSplit, namespace_type_splits
 
 __all__ = [
     "NO_SOURCES",
@@ -69,6 +70,7 @@ __all__ = [
     "GenerationPlan",
     "GroupSeed",
     "NamespaceBinding",
+    "NamespaceTypeSplit",
     "OrderingNode",
     "PinnedSnapshot",
     "PinnedStatisticalSpec",
@@ -82,6 +84,7 @@ __all__ = [
     "TableSeed",
     "compile_plan",
     "job_seed_for_config",
+    "namespace_type_splits",
     "pipeline_config_hash",
     "plan_from_yaml",
     "plan_to_yaml",

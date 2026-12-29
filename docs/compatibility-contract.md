@@ -456,6 +456,9 @@ and integer copies of one key name now form one shared key when the integers com
 the same `hash` settings and are read as one type. `StarterConfig` gains
 `text_reads` (default empty), and `NoteKind` gains `read_as_text` and `stays_number`, so a consumer that lists the note
 kinds must add them. A table that a caller hands over for such a config must hold the column as text.
+`decoy_engine.plan` gains `namespace_type_splits` and its result type `NamespaceTypeSplit`: the typed form of the
+warning `plan/namespace_key_types_differ`, for a caller that writes its own text. The text of that warning now names the
+number column first.
 
 **Pre-GA change (starter short notes, INIT-REVIEW-QUIET E1, 2026-12-16).** `StarterConfig` gains `reasons`
 (`Mapping[tuple[str, str], ColumnNote]`, one short note per key of `notes`) and `shared_parts`, both with defaults.
