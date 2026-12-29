@@ -64,6 +64,8 @@ INT_PARENT = [
         "unique": True,
     }
 ]
+# A generated sequence is text unless it says otherwise, and these children hold integers.
+NUMBER_ID = {"name": "id", "type": "sequence", "start": 0, "step": 1, "output_type": "int"}
 STR_PARENT = [
     {
         "name": "id",
@@ -240,7 +242,7 @@ def _no_raw_survives(
 def _coupled_parent_ids(tmp_path: Path, parent_columns: list[dict[str, Any]]) -> list[Any]:
     """The generated parent keys (via the oracle), so child keys can hit real parents."""
     child = child_table(pa.array(["x"] * 7, pa.string()))
-    config = mixed_config(tmp_path, child, parent_columns=parent_columns, coupled=True)
+    config = mixed_config(tmp_path, child, parent_columns=parent_columns, coupled=False)
     return oracle(config, {CHILD: child}).outputs[PARENT].column("id").to_pylist()
 
 
@@ -341,7 +343,7 @@ def test_family_on_an_independent_generate_table(
 def test_family_as_a_non_key_column_on_a_coupled_parent(
     tmp_path: Path, family: str, static_reasons: list[str], generate_calls: list[int]
 ) -> None:
-    parent = [{"name": "id", "type": "sequence", "start": 0, "step": 1}, *FAMILIES[family]]
+    parent = [NUMBER_ID, *FAMILIES[family]]
     keys = pa.array([i % PARENT_ROWS for i in range(N)], pa.int64())
     config, child = _family_job(
         tmp_path, parent, coupled=True, keys=keys, extra_generate=family == "reference"
@@ -351,8 +353,8 @@ def test_family_as_a_non_key_column_on_a_coupled_parent(
     )
     assert got.route == "mixed"
     _assert_native_witness(f"gen-coupled-nonkey:{family}", got)
-    ids = {str(v) for v in _strs(got.result, PARENT, "id")}
-    assert {str(v) for v in _strs(got.result, CHILD, FK)} <= ids  # FK integrity
+    ids = set(got.result.outputs[PARENT]["id"].to_pylist())
+    assert set(got.result.outputs[CHILD][FK].to_pylist()) <= ids  # FK integrity
 
 
 # family used AS the parent key: (id column, expected route).
@@ -390,6 +392,8 @@ def test_family_as_the_coupled_fk_parent_key(
 ) -> None:
     column, expect = KEY_FAMILIES[family]
     ids = _coupled_parent_ids(tmp_path, [column])
+    if column["type"] != "categorical":  # text while a mask table reads the key
+        ids = [str(value) for value in ids]
     keys = pa.array([ids[i % len(ids)] for i in range(N)])
     config, child = _family_job(tmp_path, [column], coupled=True, keys=keys)
     _, got = _compare(
@@ -441,7 +445,7 @@ def test_dirty_non_key_column_falls_back_to_full_frame_without_regenerating(
     if topology == "independent":
         config, child = _family_job(tmp_path, DIRTY[dirt], coupled=False)
     else:
-        parent = [{"name": "id", "type": "sequence", "start": 0, "step": 1}, *DIRTY[dirt]]
+        parent = [NUMBER_ID, *DIRTY[dirt]]
         keys = pa.array([i % PARENT_ROWS for i in range(N)], pa.int64())
         config, child = _family_job(tmp_path, parent, coupled=True, keys=keys)
     want, got = _compare(
@@ -1157,7 +1161,7 @@ def _sink_jobs(tmp_path: Path) -> dict[str, tuple[dict[str, Any], dict[str, Any]
     sub = tmp_path / "families"
     sub.mkdir()
     parent = [
-        {"name": "id", "type": "sequence", "start": 0, "step": 1},
+        NUMBER_ID,
         *FAMILIES["faker_date_of_birth"],
         {"name": "n", "type": "formula", "formula": "randint(1, 50)"},
     ]

@@ -116,6 +116,12 @@ def _refused(call: Any, table: str, *, column: str = "cust_id", edit: str = "") 
     assert error.__cause__ is None and error.__context__ is None
 
 
+def _keys_join(result: Any) -> None:
+    """Each child key is a key of its parent, compared as the value it is."""
+    parents, children = (result.outputs[t]["cust_id"].to_pylist() for t in ("customers", "orders"))
+    assert len(children) == 3 and set(children) <= set(parents)
+
+
 def _joined(result: Any) -> None:
     parents, children = (result.outputs[t]["cust_id"].to_pylist() for t in ("customers", "orders"))
     assert children == parents
@@ -311,8 +317,11 @@ def test_a_generated_parent_of_the_child_type_joins(route: str, tmp_path: Path) 
     _refused(
         lambda: _run(_with_generated_parent(tmp_path, {"start": IDS[0]}, "parquet"), route),
         "orders",
-        edit="read_as_text",
+        edit="read_as_text: [column]",
     )
+    fixed = _with_generated_parent(tmp_path, {"start": IDS[0]}, "parquet")
+    fixed["sources"]["orders"]["read_as_text"] = ["cust_id"]
+    _keys_join(_run(fixed, route))
     text = _with_generated_parent(tmp_path, {"start": IDS[0]}, "csv")
     assert _run(text, route).outputs["orders"].num_rows == 3
 
@@ -422,7 +431,7 @@ def test_a_file_number_against_a_derived_text_names_the_edit_of_a_file(
         {"op": "derive", "column": "cust_id", "expression": "raw + ''"}
     ]
     config = PipelineConfig.model_validate(config).model_dump()
-    _refused(lambda: _run(config, route), "customers", edit="add the column to read_as_text")
+    _refused(lambda: _run(config, route), "customers", edit="read_as_text: [column]. If you hand")
     config["sources"]["customers"]["read_as_text"] = ["cust_id"]
     _joined(_run(config, route))
 

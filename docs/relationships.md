@@ -184,7 +184,26 @@ relationship with an end on S3 or Google Cloud Storage.
   file that you mask with it.
 
 Decoy refuses a relationship when no key of one end can equal a key of the other
-(`plan.relationship_key_types_differ`), because every child row would be an orphan. It compares the
+(`plan.relationship_key_types_differ`), because every child row would be an orphan.
+
+You meet this most with a generated parent. A generated `sequence` is text, and a Parquet child often
+holds the ID as an integer. Add `read_as_text` to the source of the child:
+
+```yaml
+sources:
+  orders:
+    type: file
+    format: parquet
+    path: ./orders.parquet
+    read_as_text: [cust_id]
+tables:
+  - name: customers
+    row_count: 100
+    generate_columns:
+      - {name: cust_id, type: sequence, start: 1}
+```
+
+To keep integers in both files, give the sequence `output_type: int` instead. Decoy compares the
 two types of each key column, also in a composite key. `decoy validate` refuses the config when it can
 see both types: those of a file, a `logical_type`, `read_as_text`, and a generated column whose type
 the config fixes. If only the data shows the type, as for a derived column, the run refuses before it

@@ -76,12 +76,13 @@ _TYPE_OF_SHAPE: dict[ColumnShape, pa.DataType] = {
 }
 _READ_AS_TEXT = SafeText.const(
     "This key column holds whole numbers and the other end of its relationship holds text, so no "
-    "key can match. Add the column to read_as_text of its Parquet source."
+    "key can match. Add this line to the Parquet source of the table, with the name of the column: "
+    "read_as_text: [column]"
 )
 _HELD = SafeText.const(
     "This key column holds whole numbers and the other end of its relationship holds text, so no "
-    "key can match. If the run reads a Parquet file, add the column to read_as_text of the source. "
-    "If you hand the table over, hand the column over as text."
+    "key can match. If the run reads a Parquet file, add this line to its source, with the name of "
+    "the column: read_as_text: [column]. If you hand the table over, hand the column over as text."
 )
 _LAYOUT_NUMBER = SafeText.const(
     "The fixed-width layout reads this key column as a number and the other end of its "
