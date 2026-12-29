@@ -38,6 +38,7 @@ __all__ = [
     "GENERATE_PROVIDER_UNKNOWN",
     "GENERATE_PROVIDER_UNSUPPORTED",
     "GROUPED_SERIES_GROUP_BY_EQUALS_ORDER_BY",
+    "ISOLATED_FUNCTION_NOT_CARRIED",
     "LOOKUP_COLUMN_MISSING",
     "LOOKUP_FILE_EMPTY",
     "LOOKUP_FILE_FORMAT_UNSUPPORTED",
@@ -433,4 +434,10 @@ STRATEGY_OPTION_VALUE_INVALID = _d(
     "A column sets an option of its mask strategy to a value the strategy cannot use.",
     phases=(Phase.CONFIGURATION, Phase.COMPILE),
     since="1.49.0",
+)
+ISOLATED_FUNCTION_NOT_CARRIED = _d(
+    "isolated_function_not_carried",
+    "The job draws from a registered Faker function, and an isolated run cannot take it along.",
+    phases=(Phase.CONFIGURATION,),
+    since="1.50.0",
 )

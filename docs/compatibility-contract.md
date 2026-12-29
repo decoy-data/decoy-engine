@@ -441,9 +441,24 @@ declared relationship: `relationships` stays as the caller passed it. `StarterCo
 (`tuple[SharedKey, ...]`, default empty), `ColumnSuggestion` gains `inferred_key` (default `None`), and
 `ColumnSuggestion.decided_by` gains `shared_key` and `unique_key`. `profiling.DECIDED_BY` is the one ordered list of
 its values, and `profiling.starter` is a new package (`SharedKey`, `KeyRules`, `key_rules`). All additions have
-defaults. A group forms only when its members span two or more tables, read and write `csv` or `parquet`, and share one
-stored shape, text or integer. `apply_review` rebuilds `shared_keys` from the reviewed config. A consumer that indexes by `decided_by` must read `DECIDED_BY`. No key is ever written as `hash` when its stored
+defaults. A group forms only when its members span two or more tables, read and write `csv` or `parquet`, and are read
+as one shape, text or integer. `apply_review` rebuilds `shared_keys` from the reviewed config. A consumer that indexes by `decided_by` must read `DECIDED_BY`. No key is ever written as `hash` when its stored
 type is `float` or `timestamp_naive`, which the hash canonicalizer refuses.
+
+**Pre-GA change (starter reads whole-number keys as text, READ-AS-TEXT, 2026-12-29).** `starter_config` names each
+integer column of a Parquet source that it writes as `hash` in `read_as_text` of that source. The keys that declared
+relationships connect are decided together: if one of them must stay a number (a decimal, or a number in a fixed-width
+file), none gets the line. `apply_review` decides again from the reviewed entries. It changes
+only the lines that the starter wrote and leaves an entry of the user as it is. It adds no line for a column that a
+`when`, a transform or a subset names, because the config would then be refused. The token of such a column is the one
+its text has, so it differs from the token of an earlier starter; a config that is already written does not change. Text
+and integer copies of one key name now form one shared key when the integers come from Parquet. A review keeps a shared key only while all its columns have
+the same `hash` settings and are read as one type. `StarterConfig` gains
+`text_reads` (default empty), and `NoteKind` gains `read_as_text` and `stays_number`, so a consumer that lists the note
+kinds must add them. A table that a caller hands over for such a config must hold the column as text.
+`decoy_engine.plan` gains `namespace_type_splits` and its result type `NamespaceTypeSplit`: the typed form of the
+warning `plan/namespace_key_types_differ`, for a caller that writes its own text. The text of that warning now names the
+number column first.
 
 **Pre-GA change (starter short notes, INIT-REVIEW-QUIET E1, 2026-12-16).** `StarterConfig` gains `reasons`
 (`Mapping[tuple[str, str], ColumnNote]`, one short note per key of `notes`) and `shared_parts`, both with defaults.
@@ -553,6 +568,10 @@ config valid before stays valid and keeps its output. `pipeline_config_hash` tre
 **Changed (strategy roots for dates, formula, series and categories, KEY-LABEL-SEPARATION, 2026-12-26).** Breaking, no shim. `date_shift`, `bucket_perturb`, `formula`, `grouped_series`, `windowed_date` and `categorical` derive from their own root, by the formula of the entry above, so their keyed output changes once. `categorical` with `deterministic: false` changes once too: a validated config reads it as keyed, and a config passed unvalidated draws by row position under the `categorical` root (the draw needs the mask secret, not the job seed alone). A `categorical` column needs a mask secret on every entry point, a compiled plan handed to the adapter included: a run without one is refused with `keyed_strategy_requires_secret`. A faker position draw is keyed on the job seed and is unchanged. Fixed vector: with the mask key of the test suite's throwaway provider, namespace `probe/categorical`, categories `x`, `y`, `z`, the first four rows are `x`, `x`, `y`, `x`. `hash` tokens, vault files and vault-backed reversal do not change, and `SEED_PROTOCOL_VERSION` does not change. Fixed vector: with the mask key `SHA-256("decoy-probe/v1")`, namespace `probe/date_shift`, `min_days: -30` and `max_days: 30`, `date_shift` moves `2024-01-15` to `2024-01-10`. A strategy root is 32 bytes, so the reduction of a longer key inside `formula` and its label `decoy-engine/formula-root/v1` are removed, and `transforms.formula.value_seeds` takes a 32-byte root only.
 
 **Changed (strategy roots for faker, groups and every remaining strategy, KEY-LABEL-SEPARATION, 2026-12-26).** Breaking, no shim. `faker`, `group_key`, composite groups, composite foreign-key group nodes and every other strategy derive from their own root, by the formula of the entry above; `hash` is the one strategy on the mask key. The keyed output of `faker`, composites and `group_key` changes once, also inside `nested`. A `faker` position draw (`deterministic: false`) is keyed on the job seed and does not change. `hash` tokens, vault files and vault-backed reversal do not change, and `SEED_PROTOCOL_VERSION` does not change. The two fixed sources of the `faker` root are purpose sources (bytes `FF 10`, then the label): the pool build seed of a value-keyed rule is `derive(faker_root, "faker/pool-build", purpose_source("faker/pool-build/v1"))[:8]`, and every source of the one-to-one order in `faker/one-to-one-order` is `purpose_source("faker/one-to-one-order/v1")`, then the length-prefixed namespace, then the value's key bytes. Fixed vector: with the mask key `SHA-256("decoy-probe/v1")`, the pool build seed is `1f7d874d79e0db4b`, and a `faker` rule with provider `person_first_name`, namespace `ns` and no other option masks `alice` to `Lindsey`. The support probe builds its pool from that seed. This entry is the dated pre-GA record for the one draw-site provider golden that moves: the `gen.pool_build_faker_keyed` digest in `tests/native/test_draw_site_providers_golden.py`, re-pinned because the fixed source of the build seed is a purpose source.
+
+**Changed (group values, GROUP-NUMBERS, 2026-12-29).** Breaking, no shim. A `group_key` over a float `group_by` writes a whole value below 2^53 as integer text, so `101.0` has the key of `101`. A `monotone_walk` reads the group value from its own column and takes the text `group_key` uses, so a `monotone_walk`, masked or generated, gives new values for a group whose value text or group changes: a whole float below 2^53 (such as `101.0`, now written `101`), an integer that was read as a float (a float column, an unsigned column beside a numeric `order_by`, a signed column beside a float or unsigned `order_by`, or a generated integer column with an empty cell), and rows with no group value. A float such as `1.5` keeps its walk. Rows with no group value, NaN included, are one group, and their walk is derived from the purpose source `grouped_series/no-group/v1`, not from the text `None`. No golden or `SEED_PROTOCOL_VERSION` changes. Before reverting the engine, expect the keys and walks of these cases to move back once.
+
+**Changed (text_mask sub-floor default, ZIP-DEFAULT, 2026-12-29).** An unset `text_mask` `sub_floor_span` means `redact`; it used to stop the run with `fpe_unencryptable_domain` at the first value FF1 cannot encrypt. A span that holds a digit which is not ASCII is redacted under `fpe`, `faker` and `date_shift`, whatever `sub_floor_span` says, and is counted in the same warning. A run that finished before writes the same bytes unless it masked such a span. No option is removed, and no derivation label, golden or `SEED_PROTOCOL_VERSION` changes. Before reverting the engine, write `sub_floor_span: redact` on each `text_mask` rule that relied on the default, nested rules included, and keep any policy already written.
 
 **Changed (a masked date is never the real date, DATE-NEVER-REAL, 2026-12-27).** Breaking, no shim. `date_shift` and a `text_mask` date span draw from the days of the window other than 0, in order, each with the same chance: with `n` such days, the keyed digest modulo `n` picks one. `bucket_perturb` draws in the same way from the days of the bucket other than the source's own. So the output of every `bucket_perturb` column, and of every `date_shift` column and date span whose window holds 0, changes once. A window without 0 keeps its output. The digest, the namespaces, the strategy roots, the compiled companion and `SEED_PROTOCOL_VERSION` do not change. Fixed vectors, which replace the `date_shift` vector of the 2026-12-26 entry above: with the mask key `SHA-256("decoy-probe/v1")`, `date_shift` in namespace `probe/date_shift` with `min_days: -30` and `max_days: 30` moves `2024-01-15` to `2024-01-28`, and `bucket_perturb` in namespace `probe/bucket_perturb` with `bucket: month` moves `2024-01-15` to `2024-01-04`. A `date_shift` column with `group_by` and rows without a group value adds the warning `date_shift_group_value_empty`. Re-pin: any stored output of these strategies.
 
@@ -1044,6 +1063,7 @@ mask-strategy/derived/v1   mask-strategy/bucket_perturb/v1   mask-strategy/deriv
 mask-strategy/grouped_series/v1   mask-strategy/windowed_date/v1   mask-strategy/group_key/v1
 mask-strategy/tokenize/v1   mask-strategy/composite/v1   mask-strategy/group/v1
 code_set/keyed-access/v1   faker/pool-build/v1   faker/one-to-one-order/v1
+grouped_series/no-group/v1
 ```
 
 **Rules:**
@@ -1339,7 +1359,8 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   columns=None, compression="infer", exact_text=False, column_types=None)` reads
   a CSV source under its declared dialect. `compression` is pandas' argument; the default infers
   it from the declared file name. `columns` is a list of names, or a number `n` for the first n
-  columns. `exact_text` reads every cell as the text it is, `NA` and an empty field too. `column_types`
+  columns. `exact_text` reads every cell as the text it is, `NA` and an empty field too; an empty field
+  of a column in `CsvDialect.lexeme_columns` is an empty cell. `column_types`
   (2026-12-28), for a whole read with `dtype=None`, maps a column to `str` (it stays text) or
   `datetime.date` (it becomes dates by the rule of pandas' `parse_dates`); a name the file lacks
   is a `ValueError`, and a repeated name means its first column (the others are text).
@@ -1347,8 +1368,9 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   one, every cell is exact text. `dtype=str` with the default dialect
   equals `pd.read_csv(path, dtype=str)` when no record is wider than the header.
   With `dtype=None` a column that holds a number with an exponent of ten or more digits
-  is text (2026-12-27); every other column has the type and the
-  values of `pd.read_csv(path)`. With a header, each value stands under the name
+  is text (2026-12-27); every other column that has no declared type has the type and the
+  values of `pd.read_csv(path)`. A column with a declared `logical_type` is read as exact text
+  (see the entry on words for no value in declared columns). With a header, each value stands under the name
   at its position and no field becomes a row label (2026-12-28, a pre-GA break). Extra fields at the
   end of a record that are all empty (nothing between the delimiters, or `""`; a blank is a value) are
   dropped; a record with an extra field that holds something is refused before its values are
@@ -2351,6 +2373,14 @@ golden baseline, artifact shape, plan hash or reason code changes.
 
 ---
 
+**Words for no value in declared columns (DECLARED-WORDS, decided 2026-12-28).** In a CSV column with a
+`logical_type`, the words that pandas reads as empty cells (`NA`, `n/a`, `null` and 15 more) are
+text on every reader and route. A number, date or currency column gives such a cell to its
+`error_policy`, and a `string` column keeps or masks it. An empty field is null, also in quotes;
+`iter_csv_chunks(lexeme_columns=...)` and the profile gave the text `""`. A word in
+`sentinel_to_null` is empty, as before. A column without a `logical_type` does not change. Pre-GA,
+this is the dated entry; no config key, plan hash or reason code moves.
+
 **Generation route record, per-column routes (GEN-PER-COLUMN S2a, 2026-12-06).** A plan whose
 declined columns are all simple held columns (`unique` on a built-in kind, `formula` without
 `references`, `derived`, `grouped_series`, `group_key`, same-table `derived_aggregate`,
@@ -2674,6 +2704,49 @@ composite inside a bundle, more than 4 items, or an item with a missing or wrong
 (`plan/non_poolable_provider_with_pool_backend`). Such configs stopped at the run before, as soon as there was a value to
 mask. To migrate: name a provider that has a pool, and for the single form name it on the column. An accepted config keeps
 its output (class A, section 4.7), its plan hash and its artifacts.
+
+**Pre-GA change (the environment of an isolated run, CHILD-ENVIRONMENT, 2026-12-29).** The child process of
+`run_pipeline_isolated`, and that of the memory probe of `run_pipeline`, get the variables of a fixed list. The list is in `execution/isolated/_environment.py`, with a reason for each name. Every
+child gets the settings of Python, the shared library loader, the temporary folder, the locale, the time zone, the memory
+allocators, Arrow, numpy, numexpr and polars, and `DECOY_ML_DISABLED`, `DECOY_PACK_REQUIRE_SIGNATURE` and
+`DECOY_NATIVE_MASK_THREAD_KNEE`. A child can get these credentials, and only when its job asks for them: the variable that
+`mask_secret_ref: env:NAME` names; the variable that `credentials_ref: env:NAME` of a source names; `DECOY_PACK_SIGNING_KEY`
+when the post-scan uses the `classifier` detector; `AWS_*`, `BOTO_CONFIG` and one proxy setting of the AWS client for a source of type `s3`; and the variables that
+the Google client reads for its sign-in and project, `NETRC` among them, for a source of type `gcs`. A cloud source also adds the proxy and
+certificate settings, because the child checks the columns of the source again. A proxy address can hold a password. The type
+of a target adds nothing, because the parent publishes. The names are exact, except `AWS_*`. To migrate: a GCS sign-in through
+an AWS identity needs a credentials file, because a `gcs` source does not add `AWS_*`. A job that needs another variable runs
+with `isolate=False`. Output, plan hash and artifacts are unchanged.
+
+**Pre-GA refusal added (registered functions in an isolated run, ISOLATED-FUNCTIONS, 2026-12-29).**
+`run_pipeline_isolated` with `isolate=True` refuses a job that draws from a function registered with
+`register_faker_provider_v2` or `register_faker_provider`, or from a word list of `load_custom_providers`, with
+`plan/isolated_function_not_carried`. The child process does not have the function. The check covers a mask column, a
+`nested` child, a bundle item, a composite whose own names it draws, and a generated column. To migrate: call `run_pipeline`,
+pass `isolate=False`, or remove the function. A job can be refused although it would not draw from the function, in two cases:
+a function for an optional pool of `composite_person` that the job does not ask for, and a generated `faker` column whose own
+locale has the type while the default locale does not. The same edit helps there. The memory probe of
+`run_pipeline` does not measure such a job; the run then takes the route for a job of unknown size.
+
+**Pre-GA change and refusal added (options of a composite group, GROUP-OPTIONS, 2026-12-29).** An option of a
+`coherent_with` group counts on whichever column of the group it stands. Before, a run read the options of the first column
+only. A config whose later column writes an option that the first column does not write gets that option now. Its masked
+values change once, and with them the default namespace of the group and the plan hash (class C, section 4.7). To keep the
+old values: remove the option that had no effect. A default value on a later column changes the plan hash and not the cells.
+When the first column of the group is a part of a composite foreign key, the plan seed of the next column gets the options of
+the first one too, so the plan hash changes when the next column did not write them. Before, only the seed of the first
+column held them. A run of such a job is refused as before, with
+`plan/relationship_key_order_unsupported`. `run_config_only_checks`, `compile_plan` and each run
+entry refuse a group that writes one option with two values, with `plan/composite_wiring_inconsistent`: `path` names the
+second column and `reference` the first. Such a config ran before with the value of the first column. To migrate: write the
+option on one column, or the same value on both; a `keep` list is the exception and stays on every masked member of an address group. An option value is judged beside the options of its whole group, so an
+`email_format` that takes a character which a configured domain of another column does not have is refused with
+`plan/strategy_option_value_invalid`. A foreign key between two groups compares the options of the whole groups: equal options
+on different columns are accepted now, and different options are refused with `plan/relationship_child_rule_differs` also when
+they stand beside the key column. To migrate: write the options of the parent group on the child group. The check
+`composite_coherence` of `post_validation` reads the `email_format` of the group; before, it reported a right
+address as incoherent when the part before the `@` was not `first.last`, as with `{last}@{domain}`. A group with its options on the first column only, or with the same options on every column, keeps
+its output and its plan hash, except in the foreign-key case above. `keep` keeps its own rule.
 
 ## Pre-GA corpus action item
 

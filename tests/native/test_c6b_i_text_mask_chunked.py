@@ -36,6 +36,7 @@ from tests.native._c6b_i_support import (
     EXCLUDED_CONFIGS,
     SHAPES,
     SUB_FLOOR_TEXTS,
+    no_usable_sub_floor_policy,
     tm_col,
 )
 from tests.native._chunked_date_shift_support import run_outcome
@@ -299,9 +300,9 @@ def _oracle_raises(config: dict[str, Any], chunks: list[pa.Table]) -> StrategyEr
     return exc.value
 
 
-def test_fail_closed_code_matches_oracle() -> None:
-    # us_zip 12345 is below the FF1 floor; the DEFAULT config (us_zip -> fpe, no sub_floor_span)
-    # cannot encrypt it and no policy is set, so both chunked legs raise the canonical error.
+def test_fail_closed_code_matches_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
+    # us_zip 12345 is below the FF1 floor, so both chunked legs raise the canonical error.
+    no_usable_sub_floor_policy(monkeypatch)
     config = make_config([tm_col(), passthrough("p")])
     chunks = split(source(["home zip 12345 here", "123-45-6789"]), 1)
     native_exc = _native_raises(config, chunks)
@@ -311,7 +312,8 @@ def test_fail_closed_code_matches_oracle() -> None:
     assert native_exc.strategy == oracle_exc.strategy == "text_mask"
 
 
-def test_fail_closed_first_failure_in_later_chunk() -> None:
+def test_fail_closed_first_failure_in_later_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
+    no_usable_sub_floor_policy(monkeypatch)
     config = make_config([tm_col(), passthrough("p")])
     chunks = [source(["123-45-6789"]), source(["zip 12345 end"])]
     assert _native_raises(config, chunks).code == _oracle_raises(config, chunks).code
@@ -476,10 +478,11 @@ def _two_col(a: list[str | None], z: list[str | None]) -> pa.Table:
 def test_reversed_columns_two_text_mask_fail_closed_raise_identical_full_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # z,a both default text_mask, both carry a sub-floor us_zip that fails closed with no policy.
+    # z,a both default text_mask, both carry a sub-floor us_zip that fails closed.
     # The native leg used to iterate source-schema order (z first) and name column z; the oracle
     # names column a (work order). The fix iterates work order on both legs, so the FULL
     # StrategyError matches: type, code, strategy AND message (column name included).
+    no_usable_sub_floor_policy(monkeypatch)
     built = record_calls(monkeypatch, StrategyError, "__init__")
     config = make_config([tm_col("z"), tm_col("a")])
     chunks = [_two_col(["home zip 12345 here"], ["home zip 12345 here"])]

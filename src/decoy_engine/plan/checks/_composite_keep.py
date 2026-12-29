@@ -32,8 +32,10 @@ from decoy_engine._config_text import (
     config_refusal,
     config_root_position,
 )
+from decoy_engine._safe_text import SafeText
 from decoy_engine.contracts.declared_casting import CONTRACT_FIELDS
 from decoy_engine.contracts.declared_dtype import declared_arrow_type
+from decoy_engine.contracts.group_options import group_option_conflict
 from decoy_engine.generation.composite import keep_declaration
 from decoy_engine.generation.composite._custom import BUNDLE_TEXT, BundleProblem, bundle_problem
 from decoy_engine.generation.composite._locality import KEEP_KEY
@@ -57,6 +59,12 @@ _DIRECTIVE_FIRST = ("sentinel_to_null", "output_format")
 _CONTRACT_ORDER = (
     *_DIRECTIVE_FIRST,
     *(f for f in CONTRACT_FIELDS if f not in _DIRECTIVE_FIRST),
+)
+
+
+_ONE_VALUE = SafeText.const(
+    "Two columns of one composite group set the same option to different values, and the group draws "
+    "with one value. Write the option on one column of the group, or the same value on both."
 )
 
 
@@ -225,6 +233,22 @@ def check_composite_keep(
         _check_group(table, entries, group, members, writes, edges, bindings)
 
 
+def _check_options(table: str, columns: list[Mapping[str, Any]]) -> None:
+    """Refuse a group that writes one option with two values: the group draws with one."""
+    found = group_option_conflict(columns)
+    if found is None:
+        return
+    at = config_root_position(
+        "tables", Name(table), "columns", Name(found.second), "provider_config"
+    )
+    raise refusal_error(
+        reasons.plan.COMPOSITE_WIRING_INCONSISTENT,
+        config_refusal(at, Problem.MISMATCH),
+        text=_ONE_VALUE,
+        reference=found.first,
+    )
+
+
 def _check_bundle(table: str, name: str, entry: Mapping[str, Any]) -> None:
     bundle = _provider_config(entry).get("bundle")
     found = bundle_problem(bundle) if isinstance(bundle, list) and bundle else None
@@ -244,8 +268,11 @@ def _bundle_refusal(found: BundleProblem, at: ConfigPosition) -> PlanCompileErro
     )
 
 
-def check_composite_groups(config: Mapping[str, Any], *, registry: Any) -> None:
-    """Refuse a `composite_custom` bundle that cannot be drawn, whatever its providers are."""
+def check_composite_groups(
+    config: Mapping[str, Any], *, bindings: ProviderBindings, registry: Any
+) -> None:
+    """Refuse a `composite_custom` bundle that cannot be drawn, whatever its providers are, then a
+    group whose columns contradict each other."""
     from decoy_engine.providers_v2 import get_default_registry
 
     default = get_default_registry()
@@ -260,3 +287,5 @@ def check_composite_groups(config: Mapping[str, Any], *, registry: Any) -> None:
             own = registry.has(provider) and registry.get_adapter(provider)
             if own is default.get_adapter(provider):
                 _check_bundle(table["name"], name, entry)
+        grouped = [e for n, e in entries.items() if bindings.is_composite(table["name"], n)]
+        _check_options(table["name"], grouped)

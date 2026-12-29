@@ -22,6 +22,17 @@ import pyarrow as pa
 from decoy_engine.generators.derivation import TABLE_KEY, column_identity
 
 
+def _frame_column(generated: list[Any]) -> Any:
+    """A generated list as one exact frame column: pandas would read integers beside an empty cell
+    as floats."""
+    from decoy_engine.internal.exact_values import CellColumn, produced_array
+
+    cells = CellColumn()
+    for value in generated:
+        cells.append(value)
+    return produced_array(cells)
+
+
 def _grouped_series_generate(
     col: dict[str, Any],
     n: int,
@@ -60,7 +71,9 @@ def _grouped_series_generate(
     config = GroupedSeriesConfig.from_dict(cfg_dict)
     group_vals = generated.get(config.group_by, [None] * n)
     order_vals = generated.get(config.order_by, list(range(n)))
-    df = pd.DataFrame({config.group_by: group_vals, config.order_by: order_vals})
+    df = pd.DataFrame(
+        {config.group_by: _frame_column(group_vals), config.order_by: _frame_column(order_vals)}
+    )
     # Convert seed int -> 8 bytes for the transform layer. The seed int from
     # _normalize_job_seed_int fits in 8 bytes (same as _normalize_job_seed).
     seed_bytes = seed.to_bytes(8, "big")
@@ -201,7 +214,7 @@ def _group_key_generate(
         }
     )
     group_vals = generated.get(config.group_by, [None] * n)
-    df = pd.DataFrame({config.group_by: group_vals})
+    df = pd.DataFrame({config.group_by: _frame_column(group_vals)})
     # Namespace isolates this column's derivation from other group_key columns.
     namespace = f"group_key/{column_identity(col)}"
     # derive() requires exactly 8 bytes as the seed. The seed int from

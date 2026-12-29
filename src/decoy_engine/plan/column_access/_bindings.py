@@ -27,6 +27,7 @@ from typing import Any
 from decoy_engine import reasons
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine._execution_error import ExecutionError
+from decoy_engine.contracts.group_options import join_group_options
 from decoy_engine.generation.composite import COMPOSITES, kept_roles
 from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan.column_access._declarations import (
@@ -188,7 +189,9 @@ def resolve_provider_bindings(tables: _Declarations, registry: Any) -> ProviderB
     Never raises: a refusal is a fact of the result, which the caller renders."""
     bound: list[ColumnBinding] = []
     for table, raw in tables:
-        entries = [e for e in raw if isinstance(e, Mapping) and isinstance(e.get("name"), str)]
+        entries = join_group_options(
+            [e for e in raw if isinstance(e, Mapping) and isinstance(e.get("name"), str)]
+        )
         strategies = {e["name"]: e.get("strategy") for e in entries}
         heads: dict[tuple[str, ...], Mapping[str, Any]] = {}
         for entry in entries:

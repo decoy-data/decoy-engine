@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 # No 5-digit us_zip, no pan/npi/iban: every default-fpe detector here (ssn, us_phone) clears the
 # FF1 million-domain floor, so the default no-policy config never fails closed. Repeated SSNs span
 # cells so the faker-override branch's cross-cell consistency is observable.
@@ -92,3 +94,9 @@ def tm_col(name: str = "s", **provider_config: Any) -> dict[str, Any]:
     if provider_config:
         col["provider_config"] = provider_config
     return col
+
+
+def no_usable_sub_floor_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make an unset `sub_floor_span` unusable, so a sub-floor span reaches the fail-closed path
+    that the compile check guards."""
+    monkeypatch.setattr("decoy_engine.transforms.text_mask.SUB_FLOOR_SPAN_DEFAULT", "bogus")

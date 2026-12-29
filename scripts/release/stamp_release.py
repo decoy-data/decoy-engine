@@ -29,6 +29,10 @@ candidate itself): every pin file must parse as plain `name==version` lines, and
 name the same packages as the base, except names listed in `--allow-delta`. Existing rows are never
 removed.
 
+CHANGELOG.md keeps the newest `KEEP_RELEASES` releases. The stamp drops the older sections and their
+pins, and the triage rows of those releases (`tests/fixtures/changelog_triage.json`), in the same
+write; `trim_changelog` does it.
+
 `parse_fragment` is the one fragment grammar; `scripts/dev/check_fragment.py` calls it too.
 Every write is planned, applied to a candidate copy of HEAD and checked there first; only then is
 the same plan applied to the clean tree, where any failure restores the owned paths and removes a
@@ -45,7 +49,6 @@ from __future__ import annotations
 
 import argparse
 import datetime
-import hashlib
 import json
 import os
 import re
@@ -55,6 +58,15 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+_ROOT = Path(__file__).resolve().parents[2]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+from scripts.release.changelog_sections import (  # noqa: E402
+    release_sections,
+    section_digest,
+    trim_changelog,
+)
 
 if TYPE_CHECKING:
     from scripts.release.dp_rows import DpRequest
@@ -79,6 +91,7 @@ TYPES = ("Added", "Changed", "Fixed", "Deprecated", "Removed", "Security")
 PIN_FILE = Path("tests") / "fixtures" / "changelog_released_sections.json"
 CHANGELOG = "CHANGELOG.md"
 BREAKING_HEADING = "### Breaking for consumers"
+TRIAGE_FILE = Path("tests") / "fixtures" / "changelog_triage.json"
 
 _BREAKING_LINE = re.compile(r"Breaking: (?P<text>\S.*)")
 _HEADING = re.compile(
@@ -87,7 +100,6 @@ _HEADING = re.compile(
 _ANY_H3 = re.compile(r"###(?!#)")
 _SLUG = re.compile(r"[a-z0-9][a-z0-9-]*\.md")
 _VERSION = re.compile(r"\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?")
-_RELEASE = re.compile(r"^## \[(\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?)\] - \d{4}-\d{2}-\d{2}$", re.M)
 _ANY_H2 = re.compile(r"^## \[", re.M)
 
 
@@ -148,49 +160,6 @@ def parse_fragment(text: str) -> Fragment:
     if block == lines[i]:
         raise FragmentError(f"line {i + 1}: heading with no body")
     return Fragment(breaking, block)
-
-
-_LINK_DEF = re.compile(r"\[[^\]\n]+\]: https?://\S*")
-
-
-def _footer_start(text: str) -> int:
-    """Offset where the trailing link-reference block starts (len(text) if there is none).
-
-    Only the block at end of file counts, so a reference definition inside a section body
-    never cuts that section short.
-    """
-    end = len(text)
-    start = end
-    for line in reversed(text.splitlines(keepends=True)):
-        stripped = line.strip()
-        if stripped and not _LINK_DEF.fullmatch(stripped):
-            break
-        end -= len(line)
-        if stripped:
-            start = end
-    return start
-
-
-def release_sections(text: str) -> list[tuple[str, str]]:
-    """(version, section text from its heading up to the next release heading), newest first.
-
-    The oldest section stops at the link-reference footer: those links belong to the whole
-    file, so editing one (an org move, a new compare link) must not change a released pin.
-    """
-    marks = list(_RELEASE.finditer(text))
-    out = []
-    for i, m in enumerate(marks):
-        if i + 1 < len(marks):
-            end = marks[i + 1].start()
-        else:
-            end = max(_footer_start(text), m.end())
-        out.append((m.group(1), text[m.start() : end]))
-    return out
-
-
-def section_digest(section: str) -> str:
-    lines = [line.rstrip() for line in section.strip().splitlines()]
-    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
 
 
 def _git(root: Path, *args: str) -> str:
@@ -292,8 +261,9 @@ def _remove(path: Path) -> None:
     path.unlink()
 
 
-def _owned_paths() -> list[str]:
-    return [CHANGELOG, PIN_FILE.as_posix(), FRAGMENT_DIR]
+def _owned_paths(root: Path) -> list[str]:
+    triage = [TRIAGE_FILE.as_posix()] if (root / TRIAGE_FILE).is_file() else []
+    return [CHANGELOG, PIN_FILE.as_posix(), *triage, FRAGMENT_DIR]
 
 
 def _dirty(root: Path, owned: list[str]) -> list[str]:
@@ -308,7 +278,13 @@ def _rollback(root: Path, owned: list[str] | None = None, created: tuple[str, ..
     for rel in created:
         (root / rel).unlink(missing_ok=True)
     _git(
-        root, "restore", "--source=HEAD", "--staged", "--worktree", "--", *(owned or _owned_paths())
+        root,
+        "restore",
+        "--source=HEAD",
+        "--staged",
+        "--worktree",
+        "--",
+        *(owned or _owned_paths(root)),
     )
 
 
@@ -365,7 +341,7 @@ def compile_fragments(root: Path, version: str, date: str) -> None:
     crash that skips the rollback leaves a dirty tree, which the next run refuses; the operator runs
     the `git restore` the message names.
     """
-    _preflight(root, version, date, _owned_paths())
+    _preflight(root, version, date, _owned_paths(root))
     writes, removes, _ = _changelog_plan(root, version, date)
     _apply(root, writes, removes)
 
@@ -384,17 +360,23 @@ def _changelog_plan(
     before = changelog_path.read_text(encoding="utf-8")
     if any(v == version for v, _ in release_sections(before)):
         raise FragmentError("CHANGELOG.md already has a section for this version")
-    text = _compose(before, version, date, fragments)
+    text, dropped = trim_changelog(_compose(before, version, date, fragments))
 
     prev_version, prev_section = release_sections(text)[1]
     pin_path = root / PIN_FILE
     pins = json.loads(pin_path.read_text(encoding="utf-8"))
     pins = {
         prev_version: section_digest(prev_section),
-        **{k: v for k, v in pins.items() if k != prev_version},
+        **{k: v for k, v in pins.items() if k != prev_version and k not in dropped},
     }
 
     writes = {PIN_FILE.as_posix(): json.dumps(pins, indent=2) + "\n", CHANGELOG: text}
+    triage_path = root / TRIAGE_FILE
+    if dropped and triage_path.is_file():
+        triage = json.loads(triage_path.read_text(encoding="utf-8"))
+        kept = {k: v for k, v in triage.items() if k not in dropped}
+        if kept != triage:
+            writes[TRIAGE_FILE.as_posix()] = json.dumps(kept, indent=2, ensure_ascii=False) + "\n"
     return writes, [f"{FRAGMENT_DIR}/{name}" for name in ordered], fragments
 
 
@@ -513,7 +495,7 @@ def stamp_release(
     """Stamp the pending registry facts, add the DP certified rows when `dp` is given and compile
     the changelog in one transaction; returns the registry version the release ships."""
     pol, rp, rr = _tools()
-    owned = [*_owned_paths(), *REGISTRY_PATHS]
+    owned = [*_owned_paths(root), *REGISTRY_PATHS]
     _preflight(root, version, date, owned)
     dp_writes = _dp_plan(root, version, dp) if dp is not None else {}
     state = _extract(rr, root)

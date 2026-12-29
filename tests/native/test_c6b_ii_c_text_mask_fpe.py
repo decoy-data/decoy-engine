@@ -16,7 +16,6 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine.errors import FpeUnencryptableError
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution.native import _text_mask_native_fpe as nfpe
 from decoy_engine.execution.native._kernels_scalar import native_text_mask
@@ -300,13 +299,11 @@ def test_preserve_separators_exact() -> None:
         ]
 
 
-def test_unset_sub_floor_policy_raises_like_the_oracle() -> None:
+def test_unset_sub_floor_policy_redacts_like_the_oracle() -> None:
     cells = ["phone 415-555-0132", "zip 94105 here", "zip 94105 again"]
-    with pytest.raises(StrategyError) as native_exc:
-        _native(cells, **FPE_ONLY)
-    with pytest.raises(FpeUnencryptableError):
-        _oracle(cells, **FPE_ONLY)
-    assert native_exc.value.code == "fpe_unencryptable_domain"
+    got = _native(cells, **FPE_ONLY)
+    assert got == _oracle(cells, **FPE_ONLY)
+    assert got[1] == {"us_zip": 2}
 
 
 def test_exception_order_and_notices_before_the_failure(paths: _Paths) -> None:
@@ -442,3 +439,19 @@ def test_a_companion_that_fails_its_fpe_self_test_loads_as_none(
         assert got == want
     finally:
         nfpe.load_fpe_batch.cache_clear()
+
+
+@pytest.mark.parametrize("sub_floor", [None, "redact", "synthetic"])
+def test_a_digit_that_is_not_ascii_never_reaches_the_kernel(
+    sub_floor: str | None, paths: _Paths
+) -> None:
+    cells = [
+        "call 312-55\uff15-018\u0668",
+        "ssn 123-45-67\u0668\uff15",
+        "zip 90210-12\uff15\u0668",
+    ]
+    got = _native(cells, sub_floor_span_policy=sub_floor, **FPE_ONLY)
+    assert got == _oracle(cells, sub_floor_span_policy=sub_floor, **FPE_ONLY)
+    assert got[1] == {"us_phone": 1, "ssn": 1, "us_zip": 1}
+    assert not any(digit in cell for cell in got[0] for digit in "\uff15\u0668")
+    assert paths.kernel_rows == 0

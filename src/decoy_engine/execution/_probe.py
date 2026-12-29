@@ -60,6 +60,7 @@ from decoy_engine.execution._probe_scale import (
     private_outputs,
 )
 from decoy_engine.execution.pipeline._native_notice import (
+    child_lacks_function,
     child_lacks_key,
     measurement_succeeded,
     measurement_wanted,
@@ -297,6 +298,8 @@ def _run_one_probe(
     # wrong path entirely).
     if child_lacks_key(scaled.config, run_pipeline_kwargs):
         return ProbeResult(conclusive=False, reason="probe not run: key_provider_object")
+    if child_lacks_function(scaled.config):
+        return ProbeResult(conclusive=False, reason="probe not run: registered_function")
     # The probe owns where the sample run writes, so the folder is made only for a child that
     # starts. Nor is the child given an object: it reads the key from the config's reference.
     with private_outputs(scaled.config) as child_config:

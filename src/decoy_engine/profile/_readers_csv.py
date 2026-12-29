@@ -62,6 +62,7 @@ class CsvFileSource(_PolicyBound):
             self.has_header,
             tuple(self.column_names) if self.column_names is not None else None,
             self.delimiter,
+            self.lexeme_columns,
         )
         return cast(
             pd.DataFrame,
@@ -71,7 +72,6 @@ class CsvFileSource(_PolicyBound):
                 table=self.table,
                 nrows=nrows,
                 compression=csv_compression(self.path),
-                lexeme_columns=self.lexeme_columns,
             ),
         )
 

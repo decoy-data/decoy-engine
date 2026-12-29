@@ -18,11 +18,9 @@ Isolation contract:
      sources as Parquet or Arrow IPC), matching the probe's own `--source-dir` convention
      of pointing a worker at on-disk input rather than materializing it in
      command-line text.
-  2. `_CAPPED_ENV` (MALLOC_ARENA_MAX / ARROW_DEFAULT_MEMORY_POOL and the BLAS
-     thread counts) is set via `subprocess.Popen(..., env=...)`, i.e.
-     driver-side, before the child interpreter starts -- these env vars are
-     read at process/import time, so setting them after the child is running
-     would be a no-op.
+  2. The child gets the variables of `isolated._environment` and `CAPPED_ENV` (the
+     allocator limits and the BLAS thread counts), and no others. The parent sets them
+     before the child interpreter starts, because they are read at process/import time.
   3. The child's PID is handed to `on_spawn` (if given) the moment
      `Popen` returns, so a caller (a test simulating the governor, or the
      real governor in a later sprint) can act on it while the run is still
@@ -49,12 +47,9 @@ Isolation contract:
      too, so the two modes are equivalent in what lands on disk, not just in
      `outcome`.
 
-Deliberately NOT in Sprint 1a-part-1 scope: `sink`, `source_loader`,
-`vault_writer`, `registry`, and a non-None `derive_key` are all
-callables/objects that cannot cross the process boundary as JSON; passing a
-non-default value for any of them raises `ValueError` before a subprocess is
-even spawned (fail fast, not a doomed child). Sprint 1a-part-2 (platform
-`queue_worker` wiring) and any later widening are separate follow-ups.
+`sink`, `source_loader`, `vault_writer`, `registry` and a non-None `derive_key` cannot
+cross the process boundary as JSON: a non-default value raises `ValueError` before the
+spawn. Nor can a registered Faker function: a job that draws from one is refused there.
 """
 
 from __future__ import annotations
@@ -63,7 +58,6 @@ import functools
 import inspect
 import json
 import logging
-import os
 import subprocess
 import sys
 from collections.abc import Callable
@@ -105,6 +99,8 @@ from decoy_engine.execution._isolated_reason import (
     memory_boundary,
 )
 from decoy_engine.execution._pipeline import run_pipeline
+from decoy_engine.execution.isolated._environment import child_environment
+from decoy_engine.execution.isolated._functions import refuse_functions_of_the_caller
 from decoy_engine.execution.pipeline import RunTuning
 from decoy_engine.fileaccess import FileAccess, FileRequest, FileRole, entry_point
 from decoy_engine.profile import DeclarationRequest
@@ -382,6 +378,7 @@ def _run_isolated(
     run_pipeline_kwargs: dict[str, Any],
     request: PublicationRequest | None = None,
 ) -> IsolatedRunResult:
+    refuse_functions_of_the_caller(config)
     with fileaccess.CleanupLedger() as ledger:  # the one cleanup owner for this run
         parent = (
             fileaccess.open_protected_dir(staging_dir, create=True)
@@ -416,6 +413,7 @@ def _run_isolated(
             staging_output_dir,
         )
         return _spawn_and_classify(
+            config,
             payload_path,
             staging_output_dir,
             pub,
@@ -485,6 +483,7 @@ def _write_payload(
 
 
 def _spawn_and_classify(
+    config: dict[str, Any],
     payload_path: Path,
     staging_output_dir: Path,
     pub: Publication | None,
@@ -500,8 +499,7 @@ def _spawn_and_classify(
     # Only the result file carries the envelope. A child may write anything to stdout.
     result_path = payload_path.parent / RESULT_FILENAME
     cmd = [sys.executable, "-m", _WORKER_MODULE, str(payload_path)]
-    # The allocator reads its limits at startup. The worker marker prevents recursive spawning.
-    env = {**os.environ, **CAPPED_ENV, ISOLATED_WORKER_ENV: "1"}
+    env = {**child_environment(config), **CAPPED_ENV, ISOLATED_WORKER_ENV: "1"}
     proc = subprocess.Popen(  # noqa: S603
         cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
     )

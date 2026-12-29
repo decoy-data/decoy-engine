@@ -63,11 +63,10 @@ Sub-floor spans (Task 5.2 plan P3-final): FF1 is undefined/insecure below the
 minimum admissible domain (``radix ** in_charset_length < FF1_MIN_DOMAIN``,
 ~1,000,000). Span detection cannot be pre-configured per field the way a
 column can, so a sub-floor match (the common case: a 5-digit US ZIP, domain
-10**5) cannot simply be routed to a wider charset at compile time. There is
-no silent fallback: the operator must set ``sub_floor_span: "redact" |
-"synthetic"`` (no default) whenever a configured detector's preset CAN
-produce a sub-floor match; an unset policy on such a column fails closed. A
-per-MATCH decision, not per-detector: ``us_zip`` matches both a 5-digit ZIP
+10**5) cannot simply be routed to a wider charset at compile time.
+``sub_floor_span: "redact" | "synthetic"`` says what to write instead, and an
+unset policy means ``redact``: the run finishes and the value is not left
+readable. A per-MATCH decision, not per-detector: ``us_zip`` matches both a 5-digit ZIP
 (sub-floor) and a 9-digit ZIP+4 (10**9, clears the floor), so the SAME
 detector routes some matches through FF1 and others through the configured
 policy, decided by each match's own in-charset length. No configuration can
@@ -112,7 +111,10 @@ from decoy_engine.determinism import derive
 from decoy_engine.errors import FpeChecksumError, FpeUnencryptableError, PipelineValidationError
 from decoy_engine.transforms._faker_span import shared_faker
 from decoy_engine.transforms._text_mask_splice import splice_spans, warn_passthrough_unmatched
-from decoy_engine.transforms._text_mask_synthetic import _synthetic_span_value
+from decoy_engine.transforms._text_mask_synthetic import (
+    _synthetic_span_value,
+    rewrites_a_foreign_digit,
+)
 from decoy_engine.transforms.date_shift import (
     _COMMON_FORMATS,
     bounds_only,
@@ -128,7 +130,7 @@ from decoy_engine.transforms.fpe import (
     build_ff1_tweak,
     fpe_encrypt_value,
 )
-from decoy_engine.transforms.text_options import SUB_FLOOR_SPAN_POLICIES
+from decoy_engine.transforms.text_options import SUB_FLOOR_SPAN_DEFAULT, SUB_FLOOR_SPAN_POLICIES
 
 _log = logging.getLogger(__name__)
 
@@ -301,17 +303,11 @@ def _apply_sub_floor_span_policy(
 ) -> str:
     """Handle a span that FF1 cannot encrypt (sub-floor domain, or an
     invalid-checksum false-positive match), per the operator's
-    ``sub_floor_span`` choice. No default: an unset policy fails closed.
+    ``sub_floor_span`` choice, which is ``redact`` when unset.
     """
     try:
         if sub_floor_span_policy is None:
-            raise FpeUnencryptableError(
-                f"span detector {detector_id!r} matched a value FF1 cannot encrypt "
-                f"({reason_code}) and no `sub_floor_span` policy ('redact' or "
-                "'synthetic') is configured. The engine fails closed rather than "
-                "silently choose a fallback; set sub_floor_span on this column.",
-                code=reasons.runtime.FPE__UNENCRYPTABLE_DOMAIN,
-            )
+            sub_floor_span_policy = SUB_FLOOR_SPAN_DEFAULT
         if sub_floor_span_policy not in SUB_FLOOR_SPAN_POLICIES:
             raise FpeUnencryptableError(
                 f"unknown sub_floor_span policy {sub_floor_span_policy!r} for detector "
@@ -505,12 +501,23 @@ def _mask_span(
                 f"{span.detector_id!r}.",
                 code=reasons.config.MASK_TEXT_MASK_STRATEGY_UNSUPPORTED,
             )
+        token = str(cfg.get("token", _DEFAULT_TOKEN))
+        if rewrites_a_foreign_digit(strategy, span.matched_text):
+            return _apply_sub_floor_span_policy(
+                span.matched_text,
+                b"",
+                span.detector_id,
+                token,
+                reason_code=reasons.runtime.SUB_MINIMUM_DOMAIN,
+                sub_floor_span_policy="redact",
+                sub_floor_notices=sub_floor_notices,
+            )
         if strategy == "fpe":
             return _mask_fpe(
                 span.matched_text,
                 mask_key,
                 span.detector_id,
-                str(cfg.get("token", _DEFAULT_TOKEN)),
+                token,
                 sub_floor_span_policy=sub_floor_span_policy,
                 sub_floor_notices=sub_floor_notices,
             )
@@ -519,13 +526,12 @@ def _mask_span(
             return _mask_faker(span.matched_text, span_key_box.open()[0], span.detector_id)
         if strategy == "date_shift":
             min_days, max_days = shift_window(bounds_only(cfg))
-            token = str(cfg.get("token", _DEFAULT_TOKEN))
             return _mask_date_shift(
                 span.matched_text, span_key_box.open()[0], min_days, max_days, token
             )
         if strategy == "passthrough":
             return span.matched_text
-        return str(cfg.get("token", _DEFAULT_TOKEN))  # redact
+        return token  # redact
     except BaseException:
         del mask_key
         raise
@@ -633,14 +639,8 @@ def mask_cell(
                               for per-span redact strategy. Default "[REDACTED]".
         cfg:                  Extra strategy config (min_days, max_days for
                               date_shift, etc.).
-        sub_floor_span_policy: Task 5.2 plan P3-final. Required ("redact" or
-                              "synthetic") whenever a configured detector's fpe
-                              strategy can produce a sub-FF1-floor match (the
-                              common case: a 5-digit us_zip). No default: a
-                              sub-floor match with this left ``None`` raises
-                              ``FpeUnencryptableError`` rather than choose a
-                              fallback silently. Ignored by columns that never
-                              hit a sub-floor match.
+        sub_floor_span_policy: "redact" (also ``None``) or "synthetic", for an fpe span
+                              that FF1 cannot encrypt, such as a 5-digit us_zip.
         sub_floor_notices:    Optional mutable ``{detector_id: count}`` the
                               caller supplies to learn how many sub-floor spans
                               were handled under the configured policy, so it

@@ -196,6 +196,7 @@ DERIVATION_LABELS: Final[dict[str, str]] = {
     "faker/one-to-one-order/v1": "generation/pool/_modes/_one_to_one.py",
     "faker/pool-build/v1": "generation/pool/_builder.py",
     "fpe-sub-floor-synthetic/v1": "transforms/_text_mask_synthetic.py",
+    "grouped_series/no-group/v1": "determinism/_group_label.py",
     "joint_mask/gen_row/v1": "transforms/joint_mask.py",
     "joint_mask/keyed_row/v1": "transforms/joint_mask.py",
     "joint_mask/null_fallback/v1": "transforms/joint_mask.py",

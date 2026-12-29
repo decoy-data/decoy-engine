@@ -25,6 +25,7 @@ from decoy_engine.fileaccess.adapters import serial
 from decoy_engine.plan import job_seed_for_config
 from decoy_engine.plan._types import PlanRelationship
 from decoy_engine.profile import LazySource
+from decoy_engine.profile._lazy_csv import read_as_declared
 from decoy_engine.release import __version__
 from decoy_engine.subset._closure import ClosureResult, compute_closure, verify_closure
 from decoy_engine.subset._edges import (
@@ -242,7 +243,7 @@ def select_subset(
     `file_access` governs path inputs; a lazy source reads under the policy it captured
     when it was built, and a resident table reads nothing."""
     plan, key_frames, edges, directions, closure = _compute(
-        sources=inputs,
+        sources=read_as_declared(inputs, config),
         relationships=request.relationships,
         seeds=request.seeds,
         policy=request.policy,

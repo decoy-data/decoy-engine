@@ -263,10 +263,12 @@ def test_staging_output_is_a_private_directory_before_the_child_starts(
     real = _isolated_run._spawn_and_classify
     seen: list[tuple[bool, int]] = []
 
-    def spawn(payload_path: Path, staging_output_dir: Path, *args: Any, **kwargs: Any) -> Any:
+    def spawn(
+        config: Any, payload_path: Path, staging_output_dir: Path, *args: Any, **kwargs: Any
+    ) -> Any:
         info = staging_output_dir.lstat()
         seen.append((stat.S_ISDIR(info.st_mode), stat.S_IMODE(info.st_mode)))
-        return real(payload_path, staging_output_dir, *args, **kwargs)
+        return real(config, payload_path, staging_output_dir, *args, **kwargs)
 
     monkeypatch.setattr(_isolated_run, "_spawn_and_classify", spawn)
     completed(run.go(output=False))

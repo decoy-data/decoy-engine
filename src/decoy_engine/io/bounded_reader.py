@@ -30,36 +30,13 @@ import pyarrow.csv as pa_csv
 
 from decoy_engine import fileaccess, reasons
 from decoy_engine._execution_error import source_location_text
+from decoy_engine._lexeme import PANDAS_DEFAULT_NA_VALUES
 from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess import FileAccess, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.io import csv_framer as framer
 from decoy_engine.io._read_as_text import open_text_parquet
 from decoy_engine.io.csv_bytes import GuardedBytes
-
-# pandas' default `na_values`, the set the full-frame CSV read (`read_csv(dtype=str)`)
-# treats as null; the chunked read must match it for CSV->CSV byte parity.
-PANDAS_DEFAULT_NA_VALUES: tuple[str, ...] = (
-    "",
-    "#N/A",
-    "#N/A N/A",
-    "#NA",
-    "-1.#IND",
-    "-1.#QNAN",
-    "-NaN",
-    "-nan",
-    "1.#IND",
-    "1.#QNAN",
-    "<NA>",
-    "N/A",
-    "NA",
-    "NULL",
-    "NaN",
-    "None",
-    "n/a",
-    "nan",
-    "null",
-)
 
 # Offset-buffer widths. A 32-bit-offset value (string/binary) carries a 4-byte offset;
 # a 64-bit-offset value (large_string/large_binary) carries an 8-byte one. An offset
@@ -372,11 +349,11 @@ def iter_parquet_chunks(
 def csv_convert_options(
     names: list[str], lexeme_columns: frozenset[str] = frozenset()
 ) -> pa_csv.ConvertOptions:
-    # Arrow has one global null list, so a declared lexeme column turns NA conversion off for
-    # the read and `restore_default_na` re-applies the legacy vocabulary to every other column.
+    # Arrow has one global null list, so a declared lexeme column leaves only the empty field in it
+    # and `restore_default_na` re-applies the legacy vocabulary to every other column.
     return pa_csv.ConvertOptions(
         column_types={name: pa.string() for name in names},
-        null_values=[] if lexeme_columns else list(PANDAS_DEFAULT_NA_VALUES),
+        null_values=[""] if lexeme_columns else list(PANDAS_DEFAULT_NA_VALUES),
         strings_can_be_null=True,
     )
 

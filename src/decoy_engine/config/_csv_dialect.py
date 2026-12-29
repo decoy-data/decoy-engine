@@ -102,6 +102,16 @@ def csv_dialect_problem(
     return None
 
 
+def lexeme_columns_problem(lexeme_columns: object) -> str | None:
+    """The problem with a `lexeme_columns` value as fixed text, or `None`."""
+    if not isinstance(lexeme_columns, (list, tuple)) or not all(
+        isinstance(name, str) for name in lexeme_columns
+    ):
+        # A bare string would split into characters, as for `column_names`.
+        return "`lexeme_columns` must be a list or tuple of strings"
+    return None
+
+
 @dataclass(frozen=True)
 class CsvDialect:
     """How a CSV source is laid out: header or declared names, and the field delimiter."""
@@ -109,14 +119,20 @@ class CsvDialect:
     has_header: bool = CSV_DIALECT_DEFAULTS.has_header
     column_names: tuple[str, ...] | None = CSV_DIALECT_DEFAULTS.column_names
     delimiter: str = CSV_DIALECT_DEFAULTS.delimiter
+    # The columns with a declared type (`declared_casting.lexeme_columns_by_table`): each cell is
+    # its exact text, and only an empty field is null.
+    lexeme_columns: Sequence[str] = ()
 
     def __post_init__(self) -> None:
         # The rule runs on the raw value first, then the names are frozen to a tuple.
-        problem = csv_dialect_problem(self.has_header, self.column_names, self.delimiter)
+        problem = csv_dialect_problem(
+            self.has_header, self.column_names, self.delimiter
+        ) or lexeme_columns_problem(self.lexeme_columns)
         if problem is not None:
             raise ConfigError(f"CsvDialect: {problem}")
         if self.column_names is not None:
             object.__setattr__(self, "column_names", tuple(self.column_names))
+        object.__setattr__(self, "lexeme_columns", tuple(self.lexeme_columns))
 
 
 __all__ = [

@@ -9,6 +9,7 @@ from __future__ import annotations
 from decoy_engine.transforms.text_options._rule import (
     NER_ENTITY_IDS,
     NER_KEYS,
+    SUB_FLOOR_SPAN_DEFAULT,
     SUB_FLOOR_SPAN_POLICIES,
     TEXT_MASK_OPTION_KEYS,
     TEXT_REDACT_OPTION_KEYS,
@@ -23,6 +24,7 @@ from decoy_engine.transforms.text_options._rule import (
 __all__ = [
     "NER_ENTITY_IDS",
     "NER_KEYS",
+    "SUB_FLOOR_SPAN_DEFAULT",
     "SUB_FLOOR_SPAN_POLICIES",
     "TEXT_MASK_OPTION_KEYS",
     "TEXT_REDACT_OPTION_KEYS",

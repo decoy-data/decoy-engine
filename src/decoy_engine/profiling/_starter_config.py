@@ -63,13 +63,18 @@ from decoy_engine.profiling.starter import (
     NoteFacts,
     NotePart,
     SharedKey,
+    TextReads,
     cloud_note,
     column_fit,
     column_note,
+    declared_key_namespaces,
     formats_allowed,
     key_rules,
     long_note,
+    note_text_reads,
     one_line,
+    stored_numbers,
+    write_lines,
 )
 from decoy_engine.safe_output import ConfigProblem
 
@@ -195,6 +200,8 @@ class StarterConfig:
     reasons: Mapping[tuple[str, str], ColumnNote] = field(default_factory=_no_reasons)
     # slot -> the short parts of each shared key member that are not its join claim.
     shared_parts: Mapping[tuple[str, str], tuple[NotePart, ...]] = field(default_factory=dict)
+    # How the sources store their numbers, and the `read_as_text` lines that the starter wrote.
+    text_reads: TextReads = field(default_factory=TextReads)
 
 
 def starter_config(
@@ -270,6 +277,8 @@ def starter_config(
         config["scan_baseline"] = {"path": baseline_path, "schema": SCAN_SET_SCHEMA}
         if baseline_sha256 is not None:
             config["scan_baseline"]["sha256"] = baseline_sha256
+    reads, decided = write_lines(config, TextReads(stored_numbers(scan)))
+    note_text_reads(reads, decided, notes, short)
     refuse_shared_destinations(allocated, [t["name"] for t in tables])
     check_starter_config(config)
     return StarterConfig(
@@ -281,36 +290,8 @@ def starter_config(
         shared_facts=MappingProxyType(facts),
         reasons=MappingProxyType(short),
         shared_parts=MappingProxyType(body_parts),
+        text_reads=reads,
     )
-
-
-def declared_key_namespaces(
-    relationships: Sequence[Mapping[str, Any]],
-) -> dict[tuple[str, str], tuple[str, bool]]:
-    """(table, column) -> (namespace, is_placeholder) for every declared key column."""
-    found: dict[tuple[str, str], tuple[str, bool]] = {}
-    for position, rel in enumerate(relationships, start=1):
-        declared = rel.get("namespace")
-        placeholder = declared is None
-        namespace = f"{NAMESPACE_PLACEHOLDER_PREFIX}{position}" if placeholder else str(declared)
-        ends = [rel["parent"], *rel["children"]]
-        for end in ends:
-            for column in end["columns"]:
-                slot = (end["table"], column)
-                if slot in found and found[slot][0] != namespace:
-                    raise PipelineConfigError.from_problems(
-                        [
-                            ConfigProblem(
-                                str(reasons.config.NAMESPACE_AMBIGUITY),
-                                f"relationships[{position - 1}]",
-                                "A key column is named by two relationships with different "
-                                "namespaces.",
-                            )
-                        ],
-                        prefix="starter config input is invalid",
-                    )
-                found[slot] = (namespace, placeholder)
-    return found
 
 
 def _refuse_header_suspect(scan: ScanSet) -> None:

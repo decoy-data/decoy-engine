@@ -12,6 +12,7 @@ legal batch size produces output identical to the default.
 
 from __future__ import annotations
 
+import sys
 from types import SimpleNamespace
 
 import pyarrow as pa
@@ -71,6 +72,23 @@ class TestDetectHostMemory:
         with pytest.raises(ExecutionError) as excinfo:
             detect_host_memory_bytes()
         assert excinfo.value.code == "out_of_core_memory_detection_failed"
+
+
+class TestDetectHostMemoryOnWindows:
+    """Windows has neither `sysconf` nor `/proc/meminfo`."""
+
+    def test_asks_windows_when_neither_posix_source_exists(self, monkeypatch, tmp_path) -> None:
+        def no_sysconf(name: str) -> int:
+            raise AttributeError(name)
+
+        monkeypatch.setattr(budget_mod.os, "sysconf", no_sysconf, raising=False)
+        monkeypatch.setattr(budget_mod, "_PROC_MEMINFO", tmp_path / "missing")
+        monkeypatch.setattr(budget_mod, "windows_physical_bytes", lambda: 8 * _GIB, raising=False)
+        assert detect_host_memory_bytes() == 8 * _GIB
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="the real Windows call")
+    def test_reads_this_windows_host(self) -> None:
+        assert detect_host_memory_bytes() >= _GIB
 
 
 class TestResolveBudget:

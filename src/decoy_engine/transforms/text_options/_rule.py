@@ -45,6 +45,8 @@ TEXT_MASK_OPTION_KEYS: tuple[str, ...] = STRATEGY_OPTION_KEYS["text_mask"].keys
 NER_KEYS: tuple[str, ...] = NER_OPTION_KEYS.keys
 UNMATCHED_SPAN_POLICIES: tuple[str, ...] = ("redact", "passthrough", "replace_with_token")
 SUB_FLOOR_SPAN_POLICIES: tuple[str, ...] = ("redact", "synthetic")
+# What an unset `sub_floor_span` means: the value that cannot be encrypted is never left readable.
+SUB_FLOOR_SPAN_DEFAULT = "redact"
 NER_ENTITY_IDS: frozenset[str] = frozenset(NER_ENTITY_MAP.values())
 
 

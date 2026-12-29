@@ -311,13 +311,13 @@ def test_a_sub_floor_notices_match_the_oracle(policy: str) -> None:
 
 
 def test_a_fail_closed_matches_the_oracle_error() -> None:
-    """A sub-floor span with no policy raises the handler's coded error, not a raw exception."""
+    """A sub-floor span with an unknown policy raises the handler's coded error, not a raw one."""
     with pytest.raises(StrategyError) as native:
-        _native(SUB_FLOOR_TEXTS)
+        _native(SUB_FLOOR_TEXTS, sub_floor_span_policy="bogus")
     assert native.value.code == "fpe_unencryptable_domain"
     assert native.value.strategy == "text_mask"
     with pytest.raises(FpeUnencryptableError):
-        _oracle(SUB_FLOOR_TEXTS)
+        _oracle(SUB_FLOOR_TEXTS, sub_floor_span_policy="bogus")
 
 
 # T-common: realistic free text, every route shape the slice landed (unified/chunked share this

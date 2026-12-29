@@ -299,6 +299,14 @@ V0_28_3_BREAKING = [
 ]
 
 
+# The 0.28.3 notes after the correction: the lines above plus the two that name the signatures.
+V0_28_3_CORRECTED_BREAKING = [
+    *V0_28_3_BREAKING,
+    "`compile_plan` now requires the keyword `sources`; pass `NO_SOURCES` when you hold no tables.",
+    "`VaultWriter`: the first parameter is renamed `mask_key` to `prepared`; a positional key still works, a `mask_key=` keyword call fails.",
+]
+
+
 def _tiers(tree_root: Path, tree) -> sig.Tiers:
     source = (tree_root / "src/decoy_engine/contracts/stability.py").read_text(encoding="utf-8")
     return sig.tiers_from_tree(tree, source)
@@ -318,7 +326,7 @@ def test_at8_the_0_28_3_break_the_gates_missed_is_found(tmp_path) -> None:
     assert "VaultWriter: Parameter was added as required (prepared)" in found
     assert "VaultWriter: Parameter was removed (mask_key)" in found
     # pass-after: the corrected 0.28.3 notes announce every one of them
-    lines = sig.pending_breaking_lines(ROOT, "0.28.2")
+    lines = V0_28_3_CORRECTED_BREAKING
     breaks = sig.signature_breaks(base, head, sc)
     assert sig.unannounced(breaks, lines, (), "v0.28.2") == []
 

@@ -98,7 +98,7 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for NO-OWN-VALUE S3a: gen.composite_member_draw appended at the end of the catalogue (the
 # keyed composite member draw, previously only covered by file); no existing entry digest moves.
 # Re-pinned: the gen.faker_pool_selection note was reworded. Metadata only.
-_CATALOGUE_DIGEST = "412e8df249c0d969ad07f3284724d75420c3244efbfa0f22587fff5eb6b6e7e4"
+_CATALOGUE_DIGEST = "c3754b1cdedabb04d56bb44a3a2de4c4659d485e65a1a80d5c4378c7ac30b538"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -159,6 +159,8 @@ _ORDERED_IDS = [
 # entries name their strategy root.
 # Re-pinned for DATE-NEVER-REAL: the date_shift, bucket_perturb and text_mask_date_shift entries state
 # the draw that leaves out the source's own day; with them the catalogue digest.
+# Re-pinned for GROUP-NUMBERS: the grouped_series_monotone_walk entry names the group label
+# rule in its seed derivation; with it the catalogue digest.
 _ENTRY_DIGESTS = [
     "b25bf18ba0b59a34f8744f0ee7c7143de92078dc38a9a93c2f642f369917d9e7",  # mask.shuffle
     "46f06d1dbc4e5d0fbdb0eeac203fbdba6d6d157c9b4b46f0971f48d66a284e5a",  # mask.hash
@@ -174,7 +176,7 @@ _ENTRY_DIGESTS = [
     "7b0cd048c0b92ee84e860f77fe1719f416a3803ddfd8c7b51718bf5f612a562b",  # mask.joint_mask_gen_row
     "89b3b72cd5fac9f8ee15eae52013e3dc2ea3c1fd1015d1976946c1cd2d1ce48d",  # mask.text_mask_date_shift
     "2f3d9bfd025a0fe762a2dd0c7d6a9b892107046ada0878486c059a7053e4cf1d",  # mask.text_mask_faker
-    "003bc14202d861dac1351184c2c0dceb53fb83edb49528d3dc9f855fcdcc8702",  # mask.grouped_series_monotone_walk
+    "88f517c43f9202e5f16dec6a8f959573705bb3aded709ed5f8b9add4754d07a8",  # mask.grouped_series_monotone_walk
     "c1444192b3aa6eeee30ced7b0874fd541220a91e165fa871f0fcdb449626f5d0",  # mask.windowed_date
     "b22ab37e973ad02b943c741bf53e598e9e213a56df6e184144ad95adeca516fd",  # gen.faker_per_row
     "c26b56c364cecf593b15abddab6bb7a4ca9ada7a578b0748f714e4637cd4c7fa",  # gen.categorical

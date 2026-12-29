@@ -82,7 +82,7 @@ def text_mask_unsupported_pair_error(column: str | None) -> StrategyError:
 
 
 def text_mask_fail_closed_error(column: str | None) -> StrategyError:
-    """The value-free `StrategyError` a sub-floor fpe span with no `sub_floor_span` policy maps to.
+    """The value-free `StrategyError` a sub-floor fpe span with an unknown `sub_floor_span` maps to.
 
     The handler, the native routes and the out-of-core route all raise this one error, so a
     consumer keying on the code or the text sees the same event on every route."""
@@ -116,13 +116,16 @@ class DeclaredCastRouteError(ExecutionError):
 
 class DeclaredCastValueError(ExecutionError):
     """A ``fail``-policy parse or format failure (F06). ``declared_casting_counts`` is value-free
-    evidence of how far the run got (`completeness: partial_before_abort`)."""
+    evidence of how far the run got (`completeness: partial_before_abort`), and ``column`` names the
+    declared column of the cell."""
 
     _FIELDS = ("declared_casting_counts",)
 
-    def __init__(self, *, code: str, counts: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self, *, code: str, counts: dict[str, Any] | None = None, column: str | None = None
+    ) -> None:
         self.declared_casting_counts = counts
-        super().__init__(code=code)
+        super().__init__(code=code, column=column)
 
 
 class QuarantineError(ExecutionError):

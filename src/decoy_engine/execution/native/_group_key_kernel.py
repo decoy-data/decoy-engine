@@ -11,7 +11,8 @@ drive this operator:
   the dedicated compiled `derive_hex_raw_batch` kernel (`_group_key_ext.py`),
   never `derive_batch`.
 
-- PANDAS is the stringify authority. The oracle does `str(raw_val)` per element
+- PANDAS is the stringify authority. The oracle does `group_text(raw_val)` (`str`, but a
+  whole float as an integer) per element
   over `df[group_by]`, where `df` is the pandas adapter's `to_pandas_fk_safe`
   frame built over the WHOLE source table (metadata sidecar included). `pc.cast`
   diverges from that (`"1"` vs pandas' `"1.0"`, `"true"` vs `"True"`, tz `-0500`
@@ -48,11 +49,12 @@ from decoy_engine.execution.native._group_key_ext import (
     load_compiled_raw_hex_kernel,
 )
 from decoy_engine.generation.pool import GenerationError
+from decoy_engine.transforms.group_key import group_text, no_group_value
 
 
 def stringify_group_by_series(series: Any) -> pa.Array:
     """Stringify a group_by sibling pandas Series exactly as the oracle's frame
-    path does: `Series.astype(str)` into a `pa.string()` array.
+    path does: `group_text` of every populated cell, into a `pa.string()` array.
 
     This is the one stringify boundary shared by every route. The CALLER is
     responsible for handing a Series taken from a `to_pandas_fk_safe` frame (the
@@ -62,8 +64,11 @@ def stringify_group_by_series(series: Any) -> pa.Array:
     what keeps every route byte-identical to the oracle. A null cell stays null
     in the result (no `"None"`/`"<NA>"` sentinel), so it can get a null key.
     """
-    null_mask = series.isna().to_numpy(dtype=bool)
-    return pa.array(series.astype(str).to_numpy(), type=pa.string(), mask=null_mask)
+    null_mask = no_group_value(series)
+    return pa.array(
+        [None if null else group_text(v) for v, null in zip(series, null_mask, strict=True)],
+        type=pa.string(),
+    )
 
 
 def derive_group_key_from_strings(

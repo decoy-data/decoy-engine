@@ -24,7 +24,7 @@ from decoy_engine.execution._sequential_native_text_mask import (
 from decoy_engine.execution._strategies import _text_mask as handler_mod
 from decoy_engine.execution.native._text_redact_kernel import SUPPORTED_IDS
 from decoy_engine.relationships._graph import OrphanPolicy
-from tests.native._c6b_i_support import CORPUS, SUB_FLOOR_TEXTS
+from tests.native._c6b_i_support import CORPUS, SUB_FLOOR_TEXTS, no_usable_sub_floor_policy
 from tests.native._span_evidence import mask_backend
 from tests.parity import _d2b_shapes as s
 from tests.parity._d1a_hash_data import column_seed
@@ -175,7 +175,8 @@ def test_a4_sub_floor_warning_comes_from_transported_counts_without_a_remask(
 def test_a4_fail_closed_raises_the_handlers_strategy_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    shape = _shape(list(SUB_FLOOR_TEXTS))  # no sub_floor_span policy
+    no_usable_sub_floor_policy(monkeypatch)
+    shape = _shape(list(SUB_FLOOR_TEXTS))
     with pytest.raises(StrategyError) as oracle:
         run_full(shape)
     with pytest.raises(StrategyError) as native:

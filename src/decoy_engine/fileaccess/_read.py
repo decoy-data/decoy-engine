@@ -41,7 +41,8 @@ def read_checked(
     """The bytes of one authorized file, with `check` run first on `fstat` of the descriptor the
     bytes are then read from. Nothing re-resolves the locator after the check (a path `stat`
     followed by a second open is the check-then-use race). A regular file is read with `pread`
-    from offset 0 so a shared descriptor's offset is untouched; anything else is read in order.
+    from offset 0 so a shared descriptor's offset is untouched (without `pread`, after a seek to
+    0); anything else is read in order.
     The descriptor is closed on every exit."""
     handle = current().open_read(FileRequest(role, "read", locator, field_key))
     try:
@@ -51,8 +52,11 @@ def read_checked(
         chunks: list[bytes] = []
         regular = stat.S_ISREG(info.st_mode)
         offset = 0
+        positional = regular and hasattr(os, "pread")
+        if regular and not positional:  # Windows: same descriptor, read from its start
+            os.lseek(fd, 0, os.SEEK_SET)
         while True:
-            data = os.pread(fd, 1 << 16, offset) if regular else os.read(fd, 1 << 16)
+            data = os.pread(fd, 1 << 16, offset) if positional else os.read(fd, 1 << 16)
             if not data:
                 return b"".join(chunks)
             chunks.append(data)

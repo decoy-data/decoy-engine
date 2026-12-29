@@ -64,6 +64,7 @@ _DEFAULT_DOMAINS = COMPOSITE_DOMAIN_POOL_DEFAULT
 _DEFAULT_EMAIL_FORMAT = COMPOSITE_EMAIL_FORMAT_DEFAULT
 _POOL_SIZE_MAX = 2**56
 # Sex code -> the registry provider its first names come from.
+_POOL_PROVIDERS = ("person_first_name", "person_last_name", "person_dob")
 _SEX_PROVIDERS: dict[str, str] = {"F": "person_first_name_female", "M": "person_first_name_male"}
 
 
@@ -76,6 +77,8 @@ class CompositePerson:
     # Slots a generation group may ask for. They never join the canonical set, so masking's
     # wiring check and its bytes do not see them.
     optional_columns: tuple[str, ...] = ("age", "sex")
+    # Every provider whose pool this generator builds.
+    draws: tuple[str, ...] = (*_POOL_PROVIDERS, *_SEX_PROVIDERS.values())
 
     def __init__(
         self,
@@ -107,7 +110,7 @@ class CompositePerson:
         locale = spec.locale or "en_US"
 
         pools: list[np.ndarray] = []
-        for provider in ("person_first_name", "person_last_name", "person_dob"):
+        for provider in _POOL_PROVIDERS:
             built = builder.build(
                 provider=provider,
                 size=self._pool_size,

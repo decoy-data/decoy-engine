@@ -18,6 +18,7 @@ from typing import Any
 
 import pyarrow as pa
 
+from decoy_engine._lexeme import profile_descriptors
 from decoy_engine.execution import _strategies
 from decoy_engine.execution._mem_estimate import ColumnSizeSpec
 from decoy_engine.execution._mem_estimate_arrow import (
@@ -135,7 +136,7 @@ def read_samples(config: Mapping[str, Any], mask_tables: Sequence[Any]) -> Outco
     """The per-table inputs for every mask table, read in config `sources` order (the order
     the CLI reads them). Never raises: any failure leaves `tables` None with a note."""
     by_name = {t.name: t for t in mask_tables}
-    sources = config.get("sources") or {}
+    sources = profile_descriptors(config)
     ordered = [n for n in sources if n in by_name] + [n for n in by_name if n not in sources]
     tables: list[lc.TableInputs] = []
     for name in ordered:

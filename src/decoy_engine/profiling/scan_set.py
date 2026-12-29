@@ -39,6 +39,7 @@ from pydantic import ValidationError as _PydanticValidationError
 from decoy_engine import reason_adapter, reasons
 from decoy_engine._execution_error import lazy_source_changed
 from decoy_engine._field_names import repeated_names
+from decoy_engine._lexeme import split_declared
 from decoy_engine.config import PipelineConfigError, SourceDescriptor
 from decoy_engine.config._pre_scan import PreScanConfig
 from decoy_engine.contracts.column_shape import ColumnShape, classify_column, source_format_for
@@ -288,15 +289,16 @@ def _integrity_facts(
 
 def _validated(name: str, raw: Mapping[str, Any]) -> dict[str, Any]:
     failed = False
+    public, declared = split_declared(raw)
     try:
-        model = _DESCRIPTOR.validate_python(dict(raw))
+        model = _DESCRIPTOR.validate_python(public)
     except _PydanticValidationError:
         failed = True
     if failed:
         # Raised outside the handler so no validation error, and the input it holds, is chained.
         raise PipelineConfigError(f"source descriptor for table {name!r} is invalid")
     dumped: dict[str, Any] = model.model_dump(mode="json")
-    return dumped
+    return dumped | declared
 
 
 def _scan_one(
@@ -480,7 +482,7 @@ def _table_scan(
 ) -> TableScan:
     return TableScan(
         name=name,
-        descriptor=descriptor,
+        descriptor=split_declared(descriptor)[0],  # a saved scan holds what a user can write
         profile=profile,
         warnings=warned,
         row_count=total,

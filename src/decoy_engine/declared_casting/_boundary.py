@@ -527,7 +527,7 @@ class DeclaredCastRun:
             )
         else:
             ok = pa.types.is_string(dtype) or pa.types.is_large_string(dtype)
-        if not ok:
+        if not ok and not pa.types.is_null(dtype):  # `null`: every cell is empty, nothing to parse
             from decoy_engine.execution._errors import DeclaredCastRouteError
 
             raise DeclaredCastRouteError(
@@ -548,7 +548,8 @@ class DeclaredCastRun:
         if col.policy == "fail":
             from decoy_engine.execution._errors import DeclaredCastValueError
 
-            raise DeclaredCastValueError(code=reason, counts=ledger.counts(completeness=K.PARTIAL))
+            counts = ledger.counts(completeness=K.PARTIAL)
+            raise DeclaredCastValueError(code=reason, counts=counts, column=col.name)
 
     # -- quarantine --------------------------------------------------------------------------------
 

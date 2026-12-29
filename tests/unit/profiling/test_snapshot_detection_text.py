@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import warnings
 from typing import Any
 
 import pandas as pd
@@ -51,6 +52,16 @@ def test_the_text_decides_what_is_withheld_and_the_frame_gives_the_statistics() 
     full = distribution_snapshot_document(TYPED, include_values=True)
     assert raw["columns"] == full["columns"]
     assert raw["redacted_columns"] == ["ssn", "born"]
+
+
+def test_an_empty_cell_in_a_number_column_gives_no_warning() -> None:
+    """A library warning reaches the terminal of a person who runs `decoy fit`."""
+    text = pd.DataFrame({"price": ["1.50", None, "30387.00", "2"] * 20})
+    typed = pd.DataFrame({"price": text["price"].astype("float64")})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        doc = distribution_snapshot_document(typed, detection_text=text)
+    assert doc["columns"]["price"]["null_count"] == 20
 
 
 def test_the_column_order_and_index_of_the_text_do_not_matter() -> None:

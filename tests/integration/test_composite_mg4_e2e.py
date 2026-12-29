@@ -304,7 +304,7 @@ class TestPostMaskCoherenceAudits:
             }
         )
         out = pa.Table.from_pandas(df, preserve_index=False)
-        report = _audit_person(out)
+        report = _audit_person(out, {})
         assert report.generator == "composite_person"
         # Both rows are coherent (email local matches {first}.{last}).
         assert report.total_rows == 2

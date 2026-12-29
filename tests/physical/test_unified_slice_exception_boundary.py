@@ -31,7 +31,7 @@ from decoy_engine.execution._unified_slice import (
     QUALITY_METRICS_KEY,
     UnifiedSliceInvariantError,
 )
-from tests.native._c6b_i_support import tm_col
+from tests.native._c6b_i_support import no_usable_sub_floor_policy, tm_col
 from tests.physical._shadow_helpers import build_config, write_read_only_fixture
 from tests.physical.test_unified_slice_admission import _build, _cheap_ok, _profile_and_plan
 from tests.physical.test_unified_slice_parity import _assert_outputs_cell_identical, _key_provider
@@ -483,7 +483,7 @@ def _cell_when_expression_error(tmp_path: Path) -> tuple[dict[str, Any], Path]:
 
 
 _PARITY_CELLS = [
-    pytest.param(_cell_fpe_sub_floor, id="fpe_sub_floor_no_policy"),
+    pytest.param(_cell_fpe_sub_floor, id="fpe_sub_floor_unusable_policy"),
     pytest.param(_cell_fpe_checksum_failure, id="fpe_checksum_failure", marks=_NEEDS_COMPANION),
     pytest.param(_cell_when_expression_error, id="when_expression_error"),
 ]
@@ -491,8 +491,13 @@ _PARITY_CELLS = [
 
 @pytest.mark.parametrize("make_cell", _PARITY_CELLS)
 def test_lane_error_matches_oracle_error(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, make_cell: Any
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    make_cell: Any,
 ) -> None:
+    if make_cell is _cell_fpe_sub_floor:
+        no_usable_sub_floor_policy(monkeypatch)
     config, path = make_cell(tmp_path)
     caplog.set_level(logging.WARNING, logger=_LOGGER_NAME)
 

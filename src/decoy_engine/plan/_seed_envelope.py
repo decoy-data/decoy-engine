@@ -13,6 +13,7 @@ from typing import Any
 from decoy_engine import reasons
 from decoy_engine.contracts.declared_casting import declared_provider_config_items
 from decoy_engine.contracts.distribution_behavior import distribution_behavior_for
+from decoy_engine.contracts.group_options import join_group_options
 from decoy_engine.execution._technique_class import technique_class_for
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._pool_size import resolve_pool_size
@@ -97,9 +98,7 @@ def _build_seed_envelope(
         per_column: list[tuple[str, ColumnSeed]] = []
         per_group_member: list[tuple[str, ColumnSeed]] = []
         if cfg_table is not None:
-            for col_entry in cfg_table.get("columns", []) or []:
-                if not isinstance(col_entry, dict):
-                    continue
+            for col_entry in _seeded_entries(cfg_table, composite_members_here):
                 col_name = col_entry.get("name")
                 if col_name in composite_members_here:
                     member = _group_member_seed(col_entry, registry)
@@ -365,6 +364,13 @@ def _build_seed_envelope(
         )
     envelope = SeedEnvelope(job_seed=job_seed, per_table=tuple(per_table_out))
     return envelope, tuple(warnings)
+
+
+def _seeded_entries(table: dict[str, Any], collapsed: set[str]) -> list[Any]:
+    """The column entries of `table`, with the options of each composite group on the column it runs
+    from. The columns a composite FK collapses come last: they have no work node of their own."""
+    entries = [c for c in table.get("columns") or [] if isinstance(c, dict)]
+    return join_group_options(sorted(entries, key=lambda c: c.get("name") in collapsed))
 
 
 def _group_member_seed(col_entry: dict[str, Any], registry: Any) -> ColumnSeed | None:

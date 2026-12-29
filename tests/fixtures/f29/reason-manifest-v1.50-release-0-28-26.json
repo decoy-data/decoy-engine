@@ -1,0 +1,27 @@
+{
+  "entries": [
+    {
+      "code": "isolated_function_not_carried",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PinnedModeError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.50.0",
+      "summary": "The job draws from a registered Faker function, and an isolated run cannot take it along.",
+      "symbol": "ISOLATED_FUNCTION_NOT_CARRIED"
+    }
+  ],
+  "event_schema_version": 1,
+  "reason_schema_version": 1,
+  "registry_version": "1.50.0"
+}

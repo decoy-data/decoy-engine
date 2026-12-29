@@ -71,18 +71,6 @@
   },
   "transforms/_codeset_loader.py::_display_path::regex": {
    "reason": "strips userinfo and a query from a corpus path shown in a verify report; stricter than scan_locator, which keeps a question mark in a local path, and a loader test pins it"
-  },
-  "validation/post/_checks/_composite_coherence.py::_audit_name_email::marker-call": {
-   "reason": "splits an email address at the at sign to compare its local part with a name; not a locator"
-  },
-  "validation/post/_checks/_composite_coherence.py::_audit_name_email::regex": {
-   "reason": "splits an email address at the at sign to compare its local part with a name; not a locator"
-  },
-  "validation/post/_checks/_composite_coherence.py::_audit_person::marker-call": {
-   "reason": "splits an email address at the at sign to compare its local part with a name; not a locator"
-  },
-  "validation/post/_checks/_composite_coherence.py::_audit_person::regex": {
-   "reason": "splits an email address at the at sign to compare its local part with a name; not a locator"
   }
  }
 }

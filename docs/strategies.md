@@ -41,6 +41,13 @@ The `composite_` providers do not take `pool_size` or `locale`: their draws use 
 and locale. A composite writes its members, so a member takes the options of the composite only,
 whatever strategy it names.
 
+An option of a composite group counts on whichever column of the group it stands. Write it once, or
+write the same value on several columns. Two different values for one option are refused with
+`composite_wiring_inconsistent`, which names both columns. A bundle is one option. Two columns may list
+its items in a different order: the order of the first column that writes the bundle counts, and the
+order is a part of the draw. A foreign key between two groups needs the same options in both, whichever
+columns they stand on. `keep` stands on every masked column (see Address groups).
+
 An item of a `composite_custom` bundle takes `column`, `provider` and `config`, and its `config`
 takes the options of the item's provider. Each item needs a provider that can build a pool of values
 for one column. `decoy validate` refuses an item whose provider cannot, and names the item. The
@@ -159,8 +166,8 @@ on the full-frame route (`tests/physical/test_shadow_group_key.py:510`). `group_
 the resolver's domain.
 
 **Null and NaN.** A null source cell stays null unless its section says otherwise.
-`derived` fills a null target from its inputs. `group_key` gives a null group value a key
-(today from its text form, see the decisions of 2026-12-02 below). NaN handling differs by route
+`derived` fills a null target from its inputs. `group_key` gives a null group value a null key.
+NaN handling differs by route
 today. A positional `faker` on the native path skips the draw for a NumPy-backed NaN and
 draws for a valid Arrow-extension NaN. `code_set` maps NaN to null
 (`src/decoy_engine/kernel/_code_set.py:35`). Planned for 1.x (OS-7b): a positional `faker`
@@ -177,9 +184,6 @@ so the same input can give different hash tokens.
 **Decided 2026-12-02.** Each rule below is the target. The current build differs
 where noted, until the named slice lands.
 
-- A null `group_by` value gets a null group key, not a key shared by all null rows. The
-  current build keys a null group value from its text form (see `group_key`). The change
-  lands with GROUP-KEY-NULL.
 - A multi-parent foreign-key job whose parent key types differ runs sequential, not
   out-of-core, on every auto path: the full-frame estimate fits, does not fit or cannot be
   priced, and the row-count rule with byte-estimate routing off. A forced
@@ -1051,16 +1055,12 @@ clinical notes or support tickets.
   not covered by any detector match. See the policy table below.
 - `token` (str, default `[REDACTED]`): replacement token for the `redact`
   unmatched policy and for per-span `redact` dispatch.
-- `sub_floor_span` (str, `"redact"` or `"synthetic"`, no default): required
-  whenever the configured detectors can produce an `fpe`-dispatched span
-  below FF1's minimum admissible domain (a bare 5-digit ZIP match is the
-  common case; a 9-digit ZIP+4 match on the same detector still clears the
-  floor and uses FF1 normally). `redact` replaces the span with `token`;
+- `sub_floor_span` (str, `"redact"` or `"synthetic"`, default `"redact"`): what
+  to write for an `fpe`-dispatched span below FF1's minimum admissible domain
+  (a bare 5-digit ZIP match is the common case; a 9-digit ZIP+4 match on the
+  same detector still clears the floor and uses FF1 normally). `redact` replaces the span with `token`;
   `synthetic` replaces it with a deterministic, valid-format synthetic value
-  of the span's type. Both are non-reversible. Leaving this unset raises a
-  fail-closed error the first time a sub-floor span is actually matched at
-  runtime (there is no plan-compile-time prediction of which values a run
-  will see, and no silent default). See
+  of the span's type. Both are non-reversible. See
   [docs/security/de-01-ff1-adoption.md](security/de-01-ff1-adoption.md) for
   why the floor exists and what handling it emits (a
   `text_mask_sub_floor_span_handled` warning, not a silent substitution).
@@ -1132,6 +1132,11 @@ config key (the design is in `detection/ner.py`) is not yet implemented in the
 column handler; deferred to SP-16/SP-19. HIPAA-pack default wiring shipped in SP-11.
 The `decoy text-mask explain` CLI subcommand is deferred to SP-16/SP-19.
 
+The examples below hold for spans whose digits are all ASCII. A span with any
+other digit gets the token under `fpe`, `faker` and `date_shift`, whatever
+`sub_floor_span` says, and is counted in the
+`text_mask_sub_floor_span_handled` warning.
+
 ```yaml
 # Minimal: run all 11 built-in span detectors; redact unmatched text.
 columns:
@@ -1152,9 +1157,9 @@ columns:
       unmatched_span_policy: passthrough
       token: "[REDACTED]"
 
-# ZIP via FPE: a bare 5-digit match is below FF1's floor and needs a
-# sub_floor_span policy; a 9-digit ZIP+4 match on the same detector clears
-# the floor and always uses FF1.
+# ZIP via FPE: a bare 5-digit match is below FF1's floor and follows
+# sub_floor_span (redacted when unset); a 9-digit ZIP+4 match on the same
+# detector clears the floor and always uses FF1.
 columns:
   - name: address_line
     strategy: text_mask
@@ -1869,7 +1874,8 @@ when the run has no mask secret.
 - `prefix`: constant text put before the key. Default none.
 
 Rows with the same `group_by` value get the same key on every run that uses the
-same mask secret. A row whose group value is null gets a null key. No placeholder
+same mask secret. A whole number stored as a float (`101.0`, below 2^53) is the same group value as
+the integer or the text `101`. A row whose group value is null gets a null key. No placeholder
 text is used, so a null never shares a key with a real "None", "<NA>" or "nan" value.
 
 Refusals at compile time: `group_key_group_by_missing`, `group_key_length_odd`,
@@ -1893,7 +1899,7 @@ column is not used.
 `cumcount` counts rows inside each group in `order_by` order and draws nothing.
 `monotone_walk` never decreases inside a group. Its steps are drawn from a
 stream derived from the mask key, the namespace `grouped_series/<column>` and the
-group value, so a run with the same secret writes the same walk. Both
+group value, whatever the type of the `order_by` column, so a run with the same secret writes the same walk. Both
 generators are treated as keyed, so a run with no mask secret is refused even
 for `cumcount`.
 
