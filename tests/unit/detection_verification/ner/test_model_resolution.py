@@ -253,8 +253,7 @@ def test_post_scan_findings(
         return "loaded"
 
     monkeypatch.setattr(_model_findings, "load_detectors", _load)
-    monkeypatch.setattr(_model_findings, "post_scan_integrity_requested", lambda config: True)
-    block: dict[str, object] = {"detectors": ["regex", "ner"]}
+    block: dict[str, object] = {"integrity": True, "detectors": ["regex", "ner"]}
     if block_model is not None:
         block["ner_model"] = block_model
     assert _model_findings.post_scan_detectors({"post_scan": block}) == "loaded"

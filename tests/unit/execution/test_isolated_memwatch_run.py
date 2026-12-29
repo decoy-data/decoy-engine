@@ -19,7 +19,7 @@ import pytest
 
 from decoy_engine.execution import IsolatedRunResult, run_pipeline_isolated
 from decoy_engine.execution import _isolated_memwatch as mw
-from decoy_engine.execution.isolated._environment import ALWAYS, PASSED_ON
+from tests._child_module import install_child_module
 
 _MIB = 1024 * 1024
 _PROC = Path("/proc/self/status")
@@ -30,12 +30,8 @@ _HANGING = "import time\ntime.sleep(999)\n"
 _SILENT = "# exits at once with no envelope\n"
 
 
-def _install(tmp_path, monkeypatch, name: str, source: str) -> None:
-    fake_dir = tmp_path / "_fake_workers"
-    fake_dir.mkdir(exist_ok=True)
-    (fake_dir / f"{name}.py").write_text(source, encoding="utf-8")
-    existing = os.environ.get("PYTHONPATH", "")
-    monkeypatch.setenv("PYTHONPATH", str(fake_dir) + (os.pathsep + existing if existing else ""))
+def _install(tmp_path, monkeypatch, name: str, source: str, **values: int) -> None:
+    install_child_module(monkeypatch, tmp_path / "_fake_workers", name, source, **values)
     monkeypatch.setattr("decoy_engine.execution._isolated_run._WORKER_MODULE", name)
 
 
@@ -218,15 +214,12 @@ def total():
             return int(line.split()[1]) * 1024
     raise SystemExit("no field")
 
-ready_fd = int(os.environ["MW_READY_FD"])
-ack_fd = int(os.environ["MW_ACK_FD"])
-target = int(os.environ["MW_TARGET_TOTAL"])
-need = target - total()
+need = TARGET_TOTAL - total()
 buf = mmap.mmap(-1, need, flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS)
 for off in range(0, need, 4096):
     buf[off] = 1
-os.write(ready_fd, ("READY %d\n" % total()).encode())
-os.read(ack_fd, 3)
+os.write(READY_FD, ("READY %d\n" % total()).encode())
+os.read(ACK_FD, 3)
 ctypes.string_at(0)
 """
 
@@ -312,11 +305,6 @@ def _with_channel(monkeypatch, hs: _Handshake) -> None:
 
     monkeypatch.setattr("decoy_engine.execution._isolated_run.subprocess.Popen", popen)
     monkeypatch.setattr(mw, "live_observer", hs.observe)
-    for name in ("MW_READY_FD", "MW_ACK_FD", "MW_TARGET_TOTAL"):
-        monkeypatch.setitem(PASSED_ON[ALWAYS], name, "the channel of this test")
-    monkeypatch.setenv("MW_READY_FD", str(hs.ready_w))
-    monkeypatch.setenv("MW_ACK_FD", str(hs.ack_r))
-    monkeypatch.setenv("MW_TARGET_TOTAL", str(hs.target))
 
 
 _CAP = 1024 * _MIB
@@ -326,8 +314,9 @@ _CAP = 1024 * _MIB
 @pytest.mark.serial
 class TestRealChild:
     def _drive(self, tmp_path, monkeypatch, kind, target):
-        _install(tmp_path, monkeypatch, "memchild_worker", _CHILD)
         hs = _Handshake(target)
+        channel = {"READY_FD": hs.ready_w, "ACK_FD": hs.ack_r, "TARGET_TOTAL": hs.target}
+        _install(tmp_path, monkeypatch, "memchild_worker", _CHILD, **channel)
         _with_channel(monkeypatch, hs)
         hs.start()
         try:

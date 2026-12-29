@@ -25,9 +25,9 @@ import pytest
 from decoy_engine.fileaccess import STAGE_MARKER
 from tests.fileaccess.publication._dirmode_support import mode, run_child
 from tests.unit.execution.publication._isolated_support import (
-    FAKE_WORKER_SRC,
     job,
     umask_isolated_case,
+    write_fake_worker,
 )
 from tests.unit.publication._publish_support import DESCRIPTOR, stages_left
 
@@ -45,8 +45,7 @@ def test_umask_0477_first_attempt_publishes(tmp_path: Path, child: str) -> None:
     spec: dict[str, object] = {"base": str(base), "cfg": str(cfg_path), "umask": 0o477}
     if child == "plain_writer":
         fake_dir = tmp_path / "_fake_workers"
-        fake_dir.mkdir()
-        (fake_dir / "f22_fake_worker.py").write_text(FAKE_WORKER_SRC, encoding="utf-8")
+        write_fake_worker(fake_dir, plant="broad_mode")
         spec["fake_dir"] = str(fake_dir)
     code, got = run_child(umask_isolated_case, spec, tmp_path)
     assert got["probe"] == 0o200  # non-vacuity: a plain new file loses owner read

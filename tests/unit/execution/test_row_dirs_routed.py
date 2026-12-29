@@ -93,7 +93,7 @@ def _run_isolated(staging_dir: Path | None, monkeypatch: pytest.MonkeyPatch) -> 
     """Drive `_run_isolated` up to the spawn, returning the work roots the spawn saw."""
     seen: list[Path] = []
 
-    def fake_spawn(payload_path: Path, *_: Any, **__: Any) -> str:
+    def fake_spawn(_config: Any, payload_path: Path, *_: Any, **__: Any) -> str:
         seen.append(payload_path.parent)
         assert payload_path.parent.is_dir() and _mode(payload_path.parent) == 0o700
         return "spawned"
@@ -158,7 +158,7 @@ def test_isolated_work_root_is_removed_when_the_spawn_fails(
 ) -> None:
     roots: list[Path] = []
 
-    def boom(payload_path: Path, *_: Any, **__: Any) -> None:
+    def boom(_config: Any, payload_path: Path, *_: Any, **__: Any) -> None:
         roots.append(payload_path.parent)
         raise RuntimeError("spawn failed")
 
