@@ -1,4 +1,5 @@
 Status: plan
+Tracks: SRC-PREFIX
 
 # SRC-PREFIX: a folder of Parquet part files read as one table
 
