@@ -8,7 +8,7 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from decoy_engine import read_csv_source, resolve_csv_dialect, select_subset
+from decoy_engine import read_csv_source, resolve_csv_dialect
 from decoy_engine.config import PipelineConfigError
 from decoy_engine.declared_casting import profile_descriptors
 from decoy_engine.execution.pipeline import _lifecycle_inputs
@@ -21,7 +21,7 @@ from decoy_engine.profile import (
 )
 from decoy_engine.profile._lazy_csv import read_as_declared
 from decoy_engine.profiling import scan_set
-from decoy_engine.subset import subset_request_from_config
+from decoy_engine.subset import select_subset, subset_request_from_config
 from tests.acceptance._f06_support import column, config, validate
 from tests.acceptance.test_declared_words import TEXT, _config
 
