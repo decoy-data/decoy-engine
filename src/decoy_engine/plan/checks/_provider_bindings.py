@@ -40,7 +40,7 @@ def config_bindings(config: Mapping[str, Any], registry: Any) -> ProviderBinding
     bindings = resolve_provider_bindings(config_declarations(config), registry)
     check_composite_keep(config, bindings=bindings, registry=registry)
     if not bindings.refused:  # that refusal names the column that no composite writes
-        check_composite_groups(config, registry=registry)
+        check_composite_groups(config, bindings=bindings, registry=registry)
     return bindings
 
 

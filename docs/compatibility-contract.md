@@ -2675,6 +2675,16 @@ composite inside a bundle, more than 4 items, or an item with a missing or wrong
 mask. To migrate: name a provider that has a pool, and for the single form name it on the column. An accepted config keeps
 its output (class A, section 4.7), its plan hash and its artifacts.
 
+**Pre-GA change and refusal added (options of a composite group, GROUP-OPTIONS, 2026-12-29).** An option of a
+`coherent_with` group counts on whichever column of the group it stands. Before, a run read the options of the first column
+only. A config whose later column writes an option that the first column does not write gets that option now, so its masked
+values change once, and with them the default namespace of the group and the plan (class C, section 4.7). To keep the old
+values: remove the option that had no effect. `run_config_only_checks`, `compile_plan` and each run entry refuse a group that
+writes one option with two values, with `plan/composite_wiring_inconsistent`: `path` names the second column and `reference`
+the first. Such a config ran before with the value of the first column. To migrate: write the option on one column, or the
+same value on both. A group with its options on the first column only, or with the same options on every column, keeps its
+output and its plan hash. `keep` keeps its own rule.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering
