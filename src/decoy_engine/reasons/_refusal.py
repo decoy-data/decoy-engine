@@ -125,10 +125,11 @@ _PROBLEM_TEXTS = {
     ),
     TypeProblem.NUMBER_WITH_TEXT: SafeText.const(
         "The expression uses quoted text with a number column. Write a number without quotes and "
-        "without leading zeros, for example 25. To find a word such as n/a, compare a second source "
-        "column with the same values, declared with logical_type: string and parse_format: {id: "
-        "string/exact/v1}, and list the word on the number column in sentinel_to_null: {id: "
-        "sentinel/exact/v1, values: [n/a]}. See docs/declared-casting.md."
+        "without leading zeros, for example 25. To find a word such as n/a in a number column that "
+        "is declared on text, compare a second source column with the same values, declared with "
+        "logical_type: string and parse_format: {id: string/exact/v1}, and list the word on the "
+        "number column in sentinel_to_null: {id: sentinel/exact/v1, values: [n/a]}. See "
+        "docs/declared-casting.md."
     ),
     TypeProblem.BOOLEAN_WITH_TEXT: SafeText.const(
         "The expression compares a true/false column with quoted text. Write True or False "
