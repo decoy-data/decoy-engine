@@ -29,13 +29,15 @@ def unreleased_text(root: Path = ROOT) -> str:
     return "\n".join(parts)
 
 
-HISTORY_TAG = "docs-history-2026-12"
+# The file at this release tag holds every release up to and including it. Release tags travel with
+# the test nodes' clones; the history tag does not.
+HISTORY_TAG = "v0.28.24"
 
 
 def released_section(version: str, root: Path = ROOT) -> str:
-    """The text of one released section, from CHANGELOG.md or, for an older release, the history tag.
+    """The text of one released section, from CHANGELOG.md or, for an older release, the file at `HISTORY_TAG`.
 
-    CHANGELOG.md keeps the newest releases only; the file at `HISTORY_TAG` holds every older one.
+    CHANGELOG.md keeps the newest releases only; the file at `HISTORY_TAG` holds the older ones.
     """
     text = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     found = _find(text, version)

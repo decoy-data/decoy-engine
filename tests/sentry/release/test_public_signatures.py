@@ -322,7 +322,7 @@ def test_at8_the_0_28_3_break_the_gates_missed_is_found(tmp_path) -> None:
     shipped.mkdir()
     (shipped / "CHANGELOG.md").write_text(
         subprocess.run(  # noqa: S603 - fixed git executable, literal arguments
-            ["git", "-C", str(ROOT), "show", "v0.28.3:CHANGELOG.md"],  # noqa: S607
+            ["git", "-C", str(ROOT), "show", "v0.28.24:CHANGELOG.md"],  # noqa: S607
             capture_output=True,
             text=True,
             check=True,
