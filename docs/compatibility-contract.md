@@ -482,6 +482,14 @@ source and target are `csv` or `parquet`, and it is stored as text or a whole nu
 `name`, and `NoteKind` gains `name_key` with its `NOTE_LEGEND` line. A consumer that indexes by `decided_by` must read
 `DECIDED_BY`. A unique whole number column that a classifier calls a card security code gets `redact`. A config already written keeps its output, its plan hash and its artifacts.
 
+**Pre-GA change (starter hashes a decimal key, INIT-STARTERS, 2026-12-29).** `starter_config` now writes `hash` where it
+wrote `redact` for a column that a Parquet source stores as a decimal, when no detector decided it and its name says key,
+or every value is a whole number and the values look unique. A column with neither sign keeps `redact`, and so does a
+`float` column, which `hash` cannot read. `hash` reads the written digits of a decimal, so two decimal keys join when
+they have the same number of places; a shared key group holds decimals with places only together with decimals of the
+same places. `TableScan` gains `decimal_columns` (default empty), which a saved scan does not carry. A config already
+written keeps its output, its plan hash and its artifacts.
+
 **Pre-GA change (starter ZIP rule, INIT-STARTERS, 2026-12-27).** `starter_config` and the starter review now write
 `geo_generalize` with `type: zip` and `cascade: [zip3, suppress]` for a ZIP column, where they wrote `truncate` with
 `length: 3`. A cell that is not a 5 or 9 digit ZIP code comes out empty, and so does one whose 3-digit area is
