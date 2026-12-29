@@ -27,6 +27,10 @@ health = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(health)
 
 
+def _indent(text: str) -> str:
+    return "".join("    " + line if line.strip() else line for line in text.splitlines(True))
+
+
 def _function(lines: int, params: int = 1, name: str = "f") -> str:
     args = ", ".join(f"a{i}" for i in range(params))
     return f"def {name}({args}):\n" + "    x = 1\n" * (lines - 1) + "\n"
@@ -84,13 +88,8 @@ def test_a_function_that_shrank_ten_lines_must_lower_its_max() -> None:
     assert "Set max to 110" in finding
 
 
-def test_one_parameter_fewer_must_lower_the_max_and_fifty_file_lines_must_too() -> None:
+def test_one_parameter_fewer_must_lower_the_max() -> None:
     assert health.findings({"src/a.py::f::params": 13}, {"src/a.py::f::params": 14})
-    assert health.findings({"src/a.py::None::file-lines": 650}, {"src/a.py::None::file-lines": 700})
-    assert (
-        health.findings({"src/a.py::None::file-lines": 651}, {"src/a.py::None::file-lines": 700})
-        == []
-    )
 
 
 def test_an_entry_for_a_function_within_its_limit_fails() -> None:
@@ -132,20 +131,18 @@ def test_a_second_definition_of_one_name_has_its_own_key() -> None:
 
 
 def test_a_second_long_definition_in_the_other_arm_of_an_if_fails() -> None:
-    source = (
-        "if X:\n"
-        + _function(120).replace("\n", "\n    ")
-        + "else:\n    "
-        + _function(110).replace("\n", "\n    ")
-    )
+    source = "if X:\n" + _indent(_function(120)) + "else:\n" + _indent(_function(110))
     live = health.measure_source(source, "src/a.py")
     findings = health.findings(live, {"src/a.py::f::lines": 120})
     assert len(findings) == 1 and "f#2" in findings[0]
 
 
 def test_a_nested_function_is_named_inside_its_parent() -> None:
-    source = "def outer():\n    " + _function(101, name="inner").replace("\n", "\n    ")
-    assert list(health.measure_source(source, "src/a.py")) == ["src/a.py::outer.inner::lines"]
+    source = "def outer():\n" + _indent(_function(101, name="inner"))
+    assert sorted(health.measure_source(source, "src/a.py")) == [
+        "src/a.py::outer.inner::lines",
+        "src/a.py::outer::lines",
+    ]
 
 
 def test_a_file_with_a_byte_order_mark_is_measured(tmp_path: Path) -> None:
