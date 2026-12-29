@@ -53,14 +53,18 @@ from decoy_engine.fileaccess.adapters.memory import MemoryHandle
 from decoy_engine.io.csv_bytes import GuardedBytes, Refusal, Watch
 from decoy_engine.io.csv_widths import RecordWidths, is_blank_record, takes_c_parser
 from decoy_engine.io.number_text import LongExponentWatch
-from decoy_engine.profile._csv_columns import _positional_lexemes, _projection, _shaped, _zero_rows
-from decoy_engine.profile._csv_decode import (
-    csv_compression,
-    csv_is_compressed,
-    is_decoder_failure,
-    refusing,
+from decoy_engine.profile._csv_columns import (
+    ColumnTypes,
+    _declared_dtype,
+    _name_position,
+    _positional_lexemes,
+    _projection,
+    _shaped,
+    _with_dates,
+    _zero_rows,
 )
-from decoy_engine.profile._csv_guard import GuardedHandle, is_byte_refusal
+from decoy_engine.profile._csv_decode import csv_compression, csv_is_compressed, refusing
+from decoy_engine.profile._csv_guard import GuardedHandle, passes_through
 from decoy_engine.profile._csv_numbers import typed_chunks, typed_frame
 from decoy_engine.validation_result import CODES
 
@@ -164,18 +168,6 @@ def resolve_column_names_file(path: str, *, delimiter: str, table: str) -> tuple
         # `csv_dialect_problem` decides; the position only says where.
         raise _names_file_refusal(table, _name_position(names) or "not readable")
     return tuple(names)
-
-
-def _name_position(names: Sequence[str]) -> str | None:
-    for position, name in enumerate(names, 1):
-        if not name.strip():
-            return f"blank name at position {position}"
-    seen: dict[str, int] = {}
-    for position, name in enumerate(names, 1):
-        if name in seen:
-            return f"duplicate name at positions {seen[name]} and {position}"
-        seen[name] = position
-    return None
 
 
 def _header_file_check(table: str) -> Callable[[os.stat_result], None]:
@@ -358,14 +350,6 @@ def _read_chunks(
         raise _unreadable(table, len(names or ()))
 
 
-def _passes(refuse_decoder: bool) -> Callable[[Exception], bool]:
-    """What a strict policy lets through unchanged: the byte refusals, and decoder failures when
-    the caller turns those into its own coded refusal."""
-    if refuse_decoder:
-        return lambda exc: is_byte_refusal(exc) or is_decoder_failure(exc)
-    return is_byte_refusal
-
-
 def _read_csv_rows(
     open_handle: OpenHandle,
     dialect: CsvDialect,
@@ -389,16 +373,13 @@ def _read_rows(
     chunksize: int | None = None,
     dtype: type[str] | None = None,
     lexeme_columns: tuple[str, ...] = (),
-    columns: Sequence[str] | None = None,
+    columns: Sequence[str] | int | None = None,
     exact_text: bool = False,
+    column_types: ColumnTypes | None = None,
     compression: str | None,
     refuse_decoder: bool = True,
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:
     """The shared core: one frame, or an iterator of frames when `chunksize` is set.
-
-    `exact_text` turns off pandas' NA vocabulary for the whole frame, so `NA` and an empty field
-    reach the caller as the text they are (`read_csv_bytes` needs that: `NA` is a country code).
-
     With `columns`, only those columns are parsed, in the order given.
 
     Converter keys are built here, once: by name with a header, by position headerless
@@ -407,22 +388,24 @@ def _read_rows(
     either result. With a header, pandas reads the guarded stream, so `nrows=0` still refuses a
     NUL in the header. The per-chunk width check is a backstop for a parser disagreement.
     """
-    names: list[str] | None = None
     kept: list[str] | None = None
     read_opts: dict[str, Any]
     use: dict[str, Any] = {}
     if columns is not None:
-        use, kept = _projection(dialect, columns)
+        use, kept, columns = _projection(dialect, columns)
     reading: OpenHandle = open_handle
-    watch = LongExponentWatch(dialect.delimiter) if dtype is None else None
-    if dialect.has_header:
+    names = None if dialect.has_header else list(dialect.column_names or ())
+    typed = _declared_dtype(
+        column_types, names, dtype, exact_text=exact_text, whole=chunksize is None
+    )
+    watch = None if typed is str else LongExponentWatch(dialect.delimiter)
+    if names is None:
         # pandas reads the guarded, already decompressed stream, so the checks see exactly the
         # bytes it consumes (the header included, read-ahead included).
         widths = partial(header_widths, table, dialect.delimiter, nrows)
         reading = partial(_guarded, open_handle, compression, table, widths=widths)  # type: ignore[assignment]
         read_opts = pandas_lexeme_kwargs(lexeme_columns)
     else:
-        names = list(dialect.column_names or ())
         if nrows == 0:
             # No record is consumed, so none is scanned or tokenized: a malformed file reads
             # as the empty frame under every policy.
@@ -438,18 +421,14 @@ def _read_rows(
         if nrows is not None and not takes_c_parser(dialect.delimiter):
             nrows += blank  # that parser counts a blank record as a row it was asked for
         read_opts = {"header": None, **_positional_lexemes(lexeme_columns, names)}
-    passes = (
-        _passes(refuse_decoder)
-        if dialect.has_header
-        else (is_decoder_failure if refuse_decoder else None)
-    )
-    kwargs: dict[str, Any] = {"sep": dialect.delimiter, "dtype": dtype, **read_opts, **use}
+    passes = passes_through(headed=dialect.has_header, refuse_decoder=refuse_decoder)
+    kwargs: dict[str, Any] = {"sep": dialect.delimiter, "dtype": typed, **read_opts, **use}
     if dialect.has_header:
         kwargs["compression"] = None  # the guarded stream is already decompressed
     elif compression != "infer":
         kwargs["compression"] = compression
     if exact_text:
-        kwargs = {**kwargs, "keep_default_na": False, "na_filter": False}
+        kwargs |= {"keep_default_na": False, "na_filter": False}
     if nrows is not None:
         kwargs["nrows"] = nrows
 
@@ -458,12 +437,16 @@ def _read_rows(
         if seen and dialect.has_header:
             source = partial(reading, watch=seen.note)  # type: ignore[call-arg]
         merged = {**kwargs, **options}
+        if column_types and isinstance(options.get("dtype"), dict):
+            merged["dtype"] = typed | options["dtype"]
         run: Callable[..., Any] = _read_chunks if merged.get("chunksize") else _read_whole
         return run(source, merged, names, table, kept, passes)
 
     key: Callable[[str], Any] = names.index if names else str  # headerless: by position
     if chunksize is None:
         frame = typed_frame(read, watch, lexeme_columns, key) if watch else read(None)
+        if column_types:
+            frame = _with_dates(frame, column_types, use)
         return frame if columns is None else _shaped(frame, columns)
     if dialect.has_header:
         with open_handle() as handle:  # a missing or denied file fails at the call, as headerless
@@ -484,8 +467,10 @@ def read_csv_source(
     chunksize: None = ...,
     file_access: FileAccess | None = ...,
     field_key: str = ...,
-    columns: Sequence[str] | None = ...,
+    columns: Sequence[str] | int | None = ...,
     compression: str | None = ...,
+    exact_text: bool = ...,
+    column_types: ColumnTypes | None = ...,
 ) -> pd.DataFrame: ...
 
 
@@ -500,8 +485,10 @@ def read_csv_source(
     chunksize: int,
     file_access: FileAccess | None = ...,
     field_key: str = ...,
-    columns: Sequence[str] | None = ...,
+    columns: Sequence[str] | int | None = ...,
     compression: str | None = ...,
+    exact_text: bool = ...,
+    column_types: ColumnTypes | None = ...,
 ) -> Iterator[pd.DataFrame]: ...
 
 
@@ -516,8 +503,10 @@ def read_csv_source(
     chunksize: int | None = None,
     file_access: FileAccess | None = None,
     field_key: str = "source.path",
-    columns: Sequence[str] | None = None,
+    columns: Sequence[str] | int | None = None,
     compression: str | None = "infer",
+    exact_text: bool = False,
+    column_types: ColumnTypes | None = None,
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:
     """Read the CSV file at `path` under `dialect`.
 
@@ -537,12 +526,15 @@ def read_csv_source(
     before pandas sees the handle: a rooted policy hands pandas a descriptor path with no suffix,
     so pandas could not infer it there. A caller that knows the format says so.
 
-    `columns` parses only the named columns and returns every frame or chunk with exactly
-    them, in the order given (not file order). A name the file lacks, or a repeated name, is a
-    `ValueError` that quotes no name; a headerless file maps the names onto `column_names`.
+    `columns` parses only the named columns and returns every frame or chunk with exactly them, in
+    the order given; a number `n` parses the first n. A name the file lacks, here or below, or a
+    repeated name, is a `ValueError` that quotes no name. A headerless file maps the names onto
+    `column_names`.
+    `exact_text` reads every cell as the text it is, `NA` and an empty field too. `column_types` (`{"zip": str, "day": date}`)
+    declares columns of a whole read with `dtype=None`: text, or dates by the rule of pandas'
+    `parse_dates` (a column with a cell that is no date stays text). A repeated name means the
+    first of its columns, and the others are text, as with the `dtype` of pandas.
     """
-    if dtype is not None and dtype is not str:
-        raise TypeError("read_csv_source: dtype must be None or str")
     if chunksize is not None and (not isinstance(chunksize, int) or chunksize < 1):
         raise ValueError("read_csv_source: chunksize must be a positive integer")
     access = fileaccess.current()
@@ -560,28 +552,39 @@ def read_csv_source(
         dtype=dtype,
         columns=columns,
         compression=csv_compression(path) if compression == "infer" else compression,
+        exact_text=exact_text,
+        column_types=column_types,
     )
 
 
-def read_csv_bytes(raw: bytes, *, table: str, field_key: str = "lookup.file") -> pd.DataFrame:
-    """Parse CSV bytes the engine already holds, as exact text.
+def read_csv_bytes(
+    raw: bytes,
+    *,
+    table: str,
+    field_key: str = "lookup.file",
+    **options: Any,
+) -> pd.DataFrame:
+    """Parse CSV bytes the caller already holds.
+
+    With no option every cell is exact text. `dtype`, `exact_text` and `column_types` mean what
+    they mean for `read_csv_source`; `columns` and `compression` are not taken here.
 
     The one bytes seam of the CSV reader (a pinned lookup file is read once through the file
     policy, then parsed from the plan's bytes with no second open). One fixed dialect: comma
-    delimiter, a header row, UTF-8 (a BOM is stripped), every cell kept as text with no NA
-    conversion. It goes through `_read_csv_rows` over a `MemoryHandle`, so it shares the reader's
+    delimiter, a header row, UTF-8 (a BOM is stripped). It goes through `_read_csv_rows` over a `MemoryHandle`, so it shares the reader's
     parse and its strict failure handling: a malformed file raises `FileAccessReadError` naming
     only `field_key`, never a cell. `table` names the source in any `PipelineValidationError`.
     """
+    if not options.keys() <= {"dtype", "exact_text", "column_types"}:
+        raise TypeError("read_csv_bytes: takes only dtype, exact_text and column_types")
     handle = MemoryHandle(raw, field_key)
     frame = _read_csv_rows(
         lambda: handle,
         CsvDialect(),
         table=table,
-        dtype=str,
-        exact_text=True,
         compression=None,
         refuse_decoder=False,
+        **(options or {"exact_text": True}),
     )
     assert isinstance(frame, pd.DataFrame)  # noqa: S101 - chunksize is None
     return frame

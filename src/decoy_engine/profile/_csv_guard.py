@@ -17,7 +17,7 @@ from typing import Any, BinaryIO, TextIO
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess import FileHandle
 from decoy_engine.io.csv_bytes import GuardedBytes, PieceCheck, Refusal, Watch
-from decoy_engine.profile._csv_decode import csv_compression, decompressed
+from decoy_engine.profile._csv_decode import csv_compression, decompressed, is_decoder_failure
 from decoy_engine.validation_result import CODES
 
 _BYTE_CODES = (
@@ -30,6 +30,14 @@ _BYTE_CODES = (
 def is_byte_refusal(exc: Exception) -> bool:
     """True for the refusals of the guarded stream, which must cross a strict policy unchanged."""
     return isinstance(exc, PipelineValidationError) and exc.code in _BYTE_CODES
+
+
+def passes_through(*, headed: bool, refuse_decoder: bool) -> Callable[[Exception], bool] | None:
+    """What a strict policy lets through unchanged: the byte refusals of a guarded (headed) read,
+    and decoder failures when the caller turns those into its own coded refusal."""
+    if not refuse_decoder:
+        return is_byte_refusal if headed else None
+    return lambda exc: is_decoder_failure(exc) or (headed and is_byte_refusal(exc))
 
 
 class GuardedHandle:
@@ -99,4 +107,4 @@ class GuardedHandle:
         return self._handle.stat()
 
 
-__all__ = ["GuardedBytes", "GuardedHandle", "Refusal", "is_byte_refusal"]
+__all__ = ["GuardedBytes", "GuardedHandle", "Refusal", "is_byte_refusal", "passes_through"]
