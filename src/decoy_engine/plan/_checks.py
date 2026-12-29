@@ -41,6 +41,7 @@ from decoy_engine.profile._types import Profile
 # 2026-05-28: reject at validation.
 _INT_NULL_REJECTED_STRATEGIES = frozenset({"categorical"})
 
+
 def _is_integer_dtype(dtype: str) -> bool:
     """True for pandas/numpy/arrow/DB integer dtype strings.
 
