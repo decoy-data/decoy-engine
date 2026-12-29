@@ -48,7 +48,8 @@ class CompositeDescriptor:
     against; it is empty for a composite whose outputs the config declares
     (`variable_output`). `optional_columns` are extra slots a caller may request; the wiring check
     never counts them, so masking is unchanged by their existence. `keep_roles` are the roles a
-    group may keep from its source (`keep` in the column config); empty means none.
+    group may keep from its source (`keep` in the column config); empty means none. `draws` are the
+    providers whose pools the composite builds for itself.
     """
 
     name: str
@@ -57,6 +58,7 @@ class CompositeDescriptor:
     optional_columns: tuple[str, ...] = ()
     variable_output: bool = False
     keep_roles: tuple[str, ...] = ()
+    draws: tuple[str, ...] = ()
 
 
 def _name_email(
@@ -111,7 +113,10 @@ COMPOSITES: Mapping[str, CompositeDescriptor] = {
     d.name: d
     for d in (
         CompositeDescriptor(
-            "composite_name_email", _name_email, _canonical(CompositeNameEmail.output_columns)
+            "composite_name_email",
+            _name_email,
+            _canonical(CompositeNameEmail.output_columns),
+            draws=("person_first_name", "person_last_name"),
         ),
         CompositeDescriptor(
             "composite_city_state_zip",
@@ -125,15 +130,26 @@ COMPOSITES: Mapping[str, CompositeDescriptor] = {
             _person,
             _canonical(CompositePerson.output_columns),
             optional_columns=_canonical(CompositePerson.optional_columns),
+            draws=(
+                "person_first_name",
+                "person_first_name_female",
+                "person_first_name_male",
+                "person_last_name",
+                "person_dob",
+            ),
         ),
         CompositeDescriptor(
             "composite_address",
             _address,
             _canonical(CompositeAddress.output_columns),
             keep_roles=("state",),
+            draws=("address_street",),
         ),
         CompositeDescriptor(
-            "composite_provider", _provider, _canonical(CompositeProvider.output_columns)
+            "composite_provider",
+            _provider,
+            _canonical(CompositeProvider.output_columns),
+            draws=("person_name",),
         ),
     )
 }

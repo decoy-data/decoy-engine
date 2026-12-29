@@ -49,12 +49,9 @@ Isolation contract:
      too, so the two modes are equivalent in what lands on disk, not just in
      `outcome`.
 
-Deliberately NOT in Sprint 1a-part-1 scope: `sink`, `source_loader`,
-`vault_writer`, `registry`, and a non-None `derive_key` are all
-callables/objects that cannot cross the process boundary as JSON; passing a
-non-default value for any of them raises `ValueError` before a subprocess is
-even spawned (fail fast, not a doomed child). Sprint 1a-part-2 (platform
-`queue_worker` wiring) and any later widening are separate follow-ups.
+`sink`, `source_loader`, `vault_writer`, `registry` and a non-None `derive_key` cannot
+cross the process boundary as JSON: a non-default value raises `ValueError` before the
+spawn. Nor can a registered Faker function: a job that draws from one is refused there.
 """
 
 from __future__ import annotations
@@ -104,6 +101,7 @@ from decoy_engine.execution._isolated_reason import (
 )
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution.isolated._environment import child_environment
+from decoy_engine.execution.isolated._functions import refuse_functions_of_the_caller
 from decoy_engine.execution.pipeline import RunTuning
 from decoy_engine.fileaccess import FileAccess, FileRequest, FileRole, entry_point
 from decoy_engine.profile import DeclarationRequest
@@ -381,6 +379,7 @@ def _run_isolated(
     run_pipeline_kwargs: dict[str, Any],
     request: PublicationRequest | None = None,
 ) -> IsolatedRunResult:
+    refuse_functions_of_the_caller(config)
     with fileaccess.CleanupLedger() as ledger:  # the one cleanup owner for this run
         parent = (
             fileaccess.open_protected_dir(staging_dir, create=True)

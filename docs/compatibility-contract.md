@@ -2659,6 +2659,14 @@ post-scan uses the `classifier` detector. Cloud, database and vault credentials 
 and publishes the output. No function of the caller runs in the child, so no rule there reads
 another variable. Output, plan hash and artifacts are unchanged.
 
+**Pre-GA refusal added (registered functions in an isolated run, ISOLATED-FUNCTIONS, 2026-12-29).**
+`run_pipeline_isolated` with `isolate=True` refuses a job that draws from a function registered with
+`register_faker_provider_v2` or `register_faker_provider`, or from a word list of `load_custom_providers`, with
+`plan/isolated_function_not_carried`. The child process does not have the function. The check covers a mask column, a
+`nested` child, a bundle item, a composite whose own names it draws, and a generated column. To migrate: call `run_pipeline`,
+pass `isolate=False`, or remove the function. A job that does not use a registered function is unchanged. The memory probe of
+`run_pipeline` does not measure such a job; the run then takes the route for a job of unknown size.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering
