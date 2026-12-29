@@ -53,7 +53,6 @@ def csv_dialect_problem(
     delimiter: str,
     *,
     column_names_file: str | None = None,
-    lexeme_columns: Sequence[str] = (),
 ) -> str | None:
     """The first problem with this dialect as fixed text, or `None` when it is coherent.
 
@@ -100,6 +99,11 @@ def csv_dialect_problem(
         # A NUL or other control character has no coherent single-char delimiter
         # meaning. Tab is the one control character that is a real delimiter (TSV).
         return "`delimiter` must be a printable character or a tab"
+    return None
+
+
+def lexeme_columns_problem(lexeme_columns: object) -> str | None:
+    """The problem with a `lexeme_columns` value as fixed text, or `None`."""
     if not isinstance(lexeme_columns, (list, tuple)) or not all(
         isinstance(name, str) for name in lexeme_columns
     ):
@@ -122,8 +126,8 @@ class CsvDialect:
     def __post_init__(self) -> None:
         # The rule runs on the raw value first, then the names are frozen to a tuple.
         problem = csv_dialect_problem(
-            self.has_header, self.column_names, self.delimiter, lexeme_columns=self.lexeme_columns
-        )
+            self.has_header, self.column_names, self.delimiter
+        ) or lexeme_columns_problem(self.lexeme_columns)
         if problem is not None:
             raise ConfigError(f"CsvDialect: {problem}")
         if self.column_names is not None:
