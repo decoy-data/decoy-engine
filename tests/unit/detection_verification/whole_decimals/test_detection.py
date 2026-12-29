@@ -356,6 +356,7 @@ def test_cells_of_different_places_are_one_column() -> None:
     assert detect_ssn(pd.Series(cells, name="custno"), "custno") is not None
 
 
-def test_a_column_wider_than_the_declared_type_is_read_as_written() -> None:
-    cells = [Decimal(f"{v}." + "0" * 40) for v in _SSNS]
+@pytest.mark.parametrize("cell", ["1" + "0" * 40, "0." + "0" * 39 + "1"], ids=["digits", "places"])
+def test_a_value_no_declared_type_holds_leaves_the_column_as_written(cell: str) -> None:
+    cells = [Decimal(f"{v}.00") for v in _SSNS] + [Decimal(cell)]
     assert detect_ssn(pd.Series(cells, name="custno"), "custno") is None
