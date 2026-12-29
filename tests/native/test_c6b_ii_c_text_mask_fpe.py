@@ -16,7 +16,6 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine.errors import FpeUnencryptableError
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution.native import _text_mask_native_fpe as nfpe
 from decoy_engine.execution.native._kernels_scalar import native_text_mask

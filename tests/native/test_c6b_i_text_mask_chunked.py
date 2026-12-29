@@ -36,6 +36,7 @@ from tests.native._c6b_i_support import (
     EXCLUDED_CONFIGS,
     SHAPES,
     SUB_FLOOR_TEXTS,
+    no_usable_sub_floor_policy,
     tm_col,
 )
 from tests.native._chunked_date_shift_support import run_outcome
@@ -299,14 +300,9 @@ def _oracle_raises(config: dict[str, Any], chunks: list[pa.Table]) -> StrategyEr
     return exc.value
 
 
-def _no_usable_policy(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make an unset policy unusable, so the fail-closed path the compile check guards is reached."""
-    monkeypatch.setattr("decoy_engine.transforms.text_mask.SUB_FLOOR_SPAN_DEFAULT", "bogus")
-
-
 def test_fail_closed_code_matches_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
     # us_zip 12345 is below the FF1 floor, so both chunked legs raise the canonical error.
-    _no_usable_policy(monkeypatch)
+    no_usable_sub_floor_policy(monkeypatch)
     config = make_config([tm_col(), passthrough("p")])
     chunks = split(source(["home zip 12345 here", "123-45-6789"]), 1)
     native_exc = _native_raises(config, chunks)
@@ -317,7 +313,7 @@ def test_fail_closed_code_matches_oracle(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_fail_closed_first_failure_in_later_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
-    _no_usable_policy(monkeypatch)
+    no_usable_sub_floor_policy(monkeypatch)
     config = make_config([tm_col(), passthrough("p")])
     chunks = [source(["123-45-6789"]), source(["zip 12345 end"])]
     assert _native_raises(config, chunks).code == _oracle_raises(config, chunks).code
@@ -486,7 +482,7 @@ def test_reversed_columns_two_text_mask_fail_closed_raise_identical_full_error(
     # The native leg used to iterate source-schema order (z first) and name column z; the oracle
     # names column a (work order). The fix iterates work order on both legs, so the FULL
     # StrategyError matches: type, code, strategy AND message (column name included).
-    _no_usable_policy(monkeypatch)
+    no_usable_sub_floor_policy(monkeypatch)
     built = record_calls(monkeypatch, StrategyError, "__init__")
     config = make_config([tm_col("z"), tm_col("a")])
     chunks = [_two_col(["home zip 12345 here"], ["home zip 12345 here"])]

@@ -44,6 +44,7 @@ from tests.native._c6b_i_support import (
     EXCLUDED_CONFIGS,
     SHAPES,
     SUB_FLOOR_TEXTS,
+    no_usable_sub_floor_policy,
     tm_col,
 )
 from tests.native._span_evidence import mask_backend, mask_splice_compiled
@@ -297,9 +298,12 @@ def _run_flagged(cfg: dict[str, Any], path: Path, *, flag: bool) -> ExecutionRes
     )
 
 
-def test_fail_closed_parity_flag_on_and_off(tmp_path: Path) -> None:
-    # A 5-digit us_zip under the DEFAULT config (us_zip -> fpe, no sub_floor_span) cannot be
-    # FF1-encrypted and no policy is set, so both lanes raise the canonical StrategyError.
+def test_fail_closed_parity_flag_on_and_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A 5-digit us_zip cannot be FF1-encrypted; with no usable policy both lanes raise the
+    # canonical StrategyError.
+    no_usable_sub_floor_policy(monkeypatch)
     source = _source(["home zip 12345 today", "123-45-6789"])
     path = write_read_only_fixture(tmp_path, source, "tm")
     cfg = build_config(tmp_path, "t", path, [tm_col("s"), _PASS])
@@ -356,7 +360,10 @@ def _handler_error(values: list[Any]) -> StrategyError:
 
 
 @pytest.mark.parametrize("batch_rows", [1, 50_000])
-def test_native_coordinator_exception_is_pre_fallback(tmp_path: Path, batch_rows: int) -> None:
+def test_native_coordinator_exception_is_pre_fallback(
+    tmp_path: Path, batch_rows: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    no_usable_sub_floor_policy(monkeypatch)
     values = ["ok 123-45-6789", "home zip 12345 here"]
     native = _coordinator_error(tmp_path, _one(values), batch_rows=batch_rows)
     handler = _handler_error(values)

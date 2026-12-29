@@ -27,6 +27,19 @@ def test_the_plain_form_redacts_a_five_digit_zip_on_every_route(route: str, tmp_
     assert plain[0] == "[REDACTED]" * 3 and plain[3] is None
 
 
+@pytest.mark.parametrize("policy", [None, "redact", "synthetic"])
+@pytest.mark.parametrize("route", SINGLE + LINKED)
+def test_a_zip_in_full_width_digits_gets_the_token(
+    route: str, policy: str | None, tmp_path: Path
+) -> None:
+    # The detector takes any decimal digit, the cipher only ASCII ones.
+    column: dict[str, Any] = {"strategy": "text_mask"}
+    if policy is not None:
+        column["provider_config"] = {"sub_floor_span": policy}
+    cells = ["zip \uff19\uff10\uff12\uff11\uff10 ok", "clean"] * 5
+    assert _on_route(column, cells, route, tmp_path / "plain")[0] == "[REDACTED]" * 3
+
+
 @pytest.fixture(autouse=True)
 def _folders(tmp_path: Path) -> None:
     for name in ("plain", "named"):

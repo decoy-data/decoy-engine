@@ -322,10 +322,11 @@ def _apply_sub_floor_span_policy(
             reason_code,
             sub_floor_span_policy,
         )
-        if sub_floor_span_policy == "redact":
-            return token
         charset_name, checksum = _FPE_CONFIG[detector_id]
         charset = _CHARSETS.get(charset_name, charset_name)
+        # With no character to replace, a synthetic value would be the value itself.
+        if sub_floor_span_policy == "redact" or not set(charset) & set(matched_text):
+            return token
         return _synthetic_span_value(seed_key, matched_text, charset, checksum)
     except BaseException:
         del seed_key
@@ -381,7 +382,8 @@ def _mask_fpe(
                 checksum=checksum,
             )
         except FpeUnencryptableError as exc:
-            if exc.code != "fpe.unencryptable_domain":
+            # Too short, or no character the cipher takes at all (full-width digits).
+            if exc.code != "fpe.unencryptable_domain" and set(charset) & set(matched_text):
                 raise
             return _apply_sub_floor_span_policy(
                 matched_text,
