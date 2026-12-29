@@ -231,7 +231,7 @@ def _lazy(files: dict[str, Any]) -> dict[str, Any]:
 
 def test_a_review_leaves_the_lines_of_the_user_word_for_word(tmp_path: Path) -> None:
     files = _files(tmp_path)
-    codes = pa.table({"code": ["a", "b"] * 45, "age": pa.array(range(90))})
+    codes = pa.table({"code": ["a", "b"] * 45, "age": pa.array([i % 60 for i in range(90)])})
     files["codes"] = {**_write(tmp_path, "codes.parquet", codes), "read_as_text": ["code", "code"]}
     started = starter_config(scan_sources(files))
     sources = started.config["sources"]
