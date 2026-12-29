@@ -117,6 +117,7 @@ from decoy_engine.execution.pipeline import (
     relative_to_root,
     select_mount,
 )
+from decoy_engine.internal.memory import windows_physical_bytes
 
 # Conservative auto-detect fraction of the effective memory ceiling (JVM
 # default heap fraction).
@@ -186,12 +187,8 @@ class OutOfCoreBudget:
 
 
 def detect_host_memory_bytes() -> int:
-    """Total physical host RAM in bytes, without a psutil dependency.
-
-    POSIX sysconf first (page size times physical pages), /proc/meminfo as the
-    fallback; fails closed with a coded error where neither is available, so a
-    caller never proceeds on a silently-invented budget.
-    """
+    """Total physical host RAM in bytes, without psutil: POSIX sysconf, /proc/meminfo, then
+    the Windows call. Fails closed with a coded error, never with an invented budget."""
     try:
         page_size = os.sysconf("SC_PAGE_SIZE")
         phys_pages = os.sysconf("SC_PHYS_PAGES")
@@ -205,10 +202,12 @@ def detect_host_memory_bytes() -> int:
                 return int(line.split()[1]) * 1024
     except (OSError, ValueError, IndexError):
         pass
+    if (total := windows_physical_bytes()) is not None:
+        return total
     raise ExecutionError(
         code=reasons.runtime.OUT_OF_CORE_MEMORY_DETECTION_FAILED,
         message=(
-            "host RAM could not be detected (no sysconf, no /proc/meminfo); "
+            "host RAM could not be detected (no sysconf, /proc/meminfo or Windows call); "
             "pass an explicit budget_bytes instead."
         ),
     )
