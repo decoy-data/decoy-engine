@@ -209,7 +209,7 @@ ACCEPTED_JOBS: list[tuple[str, dict[str, Any]]] = [
             c=[column("id", "hash"), column()],
         ),
     ),
-    ("no ip_prefix", pair(column(strategy="hash"), column(strategy="passthrough"), "remap")),
+    ("no ip_prefix", pair(column(strategy="hash"), column(strategy="from_parent"), "remap")),
 ]
 
 REFUSED_JOBS: list[Case] = [
