@@ -18,7 +18,7 @@ import pytest
 from decoy_engine import PlanCompileError, run_config_only_checks, run_pipeline
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES, build_source_facts
-from decoy_engine.plan import compile_plan
+from decoy_engine.plan import compile_plan, namespace_type_splits
 from decoy_engine.profile import build_lazy_source, profile_source
 from decoy_engine.providers import register_faker_provider, unregister_faker_provider
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
@@ -528,6 +528,18 @@ def test_a_shared_namespace_without_a_relationship_warns(tmp_path: Path) -> None
     (warning,) = _with_shared_namespace(tmp_path, "csv")
     assert "'customers'" in warning and "'orders'" in warning and "read_as_text" in warning
     assert _with_shared_namespace(tmp_path, "parquet") == ()
+
+
+def test_the_split_of_a_namespace_names_both_columns(tmp_path: Path) -> None:
+    """The typed form of the warning, for a caller that writes its own text."""
+    config = _job(tmp_path, "parquet", "csv")
+    del config["relationships"]
+    config = PipelineConfig.model_validate(config).model_dump()
+    facts = build_source_facts(caller={"customers": pa.schema([("cust_id", pa.int64())])})
+    (split,) = namespace_type_splits(config, sources=facts)
+    assert split.number == ("customers", "cust_id") and split.text == ("orders", "cust_id")
+    config["sources"]["customers"]["read_as_text"] = ["cust_id"]
+    assert namespace_type_splits(config, sources=facts) == ()
 
 
 def test_the_warning_finds_the_pair_in_any_column_order(tmp_path: Path) -> None:
