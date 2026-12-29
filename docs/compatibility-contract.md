@@ -925,6 +925,16 @@ assumes a number needs a `null` case. The report gains `detectors` (the runs), `
 `warning_count` rises and `pass_count` falls. A matching `post_scan.dismissed` entry gives `info` with
 `dismissed: true`. The tag, the keys, the `fail` and `error` rules and what blocks a run do not change.
 
+**Pre-GA change to what blocks (kept rows, 2026-12-28).** Rows outside a column's `when:` condition,
+and a child key whose whole key chain keeps every row, are left out of the detector, source
+comparison and policy checks of their column. The column is a `warning` with the number of kept rows
+(without a number where the run removed rows or the column could not be compared),
+so runs that were withheld for them now publish. In a `when:` column of `hash`, `redact`,
+`tokenize` or `text_redact`, one selected row that still holds a source value the rule had to
+change now fails. `docs/relationships.md`
+says which columns are still judged in full. The tag `post-scan-integrity/v3` and its keys do not
+change.
+
 **Rules:**
 
 - **Never mutate the shape under an existing tag.** If you change what
@@ -1088,10 +1098,9 @@ no longer a raw UTF-8 identity string; it is the framed wire format
 `build_ff1_tweak` builds (version byte, scope byte, big-endian UTF-8-length
 field, identity bytes -- see `docs/native/crypto-testing-reference.md` §3.2).
 See `docs/security/de-01-ff1-adoption.md` for the conformance claim, key/tweak
-model, and documented leakage; `docs/quality/mutation-ledgers/transforms_ff1.md`
-for the crypto-crown-jewel mutation ledger (superseding the retired
-Feistel-era `transforms_fpe.md` ledger for `_ff1.py` itself -- `fpe.py`'s own
-wrapper-layer ledger is unaffected). A v6 vault cannot be unmasked under v7.
+model, and documented leakage. The mutation grading of the FF1 primitive
+(the crypto crown jewel) is in `docs/quality/tq-coverage-audit.md`; the ledger text is behind
+the history tag. A v6 vault cannot be unmasked under v7.
 
 **Text normalization is pinned to one Unicode version (2026-12-12).** Before hashing,
 text is normalized with Unicode NFC. The compiled companion (Rust) carries Unicode 17.0.0
@@ -1190,8 +1199,7 @@ a reference are unchanged. No `SEED_PROTOCOL_VERSION` change.
 cell text. Output of such a formula changes (`a * 2` was `'11'`, is `2`), a column a formula
 reads keeps its numeric Parquet type unless another reader needs it as text, and a formula that
 raises fails the run instead of writing nulls. No seed draw moves and
-`SEED_PROTOCOL_VERSION` is unchanged. The refreeze is recorded in
-`docs/records/2026-11-13-formula-typing-refreeze.md`.
+`SEED_PROTOCOL_VERSION` is unchanged. The record of the refreeze, with the before and after digests and the fixture changes, is `docs/records/2026-11-13-formula-typing-refreeze.md` at the tag `docs-history-2026-12`.
 
 **2026-11-14, joint_mask streams and composite seeds (pre-GA break).** The null-key fallback of
 `joint_mask` mask mode and all of `joint_mask` gen mode seed NumPy from
@@ -1328,9 +1336,15 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   It also includes `read_csv_source`, `CsvDialect` and `resolve_csv_dialect`
   (CLI-DIALECT, 2026-11): `read_csv_source(path, dialect, *, table, dtype=None,
   nrows=None, chunksize=None, file_access=None, field_key="source.path",
-  columns=None, compression="infer")` reads
+  columns=None, compression="infer", exact_text=False, column_types=None)` reads
   a CSV source under its declared dialect. `compression` is pandas' argument; the default infers
-  it from the declared file name. `dtype=str` with the default dialect
+  it from the declared file name. `columns` is a list of names, or a number `n` for the first n
+  columns. `exact_text` reads every cell as the text it is, `NA` and an empty field too. `column_types`
+  (2026-12-28), for a whole read with `dtype=None`, maps a column to `str` (it stays text) or
+  `datetime.date` (it becomes dates by the rule of pandas' `parse_dates`); a name the file lacks
+  is a `ValueError`, and a repeated name means its first column (the others are text).
+  `read_csv_bytes` takes `dtype`, `exact_text` and `column_types` with the same result; without
+  one, every cell is exact text. `dtype=str` with the default dialect
   equals `pd.read_csv(path, dtype=str)` when no record is wider than the header.
   With `dtype=None` a column that holds a number with an exponent of ten or more digits
   is text (2026-12-27); every other column has the type and the
@@ -2423,8 +2437,8 @@ set, the `RowError` and `RowErrorRecord` shapes and the golden baselines do not 
 4. A `derived` column with `null_propagation: sentinel` or `default` can raise
    `derived_evaluation_failed` on a newly missing operand, so the job fails before quarantine where
    it used to quarantine the row. The default `explicit_null` propagates null. A
-   `derived_aggregate` reads the missing input and its result can change on every surviving row:
-   before, a raw failed maximum could be broadcast into published rows, and that leak is closed.
+   `derived_aggregate` reads the missing input and its result can change on every surviving row.
+   A failed maximum is never written to published rows.
 5. Post-mask declared formatting sees null and cannot add a second format disposition for the cell.
 
 **Redact and joint_mask integers stay exact (EXACT-PRODUCED-INTS E4, 2026-12-20).** `redact` (a
@@ -2553,6 +2567,50 @@ registered or rebound are not checked. An accepted config keeps its output (clas
 artifacts. To migrate: run `decoy validate`, write numbers and booleans without quotes, and set each reported option to
 a value from the table.
 
+**Pre-GA refusal added (more option values, OPTION-VALUES, 2026-12-28).** The rule of the entry above also covers
+`fpe` `charset`, `checksum` and `fpe_join_group` (a `nested` child too, which counts as a member of a group);
+`truncate` `length`; `hash` `truncate`; `code_set` `corpus_source`; `bucketize` `format` and `declared_integer_output`;
+`date_shift` `group_by`; `grouped_series` `group_by`, `order_by`, `start`, `step` and `max_step`; `group_key` `group_by`,
+`length` and `prefix`; `text_mask` `token`; `derived` `expression` and `bounds`; `derived_aggregate` `column` and
+`windowed_date` `anchor`. It covers the options of the built-in providers too, except `person_dob` `tzinfo`: on a `faker`
+column, a composite group and a `composite_custom` bundle item. The tables "Option values" in `docs/strategies.md` have the
+valid values, the defaults and what a null means. `GroupKeyConfig`, `GroupedSeriesConfig`, `DerivedConfig`,
+`DerivedAggregateConfig` and `WindowedDateConfig` follow the same rules in `from_dict`, so a `bounds` side
+that is a boolean, and a name other than `min` and `max`, is refused on a generated `derived` column as well. An accepted config keeps its output (class A, section 4.7), its plan hash
+and its artifacts, with one change of class C: `person_email` with `domain` or `safe` draws with Faker when the `mimesis`
+extra is installed, so the domain or the safe domains are the ones the config asks for. To migrate: run
+`decoy validate`, write numbers and booleans without quotes, give lists as lists, and set each reported option to a value
+from the tables. Pre-GA, this is the dated entry for these changes.
+
+**Pre-GA addition (whole numbers read as text, READ-AS-TEXT, 2026-12-28).** Additive. A Parquet source
+(`file`, `s3` or `gcs`) takes `read_as_text`, a list of columns stored as an integer or as a decimal with scale 0.
+Every reader of the source gives such a column as Arrow `string`, the digits of each value, before any pandas step.
+`LazySource` and `SubsetSource` gain the keyword-only field `read_as_text`, and `iter_parquet_chunks` the keyword-only
+argument. The files that `run_subset` writes hold the column as text. Another stored type, or a supplied table, loader
+table or chunk that holds a declared column as a number, is refused with `source_file.read_as_text_unsupported`; a name
+that the source does not have is refused with `source_file.declared_column_missing`. `pipeline_config_hash` covers the
+declared columns per table when there are any, because they change masked values; it does not cover where the source is.
+An absent key, `null` and an empty list mean the same, stay out of a config dump, and leave the dump, the config hash
+and the plan hash of an existing config as they were. No determinism golden, reason code or artifact shape changes for a
+config without the key.
+
+**Pre-GA refusal added (key types of a relationship, KEY-TYPES, 2026-12-28).** A relationship whose two ends
+hold types that never have an equal key is refused with `plan/relationship_key_types_differ`: a number against text,
+binary against anything else, a date against a timestamp, a timestamp with a time zone against one without. Each column
+of a composite key is judged. `run_config_only_checks` and `compile_plan` refuse it when they know both types, a
+generated column's included where the config fixes it. A `subset:` run gives this refusal before the subset's own
+rules. Every runner judges the tables it is given before it masks the child table: `run_pipeline`,
+`PandasExecutionAdapter.run` and `run_sequential`, and the out-of-core runner. `run_sequential` knows the type of a
+derived key only when it loads the table, so earlier tables are masked by then: a `TransactionalSink` publishes nothing,
+and a plain callable sink keeps what it was given, as for every later failure of that route. The refusal holds for
+every orphan policy, so under `remap` such a pair can now have this reason in place of
+`out_of_core_fk_key_dtype_unsupported`. The error's `path` is the column to change and `reference` the other end. A
+column of unknown type and an all-empty column with no type are not judged. `SourceFacts` gains the field
+`handed_over`, the tables that a caller supplies as Arrow data. The compile warning `plan/namespace_key_types_differ`
+is additive. A config that is accepted keeps its output, plan hash and artifacts. To migrate, make the edit that the
+error names: `read_as_text` for a whole-number column of a Parquet file, and for every other source the one in
+`docs/relationships.md`.
+
 **Pre-GA refusal added (types in a `when:` condition, WHEN-TYPES, 2026-12-28).** A `when:` that compares a
 text column with a number, or a number column with quoted text, is refused with `plan/when_literal_type_mismatch` by
 `run_config_only_checks`, `compile_plan`, `run_pipeline`, `run_mask_chunked` and `run_mask_pipeline_chunked`. It holds
@@ -2585,10 +2643,37 @@ Re-check: each `not (...)` over such a column.
 expression that compares a column with a literal of another type, or calculates with a text column, is refused with `plan/expression_literal_type_mismatch`: by `run_config_only_checks`, `compile_plan` and
 `run_pipeline` when the type is known (`PlanCompileError`, `path` `tables.<table>.transforms[<n>].expression`,
 `reference` the column), else on the values with `runtime/expression_literal_type_mismatch`, before the table gives output (`TransformError`, `column`). A transform
-reads the source before the declared cast. Additive: text joins to text with `+` in both expressions; that raised
+reads the source before the declared cast (changed by the entry below). Additive: text joins to text with `+` in both expressions; that raised
 `derive_expression_error` or `filter_expression_error` (class D, section 4.7). Every other expression keeps its result.
 No plan hash, artifact shape or config key changes. Re-check: each `filter` that compares a CSV column with an unquoted
 number, or a Parquet number column with a quoted one; with `!=` or `not in` it kept every row; and each such `derive`, which gave one value in every row.
+
+**Pre-GA change (whole numbers in table transforms, TRANSFORM-INTEGERS, 2026-12-28).** A `filter` or `derive` expression
+calculates whole numbers in 64 bits, with or without an empty cell. The result of `+`, `-`, `*`, `//`, `%`, `**` and a sign over
+operands that all hold whole numbers or truth values, a call such as `v.fillna(0)` among them, is exact: `int64`, or `uint64` for a result above the
+`int64` range. `//` rounds down, and `%` gives the remainder that belongs to it. Truth values alone (`b + b`) are no calculation of whole numbers. A result that fits neither type, a division by zero with `//` or `%`,
+and a column of whole numbers to a negative power are refused with `derive_expression_error` or `filter_expression_error`, before the table gives output. Class D. A `derive` over a nullable
+column narrower than 64 bits is `int64` where it had the type of the column, and one over a `uint64` column is `int64` or `uint64` where it could be
+`double`. A `derive` that copies a column keeps its type. Additive: a number before `//` (`7 // v`). No plan hash, artifact shape or config key changes. Re-check:
+each `derive` or `filter` that calculates with a whole-number column of a Parquet source.
+
+**Pre-GA change (declared types in table transforms, DECLARED-VIEW, 2026-12-28).** A `filter`, `derive` or `sort` reads a
+source column with a `logical_type` through a typed view, with the parser, sentinels and `error_policy` of the declared
+cast. It read the text (class D, section 4.7). The table and the cast after the transforms do not
+change: the cast counts and quarantines the rows that are left, and a transform on the typed column can leave other rows. A comparison of such a column with text is refused with the codes of the entry above, and so is a text
+column beside a column of another type. A decimal column compares with a literal as the decimal that is written, in a
+`when:` too (class D: `price == 1.10` selected nothing). No plan hash, artifact shape or config key changes. Re-check:
+each table with a `logical_type` and a `filter`, `derive` or `sort` on the same column, and each condition over a decimal
+column with a fraction.
+
+**Pre-GA refusal added (composite bundles, SYNTHETIC-IDS, 2026-12-28).** `run_config_only_checks`, `compile_plan` and
+each run entry refuse a `composite_custom` bundle that a run cannot draw: an unknown provider, a provider with no pool, a
+composite inside a bundle, more than 4 items, or an item with a missing or wrong `column` or `provider`. They also refuse a
+`nested` column in the single form whose child is `faker` and that names no `provider`
+(`plan/nested_rule_faker_provider_missing`), and a `faker` child with a composite provider
+(`plan/non_poolable_provider_with_pool_backend`). Such configs stopped at the run before, as soon as there was a value to
+mask. To migrate: name a provider that has a pool, and for the single form name it on the column. An accepted config keeps
+its output (class A, section 4.7), its plan hash and its artifacts.
 
 ## Pre-GA corpus action item
 

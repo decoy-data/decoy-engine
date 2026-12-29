@@ -32,7 +32,7 @@ from decoy_engine.config import generate_columns_of, relationship_shape_error
 from decoy_engine.generation.pool import PoolCapacityError
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan._pool_size import resolve_pool_size
-from decoy_engine.plan.column_access import has_when
+from decoy_engine.plan.column_access import column_names_of, has_when
 from decoy_engine.profile._types import Profile
 
 # Strategies under which a null-bearing integer source column is ambiguous: an
@@ -56,7 +56,7 @@ def _is_integer_dtype(dtype: str) -> bool:
     return bool(re.fullmatch(r"u?int(8|16|32|64)?", base))
 
 
-def check_unknown_provider(config: dict[str, Any]) -> None:
+def check_unknown_provider(config: dict[str, Any], registry: Any = None) -> None:
     """Reject configs that reference a provider not in the registry.
 
     Compile-check ownership table row #2. S1 shipped this against
@@ -73,12 +73,13 @@ def check_unknown_provider(config: dict[str, Any]) -> None:
     (faker is already loaded by other engine modules at package import time);
     cycle prevention is.
     """
-    from decoy_engine.plan.checks._strategy_sites import provider_sites
+    from decoy_engine.plan.checks._strategy_sites import judging_registry, provider_sites
     from decoy_engine.providers_v2 import get_default_registry
 
     known = get_default_registry().known_providers()
     for site in provider_sites(config):
-        if site.provider not in known:
+        judge = judging_registry(site, registry)
+        if judge is not None and not judge.has(site.provider):
             raise PlanCompileError(
                 code=reasons.plan.UNKNOWN_PROVIDER,
                 path=site.path,
@@ -91,7 +92,9 @@ def check_unknown_provider(config: dict[str, Any]) -> None:
             )
 
 
-def check_non_poolable_provider_with_pool_backend(config: dict[str, Any]) -> None:
+def check_non_poolable_provider_with_pool_backend(
+    config: dict[str, Any], registry: Any = None
+) -> None:
     """Reject pool-routed columns whose provider declares poolable=False.
 
     Compile-check ownership table row #11 (audit H5, 2026-06-12). Pool
@@ -107,17 +110,17 @@ def check_non_poolable_provider_with_pool_backend(config: dict[str, Any]) -> Non
     Config + registry only (no profile): safe to run in --no-profile
     mode and in config-only validation paths.
     """
-    from decoy_engine.plan.checks._strategy_sites import provider_sites
-    from decoy_engine.providers_v2 import get_default_registry
+    from decoy_engine.plan.checks._strategy_sites import judging_registry, provider_sites
 
-    registry = get_default_registry()
-    known = registry.known_providers()
     for site in provider_sites(config):
-        if not site.pooled or site.provider not in known:
+        judge = judging_registry(site, registry)
+        if not site.pooled or judge is None or not judge.has(site.provider):
             continue  # unknown_provider (row 2) owns missing/unknown
-        caps = registry.get_capabilities(site.provider)
-        # A computed draw builds no pool; `check_computed_draws` owns its refusals.
-        if not caps.poolable and caps.draw != "computed":
+        caps = judge.get_capabilities(site.provider)
+        # A computed draw builds no pool; `check_computed_draws` owns its refusals. A bundle has
+        # nothing but pools, and a nested child writes one value, which no composite draws.
+        no_pool = not caps.poolable and (site.bundled or caps.draw != "computed")
+        if no_pool or (site.nested and caps.backend_type == "composite"):
             raise PlanCompileError(
                 code=reasons.plan.NON_POOLABLE_PROVIDER_WITH_POOL_BACKEND,
                 path=site.path,
@@ -467,14 +470,7 @@ def check_derived_column_refs(config: dict[str, Any]) -> None:
             continue
         table_name = table_entry.get("name", "?")
 
-        # Build the full set of column names known in this table.
-        all_col_names: set[str] = set()
-        for col_entry in table_entry.get("columns", []) or []:
-            if isinstance(col_entry, dict) and col_entry.get("name"):
-                all_col_names.add(str(col_entry["name"]))
-        for col_entry in generate_columns_of(table_entry):
-            if isinstance(col_entry, dict) and col_entry.get("name"):
-                all_col_names.add(str(col_entry["name"]))
+        all_col_names = column_names_of(table_entry)
 
         # Collect derived column definitions: {col_name -> frozenset of refs}.
         # Scans both mask-kind columns (strategy: derived, provider_config.expression)

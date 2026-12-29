@@ -7,7 +7,7 @@ tables, corpora, secrets, vaults, quarantine sidecars, target directories. This 
 contract for an integrator (the platform, a service, a test harness) that must decide which of
 those files an engine call may touch. Plan and build record:
 [plan](https://github.com/decoy-data/decoy-engine/blob/main/docs/plans/2026-10-02-file-access-authz-engine-platform.md),
-E1 build record (`docs/records/2026-10-07-file-access-e1-build.md`).
+the E1 build record is behind the history tag.
 
 ## The guarantee
 
@@ -357,6 +357,7 @@ writes a file into the arena that `execution/out_of_core/_stage.py` hands it, is
 | `execution/_pipeline_auto_chunk.py` | `lazy_stage_scratch` | The same hold-back for the no-sink collector, on the first spill only. | 0600 files in 0700 directories. |
 | `profiling/_scan_integrity.py` | `protected_scratch_dir` (4c slice S2a-1c-iii moves it to a stage) | DuckDB spill of the declared-relationship scan. It goes under `spill_dir` when the caller names one. | DuckDB's mode, in a 0700 directory. Owner-only DACL on Windows. |
 | `execution/_isolated_run.py` | `allocate_protected_dir` (4c slice S3a moves it) | The isolated route's job directory: the payload and the staged sources, and the staged output when the call has no `output_dir`. With an `output_dir` the child writes to the publication stage beside it, which is not scratch. The job directory goes under `staging_dir` when the caller names one. | The payload is 0600, in a 0700 directory. Owner-only DACL on Windows. |
+| `execution/_probe_scale.py` | `allocate_protected_dir` | The output folder of one memory probe run: the quarantine file a sample run writes, which holds rows of the sample. Removed with the run. | 0600 files in a 0700 directory. Owner-only DACL on Windows. |
 | `execution/_chunked_output_sink.py` | takes the sink's arena (`open_spill_scratch`) | The hold-back spill: one `hold-<id>` child per spill, removed when the spill closes. Makes no arena. | 0600 Arrow IPC files in a 0700 child. |
 | `execution/out_of_core/_scratch.py` | adopts a path as a non-owning `ScratchArena` | The helpers the out-of-core route uses under its arena: private files, private directories and the adopted arena a DuckDB connection spills into. Owns and removes nothing. | 0600 for files made here, 0700 for directories. |
 | `execution/out_of_core/_duckdb.py` | takes an arena child | The DuckDB connection of the out-of-core route spills into it. | DuckDB's mode, in the 0700 child. |

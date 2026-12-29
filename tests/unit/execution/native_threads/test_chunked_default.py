@@ -1,6 +1,6 @@
 """NTD-S1: `run_mask_chunked()` with no `native_threads` uses the usable cores.
 
-Plan: docs/plans/2026-11-22-native-threads-default.md, section 5 (S1) and tests A1, A2. The thread
+Plan: the `native-threads-default` plan (2026-11-22), section 5 (S1) and tests A1, A2. The thread
 count never changes output, so the public chunked entry takes the same default `run_pipeline` took
 in ENGINE-THREADS-DEFAULT: `None` resolves through `native_threads_for_run`.
 """

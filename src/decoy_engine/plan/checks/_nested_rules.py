@@ -54,7 +54,7 @@ def check_nested_rules(config: dict[str, Any]) -> None:
             where = f"tables.{table.get('name', '?')}.columns.{col.get('name', '?')}"
             label = f"table {table.get('name', '?')!r}, column {col.get('name', '?')!r}"
             if "rules" not in pc:
-                _check_single_form(where, label, pc)
+                _check_single_form(where, label, pc, column_provider=col.get("provider"))
                 continue
             _check_column(where, label, pc, column_provider=col.get("provider"))
 
@@ -87,10 +87,13 @@ def _check_keys(where: str, label: str, pc: dict[str, Any], allowed: frozenset[s
         raise _refuse(reasons.plan.NESTED_KEY_UNKNOWN, f"{where}.provider_config", label)
 
 
-def _check_single_form(where: str, label: str, pc: dict[str, Any]) -> None:
+def _check_single_form(where: str, label: str, pc: dict[str, Any], *, column_provider: Any) -> None:
     _check_keys(where, label, pc, _SINGLE_FORM_KEYS)
     [child] = nested_children(pc)
     _check_written_namespace(where, label, pc, child, None)
+    # The single form takes the provider of the column.
+    if child.strategy == "faker" and _blank(effective_provider(child, column_provider)):
+        raise _refuse(reasons.plan.NESTED_RULE_FAKER_PROVIDER_MISSING, f"{where}.provider", label)
 
 
 def _check_column(where: str, label: str, pc: dict[str, Any], *, column_provider: Any) -> None:

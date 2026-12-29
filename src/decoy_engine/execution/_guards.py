@@ -43,6 +43,7 @@ from decoy_engine.io.source_dates import (
 )
 from decoy_engine.plan import ColumnSeed
 from decoy_engine.plan._checks import _INT_NULL_REJECTED_STRATEGIES
+from decoy_engine.plan.checks._relationship_keys import edges_within, refuse_unmatchable_keys
 from decoy_engine.plan.column_access import config_date_reads, created_columns, plan_date_reads
 from decoy_engine.profile import (
     DeclarationRequest,
@@ -438,8 +439,9 @@ def run_chunk_ingest_guards(
     check_ingest_dates(plan, sources, registry)
     for name, tbl in sources.items():
         refuse_duplicate_field_names(name, tbl.schema.names)
-    reject_null_bearing_int(plan, sources, registry, relationship_graph)
     schemas = {name: tbl.schema for name, tbl in sources.items()}
+    refuse_unmatchable_keys(edges_within(relationship_graph.edges, schemas), schemas)
+    reject_null_bearing_int(plan, sources, registry, relationship_graph)
     reject_gated_hash_on_integer(plan, schemas, registry, relationship_graph)
     reject_gated_categorical_source_type(plan, schemas, registry, relationship_graph)
 

@@ -106,6 +106,7 @@ from decoy_engine.execution._technique_class import technique_class_for
 from decoy_engine.execution.keys import strategy_context
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
+from decoy_engine.relationships import child_namespace
 
 
 def _child_ner_version(plan: ColumnSeed, strategy: str, config: Any) -> str | None:
@@ -299,8 +300,7 @@ class NestedStrategyHandler:
         child_seed = ColumnSeed(
             # A child may name its own namespace, in either form; absent means the column's
             # resolved scope, then the kind scope a top-level rule of the same strategy gets.
-            namespace=child.namespace
-            or plan.namespace
+            namespace=child_namespace(child.namespace, plan.namespace)
             or _keyed_child_default_namespace(child_strategy_name, effective, plan.pool_size),
             strategy=child_strategy_name,
             provider=effective.provider,

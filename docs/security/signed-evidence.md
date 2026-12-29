@@ -3,7 +3,7 @@
 **Status:** current for the engine-owned verifier (F33 V1, slices E1a and E1b). A signing CLI,
 platform KMS, key lifecycle operations, the engine check ledger, the release staging coordinator and
 a Windows implementation are not shipped; see [Scope of this release](#scope-of-this-release). The
-plan is `docs/plans/2026-11-17-f33-v1.md`.
+plan is the `f33-v1` plan (2026-11-17).
 
 ## What a signature does and does not say
 

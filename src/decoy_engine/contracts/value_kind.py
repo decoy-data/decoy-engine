@@ -102,12 +102,50 @@ def decoded(values: pd.Series) -> pd.Series:
     dtype = values.dtype
     if isinstance(dtype, pd.CategoricalDtype):
         plain: Any = dtype.categories.dtype
-        if getattr(plain, "kind", "O") in "iu" and bool(values.isna().any()):
-            plain = pd.array(dtype.categories[:0]).dtype  # the nullable type of the same width
+        present = values.notna().to_numpy()
+        if getattr(plain, "kind", "O") in "iu" and not present.all():
+            # Not `astype`: with a blank it goes through float64 and rounds past 2^53.
+            numbers = dtype.categories.to_numpy()[values.cat.codes.to_numpy()[present]]
+            return integer_column(numbers, present, values.index).rename(values.name)
         return values.astype(plain)
     if isinstance(dtype, pd.ArrowDtype) and pa.types.is_dictionary(dtype.pyarrow_dtype):
         return values.astype(pd.ArrowDtype(dtype.pyarrow_dtype.value_type))
     return values
+
+
+def integer_column(cells: np.ndarray, present: np.ndarray, index: pd.Index) -> pd.Series:
+    """A column with the integer `cells` in the rows where `present` is true, and none in
+    the others. An unsigned one is always of the nullable type: numexpr reads the plain type as
+    signed."""
+    if cells.dtype.kind == "i" and present.all():
+        return pd.Series(cells, index=index)
+    values = np.zeros(len(present), dtype=cells.dtype)
+    values[present] = cells
+    return pd.Series(pd.arrays.IntegerArray(values, ~present), index=index)
+
+
+class WrittenFloat(float):
+    """A float literal with its spelling, so `1.10` can equal a decimal 1.10
+    (`expressions._exact_numbers` reads it)."""
+
+    text: str
+
+    def __new__(cls, text: str) -> WrittenFloat:
+        number = super().__new__(cls, text)
+        number.text = text
+        return number
+
+    def __neg__(self) -> WrittenFloat:
+        return WrittenFloat(self.text[1:] if self.text.startswith("-") else f"-{self.text}")
+
+
+_LONG_EXPONENT: Final = re.compile(r"-?[0-9.]*[eE][+-]?[0-9]{10}")
+
+
+def has_long_exponent(number: str) -> bool:
+    """Whether the exponent of `number` is written with ten digits or more, zeros included. A float
+    or a decimal may be unable to hold such a number, so no expression takes one."""
+    return _LONG_EXPONENT.match(number.replace("_", "")) is not None
 
 
 # A text that starts with a time. Pandas fills the parts it does not name from today's date.

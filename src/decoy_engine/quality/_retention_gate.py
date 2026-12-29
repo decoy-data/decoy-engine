@@ -29,8 +29,7 @@ This module intentionally has NO dependency on `generation/`: it scores a
 `distribution-snapshot/v1` dict, nothing else. Per D3, it must NOT be
 called from inside `compute_distribution_snapshot` (that function is
 shared by reporting and generation, and must stay warn-free); the single
-call site is `decoy fit` (CLI, deferred -- see
-docs/backlog/hc-5-cli-fit-wiring.md).
+call site is `decoy fit` (CLI, deferred; see the roadmap row HC5-FIT-CLI in the CLI repository).
 """
 
 from __future__ import annotations

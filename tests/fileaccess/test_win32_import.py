@@ -1,6 +1,6 @@
 """F26 AT-E14 (E1 cell): the descriptor leaf imports and runs where `fcntl` does not exist.
 
-Plan `docs/plans/2026-11-16-f26-v1-rescope.md` 3.1 "Module layout" and 6.1 AT-E14. The leaf
+Plan the `f26-v1-rescope` plan (2026-11-16) 3.1 "Module layout" and 6.1 AT-E14. The leaf
 is loaded a second time, from its file, in a fresh interpreter whose `fcntl` import fails, and it
 must come up with no lock bound. The `test_win32_noop` cells for the reclaim functions join with
 E2a and E3.

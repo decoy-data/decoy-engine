@@ -17,9 +17,18 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from decoy_engine._config_text import Name
 from decoy_engine._nested_json import UNSET, effective_child, nested_children
 
-__all__ = ["ProviderSite", "StrategySite", "column_sites", "provider_sites", "strategy_sites"]
+__all__ = [
+    "ProviderSite",
+    "StrategySite",
+    "column_sites",
+    "judging_registry",
+    "provider_sites",
+    "site_segments",
+    "strategy_sites",
+]
 
 
 @dataclass(frozen=True)
@@ -66,6 +75,14 @@ class StrategySite:
             else (f" (rule {self.rule})")
         )
         return f"{self.table}.{self.column}{suffix}"
+
+
+def site_segments(site: StrategySite) -> tuple[Any, ...]:
+    """The place of a site's options, for `config_root_position`."""
+    head = ("tables", Name(site.table), "columns", Name(site.column), "provider_config")
+    if not site.nested:
+        return head
+    return (*head, *(() if site.rule is None else ("rules", site.rule)), "strategy_config")
 
 
 def column_sites(
@@ -133,6 +150,26 @@ class ProviderSite:
     provider: str
     pooled: bool
     label: str
+    # An item of a `composite_custom` bundle: it always draws from a pool, in the run's registry.
+    bundled: bool = False
+    nested: bool = False
+
+
+def judging_registry(site: ProviderSite, registry: Any) -> Any:
+    """The registry that knows the provider of `site`, or None when the caller rebound the
+    composite and so owns what it means. A bundle and a composite are read in the run's registry."""
+    from decoy_engine.providers_v2 import get_default_registry
+
+    default = get_default_registry()
+    composite = "composite_custom" if site.bundled else site.provider
+    if registry is None or not (site.bundled or str(composite).startswith("composite_")):
+        return default
+    if not default.has(composite):
+        return default
+    own = registry.has(composite) and registry.get_adapter(composite) is default.get_adapter(
+        composite
+    )
+    return registry if own else None
 
 
 def provider_sites(config: Mapping[str, Any]) -> Iterator[ProviderSite]:
@@ -141,9 +178,21 @@ def provider_sites(config: Mapping[str, Any]) -> Iterator[ProviderSite]:
     A top-level column's `provider` is a site, pooled when the column is a faker column. A nested
     faker child (single form or rule) adds the provider it runs with (its own, else the column's),
     pooled, because a faker child always builds a pool. A child with no usable provider is not a
-    site: `check_nested_rules` refuses it.
+    site: `check_nested_rules` refuses it. Each item of a `composite_custom` bundle is a site too;
+    `check_composite_groups` refuses an item that names no provider.
     """
     for site in strategy_sites(config):
         if site.provider is None or (site.nested and site.strategy != "faker"):
             continue
-        yield ProviderSite(site.provider_path, site.provider, site.strategy == "faker", site.label)
+        pooled = site.strategy == "faker"
+        yield ProviderSite(
+            site.provider_path, site.provider, pooled, site.label, nested=site.nested
+        )
+        # A composite runs from its provider, whatever strategy the column names.
+        if site.provider != "composite_custom" or site.nested:
+            continue
+        bundle = site.config.get("bundle") if isinstance(site.config, Mapping) else None
+        for index, item in enumerate(bundle if isinstance(bundle, list) else ()):
+            if isinstance(item, Mapping) and isinstance(item.get("provider"), str):
+                path = f"{site.config_path}.bundle[{index}].provider"
+                yield ProviderSite(path, item["provider"], True, site.label, bundled=True)

@@ -1,6 +1,6 @@
 """B7 acceptance: native group_key on the sequential (SEQ) route.
 
-Plan: docs/plans/2026-10-26-substrate-route-coverage.md (B7). group_key had no SEQ
+Plan: the `substrate-route-coverage` plan (2026-10-26) (B7). group_key had no SEQ
 native admission before this slice, so the native-consumption assertions here fail
 on the base commit (the Python handler ran, leaving unmarked tokens).
 

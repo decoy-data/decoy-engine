@@ -147,6 +147,86 @@ The full-frame and sequential routes refuse the job before a table is masked, al
 chose them. They also refuse a job where another rule writes a masked column of a composite child key. A
 `joint_mask` group and a composite provider such as `composite_name_email` are examples.
 
+### A key that is a number in one file and text in another
+
+A CSV file gives an ID as text. A Parquet file can hold the same ID as a number. Decoy masks the
+two differently, so the masked keys do not join. Name the column on the Parquet source, and Decoy
+reads it as the text of its digits:
+
+```yaml
+sources:
+  customers:
+    type: file
+    format: parquet
+    path: ./customers.parquet
+    read_as_text: [cust_id]
+  orders:
+    type: file
+    format: csv
+    has_header: true
+    path: ./orders.csv
+```
+
+`cust_id: 7000001` in the Parquet file then masks and joins like `7000001` in the CSV file, on every
+route, in a scan, a profile and a `subset:`. The setting works for a Parquet file on disk, on S3 and
+on Google Cloud Storage. The relationship check of a scan reads local files only, so it skips a
+relationship with an end on S3 or Google Cloud Storage.
+
+- The column must be stored as whole numbers: an integer type, or a decimal type with scale 0. Any
+  other type is refused with `source_file.read_as_text_unsupported` before a row is read. A text
+  column stays as it is, and an empty cell stays empty.
+- The column is text for every rule and in the output. A condition needs quotes:
+  `when: cust_id == '7000001'`.
+- Zeros in front are not added. `00123` in a CSV file and `123` in a Parquet file do not join.
+- A table that you pass to `run_pipeline`, a source loader or a chunked entry must hold the column as
+  text already. A number there is refused, because it can be rounded before Decoy sees it.
+- Set it for each run that shares the key. A file that you masked without the setting does not join a
+  file that you mask with it.
+
+Decoy refuses a relationship when no key of one end can equal a key of the other
+(`plan.relationship_key_types_differ`), because every child row would be an orphan.
+
+You meet this most with a generated parent. A generated `sequence` is text, and a Parquet child often
+holds the ID as an integer. Add `read_as_text` to the source of the child:
+
+```yaml
+sources:
+  orders:
+    type: file
+    format: parquet
+    path: ./orders.parquet
+    read_as_text: [cust_id]
+tables:
+  - name: customers
+    row_count: 100
+    generate_columns:
+      - {name: cust_id, type: sequence, start: 1}
+```
+
+To keep integers in both files, give the sequence `output_type: int` instead. Decoy compares the
+two types of each key column, also in a composite key. `decoy validate` refuses the config when it can
+see both types: those of a file, a `logical_type`, `read_as_text`, and a generated column whose type
+the config fixes. If only the data shows the type, as for a derived column, the run refuses before it
+masks the child table. The table-by-table route has masked the parent by then. A transactional sink
+publishes nothing; a plain function that you pass as the sink keeps the tables it was given. The error
+names the column to change:
+
+| The number is in | Change |
+|---|---|
+| a Parquet file, as whole numbers | add the column to `read_as_text` |
+| a fixed-width file | set `type: str` for the column in the layout |
+| a table that you pass to `run_pipeline` | pass the column as text |
+| a generated table | generate text: a `sequence` without `output_type` is text |
+| a column that a transform derives | write the expression so that it gives text, for example `num + ''` with `num` in `read_as_text`, or give the other end the same type |
+
+Integers, decimals, floats and booleans match each other. A date does not match a timestamp, a
+timestamp with a time zone does not match one without, and binary matches only binary. Store or read
+both ends with the same type. A `logical_type` must be the same on both ends; that is a rule of its
+own (`plan.declared_type_strategy_incompatible`). A column with only empty cells and no type in the file is not refused.
+
+Two columns that share a `namespace` without a relationship are not refused when one is a number and
+the other text and they are in different tables. The compiled plan has the warning `plan.namespace_key_types_differ`.
+
 ## Orphans
 
 An orphan is a child row whose key has no matching parent. The `orphan_policy`
@@ -212,6 +292,30 @@ reads `info` with `dismissed: true`. The `policy_validation` section still lists
 `info`, because `passthrough` has no mask to check. A finding raised because output values equal
 their source cannot be dismissed. `post_scan.ner_findings: fail` does not turn the warning on a
 `passthrough` column into a `fail`.
+
+Some rows are kept on purpose. Two cases are recognized:
+
+- A rule with `when:` keeps the rows outside its condition. The column checks judge only the rows
+  the condition selects. `hash`, `redact` and `tokenize` cannot return a value unchanged, so for
+  them one selected row that still holds its source value and matches a detector fails. The same
+  holds for `text_redact` where a detector the rule lists matches. Other strategies, and a detector
+  the rule does not list, keep the rates a column without `when:` has.
+- A child key whose whole chain keeps every row (each parent is `passthrough` or has no rule, has
+  no `when:`, and no orphan is replaced) is kept whole. The parent's `post_scan.dismissed` entry
+  does not have to be repeated for it.
+
+Such a column gets a `warning` in `policy_validation` with the number of kept rows, or a failure
+that states that number. Where the run removed rows or the column could not be compared, the
+`policy_validation` finding says that instead and gives no number. A detector hit in the kept rows is a `warning` in `residual_pii` with the
+number of matches. A `post_scan.dismissed` entry names a column, not rows, so on a column that is
+partly replaced it also covers the replaced rows.
+
+Every other child key is judged in full: a chain that replaces some rows (a parent with `when:`,
+orphans kept by `preserve` or `warn` under a replaced key, parents that differ), a key of several
+columns that holds a null, or a table with `transforms` up the chain. Such a column can be withheld
+although the run did what the config says. When a parent has a `when:`, the failing finding names
+that parent. A `when:` column is also judged in full when another rule writes it or its table has
+`transforms`.
 
 The check before a run (`decoy_engine.verification.check_unmasked_columns`) reads the same entries,
 also without `post_scan.integrity`. It names a key column that a parent link leaves as it is, such

@@ -42,14 +42,26 @@ auditable opt-in record.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
-from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
+from decoy_engine._config_text import (
+    ConfigPosition,
+    Name,
+    Problem,
+    Refusal,
+    config_refusal,
+    config_root_position,
+)
 from decoy_engine._error_base import raise_bare
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
-from decoy_engine.plan.checks._strategy_sites import column_sites
+from decoy_engine.plan.checks._option_keys import is_callers_provider
+from decoy_engine.plan.checks._strategy_sites import StrategySite, column_sites, site_segments
 from decoy_engine.transforms._fpe_checksum import keep_bin_problem, keep_bin_value, raw_keep_bin
+
+if TYPE_CHECKING:
+    from decoy_engine.relationships import NamespaceRegistry
 
 # FPE config keys that must match across all members of the same join group, each
 # with the fpe handler's default applied, so an omitted key compares equal to its
@@ -64,7 +76,6 @@ _SNAPSHOT: dict[str, Callable[[dict[str, Any]], Any]] = {
     "checksum": lambda pc: pc.get("checksum") or None,
     "keep_bin": keep_bin_value,
 }
-_HOMOGENEITY_KEYS: tuple[str, ...] = tuple(_SNAPSHOT)
 
 
 def _refuse_nested_keep_bin(col_entry: dict[str, Any], table_name: Any) -> None:
@@ -136,13 +147,49 @@ def check_column_keep_bin(col_entry: dict[str, Any], table_name: str) -> None:
         raise_bare(refusal_error(reasons.plan.FPE_KEEP_BIN_REQUIRES_LUHN, needs_luhn))
 
 
-def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:
+def _refusal(at: ConfigPosition) -> Refusal:
+    return config_refusal(at, Problem.NOT_ALLOWED)
+
+
+_UNKNOWN = object()
+
+
+def _config_bindings(config: dict[str, Any]) -> NamespaceRegistry | None:
+    """The bindings of a config that has no profile yet, or None when it is refused later."""
+    from decoy_engine.profile import Profile
+    from decoy_engine.relationships import build_namespace_registry
+
+    empty = Profile(1, (), (), datetime.fromtimestamp(0, UTC), "")
+    try:
+        return build_namespace_registry(config, empty)
+    except PlanCompileError:
+        return None  # a compile reports it, unless its profile settles it
+
+
+def _member_namespace(site: StrategySite, bindings: NamespaceRegistry | None, final: bool) -> Any:
+    """The namespace of the member's seed. `_UNKNOWN` when `bindings` are not `final` and hold
+    none: a profile can still bind the column."""
+    from decoy_engine.relationships import child_namespace, seed_namespace
+
+    if not site.nested:
+        return site.namespace
+    entry = {**site.entry, "name": site.column}
+    column = None if bindings is None else seed_namespace(bindings, site.table, entry)
+    scope = child_namespace(site.namespace, column)
+    return scope if final or scope is not None else _UNKNOWN
+
+
+def check_fpe_join_groups(
+    config: dict[str, Any],
+    namespaces: NamespaceRegistry | None = None,
+    registry: Any = None,
+) -> tuple[str, ...]:
     """Validate fpe_join_group declarations; return manifest warning strings.
 
     Compile-check ownership table row #21 (SP-46, 2026-06-29).
 
-    Walks all columns across all tables, collecting those that declare
-    ``provider_config.fpe_join_group``.  Validates the collected groups
+    Walks all columns and nested children across all tables, collecting those that declare
+    ``fpe_join_group``.  Validates the collected groups
     against the four structural invariants (singleton, non-fpe member,
     config homogeneity, namespace homogeneity).
 
@@ -153,6 +200,9 @@ def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:
 
     Args:
         config: Raw pipeline config dict.
+        namespaces: The bindings of the compile. Without them a nested member that inherits a
+            namespace which only a profile can bind is not compared.
+        registry: The run's provider registry (default when omitted).
 
     Raises:
         PlanCompileError: On the first structural violation found.
@@ -172,83 +222,59 @@ def check_fpe_join_groups(config: dict[str, Any]) -> tuple[str, ...]:
         for col_entry in table_entry.get("columns", []) or []:
             if not isinstance(col_entry, dict):
                 continue
-            pc = col_entry.get("provider_config") or {}
-            if not isinstance(pc, dict):
-                continue
-            group_name = pc.get("fpe_join_group")
-            if not group_name or not isinstance(group_name, str):
-                continue
-            col_name = col_entry.get("name", "?")
-            # Before the snapshot, so a bad keep_bin gets its own code here too.
-            check_column_keep_bin(col_entry, table_name)
-            groups.setdefault(group_name, []).append(
-                {
-                    "table": table_name,
-                    "column": col_name,
-                    "strategy": col_entry.get("strategy"),
-                    "namespace": col_entry.get("namespace"),
-                    "cfg_snap": {key: read(pc) for key, read in _SNAPSHOT.items()},
-                }
-            )
+            for site in column_sites(table_name, col_entry):
+                pc = site.config
+                group_name = pc.get("fpe_join_group") if isinstance(pc, dict) else None
+                if not group_name or not isinstance(group_name, str):
+                    continue
+                if site.strategy == "faker" and is_callers_provider(site, registry):
+                    continue  # the key is an option of that provider
+                # Before the snapshot, so a bad keep_bin gets its own code here too.
+                check_column_keep_bin(col_entry, table_name)
+                groups.setdefault(group_name, []).append(
+                    {
+                        "table": table_name,
+                        "column": col_entry.get("name", "?"),
+                        "place": site_segments(site),
+                        "strategy": site.strategy,
+                        "site": site,
+                        "cfg_snap": {key: read(pc) for key, read in _SNAPSHOT.items()},
+                    }
+                )
 
+    bindings = namespaces
+    if bindings is None and groups:
+        bindings = _config_bindings(config)
     manifest_warnings: list[str] = []
 
     for group_name, members in groups.items():
         # ---- D: singleton hard error -----------------------------------------
         if len(members) < 2:
-            m = members[0]
-            raise PlanCompileError(
-                code=reasons.plan.FPE_JOIN_GROUP_SINGLETON,
-                path=(f"tables.{m['table']}.columns.{m['column']}.provider_config.fpe_join_group"),
-                message=(
-                    f"fpe_join_group {group_name!r} has only one member "
-                    f"({m['table']}.{m['column']}). A join group requires at "
-                    "least two members to have any cross-column effect. Add the "
-                    "second member or remove the fpe_join_group key."
-                ),
-            )
+            # One member has no other column to join with.
+            at = config_root_position(*members[0]["place"], "fpe_join_group")
+            raise refusal_error(reasons.plan.FPE_JOIN_GROUP_SINGLETON, _refusal(at))
 
         # ---- non-fpe member --------------------------------------------------
         for m in members:
             if m["strategy"] != "fpe":
-                raise PlanCompileError(
-                    code=reasons.plan.FPE_JOIN_GROUP_NON_FPE_MEMBER,
-                    path=(
-                        f"tables.{m['table']}.columns.{m['column']}.provider_config.fpe_join_group"
-                    ),
-                    message=(
-                        f"fpe_join_group {group_name!r}: column "
-                        f"{m['table']}.{m['column']} has strategy "
-                        f"{m['strategy']!r}, not 'fpe'. Only fpe columns may "
-                        "participate in a join group; the group name affects the "
-                        "FPE tweak and has no effect on other strategies."
-                    ),
-                )
+                # The group name affects the FPE tweak and nothing else.
+                at = config_root_position(*m["place"], "fpe_join_group")
+                raise refusal_error(reasons.plan.FPE_JOIN_GROUP_NON_FPE_MEMBER, _refusal(at))
 
         # ---- config homogeneity ----------------------------------------------
         first = members[0]
         for m in members[1:]:
             if m["cfg_snap"] != first["cfg_snap"]:
-                diffs = [
-                    k for k in _HOMOGENEITY_KEYS if m["cfg_snap"].get(k) != first["cfg_snap"].get(k)
-                ]
-                raise PlanCompileError(
-                    code=reasons.plan.FPE_JOIN_GROUP_CONFIG_MISMATCH,
-                    path=(f"tables.{m['table']}.columns.{m['column']}.provider_config"),
-                    message=(
-                        f"fpe_join_group {group_name!r}: column "
-                        f"{m['table']}.{m['column']} differs from "
-                        f"{first['table']}.{first['column']} in "
-                        f"{diffs!r}. All join group members must have identical "
-                        "charset, preserve_separators, validate_luhn, and checksum "
-                        "so that equal plaintexts encrypt to equal ciphertexts."
-                    ),
-                )
+                # Equal values of two members have to encrypt to equal values.
+                at = config_root_position(*m["place"])
+                raise refusal_error(reasons.plan.FPE_JOIN_GROUP_CONFIG_MISMATCH, _refusal(at))
 
         # ---- namespace homogeneity -------------------------------------------
-        namespaces = [m["namespace"] for m in members]
-        if len(set(namespaces)) > 1:
-            ns_detail = ", ".join(f"{m['table']}.{m['column']}={m['namespace']!r}" for m in members)
+        final = namespaces is not None
+        scopes = [(m, _member_namespace(m["site"], bindings, final)) for m in members]
+        known = [(m, scope) for m, scope in scopes if scope is not _UNKNOWN]
+        if len({namespace for _, namespace in known}) > 1:
+            ns_detail = ", ".join(f"{m['table']}.{m['column']}={ns!r}" for m, ns in known)
             raise PlanCompileError(
                 code=reasons.plan.FPE_JOIN_GROUP_NAMESPACE_MISMATCH,
                 path=f"tables.*.columns.*.provider_config.fpe_join_group.{group_name}",

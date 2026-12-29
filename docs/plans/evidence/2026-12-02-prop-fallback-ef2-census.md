@@ -6,7 +6,7 @@ Base: engine `origin/main` at 79b8c9b17. Plan: `docs/plans/2026-11-25-prop-fallb
 
 ## Method
 
-A temporary recorder (not committed) ran inside the `except Exception` of `execution/_unified_slice.py`. It wrote `type(exc).__qualname__`, the last frame of the traceback and the reason code for every exception that reached the handler. It also wrote one line per activated slice, so each run shows its activation count. Run on the Mac mini (macOS arm64) and the Dell (Linux). The test file `test_unified_slice_exception_boundary.py` injects faults on purpose, so its reroutes are excluded below.
+A temporary recorder (not committed) ran inside the `except Exception` of `execution/_unified_slice.py`. It wrote `type(exc).__qualname__`, the last frame of the traceback and the reason code for every exception that reached the handler. It also wrote one line per activated slice, so each run shows its activation count. Run on the Apple test machine (macOS arm64) and the Linux test machine (Linux). The test file `test_unified_slice_exception_boundary.py` injects faults on purpose, so its reroutes are excluded below.
 
 ## Census
 
@@ -14,7 +14,7 @@ A temporary recorder (not committed) ran inside the `except Exception` of `execu
 |---|---|---|---|---|
 | `tests/physical` | Mac | 1592 passed, 784 skipped (companion absent), 26 failed (17 are the new red tests, the rest listed in "Failures") | 248 | 3 (table below) |
 | `tests/parity`, `tests/native`, `tests/integration` (golden and `compat_corpus`) | Mac | 11559 passed, 3662 skipped, 38 xfailed | 191 | 0 |
-| `tests/unit/execution` | Dell | 10766 passed, 1 failed, 1275 skipped | 877 | 4 (all injected `RuntimeError`, below) |
+| `tests/unit/execution` | the Linux test machine | 10766 passed, 1 failed, 1275 skipped | 877 | 4 (all injected `RuntimeError`, below) |
 | `pytest testflight -m testflight` | Mac | 148 passed | 0 | void: zero activations |
 
 Reroutes found:

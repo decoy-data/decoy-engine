@@ -1,7 +1,7 @@
 """Walk from the workflows to the CI lanes: which pytest marker runs where, and on which event.
 
 The rules (M1 to M6 markers, T1 to T4 triggers, R1 to R3 registries) are listed in
-docs/plans/2026-11-11-ci-e2.md and seeded in test_ci_lanes.py. Pure functions over parsed data, so
+the `ci-e2` plan (2026-11-11) and seeded in test_ci_lanes.py. Pure functions over parsed data, so
 a seeded case is a modified copy of the real tree and needs no files on disk.
 
 Covered pytest spellings: `pytest`, `python -m pytest`, `uv run [opts] pytest` and `bash -c "..."`,

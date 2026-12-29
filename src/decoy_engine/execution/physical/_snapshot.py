@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine.config import post_scan_sink_kind
-from decoy_engine.contracts.column_shape import build_source_facts
+from decoy_engine.contracts.column_shape import source_facts_of
 from decoy_engine.execution import _pipeline_finalize, _pipeline_routing
 from decoy_engine.execution._planner import (
     AUTO_CHUNK_THRESHOLD_ROWS_DEFAULT,
@@ -164,7 +164,7 @@ def capture_physical_plan_inputs(
     # without a descriptor is profiled, seeded and planned here as it is there.
     caller_schemas = {n: s.schema for n, s in caller_sources.items()}
     declared = prepare_declared_execution_sources(
-        DeclarationRequest.for_run(config, caller_schemas),
+        DeclarationRequest.for_run(config, caller_schemas, source_loader_schemas),
         registry=resolved_registry,
     )
     profile = profile_source(
@@ -175,7 +175,7 @@ def capture_physical_plan_inputs(
         profile,
         decoy_engine_version=engine_version,
         base_dir=base_dir,
-        sources=build_source_facts(caller=caller_schemas, loader=source_loader_schemas),
+        sources=source_facts_of(caller_sources, source_loader_schemas, schemas=caller_schemas),
         registry=resolved_registry,
     )
 

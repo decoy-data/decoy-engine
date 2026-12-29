@@ -1,6 +1,6 @@
 """F24 84-E1 and 84-E2: the lifecycle estimate against measured peak RSS (opt-in, test VM only).
 
-Plan: docs/plans/2026-11-17-f24-lifecycle-estimate.md section 8.2 and 8.3. Every cell asserts
+Plan: the `f24-lifecycle-estimate` plan (2026-11-17) section 8.2 and 8.3. Every cell asserts
 `measured <= predicted`. A cell marked bounded also asserts `predicted <= 1.5 * measured` when
 the realized route equals the predicted route and the job has at least 1,000,000 rows. The
 tolerance is fixed by the plan and is never widened in a build.

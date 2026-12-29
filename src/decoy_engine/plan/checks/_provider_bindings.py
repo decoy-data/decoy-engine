@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from decoy_engine.plan.checks._composite_keep import check_composite_keep
+from decoy_engine.plan.checks._composite_keep import check_composite_groups, check_composite_keep
 from decoy_engine.plan.checks._containers import check_config_containers
 from decoy_engine.plan.column_access import (
     ProviderBindings,
@@ -39,6 +39,8 @@ def config_bindings(config: Mapping[str, Any], registry: Any) -> ProviderBinding
         registry = get_default_registry()
     bindings = resolve_provider_bindings(config_declarations(config), registry)
     check_composite_keep(config, bindings=bindings, registry=registry)
+    if not bindings.refused:  # that refusal names the column that no composite writes
+        check_composite_groups(config, registry=registry)
     return bindings
 
 

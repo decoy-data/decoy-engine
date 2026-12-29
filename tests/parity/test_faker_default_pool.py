@@ -1,6 +1,6 @@
 """FAKER-DEFAULT-POOL: a faker column with no `pool_size` runs as if it declared 10,000.
 
-Plan: docs/plans/2026-11-22-faker-default-pool.md. The oracle already builds the default pool
+Plan: the `faker-default-pool` plan (2026-11-22). The oracle already builds the default pool
 (`effective_pool_size`); the native, chunked, sequential and out-of-core routes used to refuse the
 column instead. Every cell here compares the omitted-size column with the same column declaring
 `pool_size: 10000`, or with the forced full-frame run, so a route that disagrees fails.

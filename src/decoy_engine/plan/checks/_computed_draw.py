@@ -99,7 +99,7 @@ def check_computed_draws(config: dict[str, Any]) -> None:
             raise _located(str(code), site.config_path, where)
 
 
-def check_pool_routing(config: dict[str, Any]) -> None:
+def check_pool_routing(config: dict[str, Any], registry: Any = None) -> None:
     """The pool-routing refusals as one group, so both compile entry points run the same order."""
-    check_non_poolable_provider_with_pool_backend(config)
+    check_non_poolable_provider_with_pool_backend(config, registry)
     check_computed_draws(config)

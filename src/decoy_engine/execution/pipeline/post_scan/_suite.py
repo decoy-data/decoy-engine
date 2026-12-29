@@ -6,17 +6,27 @@ with a coded error that carries no value.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
 from decoy_engine._execution_error import post_scan_not_inspectable
+from decoy_engine.config import post_scan_output_readable, post_scan_sink_kind
 from decoy_engine.execution._pipeline_sources import materialize_source
 from decoy_engine.internal.pandas_compat import arrow_to_frame_pair, exact_int_types_mapper
 
 if TYPE_CHECKING:
     import pandas as pd
+
+
+def openers_of(sink: Any) -> Mapping[str, Callable[[], int]] | None:
+    """The staged files of a sink the gate may read back, or `None` for no sink or a sink class
+    it does not trust (a foreign producer's files are never read)."""
+    if sink is None or not post_scan_output_readable(post_scan_sink_kind(sink)):
+        return None
+    staged = getattr(sink, "staged_tables", None)
+    return staged() if callable(staged) else None
 
 
 def suite_tables(

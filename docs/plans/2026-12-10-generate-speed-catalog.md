@@ -1,4 +1,5 @@
 Status: plan
+Tracks: the generation speed program (CLI docs/ROADMAP.md)
 
 # Generate speed catalog: every provider and strategy on every generate route
 
@@ -165,13 +166,13 @@ Not measured again. Benchmarks wait until the speed work is done (decided 2026-1
 | Fact | Value | Source |
 |---|---|---|
 | Per-row Faker | about 9k to 18k rows/s | `generation/_faker_pool.py:3-5` |
-| Per-row `email` | about 8,600 rows/s | plan `2026-11-22-gen-stream-all.md` section 1 (branch `origin/plan/gen-stream-all`), Dell |
+| Per-row `email` | about 8,600 rows/s | plan `2026-11-22-gen-stream-all.md` section 1 (branch `origin/plan/gen-stream-all`), the Linux test machine |
 | Per-row `phone_number`, keyed `npi` | about 65k and 80k rows/s | same |
 | Pooled `first_name` to Parquet | 6.9M rows/s at 10M rows | same |
 | Pool pick as a Python list, as an Arrow take | 48 ns and 12.6 ns per row | same |
 | Pure generation before GEN-WINDOWED-BATCH | 14k to 15k rows/s | `docs/records/2026-10-18-f4a-gen-capacity.md` |
 
-The brief gave "pooled Faker about 2.2M rows/s, per-row 10k to 23k". The per-row band agrees with the records. No record on main holds a 2.2M figure; the recorded pooled figure is 6.9M rows/s for one column to Parquet on the Dell. The ratio between pooled and per-row is 100 times or more in every record.
+The brief gave "pooled Faker about 2.2M rows/s, per-row 10k to 23k". The per-row band agrees with the records. No record on main holds a 2.2M figure; the recorded pooled figure is 6.9M rows/s for one column to Parquet on the Linux test machine. The ratio between pooled and per-row is 100 times or more in every record.
 
 ## 3. The generation boundary corpus (slice G0)
 
@@ -228,7 +229,7 @@ An inventory. Gains are rough estimates from the code form and the records in 2.
 | L5 | Inherit and `anchor_via` as an Arrow lookup | 35, 40 | 3 to 10 times | byte-safe: to be proven | GEN-ARROW-HANDOFF |
 | L6 | Pool more Faker types | 16 | 100 times or more | changes bytes: gated | GEN-POOL-WIDEN |
 | L7 | Pool under the 50,000-row floor | 15 | 1 to 5 times | changes bytes: gated. Not recommended (OQ-1) | GEN-POOL-WIDEN |
-| L8 | Row-addressed draws on worker processes | 15, 16, 17, 18; 22 and 36 only with their own stream work | 8 to 20 times on the Dell | byte-safe: to be proven. Admission rule: a column goes to workers only if it is a built-in provider with no custom callback and it does not read the clock. A clock-reading type (`date_between` and the like) stays serial, with or without a controlled clock | GEN-ROW-PARALLEL |
+| L8 | Row-addressed draws on worker processes | 15, 16, 17, 18; 22 and 36 only with their own stream work | 8 to 20 times on the Linux test machine | byte-safe: to be proven. Admission rule: a column goes to workers only if it is a built-in provider with no custom callback and it does not read the clock. A clock-reading type (`date_between` and the like) stays serial, with or without a controlled clock | GEN-ROW-PARALLEL |
 | L9 | Keyed kernel for the nine identifiers | 22 | 20 to 100 times | byte-safe: to be proven | KEYED-ID-NATIVE |
 | L10 | Statistical draw: A, exact replay; B, a new generator | 36 | A 5 to 10 times; B 20 times or more | A byte-safe: to be proven. B changes bytes: gated | GEN-VECTOR-DRAWS |
 | L11 | Expression kinds on DuckDB; `group_key` on the raw-hex kernel | 41 to 47 | 20 to 100 times | byte-safe: to be proven; a form that cannot match stays held or is gated | GEN-EXPR-ENGINE |
@@ -264,7 +265,7 @@ Each line is a claim an earlier revision got wrong, or a condition a review name
 | R16 | The old per-column plan expects its S2 to change bytes for pooled `faker`, `categorical` and `distribution` | GEN-PER-COLUMN-REST, GEN-ONE-DRAW | every table row, with its observed route. A row that main can run on both LEG and the core records both digests, and both where they differ. A LEG-only row records its LEG digest only; the slice that first admits it shows a real core run that matches it (section 3). A comparison whose two runs have the same observed route fails |
 | R17 | Wider pools cap a column at 10,000 distinct values | GEN-POOL-WIDEN | duplicate-rate check under the new version; the opt-outs still hold |
 | R18 | Expression kinds drift in type and format, most for `derived_aggregate` | GEN-EXPR-ENGINE | the held-kind scenarios with nulls, NaN and mixed types |
-| R19 | arm64 and x86 already differ for some seeded jobs (GEN-CROSS-ARCH) | every row with a float path | the corpus runs on the Dell and the Mac; a new difference blocks |
+| R19 | arm64 and x86 already differ for some seeded jobs (GEN-CROSS-ARCH) | every row with a float path | the corpus runs on the Linux test machine and the Mac; a new difference blocks |
 
 ## 6. Owner rows
 
@@ -401,11 +402,11 @@ For this file: none, it ships no code. For G0, written before it is built:
 2. Each scenario gives one digest at every batch layout it runs.
 3. Seeded change: swap two draws in one stream on a scratch branch. At least one scenario fails, and the checker names it.
 4. Seeded change: change one decline code. The route field differs and the digest does not.
-5. The corpus runs on the Dell and on the Mac. A scenario that differs by CPU on main is recorded per CPU and listed (R19).
+5. The corpus runs on the Linux test machine and on the Mac. A scenario that differs by CPU on main is recorded per CPU and listed (R19).
 6. Hostile corpus: the cases of section 3, second group.
 7. Every record holds its observed route. Seeded check: a comparison helper given two runs with the same observed route fails.
 
-For every later slice: an empty digest budget if marked byte-safe; route evidence for each speed claim; one Dell bench at 1M and 10M rows against the pinned main head as acceptance evidence, with every run reported. No sweep.
+For every later slice: an empty digest budget if marked byte-safe; route evidence for each speed claim; one the Linux test machine bench at 1M and 10M rows against the pinned main head as acceptance evidence, with every run reported. No sweep.
 
 ## 12. Slices and placement
 

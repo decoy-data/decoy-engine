@@ -29,6 +29,7 @@ from decoy_engine.execution.out_of_core._route_policy import resolve_reorder_thr
 from decoy_engine.execution.out_of_core._vault_collect import assert_vault_inputs
 from decoy_engine.execution.work_order import compile_plan_order
 from decoy_engine.keyprovider import require_mask_key
+from decoy_engine.plan.checks._relationship_keys import refuse_unmatchable_keys
 from decoy_engine.profile import LazySource
 
 if TYPE_CHECKING:
@@ -75,11 +76,15 @@ def run_preflight(
     # Schema-only read (a LazySource's schema is cached), so a forced out-of-core
     # job with a non-string faker source refuses here, before any scratch dir or
     # sink write, rather than aborting mid-run (B4).
+    schemas = {
+        name: schema
+        for name, source in sources.items()
+        if (schema := getattr(source, "schema", None)) is not None
+    }
     source_types = {
         (table_name, field.name): field.type
-        for table_name, source in sources.items()
-        if getattr(source, "schema", None) is not None
-        for field in source.schema
+        for table_name, schema in schemas.items()
+        for field in schema
     }
     # The loaded schema is complete here, so a column it lacks is another gate's to refuse.
     facts = CodeSetSourceFacts(
@@ -108,6 +113,7 @@ def run_preflight(
                 code=reasons.runtime.OUT_OF_CORE_SOURCE_MISSING,
                 message="out-of-core FK route requires every parent and child source.",
             )
+    refuse_unmatchable_keys(relationship_graph.edges, schemas, config)
     # The source dates: a table by its cells, a lazy source from its footer and a column-only scan.
     check_ingest_dates(plan, sources, registry)
     # Last: it may scan a stats-less source, so run it only once the cheap gates passed.

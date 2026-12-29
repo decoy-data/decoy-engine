@@ -37,7 +37,7 @@ transformation primitives in the standards' taxonomy.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
@@ -156,3 +156,20 @@ def final_bindings(
         elif isinstance(op, DeriveOp):
             bindings.append((op.column, DERIVED_ORIGIN))
     return bindings
+
+
+def typed_source_columns(
+    table: Mapping[str, Any], frame_columns: Sequence[Any], ops: Sequence[TransformOp]
+) -> frozenset[str]:
+    """The source columns that the transforms read by their declared type.
+
+    A `logical_type` belongs to the column that is left after the last op (`final_bindings`): when a
+    `derive` makes a dropped name again, the declaration is that of the new column, and the source
+    column is read as the source holds it, also before the drop."""
+    declared = {
+        c.get("name")
+        for c in table.get("columns") or ()
+        if isinstance(c, Mapping) and c.get("logical_type") is not None
+    }
+    kept = dict(final_bindings(frame_columns, ops))
+    return frozenset(n for n, origin in kept.items() if origin == SOURCE_ORIGIN and n in declared)

@@ -12,6 +12,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+import pyarrow as pa
 import pydantic
 
 from decoy_engine import reasons
@@ -24,8 +25,10 @@ from decoy_engine.config import (
     TransformOp,
     final_bindings,
     parse_ops,
+    typed_source_columns,
 )
 from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.contracts.read_as_text import read_as_text_columns, source_descriptor
 from decoy_engine.contracts.value_kind import (
     BOOL,
     DATE,
@@ -44,7 +47,7 @@ from decoy_engine.expressions._expression_types import (
 from decoy_engine.expressions._when_types import WhenTypeProblem
 from decoy_engine.plan._checks_when import WHEN_REPAIR, check_when_types
 from decoy_engine.plan._errors import refusal_error
-from decoy_engine.plan.checks._column_shapes import source_column_shape
+from decoy_engine.plan.checks._column_shapes import source_arrow_type, source_column_shape
 from decoy_engine.plan.column_access import creates_own_target
 from decoy_engine.profile import declared_columns
 from decoy_engine.profile._fixed_width_reader import declared_layout_schema
@@ -64,27 +67,28 @@ _FAMILY_OF_SHAPE: dict[ColumnShape, str] = {
     ColumnShape.TIMESTAMP_NAIVE: TIMESTAMP,
     ColumnShape.TIMESTAMP_TZ: TIMESTAMP_TZ,
 }
-# The edits that differ from those of a `when:`. A transform runs before the declared cast, so
-# `logical_type` gives it no number, and no date column has a literal there.
+# The edits that differ from those of a `when:`.
 _TRANSFORM_REPAIR = {
     **WHEN_REPAIR,
-    WhenTypeProblem.TEXT_WITH_NUMBER: SafeText.const(
-        "The transform compares a text column with a number. Put the number in quotes to compare "
-        "as text. A transform reads the column before its logical_type applies, so a comparison by "
-        "size needs a source that stores numbers, such as Parquet."
-    ),
     WhenTypeProblem.TEXT_IN_ARITHMETIC: SafeText.const(
-        "The transform calculates with a text column. Text can only be joined to text with +. A "
-        "transform reads the column before its logical_type applies, so a calculation needs a "
-        "source that stores numbers, such as Parquet."
+        "The transform calculates with a text column. Text can only be joined to text with +. To "
+        "calculate, declare the column as a number with logical_type."
     ),
-    WhenTypeProblem.DATE_NOT_COMPARED: SafeText.const(
-        "The transform compares a date column with a literal, which it cannot do. Use a timestamp "
-        "column, or a when: condition on the masked columns."
+    WhenTypeProblem.NUMBER_IN_TEXT: SafeText.const(
+        "The transform joins text to a number column. Text joins to text only: use a text copy of "
+        "the column, one without a logical_type."
+    ),
+    WhenTypeProblem.TWO_COLUMNS: SafeText.const(
+        "The transform compares a text column with a column of another type. Declare both with the "
+        "same logical_type, or compare a text copy of the column, one without a logical_type."
     ),
     WhenTypeProblem.NO_VALUE: SafeText.const(
         "The transform compares a column with something that is no text, number, True or False, "
         "such as None. Leave it out: a list takes plain values only."
+    ),
+    WhenTypeProblem.LONG_EXPONENT: SafeText.const(
+        "The transform holds a number whose exponent is written with ten digits or more. Write the "
+        "number with a shorter exponent, or without one."
     ),
 }
 
@@ -106,8 +110,8 @@ class _SourceTable:
         held = self.sources.schemas.get(self.name)
         if held is not None or self.name in self.sources.resident:
             return held
-        source = (self.config.get("sources") or {}).get(self.name)
-        if not isinstance(source, Mapping) or source.get("format") != "fixed_width":
+        source = source_descriptor(self.config, self.name)
+        if source is None or source.get("format") != "fixed_width":
             return None
         return declared_layout_schema(source.get("layout"))
 
@@ -117,8 +121,8 @@ class _SourceTable:
         return self.schema() is None and self.name not in profiled
 
     def columns(self) -> list[str]:
-        """The columns of the source: from its schema, else its profile, else the declared ones
-        that no rule may create."""
+        """The columns of the source: from its schema, else its profile, else those the source
+        names in `read_as_text` and the declared ones that no rule may create."""
         schema = self.schema()
         if schema is not None:
             return list(schema.names)
@@ -126,23 +130,37 @@ class _SourceTable:
             if profiled.name == self.name:
                 return [c.name for c in profiled.columns]
         created = {name for name, entry in self.entries.items() if creates_own_target(entry)}
-        return [c for c in declared_columns(self.config, self.name) if c not in created]
+        declared = [c for c in declared_columns(self.config, self.name) if c not in created]
+        named = read_as_text_columns(source_descriptor(self.config, self.name))
+        return list(dict.fromkeys([*named, *declared]))
 
-    def family(self, column: str, *, cast: bool) -> str | None:
-        """What a source column holds. `cast` reads it after its declared cast, as a `when:` does;
-        a transform reads what the source itself holds."""
+    def held(self, column: str, *, cast: bool) -> pa.DataType | ColumnShape | None:
+        """What a source column holds: its Arrow type, or its shape where no schema is known.
+        `cast` reads it by its declared type, as a `when:` does and a transform does for the
+        columns of `typed_source_columns`."""
         entry = self.entries.get(column) if cast else None
         schema = self.schema()
         if schema is not None and (entry is None or entry.get("logical_type") is None):
-            position = schema.get_field_index(column)  # -1 for a repeated name
-            return compared_family_of_type(schema.field(position).type) if position >= 0 else None
-        shape = source_column_shape(
+            return source_arrow_type(self.config, self.name, column, schema)
+        return source_column_shape(
             self.config, self.name, column, entry, profile=self.profile, sources=self.sources
         )
-        return _FAMILY_OF_SHAPE.get(shape)
+
+    def family(self, column: str, *, cast: bool) -> str | None:
+        """The family of what a source column holds."""
+        held = self.held(column, cast=cast)
+        if held is None or isinstance(held, ColumnShape):
+            return None if held is None else _FAMILY_OF_SHAPE.get(held)
+        return compared_family_of_type(held)
+
+    def untouched(self, columns: list[str]) -> list[str]:
+        """The source columns that reach the rules as the source holds them. A column that a
+        transform derives is not one."""
+        bound = dict(final_bindings(columns, self.ops))
+        return [column for column, origin in bound.items() if origin == SOURCE_ORIGIN]
 
 
-def _known_tables(
+def known_tables(
     config: Mapping[str, Any], profile: Profile | None, sources: SourceFacts
 ) -> Iterator[_SourceTable]:
     """The tables to judge. With a `profile` (a compile), a table that is in neither it nor
@@ -171,7 +189,7 @@ def check_literal_types(
     config: Mapping[str, Any], *, profile: Profile | None = None, sources: SourceFacts
 ) -> None:
     """Refuse an expression of a transform, then a `when:`, that meets two types."""
-    for table in _known_tables(config, profile, sources):
+    for table in known_tables(config, profile, sources):
         gated = any(
             isinstance(e.get("when"), str) and e["when"].strip() for e in table.entries.values()
         )
@@ -179,12 +197,7 @@ def check_literal_types(
             continue
         columns = table.columns()
         _check_transforms(table, columns)
-        kept = {
-            c
-            for c, origin in dict(final_bindings(columns, table.ops)).items()
-            if origin == SOURCE_ORIGIN
-        }
-        held = {column: table.family(column, cast=True) for column in kept}
+        held = {c: table.family(c, cast=True) for c in table.untouched(columns)}
         check_when_types(table.name, table.entries.values(), held.get)
 
 
@@ -205,11 +218,12 @@ def _check_transforms(table: _SourceTable, columns: list[str]) -> None:
     """Judge each `filter` and `derive` on the columns its step reads."""
     if not table.ops:
         return
-    held = {column: table.family(column, cast=False) for column in {*columns, *_unlisted(table)}}
+    typed = typed_source_columns({"columns": list(table.entries.values())}, columns, table.ops)
+    held = {c: table.family(c, cast=c in typed) for c in {*columns, *_unlisted(table)}}
     for index, op in enumerate(table.ops):
         parsed = parse_expression(op.expression) if isinstance(op, (FilterOp, DeriveOp)) else None
         if parsed is not None:
-            found = expression_type_mismatch(parsed, held.get, dates=isinstance(op, DeriveOp))
+            found = expression_type_mismatch(parsed, held.get)
             if found is not None:
                 at = config_root_position(
                     "tables", Name(table.name), "transforms", index, "expression"
@@ -223,4 +237,4 @@ def _check_transforms(table: _SourceTable, columns: list[str]) -> None:
         held = families_after(op, held)
 
 
-__all__ = ["check_literal_types"]
+__all__ = ["check_literal_types", "known_tables"]

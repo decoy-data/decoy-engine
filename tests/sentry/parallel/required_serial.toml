@@ -1,4 +1,4 @@
-# Tests known to need the whole host (docs/plans/2026-11-06-engine-par.md section 2). Each id is
+# Tests known to need the whole host (the `engine-par` plan (2026-11-06) section 2). Each id is
 # an exact node-id prefix: the id itself, its parametrized cases, or a directory ending in "/".
 # Every collected test a prefix matches must carry the serial mark. The list only grows; to
 # remove one, add its id and a reason (15+ characters) under [[removed]] in the same diff.

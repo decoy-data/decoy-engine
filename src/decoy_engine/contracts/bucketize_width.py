@@ -11,8 +11,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from decoy_engine._safe_text import SafeText
+
 __all__ = [
     "BUCKETIZE_FORMATS",
+    "BUCKETIZE_FORMAT_NAMES",
     "BUCKETIZE_PRESETS",
     "EXACT_INT_BOUND",
     "MAX_EXACT_DECIMAL_WIDTH",
@@ -23,7 +26,12 @@ __all__ = [
 ]
 
 # The label formats a bucketize column accepts: one list for the handler and the array kernel.
-BUCKETIZE_FORMATS: tuple[str, ...] = ("lower", "range", "midpoint")
+BUCKETIZE_FORMAT_NAMES = (
+    SafeText.const("lower"),
+    SafeText.const("range"),
+    SafeText.const("midpoint"),
+)
+BUCKETIZE_FORMATS: tuple[str, ...] = tuple(map(str, BUCKETIZE_FORMAT_NAMES))
 
 BUCKETIZE_PRESETS: Mapping[str, int] = {
     "by_year": 1,

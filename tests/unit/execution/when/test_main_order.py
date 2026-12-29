@@ -1,6 +1,6 @@
 """S2a runs main's ordering: plans whose output the branch's extra ordering edges had changed.
 
-Plan: `docs/plans/2026-11-22-when-reads-source.md`, revision 2.6. Plans A and B are red on PR head
+Plan: the `when-reads-source` plan (2026-11-22), revision 2.6. Plans A and B are red on PR head
 `880ec2afc` (its `_composite_overwrites` edge ran the bundle last); F2 is red there with a
 read-only assignment error; every expected value is main's output.
 """

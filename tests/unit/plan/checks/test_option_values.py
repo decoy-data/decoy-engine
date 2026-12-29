@@ -15,6 +15,7 @@ import pytest
 from faker import Faker
 from faker.config import AVAILABLE_LOCALES
 
+from decoy_engine.checksums import classify_fpe_scheme, recognized_schemes
 from decoy_engine.contracts.option_row import Checked, NullMeans, OptionSpec, OptionType
 from decoy_engine.plan import PlanCompileError, run_config_only_checks
 from decoy_engine.plan.checks._option_keys import check_strategy_options
@@ -26,7 +27,10 @@ from decoy_engine.providers_v2 import (
     locale_is_served,
     register_faker_provider_v2,
 )
-from decoy_engine.providers_v2._faker_adapter import _unregister_faker_provider_v2
+from decoy_engine.providers_v2._faker_adapter import FakerAdapter, _unregister_faker_provider_v2
+from decoy_engine.providers_v2.identifiers import NDC_SEGMENT_LAYOUTS
+from decoy_engine.providers_v2.option_lists import PROVIDER_OPTION_KEYS
+from decoy_engine.transforms.fpe import _CHARSETS
 from decoy_engine.transforms.option_lists import (
     DERIVED_BOUNDS_KEYS,
     NER_OPTION_KEYS,
@@ -51,6 +55,12 @@ BASE: dict[str, dict[str, Any]] = {
     "date_shift": {"date_format": "%Y-%m-%d"},
     "formula": {"formula": "value"},
     "windowed_date": {"anchor": "k", "max_days": 5},
+    "hash": {},
+    "redact": {},
+    "derived": {"expression": "k"},
+    "derived_aggregate": {"column": "k", "op": "sum"},
+    "grouped_series": {"group_by": "k", "order_by": "j"},
+    "group_key": {"group_by": "k"},
 }
 SAMPLES: dict[OptionType, Any] = {
     OptionType.BOOLEAN: True,
@@ -68,6 +78,26 @@ VALID = {
     ("joint_mask", "reference"): "mcc_category_description",
     ("joint_mask", "key_by"): "c",
     ("faker", "locale"): "de_DE",
+    ("truncate", "length"): 1,
+    ("hash", "truncate"): 100,
+    ("fpe", "checksum"): "npi",
+    ("fpe", "fpe_join_group"): "",
+    ("date_shift", "group_by"): "k",
+    ("derived", "expression"): 5,
+    ("derived", "bounds"): {"min": "1e3"},
+    ("derived_aggregate", "column"): "j",
+    ("grouped_series", "group_by"): "c",
+    ("grouped_series", "order_by"): "c",
+    ("grouped_series", "start"): -4,
+    ("group_key", "group_by"): "j",
+    ("windowed_date", "anchor"): "j",
+}
+# The same for the options of the providers; `address_zip` takes its option in one locale only.
+PROVIDER_BASE = {"address_zip": {"locale": "pt_BR"}}
+PROVIDER_VALID = {
+    ("person_email", "domain"): "x.test",
+    ("lorem_text", "ext_word_list"): ["a", "b"],
+    ("synthetic_ndc", "ndc_segment_layout"): [4, 4, 2],
 }
 
 
@@ -84,19 +114,14 @@ def _specs(*checked: Checked) -> list[Any]:
     ]
 
 
+_OTHERS = [{"name": name, "strategy": "passthrough"} for name in ("k", "j")]
+
+
 def _config(strategy: str, options: dict[str, Any]) -> dict[str, Any]:
     column = {"name": "c", "strategy": strategy, "namespace": "n", "provider_config": options}
     if strategy == "faker":
         column["provider"] = "person_name"
-    if strategy in ("bucketize", "top_code"):
-        column |= {
-            "logical_type": "integer",
-            "parse_format": {"id": "integer/ascii/v1"},
-            "error_policy": "fail",
-        }
-    return {
-        "tables": [{"name": "t", "columns": [column, {"name": "k", "strategy": "passthrough"}]}]
-    }
+    return {"tables": [{"name": "t", "columns": [column, *_OTHERS]}]}
 
 
 def _check(strategy: str, spec: OptionSpec, value: Any) -> None:
@@ -111,9 +136,17 @@ def _refused(strategy: str, spec: OptionSpec, value: Any) -> str:
     assert str(spec.name) in str(exc.value.path)
     # A `code_set` name that is not text is refused earlier, by the check of its characters.
     if spec.checked is Checked.ROW and exc.value.code != "code_set_corpus_source_credentials":
-        assert exc.value.code in (spec.reason, spec.missing) or spec.rule is not None
+        reasons = (spec.reason, spec.missing, spec.range_reason)
+        assert exc.value.code in reasons or spec.rule is not None
         assert exc.value.path == f"tables.t.columns.c.provider_config.{spec.name}"
-        assert str(valid_values(spec)) in str(exc.value)
+        # An older check of the same option answers first, with the text of its reason.
+        older = spec.names_column or f"{strategy}.{spec.name}" in (
+            "truncate.length",
+            "fpe.checksum",
+        )
+        assert str(valid_values(spec)) in str(exc.value) or (
+            older and "The option" not in str(exc.value)
+        )
     return str(exc.value)
 
 
@@ -128,26 +161,31 @@ def test_every_option_is_described() -> None:
     specs = [spec for row in rows for spec in row.specs]
     assert (len(rows), len(specs)) == (22, 85)
     inner = (*NER_OPTION_KEYS.specs, *DERIVED_BOUNDS_KEYS.specs)
-    assert [str(spec.name) for spec in (*specs, *inner) if not spec.types] == []
+    providers = [spec for row in PROVIDER_OPTION_KEYS.values() for spec in row.specs]
+    assert len(providers) == 25
+    assert [str(s.name) for s in (*specs, *inner, *providers) if not s.types] == []
 
 
-def test_the_options_judged_from_their_description() -> None:
-    judged = {f"{p.values[0]}.{p.values[1].name}" for p in _specs(Checked.ROW)}
-    assert judged == {
-        "geo_generalize.type",
-        "geo_generalize.cascade",
-        "geo_generalize.k_threshold",
-        "fpe.validate_luhn",
-        "fpe.preserve_separators",
-        "truncate.from_end",
-        "code_set.code_set",
-        "code_set.chapter_preserve",
-        "code_set.mode",
-        "bucket_perturb.bucket",
-        "categorical.weights",
-        "joint_mask.reference",
-        "joint_mask.key_by",
-        "faker.locale",
+def test_the_options_that_nobody_fully_checks_before_a_run() -> None:
+    """The list may only shrink: a new option gets `Checked.ROW` or an owner with a check."""
+    rows = (*STRATEGY_OPTION_KEYS.items(), *PROVIDER_OPTION_KEYS.items())
+    partly = {f"{n}.{s.name}" for n, row in rows for s in row.specs if s.checked is Checked.PART}
+    assert partly == {
+        "code_set.corpus_source_version",
+        "composite_custom.bundle",
+        "derived.null_propagation",
+        "derived_aggregate.op",
+        "faker.pool_size",
+        "grouped_series.generator",
+        "joint_mask.columns",
+        "joint_mask.mode",
+        "nested.pool_size",
+        "nested.strategy",
+        "person_dob.tzinfo",
+        "redact.redact_with",
+        "truncate.keep",
+        "truncate.mask_char",
+        "windowed_date.max_days",
     }
 
 
@@ -159,7 +197,8 @@ def test_a_description_is_complete(strategy: str, spec: OptionSpec) -> None:
     if spec.checked is Checked.OWNER:
         assert spec.owner is not None
     if spec.checked is Checked.ROW and spec.minimum is not None:
-        assert re.findall(r"\d+", str(valid_values(spec))) == [str(spec.minimum)]
+        bounds = [str(n) for n in (spec.minimum, spec.maximum) if n is not None]
+        assert re.findall(r"\d+", str(valid_values(spec))) == bounds
     if spec.required:
         assert spec.default is None and spec.null is NullMeans.REFUSED
     if spec.choices and spec.default is not None:
@@ -190,8 +229,13 @@ def test_a_value_outside_the_range_or_the_choices_is_refused(
 ) -> None:
     if spec.minimum is not None:
         _refused(strategy, spec, spec.minimum - 1)
-        _check(strategy, spec, spec.minimum)
-    if OptionType.TEXT in spec.types:
+        if str(spec.name) != "max_step":  # below the default `step`
+            _check(strategy, spec, spec.minimum)
+    if spec.maximum is not None:
+        _refused(strategy, spec, spec.maximum + 2)
+        _check(strategy, spec, spec.maximum)
+    free = ("charset", "fpe_join_group", "prefix", "token", "expression")
+    if OptionType.TEXT in spec.types and str(spec.name) not in free:
         _refused(strategy, spec, "zz-value")
     for choice in map(str, spec.choices):
         options = {**BASE[strategy], str(spec.name): choice}
@@ -220,6 +264,89 @@ def test_the_default_is_valid(strategy: str, spec: OptionSpec) -> None:
         _check(strategy, spec, spec.default)
     elif spec.checked is Checked.ROW and not spec.choices:
         _check(strategy, spec, VALID[key])
+
+
+def _judge(provider: str, options: dict[str, Any]) -> None:
+    config = _config("faker", {**PROVIDER_BASE.get(provider, {}), **options})
+    config["tables"][0]["columns"][0]["provider"] = provider
+    registry = get_default_registry()
+    bindings = resolve_provider_bindings(config_declarations(config), registry)
+    check_strategy_options(config, bindings, registry)
+
+
+@pytest.mark.parametrize(
+    ("provider", "spec"),
+    [
+        pytest.param(name, spec, id=f"{name}.{spec.name}")
+        for name, row in PROVIDER_OPTION_KEYS.items()
+        for spec in row.specs
+        if spec.checked is Checked.ROW
+    ],
+)
+def test_a_provider_option_is_held_to_its_description(provider: str, spec: OptionSpec) -> None:
+    name = str(spec.name)
+    wrong = [*_wrong_types(spec), *([None] if spec.null is NullMeans.REFUSED else [])]
+    if spec.minimum is not None:
+        wrong.append(spec.minimum - 1)
+        _judge(provider, {name: spec.minimum})
+    if spec.maximum is not None:
+        wrong.append(spec.maximum + 1)
+        assert str(spec.maximum) in str(valid_values(spec))
+        _judge(provider, {name: spec.maximum, "maximum_age": spec.maximum})
+    for value in wrong:
+        with pytest.raises(PlanCompileError) as exc:
+            _judge(provider, {name: value})
+        assert exc.value.path == f"tables.t.columns.c.provider_config.{name}"
+        assert f"the {provider} provider" in str(exc.value)
+        assert str(valid_values(spec)) in str(exc.value) and "zz-value" not in str(exc.value)
+    if spec.null is NullMeans.NOT_SET:
+        _judge(provider, {name: None})
+    default = PROVIDER_VALID.get((provider, name), spec.default)
+    assert default is not None
+    _judge(provider, {name: default})
+
+
+# No place of a config that runs can name these two, so their options are judged here only.
+@pytest.mark.parametrize(
+    ("provider", "options", "wrong"),
+    [
+        *(("synthetic_mrn", {"allow_leading_zero": v}, True) for v in ("false", 1)),
+        *(("synthetic_mrn", {"mrn_digit_count": v}, True) for v in (8.9, "8", 0, True, None)),
+        *(("synthetic_mrn", {"mrn_alpha_prefix": v}, True) for v in (None, 5)),
+        *(
+            ("synthetic_ndc", {"ndc_segment_layout": v}, True)
+            for v in ([9, 9, 9], "5-4-2", [5.9, 4, 2], [5.0, 4, 2], [5, 4], [], 542)
+        ),
+        ("synthetic_mrn", {"mrn_digit_count": 5, "mrn_alpha_prefix": "M"}, False),
+        ("synthetic_mrn", {"allow_leading_zero": None}, False),
+        ("synthetic_ndc", {"ndc_segment_layout": [5, 4, 1]}, False),
+        ("synthetic_ndc", {"ndc_segment_layout": None}, False),
+    ],
+    ids=str,
+)
+def test_the_options_of_an_identifier_without_a_pool(
+    provider: str, options: dict[str, Any], wrong: bool
+) -> None:
+    if not wrong:
+        _judge(provider, options)
+        return
+    with pytest.raises(PlanCompileError) as exc:
+        _judge(provider, options)
+    assert exc.value.path == f"tables.t.columns.c.provider_config.{next(iter(options))}"
+    assert f"the {provider} provider" in str(exc.value)
+
+
+def test_the_layouts_shown_are_the_layouts_the_provider_has() -> None:
+    (spec,) = PROVIDER_OPTION_KEYS["synthetic_ndc"].specs
+    shown = {tuple(map(int, found)) for found in re.findall(r"(\d), (\d), (\d)", str(spec.valid))}
+    assert shown == NDC_SEGMENT_LAYOUTS
+
+
+def test_the_schemes_and_sets_shown_are_the_ones_fpe_has() -> None:
+    specs = {str(spec.name): str(spec.valid) for spec in STRATEGY_OPTION_KEYS["fpe"].specs}
+    supported = {s for s in recognized_schemes() if classify_fpe_scheme(s) == "supported"}
+    assert set(specs["checksum"].removeprefix("one of ").split(", ")) == supported
+    assert set(re.findall(r"\w+", specs["charset"].split(", or ")[0])) - {"text"} == set(_CHARSETS)
 
 
 @pytest.mark.parametrize(
@@ -266,7 +393,7 @@ class _Chain:
 
 @pytest.mark.parametrize("wrapped", [False, True])
 def test_a_wrapped_adapter_gives_the_answer_of_the_one_that_draws(wrapped: bool) -> None:
-    faker = get_default_registry().get_adapter("person_name")
+    faker = FakerAdapter()  # with the `mimesis` extra the registry has another adapter
     adapter: Any = _Chain(faker) if wrapped else faker
     assert locale_is_served("person_name", adapter, "de_DE")
     assert not locale_is_served("person_name", adapter, "xx_XX")

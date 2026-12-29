@@ -71,10 +71,6 @@
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
    "max": 1
   },
-  "decoy_engine/execution/_transforms_table.py::_apply_ops::pyarrow.array:no-type": {
-   "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
-   "max": 1
-  },
   "decoy_engine/execution/_unified_slice_admission.py::cheap_admission::Table.from_pandas:no-schema": {
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
    "max": 1
@@ -281,6 +277,10 @@
   },
   "decoy_engine/profile/_cloud_readers.py::_read_csv_frame::read_csv:no-dtype": {
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_csv_columns.py::_with_dates::to_datetime:no-format": {
+   "reason": "the guess of `decoy fit --parse-dates`, moved from the CLI's read; the no-guessing program (CLI roadmap no-guessing.md) removes it",
    "max": 1
   },
   "decoy_engine/profile/_csv_reader.py::_read_whole::read_csv:by-reference": {

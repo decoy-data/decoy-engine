@@ -47,8 +47,8 @@ from __future__ import annotations
 
 import logging
 import warnings
-from collections.abc import Callable, Mapping
-from types import MappingProxyType
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from typing import Any, TypeVar
 
 import numpy as np
@@ -124,8 +124,37 @@ _EXPRESSION_FAILURES = (
 )
 
 
+@dataclass(frozen=True)
+class SourceColumns:
+    """What the source says about the columns of a table: the type and the family of each, and a
+    typed view of those that the config declares a type for.
+
+    A view reads the rows that are there at this step, for one expression or one sort. It is never
+    written back: the declared cast reads the same text later."""
+
+    types: Mapping[str, pa.DataType] = field(default_factory=dict)
+    families: Families = field(default_factory=dict)
+    views: Mapping[str, Callable[[pd.Index[Any]], pd.Series[Any]]] = field(default_factory=dict)
+
+
+NO_SOURCE = SourceColumns()
+
+
+def _typed(source: SourceColumns, df: pd.DataFrame, names: Iterable[str]) -> pd.DataFrame:
+    """`df`, or a frame of the columns `names` with the typed view of each that has one."""
+    wanted = set(names)
+    if not wanted & source.views.keys():
+        return df
+    read = {
+        n: source.views[n](df.index) if n in source.views else df[n]
+        for n in df.columns
+        if n in wanted
+    }
+    return pd.DataFrame(read, index=df.index, copy=False)
+
+
 def _eval_guarded(
-    df: pd.DataFrame, expression: str, *, label: str, known: Families = MappingProxyType({})
+    df: pd.DataFrame, expression: str, *, label: str, source: SourceColumns = NO_SOURCE
 ) -> object:
     """`_eval_clamped`, with an expression failure turned into `_EVAL_FAILED`. The evaluator's
     exception quotes the expression, so it is dropped here.
@@ -134,6 +163,9 @@ def _eval_guarded(
     evaluator then reads a frame of its own (`ExpressionBinder`), so no label of `df` can meet a
     name of the evaluation."""
     parsed = parse_expression(expression)
+    if parsed is not None:
+        # Outside the handler below: a cell that does not parse has a refusal of its own.
+        df = _typed(source, df, parsed.names())
     try:
         if parsed is not None:
             index = df.index
@@ -147,9 +179,9 @@ def _eval_guarded(
                     raise ValueError("a part of the expression has no answer for some rows")
                 return answer.reindex(index)
 
-            binder = ExpressionBinder(parsed, df, evaluate, known)
+            binder = ExpressionBinder(parsed, df, evaluate, source.families)
             held = binder.families.get
-            found = expression_type_mismatch(parsed, held, dates=label == "derive")
+            found = expression_type_mismatch(parsed, held)
             if found is not None:
                 raise TransformError(
                     reasons.runtime.EXPRESSION_LITERAL_TYPE_MISMATCH, column=found.reference
@@ -328,7 +360,7 @@ def reject_config_references_stored_index(
         raise TransformError(reasons.runtime.CONFIG_REFERENCES_STORED_INDEX, column=table)
 
 
-def _apply_filter(df: pd.DataFrame, op: FilterOp, known: Families) -> pd.DataFrame:
+def _apply_filter(df: pd.DataFrame, op: FilterOp, source: SourceColumns) -> pd.DataFrame:
     numexpr_missing = False
     mask: object = _EVAL_FAILED
     try:
@@ -336,7 +368,7 @@ def _apply_filter(df: pd.DataFrame, op: FilterOp, known: Families) -> pd.DataFra
         # scope to the DataFrame's columns. The local_dict/global_dict
         # empties block @var-style scope walks that would otherwise reach
         # module-top imports (e.g. `@pd.compat.os.system(...)`).
-        mask = _eval_guarded(df, op.expression, label="filter", known=known)
+        mask = _eval_guarded(df, op.expression, label="filter", source=source)
     except ImportError:
         numexpr_missing = True
     # Raised outside the handler: nothing from the evaluator follows the refusal.
@@ -381,7 +413,7 @@ def _reject_nested_keys(
             raise TransformError(code)
 
 
-def _apply_sort(df: pd.DataFrame, op: SortOp) -> pd.DataFrame:
+def _apply_sort(df: pd.DataFrame, op: SortOp, source: SourceColumns) -> pd.DataFrame:
     missing = [c for c in op.by if c not in df.columns]
     if missing:
         raise TransformError(reasons.runtime.SORT_COLUMN_MISSING)
@@ -391,7 +423,11 @@ def _apply_sort(df: pd.DataFrame, op: SortOp) -> pd.DataFrame:
     _reject_nested_keys(df, op.by, code=reasons.plan.SORT_UNSUPPORTED_TYPE, op="sort")
     result: pd.DataFrame | None = None
     try:
-        result = df.sort_values(by=op.by, ascending=ascending, kind="stable")
+        # The keys are sorted in a frame of their own, by position: the table keeps its text.
+        keys = _typed(source, df, op.by).loc[:, list(dict.fromkeys(op.by))]
+        keys = keys.reset_index(drop=True)
+        order = keys.sort_values(by=op.by, ascending=ascending, kind="stable").index
+        result = df.iloc[order.to_numpy()]
     except (TypeError, ValueError):
         result = None
     if result is None:
@@ -420,14 +456,14 @@ def _apply_dedupe(df: pd.DataFrame, op: DedupeOp) -> pd.DataFrame:
     return result
 
 
-def _apply_derive(df: pd.DataFrame, op: DeriveOp, known: Families) -> pd.DataFrame:
+def _apply_derive(df: pd.DataFrame, op: DeriveOp, source: SourceColumns) -> pd.DataFrame:
     if op.column in df.columns:
         raise TransformError(reasons.runtime.DERIVE_COLUMN_ALREADY_EXISTS)
     numexpr_missing = False
     result: object = _EVAL_FAILED
     try:
         # Q16 + C1 fix: see _apply_filter for the full rationale.
-        result = _eval_guarded(df, op.expression, label="derive", known=known)
+        result = _eval_guarded(df, op.expression, label="derive", source=source)
     except ImportError:
         numexpr_missing = True
     if numexpr_missing:
@@ -459,20 +495,20 @@ def _apply_drop_column(df: pd.DataFrame, op: DropColumnOp) -> pd.DataFrame:
 
 @transform_boundary("apply_transform")
 def apply_transform(
-    df: pd.DataFrame, op: TransformOp, *, known: Families = MappingProxyType({})
+    df: pd.DataFrame, op: TransformOp, *, source: SourceColumns = NO_SOURCE
 ) -> pd.DataFrame:
-    """Apply a single transform op. Pure: returns a new DataFrame; never mutates. `known` gives what
-    a column holds where the source says it."""
+    """Apply a single transform op. Pure: returns a new DataFrame; never mutates. `source` gives
+    what the source says about a column."""
     if isinstance(op, FilterOp):
-        return _apply_filter(df, op, known)
+        return _apply_filter(df, op, source)
     if isinstance(op, SortOp):
-        return _apply_sort(df, op)
+        return _apply_sort(df, op, source)
     if isinstance(op, LimitOp):
         return _apply_limit(df, op)
     if isinstance(op, DedupeOp):
         return _apply_dedupe(df, op)
     if isinstance(op, DeriveOp):
-        return _apply_derive(df, op, known)
+        return _apply_derive(df, op, source)
     if isinstance(op, DropColumnOp):
         return _apply_drop_column(df, op)
     raise TransformError(reasons.runtime.UNKNOWN_TRANSFORM_OP)
@@ -480,11 +516,11 @@ def apply_transform(
 
 @transform_boundary("apply_transforms")
 def apply_transforms(
-    df: pd.DataFrame, ops: list[TransformOp], *, known: Families = MappingProxyType({})
+    df: pd.DataFrame, ops: list[TransformOp], *, source: SourceColumns = NO_SOURCE
 ) -> pd.DataFrame:
-    """Apply transforms in declared order; each op sees the prior op's output. `known` gives what a
-    source column holds: an all-blank column says nothing itself."""
+    """Apply transforms in declared order; each op sees the prior op's output. `source` gives what
+    the source says about a column."""
     for op in ops:
-        df = apply_transform(df, op, known=known)
-        known = families_after(op, known)
+        df = apply_transform(df, op, source=source)
+        source = replace(source, families=families_after(op, source.families))
     return df

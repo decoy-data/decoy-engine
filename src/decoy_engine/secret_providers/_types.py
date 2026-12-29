@@ -2,7 +2,7 @@
 
 References follow the Vault KV v2 read model (exact ``?version=``), AWS ``VersionId`` / GCP
 numeric version / Azure version pinning (moving aliases are never a job pin), and RFC 3986 URI
-strictness. See docs/plans/2026-10-29-f13-secret-provider-contract-preflight.md.
+strictness. See the `f13-secret-provider-contract-preflight` plan (2026-10-29).
 """
 
 from __future__ import annotations

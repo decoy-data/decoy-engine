@@ -3,7 +3,7 @@
 Computes an aggregate (sum / mean / min / max / count) over a named source
 column and fills every row of the target column with the resulting scalar.
 This is the intra-table variant: source and target are in the same table.
-The FK-driven cross-table variant is deferred to SP-10c.
+The FK-driven cross-table variant (`from_table` and `via`) is built too; see docs/strategies.md.
 
 Pattern: SQL aggregate functions (SUM/AVG/MIN/MAX/COUNT) with pandas Series
 (ISO/IEC 9075-1; pandas 2.x Apache-2.0). See: https://pandas.pydata.org/docs
@@ -51,6 +51,7 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.transforms.option_lists import refuse_wrong_options
 
 # Type alias for the already-generated column snapshot passed through the
 # synthesize layer. Keys are column names; values are the generated value lists.
@@ -107,19 +108,8 @@ class DerivedAggregateConfig:
                 message=(f"'op' must be one of {sorted(AGGREGATE_OPS)!r}; got {op!r}."),
             )
 
-        column = cfg.get("column")
-        if not column:
-            raise PlanCompileError(
-                code=reasons.plan.DERIVED_AGGREGATE_COLUMN_MISSING,
-                path="provider_config.column",
-                message=(
-                    "'column' is required for the derived_aggregate strategy. "
-                    "Provide the name of the source column to aggregate "
-                    "(must be in the same table)."
-                ),
-            )
-
-        return cls(op=op, column=str(column))
+        refuse_wrong_options("derived_aggregate", cfg, "column")
+        return cls(op=op, column=cfg["column"])
 
 
 def generate_derived_aggregate_column(

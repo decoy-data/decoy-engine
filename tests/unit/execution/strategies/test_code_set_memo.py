@@ -1,6 +1,6 @@
 """CODE-SET-NATIVE S1: bounded per-distinct memo in ``CodeSetHandler.run``.
 
-Plan: ``docs/plans/2026-11-22-code-set-native.md`` (rev 7). AT-1 (parity),
+Plan: `the `code-set-native` plan (2026-11-22)` (rev 7). AT-1 (parity),
 AT-2 (call counts), AT-5 (memory bound) and AT-6 (caps). ``base_run`` is an
 in-test copy of the pre-memo handler loop; the handler must match it value for
 value, row error for row error, under and over the caps.

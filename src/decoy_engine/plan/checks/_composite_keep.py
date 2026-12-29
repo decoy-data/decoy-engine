@@ -25,10 +25,17 @@ from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import is_text
-from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
+from decoy_engine._config_text import (
+    ConfigPosition,
+    Name,
+    Problem,
+    config_refusal,
+    config_root_position,
+)
 from decoy_engine.contracts.declared_casting import CONTRACT_FIELDS
 from decoy_engine.contracts.declared_dtype import declared_arrow_type
 from decoy_engine.generation.composite import keep_declaration
+from decoy_engine.generation.composite._custom import BUNDLE_TEXT, BundleProblem, bundle_problem
 from decoy_engine.generation.composite._locality import KEEP_KEY
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.column_access import (
@@ -40,7 +47,7 @@ from decoy_engine.plan.column_access import (
     written_columns_by_table,
 )
 
-__all__ = ["check_composite_keep"]
+__all__ = ["check_composite_groups", "check_composite_keep"]
 
 # The one-to-one cardinality modes a keep group does not support (K6).
 _ONE_TO_ONE_MODES = frozenset({"unique", "match_source_cardinality"})
@@ -216,3 +223,40 @@ def check_composite_keep(
     )
     for table, entries, group, members in pending:
         _check_group(table, entries, group, members, writes, edges, bindings)
+
+
+def _check_bundle(table: str, name: str, entry: Mapping[str, Any]) -> None:
+    bundle = _provider_config(entry).get("bundle")
+    found = bundle_problem(bundle) if isinstance(bundle, list) and bundle else None
+    if found is None:
+        return
+    column = ("tables", Name(table), "columns", Name(name), "provider_config", "bundle")
+    raise _bundle_refusal(
+        found, config_root_position(*column, *(() if found.item is None else (found.item,)))
+    )
+
+
+def _bundle_refusal(found: BundleProblem, at: ConfigPosition) -> PlanCompileError:
+    return refusal_error(
+        reasons.plan.COMPOSITE_BUNDLE_REASONS[found.code],
+        config_refusal(at, Problem.NOT_ALLOWED),
+        text=BUNDLE_TEXT[found.code],
+    )
+
+
+def check_composite_groups(config: Mapping[str, Any], *, registry: Any) -> None:
+    """Refuse a `composite_custom` bundle that cannot be drawn, whatever its providers are."""
+    from decoy_engine.providers_v2 import get_default_registry
+
+    default = get_default_registry()
+    for table in config.get("tables") or ():
+        if not isinstance(table, Mapping) or not isinstance(table.get("name"), str):
+            continue
+        entries = _entries(table)
+        for name, entry in entries.items():
+            provider = entry.get("provider")
+            if provider != "composite_custom":  # it runs whatever strategy the column names
+                continue
+            own = registry.has(provider) and registry.get_adapter(provider)
+            if own is default.get_adapter(provider):
+                _check_bundle(table["name"], name, entry)

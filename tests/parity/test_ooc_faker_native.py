@@ -1,6 +1,6 @@
 """B4 acceptance: deterministic-REUSE faker payload on the out-of-core route.
 
-Plan: docs/plans/2026-10-26-substrate-route-coverage.md (B4). The route declined
+Plan: the `substrate-route-coverage` plan (2026-10-26) (B4). The route declined
 faker entirely before this slice (`out_of_core_faker_pool_unsupported`), so every
 positive test here FAILS on the base commit (d613c804): forcing the out-of-core
 route with a faker column raised at preflight there.
