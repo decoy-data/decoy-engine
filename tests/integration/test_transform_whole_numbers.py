@@ -245,6 +245,14 @@ def test_the_value_of_an_operand_decides_not_its_form(
     assert small.type == pa.int64()
 
 
+def test_a_negated_part_is_an_operand() -> None:
+    v = pa.array([2**63 - 1, 1, None], pa.int64())
+    assert _derive("~v.fillna(0)", v=v).to_pylist() == [-(2**63), -2, -1]
+    assert _derive("(~(v > 1)) + v.fillna(1)", v=v).to_pylist() == [2**63 - 1, 2, 2]
+    assert _kept("not v > 1", v=v) == [1, None]
+    assert _kept("~(v > 1)", v=v) == [1, None]
+
+
 def test_a_calculated_operand_that_fits_no_type_is_refused() -> None:
     v = pa.array([2**63 - 1, None], pa.int64())
     for expression in ("v.fillna(0) * 3", "v.max() * 3", "-(v.max()) - 2"):

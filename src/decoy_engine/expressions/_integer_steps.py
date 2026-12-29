@@ -99,7 +99,8 @@ class IntegerParts:
         A row where a value it reads is missing has none. A result that fits no 64-bit type is an
         OverflowError, and a division by zero a ZeroDivisionError."""
         leaves = _leaves(node)
-        if leaves is None or not self._whole(leaves):
+        # Alone, `~v` or `not v` is an operand and no calculation: the evaluator answers for it.
+        if leaves is None or leaves[0] is node or not self._whole(leaves):
             return None
         part = self._part(node)
         if part is None:
