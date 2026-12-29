@@ -91,7 +91,7 @@ _TEXT_READ_NOTES = {
     TextRead.DECIMAL: (
         "The file stores this column as decimal numbers, and hash reads them as written. Another "
         "column joins this one only with the same namespace, the same hash settings, the same "
-        "secret and the same spelling of each ID."
+        "secret and the same spelling of each ID: 123.00 and 123 are two IDs."
     ),
     TextRead.IN_A_CONDITION: (
         "This column stays a number, because a condition, a transform or a subset in the config "

@@ -163,15 +163,16 @@ def key_rules(
 
 def _written_form(
     stats: Any, stored: Stored | None, decimal: tuple[int, int, bool] | None
-) -> ColumnShape | int:
+) -> ColumnShape | int | None:
     """How `hash` reads the values: as text (also an integer in `read_as_text`, and a decimal
-    with no places), as integers, or as decimals with this many places."""
-    if decimal is not None:
-        return decimal[1] or ColumnShape.TEXT
+    with no places), as integers, or as decimals with this many places. None: the source gives
+    no places, so nothing can be said."""
+    if stats.shape in (ColumnShape.DECIMAL, ColumnShape.DECIMAL_WIDE):
+        return None if decimal is None else decimal[1] or ColumnShape.TEXT
     return ColumnShape.TEXT if stored is Stored.WHOLE else stats.shape
 
 
-def _one_group(forms: list[tuple[str, Any, ColumnShape | int]]) -> list[tuple[str, Any]]:
+def _one_group(forms: list[tuple[str, Any, ColumnShape | int | None]]) -> list[tuple[str, Any]]:
     """The members of the one group among `forms`, or none. Decimals with places come second:
     they never join text or integers, so they must not end a group of those."""
     plain = [f for f in forms if isinstance(f[2], ColumnShape)]

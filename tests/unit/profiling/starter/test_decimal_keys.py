@@ -247,7 +247,7 @@ def test_a_kind_that_must_be_removed_is_in_no_shared_key(tmp_path: Path, form: s
 
 @pytest.mark.parametrize("band", ["high", "review"])
 def test_a_model_that_says_must_be_removed_ends_the_shared_key(tmp_path: Path, band: str) -> None:
-    table = pa.table({"customer_id": pa.array([f"w{i}" for i in KEYS])})
+    table = pa.table({"customer_id": pa.array([f"member-{i}-x" for i in KEYS])})
     scan = scan_sources({n: _write(tmp_path, n, table) for n in ("a", "b", "c")})
     hit = ModelHit("classifier", "cvv", ModelRef("lgbm-v1", "0.1.0"), band, None)  # type: ignore[arg-type]
     flagged = dataclasses.replace(scan.tables[0], model_hits={"customer_id": (hit,)})
@@ -288,17 +288,22 @@ def _one_namespace(config: dict[str, Any]) -> dict[str, Any]:
     return columns["orders"]
 
 
+def test_a_csv_key_shares_the_key_of_a_decimal_without_places(tmp_path: Path) -> None:
+    started = _two_files(tmp_path, KEY_FORMS["dec_12_0"], [str(i) for i in KEYS])
+    assert "same spelling" in started.notes[("customers", "customer_id")]
+    assert _matched(started.config) == ROWS
+
+
 @pytest.mark.parametrize(
     "parquet, spelled",
     [
-        (KEY_FORMS["dec_12_0"], [str(i) for i in KEYS]),
         (KEY_FORMS["dec_12_2"], [f"{i}.00" for i in KEYS]),
         (
             pa.array([Decimal(i) for i in KEYS], pa.decimal256(40, 2)),
             [f"{i}.00" for i in KEYS],
         ),
     ],
-    ids=["no_places", "with_places", "too_wide_to_declare"],
+    ids=["with_places", "too_wide_to_declare"],
 )
 def test_the_same_spelling_and_namespace_join_a_csv_key(
     tmp_path: Path, parquet: pa.Array, spelled: list[str]
