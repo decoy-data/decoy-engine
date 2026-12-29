@@ -103,11 +103,24 @@ def decoded(values: pd.Series) -> pd.Series:
     if isinstance(dtype, pd.CategoricalDtype):
         plain: Any = dtype.categories.dtype
         if getattr(plain, "kind", "O") in "iu" and bool(values.isna().any()):
-            plain = pd.array(dtype.categories[:0]).dtype  # the nullable type of the same width
+            plain = pd.array(
+                dtype.categories.to_numpy()[:0]
+            ).dtype  # the nullable type of the same width
         return values.astype(plain)
     if isinstance(dtype, pd.ArrowDtype) and pa.types.is_dictionary(dtype.pyarrow_dtype):
         return values.astype(pd.ArrowDtype(dtype.pyarrow_dtype.value_type))
     return values
+
+
+def integer_column(cells: np.ndarray, present: np.ndarray, index: pd.Index) -> pd.Series:
+    """A column with the int64 or uint64 `cells` in the rows where `present` is true, and none in
+    the others. An unsigned one is always of the nullable type: numexpr reads the plain type as
+    signed."""
+    if cells.dtype.kind == "i" and present.all():
+        return pd.Series(cells, index=index)
+    values = np.zeros(len(present), dtype=cells.dtype)
+    values[present] = cells
+    return pd.Series(pd.arrays.IntegerArray(values, ~present), index=index)
 
 
 class WrittenFloat(float):
