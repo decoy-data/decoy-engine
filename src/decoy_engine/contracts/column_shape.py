@@ -60,7 +60,8 @@ def source_format_for(
     (plan check, profile walk, chunked entries) classifies a table the same way."""
     if table in resident:
         return RESIDENT_SOURCE_FORMAT
-    descriptor = (descriptors or {}).get(table)
+    # A raw config that the schema refuses can hold any shape here.
+    descriptor = descriptors.get(table) if isinstance(descriptors, Mapping) else None
     fmt = descriptor.get("format") if isinstance(descriptor, Mapping) else None
     return fmt if isinstance(fmt, str) else None
 

@@ -321,6 +321,8 @@ def test_a_generated_parent_of_the_child_type_joins(route: str, tmp_path: Path) 
     )
     fixed = _with_generated_parent(tmp_path, {"start": IDS[0]}, "parquet")
     fixed["sources"]["orders"]["read_as_text"] = ["cust_id"]
+    drawn = pa.table({"cust_id": [IDS[0] + 2, IDS[0], IDS[0] + 1], "item": list("xyz")})
+    pq.write_table(drawn, tmp_path / "orders.parquet")
     _keys_join(_run(fixed, route))
     text = _with_generated_parent(tmp_path, {"start": IDS[0]}, "csv")
     assert _run(text, route).outputs["orders"].num_rows == 3
