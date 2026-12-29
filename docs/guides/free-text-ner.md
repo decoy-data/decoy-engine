@@ -94,8 +94,9 @@ environment runs the same model version.
 Other entity labels (`ORG`, `DATE`, `MONEY`, ...) are deliberately excluded in
 v1: redacting them shreds legitimate prose for little PII value, the same
 rationale the regex catalog uses for name-hint-only detectors. Dates and
-addresses are tracked separately as TX-3 (not started -- see the backlog doc
-above); do not treat their absence here as a bug.
+addresses are tracked separately as TX-3 (not started; it is part of the roadmap
+row X-11 in the CLI repository, `docs/roadmap/feature-backlog.md`). Do not treat their
+absence here as a bug.
 
 NER spans merge into the same leftmost-longest overlap resolution as the
 regex detectors (`detection.detectors.iter_spans(..., extra_spans=...)`), so a

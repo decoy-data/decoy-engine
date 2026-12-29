@@ -3,8 +3,7 @@
 Status: current
 
 Old plans, records and ledgers are not in the main tree. They stay in git history.
-The tag `docs-history-2026-12` points at the last commit that holds them. Until the tag exists, the
-index stands in for it with commit `4b11c688c`.
+The tag `docs-history-2026-12` points at commit `4b11c688c`, the last commit that holds them.
 
 Read an old file:
 
@@ -45,6 +44,16 @@ comes from `scripts/dev/docs_history_notes.toml`.
 | `docs/archive/review-notes/2026-07-12/execution-and-integrity.md` | Execution and Data-Integrity Adversarial Review - 2026-07-12 | - |
 | `docs/archive/review-notes/2026-07-12/lead-security-and-config-contracts.md` | Lead Security and Runtime-Contract Review - 2026-07-12 | - |
 | `docs/archive/review-notes/2026-07-12/report-adversarial-check.md` | Adversarial Check of the Architecture Review | - |
+| `docs/backlog/all-null-chunk-string-output-limitation.md` | All-null chunk breaks string-output coarsening strategies (chunked route) | Kept in the roadmap item ALL-NULL-CHUNK of the CLI repository. Still open. |
+| `docs/backlog/chunked-audit-evidence-row-indices.md` | Chunked audit-evidence row indices are chunk-local and under-report | Kept in the roadmap item CHUNKED-AUDIT-ROW-INDICES of the CLI repository. |
+| `docs/backlog/dps-dp-synthetic-implementation.md` | DPS — DP Synthetic Data (Path A) Implementation Plan | DPS-1 to DPS-3 are built. The DPS-4 outline is in the COPULA.5 note of the CLI repository, `docs/roadmap/releases-1x.md`. |
+| `docs/backlog/hc-1-codeset-slice2-and-hardening-tail.md` | HC-1 code_set: slice-2 scope + hardening tail | The open sourcing decision is in the roadmap row HC1-CORPORA of the CLI repository. |
+| `docs/backlog/hc-5-cli-fit-wiring.md` | HC-5 CLI `decoy fit` wiring — deferred follow-up | Kept in the roadmap row HC5-FIT-CLI of the CLI repository. |
+| `docs/backlog/s2-fk-leak-remediation-guide.md` | s2 fk leak remediation guide | - |
+| `docs/backlog/s2-fk-leak-remediation-r3-guide.md` | s2 fk leak remediation r3 guide | - |
+| `docs/backlog/s2-fk-sequential-wiring-guide.md` | S2 (A2) Implementation Guide: wire FK-sequential into `run_pipeline` | - |
+| `docs/backlog/top-code-float64-numeric-domain.md` | top_code non-integer column domain — RESOLVED (Option A′) | Kept in the `top_code` section of `docs/strategies.md`. |
+| `docs/backlog/tx-freetext-ner-implementation.md` | TX — Free-text NER Coverage Implementation Plan | - |
 | `docs/plans/2026-06-13-custom-strategy-sdk.md` | Custom-Strategy SDK Implementation Plan | - |
 | `docs/plans/2026-07-03-sprint-g-fk-subsetting.md` | Sprint G: FK-Aware Subsetting Core (engine) | - |
 | `docs/plans/2026-07-03-sprint-g-implementation-guide.md` | Sprint G implementation guide: FK-aware subsetting engine core (SS1-SS5) | - |

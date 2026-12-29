@@ -36,17 +36,25 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tests.sentry._docstrings import docstring_constants
 
-HISTORY_DIRS = ("docs/plans/", "docs/records/", "docs/archive/", "docs/quality/mutation-ledgers/")
+HISTORY_DIRS = (
+    "docs/plans/",
+    "docs/records/",
+    "docs/archive/",
+    "docs/quality/mutation-ledgers/",
+    "docs/backlog/",
+)
 INDEX = "docs/history.md"
 NOTES = "scripts/dev/docs_history_notes.toml"
 TAG = "docs-history-2026-12"
 CITE = re.compile(
-    r"docs/(?:plans|records|archive|quality/mutation-ledgers)/[A-Za-z0-9._/*-]*[A-Za-z0-9_*/]"
+    r"docs/(?:(?:plans|records|archive|quality/mutation-ledgers)/[A-Za-z0-9._/*-]*[A-Za-z0-9_*/]"
+    r"|backlog/[A-Za-z0-9._-]*[A-Za-z0-9_])"
 )
 ROW = re.compile(r"^\| `([^`]+)` \|")
 LINK = re.compile(r"\]\(([^)#\s]+)")
 # `E:docs/plans/x.md` names a file in another repository, `branch/name:docs/plans/x.md` one on a branch.
 REPO_PREFIX = re.compile(r"(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9/_.-]*:$")
+REVIEW_WORDS = re.compile(r"\b(BLOCKER|Round \d+)\b")
 FILE_NAME = re.compile(r"\.[A-Za-z0-9]+$")
 BLOB_MAIN = re.compile(r"github\.com/[^/]+/([^/]+)/blob/main/$")
 SKIP_SUFFIX = (".png", ".jpg", ".gz", ".whl", ".zip", ".parquet", ".so", ".pyc", ".ico", ".woff2")
@@ -80,6 +88,7 @@ def _git(root: Path, *args: str) -> str:
 
 
 def _title(root: Path, ref: str, path: str) -> str:
+    """The first heading of a file as written, or a name for a data file."""
     if not path.endswith(".md"):
         return f"data file ({Path(path).suffix.lstrip('.') or 'no extension'})"
     done = _run(root, "show", f"{ref}:{path}", check=False)
@@ -87,6 +96,11 @@ def _title(root: Path, ref: str, path: str) -> str:
         if line.startswith("# "):
             return line[2:].strip().replace("|", "/")[:100]
     return Path(path).stem
+
+
+def _shown(path: str, title: str) -> str:
+    """The title for the public row. A verdict word or a numbered round is not text for it."""
+    return Path(path).stem.replace("-", " ") if REVIEW_WORDS.search(title) else title
 
 
 def notes_of(source: str, suffix: str) -> list[tuple[int, str]]:
@@ -187,16 +201,15 @@ def build(root: Path, ref: str, skip: str | None = None) -> str:
         if skip_re and (skip_re.search(path) or skip_re.search(title)):
             skipped.append(path)
             continue
-        rows.append(f"| `{path}` | {title} | {notes.get(path, '-')} |")
-    sha = _git(root, "rev-parse", "--short", ref).strip()
+        rows.append(f"| `{path}` | {_shown(path, title)} | {notes.get(path, '-')} |")
+    sha = _git(root, "rev-parse", "--short", f"{ref}^{{commit}}").strip()
     head = [
         "# History index",
         "",
         "Status: current",
         "",
         "Old plans, records and ledgers are not in the main tree. They stay in git history.",
-        f"The tag `{TAG}` points at the last commit that holds them. Until the tag exists, the",
-        f"index stands in for it with commit `{sha}`.",
+        f"The tag `{TAG}` points at commit `{sha}`, the last commit that holds them.",
         "",
         "Read an old file:",
         "",

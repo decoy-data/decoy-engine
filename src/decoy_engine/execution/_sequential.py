@@ -127,7 +127,7 @@ short-circuited if unhealthy -- before any child dispatch reads them. The
 cascaded child `RowError`s drain on the CHILD's own per-table drain (same loop
 iteration semantics as this module's D8 fail-loud/quarantine block above), so
 they are classified and quarantine-filtered exactly like any other row error,
-with no separate code path. See docs/backlog/s2-fk-leak-remediation-guide.md.
+with no separate code path. See docs/backlog/s2-fk-leak-remediation-guide.md at the history tag docs-history-2026-12.
 
 Design: docs/relationships-memory-scaling.md, sections 4 and 6.
 """
