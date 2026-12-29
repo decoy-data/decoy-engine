@@ -1,11 +1,11 @@
-"""Code health may not get worse: functions over 100 lines, parameter lists over 12, files over 600.
+"""Code health may not get worse: functions over 100 lines and parameter lists over 12.
 
 The baseline `tests/sentry/baselines/code-health.json` lists what is over a limit today. Growth over
-a `max` fails at once. A function, parameter list or file that is new and over a limit fails. An
+a `max` fails at once. A function or parameter list that is new and over a limit fails. An
 entry that is within its limit now fails ("delete this entry"), and so does a number far below its
 `max`, so the baseline can only shrink. A moved or renamed function keeps its entry: the ratchet
-(`scripts/dev/ratchet_check.py`) pairs the lost and the grown key. The helper is
-`scripts/dev/code_health.py`.
+(`scripts/dev/ratchet_check.py`) pairs the lost and the grown key. File size has its own sentry
+(`test_module_size.py`). The helper is `scripts/dev/code_health.py`.
 """
 
 from __future__ import annotations
@@ -64,22 +64,12 @@ def test_a_method_is_named_with_its_class() -> None:
     assert list(health.measure_source(source, "src/a.py")) == ["src/a.py::C.m::lines"]
 
 
-def test_a_new_file_over_600_lines_fails() -> None:
-    live = health.measure_source("x = 1\n" * 601, "src/a.py")
-    assert live == {"src/a.py::None::file-lines": 601}
-    assert health.findings(live, {})
-
-
 def test_a_baselined_function_one_line_longer_fails() -> None:
     assert health.findings({"src/a.py::f::lines": 121}, {"src/a.py::f::lines": 120})
 
 
 def test_a_baselined_function_with_one_more_parameter_fails() -> None:
     assert health.findings({"src/a.py::f::params": 15}, {"src/a.py::f::params": 14})
-
-
-def test_a_baselined_file_that_grows_fails() -> None:
-    assert health.findings({"src/a.py::None::file-lines": 701}, {"src/a.py::None::file-lines": 700})
 
 
 def test_a_function_that_stays_or_shrinks_a_little_passes() -> None:
@@ -131,3 +121,79 @@ def test_write_lowers_a_max_and_drops_an_entry_but_adds_none(tmp_path: Path) -> 
     entries = health.read_baseline(tmp_path)
     assert list(entries) == ["src/a.py::f::lines"] and entries["src/a.py::f::lines"]["max"] == 110
     assert health.write_baseline(tmp_path, live, record=True) == 2
+
+
+def test_a_second_definition_of_one_name_has_its_own_key() -> None:
+    source = _function(120) + _function(110)
+    assert health.measure_source(source, "src/a.py") == {
+        "src/a.py::f::lines": 120,
+        "src/a.py::f#2::lines": 110,
+    }
+
+
+def test_a_second_long_definition_in_the_other_arm_of_an_if_fails() -> None:
+    source = (
+        "if X:\n"
+        + _function(120).replace("\n", "\n    ")
+        + "else:\n    "
+        + _function(110).replace("\n", "\n    ")
+    )
+    live = health.measure_source(source, "src/a.py")
+    findings = health.findings(live, {"src/a.py::f::lines": 120})
+    assert len(findings) == 1 and "f#2" in findings[0]
+
+
+def test_a_nested_function_is_named_inside_its_parent() -> None:
+    source = "def outer():\n    " + _function(101, name="inner").replace("\n", "\n    ")
+    assert list(health.measure_source(source, "src/a.py")) == ["src/a.py::outer.inner::lines"]
+
+
+def test_a_file_with_a_byte_order_mark_is_measured(tmp_path: Path) -> None:
+    import subprocess
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/a.py").write_bytes(b"\xef\xbb\xbf" + _function(101).encode())
+    subprocess.run(["git", "-C", str(tmp_path), "init", "-q"], check=True)  # noqa: S603, S607
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)  # noqa: S603, S607
+    assert health.measure_tree(tmp_path) == {"src/a.py::f::lines": 101}
+
+
+def test_a_file_that_does_not_parse_fails(tmp_path: Path) -> None:
+    import subprocess
+
+    import pytest
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/a.py").write_text("def f(:\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(tmp_path), "init", "-q"], check=True)  # noqa: S603, S607
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)  # noqa: S603, S607
+    with pytest.raises(SyntaxError, match=r"src/a\.py cannot be parsed"):
+        health.measure_tree(tmp_path)
+
+
+def test_write_keeps_a_move_declaration_and_an_entry_that_is_not_due(tmp_path: Path) -> None:
+    (tmp_path / "tests/sentry/baselines").mkdir(parents=True)
+    path = tmp_path / health.BASELINE
+    path.write_text(
+        '{"sentry_id": "code-health", "created_in": "X", "moved_from": {"src/b.py::f::lines": "src/a.py::f::lines"},'
+        ' "entries": {"src/a.py::f::lines": {"reason": "r", "max": 125},'
+        ' "src/a.py::g::lines": {"reason": "r", "max": 140}}}',
+        encoding="utf-8",
+    )
+    live = {"src/a.py::f::lines": 120, "src/a.py::g::lines": 120}
+    health.write_baseline(tmp_path, live, record=False)
+    doc = __import__("json").loads(path.read_text(encoding="utf-8"))
+    assert doc["moved_from"] == {"src/b.py::f::lines": "src/a.py::f::lines"}
+    assert doc["entries"]["src/a.py::f::lines"]["max"] == 125  # 5 below max: not due
+    assert doc["entries"]["src/a.py::g::lines"]["max"] == 120  # 20 below max: due
+
+
+def test_a_baseline_with_conflict_markers_says_what_to_do(tmp_path: Path) -> None:
+    import pytest
+
+    (tmp_path / "tests/sentry/baselines").mkdir(parents=True)
+    (tmp_path / health.BASELINE).write_text(
+        "<<<<<<< ours\n{}\n=======\n{}\n>>>>>>> theirs\n", encoding="utf-8"
+    )
+    with pytest.raises(SystemExit, match="take the larger number"):
+        health.write_baseline(tmp_path, {}, record=False)

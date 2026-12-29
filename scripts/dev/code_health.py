@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
-"""Code health of `src/`: long functions, long parameter lists, big files. They may not get worse.
+"""Code health of `src/`: long functions and long parameter lists. They may not get worse.
 
 Usage:
-  code_health.py            print every function and file over a limit, with its number
-  code_health.py --write    set the baseline to the live numbers: lower a `max`, drop an entry that
-                            is within its limit now. It never adds an entry or raises a `max`.
+  code_health.py            print every function over a limit, with its number
+  code_health.py --write    set the entries that are due to the live numbers: lower a `max` that is
+                            SLACK or more above it, drop an entry that is within its limit now.
+                            It never adds an entry or raises a `max`, and keeps the rest of the file.
   code_health.py --record   write the baseline from scratch (the first recording only)
 
 The limits are LIMITS. The baseline `tests/sentry/baselines/code-health.json` lists what is over a
-limit today, as `file::qualname::lines`, `file::qualname::params` and `file::None::file-lines`, with
-`max` set to the live number. `tests/sentry/layout/test_code_health.py` reads it: growth over `max`
-fails at once, a missing or within-limit entry fails, and a number far below `max` fails (SLACK), so
-the baseline can only shrink. A moved or renamed function keeps its entry through the ratchet
-(`scripts/dev/ratchet_check.py` pairs the lost and the grown key); nothing in this file tracks moves.
+limit today, as `file::qualname::lines` and `file::qualname::params`, with `max` set to the live
+number. A second definition of one name in a file is `qualname#2`, in source order.
+`tests/sentry/layout/test_code_health.py` reads it: growth over `max` fails at once, a missing or
+within-limit entry fails, and a number SLACK or more below `max` fails, so the baseline can only
+shrink. A moved or renamed function keeps its entry through the ratchet (`scripts/dev/ratchet_check.py`
+pairs the lost and the grown key); nothing in this file tracks moves. File size has its own sentry,
+`test_module_size.py`.
+
+After a merge conflict in the baseline, take the larger number for each key, then run
+`python3 scripts/dev/code_health.py --write`.
 """
 
 from __future__ import annotations
@@ -21,36 +27,37 @@ import ast
 import json
 import subprocess
 import sys
+import tokenize
 from pathlib import Path
 
-LIMITS = {"lines": 100, "params": 12, "file-lines": 600}
+LIMITS = {"lines": 100, "params": 12}
 # A number this far below its `max` must be lowered. A small edit of a long function needs no
 # baseline change, so parallel branches do not conflict there.
-SLACK = {"lines": 10, "params": 1, "file-lines": 50}
+SLACK = {"lines": 10, "params": 1}
 BASELINE = "tests/sentry/baselines/code-health.json"
 SOURCE_ROOT = "src/"
 REASON = "over the limit when the code-health ratchet was recorded (2026-12-29); may only shrink"
-UNITS = {"lines": "lines", "params": "parameters", "file-lines": "lines"}
-WHAT = {"lines": "function", "params": "parameter list", "file-lines": "file"}
+UNITS = {"lines": "lines", "params": "parameters"}
+WHAT = {"lines": "function", "params": "parameter list"}
+CONFLICT = (
+    "The baseline does not parse. After a merge conflict take the larger number for each key, "
+    "then run: python3 scripts/dev/code_health.py --write"
+)
 
 
 def measure_source(text: str, path: str) -> dict[str, int]:
-    """The over-limit numbers of one file, as `{key: number}`."""
+    """The over-limit numbers of one file, as `{key: number}`. A file that does not parse raises."""
+    tree = ast.parse(text)
     live: dict[str, int] = {}
-    file_lines = text.count("\n")
-    if file_lines > LIMITS["file-lines"]:
-        live[f"{path}::None::file-lines"] = file_lines
-    try:
-        tree = ast.parse(text)
-    except SyntaxError:
-        return live
-    stack: list[tuple[ast.AST, str]] = [(tree, "")]
-    while stack:
-        node, prefix = stack.pop()
+    seen: dict[str, int] = {}
+
+    def visit(node: ast.AST, prefix: str) -> None:
         for child in ast.iter_child_nodes(node):
             name = prefix
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                name = f"{prefix}.{child.name}" if prefix else child.name
+                base = f"{prefix}.{child.name}" if prefix else child.name
+                seen[base] = seen.get(base, 0) + 1
+                name = base if seen[base] == 1 else f"{base}#{seen[base]}"
                 if not isinstance(child, ast.ClassDef):
                     args = child.args
                     numbers = {
@@ -59,9 +66,10 @@ def measure_source(text: str, path: str) -> dict[str, int]:
                     }
                     for bound, number in numbers.items():
                         if number > LIMITS[bound]:
-                            key = f"{path}::{name}::{bound}"
-                            live[key] = max(live.get(key, 0), number)
-            stack.append((child, name))
+                            live[f"{path}::{name}::{bound}"] = number
+            visit(child, name)
+
+    visit(tree, "")
     return live
 
 
@@ -77,7 +85,12 @@ def measure_tree(root: Path) -> dict[str, int]:
     for rel in sorted(p for p in done.stdout.split("\0") if p.endswith(".py")):
         path = root / rel
         if path.is_file():
-            live.update(measure_source(path.read_text(encoding="utf-8", errors="replace"), rel))
+            with tokenize.open(path) as handle:  # the declared encoding, a byte-order mark included
+                text = handle.read()
+            try:
+                live.update(measure_source(text, rel))
+            except SyntaxError as error:
+                raise SyntaxError(f"{rel} cannot be parsed ({error.msg}); fix it first") from error
     return live
 
 
@@ -123,22 +136,30 @@ def read_baseline(root: Path) -> dict[str, dict[str, object]]:
     return json.loads(path.read_text(encoding="utf-8")).get("entries", {})
 
 
+def _load(path: Path) -> dict[str, object]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except ValueError as error:
+        raise SystemExit(CONFLICT) from error
+
+
 def write_baseline(root: Path, live: dict[str, int], *, record: bool) -> int:
-    """Write the baseline. Without `record` it only lowers a `max` and drops what is within limit."""
+    """Write the baseline. Without `record` it touches only what is due: it lowers a `max` that is
+    SLACK or more above the live number and drops an entry that is within its limit now. Every other
+    entry, and every other top-level key such as a move declaration, stays as it is."""
     path = root / BASELINE
-    old = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-    entries = old.get("entries", {})
+    doc = _load(path)
+    entries = dict(doc.get("entries", {}))
     out: dict[str, dict[str, object]] = {}
     for key, number in sorted(live.items()):
         if key in entries:
-            out[key] = {**entries[key], "max": min(number, int(entries[key].get("max", number)))}
+            entry = dict(entries[key])
+            if int(entry["max"]) - number >= SLACK[_bound(key)]:
+                entry["max"] = number
+            out[key] = entry
         elif record:
             out[key] = {"reason": REASON, "max": number}
-    doc = {
-        "sentry_id": "code-health",
-        "created_in": old.get("created_in", "CODE-HEALTH"),
-        "entries": out,
-    }
+    doc = {"sentry_id": "code-health", "created_in": "CODE-HEALTH", **doc, "entries": out}
     path.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
     return len(out)
 
