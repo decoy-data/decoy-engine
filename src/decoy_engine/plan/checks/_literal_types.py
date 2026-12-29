@@ -12,6 +12,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+import pyarrow as pa
 import pydantic
 
 from decoy_engine import reasons
@@ -27,7 +28,7 @@ from decoy_engine.config import (
     typed_source_columns,
 )
 from decoy_engine.contracts.column_shape import ColumnShape
-from decoy_engine.contracts.read_as_text import read_as_text_columns
+from decoy_engine.contracts.read_as_text import read_as_text_columns, source_descriptor
 from decoy_engine.contracts.value_kind import (
     BOOL,
     DATE,
@@ -109,8 +110,8 @@ class _SourceTable:
         held = self.sources.schemas.get(self.name)
         if held is not None or self.name in self.sources.resident:
             return held
-        source = (self.config.get("sources") or {}).get(self.name)
-        if not isinstance(source, Mapping) or source.get("format") != "fixed_width":
+        source = source_descriptor(self.config, self.name)
+        if source is None or source.get("format") != "fixed_width":
             return None
         return declared_layout_schema(source.get("layout"))
 
@@ -130,24 +131,36 @@ class _SourceTable:
                 return [c.name for c in profiled.columns]
         created = {name for name, entry in self.entries.items() if creates_own_target(entry)}
         declared = [c for c in declared_columns(self.config, self.name) if c not in created]
-        named = read_as_text_columns((self.config.get("sources") or {}).get(self.name))
+        named = read_as_text_columns(source_descriptor(self.config, self.name))
         return list(dict.fromkeys([*named, *declared]))
 
-    def family(self, column: str, *, cast: bool) -> str | None:
-        """What a source column holds. `cast` reads it by its declared type, as a `when:` does and a
-        transform does for the columns of `typed_source_columns`."""
+    def held(self, column: str, *, cast: bool) -> pa.DataType | ColumnShape | None:
+        """What a source column holds: its Arrow type, or its shape where no schema is known.
+        `cast` reads it by its declared type, as a `when:` does and a transform does for the
+        columns of `typed_source_columns`."""
         entry = self.entries.get(column) if cast else None
         schema = self.schema()
         if schema is not None and (entry is None or entry.get("logical_type") is None):
-            read = source_arrow_type(self.config, self.name, column, schema)
-            return None if read is None else compared_family_of_type(read)
-        shape = source_column_shape(
+            return source_arrow_type(self.config, self.name, column, schema)
+        return source_column_shape(
             self.config, self.name, column, entry, profile=self.profile, sources=self.sources
         )
-        return _FAMILY_OF_SHAPE.get(shape)
+
+    def family(self, column: str, *, cast: bool) -> str | None:
+        """The family of what a source column holds."""
+        held = self.held(column, cast=cast)
+        if held is None or isinstance(held, ColumnShape):
+            return None if held is None else _FAMILY_OF_SHAPE.get(held)
+        return compared_family_of_type(held)
+
+    def untouched(self, columns: list[str]) -> list[str]:
+        """The source columns that reach the rules as the source holds them. A column that a
+        transform derives is not one."""
+        bound = dict(final_bindings(columns, self.ops))
+        return [column for column, origin in bound.items() if origin == SOURCE_ORIGIN]
 
 
-def _known_tables(
+def known_tables(
     config: Mapping[str, Any], profile: Profile | None, sources: SourceFacts
 ) -> Iterator[_SourceTable]:
     """The tables to judge. With a `profile` (a compile), a table that is in neither it nor
@@ -176,7 +189,7 @@ def check_literal_types(
     config: Mapping[str, Any], *, profile: Profile | None = None, sources: SourceFacts
 ) -> None:
     """Refuse an expression of a transform, then a `when:`, that meets two types."""
-    for table in _known_tables(config, profile, sources):
+    for table in known_tables(config, profile, sources):
         gated = any(
             isinstance(e.get("when"), str) and e["when"].strip() for e in table.entries.values()
         )
@@ -184,12 +197,7 @@ def check_literal_types(
             continue
         columns = table.columns()
         _check_transforms(table, columns)
-        kept = {
-            c
-            for c, origin in dict(final_bindings(columns, table.ops)).items()
-            if origin == SOURCE_ORIGIN
-        }
-        held = {column: table.family(column, cast=True) for column in kept}
+        held = {c: table.family(c, cast=True) for c in table.untouched(columns)}
         check_when_types(table.name, table.entries.values(), held.get)
 
 
@@ -229,4 +237,4 @@ def _check_transforms(table: _SourceTable, columns: list[str]) -> None:
         held = families_after(op, held)
 
 
-__all__ = ["check_literal_types"]
+__all__ = ["check_literal_types", "known_tables"]
