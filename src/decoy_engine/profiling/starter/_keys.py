@@ -162,7 +162,7 @@ def key_rules(
 
 
 def _written_form(
-    stats: Any, stored: Stored | None, decimal: tuple[int, int, bool] | None
+    stats: Any, stored: Stored | None, decimal: tuple[int, int, bool, int] | None
 ) -> ColumnShape | int | None:
     """How `hash` reads the values: as text (also an integer in `read_as_text`, and a decimal
     with no places), as integers, or as decimals with this many places. None: the source gives

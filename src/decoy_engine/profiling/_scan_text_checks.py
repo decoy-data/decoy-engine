@@ -239,11 +239,12 @@ def restore_whole_numbers(frame: pd.DataFrame, text: pd.DataFrame) -> pd.DataFra
 
 def decimal_columns(
     schema: Any, frame: pd.DataFrame, *, whole_file: bool
-) -> dict[str, tuple[int, int, bool]]:
-    """Each column a source stores as decimals, with its precision, its places and whether its
-    values say whole numbers. `hash` reads the places: 5 and 5.00 get two tokens. A column with
-    places needs the whole file read for the last part, because a sample can miss a fraction."""
-    found: dict[str, tuple[int, int, bool]] = {}
+) -> dict[str, tuple[int, int, bool, int]]:
+    """Each column a source stores as decimals, with its precision, its places, whether its
+    values say whole numbers and the integer digits of the longest value read. `hash` reads the
+    places: 5 and 5.00 get two tokens. A column with places needs the whole file read for the
+    whole-number part, because a sample can miss a fraction."""
+    found: dict[str, tuple[int, int, bool, int]] = {}
     for field in schema or ():
         kind = field.type
         if not pa.types.is_decimal(kind) or field.name not in frame:
@@ -251,7 +252,8 @@ def decimal_columns(
         cells = frame[field.name].dropna()
         whole = (whole_file or kind.scale <= 0) and len(cells) > 0
         whole = whole and all(is_whole_decimal(cell) for cell in cells)
-        found[field.name] = (kind.precision, kind.scale, whole)
+        digits = max((cell.adjusted() + 1 for cell in cells if cell), default=0)
+        found[field.name] = (kind.precision, kind.scale, whole, max(digits, 0))
     return found
 
 

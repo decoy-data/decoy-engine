@@ -139,8 +139,8 @@ class TableScan:
     null_counts: dict[str, int]
     leading_zero_counts: dict[str, int | None]
     model_hits: Mapping[str, tuple[ModelHit, ...]] = field(default_factory=dict)
-    # column -> (precision, places, values say whole numbers) for decimals. For the starter only.
-    decimal_columns: Mapping[str, tuple[int, int, bool]] = field(default_factory=dict)
+    # column -> (precision, places, values say whole, integer digits) for decimals, for the starter.
+    decimal_columns: Mapping[str, tuple[int, int, bool, int]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
