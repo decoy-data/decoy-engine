@@ -19,9 +19,9 @@
 # Sprint A · Item 31 phase 1 from forge-platform/ROADMAP.md.
 
 id: gdpr
-version: "2026-12-27"
+version: "2026-12-29"
 name: "GDPR Disguise"
-summary: "EU GDPR pseudonymisation defaults: direct identifiers replaced, quasi-identifiers generalised."
+summary: "EU GDPR pseudonymisation defaults: direct identifiers replaced, ZIP codes shortened, dates shifted."
 regulation: "EU GDPR - Article 4(5) pseudonymisation, Article 32 security of processing, Recital 26 anonymisation"
 primary_buyer: "EU/UK data engineers handling personal data"
 

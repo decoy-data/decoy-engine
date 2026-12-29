@@ -543,6 +543,11 @@ membership means that some configs are admitted. No config key, plan hash, reaso
 ZIP rule says that the first 3 digits stay and that small areas stay visible. Every rule, trigger and expected field is
 that of `2026-06-12`, so masked output does not change.
 
+**Pre-GA change (disguise summaries, 2026-12-29).** The `ccpa`, `ferpa`, `gdpr` and `sox` disguises are version
+`2026-12-29`. Their summaries say what their rules cover: `ccpa` has no hash rule, `ferpa` has no rule for grades,
+`gdpr` shifts dates where its summary said that they are generalised, and `sox` has no rule for pay amounts. Every
+rule, trigger and expected field is unchanged, so masked output does not change.
+
 **Pre-GA change (optional seed, KEY-ONE E1, 2026-12-09).** `global_settings.seed` is optional: the frozen config
 schema drops it from `required` and types it `integer` or `null`, default `null`. A config with no seed, or `seed: null`,
 runs as seed 0, as it did in the plan compiler already. `decoy_engine.contracts.job_seed.DEFAULT_SEED` (0) is the one
