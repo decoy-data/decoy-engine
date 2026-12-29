@@ -18,6 +18,8 @@ import pytest
 from decoy_engine import progress, telemetry
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
+from decoy_engine.execution._unified_slice import DECLINE_KEY, QUALITY_METRICS_KEY
+from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 from tests._declared_schema import declare_rest
 
 _TRUNCATE = [{"name": "zip", "strategy": "truncate", "provider_config": {"length": 3}}]
@@ -81,7 +83,7 @@ def test_one_table_reports_the_same_mask_phase(tmp_path: Path, columns: list[Any
 
 def test_the_resident_native_lane_reports_the_phase(tmp_path: Path) -> None:
     result, mask, _spans = _run(*_job(tmp_path, _TRUNCATE, {"t": ROWS}))
-    assert result.quality_metrics["unified_slice"]["activated"] is True
+    assert result.quality_metrics[QUALITY_METRICS_KEY]["activated"] is True
     assert mask == _whole_run(ROWS)
 
 
@@ -95,7 +97,9 @@ def test_a_rerouted_slice_still_reports_one_mask_span(
 
     monkeypatch.setattr(ShadowCoordinator, "run", refuse)
     result, mask, spans = _run(*_job(tmp_path, _TRUNCATE, {"t": ROWS}))
-    assert "unified_slice" not in result.quality_metrics
+    assert (
+        result.quality_metrics[DECLINE_KEY]["code"] == RouteDeclineCode.SLICE_RUNTIME_REROUTE.value
+    )
     assert mask == [("start", None, ROWS, None), *_whole_run(ROWS)]
     assert [s.ok for s in spans] == [True]
 
