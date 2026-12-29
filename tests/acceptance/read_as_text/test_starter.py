@@ -6,6 +6,7 @@ files here hold the same customer IDs: as integers in Parquet and as text in CSV
 
 from __future__ import annotations
 
+import dataclasses
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,7 @@ import pytest
 from decoy_engine import run_config_only_checks, scan_sources
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import source_facts_of
-from decoy_engine.execution import run_pipeline, strategy_catalog
+from decoy_engine.execution import run_pipeline
 from decoy_engine.profile import build_lazy_source
 from decoy_engine.profiling import scan_set_to_dict, starter_config
 from decoy_engine.profiling.scan_diff import diff_scan_documents
@@ -139,28 +140,88 @@ def test_a_review_writes_the_lines_of_the_final_strategies(tmp_path: Path) -> No
     assert skipped.config == started.config and skipped.notes == started.notes
 
 
-def test_a_decimal_key_gets_no_line_and_its_note_names_it(tmp_path: Path) -> None:
-    """The scan does not record the scale, so it cannot tell whole numbers from others."""
+@pytest.mark.parametrize("scale", [0, 2])
+def test_a_decimal_key_gets_no_line_and_its_note_is_true(scale: int, tmp_path: Path) -> None:
+    """`hash` reads the digits of a decimal, so without decimal places the text has its token."""
     files = _files(tmp_path)
-    ids = pa.array([Decimal(i) for i in IDS], pa.decimal128(12, 0))
+    ids = pa.array([Decimal(i) for i in IDS], pa.decimal128(12, scale))
     files["customers"] = _write(tmp_path, "customers.parquet", pa.table({"cust_id": ids}))
     started = starter_config(scan_sources(files))
     assert "read_as_text" not in started.config["sources"]["customers"]
     slot = ("customers", "cust_id")
-    entry = started.config["tables"][0]["columns"][0]
-    assert entry["strategy"] == "hash"
-    assert "read_as_text: [column]" in started.notes[slot] and "scale 0" in started.notes[slot]
+    assert started.config["tables"][0]["columns"][0]["strategy"] == "hash"
+    assert "123.00 and 123 are two IDs" in started.notes[slot]
+    assert "read_as_text" not in started.notes[slot]
     assert "stays a number" in started.reasons[slot].short
-    started.config["sources"]["customers"]["read_as_text"] = ["cust_id"]
     masked = _masked(started.config)
-    assert masked["orders"] == masked["customers"] * 2
+    assert (masked["orders"] == masked["customers"] * 2) is (scale == 0)
 
 
-def test_no_entry_that_a_starter_or_a_review_writes_holds_a_condition(tmp_path: Path) -> None:
-    """A condition with a bare number would be refused on a column that is read as text."""
+NAMING_AGE: dict[str, dict[str, Any]] = {
+    "when": {"columns": [{"when": "age == 42"}, {}]},
+    "filter": {"transforms": [{"op": "filter", "expression": "age > 3"}]},
+    "derive": {"transforms": [{"op": "derive", "column": "next", "expression": "age + 1"}]},
+}
+
+
+@pytest.mark.parametrize("named_in", [*NAMING_AGE, "subset"])
+def test_a_column_that_a_condition_names_gets_no_new_line(named_in: str, tmp_path: Path) -> None:
+    """The condition compares a number, so with the line the config would be refused."""
     started = starter_config(scan_sources(_files(tmp_path)))
-    assert not any("when" in c for t in started.config["tables"] for c in t["columns"])
-    assert not any(o.name == "when" for s in strategy_catalog() for o in s.options)
+    table = started.config["tables"][0]
+    if named_in == "subset":
+        predicate = {"column": "age", "op": "eq", "value": 42}
+        seed = {"table": "customers", "mode": "filter", "predicates": [predicate]}
+        started.config["subset"] = {"seeds": [seed]}
+    else:
+        added = NAMING_AGE[named_in]
+        for entry, more in zip(table["columns"], added.get("columns", []), strict=False):
+            entry.update(more)
+        table.update({k: v for k, v in added.items() if k != "columns"})
+    reviewed = apply_review(started, [_edit("age", "hash")])
+    assert reviewed.config["sources"]["customers"]["read_as_text"] == ["cust_id"]
+    slot = ("customers", "age")
+    assert "needs quotes" in reviewed.notes[slot]
+    assert "stays a number" in reviewed.reasons[slot].short
+    facts = source_facts_of(_lazy(reviewed.config["sources"]))
+    run_config_only_checks(reviewed.config, sources=facts)
+    assert apply_review(reviewed, []).config == reviewed.config
+
+
+def test_a_condition_on_one_related_key_keeps_the_others_numbers(tmp_path: Path) -> None:
+    integers = pa.table({"cust_id": pa.array(IDS), "age": pa.array([i % 60 for i in range(90)])})
+    files = {n: _write(tmp_path, f"{n}.parquet", integers) for n in ("customers", "orders")}
+    relation = _related(("customers", "cust_id"), ("orders", "cust_id"))
+    started = starter_config(scan_sources(files), relationships=[relation])
+    for source in started.config["sources"].values():
+        del source["read_as_text"]
+    started.config["tables"][0]["columns"][1]["when"] = "cust_id > 5"
+    fresh = dataclasses.replace(started.text_reads, written=frozenset())
+    reviewed = apply_review(dataclasses.replace(started, text_reads=fresh), [])
+    assert not any("read_as_text" in s for s in reviewed.config["sources"].values())
+    assert "needs quotes" in reviewed.notes[("customers", "cust_id")]
+    assert "a related key does" in reviewed.notes[("orders", "cust_id")]
+
+
+def test_a_number_and_a_text_key_are_no_group(tmp_path: Path) -> None:
+    started = starter_config(scan_sources(_files(tmp_path)))
+    del started.config["sources"]["customers"]["read_as_text"]
+    started.config["tables"][0]["columns"][1]["when"] = "cust_id > 5"
+    fresh = dataclasses.replace(started.text_reads, written=frozenset())
+    reviewed = apply_review(dataclasses.replace(started, text_reads=fresh), [])
+    assert reviewed.shared_keys == ()
+    assert "needs quotes" in reviewed.notes[("customers", "cust_id")]
+
+
+def test_a_group_holds_only_keys_with_equal_settings(tmp_path: Path) -> None:
+    started = starter_config(scan_sources(_files(tmp_path)))
+    assert started.shared_keys and apply_review(started, []).shared_keys == started.shared_keys
+    started.config["tables"][1]["columns"][0]["provider_config"] = {"truncate": 8}
+    reviewed = apply_review(started, [])
+    assert reviewed.shared_keys == ()
+    for slot in (("customers", "cust_id"), ("orders", "cust_id")):
+        assert "keeps the join" not in reviewed.notes.get(slot, "")
+        assert "shared key" not in reviewed.reasons[slot].short
 
 
 @pytest.mark.parametrize("saved_first", [True, False])
@@ -263,8 +324,7 @@ def test_the_note_of_the_final_entry_survives_a_review(verdict: str, tmp_path: P
             decisions.append(ReviewDecision(table, column, ReviewVerdict.CONFIRM, confirmed=ref))
     reviewed = apply_review(started, [*decisions, _edit("age", "hash")])
     old = reviewed.notes[("old", "cust_id")]
-    assert "read_as_text: [column]" in old and "scale 0" in old
-    assert old.count("scale 0") == 1
+    assert old.count("123.00 and 123 are two IDs") == 1
     assert "stays a number" in reviewed.reasons[("old", "cust_id")].short
     for column in ("cust_id", "age"):
         assert reviewed.notes[("customers", column)].count("needs quotes") == 1
