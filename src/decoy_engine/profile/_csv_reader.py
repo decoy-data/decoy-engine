@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, cast, overload
 import pandas as pd
 
 from decoy_engine import fileaccess
-from decoy_engine._lexeme import pandas_lexeme_kwargs
+from decoy_engine._lexeme import LEXEME_KEY, pandas_lexeme_kwargs, text_with_nulls
 from decoy_engine._safe_text import SafeText
 from decoy_engine.config._csv_dialect import CSV_DIALECT_DEFAULTS, CsvDialect, csv_dialect_problem
 from decoy_engine.errors import ConfigError, PipelineValidationError
@@ -118,7 +118,7 @@ def resolve_csv_dialect(
     if problem is not None:
         raise ConfigError(f"CsvDialect: {problem}")
     names = resolve_column_names_file(names_file, delimiter=delimiter, table=table)
-    return CsvDialect(has_header=False, column_names=names, delimiter=delimiter)
+    return CsvDialect(False, names, delimiter, descriptor.get(LEXEME_KEY) or ())
 
 
 def resolve_column_names_file(path: str, *, delimiter: str, table: str) -> tuple[str, ...]:
@@ -372,7 +372,6 @@ def _read_rows(
     nrows: int | None = None,
     chunksize: int | None = None,
     dtype: type[str] | None = None,
-    lexeme_columns: tuple[str, ...] = (),
     columns: Sequence[str] | int | None = None,
     exact_text: bool = False,
     column_types: ColumnTypes | None = None,
@@ -380,14 +379,16 @@ def _read_rows(
     refuse_decoder: bool = True,
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:
     """The shared core: one frame, or an iterator of frames when `chunksize` is set.
-    With `columns`, only those columns are parsed, in the order given.
-
     Converter keys are built here, once: by name with a header, by position headerless
     (pandas ignores a name key when `header=None`). A headerless read scans the whole file
     (or `nrows` records) at the call; `nrows=0` skips the scan and the parse, before returning
     either result. With a header, pandas reads the guarded stream, so `nrows=0` still refuses a
     NUL in the header. The per-chunk width check is a backstop for a parser disagreement.
     """
+    declared, nulls = dialect.lexeme_columns, None
+    if declared and dtype and not exact_text:
+        # pandas takes no converter beside a dtype: read exact text, then find the nulls.
+        declared, nulls, exact_text = (), partial(text_with_nulls, declared=declared), True
     kept: list[str] | None = None
     read_opts: dict[str, Any]
     use: dict[str, Any] = {}
@@ -400,11 +401,10 @@ def _read_rows(
     )
     watch = None if typed is str else LongExponentWatch(dialect.delimiter)
     if names is None:
-        # pandas reads the guarded, already decompressed stream, so the checks see exactly the
-        # bytes it consumes (the header included, read-ahead included).
+        # pandas reads the guarded, decompressed stream: the checks see each byte it consumes.
         widths = partial(header_widths, table, dialect.delimiter, nrows)
         reading = partial(_guarded, open_handle, compression, table, widths=widths)  # type: ignore[assignment]
-        read_opts = pandas_lexeme_kwargs(lexeme_columns)
+        read_opts = pandas_lexeme_kwargs(declared)
     else:
         if nrows == 0:
             # No record is consumed, so none is scanned or tokenized: a malformed file reads
@@ -420,7 +420,7 @@ def _read_rows(
         )
         if nrows is not None and not takes_c_parser(dialect.delimiter):
             nrows += blank  # that parser counts a blank record as a row it was asked for
-        read_opts = {"header": None, **_positional_lexemes(lexeme_columns, names)}
+        read_opts = {"header": None, **_positional_lexemes(declared, names)}
     passes = passes_through(headed=dialect.has_header, refuse_decoder=refuse_decoder)
     kwargs: dict[str, Any] = {"sep": dialect.delimiter, "dtype": typed, **read_opts, **use}
     if dialect.has_header:
@@ -444,16 +444,16 @@ def _read_rows(
 
     key: Callable[[str], Any] = names.index if names else str  # headerless: by position
     if chunksize is None:
-        frame = typed_frame(read, watch, lexeme_columns, key) if watch else read(None)
+        frame = typed_frame(read, watch, declared, key) if watch else read(None)
         if column_types:
             frame = _with_dates(frame, column_types, use)
-        return frame if columns is None else _shaped(frame, columns)
+        return _shaped(frame, columns, nulls)
     if dialect.has_header:
         with open_handle() as handle:  # a missing or denied file fails at the call, as headerless
             handle.stat()
     kwargs["chunksize"] = chunksize
-    chunks = typed_chunks(read, watch, lexeme_columns, key) if watch else read(None)
-    return chunks if columns is None else _shaped(chunks, columns)
+    chunks = typed_chunks(read, watch, declared, key) if watch else read(None)
+    return _shaped(chunks, columns, nulls)
 
 
 @overload

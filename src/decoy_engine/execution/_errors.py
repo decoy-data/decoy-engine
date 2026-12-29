@@ -116,13 +116,16 @@ class DeclaredCastRouteError(ExecutionError):
 
 class DeclaredCastValueError(ExecutionError):
     """A ``fail``-policy parse or format failure (F06). ``declared_casting_counts`` is value-free
-    evidence of how far the run got (`completeness: partial_before_abort`)."""
+    evidence of how far the run got (`completeness: partial_before_abort`), and ``column`` names the
+    declared column of the cell."""
 
     _FIELDS = ("declared_casting_counts",)
 
-    def __init__(self, *, code: str, counts: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self, *, code: str, counts: dict[str, Any] | None = None, column: str | None = None
+    ) -> None:
         self.declared_casting_counts = counts
-        super().__init__(code=code)
+        super().__init__(code=code, column=column)
 
 
 class QuarantineError(ExecutionError):

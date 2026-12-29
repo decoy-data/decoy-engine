@@ -41,6 +41,7 @@ from decoy_engine.execution.pipeline._resident_fit import store_resident_fit
 from decoy_engine.execution.pipeline._route_decision import decide_split
 from decoy_engine.execution.pipeline._routing_facts import RoutingFacts, build_routing_facts
 from decoy_engine.fileaccess import config_relative
+from decoy_engine.profile._lazy_csv import read_as_declared
 from decoy_engine.profile._readers import LazySource
 
 if TYPE_CHECKING:
@@ -299,7 +300,7 @@ def build_run_context(
     skip = list(post_validation_skip) if post_validation_skip else []
 
     resolved_registry = registry if registry is not None else get_default_registry()
-    caller_sources: dict[str, pa.Table | LazySource] = dict(sources) if sources else {}
+    caller_sources = read_as_declared(sources or {}, config)
 
     table_kinds = classify_table_kinds(config)
     has_mask_table = any(kind == "mask" for kind in table_kinds.values())

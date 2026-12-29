@@ -1,20 +1,44 @@
 """Contract-aware CSV framing: which columns must reach the casting boundary as exact lexemes.
 
-pandas' and Arrow's default NA vocabularies turn ``NA`` or an empty field into a null before the
+pandas' and Arrow's default vocabularies turn a word such as ``NA`` into a null before the
 declared-casting boundary can count it as a sentinel. A column that declares ``logical_type`` is
-therefore read without type inference or NA conversion by every CSV reader; undeclared columns
-keep the legacy behaviour. Pattern source: pandas ``read_csv(converters=)``, which bypasses NA
-handling for the named columns, and PyArrow ``ConvertOptions`` explicit column types.
+therefore read without type inference, and only an empty field of it is null; undeclared columns
+keep the vocabulary. Every CSV reader takes the declared columns from the source descriptor
+(``profile_descriptors``) or the dialect made from it, and applies the rule of this module.
 
 Dependency-free on purpose: the readers in ``profile`` and ``io`` both import it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 LEXEME_KEY = "lexeme_columns"
+
+# pandas' default `na_values`, the set the full-frame CSV read (`read_csv(dtype=str)`)
+# treats as null; the chunked read must match it for CSV->CSV byte parity.
+PANDAS_DEFAULT_NA_VALUES: tuple[str, ...] = (
+    "",
+    "#N/A",
+    "#N/A N/A",
+    "#NA",
+    "-1.#IND",
+    "-1.#QNAN",
+    "-NaN",
+    "-nan",
+    "1.#IND",
+    "1.#QNAN",
+    "<NA>",
+    "N/A",
+    "NA",
+    "NULL",
+    "NaN",
+    "None",
+    "n/a",
+    "nan",
+    "null",
+)
 
 
 def lexeme_columns_by_table(config: Mapping[str, Any]) -> dict[str, frozenset[str]]:
@@ -41,10 +65,26 @@ def profile_descriptors(config: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _cell(field: str) -> str | None:
+    """A field of a declared column: its text, or null when it is empty."""
+    return field or None
+
+
 def pandas_lexeme_kwargs(columns: Any) -> dict[str, Any]:
-    """``read_csv`` options keeping these columns as exact text; ``{}`` when there are none."""
+    """``read_csv`` options for a read that infers types; ``{}`` when there are none."""
     names = list(columns or ())
-    return {"converters": {name: str for name in names}} if names else {}
+    return {"converters": dict.fromkeys(names, _cell)} if names else {}
+
+
+def text_with_nulls(frame: Any, declared: Collection[str]) -> Any:
+    """``frame``, read as exact text, with the nulls each column has: the empty fields, and the
+    words of pandas too in a column that is not in ``declared``."""
+    for at, name in enumerate(frame.columns):
+        cells = frame.iloc[:, at]
+        empty = cells.isin([""] if name in declared else PANDAS_DEFAULT_NA_VALUES)
+        if empty.any():
+            frame.isetitem(at, cells.mask(empty))
+    return frame
 
 
 def integer_columns_by_table(config: Mapping[str, Any]) -> dict[str, frozenset[str]]:

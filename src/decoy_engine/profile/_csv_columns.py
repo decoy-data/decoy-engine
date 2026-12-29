@@ -7,7 +7,7 @@ restored here for every frame and chunk. No message here quotes a column name.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
@@ -83,21 +83,28 @@ def _ordered(frame: pd.DataFrame, columns: Sequence[str]) -> pd.DataFrame:
     return frame[list(columns)]
 
 
-def _shaped(result: Any, columns: Sequence[str]) -> Any:
-    """`_ordered` over one frame, or lazily over each chunk of an iterator."""
-    if isinstance(result, pd.DataFrame):
-        return _ordered(result, columns)
-    return _shaped_chunks(result, columns)
+_Change = Callable[[pd.DataFrame], pd.DataFrame]
 
 
-def _shaped_chunks(
-    chunks: Iterator[pd.DataFrame], columns: Sequence[str]
-) -> Iterator[pd.DataFrame]:
+def _shaped(result: Any, columns: Sequence[str] | None, nulls: _Change | None = None) -> Any:
+    """The result of a read, one frame or an iterator of chunks (then lazily): `_ordered` by
+    `columns`, and with the nulls that `nulls` finds."""
+
+    def change(frame: pd.DataFrame) -> pd.DataFrame:
+        kept = frame if columns is None else _ordered(frame, columns)
+        return kept if nulls is None else nulls(kept)
+
+    if columns is None and nulls is None:
+        return result
+    return change(result) if isinstance(result, pd.DataFrame) else _changed(result, change)
+
+
+def _changed(chunks: Iterator[pd.DataFrame], change: _Change) -> Iterator[pd.DataFrame]:
     # A generator expression would reach `chunks` only through reference counting when it is
     # closed; the finally closes the file handle at the call that closes this.
     try:
         for chunk in chunks:
-            yield _ordered(chunk, columns)
+            yield change(chunk)
     finally:
         close = getattr(chunks, "close", None)
         if close is not None:
@@ -163,6 +170,6 @@ def _zero_rows(
     return pd.DataFrame({name: pd.Series(dtype=object) for name in names})
 
 
-def _positional_lexemes(columns: tuple[str, ...], names: list[str]) -> dict[str, dict[int, type]]:
+def _positional_lexemes(columns: tuple[str, ...], names: list[str]) -> dict[str, Any]:
     """Headerless files key converters by position, so map the declared names onto it."""
     return pandas_lexeme_kwargs([names.index(c) for c in columns if c in names])

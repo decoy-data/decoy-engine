@@ -1,7 +1,7 @@
 """F06 r2: CSV readers must not destroy a declared sentinel before the casting boundary.
 
-A declared column keeps its exact lexeme (``NA`` stays ``"NA"``, an empty field stays ``""``)
-on every CSV reader; undeclared columns keep the legacy NA vocabulary.
+A declared column keeps its exact lexeme (``NA`` stays ``"NA"``) and an empty field is null on
+every CSV reader; undeclared columns keep the legacy NA vocabulary.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ def test_local_csv_profile_reader_keeps_declared_lexemes(tmp_path: Path) -> None
 
     cfg = validate(_cfg(tmp_path))
     frame = build_profile_source(profile_descriptors(cfg)["t"]).to_frame()
-    assert frame["age"].tolist() == ["NA", "042", ""]  # lexemes, not NaN / int 42
+    assert frame["age"].tolist() == ["NA", "042", None]  # lexemes, not NaN / int 42
     assert frame["note"].isna().tolist() == [True, False, True]  # legacy NA vocabulary intact
 
 
@@ -75,7 +75,7 @@ def test_bounded_reader_keeps_declared_lexemes(tmp_path: Path) -> None:
     (chunk,) = list(
         iter_csv_chunks(str(path), budget, table="t", lexeme_columns=frozenset({"age"}))
     )
-    assert chunk.column("age").to_pylist() == ["NA", "042", ""]
+    assert chunk.column("age").to_pylist() == ["NA", "042", None]
     assert chunk.column("note").to_pylist() == [None, "x", None]
     legacy = next(iter_csv_chunks(str(path), budget, table="t"))
     assert legacy.column("age").to_pylist() == [None, "042", None]  # undeclared: unchanged
@@ -146,7 +146,7 @@ def test_cloud_csv_readers_honour_lexeme_columns(cloud_reader: Any, kind: str) -
     sample = reader.sample_frame(10)
     full = reader.to_frame()
     for frame in (sample, full):
-        assert frame["age"].tolist() == ["NA", "042", ""]  # exact lexemes, not NaN / int 42
+        assert frame["age"].tolist() == ["NA", "042", None]  # exact lexemes, not NaN / int 42
         assert frame["note"].isna().tolist() == [True, False, True]  # undeclared: legacy NA
     assert str(reader.schema().field("age").type) in {"string", "large_string"}
     data = ledger.data_requests
@@ -163,12 +163,12 @@ def test_cloud_csv_reader_loses_the_lexeme_when_descriptor_plumbing_breaks(
 
     reader, _ = cloud_reader(kind)
     reader._descriptor.pop(LEXEME_KEY)
-    assert reader.to_frame()["age"].tolist() != ["NA", "042", ""]
+    assert reader.to_frame()["age"].tolist() != ["NA", "042", None]
 
 
 def test_end_to_end_csv_sentinel_is_counted_not_a_source_null(tmp_path: Path) -> None:
     """The declared ``NA`` sentinel must reach F06 as ``NA``: one sentinel_to_null, and the
-    empty field is a parse failure under ``null`` (empty is a sentinel only if listed)."""
+    empty field is null in the source, which no policy counts."""
     from decoy_engine._lexeme import lexeme_columns_by_table, profile_descriptors
     from decoy_engine.io.bounded_reader import ChunkBudget, iter_csv_chunks
     from tests.acceptance._f06_support import validate
@@ -183,5 +183,5 @@ def test_end_to_end_csv_sentinel_is_counted_not_a_source_null(tmp_path: Path) ->
     result = run(cfg, {"t": table})
     counts = result.quality_metrics["declared_casting"]["by_table"]["t"]["by_column"]["age"]
     assert counts["sentinel_to_null"] == 1
-    assert counts["parse_null"] == 1  # the empty field
+    assert counts["parse_null"] == 0  # the empty field
     assert profile_descriptors(validate(cfg))["t"]["lexeme_columns"] == ["age"]
