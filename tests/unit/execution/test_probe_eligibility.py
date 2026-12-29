@@ -4,6 +4,7 @@ says so once.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import functools
 import logging
@@ -25,6 +26,7 @@ from decoy_engine.keyprovider import SecretKeyProvider
 
 _ENV = "DECOY_PROBE_TEST_SECRET"
 _PROVIDER = SecretKeyProvider(b"p" * 32, key_version="v1")
+_PROBE_JOB: list[tuple[dict, pa.Table]] = []
 
 
 def _job(tmp_path: Path, rows: int, *, ref: bool = False) -> tuple[dict, pa.Table]:
@@ -94,17 +96,17 @@ def _child(outcome: str, peak: float | None = None, error: str | None = None) ->
     )
 
 
-@pytest.mark.parametrize("ref", [False, True], ids=["provider-only", "provider-beside-a-ref"])
 def test_a_job_keyed_by_a_provider_object_starts_no_child_and_says_why_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ref: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setenv(_ENV, "ab" * 32)
+    caplog.set_level(logging.INFO, logger=_native_notice.__name__)
     started: list[str] = []
     monkeypatch.setattr(
         "subprocess.Popen", lambda *a, **k: started.append("child") or pytest.fail("child")
     )
-    result = _run(*_job(tmp_path, 40_000, ref=ref), key_provider=_PROVIDER)
+    result = _run(*_job(tmp_path, 40_000), key_provider=_PROVIDER)
     assert started == []
+    assert caplog.text.count("memory was not measured") == 1
     [detail] = _notices(result)
     assert detail["cause"] == "key_provider_object"
     assert "global_settings.mask_secret_ref" in detail["message"]
@@ -138,22 +140,87 @@ def test_the_direct_probe_starts_no_child_for_a_provider_object(
 
     runner = functools.partial(never) if wrapped else run_pipeline_isolated
     result = _probe_job(*_job(tmp_path, 40), key_provider=_PROVIDER, run_isolated=runner)
-    assert result.failure == "key_provider_object"
+    assert "key_provider_object" in result.reason
 
 
-def test_a_failed_child_is_named_by_its_class_only_and_a_later_success_clears_it(
-    tmp_path: Path,
-) -> None:
-    config, table = _job(tmp_path, 40)
-    failed = _child("crashed", error="ValueError [some_code] CELL-MARKER")
-    measured = (_child("completed", 100.0), _child("completed", 120.0))
+def _notice_of_run(*probes: Any) -> list[dict[str, Any]]:
+    """The notices of one run in which each of `probes` is a runner for one probe attempt."""
     with _native_notice.memory_scope(None):
-        _probe_job(config, table, run_isolated=_runner(failed))
-        [detail] = _notices(_native_notice.with_memory_notice(_Result()))
-        assert detail["cause"] == "child_failed" and detail["error_class"] == "ValueError"
-        assert "CELL-MARKER" not in str(detail)
-        _probe_job(config, table, run_isolated=_runner(*measured))
-        assert _notices(_native_notice.with_memory_notice(_Result())) == []
+        for runner in probes:
+            with contextlib.suppress(OSError):
+                _probe_job(*_PROBE_JOB[0], run_isolated=runner)
+        return _notices(_native_notice.with_memory_notice(_Result()))
+
+
+def _fails() -> Any:
+    return _runner(_child("crashed", error="child exceeded its time, CELL-MARKER"))
+
+
+def _measures() -> Any:
+    return _runner(_child("completed", 100.0), _child("completed", 120.0))
+
+
+def _cannot_start(*args: Any, **kwargs: Any) -> IsolatedRunResult:
+    raise OSError("no process")
+
+
+@pytest.fixture
+def probe_job(tmp_path: Path) -> None:
+    _PROBE_JOB[:] = [_job(tmp_path, 40)]
+
+
+@pytest.mark.parametrize("order", ["success-then-failure", "failure-then-success"], ids=lambda o: o)
+def test_any_successful_measurement_means_no_notice(probe_job: None, order: str) -> None:
+    probes = [_measures(), _fails()]
+    assert _notice_of_run(*(probes if order == "success-then-failure" else probes[::-1])) == []
+
+
+@pytest.mark.parametrize("probes", ["two-failures", "cannot-start"])
+def test_a_run_without_a_measurement_says_so_once_with_a_fixed_cause(
+    probe_job: None, caplog: pytest.LogCaptureFixture, probes: str
+) -> None:
+    caplog.set_level(logging.INFO, logger=_native_notice.__name__)
+    runners = [_fails(), _fails()] if probes == "two-failures" else [_cannot_start]
+    [detail] = _notice_of_run(*runners)
+    assert set(detail) == {"cause", "message"} and detail["cause"] == "child_failed"
+    assert "CELL-MARKER" not in str(detail) + caplog.text
+    assert caplog.text.count("memory was not measured") == 1
+
+
+@pytest.mark.parametrize("keyed", [True, False], ids=["ref-beside-provider", "unkeyed"])
+def test_a_child_that_can_measure_is_started_for_a_run_with_a_provider_object(
+    tmp_path: Path, keyed: bool
+) -> None:
+    config, table = _job(tmp_path, 40, ref=keyed)
+    if not keyed:
+        config["tables"][0]["columns"] = [
+            {"name": "email", "strategy": "redact"},
+            {"name": "note", "strategy": "redact"},
+        ]
+    called: list[str] = []
+
+    def runner(*args: Any, **kwargs: Any) -> IsolatedRunResult:
+        called.append("child")
+        return _child("completed", 100.0)
+
+    _probe_job(config, table, key_provider=_PROVIDER, run_isolated=runner)
+    assert called == ["child", "child"]
+
+
+@pytest.mark.serial
+@pytest.mark.parametrize("keyed", [True, False], ids=["ref-beside-provider", "unkeyed"])
+def test_the_provider_object_never_goes_into_the_payload_of_a_real_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, keyed: bool
+) -> None:
+    monkeypatch.setenv(_ENV, "ab" * 32)
+    config, table = _job(tmp_path, 40, ref=keyed)
+    if not keyed:
+        config["tables"][0]["columns"] = [
+            {"name": "email", "strategy": "redact"},
+            {"name": "note", "strategy": "redact"},
+        ]
+    result = _probe_job(config, table, key_provider=_PROVIDER)
+    assert result.low_point is not None and result.high_point is not None, result.reason
 
 
 @dataclasses.dataclass
