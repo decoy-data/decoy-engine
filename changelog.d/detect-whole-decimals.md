@@ -15,4 +15,4 @@ post_scan:
     - {table: orders, column: amount, detector_id: us_zip, source: regex, strategy: passthrough}
 ```
 
-`strategy` is the one the column has in the config. The message of the check gives each value of the entry.
+`strategy` is the one the column has in the config, and `detector_id` is the kind the check names.

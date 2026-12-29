@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pandas as pd
@@ -22,7 +23,7 @@ from decoy_engine.profiling import starter_config
 from decoy_engine.profiling._scan_text_checks import decimal_columns
 from decoy_engine.verification import check_unmasked_columns, run_post_mask
 from decoy_engine.verification.postmask._column_facts import column_facts
-from decoy_engine.verification.postmask._kept import rows_of
+from decoy_engine.verification.postmask._kept import _survivor, rows_of
 from decoy_engine.verification.postmask._stream_input import from_table
 
 ROWS = 200
@@ -175,6 +176,15 @@ def test_a_part_of_the_rows_keeps_the_answer_of_the_column(tmp_path: Path, cents
     whole_rows = rows_of(table, "custno", pd.Series(range(2 * ROWS)).lt(ROWS).to_numpy())
     facts = column_facts(None, whole_rows, ["custno"], scratch=tmp_path, memory_limit="256MB")
     assert ("ssn" in [d.detector_id for d in facts["custno"].detectors]) is not cents
+
+
+@pytest.mark.parametrize("cents", [False, True])
+def test_rows_that_kept_their_value_are_judged_by_the_whole_column(cents: bool) -> None:
+    replaced: list[Any] = [f"{v}.37" if cents else v + 1 for v in _SSNS]
+    source = from_table("t", pa.table({"custno": _column([*_SSNS, *_SSNS], 22, 2)}))
+    output = from_table("t", pa.table({"custno": _column([*_SSNS, *replaced], 22, 2)}))
+    survivor = _survivor(source, output, "custno", SimpleNamespace(spans=None))  # type: ignore[arg-type]
+    assert (survivor is None) is cents
 
 
 def test_whole_amounts_are_named_like_integers_and_can_be_confirmed(tmp_path: Path) -> None:
