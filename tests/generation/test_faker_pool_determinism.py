@@ -151,7 +151,7 @@ def test_the_parts_are_the_full_matrix() -> None:
     assert set(_GOLDEN) <= set(split)
 
 
-# One part takes about 45 s on the Mac and up to 3 minutes on a hosted runner.
+# One part took 75 to 131 s on a Mac and 179 to 190 s on a Linux node, so 3x the slower.
 @pytest.mark.timeout(600)
 @pytest.mark.determinism_harness
 @pytest.mark.skipif(not _GOLDEN, reason="golden_digests.json is empty or not yet generated")
