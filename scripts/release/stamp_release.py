@@ -29,6 +29,9 @@ candidate itself): every pin file must parse as plain `name==version` lines, and
 name the same packages as the base, except names listed in `--allow-delta`. Existing rows are never
 removed.
 
+CHANGELOG.md keeps the newest `KEEP_RELEASES` releases. The stamp drops the older sections and their
+pins in the same write; `trim_changelog` does it.
+
 `parse_fragment` is the one fragment grammar; `scripts/dev/check_fragment.py` calls it too.
 Every write is planned, applied to a candidate copy of HEAD and checked there first; only then is
 the same plan applied to the clean tree, where any failure restores the owned paths and removes a
@@ -79,6 +82,7 @@ TYPES = ("Added", "Changed", "Fixed", "Deprecated", "Removed", "Security")
 PIN_FILE = Path("tests") / "fixtures" / "changelog_released_sections.json"
 CHANGELOG = "CHANGELOG.md"
 BREAKING_HEADING = "### Breaking for consumers"
+KEEP_RELEASES = 10
 
 _BREAKING_LINE = re.compile(r"Breaking: (?P<text>\S.*)")
 _HEADING = re.compile(
@@ -186,6 +190,21 @@ def release_sections(text: str) -> list[tuple[str, str]]:
             end = max(_footer_start(text), m.end())
         out.append((m.group(1), text[m.start() : end]))
     return out
+
+
+def trim_changelog(text: str, keep: int = KEEP_RELEASES) -> tuple[str, list[str]]:
+    """The text with only the newest `keep` release sections, and the versions that were dropped.
+
+    A dropped release stays readable in this file at its own release tag (see the note at the top
+    of CHANGELOG.md). The link-reference footer stays whole.
+    """
+    marks = list(_RELEASE.finditer(text))
+    if len(marks) <= keep:
+        return text, []
+    cut = marks[keep].start()
+    footer = _footer_start(text)
+    dropped = [m.group(1) for m in marks[keep:]]
+    return text[:cut] + text[footer:], dropped
 
 
 def section_digest(section: str) -> str:
@@ -384,14 +403,14 @@ def _changelog_plan(
     before = changelog_path.read_text(encoding="utf-8")
     if any(v == version for v, _ in release_sections(before)):
         raise FragmentError("CHANGELOG.md already has a section for this version")
-    text = _compose(before, version, date, fragments)
+    text, dropped = trim_changelog(_compose(before, version, date, fragments))
 
     prev_version, prev_section = release_sections(text)[1]
     pin_path = root / PIN_FILE
     pins = json.loads(pin_path.read_text(encoding="utf-8"))
     pins = {
         prev_version: section_digest(prev_section),
-        **{k: v for k, v in pins.items() if k != prev_version},
+        **{k: v for k, v in pins.items() if k != prev_version and k not in dropped},
     }
 
     writes = {PIN_FILE.as_posix(): json.dumps(pins, indent=2) + "\n", CHANGELOG: text}
