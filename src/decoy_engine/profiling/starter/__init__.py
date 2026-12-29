@@ -3,13 +3,14 @@
 `profiling/` holds its direct-module cap, so new rules that decide a starter column live here.
 `_starter_config` calls them and builds the suggestion; nothing outside `profiling` reaches into
 a rule module. `_keys` decides shared keys, `_fit` says what a rule changes about a column's
-schema, `_notes` words every note.
+schema, `_text_reads` which source columns are read as text, `_notes` words every note.
 """
 
 from decoy_engine.profiling.starter._fit import Fit, column_fit
 from decoy_engine.profiling.starter._keys import (
     KeyRules,
     SharedKey,
+    declared_key_namespaces,
     formats_allowed,
     join_claim,
     key_rules,
@@ -27,9 +28,16 @@ from decoy_engine.profiling.starter._notes import (
     column_note,
     long_note,
     note_legend,
+    note_text_reads,
     one_line,
     rejected,
     with_join_claim,
+)
+from decoy_engine.profiling.starter._text_reads import (
+    TextReads,
+    read_as_numbers,
+    stored_numbers,
+    write_lines,
 )
 
 __all__ = [
@@ -44,15 +52,21 @@ __all__ = [
     "NoteKind",
     "NotePart",
     "SharedKey",
+    "TextReads",
     "cloud_note",
     "column_fit",
     "column_note",
+    "declared_key_namespaces",
     "formats_allowed",
     "join_claim",
     "key_rules",
     "long_note",
     "note_legend",
+    "note_text_reads",
     "one_line",
+    "read_as_numbers",
     "rejected",
+    "stored_numbers",
     "with_join_claim",
+    "write_lines",
 ]

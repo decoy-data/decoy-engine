@@ -172,6 +172,32 @@ route, in a scan, a profile and a `subset:`. The setting works for a Parquet fil
 on Google Cloud Storage. The relationship check of a scan reads local files only, so it skips a
 relationship with an end on S3 or Google Cloud Storage.
 
+`decoy init` writes the line for each integer column of a Parquet file that it hashes, also when the
+scan has only that file. So two pipelines, one over the Parquet file and one over the CSV file, can
+give one ID the same masked value. They do so when both columns have the same namespace and the same
+`hash` settings, both runs have the same mask secret, and the ID is spelled the same in both files.
+
+`init` uses the column name as the namespace. If the two files spell the name differently and you
+scaffold them apart, set one namespace in both:
+
+```yaml
+# customers.yaml, from customers.parquet with the column cust_id
+- {name: cust_id, strategy: hash, namespace: cust_id}
+# visits.yaml, from visits.csv with the column custId
+- {name: custId, strategy: hash, namespace: cust_id}   # init wrote: namespace: custId
+```
+
+`init` leaves the line out when a related key must stay a number, such as a decimal or an integer in a
+fixed-width file. The relationship then joins number with number, and the note says so.
+
+A decimal column needs no line: `hash` reads its digits. A number without decimal places gets the
+masked value of the same ID stored as text. With decimal places it does not, so `123.00` and `123`
+are two IDs.
+
+`init` writes a new config, so it finds no condition in it. If you add a `when`, a transform or a subset
+that names a number column, a later review of that config adds no line for the column. The note says
+that the condition needs quotes first.
+
 - The column must be stored as whole numbers: an integer type, or a decimal type with scale 0. Any
   other type is refused with `source_file.read_as_text_unsupported` before a row is read. A text
   column stays as it is, and an empty cell stays empty.

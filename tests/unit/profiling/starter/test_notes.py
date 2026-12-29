@@ -40,6 +40,8 @@ K = NoteKind
 EXTRAS = {
     K.MODEL_SAYS,
     K.LEADING_ZEROS,
+    K.READ_AS_TEXT,
+    K.STAYS_NUMBER,
     K.PLACEHOLDER,
     K.REJECTED,
     K.CLOUD,

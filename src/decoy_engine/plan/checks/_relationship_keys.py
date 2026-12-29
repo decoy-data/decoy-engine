@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from enum import Enum
-from itertools import combinations, islice
+from itertools import islice, permutations
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pyarrow as pa
@@ -54,11 +54,13 @@ if TYPE_CHECKING:
     from decoy_engine.relationships._graph import RelationshipEdge
 
 __all__ = [
+    "NamespaceTypeSplit",
     "add_judged_schema",
     "check_generated_parent_keys",
     "check_relationship_key_types",
     "edge_schemas",
     "edges_within",
+    "namespace_type_splits",
     "namespace_type_warnings",
     "refuse_unmatchable_keys",
 ]
@@ -315,13 +317,20 @@ def _generated_types(config: Mapping[str, Any], wanted: set[str]) -> dict[_End, 
     }
 
 
-def namespace_type_warnings(
-    config: Mapping[str, Any], *, profile: Profile | None, sources: SourceFacts
-) -> tuple[str, ...]:
-    """One value-free warning per namespace that a number column and a text column of two tables
-    name. A shared namespace says that equal values get equal masks, and these two never do.
-    Nothing proves that the columns belong together, so it is no refusal; a pair of a relationship
-    is refused before this runs."""
+class NamespaceTypeSplit(NamedTuple):
+    """A number column and a text column, each ``(table, column)``, of two tables that share a
+    namespace."""
+
+    number: tuple[str, str]
+    text: tuple[str, str]
+
+
+def namespace_type_splits(
+    config: Mapping[str, Any], *, profile: Profile | None = None, sources: SourceFacts
+) -> tuple[NamespaceTypeSplit, ...]:
+    """One pair per namespace that a number column and a text column of two tables name. A shared
+    namespace says that equal values get equal masks, and these two never do. Nothing proves that
+    the columns belong together, so it is no refusal; a pair of a relationship is refused."""
     named: dict[str, list[tuple[str, _End]]] = {}
     type_of = _planned_types(config, profile, sources)
     for table in config.get("tables") or ():
@@ -331,22 +340,28 @@ def namespace_type_warnings(
             if kind in (NUMBER, STRING):
                 end = _End(table["name"], column["name"])
                 named.setdefault(column["namespace"], []).append((kind, end))
-    out: list[str] = []
+    out: list[NamespaceTypeSplit] = []
     for ends in named.values():
         apart = (
-            (one, other)
-            for (kind, one), (other_kind, other) in combinations(ends, 2)
-            if kind != other_kind and one.table != other.table
+            NamespaceTypeSplit((one.table, one.column), (other.table, other.column))
+            for (kind, one), (other_kind, other) in permutations(ends, 2)
+            if kind == NUMBER and other_kind == STRING and one.table != other.table
         )
-        for one, other in islice(apart, 1):
-            out.append(
-                f"{reasons.plan.NAMESPACE_KEY_TYPES_DIFFER}: column {one.column!r} in table "
-                f"{one.table!r} and column {other.column!r} in table {other.table!r} share a "
-                "namespace, but one holds numbers and the other text, so equal values get "
-                "different masked values. Read both as text (read_as_text on a Parquet source) if "
-                "they belong together."
-            )
+        out.extend(islice(apart, 1))
     return tuple(out)
+
+
+def namespace_type_warnings(
+    config: Mapping[str, Any], *, profile: Profile | None, sources: SourceFacts
+) -> tuple[str, ...]:
+    """The warning of the plan for each pair of `namespace_type_splits`, value-free."""
+    return tuple(
+        f"{reasons.plan.NAMESPACE_KEY_TYPES_DIFFER}: column {number[1]!r} in table {number[0]!r} "
+        f"and column {text[1]!r} in table {text[0]!r} share a namespace, but the first holds "
+        "numbers and the second text, so equal values get different masked values. Read both as "
+        "text (read_as_text on a Parquet source) if they belong together."
+        for number, text in namespace_type_splits(config, profile=profile, sources=sources)
+    )
 
 
 def refuse_unmatchable_keys(
