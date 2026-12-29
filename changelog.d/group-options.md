@@ -1,4 +1,4 @@
-Breaking: an option on a later column of a composite group (`coherent_with`) now counts, so such a config can get new masked values once. Two different values for one option of a group are refused (`plan/composite_wiring_inconsistent`), and so is a foreign key between two groups with different options (`plan/relationship_child_rule_differs`): write one value, the same in both groups
+Breaking: an option on a later column of a composite group (`coherent_with`) now counts, so such a config can get new masked values once. Two different values for one option of a group are refused (`plan/composite_wiring_inconsistent`), and so is a foreign key between two groups with different options (`plan/relationship_child_rule_differs`): write one value, the same in both groups. A `keep` list stays on every masked member of an address group
 
 ### Fixed (every option of a composite group counts, GROUP-OPTIONS, 2026-12-29)
 
@@ -9,7 +9,7 @@ Breaking: an option on a later column of a composite group (`coherent_with`) now
 - Such a config gets new masked values once. To keep the old values, remove the option that had no
   effect. A default value on a later column changes the plan hash and not the masked values.
 - Two columns of one group that write one option with different values are refused, and the error names
-  both columns. Write the option on one column, or the same value on both. A bundle of
+  both columns. Write the option on one column, or the same value on both. A `keep` list is the exception: it stays on every masked member of an address group. A bundle of
   `composite_custom` is one option.
 - Validation judges an option beside those of the whole group: an `email_format` that takes a character
   which a domain on another column does not have is refused before the run.

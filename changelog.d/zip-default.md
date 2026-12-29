@@ -1,4 +1,4 @@
-### Changed (text_mask and a 5-digit ZIP, ZIP-DEFAULT-149, 2026-12-29)
+### Changed (text_mask and a 5-digit ZIP, ZIP-DEFAULT, 2026-12-29)
 
 - A `text_mask` column with no `sub_floor_span` now means `redact`. A run that met a 5-digit ZIP, or
   another value too short to encrypt or with a wrong check digit, stopped with
