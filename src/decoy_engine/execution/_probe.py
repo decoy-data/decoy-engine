@@ -57,6 +57,7 @@ from decoy_engine.execution._isolated_run import run_pipeline_isolated
 from decoy_engine.execution._probe_scale import (
     DEFAULT_PROBE_FLOOR_ROWS,
     downscale_job,
+    private_outputs,
 )
 from decoy_engine.execution.pipeline._native_notice import (
     child_lacks_key,
@@ -78,6 +79,10 @@ __all__ = [
 ]
 
 _MIB = 1024 * 1024
+
+# Arguments of the caller that stay in the parent: an object the child cannot be given, and the
+# places a run writes to, which a sample run must not share with the job.
+_NOT_FOR_THE_CHILD = frozenset({"key_provider", "quarantine_path", "output_dir", "staging_dir"})
 
 # The one value-free explanation a deferred measurement records and returns.
 _DEFERRED_REASON = (
@@ -292,16 +297,18 @@ def _run_one_probe(
     # wrong path entirely).
     if child_lacks_key(scaled.config, run_pipeline_kwargs):
         return ProbeResult(conclusive=False, reason="probe not run: key_provider_object")
-    result = run_isolated(
-        scaled.config,
-        scaled.sources,
-        mem_cap_bytes=mem_cap_bytes,
-        isolate=True,
-        timeout_s=timeout_s,
-        execution_mode="full_frame",
-        # The child is given no object: it reads the key from the config's reference.
-        **{k: v for k, v in run_pipeline_kwargs.items() if k != "key_provider"},
-    )
+    # The probe owns where the sample run writes, so the folder is made only for a child that
+    # starts. Nor is the child given an object: it reads the key from the config's reference.
+    with private_outputs(scaled.config) as child_config:
+        result = run_isolated(
+            child_config,
+            scaled.sources,
+            mem_cap_bytes=mem_cap_bytes,
+            isolate=True,
+            timeout_s=timeout_s,
+            execution_mode="full_frame",
+            **{k: v for k, v in run_pipeline_kwargs.items() if k not in _NOT_FOR_THE_CHILD},
+        )
     if result.outcome != "completed" or not result.isolated or result.peak_rss_mb is None:
         return ProbeResult(
             conclusive=False,
