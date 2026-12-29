@@ -365,9 +365,9 @@ def test_a_called_function_is_no_read_of_a_column_with_its_name(tmp_path: Path) 
 
 
 REFUSED = [
-    (_filter("k == '007'"), "Remove the quotes"),
-    (_derive("k == '007'"), "Remove the quotes"),
-    (_filter("k != 'n/a'"), "Remove the quotes"),
+    (_filter("k == '007'"), "Write a number without quotes"),
+    (_derive("k == '007'"), "Write a number without quotes"),
+    (_filter("k != 'n/a'"), "Write a number without quotes"),
     (_derive("'x' + k"), "text copy"),
     (_filter("k == printed"), "Declare both"),
     (_derive("printed != k"), "Declare both"),

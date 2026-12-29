@@ -97,7 +97,7 @@ def _refused(
 
 
 PRICES = pa.array([Decimal(i) for i in IDS], pa.decimal128(12, 2))
-QUOTE, UNQUOTE = "Put the number in quotes", "Remove the quotes"
+QUOTE, UNQUOTE = "Write the value in quotes", "Write a number without quotes"
 
 
 @pytest.mark.parametrize("fmt", ["csv", "parquet"])

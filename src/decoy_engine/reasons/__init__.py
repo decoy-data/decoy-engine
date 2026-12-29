@@ -56,7 +56,9 @@ from decoy_engine.reasons._record import (
 from decoy_engine.reasons._record import _is_count as is_count
 from decoy_engine.reasons._refusal import (
     CodedRefusal,
+    TypeProblem,
     refusal_boundary,
+    type_problem_text,
 )
 from decoy_engine.reasons._registry import (
     EVENT_SCHEMA_VERSION,
@@ -114,6 +116,7 @@ __all__ = [
     "ReasonSpec",
     "RetryClass",
     "Severity",
+    "TypeProblem",
     "UnknownReasonError",
     "approve_name",
     "approve_ref",
@@ -150,6 +153,7 @@ __all__ = [
     "safe_reason_summary",
     "specs",
     "subset",
+    "type_problem_text",
     "verification",
     "warning",
 ]

@@ -3,9 +3,9 @@
 Two parts, both registry-tier (no pandas, pyarrow, fileaccess or safe_output import):
 
 * `CodedRefusal` is the base of the four coded public refusal families (carrier, transform, DP fit
-  and DP budget). Its text is a pure function of ``(family, code, column)``: the registry
-  summary of the code, the fixed hint the family declares for that code, and a configured column
-  name that passed `approve_name`. It accepts no free text, so a raise site cannot put a submitted
+  and DP budget). Its text is a pure function of ``(family, code, column, problem)``: the registry
+  summary of the code, the fixed text of the `TypeProblem` or else the fixed hint the family
+  declares for that code, and a configured column name that passed `approve_name`. It accepts no free text, so a raise site cannot put a submitted
   value into the exception, and a rebuilt copy (pickle, boundary) has the same text.
 * `refusal_boundary` wraps a public entry. A failure the engine did not raise itself (a pandas,
   numpy or OpenDP error) never leaves: it is replaced by the entry's fixed fallback, raised with no
@@ -22,18 +22,19 @@ import inspect
 import logging
 import sys
 from collections.abc import Callable, Mapping
+from enum import Enum
 from types import MappingProxyType
 from typing import Any, TypeVar
 
 from decoy_engine._error_base import DecoyError, raise_bare
 from decoy_engine._opaque import OpaqueBox
-from decoy_engine._safe_text import fresh_resource_failure
+from decoy_engine._safe_text import SafeText, fresh_resource_failure
 from decoy_engine._safe_text._name import approve_name
 from decoy_engine.reasons import decoy as _decoy
 from decoy_engine.reasons._registry import catalog_summary
 from decoy_engine.reasons._types import ReasonCode
 
-__all__ = ["CodedRefusal", "refusal_boundary"]
+__all__ = ["CodedRefusal", "TypeProblem", "refusal_boundary", "type_problem_text"]
 
 _F = TypeVar("_F", bound=Callable[..., Any])
 _log = logging.getLogger(__name__)
@@ -83,6 +84,107 @@ def _resolve(code: object, column: object) -> tuple[ReasonCode, str | None]:
     return _decoy.UNREGISTERED_REASON, None
 
 
+class TypeProblem(str, Enum):
+    """What two types an expression meets, and so which edit repairs it. The list is closed; a kind
+    holds no part of the config."""
+
+    TEXT_WITH_NUMBER = "text_with_number"
+    TEXT_WITH_BOOLEAN = "text_with_boolean"
+    NUMBER_WITH_TEXT = "number_with_text"
+    BOOLEAN_WITH_TEXT = "boolean_with_text"
+    NOT_A_DATE = "not_a_date"
+    NOT_A_TIMESTAMP = "not_a_timestamp"
+    OFFSET_NOT_WANTED = "offset_not_wanted"
+    OFFSET_MISSING = "offset_missing"
+    NO_LITERAL = "no_literal"
+    # Only in the free expressions of a transform.
+    TEXT_IN_ARITHMETIC = "text_in_arithmetic"
+    LONG_EXPONENT = "long_exponent"
+    NUMBER_IN_TEXT = "number_in_text"
+    TWO_COLUMNS = "two_columns"
+    NO_VALUE = "no_value"
+
+    @classmethod
+    def token(cls, value: object) -> str | None:
+        """The plain string of `value` when it is one of the kinds, else None: what an error may
+        store."""
+        known = type(value) in (cls, str) and value in tuple(cls)
+        return cls(value).value if known else None
+
+
+_PROBLEM_TEXTS = {
+    TypeProblem.TEXT_WITH_NUMBER: SafeText.const(
+        "The expression compares a text column with a number. Write the value in quotes, as the "
+        "column holds it, or declare the column as a number with logical_type."
+    ),
+    TypeProblem.TEXT_WITH_BOOLEAN: SafeText.const(
+        "The expression compares a text column with True or False. Write the word in quotes, "
+        "as the column holds it."
+    ),
+    TypeProblem.NUMBER_WITH_TEXT: SafeText.const(
+        "The expression uses quoted text with a number column. Write a number without quotes and "
+        "without leading zeros, for example 25. To find a word such as n/a, compare a copy of the "
+        "column that is declared with logical_type: string."
+    ),
+    TypeProblem.BOOLEAN_WITH_TEXT: SafeText.const(
+        "The expression compares a true/false column with quoted text. Write True or False "
+        "without quotes."
+    ),
+    TypeProblem.NOT_A_DATE: SafeText.const(
+        "The expression compares a date column with something that is not a date. Write the "
+        "day in quotes as YYYY-MM-DD."
+    ),
+    TypeProblem.NOT_A_TIMESTAMP: SafeText.const(
+        "The expression compares a timestamp column with something that is not a date or time. "
+        "Write it in quotes as YYYY-MM-DD HH:MM:SS. When the column has a time zone, add the "
+        "offset, as in YYYY-MM-DD HH:MM:SS+00:00."
+    ),
+    TypeProblem.OFFSET_NOT_WANTED: SafeText.const(
+        "The expression compares a timestamp column that has no time zone with a time that has "
+        "an offset. Remove the offset."
+    ),
+    TypeProblem.OFFSET_MISSING: SafeText.const(
+        "The expression compares a timestamp column that has a time zone with a time that has "
+        "no offset. Add the offset, as in YYYY-MM-DD HH:MM:SS+00:00."
+    ),
+    TypeProblem.NO_LITERAL: SafeText.const(
+        "The expression reads a time or binary column, which no literal can match. Use "
+        "another column."
+    ),
+    TypeProblem.TEXT_IN_ARITHMETIC: SafeText.const(
+        "The transform calculates with a text column. Text can only be joined to text with +. To "
+        "calculate, declare the column as a number with logical_type."
+    ),
+    TypeProblem.NUMBER_IN_TEXT: SafeText.const(
+        "The transform joins text to a number, and text joins to text only. To join a number column, "
+        "use a copy of it that is declared with logical_type: string. A calculated number cannot be "
+        "joined to text."
+    ),
+    TypeProblem.TWO_COLUMNS: SafeText.const(
+        "The transform compares a text column with a column of another type. Declare both with the "
+        "same logical_type, or compare a copy of the column that is declared with "
+        "logical_type: string."
+    ),
+    TypeProblem.NO_VALUE: SafeText.const(
+        "The transform compares a column with something that is no text, number, True or False, "
+        "such as None. Leave it out of a list. Elsewhere compare with a plain value; a column "
+        "compared with itself, as in name != name, finds the rows without a value."
+    ),
+    TypeProblem.LONG_EXPONENT: SafeText.const(
+        "The transform holds a number whose exponent is written with ten digits or more. Write the "
+        "number with a shorter exponent, or without one."
+    ),
+}
+
+
+def type_problem_text(problem: str) -> SafeText:
+    """What is wrong and what to write, for the `problem` of an error. The text is fixed."""
+    token = TypeProblem.token(problem)
+    if token is None:
+        raise TypeError("type_problem_text takes a TypeProblem")
+    return _PROBLEM_TEXTS[TypeProblem(token)]
+
+
 class CodedRefusal(DecoyError):  # noqa: N818
     """A refusal whose whole text is fixed by its code. Use a concrete family, not this base."""
 
@@ -90,6 +192,7 @@ class CodedRefusal(DecoyError):  # noqa: N818
     code: ReasonCode
     column: str | None
     message: str
+    problem: str | None = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -107,12 +210,18 @@ class CodedRefusal(DecoyError):  # noqa: N818
             raise TypeError("HINTS must map code strings to fixed phrases")
         cls.HINTS = MappingProxyType(dict(hints))
 
-    def __init__(self, code: ReasonCode, /, *, column: str | None = None) -> None:
+    def __init__(
+        self, code: ReasonCode, /, *, column: str | None = None, problem: str | None = None
+    ) -> None:
         if type(self) is CodedRefusal:
             raise TypeError("CodedRefusal is a base; raise a concrete family")
         resolved, approved = _resolve(code, column)
         summary = catalog_summary(resolved.namespace, str.__str__(resolved)) or ""
+        kind = TypeProblem.token(problem)
         hint = type(self).HINTS.get(str.__str__(resolved), "")
+        if kind is not None:
+            self.problem = kind
+            hint = str(type_problem_text(kind))
         where = "" if approved is None else f"column {approved!r}: "
         message = f"[{str.__str__(resolved)}] {where}{summary}"
         if hint:
@@ -124,25 +233,30 @@ class CodedRefusal(DecoyError):  # noqa: N818
 
     def __reduce__(self) -> tuple[Any, ...]:
         # No instance dict: the text is rebuilt from the code, so a pickle cannot carry another.
-        return (_rebuild, (type(self), str.__str__(self.code), self.code.namespace, self.column))
+        held = (str.__str__(self.code), self.code.namespace, self.column, self.problem)
+        return (_rebuild, (type(self), *held))
 
 
 def _rebuild(
-    cls: type[CodedRefusal], code: str, namespace: str, column: str | None
+    cls: type[CodedRefusal],
+    code: str,
+    namespace: str,
+    column: str | None,
+    problem: str | None = None,
 ) -> CodedRefusal:
-    return cls(ReasonCode(code, namespace), column=column)
+    return cls(ReasonCode(code, namespace), column=column, problem=problem)
 
 
 Resource = Callable[[BaseException], BaseException | None]
 
 
 def _checked_copy(exc: CodedRefusal) -> BaseException | None:
-    """A fresh refusal of the same family built from the stored code and column only."""
+    """A fresh refusal of the same family built from the stored code, column and kind only."""
     fields = object.__getattribute__(exc, "__dict__")
     code = fields.get("code")
     if type(code) is not ReasonCode:
         return None
-    return type(exc)(code, column=fields.get("column"))
+    return type(exc)(code, column=fields.get("column"), problem=fields.get("problem"))
 
 
 def _outgoing(

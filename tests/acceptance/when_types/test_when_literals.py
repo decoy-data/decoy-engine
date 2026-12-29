@@ -9,7 +9,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import PlanCompileError, run_config_only_checks
+from decoy_engine import PlanCompileError, reasons, run_config_only_checks
 from tests.acceptance.when_types._job import ROUTES, facts, job, masked_rows, run, table_of
 
 UTC = dt.timezone.utc
@@ -121,6 +121,7 @@ def _assert_refused(call: Any, edit: str, when: str) -> None:
     assert error.code == "when_literal_type_mismatch"
     assert (error.path, error.reference) == ("tables.t.columns.z.when", "k")
     assert edit in str(error)
+    assert str(error) == str(reasons.type_problem_text(error.problem))
     assert when not in str(error)
     assert error.__cause__ is None and error.__context__ is None
 
