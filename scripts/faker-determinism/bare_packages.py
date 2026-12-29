@@ -14,7 +14,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 
-# Packages whose `__init__` only collects names for callers.
+# Packages whose `__init__` gives callers a public API. The root one also adds a `NullHandler`.
 REEXPORTING = (
     "decoy_engine",
     "decoy_engine.config",
