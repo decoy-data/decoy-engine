@@ -29,7 +29,7 @@ import logging
 
 import pandas as pd
 
-from decoy_engine.detection import DetectorMatch
+from decoy_engine.detection import DetectorMatch, stated_columns, whole_columns
 from decoy_engine.profile._types import PIIClass
 from decoy_engine.profiling import profile_columns
 
@@ -43,7 +43,9 @@ logger = logging.getLogger(__name__)
 _CUSTOM_DETECTOR_PREFIX = "custom__"
 
 
-def detect_pii_classes(df: pd.DataFrame, table_name: str) -> dict[str, PIIClass]:
+def detect_pii_classes(
+    df: pd.DataFrame, table_name: str, total_rows: int | None = None
+) -> dict[str, PIIClass]:
     """Profile the DataFrame and return high-confidence PII tags per column.
 
     Returns a dict {column_name: PIIClass}. Columns with no high-confidence
@@ -55,12 +57,16 @@ def detect_pii_classes(df: pd.DataFrame, table_name: str) -> dict[str, PIIClass]
     Args:
         df: source data. Passed through to the profiler unchanged.
         table_name: used as the profiler's source_label for lineage events.
+        total_rows: the source's row count when `df` is a bounded sample of it. Such a frame
+            proves nothing about a whole column of decimals.
 
     Returns:
         Mapping from column name to PIIClass for columns where the profiler
         fired a high-confidence built-in detector mapped into the enum.
     """
-    column_profile = profile_columns(df, source_label=table_name)
+    part = total_rows is not None and total_rows > len(df)
+    with stated_columns(dict.fromkeys(whole_columns(df), False) if part else {}):
+        column_profile = profile_columns(df, source_label=table_name)
     tags: dict[str, PIIClass] = {}
     for field_stats in column_profile.fields:
         best = _best_high_confidence_match(field_stats.detector_matches)

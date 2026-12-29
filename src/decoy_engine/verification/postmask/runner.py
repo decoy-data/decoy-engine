@@ -28,6 +28,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import fileaccess
+from decoy_engine.detection import whole_columns
 from decoy_engine.detection.types import DetectorRun
 from decoy_engine.internal.cell_identity import IdentityFacts, IdentityFailure
 from decoy_engine.internal.cell_text import detector_text, numpy_bytes_as_objects
@@ -240,7 +241,8 @@ def _frame_subset(
         source_side, output_side, failed = _frame_tables(src, out, declared)
         if failed:
             raise ValueError("post-scan rows could not be split")
-        return source_side.get(table), output_side[table]
+        answers = whole_columns(_first_columns(outputs[table])[column].to_frame(column))
+        return source_side.get(table), replace(output_side[table], whole_columns=answers)
 
     return subset
 

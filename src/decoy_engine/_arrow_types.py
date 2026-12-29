@@ -24,6 +24,9 @@ import pyarrow.compute as pc
 CALENDAR_FIRST_DAY_NUMBER = -719_162
 CALENDAR_LAST_DAY_NUMBER = 2_932_896
 
+# The fixed read buffer of a bounded Parquet open.
+INPUT_BUFFER_BYTES = 8 * 1024 * 1024
+
 
 # The native-hash kernel's admitted input set (decoy-engine-native/src/canonicalize.rs::
 # is_admitted_type), mirrored exactly: a value the compiled derive_batch can canonicalize without

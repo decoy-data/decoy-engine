@@ -43,7 +43,7 @@ from decoy_engine._lexeme import split_declared
 from decoy_engine.config import PipelineConfigError, SourceDescriptor
 from decoy_engine.config._pre_scan import PreScanConfig
 from decoy_engine.contracts.column_shape import ColumnShape, classify_column, source_format_for
-from decoy_engine.detection._whole_decimals import stated_columns
+from decoy_engine.detection import stated_columns
 from decoy_engine.detection.types import DetectorRun
 from decoy_engine.errors import DecoyError, PipelineValidationError
 from decoy_engine.fileaccess import (
@@ -409,7 +409,9 @@ def _read_and_profile(
             frame = restore_whole_numbers(frame, text.numbers)
 
     row_cap = None if whole else sample_rows
-    found = decimal_columns(descriptor, src.source_schema(reader), frame, reached_end=reached_end)
+    found = decimal_columns(
+        name, descriptor, src.source_schema(reader), frame, reached_end=reached_end
+    )
     with stated_columns(whole_answers(found)):
         profile = profile_columns(
             frame,

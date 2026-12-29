@@ -369,7 +369,7 @@ def test_the_declaration_is_offered_wherever_the_values_read_fit(
 
 @pytest.mark.parametrize(
     "array",
-    [_wide([10**37, *KEYS], 60, 2), _wide(KEYS, 40, 37), _wide(KEYS, 45, 40)],
+    [_wide([10**37, *KEYS], 60, 2), _wide(KEYS, 41, 37), _wide(KEYS, 45, 40)],
     ids=["a_value_too_long", "too_many_places_for_the_values", "more_places_than_the_format"],
 )
 def test_no_declaration_is_offered_that_the_values_read_do_not_fit(

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
-from decoy_engine.detection._whole_decimals import batches_are_whole, stated_columns
+from decoy_engine.detection import batches_are_whole, stated_columns
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.cell_identity import IdentityFacts, IdentityFailure
 from decoy_engine.profiling import KEY_BATCH_ROWS, KeyBatches
@@ -68,13 +68,14 @@ class TableBatches:
             yield
 
     def whole_answer(self, column: str) -> dict[str, bool]:
-        """`{column: answer}` for a column of decimals with places, else empty."""
+        """`{column: answer}` for a column of decimals with places, else empty. An answer
+        handed over with a subset of rows stands whatever type the subset has."""
+        if column in self.whole_columns:
+            return {column: self.whole_columns[column]}
         kind = self.schema.types[self.schema.names.index(column)]
         if not (pa.types.is_decimal(kind) and kind.scale > 0):
             return {}
-        if column not in self.whole_columns:
-            batches = self.read([column], KEY_BATCH_ROWS)
-            self.whole_columns[column] = batches_are_whole(batches)
+        self.whole_columns[column] = batches_are_whole(self.read([column], KEY_BATCH_ROWS))
         return {column: self.whole_columns[column]}
 
 

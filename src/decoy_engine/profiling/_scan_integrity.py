@@ -291,11 +291,6 @@ def _missing(position: int, table: str) -> PipelineConfigError:
     )
 
 
-def column_batches(name: str, descriptor: Mapping[str, Any], column: str) -> KeyBatches:
-    """One column of a local source in bounded batches, read as a key column is."""
-    return _open_keys(0, name, descriptor, [column])
-
-
 def _open_keys(
     position: int, name: str, descriptor: Mapping[str, Any], columns: Sequence[str]
 ) -> KeyBatches:

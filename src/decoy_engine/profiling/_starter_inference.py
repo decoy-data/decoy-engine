@@ -89,6 +89,11 @@ _STORED_DECIMAL_TEMPLATE = (
     "cannot read those. redact removes the values. To keep a join, store the column as text or "
     "whole numbers and run decoy init again."
 )
+_UNREADABLE_DECIMAL_TEMPLATE = (
+    "The scan detected {kind}, but the column is stored as decimal numbers, and {strategy} cannot "
+    "read those. redact removes the values. To keep a join, store the column as text or whole "
+    "numbers and run decoy init again."
+)
 _INTEGER_KEY_REVIEW = (
     "No PII detector fired, but this column is a likely-unique "
     "integer (possible FK key). Hash preserves joinability; "
@@ -307,13 +312,19 @@ def confident_matches(field_stats: Any) -> list[Any]:
     return confident
 
 
-def _stored_decimal(shape: Any, detector_id: str) -> bool:
-    """Whether the column keeps `redact` because its source stores it as decimal numbers. A kind
-    whose own choice is `redact` keeps that choice and its note."""
+def decimal_review(shape: Any, detector_id: str, kind: str) -> str | None:
+    """The review of a column that keeps `redact` because its source stores it as decimal
+    numbers, or None. A float column does for every kind whose rule is not `redact` itself. A
+    decimal column does where the plan's shape table says the rule cannot read it."""
     choice = recommendations.starter_choice(detector_id)
-    return (
-        shape is ColumnShape.FLOAT and choice is not None and choice.strategy != _FALLBACK.strategy
-    )
+    if choice is None or choice.strategy == _FALLBACK.strategy:
+        return None
+    if shape is ColumnShape.FLOAT:
+        return _STORED_DECIMAL_TEMPLATE.format(kind=kind)
+    decimal = shape in (ColumnShape.DECIMAL, ColumnShape.DECIMAL_WIDE)
+    if decimal and format_needed(choice.strategy, shape) is None:
+        return _UNREADABLE_DECIMAL_TEMPLATE.format(kind=kind, strategy=choice.strategy)
+    return None
 
 
 def values_only_match(
@@ -398,10 +409,11 @@ def infer_starter_strategy(field_stats: Any, *, whole_decimal: bool = False) -> 
         )
         signals = tuple(getattr(m, "detector_id", "?") for m in confident[:3]) if ambiguous else ()
         joined = ", ".join(signals)
-        if _stored_decimal(shape, top_id):
+        unread = decimal_review(shape, top_id, joined or top_id)
+        if unread:
             return StarterDecision(
                 strategy=_FALLBACK.strategy,
-                review=_STORED_DECIMAL_TEMPLATE.format(kind=joined or top_id),
+                review=unread,
                 detector_id=top_id,
                 confidence_bucket=bucket if isinstance(bucket, str) else None,
                 signals=signals,

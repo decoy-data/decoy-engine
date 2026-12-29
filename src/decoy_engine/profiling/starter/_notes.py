@@ -378,7 +378,7 @@ NOTE_LEGEND: Mapping[NoteKind, str] = {
     NoteKind.CLASSIFIER: "model found X: an optional model read the column as X; the rule is its default.",
     NoteKind.AMBIGUOUS: "found X or Y: two detectors fit about equally; the rule follows the first one.",
     NoteKind.VALUES_ONLY: "values look like X, name gives no hint: hash, which keeps different values apart.",
-    NoteKind.STORED_DECIMAL: "found X, stored as decimal numbers: redact, because hash and fpe cannot read decimals.",
+    NoteKind.STORED_DECIMAL: "found X, stored as decimal numbers: redact, because the rule for that kind cannot read them.",
     NoteKind.DECLARED_KEY: "key of a declared relationship: hash in one namespace keeps the join.",
     NoteKind.SHARED_KEY: "shared key with X: the same key name is in other tables; hash in one namespace keeps the join.",
     NoteKind.INTEGER_KEY: "unique whole numbers, likely a key: a join needs hash, one namespace and the same stored type.",

@@ -19,7 +19,12 @@ import pandas as pd
 from decoy_engine.context import ExecutionContext, emit_lineage, emit_step
 from decoy_engine.contracts.calendar_dates import holds_calendar_dates
 from decoy_engine.contracts.column_shape import ColumnShape
-from decoy_engine.detection import IdentifierClass, identifier_class_for
+from decoy_engine.detection import (
+    IdentifierClass,
+    identifier_class_for,
+    stated_columns,
+    whole_columns,
+)
 from decoy_engine.detection.detectors import (
     _series_str,
     hits_custom_name_hint,
@@ -391,26 +396,13 @@ def profile_columns(
             + (f", extra_name_hints={extras_count}" if extras_count else "")
             + ")"
         )
-    # F-1 fix: actually apply the sampling parameters. The previous code
-    # accepted them and reported them on ColumnProfile, but the profiler
-    # always scanned the entire DataFrame. For a 5M-row table with
-    # sample_row_cap=50_000 this was a 100x silent perf-contract violation.
-    # Use a fixed random_state so the sample is reproducible across runs.
-    if (
-        sample_strategy != "full"
-        and sample_row_cap is not None
-        and sample_row_cap > 0
-        and len(df) > sample_row_cap
-    ):
-        df = df.sample(n=sample_row_cap, random_state=42).reset_index(drop=True)
-        if text is not None:
-            text = text.sample(n=sample_row_cap, random_state=42).reset_index(drop=True)
+    df, text, whole = _sampled(df, text, sample_strategy, sample_row_cap)
 
     # Install per-scan extras for the lifetime of this call. The
     # context manager is a no-op when extras is None or empty.
     from decoy_engine.detection.detectors import name_hint_extras
 
-    with name_hint_extras(extra_name_hints):
+    with name_hint_extras(extra_name_hints), stated_columns(whole):
         return _profile_columns_inner(
             df,
             source_label,
@@ -421,6 +413,25 @@ def profile_columns(
             shapes=shapes or {},
             text=text,
         )
+
+
+def _sampled(
+    df: pd.DataFrame, text: pd.DataFrame | None, strategy: str, cap: int | None
+) -> tuple[pd.DataFrame, pd.DataFrame | None, dict[str, bool]]:
+    """`df` and `text` cut to the sample the profile reads, and what the whole frame says about
+    its decimal columns when rows were left out."""
+    # F-1 fix: actually apply the sampling parameters. The previous code
+    # accepted them and reported them on ColumnProfile, but the profiler
+    # always scanned the entire DataFrame. For a 5M-row table with
+    # sample_row_cap=50_000 this was a 100x silent perf-contract violation.
+    # Use a fixed random_state so the sample is reproducible across runs.
+    if strategy == "full" or cap is None or not 0 < cap < len(df):
+        return df, text, {}
+    whole = whole_columns(df)
+    df = df.sample(n=cap, random_state=42).reset_index(drop=True)
+    if text is not None:
+        text = text.sample(n=cap, random_state=42).reset_index(drop=True)
+    return df, text, whole
 
 
 def _profile_columns_inner(

@@ -42,6 +42,7 @@ from decoy_engine.profiling._starter_inference import (
     after_model_hits,
     complete_date_format,
     confident_matches,
+    decimal_review,
     format_needed,
     infer_starter_strategy,
     values_only_match,
@@ -414,10 +415,14 @@ def _classifier_suggestion(table: str, stats: Any, hit: ModelHit) -> _Decided | 
         return None
     date_format = complete_date_format(stats, hit.detector_id, choice)
     no_format = choice.detected_date_format and date_format is None
-    if no_format:
+    unread = decimal_review(getattr(stats, "shape", None), hit.detector_id, hit.detector_id)
+    if unread:
+        entry: dict[str, Any] | None = build_entry(_REDACT, stats.name)
+        note = unread
+    elif no_format:
         # The hit says date but the scan read no complete format. Falling through would let the
         # inferred strategy decide, and a likely-unique integer column would become `hash`.
-        entry: dict[str, Any] | None = build_entry(_DATE_FALLBACK_STRATEGY, stats.name)
+        entry = build_entry(_DATE_FALLBACK_STRATEGY, stats.name)
         note = DATE_NO_FORMAT_LEAD
     else:
         entry = detector_entry(hit.detector_id, stats.name, date_format=date_format)
@@ -446,7 +451,9 @@ def _classifier_suggestion(table: str, stats: Any, hit: ModelHit) -> _Decided | 
         entry=MappingProxyType(entry),
         live=False,
     )
-    facts = NoteFacts(date_no_format=no_format, values_only=values_only)
+    facts = NoteFacts(
+        date_no_format=no_format, values_only=values_only, stored_decimal=bool(unread)
+    )
     return _Decided(suggestion, note, facts)
 
 
