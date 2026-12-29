@@ -308,9 +308,9 @@ def reject_unsafe_group_key_group_by_dtype(
         message=(
             f"group_key column(s) {', '.join(offending)} on table {table!r} read a "
             "group_by value whose effective type cannot be proven safe for chunked "
-            "self-masking: decimal group_by values can hold two "
-            "==/hash-equal values with different str() results (e.g. 0 / "
-            "-0), which collide in apply_group_key's per-call key_cache and make "
+            "self-masking: floating and decimal group_by values can hold two "
+            "==/hash-equal values with different str() results (e.g. float 0.0 / "
+            "-0.0), which collide in apply_group_key's per-call key_cache and make "
             "the FIRST-SEEN value's key win for every later colliding value -- an "
             "order a chunk boundary changes. A dynamic-output or when-gated "
             "preceding sibling mask on the group_by column is equally unprovable. "
