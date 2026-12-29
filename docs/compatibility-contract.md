@@ -2677,16 +2677,17 @@ its output (class A, section 4.7), its plan hash and its artifacts.
 
 **Pre-GA change (the environment of an isolated run, CHILD-ENVIRONMENT, 2026-12-29).** The child process of
 `run_pipeline_isolated`, and that of the memory probe of `run_pipeline`, get the variables of a fixed list and no longer a
-copy of the parent's environment. The list has the settings of Python, the shared library loader, the temporary folder, the
-locale, the time zone, the memory allocators, the Arrow library and numpy, and `DECOY_ML_DISABLED`,
-`DECOY_PACK_REQUIRE_SIGNATURE` and `DECOY_NATIVE_MASK_THREAD_KNEE`. It is in `execution/isolated/_environment.py`, with a
-reason for each name. A job adds the variable that `mask_secret_ref: env:NAME` names, and `DECOY_PACK_SIGNING_KEY` when its
-post-scan uses the `classifier` detector. A source of type `s3` adds `AWS_*`. A source of type `gcs` adds the names that the
-Google client reads for sign-in and project. Both add the proxy and certificate settings, because the child checks the
-columns of a cloud source again. An `env:` reference of a source adds the variable that it names. A target adds nothing,
-because the parent publishes. All other credentials stay in the parent. To migrate: an S3 or GCS sign-in that reads any other
-variable needs a setting of its client library or a credentials file instead. No function of the caller runs in the child, so no rule there reads
-another variable. Output, plan hash and artifacts are unchanged.
+copy of the parent's environment. The list is in `execution/isolated/_environment.py`, with a reason for each name. Every
+child gets the settings of Python, the shared library loader, the temporary folder, the locale, the time zone, the memory
+allocators, Arrow, numpy, numexpr and polars, and `DECOY_ML_DISABLED`, `DECOY_PACK_REQUIRE_SIGNATURE` and
+`DECOY_NATIVE_MASK_THREAD_KNEE`. A child can get these credentials, and only when its job asks for them: the variable that
+`mask_secret_ref: env:NAME` names; the variable that `credentials_ref: env:NAME` of a source names; `DECOY_PACK_SIGNING_KEY`
+when the post-scan uses the `classifier` detector; `AWS_*` and `BOTO_CONFIG` for a source of type `s3`; and the variables that
+the Google client reads for its sign-in and project for a source of type `gcs`. A cloud source also adds the proxy and
+certificate settings, because the child checks the columns of the source again. A proxy address can hold a password. The type
+of a target adds nothing, because the parent publishes. The names are exact, except `AWS_*`. To migrate: a GCS sign-in through
+an AWS identity needs a credentials file, because a `gcs` source does not add `AWS_*`. A job that needs another variable runs
+with `isolate=False`. Output, plan hash and artifacts are unchanged.
 
 ## Pre-GA corpus action item
 

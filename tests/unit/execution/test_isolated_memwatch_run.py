@@ -312,7 +312,8 @@ def _with_channel(monkeypatch, hs: _Handshake) -> None:
 
     monkeypatch.setattr("decoy_engine.execution._isolated_run.subprocess.Popen", popen)
     monkeypatch.setattr(mw, "live_observer", hs.observe)
-    monkeypatch.setitem(PASSED_ON[ALWAYS], "MW_*", "the channel of this test")
+    for name in ("MW_READY_FD", "MW_ACK_FD", "MW_TARGET_TOTAL"):
+        monkeypatch.setitem(PASSED_ON[ALWAYS], name, "the channel of this test")
     monkeypatch.setenv("MW_READY_FD", str(hs.ready_w))
     monkeypatch.setenv("MW_ACK_FD", str(hs.ack_r))
     monkeypatch.setenv("MW_TARGET_TOTAL", str(hs.target))

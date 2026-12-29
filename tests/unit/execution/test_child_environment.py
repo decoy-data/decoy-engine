@@ -172,6 +172,22 @@ def test_the_child_of_a_job_with_an_s3_source_signs_its_requests(
     }
 
 
+def test_the_child_signs_with_the_older_credentials_file_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, store: str
+) -> None:
+    pytest.importorskip("boto3")
+    for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):
+        monkeypatch.delenv(name)
+    for name in ("AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE"):
+        monkeypatch.setenv(name, str(tmp_path / "none"))
+    file = tmp_path / "boto.cfg"
+    file.write_text("[Credentials]\naws_access_key_id = id\naws_secret_access_key = key\n")
+    monkeypatch.setenv("BOTO_CONFIG", str(file))
+    config, sources = _cloud_job(tmp_path, monkeypatch, _s3(store))
+    result = run_pipeline_isolated(config, sources, engine_version=_ENGINE_VERSION)
+    assert (result.outcome, result.error) == ("completed", None)
+
+
 def test_the_child_of_a_job_with_a_gcs_source_reaches_the_store(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, store: str
 ) -> None:
@@ -218,7 +234,10 @@ def test_a_cloud_target_gives_the_child_no_credential(
             {"GOOGLE_APPLICATION_CREDENTIALS", MARKER},
         ),
         ({"type": "file", "credentials_ref": f"env:{MARKER}"}, {MARKER}),
+        ({"type": "file", "credentials_ref": f"ENV:{MARKER}"}, {MARKER}),
+        ({"type": "file", "credentials_ref": f"file:/{MARKER}"}, set()),
         ({"type": "file", "credentials_ref": MARKER}, set()),
+        ({"type": "file", "path": f"env:{MARKER}"}, set()),
         (None, set()),
     ],
 )
@@ -229,6 +248,43 @@ def test_a_source_adds_the_variables_of_its_client(
         monkeypatch.setenv(name, "of-the-parent")
     passed = child_environment({"sources": {"t": source}})
     assert set(CREDENTIALS) & set(passed) == expected
+
+
+SERVICES = (
+    "PYTHON_SERVICE_TOKEN",
+    "PYTHONANYWHERE_TOKEN",
+    "LC_SECRET",
+    "LD_SECRET",
+    "MALLOC_SECRET",
+    "ARROW_FLIGHT_TOKEN",
+    "DECOY_SERVICE_TOKEN",
+    "BOTO_TOKEN",
+    "GOOGLE_API_KEY",
+    "GOOGLE_CLIENT_SECRET",
+    "GOOGLE_CLOUD_API_KEY",
+    "GOOGLE_AUTH_SECRET",
+    "CLOUDSDK_AUTH_ACCESS_TOKEN",
+    "GCE_METADATA_SECRET",
+)
+
+
+@pytest.mark.parametrize("kind", ["file", "s3", "gcs"])
+def test_a_secret_whose_name_starts_like_a_listed_one_stays_in_the_parent(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    for name in (*SERVICES, "AWS_SESSION_TOKEN"):
+        monkeypatch.setenv(name, "of-the-parent")
+    passed = child_environment({"sources": {"t": {"type": kind}}})
+    assert not set(SERVICES) & set(passed)
+    assert ("AWS_SESSION_TOKEN" in passed) is (kind == "s3")
+
+
+def test_a_mask_secret_reference_is_read_as_the_run_reads_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(MARKER, "ab" * 32)
+    config = {"global_settings": {"mask_secret_ref": f"ENV:{MARKER}?encoding=hex"}}
+    assert MARKER in child_environment(config)
 
 
 @pytest.mark.parametrize(
