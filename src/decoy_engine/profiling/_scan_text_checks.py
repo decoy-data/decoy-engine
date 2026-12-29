@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Collection, Iterable, Sequence
+from decimal import Decimal
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -234,6 +235,21 @@ def restore_whole_numbers(frame: pd.DataFrame, text: pd.DataFrame) -> pd.DataFra
             continue
         restored[column] = pd.arrays.IntegerArray(numbers, ~filled)
     return restored
+
+
+def decimal_columns(frame: pd.DataFrame) -> dict[str, tuple[int, bool]]:
+    """Each column of decimals with the places its values are written with, and whether every
+    value is a whole number. The places are what `hash` reads: 5 and 5.00 get two tokens."""
+    found: dict[str, tuple[int, bool]] = {}
+    for name in frame.columns:
+        if frame[name].dtype != object:
+            continue
+        cells = frame[name].dropna().to_numpy(dtype=object)
+        if len(cells) == 0 or not all(isinstance(cell, Decimal) for cell in cells):
+            continue
+        places = -int(cells[0].as_tuple().exponent)
+        found[str(name)] = (places, all(cell == cell.to_integral_value() for cell in cells))
+    return found
 
 
 def frame_for_models(frame: pd.DataFrame, text: pd.DataFrame) -> pd.DataFrame:

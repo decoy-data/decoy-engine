@@ -50,9 +50,12 @@ __all__ = [
 VALUES_ONLY_STRATEGY = "hash"
 # A column whose last word is one of these is named as a key.
 KEY_WORD = re.compile(r"id|key|uuid|guid")
-# The shapes a key is hashed from, by name and in a shared group. `hash` reads text and integers,
-# and a 64-character token fits a csv or parquet target. An allowlist, never an exclusion.
-ELIGIBLE_SHAPES = frozenset({ColumnShape.TEXT, ColumnShape.INTEGER})
+# The shapes a key is hashed from, by name and in a shared group. `hash` reads text, integers and
+# the digits of a decimal, and a 64-character token fits a csv or parquet target. An allowlist,
+# never an exclusion.
+ELIGIBLE_SHAPES = frozenset(
+    {ColumnShape.TEXT, ColumnShape.INTEGER, ColumnShape.DECIMAL, ColumnShape.DECIMAL_WIDE}
+)
 # The behaviour labels of a strategy that makes different values equal or removes them.
 _LOSES_VALUES = frozenset({"coarsens", "collapses"})
 _VALUES_ONLY_REVIEW = (
@@ -339,16 +342,17 @@ def key_named(name: str) -> bool:
     return bool(words) and bool(KEY_WORD.fullmatch(words[-1])) and joined_name(name) is not None
 
 
-def infer_starter_strategy(field_stats: Any) -> StarterDecision:
+def infer_starter_strategy(field_stats: Any, *, whole_decimal: bool = False) -> StarterDecision:
     """Pick a strategy for one column from its `FieldStats`.
 
     Decision order:
       1. A detector match that is confident (bucket high or medium, or match rate of 0.5 or
          more): take the starter choice of the highest-rate one. When a second confident match
          is within 0.1 of it, the review names up to three candidates and the top choice stays.
-      2. No confident match and a likely-unique integer column: `hash` (a possible FK key).
-      3. No detector match of any strength, a name that says key and a stored type of text or
-         whole number: `hash`, unique or not, so two files scanned apart still join.
+      2. No confident match and a likely-unique column of whole numbers: `hash` (a possible FK
+         key). `whole_decimal` says a column of decimals holds whole numbers only.
+      3. No detector match of any strength, a name that says key and a stored type of text,
+         integer or decimal: `hash`, unique or not, so two files scanned apart still join.
       4. Otherwise `redact` with the louder review.
 
     The choice of step 1 becomes `hash`, with its own review, when `values_only_match` says so.
@@ -408,9 +412,8 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
             signals=signals,
         )
 
-    if getattr(field_stats, "inferred_type", "") == "integer" and getattr(
-        field_stats, "is_likely_unique", False
-    ):
+    whole = whole_decimal or getattr(field_stats, "inferred_type", "") == "integer"
+    if whole and getattr(field_stats, "is_likely_unique", False):
         return StarterDecision(strategy="hash", review=_INTEGER_KEY_REVIEW)
 
     if getattr(field_stats, "shape", ColumnShape.UNKNOWN) in ELIGIBLE_SHAPES and key_named(

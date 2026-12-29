@@ -241,7 +241,8 @@ def starter_config(
             short[(table.name, "")] = cloud_note()
         columns = []
         for stats in table.profile.fields:
-            decision = infer_starter_strategy(stats)
+            whole = table.decimal_columns.get(stats.name, (0, False))[1]
+            decision = infer_starter_strategy(stats, whole_decimal=whole)
             if decision.name_key and not formats_allowed(table.descriptor, allocated[table.name]):
                 decision = without_name_rule()
             key = keys.get((table.name, stats.name))

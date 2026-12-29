@@ -77,6 +77,7 @@ from decoy_engine.profiling._scan_core import (
 from decoy_engine.profiling._scan_integrity import RelationshipFacts
 from decoy_engine.profiling._scan_text_checks import (
     SourceText,
+    decimal_columns,
     frame_for_models,
     header_looks_like_data,
     number_columns,
@@ -138,6 +139,8 @@ class TableScan:
     null_counts: dict[str, int]
     leading_zero_counts: dict[str, int | None]
     model_hits: Mapping[str, tuple[ModelHit, ...]] = field(default_factory=dict)
+    # column -> (places, every value whole) for a column of decimals. For the starter only.
+    decimal_columns: Mapping[str, tuple[int, bool]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -421,8 +424,10 @@ def _read_and_profile(
         hits = models.run(shown, name, position)
         del shown
     zero_counts = text.leading_zeros if text is not None and count_zeros else None
+    decimals = decimal_columns(frame)
     del frame, text
-    return _table_scan(name, descriptor, profile, tuple(warned), total, exact, zero_counts, hits)
+    scanned = _table_scan(name, descriptor, profile, tuple(warned), total, exact, zero_counts, hits)
+    return replace(scanned, decimal_columns=decimals)
 
 
 def _column_shapes(

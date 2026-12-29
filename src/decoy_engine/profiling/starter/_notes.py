@@ -90,7 +90,9 @@ _TEXT_READ_NOTES = {
     TextRead.DECIMAL: (
         "The file stores this column as decimal numbers, and hash reads their digits. A number "
         "without decimal places has the token of the same ID stored as text. With decimal places "
-        "it does not: 123.00 and 123 are two IDs."
+        "it does not: 123.00 and 123 are two IDs. To join such a column with that ID in a CSV "
+        "file, add logical_type: decimal and parse_format: {id: decimal/plain/v1, precision: 38, "
+        "scale: N} to the CSV column, where N is the number of decimal places here."
     ),
     TextRead.IN_A_CONDITION: (
         "This column stays a number, because a condition, a transform or a subset in the config "
@@ -103,6 +105,13 @@ _TEXT_READ_NOTES = {
         "fixed-width file, or a key that a condition names. With read_as_text on some of the "
         "related keys only, the relationship would not join."
     ),
+}
+
+# The short note where it says more than that the column stays a number.
+_STAYS = {
+    TextRead.DECIMAL: (
+        "stays a number; with decimal places a CSV ID joins it only as logical_type: decimal"
+    )
 }
 
 
@@ -447,7 +456,7 @@ def _with_text_read(
         said = (
             _part(NoteKind.READ_AS_TEXT, "read as text")
             if read is TextRead.WRITTEN
-            else _part(NoteKind.STAYS_NUMBER, "stays a number")
+            else _part(NoteKind.STAYS_NUMBER, _STAYS.get(read, "stays a number"))
         )
         last = len(parts) - 1 if parts and parts[-1].kind is NoteKind.SCHEMA_FIT else len(parts)
         parts.insert(last, said)
