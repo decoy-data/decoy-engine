@@ -37,28 +37,65 @@ _NETWORK = {
     "CURL_CA_BUNDLE": "the certificates of a company network or a private store",
 }
 
-# When -> name -> why the child needs it. A name that ends in `*` stands for every name that starts
-# so. `ALWAYS` goes to every child, any other key to a job with a source of that type.
+# When -> name -> why the child needs it. The names are exact, because a service can keep a secret
+# under a name that starts like one of these. Only `AWS_*` stands for every name that starts so: they
+# are all settings of the AWS client. `ALWAYS` goes to every child, any other key to a job with a source of that type.
 PASSED_ON: Mapping[str, Mapping[str, str]] = {
     ALWAYS: {
         "PATH": "the system finds shared libraries and tools with it",
         "HOME": "libraries keep their per-user settings and caches there",
         "USERPROFILE": "the same folder on Windows",
         "SYSTEMROOT": "Python does not start on Windows without it",
-        "PYTHON*": "the settings of the interpreter, such as where it finds the engine",
+        "PYTHONPATH": "where the interpreter finds the engine",
+        "PYTHONHOME": "where the interpreter finds its own library",
+        "PYTHONPLATLIBDIR": "where the interpreter finds its own library",
+        "PYTHONUSERBASE": "the folder of packages that a user installed",
+        "PYTHONNOUSERSITE": "leaves the packages of the user out",
+        "PYTHONSAFEPATH": "leaves the current folder out of the module search",
+        "PYTHONDONTWRITEBYTECODE": "no compiled files beside the modules",
+        "PYTHONPYCACHEPREFIX": "the folder of the compiled files",
+        "PYTHONHASHSEED": "the order of a set of texts",
+        "PYTHONUTF8": "the text encoding of the interpreter",
+        "PYTHONIOENCODING": "the text encoding of its output",
+        "PYTHONCOERCECLOCALE": "the text encoding of the interpreter",
+        "PYTHONINTMAXSTRDIGITS": "the longest whole number that Python reads from text",
+        "PYTHONTZPATH": "where Python finds the time zone files",
+        "PYTHONWARNINGS": "which warnings are shown",
+        "PYTHONUNBUFFERED": "its output arrives at once",
+        "PYTHONFAULTHANDLER": "the trace of a crash",
+        "PYTHONOPTIMIZE": "asserts and docstrings of the modules",
+        "PYTHONMALLOC": "allocator settings change the memory that the probe measures",
         "LD_LIBRARY_PATH": "the loader finds shared libraries with it",
         "LD_PRELOAD": "a preloaded allocator changes the memory that the probe measures",
-        "DYLD_*": "the same two settings on macOS",
+        "DYLD_LIBRARY_PATH": "the same settings on macOS",
+        "DYLD_FALLBACK_LIBRARY_PATH": "the same settings on macOS",
+        "DYLD_INSERT_LIBRARIES": "the same settings on macOS",
         "TMPDIR": "the folder for temporary files",
         "TEMP": "the folder for temporary files",
         "TMP": "the folder for temporary files",
         "LANG": "the locale",
         "LANGUAGE": "the locale",
-        "LC_*": "the locale",
+        "LC_ALL": "the locale",
+        "LC_CTYPE": "the locale",
+        "LC_COLLATE": "the locale",
+        "LC_NUMERIC": "the locale",
+        "LC_TIME": "the locale",
+        "LC_MONETARY": "the locale",
+        "LC_MESSAGES": "the locale",
         "TZ": "the time zone",
-        "MALLOC_*": "allocator settings change the memory that the probe measures",
+        "TZDIR": "where the system finds the time zone files",
+        "MALLOC_CONF": "allocator settings change the memory that the probe measures",
+        "MALLOC_MMAP_MAX_": "allocator settings change the memory that the probe measures",
+        "MALLOC_MMAP_THRESHOLD_": "allocator settings change the memory that the probe measures",
+        "MALLOC_TOP_PAD_": "allocator settings change the memory that the probe measures",
+        "MALLOC_TRIM_THRESHOLD_": "allocator settings change the memory that the probe measures",
         "GLIBC_TUNABLES": "allocator settings change the memory that the probe measures",
-        "ARROW_*": "settings of the Arrow library: threads, memory and CPU features",
+        "ARROW_DEBUG_MEMORY_POOL": "allocator settings change the memory that the probe measures",
+        "ARROW_IO_THREADS": "the threads that Arrow reads with",
+        "ARROW_USER_SIMD_LEVEL": "the CPU features that Arrow may use",
+        "NUMEXPR_NUM_THREADS": "the threads of numexpr, which pandas calculates with",
+        "NUMEXPR_MAX_THREADS": "the threads of numexpr, which pandas calculates with",
+        "POLARS_MAX_THREADS": "the threads of polars",
         "OPENBLAS_CORETYPE": "the CPU features that numpy may use",
         "NPY_DISABLE_CPU_FEATURES": "the CPU features that numpy may use",
         "DECOY_ML_DISABLED": "switches the model detectors of the post-scan off",
@@ -67,19 +104,36 @@ PASSED_ON: Mapping[str, Mapping[str, str]] = {
     },
     "s3": {
         "AWS_*": "credentials, region, profile and endpoint of the AWS client",
+        "BOTO_CONFIG": "the credentials file of the AWS client, in its older form",
         **_NETWORK,
     },
     "gcs": {
         "GOOGLE_APPLICATION_CREDENTIALS": "the credentials file of the Google client",
-        "GOOGLE_CLOUD_*": "the project, the quota project and the domain of the Google client",
+        "GOOGLE_EXTERNAL_ACCOUNT_ALLOW_EXECUTABLES": "lets a credentials file name a sign-in program",
+        "GOOGLE_CLOUD_PROJECT": "the project",
         "GCLOUD_PROJECT": "the project, in its older spelling",
-        "GOOGLE_API_*": "the client certificate settings of the Google client",
-        "GOOGLE_AUTH_*": "the sign-in settings of the Google client",
-        "CLOUDSDK_*": "the folder and the settings of the gcloud sign-in",
+        "GOOGLE_CLOUD_QUOTA_PROJECT": "the project that pays for the requests",
+        "GOOGLE_CLOUD_UNIVERSE_DOMAIN": "the domain of the Google services",
+        "GOOGLE_API_USE_CLIENT_CERTIFICATE": "the client certificate of the Google client",
+        "GOOGLE_API_USE_MTLS_ENDPOINT": "the client certificate of the Google client",
+        "GOOGLE_API_CERTIFICATE_CONFIG": "the client certificate of the Google client",
+        "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "the client certificate of the Google client",
+        "CLOUDSDK_CONTEXT_AWARE_CERTIFICATE_CONFIG_FILE_PATH": "the client certificate of the Google client",
+        "GOOGLE_API_ENABLE_RUNTIME_BOUND_TOKEN": "how the sign-in token is bound",
+        "GOOGLE_API_PREVENT_AGENT_TOKEN_SHARING_FOR_GCP_SERVICES": "how the sign-in token is bound",
+        "GOOGLE_AUTH_TRUST_BOUNDARY_ENABLED": "the regions that a sign-in is valid for",
+        "GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED": "the regions that a sign-in is valid for",
+        "CLOUDSDK_CONFIG": "the folder of the gcloud sign-in",
         "APPDATA": "the folder of the gcloud sign-in on Windows",
-        "GCE_METADATA_*": "the sign-in of a Google machine",
+        "GCE_METADATA_HOST": "the sign-in of a Google machine",
+        "GCE_METADATA_ROOT": "the sign-in of a Google machine",
+        "GCE_METADATA_IP": "the sign-in of a Google machine",
+        "GCE_METADATA_TIMEOUT": "the sign-in of a Google machine",
+        "GCE_METADATA_DETECT_RETRIES": "the sign-in of a Google machine",
+        "GCE_METADATA_MTLS_MODE": "the sign-in of a Google machine",
         "NO_GCE_CHECK": "the sign-in of a Google machine",
         "STORAGE_EMULATOR_HOST": "the address of a local store",
+        "API_ENDPOINT_OVERRIDE": "the address of the store",
         **_NETWORK,
     },
 }
@@ -99,21 +153,23 @@ def _sources_of(config: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 
 
 def _references(config: Mapping[str, Any]) -> Iterator[Any]:
-    """The values of the job that may name a variable: its mask secret and those of its sources."""
+    """The fields of the job that hold a secret reference: its mask secret, and the credentials of
+    each source."""
     settings = config.get("global_settings")
     if isinstance(settings, Mapping):
         yield settings.get("mask_secret_ref")
     for source in _sources_of(config):
-        yield from source.values()
+        yield source.get("credentials_ref")
 
 
 def _named_by(config: Mapping[str, Any]) -> set[str]:
     """The variables that this job itself asks for."""
     names: set[str] = set()
-    for text in _references(config):
-        if isinstance(text, str) and text.startswith("env:"):
-            with contextlib.suppress(MaskSecretError):  # the child refuses a malformed reference
-                names.add(parse_ref(text).locator)
+    for reference in _references(config):
+        with contextlib.suppress(MaskSecretError):  # the child refuses a malformed reference
+            parsed = parse_ref(reference)
+            if parsed.scheme == "env":
+                names.add(parsed.locator)
     if "classifier" in post_scan_sources(config):
         # The classifier is a model pack, and this key checks its signature.
         names.add(SIGNING_KEY_ENV)

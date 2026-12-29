@@ -24,6 +24,7 @@ __all__ = [
     "ProviderSite",
     "StrategySite",
     "column_sites",
+    "judging_registry",
     "provider_sites",
     "site_segments",
     "strategy_sites",
@@ -152,6 +153,23 @@ class ProviderSite:
     # An item of a `composite_custom` bundle: it always draws from a pool, in the run's registry.
     bundled: bool = False
     nested: bool = False
+
+
+def judging_registry(site: ProviderSite, registry: Any) -> Any:
+    """The registry that knows the provider of `site`, or None when the caller rebound the
+    composite and so owns what it means. A bundle and a composite are read in the run's registry."""
+    from decoy_engine.providers_v2 import get_default_registry
+
+    default = get_default_registry()
+    composite = "composite_custom" if site.bundled else site.provider
+    if registry is None or not (site.bundled or str(composite).startswith("composite_")):
+        return default
+    if not default.has(composite):
+        return default
+    own = registry.has(composite) and registry.get_adapter(composite) is default.get_adapter(
+        composite
+    )
+    return registry if own else None
 
 
 def provider_sites(config: Mapping[str, Any]) -> Iterator[ProviderSite]:

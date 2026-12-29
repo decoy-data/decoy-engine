@@ -9,7 +9,9 @@ client is built by the caller, and a child has the `env` and `file` schemes only
 from __future__ import annotations
 
 import ast
+import importlib.util
 import re
+from pathlib import Path
 from typing import get_args
 
 import pytest
@@ -78,10 +80,46 @@ def test_each_cloud_source_has_its_rows() -> None:
     assert set(PASSED_ON) == {ALWAYS, *kinds}
 
 
+def _library_reads(*places: str) -> set[str]:
+    """The variables that the installed library code under `places` reads by a literal name."""
+    found = set()
+    for place in places:
+        spec = importlib.util.find_spec(place)
+        assert spec is not None and spec.origin is not None
+        origin = Path(spec.origin)
+        files = origin.parent.rglob("*.py") if origin.name == "__init__.py" else [origin]
+        for path in files:
+            for key in _read_keys(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                    found.add(key.value)
+    return {name for name in found if _NAME.fullmatch(name)}
+
+
+GOOGLE_LEFT_OUT = {
+    "APPENGINE_RUNTIME": "a runtime that Google has shut down",
+    "GOOGLE_AUTH_WEBAUTHN_PLUGIN": "a sign-in that asks a person",
+}
+
+
 def test_the_google_client_reads_no_other_name() -> None:
     names = pytest.importorskip("google.auth.environment_vars")
     read = {v for k, v in vars(names).items() if k.isupper() and isinstance(v, str)}
-    # A Google sign-in through an AWS identity, and a runtime that Google has shut down.
-    left_out = {name for name in read if name.startswith("AWS_")} | {"APPENGINE_RUNTIME"}
-    assert "GOOGLE_APPLICATION_CREDENTIALS" in read
-    assert sorted(n for n in read - left_out if not _is_passed_on(n, "gcs")) == []
+    read |= _library_reads("google.auth", "google.oauth2")
+    assert {"GOOGLE_APPLICATION_CREDENTIALS", "NO_GCE_CHECK"} <= read
+    # `AWS_*`: a Google sign-in through an AWS identity is not supported in a child.
+    read = {name for name in read if not name.startswith("AWS_")} - set(GOOGLE_LEFT_OUT)
+    assert sorted(n for n in read if not _is_passed_on(n, "gcs")) == []
+
+
+def test_the_sign_in_of_the_aws_client_reads_no_other_name() -> None:
+    pytest.importorskip("botocore.credentials")
+    from botocore.credentials import BotoProvider
+
+    read = _library_reads("botocore.credentials", "botocore.configprovider")
+    read |= {BotoProvider.BOTO_CONFIG_ENV}
+    assert sorted(n for n in read if not _is_passed_on(n, "s3")) == []
+
+
+def test_only_the_names_of_the_aws_client_are_a_group() -> None:
+    groups = [name for rows in PASSED_ON.values() for name in rows if "*" in name]
+    assert groups == ["AWS_*"]

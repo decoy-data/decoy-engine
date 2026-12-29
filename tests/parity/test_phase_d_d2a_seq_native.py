@@ -427,6 +427,7 @@ def test_nullable_integer_parent_key_hashes_natively_and_keeps_its_null(
     srcs["t"] = t.set_column(
         t.schema.get_field_index("hk"), "hk", pa.array([0, None, 2, 3], pa.int64())
     )
+    srcs["child"] = pa.table({"ck": pa.array([0, 2, 3, 0], pa.int64())})
     out = run_seq(None, (("a", column_seed()),), sources=srcs).outputs
     hk = out["t"].column("hk").to_pylist()
     assert hk[1] is None and all(v.startswith(MARK) for v in (hk[0], hk[2], hk[3]))

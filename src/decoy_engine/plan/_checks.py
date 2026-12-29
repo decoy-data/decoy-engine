@@ -21,7 +21,7 @@ alongside the graph builder that consumes its lookup output.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine._capacity.profiled import exact_profiled_columns, profile_proves_keyed_overflow
@@ -41,9 +41,6 @@ from decoy_engine.profile._types import Profile
 # 2026-05-28: reject at validation.
 _INT_NULL_REJECTED_STRATEGIES = frozenset({"categorical"})
 
-if TYPE_CHECKING:
-    from decoy_engine.plan.checks._strategy_sites import ProviderSite
-
 
 def _is_integer_dtype(dtype: str) -> bool:
     """True for pandas/numpy/arrow/DB integer dtype strings.
@@ -57,23 +54,6 @@ def _is_integer_dtype(dtype: str) -> bool:
     if base in {"integer", "bigint", "smallint", "tinyint", "int", "intp", "uintp"}:
         return True
     return bool(re.fullmatch(r"u?int(8|16|32|64)?", base))
-
-
-def _judging_registry(site: ProviderSite, registry: Any) -> Any:
-    """The registry that knows the provider of `site`, or None when the caller rebound the
-    composite and so owns what it means. A bundle and a composite are read in the run's registry."""
-    from decoy_engine.providers_v2 import get_default_registry
-
-    default = get_default_registry()
-    composite = "composite_custom" if site.bundled else site.provider
-    if registry is None or not (site.bundled or str(composite).startswith("composite_")):
-        return default
-    if not default.has(composite):
-        return default
-    own = registry.has(composite) and registry.get_adapter(composite) is default.get_adapter(
-        composite
-    )
-    return registry if own else None
 
 
 def check_unknown_provider(config: dict[str, Any], registry: Any = None) -> None:
@@ -93,12 +73,12 @@ def check_unknown_provider(config: dict[str, Any], registry: Any = None) -> None
     (faker is already loaded by other engine modules at package import time);
     cycle prevention is.
     """
-    from decoy_engine.plan.checks._strategy_sites import provider_sites
+    from decoy_engine.plan.checks._strategy_sites import judging_registry, provider_sites
     from decoy_engine.providers_v2 import get_default_registry
 
     known = get_default_registry().known_providers()
     for site in provider_sites(config):
-        judge = _judging_registry(site, registry)
+        judge = judging_registry(site, registry)
         if judge is not None and not judge.has(site.provider):
             raise PlanCompileError(
                 code=reasons.plan.UNKNOWN_PROVIDER,
@@ -130,10 +110,10 @@ def check_non_poolable_provider_with_pool_backend(
     Config + registry only (no profile): safe to run in --no-profile
     mode and in config-only validation paths.
     """
-    from decoy_engine.plan.checks._strategy_sites import provider_sites
+    from decoy_engine.plan.checks._strategy_sites import judging_registry, provider_sites
 
     for site in provider_sites(config):
-        judge = _judging_registry(site, registry)
+        judge = judging_registry(site, registry)
         if not site.pooled or judge is None or not judge.has(site.provider):
             continue  # unknown_provider (row 2) owns missing/unknown
         caps = judge.get_capabilities(site.provider)

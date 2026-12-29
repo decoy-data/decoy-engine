@@ -48,6 +48,7 @@ __all__ = [
     "LOOKUP_PINNED_DIGEST_MISMATCH",
     "LOOKUP_TOO_MANY_ENTRIES",
     "LOOKUP_WEIGHT_INVALID",
+    "NAMESPACE_KEY_TYPES_DIFFER",
     "NAMESPACE_RESERVED",
     "PINNED_LOOKUP_UNSUPPORTED",
     "PINNED_PROVIDER_UNSUPPORTED",
@@ -59,6 +60,7 @@ __all__ = [
     "RELATIONSHIP_CHILD_RULE_DIFFERS",
     "RELATIONSHIP_CHILD_RULE_MISMATCH",
     "RELATIONSHIP_KEY_ORDER_UNSUPPORTED",
+    "RELATIONSHIP_KEY_TYPES_DIFFER",
     "RELATIONSHIP_ORPHAN_POLICY_UNMASKED",
     "RELATIONSHIP_PARENT_NOT_UNIQUE",
     "SORT_UNSUPPORTED_TYPE",
@@ -127,6 +129,12 @@ TOP_CODE_INVALID_FLOOR = _d("top_code_invalid_floor", "Top code invalid floor.")
 # Summaries double as the refusal text plan checks show, so they never name a value.
 _d = _catalog.plan("PlanCompileError")
 
+NAMESPACE_KEY_TYPES_DIFFER = _d(
+    "namespace_key_types_differ",
+    "Two columns share a namespace, but one holds numbers and the other text, so equal values get "
+    "different masked values.",
+    since=UNRELEASED,
+)
 NAMESPACE_RESERVED = _d(
     "namespace_reserved", "A namespace is reserved for the engine.", since="1.48.0"
 )
@@ -322,6 +330,12 @@ RELATIONSHIP_KEY_ORDER_UNSUPPORTED = _d(
     "rule, in an order the run cannot guarantee. Leave that column unmasked on every table, or use "
     "execution_mode auto, which can pick a route that runs the job.",
     since="1.48.0",
+)
+RELATIONSHIP_KEY_TYPES_DIFFER = _d(
+    "relationship_key_types_differ",
+    "The two key columns of a relationship hold types that never have an equal key, so no row can "
+    "match. Store or read both columns with the same type.",
+    since=UNRELEASED,
 )
 RELATIONSHIP_ORPHAN_POLICY_UNMASKED = _d(
     "relationship_orphan_policy_unmasked",

@@ -118,6 +118,10 @@ from decoy_engine.plan.checks._column_shapes import build_column_shapes
 from decoy_engine.plan.checks._config_json import canonical_config_bytes
 from decoy_engine.plan.checks._literal_types import check_literal_types
 from decoy_engine.plan.checks._option_keys import check_strategy_options
+from decoy_engine.plan.checks._relationship_keys import (
+    check_relationship_key_types,
+    namespace_type_warnings,
+)
 from decoy_engine.plan.checks._text_mask_strategy import check_text_mask_strategies
 from decoy_engine.profile._hash import profile_hash
 from decoy_engine.profile._types import Profile
@@ -227,17 +231,14 @@ def compile_plan(
     # Row 27 (HC-3a, 2026-07-17): reject date_shift columns whose group_by (entity-anchor)
     # column is missing. Config-only; both branches + run_config_only_checks.
     check_date_shift_group_by_refs(config)
-    # D1c: preserve_values on date_shift / bucket_perturb. It reads the shapes: a typed date
-    # needs no date_format for its sentinels.
+    # D1c: preserve_values reads the shapes: a typed date needs no date_format for its sentinels.
     column_shapes = build_column_shapes(config, profile=profile, sources=sources)
     check_date_preserve_values(config, column_shapes)
     check_date_shift_window(config)
     # Row 21 (SP-46, 2026-06-29): validate fpe_join_group declarations and emit compile-time
     # manifest warnings for every active group. Config-only; both branches + run_config_only_checks.
     fpe_join_warnings = check_fpe_join_groups(config, namespace_registry, registry)
-    # Row 22 (Sprint 13 / coercion-13 S3, 2026-07-03): reject truncate columns whose
-    # length/keep/mask_char cannot mask the column (the primary silent-passthrough leak,
-    # finding 0.4). Config-only; both branches + run_config_only_checks.
+    # Row 22 (S3, 2026-07-03): a truncate whose length/keep/mask_char cannot mask the column.
     check_truncate_config(config)
     # Row 23: a bucketize width that cannot be resolved (sibling silent-passthrough leak).
     check_bucketize_config(config, column_shapes)
@@ -251,14 +252,11 @@ def compile_plan(
     check_required_strategy_settings(config, sources=sources, shapes=column_shapes)
     refuse_unlisted_generate_families(config)
     refuse_fixed_width_output_types(config)
-    # Row 29 (HC-7, 2026-07-17): clinical free-text advisory. WARN-ONLY --
-    # unlike every check above, this never raises; it returns warning
-    # strings folded into PlanCompileResult.warnings below (same shape as
-    # fpe_join_warnings). Needs `profile` for avg_length/distinct_count, so
-    # it cannot live in run_config_only_checks (config-only by contract);
-    # it degrades to name-hint-only when a column has no profile entry.
+    # Row 29 (HC-7, 2026-07-17): advisories. WARN-ONLY: they return warning strings for
+    # PlanCompileResult.warnings. They need `profile`, so run_config_only_checks lacks them.
     freetext_advisory_warnings = check_freetext_advisory(config, profile)
     freetext_advisory_warnings += column_shape_warnings(config, column_shapes)
+    freetext_advisory_warnings += namespace_type_warnings(config, profile=profile, sources=sources)
     check_composite_columns_length_match(profile)
     # Before composite wiring: composite generators write the bundle, not the column.
     check_when(config)
@@ -449,6 +447,7 @@ def compile_plan(
     )
     declared_casting = compile_declared_casting_contract(config)
     check_literal_types(config, profile=profile, sources=sources)
+    check_relationship_key_types(config, profile=profile, sources=sources)
 
     return Plan(
         plan_version=PLAN_VERSION,
@@ -550,8 +549,7 @@ def run_config_only_checks(
     # Row 21 (SP-46 / fpe_join_group): validate fpe_join_group declarations.
     # Warnings are discarded here (config-only callers do not build a Plan).
     check_fpe_join_groups(config, registry=registry)
-    # Row 22 (Sprint 13 / coercion-13 S3): truncate length/keep/mask_char
-    # validation. Config-only: safe for decoy validate / validate-yaml.
+    # Row 22 (coercion-13 S3): truncate length/keep/mask_char. Config-only.
     check_truncate_config(config)
     # Row 23 (Sprint 13 S3, GATE-1 Q4): bucketize width resolution.
     check_bucketize_config(config, config_shapes)
@@ -576,6 +574,7 @@ def run_config_only_checks(
     check_strategy_options(config, bindings, registry)  # after the narrower codes, as above
     check_relationship_child_rules(config)
     check_literal_types(config, sources=sources)
+    check_relationship_key_types(config, sources=sources)
     return (
         "unknown_provider",
         "when_with_coherent_with",

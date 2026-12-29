@@ -36,6 +36,11 @@ from decoy_engine.execution._row_errors import FailedCells
 from decoy_engine.execution._substrate import run_resident
 from decoy_engine.execution._transforms_gate import transform_output_kwargs
 from decoy_engine.generation.stream._route_report import GENERATION_ROUTE_KEY
+from decoy_engine.plan.checks._relationship_keys import (
+    edge_schemas,
+    edges_within,
+    refuse_unmatchable_keys,
+)
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.progress import get_active_channel
 
@@ -156,6 +161,9 @@ def run_generate_and_mask_steps(
         )
 
     # Step 2: mask-kind tables.
+    edges = edges_within(graph.edges, resident_sources.keys() | generate_outputs.keys())
+    held = edge_schemas(edges, {**resident_sources, **generate_outputs})
+    refuse_unmatchable_keys(edges, held, config, generate_outputs)
     sources = dict(resident_sources)
     mask_outputs: dict[str, pa.Table] = {}
     mask_timings: tuple[Any, ...] = ()
@@ -170,10 +178,7 @@ def run_generate_and_mask_steps(
     # quarantine (same policy the manual chunked entrypoint enforces).
     mask_row_errors: tuple[Any, ...] = ()
     if has_mask_table:
-        # Merge generate outputs into the sources dict the mask adapter
-        # reads. A mask table whose FK parent is a generate table reads the
-        # generate output as if it were a source: the generated value IS
-        # the FK pool for the mask side.
+        # The mask adapter reads both: a generated FK parent IS the FK pool of its children.
         merged_sources: dict[str, pa.Table] = {}
         merged_sources.update(resident_sources)
         merged_sources.update(generate_outputs)

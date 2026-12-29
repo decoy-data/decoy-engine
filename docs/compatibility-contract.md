@@ -2594,6 +2594,23 @@ An absent key, `null` and an empty list mean the same, stay out of a config dump
 and the plan hash of an existing config as they were. No determinism golden, reason code or artifact shape changes for a
 config without the key.
 
+**Pre-GA refusal added (key types of a relationship, KEY-TYPES, 2026-12-28).** A relationship whose two ends
+hold types that never have an equal key is refused with `plan/relationship_key_types_differ`: a number against text,
+binary against anything else, a date against a timestamp, a timestamp with a time zone against one without. Each column
+of a composite key is judged. `run_config_only_checks` and `compile_plan` refuse it when they know both types, a
+generated column's included where the config fixes it. A `subset:` run gives this refusal before the subset's own
+rules. Every runner judges the tables it is given before it masks the child table: `run_pipeline`,
+`PandasExecutionAdapter.run` and `run_sequential`, and the out-of-core runner. `run_sequential` knows the type of a
+derived key only when it loads the table, so earlier tables are masked by then: a `TransactionalSink` publishes nothing,
+and a plain callable sink keeps what it was given, as for every later failure of that route. The refusal holds for
+every orphan policy, so under `remap` such a pair can now have this reason in place of
+`out_of_core_fk_key_dtype_unsupported`. The error's `path` is the column to change and `reference` the other end. A
+column of unknown type and an all-empty column with no type are not judged. `SourceFacts` gains the field
+`handed_over`, the tables that a caller supplies as Arrow data. The compile warning `plan/namespace_key_types_differ`
+is additive. A config that is accepted keeps its output, plan hash and artifacts. To migrate, make the edit that the
+error names: `read_as_text` for a whole-number column of a Parquet file, and for every other source the one in
+`docs/relationships.md`.
+
 **Pre-GA refusal added (types in a `when:` condition, WHEN-TYPES, 2026-12-28).** A `when:` that compares a
 text column with a number, or a number column with quoted text, is refused with `plan/when_literal_type_mismatch` by
 `run_config_only_checks`, `compile_plan`, `run_pipeline`, `run_mask_chunked` and `run_mask_pipeline_chunked`. It holds
@@ -2631,6 +2648,15 @@ reads the source before the declared cast (changed by the entry below). Additive
 No plan hash, artifact shape or config key changes. Re-check: each `filter` that compares a CSV column with an unquoted
 number, or a Parquet number column with a quoted one; with `!=` or `not in` it kept every row; and each such `derive`, which gave one value in every row.
 
+**Pre-GA change (whole numbers in table transforms, TRANSFORM-INTEGERS, 2026-12-28).** A `filter` or `derive` expression
+calculates whole numbers in 64 bits, with or without an empty cell. The result of `+`, `-`, `*`, `//`, `%`, `**` and a sign over
+operands that all hold whole numbers or truth values, a call such as `v.fillna(0)` among them, is exact: `int64`, or `uint64` for a result above the
+`int64` range. `//` rounds down, and `%` gives the remainder that belongs to it. Truth values alone (`b + b`) are no calculation of whole numbers. A result that fits neither type, a division by zero with `//` or `%`,
+and a column of whole numbers to a negative power are refused with `derive_expression_error` or `filter_expression_error`, before the table gives output. Class D. A `derive` over a nullable
+column narrower than 64 bits is `int64` where it had the type of the column, and one over a `uint64` column is `int64` or `uint64` where it could be
+`double`. A `derive` that copies a column keeps its type. Additive: a number before `//` (`7 // v`). No plan hash, artifact shape or config key changes. Re-check:
+each `derive` or `filter` that calculates with a whole-number column of a Parquet source.
+
 **Pre-GA change (declared types in table transforms, DECLARED-VIEW, 2026-12-28).** A `filter`, `derive` or `sort` reads a
 source column with a `logical_type` through a typed view, with the parser, sentinels and `error_policy` of the declared
 cast. It read the text (class D, section 4.7). The table and the cast after the transforms do not
@@ -2651,16 +2677,17 @@ its output (class A, section 4.7), its plan hash and its artifacts.
 
 **Pre-GA change (the environment of an isolated run, CHILD-ENVIRONMENT, 2026-12-29).** The child process of
 `run_pipeline_isolated`, and that of the memory probe of `run_pipeline`, get the variables of a fixed list and no longer a
-copy of the parent's environment. The list has the settings of Python, the shared library loader, the temporary folder, the
-locale, the time zone, the memory allocators, the Arrow library and numpy, and `DECOY_ML_DISABLED`,
-`DECOY_PACK_REQUIRE_SIGNATURE` and `DECOY_NATIVE_MASK_THREAD_KNEE`. It is in `execution/isolated/_environment.py`, with a
-reason for each name. A job adds the variable that `mask_secret_ref: env:NAME` names, and `DECOY_PACK_SIGNING_KEY` when its
-post-scan uses the `classifier` detector. A source of type `s3` adds `AWS_*`. A source of type `gcs` adds the names that the
-Google client reads for sign-in and project. Both add the proxy and certificate settings, because the child checks the
-columns of a cloud source again. An `env:` reference of a source adds the variable that it names. A target adds nothing,
-because the parent publishes. All other credentials stay in the parent. To migrate: an S3 or GCS sign-in that reads any other
-variable needs a setting of its client library or a credentials file instead. No function of the caller runs in the child, so no rule there reads
-another variable. Output, plan hash and artifacts are unchanged.
+copy of the parent's environment. The list is in `execution/isolated/_environment.py`, with a reason for each name. Every
+child gets the settings of Python, the shared library loader, the temporary folder, the locale, the time zone, the memory
+allocators, Arrow, numpy, numexpr and polars, and `DECOY_ML_DISABLED`, `DECOY_PACK_REQUIRE_SIGNATURE` and
+`DECOY_NATIVE_MASK_THREAD_KNEE`. A child can get these credentials, and only when its job asks for them: the variable that
+`mask_secret_ref: env:NAME` names; the variable that `credentials_ref: env:NAME` of a source names; `DECOY_PACK_SIGNING_KEY`
+when the post-scan uses the `classifier` detector; `AWS_*` and `BOTO_CONFIG` for a source of type `s3`; and the variables that
+the Google client reads for its sign-in and project for a source of type `gcs`. A cloud source also adds the proxy and
+certificate settings, because the child checks the columns of the source again. A proxy address can hold a password. The type
+of a target adds nothing, because the parent publishes. The names are exact, except `AWS_*`. To migrate: a GCS sign-in through
+an AWS identity needs a credentials file, because a `gcs` source does not add `AWS_*`. A job that needs another variable runs
+with `isolate=False`. Output, plan hash and artifacts are unchanged.
 
 **Pre-GA refusal added (registered functions in an isolated run, ISOLATED-FUNCTIONS, 2026-12-29).**
 `run_pipeline_isolated` with `isolate=True` refuses a job that draws from a function registered with

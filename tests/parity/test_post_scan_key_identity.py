@@ -17,7 +17,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import reasons, run_pipeline
+from decoy_engine import PlanCompileError, reasons, run_pipeline
 from decoy_engine.config import PipelineConfig, RelationshipConfig
 from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.verification.postmask import check_keys, from_table
@@ -165,7 +165,7 @@ CASES: dict[str, tuple[pa.Array, pa.Array]] = {
         pa.array(["a", "b"]).dictionary_encode(),
         pa.array(["a", "z", "b"], pa.large_string()),
     ),
-    "nulls-in-the-child": (pa.array(["1", "2"]), pa.array([1, None, 3])),
+    "nulls-in-the-child": (pa.array([1, 2]), pa.array([1, None, 3])),
     "float-parent-float-child-with-nan": (
         pa.array([1.0, 2.0]),
         pa.array([1.0, float("nan"), 3.0]),
@@ -173,7 +173,28 @@ CASES: dict[str, tuple[pa.Array, pa.Array]] = {
 }
 
 
-@pytest.mark.parametrize("name", list(CASES))
+# No key of these pairs is ever equal, so a run refuses the relationship and joins nothing.
+NEVER_MATCH = (
+    "string-parent-int-child",
+    "int-parent-string-child",
+    "date-parent-timestamp-child",
+    "timestamp-parent-date-child",
+)
+
+
+@pytest.mark.parametrize("name", NEVER_MATCH)
+def test_the_gate_counts_every_child_of_a_pair_that_a_run_refuses(
+    tmp_path: Path, name: str
+) -> None:
+    parent, child = CASES[name]
+    (tmp_path / "join").mkdir()
+    with pytest.raises(PlanCompileError) as caught:
+        _join_orphans(tmp_path / "join", parent, child)
+    assert caught.value.code == "relationship_key_types_differ"
+    assert _gate_orphans(tmp_path, parent, child) == len(child)
+
+
+@pytest.mark.parametrize("name", [name for name in CASES if name not in NEVER_MATCH])
 def test_the_gate_counts_the_orphans_the_join_leaves(tmp_path: Path, name: str) -> None:
     parent, child = CASES[name]
     (tmp_path / "join").mkdir()

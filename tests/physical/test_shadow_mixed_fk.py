@@ -472,7 +472,10 @@ def test_decline_non_admitted_child_key_type(
     config = _fk_mixed_config(
         tmp_path,
         generate_table="people",
-        generate_columns=[{"name": "id", "type": "sequence", "start": 0, "step": 1}],
+        # A number on both ends: a text id over a float key could never match and is refused.
+        generate_columns=[
+            {"name": "id", "type": "sequence", "start": 0, "step": 1, "output_type": "int"}
+        ],
         mask_tables={"accounts": (accounts, _passthrough_columns("person_id"))},
         relationships=[_fk_edge()],
         row_count=2,

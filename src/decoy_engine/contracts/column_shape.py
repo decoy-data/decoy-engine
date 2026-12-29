@@ -10,7 +10,7 @@ loaded. This module imports ``pyarrow`` and ``_arrow_types`` only.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
@@ -60,7 +60,8 @@ def source_format_for(
     (plan check, profile walk, chunked entries) classifies a table the same way."""
     if table in resident:
         return RESIDENT_SOURCE_FORMAT
-    descriptor = (descriptors or {}).get(table)
+    # A raw config that the schema refuses can hold any shape here.
+    descriptor = descriptors.get(table) if isinstance(descriptors, Mapping) else None
     fmt = descriptor.get("format") if isinstance(descriptor, Mapping) else None
     return fmt if isinstance(fmt, str) else None
 
@@ -74,6 +75,9 @@ class SourceFacts:
 
     schemas: Mapping[str, pa.Schema] = field(default_factory=dict)
     resident: frozenset[str] = frozenset()
+    # The tables handed over as Arrow data. For any other table a file is read, so an edit of its
+    # descriptor changes what the run sees.
+    handed_over: frozenset[str] = frozenset()
 
 
 NO_SOURCES = SourceFacts()
@@ -83,32 +87,44 @@ def build_source_facts(
     *,
     caller: Mapping[str, pa.Schema | None],
     loader: Mapping[str, pa.Schema] | None = None,
+    handed_over: Iterable[str] = (),
 ) -> SourceFacts:
     """The one builder of `SourceFacts`: tables the caller supplied in memory (``None`` when
     its schema is unknown, e.g. a chunk iterable with no chunks) and tables a source loader
-    supplies with typed schemas. Both are resident."""
+    supplies with typed schemas. Both are resident. ``handed_over`` names the caller tables that
+    are Arrow data and not a file; a loader's always are."""
     known = {n: s for n, s in caller.items() if s is not None}
     return SourceFacts(
-        schemas={**known, **(loader or {})}, resident=frozenset(caller) | frozenset(loader or ())
+        schemas={**known, **(loader or {})},
+        resident=frozenset(caller) | frozenset(loader or ()),
+        handed_over=frozenset(handed_over) | frozenset(loader or ()),
     )
 
 
 def table_source_facts(table: str, schema: pa.Schema | None, siblings: SourceFacts) -> SourceFacts:
     """The job's ``siblings`` with the one table a route is masking set to its own schema: a
     per-table route still shapes the other tables by their schemas, not by their descriptors."""
-    own = build_source_facts(caller={table: schema})
+    own = build_source_facts(caller={table: schema}, handed_over=(table,))
     return SourceFacts(
-        schemas={**siblings.schemas, **own.schemas}, resident=siblings.resident | own.resident
+        schemas={**siblings.schemas, **own.schemas},
+        resident=siblings.resident | own.resident,
+        handed_over=siblings.handed_over | own.handed_over,
     )
 
 
 def source_facts_of(
-    tables: Mapping[str, Any] | None, loader: Mapping[str, pa.Schema] | None = None
+    tables: Mapping[str, Any] | None,
+    loader: Mapping[str, pa.Schema] | None = None,
+    *,
+    schemas: Mapping[str, pa.Schema] | None = None,
 ) -> SourceFacts:
     """`build_source_facts` for a map of caller tables (``pa.Table`` or a lazy source): each
-    table's ``schema`` is its schema."""
+    table's ``schema`` is its schema. A lazy source opens its file for that, so a caller that has
+    read the ``schemas`` passes them."""
     return build_source_facts(
-        caller={n: t.schema for n, t in (tables or {}).items()}, loader=loader
+        caller={n: t.schema for n, t in (tables or {}).items()} if schemas is None else schemas,
+        loader=loader,
+        handed_over=[n for n, t in (tables or {}).items() if isinstance(t, pa.Table)],
     )
 
 

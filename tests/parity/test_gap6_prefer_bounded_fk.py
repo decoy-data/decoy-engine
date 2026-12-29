@@ -418,11 +418,6 @@ def _key_classes() -> list[tuple[str, pa.Array, pa.Array]]:
             pa.array([f"k{i}" for i in range(4)]).dictionary_encode(),
             pa.array([f"k{i % 4}" for i in range(8)]).dictionary_encode(),
         ),
-        (
-            "string_parent_binary_child",
-            pa.array([f"k{i}" for i in range(4)]),
-            pa.array([f"k{i % 4}".encode() for i in range(8)], pa.binary()),
-        ),
     ]
 
 
