@@ -25,6 +25,7 @@ from decoy_engine.profile._pii import detect_pii_classes
 from decoy_engine.profile._walk import walk_dataframe
 from decoy_engine.profiling import distribution_snapshot_document, profile_columns, starter_config
 from decoy_engine.profiling._scan_text_checks import decimal_columns
+from decoy_engine.profiling._value_redaction import REDACTED_COLUMNS_KEY
 from decoy_engine.verification import check_unmasked_columns, run_post_mask
 from decoy_engine.verification.postmask._column_facts import column_facts
 from decoy_engine.verification.postmask._kept import KeptRows, _survivor, rows_of
@@ -226,9 +227,13 @@ def _one_cent_after(rows: int) -> list[Any]:
 
 
 def test_a_sample_that_the_profiler_takes_keeps_the_answer_of_the_column() -> None:
-    cells: list[Any] = [*[v for v in _SSNS], "1.37"]
+    cap = ROWS - 1
+    taken = set(pd.Series(range(ROWS)).sample(n=cap, random_state=42))
+    (left_out,) = set(range(ROWS)) - taken
+    cells: list[Any] = list(_SSNS)
+    cells[left_out] = "1.37"
     frame = pa.table({"custno": _column(cells, 22, 2)}).to_pandas()
-    profile = profile_columns(frame, "t", sample_strategy="head", sample_row_cap=len(cells) - 1)
+    profile = profile_columns(frame, "t", sample_strategy="head", sample_row_cap=cap)
     assert profile.fields[0].detector_matches == []
 
 
@@ -254,8 +259,7 @@ def test_a_capped_snapshot_keeps_the_answer_of_the_column(cents: bool) -> None:
     values += [f"{_SSNS[0]}.37" if cents else _SSNS[0]] * 100
     frame = pa.table({"amount": _column(values, 22, 2)}).to_pandas()
     doc = distribution_snapshot_document(frame, profile_row_cap=100)
-    withheld = doc["columns"]["amount"].get("values_withheld", False)
-    assert withheld is not cents
+    assert ("amount" in doc[REDACTED_COLUMNS_KEY]) is not cents
 
 
 @pytest.mark.parametrize("resident", [True, False], ids=["resident", "batched"])
