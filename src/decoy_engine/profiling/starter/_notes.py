@@ -442,8 +442,8 @@ def _read_note(read: TextRead, decimal: tuple[int, bool] | None) -> tuple[str, s
         return long, short
     declared = f"{{id: decimal/plain/v1, precision: {MAX_PRECISION}, scale: {places}}}"
     return (
-        f"{long} A CSV column that writes 123 can instead be declared with logical_type: decimal "
-        f"and parse_format: {declared}; the values the scan read fit it.",
+        f"{long} A CSV column that writes whole numbers can instead be declared with logical_type: "
+        f"decimal and parse_format: {declared}, if each of its values fits.",
         f"{short}, or declared decimal with scale {places}",
     )
 

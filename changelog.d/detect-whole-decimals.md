@@ -7,7 +7,8 @@ judged like the whole-number column it is. Scan, `init` and the checks before an
 phone number, card number or another kind. A column with any fraction is judged as before.
 
 A column of whole amounts can be named too, in the same way the same column of integers is. A card number in a decimal
-column gets `redact` from `init`, because `fpe` cannot read decimals.
+column gets `redact` from `init`, because `fpe` cannot read decimals. If only a model finds it and the column name gives
+no hint, a column of different values gets `hash`.
 
 To let a run pass, give the column a masking strategy, or confirm that it stays as it is. `decoy validate` prints the
 entry for each finding. In YAML:

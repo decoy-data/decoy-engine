@@ -502,7 +502,8 @@ like the same column of integers, for example five digits as a ZIP code. A scan 
 local Parquet file once more; a sampled cloud object is read as written. No masked value of an existing config changes.
 For the starter, a decimal with places now counts as whole numbers when the local file read says so. Where the plan's
 shape table says that the rule of a found kind cannot read a decimal (`fpe` for a card number), `starter_config` writes
-`redact`, as it does for a kind found in a float column. `decoy_engine.detection` gains `all_whole`,
+`redact`, as it does for a kind found in a float column; a kind that only a model finds, in a column with no name hint,
+keeps the `hash` of the values-only key rule. `decoy_engine.detection` gains `all_whole`,
 `batches_are_whole`, `head_of`, `stated_columns` and `whole_columns`, which profiling and verification use.
 
 **Pre-GA change (starter ZIP rule, INIT-STARTERS, 2026-12-27).** `starter_config` and the starter review now write
