@@ -166,7 +166,7 @@ SOURCE_FILE_DECLARED_COLUMN_MISSING = _d(
 SOURCE_FILE_READ_AS_TEXT_UNSUPPORTED = _d(
     "source_file.read_as_text_unsupported",
     "read_as_text takes whole-number columns of a Parquet source only.",
-    since=UNRELEASED,
+    since="1.49.0",
 )
 SOURCE_FILE_UNDECLARED_COLUMN = _d(
     "source_file.undeclared_column",

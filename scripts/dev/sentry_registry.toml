@@ -86,6 +86,10 @@ approved_growth = [
 ]
 
 [[sentry]]
+id = "code-health"
+baseline = "tests/sentry/baselines/code-health.json"
+
+[[sentry]]
 id = "module-size"
 baseline = "tests/sentry/baselines/module-size.json"
 approved_growth = [

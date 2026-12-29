@@ -13,5 +13,5 @@ _d = _catalog.runtime("TransformError")
 EXPRESSION_LITERAL_TYPE_MISMATCH = _d(
     "expression_literal_type_mismatch",
     "A transform compares or calculates with a column and a value of another type.",
-    since=UNRELEASED,
+    since="1.49.0",
 )
