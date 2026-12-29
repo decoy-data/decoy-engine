@@ -46,6 +46,7 @@ from decoy_engine.execution import _guards
 from decoy_engine.execution import _unified_slice_admission as _admission
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._row_errors import RowErrorRecord
+from decoy_engine.execution._substrate import resident_mask_phase
 from decoy_engine.execution._unified_slice_when import compute_when_masks
 from decoy_engine.execution.native._route_decline_codes import (
     RouteDeclineCode,
@@ -310,7 +311,7 @@ def _execute_admitted(
             return table_decline(RouteDeclineCode.SLICE_RUNTIME_REROUTE, candidate.table)
         collector = TimingCollector()
         try:
-            with use_collector(collector):
+            with use_collector(collector), resident_mask_phase(len(candidate.source_frame)):
                 shadow_result = ShadowCoordinator(
                     ctx=ctx, registry=inputs.registry, pool_cache=pool_cache
                 ).run(physical_plan, snapshot, when_masks=when.arrow)
