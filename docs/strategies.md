@@ -1962,6 +1962,9 @@ written on the column must agree with its block or relationship binding. When ne
 child uses the same default as its flat strategy. Code-set generation requires a resolved
 namespace.
 
+JSON has no date type. A child that draws a date (`faker` with provider `person_dob`) writes it as text
+in the form `2001-02-03`, as a CSV holds it.
+
 Faker, categorical, code-set generation and drawing formulas select from the source leaf value
 under the mask key. Code-set masking remaps the source code under that key. Repeated values share
 a draw under the same scope and settings. Integer leaves remain exact beside JSON null or
