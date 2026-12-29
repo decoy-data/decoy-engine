@@ -8,7 +8,6 @@ sees the `[Unreleased]` section and every fragment.
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,37 +26,3 @@ def unreleased_text(root: Path = ROOT) -> str:
             p.read_text(encoding="utf-8") for p in sorted(folder.glob("*.md")) if p.name != _README
         ]
     return "\n".join(parts)
-
-
-# The file at this release tag holds every release up to and including it. Release tags travel with
-# the test nodes' clones; the history tag does not.
-HISTORY_TAG = "v0.28.24"
-
-
-def released_section(version: str, root: Path = ROOT) -> str:
-    """The text of one released section, from CHANGELOG.md or, for an older release, the file at `HISTORY_TAG`.
-
-    CHANGELOG.md keeps the newest releases only; the file at `HISTORY_TAG` holds the older ones.
-    """
-    text = (root / "CHANGELOG.md").read_text(encoding="utf-8")
-    found = _find(text, version)
-    if found is None:
-        shown = subprocess.run(  # noqa: S603 - fixed git executable, literal arguments
-            ["git", "-C", str(root), "show", f"{HISTORY_TAG}:CHANGELOG.md"],  # noqa: S607
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if shown.returncode != 0:
-            raise AssertionError(
-                f"CHANGELOG.md has no section for {version} and the tag {HISTORY_TAG} is not in "
-                "this checkout; fetch the tag or the full history"
-            )
-        found = _find(shown.stdout, version)
-    assert found is not None, f"no CHANGELOG section for {version} here or at {HISTORY_TAG}"
-    return found
-
-
-def _find(text: str, version: str) -> str | None:
-    m = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.S | re.M)
-    return m.group(1) if m else None

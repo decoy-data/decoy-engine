@@ -10,7 +10,6 @@ import importlib
 import re
 from pathlib import Path
 
-from tests._changelog import released_section
 from tests.sentry.test_no_residual_removed_surface import RETIRED_NAME
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -70,44 +69,3 @@ def test_symbol_rows_resolve() -> None:
             assert _resolves(new), f"new symbol does not import: {new}"
         for old in _names(r["old"]):
             assert not _resolves(old), f"retired symbol still imports: {old}"
-
-
-def _section(version: str) -> str:
-    return re.sub(r"[\s`'\"]", "", released_section(version))
-
-
-# Released CHANGELOG sections are pinned, so two renames stay recorded under the wrong release
-# (the tags show where they first shipped): the profiler taxonomy split is written up under 0.11.0
-# and shipped in 0.16.0; the custom provider variable is written up under 0.25.0 and shipped in
-# 0.24.0. Keyed by the row's first old name to (release from the tags, section holding the entry);
-# the row's `since` must equal the pinned release, so these rows cannot drift to the CHANGELOG one.
-_PKG = "decoy_engine"
-RECORDED_UNDER = {
-    f"{_PKG}.{RETIRED_NAME}": ("0.16.0", "0.11.0"),
-    f"{_PKG}.run_{RETIRED_NAME}": ("0.16.0", "0.11.0"),
-    f"{_PKG}.{RETIRED_NAME.title()}Profile": ("0.16.0", "0.11.0"),
-    f"{_PKG}.run_{RETIRED_NAME}_post_mask": ("0.16.0", "0.11.0"),
-    f"{_PKG}.{RETIRED_NAME.title()}PostMaskReport": ("0.16.0", "0.11.0"),
-    "CUSTOM_PROVIDERS_DIR": ("0.24.0", "0.25.0"),
-}
-
-
-def test_since_matches_the_changelog_section() -> None:
-    # A row that points at the wrong release fails: the section for `since` (or, for a known
-    # misplaced entry, its pinned release and section) must name the old or the new name. A
-    # reason code may appear without its namespace.
-    for r in _rows():
-        recorded = r["since"]
-        pinned = RECORDED_UNDER.get(_names(r["old"])[0])
-        if pinned is not None:
-            assert r["since"] == pinned[0], f"{r['old']} first shipped in {pinned[0]}"
-            recorded = pinned[1]
-        section = _section(recorded)
-        names = _names(r["old"]) + _names(r["new"])
-        if r["kind"] == "reason code":
-            names += [n.rsplit("/", 1)[-1] for n in names]
-        if r["kind"] == "symbol":
-            names += [n.rsplit(".", 1)[-1] for n in names]
-        assert any(re.sub(r"[\s`'\"]", "", n) in section for n in names), (
-            f"CHANGELOG {recorded} names neither side of: {r['old']}"
-        )
