@@ -418,6 +418,8 @@ def test_signature_keyword_only_tail() -> None:
         "field_key",
         "columns",
         "compression",
+        "exact_text",
+        "column_types",
     ]
 
 
