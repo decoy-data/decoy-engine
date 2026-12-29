@@ -386,9 +386,10 @@ def _read_rows(
     """
     c_parser = takes_c_parser(dialect.delimiter)
     declared, nulls = dialect.lexeme_columns, None
-    if declared and dtype and not exact_text:
+    if declared and (dtype or exact_text):
         # pandas takes no converter beside a dtype: read exact text, then find the nulls.
-        declared, nulls, exact_text = (), partial(text_with_nulls, declared=declared), True
+        nulls = partial(text_with_nulls, declared=declared, exact=exact_text)
+        declared, exact_text = (), True
     elif declared and not c_parser:
         nulls = partial(bytes_to_text, declared=declared)
     kept: list[str] | None = None
@@ -530,10 +531,10 @@ def read_csv_source(
     the order given; a number `n` parses the first n. A name the file lacks, here or below, or a
     repeated name, is a `ValueError` that quotes no name. A headerless file maps the names onto
     `column_names`.
-    `exact_text` reads every cell as the text it is, `NA` and an empty field too. `column_types` (`{"zip": str, "day": date}`)
-    declares columns of a whole read with `dtype=None`: text, or dates by the rule of pandas'
-    `parse_dates` (a column with a cell that is no date stays text). A repeated name means the
-    first of its columns, and the others are text, as with the `dtype` of pandas.
+    `exact_text` reads every cell as the text it is, `NA` and an empty field too; only a column of
+    `dialect.lexeme_columns` gives an empty cell for an empty field. `column_types` (`{"zip": str,
+    "day": date}`) declares columns of a whole read with `dtype=None`: text, or dates as pandas'
+    `parse_dates` finds them. A repeated name means the first of its columns; the others are text.
     """
     if chunksize is not None and (not isinstance(chunksize, int) or chunksize < 1):
         raise ValueError("read_csv_source: chunksize must be a positive integer")

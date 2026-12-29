@@ -120,6 +120,11 @@ class CsvDialect:
             raise ConfigError(f"CsvDialect: {problem}")
         if self.column_names is not None:
             object.__setattr__(self, "column_names", tuple(self.column_names))
+        if not isinstance(self.lexeme_columns, (list, tuple)) or not all(
+            isinstance(name, str) for name in self.lexeme_columns
+        ):
+            # A bare string would split into characters, as for `column_names`.
+            raise ConfigError("CsvDialect: `lexeme_columns` must be a list or tuple of strings")
         object.__setattr__(self, "lexeme_columns", tuple(self.lexeme_columns))
 
 
