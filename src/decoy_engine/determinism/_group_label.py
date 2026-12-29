@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any, Final
 
 import numpy as np
+import pandas as pd
 
 from decoy_engine.determinism._purpose import purpose_source
 
@@ -29,7 +30,8 @@ def group_text(value: Any) -> str:
 
 
 def group_label_source(label: Any) -> bytes:
-    """What the step stream of one walk group is derived from. `None` is the missing group."""
-    if label is None:
+    """What the step stream of one walk group is derived from. Every missing label, in whatever
+    form it arrives, is the missing group."""
+    if label is None or (pd.api.types.is_scalar(label) and pd.isna(label)):
         return _NO_GROUP_SOURCE
     return group_text(label).encode("utf-8", errors="replace")

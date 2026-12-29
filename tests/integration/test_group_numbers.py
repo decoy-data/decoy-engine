@@ -14,6 +14,7 @@ import pytest
 from decoy_engine import PipelineConfig
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution.native._group_key_kernel import stringify_group_by_series
+from decoy_engine.execution.native.protocol import provider_for
 from decoy_engine.generation._grouped_windowed_generators import (
     _group_key_generate,
     _grouped_series_generate,
@@ -169,3 +170,19 @@ def test_a_walk_takes_the_text_of_its_group_value() -> None:
 
 def test_the_missing_group_does_not_walk_like_the_text_none() -> None:
     assert _walk([None] * 6, "object") != _walk(["None"] * 6)
+
+
+@pytest.mark.parametrize("label", [float("nan"), "nan", pd.NA], ids=["nan", "text-nan", "na"])
+def test_the_native_walk_and_the_python_walk_take_the_same_stream(label: Any) -> None:
+    provider = provider_for("mask.grouped_series_monotone_walk")
+    native = provider.walk(b"s" * 8, "n", label, 6, start=1, step=1, max_step=9)
+    assert native == _walk([label] * 6, "object")
+
+
+def test_a_missing_label_does_not_walk_like_the_text_nan_on_the_native_route() -> None:
+    provider = provider_for("mask.grouped_series_monotone_walk")
+    walks = [
+        provider.walk(b"s" * 8, "n", label, 6, start=1, step=1, max_step=9)
+        for label in (float("nan"), "nan")
+    ]
+    assert walks[0] != walks[1]
