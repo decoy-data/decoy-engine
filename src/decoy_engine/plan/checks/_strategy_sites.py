@@ -170,7 +170,8 @@ def provider_sites(config: Mapping[str, Any]) -> Iterator[ProviderSite]:
         yield ProviderSite(
             site.provider_path, site.provider, pooled, site.label, nested=site.nested
         )
-        if site.strategy != "faker" or site.provider != "composite_custom" or site.nested:
+        # A composite runs from its provider, whatever strategy the column names.
+        if site.provider != "composite_custom" or site.nested:
             continue
         bundle = site.config.get("bundle") if isinstance(site.config, Mapping) else None
         for index, item in enumerate(bundle if isinstance(bundle, list) else ()):

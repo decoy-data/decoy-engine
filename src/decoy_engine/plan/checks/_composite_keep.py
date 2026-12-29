@@ -255,7 +255,7 @@ def check_composite_groups(config: Mapping[str, Any], *, registry: Any) -> None:
         entries = _entries(table)
         for name, entry in entries.items():
             provider = entry.get("provider")
-            if provider != "composite_custom" or entry.get("strategy") != "faker":
+            if provider != "composite_custom":  # it runs whatever strategy the column names
                 continue
             own = registry.has(provider) and registry.get_adapter(provider)
             if own is default.get_adapter(provider):

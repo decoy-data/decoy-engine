@@ -42,11 +42,9 @@ and locale. A composite writes its members, so a member takes the options of the
 whatever strategy it names.
 
 An item of a `composite_custom` bundle takes `column`, `provider` and `config`, and its `config`
-takes the options of the item's provider. The provider needs a pool of values. These have none and
-are refused in a bundle: the other `composite_` providers, `address_full`, `uuid`,
-`random_int_range`, `random_choice`, and `synthetic_cusip`, `synthetic_ein`, `synthetic_iban`,
-`synthetic_icd10`, `synthetic_mrn`, `synthetic_ndc`, `synthetic_npi`, `synthetic_pan` and
-`synthetic_ssn`. The `bounds` of a `derived` column take `min` and `max`.
+takes the options of the item's provider. Each item needs a provider that can build a pool of values
+for one column. `decoy validate` refuses an item whose provider cannot, and names the item. The
+`bounds` of a `derived` column take `min` and `max`.
 
 The options of a provider that you registered yourself are not checked, because the engine does not
 know them. This includes a built-in provider name that you bound to your own function or adapter.

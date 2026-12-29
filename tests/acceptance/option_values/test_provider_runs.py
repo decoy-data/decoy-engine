@@ -13,6 +13,7 @@ import pytest
 from decoy_engine.config import PipelineConfig
 from decoy_engine.errors import DecoyError
 from decoy_engine.execution import run_pipeline
+from decoy_engine.execution._strategies import SCALAR_HANDLERS
 from decoy_engine.plan import PlanCompileError, run_config_only_checks
 from decoy_engine.profiling.recommendations import DETECTOR_DESCRIPTORS
 from decoy_engine.providers_v2 import get_default_registry
@@ -142,6 +143,25 @@ def test_a_wrong_bundle_item_is_refused_before_a_run(
 ) -> None:
     config = _job(tmp_path, _items(*items))
     assert (_judged(config), _ran(config)) == (code, code)
+
+
+@pytest.mark.parametrize("strategy", sorted(SCALAR_HANDLERS))
+def test_a_bundle_is_judged_whatever_strategy_its_columns_name(
+    tmp_path: Path, strategy: str
+) -> None:
+    """A composite runs from its provider. A strategy whose own rules refuse the column gives its
+    own reason first, so the reasons are compared only for a strategy that can carry one."""
+
+    def job(provider: str) -> dict[str, Any]:
+        return _job(tmp_path, [{**c, "strategy": strategy} for c in _bundle(provider)])
+
+    carries = _ran(job("address_city")) is None
+    assert carries or strategy not in ("faker", "passthrough", "hash", "redact")
+    assert not carries or _judged(job("address_city")) is None
+    for provider in ("uuid", "composite_person", MARKER):
+        judged, ran = _judged(job(provider)), _ran(job(provider))
+        assert judged is not None and ran is not None
+        assert not carries or judged == ran
 
 
 def test_a_nested_faker_without_a_provider_is_refused_before_a_run(tmp_path: Path) -> None:
