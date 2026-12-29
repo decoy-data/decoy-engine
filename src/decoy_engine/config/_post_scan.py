@@ -199,6 +199,13 @@ def post_scan_gate_applies(config: Mapping[str, Any]) -> bool:
     return bool(config.get("relationships")) or post_scan_integrity_requested(config)
 
 
+def post_scan_sources(config: Mapping[str, Any]) -> tuple[str, ...]:
+    """The detector sources of the run's post-scan; empty when the run has none."""
+    if not post_scan_integrity_requested(config):
+        return ()
+    return tuple(config["post_scan"].get("detectors") or ("regex",))
+
+
 def post_scan_model_setting(config: Mapping[str, Any]) -> str | None:
     """The post-scan setting that asks for a model check (`post_scan.detectors` other than
     regex, or `post_scan.ner_findings: fail`), or `None`. Only an enabled suite asks."""

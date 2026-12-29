@@ -38,9 +38,9 @@ import pandas as pd
 from decoy_engine.config import (
     dismissal_matches,
     post_scan_dismissals,
-    post_scan_integrity_requested,
     post_scan_ner_findings,
 )
+from decoy_engine.config._post_scan import post_scan_sources
 from decoy_engine.detection._model_status import log_detector_models, log_detector_run
 from decoy_engine.detection._ner_rate import ner_rates
 from decoy_engine.detection.ner import NerSurface, pipeline_version, resolve_ner_model
@@ -84,11 +84,10 @@ def post_scan_detectors(
 
     Called at run start, so a missing model refuses the run before any row is masked.
     """
-    if not post_scan_integrity_requested(config):
+    sources = post_scan_sources(config)
+    if not sources:
         return None
-    block = config["post_scan"]
-    sources = tuple(block.get("detectors") or ("regex",))
-    ner_model = resolve_ner_model(block.get("ner_model"))
+    ner_model = resolve_ner_model(config["post_scan"].get("ner_model"))
     return load_detectors(
         sources, ner_model=ner_model, surface=NerSurface.POST_SCAN, file_access=file_access
     )

@@ -2655,8 +2655,11 @@ copy of the parent's environment. The list has the settings of Python, the share
 locale, the time zone, the memory allocators, the Arrow library and numpy, and `DECOY_ML_DISABLED`,
 `DECOY_PACK_REQUIRE_SIGNATURE` and `DECOY_NATIVE_MASK_THREAD_KNEE`. It is in `execution/isolated/_environment.py`, with a
 reason for each name. A job adds the variable that `mask_secret_ref: env:NAME` names, and `DECOY_PACK_SIGNING_KEY` when its
-post-scan uses the `classifier` detector. Cloud, database and vault credentials stay in the parent, which reads the sources
-and publishes the output. No function of the caller runs in the child, so no rule there reads
+post-scan uses the `classifier` detector. A source of type `s3` adds `AWS_*`. A source of type `gcs` adds the names that the
+Google client reads for sign-in and project. Both add the proxy and certificate settings, because the child checks the
+columns of a cloud source again. An `env:` reference of a source adds the variable that it names. A target adds nothing,
+because the parent publishes. All other credentials stay in the parent. To migrate: an S3 or GCS sign-in that reads any other
+variable needs a setting of its client library or a credentials file instead. No function of the caller runs in the child, so no rule there reads
 another variable. Output, plan hash and artifacts are unchanged.
 
 ## Pre-GA corpus action item
