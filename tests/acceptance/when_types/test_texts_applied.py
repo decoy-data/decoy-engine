@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ import pytest
 
 from decoy_engine import PlanCompileError, run_config_only_checks
 from decoy_engine.reasons import TypeProblem as Kind
+from decoy_engine.reasons import type_problem_text
 from tests.acceptance.when_types._job import SECRETS, facts, job, run
 
 DAY = dt.datetime(2024, 1, 31, 10)
@@ -107,3 +109,16 @@ def test_the_edit_of_the_text_works(
     config = _config(tmp_path, edited)
     run_config_only_checks(config, sources=facts(config))
     assert run(config, "default").outputs["t"]["z"].to_pylist() == [SECRETS[i] for i in rows]
+
+
+@pytest.mark.parametrize("kind", Kind)
+def test_a_text_that_names_a_declaration_writes_it_whole(kind: Kind) -> None:
+    """`logical_type` without a `parse_format` is refused, so a text names both, in the words
+    that the edits above use."""
+    text = str(type_problem_text(kind))
+    named = re.findall(r"logical_type: (\w+) and parse_format: \{id: ([\w/]+)\}", text)
+    assert len(named) == text.count("logical_type: ")
+    for logical, identifier in named:
+        assert {"logical_type": logical, "parse_format": {"id": identifier}} in (INTEGER, STRING)
+    if "logical_type" in text:
+        assert "parse_format" in text
