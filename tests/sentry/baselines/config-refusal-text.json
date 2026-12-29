@@ -250,7 +250,7 @@
       "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
       "max": 1
     },
-    "execution/_chunked_group_key.py::reject_unsafe_group_key_group_by_dtype::dea7f797b9": {
+    "execution/_chunked_group_key.py::reject_unsafe_group_key_group_by_dtype::8182d08b14": {
       "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
       "max": 1
     },
