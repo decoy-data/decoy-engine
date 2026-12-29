@@ -31,13 +31,11 @@ from decoy_engine.profiling.starter._notes import (
     one_line,
     rejected,
     with_join_claim,
+    write_text_reads,
 )
 from decoy_engine.profiling.starter._text_reads import (
-    TextRead,
+    TextReads,
     stored_numbers,
-    text_read,
-    whole_number_columns,
-    write_text_reads,
 )
 
 __all__ = [
@@ -52,7 +50,7 @@ __all__ = [
     "NoteKind",
     "NotePart",
     "SharedKey",
-    "TextRead",
+    "TextReads",
     "cloud_note",
     "column_fit",
     "column_note",
@@ -65,8 +63,6 @@ __all__ = [
     "one_line",
     "rejected",
     "stored_numbers",
-    "text_read",
-    "whole_number_columns",
     "with_join_claim",
     "write_text_reads",
 ]

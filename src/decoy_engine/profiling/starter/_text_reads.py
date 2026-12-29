@@ -5,75 +5,148 @@ file can hold it as an integer, so `hash` gives the two files two tokens for one
 therefore names each integer column of a Parquet file that it hashes in `read_as_text` of its
 source. It does so for one file alone too: a second run over the other file cannot ask the first.
 
-Only integers: the scan does not record the scale of a decimal, so it cannot tell that every value
-is whole. A hashed decimal gets a note that names the line instead. The lines follow the strategies of the config, so a review writes them again from its
-final entries. A line that the user wrote stays: the scan reads that column as text, so it is not
-in `whole_number_columns`.
+`decide` reads the final config, so a starter and its review take one decision:
+
+- The keys that declared relationships connect are read in one way, column by column. If one of
+  them must stay a number, all of them do: a line on one end only would stop the join.
+- A decimal stays a number, because the scan does not record its scale and so cannot tell that
+  every value is whole. An integer in a fixed-width file does too: its layout gives its type.
+
+`write_lines` owns only the lines that a starter wrote (`TextReads.written`). An entry of the user
+stays as it is.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+import dataclasses
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field
 from enum import Enum
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine.contracts.column_shape import ColumnShape
-from decoy_engine.contracts.read_as_text import READ_AS_TEXT_KEY, read_as_text_columns
+from decoy_engine.contracts.read_as_text import READ_AS_TEXT_KEY
 
 if TYPE_CHECKING:
     from decoy_engine.profiling.scan_set import ScanSet
 
-__all__ = ["TextRead", "stored_numbers", "text_read", "whole_number_columns", "write_text_reads"]
+__all__ = ["Stored", "TextRead", "TextReads", "decide", "stored_numbers", "write_lines"]
 
 Slot = tuple[str, str]
-_DECIMALS = (ColumnShape.DECIMAL, ColumnShape.DECIMAL_WIDE)
+
+
+class Stored(Enum):
+    """How a source stores a column of numbers."""
+
+    WHOLE = "integers in a Parquet file, which read_as_text takes"
+    DECIMAL = "decimals in a Parquet file, which read_as_text takes with scale 0 only"
+    FIXED = "numbers that no setting reads as text"
 
 
 class TextRead(Enum):
-    """What a starter does about `read_as_text` for one column."""
+    """What a starter does about `read_as_text` for one hashed column of numbers."""
 
-    NO = "nothing to say"
     WRITTEN = "the line is written"
-    LEFT_TO_USER = "a hashed decimal: the note names the line"
+    LEFT_TO_USER = "a decimal: the note names the line"
+    LIKE_ITS_PEERS = "a related key stays a number, so this one does too"
 
 
-def stored_numbers(scan: ScanSet) -> dict[Slot, ColumnShape]:
-    """The `(table, column)` slots that a Parquet source stores as integers or decimals."""
-    return {
-        (table.name, stats.name): stats.shape
-        for table in scan.tables
-        if table.descriptor.get("format") == "parquet"
-        for stats in table.profile.fields
-        if stats.shape is ColumnShape.INTEGER or stats.shape in _DECIMALS
+@dataclass(frozen=True)
+class TextReads:
+    """What a review needs to decide again: how the scan found each column of numbers, and the
+    lines that the starter wrote."""
+
+    stored: Mapping[Slot, Stored] = field(default_factory=lambda: MappingProxyType({}))
+    written: frozenset[Slot] = frozenset()
+
+
+def stored_numbers(scan: ScanSet) -> dict[Slot, Stored]:
+    found: dict[Slot, Stored] = {}
+    for table in scan.tables:
+        parquet = table.descriptor.get("format") == "parquet"
+        for stats in table.profile.fields:
+            kind = _stored(stats.shape, parquet)
+            if kind is not None:
+                found[(table.name, stats.name)] = kind
+    return found
+
+
+def _stored(shape: ColumnShape, parquet: bool) -> Stored | None:
+    if shape is ColumnShape.INTEGER:
+        return Stored.WHOLE if parquet else Stored.FIXED
+    if shape in (ColumnShape.DECIMAL, ColumnShape.DECIMAL_WIDE):
+        return Stored.DECIMAL if parquet else Stored.FIXED
+    return Stored.FIXED if shape is ColumnShape.FLOAT else None
+
+
+def decide(config: Mapping[str, Any], reads: TextReads) -> dict[Slot, TextRead]:
+    """What each hashed column of numbers in `config` gets. A column that the user reads as text
+    is no number here."""
+    own = {
+        (table, column)
+        for table, source in config["sources"].items()
+        for column in source.get(READ_AS_TEXT_KEY) or ()
+        if (table, column) not in reads.written
     }
+    numbers = {slot: kind for slot, kind in reads.stored.items() if slot not in own}
+    hashed = {
+        (table["name"], column["name"])
+        for table in config["tables"]
+        for column in table["columns"]
+        if column.get("strategy") == "hash"
+    }
+    related = _connected(config)
+    out: dict[Slot, TextRead] = {}
+    for slot in hashed & numbers.keys():
+        group = [s for s in related.get(slot, {slot}) if s in numbers]
+        if all(numbers[s] is Stored.WHOLE and s in hashed for s in group):
+            out[slot] = TextRead.WRITTEN
+        elif len(group) > 1:
+            out[slot] = TextRead.LIKE_ITS_PEERS
+        elif numbers[slot] is Stored.DECIMAL:
+            out[slot] = TextRead.LEFT_TO_USER
+    return out
 
 
-def whole_number_columns(stored: Mapping[Slot, ColumnShape]) -> frozenset[Slot]:
-    return frozenset(slot for slot, shape in stored.items() if shape is ColumnShape.INTEGER)
-
-
-def text_read(stored: Mapping[Slot, ColumnShape], slot: Slot, entry: Mapping[str, Any]) -> TextRead:
-    """What the column of `slot`, masked by `entry`, needs."""
-    if slot not in stored or not _is_hashed(entry):
-        return TextRead.NO
-    return TextRead.LEFT_TO_USER if stored[slot] in _DECIMALS else TextRead.WRITTEN
-
-
-def _is_hashed(entry: Mapping[str, Any]) -> bool:
-    return entry.get("strategy") == "hash"
-
-
-def write_text_reads(config: dict[str, Any], whole: Collection[Slot]) -> None:
-    """Set `read_as_text` of each source in `config` from the entries of its table."""
+def write_lines(
+    config: dict[str, Any], reads: TextReads, decided: Mapping[Slot, TextRead]
+) -> TextReads:
+    """Set `read_as_text` of each source from `decided`; the result says which lines are ours."""
+    written: set[Slot] = set()
     for table in config["tables"]:
         name, source = table["name"], config["sources"].get(table["name"])
         if source is None:
             continue
-        lines = [c for c in read_as_text_columns(source) if (name, c) not in whole]
-        lines += [
-            c["name"] for c in table["columns"] if (name, c["name"]) in whole and _is_hashed(c)
+        before = list(source.get(READ_AS_TEXT_KEY) or ())
+        kept = [c for c in before if (name, c) not in reads.written]
+        lines = [
+            c["name"]
+            for c in table["columns"]
+            if decided.get((name, c["name"])) is TextRead.WRITTEN and c["name"] not in kept
         ]
-        if lines:
-            source[READ_AS_TEXT_KEY] = lines
-        else:
-            source.pop(READ_AS_TEXT_KEY, None)
+        written |= {(name, line) for line in lines}
+        if [*kept, *lines] == before:
+            continue
+        source[READ_AS_TEXT_KEY] = [*kept, *lines]
+        if not source[READ_AS_TEXT_KEY]:
+            del source[READ_AS_TEXT_KEY]
+    return dataclasses.replace(reads, written=frozenset(written))
+
+
+def _connected(config: Mapping[str, Any]) -> dict[Slot, set[Slot]]:
+    """Each key column with all the columns that relationships connect it to, itself included."""
+    group_of: dict[Slot, set[Slot]] = {}
+    for one, other in _pairs(config):
+        joined = group_of.get(one, {one}) | group_of.get(other, {other})
+        for slot in joined:
+            group_of[slot] = joined
+    return group_of
+
+
+def _pairs(config: Mapping[str, Any]) -> Iterator[tuple[Slot, Slot]]:
+    for relationship in config.get("relationships") or ():
+        parent = relationship["parent"]
+        for child in relationship["children"]:
+            for key, reference in zip(parent["columns"], child["columns"], strict=False):
+                yield (parent["table"], key), (child["table"], reference)

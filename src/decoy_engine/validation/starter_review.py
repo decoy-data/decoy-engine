@@ -300,18 +300,19 @@ def apply_review(
         reasons.pop(slot, None)
     for table_name in sorted(dropped):
         _drop(tables[table_name], dropped[table_name])
-    write_text_reads(config, starter.whole_numbers)
+    shared = _derived_groups(candidates, tables)
+    _write_join_claims(starter, tables, candidates, shared, notes, reasons)
+    reads = write_text_reads(config, starter.text_reads, notes, reasons)
     problems = _validation_problems(config, file_access, base_dir)
     if problems:
         raise ReviewEntryError(f"the reviewed config fails validation ({problems})")
-    shared = _derived_groups(candidates, tables)
-    _write_join_claims(starter, tables, candidates, shared, notes, reasons)
     return dataclasses.replace(
         starter,
         config=config,
         notes=MappingProxyType(notes),
         reasons=MappingProxyType(reasons),
         shared_keys=shared,
+        text_reads=reads,
     )
 
 

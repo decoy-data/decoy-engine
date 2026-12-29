@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from decoy_engine.profiling._starter_inference import confident_matches
 from decoy_engine.profiling.starter._fit import DATE, NUMBER, TRUE_FALSE, Fit
-from decoy_engine.profiling.starter._text_reads import TextRead
+from decoy_engine.profiling.starter._text_reads import TextRead, TextReads, decide, write_lines
 
 if TYPE_CHECKING:
     from decoy_engine.profiling._model_pass import ModelHit
@@ -47,6 +47,7 @@ __all__ = [
     "one_line",
     "rejected",
     "with_join_claim",
+    "write_text_reads",
 ]
 
 Slot = tuple[str, str]
@@ -78,21 +79,25 @@ _LEADING_ZERO_NOTE = (
     "The scan read it as a number, but `decoy run` reads CSV as text, so check that the "
     "strategy keeps leading zeros."
 )
-_READ_AS_TEXT_NOTE = (
-    "The file stores this column as whole numbers. read_as_text in its source lets Decoy read the "
-    "digits as text, so the same ID gets the same token when another file, or another run with the "
-    "same secret, holds it as text. A condition on this column needs quotes. 00123 and 123 stay two "
-    "different IDs."
-)
-_DECIMAL_NOTE = (
-    "The file stores this column as decimal numbers, so its tokens differ from those of the same ID "
-    "stored as text. If the decimal type has scale 0, add this line to the source, with the name of "
-    "the column: read_as_text: [column]. decoy init did not add it, because the scan does not "
-    "record the scale."
-)
 _TEXT_READ_NOTES = {
-    TextRead.WRITTEN: _READ_AS_TEXT_NOTE,
-    TextRead.LEFT_TO_USER: _DECIMAL_NOTE,
+    TextRead.WRITTEN: (
+        "The file stores this column as whole numbers. read_as_text in its source lets Decoy read "
+        "the digits as text. Its tokens then equal those of the same ID that another file stores "
+        "as text, if both columns have the same namespace and hash settings, the runs have the "
+        "same secret, and the ID is spelled the same: 00123 and 123 stay two IDs. A condition on "
+        "this column needs quotes."
+    ),
+    TextRead.LEFT_TO_USER: (
+        "The file stores this column as decimal numbers, so its tokens differ from those of the "
+        "same ID stored as text. If the decimal type has scale 0, add this line to the source, with "
+        "the name of the column: read_as_text: [column]. decoy init did not add it, because the "
+        "scan does not record the scale."
+    ),
+    TextRead.LIKE_ITS_PEERS: (
+        "This key stays a number, because a related key does: a decimal, a number in a fixed-width "
+        "file, or a key that is not hashed. With read_as_text on some of the related keys only, the "
+        "relationship would not join. Its tokens differ from those of the same ID stored as text."
+    ),
 }
 
 
@@ -123,6 +128,7 @@ class NoteKind(str, Enum):
     MODEL_SAYS = "model_says"
     LEADING_ZEROS = "leading_zeros"
     READ_AS_TEXT = "read_as_text"
+    STAYS_NUMBER = "stays_number"
     PLACEHOLDER = "placeholder"
     REJECTED = "rejected"
     CAN_BE_EMPTY = "can_be_empty"
@@ -317,7 +323,6 @@ def column_note(
     placeholder: bool,
     zeros: int,
     fit: Fit | None = None,
-    read: TextRead = TextRead.NO,
 ) -> ColumnNote:
     """The short note of one column: the not-hashable warning, then the main part, then the
     extras, in the order of the long note, then what the rule changes (`fit`)."""
@@ -344,8 +349,6 @@ def column_note(
     if fit is not None and fit.empties:
         parts.append(_part(NoteKind.CAN_BE_EMPTY, "a cell can come out empty"))
     parts += _extras(hits, (suggestion.detector_id, regex_id), placeholder=placeholder, zeros=zeros)
-    if read is TextRead.WRITTEN:
-        parts.append(_part(NoteKind.READ_AS_TEXT, "read as text"))
     if fit is not None and (said := _fit_short(fit)):
         parts.append(_part(NoteKind.SCHEMA_FIT, said))
     return ColumnNote(tuple(parts), facts.group or facts.copies)
@@ -380,7 +383,8 @@ NOTE_LEGEND: Mapping[NoteKind, str] = {
     NoteKind.NOT_HASHABLE: "key stored as X, hash cannot read it: store the key as text or a whole number, then scan again.",
     NoteKind.MODEL_SAYS: "model says X: an optional model also flagged this; init --json shows the model and rate.",
     NoteKind.LEADING_ZEROS: "leading zeros in sample: decoy run reads CSV as text; check that the rule keeps them.",
-    NoteKind.READ_AS_TEXT: "read as text: read_as_text in the source makes the whole numbers equal the same IDs in a CSV file.",
+    NoteKind.READ_AS_TEXT: "read as text: read_as_text in the source makes a whole number equal the same ID stored as text.",
+    NoteKind.STAYS_NUMBER: "stays a number: this key or a related one cannot be read as text, so it differs from an ID stored as text.",
     NoteKind.PLACEHOLDER: "set the namespace: a declared key has a placeholder; set a real one before running.",
     NoteKind.REJECTED: "rejected, suggested X: a review turned down the suggested rule, so the column is redact.",
     NoteKind.CAN_BE_EMPTY: "a cell can come out empty: not a 5 or 9 digit ZIP code, or its 3-digit area is withheld.",
@@ -403,7 +407,6 @@ def long_note(
     hits: Sequence[ModelHit],
     keyed: bool,
     fit: Fit | None = None,
-    read: TextRead = TextRead.NO,
 ) -> str:
     parts = [lead]
     evidence = _evidence(stats, hits, keyed=keyed)
@@ -414,10 +417,58 @@ def long_note(
     zeros = table.leading_zero_counts.get(stats.name)
     if zeros:
         parts.append(_LEADING_ZERO_NOTE.format(count=zeros))
-    parts.append(_TEXT_READ_NOTES.get(read, ""))
     if fit is not None:
         parts.append(_fit_long(fit))
     return " ".join(p for p in parts if p)
+
+
+def _without_text_reads(note: str) -> str:
+    """`note` without the sentences of `_with_text_read`, for a review that decides again."""
+    for text in _TEXT_READ_NOTES.values():
+        note = note.removesuffix(text).rstrip()
+    return note
+
+
+def _with_text_read(
+    note: str, short: ColumnNote | None, read: TextRead | None
+) -> tuple[str, ColumnNote | None]:
+    """The long and the short note of a column with what `read` says. The long note ends with it;
+    in the short note it stands before the schema part. Any earlier word on it goes."""
+    kinds = (NoteKind.READ_AS_TEXT, NoteKind.STAYS_NUMBER)
+    parts = [p for p in (short.parts if short else ()) if p.kind not in kinds]
+    note = _without_text_reads(note)
+    if read is not None:
+        note = f"{note} {_TEXT_READ_NOTES[read]}".strip()
+        said = (
+            _part(NoteKind.READ_AS_TEXT, "read as text")
+            if read is TextRead.WRITTEN
+            else _part(NoteKind.STAYS_NUMBER, "stays a number")
+        )
+        last = len(parts) - 1 if parts and parts[-1].kind is NoteKind.SCHEMA_FIT else len(parts)
+        parts.insert(last, said)
+    return note, ColumnNote(tuple(parts), short.names if short else ()) if parts else None
+
+
+def write_text_reads(
+    config: dict[str, Any],
+    reads: TextReads,
+    notes: dict[Slot, str],
+    short: dict[Slot, ColumnNote],
+) -> TextReads:
+    """Write the `read_as_text` lines of `config` and what the notes say about them, from its
+    final entries. The one step that a starter and its review share."""
+    decided = decide(config, reads)
+    for slot in reads.stored:
+        note = notes.get(slot, "")
+        if slot not in decided and _without_text_reads(note) == note:
+            continue
+        text, brief = _with_text_read(note, short.get(slot), decided.get(slot))
+        if brief is None:
+            notes.pop(slot, None)
+            short.pop(slot, None)
+        else:
+            notes[slot], short[slot] = text, brief
+    return write_lines(config, reads, decided)
 
 
 def _evidence(stats: Any, hits: Sequence[ModelHit], *, keyed: bool = False) -> str:

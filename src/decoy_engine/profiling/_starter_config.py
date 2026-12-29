@@ -63,6 +63,7 @@ from decoy_engine.profiling.starter import (
     NoteFacts,
     NotePart,
     SharedKey,
+    TextReads,
     cloud_note,
     column_fit,
     column_note,
@@ -72,8 +73,6 @@ from decoy_engine.profiling.starter import (
     long_note,
     one_line,
     stored_numbers,
-    text_read,
-    whole_number_columns,
     write_text_reads,
 )
 from decoy_engine.safe_output import ConfigProblem
@@ -200,8 +199,8 @@ class StarterConfig:
     reasons: Mapping[tuple[str, str], ColumnNote] = field(default_factory=_no_reasons)
     # slot -> the short parts of each shared key member that are not its join claim.
     shared_parts: Mapping[tuple[str, str], tuple[NotePart, ...]] = field(default_factory=dict)
-    # The integer columns of the Parquet sources: `read_as_text` names those that are hashed.
-    whole_numbers: frozenset[tuple[str, str]] = frozenset()
+    # How the sources store their numbers, and the `read_as_text` lines that the starter wrote.
+    text_reads: TextReads = field(default_factory=TextReads)
 
 
 def starter_config(
@@ -226,9 +225,7 @@ def starter_config(
     check_relationship_shapes(scan, relationships)
     keys = declared_key_namespaces(relationships)
     allocated = allocate_targets(scan, targets or {})
-    stored = stored_numbers(scan)
-    whole = whole_number_columns(stored)
-    rules = key_rules(scan, keys, allocated, whole)
+    rules = key_rules(scan, keys, allocated)
     suggestions: list[ColumnSuggestion] = []
     notes: dict[tuple[str, str], str] = {}
     short: dict[tuple[str, str], ColumnNote] = {}
@@ -255,22 +252,14 @@ def starter_config(
             slot = (table.name, stats.name)
             zeros = table.leading_zero_counts.get(stats.name) or 0
             fit = column_fit(suggestion.entry, stats)
-            read = text_read(stored, slot, suggestion.entry)
-            notes[slot] = long_note(table, stats, lead, key, hits, keyed, fit, read)
+            notes[slot] = long_note(table, stats, lead, key, hits, keyed, fit)
             placeholder = key is not None and key[1]
             short[slot] = column_note(
-                suggestion,
-                noted,
-                stats,
-                hits,
-                placeholder=placeholder,
-                zeros=zeros,
-                fit=fit,
-                read=read,
+                suggestion, noted, stats, hits, placeholder=placeholder, zeros=zeros, fit=fit
             )
             if suggestion.inferred_key == "shared":
                 was = _decide_alone(table.name, stats, decision, key, hits)[0].strategy
-                body = long_note(table, stats, "", key, hits, keyed, fit, read)
+                body = long_note(table, stats, "", key, hits, keyed, fit)
                 facts[slot] = (body, was, bool(stats.is_likely_unique))
                 body_parts[slot] = short[slot].parts[1:]  # after the claim, as first shown
         tables.append({"name": table.name, "columns": columns})
@@ -287,7 +276,7 @@ def starter_config(
         config["scan_baseline"] = {"path": baseline_path, "schema": SCAN_SET_SCHEMA}
         if baseline_sha256 is not None:
             config["scan_baseline"]["sha256"] = baseline_sha256
-    write_text_reads(config, whole)
+    reads = write_text_reads(config, TextReads(stored_numbers(scan)), notes, short)
     refuse_shared_destinations(allocated, [t["name"] for t in tables])
     check_starter_config(config)
     return StarterConfig(
@@ -299,7 +288,7 @@ def starter_config(
         shared_facts=MappingProxyType(facts),
         reasons=MappingProxyType(short),
         shared_parts=MappingProxyType(body_parts),
-        whole_numbers=whole,
+        text_reads=reads,
     )
 
 

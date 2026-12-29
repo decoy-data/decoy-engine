@@ -446,13 +446,14 @@ as one shape, text or integer. `apply_review` rebuilds `shared_keys` from the re
 type is `float` or `timestamp_naive`, which the hash canonicalizer refuses.
 
 **Pre-GA change (starter reads whole-number keys as text, READ-AS-TEXT, 2026-12-29).** `starter_config` names each
-integer column of a Parquet source that it writes as `hash`, the keys of a declared relationship included, in
-`read_as_text` of that source. `apply_review` writes these names again from the reviewed entries, and leaves a column
-that the scanned descriptor already named. The token of such a column is the one its text has, so it differs from the
-token of an earlier starter; a config that is already written does not change. Text and integer copies of one key name
-now form one shared key when the integers come from Parquet. A decimal column is not named; the note says how.
-`StarterConfig` gains `whole_numbers` (default empty), and `NoteKind` gains `read_as_text`, so a consumer that lists the
-note kinds must add it. A table that a caller hands over for such a config must hold the column as text.
+integer column of a Parquet source that it writes as `hash` in `read_as_text` of that source. The keys that declared
+relationships connect are decided together: if one of them must stay a number (a decimal, a number in a fixed-width
+file, a key that is not hashed), none gets the line. `apply_review` decides again from the reviewed entries. It changes
+only the lines that the starter wrote and leaves an entry of the user as it is. The token of such a column is the one
+its text has, so it differs from the token of an earlier starter; a config that is already written does not change. Text
+and integer copies of one key name now form one shared key when the integers come from Parquet. `StarterConfig` gains
+`text_reads` (default empty), and `NoteKind` gains `read_as_text` and `stays_number`, so a consumer that lists the note
+kinds must add them. A table that a caller hands over for such a config must hold the column as text.
 
 **Pre-GA change (starter short notes, INIT-REVIEW-QUIET E1, 2026-12-16).** `StarterConfig` gains `reasons`
 (`Mapping[tuple[str, str], ColumnNote]`, one short note per key of `notes`) and `shared_parts`, both with defaults.

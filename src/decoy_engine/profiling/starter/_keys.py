@@ -10,7 +10,7 @@ builds the suggestion; this module only says what to write and why.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
@@ -20,6 +20,7 @@ from decoy_engine.config import NAMESPACE_PLACEHOLDER_PREFIX, PipelineConfigErro
 from decoy_engine.contracts.column_shape import NOT_HASHABLE_SHAPES, ColumnShape
 from decoy_engine.profiling._starter_inference import ELIGIBLE_SHAPES, joined_name, key_named
 from decoy_engine.profiling.scan_set import ScanSet
+from decoy_engine.profiling.starter._text_reads import Stored, stored_numbers
 from decoy_engine.safe_output import ConfigProblem
 
 __all__ = [
@@ -92,20 +93,20 @@ def key_rules(
     scan: ScanSet,
     declared: Mapping[tuple[str, str], tuple[str, bool]],
     targets: Mapping[str, Mapping[str, Any]],
-    whole: Collection[tuple[str, str]] = (),
 ) -> KeyRules:
     """The groups of `scan` and the call for each member column.
 
     `declared` maps the (table, column) slots of declared relationships to their namespace and
     placeholder flag: a name group that holds one slot is dropped, so declared input wins, and
     no inferred group takes a declared namespace. `targets` are the allocated targets: a member
-    whose source or target format is not on the allowlist stays out of every group. `whole` are
-    the integer columns that Decoy reads as text once they are hashed, so they group with text.
+    whose source or target format is not on the allowlist stays out of every group. An
+    integer column of a Parquet file is read as text once it is hashed, so it groups with text.
     """
     declared_slots = set(declared)
     eligible = {
         t.name for t in scan.tables if formats_allowed(t.descriptor, targets.get(t.name, {}))
     }
+    stored = stored_numbers(scan)
     names: dict[str, list[tuple[str, Any]]] = {}
     for scanned in scan.tables:
         for stats in scanned.profile.fields:
@@ -134,7 +135,10 @@ def key_rules(
                     None, sentence, members=copies, shape=stats.shape.value
                 )
         usable = [(t, s) for t, s in members if t in eligible and s.shape in ELIGIBLE_SHAPES]
-        read_as = {ColumnShape.TEXT if (t, s.name) in whole else s.shape for t, s in usable}
+        read_as = {
+            ColumnShape.TEXT if stored.get((t, s.name)) is Stored.WHOLE else s.shape
+            for t, s in usable
+        }
         if (
             len({t for t, _ in usable}) < 2
             or len(read_as) != 1
