@@ -4,14 +4,19 @@ folder of the probe's own, which is gone when the run of the sample is over.
 
 from __future__ import annotations
 
+import os
+import signal
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from pydantic import BaseModel
 
+from decoy_engine import run_pipeline
 from decoy_engine.config import PipelineConfig
-from decoy_engine.execution import _probe
+from decoy_engine.execution import ExecutionError, _probe
 from decoy_engine.execution._probe_scale import downscale_config
 from tests.integration.row_errors._jobs import BIG, int_job
 
@@ -70,6 +75,88 @@ def _path_fields(model: type[BaseModel], seen: set[type] | None = None) -> set[s
                 found |= _path_fields(kind, seen)
             stack.extend(getattr(kind, "__args__", ()))
     return found
+
+
+def test_a_quarantine_file_of_an_earlier_run_stays_byte_identical(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config, sources, users_file = int_job(tmp_path, values=[101, BIG] * 3)
+    config["global_settings"]["mask_secret_ref"] = f"env:{_ENV}"
+    monkeypatch.setenv(_ENV, "ab" * 32)
+    earlier = b'{"row": "of an earlier run"}\n'
+    users_file.write_bytes(earlier)
+    ran = _probe.probe_peak_bytes(
+        config,
+        sources,
+        reference_table="t",
+        target_rows=1_000,
+        floor_rows=1,
+        probe_fractions=(0.5, 1.0),
+        engine_version="x",
+    )
+    assert ran.low_point is not None and ran.high_point is not None, ran.reason
+    assert users_file.read_bytes() == earlier
+
+
+@pytest.mark.serial
+def test_a_refused_run_leaves_the_quarantine_file_as_it_was(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config, _, users_file = int_job(tmp_path, values=[101, BIG, 101])
+    config["global_settings"]["mask_secret_ref"] = f"env:{_ENV}"
+    monkeypatch.setenv(_ENV, "ab" * 32)
+    earlier = b'{"row": "of an earlier run"}\n'
+    users_file.write_bytes(earlier)
+    # A near-unique column beside the bad cell, on a host taken to hold less than the job needs:
+    # only the measurement, with its sample runs, can refuse.
+    rows = 3_000_000
+    table = pa.table(
+        {
+            "code": pa.array([101, BIG] + [101] * (rows - 2), pa.int64()),
+            "id": pa.array([f"u{i}" for i in range(rows)]),
+        }
+    )
+    pq.write_table(table, config["sources"]["t"]["path"])
+    config["tables"][0]["columns"].append({"name": "id", "strategy": "passthrough"})
+    monkeypatch.setattr(
+        "decoy_engine.execution.out_of_core.detect_effective_memory_bytes", lambda: 1 << 30
+    )
+    with pytest.raises(ExecutionError) as refused:
+        run_pipeline(config, {"t": table}, engine_version="x", auto_chunk=False)
+    assert refused.value.code == "nonfk_full_frame_capacity_exceeded"
+    assert users_file.read_bytes() == earlier
+
+
+@pytest.mark.parametrize("ending", ["failed", "killed"])
+def test_the_output_folder_is_gone_however_the_sample_run_ends(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    config, sources, _ = int_job(tmp_path, values=[101, BIG] * 3)
+    config["global_settings"]["mask_secret_ref"] = f"env:{_ENV}"
+    monkeypatch.setenv(_ENV, "ab" * 32)
+    folders: list[Path] = []
+    real = _probe.run_pipeline_isolated
+
+    def runner(cfg: dict, *args: Any, **kwargs: Any) -> Any:
+        folders.append(Path(cfg["quarantine"]["output_path"]).parent)
+        assert folders[-1].is_dir()
+        if ending == "killed":
+            return real(cfg, *args, on_spawn=lambda pid: os.kill(pid, signal.SIGKILL), **kwargs)
+        cfg["tables"][0]["columns"][0]["name"] = "no_such_column"
+        return real(cfg, *args, **kwargs)
+
+    result = _probe.probe_peak_bytes(
+        config,
+        sources,
+        reference_table="t",
+        target_rows=1_000,
+        floor_rows=1,
+        probe_fractions=(0.5, 1.0),
+        engine_version="x",
+        run_isolated=runner,
+    )
+    assert not result.conclusive and result.low_point is None
+    assert folders and not any(folder.exists() for folder in folders)
 
 
 # Read by a run, never written.
