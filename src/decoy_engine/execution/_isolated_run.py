@@ -18,7 +18,8 @@ Isolation contract:
      sources as Parquet or Arrow IPC), matching the probe's own `--source-dir` convention
      of pointing a worker at on-disk input rather than materializing it in
      command-line text.
-  2. `_CAPPED_ENV` (MALLOC_ARENA_MAX / ARROW_DEFAULT_MEMORY_POOL and the BLAS
+  2. The child gets the variables of `isolated._environment` and no others.
+     `_CAPPED_ENV` (MALLOC_ARENA_MAX / ARROW_DEFAULT_MEMORY_POOL and the BLAS
      thread counts) is set via `subprocess.Popen(..., env=...)`, i.e.
      driver-side, before the child interpreter starts -- these env vars are
      read at process/import time, so setting them after the child is running
@@ -63,7 +64,6 @@ import functools
 import inspect
 import json
 import logging
-import os
 import subprocess
 import sys
 from collections.abc import Callable
@@ -87,7 +87,6 @@ from decoy_engine.execution._isolated_commit import (
 )
 from decoy_engine.execution._isolated_commit import signal_name as _signal_name
 from decoy_engine.execution._isolated_common import (
-    CAPPED_ENV,
     ISOLATED_OUTCOMES,
     ISOLATED_WORKER_ENV,
     RESULT_FILENAME,
@@ -105,6 +104,7 @@ from decoy_engine.execution._isolated_reason import (
     memory_boundary,
 )
 from decoy_engine.execution._pipeline import run_pipeline
+from decoy_engine.execution.isolated._environment import child_environment
 from decoy_engine.execution.pipeline import RunTuning
 from decoy_engine.fileaccess import FileAccess, FileRequest, FileRole, entry_point
 from decoy_engine.profile import DeclarationRequest
@@ -416,6 +416,7 @@ def _run_isolated(
             staging_output_dir,
         )
         return _spawn_and_classify(
+            config,
             payload_path,
             staging_output_dir,
             pub,
@@ -484,7 +485,12 @@ def _write_payload(
     return payload_path
 
 
+# The parent reads both streams for diagnostics.
+_PIPED: dict[str, Any] = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
+
+
 def _spawn_and_classify(
+    config: dict[str, Any],
     payload_path: Path,
     staging_output_dir: Path,
     pub: Publication | None,
@@ -500,11 +506,7 @@ def _spawn_and_classify(
     # Only the result file carries the envelope. A child may write anything to stdout.
     result_path = payload_path.parent / RESULT_FILENAME
     cmd = [sys.executable, "-m", _WORKER_MODULE, str(payload_path)]
-    # The allocator reads its limits at startup. The worker marker prevents recursive spawning.
-    env = {**os.environ, **CAPPED_ENV, ISOLATED_WORKER_ENV: "1"}
-    proc = subprocess.Popen(  # noqa: S603
-        cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
-    )
+    proc = subprocess.Popen(cmd, env=child_environment(config), **_PIPED)  # noqa: S603
 
     sampler = None
     try:

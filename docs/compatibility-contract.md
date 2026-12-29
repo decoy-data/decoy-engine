@@ -2649,6 +2649,16 @@ composite inside a bundle, more than 4 items, or an item with a missing or wrong
 mask. To migrate: name a provider that has a pool, and for the single form name it on the column. An accepted config keeps
 its output (class A, section 4.7), its plan hash and its artifacts.
 
+**Pre-GA change (the environment of an isolated run, CHILD-ENVIRONMENT, 2026-12-29).** The child process of
+`run_pipeline_isolated`, and that of the memory probe of `run_pipeline`, get the variables of a fixed list and no longer a
+copy of the parent's environment. The list has the settings of Python, the shared library loader, the temporary folder, the
+locale, the time zone, the memory allocators, the Arrow library and numpy, and `DECOY_ML_DISABLED`,
+`DECOY_PACK_REQUIRE_SIGNATURE` and `DECOY_NATIVE_MASK_THREAD_KNEE`. It is in `execution/isolated/_environment.py`, with a
+reason for each name. A job adds the variable that `mask_secret_ref: env:NAME` names, and `DECOY_PACK_SIGNING_KEY` when its
+post-scan uses the `classifier` detector. Cloud, database and vault credentials stay in the parent, which reads the sources
+and publishes the output. No function of the caller runs in the child, so no rule there reads
+another variable. Output, plan hash and artifacts are unchanged.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering
