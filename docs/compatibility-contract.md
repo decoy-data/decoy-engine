@@ -487,9 +487,9 @@ wrote `redact` for a column that a Parquet source stores as a decimal, when no d
 or every value is a whole number and the values look unique. For a decimal with places the second sign needs the whole
 file read; a sample is not enough. A column with neither sign keeps `redact`, and so does a `float` column, which `hash`
 cannot read. `hash` reads the written digits of a decimal, so two decimal keys join when they have the same number of
-places; a shared key group holds decimals with places only together with decimals of the same places. A column in which
-a detector or a classifier saw a kind that must be removed is in no shared key group, whatever its type, so it no longer
-gets `hash` because another table has a column of the same name. `TableScan` gains `decimal_columns` and `TextReads`
+places; a shared key group holds decimals with places only together with decimals of the same places. A column that holds a
+kind that must be removed (by a confident detector match, or without one by a classifier) is in no shared key group,
+whatever its type, so it no longer gets `hash` because another table has a column of the same name. `TableScan` gains `decimal_columns` and `TextReads`
 gains `decimals` (both default empty); a saved scan carries neither. A config already written keeps its output, its plan
 hash and its artifacts.
 
