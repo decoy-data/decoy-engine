@@ -126,12 +126,12 @@ def bytes_to_text(frame: Any, declared: Collection[str]) -> Any:
     return frame
 
 
-def text_with_nulls(frame: Any, declared: Collection[str]) -> Any:
-    """``frame``, read as exact text, with the nulls each column has: the empty fields, and the
-    words of pandas too in a column that is not in ``declared``."""
+def text_with_nulls(frame: Any, declared: Collection[str], *, exact: bool = False) -> Any:
+    """``frame``, read as exact text, with the nulls each column has: the empty fields of a column in
+    ``declared``, and those and the words of pandas in another one, which ``exact`` leaves alone."""
     for at, name in enumerate(frame.columns):
         cells = frame.iloc[:, at]
-        empty = cells.isin([""] if name in declared else PANDAS_DEFAULT_NA_VALUES)
+        empty = cells.isin([""] if name in declared else () if exact else PANDAS_DEFAULT_NA_VALUES)
         if empty.any():
             frame.isetitem(at, cells.mask(empty))
     return frame

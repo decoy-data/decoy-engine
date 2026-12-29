@@ -160,11 +160,12 @@ def test_a_dialect_takes_a_list_of_declared_names_only(columns: Any) -> None:
     assert "region" not in str(caught.value)
 
 
+@pytest.mark.filterwarnings("error:Both a converter")
 @pytest.mark.parametrize("sep", [",", "§"], ids=["comma", "two bytes"])
 def test_exact_text_keeps_an_empty_field_of_an_undeclared_column(sep: str, tmp_path: Path) -> None:
     path = tmp_path / "t.csv"
-    path.write_text(f"id{sep}v{sep}u\n1{sep}{sep}\n2{sep}NA{sep}NA\n", "utf-8")
+    path.write_text(f"id{sep}v{sep}u\n1{sep}{sep}\n2{sep}NA{sep}NA\n3{sep}é1{sep}x\n", "utf-8")
     dialect = CsvDialect(delimiter=sep, lexeme_columns=("v",))
     frame = read_csv_source(path, dialect, table="t", exact_text=True)
     cells = [None if pd.isna(c) else c for c in frame["v"]]
-    assert (cells, frame["u"].tolist()) == ([None, "NA"], ["", "NA"])
+    assert (cells, frame["u"].tolist()) == ([None, "NA", "é1"], ["", "NA", "x"])

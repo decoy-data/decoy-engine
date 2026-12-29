@@ -379,16 +379,16 @@ def _read_rows(
     compression: str | None,
     refuse_decoder: bool = True,
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:
-    """The shared core: one frame, or an iterator of frames when `chunksize` is set.
-    Converter keys are built here, once: by name with a header, by position headerless (pandas
-    ignores a name key when `header=None`). A headerless read scans the whole file (or `nrows`
-    records) at the call; `nrows=0` skips the scan and the parse, not the byte guard of a header.
+    """The shared core: one frame, or an iterator of frames when `chunksize` is set. Converter keys
+    are names with a header, else positions, where pandas ignores a name. A headerless read scans
+    the file (or `nrows` records) at the call; `nrows=0` skips the scan, not a header's byte guard.
     """
     c_parser = takes_c_parser(dialect.delimiter)
     declared, nulls = dialect.lexeme_columns, None
-    if declared and dtype and not exact_text:
+    if declared and (dtype or exact_text):
         # pandas takes no converter beside a dtype: read exact text, then find the nulls.
-        declared, nulls, exact_text = (), partial(text_with_nulls, declared=declared), True
+        nulls = partial(text_with_nulls, declared=declared, exact=exact_text)
+        declared, exact_text = (), True
     elif declared and not c_parser:
         nulls = partial(bytes_to_text, declared=declared)
     kept: list[str] | None = None
