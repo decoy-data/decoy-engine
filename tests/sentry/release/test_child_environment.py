@@ -10,14 +10,18 @@ from __future__ import annotations
 
 import ast
 import re
+from typing import get_args
 
-from decoy_engine.execution.isolated._environment import PASSED_ON, _is_passed_on
+import pytest
+
+from decoy_engine.config import GCSSource, S3Source
+from decoy_engine.execution.isolated._environment import ALWAYS, PASSED_ON, _is_passed_on
 from tests.sentry.release.test_env_names import ROOT, _ident, _read_keys, source_names
 
 KEPT_BACK = {
     "DECOY_CUSTOM_PROVIDERS_DIR": "`load_custom_providers` is a call of the caller, in the parent",
     "DECOY_SFTP_KNOWN_HOSTS": "the parent opens the connectors",
-    "DECOY_INSIDE_ISOLATED_WORKER": "`child_environment` sets it itself",
+    "DECOY_INSIDE_ISOLATED_WORKER": "the parent sets it for each child",
     "DECOY_PACK_SIGNING_KEY": "a secret: only a job that loads a model pack gets it",
     "DECOY_ENGINE_NATIVE_FORCE_PANIC_IN_DETACH": "a switch of the native tests",
     "DECOY_ENGINE_NATIVE_FORCE_PANIC_IN_WORKER": "a switch of the native tests",
@@ -58,9 +62,26 @@ def test_every_name_that_the_code_reads_has_a_place() -> None:
 def test_no_name_is_listed_twice_or_without_a_reader() -> None:
     assert not [name for name in KEPT_BACK if _is_passed_on(name)]
     assert set(KEPT_BACK) <= source_names()
-    listed = {name for name in PASSED_ON if name.startswith("DECOY_")}
+    listed = {name for name in PASSED_ON[ALWAYS] if name.startswith("DECOY_")}
     assert listed <= source_names()
 
 
 def test_each_entry_has_a_reason() -> None:
-    assert all(len(reason) > 5 for reason in (*PASSED_ON.values(), *KEPT_BACK.values()))
+    reasons = [*KEPT_BACK.values()]
+    for rows in PASSED_ON.values():
+        reasons += rows.values()
+    assert all(len(reason) > 5 for reason in reasons)
+
+
+def test_each_cloud_source_has_its_rows() -> None:
+    kinds = {get_args(s.model_fields["type"].annotation)[0] for s in (S3Source, GCSSource)}
+    assert set(PASSED_ON) == {ALWAYS, *kinds}
+
+
+def test_the_google_client_reads_no_other_name() -> None:
+    names = pytest.importorskip("google.auth.environment_vars")
+    read = {v for k, v in vars(names).items() if k.isupper() and isinstance(v, str)}
+    # A Google sign-in through an AWS identity, and a runtime that Google has shut down.
+    left_out = {name for name in read if name.startswith("AWS_")} | {"APPENGINE_RUNTIME"}
+    assert "GOOGLE_APPLICATION_CREDENTIALS" in read
+    assert sorted(n for n in read - left_out if not _is_passed_on(n, "gcs")) == []

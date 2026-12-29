@@ -18,11 +18,9 @@ Isolation contract:
      sources as Parquet or Arrow IPC), matching the probe's own `--source-dir` convention
      of pointing a worker at on-disk input rather than materializing it in
      command-line text.
-  2. The child gets the variables of `isolated._environment` and no others.
-     `CAPPED_ENV` (the allocator limits and the BLAS thread counts) is among them, i.e.
-     driver-side, before the child interpreter starts -- these env vars are
-     read at process/import time, so setting them after the child is running
-     would be a no-op.
+  2. The child gets the variables of `isolated._environment` and `CAPPED_ENV` (the
+     allocator limits and the BLAS thread counts), and no others. The parent sets them
+     before the child interpreter starts, because they are read at process/import time.
   3. The child's PID is handed to `on_spawn` (if given) the moment
      `Popen` returns, so a caller (a test simulating the governor, or the
      real governor in a later sprint) can act on it while the run is still
@@ -83,6 +81,7 @@ from decoy_engine.execution._isolated_commit import (
 )
 from decoy_engine.execution._isolated_commit import signal_name as _signal_name
 from decoy_engine.execution._isolated_common import (
+    CAPPED_ENV,
     ISOLATED_OUTCOMES,
     ISOLATED_WORKER_ENV,
     RESULT_FILENAME,
@@ -483,9 +482,6 @@ def _write_payload(
     return payload_path
 
 
-_PIPED: dict[str, Any] = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
-
-
 def _spawn_and_classify(
     config: dict[str, Any],
     payload_path: Path,
@@ -503,7 +499,10 @@ def _spawn_and_classify(
     # Only the result file carries the envelope. A child may write anything to stdout.
     result_path = payload_path.parent / RESULT_FILENAME
     cmd = [sys.executable, "-m", _WORKER_MODULE, str(payload_path)]
-    proc = subprocess.Popen(cmd, env=child_environment(config), **_PIPED)  # noqa: S603
+    env = {**child_environment(config), **CAPPED_ENV, ISOLATED_WORKER_ENV: "1"}
+    proc = subprocess.Popen(  # noqa: S603
+        cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
 
     sampler = None
     try:
