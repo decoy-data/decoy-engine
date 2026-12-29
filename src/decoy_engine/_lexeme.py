@@ -81,6 +81,12 @@ def profile_descriptors(config: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     return with_declared(config.get("sources") or {}, config)
 
 
+def declared_of(descriptor: Mapping[str, Any]) -> tuple[str, ...]:
+    """The declared columns that a source descriptor carries. Only this function reads them: for the
+    dialect of a CSV file, and for a CSV object of S3 or GCS, which has one fixed dialect."""
+    return tuple(descriptor.get(LEXEME_KEY) or ())
+
+
 def split_declared(descriptor: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """The descriptor that a user can write, and the declared columns that ``with_declared`` added
     to it (``{}`` when it added none)."""
@@ -96,7 +102,7 @@ def _cell(field: str | None) -> str | None:
 
 def _hidden_cell(field: str | None) -> bytes | None:
     """``_cell`` for the Python parser of pandas, which looks for its words after the converter ran:
-    it finds none in bytes. ``cells_from_bytes`` gives the text back. That parser hands over None
+    it finds none in bytes. ``bytes_to_text`` gives the text back. That parser hands over None
     for the missing end of a short row."""
     return field.encode("utf-8", "surrogatepass") if field else None
 
@@ -109,7 +115,7 @@ def pandas_lexeme_kwargs(columns: Any, *, c_parser: bool = True) -> dict[str, An
     )
 
 
-def cells_from_bytes(frame: Any, declared: Collection[str]) -> Any:
+def bytes_to_text(frame: Any, declared: Collection[str]) -> Any:
     """``frame`` with the text of the columns that ``_hidden_cell`` read."""
     for name in declared:
         if name in frame.columns:

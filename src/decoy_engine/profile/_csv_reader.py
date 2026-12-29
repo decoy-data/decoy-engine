@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, cast, overload
 import pandas as pd
 
 from decoy_engine import fileaccess
-from decoy_engine._lexeme import LEXEME_KEY, cells_from_bytes, pandas_lexeme_kwargs, text_with_nulls
+from decoy_engine._lexeme import bytes_to_text, declared_of, pandas_lexeme_kwargs, text_with_nulls
 from decoy_engine._safe_text import SafeText
 from decoy_engine.config._csv_dialect import CSV_DIALECT_DEFAULTS, CsvDialect, csv_dialect_problem
 from decoy_engine.errors import ConfigError, PipelineValidationError
@@ -119,7 +119,7 @@ def resolve_csv_dialect(
     if problem is not None:
         raise ConfigError(f"CsvDialect: {problem}")
     names = resolve_column_names_file(names_file, delimiter=delimiter, table=table)
-    return CsvDialect(False, names, delimiter, descriptor.get(LEXEME_KEY) or ())
+    return CsvDialect(False, names, delimiter, declared_of(descriptor))
 
 
 def resolve_column_names_file(path: str, *, delimiter: str, table: str) -> tuple[str, ...]:
@@ -390,7 +390,7 @@ def _read_rows(
         # pandas takes no converter beside a dtype: read exact text, then find the nulls.
         declared, nulls, exact_text = (), partial(text_with_nulls, declared=declared), True
     elif declared and not c_parser:
-        nulls = partial(cells_from_bytes, declared=declared)
+        nulls = partial(bytes_to_text, declared=declared)
     kept: list[str] | None = None
     read_opts: dict[str, Any]
     use: dict[str, Any] = {}

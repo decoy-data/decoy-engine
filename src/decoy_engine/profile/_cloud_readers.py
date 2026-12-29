@@ -24,7 +24,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine._execution_error import source_column_unrepresentable
-from decoy_engine._lexeme import pandas_lexeme_kwargs
+from decoy_engine._lexeme import declared_of, pandas_lexeme_kwargs
 from decoy_engine.connectors import _clients
 from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.errors import PipelineValidationError
@@ -41,7 +41,6 @@ from decoy_engine.profile._cloud_ranges import (
     _fetch_span,
     _line_ends,
     _RangeFileReader,
-    declared_of,
 )
 from decoy_engine.profile._csv_guard import is_byte_refusal
 from decoy_engine.profile._csv_numbers import text_columns, typed_frame

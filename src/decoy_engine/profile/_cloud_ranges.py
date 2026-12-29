@@ -4,11 +4,10 @@ a seekable file that serves pyarrow's footer and column-chunk reads from byte ra
 from __future__ import annotations
 
 import io
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable
 from typing import Any
 
 from decoy_engine.connectors import _clients
-from decoy_engine.profile._csv_reader import resolve_csv_dialect
 
 # The largest single ranged response; a Parquet column chunk over this is read in pieces.
 _RANGE_PIECE_BYTES = 8 << 20
@@ -98,9 +97,3 @@ def _line_ends(data: bytes) -> int:
     """How many lines `data` ends: a bound on the rows in it. The bytes are vetted, so a line
     ends at an LF (alone or after a CR); a trailing CR is undecided and ends nothing yet."""
     return data.count(b"\n")
-
-
-def declared_of(descriptor: Mapping[str, Any]) -> Sequence[str]:
-    """The columns with a declared type of a CSV object, from the one dialect such an object has: a
-    header and commas."""
-    return resolve_csv_dialect({**descriptor, "has_header": True}).lexeme_columns

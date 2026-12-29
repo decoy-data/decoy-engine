@@ -149,7 +149,9 @@ def test_csvdialect_defaults_equal_the_filesource_defaults() -> None:
 
 def test_dialect_defaults_have_one_home() -> None:
     """The descriptor owns the values: neither consumer restates a default literal."""
-    assert CSV_DIALECT_DEFAULTS._fields == tuple(f.name for f in dataclasses.fields(CsvDialect))
+    fields = [f.name for f in dataclasses.fields(CsvDialect)]
+    fields.remove("lexeme_columns")  # from the declared types of a table, no key of a source
+    assert CSV_DIALECT_DEFAULTS._fields == tuple(fields)
     for name in CSV_DIALECT_DEFAULTS._fields:
         assert getattr(CsvDialect(), name) == getattr(CSV_DIALECT_DEFAULTS, name)
         if name != "has_header":
