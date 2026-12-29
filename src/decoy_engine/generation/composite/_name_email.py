@@ -43,6 +43,7 @@ from decoy_engine.determinism import (
 )
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
+from decoy_engine.generation.composite._email import render_email
 from decoy_engine.generation.composite._errors import CompositeError
 from decoy_engine.generation.composite._frames import (
     RowLatents,
@@ -114,10 +115,6 @@ class CompositeNameEmail:
             )
         return tuple(configured)
 
-    @staticmethod
-    def _email(first: Any, last: Any, domain: str, fmt: str) -> str:
-        return fmt.format(first=str(first).lower(), last=str(last).lower(), domain=domain)
-
     def _check_pool_size(self, size: int) -> None:
         if size > _POOL_SIZE_MAX:
             raise CompositeError(
@@ -143,7 +140,7 @@ class CompositeNameEmail:
         values = np.empty(n, dtype=object)
         for k in range(n):
             first, last, domain = first_arr[fi[k]], last_arr[li[k]], domains[di[k]]
-            values[k] = (first, last, self._email(first, last, domain, fmt))
+            values[k] = (first, last, render_email(fmt, first, last, domain))
         values.setflags(write=False)
         return BundlePool(
             values=values,
@@ -185,7 +182,7 @@ class CompositeNameEmail:
             last = last_arr[last_slots[i]]
             first_vals.append(first)
             last_vals.append(last)
-            email_vals.append(self._email(first, last, domains[domain_slots[i]], fmt))
+            email_vals.append(render_email(fmt, first, last, domains[domain_slots[i]]))
         return {
             "first_name": pd.Series(first_vals),
             "last_name": pd.Series(last_vals),

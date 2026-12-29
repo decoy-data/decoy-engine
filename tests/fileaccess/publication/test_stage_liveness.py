@@ -1,6 +1,6 @@
 """F26 E1: every `publication` stage holds its liveness lock and carries its interior proof.
 
-Plan `docs/plans/2026-11-16-f26-v1-rescope.md` (revision 6.1) 3.1, G1(d), G2(a) and 6.1 rows
+Plan the `f26-v1-rescope` plan (2026-11-16) (revision 6.1) 3.1, G1(d), G2(a) and 6.1 rows
 AT-E1 and AT-E1b. The owner holds `flock(LOCK_SH)` on the stage descriptor from creation until
 the stage is bound, aborted or collected, as the systemd-tmpfiles aging rule expects; a cleaner's
 `LOCK_EX|LOCK_NB` therefore fails while the run lives. The marker names and bytes are literals

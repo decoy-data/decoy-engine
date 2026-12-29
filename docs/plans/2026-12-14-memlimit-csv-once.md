@@ -174,7 +174,6 @@ Rules for every slice:
 
 - Refusal and notice text is value-free: registered codes, integers (bytes, rows, thresholds) and fixed remedies. No table name, column name, path or cell value. Text comes only from `capacity_message` or the factory that wraps it.
 - `_pipeline_routing_signals.py` is at its census ceiling (633, `tests/sentry/test_module_size.py:99`) and may not grow. `_pipeline_context.py` is at 600 and is not touched.
-- Commit subjects are Conventional Commits; last line `cam`.
 
 ### M1. One capacity-refusal factory for linked jobs (V1-1, G31 part 1)
 
@@ -349,7 +348,7 @@ Acceptance:
 
 - The spy test above.
 - No route or verdict changes. `bounded_admission` returns the same `admitted` on every existing test; the existing parity test holds it equal to `resolve_execution_route`.
-- Bench on the Dell after merge: audit shape b (`scripts/bench-standard-run/shape_b_csv.decoy`) drops by about 60 s. Record the number in the PR. The owner allowed standard-run benches on 2026-12-11.
+- Bench on the Linux test machine after merge: audit shape b (`scripts/bench-standard-run/shape_b_csv.decoy`) drops by about 60 s. Record the number in the PR. The owner allowed standard-run benches on 2026-12-11.
 - Mutations: restore the row read in `bounded_admission` (spy test red); use `footer_facts()` for a CSV in linked pre-read pricing (AT-9 red after M4); return stored facts without the stat (touched-file case red).
 
 Control in `tests/unit/execution/run_stream/test_lazy_input.py`: run a no-relationship declared-casting job with an uncounted lazy CSV and a known ceiling below its input floor. Expect `nonfk_full_frame_capacity_exceeded` and zero `materialize_source` calls. The count pass still runs before the whole read.

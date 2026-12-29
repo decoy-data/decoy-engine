@@ -133,9 +133,9 @@ platform admission/claim/dispatch layers, and the CLI entry points).
 
 - The adaptive-scheduler entry point (4) and any cgroup-scoped peak-memory
   read need an integration host (no supervisor socket, no cgroup
-  delegation on this devbox; unchanged from preflight).
+  delegation on this development machine; unchanged from preflight).
 - The CLI, platform full-frame wrapper, claim -> worker, and subset entry
   points (2, 3, 5, 6) were not exercised this pass; stage 2a's scope was
   engine-direct only, per the plan's step 3.
 - The 100M-scale claim stays "route inferred; capacity unproven" -- this
-  batch's largest real run was 1,000,000 rows, per the devbox memory cap.
+  batch's largest real run was 1,000,000 rows, per the development machine memory cap.

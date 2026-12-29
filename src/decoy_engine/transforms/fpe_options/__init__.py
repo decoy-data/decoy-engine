@@ -4,8 +4,18 @@ from __future__ import annotations
 
 from decoy_engine.transforms.fpe_options._settings import (
     FpeSettings,
+    fpe_charset_problem,
+    fpe_checksum_charset_problem,
+    fpe_checksum_problem,
     resolve_fpe_settings,
     validate_luhn_problem,
 )
 
-__all__ = ["FpeSettings", "resolve_fpe_settings", "validate_luhn_problem"]
+__all__ = [
+    "FpeSettings",
+    "fpe_charset_problem",
+    "fpe_checksum_charset_problem",
+    "fpe_checksum_problem",
+    "resolve_fpe_settings",
+    "validate_luhn_problem",
+]

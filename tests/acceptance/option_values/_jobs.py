@@ -25,6 +25,8 @@ ROWS = {
     "code": ["E11.9", "I10", "J45.909"],
     "day": ["2024-03-01", "2024-03-02", "2024-03-03"],
     "city": ["Chicago", "Boston", "Austin"],
+    "amount": [10, 25, 42],
+    "7": ["x", "x", "y"],
 }
 # strategy -> (the column it masks, the rest of the column entry, a complete set of options)
 GOOD: dict[str, tuple[str, dict[str, Any], dict[str, Any]]] = {
@@ -40,6 +42,21 @@ GOOD: dict[str, tuple[str, dict[str, Any], dict[str, Any]]] = {
         {"columns": ["city"], "reference": "us_zip5_city_state", "key_by": "card"},
     ),
     "faker": ("city", {"provider": "address_city"}, {}),
+    "hash": ("card", {"namespace": "n"}, {}),
+    "redact": ("card", {}, {}),
+    "bucketize": ("amount", {}, {"width": 10}),
+    "date_shift": ("day", {"namespace": "n"}, {"date_format": "%Y-%m-%d"}),
+    "text_mask": ("city", {"namespace": "n"}, {}),
+    "derived": ("code", {}, {"expression": "amount + 1"}),
+    "derived_aggregate": ("code", {}, {"column": "amount", "op": "sum"}),
+    "grouped_series": ("code", {}, {"group_by": "7", "order_by": "day"}),
+    "group_key": ("code", {}, {"group_by": "7"}),
+    "windowed_date": ("city", {}, {"anchor": "day", "max_days": 5}),
+}
+# provider -> the columns of its group (none: the provider of one `faker` column)
+GROUPS: dict[str, tuple[str, ...]] = {
+    "composite_name_email": ("first_name", "last_name", "email"),
+    "composite_custom": ("first", "second"),
 }
 NESTED_FORMS = ("single", "rules")
 
@@ -73,6 +90,33 @@ def column_of(strategy: str, options: dict[str, Any] | None, **extra: Any) -> di
     name, entry, _ = GOOD[strategy]
     column = {"name": name, "strategy": strategy, **entry, **extra}
     return column if options is None else {**column, "provider_config": options}
+
+
+def provider_job(folder: Path, provider: str, options: dict[str, Any]) -> dict[str, Any]:
+    """A job whose second table masks with `provider`: one column, or its whole group."""
+    names = GROUPS.get(provider, ("city",))
+    config = job(folder, column_of("faker", options, provider=provider))
+    if provider not in GROUPS:
+        return config
+    path = config["sources"]["b"]["path"]
+    pq.write_table(pa.table({name: ["a", "b", "c"] for name in names}), path)
+    config["tables"][1]["columns"] = [
+        {
+            "name": name,
+            "strategy": "faker",
+            "provider": provider,
+            "coherent_with": [other for other in names if other != name],
+            "provider_config": options,
+        }
+        for name in names
+    ]
+    return config
+
+
+def bundle(provider: str, options: dict[str, Any]) -> dict[str, Any]:
+    """The options of `composite_custom` with `provider` as its first item."""
+    items = [{"column": "first", "provider": provider, "config": options}]
+    return {"bundle": [*items, {"column": "second", "provider": "address_city"}]}
 
 
 def nested_column(strategy: str, options: dict[str, Any], form: str) -> dict[str, Any]:

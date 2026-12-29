@@ -1,6 +1,6 @@
 """RE1: `measure_checkpoint` measures one open file with the artifact measurer `publish_unit` uses.
 
-Plan `docs/plans/2026-12-10-1-1b-resume.md` 2.3 and slice RE1. Size, SHA-256 and the Parquet
+Plan the `1-1b-resume` plan (2026-12-10) 2.3 and slice RE1. Size, SHA-256 and the Parquet
 footer row count come from `measure_members`; a CSV carries no count (`rows` is `None`), as for
 a staged CSV table. The caller opens the file; the measurer opens nothing and leaves the
 descriptor open. A refusal carries a fixed message and no path text (classes 1 and 8).

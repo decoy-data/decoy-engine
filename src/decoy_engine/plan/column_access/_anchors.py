@@ -8,6 +8,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from decoy_engine.config import generate_columns_of
+
 
 def group_by_sibling(provider_config: Mapping[str, Any] | None) -> str | None:
     """The `group_by` sibling a `group_key` column names, or None. The one reading of that key:
@@ -39,4 +41,17 @@ def windowed_date_anchor(provider_config: Mapping[str, Any] | None) -> str | Non
     return anchor if isinstance(anchor, str) and anchor else None
 
 
-__all__ = ["group_by_sibling", "source_anchor_sibling", "windowed_date_anchor"]
+def column_names_of(table_entry: Mapping[str, Any]) -> set[str]:
+    """Every named column of the table, those it masks and those it generates."""
+    entries = [*(table_entry.get("columns") or []), *generate_columns_of(table_entry)]
+    return {
+        str(entry["name"]) for entry in entries if isinstance(entry, dict) and entry.get("name")
+    }
+
+
+__all__ = [
+    "column_names_of",
+    "group_by_sibling",
+    "source_anchor_sibling",
+    "windowed_date_anchor",
+]

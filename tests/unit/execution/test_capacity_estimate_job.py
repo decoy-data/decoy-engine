@@ -1,5 +1,5 @@
 """`estimate_job_capacity`: end-to-end over real fixture files (T6/T7/T8
-groundwork, docs/plans/2026-07-24-oom-checker-cli-v1.md).
+groundwork, the `oom-checker-cli-v1` plan (2026-07-24)).
 
 Covers: NOT_APPLICABLE for a no-relationships config and for a job below the
 out-of-core size threshold that is NOT out-of-core-compatible; the

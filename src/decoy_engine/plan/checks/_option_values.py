@@ -55,7 +55,7 @@ def _site_problem(
     value: Any = written.get(str(spec.name))
     if value is None:
         return False
-    if spec.names_column:
+    if spec.names_column and spec.owner is None:
         when = spec.any_text_when
         if when is None or written.get(when.option) != when.value:
             columns = site.table_entry.get("columns") or ()
@@ -63,23 +63,23 @@ def _site_problem(
     if adapter is not None and str(spec.name) == "locale":
         from decoy_engine.providers_v2 import locale_is_served
 
-        return not locale_is_served(site.provider, adapter, value)
+        return not locale_is_served(site.provider, adapter, value, written)
     return False
 
 
 def _refusal(
-    at: ConfigPosition, row: OptionRow, spec: OptionSpec, found: OptionProblem
+    at: ConfigPosition, reader: object, spec: OptionSpec, found: OptionProblem
 ) -> PlanCompileError:
     valid = valid_values(spec) if found.valid is None else found.valid
-    texts = {"name": row.name, "option": spec.name, "valid": valid}
+    texts = {"reader": reader, "option": spec.name, "valid": valid}
     if spec.required and found.reason == spec.missing:
         text = SafeText.literal_template(
-            "The {name} strategy needs the option {option}: {valid}.", texts=texts
+            "The option {option} is required by {reader}: {valid}.", texts=texts
         )
         refusal = config_refusal(at, Problem.MISSING, expected=Expected.FIELD_PRESENT)
     else:
         text = SafeText.literal_template(
-            "The option {option} of the {name} strategy must be {valid}.", texts=texts
+            "The option {option} of {reader} must be {valid}.", texts=texts
         )
         refusal = config_refusal(at, Problem.NOT_ALLOWED)
     return refusal_error(
@@ -88,18 +88,22 @@ def _refusal(
 
 
 def check_option_values(
-    row: OptionRow, site: StrategySite, segments: tuple[Any, ...], adapter: Any
+    row: OptionRow,
+    reader: object,
+    written: Mapping[str, Any],
+    segments: tuple[Any, ...],
+    site: StrategySite,
+    adapter: Any = None,
 ) -> None:
-    """Refuse the first option of `site` whose value the strategy cannot use.
+    """Refuse the first option of `row` whose value its `reader` cannot use.
 
-    `segments` is the place of the option mapping. `adapter` draws for the provider of a `faker`
-    site and answers which locales it has. A site without options is judged as an empty mapping, so
-    an option it needs is reported.
+    `written` holds the known options that the mapping at `segments` sets, those of a sibling row
+    included. `adapter` draws for the provider of a `faker` site and answers which locales it has.
+    A mapping that is not there is an empty one, so an option it needs is reported.
 
     Raises:
         PlanCompileError: the reason of the option's description.
     """
-    written = row.written(site.config) if isinstance(site.config, Mapping) else {}
     for spec in row.specs:
         found = None
         if spec.checked is Checked.ROW:
@@ -110,4 +114,4 @@ def check_option_values(
             found = OptionProblem(spec.missing)
         if found is not None:
             at = config_root_position(*segments, str(spec.name))
-            raise _refusal(at, row, spec, found)
+            raise _refusal(at, reader, spec, found)

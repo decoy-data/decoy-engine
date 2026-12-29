@@ -64,6 +64,7 @@ from decoy_engine.transforms._windowed_sentinels import (
     preserve_sentinels,
 )
 from decoy_engine.transforms.date_shift import refuse_window_days
+from decoy_engine.transforms.option_lists import refuse_wrong_options
 
 # Closed enumeration of allowed distributions.
 WINDOWED_DATE_DISTRIBUTIONS: frozenset[str] = frozenset({"uniform", "early", "late"})
@@ -181,17 +182,7 @@ class WindowedDateConfig:
             PlanCompileError: ``min_days`` > ``max_days``.
             PlanCompileError: the day-bound rule (`window_days_problem`).
         """
-        anchor = cfg.get("anchor")
-        if not anchor:
-            raise PlanCompileError(
-                code=reasons.plan.WINDOWED_DATE_ANCHOR_MISSING,
-                path="provider_config.anchor",
-                message=(
-                    "'anchor' is required for the windowed_date strategy. "
-                    "Provide the name of the reference date column."
-                ),
-            )
-
+        refuse_wrong_options("windowed_date", cfg, "anchor")
         if "max_days" not in cfg or cfg.get("max_days") is None:
             raise PlanCompileError(
                 code=reasons.plan.WINDOWED_DATE_MAX_DAYS_MISSING,
@@ -226,7 +217,7 @@ class WindowedDateConfig:
         sentinels = preserve_sentinels(cfg)
 
         return cls(
-            anchor=str(anchor),
+            anchor=cfg["anchor"],
             min_days=min_days,
             max_days=max_days,
             distribution=distribution,

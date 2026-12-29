@@ -509,7 +509,7 @@ class TestNumexprFallbackSurfaced:
         import warnings as _warnings
 
         df = pd.DataFrame({"age": pd.array([10, 20, 30], dtype="Int64")})
-        op = FilterOp(op="filter", expression="age >= 18")
+        op = FilterOp(op="filter", expression="age + 0 >= 18")
         with _warnings.catch_warnings():
             _warnings.simplefilter("error", RuntimeWarning)  # propagation would raise
             with caplog.at_level(logging.WARNING, logger="decoy_engine.execution._transforms"):

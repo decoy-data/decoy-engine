@@ -8,8 +8,13 @@ import pytest
 
 from decoy_engine import DecoyError
 from decoy_engine.transforms.code_set import CodeSetConfig
+from decoy_engine.transforms.derived import DerivedConfig
+from decoy_engine.transforms.derived_aggregate import DerivedAggregateConfig
 from decoy_engine.transforms.geo_generalize import GeoGeneralizeConfig
+from decoy_engine.transforms.group_key import GroupKeyConfig
+from decoy_engine.transforms.grouped_series import GroupedSeriesConfig
 from decoy_engine.transforms.joint_mask import validate_joint_mask_config
+from decoy_engine.transforms.windowed_date import WindowedDateConfig
 
 MARKER = "zz-Marker-7731"
 NEW = "strategy_option_value_invalid"
@@ -85,3 +90,62 @@ def test_an_unknown_code_set_is_reported_before_its_other_options() -> None:
 
 def test_a_valid_joint_mask_config_passes() -> None:
     validate_joint_mask_config(dict(JOINT))
+
+
+SERIES = {"group_by": "g", "order_by": "o"}
+DERIVED = {"expression": "a + 1"}
+
+
+@pytest.mark.parametrize(
+    ("read", "options", "code"),
+    [
+        *(
+            (GroupKeyConfig, {"group_by": "g", "length": v}, NEW)
+            for v in (16.9, "16", True, None, MARKER)
+        ),
+        (GroupKeyConfig, {"group_by": "g", "length": 15}, "group_key_length_odd"),
+        (GroupKeyConfig, {"group_by": "g", "length": 66}, "group_key_length_out_of_range"),
+        (GroupKeyConfig, {"group_by": "g", "prefix": None}, NEW),
+        *((GroupKeyConfig, {"group_by": v}, "group_key_group_by_missing") for v in (None, "", 0)),
+        (GroupKeyConfig, {"group_by": [MARKER]}, "group_key_missing_group_by_ref"),
+        *((GroupedSeriesConfig, {**SERIES, "start": v}, NEW) for v in (1.9, True, None, MARKER)),
+        (GroupedSeriesConfig, {**SERIES, "step": 11}, "grouped_series_step_out_of_range"),
+        (GroupedSeriesConfig, {**SERIES, "max_step": 0}, "grouped_series_step_out_of_range"),
+        (
+            GroupedSeriesConfig,
+            {**SERIES, "order_by": "g"},
+            "grouped_series_group_by_equals_order_by",
+        ),
+        *((DerivedConfig, {"expression": v}, "derived_expression_missing") for v in (None, "", [])),
+        (DerivedConfig, {"expression": True}, NEW),
+        (DerivedConfig, {**DERIVED, "bounds": {"max": True}}, "derived_bounds_invalid"),
+        (DerivedConfig, {**DERIVED, "bounds": {"max": MARKER}}, "derived_bounds_invalid"),
+        (DerivedConfig, {**DERIVED, "bounds": {"min": 2, "max": 1}}, "derived_bounds_inverted"),
+        (
+            DerivedAggregateConfig,
+            {"op": "sum", "column": 7},
+            "derived_aggregate_missing_column_ref",
+        ),
+        (WindowedDateConfig, {"anchor": 7, "max_days": 5}, "windowed_date_missing_anchor_ref"),
+    ],
+)
+def test_a_wrong_value_of_a_computed_strategy_is_refused(
+    read: Any, options: dict[str, Any], code: str
+) -> None:
+    assert _refused(read.from_dict, options) == code
+
+
+def test_valid_values_of_a_computed_strategy_are_read_as_written() -> None:
+    key = GroupKeyConfig.from_dict({"group_by": "g"})
+    assert (key.length, key.prefix) == (16, "")
+    walk = GroupedSeriesConfig.from_dict({**SERIES, "generator": "monotone_walk"})
+    assert (walk.start, walk.step, walk.max_step) == (1, 1, 10)
+    assert GroupedSeriesConfig.from_dict({**SERIES, "start": -2}).start == -2
+    bounds = DerivedConfig.from_dict({**DERIVED, "bounds": {"min": None, "max": "1e3"}}).bounds
+    assert bounds == {"max": 1000.0}
+    assert DerivedConfig.from_dict({"expression": 0}).expression == "0"
+
+
+@pytest.mark.parametrize("value", ["shiped", "Customer:/x", "customer:", ""])
+def test_a_corpus_source_that_names_no_source_is_refused(value: str) -> None:
+    assert _refused(CodeSetConfig.from_dict, {**CODES, "corpus_source": value}) == NEW

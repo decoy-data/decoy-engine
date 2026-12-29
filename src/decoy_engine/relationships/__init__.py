@@ -52,6 +52,7 @@ from decoy_engine.relationships._namespace import (
     NamespaceConfigError,
     NamespaceRegistry,
     build_namespace_registry,
+    child_namespace,
     composite_bindings,
     seed_namespace,
 )
@@ -66,6 +67,7 @@ __all__ = [
     "build_namespace_registry",
     "build_relationship_graph",
     "check_orphan_fk_policy_completeness",
+    "child_namespace",
     "composite_bindings",
     "normalize_orphan_policy_lookup",
     "seed_namespace",

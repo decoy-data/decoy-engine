@@ -1,7 +1,7 @@
 # Faker pool determinism harness
 
 Slice 0 of the faker-pool widening program
-(`docs/plans/plan_faker_determinism_harness_v2.md`). Certifies which
+(the `plan_faker_determinism_harness_v2` plan). Certifies which
 `(faker_type, locale)` pairs pool deterministically -- byte-identical
 across fresh processes, fixed `PYTHONHASHSEED` values, and pinned
 locale/timezone env -- so a later slice can widen

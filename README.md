@@ -136,7 +136,7 @@ A config passed as a mapping holds lists (`list` or a subclass) for `tables`, `c
 
 Anything not in `__all__`, and anything under `decoy_engine.internal`, is private and can change
 without a version bump. `decoy_engine.sdk` is the public connector SDK (`FileSource`, `FileSink`).
-The engine has 24 mask strategies and many generate types. [docs/strategies.md](docs/strategies.md)
+The engine has many mask strategies and generate types. [docs/strategies.md](docs/strategies.md)
 describes each one, and the generated [capability matrix](docs/capability-matrix.md) is the
 authoritative list.
 

@@ -2,7 +2,7 @@
 
 The engine admits the keyed-mask secret through one versioned contract **before any source
 row is read**. This page describes shipped behavior; the design record is
-`docs/plans/2026-10-29-f13-secret-provider-contract-preflight.md`.
+the `f13-secret-provider-contract-preflight` plan (2026-10-29).
 
 ## What changed for keyed work
 

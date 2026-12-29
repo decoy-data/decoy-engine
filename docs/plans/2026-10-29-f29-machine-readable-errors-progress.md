@@ -1,4 +1,5 @@
-Status: plan (engine slices E0-E6 and CLI slice C1 are merged; see [the build record](../records/2026-10-29-f29-engine-build.md). Platform slice C2 is not confirmed.)
+Status: plan (engine slices E0-E6 and CLI slice C1 are merged; see [the build record](https://github.com/decoy-data/decoy-engine/blob/docs-history-2026-12/docs/records/2026-10-29-f29-engine-build.md). Platform slice C2 is not confirmed.)
+Tracks: F29 machine-readable errors, platform slice C2
 
 Summary: Give engine errors and progress one versioned reason registry, safe structured records, and enforceable producer boundaries.
 
