@@ -36,14 +36,15 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._arrow_types import is_whole_number
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine._safe_text import SafeText
 from decoy_engine.config import declares_unique, generate_columns_of
 from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.contracts.read_as_text import source_descriptor
 from decoy_engine.contracts.value_kind import NUMBER, STRING, compared_family_of_type
 from decoy_engine.generation._admission import admitted_types
 from decoy_engine.internal.key_domain import keys_can_match
-from decoy_engine.io import is_whole_number
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.checks._literal_types import known_tables
 
@@ -212,8 +213,7 @@ def _repair(config: Mapping[str, Any], end: _End, held: pa.DataType, origin: _Or
     None is the summary of the code, for a number that no setting reads as text."""
     if origin in _EDIT_OF_ORIGIN:
         return _EDIT_OF_ORIGIN[origin]
-    source = (config.get("sources") or {}).get(end.table)
-    source_format = source.get("format") if isinstance(source, Mapping) else None
+    source_format = (source_descriptor(config, end.table) or {}).get("format")
     from_file = origin is _Origin.FILE
     if source_format == "parquet":
         return (_READ_AS_TEXT if from_file else _HELD) if is_whole_number(held) else None
@@ -412,8 +412,8 @@ def edge_schemas(
 def edges_within(
     edges: Iterable[RelationshipEdge], tables: Collection[str]
 ) -> list[RelationshipEdge]:
-    """The relationships with both ends in ``tables``. For a step that is given one table or one
-    chunk at a time: the step that brings both ends together judges the others."""
+    """The relationships with both ends in ``tables``, the tables that a runner was given. A run
+    narrowed to some tables, a chunk and the table-by-table route hold one end of the others."""
     return [e for e in edges if e.parent_table in tables and e.child_table in tables]
 
 

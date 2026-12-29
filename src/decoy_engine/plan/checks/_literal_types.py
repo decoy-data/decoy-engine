@@ -28,7 +28,7 @@ from decoy_engine.config import (
     typed_source_columns,
 )
 from decoy_engine.contracts.column_shape import ColumnShape
-from decoy_engine.contracts.read_as_text import read_as_text_columns
+from decoy_engine.contracts.read_as_text import read_as_text_columns, source_descriptor
 from decoy_engine.contracts.value_kind import (
     BOOL,
     DATE,
@@ -110,8 +110,8 @@ class _SourceTable:
         held = self.sources.schemas.get(self.name)
         if held is not None or self.name in self.sources.resident:
             return held
-        source = (self.config.get("sources") or {}).get(self.name)
-        if not isinstance(source, Mapping) or source.get("format") != "fixed_width":
+        source = source_descriptor(self.config, self.name)
+        if source is None or source.get("format") != "fixed_width":
             return None
         return declared_layout_schema(source.get("layout"))
 
@@ -131,7 +131,7 @@ class _SourceTable:
                 return [c.name for c in profiled.columns]
         created = {name for name, entry in self.entries.items() if creates_own_target(entry)}
         declared = [c for c in declared_columns(self.config, self.name) if c not in created]
-        named = read_as_text_columns((self.config.get("sources") or {}).get(self.name))
+        named = read_as_text_columns(source_descriptor(self.config, self.name))
         return list(dict.fromkeys([*named, *declared]))
 
     def held(self, column: str, *, cast: bool) -> pa.DataType | ColumnShape | None:

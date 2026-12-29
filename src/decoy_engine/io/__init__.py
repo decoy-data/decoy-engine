@@ -10,7 +10,6 @@ caller: these readers take a local path and a budget, nothing else.
 from decoy_engine.io import csv_framer
 from decoy_engine.io._read_as_text import (
     check_handed_over,
-    is_whole_number,
     open_text_parquet,
     read_text_table,
 )
@@ -57,7 +56,6 @@ __all__ = [
     "csv_convert_options",
     "csv_framer",
     "cut_batch",
-    "is_whole_number",
     "iter_csv_chunks",
     "iter_parquet_chunks",
     "open_text_parquet",

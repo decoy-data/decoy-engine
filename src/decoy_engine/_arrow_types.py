@@ -171,6 +171,12 @@ def is_binary_or_view(t: pa.DataType) -> bool:
     return plain or (view is not None and bool(view(t)))
 
 
+def is_whole_number(kind: pa.DataType) -> bool:
+    """Whether the type holds whole numbers only: an integer, or a decimal with scale 0. These are the
+    types that `read_as_text` takes."""
+    return bool(pa.types.is_integer(kind) or (pa.types.is_decimal(kind) and kind.scale == 0))
+
+
 def narrow_text(array: pa.Array) -> pa.Array:
     """Return `array` as a `string` array: `string` unchanged, `large_string` safely cast.
 

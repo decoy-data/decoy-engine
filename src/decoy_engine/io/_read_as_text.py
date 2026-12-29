@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine._arrow_types import is_text_or_view
+from decoy_engine._arrow_types import is_text_or_view, is_whole_number
 from decoy_engine._config_text import (
     ConfigPosition,
     Name,
@@ -43,11 +43,6 @@ _Rows = TypeVar("_Rows", pa.Table, pa.RecordBatch)
 
 def _is_text(kind: pa.DataType) -> bool:
     return is_text_or_view(kind.value_type if pa.types.is_dictionary(kind) else kind)
-
-
-def is_whole_number(kind: pa.DataType) -> bool:
-    """Whether a column of this type can be read as text."""
-    return bool(pa.types.is_integer(kind) or (pa.types.is_decimal(kind) and kind.scale == 0))
 
 
 def _setting(table: str) -> ConfigPosition:
@@ -198,7 +193,6 @@ def read_text_table(
 __all__ = [
     "TextParquetFile",
     "check_handed_over",
-    "is_whole_number",
     "open_text_parquet",
     "read_text_table",
 ]

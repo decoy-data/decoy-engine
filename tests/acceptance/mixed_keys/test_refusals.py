@@ -506,6 +506,12 @@ def test_a_generated_child_with_keys_of_its_own_is_judged_too(tmp_path: Path) ->
     _refused(lambda: _run(config, "full_frame"), "customers", edit="Generate the key as text")
 
 
+def test_a_raw_config_with_a_list_of_sources_is_no_crash(tmp_path: Path) -> None:
+    config = _job(tmp_path, "csv", "csv")
+    config["sources"] = [{"name": n, **source} for n, source in config["sources"].items()]
+    run_config_only_checks(config)
+
+
 def _with_shared_namespace(folder: Path, child: str) -> tuple[str, ...]:
     config = _job(folder, "parquet", child)
     del config["relationships"]
