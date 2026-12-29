@@ -7,6 +7,7 @@ answers from here. A blank follows the rule of the predicate: only `!=` and `not
 
 from __future__ import annotations
 
+import ast
 import decimal
 import math
 import operator
@@ -39,6 +40,29 @@ COMPARE = {
 EXACT_FLOAT_INT = 2**53
 # A decimal is made and compared in this context, never in that of the caller.
 _CONTEXT = decimal.Context(traps=[decimal.InvalidOperation])
+
+
+LISTS = (ast.List, ast.Tuple)
+
+
+def as_leaf(
+    ref: str, values: tuple[Any, ...], op: ast.cmpop, other: ast.expr, *, literal_first: bool
+) -> Compare | InList | None:
+    if isinstance(op, (ast.In, ast.NotIn)):
+        return None if literal_first else InList(ref, values, negated=isinstance(op, ast.NotIn))
+    if isinstance(other, LISTS):
+        return None
+    return Compare(ref, _SIGNS[type(op)], values[0], literal_first=literal_first)
+
+
+_SIGNS: dict[type[ast.cmpop], str] = {
+    ast.Eq: "==",
+    ast.NotEq: "!=",
+    ast.Lt: "<",
+    ast.LtE: "<=",
+    ast.Gt: ">",
+    ast.GtE: ">=",
+}
 
 
 def direction(leaf: Compare | InList) -> tuple[str, bool]:
@@ -195,6 +219,8 @@ __all__ = [
     "COMPARE",
     "EXACT_FLOAT_INT",
     "FLIPPED",
+    "LISTS",
+    "as_leaf",
     "int_leaf",
     "is_narrow_float",
     "is_number",

@@ -31,8 +31,14 @@ from decoy_engine.contracts.value_kind import (
     decoded,
     has_long_exponent,
 )
-from decoy_engine.expressions._exact_numbers import is_narrow_float, is_number, narrow_float_leaf
-from decoy_engine.expressions._integer_steps import IntegerParts
+from decoy_engine.expressions._exact_numbers import (
+    LISTS,
+    as_leaf,
+    is_narrow_float,
+    is_number,
+    narrow_float_leaf,
+)
+from decoy_engine.expressions._integer_steps import IntegerParts, check_call, row_numbers
 from decoy_engine.expressions._when_dates import column_leaf
 from decoy_engine.expressions._when_parser import Compare, InList
 from decoy_engine.expressions._when_types import WhenTypeMismatch, WhenTypeProblem, literal_problem
@@ -157,7 +163,6 @@ def columns_read(text: str) -> frozenset[str] | None:
     return frozenset(parsed.names())
 
 
-_LISTS = (ast.List, ast.Tuple)
 # A literal that is no text, number or truth value (`None`, `b'x'`), or a list item that is none.
 _NO_VALUE = object()
 # Stands for the result of `1 + 1`: only its type is judged, and the evaluator calculates it.
@@ -178,7 +183,7 @@ def _is_arithmetic(node: ast.expr) -> bool:
 def _literals(node: ast.expr) -> tuple[Any, ...] | None:
     """The values of a literal, or of each item of a list, with `_NO_VALUE` for an item that has
     none. None for anything else."""
-    if isinstance(node, _LISTS):
+    if isinstance(node, LISTS):
         return tuple(
             _ANY_NUMBER if _is_arithmetic(item) else _literal(item, other=_NO_VALUE)
             for item in node.elts
@@ -381,7 +386,10 @@ class ExpressionBinder(ast.NodeTransformer):
         }
         self._judge = _Judge(parsed, self.families.get)
         self._integers = IntegerParts(
-            {name: self._plain.get(parsed.column(name)) for name in _bare_names(parsed.body)},
+            {
+                name: self._plain.get(parsed.column(name), row_numbers(name, frame))
+                for name in _bare_names(parsed.body)
+            },
             frame.index,
             self._evaluated,
         )
@@ -422,7 +430,9 @@ class ExpressionBinder(ast.NodeTransformer):
         if isinstance(node.func, ast.Name):  # a function, never a column of that name
             args = [self.visit(argument) for argument in node.args]
             return ast.Call(node.func, args, node.keywords)
-        return cast("ast.expr", self.generic_visit(node))
+        call = cast("ast.expr", self.generic_visit(node))
+        check_call(lambda read: self._evaluate(ast.unparse(call), read), self._reads(call))
+        return call
 
     def visit_BinOp(self, node: ast.BinOp) -> ast.expr:
         if self._judge.family(node) == STRING:
@@ -477,9 +487,9 @@ class ExpressionBinder(ast.NodeTransformer):
         return tests[0] if len(tests) == 1 else ast.BoolOp(ast.And(), tests)
 
     def _test(self, left: ast.expr, op: ast.cmpop, right: ast.expr) -> ast.expr:
-        if isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(left, _LISTS):
+        if isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(left, LISTS):
             left, right = right, left
-        if isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(right, _LISTS):
+        if isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(right, LISTS):
             op = ast.In() if isinstance(op, ast.Eq) else ast.NotIn()  # what a list means there
         for column, other, first in ((left, right, False), (right, left, True)):
             leaf = self._leaf(column, op, other, literal_first=first)
@@ -498,9 +508,9 @@ class ExpressionBinder(ast.NodeTransformer):
     ) -> Any:
         """The answer for a calculation or a call that gives whole numbers, and for membership of
         one that gives narrow floats, by the rules of a column that holds them. Else None."""
-        values = () if isinstance(part, (ast.Name, *_LISTS)) else self._values(other) or ()
+        values = () if isinstance(part, (ast.Name, *LISTS)) else self._values(other) or ()
         numbers = bool(values) and all(map(is_number, values))
-        leaf = _as_leaf("", values, op, other, literal_first=literal_first) if numbers else None
+        leaf = as_leaf("", values, op, other, literal_first=literal_first) if numbers else None
         result = None if leaf is None else self._evaluated(part)
         if leaf is None or result is None or np.ndim(result) == 0:  # one number for every row
             return None
@@ -512,7 +522,7 @@ class ExpressionBinder(ast.NodeTransformer):
     def _values(self, node: ast.expr) -> tuple[Any, ...] | None:
         """`_literals`, with the result of each item that calculates (`1 + 1`)."""
         values = _literals(node)
-        if values is None or not isinstance(node, _LISTS):
+        if values is None or not isinstance(node, LISTS):
             return values
         return tuple(
             np.asarray(self._evaluate(ast.unparse(item), {})).item()
@@ -539,27 +549,7 @@ class ExpressionBinder(ast.NodeTransformer):
             return None
         if any(value is _NO_VALUE or literal_problem(held, value) for value in values):
             return None
-        return _as_leaf(name, values, op, other, literal_first=literal_first)
-
-
-def _as_leaf(
-    ref: str, values: tuple[Any, ...], op: ast.cmpop, other: ast.expr, *, literal_first: bool
-) -> Compare | InList | None:
-    if isinstance(op, (ast.In, ast.NotIn)):
-        return None if literal_first else InList(ref, values, negated=isinstance(op, ast.NotIn))
-    if isinstance(other, _LISTS):
-        return None
-    return Compare(ref, _SIGNS[type(op)], values[0], literal_first=literal_first)
-
-
-_SIGNS: dict[type[ast.cmpop], str] = {
-    ast.Eq: "==",
-    ast.NotEq: "!=",
-    ast.Lt: "<",
-    ast.LtE: "<=",
-    ast.Gt: ">",
-    ast.GtE: ">=",
-}
+        return as_leaf(name, values, op, other, literal_first=literal_first)
 
 
 _PLAIN = np.dtype(object)

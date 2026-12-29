@@ -72,6 +72,42 @@ def _calculable(column: Any) -> Any:
     return column.astype("boolean") if boxed and kind_of_values(column) == {BOOL} else column
 
 
+def row_numbers(name: str, frame: Any) -> Any:
+    """The rows of `frame` counted from 0, which the evaluator calls `index`; else None."""
+    return frame.index.to_series() if name == "index" else None
+
+
+def check_call(call: Callable[[dict[str, Any]], Any], read: dict[str, Any]) -> None:
+    """An OverflowError when `call`, a method over the columns `read`, gives whole numbers that
+    wrapped. A second call over floats has the size of the true result, though not each digit, and
+    never wraps. So where that size is past int64 and the whole number is another, it wrapped."""
+    if not any(_kind(column) in ("i", "u") for column in read.values()):
+        return
+    try:
+        result = call(read)
+    except ValueError:  # half of a chain (`v.rolling(2)`): the evaluator answers for the whole
+        return
+    if getattr(getattr(result, "dtype", None), "kind", "") not in ("i", "u"):
+        return
+    floats = {
+        name: column.astype("float64" if isinstance(column.dtype, np.dtype) else "Float64")
+        if _kind(column) in ("i", "u")
+        else column
+        for name, column in read.items()
+    }
+    size, whole = _as_floats(call(floats)), _as_floats(result)
+    if size.shape == whole.shape:
+        past = np.abs(size) >= 2.0**63
+        if np.any(np.abs(size - whole)[past] > np.abs(size)[past] / 2):
+            raise OverflowError("a whole number does not fit 64 bits")
+
+
+def _as_floats(value: Any) -> np.ndarray:
+    if hasattr(value, "to_numpy") and not isinstance(value.dtype, np.dtype):
+        value = value.to_numpy(dtype="float64", na_value=np.nan)
+    return np.asarray(value, dtype="float64")
+
+
 def _kind(value: Any) -> str:
     if isinstance(value, (bool, np.bool_)):
         return "b"

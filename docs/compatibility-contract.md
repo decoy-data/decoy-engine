@@ -2764,6 +2764,11 @@ column narrower than 64 bits is `int64` where it had the type of the column, and
 `double`. A `derive` that copies a column keeps its type. Additive: a number before `//` (`7 // v`). No plan hash, artifact shape or config key changes. Re-check:
 each `derive` or `filter` that calculates with a whole-number column of a Parquet source.
 
+**Pre-GA change (method calls over whole numbers, TRANSFORM-TOTALS, 2026-12-29).** In a `filter` or `derive` expression a method
+call over whole numbers (`v.sum()`, `v.cumsum()`, `v.prod()`, `v.abs()`, `v.mul(3)`) whose result is past `int64` is refused with
+`derive_expression_error` or `filter_expression_error`. `index`, the row number, calculates as a whole-number column does. Class D. No
+plan hash, artifact shape or config key changes. Re-check: each transform that totals a whole-number column.
+
 **Pre-GA change (declared types in table transforms, DECLARED-VIEW, 2026-12-28).** A `filter`, `derive` or `sort` reads a
 source column with a `logical_type` through a typed view, with the parser, sentinels and `error_policy` of the declared
 cast. It read the text (class D, section 4.7). The table and the cast after the transforms do not
