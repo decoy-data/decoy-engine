@@ -26,6 +26,10 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 - `run_config_only_checks`, `compile_plan` and `run_pipeline` refuse a foreign key child column of a masked parent key that is `passthrough`, has a `when` of its own or does not repeat the parent's rule as written (`plan/relationship_child_rule_differs`). Edit: write `from_parent`, or the rule of the parent key, with no `when`.
 - `text_redact` and `text_mask` match an IBAN at its registry country's length, whatever stands around it, so stored output can change for affected cells. Edit: none in the config; mask the data again with this release if you compare it with older output.
 - A `PreScanFinding` has six fields, not four. Edit: read `table`, `column`, `sources` and `partial` by name, not by position.
+- A comparison on a column with empty cells counts an empty cell as a `when:` does, so `!=`, `not in` and `not (...)` keep the row. A `filter` can select rows that it skipped before, and a `derive` gives `True` or `False` where it gave an empty cell. Edit: to keep the old selection, test for a value first: `age == age and age != 7`.
+- A list in a `filter` or `derive` takes text, numbers, `True` and `False` only. `None` and a column name inside the list are refused (`plan/expression_literal_type_mismatch`). Edit: write `x == y or x == z` for `x in [y, z]`, and leave `None` out.
+- With the `mimesis` extra, a `person_email` column that sets `domain` or `safe` draws its addresses with Faker. Edit: remove those two options to keep the old provider and its output.
+- A `random_choice` pool, a pooled `faker` provider or a composite member whose entries are one value in different letter case or spacing has fewer than two distinct values, and a run can refuse it with `own_value_no_alternative`. Edit: give at least two distinct choices.
 
 ### Fixed (composite bundles are judged before a run, SYNTHETIC-IDS, 2026-12-28)
 
@@ -251,11 +255,10 @@ a pool budget can be refused (`pool_exceeds_cache_budget`,
 `out_of_core_faker_pool_budget_exceeded`): lower `pool_size`, or mask fewer pooled columns in one
 out-of-core run.
 
-### Fixed (a run can no longer hang on a scratch folder, SCRATCH-LOCK, 2026-12-28)
+### Fixed (the scratch folder list needs no lock, SCRATCH-LOCK, 2026-12-28)
 
-- A run could stop without a message and never end. Garbage collection can remove a dropped scratch folder at any moment, also while a thread holds the lock of the folder list, and the removal then waited for that lock. The list needs no lock now.
-- The progress channel, `RunResultCollector` and `SpanRecorder` had the same fault when a dropped stream reported its last rows. It is fixed there too. Their numbers do not change.
-- `SpanRecorder` takes a time that is too large for nanoseconds as zero. It raised an `OverflowError`, and the progress channel counted a failed sink.
+- The list of scratch folders needs no lock, so removing a dropped scratch folder never waits on one. The progress channel, `RunResultCollector` and `SpanRecorder` take no such lock when a dropped stream reports its last rows. Their numbers do not change.
+- `SpanRecorder` takes a time that is too large for nanoseconds as zero. The progress channel no longer counts a failed sink for it.
 - `ProgressSink` now says what it promises: each event has its own number, and events arrive in that order when no two are emitted at the same time. Events of two threads can overlap and arrive out of order, as before. So can an event that garbage collection emits while its thread emits another.
 - A progress sink of your own can also be called from garbage collection. If it needs a lock, use `queue.SimpleQueue` or `threading.RLock`, not `threading.Lock` or `queue.Queue`.
 
@@ -285,11 +288,10 @@ A name that says identifier keeps the old rule, so codes made of letters alone a
 and the like, and each name hint you add for `mrn`. In a name that holds `account`, `acct` or
 `chart` as a word, `-`, `.` and camel case count as `_`: `account-id` reads as `account_id`.
 
-### Fixed (a number with a huge exponent no longer stops Python, NUMBER-EXPONENT, 2026-12-27)
+### Fixed (a number with a huge exponent counts as text, NUMBER-EXPONENT, 2026-12-27)
 
-A CSV cell or a text cell such as `1e2147483648` (an exponent of ten or more significant digits) could end the
-Python process on Linux without a message, or give a wrong number on any system. It now counts as text
-that is no number, as `1e400` does. An id such as `8849e16348876223060ed1` had the same effect.
+A CSV cell or a text cell with an exponent of ten or more significant digits counts as text that is no
+number, as `1e400` does. An id of the same shape is text too.
 
 - A CSV column with such a cell is read as text, all its cells. The other columns keep their types and
   values.
