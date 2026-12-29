@@ -121,6 +121,7 @@ def test_a_subset_picks_by_the_word(tmp_path: Path) -> None:
         "seeds": [
             {
                 "table": "p",
+                "mode": "filter",
                 "key_columns": ["code"],
                 "predicates": [{"column": "code", "op": "eq", "value": "NA"}],
             }
