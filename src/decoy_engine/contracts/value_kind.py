@@ -105,12 +105,8 @@ def decoded(values: pd.Series) -> pd.Series:
         present = values.notna().to_numpy()
         if getattr(plain, "kind", "O") in "iu" and not present.all():
             # Not `astype`: with a blank it goes through float64 and rounds past 2^53.
-            numbers = dtype.categories.to_numpy()
-            cells = np.zeros(len(values), dtype=numbers.dtype)
-            cells[present] = numbers[values.cat.codes.to_numpy()[present]]
-            return pd.Series(
-                pd.arrays.IntegerArray(cells, ~present), index=values.index, name=values.name
-            )
+            numbers = dtype.categories.to_numpy()[values.cat.codes.to_numpy()[present]]
+            return integer_column(numbers, present, values.index).rename(values.name)
         return values.astype(plain)
     if isinstance(dtype, pd.ArrowDtype) and pa.types.is_dictionary(dtype.pyarrow_dtype):
         return values.astype(pd.ArrowDtype(dtype.pyarrow_dtype.value_type))
@@ -118,7 +114,7 @@ def decoded(values: pd.Series) -> pd.Series:
 
 
 def integer_column(cells: np.ndarray, present: np.ndarray, index: pd.Index) -> pd.Series:
-    """A column with the int64 or uint64 `cells` in the rows where `present` is true, and none in
+    """A column with the integer `cells` in the rows where `present` is true, and none in
     the others. An unsigned one is always of the nullable type: numexpr reads the plain type as
     signed."""
     if cells.dtype.kind == "i" and present.all():
