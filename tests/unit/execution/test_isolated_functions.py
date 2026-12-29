@@ -12,10 +12,13 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine._config_text import config_root_position
 from decoy_engine.config import PipelineConfig
 from decoy_engine.determinism import fresh_seed
 from decoy_engine.execution import run_pipeline_isolated
 from decoy_engine.execution._probe import probe_peak_bytes
+from decoy_engine.execution.isolated._functions import registered_functions_of
+from decoy_engine.execution.pipeline._native_notice import child_lacks_function
 from decoy_engine.generation.composite import COMPOSITES, OPTIONAL_FIELDS_KEY
 from decoy_engine.generation.pool._builder import PoolBuilder
 from decoy_engine.plan import PlanCompileError
@@ -95,6 +98,7 @@ def _group(provider: str, options: dict[str, Any], *names: str) -> dict[str, Any
 
 _ITEMS = [{"column": "c", "provider": "address_city"}, {"column": "d", "provider": "address_state"}]
 _RULE = {"target": "$.v", "strategy": "faker", "strategy_config": {"provider": "address_city"}}
+_OWN = {**_RULE, "strategy_config": {"provider": "address_state"}}
 _NESTED = {
     "name": "j",
     "strategy": "nested",
@@ -182,6 +186,36 @@ def test_a_function_that_the_job_does_not_use_changes_nothing(
     sources = _on_disk(config, SOURCE, tmp_path)
     result = run_pipeline_isolated(config, sources, engine_version="0.0.0-test")
     assert (result.outcome, result.isolated) == ("completed", True)
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        {"name": "c", "strategy": "redact", "provider": "address_city"},
+        {**_NESTED, "provider": "address_city", "provider_config": {"rules": [_OWN]}},
+    ],
+    ids=["another strategy", "each child names its own"],
+)
+def test_a_provider_that_the_column_never_draws_from_changes_nothing(
+    register: Callable[..., None], column: dict[str, Any]
+) -> None:
+    register("address_city")
+    config = _mask(column)
+    assert list(registered_functions_of(config)) == []
+    assert not child_lacks_function(config)
+
+
+def test_a_child_without_a_provider_draws_from_the_one_of_its_column(
+    register: Callable[..., None],
+) -> None:
+    register("address_city")
+    child = {"target": "$.v", "strategy": "faker", "strategy_config": {}}
+    config = _mask({**_NESTED, "provider": "address_city", "provider_config": {"rules": [child]}})
+    ((place, name),) = registered_functions_of(config)
+    assert (config_root_position(*place).key, name) == (
+        "tables.t.columns.j.provider",
+        "address_city",
+    )
 
 
 def test_a_run_in_this_process_draws_from_the_function(tmp_path: Path) -> None:

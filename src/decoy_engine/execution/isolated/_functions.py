@@ -21,26 +21,11 @@ from decoy_engine._safe_text import SafeText
 from decoy_engine.config import generate_columns_of
 from decoy_engine.generation.composite import COMPOSITES
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
-from decoy_engine.plan.checks._strategy_sites import StrategySite, site_segments, strategy_sites
+from decoy_engine.plan.checks._strategy_sites import provider_sites
 
 __all__ = ["refuse_functions_of_the_caller", "registered_functions_of"]
 
 _Place = tuple[Any, ...]
-
-
-def _mask_draws(site: StrategySite) -> Iterator[tuple[_Place, Any, Any]]:
-    """Where a masked column or a nested child names a provider, the provider and its options."""
-    if site.nested and site.strategy != "faker":
-        return
-    own = site_segments(site)
-    column = ("tables", Name(site.table), "columns", Name(site.column), "provider")
-    yield (*own, "provider") if site.rule is not None else column, site.provider, site.config
-    bundle = site.config.get("bundle") if isinstance(site.config, Mapping) else None
-    if site.provider == "composite_custom" and isinstance(bundle, list):
-        for index, item in enumerate(bundle):
-            if isinstance(item, Mapping):
-                place = (*own, "bundle", index, "provider")
-                yield place, item.get("provider"), item.get("config")
 
 
 def _registered(provider: Any, options: Any) -> Iterator[str]:
@@ -75,10 +60,12 @@ def _generate_draws(table: Mapping[str, Any]) -> Iterator[tuple[_Place, str]]:
 def registered_functions_of(config: Mapping[str, Any]) -> Iterator[tuple[_Place, str]]:
     """Each place of `config` that draws from a registered function, for `config_root_position`,
     and the name the function is registered under."""
-    for site in strategy_sites(config):
-        for place, provider, options in _mask_draws(site):
-            for name in _registered(provider, options):
-                yield place, name
+    for site in provider_sites(config):
+        # Another strategy than `faker` does not draw from the provider that its column names, but
+        # a composite runs from its provider whatever strategy the column names.
+        if site.pooled or site.provider in COMPOSITES:
+            for name in _registered(site.provider, site.options):
+                yield site.segments, name
     for table in config.get("tables") or ():
         yield from _generate_draws(table)
 
