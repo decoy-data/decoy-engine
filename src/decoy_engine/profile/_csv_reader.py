@@ -56,6 +56,7 @@ from decoy_engine.io.number_text import LongExponentWatch
 from decoy_engine.profile._csv_columns import (
     ColumnTypes,
     _declared_dtype,
+    _kept_only,
     _name_position,
     _positional_lexemes,
     _projection,
@@ -381,8 +382,7 @@ def _read_rows(
     """The shared core: one frame, or an iterator of frames when `chunksize` is set.
     Converter keys are built here, once: by name with a header, by position headerless (pandas
     ignores a name key when `header=None`). A headerless read scans the whole file (or `nrows`
-    records) at the call; `nrows=0` skips the scan and the parse. With a header, the guarded stream
-    still refuses a NUL in it. The per-chunk width check is a backstop for a parser disagreement.
+    records) at the call; `nrows=0` skips the scan and the parse, not the byte guard of a header.
     """
     c_parser = takes_c_parser(dialect.delimiter)
     declared, nulls = dialect.lexeme_columns, None
@@ -395,6 +395,7 @@ def _read_rows(
     read_opts: dict[str, Any]
     use: dict[str, Any] = {}
     if columns is not None:
+        declared = _kept_only(declared, dialect, columns)
         use, kept, columns = _projection(dialect, columns)
     reading: OpenHandle = open_handle
     names = None if dialect.has_header else list(dialect.column_names or ())
@@ -403,7 +404,6 @@ def _read_rows(
     )
     watch = None if typed is str else LongExponentWatch(dialect.delimiter)
     if names is None:
-        # pandas reads the guarded, decompressed stream: the checks see each byte it consumes.
         widths = partial(header_widths, table, dialect.delimiter, nrows)
         reading = partial(_guarded, open_handle, compression, table, widths=widths)  # type: ignore[assignment]
         read_opts = pandas_lexeme_kwargs(declared, c_parser=c_parser)

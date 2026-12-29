@@ -153,6 +153,18 @@ def _projection(
     return {"usecols": positions}, [declared[p] for p in positions], columns
 
 
+def _kept_only(
+    declared: Sequence[str], dialect: CsvDialect, columns: Sequence[str] | int
+) -> Sequence[str]:
+    """The declared columns that a projection keeps. The Python parser of pandas gives a converter
+    of a column that it dropped to one that it kept."""
+    if isinstance(columns, int):
+        if dialect.has_header:
+            return declared  # keyed by name, and pandas ignores a name it did not keep
+        columns = (dialect.column_names or ())[:columns]
+    return [name for name in declared if name in columns]
+
+
 def _zero_rows(
     open_handle: OpenHandle, names: list[str], *, chunked: bool
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:

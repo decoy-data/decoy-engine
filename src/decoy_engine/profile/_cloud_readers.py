@@ -24,7 +24,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine._execution_error import source_column_unrepresentable
-from decoy_engine._lexeme import LEXEME_KEY, pandas_lexeme_kwargs
+from decoy_engine._lexeme import pandas_lexeme_kwargs
 from decoy_engine.connectors import _clients
 from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.errors import PipelineValidationError
@@ -41,6 +41,7 @@ from decoy_engine.profile._cloud_ranges import (
     _fetch_span,
     _line_ends,
     _RangeFileReader,
+    declared_of,
 )
 from decoy_engine.profile._csv_guard import is_byte_refusal
 from decoy_engine.profile._csv_numbers import text_columns, typed_frame
@@ -442,17 +443,17 @@ class S3CsvSource:
         size, window = self._size_and_window()
         # The sample parser trims a window cut mid-row to whole lines first.
         return _csv_schema_from_window(
-            window, size, self._descriptor.get(LEXEME_KEY), "S3", self._table
+            window, size, declared_of(self._descriptor), "S3", self._table
         )
 
     def sample_frame(self, sample_rows: int) -> pd.DataFrame:
         size, fetch = _s3_bind(self._descriptor)
-        lexemes = self._descriptor.get(LEXEME_KEY)
+        lexemes = declared_of(self._descriptor)
         return _csv_rows_from_ranges(size, fetch, sample_rows, "S3", lexemes, self._table)
 
     def to_frame(self) -> pd.DataFrame:
         size, fetch = _s3_bind(self._descriptor)
-        return _typed_csv_frame(size, fetch, "S3", self._descriptor.get(LEXEME_KEY), self._table)
+        return _typed_csv_frame(size, fetch, "S3", declared_of(self._descriptor), self._table)
 
 
 def build_s3_profile_source(descriptor: dict[str, Any], table: str | None = None) -> ProfileSource:
@@ -543,19 +544,19 @@ class GcsCsvSource:
         size, window = self._size_and_window()
         # The sample parser trims a window cut mid-row to whole lines first.
         return _csv_schema_from_window(
-            window, size, self._descriptor.get(LEXEME_KEY), "GCS", self._table
+            window, size, declared_of(self._descriptor), "GCS", self._table
         )
 
     def sample_frame(self, sample_rows: int) -> pd.DataFrame:
         return _with_gcs_reads(
             self._descriptor,
             lambda size, fetch: _csv_rows_from_ranges(
-                size, fetch, sample_rows, "GCS", self._descriptor.get(LEXEME_KEY), self._table
+                size, fetch, sample_rows, "GCS", declared_of(self._descriptor), self._table
             ),
         )
 
     def to_frame(self) -> pd.DataFrame:
-        lexemes = self._descriptor.get(LEXEME_KEY)
+        lexemes = declared_of(self._descriptor)
         return _with_gcs_reads(
             self._descriptor, lambda s, f: _typed_csv_frame(s, f, "GCS", lexemes, self._table)
         )

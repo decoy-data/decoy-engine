@@ -41,39 +41,64 @@ PANDAS_DEFAULT_NA_VALUES: tuple[str, ...] = (
 )
 
 
+class DeclaredColumns(list[str]):
+    """The columns of a source with a declared type, as a descriptor carries them. The type tells
+    them from a list that a user wrote: `LEXEME_KEY` is no key of a config."""
+
+
 def lexeme_columns_by_table(config: Mapping[str, Any]) -> dict[str, frozenset[str]]:
+    """The columns with a ``logical_type`` per table. An entry of another shape is skipped: a scan
+    reads the sources of a pipeline that nobody validated."""
     out: dict[str, frozenset[str]] = {}
-    for table in config.get("tables") or ():
+    tables = config.get("tables")
+    for table in tables if isinstance(tables, (list, tuple)) else ():
+        columns = table.get("columns") if isinstance(table, Mapping) else None
         declared = frozenset(
-            c["name"] for c in table.get("columns") or () if c.get("logical_type") is not None
+            c["name"]
+            for c in (columns if isinstance(columns, (list, tuple)) else ())
+            if isinstance(c, Mapping)
+            and c.get("logical_type") is not None
+            and isinstance(c.get("name"), str)
         )
-        if declared:
+        if declared and isinstance(table.get("name"), str):
             out[table["name"]] = declared
+    return out
+
+
+def with_declared(
+    descriptors: Mapping[str, Mapping[str, Any]], config: Mapping[str, Any]
+) -> dict[str, dict[str, Any]]:
+    """Copies of the source descriptors, each with the columns that ``config`` declares for it."""
+    declared = lexeme_columns_by_table(config)
+    out = {name: dict(descriptor) for name, descriptor in descriptors.items()}
+    for name in declared.keys() & out.keys():
+        out[name][LEXEME_KEY] = DeclaredColumns(sorted(declared[name]))
     return out
 
 
 def profile_descriptors(config: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     """Source descriptors with the declared columns attached; the config itself is not mutated."""
-    declared = lexeme_columns_by_table(config)
-    out: dict[str, dict[str, Any]] = {}
-    for name, descriptor in (config.get("sources") or {}).items():
-        out[name] = (
-            {**descriptor, LEXEME_KEY: sorted(declared[name])}
-            if name in declared
-            else dict(descriptor)
-        )
-    return out
+    return with_declared(config.get("sources") or {}, config)
 
 
-def _cell(field: str) -> str | None:
+def split_declared(descriptor: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The descriptor that a user can write, and the declared columns that ``with_declared`` added
+    to it (``{}`` when it added none)."""
+    public = dict(descriptor)
+    held = isinstance(public.get(LEXEME_KEY), DeclaredColumns)
+    return public, {LEXEME_KEY: public.pop(LEXEME_KEY)} if held else {}
+
+
+def _cell(field: str | None) -> str | None:
     """A field of a declared column: its text, or null when it is empty."""
     return field or None
 
 
-def _hidden_cell(field: str) -> bytes | None:
+def _hidden_cell(field: str | None) -> bytes | None:
     """``_cell`` for the Python parser of pandas, which looks for its words after the converter ran:
-    it finds none in bytes. ``cells_from_bytes`` gives the text back."""
-    return field.encode("utf-8", "surrogatepass") or None
+    it finds none in bytes. ``cells_from_bytes`` gives the text back. That parser hands over None
+    for the missing end of a short row."""
+    return field.encode("utf-8", "surrogatepass") if field else None
 
 
 def pandas_lexeme_kwargs(columns: Any, *, c_parser: bool = True) -> dict[str, Any]:

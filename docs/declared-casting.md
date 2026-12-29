@@ -57,7 +57,7 @@ A `filter`, `derive` or `sort` transform of the table runs before step 2. It rea
 
 A filter or a `sort` with a `limit` decides which rows are left, so it also decides which bad cells the cast counts and which rows it stores.
 
-To remove the rows with a marker such as `n/a`, declare it in `sentinel_to_null` and filter with `age == age`. That is true for each row that has a value, so it removes the empty cells too. To remove only the marker, or to join the text of the column (`'x' + code`), use a text copy: a second column of the source without a `logical_type`.
+To remove the rows with a marker such as `n/a`, declare it in `sentinel_to_null` and filter with `age == age`. That is true for each row that has a value, so it removes the empty cells too. To remove only the marker, or to join the text of the column (`'x' + code`), use a text copy: a second column of the source with `logical_type: string` and no `sentinel_to_null`. A copy without a `logical_type` reads `n/a` as an empty cell.
 
 ## Error policies
 

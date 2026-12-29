@@ -242,11 +242,11 @@ def read_as_declared(
     sources: Mapping[str, pa.Table | LazySource], config: Mapping[str, Any]
 ) -> dict[str, pa.Table | LazySource]:
     """`sources`, with each lazy CSV read by the types that `config` declares for its table, so the
-    result does not depend on the caller having told the reader."""
+    result depends neither on the caller nor on the config that the source was built for."""
     declared = lexeme_columns_by_table(config)
     out = dict(sources)
-    for table, columns in declared.items():
-        source = out.get(table)
+    for table, source in sources.items():
+        columns = declared.get(table, frozenset())
         if isinstance(source, CsvLazySource) and set(source.dialect.lexeme_columns) != columns:
             dialect = replace(source.dialect, lexeme_columns=tuple(sorted(columns)))
             # The facts of another reading (its count of empty cells) do not hold for this one.
