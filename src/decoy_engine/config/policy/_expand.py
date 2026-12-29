@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 
@@ -59,8 +59,10 @@ __all__ = [
     "FieldDecision",
     "PolicyExpansion",
     "RuleMatch",
+    "RulePick",
     "expand_policy",
     "expansion_to_dict",
+    "pick_rule",
 ]
 
 POLICY_EXPANSION_SCHEMA: Final = "policy-expansion/v1"
@@ -160,6 +162,64 @@ class _Candidate:
 def _decision_key(decision: ColumnDecision) -> bytes:
     """Equality of normalized decisions: the canonical JSON of the full decision."""
     return canonical_json_bytes(decision.model_dump())
+
+
+def _rank(
+    candidates: Sequence[_Candidate],
+) -> tuple[PrecedenceLevel, list[_Candidate], _Candidate | None]:
+    """The one ranking of decision candidates: the best level, the candidates at it and a clash.
+
+    The candidates at the best level are ordered column first, then rules in policy order, then
+    disguise, then default. The sort is stable, so rules keep policy order; the conflict message
+    and the explanation share it. `clash` is the first one whose decision differs from the first.
+    """
+    best = min(c.level for c in candidates)
+    chosen = sorted(
+        (c for c in candidates if c.level == best), key=lambda c: _SOURCE_ORDER[c.source.kind]
+    )
+    clash = next(
+        (c for c in chosen[1:] if _decision_key(c.decision) != _decision_key(chosen[0].decision)),
+        None,
+    )
+    return best, chosen, clash
+
+
+@dataclass(frozen=True)
+class RulePick:
+    """Experimental: the outcome of `pick_rule` for one field.
+
+    `matched` holds the id of every rule whose selector matched, in the order given. With no
+    conflict, `decision`, `level` and `agreeing` (the ids of the rules that gave that decision at
+    the best level) describe the pick, and all three are empty when nothing matched. With a
+    conflict, `conflict` holds the first two rule ids that disagree at `level`, and `decision`
+    is None.
+    """
+
+    matched: tuple[str, ...]
+    decision: ColumnDecision | None
+    level: PrecedenceLevel | None
+    agreeing: tuple[str, ...]
+    conflict: tuple[str, str] | None
+
+
+def pick_rule(rules: Sequence[PolicyRule], facts: FieldFacts) -> RulePick:
+    """Experimental: rank the rules that match `facts` with the ranking `expand_policy` uses.
+
+    The ids of every matching rule are collected before the ranking, so a caller counts matches
+    that lose too. Only rule levels take part: no column, disguise or default candidate.
+    """
+    candidates = [
+        _Candidate(selector_level(rule.select), DecisionSource("rule", rule.id), rule.decision())
+        for rule in rules
+        if matches(rule.select, facts)
+    ]
+    matched = tuple(c.source.id for c in candidates)
+    if not candidates:
+        return RulePick(matched, None, None, (), None)
+    best, chosen, clash = _rank(candidates)
+    if clash is not None:
+        return RulePick(matched, None, best, (), (chosen[0].source.id, clash.source.id))
+    return RulePick(matched, chosen[0].decision, best, tuple(c.source.id for c in chosen), None)
 
 
 def _own_decision(column: Mapping[str, Any]) -> tuple[ColumnDecision | None, bool]:
@@ -355,20 +415,7 @@ class _Expansion:
         if not candidates:
             self._problem(loc, reasons.config.POLICY_FIELD_UNDECIDED, field=name)
             return
-        best = min(c.level for c in candidates)
-        # Column first, then rules in policy order, then disguise, then default. The sort is
-        # stable, so rules keep policy order; the conflict message and the explanation share it.
-        chosen = sorted(
-            (c for c in candidates if c.level == best), key=lambda c: _SOURCE_ORDER[c.source.kind]
-        )
-        clash = next(
-            (
-                c
-                for c in chosen[1:]
-                if _decision_key(c.decision) != _decision_key(chosen[0].decision)
-            ),
-            None,
-        )
+        best, chosen, clash = _rank(candidates)
         if clash is not None:
             self._problem(
                 loc,

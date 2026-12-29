@@ -15,5 +15,6 @@ when this became a package (S10 slice 2); the public name is unchanged.
 from __future__ import annotations
 
 from decoy_engine.validation._config import validate_config
+from decoy_engine.validation.starter_rules import RuleSet, parse_rule_set
 
-__all__ = ["validate_config"]
+__all__ = ["RuleSet", "parse_rule_set", "validate_config"]

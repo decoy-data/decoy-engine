@@ -37,7 +37,11 @@ from decoy_engine.safe_output._file_metadata import (
 )
 from decoy_engine.safe_output._log_filter import SafeRecordFilter
 from decoy_engine.safe_output._render import render_failure
-from decoy_engine.safe_output._validation import ConfigProblem, validation_problems
+from decoy_engine.safe_output._validation import (
+    ConfigProblem,
+    validation_problems,
+    validation_structure,
+)
 
 __all__ = [
     "WITHHELD",
@@ -69,5 +73,6 @@ __all__ = [
     "strict_checks",
     "strict_checks_enabled",
     "validation_problems",
+    "validation_structure",
     "yaml_error_text",
 ]
