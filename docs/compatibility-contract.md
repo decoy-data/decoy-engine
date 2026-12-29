@@ -493,6 +493,15 @@ whatever its type, so it no longer gets `hash` because another table has a colum
 gains `decimals` (both default empty); a saved scan carries neither. A config already written keeps its output, its plan
 hash and its artifacts.
 
+**Pre-GA change (detectors read whole decimals as numbers, INIT-STARTERS, 2026-12-29).** A column of decimals whose every
+non-empty value is a whole number is now read by the detectors as the column of whole numbers it is: `321549876.00` as
+`321549876`. One value with a fraction keeps the whole column as written. This reaches the scan, the starter, the check
+before a run and the check after a run. A run with `pre_scan.on_findings: fail` can therefore now stop on such a column,
+where it passed; a `post_scan.dismissed` entry or a masking strategy covers it. A column of whole amounts can be named
+like the same column of integers, for example five digits as a ZIP code. A scan of a sample reads such columns of a
+local Parquet file once more; a sampled cloud object is read as written. No masked value of an existing config changes.
+For the starter, a decimal with places now counts as whole numbers when the local file read says so.
+
 **Pre-GA change (starter ZIP rule, INIT-STARTERS, 2026-12-27).** `starter_config` and the starter review now write
 `geo_generalize` with `type: zip` and `cascade: [zip3, suppress]` for a ZIP column, where they wrote `truncate` with
 `length: 3`. A cell that is not a 5 or 9 digit ZIP code comes out empty, and so does one whose 3-digit area is

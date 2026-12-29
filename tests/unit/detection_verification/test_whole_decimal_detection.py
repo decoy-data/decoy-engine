@@ -175,3 +175,25 @@ def test_a_part_of_the_rows_keeps_the_answer_of_the_column(tmp_path: Path, cents
     whole_rows = rows_of(table, "custno", pd.Series(range(2 * ROWS)).lt(ROWS).to_numpy())
     facts = column_facts(None, whole_rows, ["custno"], scratch=tmp_path, memory_limit="256MB")
     assert ("ssn" in [d.detector_id for d in facts["custno"].detectors]) is not cents
+
+
+def test_whole_amounts_are_named_like_integers_and_can_be_confirmed(tmp_path: Path) -> None:
+    """Five-digit whole amounts look like ZIP codes, as the same integer column does. The entry
+    that confirms the column lets a run with `on_findings: fail` pass again."""
+    values = [10_000 + 37 * i for i in range(ROWS)]
+    integers = scan_sources({"t": _source(tmp_path, "amount", pa.array(values, pa.int64()))})
+    assert _detected(integers) == ["us_zip"]
+    scan = scan_sources({"t": _source(tmp_path, "amount", _column(values, 12, 2))})
+    assert _detected(scan) == ["us_zip"]
+    core = scan_set_to_dict(scan, detail=False)
+    fail = _config("amount", pre_scan={"on_findings": "fail"})
+    assert check_unmasked_columns(fail, core).status == "failed"
+    entry = {
+        "table": "t",
+        "column": "amount",
+        "detector_id": "us_zip",
+        "source": "regex",
+        "strategy": "passthrough",
+    }
+    confirmed = {**fail, "post_scan": {"dismissed": [entry]}}
+    assert check_unmasked_columns(confirmed, core).status == "passed"
