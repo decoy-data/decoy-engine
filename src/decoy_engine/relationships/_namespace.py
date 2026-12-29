@@ -36,6 +36,7 @@ from decoy_engine import reasons
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine._error_base import raise_bare
 from decoy_engine.config import classify_table_kinds
+from decoy_engine.contracts.group_options import join_group_options
 from decoy_engine.contracts.value_keyed import (
     composite_default_namespace,
     composite_member_names,
@@ -440,9 +441,11 @@ def _composite_groups(
         if not isinstance(table_entry, dict):
             continue
         table_name = table_entry.get("name", "?")
-        columns = [c for c in (table_entry.get("columns", []) or []) if isinstance(c, dict)]
+        columns = join_group_options(
+            [c for c in (table_entry.get("columns", []) or []) if isinstance(c, dict)]
+        )
         composite_columns |= {(table_name, m) for m in composite_member_names(columns)}
-        heads: dict[tuple[str, ...], dict[str, Any]] = {}
+        heads: dict[tuple[str, ...], Mapping[str, Any]] = {}
         for col_entry in columns:
             coherent = [c for c in (col_entry.get("coherent_with") or []) if isinstance(c, str)]
             if coherent:

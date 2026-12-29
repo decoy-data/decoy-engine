@@ -40,6 +40,7 @@ from decoy_engine._config_text import (
     config_root_position,
 )
 from decoy_engine._safe_text import SafeText
+from decoy_engine.contracts.group_options import effective_entries
 from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan.checks._same_rule import Namespaces, same_options, same_rule
 from decoy_engine.plan.column_access import MASKS_EVERY_VALUE, MAY_KEEP_A_VALUE, has_when
@@ -117,12 +118,18 @@ def _pairs(edges: list[_Edge]) -> list[_Pair]:
 
 
 def _entries(config: Mapping[str, Any]) -> dict[Column, Entry]:
+    """Every column entry. A member of a composite group has the options of its whole group."""
     return {
         (table["name"], col["name"]): col
         for table in _list(config, "tables")
         if isinstance(table, Mapping) and isinstance(table.get("name"), str)
-        for col in _list(table, "columns")
-        if isinstance(col, Mapping) and isinstance(col.get("name"), str)
+        for col in effective_entries(
+            [
+                c
+                for c in _list(table, "columns")
+                if isinstance(c, Mapping) and isinstance(c.get("name"), str)
+            ]
+        )
     }
 
 

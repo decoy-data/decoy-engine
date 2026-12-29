@@ -32,6 +32,7 @@ from decoy_engine._config_text import (
     config_root_position,
 )
 from decoy_engine._safe_text import SafeText
+from decoy_engine.contracts.group_options import effective_entries
 from decoy_engine.contracts.option_row import OptionRow, joined_names
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan._pool_size import resolve_pool_size
@@ -223,8 +224,22 @@ def _refusal(at: ConfigPosition, text: object) -> PlanCompileError:
     return refusal_error(reasons.plan.STRATEGY_OPTION_UNKNOWN, refusal, text=text)
 
 
-def _check_values(site: StrategySite, composite: bool, registry: Any) -> None:
-    """Judge the values of one column or nested child, and of the bundle items it holds."""
+def _group_options(config: Mapping[str, Any]) -> dict[tuple[Any, Any], Any]:
+    """The options each column draws with. A member of a composite group draws with those of all."""
+    return {
+        (table.get("name", "?"), entry.get("name", "?")): entry.get("provider_config")
+        for table in config.get("tables") or ()
+        if isinstance(table, Mapping)
+        for entry in effective_entries(
+            [c for c in table.get("columns") or () if isinstance(c, Mapping)]
+        )
+    }
+
+
+def _check_values(site: StrategySite, composite: bool, registry: Any, drawn: Any) -> None:
+    """Judge the values of one column or nested child, and of the bundle items it holds. The values
+    of a composite member are judged beside `drawn`, the options of its group, and the refusal is at
+    the column that writes the value."""
     options = site.config if isinstance(site.config, Mapping) else {}
     row, segments = STRATEGY_OPTION_KEYS[site.strategy], site_segments(site)
     strategy = SafeText.literal_template("the {name} strategy", texts={"name": row.name})
@@ -235,12 +250,18 @@ def _check_values(site: StrategySite, composite: bool, registry: Any) -> None:
     if provider is None:
         return
     written = provider.written(options)
+    judged = provider
     # A composite writes its members, so the options of their strategy are unused.
-    if not composite:
+    if composite:
+        group = provider.written(drawn if isinstance(drawn, Mapping) else {})
+        elsewhere = group.keys() - written.keys()
+        own = tuple(spec for spec in provider.specs if str(spec.name) not in elsewhere)
+        judged, written = OptionRow(provider.name, own), {**written, **group}
+    else:
         written |= row.written(options)
         adapter = _adapter(site.provider)
         check_option_values(row, strategy, written, segments, site, adapter)
-    check_option_values(provider, _provider_name(provider), written, segments, site)
+    check_option_values(judged, _provider_name(provider), written, segments, site)
     for item, at, item_row in _bundle_items(site, registry):
         given = item.get("config")
         if item_row is not None:
@@ -273,7 +294,8 @@ def check_strategy_options(
         if unknown:
             text = _text(found, _closest(unknown[0], found.options))
             raise _refusal(config_root_position(*found.segments), text)
+    drawn = _group_options(config)
     for site in strategy_sites(config):
         if isinstance(site.strategy, str) and site.strategy in STRATEGY_OPTION_KEYS:
             composite = not site.nested and bindings.is_composite(site.table, site.column)
-            _check_values(site, composite, registry)
+            _check_values(site, composite, registry, drawn.get((site.table, site.column)))
