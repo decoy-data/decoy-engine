@@ -100,3 +100,29 @@ def formula_scope(fake):
 
     owner = SimpleNamespace(faker=fake, _reference_date=None)
     return _FormulaMixin._formula_scope(owner, 0, rng=random.Random(0))  # type: ignore[arg-type]
+
+
+__all__ = [  # noqa: F822 -- `__getattr__` gives most of them
+    "COMPOSITES",
+    "COMPOSITE_BACKEND",
+    "TABLE_KEY",
+    "GenDeriveContext",
+    "OpaqueBox",
+    "PoolBuilder",
+    "_faker_pool",
+    "anchored_date_of_birth",
+    "default_registry",
+    "dob_method",
+    "draw_path",
+    "faker_method_map",
+    "formula_scope",
+    "get_faker_providers",
+    "make_faker",
+    "mask_allowlist",
+    "mask_faker_span",
+    "provider_generate",
+    "provider_table_values",
+    "reflected_kwargs",
+    "resolve_faker_pool_identity",
+    "resolve_faker_variant",
+]
