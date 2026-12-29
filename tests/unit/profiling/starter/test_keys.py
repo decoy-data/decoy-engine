@@ -438,7 +438,7 @@ def test_the_shape_lists_match_the_canonicalizer() -> None:
             raises.add(shape)
     keys = importlib.import_module("decoy_engine.profiling.starter._keys")
     assert raises == set(keys.NOT_HASHABLE_SHAPES) == {S.FLOAT, S.TIMESTAMP_NAIVE}
-    assert frozenset({S.TEXT, S.INTEGER}) == keys.ELIGIBLE_SHAPES
+    assert frozenset({S.TEXT, S.INTEGER, S.DECIMAL, S.DECIMAL_WIDE}) == keys.ELIGIBLE_SHAPES
     assert _canonicalize_source(np.int32(7)) == _canonicalize_source(np.int64(7))
 
 
