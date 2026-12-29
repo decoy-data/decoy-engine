@@ -235,7 +235,7 @@ def test_a_cloud_target_gives_the_child_no_credential(
         ),
         ({"type": "file", "credentials_ref": f"env:{MARKER}"}, {MARKER}),
         ({"type": "file", "credentials_ref": f"ENV:{MARKER}"}, {MARKER}),
-        ({"type": "file", "credentials_ref": f"file:/{MARKER}"}, set()),
+        ({"type": "file", "credentials_ref": f"other:{MARKER}"}, set()),
         ({"type": "file", "credentials_ref": MARKER}, set()),
         ({"type": "file", "path": f"env:{MARKER}"}, set()),
         (None, set()),
