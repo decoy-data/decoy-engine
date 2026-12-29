@@ -24,7 +24,7 @@ from pydantic import SecretStr
 
 from decoy_engine import reasons
 from decoy_engine._duckdb_read import fetch_row
-from decoy_engine.fileaccess import open_protected_dir
+from decoy_engine.fileaccess import open_protected_dir, run_in_context
 from decoy_engine.sdk import PermanentError
 
 __all__ = [
@@ -137,7 +137,7 @@ class Deadline:
         self._cancelled: queue.SimpleQueue[None] = queue.SimpleQueue()
 
     def arm(self, conn: Any) -> None:
-        threading.Thread(target=self._wait, args=(conn,), daemon=True).start()
+        threading.Thread(target=run_in_context(self._wait), args=(conn,), daemon=True).start()
 
     def _wait(self, conn: Any) -> None:
         try:
