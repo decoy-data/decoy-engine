@@ -36,6 +36,7 @@ from decoy_engine.profiling import (
     scan_sources,
     starter_config,
 )
+from decoy_engine.profiling._starter_inference import must_remove
 from decoy_engine.profiling.starter import key_rules
 
 CANARY = "CANARY-e1-9c41"
@@ -438,7 +439,7 @@ def test_the_shape_lists_match_the_canonicalizer() -> None:
             raises.add(shape)
     keys = importlib.import_module("decoy_engine.profiling.starter._keys")
     assert raises == set(keys.NOT_HASHABLE_SHAPES) == {S.FLOAT, S.TIMESTAMP_NAIVE}
-    assert frozenset({S.TEXT, S.INTEGER}) == keys.ELIGIBLE_SHAPES
+    assert frozenset({S.TEXT, S.INTEGER, S.DECIMAL, S.DECIMAL_WIDE}) == keys.ELIGIBLE_SHAPES
     assert _canonicalize_source(np.int32(7)) == _canonicalize_source(np.int64(7))
 
 
@@ -541,7 +542,8 @@ def _never_key_destroying(result: StarterConfig) -> None:
 def test_no_shared_key_candidate_gets_a_key_destroying_strategy(
     tmp_path: Path, detector_id: str
 ) -> None:
-    base = _scan(tmp_path, "customers", "orders")
+    pool = ("customers", "orders")
+    base = _scan(tmp_path, *pool)
     match = [DetectorMatch(detector_id=detector_id, match_rate=0.95)] if detector_id else []
     regex = base
     classifier = base
@@ -554,8 +556,13 @@ def test_no_shared_key_candidate_gets_a_key_destroying_strategy(
             matches=[],
             hits=(_classifier(detector_id),) if detector_id else (),
         )
-    _never_key_destroying(starter_config(regex))
-    _never_key_destroying(starter_config(classifier))
+    for scan in (regex, classifier):
+        result = starter_config(scan)
+        if detector_id and must_remove(detector_id):  # the detector decides before the group
+            assert result.shared_keys == ()
+            assert [_entry(result, t, "customer_id")["strategy"] for t in pool] == ["redact"] * 2
+        else:
+            _never_key_destroying(result)
 
 
 # --- fixed-width sources never join a shared key group --------------------------------------------

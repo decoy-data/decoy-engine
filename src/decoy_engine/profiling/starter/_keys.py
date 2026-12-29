@@ -18,7 +18,12 @@ from typing import Any
 from decoy_engine import reasons
 from decoy_engine.config import NAMESPACE_PLACEHOLDER_PREFIX, PipelineConfigError
 from decoy_engine.contracts.column_shape import NOT_HASHABLE_SHAPES, ColumnShape
-from decoy_engine.profiling._starter_inference import ELIGIBLE_SHAPES, joined_name, key_named
+from decoy_engine.profiling._starter_inference import (
+    ELIGIBLE_SHAPES,
+    joined_name,
+    key_named,
+    removed_kind,
+)
 from decoy_engine.profiling.scan_set import ScanSet
 from decoy_engine.profiling.starter._text_reads import Stored, stored_numbers
 from decoy_engine.safe_output import ConfigProblem
@@ -35,8 +40,8 @@ __all__ = [
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 # These name each table's own key, so they are never one shared key.
 GENERIC_NAME = re.compile(r"id|key|uuid|guid|pk|rowid")
-# A member needs a shape on `ELIGIBLE_SHAPES`, and a group one type as Decoy reads it: text digits
-# and the same integer get different tokens.
+# A member needs a shape on `ELIGIBLE_SHAPES`, and a group one written form (`_written_form`): text
+# digits, the same integer and the same decimal with places get different tokens.
 ALLOWED_FORMATS = frozenset({"csv", "parquet"})
 _FALLBACK_PREFIX = "key-"
 _LISTED = 4
@@ -107,6 +112,7 @@ def key_rules(
         t.name for t in scan.tables if formats_allowed(t.descriptor, targets.get(t.name, {}))
     }
     stored = stored_numbers(scan)
+    tables = {t.name: t for t in scan.tables}
     names: dict[str, list[tuple[str, Any]]] = {}
     for scanned in scan.tables:
         for stats in scanned.profile.fields:
@@ -134,16 +140,16 @@ def key_rules(
                 calls[(table, stats.name)] = KeyCall(
                     None, sentence, members=copies, shape=stats.shape.value
                 )
-        usable = [(t, s) for t, s in members if t in eligible and s.shape in ELIGIBLE_SHAPES]
-        read_as = {
-            ColumnShape.TEXT if stored.get((t, s.name)) is Stored.WHOLE else s.shape
-            for t, s in usable
-        }
-        if (
-            len({t for t, _ in usable}) < 2
-            or len(read_as) != 1
-            or not any(key_named(s.name) for _, s in usable)
-        ):
+        forms = [
+            (t, s, _written_form(s, stored.get((t, s.name)), tables[t].decimal_columns.get(s.name)))
+            for t, s in members
+            if t in eligible
+            and s.shape in ELIGIBLE_SHAPES
+            # The detectors decide first: a group never keeps what a column alone must remove.
+            and not removed_kind(s, tables[t].model_hits.get(s.name, ()))
+        ]
+        usable = _one_group(forms)
+        if not usable:
             continue
         used = [(t, s.name) for t, s in usable]
         namespace = spaces.take(usable[0][1].name)
@@ -153,6 +159,32 @@ def key_rules(
         for slot in used:
             calls[slot] = call
     return KeyRules(tuple(groups), MappingProxyType(calls))
+
+
+def _written_form(
+    stats: Any, stored: Stored | None, decimal: tuple[int, int, bool, int] | None
+) -> ColumnShape | int | None:
+    """How `hash` reads the values: as text (also an integer in `read_as_text`, and a decimal
+    with no places), as integers, or as decimals with this many places. None: the source gives
+    no places, so nothing can be said."""
+    if stats.shape in (ColumnShape.DECIMAL, ColumnShape.DECIMAL_WIDE):
+        return None if decimal is None else decimal[1] or ColumnShape.TEXT
+    return ColumnShape.TEXT if stored is Stored.WHOLE else stats.shape
+
+
+def _one_group(forms: list[tuple[str, Any, ColumnShape | int | None]]) -> list[tuple[str, Any]]:
+    """The members of the one group among `forms`, or none. Decimals with places come second:
+    they never join text or integers, so they must not end a group of those."""
+    plain = [f for f in forms if isinstance(f[2], ColumnShape)]
+    placed = [f for f in forms if isinstance(f[2], int)]
+    for chosen in (plain, placed):
+        if (
+            len({t for t, _, _ in chosen}) >= 2
+            and len({form for _, _, form in chosen}) == 1
+            and any(key_named(s.name) for _, s, _ in chosen)
+        ):
+            return [(t, s) for t, s, _ in chosen]
+    return []
 
 
 def declared_key_namespaces(

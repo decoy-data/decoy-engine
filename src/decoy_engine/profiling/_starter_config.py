@@ -42,6 +42,7 @@ from decoy_engine.profiling._starter_inference import (
     after_model_hits,
     complete_date_format,
     confident_matches,
+    decimal_review,
     format_needed,
     infer_starter_strategy,
     values_only_match,
@@ -73,7 +74,6 @@ from decoy_engine.profiling.starter import (
     long_note,
     note_text_reads,
     one_line,
-    stored_numbers,
     write_lines,
 )
 from decoy_engine.safe_output import ConfigProblem
@@ -241,7 +241,8 @@ def starter_config(
             short[(table.name, "")] = cloud_note()
         columns = []
         for stats in table.profile.fields:
-            decision = infer_starter_strategy(stats)
+            whole = table.decimal_columns.get(stats.name, (0, 0, False, 0))[2]
+            decision = infer_starter_strategy(stats, whole_decimal=whole)
             if decision.name_key and not formats_allowed(table.descriptor, allocated[table.name]):
                 decision = without_name_rule()
             key = keys.get((table.name, stats.name))
@@ -277,7 +278,7 @@ def starter_config(
         config["scan_baseline"] = {"path": baseline_path, "schema": SCAN_SET_SCHEMA}
         if baseline_sha256 is not None:
             config["scan_baseline"]["sha256"] = baseline_sha256
-    reads, decided = write_lines(config, TextReads(stored_numbers(scan)))
+    reads, decided = write_lines(config, TextReads.of(scan))
     note_text_reads(reads, decided, notes, short)
     refuse_shared_destinations(allocated, [t["name"] for t in tables])
     check_starter_config(config)
@@ -414,10 +415,20 @@ def _classifier_suggestion(table: str, stats: Any, hit: ModelHit) -> _Decided | 
         return None
     date_format = complete_date_format(stats, hit.detector_id, choice)
     no_format = choice.detected_date_format and date_format is None
-    if no_format:
+    shape = getattr(stats, "shape", None)
+    # Decimals only: a float column keeps what the key rules decide for it.
+    unread = (
+        None
+        if shape is ColumnShape.FLOAT
+        else decimal_review(shape, hit.detector_id, hit.detector_id)
+    )
+    if unread:
+        entry: dict[str, Any] | None = build_entry(_REDACT, stats.name)
+        note = unread
+    elif no_format:
         # The hit says date but the scan read no complete format. Falling through would let the
         # inferred strategy decide, and a likely-unique integer column would become `hash`.
-        entry: dict[str, Any] | None = build_entry(_DATE_FALLBACK_STRATEGY, stats.name)
+        entry = build_entry(_DATE_FALLBACK_STRATEGY, stats.name)
         note = DATE_NO_FORMAT_LEAD
     else:
         entry = detector_entry(hit.detector_id, stats.name, date_format=date_format)
@@ -446,7 +457,9 @@ def _classifier_suggestion(table: str, stats: Any, hit: ModelHit) -> _Decided | 
         entry=MappingProxyType(entry),
         live=False,
     )
-    facts = NoteFacts(date_no_format=no_format, values_only=values_only)
+    facts = NoteFacts(
+        date_no_format=no_format, values_only=values_only, stored_decimal=bool(unread)
+    )
     return _Decided(suggestion, note, facts)
 
 

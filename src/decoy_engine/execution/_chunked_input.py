@@ -39,6 +39,7 @@ import pyarrow as pa
 import pyarrow.types as pat
 
 from decoy_engine import reasons
+from decoy_engine._arrow_types import INPUT_BUFFER_BYTES
 from decoy_engine._execution_error import name_repr
 from decoy_engine.execution._errors import ExecutionError, lazy_source_changed
 from decoy_engine.profile._readers import FooterFacts, LazySource, OpenedLazyBatches
@@ -70,7 +71,6 @@ __all__ = [
 
 # 8 MiB of buffered column-chunk reads, the size the plan's probe used; frozen with the
 # benchmark bars, not tuned after measuring.
-INPUT_BUFFER_BYTES = 8 * 1024 * 1024
 
 REASON_LAZY = reasons.route.ELIGIBLE
 REASON_RESIDENT_SOURCE = reasons.route.RESIDENT_SOURCE
