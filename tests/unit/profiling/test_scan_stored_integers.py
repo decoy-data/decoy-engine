@@ -15,6 +15,7 @@ import pytest
 
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
+from decoy_engine.profile import build_lazy_source
 from decoy_engine.profiling import scan_sources, starter_config
 from decoy_engine.profiling.starter import NoteKind
 
@@ -47,7 +48,7 @@ def _write(root: Path, name: str, columns: dict[str, pa.Array]) -> tuple[pa.Tabl
 @pytest.mark.parametrize("mode", MODES, ids=["head", "whole", "random"])
 def test_a_null_changes_no_type_kind_or_rule(tmp_path: Path, mode: dict[str, Any]) -> None:
     _, full = _write(tmp_path, "full", {c: pa.array(v, pa.int64()) for c, v in COLUMNS.items()})
-    table, holed = _write(
+    _, holed = _write(
         tmp_path, "holed", {c: pa.array(_holed(v), pa.int64()) for c, v in COLUMNS.items()}
     )
     a, b = scan_sources(full, **mode), scan_sources(holed, **mode)
@@ -68,8 +69,11 @@ def test_a_null_changes_no_type_kind_or_rule(tmp_path: Path, mode: dict[str, Any
     }
     assert not [r for r in two.reasons.values() if NoteKind.STORED_DECIMAL in r.kinds]
 
+    assert two.config["sources"]["t"]["read_as_text"] == ["ssn", "customer_id", "big_ref"]
+
     config = PipelineConfig.model_validate(two.config).model_dump()
-    out = run_pipeline(config, sources={"t": table}, engine_version="test").outputs["t"]
+    lazy = build_lazy_source("t", config["sources"]["t"])
+    out = run_pipeline(config, sources={"t": lazy}, engine_version="test").outputs["t"]
     for name in COLUMNS:
         cells = out.column(name).to_pylist()
         assert cells[7] in (None, "")  # the ZIP rule writes an empty text

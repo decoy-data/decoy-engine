@@ -6,6 +6,7 @@ files here hold the same customer IDs: as integers in Parquet and as text in CSV
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -137,7 +138,7 @@ def test_a_review_writes_the_lines_of_the_final_strategies(tmp_path: Path) -> No
 def test_a_decimal_key_gets_no_line_and_its_note_names_it(tmp_path: Path) -> None:
     """The scan does not record the scale, so it cannot tell whole numbers from others."""
     files = _files(tmp_path)
-    ids = pa.array(IDS).cast(pa.decimal128(12, 0))
+    ids = pa.array([Decimal(i) for i in IDS], pa.decimal128(12, 0))
     files["customers"] = _write(tmp_path, "customers.parquet", pa.table({"cust_id": ids}))
     started = starter_config(scan_sources(files))
     assert "read_as_text" not in started.config["sources"]["customers"]

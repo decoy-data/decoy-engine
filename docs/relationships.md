@@ -172,6 +172,10 @@ route, in a scan, a profile and a `subset:`. The setting works for a Parquet fil
 on Google Cloud Storage. The relationship check of a scan reads local files only, so it skips a
 relationship with an end on S3 or Google Cloud Storage.
 
+`decoy init` writes the line for each integer column of a Parquet file that it hashes, also when the
+scan has only that file. So a run over the Parquet file and another run over the CSV file, with one
+secret, give one ID the same masked value.
+
 - The column must be stored as whole numbers: an integer type, or a decimal type with scale 0. Any
   other type is refused with `source_file.read_as_text_unsupported` before a row is read. A text
   column stays as it is, and an empty cell stays empty.
