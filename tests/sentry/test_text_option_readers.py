@@ -60,7 +60,7 @@ OTHER_READERS = {
     ("plan/column_access/_retention.py", "_spans_cover"): {"detectors": 1},
     ("profiling/pre_scan/_check.py", "_effective_detectors"): {"detectors": 1},
     ("profiling/scan_diff.py", "diff_scan_documents"): {"detectors": 2},
-    ("transforms/text_mask.py", "_mask_span"): {"token": 3},
+    ("transforms/text_mask.py", "_mask_span"): {"token": 1},
     ("transforms/text_mask.py", "mask_cell_with_spans"): {"token": 1},
 }
 # `ner` readers: each runs after the resolver or the plan check, on a value the rule accepts.

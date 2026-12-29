@@ -130,9 +130,11 @@ def _sub_floor_warning_total(result: Any) -> int:
     return total
 
 
-@pytest.mark.parametrize("policy", ["redact", "synthetic"])
+@pytest.mark.parametrize("policy", ["redact", "synthetic", None])
 @pytest.mark.parametrize("batch_rows", [None, 3])
-def test_sub_floor_warning_totals_match_the_oracle(policy: str, batch_rows: int | None) -> None:
+def test_sub_floor_warning_totals_match_the_oracle(
+    policy: str | None, batch_rows: int | None
+) -> None:
     payload = _payload([*SUB_FLOOR_TEXTS, *CORPUS])
     seeds = _seeds({"sub_floor_span": policy})
     run = run_chain(payload, seeds, batch_rows=batch_rows)
@@ -142,8 +144,11 @@ def test_sub_floor_warning_totals_match_the_oracle(policy: str, batch_rows: int 
     _assert_strict_equal_to_oracle(run.tables, oracle.outputs)
 
 
-def test_an_fpe_span_below_the_floor_fails_closed_identically(tmp_path: Path) -> None:
-    # No sub_floor_span policy: an un-encryptable fpe span raises on both routes with one code.
+def test_an_fpe_span_below_the_floor_fails_closed_identically(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # No usable policy: an un-encryptable fpe span raises on both routes with one code.
+    monkeypatch.setattr("decoy_engine.transforms.text_mask.SUB_FLOOR_SPAN_DEFAULT", "bogus")
     payload = _payload(list(SUB_FLOOR_TEXTS))
     seeds = _seeds({})  # us_zip defaults to the fpe span strategy
     with pytest.raises(StrategyError) as native:

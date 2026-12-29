@@ -121,11 +121,9 @@ Auto-detected text-mask spans (ZIP, SSN, phone, PAN) can't be pre-configured
 per-field the way a column can, so a 5-digit ZIP match (domain `10^5 <
 1,000,000`) legitimately falls below the FF1 floor even though a 9-digit
 ZIP+4 match on the same detector clears it. This is a per-match decision,
-not a per-column one. The operator sets `sub_floor_span: "redact" |
-"synthetic"` explicitly (no default: leaving it unset raises a fail-closed
-error the first time a sub-floor span is actually matched at runtime, since
-silently choosing a fallback is exactly the kind of silent behavior this
-task closes). `redact` uses the existing redaction token; `synthetic`
+not a per-column one (spans with a digit outside ASCII always get the token, see the strategies guide). The operator may set `sub_floor_span: "redact" |
+"synthetic"`; unset means `redact`, so the run finishes and the value is not
+left readable. `redact` uses the existing redaction token; `synthetic`
 produces a deterministic, valid-format synthetic value of the span's type
 (e.g. a well-formed but fake ZIP). Both are non-reversible: that is the
 honest consequence of a domain too small for FF1, not a limitation of this
