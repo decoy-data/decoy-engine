@@ -2694,7 +2694,9 @@ with `isolate=False`. Output, plan hash and artifacts are unchanged.
 `register_faker_provider_v2` or `register_faker_provider`, or from a word list of `load_custom_providers`, with
 `plan/isolated_function_not_carried`. The child process does not have the function. The check covers a mask column, a
 `nested` child, a bundle item, a composite whose own names it draws, and a generated column. To migrate: call `run_pipeline`,
-pass `isolate=False`, or remove the function. A job that does not use a registered function is unchanged. The memory probe of
+pass `isolate=False`, or remove the function. A job can be refused although it would not draw from the function, in two cases:
+a function for an optional pool of `composite_person` that the job does not ask for, and a generated `faker` column whose own
+locale has the type while the default locale does not. The same edit helps there. The memory probe of
 `run_pipeline` does not measure such a job; the run then takes the route for a job of unknown size.
 
 ## Pre-GA corpus action item
