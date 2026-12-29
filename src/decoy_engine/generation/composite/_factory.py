@@ -130,13 +130,7 @@ COMPOSITES: Mapping[str, CompositeDescriptor] = {
             _person,
             _canonical(CompositePerson.output_columns),
             optional_columns=_canonical(CompositePerson.optional_columns),
-            draws=(
-                "person_first_name",
-                "person_first_name_female",
-                "person_first_name_male",
-                "person_last_name",
-                "person_dob",
-            ),
+            draws=CompositePerson.draws,
         ),
         CompositeDescriptor(
             "composite_address",

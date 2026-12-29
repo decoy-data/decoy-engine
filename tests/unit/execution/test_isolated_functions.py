@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine.config import PipelineConfig
@@ -23,6 +25,14 @@ from decoy_engine.providers_v2._adapter import ProviderSpec
 from decoy_engine.providers_v2._faker_adapter import _unregister_faker_provider_v2
 
 SOURCE = pa.table({"c": ["a", "b"], "d": ["x", "y"], "j": ['{"v": "a"}', '{"v": "b"}']})
+
+
+def _on_disk(config: dict[str, Any], table: pa.Table, folder: Path) -> dict[str, pa.Table]:
+    """Write the source that `config` names: a run checks its columns first."""
+    path = folder / "t.parquet"
+    pq.write_table(table, path)
+    config["sources"]["t"]["path"] = str(path)
+    return {"t": table}
 
 
 @pytest.fixture
@@ -126,6 +136,7 @@ _NESTED = {
     ids=["column", "nested", "bundle", "composite", "generate", "generate composite"],
 )
 def test_a_job_that_draws_from_a_registered_function_is_refused_before_the_child_starts(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     register: Callable[..., None],
     config: dict[str, Any],
@@ -138,7 +149,9 @@ def test_a_job_that_draws_from_a_registered_function_is_refused_before_the_child
     monkeypatch.setattr("decoy_engine.execution._isolated_run.subprocess.Popen", no_child)
     register(name)
     names = [c["name"] for c in config["tables"][0].get("columns") or []]
-    sources = {"t": pa.table({n: ["a", "b"] for n in names})} if names else {}
+    config = copy.deepcopy(config)
+    table = pa.table({n: ["a", "b"] for n in names})
+    sources = _on_disk(config, table, tmp_path) if names else {}
     with pytest.raises(PlanCompileError) as caught:
         run_pipeline_isolated(config, sources, engine_version="0.0.0-test")
     assert caught.value.code == "isolated_function_not_carried"
@@ -166,18 +179,18 @@ def test_a_function_that_the_job_does_not_use_changes_nothing(
     register("person_name")
     register("custom.fruit", generate=True)
     config = _mask({"name": "c", "strategy": "redact"})
-    config["sources"]["t"]["path"] = str(tmp_path / "t.parquet")
-    result = run_pipeline_isolated(config, {"t": SOURCE}, engine_version="0.0.0-test")
+    sources = _on_disk(config, SOURCE, tmp_path)
+    result = run_pipeline_isolated(config, sources, engine_version="0.0.0-test")
     assert (result.outcome, result.isolated) == ("completed", True)
 
 
-def test_a_run_in_this_process_draws_from_the_function(register: Callable[..., None]) -> None:
+def test_a_run_in_this_process_draws_from_the_function(tmp_path: Path) -> None:
     register_faker_provider_v2("address_city", lambda fake: f"mine-{fake.random_int(1, 10**6)}")
     try:
         config = _mask(_faker("address_city"))
         config["tables"][0]["columns"][0]["deterministic"] = False
         result = run_pipeline_isolated(
-            config, {"t": SOURCE}, engine_version="0.0.0-test", isolate=False
+            config, _on_disk(config, SOURCE, tmp_path), engine_version="0.0.0-test", isolate=False
         )
     finally:
         _unregister_faker_provider_v2("address_city")
