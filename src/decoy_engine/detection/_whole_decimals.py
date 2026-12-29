@@ -8,7 +8,7 @@ The answer belongs to the whole column. A reader that holds only a part of one s
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Hashable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -34,7 +34,8 @@ def stated_columns(answers: Mapping[str, bool]) -> Iterator[None]:
 def all_whole(values: pa.Array | pa.ChunkedArray) -> bool:
     """Whether every non-empty value of a decimal array, or of its text, is a whole number."""
     if pa.types.is_string(values.type):
-        return pc.all(pc.match_substring_regex(values, _WHOLE)).as_py() is not False
+        found = pc.match_substring_regex(values, _WHOLE)  # type: ignore[attr-defined, unused-ignore]
+        return pc.all(found).as_py() is not False  # type: ignore[attr-defined, unused-ignore]
     # A safe cast to no places refuses a fraction, and costs far less than reading the text.
     wide = pa.types.is_decimal256(values.type)
     try:
@@ -49,11 +50,11 @@ def batches_are_whole(batches: Iterable[pa.RecordBatch]) -> bool:
     return all(all_whole(batch.column(0)) for batch in batches)
 
 
-def stated(column: str) -> bool | None:
+def stated(column: Hashable) -> bool | None:
     """What a reader stated about `column`, or None when it stated nothing."""
-    return (_STATED.get() or {}).get(column)
+    return (_STATED.get() or {}).get(column)  # type: ignore[call-overload, unused-ignore]
 
 
 def plain_digits(written: pa.Array) -> pa.Array:
     """The texts of whole decimals without their places: `321.00` reads `321`."""
-    return pc.replace_substring_regex(written, _PLACES, "")
+    return pc.replace_substring_regex(written, _PLACES, "")  # type: ignore[attr-defined, unused-ignore]

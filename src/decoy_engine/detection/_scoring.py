@@ -72,7 +72,7 @@ class PreparedValues:
         if not PreparedValues._holds_decimals(series):
             return texts
         written = pa.array(texts.to_numpy(), pa.string())
-        answer = stated(str(series.name))
+        answer = stated(series.name)
         if not (all_whole(written) if answer is None else answer):
             return texts
         digits = plain_digits(written).to_numpy(zero_copy_only=False)
