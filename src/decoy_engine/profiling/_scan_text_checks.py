@@ -175,7 +175,7 @@ def with_typed_finds(
         if str(column) in found or typed.equals(written):
             continue
         if _holds_numbers(typed):
-            amount = written.str.strip().str.fullmatch(_AMOUNT).fillna(False).to_numpy(dtype=bool)
+            amount = written.str.strip().str.fullmatch(_AMOUNT, na=False).to_numpy(dtype=bool)
             typed = typed.astype(object).where(~amount, written.to_numpy())
         if not column_text(typed).equals(column_text(written)) and run_all_detectors(
             typed, str(column)
