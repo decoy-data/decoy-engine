@@ -11,6 +11,7 @@ import pytest
 from decoy_engine import read_csv_source, resolve_csv_dialect
 from decoy_engine.config import PipelineConfigError
 from decoy_engine.declared_casting import profile_descriptors
+from decoy_engine.errors import ConfigError
 from decoy_engine.execution.pipeline import _lifecycle_inputs
 from decoy_engine.profile import (
     CsvDialect,
@@ -149,3 +150,22 @@ def test_a_source_used_again_follows_the_config_of_its_run(tmp_path: Path) -> No
     first = read_as_declared({"t": build_lazy_source("t", declared["sources"]["t"])}, declared)  # type: ignore[dict-item]
     assert first["t"].column_null_counts()["v"] == 0
     assert read_as_declared(first, plain)["t"].column_null_counts()["v"] == 1
+
+
+@pytest.mark.parametrize("columns", ["region", b"region", 5, ["region", 5], {"region"}])
+def test_a_dialect_takes_a_list_of_declared_names_only(columns: Any) -> None:
+    """A bare name would be split into letters, and a one-letter column take the rule."""
+    with pytest.raises(ConfigError, match="lexeme_columns") as caught:
+        CsvDialect(lexeme_columns=columns)
+    assert "region" not in str(caught.value)
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("sep", [",", "§"], ids=["comma", "two bytes"])
+def test_exact_text_keeps_an_empty_field_of_an_undeclared_column(sep: str, tmp_path: Path) -> None:
+    path = tmp_path / "t.csv"
+    path.write_text(f"id{sep}v{sep}u\n1{sep}{sep}\n2{sep}NA{sep}NA\n", "utf-8")
+    dialect = CsvDialect(delimiter=sep, lexeme_columns=("v",))
+    frame = read_csv_source(path, dialect, table="t", exact_text=True)
+    cells = [None if pd.isna(c) else c for c in frame["v"]]
+    assert (cells, frame["u"].tolist()) == ([None, "NA"], ["", "NA"])
