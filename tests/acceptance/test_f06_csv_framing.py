@@ -183,5 +183,5 @@ def test_end_to_end_csv_sentinel_is_counted_not_a_source_null(tmp_path: Path) ->
     result = run(cfg, {"t": table})
     counts = result.quality_metrics["declared_casting"]["by_table"]["t"]["by_column"]["age"]
     assert counts["sentinel_to_null"] == 1
-    assert counts["parse_null"] == 0  # the empty field
+    assert "parse_null" not in counts  # the empty field
     assert profile_descriptors(validate(cfg))["t"]["lexeme_columns"] == ["age"]

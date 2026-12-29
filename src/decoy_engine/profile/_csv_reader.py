@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, cast, overload
 import pandas as pd
 
 from decoy_engine import fileaccess
-from decoy_engine._lexeme import LEXEME_KEY, pandas_lexeme_kwargs, text_with_nulls
+from decoy_engine._lexeme import LEXEME_KEY, cells_from_bytes, pandas_lexeme_kwargs, text_with_nulls
 from decoy_engine._safe_text import SafeText
 from decoy_engine.config._csv_dialect import CSV_DIALECT_DEFAULTS, CsvDialect, csv_dialect_problem
 from decoy_engine.errors import ConfigError, PipelineValidationError
@@ -379,16 +379,19 @@ def _read_rows(
     refuse_decoder: bool = True,
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:
     """The shared core: one frame, or an iterator of frames when `chunksize` is set.
-    Converter keys are built here, once: by name with a header, by position headerless
-    (pandas ignores a name key when `header=None`). A headerless read scans the whole file
-    (or `nrows` records) at the call; `nrows=0` skips the scan and the parse, before returning
-    either result. With a header, pandas reads the guarded stream, so `nrows=0` still refuses a
-    NUL in the header. The per-chunk width check is a backstop for a parser disagreement.
+    Converter keys are built here, once: by name with a header, by position headerless (pandas
+    ignores a name key when `header=None`). A headerless read scans the whole file (or `nrows`
+    records) at the call; `nrows=0` skips the scan and the parse. With a header, pandas reads the
+    guarded stream, so `nrows=0` still refuses a NUL in the header. The per-chunk width check is a
+    backstop for a parser disagreement.
     """
+    c_parser = takes_c_parser(dialect.delimiter)
     declared, nulls = dialect.lexeme_columns, None
     if declared and dtype and not exact_text:
         # pandas takes no converter beside a dtype: read exact text, then find the nulls.
         declared, nulls, exact_text = (), partial(text_with_nulls, declared=declared), True
+    elif declared and not c_parser:
+        nulls = partial(cells_from_bytes, declared=declared)
     kept: list[str] | None = None
     read_opts: dict[str, Any]
     use: dict[str, Any] = {}
@@ -404,7 +407,7 @@ def _read_rows(
         # pandas reads the guarded, decompressed stream: the checks see each byte it consumes.
         widths = partial(header_widths, table, dialect.delimiter, nrows)
         reading = partial(_guarded, open_handle, compression, table, widths=widths)  # type: ignore[assignment]
-        read_opts = pandas_lexeme_kwargs(declared)
+        read_opts = pandas_lexeme_kwargs(declared, c_parser=c_parser)
     else:
         if nrows == 0:
             # No record is consumed, so none is scanned or tokenized: a malformed file reads
@@ -418,9 +421,9 @@ def _read_rows(
         blank = _scan_record_widths(
             open_handle, dialect, table=table, nrows=nrows, compression=compression, watch=watch
         )
-        if nrows is not None and not takes_c_parser(dialect.delimiter):
+        if nrows is not None and not c_parser:
             nrows += blank  # that parser counts a blank record as a row it was asked for
-        read_opts = {"header": None, **_positional_lexemes(declared, names)}
+        read_opts = {"header": None, **_positional_lexemes(declared, names, c_parser)}
     passes = passes_through(headed=dialect.has_header, refuse_decoder=refuse_decoder)
     kwargs: dict[str, Any] = {"sep": dialect.delimiter, "dtype": typed, **read_opts, **use}
     if dialect.has_header:

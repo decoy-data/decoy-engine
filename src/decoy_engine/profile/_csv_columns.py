@@ -170,6 +170,7 @@ def _zero_rows(
     return pd.DataFrame({name: pd.Series(dtype=object) for name in names})
 
 
-def _positional_lexemes(columns: tuple[str, ...], names: list[str]) -> dict[str, Any]:
+def _positional_lexemes(columns: Sequence[str], names: list[str], c_parser: bool) -> dict[str, Any]:
     """Headerless files key converters by position, so map the declared names onto it."""
-    return pandas_lexeme_kwargs([names.index(c) for c in columns if c in names])
+    positions = [names.index(c) for c in columns if c in names]
+    return pandas_lexeme_kwargs(positions, c_parser=c_parser)

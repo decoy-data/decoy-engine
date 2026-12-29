@@ -120,7 +120,7 @@ def test_csv_to_frame_equals_the_local_read(
         expected = pandas_adapter.read_csv(handle, **pandas_lexeme_kwargs(lexemes))
     pd.testing.assert_frame_equal(got, expected)
     if lexemes:
-        assert got["age"].tolist() == ["NA", "042", ""]
+        assert got["age"].tolist() == ["NA", "042", None]
     assert ledger.data_requests
 
 
