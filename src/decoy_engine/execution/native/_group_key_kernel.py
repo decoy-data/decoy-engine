@@ -49,7 +49,7 @@ from decoy_engine.execution.native._group_key_ext import (
     load_compiled_raw_hex_kernel,
 )
 from decoy_engine.generation.pool import GenerationError
-from decoy_engine.transforms.group_key import group_text
+from decoy_engine.transforms.group_key import group_text, no_group_value
 
 
 def stringify_group_by_series(series: Any) -> pa.Array:
@@ -64,7 +64,7 @@ def stringify_group_by_series(series: Any) -> pa.Array:
     what keeps every route byte-identical to the oracle. A null cell stays null
     in the result (no `"None"`/`"<NA>"` sentinel), so it can get a null key.
     """
-    null_mask = series.isna().to_numpy(dtype=bool)
+    null_mask = no_group_value(series)
     return pa.array(
         [None if null else group_text(v) for v, null in zip(series, null_mask, strict=True)],
         type=pa.string(),

@@ -55,6 +55,7 @@ import pandas as pd
 from decoy_engine import reasons
 from decoy_engine.determinism._derive import derive
 from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.transforms.group_key import group_label_source, no_group_value
 from decoy_engine.transforms.option_lists import refuse_wrong_options
 from decoy_engine.transforms.option_lists._computed_rows import DEFAULT_MAX_STEP, DEFAULT_STEP
 
@@ -165,6 +166,10 @@ def apply_grouped_series(
         # Annotate with original position so we can map results back to input order.
         pos_col = "__decoy_row_pos__"
         working = df[[group_col, order_col]].copy()
+        # One missing label before the sort, so the rows with no group value stay together.
+        missing = no_group_value(working[group_col])
+        if missing.any():
+            working[group_col] = working[group_col].mask(missing)
         working[pos_col] = range(n)
 
         if config.generator == "cumcount":
@@ -258,7 +263,7 @@ def _apply_monotone_walk(
                 current_group = g
                 cumulative = config.start
                 g_seed = int.from_bytes(
-                    derive(seed, namespace, str(g).encode("utf-8", errors="replace"))[:8],
+                    derive(seed, namespace, group_label_source(g))[:8],
                     "big",
                 )
                 group_rng = np.random.default_rng(g_seed)

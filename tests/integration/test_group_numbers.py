@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -142,3 +143,29 @@ def test_the_native_text_of_a_group_value_is_the_text_the_key_is_made_from(
 ) -> None:
     expected = [None if pd.isna(v) else group_text(v) for v in values]
     assert stringify_group_by_series(values).to_pylist() == expected
+
+
+def test_a_nan_beside_a_null_in_a_nullable_float_is_the_same_missing_group() -> None:
+    labels = pd.Series(
+        pd.arrays.FloatingArray(np.array([np.nan, np.nan, 0.0]), np.array([False, False, True]))
+    )
+    frame = pd.DataFrame({"g": labels, "o": [2, 0, 1]})
+    config = GroupedSeriesConfig.from_dict({"group_by": "g", "order_by": "o"})
+    assert list(apply_grouped_series(config, frame, seed=b"s" * 8, namespace="n")) == [2, 0, 1]
+    assert stringify_group_by_series(labels).to_pylist() == [None, None, None]
+
+
+def _walk(labels: list[Any], kind: str | None = None) -> list[int]:
+    config = GroupedSeriesConfig.from_dict(
+        {"group_by": "g", "order_by": "o", "generator": "monotone_walk", "max_step": 9}
+    )
+    frame = pd.DataFrame({"g": pd.Series(labels, dtype=kind), "o": range(len(labels))})
+    return list(apply_grouped_series(config, frame, seed=b"s" * 8, namespace="n"))
+
+
+def test_a_walk_takes_the_text_of_its_group_value() -> None:
+    assert _walk([101.0] * 4) == _walk([101] * 4) == _walk(["101"] * 4)
+
+
+def test_the_missing_group_does_not_walk_like_the_text_none() -> None:
+    assert _walk([None] * 6, "object") != _walk(["None"] * 6)

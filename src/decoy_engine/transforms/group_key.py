@@ -61,6 +61,7 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine.determinism._derive import derive
+from decoy_engine.determinism._purpose import purpose_source
 from decoy_engine.expressions._exact_numbers import EXACT_FLOAT_INT
 from decoy_engine.transforms.option_lists import refuse_wrong_options
 
@@ -114,6 +115,29 @@ def group_text(value: Any) -> str:
     ):
         return str(int(value))
     return str(value)
+
+
+# The derive source of the walk of the rows with no group value: not the text of any value.
+_NO_GROUP_SOURCE = purpose_source("grouped_series/no-group/v1")
+
+
+def no_group_value(values: pd.Series) -> np.ndarray:
+    """True for each row with no group value: a null in any storage form, a NaN included.
+
+    A nullable float column can hold a NaN that `isna` does not report beside its own null.
+    """
+    missing = values.isna().to_numpy(dtype=bool)
+    if values.dtype.kind not in "fO":
+        return missing
+    nan = [isinstance(v, float | np.floating) and bool(np.isnan(v)) for v in values]
+    return missing | np.array(nan, dtype=bool)
+
+
+def group_label_source(label: Any) -> bytes:
+    """What the step stream of one walk group is derived from. `None` is the missing group."""
+    if label is None:
+        return _NO_GROUP_SOURCE
+    return group_text(label).encode("utf-8", errors="replace")
 
 
 def apply_group_key(

@@ -20,6 +20,7 @@ import numpy as np
 
 from decoy_engine.determinism import derive, derive_index, purpose_source
 from decoy_engine.execution.native.protocol.providers_base import DrawSiteProvider
+from decoy_engine.transforms.group_key import group_label_source
 
 # ---------------------------------------------------------------------------
 # source_keyed_hmac COMPOUND sites: the draw is a two-step keyed derivation
@@ -41,6 +42,7 @@ from decoy_engine.execution.native.protocol.providers_base import DrawSiteProvid
 # `b"fpe-key/v1"` label; the drift test now pins this to the FF1 key label.
 _FPE_KEY_LABEL = b"ff1-key/v1"
 # transforms/code_set.py (_KEYED_SALT).
+
 _CODE_SET_KEYED_SALT = purpose_source("code_set/keyed-access/v1")
 # transforms/joint_mask.py:64 (_KEYED_ROW_SOURCE).
 _JOINT_MASK_KEYED_ROW_SOURCE = b"joint_mask/keyed_row/v1"
@@ -265,7 +267,7 @@ class GroupedSeriesWalkProvider(DrawSiteProvider):
     """``mask.grouped_series_monotone_walk``: per-group sequential stream.
 
     Per group label ``g``: seed
-    ``int.from_bytes(derive(mask_key, namespace, str(g).encode("utf-8", "replace"))[:8], "big")``
+    ``int.from_bytes(derive(mask_key, namespace, group_label_source(g))[:8], "big")``
     seeds ``default_rng(g_seed)``, advanced per row within the group by
     ``integers(step, max_step + 1)`` and accumulated from ``start``. NON-partitionable:
     splitting a group across partitions loses the running sum.
@@ -275,7 +277,7 @@ class GroupedSeriesWalkProvider(DrawSiteProvider):
 
     def group_seed_int(self, mask_key: bytes, namespace: str, group_label: Any) -> int:
         try:
-            source = str(group_label).encode("utf-8", errors="replace")
+            source = group_label_source(group_label)
             return int.from_bytes(derive(mask_key, namespace, source)[:8], "big")
         except BaseException:
             del mask_key
