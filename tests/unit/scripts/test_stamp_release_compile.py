@@ -106,6 +106,53 @@ def test_compile_adds_the_previous_release_to_the_pin(tmp_path: Path) -> None:
     assert next(iter(pins)) == "0.2.0", "newest first, like the existing pin file"
 
 
+def _many_releases(count: int) -> str:
+    sections = "".join(
+        f"## [0.2.{n}] - 2026-11-{n % 28 + 1:02d}\n\n- change {n}\n\n" for n in range(count, 0, -1)
+    )
+    return f"# Changelog\n\nA note.\n\n## [Unreleased]\n\n{sections}[Unreleased]: https://example.invalid/x\n"
+
+
+def test_trim_keeps_the_newest_releases_and_the_footer() -> None:
+    text, dropped = sr.trim_changelog(_many_releases(14), keep=10)
+    assert [v for v, _ in sr.release_sections(text)] == [f"0.2.{n}" for n in range(14, 4, -1)]
+    assert dropped == ["0.2.4", "0.2.3", "0.2.2", "0.2.1"]
+    assert text.endswith("[Unreleased]: https://example.invalid/x\n")
+    assert "A note." in text and "change 4" not in text
+
+
+def test_trim_leaves_a_short_file_alone() -> None:
+    text = _many_releases(10)
+    assert sr.trim_changelog(text, keep=10) == (text, [])
+
+
+def test_compile_drops_the_pins_of_the_releases_it_trims(tmp_path: Path) -> None:
+    r = ScratchRepo(tmp_path / "r")
+    pins = {f"0.2.{n}": "x" for n in range(10, 0, -1)}
+    r.commit(
+        {
+            "CHANGELOG.md": _many_releases(10),
+            "changelog.d/README.md": "fragments\n",
+            PIN: json.dumps(pins, indent=2) + "\n",
+        },
+        "chore: base",
+    )
+    r.commit({"changelog.d/m.md": fragment("Middle text.", name="m-title")}, "feat: m")
+    sr.compile_fragments(r.path, "0.3.0", "2026-11-10")
+    text = (r.path / "CHANGELOG.md").read_text(encoding="utf-8")
+    kept = [v for v, _ in sr.release_sections(text)]
+    assert len(kept) == sr.KEEP_RELEASES and kept[0] == "0.3.0" and "0.2.1" not in kept
+    assert set(json.loads((r.path / PIN).read_text())) == set(kept[1:])
+
+
+def test_the_real_changelog_holds_at_most_the_newest_releases() -> None:
+    text = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert len(sr.release_sections(text)) <= sr.KEEP_RELEASES, (
+        "CHANGELOG.md keeps the newest releases only; run `python3 -c` with "
+        "`stamp_release.trim_changelog`, or let the next stamp do it"
+    )
+
+
 def test_compile_with_no_fragments_still_folds_the_unreleased_body(tmp_path: Path) -> None:
     r = _seed(tmp_path)
     sr.compile_fragments(r.path, "0.3.0", "2026-11-10")
