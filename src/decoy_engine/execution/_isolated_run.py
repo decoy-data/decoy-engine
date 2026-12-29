@@ -19,8 +19,7 @@ Isolation contract:
      of pointing a worker at on-disk input rather than materializing it in
      command-line text.
   2. The child gets the variables of `isolated._environment` and no others.
-     `_CAPPED_ENV` (MALLOC_ARENA_MAX / ARROW_DEFAULT_MEMORY_POOL and the BLAS
-     thread counts) is set via `subprocess.Popen(..., env=...)`, i.e.
+     `CAPPED_ENV` (the allocator limits and the BLAS thread counts) is among them, i.e.
      driver-side, before the child interpreter starts -- these env vars are
      read at process/import time, so setting them after the child is running
      would be a no-op.
@@ -485,7 +484,6 @@ def _write_payload(
     return payload_path
 
 
-# The parent reads both streams for diagnostics.
 _PIPED: dict[str, Any] = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
 
 
