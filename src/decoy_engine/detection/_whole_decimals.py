@@ -55,7 +55,10 @@ def _holds_decimals(series: pd.Series) -> bool:
     if isinstance(kind, pd.ArrowDtype):
         return bool(pa.types.is_decimal(kind.pyarrow_dtype))
     # An object column only: a column of text or of floats holds no Decimal.
-    return kind == object and pd.api.types.infer_dtype(series, skipna=True) == "decimal"
+    return (
+        pd.api.types.is_object_dtype(kind)
+        and pd.api.types.infer_dtype(series, skipna=True) == "decimal"
+    )
 
 
 def read_as_numbers(series: pd.Series, texts: pd.Series) -> pd.Series:
