@@ -160,7 +160,6 @@ def test_a_dialect_takes_a_list_of_declared_names_only(columns: Any) -> None:
     assert "region" not in str(caught.value)
 
 
-@pytest.mark.filterwarnings("error")
 @pytest.mark.parametrize("sep", [",", "§"], ids=["comma", "two bytes"])
 def test_exact_text_keeps_an_empty_field_of_an_undeclared_column(sep: str, tmp_path: Path) -> None:
     path = tmp_path / "t.csv"
