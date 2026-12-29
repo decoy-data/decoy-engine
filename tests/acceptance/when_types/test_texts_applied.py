@@ -136,10 +136,9 @@ def test_a_text_that_names_a_declaration_writes_it_whole(kind: Kind) -> None:
         assert {"logical_type": logical, "parse_format": {"id": identifier}} in (INTEGER, STRING)
     if "logical_type" in text:
         assert "parse_format" in text
-    if "sentinel_to_null" in text:
-        sentinel = WORDS["sentinel_to_null"]
-        written = f"{{id: {sentinel['id']}, values: [{sentinel['values'][0]}]}}"
-        assert f"sentinel_to_null: {written}" in text
+    sentinel = WORDS["sentinel_to_null"]
+    written = f"sentinel_to_null: {{id: {sentinel['id']}, values: [{sentinel['values'][0]}]}}"
+    assert (written in text) == (kind is Kind.NUMBER_WITH_TEXT)
 
 
 # The marker stands in the same rows of both columns, as a second column with the same values has it.
