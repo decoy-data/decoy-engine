@@ -67,9 +67,10 @@ class _Cells:
 
 
 def _calculable(column: Any) -> Any:
-    """`column`, but yes, no and blank as a type that calculates: pandas holds them as objects."""
+    """`column`, but yes, no and blank as a type that calculates: pandas holds them as objects. A
+    column of blanks only counts too: one of text is refused before."""
     boxed = getattr(getattr(column, "dtype", None), "kind", "") == "O"
-    return column.astype("boolean") if boxed and kind_of_values(column) == {BOOL} else column
+    return column.astype("boolean") if boxed and kind_of_values(column) <= {BOOL} else column
 
 
 def _kind(value: Any) -> str:

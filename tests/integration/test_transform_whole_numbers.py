@@ -292,6 +292,18 @@ def test_an_encoded_column_and_a_truth_value_with_a_blank_calculate(blank: list[
     assert pa.types.is_dictionary(copied.type) and copied.to_pylist() == cells
 
 
+def test_an_encoded_number_past_2_to_the_53_with_a_blank_keeps_each_unit() -> None:
+    cells = [2**53 + 1, 2**54, None]
+    v = pa.array(cells, pa.int64()).dictionary_encode()
+    assert _derive("v + 0", v=v).to_pylist() == cells
+    assert _kept("v == 9007199254740993", v=v) == [2**53 + 1]
+
+
+def test_a_yes_no_column_of_blanks_only_gives_blanks() -> None:
+    result = _derive("v + b", v=pa.array([7], pa.int64()), b=pa.array([None], pa.bool_()))
+    assert result.type == pa.int64() and result.to_pylist() == [None]
+
+
 def test_a_negated_part_is_an_operand() -> None:
     v = pa.array([2**63 - 1, 1, None], pa.int64())
     assert _derive("~v.fillna(0)", v=v).to_pylist() == [-(2**63), -2, -1]
