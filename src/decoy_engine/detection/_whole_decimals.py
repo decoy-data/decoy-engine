@@ -34,8 +34,15 @@ def stated_columns(answers: Mapping[str, bool]) -> Iterator[None]:
 
 def all_whole(values: pa.Array | pa.ChunkedArray) -> bool:
     """Whether every non-empty value of a decimal array, or of its text, is a whole number."""
-    texts = values if pa.types.is_string(values.type) else values.cast(pa.string())
-    return pc.all(pc.match_substring_regex(texts, _WHOLE)).as_py() is not False
+    if pa.types.is_string(values.type):
+        return pc.all(pc.match_substring_regex(values, _WHOLE)).as_py() is not False
+    # A safe cast to no places refuses a fraction, and costs far less than reading the text.
+    wide = pa.types.is_decimal256(values.type)
+    try:
+        values.cast(pa.decimal256(76, 0) if wide else pa.decimal128(38, 0))
+    except pa.ArrowInvalid:  # the message can quote a cell, so it is dropped here
+        return False
+    return True
 
 
 def batches_are_whole(batches: Iterable[pa.RecordBatch]) -> bool:
