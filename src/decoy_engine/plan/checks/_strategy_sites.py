@@ -17,9 +17,17 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from decoy_engine._config_text import Name
 from decoy_engine._nested_json import UNSET, effective_child, nested_children
 
-__all__ = ["ProviderSite", "StrategySite", "column_sites", "provider_sites", "strategy_sites"]
+__all__ = [
+    "ProviderSite",
+    "StrategySite",
+    "column_sites",
+    "provider_sites",
+    "site_segments",
+    "strategy_sites",
+]
 
 
 @dataclass(frozen=True)
@@ -66,6 +74,14 @@ class StrategySite:
             else (f" (rule {self.rule})")
         )
         return f"{self.table}.{self.column}{suffix}"
+
+
+def site_segments(site: StrategySite) -> tuple[Any, ...]:
+    """The place of a site's options, for `config_root_position`."""
+    head = ("tables", Name(site.table), "columns", Name(site.column), "provider_config")
+    if not site.nested:
+        return head
+    return (*head, *(() if site.rule is None else ("rules", site.rule)), "strategy_config")
 
 
 def column_sites(

@@ -7,5 +7,6 @@ Breaking: a `derive` over whole numbers gives `int64` (or `uint64`) whatever the
 - A column of whole numbers to a negative power (`v ** -1`) is refused. Use `v ** -1.0` for the fraction.
 - `//` and `%` by zero are refused with the same codes. `//` rounds down, and `%` gives the remainder that belongs to it.
 - What an operand holds decides, not how it is written: `v.fillna(0) + 1` and `v + True` follow the same rules.
+- A comparison of a calculated whole number with a literal (`v + 1 == 9007199254740993`) is exact, as for a column.
 - A number may stand before `//` (`7 // v`).
 - A `derive` that only copies a column keeps its type.

@@ -1,6 +1,7 @@
 # File-Format Contract for Local and Cloud Sources
 
-Status: plan  
+Status: plan
+Tracks: 16 open decisions on fixed-width and record models, no row yet
 Date: 2026-10-01
 
 ## Purpose

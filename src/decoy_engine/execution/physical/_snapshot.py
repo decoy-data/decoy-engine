@@ -164,7 +164,7 @@ def capture_physical_plan_inputs(
     # without a descriptor is profiled, seeded and planned here as it is there.
     caller_schemas = {n: s.schema for n, s in caller_sources.items()}
     declared = prepare_declared_execution_sources(
-        DeclarationRequest.for_run(config, caller_schemas),
+        DeclarationRequest.for_run(config, caller_schemas, source_loader_schemas),
         registry=resolved_registry,
     )
     profile = profile_source(

@@ -44,7 +44,8 @@ from decoy_engine.execution.pipeline.post_scan._distribution import (
     refuse_transformed_integrity,
     refuse_unchecked_distribution,
 )
-from decoy_engine.execution.pipeline.post_scan._suite import suite_frames, suite_tables
+from decoy_engine.execution.pipeline.post_scan._kept import KeptState
+from decoy_engine.execution.pipeline.post_scan._suite import openers_of, suite_frames, suite_tables
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.internal.memory_limit import require_megabytes
 from decoy_engine.profile import LazySource
@@ -112,6 +113,7 @@ class PostScanGate:
         detectors: DetectorSet | None = None,
         writes: Mapping[str, TableWrites] | None = None,
         streamed: frozenset[str] | None = None,
+        registry: Any = None,
     ) -> None:
         self._streamed = streamed  # a narrowed `stream` run checks only its own tables' keys
         self.required = post_scan_gate_applies(config)
@@ -144,6 +146,7 @@ class PostScanGate:
         self._scratch_root: Path | None = None  # the tee's child of it
         self._children = 0
         self._distribution = DistributionState.for_run(config)
+        self._kept = KeptState(config, registry)
 
     @property
     def enforces_ner(self) -> bool:
@@ -292,6 +295,7 @@ class PostScanGate:
                 config=dict(self._config),
                 detectors=self._detectors,
                 writes=self._writes,
+                _kept=self._kept.rows(masked, sources, self._source, True),
             )
         except Exception as exc:
             if passes_through(exc):
@@ -307,6 +311,7 @@ class PostScanGate:
     def note_quarantined(self, table: str, rows: pa.Table, removed: Collection[int]) -> None:
         """Record the declared parent keys of `rows` (a table before quarantine filtered it) at
         the `removed` row indices."""
+        self._kept.note_removed(table, removed)
         if self._distribution is not None and not self.deferred:
             self._distribution.note_quarantined(table, removed)
         if not self.required or self.deferred or not removed:
@@ -341,7 +346,7 @@ class PostScanGate:
             return
         if self.deferred:
             return
-        openers = _staged_openers(sink)
+        openers = openers_of(sink)
         if openers is not None:
             if post_scan_integrity_requested(self._config) and transform_bearing_mask_tables(
                 self._config
@@ -377,6 +382,7 @@ class PostScanGate:
                 memory_limit=self.memory_limit,
                 distribution=self._distribution_input(masked, self._sources, True),
                 writes=self._writes,
+                _kept=self._kept.rows(masked, self._sources, self._source, True),
             )
 
         return suite
@@ -449,6 +455,7 @@ class PostScanGate:
             distribution=self._distribution_input(masked, sources, raw_sources),
             writes=self._writes,
             _scratch=self._child("columns"),
+            _kept=self._kept.rows(masked, sources, self._source, raw_sources),
         )
 
     def _distribution_input(
@@ -472,15 +479,6 @@ _ACTIVE: ContextVar[PostScanGate | None] = ContextVar("decoy_post_scan_gate", de
 def active_gate() -> PostScanGate | None:
     """The gate bound to this run, or `None` outside `bind_gate`."""
     return _ACTIVE.get()
-
-
-def _staged_openers(sink: Any) -> Mapping[str, Callable[[], int]] | None:
-    """The staged files of a sink the gate may read back, or `None` for no sink or a sink class
-    it does not trust (a foreign producer's files are never read)."""
-    if sink is None or not post_scan_output_readable(post_scan_sink_kind(sink)):
-        return None
-    staged = getattr(sink, "staged_tables", None)
-    return staged() if callable(staged) else None
 
 
 def tee_supported() -> bool:
@@ -524,6 +522,7 @@ def bind_gate(ctx: PipelineRunContext, route: str | None = None) -> Iterator[Pos
         detectors=ctx.post_scan_detectors,
         writes=ctx.writes,
         streamed=ctx.stream_tables,
+        registry=ctx.registry,
     )
     token = _ACTIVE.set(gate)
     try:

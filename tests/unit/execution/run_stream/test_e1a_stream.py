@@ -1,6 +1,6 @@
 """AT-E1a (RUN-STREAM E1a): `execution_mode="stream"` is "must stream".
 
-Plan: docs/plans/2026-11-08-run-stream.md sections 5.3 and 8. `stream` is translated once to
+Plan: the `run-stream` plan (2026-11-08) sections 5.3 and 8. `stream` is translated once to
 `auto` plus an immutable `stream_required`; a strict preflight reads config, plan and footers and
 refuses with `runtime.streaming_unavailable` before any source data row is read; the size
 threshold does not apply; streamed output keeps base `--chunked` row groups; FK jobs split per

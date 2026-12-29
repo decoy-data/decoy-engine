@@ -17,6 +17,7 @@ extension channel by `field_name` when the key is present, else `name`; the labe
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -164,14 +165,48 @@ def source_meta_from(value: Any, schema: pa.Schema) -> SourceMeta | MalformedMet
     return SourceMeta(tuple(columns), tuple(schema.names), frozenset(index_names), tuple(owners))
 
 
-def present_fields_meta(schema: pa.Schema) -> pa.Schema:
+_Entries = tuple[list[Any], list[Any]]  # the `columns` and `index_columns` of a blob
+
+
+def _held(columns: list[Any], index: list[Any], schema: pa.Schema) -> _Entries | None:
+    """The entries of the fields `schema` holds; None when an entry does not name its field."""
+    if not all(isinstance(c, dict) for c in columns):
+        return None
+    if not all(isinstance(c.get("field_name"), str) and c["field_name"] for c in columns):
+        return None
+    names = set(schema.names)
+    return (
+        [c for c in columns if c["field_name"] in names],
+        [i for i in index if not isinstance(i, str) or i in names],
+    )
+
+
+def _without(columns: list[Any], index: list[Any], names: Collection[str]) -> _Entries:
+    """The entries that do not belong to `names`. `_zone_key` says which field a descriptor
+    belongs to, with or without a `field_name`."""
+    index_names = [i for i in index if isinstance(i, str)]
+    n_columns = len(columns) - len(index_names)
+    kept = [
+        c
+        for position, c in enumerate(columns)
+        if not (isinstance(c, dict) and "name" in c)
+        or _zone_key(c, position, n_columns, index_names) not in tuple(names)
+    ]
+    return kept, [i for i in index if not isinstance(i, str) or i not in names]
+
+
+def present_fields_meta(schema: pa.Schema, *, without: Collection[str] = ()) -> pa.Schema:
     """`schema` carrying only the pandas descriptors of the fields it holds (rule 3c).
 
     A projection keeps the whole `b"pandas"` blob, and pyarrow reads every entry of it, so a
     malformed or mismatched descriptor of a field the schema no longer has breaks or changes the
     read. The reduced blob keeps present entries verbatim. The same object comes back when
     nothing is dropped, when an entry has no non-empty string `field_name` (pyarrow then resolves
-    by position), or when the reduced blob would not validate."""
+    by position), or when the reduced blob would not validate.
+
+    `without` names fields that are read as another type than the file stores. Only what describes
+    them is dropped then, in a file of any writer: a stored `Int64` would make pandas build the
+    number again, and a mark as the index would take the field out of the data columns."""
     blob = decode_pandas_blob(schema)
     if not isinstance(blob, dict):
         return schema
@@ -180,18 +215,11 @@ def present_fields_meta(schema: pa.Schema) -> pa.Schema:
         return schema
     if len(schema) == 0:  # rebuilding a zero-column table would drop its row count
         return schema
-    named = (c.get("field_name") for c in columns if isinstance(c, dict))
-    if not all(isinstance(c, dict) for c in columns) or not all(
-        isinstance(n, str) and n for n in named
-    ):
+    kept = _without(columns, index, without) if without else _held(columns, index, schema)
+    if kept is None or (len(kept[0]), len(kept[1])) == (len(columns), len(index)):
         return schema
-    names = set(schema.names)
-    kept_columns = [c for c in columns if c["field_name"] in names]
-    kept_index = [i for i in index if not isinstance(i, str) or i in names]
-    if len(kept_columns) == len(columns) and len(kept_index) == len(index):
-        return schema
-    reduced = {**blob, "columns": kept_columns, "index_columns": kept_index}
-    if isinstance(source_meta_from(reduced, schema), MalformedMeta):
+    reduced = {**blob, "columns": kept[0], "index_columns": kept[1]}
+    if not without and isinstance(source_meta_from(reduced, schema), MalformedMeta):
         return schema
     return schema.with_metadata(
         {**(schema.metadata or {}), b"pandas": json.dumps(reduced).encode()}

@@ -91,7 +91,8 @@ def _load_sources(
     for name, entry in manifest.items():
         path = Path(entry["path"])
         if entry["format"] == "parquet" and lazy:
-            sources[name] = LazySource(path)
+            # The parent staged what its own reader gave it, so a declared column is text here.
+            sources[name] = LazySource(path, read_as_text=())
             continue
         request = FileRequest(FileRole.SOURCE, "read", str(path), "isolated.sources")
         with capture().open_read(request) as handle:

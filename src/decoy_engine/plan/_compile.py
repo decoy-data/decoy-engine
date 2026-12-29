@@ -53,6 +53,7 @@ from decoy_engine.config import (
 # requires a release-notes line per done-definition.md.
 from decoy_engine.config._subset_run import refuse_unapplied_subset
 from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.contracts.read_as_text import read_as_text_hash_input
 from decoy_engine.determinism import SEED_PROTOCOL_VERSION
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.plan._checks import (
@@ -233,7 +234,7 @@ def compile_plan(
     check_date_shift_window(config)
     # Row 21 (SP-46, 2026-06-29): validate fpe_join_group declarations and emit compile-time
     # manifest warnings for every active group. Config-only; both branches + run_config_only_checks.
-    fpe_join_warnings = check_fpe_join_groups(config)
+    fpe_join_warnings = check_fpe_join_groups(config, namespace_registry, registry)
     # Row 22 (Sprint 13 / coercion-13 S3, 2026-07-03): reject truncate columns whose
     # length/keep/mask_char cannot mask the column (the primary silent-passthrough leak,
     # finding 0.4). Config-only; both branches + run_config_only_checks.
@@ -548,7 +549,7 @@ def run_config_only_checks(
     check_date_shift_window(config)
     # Row 21 (SP-46 / fpe_join_group): validate fpe_join_group declarations.
     # Warnings are discarded here (config-only callers do not build a Plan).
-    check_fpe_join_groups(config)
+    check_fpe_join_groups(config, registry=registry)
     # Row 22 (Sprint 13 / coercion-13 S3): truncate length/keep/mask_char
     # validation. Config-only: safe for decoy validate / validate-yaml.
     check_truncate_config(config)
@@ -648,11 +649,9 @@ def _hash_config(config: dict[str, Any]) -> str:
     + reproducibility tooling can match the two runs as semantically equivalent. `post_scan`
     stays in: under `ner_findings: fail` its `dismissed` list decides what blocks.
 
-    The bytes come from `canonical_json_bytes` (sorted keys, compact separators, UTF-8), so the
-    same masking semantics produce the same hash regardless of key insertion order or
-    source/target binding. A value JSON cannot hold (a YAML date or timestamp, NaN, Infinity, an
-    unpaired surrogate) is refused here with `config_value_not_json`, before the seed envelope
-    and every other site that hashes the config.
+    The bytes come from `canonical_json_bytes`, so neither key order nor source/target binding
+    changes the hash. A value JSON cannot hold (a YAML date, NaN, Infinity, an unpaired surrogate)
+    is refused here with `config_value_not_json`, before every other site that hashes the config.
     """
     semantic_config = {k: v for k, v in config.items() if k not in _UNHASHED_BLOCKS}
     # `scan_baseline.on_drift` and the digest that pins the baseline decide which drift refuses a
@@ -663,6 +662,7 @@ def _hash_config(config: dict[str, Any]) -> str:
         if baseline.get("sha256") is not None:
             hashed["sha256"] = baseline["sha256"]
         semantic_config["scan_baseline"] = hashed
+    semantic_config |= read_as_text_hash_input(config)
     # Under `pre_scan.on_findings: fail` the block decides whether a run blocks, so it is hashed.
     if (hashed_scan := pre_scan_hash_input(config.get("pre_scan"))) is not None:
         semantic_config["pre_scan"] = hashed_scan

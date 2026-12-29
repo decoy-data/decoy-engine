@@ -215,7 +215,7 @@ shape table cell.
 ## Not done / deferred
 
 - **Entry point 4** (adaptive-scheduler `DispatchPlan` worker): needs an
-  integration host with the cgroup supervisor and delegation this devbox
+  integration host with the cgroup supervisor and delegation this development machine
   lacks. Not attempted, per instruction.
 - **A real Postgres-backed claim** for check 5 / entry point 3: the
   functions-direct fallback was used instead (see check 5's answer above for

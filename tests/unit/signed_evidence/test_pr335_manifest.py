@@ -2,7 +2,7 @@
 
 ``_pr335_manifest.json`` records the SHA-256 of every test file at the gated head ``06877527b``. The
 fold may not edit, skip or delete any of them, and may retire only the three standalone cases and
-the two excluded-writer files the plan names (docs/plans/2026-11-17-f33-v1.md, design note 1).
+the two excluded-writer files the plan names (the `f33-v1` plan (2026-11-17), design note 1).
 """
 
 from __future__ import annotations

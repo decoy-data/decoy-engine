@@ -1,6 +1,6 @@
 """The low-level ES256 check stays private.
 
-OQ-4 (docs/plans/2026-11-17-f33-v1.md) folded the verifier into the engine, so the standalone
+OQ-4 (the `f33-v1` plan (2026-11-17)) folded the verifier into the engine, so the standalone
 contract this file used to hold (a dependency-light core importable without the engine) is retired.
 The engine layer placement and the alias-aware import walk in ``test_layer_placement.py`` replace it.
 """

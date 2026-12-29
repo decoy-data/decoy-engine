@@ -2,7 +2,7 @@
 `enforce_ooc_memory_preflight`, shared by the mid-run gate and the
 estimate-only `estimate_job_capacity` entrypoint.
 
-T4/T5 (docs/plans/2026-07-24-oom-checker-cli-v1.md, "Revised acceptance
+T4/T5 (the `oom-checker-cli-v1` plan (2026-07-24), "Revised acceptance
 tests"): FIT/INSUFFICIENT/NOT_APPLICABLE on typed inputs, parity with the
 mid-run raise on the SAME inputs, and the undetectable-budget UNKNOWN case.
 Also covers the two extra branches the extraction introduced: an unresolved

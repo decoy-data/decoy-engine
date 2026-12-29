@@ -46,6 +46,7 @@ from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.pandas_compat import arrow_to_frame
+from decoy_engine.io import open_text_parquet, read_text_table
 from decoy_engine.profile._fixed_width_reader import (
     count_fixed_width_records,
     read_fixed_width_handle,
@@ -251,10 +252,18 @@ class LazySource:
     path: Path
     access: FileAccess | None = field(default=None, compare=False, repr=False)
     field_key: str = field(default="source.path", compare=False)
+    read_as_text: tuple[str, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         if self.access is None:
             object.__setattr__(self, "access", fileaccess.capture())
+
+    def _open(self, handle: FileHandle, **options: Any) -> Any:
+        """The opened file, its schema and batches with the `read_as_text` columns as text."""
+        return open_text_parquet(handle, self.read_as_text, self._table_name(), **options)
+
+    def _table_name(self) -> str:
+        return self.field_key.removeprefix("sources.").removesuffix(".path")
 
     def _handle(self) -> FileHandle:
         if self.access is None:  # pragma: no cover - set in __post_init__
@@ -272,7 +281,7 @@ class LazySource:
     def _iter_batches(self, batch_rows: int, columns: list[str] | None) -> Iterator[pa.RecordBatch]:
         handle = self._handle()
         try:
-            parquet_file = arrow_adapter.parquet_file(handle)
+            parquet_file = self._open(handle)
             yield from arrow_adapter.iter_batches(
                 handle,
                 parquet_file,
@@ -309,7 +318,7 @@ class LazySource:
             options["buffer_size"] = buffer_size
         handle = self._handle()
         try:
-            parquet_file = arrow_adapter.parquet_file(handle, **options)
+            parquet_file = self._open(handle, **options)
         except BaseException:
             handle.close()
             raise
@@ -327,7 +336,7 @@ class LazySource:
         caller that needs the facts to agree with one another reads them here."""
         handle = self._handle()
         try:
-            parquet_file = arrow_adapter.parquet_file(handle)
+            parquet_file = self._open(handle)
             try:
                 return footer_facts_of(parquet_file)
             finally:
@@ -342,7 +351,7 @@ class LazySource:
         try:
             # The ParquetFile is closed here too, not left to garbage collection: entry checks
             # read this before any batch.
-            with arrow_adapter.parquet_file(handle) as parquet_file:
+            with self._open(handle) as parquet_file:
                 return parquet_file.schema_arrow
         finally:
             handle.close()
@@ -377,7 +386,7 @@ class LazySource:
         Every other failure is what `pq.read_table` raises."""
         handle = self._handle()
         try:
-            return arrow_adapter.read_unique_table(handle, columns)
+            return read_text_table(handle, self.read_as_text, self._table_name(), columns)
         finally:
             handle.close()
 
@@ -394,6 +403,7 @@ class ParquetFileSource(_PolicyBound):
     path: Path
     access: FileAccess | None = field(default=None, compare=False, repr=False)
     field_key: str = field(default="source.path", compare=False)
+    read_as_text: tuple[str, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         if self.access is None:
@@ -402,10 +412,10 @@ class ParquetFileSource(_PolicyBound):
     @classmethod
     def from_lazy(cls, lazy: LazySource) -> ParquetFileSource:
         """The reader for a file handle a caller supplied, under that handle's own policy."""
-        return cls(lazy.path, lazy.access, lazy.field_key)
+        return cls(lazy.path, lazy.access, lazy.field_key, read_as_text=lazy.read_as_text)
 
     def _lazy(self) -> LazySource:
-        return LazySource(self.path, self.access, self.field_key)
+        return LazySource(self.path, self.access, self.field_key, read_as_text=self.read_as_text)
 
     def row_count(self) -> RowCount:
         return RowCount(self._lazy().num_rows, exact=True)

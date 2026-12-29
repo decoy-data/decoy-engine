@@ -1,7 +1,7 @@
 """UF-DOMAIN S1 (one assembler): a column no rule changes is written from the source Arrow
 column on every pandas-built route, so its type, values and nulls never depend on the route.
 
-Plan: docs/plans/2026-11-22-uf-domain.md, acceptance tests U1, U2, U7, U8.
+Plan: the `uf-domain` plan (2026-11-22), acceptance tests U1, U2, U7, U8.
 """
 
 from __future__ import annotations

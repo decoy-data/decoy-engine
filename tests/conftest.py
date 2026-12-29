@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from tests import _route_ledger
+from tests import _collection_order, _route_ledger
+from tests._autouse_guard import check_autouse
 from tests._ci_shard import SHARD_OPTION, parse_shard, selected
 from tests._copy_on_write import copy_on_write  # noqa: F401 - registers the fixture
 from tests._dp_cert import is_certified_dp_env, should_skip_dp
@@ -81,7 +82,9 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 def pytest_configure(config: pytest.Config) -> None:
     """Install the route ledger when `DECOY_ROUTE_LEDGER` is set. Before collection, so a test
-    that binds a routing function at import sees the wrapper."""
+    that binds a routing function at import sees the wrapper. Path arguments are sorted first
+    (tests/_collection_order.py)."""
+    _collection_order.pytest_configure(config)
     _route_ledger.install()
 
 
@@ -111,6 +114,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     CI job in `.github/workflows/ci.yml`, which asserts they actually execute
     rather than merely being collected.
     """
+    check_autouse(config, items)  # before the shard, `-m` and `-k` drop anything
     shard = parse_shard(config.getoption("ci_shard"))
     if shard is not None:
         kept = [i for i in items if selected(_rel_posix(i), shard)]

@@ -11,7 +11,7 @@ The worker is one process with a frozen clock (`time_machine`, started before `f
 writer runs workers at two clocks and eight hash seeds and records each cell as a digest, `unstable`,
 or `raises:<class>`; a digest that differs only between clocks keeps clock A with `calendar: true`.
 The sentry (`tests/sentry/dependencies/test_faker_output_lock.py`) re-runs the workers and diffs.
-Plan: docs/plans/2026-11-18-faker-migrate.md.
+Plan: the `faker-migrate` plan (2026-11-18).
 """
 
 from __future__ import annotations

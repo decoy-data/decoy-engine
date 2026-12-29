@@ -14,7 +14,7 @@ below, and none of the three should be read as evidence for either of the others
 
 `decoy-engine` and `decoy-cli` are pure Python (`py3-none-any` wheel, hatchling build,
 no Rust toolchain required) and install wherever their Python dependencies do:
-Python 3.10, 3.11, or 3.12, with pandas, Polars, and PyArrow available for the
+Python 3.12 (decided 2026-12-11), with pandas, Polars, and PyArrow available for the
 platform. This is not bounded to a fixed OS/architecture list the way the companion
 wheels are.
 
@@ -27,7 +27,7 @@ Absence of the companion is never silently swallowed mid-run.
 
 ## 2. Prebuilt companion wheels (approved starter pack)
 
-Four targets, each built for CPython 3.10, 3.11, and 3.12 (twelve wheel rows total),
+Four targets, each built for CPython 3.12 (four wheel rows total),
 via [`native-companion.yml`](https://github.com/decoy-data/decoy-engine/blob/main/.github/workflows/native-companion.yml). All four
 use `PyO3/maturin-action` (pinned by commit SHA and exact `maturin-version`, with
 `--locked --compatibility pypi`); this repo does not use cibuildwheel anywhere.

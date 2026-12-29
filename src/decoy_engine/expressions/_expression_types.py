@@ -23,19 +23,17 @@ import numpy as np
 
 from decoy_engine.contracts.value_kind import (
     BOOL,
-    DATE,
     NULL,
     NUMBER,
     STRING,
+    WrittenFloat,
     compared_family_of_values,
     decoded,
+    has_long_exponent,
 )
+from decoy_engine.expressions._exact_numbers import is_narrow_float, is_number, narrow_float_leaf
 from decoy_engine.expressions._integer_steps import IntegerParts
-from decoy_engine.expressions._when_dates import (
-    column_leaf,
-    is_narrow_float,
-    narrow_float_leaf,
-)
+from decoy_engine.expressions._when_dates import column_leaf
 from decoy_engine.expressions._when_parser import Compare, InList
 from decoy_engine.expressions._when_types import WhenTypeMismatch, WhenTypeProblem, literal_problem
 
@@ -52,6 +50,7 @@ class ParsedExpression:
 
     body: ast.expr
     columns: Mapping[str, str] = field(default_factory=dict)
+    long_exponent: bool = False
 
     def column(self, name: str) -> str:
         return self.columns.get(name, name)
@@ -111,18 +110,24 @@ def parse_expression(text: str) -> ParsedExpression | None:
     """`text` parsed, or None when Python cannot read it: the evaluator refuses it then."""
     plain, columns = _without_backticks(text.strip())
     try:
-        source = io.StringIO(plain)
+        read = list(tokenize.generate_tokens(io.StringIO(plain).readline))
         tokens = [
             (tokenize.NAME, _WORDS[token.string])
             if token.type == tokenize.OP and token.string in _WORDS
             else (token.type, token.string)
-            for token in tokenize.generate_tokens(source.readline)
+            for token in read
         ]
-        body = ast.parse(tokenize.untokenize(tokens).strip(), mode="eval").body
+        written = tokenize.untokenize(tokens).strip()
+        body = ast.parse(written, mode="eval").body
+        for node in ast.walk(body):
+            if isinstance(node, ast.Constant) and isinstance(node.value, float):
+                digits = ast.get_source_segment(written, node) or repr(node.value)
+                node.value = WrittenFloat(digits.replace("_", ""))
         body = _SetsAsLists().visit(body)
     except (SyntaxError, ValueError, tokenize.TokenError, RecursionError, MemoryError):
         return None
-    return ParsedExpression(body, columns)
+    long = any(t.type == tokenize.NUMBER and has_long_exponent(t.string) for t in read)
+    return ParsedExpression(body, columns, long_exponent=long)
 
 
 # The nodes whose names are known to be columns, or no names at all. Any other node may bind or hide
@@ -184,6 +189,10 @@ def _literals(node: ast.expr) -> tuple[Any, ...] | None:
 
 def _literal(node: ast.expr, *, other: Any) -> Any:
     """The value of one literal, or `other` for what is no literal."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.operand, ast.Constant):
+        number = node.operand.value
+        if isinstance(number, WrittenFloat) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            node = ast.Constant(-number if isinstance(node.op, ast.USub) else number)
     try:
         value = ast.literal_eval(node)
     except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
@@ -192,14 +201,10 @@ def _literal(node: ast.expr, *, other: Any) -> Any:
 
 
 class _Judge:
-    """One walk over an expression: the family of each part, and the first problem met. `dates` says
-    that a date column may be compared with a quoted day."""
+    """One walk over an expression: the family of each part, and the first problem met."""
 
-    def __init__(
-        self, parsed: ParsedExpression, family_of: FamilyOf, *, dates: bool = True
-    ) -> None:
+    def __init__(self, parsed: ParsedExpression, family_of: FamilyOf) -> None:
         self._parsed = parsed
-        self._dates = dates
         self._family_of = family_of
         self.found: WhenTypeMismatch | None = None
 
@@ -268,18 +273,32 @@ class _Judge:
             if any(isinstance(n, ast.Name) for n in ast.walk(text)):
                 self._report(text, WhenTypeProblem.TEXT_IN_ARITHMETIC)
             elif across == NUMBER:
-                self._report(other, WhenTypeProblem.NUMBER_WITH_TEXT)
+                mixed = (
+                    WhenTypeProblem.NUMBER_IN_TEXT if joins else WhenTypeProblem.NUMBER_WITH_TEXT
+                )
+                self._report(other, mixed)
         return NUMBER if left == right == NUMBER else None
 
     def _comparison(self, node: ast.Compare) -> str:
         sides = [node.left, *node.comparators]
         held = [(side, self.family(side)) for side in sides]
         for left, right in itertools.pairwise(held):
+            self._judge_columns(left, right)
             for (operand, family), (other, _) in ((left, right), (right, left)):
                 values = _literals(other)
                 if values is not None:
                     self._judge_literals(operand, family, values)
         return BOOL
+
+    def _judge_columns(
+        self, left: tuple[ast.expr, str | None], right: tuple[ast.expr, str | None]
+    ) -> None:
+        """Text beside a column of another type: every row has the same answer."""
+        if not all(self._parsed.names(side) for side, _ in (left, right)):
+            return
+        for (text, held), (_, across) in ((left, right), (right, left)):
+            if held == STRING and across not in (None, NULL, STRING):
+                self._report(text, WhenTypeProblem.TWO_COLUMNS)
 
     def _judge_literals(self, column: ast.expr, held: str | None, values: tuple[Any, ...]) -> None:
         for value in values:
@@ -287,8 +306,6 @@ class _Judge:
                 self._report(column, WhenTypeProblem.NO_VALUE)
                 return
             problem = literal_problem(held, value)
-            if held == DATE and not self._dates:
-                problem = WhenTypeProblem.DATE_NOT_COMPARED
             if problem is not None:
                 self._report(column, problem)
 
@@ -302,11 +319,13 @@ def _constant_family(value: object) -> str | None:
 
 
 def expression_type_mismatch(
-    parsed: ParsedExpression, family_of: FamilyOf, *, dates: bool
+    parsed: ParsedExpression, family_of: FamilyOf
 ) -> WhenTypeMismatch | None:
-    """The first place where the expression meets two types, or None. `dates` says that a date
-    column may be compared with a quoted day."""
-    judge = _Judge(parsed, family_of, dates=dates)
+    """The first place where the expression meets two types, or None. A number that no type can hold
+    is refused first, wherever it stands."""
+    if parsed.long_exponent:
+        return WhenTypeMismatch(next(iter(parsed.names()), ""), WhenTypeProblem.LONG_EXPONENT)
+    judge = _Judge(parsed, family_of)
     judge.family(parsed.body)
     return judge.found
 
@@ -314,6 +333,14 @@ def expression_type_mismatch(
 def expression_family(parsed: ParsedExpression, family_of: FamilyOf) -> str | None:
     """What the result of the expression holds, or None when it is not known."""
     return _Judge(parsed, family_of).family(parsed.body)
+
+
+def copied_column(op: Any) -> str | None:
+    """The column that a `derive` copies as it is, else None."""
+    parsed = parse_expression(op.expression) if op.op == "derive" else None
+    if parsed is None or not isinstance(parsed.body, ast.Name):
+        return None
+    return parsed.column(parsed.body.id)
 
 
 def families_after(op: Any, held: Families) -> dict[str, str | None]:
@@ -362,12 +389,12 @@ class ExpressionBinder(ast.NodeTransformer):
         self.bound: dict[str, Any] = {}
 
     def expression(self, *, test: bool) -> tuple[str, bool]:
-        """The expression over the reserved names of `bound`, and whether it is the name of a value
-        made here (a join or a test), so nothing is left to evaluate. `test` says that the result
-        chooses rows."""
+        """The expression over the reserved names of `bound`, and whether it is one of them (a join, a
+        test or a column alone), so nothing is left to evaluate: the evaluator copies no text and no
+        date. `test` says that the result chooses rows."""
         body = copy.deepcopy(self._parsed.body)
         body = self._truth(body) if test else self.visit(body)
-        whole = isinstance(body, ast.Name) and not isinstance(self._parsed.body, ast.Name)
+        whole = isinstance(body, ast.Name) and body.id in self.bound
         return ast.unparse(body), whole
 
     def _bind(self, value: Any) -> ast.expr:
@@ -459,19 +486,28 @@ class ExpressionBinder(ast.NodeTransformer):
             if leaf is not None:
                 cells = self._plain[leaf.ref]
                 mask = column_leaf(cells, self.families[leaf.ref], leaf)
-                if mask is not None:
-                    return self._bind(mask)
-        operand, values = self._operand(left), self._values(right)
-        if isinstance(op, (ast.In, ast.NotIn)) and values and _NO_VALUE not in values:
-            # A calculation on narrow floats: membership at the precision of its result.
-            read = self._reads(operand)
-            if any(is_narrow_float(column) for column in read.values()):
-                result = self._evaluate(ast.unparse(operand), read)
-                if is_narrow_float(result):
-                    leaf = InList("", values, negated=isinstance(op, ast.NotIn))
-                    return self._bind(narrow_float_leaf(result, leaf))
-        test = ast.Compare(operand, [op], [self._operand(right)])
+            else:
+                mask = self._calculated_leaf(column, op, other, literal_first=first)
+            if mask is not None:
+                return self._bind(mask)
+        test = ast.Compare(self._operand(left), [op], [self._operand(right)])
         return self._settled(test, blank=isinstance(op, (ast.NotEq, ast.NotIn)))
+
+    def _calculated_leaf(
+        self, part: ast.expr, op: ast.cmpop, other: ast.expr, *, literal_first: bool
+    ) -> Any:
+        """The answer for a calculation or a call that gives whole numbers, and for membership of
+        one that gives narrow floats, by the rules of a column that holds them. Else None."""
+        values = () if isinstance(part, (ast.Name, *_LISTS)) else self._values(other) or ()
+        numbers = bool(values) and all(map(is_number, values))
+        leaf = _as_leaf("", values, op, other, literal_first=literal_first) if numbers else None
+        result = None if leaf is None else self._evaluated(part)
+        if leaf is None or result is None or np.ndim(result) == 0:  # one number for every row
+            return None
+        if result.dtype.kind in "iu":
+            return column_leaf(result, NUMBER, leaf)
+        narrow = isinstance(leaf, InList) and is_narrow_float(result)
+        return narrow_float_leaf(result, leaf) if narrow else None
 
     def _values(self, node: ast.expr) -> tuple[Any, ...] | None:
         """`_literals`, with the result of each item that calculates (`1 + 1`)."""
@@ -479,7 +515,9 @@ class ExpressionBinder(ast.NodeTransformer):
         if values is None or not isinstance(node, _LISTS):
             return values
         return tuple(
-            self._evaluate(ast.unparse(item), {}) if _is_arithmetic(item) else value
+            np.asarray(self._evaluate(ast.unparse(item), {})).item()
+            if _is_arithmetic(item)
+            else value
             for item, value in zip(node.elts, values, strict=True)
         )
 
@@ -501,12 +539,17 @@ class ExpressionBinder(ast.NodeTransformer):
             return None
         if any(value is _NO_VALUE or literal_problem(held, value) for value in values):
             return None
-        if isinstance(op, (ast.In, ast.NotIn)):
-            negated = isinstance(op, ast.NotIn)
-            return None if literal_first else InList(name, values, negated=negated)
-        if isinstance(other, _LISTS):
-            return None
-        return Compare(name, _SIGNS[type(op)], values[0], literal_first=literal_first)
+        return _as_leaf(name, values, op, other, literal_first=literal_first)
+
+
+def _as_leaf(
+    ref: str, values: tuple[Any, ...], op: ast.cmpop, other: ast.expr, *, literal_first: bool
+) -> Compare | InList | None:
+    if isinstance(op, (ast.In, ast.NotIn)):
+        return None if literal_first else InList(ref, values, negated=isinstance(op, ast.NotIn))
+    if isinstance(other, _LISTS):
+        return None
+    return Compare(ref, _SIGNS[type(op)], values[0], literal_first=literal_first)
 
 
 _SIGNS: dict[type[ast.cmpop], str] = {
@@ -547,6 +590,7 @@ __all__ = [
     "Families",
     "ParsedExpression",
     "columns_read",
+    "copied_column",
     "expression_family",
     "expression_type_mismatch",
     "families_after",

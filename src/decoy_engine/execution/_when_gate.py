@@ -26,7 +26,6 @@ that contract.
 from __future__ import annotations
 
 import logging
-import math
 import warnings
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
@@ -53,7 +52,13 @@ from decoy_engine.execution.keys import strategy_context
 from decoy_engine.execution.work_order.commits import stitch_rows
 from decoy_engine.execution.work_order.exact_outputs import record_proven_column
 from decoy_engine.execution.work_order.rows import snapshot_rows
-from decoy_engine.expressions._when_dates import COMPARE, FLIPPED, lift_dates
+from decoy_engine.expressions import (
+    int_leaf,
+    is_number,
+    is_wide,
+    is_wide_literal,
+)
+from decoy_engine.expressions._when_dates import lift_dates
 from decoy_engine.expressions._when_parser import (
     Compare,
     InList,
@@ -137,11 +142,6 @@ def _require_matching_types(
     refuse_when_type_mismatch(parse_when_cached(expression), family_of, table=table, column=column)
 
 
-# The integers a float64 holds exactly. A value or integer literal outside it is compared as a
-# Python int, so no route rounds it.
-_EXACT_FLOAT_INT = 2**53
-
-
 def _exact_column(col: pd.Series, literals: Sequence[Scalar]) -> pd.Series:
     """One referenced column as the evaluator reads it.
 
@@ -151,15 +151,7 @@ def _exact_column(col: pd.Series, literals: Sequence[Scalar]) -> pd.Series:
     """
     if not pd.api.types.is_integer_dtype(col.dtype):
         return col
-    wide = any(
-        isinstance(x, int) and abs(x) > _EXACT_FLOAT_INT
-        for x in literals
-        if not isinstance(x, bool)
-    )
-    if not wide and len(col):
-        low, high = col.min(), col.max()  # blanks are skipped; all blank gives `pd.NA`
-        # Python ints: NumPy would compare a uint64 with a negative bound through float64.
-        wide = low is not pd.NA and (int(low) < -_EXACT_FLOAT_INT or int(high) > _EXACT_FLOAT_INT)
+    wide = is_wide(col) or any(is_wide_literal(x) for x in literals)
     if wide:
         values = col.to_numpy(dtype=object, na_value=np.nan)
         return pd.Series(values, index=col.index, name=col.name, dtype=object)
@@ -191,44 +183,11 @@ def when_eval_frame(
     return pd.DataFrame(data, index=frame.index)
 
 
-def _is_number(x: object) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool)
-
-
-def _is_wide(col: pd.Series) -> bool:
-    if not len(col):
-        return False
-    low, high = col.min(), col.max()  # blanks are skipped; all blank gives `pd.NA`
-    return low is not pd.NA and (int(low) < -_EXACT_FLOAT_INT or int(high) > _EXACT_FLOAT_INT)
-
-
-def _normalized_bound(op: str, x: int | float) -> tuple[str, int] | bool:
-    """`v <op> x` for an integer `v` as `v <op2> B` on integers, or a constant for a non-blank `v`.
-
-    A float bound is rounded toward the side that keeps the same integers (`v > 18.5` is
-    `v >= 19`, `v <= 18.5` is `v <= 18`); a non-integral `==` is never true and `!=` always is. A
-    bound beyond what a narrow column can hold decides every row the same way.
-    """
-    if isinstance(x, float) and not x.is_integer():
-        floor = math.floor(x)
-        if op == "==":
-            return False
-        if op == "!=":
-            return True
-        return (">=", floor + 1) if op in (">", ">=") else ("<=", floor)
-    bound = int(x)
-    if bound > _EXACT_FLOAT_INT:  # above every narrow value
-        return op in ("<", "<=", "!=")
-    if bound < -_EXACT_FLOAT_INT:
-        return op in (">", ">=", "!=")
-    return op, bound
-
-
 def _numeric_literals_only(node: WhenExpr, ints: set[str]) -> bool:
     """False when an integer column meets a string or bool literal: pandas reads that predicate."""
     if isinstance(node, (Compare, InList)):
         values = node.values if isinstance(node, InList) else (node.value,)
-        return node.ref not in ints or all(_is_number(x) for x in values)
+        return node.ref not in ints or all(is_number(x) for x in values)
     if isinstance(node, Not):
         return _numeric_literals_only(node.operand, ints)
     return all(_numeric_literals_only(o, ints) for o in node.operands)
@@ -237,51 +196,6 @@ def _numeric_literals_only(node: WhenExpr, ints: set[str]) -> bool:
 def _pandas_eval(pdf: pd.DataFrame, expression: str, engine: str) -> Any:
     """The one pandas evaluation: the engine is pinned and both scopes are empty."""
     return pdf.eval(expression, engine=engine, local_dict={}, global_dict={})
-
-
-def _int_leaf(col: pd.Series, node: Compare | InList, wide_col: bool) -> np.ndarray:
-    """One comparison or membership test on an integer column, exact, as a plain bool array.
-
-    A blank is `NaN`-style: only `!=` and `not in` select it. In-range columns are compared as
-    integers where they are (nullable arrays through their own mask, no float64 copy); a column
-    or an integer literal beyond 2**53 is compared as Python integers.
-    """
-    values = node.values if isinstance(node, InList) else (node.value,)
-    nums = [x for x in values if isinstance(x, (int, float))]
-    if isinstance(node, InList):
-        op, null_out = ("in", node.negated)
-    else:
-        op = FLIPPED[node.op] if node.literal_first else node.op
-        null_out = op == "!="
-    wide = wide_col or any(isinstance(x, int) and abs(x) > _EXACT_FLOAT_INT for x in nums)
-    if wide:
-        obj = pd.Series(col.to_numpy(dtype=object, na_value=np.nan), index=col.index, dtype=object)
-        if isinstance(node, InList):
-            hit = obj.isin(list(values)).to_numpy(dtype=bool)
-            return ~hit if node.negated else hit
-        return np.asarray(COMPARE[op](obj, node.value), dtype=bool)
-    nullable = not isinstance(col.dtype, np.dtype)
-    blank = col.isna().to_numpy() if nullable else None
-    if isinstance(node, InList):
-        wanted = [int(x) for x in nums if float(x).is_integer() and abs(x) <= _EXACT_FLOAT_INT]
-        if nullable:
-            hit = col.isin(wanted).to_numpy(dtype=bool)
-        else:
-            hit = np.isin(col.to_numpy(), np.asarray(wanted, dtype=np.int64))
-        return ~hit if node.negated else hit
-    bound = _normalized_bound(op, nums[0])
-    if isinstance(bound, bool):
-        out = np.full(len(col), bound, dtype=bool)
-        if blank is not None:
-            out[blank] = null_out
-        return out
-    op2, number = bound
-    if nullable:
-        return np.asarray(COMPARE[op2](col, number).to_numpy(dtype=bool, na_value=null_out))
-    data = col.to_numpy()
-    if data.dtype == np.uint64:
-        data = data.astype(np.int64)
-    return np.asarray(COMPARE[op2](data, number), dtype=bool)
 
 
 def _exact_int_mask(pdf: pd.DataFrame, ast: WhenExpr, strategy_leaf: Any) -> pd.Series | None:
@@ -302,12 +216,12 @@ def _exact_int_mask(pdf: pd.DataFrame, ast: WhenExpr, strategy_leaf: Any) -> pd.
         return None
     if not _numeric_literals_only(ast, ints):
         return None
-    wide = {c: _is_wide(pdf[c]) for c in ints}
+    wide = {c: is_wide(pdf[c]) for c in ints}
 
     def walk(node: WhenExpr) -> pd.Series:
         if isinstance(node, (Compare, InList)):
             if node.ref in ints:
-                return pd.Series(_int_leaf(pdf[node.ref], node, wide[node.ref]), index=pdf.index)
+                return pd.Series(int_leaf(pdf[node.ref], node, wide[node.ref]), index=pdf.index)
             return strategy_leaf(node)
         if isinstance(node, Not):
             return ~walk(node.operand)

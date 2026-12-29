@@ -110,7 +110,9 @@ class MaskedKeyStager:
         self._writer.close()
 
     def source(self) -> LazySource:
-        return LazySource(Path(self._component), access=self._reader, field_key="engine.scratch")
+        return LazySource(
+            Path(self._component), access=self._reader, field_key="engine.scratch", read_as_text=()
+        )
 
 
 __all__ = ["MaskedKeyStager"]

@@ -42,7 +42,9 @@ class WhenTypeProblem(Enum):
     NO_LITERAL = "a type with no literal"
     # Only in the free expressions of a transform (`expressions._expression_types`).
     TEXT_IN_ARITHMETIC = "text in arithmetic"
-    DATE_NOT_COMPARED = "date in a transform"
+    LONG_EXPONENT = "number with an exponent of ten digits or more"
+    NUMBER_IN_TEXT = "number in a join of text"
+    TWO_COLUMNS = "text column with a column of another type"
     NO_VALUE = "no text, number or truth value"
 
 

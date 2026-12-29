@@ -157,9 +157,6 @@ These hold across the subsystem. Tests enforce most of them.
 - [Acceptance test-flight](../acceptance-test-flight.md): how distribution
   fidelity is asserted in the acceptance suite.
 - [Determinism](../determinism.md): seeds and keys for generation.
-- Plans with the design history: `docs/plans/2026-09-23-distribution-integrity-ks-chisquare.md`,
-  `2026-10-22-di1b-gof-omission-propagation.md`,
-  `2026-07-22-dps-scope-b-implementation-guide.md`,
-  `2026-07-23-dps-codec-implementation-guide.md`.
+- Plans with the design history are behind the history tag; [history.md](https://github.com/decoy-data/decoy-engine/blob/main/docs/history.md) lists them.
 - Product claims: `docs/backlog/distribution-integrity/honest-capability-statement.md`
   in `decoy-platform`.

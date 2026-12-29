@@ -799,7 +799,7 @@ mutations. Record the SHA, the named failing assertion and the clean pass for ea
 | a supplied name looks like a field name and passes `approve_name` | by design: names are shown, values are not | accepted; `approve_name` refuses paths, URLs and long values |
 | a builder phrase is missing for a new site | the enum has no member | add the member in `_config_text` |
 | an existing snapshot test pins the old wording | T1 run | update the snapshot in the same commit, never weaken an assertion |
-| a Mac or Dell node runs T1 with a stale `origin/main` | the merge-base cell in B4 fails: a seeded key or count is not in the stale merge-base scan. With no `origin/main` it falls back to local `main`, and with neither it fails, never skips (`test_config_refusal_text.py:57`) | run `git fetch origin main` on the node before T1, then re-run. Never seed or edit the baseline to match a stale base. CI fetches full history, so CI is not affected |
+| a Mac or the Linux test machine node runs T1 with a stale `origin/main` | the merge-base cell in B4 fails: a seeded key or count is not in the stale merge-base scan. With no `origin/main` it falls back to local `main`, and with neither it fails, never skips (`test_config_refusal_text.py:57`) | run `git fetch origin main` on the node before T1, then re-run. Never seed or edit the baseline to match a stale base. CI fetches full history, so CI is not affected |
 
 ## Design notes
 
@@ -933,7 +933,7 @@ to N34 and the four independent regressions in Mutations run on the final record
   - `tests/unit/quality/test_dp_provenance.py`;
   - `tests/unit/generation/test_statistical_redacted.py`, `tests/unit/reference_tables/`,
     `tests/security/test_f31_raise_copies.py`;
-  - on a Mac or Dell node, `git fetch origin main` first, so the B4 merge-base cell reads a
+  - on a Mac or the Linux test machine node, `git fetch origin main` first, so the B4 merge-base cell reads a
     current base (Failure modes);
   - ruff check, ruff format and mypy on changed files.
 - Full-suite trigger: a new sentry baseline and an `.importlinter` change are test-config

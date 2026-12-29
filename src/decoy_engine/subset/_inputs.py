@@ -9,14 +9,17 @@ classes hold the only path-based Parquet reads in the package (`tests/sentry/tes
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
+import numpy as np
 import polars as pl
 import pyarrow as pa
 
 from decoy_engine import fileaccess
 from decoy_engine.fileaccess import FileHandle, FileRequest, FileRole
+from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.fileaccess.adapters import polars as polars_adapter
+from decoy_engine.io import open_text_parquet
 from decoy_engine.profile import LazySource
 from decoy_engine.subset._keys import RI
 from decoy_engine.subset._types import SubsetSource
@@ -108,26 +111,61 @@ class ParquetPathInput:
             )
         )
 
+    def _open_text(self, handle: FileHandle) -> Any:
+        return open_text_parquet(handle, self.source.read_as_text, self.name)
+
+    def _text_rows(
+        self, columns: Sequence[str] | None, indices: Sequence[int] | None = None
+    ) -> pl.DataFrame:
+        """The file's rows, or those at `indices`, in file order. Each batch is cast before Polars
+        sees it, because a stored decimal can be wider than Polars holds."""
+        wanted = None if indices is None else np.unique(np.asarray(indices, dtype=np.int64))
+        kept: list[pa.RecordBatch] = []
+        with self._open() as handle, self._open_text(handle) as file:
+            names = file.schema_arrow.names if columns is None else list(columns)
+            first = 0
+            for batch in arrow_adapter.iter_batches(
+                handle, file, batch_size=_BATCH_ROWS, columns=names
+            ):
+                rows = batch.num_rows
+                if wanted is not None:
+                    low, high = np.searchsorted(wanted, [first, first + rows])
+                    batch = batch.take(pa.array(wanted[low:high] - first, pa.int64()))
+                kept.append(batch)
+                first += rows
+            schema = pa.schema([file.schema_arrow.field(name) for name in names])
+        return pl.from_arrow(pa.Table.from_batches(kept, schema=schema))  # type: ignore[return-value]
+
     @property
     def polars_schema(self) -> pl.Schema:
         with self._open() as handle:
-            return polars_adapter.collect_schema(handle, polars_adapter.scan_parquet(handle))
+            if not self.source.read_as_text:
+                return polars_adapter.collect_schema(handle, polars_adapter.scan_parquet(handle))
+            with self._open_text(handle) as file:
+                return pl.from_arrow(file.schema_arrow.empty_table()).schema  # type: ignore[union-attr]
 
     @property
     def num_rows(self) -> int:
         with self._open() as handle:
+            if self.source.read_as_text:
+                with self._open_text(handle) as file:
+                    return int(file.metadata.num_rows)
             counted = polars_adapter.collect(
                 handle, polars_adapter.scan_parquet(handle).select(pl.len())
             )
         return int(counted.item())
 
     def key_frame(self, columns: Sequence[str]) -> pl.DataFrame:
+        if self.source.read_as_text:
+            return _with_index(self._text_rows(columns)) if columns else _index_only(self.num_rows)
         with self._open() as handle:
             lazy = polars_adapter.scan_parquet(handle).with_row_index(RI)
             return polars_adapter.collect(handle, lazy.select([RI, *columns]))
 
     def filtered_frame(self, indices: Sequence[int]) -> pl.DataFrame:
         """The rows at `indices`, in file order, without the index column."""
+        if self.source.read_as_text:
+            return self._text_rows(None, indices)
         with self._open() as handle:
             lazy = polars_adapter.scan_parquet(handle).with_row_index(RI)
             return polars_adapter.collect(

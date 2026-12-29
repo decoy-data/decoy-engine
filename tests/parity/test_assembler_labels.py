@@ -6,7 +6,7 @@ trusts a label: it names each column by position from the physical field names. 
 field, a swap, a stored index named like a column, and integer, `None` or tuple labels all run,
 and every published value comes from the field the rule named.
 
-Plan: docs/plans/2026-11-27-date-range-sentinel.md, row ASSEMBLER-LABELS.
+Plan: the `date-range-sentinel` plan (2026-11-27), row ASSEMBLER-LABELS.
 """
 
 from __future__ import annotations

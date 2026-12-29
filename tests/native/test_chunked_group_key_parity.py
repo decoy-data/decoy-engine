@@ -22,6 +22,7 @@ from decoy_engine.execution._chunked import concat_masked_chunks
 from decoy_engine.execution.native import _operator_step
 from decoy_engine.execution.native._chunked_schema_rule import build_schema_rule
 from decoy_engine.execution.native._group_key_kernel import native_group_key
+from decoy_engine.plan import PlanCompileError
 from decoy_engine.providers_v2 import get_default_registry
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
@@ -309,16 +310,12 @@ def test_the_branch_receives_the_resolved_mask_key_namespace_and_sibling_slice(
         assert kwargs["raw_hex_kernel"] is not None, "the preflight kernel is threaded in"
 
 
-@NEEDS_COMPANION
-@pytest.mark.parametrize(
-    ("prefix", "text"), [(None, "None"), (False, "False"), (7, "7")], ids=["none", "false", "int"]
-)
-def test_a_non_string_prefix_is_str_normalized_like_the_oracle(prefix: Any, text: str) -> None:
+@pytest.mark.parametrize("prefix", [None, False, 7], ids=["none", "false", "int"])
+def test_a_prefix_that_is_not_text_is_refused_before_a_run(prefix: Any) -> None:
     table = gk_source(["alice", "bob", "alice"], pa.string())
-    native, forced = run_pair(columns(gk_col(prefix=prefix)), split(table, 2))
-    assert_native_equals_oracle(native, forced)
-    got = [k for o in native.out for k in o.column(TARGET).to_pylist()]
-    assert got == [text + _ALICE, text + _BOB, text + _ALICE]
+    with pytest.raises(PlanCompileError) as exc:
+        run_one(make_config(columns(gk_col(prefix=prefix))), split(table, 2))
+    assert exc.value.code == "strategy_option_value_invalid"
 
 
 # ---------------------------------------------------------------------------
