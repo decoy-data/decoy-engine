@@ -17,6 +17,7 @@ from decoy_engine.generation._grouped_windowed_generators import (
     _group_key_generate,
     _grouped_series_generate,
 )
+from decoy_engine.generators.derivation import TABLE_KEY
 from decoy_engine.transforms.group_key import group_text
 from decoy_engine.transforms.grouped_series import GroupedSeriesConfig, apply_grouped_series
 
@@ -89,9 +90,13 @@ def test_a_float_that_is_no_exact_integer_keeps_its_own_text(tmp_path: Path) -> 
     assert _keys(tmp_path, largest, pa.float64()) == _keys(tmp_path, [EXACT - 1], pa.int64())
 
 
+# A generate column as the config hands it over: it knows its table.
+_GENERATED = {TABLE_KEY: "t", "name": "x", "group_by": "g"}
+
+
 @pytest.mark.parametrize("generator", ["cumcount", "monotone_walk"])
 def test_a_generated_table_keeps_large_ids_apart_beside_an_empty_one(generator: str) -> None:
-    col = {"name": "x", "group_by": "g", "order_by": "o", "generator": generator, "max_step": 9}
+    col = {**_GENERATED, "order_by": "o", "generator": generator, "max_step": 9}
     ids = [EXACT, EXACT, EXACT + 1, EXACT + 1, None]
     got = _grouped_series_generate(col, len(ids), 7, {"g": ids, "o": list(range(len(ids)))})
     first = got[0]
@@ -99,7 +104,7 @@ def test_a_generated_table_keeps_large_ids_apart_beside_an_empty_one(generator: 
 
 
 def test_a_generated_group_key_keeps_large_ids_apart_beside_an_empty_one() -> None:
-    col = {"name": "x", "group_by": "g"}
+    col = _GENERATED
     keys = _group_key_generate(col, 3, 7, {"g": [EXACT, EXACT + 1, None]})
     alone = _group_key_generate(col, 2, 7, {"g": [EXACT, EXACT + 1]})
     assert keys == [*alone, None] and keys[0] != keys[1]
