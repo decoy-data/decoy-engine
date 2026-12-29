@@ -538,6 +538,8 @@ def test_the_split_of_a_namespace_names_both_columns(tmp_path: Path) -> None:
     facts = build_source_facts(caller={"customers": pa.schema([("cust_id", pa.int64())])})
     (split,) = namespace_type_splits(config, sources=facts)
     assert split.number == ("customers", "cust_id") and split.text == ("orders", "cust_id")
+    text_first = {**config, "tables": config["tables"][::-1]}
+    assert namespace_type_splits(text_first, sources=facts) == (split,)
     config["sources"]["customers"]["read_as_text"] = ["cust_id"]
     assert namespace_type_splits(config, sources=facts) == ()
 
