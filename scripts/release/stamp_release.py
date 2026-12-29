@@ -49,7 +49,6 @@ from __future__ import annotations
 
 import argparse
 import datetime
-import hashlib
 import json
 import os
 import re
@@ -59,6 +58,15 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+_ROOT = Path(__file__).resolve().parents[2]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+from scripts.release.changelog_sections import (  # noqa: E402
+    release_sections,
+    section_digest,
+    trim_changelog,
+)
 
 if TYPE_CHECKING:
     from scripts.release.dp_rows import DpRequest
@@ -84,7 +92,6 @@ PIN_FILE = Path("tests") / "fixtures" / "changelog_released_sections.json"
 CHANGELOG = "CHANGELOG.md"
 BREAKING_HEADING = "### Breaking for consumers"
 TRIAGE_FILE = Path("tests") / "fixtures" / "changelog_triage.json"
-KEEP_RELEASES = 10
 
 _BREAKING_LINE = re.compile(r"Breaking: (?P<text>\S.*)")
 _HEADING = re.compile(
@@ -93,7 +100,6 @@ _HEADING = re.compile(
 _ANY_H3 = re.compile(r"###(?!#)")
 _SLUG = re.compile(r"[a-z0-9][a-z0-9-]*\.md")
 _VERSION = re.compile(r"\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?")
-_RELEASE = re.compile(r"^## \[(\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?)\] - \d{4}-\d{2}-\d{2}$", re.M)
 _ANY_H2 = re.compile(r"^## \[", re.M)
 
 
@@ -154,65 +160,6 @@ def parse_fragment(text: str) -> Fragment:
     if block == lines[i]:
         raise FragmentError(f"line {i + 1}: heading with no body")
     return Fragment(breaking, block)
-
-
-_LINK_DEF = re.compile(r"\[[^\]\n]+\]: https?://\S*")
-
-
-def _footer_start(text: str) -> int:
-    """Offset where the trailing link-reference block starts (len(text) if there is none).
-
-    Only the block at end of file counts, so a reference definition inside a section body
-    never cuts that section short.
-    """
-    end = len(text)
-    start = end
-    for line in reversed(text.splitlines(keepends=True)):
-        stripped = line.strip()
-        if stripped and not _LINK_DEF.fullmatch(stripped):
-            break
-        end -= len(line)
-        if stripped:
-            start = end
-    return start
-
-
-def release_sections(text: str) -> list[tuple[str, str]]:
-    """(version, section text from its heading up to the next release heading), newest first.
-
-    The oldest section stops at the link-reference footer: those links belong to the whole
-    file, so editing one (an org move, a new compare link) must not change a released pin.
-    """
-    marks = list(_RELEASE.finditer(text))
-    out = []
-    for i, m in enumerate(marks):
-        if i + 1 < len(marks):
-            end = marks[i + 1].start()
-        else:
-            end = max(_footer_start(text), m.end())
-        out.append((m.group(1), text[m.start() : end]))
-    return out
-
-
-def trim_changelog(text: str, keep: int = KEEP_RELEASES) -> tuple[str, list[str]]:
-    """The text with only the newest `keep` release sections, and the versions that were dropped.
-
-    A dropped release stays readable in this file at its own release tag, as the notes stood at
-    release time (see the note at the top of CHANGELOG.md); a section corrected after its release
-    needs an archive tag first. The link-reference footer stays whole.
-    """
-    marks = list(_RELEASE.finditer(text))
-    if len(marks) <= keep:
-        return text, []
-    cut = marks[keep].start()
-    footer = _footer_start(text)
-    dropped = [m.group(1) for m in marks[keep:]]
-    return text[:cut] + text[footer:], dropped
-
-
-def section_digest(section: str) -> str:
-    lines = [line.rstrip() for line in section.strip().splitlines()]
-    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
 
 
 def _git(root: Path, *args: str) -> str:
