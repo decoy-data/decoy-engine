@@ -381,13 +381,13 @@ EXPRESSION_LITERAL_TYPE_MISMATCH = _d(
     "expression_literal_type_mismatch",
     "A transform compares or calculates with a column and a value of another type.",
     phases=(Phase.CONFIGURATION, Phase.COMPILE, Phase.MASK),
-    since=UNRELEASED,
+    since="1.49.0",
 )
 WHEN_LITERAL_TYPE_MISMATCH = _d(
     "when_literal_type_mismatch",
     "A when: condition compares a column with a literal of another type.",
     phases=(Phase.CONFIGURATION, Phase.COMPILE, Phase.MASK),
-    since=UNRELEASED,
+    since="1.49.0",
 )
 WHEN_MASKED_REFERENCE_UNSUPPORTED = _d(
     "when_masked_reference_unsupported",

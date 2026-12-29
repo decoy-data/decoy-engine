@@ -1,0 +1,247 @@
+{
+  "entries": [
+    {
+      "code": "source_file.read_as_text_unsupported",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "config",
+      "owner": "PipelineValidationError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.49.0",
+      "summary": "read_as_text takes whole-number columns of a Parquet source only.",
+      "symbol": "SOURCE_FILE_READ_AS_TEXT_UNSUPPORTED"
+    },
+    {
+      "code": "expression_literal_type_mismatch",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "mask",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.49.0",
+      "summary": "A transform compares or calculates with a column and a value of another type.",
+      "symbol": "EXPRESSION_LITERAL_TYPE_MISMATCH"
+    },
+    {
+      "code": "namespace_key_types_differ",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.49.0",
+      "summary": "Two columns share a namespace, but one holds numbers and the other text, so equal values get different masked values.",
+      "symbol": "NAMESPACE_KEY_TYPES_DIFFER"
+    },
+    {
+      "code": "relationship_child_rule_differs",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.49.0",
+      "summary": "A foreign key column and its parent key have different rules, but a key and its child must hold the same masked values. Write from_parent on the child, or give it the rule of the parent key. Either one takes no when.",
+      "symbol": "RELATIONSHIP_CHILD_RULE_DIFFERS"
+    },
+    {
+      "code": "relationship_key_types_differ",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.49.0",
+      "summary": "The two key columns of a relationship hold types that never have an equal key, so no row can match. Store or read both columns with the same type.",
+      "symbol": "RELATIONSHIP_KEY_TYPES_DIFFER"
+    },
+    {
+      "code": "strategy_option_value_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PinnedModeError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.49.0",
+      "summary": "A column sets an option of its mask strategy to a value the strategy cannot use.",
+      "symbol": "STRATEGY_OPTION_VALUE_INVALID"
+    },
+    {
+      "code": "when_literal_type_mismatch",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "mask",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.49.0",
+      "summary": "A when: condition compares a column with a literal of another type.",
+      "symbol": "WHEN_LITERAL_TYPE_MISMATCH"
+    },
+    {
+      "code": "expression_literal_type_mismatch",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "runtime",
+      "owner": "TransformError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "execution",
+          "phase": "mask",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "generate",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "finalize",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "unknown",
+          "retry": "unknown",
+          "severity": "error"
+        }
+      ],
+      "since": "1.49.0",
+      "summary": "A transform compares or calculates with a column and a value of another type.",
+      "symbol": "EXPRESSION_LITERAL_TYPE_MISMATCH"
+    },
+    {
+      "code": "memory_not_measured",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "warning",
+      "namespace": "warning",
+      "owner": "QualityWarning",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "findings",
+          "phase": "mask",
+          "retry": "never",
+          "severity": "warning"
+        },
+        {
+          "outcome": "findings",
+          "phase": "generate",
+          "retry": "never",
+          "severity": "warning"
+        },
+        {
+          "outcome": "findings",
+          "phase": "finalize",
+          "retry": "never",
+          "severity": "warning"
+        }
+      ],
+      "since": "1.49.0",
+      "summary": "Memory was not measured.",
+      "symbol": "MEMORY_NOT_MEASURED"
+    }
+  ],
+  "event_schema_version": 1,
+  "reason_schema_version": 1,
+  "registry_version": "1.49.0"
+}
