@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.csv as pa_csv
 import pyarrow.parquet as pq
 import pytest
 
@@ -101,21 +104,8 @@ def _ran(config: dict[str, Any]) -> str | None:
     return None
 
 
-_NO_DATE_IN_JSON = pytest.mark.xfail(
-    strict=True, raises=TypeError, reason="a date that a nested child draws has no text form yet"
-)
-
-
-@pytest.mark.parametrize(
-    ("provider", "place"),
-    [
-        pytest.param(provider, place, marks=_NO_DATE_IN_JSON)
-        if provider == "person_dob" and place in (_nested, _rule)
-        else (provider, place)
-        for provider in sorted(get_default_registry().known_providers())
-        for place in (_alone, _nested, _rule, _bundle)
-    ],
-)
+@pytest.mark.parametrize("place", [_alone, _nested, _rule, _bundle])
+@pytest.mark.parametrize("provider", sorted(get_default_registry().known_providers()))
 def test_validation_and_a_mask_run_agree(tmp_path: Path, provider: str, place: Any) -> None:
     config = _job(tmp_path, place(provider))
     assert _judged(config) == _ran(config)
@@ -168,6 +158,19 @@ def test_a_nested_faker_without_a_provider_is_refused_before_a_run(tmp_path: Pat
     config = _job(tmp_path, _nested(None))
     code = "nested_rule_faker_provider_missing"
     assert (_judged(config), _ran(config)) == (code, code)
+
+
+@pytest.mark.parametrize("place", [_nested, _rule])
+def test_a_nested_date_is_written_as_a_date_column_writes_it_in_a_csv(
+    tmp_path: Path, place: Any
+) -> None:
+    cells = _run(_job(tmp_path, place("person_dob"))).column("j").to_pylist()
+    texts = [json.loads(cell)["v"] for cell in cells]
+    drawn = pa.table({"dob": [date.fromisoformat(text) for text in texts]})
+    options = pa_csv.WriteOptions(include_header=False, quoting_style="none")
+    pa_csv.write_csv(drawn, tmp_path / "dates.csv", options)
+    assert (tmp_path / "dates.csv").read_text().split() == texts
+    assert texts[0] == texts[2] != texts[1]
 
 
 def test_a_bundle_draws_with_the_registry_of_the_run(tmp_path: Path) -> None:
