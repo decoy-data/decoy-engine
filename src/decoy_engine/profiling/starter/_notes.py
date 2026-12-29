@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from decoy_engine.profiling._starter_inference import confident_matches
 from decoy_engine.profiling.starter._fit import DATE, NUMBER, TRUE_FALSE, Fit
+from decoy_engine.profiling.starter._text_reads import TextRead
 
 if TYPE_CHECKING:
     from decoy_engine.profiling._model_pass import ModelHit
@@ -83,6 +84,16 @@ _READ_AS_TEXT_NOTE = (
     "same secret, holds it as text. A condition on this column needs quotes. 00123 and 123 stay two "
     "different IDs."
 )
+_DECIMAL_NOTE = (
+    "The file stores this column as decimal numbers, so its tokens differ from those of the same ID "
+    "stored as text. If the decimal type has scale 0, add this line to the source, with the name of "
+    "the column: read_as_text: [column]. decoy init did not add it, because the scan does not "
+    "record the scale."
+)
+_TEXT_READ_NOTES = {
+    TextRead.WRITTEN: _READ_AS_TEXT_NOTE,
+    TextRead.LEFT_TO_USER: _DECIMAL_NOTE,
+}
 
 
 # The plural of what a column held before it became text.
@@ -306,7 +317,7 @@ def column_note(
     placeholder: bool,
     zeros: int,
     fit: Fit | None = None,
-    as_text: bool = False,
+    read: TextRead = TextRead.NO,
 ) -> ColumnNote:
     """The short note of one column: the not-hashable warning, then the main part, then the
     extras, in the order of the long note, then what the rule changes (`fit`)."""
@@ -333,7 +344,7 @@ def column_note(
     if fit is not None and fit.empties:
         parts.append(_part(NoteKind.CAN_BE_EMPTY, "a cell can come out empty"))
     parts += _extras(hits, (suggestion.detector_id, regex_id), placeholder=placeholder, zeros=zeros)
-    if as_text:
+    if read is TextRead.WRITTEN:
         parts.append(_part(NoteKind.READ_AS_TEXT, "read as text"))
     if fit is not None and (said := _fit_short(fit)):
         parts.append(_part(NoteKind.SCHEMA_FIT, said))
@@ -392,7 +403,7 @@ def long_note(
     hits: Sequence[ModelHit],
     keyed: bool,
     fit: Fit | None = None,
-    as_text: bool = False,
+    read: TextRead = TextRead.NO,
 ) -> str:
     parts = [lead]
     evidence = _evidence(stats, hits, keyed=keyed)
@@ -403,8 +414,7 @@ def long_note(
     zeros = table.leading_zero_counts.get(stats.name)
     if zeros:
         parts.append(_LEADING_ZERO_NOTE.format(count=zeros))
-    if as_text:
-        parts.append(_READ_AS_TEXT_NOTE)
+    parts.append(_TEXT_READ_NOTES.get(read, ""))
     if fit is not None:
         parts.append(_fit_long(fit))
     return " ".join(p for p in parts if p)

@@ -142,7 +142,14 @@ def test_a_decimal_key_gets_no_line_and_its_note_names_it(tmp_path: Path) -> Non
     files["customers"] = _write(tmp_path, "customers.parquet", pa.table({"cust_id": ids}))
     started = starter_config(scan_sources(files))
     assert "read_as_text" not in started.config["sources"]["customers"]
-    assert "read_as_text" in started.notes[("customers", "cust_id")]
+    slot = ("customers", "cust_id")
+    entry = started.config["tables"][0]["columns"][0]
+    assert entry["strategy"] == "hash"
+    assert "read_as_text: [column]" in started.notes[slot] and "scale 0" in started.notes[slot]
+    assert "read as text" not in started.reasons[slot].short
+    started.config["sources"]["customers"]["read_as_text"] = ["cust_id"]
+    masked = _masked(started.config)
+    assert masked["orders"] == masked["customers"] * 2
 
 
 def test_no_entry_that_a_starter_or_a_review_writes_holds_a_condition(tmp_path: Path) -> None:

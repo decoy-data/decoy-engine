@@ -71,7 +71,7 @@ from decoy_engine.profiling.starter import (
     key_rules,
     long_note,
     one_line,
-    reads_as_text,
+    text_read,
     whole_number_columns,
     write_text_reads,
 )
@@ -253,8 +253,8 @@ def starter_config(
             slot = (table.name, stats.name)
             zeros = table.leading_zero_counts.get(stats.name) or 0
             fit = column_fit(suggestion.entry, stats)
-            text = reads_as_text(slot, suggestion.entry, whole)
-            notes[slot] = long_note(table, stats, lead, key, hits, keyed, fit, text)
+            read = text_read(scan, slot, suggestion.entry)
+            notes[slot] = long_note(table, stats, lead, key, hits, keyed, fit, read)
             placeholder = key is not None and key[1]
             short[slot] = column_note(
                 suggestion,
@@ -264,11 +264,11 @@ def starter_config(
                 placeholder=placeholder,
                 zeros=zeros,
                 fit=fit,
-                as_text=text,
+                read=read,
             )
             if suggestion.inferred_key == "shared":
                 was = _decide_alone(table.name, stats, decision, key, hits)[0].strategy
-                body = long_note(table, stats, "", key, hits, keyed, fit, text)
+                body = long_note(table, stats, "", key, hits, keyed, fit, read)
                 facts[slot] = (body, was, bool(stats.is_likely_unique))
                 body_parts[slot] = short[slot].parts[1:]  # after the claim, as first shown
         tables.append({"name": table.name, "columns": columns})

@@ -50,10 +50,6 @@ _NOT_HASHABLE = (
     "so the key is not kept. Store the key as text or as a whole number, then run decoy init "
     "again."
 )
-_DECIMAL_KEY = (
-    " For a decimal type with scale 0 in a Parquet file you can also add read_as_text: [column] to "
-    "its source and set hash here. decoy init does not, because the scan does not see the scale."
-)
 
 
 @dataclass(frozen=True)
@@ -110,7 +106,6 @@ def key_rules(
     eligible = {
         t.name for t in scan.tables if formats_allowed(t.descriptor, targets.get(t.name, {}))
     }
-    decimals = _decimal_columns(scan)
     names: dict[str, list[tuple[str, Any]]] = {}
     for scanned in scan.tables:
         for stats in scanned.profile.fields:
@@ -135,8 +130,6 @@ def key_rules(
                 copies = tuple(s for s in slots if s != (table, stats.name))
                 shared = f" shared with {_listed([f'{t}.{c}' for t, c in copies])}"
                 sentence = _NOT_HASHABLE.format(shared=shared, shape=stats.shape.value)
-                if (table, stats.name) in decimals:
-                    sentence += _DECIMAL_KEY
                 calls[(table, stats.name)] = KeyCall(
                     None, sentence, members=copies, shape=stats.shape.value
                 )
@@ -200,16 +193,6 @@ def join_claim(members: list[tuple[str, str]], unique_in: list[str], suggested: 
     membership without editing any other note text."""
     head, tail = _claim_parts(members, unique_in)
     return _CONTROL.sub(" ", f"{head}{suggested}{tail}")
-
-
-def _decimal_columns(scan: ScanSet) -> set[tuple[str, str]]:
-    return {
-        (table.name, stats.name)
-        for table in scan.tables
-        if table.descriptor.get("format") == "parquet"
-        for stats in table.profile.fields
-        if stats.shape in (ColumnShape.DECIMAL, ColumnShape.DECIMAL_WIDE)
-    }
 
 
 def formats_allowed(source: Mapping[str, Any], target: Mapping[str, Any]) -> bool:
