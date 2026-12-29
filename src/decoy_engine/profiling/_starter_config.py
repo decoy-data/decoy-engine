@@ -71,6 +71,7 @@ from decoy_engine.profiling.starter import (
     key_rules,
     long_note,
     one_line,
+    stored_numbers,
     text_read,
     whole_number_columns,
     write_text_reads,
@@ -225,7 +226,8 @@ def starter_config(
     check_relationship_shapes(scan, relationships)
     keys = declared_key_namespaces(relationships)
     allocated = allocate_targets(scan, targets or {})
-    whole = whole_number_columns(scan)
+    stored = stored_numbers(scan)
+    whole = whole_number_columns(stored)
     rules = key_rules(scan, keys, allocated, whole)
     suggestions: list[ColumnSuggestion] = []
     notes: dict[tuple[str, str], str] = {}
@@ -253,7 +255,7 @@ def starter_config(
             slot = (table.name, stats.name)
             zeros = table.leading_zero_counts.get(stats.name) or 0
             fit = column_fit(suggestion.entry, stats)
-            read = text_read(scan, slot, suggestion.entry)
+            read = text_read(stored, slot, suggestion.entry)
             notes[slot] = long_note(table, stats, lead, key, hits, keyed, fit, read)
             placeholder = key is not None and key[1]
             short[slot] = column_note(

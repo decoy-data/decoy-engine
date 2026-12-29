@@ -23,7 +23,7 @@ from decoy_engine.contracts.read_as_text import READ_AS_TEXT_KEY, read_as_text_c
 if TYPE_CHECKING:
     from decoy_engine.profiling.scan_set import ScanSet
 
-__all__ = ["TextRead", "stored_as", "text_read", "whole_number_columns", "write_text_reads"]
+__all__ = ["TextRead", "stored_numbers", "text_read", "whole_number_columns", "write_text_reads"]
 
 Slot = tuple[str, str]
 _DECIMALS = (ColumnShape.DECIMAL, ColumnShape.DECIMAL_WIDE)
@@ -37,31 +37,30 @@ class TextRead(Enum):
     LEFT_TO_USER = "a hashed decimal: the note names the line"
 
 
-def stored_as(scan: ScanSet, *shapes: ColumnShape) -> frozenset[Slot]:
-    """The `(table, column)` slots that a Parquet source stores in one of `shapes`."""
-    return frozenset(
-        (table.name, stats.name)
+def stored_numbers(scan: ScanSet) -> dict[Slot, ColumnShape]:
+    """The `(table, column)` slots that a Parquet source stores as integers or decimals."""
+    return {
+        (table.name, stats.name): stats.shape
         for table in scan.tables
         if table.descriptor.get("format") == "parquet"
         for stats in table.profile.fields
-        if stats.shape in shapes
-    )
+        if stats.shape is ColumnShape.INTEGER or stats.shape in _DECIMALS
+    }
 
 
-def whole_number_columns(scan: ScanSet) -> frozenset[Slot]:
-    return stored_as(scan, ColumnShape.INTEGER)
+def whole_number_columns(stored: Mapping[Slot, ColumnShape]) -> frozenset[Slot]:
+    return frozenset(slot for slot, shape in stored.items() if shape is ColumnShape.INTEGER)
 
 
-def text_read(scan: ScanSet, slot: Slot, entry: Mapping[str, Any]) -> TextRead:
+def text_read(stored: Mapping[Slot, ColumnShape], slot: Slot, entry: Mapping[str, Any]) -> TextRead:
     """What the column of `slot`, masked by `entry`, needs."""
-    if _gets_line(slot, entry, whole_number_columns(scan)):
-        return TextRead.WRITTEN
-    decimal = _gets_line(slot, entry, stored_as(scan, *_DECIMALS))
-    return TextRead.LEFT_TO_USER if decimal else TextRead.NO
+    if slot not in stored or not _is_hashed(entry):
+        return TextRead.NO
+    return TextRead.LEFT_TO_USER if stored[slot] in _DECIMALS else TextRead.WRITTEN
 
 
-def _gets_line(slot: Slot, entry: Mapping[str, Any], stored: Collection[Slot]) -> bool:
-    return slot in stored and entry.get("strategy") == "hash"
+def _is_hashed(entry: Mapping[str, Any]) -> bool:
+    return entry.get("strategy") == "hash"
 
 
 def write_text_reads(config: dict[str, Any], whole: Collection[Slot]) -> None:
@@ -71,7 +70,9 @@ def write_text_reads(config: dict[str, Any], whole: Collection[Slot]) -> None:
         if source is None:
             continue
         lines = [c for c in read_as_text_columns(source) if (name, c) not in whole]
-        lines += [c["name"] for c in table["columns"] if _gets_line((name, c["name"]), c, whole)]
+        lines += [
+            c["name"] for c in table["columns"] if (name, c["name"]) in whole and _is_hashed(c)
+        ]
         if lines:
             source[READ_AS_TEXT_KEY] = lines
         else:
