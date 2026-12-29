@@ -172,9 +172,9 @@ def _compared(config: Mapping[str, Any]) -> set[Slot]:
             columns = named if named is not None else {c["name"] for c in table["columns"]}
             found |= {(table["name"], column) for column in columns}
     for seed in (config.get("subset") or {}).get("seeds") or ():
-        columns = [p["column"] for p in seed.get("predicates") or ()]
-        columns += (seed.get("key_columns") or ()) if seed.get("keys") else ()
-        found |= {(seed["table"], column) for column in columns}
+        judged = [p["column"] for p in seed.get("predicates") or ()]
+        judged += (seed.get("key_columns") or ()) if seed.get("keys") else ()
+        found |= {(seed["table"], column) for column in judged}
     return found
 
 

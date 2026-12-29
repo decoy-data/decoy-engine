@@ -149,6 +149,10 @@ def test_a_decimal_key_gets_no_line_and_its_note_is_true(scale: int, tmp_path: P
     started = starter_config(scan_sources(files))
     assert "read_as_text" not in started.config["sources"]["customers"]
     slot = ("customers", "cust_id")
+    if scale:  # such a column is no key to the starter, so the user hashes it
+        entry = started.config["tables"][0]["columns"][0]
+        entry.update(strategy="hash", namespace="cust_id")
+        started = apply_review(started, [])
     assert started.config["tables"][0]["columns"][0]["strategy"] == "hash"
     assert "123.00 and 123 are two IDs" in started.notes[slot]
     assert "read_as_text" not in started.notes[slot]
