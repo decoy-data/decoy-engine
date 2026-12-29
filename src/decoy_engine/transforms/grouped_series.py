@@ -54,8 +54,9 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine.determinism._derive import derive
+from decoy_engine.determinism._group_label import group_label_source
 from decoy_engine.plan._errors import PlanCompileError
-from decoy_engine.transforms.group_key import group_label_source, no_group_value
+from decoy_engine.transforms.group_key import no_group_value
 from decoy_engine.transforms.option_lists import refuse_wrong_options
 from decoy_engine.transforms.option_lists._computed_rows import DEFAULT_MAX_STEP, DEFAULT_STEP
 

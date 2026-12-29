@@ -19,8 +19,8 @@ from typing import Any
 import numpy as np
 
 from decoy_engine.determinism import derive, derive_index, purpose_source
+from decoy_engine.determinism._group_label import group_label_source
 from decoy_engine.execution.native.protocol.providers_base import DrawSiteProvider
-from decoy_engine.transforms.group_key import group_label_source
 
 # ---------------------------------------------------------------------------
 # source_keyed_hmac COMPOUND sites: the draw is a two-step keyed derivation
@@ -42,7 +42,6 @@ from decoy_engine.transforms.group_key import group_label_source
 # `b"fpe-key/v1"` label; the drift test now pins this to the FF1 key label.
 _FPE_KEY_LABEL = b"ff1-key/v1"
 # transforms/code_set.py (_KEYED_SALT).
-
 _CODE_SET_KEYED_SALT = purpose_source("code_set/keyed-access/v1")
 # transforms/joint_mask.py:64 (_KEYED_ROW_SOURCE).
 _JOINT_MASK_KEYED_ROW_SOURCE = b"joint_mask/keyed_row/v1"
