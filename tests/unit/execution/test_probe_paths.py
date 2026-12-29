@@ -218,9 +218,18 @@ _MARKED_READS = {
     "S3Source.key",
     "GCSSource.object",
 }
-# The free-text fields of the blocks a run writes to. They carry no path mark, and a probe
-# points each into its own folder.
-_WRITTEN = {"QuarantineConfig.output_path", "FileTarget.path"}
+# The text fields of the blocks a run writes to, none with a path mark. A probe points these two
+# into its own folder.
+_REWRITTEN = {"QuarantineConfig.output_path", "FileTarget.path"}
+# Names in a store: the sample run stages its output locally, so these stay as they are.
+_STORE_NAMES = {
+    f"{model}.{name}"
+    for model, names in (
+        ("S3Target", ("bucket", "key", "region", "endpoint_url", "credentials_ref")),
+        ("GCSTarget", ("bucket", "object", "credentials_ref")),
+    )
+    for name in names
+}
 
 
 def test_every_path_of_the_config_schema_is_known_to_the_probe(tmp_path: Path) -> None:
@@ -234,7 +243,9 @@ def test_every_path_of_the_config_schema_is_known_to_the_probe(tmp_path: Path) -
         for name, info in model.model_fields.items()
         if info.annotation in (str, str | None)
     }
-    assert written == _WRITTEN, "a probe must point a new written field into its own folder"
+    assert written == _REWRITTEN | _STORE_NAMES, (
+        "classify a new field of a written block; a probe points a local path into its own folder"
+    )
     config = {
         "quarantine": {"enabled": True, "output_path": "/users/q.jsonl"},
         "targets": {"t": {"type": "file", "path": "/users/out.parquet", "format": "parquet"}},
