@@ -38,8 +38,12 @@ ROUTES: dict[str, dict[str, Any]] = {
 }
 
 
-def _config(folder: Path, cells: list[str], declared: dict[str, Any], sep: str = ",") -> Any:
-    """Table `t` with `id`, the declared column `v` and the undeclared column `u`, the same cells."""
+def _config(
+    folder: Path, cells: list[str], declared: dict[str, Any], sep: str = ",", *, edge: bool = False
+) -> Any:
+    """Table `t` with `id`, the declared column `v` and the undeclared column `u`, the same cells.
+
+    `edge` adds two tables with a relationship: the sequential route takes no job without one."""
     lines = [sep.join(("id", "v", "u"))]
     lines += [sep.join((str(at), cell, cell)) for at, cell in enumerate(cells)]
     path = folder / "t.csv"
@@ -48,6 +52,22 @@ def _config(folder: Path, cells: list[str], declared: dict[str, Any], sep: str =
         [column("id"), column("v", **declared), column("u")], source_path=str(path), table="t"
     )
     raw["sources"]["t"]["delimiter"] = sep
+    for name in ("parent", "child") if edge else ():
+        other = folder / f"{name}.csv"
+        other.write_text("x\n1\n", encoding="utf-8")
+        extra = config([column("x")], source_path=str(other), table=name)
+        raw["tables"].insert(0, extra["tables"][0])
+        for key in ("sources", "targets"):
+            raw[key][name] = extra[key][name]
+    if edge:
+        raw["relationships"] = [
+            {
+                "parent": {"table": "parent", "columns": ["x"]},
+                "children": [{"table": "child", "columns": ["x"]}],
+                "orphan_policy": "preserve",
+                "namespace": "edge",
+            }
+        ]
     return validate(raw)
 
 
@@ -58,7 +78,13 @@ def _run(cfg: Any, route: str = "default", source: str = "lazy") -> Any:
         dialect = resolve_csv_dialect(profile_descriptors(cfg)["t"])
         frame = read_csv_source(descriptor["path"], dialect, table="t", dtype=str)
         table = pa.Table.from_pandas(frame, preserve_index=False)
-    return run_pipeline(cfg, {"t": table}, engine_version="words", **ROUTES[route])
+    others = {n: build_lazy_source(n, d) for n, d in cfg["sources"].items() if n != "t"}
+    return run_pipeline(cfg, {**others, "t": table}, engine_version="words", **ROUTES[route])
+
+
+def _counts(result: Any) -> dict[str, int]:
+    tables = result.quality_metrics["declared_casting"]["by_table"]
+    return dict(tables.get("t", {}).get("by_column", {}).get("v", {}))
 
 
 @pytest.mark.parametrize("source", ["lazy", "resident"])
@@ -67,7 +93,7 @@ def _run(cfg: Any, route: str = "default", source: str = "lazy") -> Any:
 def test_a_word_stops_the_run_and_the_error_says_what_to_do(
     declared: dict[str, Any], route: str, source: str, tmp_path: Path
 ) -> None:
-    cfg = _config(tmp_path, ["", "", "NA"], declared)
+    cfg = _config(tmp_path, ["", "", "NA"], declared, edge=route == "sequential")
     with pytest.raises(DeclaredCastValueError) as caught:
         _run(cfg, route, source)
     error = caught.value
@@ -87,21 +113,25 @@ def test_every_word_is_text_in_a_declared_text_column(word: str, tmp_path: Path)
 def test_the_other_choices_of_a_number_column(route: str, source: str, tmp_path: Path) -> None:
     cells = ["7", "", "NA", "n/a", "9"]
     listed = {"id": "sentinel/exact/v1", "values": ["NA"]}
-    cfg = _config(tmp_path, cells, {**INTEGER, "error_policy": "null", "sentinel_to_null": listed})
+    rule = {**INTEGER, "error_policy": "null", "sentinel_to_null": listed}
+    cfg = _config(tmp_path, cells, rule, edge=route == "sequential")
     result = _run(cfg, route, source)
     assert result.outputs["t"]["v"].to_pylist() == [7, None, None, None, 9]
-    counts = result.quality_metrics["declared_casting"]["by_table"]["t"]["by_column"]["v"]
+    counts = _counts(result)
     assert (counts["sentinel_to_null"], counts["parse_null"]) == (1, 1)  # NA, n/a
 
 
+@pytest.mark.parametrize("source", ["lazy", "resident"])
 @pytest.mark.parametrize("route", ROUTES)
 @pytest.mark.parametrize("policy", ["fail", "null"])
-def test_an_empty_field_is_an_empty_cell(policy: str, route: str, tmp_path: Path) -> None:
-    cfg = _config(tmp_path, ["7", "", '""'], {**INTEGER, "error_policy": policy})
-    result = _run(cfg, route)
-    assert result.outputs["t"]["v"].to_pylist() == [7, None, None]
-    counts = result.quality_metrics["declared_casting"]["by_table"]["t"]["by_column"]
-    assert not any(counts.get("v", {}).values())
+@pytest.mark.parametrize("cells", [["7", "", '""'], ["", "", '""']], ids=["some", "every cell"])
+def test_an_empty_field_is_an_empty_cell(
+    cells: list[str], policy: str, route: str, source: str, tmp_path: Path
+) -> None:
+    rule = {**INTEGER, "error_policy": policy}
+    result = _run(_config(tmp_path, cells, rule, edge=route == "sequential"), route, source)
+    assert result.outputs["t"]["v"].to_pylist() == [7 if cells[0] else None, None, None]
+    assert not any(_counts(result).values())
 
 
 def _frames() -> dict[str, Callable[[Any], Any]]:

@@ -527,7 +527,7 @@ class DeclaredCastRun:
             )
         else:
             ok = pa.types.is_string(dtype) or pa.types.is_large_string(dtype)
-        if not ok:
+        if not ok and not pa.types.is_null(dtype):  # `null`: every cell is empty, nothing to parse
             from decoy_engine.execution._errors import DeclaredCastRouteError
 
             raise DeclaredCastRouteError(

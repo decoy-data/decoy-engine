@@ -2351,6 +2351,14 @@ golden baseline, artifact shape, plan hash or reason code changes.
 
 ---
 
+**Words for no value in declared columns (DECLARED-WORDS, decided 2026-12-28).** In a CSV column with a
+`logical_type`, the words that pandas reads as empty cells (`NA`, `n/a`, `null` and 15 more) are
+text on every reader and route. A number, date or currency column gives such a cell to its
+`error_policy`, and a `string` column keeps or masks it. An empty field is null, also in quotes;
+`iter_csv_chunks(lexeme_columns=...)` and the profile gave the text `""`. A word in
+`sentinel_to_null` is empty, as before. A column without a `logical_type` does not change. Pre-GA,
+this is the dated entry; no config key, plan hash or reason code moves.
+
 **Generation route record, per-column routes (GEN-PER-COLUMN S2a, 2026-12-06).** A plan whose
 declined columns are all simple held columns (`unique` on a built-in kind, `formula` without
 `references`, `derived`, `grouped_series`, `group_key`, same-table `derived_aggregate`,
