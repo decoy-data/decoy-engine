@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -466,7 +467,6 @@ def test_output_lock_sentries_are_split_and_bounded() -> None:
 # ---------------------------------------------------------------------------
 
 import re  # noqa: E402
-import subprocess  # noqa: E402
 
 _LOCALE_RE = re.compile(r"[a-z]{2,3}_[A-Z]{2}")
 
@@ -531,3 +531,75 @@ def test_the_locale_walk_sees_a_copied_collection() -> None:
     assert _locale_literals('EXTRA = ("en_US", "fr_FR")\n')
     assert _locale_literals('EXTRA = frozenset({"en_US", "fr_FR"})\n')
     assert not _locale_literals('PAIR = ("en_US", "first_name")\n')
+
+
+# ---------------------------------------------------------------------------
+# The start of a pool worker: only what a pool draw needs, and the same draw.
+# ---------------------------------------------------------------------------
+
+_WORKER = HARNESS_DIR / "pool_determinism_worker.py"
+# A start that loads one of these pays for the public API and not for the draw.
+_NOT_FOR_A_DRAW = (
+    "decoy_engine.config._pipeline",
+    "decoy_engine.detection",
+    "decoy_engine.execution",
+    "decoy_engine.plan",
+    "decoy_engine.profiling",
+)
+_RUN = (
+    "import json, runpy, sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "{first}"
+    "worker = sys.argv[2]\n"
+    "sys.argv = [worker, 'first_name', 'de_DE']\n"
+    "runpy.run_path(worker, run_name='__main__')\n"
+    "print('MODULES ' + json.dumps(sorted(m for m in sys.modules if m.startswith('decoy_'))))\n"
+)
+
+
+def _run_worker(first: str = "") -> tuple[dict[str, Any], list[str]]:
+    env_mod = _load_sibling("worker_env")
+    done = subprocess.run(  # noqa: S603 -- fixed code and paths
+        [sys.executable, "-c", _RUN.format(first=first), str(HARNESS_DIR), str(_WORKER)],
+        env=env_mod.worker_env(ENGINE_ROOT, 0, "x"),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    modules = next(ln for ln in done.stdout.splitlines() if ln.startswith("MODULES "))
+    return check_determinism._parse_marker_line(done.stdout), json.loads(modules[8:])
+
+
+def test_a_pool_worker_loads_only_what_a_draw_needs() -> None:
+    record, modules = _run_worker()
+    assert "decoy_engine.generation._faker_pool" in modules
+    assert [m for m in modules if m.startswith(_NOT_FOR_A_DRAW)] == []
+    assert record["exact_name_available"] is True
+
+
+def test_the_short_start_gives_the_record_of_the_whole_package() -> None:
+    short, few = _run_worker()
+    whole, many = _run_worker("import decoy_engine\n")
+    assert "decoy_engine.execution" in many and len(few) < len(many)
+    assert short == whole
+
+
+def test_a_bare_package_still_refuses_an_unknown_name() -> None:
+    """A name that only an `__init__` gives fails loud; the worker never draws from less."""
+    code = (
+        "import sys\nsys.path.insert(0, sys.argv[1])\n"
+        "import bare_packages\nbare_packages.skip_reexports()\n"
+        "from decoy_engine import PipelineConfig\n"
+    )
+    env_mod = _load_sibling("worker_env")
+    done = subprocess.run(  # noqa: S603 -- fixed code and paths
+        [sys.executable, "-c", code, str(HARNESS_DIR)],
+        env=env_mod.worker_env(ENGINE_ROOT, 0, "x"),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode != 0 and "ImportError" in done.stderr
