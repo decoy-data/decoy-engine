@@ -25,7 +25,7 @@ import sys
 from collections.abc import Callable, Mapping
 from enum import Enum
 from types import MappingProxyType
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from decoy_engine._error_base import DecoyError, raise_bare
 from decoy_engine._opaque import OpaqueBox
@@ -188,7 +188,7 @@ def type_problem_text(problem: str) -> SafeText:
     token = TypeProblem.token(problem)
     if token is None:
         raise TypeError("type_problem_text takes a TypeProblem")
-    return _PROBLEM_TEXTS[TypeProblem(token)]
+    return cast(SafeText, _PROBLEM_TEXTS[TypeProblem(token)])
 
 
 class CodedRefusal(DecoyError):  # noqa: N818
