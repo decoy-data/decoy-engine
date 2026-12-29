@@ -116,7 +116,8 @@ class TypeProblem(str, Enum):
 _PROBLEM_TEXTS = {
     TypeProblem.TEXT_WITH_NUMBER: SafeText.const(
         "The expression compares a text column with a number. Write the value in quotes, as the "
-        "column holds it, or declare the column as a number with logical_type."
+        "column holds it, or declare the column as a number, for example with logical_type: integer "
+        "and parse_format: {id: integer/ascii/v1}."
     ),
     TypeProblem.TEXT_WITH_BOOLEAN: SafeText.const(
         "The expression compares a text column with True or False. Write the word in quotes, "
@@ -124,8 +125,9 @@ _PROBLEM_TEXTS = {
     ),
     TypeProblem.NUMBER_WITH_TEXT: SafeText.const(
         "The expression uses quoted text with a number column. Write a number without quotes and "
-        "without leading zeros, for example 25. To find a word such as n/a, compare a copy of the "
-        "column that is declared with logical_type: string."
+        "without leading zeros, for example 25. To find a word such as n/a, add a second column to "
+        "the source with the same values, declare it with logical_type: string and parse_format: "
+        "{id: string/exact/v1}, and compare that column."
     ),
     TypeProblem.BOOLEAN_WITH_TEXT: SafeText.const(
         "The expression compares a true/false column with quoted text. Write True or False "
@@ -154,17 +156,20 @@ _PROBLEM_TEXTS = {
     ),
     TypeProblem.TEXT_IN_ARITHMETIC: SafeText.const(
         "The transform calculates with a text column. Text can only be joined to text with +. To "
-        "calculate, declare the column as a number with logical_type."
+        "calculate, declare the column as a number, for example with logical_type: integer and "
+        "parse_format: {id: integer/ascii/v1}."
     ),
     TypeProblem.NUMBER_IN_TEXT: SafeText.const(
-        "The transform joins text to a number, and text joins to text only. To join a number column, "
-        "use a copy of it that is declared with logical_type: string. A calculated number cannot be "
-        "joined to text."
+        "The transform joins text to a number, and text joins to text only. To join a number "
+        "column, add a second column to the source with the same values, declare it with "
+        "logical_type: string and parse_format: {id: string/exact/v1}, and join that column. A "
+        "derived copy stays a number, and a calculated number cannot be joined to text."
     ),
     TypeProblem.TWO_COLUMNS: SafeText.const(
         "The transform compares a text column with a column of another type. Declare both with the "
-        "same logical_type, or compare a copy of the column that is declared with "
-        "logical_type: string."
+        "same logical_type and a parse_format for it, or compare a second source column that holds "
+        "the same values and is declared with logical_type: string and parse_format: {id: "
+        "string/exact/v1}."
     ),
     TypeProblem.NO_VALUE: SafeText.const(
         "The transform compares a column with something that is no text, number, True or False, "
