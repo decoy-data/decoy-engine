@@ -42,7 +42,9 @@ and locale. A composite writes its members, so a member takes the options of the
 whatever strategy it names.
 
 An item of a `composite_custom` bundle takes `column`, `provider` and `config`, and its `config`
-takes the options of the item's provider. The `bounds` of a `derived` column take `min` and `max`.
+takes the options of the item's provider. Each item needs a provider that can build a pool of values
+for one column. `decoy validate` refuses an item whose provider cannot, and names the item. The
+`bounds` of a `derived` column take `min` and `max`.
 
 The options of a provider that you registered yourself are not checked, because the engine does not
 know them. This includes a built-in provider name that you bound to your own function or adapter.
@@ -109,6 +111,10 @@ group and an item of a `composite_custom` bundle:
 | `synthetic_mrn.mrn_alpha_prefix` | text | empty | refused |
 | `synthetic_mrn.allow_leading_zero` | `true`, `false` | `false` | not set |
 | `synthetic_ndc.ndc_segment_layout` | `[4, 4, 2]`, `[5, 3, 2]`, `[5, 4, 1]`, `[5, 4, 2]` | `[5, 4, 2]` | not set |
+
+The options of `synthetic_mrn` have no effect today: a mask refuses the provider, and a generated
+column does not take them. The same is true for the option of `synthetic_ndc`. To mask such a column
+and keep its shape, use `fpe`.
 
 A `lorem_text` whose word list never fits its limit cannot be drawn. With `max_nb_chars` below 25, no
 text of `ext_word_list` is empty and one is shorter than the limit. From 25 on, the shortest sentence is
@@ -862,7 +868,7 @@ non-null value that is not numeric records a `format_error` row error and is
 never written to the output as it came in: the job fails, or the row is
 quarantined, by the row-error policy. In a text or object column, a value with a
 fractional part fails the whole column with `top_code_non_integral_object_column`,
-because the exact tail comparison needs whole numbers. There `1e2147483648` is a whole number above
+because the exact tail comparison needs whole numbers. The reason: such a column is read exactly, never through float64, so a value one ULP above the cap cannot read as in range. A genuine float column keeps its own float domain, where a fractional value in range renders as itself. There `1e2147483648` is a whole number above
 every `cap`. A whole number that no label replaces and that is too long for Python to write out (more
 than 4,300 digits by default) is not numeric.
 Generalized rows are
@@ -1956,6 +1962,9 @@ written on the column must agree with its block or relationship binding. When ne
 child uses the same default as its flat strategy. Code-set generation requires a resolved
 namespace.
 
+JSON has no date type. A child that draws a date (`faker` with provider `person_dob`) writes it as text
+in the form `2001-02-03`, as a CSV holds it.
+
 Faker, categorical, code-set generation and drawing formulas select from the source leaf value
 under the mask key. Code-set masking remaps the source code under that key. Repeated values share
 a draw under the same scope and settings. Integer leaves remain exact beside JSON null or
@@ -2172,6 +2181,15 @@ calculation with a decimal column is refused.
 
 A text column beside a column of another type (`code == printed`) is refused too. Two columns of
 other types, an attribute (`name.str`) and a column of unknown type are not judged.
+
+**Whole numbers in a table's `transforms`** are calculated in 64 bits, whatever the size of the source
+column: a derived column is `int64`, or `uint64` for a result above the `int64` range. What an operand
+holds decides, so `v.fillna(0) + 1` and `v + True` count too. `//` rounds down, and `%` gives the
+remainder that belongs to it. A result that fits neither type, a division by zero with `//` or `%`,
+and a column of whole numbers to a negative power are refused with `runtime/derive_expression_error`
+or `runtime/filter_expression_error`. `/`, and a calculation with a float, give a float, which holds
+whole numbers exactly only up to 2^53. A total (`v.sum()`, `v.cumsum()`, `v.prod()`) does not check that
+its result fits 64 bits. A `derive` that only copies a column (`v`) keeps its type.
 
 A gate that selects some rows leaves the others as they were, so the column holds the retained
 values beside what the rule produced. They must be the same kind: text, integer, float, decimal,

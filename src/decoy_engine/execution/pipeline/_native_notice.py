@@ -1,4 +1,6 @@
-"""Whether a run fell back to Python because the compiled companion is missing.
+"""What a finished run says beside its output: a Python fallback, or memory it did not measure.
+
+The fallback: whether a run fell back to Python because the compiled companion is missing.
 
 One decision, made once per run from the compiled plan: the CLI reads the answer off
 `ExecutionResult.native_fallback_code` and prints it, so no caller keeps its own copy of the
@@ -9,8 +11,11 @@ The result carries a registered reason code and never a column, table or value.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import logging
+from collections.abc import Iterator, Mapping
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
@@ -65,3 +70,66 @@ def with_native_notice(result: Any, plan: Plan) -> Any:
         _LOG.debug("native fallback notice skipped (%s)", type(exc).__name__)
         return result
     return dataclasses.replace(result, native_fallback_code=code)
+
+
+# A probe of fewer rows gets a log line only: a job that small does not run out of memory.
+_NOTICE_ROWS = 20_000
+_WHY = {
+    "key_provider_object": "the mask key is a provider object; name global_settings."
+    "mask_secret_ref to have it measured.",
+    "child_failed": "the measuring process gave no number.",
+}
+# What the run's probe attempts came to, told once when the run is over.
+_PROBE: ContextVar[dict[str, Any] | None] = ContextVar("probe_state", default=None)
+
+
+@contextlib.contextmanager
+def memory_scope(key_provider: object) -> Iterator[None]:
+    state = {"provider": key_provider is not None, "rows": None, "measured": False}
+    token = _PROBE.set({**state, "cause": "child_failed"})
+    try:
+        yield
+    finally:
+        _PROBE.reset(token)
+
+
+def child_lacks_key(config: Mapping[str, Any], handed: Mapping[str, Any]) -> bool:
+    """True when the job's only key is a provider object, which no probe child can be given."""
+    from decoy_engine.secret_providers import secret_requirements_for_config
+
+    state = _PROBE.get() or {}
+    if not (handed.get("key_provider") is not None or state.get("provider")):
+        return False
+    if (config.get("global_settings") or {}).get("mask_secret_ref"):
+        return False
+    if not secret_requirements_for_config(config):
+        return False
+    state["cause"] = "key_provider_object"
+    return True
+
+
+def measurement_wanted(rows: int) -> None:
+    """Call before a probe starts, so one that cannot start counts as wanted too."""
+    if (state := _PROBE.get()) is not None:
+        state["rows"] = max(rows, state["rows"] or 0)
+
+
+def measurement_succeeded() -> None:
+    if (state := _PROBE.get()) is not None:
+        state["measured"] = True
+
+
+def with_memory_notice(result: Any) -> Any:
+    """Log, once, a run that wanted a measurement and got none; a large run also carries it."""
+    from decoy_engine.generation.pool import QualityWarning
+
+    state = _PROBE.get()
+    if state is None or state["rows"] is None or state["measured"]:
+        return result
+    cause = state["cause"]
+    _LOG.info("memory was not measured (%d rows): %s", state["rows"], cause)
+    if state["rows"] < _NOTICE_ROWS:
+        return result
+    detail = {"cause": cause, "message": f"Memory was not measured: {_WHY[cause]}"}
+    notice = QualityWarning(reasons.warning.MEMORY_NOT_MEASURED, "memory_probe", detail=detail)
+    return dataclasses.replace(result, warnings=(*result.warnings, notice))

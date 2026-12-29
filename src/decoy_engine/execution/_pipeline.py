@@ -82,7 +82,10 @@ from decoy_engine.execution._planner import (
     OUT_OF_CORE_THRESHOLD_ROWS_DEFAULT,
 )
 from decoy_engine.execution._transforms_prepare import prepare_transform_sources
-from decoy_engine.execution.pipeline._native_notice import with_native_notice
+from decoy_engine.execution.pipeline._native_notice import (
+    with_memory_notice,
+    with_native_notice,
+)
 from decoy_engine.execution.pipeline._plan_run import plan_run
 from decoy_engine.execution.pipeline._route_plan import execute_planned_route
 from decoy_engine.execution.pipeline._run_tuning import RunTuning
@@ -282,5 +285,5 @@ def run_pipeline(
     # `locals()` is the whole argument list: `plan_run` takes the same names, so a parameter added
     # here and not there is a TypeError, not a silent drop.
     with plan_run(**locals(), prepare_sources=prepare_transform_sources) as planned:
-        result = execute_planned_route(planned, explain_plan)
+        result = with_memory_notice(execute_planned_route(planned, explain_plan))
         return planned.stage.stamp(with_native_notice(result, planned.ctx.plan))

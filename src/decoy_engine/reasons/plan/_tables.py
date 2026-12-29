@@ -8,7 +8,23 @@ from decoy_engine.reasons import plan
 from decoy_engine.reasons._types import UNRELEASED as UNRELEASED
 from decoy_engine.reasons._types import ReasonCode
 
-__all__ = ["GROUPED_SERIES_MISSING_REF_BY_KEY", "STRATEGY_OPTION_VALUE_REASONS"]
+__all__ = [
+    "COMPOSITE_BUNDLE_REASONS",
+    "GROUPED_SERIES_MISSING_REF_BY_KEY",
+    "STRATEGY_OPTION_VALUE_REASONS",
+]
+
+# Every reason that a `composite_custom` bundle cannot be drawn, whatever the registry holds.
+COMPOSITE_BUNDLE_REASONS: Mapping[str, ReasonCode] = {
+    str(code): code
+    for code in (
+        plan.COMPOSITE_CUSTOM_BUNDLE_ITEM_MISSING_KEYS,
+        plan.COMPOSITE_CUSTOM_BUNDLE_ITEM_SHAPE,
+        plan.COMPOSITE_CUSTOM_BUNDLE_SIZE,
+        plan.COMPOSITE_CUSTOM_DUPLICATE_COLUMNS,
+        plan.COMPOSITE_CUSTOM_NO_NESTING,
+    )
+}
 
 # The only two reference keys a grouped_series column carries.
 GROUPED_SERIES_MISSING_REF_BY_KEY: Mapping[str, ReasonCode] = {

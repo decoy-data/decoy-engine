@@ -1336,9 +1336,15 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   It also includes `read_csv_source`, `CsvDialect` and `resolve_csv_dialect`
   (CLI-DIALECT, 2026-11): `read_csv_source(path, dialect, *, table, dtype=None,
   nrows=None, chunksize=None, file_access=None, field_key="source.path",
-  columns=None, compression="infer")` reads
+  columns=None, compression="infer", exact_text=False, column_types=None)` reads
   a CSV source under its declared dialect. `compression` is pandas' argument; the default infers
-  it from the declared file name. `dtype=str` with the default dialect
+  it from the declared file name. `columns` is a list of names, or a number `n` for the first n
+  columns. `exact_text` reads every cell as the text it is, `NA` and an empty field too. `column_types`
+  (2026-12-28), for a whole read with `dtype=None`, maps a column to `str` (it stays text) or
+  `datetime.date` (it becomes dates by the rule of pandas' `parse_dates`); a name the file lacks
+  is a `ValueError`, and a repeated name means its first column (the others are text).
+  `read_csv_bytes` takes `dtype`, `exact_text` and `column_types` with the same result; without
+  one, every cell is exact text. `dtype=str` with the default dialect
   equals `pd.read_csv(path, dtype=str)` when no record is wider than the header.
   With `dtype=None` a column that holds a number with an exponent of ten or more digits
   is text (2026-12-27); every other column has the type and the
@@ -2588,6 +2594,23 @@ An absent key, `null` and an empty list mean the same, stay out of a config dump
 and the plan hash of an existing config as they were. No determinism golden, reason code or artifact shape changes for a
 config without the key.
 
+**Pre-GA refusal added (key types of a relationship, KEY-TYPES, 2026-12-28).** A relationship whose two ends
+hold types that never have an equal key is refused with `plan/relationship_key_types_differ`: a number against text,
+binary against anything else, a date against a timestamp, a timestamp with a time zone against one without. Each column
+of a composite key is judged. `run_config_only_checks` and `compile_plan` refuse it when they know both types, a
+generated column's included where the config fixes it. A `subset:` run gives this refusal before the subset's own
+rules. Every runner judges the tables it is given before it masks the child table: `run_pipeline`,
+`PandasExecutionAdapter.run` and `run_sequential`, and the out-of-core runner. `run_sequential` knows the type of a
+derived key only when it loads the table, so earlier tables are masked by then: a `TransactionalSink` publishes nothing,
+and a plain callable sink keeps what it was given, as for every later failure of that route. The refusal holds for
+every orphan policy, so under `remap` such a pair can now have this reason in place of
+`out_of_core_fk_key_dtype_unsupported`. The error's `path` is the column to change and `reference` the other end. A
+column of unknown type and an all-empty column with no type are not judged. `SourceFacts` gains the field
+`handed_over`, the tables that a caller supplies as Arrow data. The compile warning `plan/namespace_key_types_differ`
+is additive. A config that is accepted keeps its output, plan hash and artifacts. To migrate, make the edit that the
+error names: `read_as_text` for a whole-number column of a Parquet file, and for every other source the one in
+`docs/relationships.md`.
+
 **Pre-GA refusal added (types in a `when:` condition, WHEN-TYPES, 2026-12-28).** A `when:` that compares a
 text column with a number, or a number column with quoted text, is refused with `plan/when_literal_type_mismatch` by
 `run_config_only_checks`, `compile_plan`, `run_pipeline`, `run_mask_chunked` and `run_mask_pipeline_chunked`. It holds
@@ -2625,6 +2648,15 @@ reads the source before the declared cast (changed by the entry below). Additive
 No plan hash, artifact shape or config key changes. Re-check: each `filter` that compares a CSV column with an unquoted
 number, or a Parquet number column with a quoted one; with `!=` or `not in` it kept every row; and each such `derive`, which gave one value in every row.
 
+**Pre-GA change (whole numbers in table transforms, TRANSFORM-INTEGERS, 2026-12-28).** A `filter` or `derive` expression
+calculates whole numbers in 64 bits, with or without an empty cell. The result of `+`, `-`, `*`, `//`, `%`, `**` and a sign over
+operands that all hold whole numbers or truth values, a call such as `v.fillna(0)` among them, is exact: `int64`, or `uint64` for a result above the
+`int64` range. `//` rounds down, and `%` gives the remainder that belongs to it. Truth values alone (`b + b`) are no calculation of whole numbers. A result that fits neither type, a division by zero with `//` or `%`,
+and a column of whole numbers to a negative power are refused with `derive_expression_error` or `filter_expression_error`, before the table gives output. Class D. A `derive` over a nullable
+column narrower than 64 bits is `int64` where it had the type of the column, and one over a `uint64` column is `int64` or `uint64` where it could be
+`double`. A `derive` that copies a column keeps its type. Additive: a number before `//` (`7 // v`). No plan hash, artifact shape or config key changes. Re-check:
+each `derive` or `filter` that calculates with a whole-number column of a Parquet source.
+
 **Pre-GA change (declared types in table transforms, DECLARED-VIEW, 2026-12-28).** A `filter`, `derive` or `sort` reads a
 source column with a `logical_type` through a typed view, with the parser, sentinels and `error_policy` of the declared
 cast. It read the text (class D, section 4.7). The table and the cast after the transforms do not
@@ -2633,6 +2665,15 @@ column beside a column of another type. A decimal column compares with a literal
 `when:` too (class D: `price == 1.10` selected nothing). No plan hash, artifact shape or config key changes. Re-check:
 each table with a `logical_type` and a `filter`, `derive` or `sort` on the same column, and each condition over a decimal
 column with a fraction.
+
+**Pre-GA refusal added (composite bundles, SYNTHETIC-IDS, 2026-12-28).** `run_config_only_checks`, `compile_plan` and
+each run entry refuse a `composite_custom` bundle that a run cannot draw: an unknown provider, a provider with no pool, a
+composite inside a bundle, more than 4 items, or an item with a missing or wrong `column` or `provider`. They also refuse a
+`nested` column in the single form whose child is `faker` and that names no `provider`
+(`plan/nested_rule_faker_provider_missing`), and a `faker` child with a composite provider
+(`plan/non_poolable_provider_with_pool_backend`). Such configs stopped at the run before, as soon as there was a value to
+mask. To migrate: name a provider that has a pool, and for the single form name it on the column. An accepted config keeps
+its output (class A, section 4.7), its plan hash and its artifacts.
 
 ## Pre-GA corpus action item
 

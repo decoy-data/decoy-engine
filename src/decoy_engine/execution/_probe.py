@@ -57,6 +57,12 @@ from decoy_engine.execution._isolated_run import run_pipeline_isolated
 from decoy_engine.execution._probe_scale import (
     DEFAULT_PROBE_FLOOR_ROWS,
     downscale_job,
+    private_outputs,
+)
+from decoy_engine.execution.pipeline._native_notice import (
+    child_lacks_key,
+    measurement_succeeded,
+    measurement_wanted,
 )
 
 __all__ = [
@@ -73,6 +79,10 @@ __all__ = [
 ]
 
 _MIB = 1024 * 1024
+
+# Arguments of the caller that stay in the parent: an object the child cannot be given, and the
+# places a run writes to, which a sample run must not share with the job.
+_NOT_FOR_THE_CHILD = frozenset({"key_provider", "quarantine_path", "output_dir", "staging_dir"})
 
 # The one value-free explanation a deferred measurement records and returns.
 _DEFERRED_REASON = (
@@ -285,15 +295,20 @@ def _run_one_probe(
     # pick -- a small relationship-bearing pure-mask job would otherwise
     # legacy-route to `sequential` under the row-count gate and measure the
     # wrong path entirely).
-    result = run_isolated(
-        scaled.config,
-        scaled.sources,
-        mem_cap_bytes=mem_cap_bytes,
-        isolate=True,
-        timeout_s=timeout_s,
-        execution_mode="full_frame",
-        **run_pipeline_kwargs,
-    )
+    if child_lacks_key(scaled.config, run_pipeline_kwargs):
+        return ProbeResult(conclusive=False, reason="probe not run: key_provider_object")
+    # The probe owns where the sample run writes, so the folder is made only for a child that
+    # starts. Nor is the child given an object: it reads the key from the config's reference.
+    with private_outputs(scaled.config) as child_config:
+        result = run_isolated(
+            child_config,
+            scaled.sources,
+            mem_cap_bytes=mem_cap_bytes,
+            isolate=True,
+            timeout_s=timeout_s,
+            execution_mode="full_frame",
+            **{k: v for k, v in run_pipeline_kwargs.items() if k not in _NOT_FOR_THE_CHILD},
+        )
     if result.outcome != "completed" or not result.isolated or result.peak_rss_mb is None:
         return ProbeResult(
             conclusive=False,
@@ -401,7 +416,6 @@ def probe_peak_bytes(
         raise ValueError(
             f"probe_fractions must be an increasing pair in (0, 1], got {probe_fractions}."
         )
-
     if uniqueness_risk_columns and risk_policy == "skip":
         return ProbeResult(
             conclusive=False,
@@ -419,7 +433,6 @@ def probe_peak_bytes(
                 "small-N behavior is not representative of full-scale behavior"
             ),
         )
-
     if deferred is not None:
         # A plan-only caller (`explain_pipeline`) passes its own list: the measurement is
         # recorded as needed and not run. The mode lives in this argument alone, so a later real
@@ -427,6 +440,7 @@ def probe_peak_bytes(
         deferred.append(_DEFERRED_REASON)
         return ProbeResult(conclusive=False, reason=_DEFERRED_REASON)
 
+    measurement_wanted(target_rows)
     points: list[ProbePoint] = []
     for fraction in (low_frac, high_frac):
         point_or_result = _run_one_probe(
@@ -444,6 +458,7 @@ def probe_peak_bytes(
             return point_or_result
         points.append(point_or_result)
     low_point, high_point = points
+    measurement_succeeded()
 
     if low_point.rows == high_point.rows:
         return ProbeResult(

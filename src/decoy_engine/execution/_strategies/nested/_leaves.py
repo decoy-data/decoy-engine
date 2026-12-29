@@ -8,6 +8,7 @@ the warning detail holds the row position only.
 
 from __future__ import annotations
 
+import datetime
 import math
 from typing import Any
 
@@ -161,8 +162,11 @@ def written_leaf(value: Any) -> tuple[Any, bool]:
     """A child output as JSON-writable, and whether it is finite.
 
     A pandas null (``None``, ``NaN``, ``pd.NA``) becomes ``None``, written as JSON ``null``. An
-    infinite float is not written: the second item is ``False`` and the caller fails the row.
+    infinite float is not written: the second item is ``False`` and the caller fails the row. JSON
+    has no date, so a date (a drawn ``person_dob``) is the text that a CSV holds: ``2001-02-03``.
     """
+    if type(value) is datetime.date:
+        return value.isoformat(), True
     if isinstance(value, float) and math.isinf(value):
         return value, False
     if value is None or value is pd.NA or (isinstance(value, float) and math.isnan(value)):

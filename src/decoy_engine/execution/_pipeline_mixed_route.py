@@ -63,6 +63,11 @@ from decoy_engine.execution.pipeline import store_resident_fit
 from decoy_engine.execution.pipeline._validation_point import judge_then_seal
 from decoy_engine.execution.pipeline.post_scan import attach_cast_run
 from decoy_engine.generation.stream._route_report import GENERATION_ROUTE_KEY
+from decoy_engine.plan.checks._relationship_keys import (
+    edge_schemas,
+    edges_within,
+    refuse_unmatchable_keys,
+)
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.validators import active_validation_session
 
@@ -176,6 +181,10 @@ def run_mixed_route(ctx: PipelineRunContext, decision: RouteDecision) -> Executi
         raise AssertionError("run_mixed_route reached without a static admission")
 
     generate_outputs, generate_warnings, generation_route = _generate(ctx)
+    captured = {name: facts.schema for name, facts in static.source_facts.items()}
+    edges = edges_within(ctx.graph.edges, ctx.caller_sources.keys() | generate_outputs.keys())
+    held = edge_schemas(edges, {**ctx.caller_sources, **generate_outputs}, captured)
+    refuse_unmatchable_keys(edges, held, ctx.config, generate_outputs)
     declined = _runtime_decline(static, ctx, generate_outputs)
     if declined is not None:
         return _fall_back(

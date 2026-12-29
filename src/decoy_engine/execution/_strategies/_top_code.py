@@ -331,8 +331,8 @@ class TopCodeStrategyHandler:
         # and correct (every tail cell is generalized); only this evidence
         # sidecar is chunk-boundary-dependent. The detail holds counts only: a
         # per-row map is not a scalar and carries row positions. Tracked as a known limitation
-        # shared with any warning-emitting chunk-safe strategy; see
-        # docs/backlog/chunked-audit-evidence-row-indices.md.
+        # shared with any warning-emitting chunk-safe strategy; see the roadmap
+        # item CHUNKED-AUDIT-ROW-INDICES (CLI repository, docs/roadmap/corrective/engine-native.md).
         warning = top_code_warning(column, len(over_positions), len(under_positions))
         warnings: list[QualityWarning] = [] if warning is None else [warning]
 

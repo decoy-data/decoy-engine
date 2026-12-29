@@ -177,6 +177,7 @@ def test_nullable_integer_parent_key_hashes_and_keeps_its_null_on_both_routes() 
     srcs["t"] = t.set_column(
         t.schema.get_field_index("hk"), "hk", pa.array([0, None, 2, 3], pa.int64())
     )
+    srcs["child"] = pa.table({"ck": pa.array([0, 2, 3, 0], pa.int64())})
     expected = [_INT_KEY_TOKENS[0], None, _INT_KEY_TOKENS[2], _INT_KEY_TOKENS[3]]
     seq = run_seq(None, _A_SEED, sources=srcs).outputs
     full = run_full(None, _A_SEED, sources=srcs).outputs

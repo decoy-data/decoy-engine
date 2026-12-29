@@ -16,7 +16,17 @@ from enum import Enum
 import pandas as pd
 import pyarrow as pa
 
-__all__ = ["REMAP_KEY_PAIRS", "KeyDomain", "column_key_domain", "key_domain", "remap_key_class"]
+from decoy_engine._arrow_types import is_binary_or_view, is_text_or_view
+from decoy_engine.internal.fk_tokens import fk_key_value
+
+__all__ = [
+    "REMAP_KEY_PAIRS",
+    "KeyDomain",
+    "column_key_domain",
+    "key_domain",
+    "keys_can_match",
+    "remap_key_class",
+]
 
 
 class KeyDomain(Enum):
@@ -107,6 +117,43 @@ def remap_key_class(parent: pa.DataType, child: pa.DataType) -> KeyDomain | None
     if parent_class in _IDENTICAL_ONLY and parent != child:
         return None
     return parent_class
+
+
+def _zero(typ: pa.DataType, width: int) -> object:
+    """The zero value of a type as the join reads it, or None for a type that is not judged: an
+    empty type, and a nested or extension type."""
+    if pa.types.is_boolean(typ):
+        return False
+    if is_text_or_view(typ):
+        return ""
+    if is_binary_or_view(typ):
+        return bytes(width)
+    if pa.types.is_fixed_size_binary(typ):
+        return bytes(typ.byte_width)
+    if pa.types.is_integer(typ) or pa.types.is_floating(typ) or pa.types.is_decimal(typ):
+        return 0
+    if pa.types.is_interval(typ):
+        return pa.scalar((0, 0, 0), type=typ).as_py()
+    if pa.types.is_temporal(typ):
+        return pa.scalar(0, type=typ).as_py()
+    return None
+
+
+def keys_can_match(left: pa.DataType, right: pa.DataType) -> bool | None:
+    """Whether a key of one type can equal a key of the other, or None when a type is not judged.
+
+    Two types share a key exactly when their zero values are one key: a number of any width holds
+    0, a text the empty text, a date and a timestamp the first instant of their own kind. So the
+    answer is `fk_key_value`'s own equality and no second list of type pairs. A dictionary is
+    judged by its values, and binary values of two fixed widths never match.
+    """
+    left, right = _value_type(left), _value_type(right)
+    widths = [t.byte_width for t in (left, right) if pa.types.is_fixed_size_binary(t)]
+    width = widths[0] if widths else 0
+    one, other = _zero(left, width), _zero(right, width)
+    if one is None or other is None:
+        return None
+    return bool(fk_key_value(one) == fk_key_value(other))
 
 
 def _is_null(value: object) -> bool:

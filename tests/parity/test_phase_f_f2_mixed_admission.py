@@ -203,7 +203,7 @@ def test_a_nullable_int_key_declines_to_full_frame(
     config = mixed_config(
         tmp_path,
         child,
-        parent_columns=[{"name": "id", "type": "sequence", "start": 10, "step": 1}],
+        parent_columns=[{"name": "id", "type": "sequence", "start": 10, "output_type": "int"}],
     )
     result = _assert_static_decline(config, {CHILD: child}, static_reasons, "not_chunk_admissible")
     assert_outputs_identical(result.outputs, oracle(config, {CHILD: child}).outputs)
@@ -501,7 +501,7 @@ def _uint64_job(tmp_path: Path, email_when: str | None) -> tuple[dict[str, Any],
             {
                 "name": "id",
                 "type": "categorical",
-                "categories": [str(BIG), "1", "2", "3", "4"],
+                "categories": [1, 2, 3, 4, 5],
                 "unique": True,
             }
         ],

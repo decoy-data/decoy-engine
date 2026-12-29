@@ -183,6 +183,50 @@ relationship with an end on S3 or Google Cloud Storage.
 - Set it for each run that shares the key. A file that you masked without the setting does not join a
   file that you mask with it.
 
+Decoy refuses a relationship when no key of one end can equal a key of the other
+(`plan.relationship_key_types_differ`), because every child row would be an orphan.
+
+You meet this most with a generated parent. A generated `sequence` is text, and a Parquet child often
+holds the ID as an integer. Add `read_as_text` to the source of the child:
+
+```yaml
+sources:
+  orders:
+    type: file
+    format: parquet
+    path: ./orders.parquet
+    read_as_text: [cust_id]
+tables:
+  - name: customers
+    row_count: 100
+    generate_columns:
+      - {name: cust_id, type: sequence, start: 1}
+```
+
+To keep integers in both files, give the sequence `output_type: int` instead. Decoy compares the
+two types of each key column, also in a composite key. `decoy validate` refuses the config when it can
+see both types: those of a file, a `logical_type`, `read_as_text`, and a generated column whose type
+the config fixes. If only the data shows the type, as for a derived column, the run refuses before it
+masks the child table. The table-by-table route has masked the parent by then. A transactional sink
+publishes nothing; a plain function that you pass as the sink keeps the tables it was given. The error
+names the column to change:
+
+| The number is in | Change |
+|---|---|
+| a Parquet file, as whole numbers | add the column to `read_as_text` |
+| a fixed-width file | set `type: str` for the column in the layout |
+| a table that you pass to `run_pipeline` | pass the column as text |
+| a generated table | generate text: a `sequence` without `output_type` is text |
+| a column that a transform derives | write the expression so that it gives text, for example `num + ''` with `num` in `read_as_text`, or give the other end the same type |
+
+Integers, decimals, floats and booleans match each other. A date does not match a timestamp, a
+timestamp with a time zone does not match one without, and binary matches only binary. Store or read
+both ends with the same type. A `logical_type` must be the same on both ends; that is a rule of its
+own (`plan.declared_type_strategy_incompatible`). A column with only empty cells and no type in the file is not refused.
+
+Two columns that share a `namespace` without a relationship are not refused when one is a number and
+the other text and they are in different tables. The compiled plan has the warning `plan.namespace_key_types_differ`.
+
 ## Orphans
 
 An orphan is a child row whose key has no matching parent. The `orphan_policy`

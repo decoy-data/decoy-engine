@@ -488,14 +488,13 @@ class TestExactViewShapes:
         )
         assert [list(f) for f in seen[:nodes]] == [list(f) for f in seen[nodes:]]
 
-    def test_boundary_arithmetic_agrees_with_the_bare_pandas_view(self, shape):
+    def test_boundary_arithmetic_is_exact(self, shape):
         tbl = _exact_view_tables()[shape]
         ops = [{"op": "derive", "column": "x1", "expression": "x + 1"}]
         out = apply_table_transforms(_cfg(ops), "t", tbl)
-        bare = tbl.to_pandas()
-        expected = pa.array(bare.eval("x + 1"), from_pandas=True)
-        assert out.column("x1").to_pylist() == expected.to_pylist()
-        assert out.column("x1").type == expected.type
+        cells = tbl.column("x").to_pylist()
+        assert out.column("x1").to_pylist() == [None if x is None else x + 1 for x in cells]
+        assert out.column("x1").type == pa.int64()
 
 
 class TestStoredIndexSource:
@@ -544,33 +543,31 @@ class TestStoredIndexSource:
 
 
 class TestMetadataBackedNullableIntegers:
-    """Group (i): exact in both the old platform path and the new one."""
+    """Group (i): the pandas metadata of the table names a nullable integer type."""
 
     @pytest.mark.parametrize(
         "dtype", ["Int8", "UInt8", "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64"]
     )
     @pytest.mark.parametrize("with_null", [False, True])
-    def test_boundaries_equal_the_platform_path(self, dtype, with_null):
+    def test_boundaries_are_exact(self, dtype, with_null):
         hi = int(np.iinfo(dtype.lower()).max)
         values = [hi, 1, None if with_null else 2, hi - 1]
         tbl = pa.Table.from_pandas(
             pd.DataFrame({"x": pd.array(values, dtype=dtype), "s": list("abcd")}),
             preserve_index=False,
         )
-        ops = [
-            {"op": "derive", "column": "x1", "expression": "x + 1"},
-            {"op": "filter", "expression": "x > 1"},
-        ]
-        platform = tbl.to_pandas()
-        platform = platform.assign(x1=platform.eval("x + 1"))
-        platform = platform[platform.eval("x > 1")]
-        out = apply_table_transforms(_cfg(ops), "t", tbl)
-        assert out.column("x").to_pylist() == platform["x"].tolist() or out.column(
-            "x"
-        ).to_pylist() == [None if pd.isna(v) else v for v in platform["x"]]
-        assert out.column("x1").to_pylist() == [
-            None if pd.isna(v) else int(v) for v in platform["x1"]
-        ]
+        kept = [v for v in values if v is not None and v > 1]
+        filtered = apply_table_transforms(_cfg([{"op": "filter", "expression": "x > 1"}]), "t", tbl)
+        assert filtered.column("x").to_pylist() == kept
+        derive = _cfg([{"op": "derive", "column": "x1", "expression": "x + 1"}])
+        if dtype == "UInt64":  # 2**64 fits no type
+            with pytest.raises(TransformError) as exc:
+                apply_table_transforms(derive, "t", tbl)
+            assert exc.value.code == "derive_expression_error"
+            return
+        out = apply_table_transforms(derive, "t", tbl)
+        assert out.column("x1").to_pylist() == [None if v is None else v + 1 for v in values]
+        assert out.column("x1").type == (pa.uint64() if dtype == "Int64" else pa.int64())
 
 
 class TestRawNullableIntegers:
@@ -598,7 +595,7 @@ class TestRawNullableIntegers:
         out = apply_table_transforms(_cfg(ops), "t", tbl)
         ref = reference_transform(tbl, ops)
         tables_equal(out, ref)
-        assert out.column("i8p").to_pylist() == [-128, 6, -128]  # int8 127 + 1 wraps
+        assert out.column("i8p").to_pylist() == [128, 6, 128]
         assert out.schema.field("i8").type == pa.int8()
 
     def test_beyond_2_53_filter_sort_dedupe_are_exact(self):

@@ -27,3 +27,10 @@
 "docs/records/audit-2026-09-30/stage-2c-summary.md" = "Measured numbers kept in `docs/benchmarks.md`."
 "docs/records/gen-rel-e3b-evidence.md" = "Its stale sentence is removed from `docs/strategies.md`."
 "docs/records/key-one-e3-faker-speed.md" = "Measured numbers kept in `docs/benchmarks.md`."
+
+"docs/backlog/all-null-chunk-string-output-limitation.md" = "Kept in the roadmap item ALL-NULL-CHUNK of the CLI repository. Still open."
+"docs/backlog/chunked-audit-evidence-row-indices.md" = "Kept in the roadmap item CHUNKED-AUDIT-ROW-INDICES of the CLI repository."
+"docs/backlog/hc-1-codeset-slice2-and-hardening-tail.md" = "The open sourcing decision is in the roadmap row HC1-CORPORA of the CLI repository."
+"docs/backlog/hc-5-cli-fit-wiring.md" = "Kept in the roadmap row HC5-FIT-CLI of the CLI repository."
+"docs/backlog/dps-dp-synthetic-implementation.md" = "DPS-1 to DPS-3 are built. The DPS-4 outline is in the COPULA.5 note of the CLI repository, `docs/roadmap/releases-1x.md`."
+"docs/backlog/top-code-float64-numeric-domain.md" = "Kept in the `top_code` section of `docs/strategies.md`."

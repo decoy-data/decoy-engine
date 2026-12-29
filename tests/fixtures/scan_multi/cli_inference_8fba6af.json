@@ -37,7 +37,7 @@
         "provider": null,
         "provider_config": {},
         "deterministic": false,
-        "review": "The scan detected SSNs. Hash preserves joinability without exposing the value. If you need real-shape output (333-22-4444), use provider: synthetic_ssn instead."
+        "review": "The scan detected SSNs. Hash preserves joinability without exposing the value. If you need real-shape output (333-22-4444), use fpe with a namespace and charset: digits."
       }
     },
     {
@@ -205,7 +205,7 @@
         "provider": null,
         "provider_config": {},
         "deterministic": false,
-        "review": "The scan detected medical record numbers. Hash preserves joinability. If you need real-shape output, use provider: synthetic_mrn."
+        "review": "The scan detected medical record numbers. Hash preserves joinability. If you need real-shape output, use fpe with a namespace and charset: ALPHANUM."
       }
     },
     {
@@ -225,7 +225,7 @@
         "provider": null,
         "provider_config": {},
         "deterministic": false,
-        "review": "The scan detected NPI numbers. Hash preserves joinability. If you need real-shape output, use provider: synthetic_npi."
+        "review": "The scan detected NPI numbers. Hash preserves joinability. If you need real-shape output, use fpe with a namespace, charset: digits and checksum: npi."
       }
     },
     {
@@ -326,7 +326,7 @@
         "provider": null,
         "provider_config": {},
         "deterministic": false,
-        "review": "The scan detected IBANs. Hash preserves joinability. If you need real-shape output, use provider: synthetic_iban."
+        "review": "The scan detected IBANs. Hash preserves joinability. If you need real-shape output, use fpe with a namespace and charset: ALPHANUM."
       }
     },
     {
@@ -546,7 +546,7 @@
         "provider": null,
         "provider_config": {},
         "deterministic": false,
-        "review": "The scan detected SSNs. Hash preserves joinability without exposing the value. If you need real-shape output (333-22-4444), use provider: synthetic_ssn instead."
+        "review": "The scan detected SSNs. Hash preserves joinability without exposing the value. If you need real-shape output (333-22-4444), use fpe with a namespace and charset: digits."
       }
     },
     {
@@ -623,7 +623,7 @@
         "provider": null,
         "provider_config": {},
         "deterministic": false,
-        "review": "The scan detected NPI numbers. Hash preserves joinability. If you need real-shape output, use provider: synthetic_npi."
+        "review": "The scan detected NPI numbers. Hash preserves joinability. If you need real-shape output, use fpe with a namespace, charset: digits and checksum: npi."
       }
     },
     {
