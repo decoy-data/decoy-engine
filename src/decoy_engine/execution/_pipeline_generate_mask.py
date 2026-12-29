@@ -178,8 +178,7 @@ def run_generate_and_mask_steps(
     # quarantine (same policy the manual chunked entrypoint enforces).
     mask_row_errors: tuple[Any, ...] = ()
     if has_mask_table:
-        # Merge generate outputs into the sources dict the mask adapter
-        # reads: a generated FK parent IS the FK pool for the mask side.
+        # The mask adapter reads both: a generated FK parent IS the FK pool of its children.
         merged_sources: dict[str, pa.Table] = {}
         merged_sources.update(resident_sources)
         merged_sources.update(generate_outputs)
