@@ -75,16 +75,6 @@ class TextReads:
     decimals: Mapping[Slot, tuple[int, int]] = field(default_factory=lambda: MappingProxyType({}))
 
 
-def found_reads(scan: ScanSet) -> TextReads:
-    """What `scan` says about its columns of numbers, before a starter writes a line."""
-    decimals = {
-        (table.name, column): (precision, places)
-        for table in scan.tables
-        for column, (precision, places, _) in table.decimal_columns.items()
-    }
-    return TextReads(stored_numbers(scan), decimals=MappingProxyType(decimals))
-
-
 def stored_numbers(scan: ScanSet) -> dict[Slot, Stored]:
     found: dict[Slot, Stored] = {}
     for table in scan.tables:
