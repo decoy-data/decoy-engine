@@ -105,9 +105,9 @@ def _non_routed_runs(tmp_path: Path) -> dict[str, tuple[dict[str, Any], dict[str
             {**base, "auto_chunk": False, "auto_chunk_threshold_rows": _LOW_THRESHOLD},
         ),
     }
-    bucket_cfg = _single_column_job(tmp_path, "bucketize")[0]
+    truncate_cfg = _single_column_job(tmp_path, "truncate")[0]
     cases["int_with_nulls_stays_full_frame"] = (
-        bucket_cfg,
+        truncate_cfg,
         {"accounts": pa.Table.from_pandas(df.astype("Int64"), preserve_index=False)},
         {**base, "auto_chunk_threshold_rows": _LOW_THRESHOLD, "chunk_size_rows": _CHUNK},
     )

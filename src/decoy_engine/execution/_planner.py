@@ -501,7 +501,7 @@ def _runtime_source_rejections(
         masked_ok = admitted_masked_columns(
             facts, _table_column_entries(dict(cfg), table=table), registry
         )
-    gap = _ci.null_count_gap_reason(facts, bucketize_columns or [], table, carried)
+    gap = _ci.null_count_gap_reason(facts, table, carried)
     if gap:
         reasons.append(gap)
     stable, bad = declared  # F06: judged by the type a declared column leaves the cast with
@@ -513,11 +513,9 @@ def _runtime_source_rejections(
             "column(s) with non-chunk-stable pandas round-trip dtypes: "
             f"{', '.join(sorted(unstable))}"
         )
-    # bucketize output dtype depends on chunk content: null / non-numeric
-    # positions fall through to the ORIGINAL value, so a null-bearing or
-    # non-numeric chunk infers a different Arrow type than a clean one.
-    # Only a null-free numeric source makes every chunk (and the full
-    # frame) format to the same all-string column.
+    # A cell that bucketize cannot read as a number keeps its source value, so a non-numeric
+    # source column infers an Arrow type per chunk. Every number becomes a text label, and an
+    # empty cell stays empty on every route, so a numeric column may hold nulls.
     bad_bucketize: list[str] = []
     for name in bucketize_columns or []:
         if name not in schema.names:
@@ -525,15 +523,11 @@ def _runtime_source_rejections(
         t = schema.field(name).type
         if not (pat.is_integer(t) or pat.is_floating(t)):
             bad_bucketize.append(f"{name} ({t} is not numeric)")
-        elif (facts.null_count(name) or 0) > 0:
-            bad_bucketize.append(f"{name} (numeric with nulls)")
     if bad_bucketize:
         reasons.append(
             "bucketize_source_not_null_free_numeric: column(s) "
-            f"{', '.join(bad_bucketize)}; bucketize masks only clean numeric "
-            "values and falls through elsewhere, so its output dtype is "
-            "chunk-content-dependent unless the source column is null-free "
-            "numeric"
+            f"{', '.join(bad_bucketize)}; bucketize masks only numeric values, so its "
+            "output dtype is chunk-content-dependent unless the source column is numeric"
         )
     # Trap E: a group_key group_by column whose effective type is not
     # provably safe (see _chunked_group_key.py). Same reason-collector the

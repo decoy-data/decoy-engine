@@ -157,7 +157,7 @@ def _bucketize_nulls_case() -> Case:
     vals: list[Any] = [i * 13 % 997 for i in range(N)]
     vals[N - 1] = None
     cols = [{"name": "val", "strategy": "bucketize", "provider_config": {"width": 50}}]
-    return Case(cols, pa.table({"val": pa.array(vals, pa.int64())}), expect_dispatched=False)
+    return Case(cols, pa.table({"val": pa.array(vals, pa.int64())}), expect_dispatched=True)
 
 
 def _lazy_case() -> Case:

@@ -535,9 +535,9 @@ def _date_shift_no_format_job(tmp_path) -> tuple[dict, dict[str, pa.Table]]:
     return cfg, {"ds": pa.Table.from_pandas(df, preserve_index=False)}
 
 
-def _bucketize_null_job(tmp_path) -> tuple[dict, dict[str, pa.Table]]:
-    """Single mask table whose bucketize source column carries a null."""
-    df = pd.DataFrame({"age": [10.0, None]})
+def _bucketize_decimal_job(tmp_path) -> tuple[dict, dict[str, pa.Table]]:
+    """Single mask table whose bucketize source column is decimal."""
+    df = pd.DataFrame({"age": [10.0, 20.0]})
     path = _write_csv(tmp_path, "b", df)
     cfg = _base_config(
         tmp_path,
@@ -551,7 +551,7 @@ def _bucketize_null_job(tmp_path) -> tuple[dict, dict[str, pa.Table]]:
         ],
         sources={"b": path},
     )
-    return cfg, {"b": pa.Table.from_pandas(df, preserve_index=False)}
+    return cfg, {"b": pa.table({"age": pa.array([10, 20], pa.decimal128(5, 2))})}
 
 
 def _fpe_join_group_job(tmp_path) -> tuple[dict, dict[str, pa.Table]]:
@@ -663,8 +663,8 @@ class TestChunkedGateDelegation:
             run_config_only_checks(cfg)
         assert exc.value.code == "date_shift_requires_date_format"
 
-    def test_bucketize_null_source_keeps_job_off_chunked(self, tmp_path):
-        cfg, sources = _bucketize_null_job(tmp_path)
+    def test_bucketize_decimal_source_keeps_job_off_chunked(self, tmp_path):
+        cfg, sources = _bucketize_decimal_job(tmp_path)
         plan = classify_job(
             cfg,
             **_planner_inputs(cfg, substrate="pandas", source_tables=sources),

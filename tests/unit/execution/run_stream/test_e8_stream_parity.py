@@ -214,8 +214,10 @@ def test_a_data_dependent_source_gate_still_refuses_a_stream(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """E8 drops the two named auto-route preferences only: a source whose output type would
-    depend on the chunk (bucketize over a numeric column with nulls) is still refused."""
-    table = pa.table({"val": pa.array([1.0, None] * 10, pa.float64()), "p": pa.array(range(20))})
+    depend on the chunk (bucketize over a decimal column) is still refused."""
+    table = pa.table(
+        {"val": pa.array([1, None] * 10, pa.decimal128(5, 2)), "p": pa.array(range(20))}
+    )
     cols = [
         {"name": "val", "strategy": "bucketize", "provider_config": {"width": 50}},
         support.pass_col("p"),
@@ -229,6 +231,32 @@ def test_a_data_dependent_source_gate_still_refuses_a_stream(
     assert error.message == str(reasons.safe_reason_summary(error.code.namespace, error.code))
     assert len(declines) == 1 and "bucketize_source_not_null_free_numeric" in declines[0]
     assert sink.calls == [] and not target.exists()
+
+
+@pytest.mark.parametrize("cells", [pa.int64(), pa.float64()], ids=str)
+@pytest.mark.parametrize(
+    "empty", [range(0, 9), range(0, 20, 3), range(20)], ids=["first", "some", "all"]
+)
+@pytest.mark.parametrize(
+    ("strategy", "options"), [("bucketize", {"width": 50}), ("top_code", {"preset": "hipaa_age"})]
+)
+def test_a_number_column_with_empty_cells_streams_to_the_resident_file(
+    tmp_path: Path, strategy: str, options: dict[str, Any], empty: range, cells: pa.DataType
+) -> None:
+    values = pa.array([None if i in empty else i * 7 for i in range(20)], cells)
+    table = pa.table({"val": values, "p": pa.array(range(20))})
+    cols = [
+        {"name": "val", "strategy": strategy, "provider_config": options},
+        support.pass_col("p"),
+    ]
+    cfg, lazy = rs.single_table_job(tmp_path, table, cols)
+    sink, target = rs.real_sink(tmp_path)
+    kind, result = _run(cfg, {support.TABLE: lazy}, sink, chunk_size_rows=4)
+    assert kind == "ran", result
+    written = pq.read_table(next(target.rglob("*.parquet")))
+    resident = rs.reference(cfg, table)
+    assert written.schema.field("val").type == resident.schema.field("val").type
+    assert written.to_pydict() == resident.to_pydict()
 
 
 # -- C9: one value-free precheck, called before profiling --------------------------------------

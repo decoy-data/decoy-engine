@@ -852,24 +852,27 @@ class TestChunkStateGates:
         )
         return cfg, {"accounts": pa.Table.from_pandas(df, preserve_index=False)}
 
-    def test_bucketize_null_in_one_chunk_stays_full_frame(self, tmp_path, monkeypatch):
-        """P3 remediation BLOCKER 2: bucketize output dtype depends on chunk
-        content when nulls are present (null-bearing chunks fall through to
-        the original value), so a null-bearing source fails closed."""
+    def test_bucketize_null_in_one_chunk_routes_identically(self, tmp_path, monkeypatch):
+        """An empty cell stays empty and every number becomes a text label, so a chunk with an
+        empty cell has the type of the others."""
         values: list[Any] = [i * 1.5 for i in range(_ROWS)]
         values[5] = None
         cfg, sources = self._bucketize_job(tmp_path, values)
-        auto, forced = _run_pair(cfg, sources, monkeypatch, explain_plan=True)
-        _assert_full_frame_and_identical(auto, forced, "accounts", "bucketize")
+        auto, forced = _run_pair(cfg, sources, monkeypatch)
+        assert auto.quality_metrics["auto_chunk"]["mode"] == "chunked"
+        a, f = auto.outputs["accounts"], forced.outputs["accounts"]
+        assert [str(fl.type) for fl in a.schema] == [str(fl.type) for fl in f.schema]
+        assert a.equals(f)
 
-    def test_bucketize_all_null_tail_chunk_stays_full_frame(self, tmp_path, monkeypatch):
-        """The reviewer's all-null tail-chunk counterexample: the tail chunk
-        yields a null-typed column that a promoting concat would silently
-        widen into a schema the full-frame run never produces."""
+    def test_bucketize_all_null_tail_chunk_routes_identically(self, tmp_path, monkeypatch):
+        """A tail chunk of empty cells only must not change the schema of the whole table."""
         values = [(-1) ** i * (i * 7.3) for i in range(48)] + [None] * 12
         cfg, sources = self._bucketize_job(tmp_path, values)
-        auto, forced = _run_pair(cfg, sources, monkeypatch, explain_plan=True)
-        _assert_full_frame_and_identical(auto, forced, "accounts", "bucketize")
+        auto, forced = _run_pair(cfg, sources, monkeypatch)
+        assert auto.quality_metrics["auto_chunk"]["mode"] == "chunked"
+        a, f = auto.outputs["accounts"], forced.outputs["accounts"]
+        assert [str(fl.type) for fl in a.schema] == [str(fl.type) for fl in f.schema]
+        assert a.equals(f)
 
     def test_bucketize_non_numeric_source_is_refused_at_compile(self, tmp_path, monkeypatch):
         """A text source has no number to bucket: the plan refuses the undeclared column before

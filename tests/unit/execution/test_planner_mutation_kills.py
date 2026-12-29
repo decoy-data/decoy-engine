@@ -293,10 +293,9 @@ class TestRuntimeSourceBucketizeGate:
         assert "bucketize_source_not_null_free_numeric" in joined  # lowercase code
         assert "s (string is not numeric)" in joined
 
-    def test_numeric_bucketize_with_nulls_rejected(self):
-        tbl = pa.table({"num": pa.array([1, None], type=pa.int64())})
-        joined = "; ".join(_rr(tbl, bucketize_columns=["num"]))
-        assert "num (numeric with nulls)" in joined  # kills `> 1` null-count flip
+    def test_numeric_bucketize_with_nulls_is_admitted(self):
+        tbl = pa.table({"num": pa.array([1.5, None], type=pa.float64())})
+        assert _rr(tbl, bucketize_columns=["num"]) == []
 
     def test_two_bad_bucketize_columns_are_comma_joined(self):
         tbl = pa.table({"sa": pa.array(["a", "b"]), "sb": pa.array(["a", "b"])})

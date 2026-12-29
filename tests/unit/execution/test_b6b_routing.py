@@ -56,7 +56,7 @@ GATE_CASES: dict[str, tuple[list[dict[str, Any]], dict[str, pa.Array], str | Non
     "int_null_free": ([support.pass_col("x")], {"x": pa.array(range(N), pa.int64())}, None),
     "bucketize_with_nulls": (
         *_bucketize("v", pa.array([None if i % 3 == 0 else i * 1.5 for i in range(N)])),
-        "bucketize_source_not_null_free_numeric",
+        None,
     ),
     "bucketize_non_numeric": (
         *_bucketize("v", pa.array([f"s{i}" for i in range(N)])),

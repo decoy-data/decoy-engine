@@ -38,6 +38,8 @@ CHUNK_STABLE_MASKED_SOURCE_TYPES: Mapping[str, frozenset[str]] = {
     "redact": frozenset({INT_WITH_NULLS, DECIMAL, BINARY}),
     "faker": frozenset({INT_WITH_NULLS}),
     "geo_generalize": frozenset({INT_WITH_NULLS, DECIMAL}),
+    "top_code": frozenset({INT_WITH_NULLS}),
+    "bucketize": frozenset({INT_WITH_NULLS}),
 }
 
 # hash and redact pin their chunked output to Arrow `string`, while the full-frame route writes
