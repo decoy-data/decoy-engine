@@ -274,6 +274,24 @@ def test_a_calculated_whole_number_compares_exactly(condition: str, rows: list[i
     assert _kept(condition, v=_WIDE) == [cells[row] for row in rows]
 
 
+@pytest.mark.parametrize("blank", [[], [None]], ids=["full", "empty_cell"])
+def test_an_encoded_column_and_a_truth_value_with_a_blank_calculate(blank: list[None]) -> None:
+    cells = [6, 9, *blank]
+    columns = {
+        "v": pa.array(cells, pa.uint8()).dictionary_encode(),
+        "b": pa.array([True, False, *blank], pa.bool_()),
+        "w": pa.array([2**62, 2**62, *blank], pa.int64()),
+    }
+    assert _derive("v // 2", **columns).to_pylist() == [3, 4, *blank]
+    assert _derive("v * 100", **columns).to_pylist() == [600, 900, *blank]
+    assert _derive("v + b", **columns).to_pylist() == [7, 9, *blank]
+    assert _derive("w * 2 + b", **columns).to_pylist() == [2**63 + 1, 2**63, *blank]
+    assert _kept("v % 2 == 0", **columns) == [6]
+    assert _kept("v > 7", **columns) == [9]
+    copied = _derive("v", **columns)
+    assert pa.types.is_dictionary(copied.type) and copied.to_pylist() == cells
+
+
 def test_a_negated_part_is_an_operand() -> None:
     v = pa.array([2**63 - 1, 1, None], pa.int64())
     assert _derive("~v.fillna(0)", v=v).to_pylist() == [-(2**63), -2, -1]

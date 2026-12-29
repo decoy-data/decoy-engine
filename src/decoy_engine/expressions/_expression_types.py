@@ -381,7 +381,7 @@ class ExpressionBinder(ast.NodeTransformer):
         }
         self._judge = _Judge(parsed, self.families.get)
         self._integers = IntegerParts(
-            {name: self._raw.get(parsed.column(name)) for name in _bare_names(parsed.body)},
+            {name: self._plain.get(parsed.column(name)) for name in _bare_names(parsed.body)},
             frame.index,
             self._evaluated,
         )

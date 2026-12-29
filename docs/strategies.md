@@ -2179,7 +2179,8 @@ holds decides, so `v.fillna(0) + 1` and `v + True` count too. `//` rounds down, 
 remainder that belongs to it. A result that fits neither type, a division by zero with `//` or `%`,
 and a column of whole numbers to a negative power are refused with `runtime/derive_expression_error`
 or `runtime/filter_expression_error`. `/`, and a calculation with a float, give a float, which holds
-whole numbers exactly only up to 2^53. A `derive` that only copies a column (`v`) keeps its type.
+whole numbers exactly only up to 2^53. A total (`v.sum()`, `v.cumsum()`, `v.prod()`) does not check that
+its result fits 64 bits. A `derive` that only copies a column (`v`) keeps its type.
 
 A gate that selects some rows leaves the others as they were, so the column holds the retained
 values beside what the rule produced. They must be the same kind: text, integer, float, decimal,
