@@ -22,7 +22,7 @@ __all__ = [
     "same_value",
 ]
 
-Entry = Mapping[str, Any]
+_Entry = Mapping[str, Any]
 
 
 @dataclass(frozen=True)
@@ -34,7 +34,7 @@ class OptionConflict:
     option: Any
 
 
-def _options(entry: Entry) -> dict[Any, Any]:
+def _options(entry: _Entry) -> dict[Any, Any]:
     """The options `entry` writes. A null option is one that is not set."""
     config = entry.get("provider_config")
     options = config if isinstance(config, Mapping) else {}
@@ -66,7 +66,7 @@ def _comparable(option: Any, value: Any) -> Any:
     }
 
 
-def _groups(columns: Sequence[Entry]) -> Iterator[tuple[int, list[Entry]]]:
+def _groups(columns: Sequence[_Entry]) -> Iterator[tuple[int, list[_Entry]]]:
     """The place of each group's first column, and the columns of the group, that one first."""
     seen: set[frozenset[str]] = set()
     for place, head in enumerate(columns):
@@ -92,12 +92,12 @@ def _groups(columns: Sequence[Entry]) -> Iterator[tuple[int, list[Entry]]]:
         )
 
 
-def _joined(members: Sequence[Entry]) -> dict[Any, Any]:
+def _joined(members: Sequence[_Entry]) -> dict[Any, Any]:
     """The options that the columns of one group write. The first column that writes one gives it."""
     return {k: v for entry in reversed(members) for k, v in _options(entry).items()}
 
 
-def join_group_options(columns: Sequence[Entry]) -> list[Entry]:
+def join_group_options(columns: Sequence[_Entry]) -> list[_Entry]:
     """`columns` with the options of each group on its first column. A column whose options do not
     change keeps its own entry, so its plan seed stays the same."""
     entries = list(columns)
@@ -108,7 +108,7 @@ def join_group_options(columns: Sequence[Entry]) -> list[Entry]:
     return entries
 
 
-def effective_entries(columns: Sequence[Entry]) -> list[Entry]:
+def effective_entries(columns: Sequence[_Entry]) -> list[_Entry]:
     """`columns` with the options of its group on every member, for a check that reads one member."""
     joined: dict[Any, dict[Any, Any]] = {}
     for _, members in _groups(columns):
@@ -123,10 +123,10 @@ def effective_entries(columns: Sequence[Entry]) -> list[Entry]:
     ]
 
 
-def group_option_conflict(columns: Sequence[Entry]) -> OptionConflict | None:
+def group_option_conflict(columns: Sequence[_Entry]) -> OptionConflict | None:
     """The first option that two columns of one group write with different values."""
     for _, members in _groups(columns):
-        written: dict[Any, tuple[Entry, Any]] = {}
+        written: dict[Any, tuple[_Entry, Any]] = {}
         for entry in members:
             for option, value in _options(entry).items():
                 first, wanted = written.setdefault(option, (entry, value))
