@@ -199,7 +199,7 @@ def post_scan_gate_applies(config: Mapping[str, Any]) -> bool:
     return bool(config.get("relationships")) or post_scan_integrity_requested(config)
 
 
-def post_scan_sources(config: Mapping[str, Any]) -> tuple[str, ...]:
+def post_scan_sources(config: Mapping[str, Any]) -> tuple[DetectorSource, ...]:
     """The detector sources of the run's post-scan; empty when the run has none."""
     if not post_scan_integrity_requested(config):
         return ()
