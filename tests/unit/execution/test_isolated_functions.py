@@ -206,6 +206,16 @@ def test_a_provider_that_the_column_never_draws_from_changes_nothing(
     assert not child_lacks_function(config)
 
 
+def test_a_composite_draws_whatever_strategy_its_columns_name(
+    register: Callable[..., None],
+) -> None:
+    register("person_last_name")
+    config = _group("composite_name_email", {}, "first_name", "last_name", "email")
+    for column in config["tables"][0]["columns"]:
+        column["strategy"] = "redact"
+    assert {name for _, name in registered_functions_of(config)} == {"person_last_name"}
+
+
 def test_a_child_without_a_provider_draws_from_the_one_of_its_column(
     register: Callable[..., None],
 ) -> None:
