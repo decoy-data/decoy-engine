@@ -20,7 +20,7 @@ INTEGER = {
     "error_policy": "fail",
 }
 # A strategy that writes its column without a read of it. The column is in the source all the same.
-MADE = {"strategy": "derived", "provider_config": {"expression": "concat(z, 'x')"}}
+MADE = {"strategy": "derived", "provider_config": {"expression": 'concat(z, "x")'}}
 WAYS = ["config only", "with the footer", "default", "full_frame", "sequential"]
 
 
@@ -36,7 +36,18 @@ def _config(folder: Path, surface: str, expression: str, declared: dict[str, Any
         columns[1] = {"name": "z", "strategy": "redact", "when": expression}
     if surface == "derive":
         columns.append({"name": "made", "strategy": "passthrough"})
-    config = validated(folder, {"t": source}, {"t": columns})
+    # The sequential route takes only a job with a relationship, so every job has one beside `t`.
+    key = pa.table({"x": ["1"]})
+    rest = {name: write(folder / f"{name}.parquet", key) for name in ("parent", "child")}
+    keep = [{"name": "x", "strategy": "passthrough"}]
+    edge = {
+        "parent": {"table": "parent", "columns": ["x"]},
+        "children": [{"table": "child", "columns": ["x"]}],
+        "orphan_policy": "preserve",
+        "namespace": "edge",
+    }
+    tables = {"t": columns, "parent": keep, "child": keep}
+    config = validated(folder, {"t": source, **rest}, tables, relationships=[edge])
     if surface == "filter":
         config["tables"][0]["transforms"] = [{"op": "filter", "expression": expression}]
     if surface == "derive":
@@ -113,10 +124,12 @@ def test_text_joins_and_does_not_calculate(surface: str, way: str, tmp_path: Pat
 def test_a_strategy_that_needs_a_number_has_one_answer(way: str, tmp_path: Path) -> None:
     for declared, accepted in ((INTEGER, True), ({}, False)):
         config = _config(tmp_path, "when", "z == 'a'", declared)
-        config["tables"][0]["columns"][0].update(strategy="top_code", provider_config={"upper": 89})
+        config["tables"][0]["columns"][0].update(
+            strategy="top_code", provider_config={"preset": "hipaa_age"}
+        )
         if accepted:
             _try(config, way)
             continue
         with pytest.raises(PlanCompileError) as caught:
             _try(config, way)
-        assert caught.value.code == "column_shape_mismatch"
+        assert caught.value.code == "column_shape_required"
