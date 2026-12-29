@@ -85,7 +85,7 @@ __all__ = [
     "downscale_config",
     "downscale_job",
     "downscale_sources",
-    "probe_job",
+    "private_outputs",
     "scale_row_count",
 ]
 
@@ -125,7 +125,6 @@ def downscale_config(
     fraction: float,
     *,
     floor_rows: int = DEFAULT_PROBE_FLOOR_ROWS,
-    private_dir: Path | None = None,
 ) -> dict[str, Any]:
     """A deep-copied `config` with every GENERATE-kind table's `row_count`
     scaled by `fraction` (`scale_row_count`'s floor applies per table).
@@ -140,12 +139,8 @@ def downscale_config(
     gets both bounds rewritten for the scaled sizes (`_loosened_bounds`), and a
     self-reference's explicit `root_count` is held to the scaled row count
     (`_clamp_root_counts`).
-
-    With `private_dir`, every path the config names as output points into it.
     """
     scaled = copy.deepcopy(config)
-    if private_dir is not None:
-        _point_outputs_into(scaled, private_dir)
     for table in scaled.get("tables") or []:
         if not isinstance(table, dict):
             continue
@@ -282,12 +277,9 @@ def downscale_job(
     fraction: float,
     *,
     floor_rows: int = DEFAULT_PROBE_FLOOR_ROWS,
-    private_dir: Path | None = None,
 ) -> ScaledJob:
     """`downscale_config` + `downscale_sources` composed into one `ScaledJob`."""
-    scaled_config = downscale_config(
-        config, fraction, floor_rows=floor_rows, private_dir=private_dir
-    )
+    scaled_config = downscale_config(config, fraction, floor_rows=floor_rows)
     scaled_sources = downscale_sources(sources or {}, fraction, floor_rows=floor_rows)
     row_counts: dict[str, int] = {name: table.num_rows for name, table in scaled_sources.items()}
     for table in scaled_config.get("tables") or []:
@@ -301,15 +293,11 @@ def downscale_job(
 
 
 @contextlib.contextmanager
-def probe_job(
-    config: dict[str, Any],
-    sources: dict[str, pa.Table] | None,
-    fraction: float,
-    *,
-    floor_rows: int,
-) -> Iterator[ScaledJob]:
-    """The scaled job one probe run measures. Its output paths are in a protected folder made
-    for this run and removed with it. `_probe.py`'s way into this module for a run."""
+def private_outputs(config: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """The scaled `config` with its output paths in a protected folder, for one sample run.
+
+    Rewrites `config` in place. The folder is made on entry and removed with its contents."""
     with fileaccess.CleanupLedger() as ledger:
         private = fileaccess.allocate_protected_dir(ledger, prefix="decoy-probe-output-")
-        yield downscale_job(config, sources, fraction, floor_rows=floor_rows, private_dir=private)
+        _point_outputs_into(config, private)
+        yield config

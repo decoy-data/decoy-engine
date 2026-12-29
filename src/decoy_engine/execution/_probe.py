@@ -56,7 +56,8 @@ from decoy_engine.execution._isolated_common import IsolatedRunResult
 from decoy_engine.execution._isolated_run import run_pipeline_isolated
 from decoy_engine.execution._probe_scale import (
     DEFAULT_PROBE_FLOOR_ROWS,
-    probe_job,
+    downscale_job,
+    private_outputs,
 )
 from decoy_engine.execution.pipeline._native_notice import (
     child_lacks_key,
@@ -78,6 +79,10 @@ __all__ = [
 ]
 
 _MIB = 1024 * 1024
+
+# Arguments of the caller that stay in the parent: an object the child cannot be given, and the
+# places a run writes to, which a sample run must not share with the job.
+_NOT_FOR_THE_CHILD = frozenset({"key_provider", "quarantine_path", "output_dir", "staging_dir"})
 
 # The one value-free explanation a deferred measurement records and returns.
 _DEFERRED_REASON = (
@@ -274,45 +279,47 @@ def _run_one_probe(
     naming why the run cannot be trusted -- the caller propagates the
     latter straight through as the whole probe's verdict.
     """
-    with probe_job(config, sources, fraction, floor_rows=floor_rows) as scaled:
-        achieved_rows = scaled.row_counts.get(reference_table)
-        if achieved_rows is None:
-            return ProbeResult(
-                conclusive=False,
-                reason=(
-                    f"reference_table {reference_table!r} has no scaled row count "
-                    "(not a resident source or a generate table) -- cannot anchor "
-                    "the probe's x-axis"
-                ),
-            )
-        # Forced full_frame (§13's whole point: measure the FULL_FRAME peak
-        # specifically, not whatever the downscaled job's own auto-router would
-        # pick -- a small relationship-bearing pure-mask job would otherwise
-        # legacy-route to `sequential` under the row-count gate and measure the
-        # wrong path entirely).
-        if child_lacks_key(scaled.config, run_pipeline_kwargs):
-            return ProbeResult(conclusive=False, reason="probe not run: key_provider_object")
+    scaled = downscale_job(config, sources, fraction, floor_rows=floor_rows)
+    achieved_rows = scaled.row_counts.get(reference_table)
+    if achieved_rows is None:
+        return ProbeResult(
+            conclusive=False,
+            reason=(
+                f"reference_table {reference_table!r} has no scaled row count "
+                "(not a resident source or a generate table) -- cannot anchor "
+                "the probe's x-axis"
+            ),
+        )
+    # Forced full_frame (§13's whole point: measure the FULL_FRAME peak
+    # specifically, not whatever the downscaled job's own auto-router would
+    # pick -- a small relationship-bearing pure-mask job would otherwise
+    # legacy-route to `sequential` under the row-count gate and measure the
+    # wrong path entirely).
+    if child_lacks_key(scaled.config, run_pipeline_kwargs):
+        return ProbeResult(conclusive=False, reason="probe not run: key_provider_object")
+    # The probe owns where the sample run writes, so the folder is made only for a child that
+    # starts. Nor is the child given an object: it reads the key from the config's reference.
+    with private_outputs(scaled.config) as child_config:
         result = run_isolated(
-            scaled.config,
+            child_config,
             scaled.sources,
             mem_cap_bytes=mem_cap_bytes,
             isolate=True,
             timeout_s=timeout_s,
             execution_mode="full_frame",
-            # The child is given no object: it reads the key from the config's reference.
-            **{k: v for k, v in run_pipeline_kwargs.items() if k != "key_provider"},
+            **{k: v for k, v in run_pipeline_kwargs.items() if k not in _NOT_FOR_THE_CHILD},
         )
-        if result.outcome != "completed" or not result.isolated or result.peak_rss_mb is None:
-            return ProbeResult(
-                conclusive=False,
-                reason=(
-                    f"probe run at {fraction:.2%} ({achieved_rows:,} rows) did not "
-                    f"yield a clean measured peak: outcome={result.outcome!r}, "
-                    f"isolated={result.isolated!r}, peak_rss_mb={result.peak_rss_mb!r}"
-                    + (f"; error={result.error}" if result.error else "")
-                ),
-            )
-        return ProbePoint(rows=achieved_rows, peak_bytes=int(result.peak_rss_mb * _MIB))
+    if result.outcome != "completed" or not result.isolated or result.peak_rss_mb is None:
+        return ProbeResult(
+            conclusive=False,
+            reason=(
+                f"probe run at {fraction:.2%} ({achieved_rows:,} rows) did not "
+                f"yield a clean measured peak: outcome={result.outcome!r}, "
+                f"isolated={result.isolated!r}, peak_rss_mb={result.peak_rss_mb!r}"
+                + (f"; error={result.error}" if result.error else "")
+            ),
+        )
+    return ProbePoint(rows=achieved_rows, peak_bytes=int(result.peak_rss_mb * _MIB))
 
 
 def probe_peak_bytes(

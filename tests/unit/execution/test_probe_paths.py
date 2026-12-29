@@ -58,25 +58,6 @@ def test_a_probe_writes_no_file_the_config_names(
     assert config["quarantine"]["output_path"] == str(users_file)
 
 
-def _path_fields(model: type[BaseModel], seen: set[type] | None = None) -> set[str]:
-    """`Model.field` for every field of the config schema whose name says it holds a path."""
-    seen = set() if seen is None else seen
-    found: set[str] = set()
-    if model in seen:
-        return found
-    seen.add(model)
-    for name, info in model.model_fields.items():
-        if any(word in name.split("_") for word in ("path", "file", "dir")):
-            found.add(f"{model.__name__}.{name}")
-        stack = [info.annotation]
-        while stack:
-            kind = stack.pop()
-            if isinstance(kind, type) and issubclass(kind, BaseModel):
-                found |= _path_fields(kind, seen)
-            stack.extend(getattr(kind, "__args__", ()))
-    return found
-
-
 def test_a_quarantine_file_of_an_earlier_run_stays_byte_identical(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -159,28 +140,111 @@ def test_the_output_folder_is_gone_however_the_sample_run_ends(
     assert folders and not any(folder.exists() for folder in folders)
 
 
-# Read by a run, never written.
-_INPUT_PATHS = {
+def test_the_paths_a_caller_passes_are_not_given_to_the_sample_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config, sources, _ = int_job(tmp_path, values=[101, BIG] * 3)
+    config["global_settings"]["mask_secret_ref"] = f"env:{_ENV}"
+    monkeypatch.setenv(_ENV, "ab" * 32)
+    quarantine, output, staging = (tmp_path / name for name in ("mine.jsonl", "out", "staging"))
+    ran = _probe.probe_peak_bytes(
+        config,
+        sources,
+        reference_table="t",
+        target_rows=1_000,
+        floor_rows=1,
+        probe_fractions=(0.5, 1.0),
+        engine_version="x",
+        quarantine_path=str(quarantine),
+        output_dir=str(output),
+        staging_dir=str(staging),
+    )
+    assert ran.low_point is not None and ran.high_point is not None, ran.reason
+    assert not quarantine.exists() and not output.exists() and not staging.exists()
+
+
+@pytest.mark.parametrize("answer", ["unknown reference table", "key provider object"])
+def test_an_answer_given_without_a_sample_run_makes_no_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    config, sources, _ = int_job(tmp_path, values=[101, 101])
+
+    def no_folder(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("no sample run starts, so no folder is wanted")
+
+    monkeypatch.setattr("decoy_engine.fileaccess.allocate_protected_dir", no_folder)
+    provider = {"key_provider": object()} if answer == "key provider object" else {}
+    ran = _probe.probe_peak_bytes(
+        config,
+        sources,
+        reference_table="t" if provider else "nope",
+        target_rows=1_000,
+        floor_rows=1,
+        probe_fractions=(0.5, 1.0),
+        engine_version="x",
+        run_isolated=no_folder,
+        **provider,
+    )
+    assert not ran.conclusive
+    assert ("key_provider_object" if provider else "no scaled row count") in ran.reason
+
+
+def _marked_paths(model: type[BaseModel], seen: set[type] | None = None) -> set[str]:
+    """`Model.field` for every field of the config schema that carries the path mark."""
+    seen = set() if seen is None else seen
+    found: set[str] = set()
+    if model in seen:
+        return found
+    seen.add(model)
+    for name, info in model.model_fields.items():
+        extra = info.json_schema_extra
+        if isinstance(extra, dict) and extra.get("x-decoy-path"):
+            found.add(f"{model.__name__}.{name}")
+        for kind in _models_of(info.annotation):
+            found |= _marked_paths(kind, seen)
+    return found
+
+
+def _models_of(annotation: Any) -> list[type[BaseModel]]:
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return [annotation]
+    return [m for arg in getattr(annotation, "__args__", ()) for m in _models_of(arg)]
+
+
+# Marked paths, all of them read by a run.
+_MARKED_READS = {
     "FileSource.path",
     "FileSource.column_names_file",
-    "ScanBaselineConfig.path",
+    "S3Source.key",
+    "GCSSource.object",
 }
-# Written by a run or for it: a probe points each of these into its own folder.
-_OUTPUT_PATHS = {"QuarantineConfig.output_path", "FileTarget.path"}
+# The free-text fields of the blocks a run writes to. They carry no path mark, and a probe
+# points each into its own folder.
+_WRITTEN = {"QuarantineConfig.output_path", "FileTarget.path"}
 
 
 def test_every_path_of_the_config_schema_is_known_to_the_probe(tmp_path: Path) -> None:
-    fields = _path_fields(PipelineConfig)
-    assert fields - _INPUT_PATHS == _OUTPUT_PATHS, (
-        "classify a new path field, here and in the probe"
+    assert _marked_paths(PipelineConfig) == _MARKED_READS, (
+        "classify a new marked path, here and in the probe"
     )
+    written = {
+        f"{model.__name__}.{name}"
+        for block in ("targets", "quarantine")
+        for model in _models_of(PipelineConfig.model_fields[block].annotation)
+        for name, info in model.model_fields.items()
+        if info.annotation in (str, str | None)
+    }
+    assert written == _WRITTEN, "a probe must point a new written field into its own folder"
     config = {
         "quarantine": {"enabled": True, "output_path": "/users/q.jsonl"},
         "targets": {"t": {"type": "file", "path": "/users/out.parquet", "format": "parquet"}},
         "sources": {"t": {"type": "file", "path": "/users/in.parquet", "format": "parquet"}},
     }
-    scaled = downscale_config(config, 0.5, private_dir=tmp_path)
-    assert Path(scaled["quarantine"]["output_path"]).parent == tmp_path
-    assert Path(scaled["targets"]["t"]["path"]).parent == tmp_path
-    assert scaled["sources"] == config["sources"]
+    from decoy_engine.execution._probe_scale import private_outputs
+
+    with private_outputs(downscale_config(config, 0.5)) as child:
+        assert Path(child["quarantine"]["output_path"]).parent.is_dir()
+        assert Path(child["quarantine"]["output_path"]) != Path("/users/q.jsonl")
+        assert Path(child["targets"]["t"]["path"]).parent != Path("/users")
+        assert child["sources"] == config["sources"]
     assert config["targets"]["t"]["path"] == "/users/out.parquet"
