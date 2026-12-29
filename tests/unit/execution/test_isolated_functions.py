@@ -175,6 +175,7 @@ def test_a_generated_faker_column_with_a_registered_function_is_refused(
         run_pipeline_isolated(config, {}, engine_version="0.0.0-test")
     assert caught.value.path == "tables.t.generate_columns.c.faker_type"
     assert caught.value.reference == name
+    assert "call run_pipeline, or remove the function" in str(caught.value)
 
 
 def test_a_function_that_the_job_does_not_use_changes_nothing(

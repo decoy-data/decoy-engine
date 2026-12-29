@@ -73,7 +73,10 @@ def registered_functions_of(config: Mapping[str, Any]) -> Iterator[tuple[_Place,
 def _refusal(at: ConfigPosition, name: str) -> PlanCompileError:
     from decoy_engine.providers_v2.option_lists import PROVIDER_OPTION_KEYS
 
-    text = None
+    text: object = SafeText.const(
+        "The job draws from a function that you registered. An isolated run cannot take it along: "
+        "call run_pipeline, or remove the function."
+    )
     if name in PROVIDER_OPTION_KEYS:
         text = SafeText.literal_template(
             "The job draws from the function that you registered for {provider}. An isolated run "
