@@ -151,6 +151,38 @@ def test_the_parts_are_the_full_matrix() -> None:
     assert set(_GOLDEN) <= set(split)
 
 
+def _check_every_candidate_ran(report: dict[str, Any], types: tuple[str, ...]) -> None:
+    """The report has one row per candidate of `types`, certified or not, each from 8 seeds. A
+    candidate without a golden entry would else be left out unseen."""
+    ran = sorted((r["faker_type"], r["locale"]) for r in report["results"])
+    assert ran == sorted((t, loc) for t in types for loc in check_determinism.DEFAULT_LOCALES)
+    assert all(r["kwargs"] == {} for r in report["results"])
+    assert report["hash_seeds"] == list(range(8))
+    assert {r["k"] for r in report["results"]} == {8}
+
+
+@pytest.mark.parametrize("fault", ["none", "candidate", "row_k", "seeds"])
+def test_a_report_that_lacks_a_candidate_or_a_seed_is_refused(fault: str) -> None:
+    types = ("military_state", "first_name")
+    rows = [
+        {"faker_type": t, "locale": loc, "kwargs": {}, "status": "not_available", "k": 8}
+        for t in types
+        for loc in check_determinism.DEFAULT_LOCALES
+    ]
+    report: dict[str, Any] = {"results": rows, "hash_seeds": list(range(8))}
+    if fault == "candidate":
+        rows.remove(next(r for r in rows if r["faker_type"] == "military_state"))
+    elif fault == "row_k":
+        rows[0]["k"] = 1
+    elif fault == "seeds":
+        report["hash_seeds"] = [0]
+    if fault == "none":
+        _check_every_candidate_ran(report, types)
+    else:
+        with pytest.raises(AssertionError):
+            _check_every_candidate_ran(report, types)
+
+
 # One part took 75 to 131 s on a Mac and 179 to 190 s on a Linux node, so 3x the slower.
 @pytest.mark.timeout(600)
 @pytest.mark.determinism_harness
@@ -176,6 +208,7 @@ def test_full_matrix_against_golden(types: tuple[str, ...], tmp_path: Path) -> N
     report = json.loads((tmp_path / "report.json").read_text())
     assert exit_code == 0, f"regressions: {report.get('regressions')}"
     assert report["run_ok"] is True
+    _check_every_candidate_ran(report, types)
     # A golden candidate that no longer certifies is a regression, so every one was checked.
     expected = {key for key, row in _GOLDEN.items() if row["faker_type"] in types}
     certified = json.loads((tmp_path / "certified.json").read_text())
