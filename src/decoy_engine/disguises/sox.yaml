@@ -21,7 +21,7 @@
 id: sox
 version: "2026-12-29"
 name: "SOX Disguise"
-summary: "SOX insider-data protection: executive names, contact info, SSN, card numbers and fiscal dates. Pay amounts have no rule."
+summary: "SOX insider-data protection: executive names, email, US phone numbers, SSN, card numbers and fiscal dates. Pay amounts have no rule."
 regulation: "Sarbanes-Oxley Act - 15 U.S.C. §7201 (Sections 302, 404, 802, 906)"
 primary_buyer: "Public-company finance, audit, and compliance engineers"
 

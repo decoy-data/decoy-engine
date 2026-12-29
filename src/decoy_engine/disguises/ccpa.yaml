@@ -14,7 +14,7 @@
 id: ccpa
 version: "2026-12-29"
 name: "CCPA Disguise"
-summary: "CCPA/CPRA consumer PI defaults: names, email, phone, IP address, SSN and card numbers replaced, ZIP codes shortened, dates shifted."
+summary: "CCPA/CPRA consumer PI defaults: names, email, US phone numbers, IPv4 addresses, SSN and card numbers replaced, ZIP codes shortened, dates shifted."
 regulation: "California Consumer Privacy Act - Cal. Civ. Code §1798.100 et seq. (as amended by CPRA, effective 2023)"
 primary_buyer: "US consumer-tech and SaaS engineers serving California residents"
 

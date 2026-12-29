@@ -543,10 +543,14 @@ membership means that some configs are admitted. No config key, plan hash, reaso
 ZIP rule says that the first 3 digits stay and that small areas stay visible. Every rule, trigger and expected field is
 that of `2026-06-12`, so masked output does not change.
 
-**Pre-GA change (disguise summaries, 2026-12-29).** The `ccpa`, `ferpa`, `gdpr` and `sox` disguises are version
-`2026-12-29`. Their summaries say what their rules cover: `ccpa` has no hash rule, `ferpa` has no rule for grades,
-`gdpr` shifts dates where its summary said that they are generalised, and `sox` has no rule for pay amounts. Every
-rule, trigger and expected field is unchanged, so masked output does not change.
+**Pre-GA change (disguise summaries, 2026-12-29).** The `ccpa`, `default`, `ferpa`, `gdpr`, `pc` and `sox` disguises
+are version `2026-12-29`. Their summaries say what their rules cover: `ccpa` has no hash rule and its rules match US
+phone numbers and IPv4 addresses, as the phone rules of `default`, `ferpa`, `pc` and `sox` match US numbers; `ferpa`
+has no rule for grades, `gdpr` shifts dates where its summary said that they are generalised, and `sox` has no rule
+for pay amounts. Every rule, trigger and expected field is unchanged, so masked output does not change. A config holds
+its rules and runs as before, because the engine does not compare a pin with the shipped version. A policy expansion
+records the pin it was given in its fingerprint, so a pin moved to the new date changes that fingerprint. A check that
+compares a recorded version with the shipped one, such as the CLI's template check, needs the new date.
 
 **Pre-GA change (optional seed, KEY-ONE E1, 2026-12-09).** `global_settings.seed` is optional: the frozen config
 schema drops it from `required` and types it `integer` or `null`, default `null`. A config with no seed, or `seed: null`,

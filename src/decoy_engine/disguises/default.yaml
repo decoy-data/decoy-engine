@@ -3,9 +3,9 @@
 # but the data doesn't specifically smell like a regulated dataset.
 
 id: default
-version: "2026-06-12"
+version: "2026-12-29"
 name: "Default PII Disguise"
-summary: "Generic PII starter pack: email, phone, name, ZIP."
+summary: "Generic PII starter pack: email, US phone numbers, names, ZIP."
 primary_buyer: "Everyone"
 
 triggers:

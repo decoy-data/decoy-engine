@@ -104,9 +104,9 @@
 #   masked policyholder data in regulatory submissions or sharing decisions.
 
 id: pc
-version: "2026-06-29"
+version: "2026-12-29"
 name: "P&C Insurance"
-summary: "Property and Casualty insurance NPI protection under GLBA Safeguards Rule (16 CFR Part 314) and NAIC Model 668: policyholder SSN, VIN (ISO 3779 checksum-valid), driver license, names, contact, dates. SP-12. Honest gaps: policy number, claim number, amounts, loss descriptions, and agent IDs have no detectors and require manual column config."
+summary: "Property and Casualty insurance NPI protection under GLBA Safeguards Rule (16 CFR Part 314) and NAIC Model 668: policyholder SSN, VIN (ISO 3779 checksum-valid), driver license, names, addresses, email, US phone numbers, dates. SP-12. Honest gaps: policy number, claim number, amounts, loss descriptions, and agent IDs have no detectors and require manual column config."
 regulation: "GLBA Safeguards Rule (16 CFR Part 314, 2023 update); NAIC Model Insurance Data Security Law (Model 668); CCPA where applicable"
 primary_buyer: "P&C insurance data engineers"
 
