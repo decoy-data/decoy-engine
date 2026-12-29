@@ -62,12 +62,16 @@ that validates at full size never becomes invalid only in its probe.
 
 from __future__ import annotations
 
+import contextlib
 import copy
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
 
+from decoy_engine import fileaccess
 from decoy_engine.config import (
     generate_columns_of,
     is_exact_sequence_key,
@@ -81,6 +85,7 @@ __all__ = [
     "downscale_config",
     "downscale_job",
     "downscale_sources",
+    "probe_job",
     "scale_row_count",
 ]
 
@@ -116,7 +121,11 @@ def scale_row_count(
 
 
 def downscale_config(
-    config: dict[str, Any], fraction: float, *, floor_rows: int = DEFAULT_PROBE_FLOOR_ROWS
+    config: dict[str, Any],
+    fraction: float,
+    *,
+    floor_rows: int = DEFAULT_PROBE_FLOOR_ROWS,
+    private_dir: Path | None = None,
 ) -> dict[str, Any]:
     """A deep-copied `config` with every GENERATE-kind table's `row_count`
     scaled by `fraction` (`scale_row_count`'s floor applies per table).
@@ -131,8 +140,12 @@ def downscale_config(
     gets both bounds rewritten for the scaled sizes (`_loosened_bounds`), and a
     self-reference's explicit `root_count` is held to the scaled row count
     (`_clamp_root_counts`).
+
+    With `private_dir`, every path the config names as output points into it.
     """
     scaled = copy.deepcopy(config)
+    if private_dir is not None:
+        _point_outputs_into(scaled, private_dir)
     for table in scaled.get("tables") or []:
         if not isinstance(table, dict):
             continue
@@ -144,6 +157,19 @@ def downscale_config(
     _loosen_per_parent_bounds(scaled)
     _clamp_root_counts(scaled)
     return scaled
+
+
+def _point_outputs_into(scaled: dict[str, Any], private_dir: Path) -> None:
+    """Point the quarantine file and every file target of `scaled` into `private_dir`, in place.
+
+    A probe writes what the job writes, because the write is part of the memory used; it must
+    never write it where the job's own run would."""
+    quarantine = scaled.get("quarantine")
+    if isinstance(quarantine, dict) and quarantine.get("output_path"):
+        quarantine["output_path"] = str(private_dir / "quarantine.jsonl")
+    for index, target in enumerate((scaled.get("targets") or {}).values()):
+        if isinstance(target, dict) and target.get("type") == "file" and target.get("path"):
+            target["path"] = str(private_dir / f"{index}-{Path(target['path']).name}")
 
 
 def _loosened_bounds(lo: int, hi: int, rows: int, parent_rows: int, exact: bool) -> tuple[int, int]:
@@ -256,11 +282,12 @@ def downscale_job(
     fraction: float,
     *,
     floor_rows: int = DEFAULT_PROBE_FLOOR_ROWS,
+    private_dir: Path | None = None,
 ) -> ScaledJob:
-    """`downscale_config` + `downscale_sources` composed into one `ScaledJob`,
-    `_probe.py`'s single entry point into this module.
-    """
-    scaled_config = downscale_config(config, fraction, floor_rows=floor_rows)
+    """`downscale_config` + `downscale_sources` composed into one `ScaledJob`."""
+    scaled_config = downscale_config(
+        config, fraction, floor_rows=floor_rows, private_dir=private_dir
+    )
     scaled_sources = downscale_sources(sources or {}, fraction, floor_rows=floor_rows)
     row_counts: dict[str, int] = {name: table.num_rows for name, table in scaled_sources.items()}
     for table in scaled_config.get("tables") or []:
@@ -271,3 +298,18 @@ def downscale_job(
         if isinstance(row_count, int) and isinstance(name, str):
             row_counts[name] = row_count
     return ScaledJob(config=scaled_config, sources=scaled_sources, row_counts=row_counts)
+
+
+@contextlib.contextmanager
+def probe_job(
+    config: dict[str, Any],
+    sources: dict[str, pa.Table] | None,
+    fraction: float,
+    *,
+    floor_rows: int,
+) -> Iterator[ScaledJob]:
+    """The scaled job one probe run measures. Its output paths are in a protected folder made
+    for this run and removed with it. `_probe.py`'s way into this module for a run."""
+    with fileaccess.CleanupLedger() as ledger:
+        private = fileaccess.allocate_protected_dir(ledger, prefix="decoy-probe-output-")
+        yield downscale_job(config, sources, fraction, floor_rows=floor_rows, private_dir=private)
