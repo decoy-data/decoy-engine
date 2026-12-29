@@ -6,8 +6,11 @@ A decimal column whose values are all whole numbers, such as an ID that a databa
 judged like the whole-number column it is. Scan, `init` and the checks before and after a run can name it as an SSN,
 phone number, card number or another kind. A column with any fraction is judged as before.
 
-A column of whole amounts can be named too, in the same way the same column of integers is. To let a run pass, give the
-column a masking strategy, or confirm that it stays as it is:
+A column of whole amounts can be named too, in the same way the same column of integers is. A card number in a decimal
+column gets `redact` from `init`, because `fpe` cannot read decimals.
+
+To let a run pass, give the column a masking strategy, or confirm that it stays as it is. `decoy validate` prints the
+entry for each finding. In YAML:
 
 ```
 post_scan:
@@ -15,4 +18,5 @@ post_scan:
     - {table: orders, column: amount, detector_id: us_zip, source: regex, strategy: passthrough}
 ```
 
-`strategy` is the one the column has in the config, and `detector_id` is the kind the check names.
+`strategy: passthrough` is for a column that has a rule, also for the rows that a `when` leaves as they are. For a
+column with no rule, leave `strategy` out. `detector_id` is the kind the check names.

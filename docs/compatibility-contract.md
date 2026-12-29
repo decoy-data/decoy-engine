@@ -500,7 +500,10 @@ before a run and the check after a run. A run with `pre_scan.on_findings: fail` 
 where it passed; a `post_scan.dismissed` entry or a masking strategy covers it. A column of whole amounts can be named
 like the same column of integers, for example five digits as a ZIP code. A scan of a sample reads such columns of a
 local Parquet file once more; a sampled cloud object is read as written. No masked value of an existing config changes.
-For the starter, a decimal with places now counts as whole numbers when the local file read says so.
+For the starter, a decimal with places now counts as whole numbers when the local file read says so. Where the plan's
+shape table says that the rule of a found kind cannot read a decimal (`fpe` for a card number), `starter_config` writes
+`redact`, as it does for a kind found in a float column. `decoy_engine.detection` gains `all_whole`,
+`batches_are_whole`, `head_of`, `stated_columns` and `whole_columns`, which profiling and verification use.
 
 **Pre-GA change (starter ZIP rule, INIT-STARTERS, 2026-12-27).** `starter_config` and the starter review now write
 `geo_generalize` with `type: zip` and `cascade: [zip3, suppress]` for a ZIP column, where they wrote `truncate` with
