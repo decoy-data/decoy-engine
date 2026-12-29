@@ -58,8 +58,8 @@ values look unique. For a decimal with places, the second rule needs `init` to r
 different and join between Parquet files that store them with the same number of decimal places. The note beside the
 column says how a CSV file can join it.
 
-A column that holds a kind that must be removed, such as a card security code, is no longer written as `hash` because
-another table has a column of the same name.
+A column that holds a kind that must be removed, such as a card security code, gets `redact` also when another table has
+a column of the same name.
 
 ### Fixed (disguise summaries, DISGUISE-SUMMARIES, 2026-12-29)
 
@@ -1359,4 +1359,4 @@ Columns of one faker provider that use the same locale, build settings and pool 
 
 The shared pool of a value-keyed faker rule is now built from a seed derived from the mask key, not from `global_settings.seed`. Changing only `global_settings.seed` no longer changes masked output. Output of pooled `reuse` rules changes once, including rules that write or bind a namespace.
 
-[Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.28.25...HEAD
+[Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.28.27...HEAD
