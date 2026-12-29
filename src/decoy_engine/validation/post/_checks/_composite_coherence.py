@@ -41,6 +41,7 @@ _CITY_STATE_ZIP = "composite_city_state_zip"
 _PERSON = "composite_person"
 _ADDRESS = "composite_address"
 _PROVIDER = "composite_provider"
+_DOMAIN_MARK = "\0"
 
 
 def run_composite_coherence(ctx: ScanContext) -> ScanOutcome:
@@ -120,8 +121,8 @@ def _email_rows(
     firsts: list[object], lasts: list[object], emails: list[object], options: Mapping[str, Any]
 ) -> tuple[int, int]:
     """(rows checked, rows whose address is the one the group writes for the two names). A row with a
-    null is skipped. The domain is no part of the contract, so the address's own is tried first; a
-    format that writes a part of the domain is tried with each configured one."""
+    null is skipped. The domain is no part of the contract, so the address's own is tried first. A
+    format that writes a part of the domain is tried with each of the group's."""
     template = str(options.get("email_format") or COMPOSITE_EMAIL_FORMAT_DEFAULT)
     domains = tuple(options.get("domain_pool") or COMPOSITE_DOMAIN_POOL_DEFAULT)
     total = coherent = 0
@@ -130,9 +131,18 @@ def _email_rows(
             continue
         total += 1
         address = str(email)
-        tried = (address.rpartition("@")[2], *domains)
+        tried = (*_own_domain(template, first, last, address), *domains)
         coherent += any(_writes(template, first, last, domain, address) for domain in tried)
     return total, coherent
+
+
+def _own_domain(template: str, first: object, last: object, address: str) -> tuple[str, ...]:
+    """The text that stands in `address` where the format writes the domain, if it writes it."""
+    try:
+        around = render_email(template, first, last, _DOMAIN_MARK).split(_DOMAIN_MARK)
+    except LookupError:  # the format takes a later character of the domain
+        return ()
+    return (address[len(around[0]) : len(address) - len(around[-1])],) if len(around) > 1 else ()
 
 
 def _writes(template: str, first: object, last: object, domain: str, address: str) -> bool:

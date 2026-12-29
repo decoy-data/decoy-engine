@@ -254,8 +254,9 @@ def _check_values(site: StrategySite, composite: bool, registry: Any, drawn: Any
     # A composite writes its members, so the options of their strategy are unused.
     if composite:
         group = provider.written(drawn if isinstance(drawn, Mapping) else {})
-        own = [s for s in provider.specs if str(s.name) in written or str(s.name) not in group]
-        judged, written = OptionRow(provider.name, tuple(own)), {**written, **group}
+        elsewhere = group.keys() - written.keys()
+        own = tuple(spec for spec in provider.specs if str(spec.name) not in elsewhere)
+        judged, written = OptionRow(provider.name, own), {**written, **group}
     else:
         written |= row.written(options)
         adapter = _adapter(site.provider)

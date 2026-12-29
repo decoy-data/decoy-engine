@@ -258,8 +258,9 @@ def test_a_value_is_judged_beside_the_options_of_its_group(
     with pytest.raises(PlanCompileError) as exc:
         run_config_only_checks(config)
     assert exc.value.path == f"tables.t.columns.{column}.provider_config.email_format"
-    with pytest.raises(PlanCompileError, match=str(exc.value.code)):
+    with pytest.raises(PlanCompileError) as in_a_run:
         _run(config, PERSON)
+    assert in_a_run.value.code == exc.value.code == "strategy_option_value_invalid"
 
 
 def _linked(folder: Path, parent: tuple[Any, ...], child: tuple[Any, ...]) -> dict[str, Any]:
@@ -333,6 +334,9 @@ def test_the_check_after_masking_still_finds_an_address_of_another_person() -> N
     table = pa.table({"first_name": ["Al"], "last_name": ["Le"], "email": ["le@a.test"]})
     report = _audit("composite_name_email", table, options=FORMAT)
     assert report is not None and report.incoherent_rows == 0
+    foreign = table.set_column(2, "email", pa.array(["le@another.test"]))
+    report = _audit("composite_name_email", foreign, options=FORMAT)
+    assert report is not None and report.incoherent_rows == 0  # the domain is no part of it
     other = table.set_column(1, "last_name", pa.array(["Ray"]))
     report = _audit("composite_name_email", other, options=FORMAT)
     assert report is not None and report.incoherent_rows == 1
