@@ -105,6 +105,7 @@ PASSED_ON: Mapping[str, Mapping[str, str]] = {
     "s3": {
         "AWS_*": "credentials, region, profile and endpoint of the AWS client",
         "BOTO_CONFIG": "the credentials file of the AWS client, in its older form",
+        "BOTO_EXPERIMENTAL__ADD_PROXY_HOST_HEADER": "a proxy that asks for the name of the store",
         **_NETWORK,
     },
     "gcs": {
@@ -132,6 +133,7 @@ PASSED_ON: Mapping[str, Mapping[str, str]] = {
         "GCE_METADATA_DETECT_RETRIES": "the sign-in of a Google machine",
         "GCE_METADATA_MTLS_MODE": "the sign-in of a Google machine",
         "NO_GCE_CHECK": "the sign-in of a Google machine",
+        "NETRC": "the file with the password of a sign-in address",
         "STORAGE_EMULATOR_HOST": "the address of a local store",
         "API_ENDPOINT_OVERRIDE": "the address of the store",
         **_NETWORK,

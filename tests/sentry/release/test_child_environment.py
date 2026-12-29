@@ -104,8 +104,8 @@ GOOGLE_LEFT_OUT = {
 def test_the_google_client_reads_no_other_name() -> None:
     names = pytest.importorskip("google.auth.environment_vars")
     read = {v for k, v in vars(names).items() if k.isupper() and isinstance(v, str)}
-    read |= _library_reads("google.auth", "google.oauth2")
-    assert {"GOOGLE_APPLICATION_CREDENTIALS", "NO_GCE_CHECK"} <= read
+    read |= _library_reads("google.auth", "google.oauth2", "requests.utils", "requests.sessions")
+    assert {"GOOGLE_APPLICATION_CREDENTIALS", "NO_GCE_CHECK", "NETRC"} <= read
     # `AWS_*`: a Google sign-in through an AWS identity is not supported in a child.
     read = {name for name in read if not name.startswith("AWS_")} - set(GOOGLE_LEFT_OUT)
     assert sorted(n for n in read if not _is_passed_on(n, "gcs")) == []
@@ -115,8 +115,10 @@ def test_the_sign_in_of_the_aws_client_reads_no_other_name() -> None:
     pytest.importorskip("botocore.credentials")
     from botocore.credentials import BotoProvider
 
-    read = _library_reads("botocore.credentials", "botocore.configprovider")
+    read = _library_reads("botocore.credentials", "botocore.configprovider", "botocore.httpsession")
     read |= {BotoProvider.BOTO_CONFIG_ENV}
+    assert "BOTO_EXPERIMENTAL__ADD_PROXY_HOST_HEADER" in read
+    read -= {"SSLKEYLOGFILE"}  # writes the keys of each connection to a file, for debugging
     assert sorted(n for n in read if not _is_passed_on(n, "s3")) == []
 
 

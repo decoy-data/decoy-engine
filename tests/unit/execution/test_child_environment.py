@@ -279,6 +279,21 @@ def test_a_secret_whose_name_starts_like_a_listed_one_stays_in_the_parent(
     assert ("AWS_SESSION_TOKEN" in passed) is (kind == "s3")
 
 
+@pytest.mark.parametrize(
+    ("name", "kind"), [("NETRC", "gcs"), ("BOTO_EXPERIMENTAL__ADD_PROXY_HOST_HEADER", "s3")]
+)
+def test_a_setting_that_a_client_reads_on_the_way_goes_along(
+    monkeypatch: pytest.MonkeyPatch, name: str, kind: str
+) -> None:
+    monkeypatch.setenv(name, "set")
+    given = [
+        k
+        for k in ("file", "s3", "gcs")
+        if name in child_environment({"sources": {"t": {"type": k}}})
+    ]
+    assert given == [kind]
+
+
 def test_a_mask_secret_reference_is_read_as_the_run_reads_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

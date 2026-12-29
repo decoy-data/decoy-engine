@@ -7,5 +7,5 @@
   variable that `credentials_ref: env:NAME` of a source names, `DECOY_PACK_SIGNING_KEY` when the
   post-scan uses the `classifier` detector, and the sign-in variables of a cloud source. An S3 source
   adds `AWS_*` and `BOTO_CONFIG`. A Google Cloud Storage source adds the variables that the Google
-  client reads. Both add the proxy and certificate settings, and a proxy address can hold a password.
+  client reads, `NETRC` among them. Both add the proxy and certificate settings, and a proxy address can hold a password.
 - The type of a target adds nothing. The child still reads the whole job configuration.
