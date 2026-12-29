@@ -185,9 +185,11 @@ def after_model_hits(decision: StarterDecision, model_hits: Sequence[Any]) -> St
 
 
 def removed_kind(stats: Any, model_hits: Sequence[Any]) -> bool:
-    """Whether a detector or a classifier saw a kind that may not be kept in any form."""
+    """Whether the column alone holds a kind that may not be kept in any form. A confident regex
+    match decides; without one, any classifier hit that says so."""
     found = [getattr(match, "detector_id", "") for match in confident_matches(stats)]
-    found += [hit.detector_id for hit in model_hits if hit.source == "classifier"]
+    if not found:
+        found = [hit.detector_id for hit in model_hits if hit.source == "classifier"]
     return any(must_remove(detector_id) for detector_id in found)
 
 

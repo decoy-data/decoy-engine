@@ -245,16 +245,28 @@ def test_a_kind_that_must_be_removed_is_in_no_shared_key(tmp_path: Path, form: s
     assert [t["columns"][0]["strategy"] for t in started.config["tables"]] == ["redact"] * 2
 
 
-@pytest.mark.parametrize("band", ["high", "review"])
-def test_a_model_that_says_must_be_removed_ends_the_shared_key(tmp_path: Path, band: str) -> None:
-    table = pa.table({"customer_id": pa.array([f"member-{i}-x" for i in KEYS])})
+def _with_model_hit(tmp_path: Path, values: list[str], band: str) -> Any:
+    """Three tables with one key; a classifier says `cvv` about the first."""
+    table = pa.table({"customer_id": pa.array(values)})
     scan = scan_sources({n: _write(tmp_path, n, table) for n in ("a", "b", "c")})
     hit = ModelHit("classifier", "cvv", ModelRef("lgbm-v1", "0.1.0"), band, None)  # type: ignore[arg-type]
     flagged = dataclasses.replace(scan.tables[0], model_hits={"customer_id": (hit,)})
-    started = starter_config(dataclasses.replace(scan, tables=(flagged, *scan.tables[1:])))
+    return starter_config(dataclasses.replace(scan, tables=(flagged, *scan.tables[1:])))
+
+
+@pytest.mark.parametrize("band", ["high", "review"])
+def test_a_model_that_says_must_be_removed_ends_the_shared_key(tmp_path: Path, band: str) -> None:
+    started = _with_model_hit(tmp_path, [f"row {i} here" for i in KEYS], band)
     (group,) = started.shared_keys
     assert group.columns == (("b", "customer_id"), ("c", "customer_id"))
     assert started.config["tables"][0]["columns"][0]["strategy"] == "redact"
+
+
+def test_a_model_does_not_end_a_group_that_a_confident_regex_decided(tmp_path: Path) -> None:
+    """The regex decides the column, as it does without a group, so the join stays."""
+    started = _with_model_hit(tmp_path, [f"member-{i}-x" for i in KEYS], "high")
+    (group,) = started.shared_keys
+    assert [table for table, _ in group.columns] == ["a", "b", "c"]
 
 
 def test_the_long_note_of_a_decimal_key_does_not_call_it_an_integer(tmp_path: Path) -> None:
