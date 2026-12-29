@@ -22,7 +22,7 @@ those spans, and the optional spaCy NER for person names and locations.
   too. `passthrough` leaves it and warns on every cell.
 - The same matched text gives the same replacement in every cell.
 - A span below FF1's minimum domain (a bare 5-digit ZIP) follows `sub_floor_span`:
-  `redact`, the default, or `synthetic`.
+  `redact`, the default, or `synthetic`, when its digits are all ASCII (see the strategies guide).
 - Overlapping spans: leftmost wins, then longest.
 - Matched text is never written to logs or evidence.
 - NER output is deterministic per model version, and the plan records the version.

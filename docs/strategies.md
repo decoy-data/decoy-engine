@@ -1054,9 +1054,7 @@ clinical notes or support tickets.
 - `sub_floor_span` (str, `"redact"` or `"synthetic"`, default `"redact"`): what
   to write for an `fpe`-dispatched span below FF1's minimum admissible domain
   (a bare 5-digit ZIP match is the common case; a 9-digit ZIP+4 match on the
-  same detector still clears the floor and uses FF1 normally). A span that holds a digit
-  which is not ASCII is redacted under `fpe`, `faker` and `date_shift`,
-  whatever this option says. `redact` replaces the span with `token`;
+  same detector still clears the floor and uses FF1 normally). `redact` replaces the span with `token`;
   `synthetic` replaces it with a deterministic, valid-format synthetic value
   of the span's type. Both are non-reversible. See
   [docs/security/de-01-ff1-adoption.md](security/de-01-ff1-adoption.md) for
@@ -1129,6 +1127,11 @@ To reach TIER-2 classes (names, dates, etc.), supply pre-computed spans via
 config key (the design is in `detection/ner.py`) is not yet implemented in the
 column handler; deferred to SP-16/SP-19. HIPAA-pack default wiring shipped in SP-11.
 The `decoy text-mask explain` CLI subcommand is deferred to SP-16/SP-19.
+
+The examples below hold for spans whose digits are all ASCII. A span with any
+other digit gets the token under `fpe`, `faker` and `date_shift`, whatever
+`sub_floor_span` says, and is counted in the
+`text_mask_sub_floor_span_handled` warning.
 
 ```yaml
 # Minimal: run all 11 built-in span detectors; redact unmatched text.
