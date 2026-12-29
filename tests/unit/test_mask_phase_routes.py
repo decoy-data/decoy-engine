@@ -87,15 +87,21 @@ def test_the_resident_native_lane_reports_the_phase(tmp_path: Path) -> None:
     assert mask == _whole_run(ROWS)
 
 
+@pytest.mark.parametrize(
+    "failing_step",
+    [
+        "physical._shadow_coordinator.ShadowCoordinator.run",
+        "_unified_slice_evidence.reconstruct_source_shaped_output",
+    ],
+    ids=["masking", "rebuilding the output"],
+)
 def test_a_rerouted_slice_still_reports_one_mask_span(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing_step: str
 ) -> None:
-    from decoy_engine.execution.physical._shadow_coordinator import ShadowCoordinator
-
     def refuse(*_args: Any, **_kwargs: Any) -> Any:
         raise MemoryError
 
-    monkeypatch.setattr(ShadowCoordinator, "run", refuse)
+    monkeypatch.setattr(f"decoy_engine.execution.{failing_step}", refuse)
     result, mask, spans = _run(*_job(tmp_path, _TRUNCATE, {"t": ROWS}))
     assert (
         result.quality_metrics[DECLINE_KEY]["code"] == RouteDeclineCode.SLICE_RUNTIME_REROUTE.value
