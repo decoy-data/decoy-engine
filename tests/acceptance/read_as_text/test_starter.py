@@ -192,6 +192,13 @@ def test_a_column_that_a_condition_names_gets_no_new_line(named_in: str, tmp_pat
     assert apply_review(reviewed, []).config == reviewed.config
 
 
+def test_a_condition_with_quotes_leaves_the_line_of_the_starter(tmp_path: Path) -> None:
+    started = starter_config(scan_sources(_files(tmp_path)))
+    started.config["tables"][0]["columns"][1]["when"] = "cust_id == '7000001'"
+    reviewed = apply_review(started, [])
+    assert reviewed.config == started.config and reviewed.notes == started.notes
+
+
 def test_a_condition_on_one_related_key_keeps_the_others_numbers(tmp_path: Path) -> None:
     integers = pa.table({"cust_id": pa.array(IDS), "age": pa.array([i % 60 for i in range(90)])})
     files = {n: _write(tmp_path, f"{n}.parquet", integers) for n in ("customers", "orders")}
