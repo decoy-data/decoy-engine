@@ -447,8 +447,8 @@ type is `float` or `timestamp_naive`, which the hash canonicalizer refuses.
 
 **Pre-GA change (starter reads whole-number keys as text, READ-AS-TEXT, 2026-12-29).** `starter_config` names each
 integer column of a Parquet source that it writes as `hash` in `read_as_text` of that source. The keys that declared
-relationships connect are decided together: if one of them must stay a number (a decimal, a number in a fixed-width
-file, a key that is not hashed), none gets the line. `apply_review` decides again from the reviewed entries. It changes
+relationships connect are decided together: if one of them must stay a number (a decimal, or a number in a fixed-width
+file), none gets the line. `apply_review` decides again from the reviewed entries. It changes
 only the lines that the starter wrote and leaves an entry of the user as it is. The token of such a column is the one
 its text has, so it differs from the token of an earlier starter; a config that is already written does not change. Text
 and integer copies of one key name now form one shared key when the integers come from Parquet. `StarterConfig` gains

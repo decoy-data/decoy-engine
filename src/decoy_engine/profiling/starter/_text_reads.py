@@ -110,7 +110,7 @@ def decide(config: Mapping[str, Any], reads: TextReads) -> dict[Slot, TextRead]:
     out: dict[Slot, TextRead] = {}
     for slot in hashed & numbers.keys():
         group = [s for s in related.get(slot, {slot}) if s in numbers]
-        if all(numbers[s] is Stored.WHOLE and s in hashed for s in group):
+        if all(numbers[s] is Stored.WHOLE for s in group):
             out[slot] = TextRead.WRITTEN
         elif len(group) > 1:
             out[slot] = TextRead.LIKE_ITS_PEERS

@@ -94,9 +94,9 @@ _TEXT_READ_NOTES = {
         "scan does not record the scale."
     ),
     TextRead.LIKE_ITS_PEERS: (
-        "This key stays a number, because a related key does: a decimal, a number in a fixed-width "
-        "file, or a key that is not hashed. With read_as_text on some of the related keys only, the "
-        "relationship would not join. Its tokens differ from those of the same ID stored as text."
+        "This key stays a number, because a related key does: a decimal, or a number in a "
+        "fixed-width file. With read_as_text on some of the related keys only, the relationship "
+        "would not join. Its tokens differ from those of the same ID stored as text."
     ),
 }
 

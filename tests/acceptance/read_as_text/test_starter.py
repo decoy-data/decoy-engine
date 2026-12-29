@@ -273,6 +273,25 @@ def test_the_note_of_the_final_entry_survives_a_review(verdict: str, tmp_path: P
     assert "needs quotes" not in numeric.notes.get(("customers", "age"), "")
 
 
+def test_a_line_that_the_user_adds_to_a_decimal_key_brings_the_related_keys_along(
+    tmp_path: Path,
+) -> None:
+    integers = pa.table({"cust_id": pa.array(IDS)})
+    files = {
+        "customers": _write(tmp_path, "customers.parquet", integers),
+        "old": _decimals(tmp_path, "old.parquet"),
+    }
+    relation = _related(("customers", "cust_id"), ("old", "cust_id"))
+    started = starter_config(scan_sources(files), relationships=[relation])
+    started.config["sources"]["old"]["read_as_text"] = ["cust_id"]
+    reviewed = apply_review(started, [])
+    assert reviewed.config["sources"]["customers"]["read_as_text"] == ["cust_id"]
+    assert "read as text" in reviewed.reasons[("customers", "cust_id")].short
+    assert "stays a number" not in reviewed.reasons[("old", "cust_id")].short
+    masked = _masked(reviewed.config)
+    assert masked["old"] == masked["customers"]
+
+
 def test_both_entry_points_find_the_same_groups(tmp_path: Path) -> None:
     scan = scan_sources(_files(tmp_path))
     started = starter_config(scan)
