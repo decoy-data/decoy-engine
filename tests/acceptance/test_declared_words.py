@@ -20,6 +20,7 @@ from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._errors import DeclaredCastValueError
 from decoy_engine.io import PANDAS_DEFAULT_NA_VALUES
 from decoy_engine.profile import build_lazy_source, profile_source
+from decoy_engine.profile._lazy_csv import read_as_declared
 from tests.acceptance._f06_support import INT64, ISO_DATE, column, config, validate
 
 WORDS = [word for word in PANDAS_DEFAULT_NA_VALUES if word]
@@ -172,3 +173,24 @@ def test_the_profile_counts_the_empty_cells_that_the_run_sees(tmp_path: Path) ->
     out = _run(cfg).outputs["t"]
     assert counted == {"id": 0, "v": 1, "u": 3}
     assert {name: out[name].null_count for name in counted} == counted
+
+
+def test_the_names_of_a_header_file_take_the_declared_type_too(tmp_path: Path) -> None:
+    cfg = _config(tmp_path, ["x", "NA", ""], TEXT)
+    path = Path(cfg["sources"]["t"]["path"])
+    names, rows = path.read_text("utf-8").split("\n", 1)
+    path.write_text(rows, "utf-8")
+    (tmp_path / "names.csv").write_text(names + "\n", "utf-8")
+    cfg["sources"]["t"].update(has_header=False, column_names_file=str(tmp_path / "names.csv"))
+    for source in ("lazy", "resident"):
+        assert _run(cfg, source=source).outputs["t"]["v"].to_pylist() == ["x", "NA", None]
+
+
+def test_a_source_counted_before_the_run_is_counted_again(tmp_path: Path) -> None:
+    """Its first count took `NA` for an empty cell, and the routes read that count."""
+    cfg = _config(tmp_path, ["x", "NA", ""], TEXT)
+    given = build_lazy_source("t", cfg["sources"]["t"])
+    assert given is not None and given.column_null_counts()["v"] == 2
+    read = read_as_declared({"t": given}, cfg)["t"]
+    assert read.column_null_counts()["v"] == 1
+    assert given.column_null_counts()["v"] == 2  # the caller's source is not changed
