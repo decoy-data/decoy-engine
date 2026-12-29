@@ -111,7 +111,10 @@ from decoy_engine.determinism import derive
 from decoy_engine.errors import FpeChecksumError, FpeUnencryptableError, PipelineValidationError
 from decoy_engine.transforms._faker_span import shared_faker
 from decoy_engine.transforms._text_mask_splice import splice_spans, warn_passthrough_unmatched
-from decoy_engine.transforms._text_mask_synthetic import _synthetic_span_value
+from decoy_engine.transforms._text_mask_synthetic import (
+    _synthetic_span_value,
+    rewrites_a_foreign_digit,
+)
 from decoy_engine.transforms.date_shift import (
     _COMMON_FORMATS,
     bounds_only,
@@ -470,14 +473,6 @@ def _mask_date_shift(
         raise
 
 
-# The span strategies that build their output from the value: they encrypt it or draw for it.
-_REWRITES_DIGITS = frozenset({"fpe", "faker", "date_shift"})
-
-
-def _has_non_ascii_digit(text: str) -> bool:
-    return any(char.isdigit() and not char.isascii() for char in text)
-
-
 def _mask_span(
     span: Span,
     mask_key: bytes,
@@ -506,14 +501,13 @@ def _mask_span(
                 f"{span.detector_id!r}.",
                 code=reasons.config.MASK_TEXT_MASK_STRATEGY_UNSUPPORTED,
             )
-        if strategy in _REWRITES_DIGITS and _has_non_ascii_digit(span.matched_text):
-            # The detectors take any digit; the cipher and the draws keep or misread one that
-            # is not ASCII. The whole span gets the token, counted like a sub-floor span.
+        token = str(cfg.get("token", _DEFAULT_TOKEN))
+        if rewrites_a_foreign_digit(strategy, span.matched_text):
             return _apply_sub_floor_span_policy(
                 span.matched_text,
                 b"",
                 span.detector_id,
-                str(cfg.get("token", _DEFAULT_TOKEN)),
+                token,
                 reason_code=reasons.runtime.SUB_MINIMUM_DOMAIN,
                 sub_floor_span_policy="redact",
                 sub_floor_notices=sub_floor_notices,
@@ -523,7 +517,7 @@ def _mask_span(
                 span.matched_text,
                 mask_key,
                 span.detector_id,
-                str(cfg.get("token", _DEFAULT_TOKEN)),
+                token,
                 sub_floor_span_policy=sub_floor_span_policy,
                 sub_floor_notices=sub_floor_notices,
             )
@@ -532,13 +526,12 @@ def _mask_span(
             return _mask_faker(span.matched_text, span_key_box.open()[0], span.detector_id)
         if strategy == "date_shift":
             min_days, max_days = shift_window(bounds_only(cfg))
-            token = str(cfg.get("token", _DEFAULT_TOKEN))
             return _mask_date_shift(
                 span.matched_text, span_key_box.open()[0], min_days, max_days, token
             )
         if strategy == "passthrough":
             return span.matched_text
-        return str(cfg.get("token", _DEFAULT_TOKEN))  # redact
+        return token  # redact
     except BaseException:
         del mask_key
         raise
@@ -646,10 +639,8 @@ def mask_cell(
                               for per-span redact strategy. Default "[REDACTED]".
         cfg:                  Extra strategy config (min_days, max_days for
                               date_shift, etc.).
-        sub_floor_span_policy: Task 5.2 plan P3-final. "redact" or "synthetic": what to
-                              write for an fpe span that FF1 cannot encrypt (the
-                              common case: a 5-digit us_zip). ``None`` means
-                              "redact".
+        sub_floor_span_policy: "redact" (also ``None``) or "synthetic", for an fpe span
+                              that FF1 cannot encrypt, such as a 5-digit us_zip.
         sub_floor_notices:    Optional mutable ``{detector_id: count}`` the
                               caller supplies to learn how many sub-floor spans
                               were handled under the configured policy, so it

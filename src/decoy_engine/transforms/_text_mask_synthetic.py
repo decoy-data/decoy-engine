@@ -110,3 +110,14 @@ def _synthetic_span_value(
     except BaseException:
         del seed_key
         raise
+
+
+def rewrites_a_foreign_digit(strategy: str, matched_text: str) -> bool:
+    """Whether `strategy` would build its output from a span that holds a digit which is not ASCII.
+
+    The detectors take any digit. The cipher keeps such a digit as it is, and a draw can misread
+    it, so no strategy that encrypts or draws may see the span.
+    """
+    return strategy in ("fpe", "faker", "date_shift") and any(
+        char.isdigit() and not char.isascii() for char in matched_text
+    )
