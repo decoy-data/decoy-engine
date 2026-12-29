@@ -153,6 +153,9 @@ class ProviderSite:
     # An item of a `composite_custom` bundle: it always draws from a pool, in the run's registry.
     bundled: bool = False
     nested: bool = False
+    # The place of the name, for `config_root_position`, and the options the provider draws with.
+    segments: tuple[Any, ...] = ()
+    options: Any = None
 
 
 def judging_registry(site: ProviderSite, registry: Any) -> Any:
@@ -172,6 +175,14 @@ def judging_registry(site: ProviderSite, registry: Any) -> Any:
     return registry if own else None
 
 
+def _provider_segments(site: StrategySite) -> tuple[Any, ...]:
+    """The place of the provider's name: beside the options of a child that names its own, else on
+    the column."""
+    if site.nested and site.provider_path == f"{site.config_path}.provider":
+        return (*site_segments(site), "provider")
+    return ("tables", Name(site.table), "columns", Name(site.column), "provider")
+
+
 def provider_sites(config: Mapping[str, Any]) -> Iterator[ProviderSite]:
     """Every provider the config names, in config order.
 
@@ -186,7 +197,13 @@ def provider_sites(config: Mapping[str, Any]) -> Iterator[ProviderSite]:
             continue
         pooled = site.strategy == "faker"
         yield ProviderSite(
-            site.provider_path, site.provider, pooled, site.label, nested=site.nested
+            site.provider_path,
+            site.provider,
+            pooled,
+            site.label,
+            nested=site.nested,
+            segments=_provider_segments(site),
+            options=site.config,
         )
         # A composite runs from its provider, whatever strategy the column names.
         if site.provider != "composite_custom" or site.nested:
@@ -195,4 +212,12 @@ def provider_sites(config: Mapping[str, Any]) -> Iterator[ProviderSite]:
         for index, item in enumerate(bundle if isinstance(bundle, list) else ()):
             if isinstance(item, Mapping) and isinstance(item.get("provider"), str):
                 path = f"{site.config_path}.bundle[{index}].provider"
-                yield ProviderSite(path, item["provider"], True, site.label, bundled=True)
+                yield ProviderSite(
+                    path,
+                    item["provider"],
+                    True,
+                    site.label,
+                    bundled=True,
+                    segments=(*site_segments(site), "bundle", index, "provider"),
+                    options=item.get("config"),
+                )

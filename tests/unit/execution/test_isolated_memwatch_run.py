@@ -19,6 +19,7 @@ import pytest
 
 from decoy_engine.execution import IsolatedRunResult, run_pipeline_isolated
 from decoy_engine.execution import _isolated_memwatch as mw
+from decoy_engine.execution.isolated._environment import ALWAYS, PASSED_ON
 
 _MIB = 1024 * 1024
 _PROC = Path("/proc/self/status")
@@ -311,6 +312,8 @@ def _with_channel(monkeypatch, hs: _Handshake) -> None:
 
     monkeypatch.setattr("decoy_engine.execution._isolated_run.subprocess.Popen", popen)
     monkeypatch.setattr(mw, "live_observer", hs.observe)
+    for name in ("MW_READY_FD", "MW_ACK_FD", "MW_TARGET_TOTAL"):
+        monkeypatch.setitem(PASSED_ON[ALWAYS], name, "the channel of this test")
     monkeypatch.setenv("MW_READY_FD", str(hs.ready_w))
     monkeypatch.setenv("MW_ACK_FD", str(hs.ack_r))
     monkeypatch.setenv("MW_TARGET_TOTAL", str(hs.target))

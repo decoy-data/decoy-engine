@@ -41,6 +41,7 @@ TEXT_REDACT_READERS = {
 OTHER_READERS = {
     ("config/_post_scan.py", "_omit_defaults"): {"detectors": 2},
     ("config/_post_scan.py", "post_scan_model_setting"): {"detectors": 1},
+    ("config/_post_scan.py", "post_scan_sources"): {"detectors": 1},
     ("detection/name_hints/loader.py", "_read_detector_file"): {"detectors": 1},
     ("execution/_strategies/_text_mask.py", "run"): {"token": 1, "detectors": 1},
     ("execution/native/_operator_params.py", "resolve_operator_params"): {
@@ -61,7 +62,6 @@ OTHER_READERS = {
     ("profiling/scan_diff.py", "diff_scan_documents"): {"detectors": 2},
     ("transforms/text_mask.py", "_mask_span"): {"token": 3},
     ("transforms/text_mask.py", "mask_cell_with_spans"): {"token": 1},
-    ("verification/postmask/_model_findings.py", "post_scan_detectors"): {"detectors": 1},
 }
 # `ner` readers: each runs after the resolver or the plan check, on a value the rule accepts.
 NER_READERS = {

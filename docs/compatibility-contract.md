@@ -2692,6 +2692,30 @@ composite inside a bundle, more than 4 items, or an item with a missing or wrong
 mask. To migrate: name a provider that has a pool, and for the single form name it on the column. An accepted config keeps
 its output (class A, section 4.7), its plan hash and its artifacts.
 
+**Pre-GA change (the environment of an isolated run, CHILD-ENVIRONMENT, 2026-12-29).** The child process of
+`run_pipeline_isolated`, and that of the memory probe of `run_pipeline`, get the variables of a fixed list and no longer a
+copy of the parent's environment. The list is in `execution/isolated/_environment.py`, with a reason for each name. Every
+child gets the settings of Python, the shared library loader, the temporary folder, the locale, the time zone, the memory
+allocators, Arrow, numpy, numexpr and polars, and `DECOY_ML_DISABLED`, `DECOY_PACK_REQUIRE_SIGNATURE` and
+`DECOY_NATIVE_MASK_THREAD_KNEE`. A child can get these credentials, and only when its job asks for them: the variable that
+`mask_secret_ref: env:NAME` names; the variable that `credentials_ref: env:NAME` of a source names; `DECOY_PACK_SIGNING_KEY`
+when the post-scan uses the `classifier` detector; `AWS_*`, `BOTO_CONFIG` and one proxy setting of the AWS client for a source of type `s3`; and the variables that
+the Google client reads for its sign-in and project, `NETRC` among them, for a source of type `gcs`. A cloud source also adds the proxy and
+certificate settings, because the child checks the columns of the source again. A proxy address can hold a password. The type
+of a target adds nothing, because the parent publishes. The names are exact, except `AWS_*`. To migrate: a GCS sign-in through
+an AWS identity needs a credentials file, because a `gcs` source does not add `AWS_*`. A job that needs another variable runs
+with `isolate=False`. Output, plan hash and artifacts are unchanged.
+
+**Pre-GA refusal added (registered functions in an isolated run, ISOLATED-FUNCTIONS, 2026-12-29).**
+`run_pipeline_isolated` with `isolate=True` refuses a job that draws from a function registered with
+`register_faker_provider_v2` or `register_faker_provider`, or from a word list of `load_custom_providers`, with
+`plan/isolated_function_not_carried`. The child process does not have the function. The check covers a mask column, a
+`nested` child, a bundle item, a composite whose own names it draws, and a generated column. To migrate: call `run_pipeline`,
+pass `isolate=False`, or remove the function. A job can be refused although it would not draw from the function, in two cases:
+a function for an optional pool of `composite_person` that the job does not ask for, and a generated `faker` column whose own
+locale has the type while the default locale does not. The same edit helps there. The memory probe of
+`run_pipeline` does not measure such a job; the run then takes the route for a job of unknown size.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering

@@ -77,6 +77,8 @@ _NOTICE_ROWS = 20_000
 _WHY = {
     "key_provider_object": "the mask key is a provider object; name global_settings."
     "mask_secret_ref to have it measured.",
+    "registered_function": "the job draws from a registered Faker function, which the measuring "
+    "process does not have.",
     "child_failed": "the measuring process gave no number.",
 }
 # What the run's probe attempts came to, told once when the run is over.
@@ -105,6 +107,17 @@ def child_lacks_key(config: Mapping[str, Any], handed: Mapping[str, Any]) -> boo
     if not secret_requirements_for_config(config):
         return False
     state["cause"] = "key_provider_object"
+    return True
+
+
+def child_lacks_function(config: Mapping[str, Any]) -> bool:
+    """True when the job draws from a function of the caller: the child would measure other values."""
+    from decoy_engine.execution.isolated._functions import registered_functions_of
+
+    if next(registered_functions_of(config), None) is None:
+        return False
+    if (state := _PROBE.get()) is not None:
+        state["cause"] = "registered_function"
     return True
 
 
