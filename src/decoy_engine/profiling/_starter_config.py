@@ -69,7 +69,6 @@ from decoy_engine.profiling.starter import (
     column_note,
     declared_key_namespaces,
     formats_allowed,
-    found_reads,
     key_rules,
     long_note,
     note_text_reads,
@@ -278,7 +277,7 @@ def starter_config(
         config["scan_baseline"] = {"path": baseline_path, "schema": SCAN_SET_SCHEMA}
         if baseline_sha256 is not None:
             config["scan_baseline"]["sha256"] = baseline_sha256
-    reads, decided = write_lines(config, found_reads(scan))
+    reads, decided = write_lines(config, TextReads.of(scan))
     note_text_reads(reads, decided, notes, short)
     refuse_shared_destinations(allocated, [t["name"] for t in tables])
     check_starter_config(config)

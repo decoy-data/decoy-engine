@@ -35,7 +35,6 @@ from decoy_engine.profiling.starter._notes import (
 )
 from decoy_engine.profiling.starter._text_reads import (
     TextReads,
-    found_reads,
     read_as_numbers,
     stored_numbers,
     write_lines,
@@ -59,7 +58,6 @@ __all__ = [
     "column_note",
     "declared_key_namespaces",
     "formats_allowed",
-    "found_reads",
     "join_claim",
     "key_rules",
     "long_note",
