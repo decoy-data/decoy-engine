@@ -8,11 +8,13 @@ bounded batches and never needs the whole table.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
+from decoy_engine.detection._whole_decimals import batches_are_whole, stated_columns
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.cell_identity import IdentityFacts, IdentityFailure
 from decoy_engine.profiling import KEY_BATCH_ROWS, KeyBatches
@@ -55,6 +57,25 @@ class TableBatches:
     # The identity of each paired column of a resident frame, computed on the original cells
     # before conversion; None on every other table, whose batches are compared instead.
     identity: Mapping[str, IdentityFacts | IdentityFailure] | None = None
+    # column -> whether the whole column holds whole decimals, filled on first use. A subset of
+    # rows is handed the answers of the column it was taken from.
+    whole_columns: dict[str, bool] = field(default_factory=dict)
+
+    @contextmanager
+    def reading(self, column: str) -> Iterator[None]:
+        """For the detectors that read batches of `column`: the answer about the whole column."""
+        with stated_columns(self.whole_answer(column)):
+            yield
+
+    def whole_answer(self, column: str) -> dict[str, bool]:
+        """`{column: answer}` for a column of decimals with places, else empty."""
+        kind = self.schema.types[self.schema.names.index(column)]
+        if not (pa.types.is_decimal(kind) and kind.scale > 0):
+            return {}
+        if column not in self.whole_columns:
+            batches = self.read([column], KEY_BATCH_ROWS)
+            self.whole_columns[column] = batches_are_whole(batches)
+        return {column: self.whole_columns[column]}
 
 
 def _require_columns(columns: Sequence[str]) -> None:

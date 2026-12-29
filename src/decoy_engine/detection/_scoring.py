@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine.contracts.calendar_dates import parse_source_dates
+from decoy_engine.detection._whole_decimals import read_as_numbers
 from decoy_engine.detection.domains import domain_for
 from decoy_engine.detection.types import DetectorMatch
 from decoy_engine.internal.cell_text import column_text, whole_number_digits
@@ -58,7 +59,8 @@ class PreparedValues:
         self.raw_uniques: pd.Series = pd.Series(uniques.astype(object))
         # Stripping the distinct values is the same as stripping every cell.
         # `raw_uniques` keeps the cell as written, for the lengths and the date parse of a run.
-        self.uniques: pd.Series = whole_number_digits(self.raw_uniques.str.strip())
+        read = read_as_numbers(series, self.raw_uniques)
+        self.uniques: pd.Series = whole_number_digits(read.str.strip())
         self.counts: np.ndarray = np.bincount(codes, minlength=len(uniques))
 
     def length_stats(self) -> tuple[int, int, float]:

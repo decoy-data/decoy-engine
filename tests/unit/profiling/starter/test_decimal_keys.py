@@ -200,21 +200,17 @@ def test_the_places_of_an_empty_decimal_come_from_the_file_schema(tmp_path: Path
 @pytest.mark.parametrize(
     "sample", [{"sample_rows": 100}, {"sample_rows": 100, "strategy": "random"}]
 )
-def test_a_sample_cannot_say_that_places_are_always_zero(
-    tmp_path: Path, sample: dict[str, Any]
+@pytest.mark.parametrize("cents", [False, True])
+def test_a_sample_scan_asks_the_whole_file_about_places(
+    tmp_path: Path, sample: dict[str, Any], cents: bool
 ) -> None:
-    whole = [str(i) for i in KEYS]
-    later = whole[:100] + [f"{i}.37" for i in KEYS[100:]]
-    if "strategy" in sample:  # every sampled row is whole, whichever rows the sample takes
-        later = whole
-    source = _write(
-        tmp_path,
-        "t",
-        pa.table({"amount": _decimals(later, 12, 2), "customer_id": _decimals(later, 12, 2)}),
-    )
+    values = [str(i) for i in KEYS[:100]] + [f"{i}.37" if cents else str(i) for i in KEYS[100:]]
+    columns = {"amount": _decimals(values, 12, 2), "customer_id": _decimals(values, 12, 2)}
+    source = _write(tmp_path, "t", pa.table(columns))
     started = starter_config(scan_sources({"t": source}, **sample))
     rules = {c["name"]: c["strategy"] for c in started.config["tables"][0]["columns"]}
-    assert rules == {"amount": "redact", "customer_id": "hash"}
+    # A random sample of a file with cents can hold them, and then the values are no key either.
+    assert rules == {"amount": "redact" if cents else "hash", "customer_id": "hash"}
 
 
 @pytest.mark.parametrize("sample_rows", [ROWS, ROWS + 1, None])
