@@ -7,11 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Engine versions are independent of the CLI's version; each CLI release pins
 the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
-This file holds the newest 10 releases. The notes of an older release are in this file at the tag
-of that release, for example
-[v0.28.15](https://github.com/decoy-data/decoy-engine/blob/v0.28.15/CHANGELOG.md). Releases 0.4.0 and
-0.1.0 have no such tag; their notes are in
+This file holds the newest 10 releases. The releases from 0.28.15 down to 0.1.0 are in
 [docs-history-2026-12](https://github.com/decoy-data/decoy-engine/blob/docs-history-2026-12/CHANGELOG.md).
+A release that leaves this file later is in the file at its release tag, such as
+[v0.28.25](https://github.com/decoy-data/decoy-engine/blob/v0.28.25/CHANGELOG.md), as the notes stood
+when that release came out. A correction made to a section after its release is not in that tag, so a
+trim that drops a corrected section needs a new archive tag first.
 
 ## [Unreleased]
 

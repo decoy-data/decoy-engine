@@ -145,6 +145,45 @@ def test_compile_drops_the_pins_of_the_releases_it_trims(tmp_path: Path) -> None
     assert set(json.loads((r.path / PIN).read_text())) == set(kept[1:])
 
 
+def test_compile_drops_the_triage_rows_of_a_trimmed_release_and_the_ratchet_stays_green(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from tests.unit import test_changelog_breaking_ratchet as ratchet
+
+    def section(n: int) -> str:
+        return (
+            f"## [0.2.{n}] - 2026-11-{n % 28 + 1:02d}\n\n### Breaking for consumers\n\n- a break\n\n"
+            f"### Changed (x, S, 2026-11-01)\n\n- A call now fails for entry {n}.\n\n"
+        )
+
+    log = "# Changelog\n\n## [Unreleased]\n\n" + "".join(section(n) for n in range(10, 0, -1))
+    key = ("0.2.{}", "- A call now fails for entry {}.")
+    triage = {
+        f"0.2.{n}": {key[1].format(n)[: ratchet._KEY_CHARS]: "covered by the break"} for n in (1, 5)
+    }
+    r = ScratchRepo(tmp_path / "r")
+    r.commit(
+        {
+            "CHANGELOG.md": log,
+            "changelog.d/README.md": "fragments\n",
+            PIN: json.dumps({f"0.2.{n}": "x" for n in range(10, 0, -1)}, indent=2) + "\n",
+            "tests/fixtures/changelog_triage.json": json.dumps(triage, indent=2) + "\n",
+        },
+        "chore: base",
+    )
+    r.commit({"changelog.d/m.md": fragment("Middle text.", name="m-title")}, "feat: m")
+    sr.compile_fragments(r.path, "0.3.0", "2026-11-10")
+    kept = json.loads((r.path / "tests/fixtures/changelog_triage.json").read_text())
+    assert list(kept) == ["0.2.5"]
+    monkeypatch.setattr(
+        ratchet,
+        "TRIAGED",
+        {(v, k): why for v, rows in kept.items() for k, why in rows.items()},
+    )
+    _untriaged, stale = ratchet._untriaged_and_stale((r.path / "CHANGELOG.md").read_text("utf-8"))
+    assert stale == []
+
+
 def test_the_real_changelog_holds_at_most_the_newest_releases() -> None:
     text = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
     assert len(sr.release_sections(text)) <= sr.KEEP_RELEASES, (

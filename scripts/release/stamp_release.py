@@ -30,7 +30,8 @@ name the same packages as the base, except names listed in `--allow-delta`. Exis
 removed.
 
 CHANGELOG.md keeps the newest `KEEP_RELEASES` releases. The stamp drops the older sections and their
-pins in the same write; `trim_changelog` does it.
+pins, and the triage rows of those releases (`tests/fixtures/changelog_triage.json`), in the same
+write; `trim_changelog` does it.
 
 `parse_fragment` is the one fragment grammar; `scripts/dev/check_fragment.py` calls it too.
 Every write is planned, applied to a candidate copy of HEAD and checked there first; only then is
@@ -82,6 +83,7 @@ TYPES = ("Added", "Changed", "Fixed", "Deprecated", "Removed", "Security")
 PIN_FILE = Path("tests") / "fixtures" / "changelog_released_sections.json"
 CHANGELOG = "CHANGELOG.md"
 BREAKING_HEADING = "### Breaking for consumers"
+TRIAGE_FILE = Path("tests") / "fixtures" / "changelog_triage.json"
 KEEP_RELEASES = 10
 
 _BREAKING_LINE = re.compile(r"Breaking: (?P<text>\S.*)")
@@ -195,8 +197,9 @@ def release_sections(text: str) -> list[tuple[str, str]]:
 def trim_changelog(text: str, keep: int = KEEP_RELEASES) -> tuple[str, list[str]]:
     """The text with only the newest `keep` release sections, and the versions that were dropped.
 
-    A dropped release stays readable in this file at its own release tag (see the note at the top
-    of CHANGELOG.md). The link-reference footer stays whole.
+    A dropped release stays readable in this file at its own release tag, as the notes stood at
+    release time (see the note at the top of CHANGELOG.md); a section corrected after its release
+    needs an archive tag first. The link-reference footer stays whole.
     """
     marks = list(_RELEASE.finditer(text))
     if len(marks) <= keep:
@@ -311,8 +314,9 @@ def _remove(path: Path) -> None:
     path.unlink()
 
 
-def _owned_paths() -> list[str]:
-    return [CHANGELOG, PIN_FILE.as_posix(), FRAGMENT_DIR]
+def _owned_paths(root: Path) -> list[str]:
+    triage = [TRIAGE_FILE.as_posix()] if (root / TRIAGE_FILE).is_file() else []
+    return [CHANGELOG, PIN_FILE.as_posix(), *triage, FRAGMENT_DIR]
 
 
 def _dirty(root: Path, owned: list[str]) -> list[str]:
@@ -327,7 +331,13 @@ def _rollback(root: Path, owned: list[str] | None = None, created: tuple[str, ..
     for rel in created:
         (root / rel).unlink(missing_ok=True)
     _git(
-        root, "restore", "--source=HEAD", "--staged", "--worktree", "--", *(owned or _owned_paths())
+        root,
+        "restore",
+        "--source=HEAD",
+        "--staged",
+        "--worktree",
+        "--",
+        *(owned or _owned_paths(root)),
     )
 
 
@@ -384,7 +394,7 @@ def compile_fragments(root: Path, version: str, date: str) -> None:
     crash that skips the rollback leaves a dirty tree, which the next run refuses; the operator runs
     the `git restore` the message names.
     """
-    _preflight(root, version, date, _owned_paths())
+    _preflight(root, version, date, _owned_paths(root))
     writes, removes, _ = _changelog_plan(root, version, date)
     _apply(root, writes, removes)
 
@@ -414,6 +424,12 @@ def _changelog_plan(
     }
 
     writes = {PIN_FILE.as_posix(): json.dumps(pins, indent=2) + "\n", CHANGELOG: text}
+    triage_path = root / TRIAGE_FILE
+    if dropped and triage_path.is_file():
+        triage = json.loads(triage_path.read_text(encoding="utf-8"))
+        kept = {k: v for k, v in triage.items() if k not in dropped}
+        if kept != triage:
+            writes[TRIAGE_FILE.as_posix()] = json.dumps(kept, indent=2, ensure_ascii=False) + "\n"
     return writes, [f"{FRAGMENT_DIR}/{name}" for name in ordered], fragments
 
 
@@ -532,7 +548,7 @@ def stamp_release(
     """Stamp the pending registry facts, add the DP certified rows when `dp` is given and compile
     the changelog in one transaction; returns the registry version the release ships."""
     pol, rp, rr = _tools()
-    owned = [*_owned_paths(), *REGISTRY_PATHS]
+    owned = [*_owned_paths(root), *REGISTRY_PATHS]
     _preflight(root, version, date, owned)
     dp_writes = _dp_plan(root, version, dp) if dp is not None else {}
     state = _extract(rr, root)
