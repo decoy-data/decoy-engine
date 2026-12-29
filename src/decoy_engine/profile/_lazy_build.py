@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from decoy_engine import fileaccess
 from decoy_engine._lexeme import LEXEME_KEY
+from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.profile._csv_reader import resolve_csv_dialect
 from decoy_engine.profile._lazy_csv import CsvLazySource
 from decoy_engine.profile._lazy_fixed_width import FixedWidthLazySource
@@ -86,13 +87,17 @@ def _parts(
         table=table,
         file_access=file_access,
         field_key=field_key,
+        read_as_text=read_as_text_columns(descriptor),
     )
 
 
 def _resident_parquet(descriptor: dict[str, Any], field_key: str, table: str) -> ProfileSource:
     if descriptor.get("parts") is not None:
         return _parts(table, descriptor, None, field_key)._profile_reader()
-    return ParquetFileSource(Path(descriptor_path(descriptor, field_key)), field_key=field_key)
+    path = Path(descriptor_path(descriptor, field_key))
+    return ParquetFileSource(
+        path, field_key=field_key, read_as_text=read_as_text_columns(descriptor)
+    )
 
 
 def _resident_fixed_width(descriptor: dict[str, Any], field_key: str, table: str) -> ProfileSource:
@@ -116,7 +121,8 @@ def _lazy_parquet(
     field_key = f"sources.{table}.path"
     if descriptor.get("parts") is not None:
         return _parts(table, descriptor, file_access, field_key)
-    return LazySource(Path(descriptor_path(descriptor, field_key)), file_access, field_key)
+    path = Path(descriptor_path(descriptor, field_key))
+    return LazySource(path, file_access, field_key, read_as_text=read_as_text_columns(descriptor))
 
 
 def _lazy_fixed_width(

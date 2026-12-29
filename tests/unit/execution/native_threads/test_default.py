@@ -1,6 +1,6 @@
 """ENGINE-THREADS-DEFAULT: `run_pipeline()` with no `native_threads` uses the usable cores.
 
-Plan: docs/plans/2026-11-19-speed-batch-f1-f3-f4.md, section S3. Thread count never changes output
+Plan: the `speed-batch-f1-f3-f4` plan (2026-11-19), section S3. Thread count never changes output
 data on any route, so the default can move from 1 to the usable cores; the run record names where
 the count came from (`explicit`, `auto`, `auto_fallback`).
 """

@@ -1,4 +1,5 @@
 Status: plan
+Tracks: EXPR-ENGINE, NESTED-JSON-NATIVE, WHOLE-COLUMN-PREPASS, ARROW-MOVE (CLI roadmap)
 
 # Phase 5: The Hard Tail
 

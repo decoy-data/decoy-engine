@@ -2,31 +2,18 @@
 
 Pattern: deferred materialization / metadata-first admission (Apache Spark
 / Dask, both Apache-2.0). See: Spark Catalyst logical-plan + action-on-
-`.collect()`; Dask lazy graph + `.compute()`; both decide partitioning from
-cheap source metadata and materialize only on an action. Parquet footer
-metadata read via `pyarrow.parquet.read_metadata(...).num_rows` /
-`ParquetFile.schema_arrow` (Apache Arrow, Apache-2.0) touches only the file
-footer, not row-group column data; bounded samples come from
-`ParquetFile.iter_batches`, Arrow's own row-group/batch streaming.
+`.collect()`; Dask lazy graph + `.compute()`. Parquet footer metadata touches only the file
+footer, not row-group column data; bounded samples come from `ParquetFile.iter_batches`.
 
-Why this module exists: `profile_source` used to hand every source to a flat
-`pd.read_*`, materializing the whole frame only to then sample ~10k rows from
-it. That eager materialization is what lets a large job OOM *inside profiling*,
-before the runner-level bounded routing ever runs. The `ProfileSource` protocol
-splits the three things profiling actually needs -- a true row count, a schema,
-and a bounded sample -- so each can come from cheap metadata plus a
-`<= sample_rows` read instead of a full-frame load.
+A `ProfileSource` gives a row count, a schema and a bounded sample apart from each other, so a
+source too large for memory is never read whole to be profiled.
 
 Row-count honesty: Parquet gives an exact count in O(1) (footer `num_rows`);
 fixed_width gives an exact count from one framing pass of its record parser
 (O(bytes), no casts). CSV has no footer and newline-counting is O(bytes) I/O,
-so its count is an explicit byte-size *estimate*
-(`RowCount.exact=False`); downstream admission (SC7b) keys off that flag rather
-than trusting a CSV number it cannot cheaply verify.
+so its count is a byte-size *estimate* (`RowCount.exact=False`), which admission reads.
 
-`LazySource` (previously in `execution/out_of_core/_source.py`) lives here now
-as the single lazy-Parquet reader shared by profiling and the out-of-core
-runner; the runner imports it through the re-export shim at its old path.
+`LazySource` is the one lazy Parquet reader, for profiling and for the runs.
 """
 
 from __future__ import annotations
@@ -47,6 +34,7 @@ from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.pandas_compat import arrow_to_frame
+from decoy_engine.io import open_text_parquet, read_text_table
 from decoy_engine.profile._fixed_width_reader import (
     count_fixed_width_records,
     read_fixed_width_handle,
@@ -259,10 +247,18 @@ class LazySource:
     field_key: str = field(default="source.path", compare=False)
     pins: bool = field(default=True, compare=False, repr=False, kw_only=True)
     _pin: dict[str, Any] = field(default_factory=dict, init=False, compare=False, repr=False)
+    read_as_text: tuple[str, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         if self.access is None:
             object.__setattr__(self, "access", fileaccess.capture())
+
+    def _open(self, handle: FileHandle, **options: Any) -> Any:
+        """The opened file, its schema and batches with the `read_as_text` columns as text."""
+        return open_text_parquet(handle, self.read_as_text, self._table_name(), **options)
+
+    def _table_name(self) -> str:
+        return self.field_key.removeprefix("sources.").removesuffix(".path")
 
     def _handle(self) -> FileHandle:
         if self.access is None:  # pragma: no cover - set in __post_init__
@@ -282,7 +278,8 @@ class LazySource:
         return unchanged_check(table, self._pinned, detail)
 
     def _profile_reader(self) -> ProfileSource:
-        return ParquetFileSource(self.path, self.access, self.field_key, lazy=self)
+        text = self.read_as_text
+        return ParquetFileSource(self.path, self.access, self.field_key, self, read_as_text=text)
 
     def iter_batches(
         self, batch_rows: int, *, columns: list[str] | None = None
@@ -294,7 +291,7 @@ class LazySource:
         read = dict(self._pin)
         handle = self._pinned(read)
         try:
-            parquet_file = arrow_adapter.parquet_file(handle)
+            parquet_file = self._open(handle)
             yield from arrow_adapter.iter_batches(
                 handle,
                 parquet_file,
@@ -333,7 +330,7 @@ class LazySource:
         read = dict(self._pin)
         handle = self._handle()
         try:
-            parquet_file = arrow_adapter.parquet_file(handle, **options)
+            parquet_file = self._open(handle, **options)
         except BaseException:
             handle.close()
             raise
@@ -350,7 +347,7 @@ class LazySource:
 
         The `schema`, `num_rows` and `column_null_counts` accessors each reopen the file; a
         caller that needs the facts to agree with one another reads them here."""
-        with self._pinned() as handle, arrow_adapter.parquet_file(handle) as parquet_file:
+        with self._pinned() as handle, self._open(handle) as parquet_file:
             return footer_facts_of(parquet_file)
 
     @property
@@ -358,7 +355,7 @@ class LazySource:
         """The file's Arrow schema, read from the Parquet footer only."""
         # The ParquetFile is closed here too, not left to garbage collection: entry checks
         # read this before any batch.
-        with self._pinned() as handle, arrow_adapter.parquet_file(handle) as parquet_file:
+        with self._pinned() as handle, self._open(handle) as parquet_file:
             return parquet_file.schema_arrow
 
     @property
@@ -384,7 +381,7 @@ class LazySource:
         columns are requested, with a fixed text: pyarrow's own text differs between versions.
         Every other failure is what `pq.read_table` raises."""
         with self._pinned(dict(self._pin)) as handle:
-            return arrow_adapter.read_unique_table(handle, columns)
+            return read_text_table(handle, self.read_as_text, self._table_name(), columns)
 
 
 @dataclass(frozen=True)
@@ -400,6 +397,7 @@ class ParquetFileSource(_PolicyBound):
     access: FileAccess | None = field(default=None, compare=False, repr=False)
     field_key: str = field(default="source.path", compare=False)
     lazy: LazySource | None = field(default=None, compare=False, repr=False)
+    read_as_text: tuple[str, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         if self.access is None:
@@ -411,7 +409,9 @@ class ParquetFileSource(_PolicyBound):
         return lazy._profile_reader()
 
     def _lazy(self) -> LazySource:
-        return self.lazy or LazySource(self.path, self.access, self.field_key, pins=False)
+        return self.lazy or LazySource(
+            self.path, self.access, self.field_key, pins=False, read_as_text=self.read_as_text
+        )
 
     def unchanged_check(self, table: str, detail: str) -> Callable[[], None]:
         return (self.lazy.unchanged_check if self.lazy else super().unchanged_check)(table, detail)

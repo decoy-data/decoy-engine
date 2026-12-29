@@ -36,6 +36,12 @@ fn ascii_ci_eq(hay: &[u8], needle: &str) -> bool {
 }
 
 /// Collect the lookaround detector `idx`'s spans into `out`, in finditer order.
+///
+/// `idx` is the detector's position in `SUPPORTED_IDS` (8 ssn, 9 us_zip, 10 street_address).
+/// Dropping one id from `SUPPORTED_IDS` shifts the later indices, and a remaining detector then
+/// runs the wrong scanner while the catalog test still passes. If a detector must fall back to
+/// Python, revert the port or force Python for all three. A selective fallback needs the dispatch,
+/// both `SUPPORTED_IDS` arrays (Rust and Python) and `CATALOG_VERSION` changed in one commit.
 pub(super) fn scan_lookaround(idx: usize, text: &str, out: &mut Vec<(u32, u32, u32)>) {
     let b = text.as_bytes();
     match idx {

@@ -36,7 +36,7 @@ from decoy_engine.providers_v2.identifiers._locale import require_locale
 # Default segment layout: (labeler_digits, product_digits, package_digits).
 _DEFAULT_LAYOUT: tuple[int, int, int] = (5, 4, 2)
 
-_VALID_LAYOUTS: frozenset[tuple[int, int, int]] = frozenset(
+NDC_SEGMENT_LAYOUTS: frozenset[tuple[int, int, int]] = frozenset(
     {
         (4, 4, 2),
         (5, 3, 2),
@@ -56,7 +56,7 @@ def _is_valid_ndc(value: str) -> bool:
     if len(parts) != 3:
         return False
     lens = tuple(len(p) for p in parts)
-    if lens not in _VALID_LAYOUTS:
+    if lens not in NDC_SEGMENT_LAYOUTS:
         return False
     return all(p.isdigit() for p in parts)
 
@@ -76,7 +76,7 @@ class NdcDomain:
             raw_layout = self.rng_config["ndc_segment_layout"]
             if isinstance(raw_layout, list | tuple) and len(raw_layout) == 3:
                 candidate = tuple(int(x) for x in raw_layout)
-                if candidate in _VALID_LAYOUTS:
+                if candidate in NDC_SEGMENT_LAYOUTS:
                     # Reconstruct as 3-tuple literal so mypy infers tuple[int, int, int].
                     layout = (candidate[0], candidate[1], candidate[2])
         labeler_d, product_d, package_d = layout

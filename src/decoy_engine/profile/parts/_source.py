@@ -26,6 +26,7 @@ from decoy_engine._safe_text import is_memory_failure, passes_by_type
 from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess import FileAccessReadError
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
+from decoy_engine.io import open_text_parquet, read_text_table
 from decoy_engine.io.source_refusals import source_refusal
 from decoy_engine.profile._lazy_identity import (
     LazyFileIdentity,
@@ -233,7 +234,7 @@ class PartsLazySource(SetPin, LazyFileIdentity, LazySource):  # type: ignore[mis
     def _footer(self, directory: DirHandle, part: PartPin) -> FooterFacts:
         with (
             directory.open_file(part.name) as handle,
-            arrow_adapter.parquet_file(handle) as parquet_file,
+            open_text_parquet(handle, self.read_as_text, self.table) as parquet_file,
         ):
             self._check_opened(part, handle)
             return footer_facts_of(parquet_file)
@@ -290,7 +291,9 @@ class PartsLazySource(SetPin, LazyFileIdentity, LazySource):  # type: ignore[mis
                 with (
                     run(functools.partial(directory.open_file, part.name)) as handle,
                     run(
-                        functools.partial(arrow_adapter.parquet_file, handle, **options)
+                        functools.partial(
+                            open_text_parquet, handle, self.read_as_text, self.table, **options
+                        )
                     ) as parquet_file,
                 ):
                     run(functools.partial(self._check_opened, part, handle))
@@ -367,12 +370,12 @@ class PartsLazySource(SetPin, LazyFileIdentity, LazySource):  # type: ignore[mis
             if len(set(facts.schema.names)) != len(facts.schema.names):
                 # A repeated name: raise what one file raises, outside the part guard.
                 with directory.open_file(pin[0].name) as handle:
-                    arrow_adapter.read_unique_table(handle, columns)
+                    read_text_table(handle, self.read_as_text, self.table, columns)
             for position, part in enumerate(pin, start=1):
 
                 def read(pinned: PartPin = part) -> pa.Table:
                     with directory.open_file(pinned.name) as handle:
-                        table = arrow_adapter.read_unique_table(handle, columns)
+                        table = read_text_table(handle, self.read_as_text, self.table, columns)
                         self._check_opened(pinned, handle)
                     return _retag_table(table, facts.schema)
 

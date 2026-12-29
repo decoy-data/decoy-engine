@@ -29,6 +29,7 @@ def parts_source(
     table: str,
     file_access: FileAccess | None = None,
     field_key: str = "source.path",
+    read_as_text: tuple[str, ...] = (),
 ) -> PartsLazySource:
     """The lazy source over the files of folder `path` whose names match `pattern`
     (`*` any run of characters, `?` one). Nothing is read until facts or rows are asked for."""
@@ -39,5 +40,6 @@ def parts_source(
         field_key,
         pattern=pattern,
         table=table,
+        read_as_text=read_as_text,
         folder=LocalPartsFolder(str(folder), pattern, table, field_key),
     )

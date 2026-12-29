@@ -314,6 +314,20 @@ class DeclaredCastRun:
             typed,
         )
 
+    def typed_view(self, table: str, column: str, src: pa.Table) -> pa.Array:
+        """`column` of `src` as the cast reads it, for a transform that comes before the cast.
+
+        The same parser, sentinels and dispositions with a ledger of its own: `fail` raises as the
+        cast does, `null` and `quarantine` leave the cell empty. Nothing is counted or stored,
+        because the cast itself reads the row later, if it is still there."""
+        col = next(c for c in self._tables[table] if c.name == column)
+        positions = list(range(src.num_rows))
+        return self._cast_column(table, col, src, positions, K.CastIssueLedger())
+
+    def typed_views(self, table: str) -> dict[str, pa.DataType]:
+        """The type that `typed_view` gives each declared column of `table`."""
+        return {c.name: arrow_type(c.model) for c in self._tables.get(table, ())}
+
     def format_batch(
         self, table: str, out: pa.Table, batch: CastBatch, *, record: bool = True
     ) -> tuple[pa.Table, list[int] | None]:

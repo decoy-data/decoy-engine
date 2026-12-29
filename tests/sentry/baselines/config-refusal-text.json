@@ -482,19 +482,7 @@
       "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
       "max": 1
     },
-    "plan/_checks_fpe_join.py::check_fpe_join_groups::54303d0e02": {
-      "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
-      "max": 1
-    },
-    "plan/_checks_fpe_join.py::check_fpe_join_groups::58546e766c": {
-      "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
-      "max": 1
-    },
     "plan/_checks_fpe_join.py::check_fpe_join_groups::7200316817": {
-      "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
-      "max": 1
-    },
-    "plan/_checks_fpe_join.py::check_fpe_join_groups::f135d98130": {
       "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
       "max": 1
     },
@@ -722,19 +710,7 @@
       "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
       "max": 1
     },
-    "transforms/derived.py::DerivedConfig.from_dict::05bcd0c074": {
-      "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
-      "max": 1
-    },
-    "transforms/derived.py::DerivedConfig.from_dict::28f53c7834": {
-      "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
-      "max": 1
-    },
     "transforms/derived.py::DerivedConfig.from_dict::672cd3d0c7": {
-      "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
-      "max": 1
-    },
-    "transforms/derived.py::DerivedConfig.from_dict::9a800f6e34": {
       "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
       "max": 1
     },
@@ -746,47 +722,11 @@
       "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
       "max": 1
     },
-    "transforms/derived_aggregate.py::DerivedAggregateConfig.from_dict::b148ee1077": {
-      "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
-      "max": 1
-    },
-    "transforms/group_key.py::GroupKeyConfig.from_dict::1b95be05bc": {
-      "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
-      "max": 1
-    },
-    "transforms/group_key.py::GroupKeyConfig.from_dict::2dfe1b2893": {
-      "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
-      "max": 1
-    },
-    "transforms/group_key.py::GroupKeyConfig.from_dict::ecd0a3cf50": {
-      "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
-      "max": 1
-    },
-    "transforms/grouped_series.py::GroupedSeriesConfig.from_dict::685fa7ec82": {
-      "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
-      "max": 1
-    },
-    "transforms/grouped_series.py::GroupedSeriesConfig.from_dict::9978c52dc3": {
-      "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
-      "max": 1
-    },
-    "transforms/grouped_series.py::GroupedSeriesConfig.from_dict::b0e912e852": {
-      "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
-      "max": 1
-    },
     "transforms/grouped_series.py::GroupedSeriesConfig.from_dict::e359ccac3c": {
       "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
       "max": 1
     },
-    "transforms/grouped_series.py::GroupedSeriesConfig.from_dict::fd5fc651f8": {
-      "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
-      "max": 1
-    },
     "transforms/text_mask.py::_mask_span::c4acddc564": {
-      "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
-      "max": 1
-    },
-    "transforms/windowed_date.py::WindowedDateConfig.from_dict::2ce9149a0a": {
       "reason": "Message or path built at the site from a runtime value; migrates to config_refusal in AE5b (docs/plans/2026-11-25-f31-ae5-plan-amendment.md).",
       "max": 1
     },

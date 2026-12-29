@@ -7,7 +7,7 @@ layer and imports only the engine's ``_canonical``, ``_error_base``, ``reasons``
 ``fileaccess`` owners, the standard library, ``joserfc``, ``rfc8785`` (through ``_canonical``) and
 ``cryptography``.
 
-Plan: docs/plans/2026-11-17-f33-v1.md.
+Plan: the `f33-v1` plan (2026-11-17).
 """
 
 from __future__ import annotations

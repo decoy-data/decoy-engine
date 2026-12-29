@@ -40,9 +40,12 @@ class WhenTypeProblem(Enum):
     OFFSET_NOT_WANTED = "timestamp with an offset"
     OFFSET_MISSING = "zoned timestamp without an offset"
     NO_LITERAL = "a type with no literal"
+    DATE_NOT_COMPARED = "date in a derived expression"
     # Only in the free expressions of a transform (`expressions._expression_types`).
     TEXT_IN_ARITHMETIC = "text in arithmetic"
-    DATE_NOT_COMPARED = "date in a transform"
+    LONG_EXPONENT = "number with an exponent of ten digits or more"
+    NUMBER_IN_TEXT = "number in a join of text"
+    TWO_COLUMNS = "text column with a column of another type"
     NO_VALUE = "no text, number or truth value"
 
 

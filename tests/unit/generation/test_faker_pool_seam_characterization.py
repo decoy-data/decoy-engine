@@ -1,5 +1,5 @@
 """Production-boundary guard for the C0 `build_pool_values` seam extraction
-(`docs/plans/plan_faker_determinism_harness_v2.md` C0).
+(the `plan_faker_determinism_harness_v2` plan C0).
 
 `tests/fixtures/golden/faker_pool_seam_characterization.json` was captured by
 running the PRE-EXTRACTION `build_and_sample` (the single-function

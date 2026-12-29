@@ -10,9 +10,14 @@ Sources, cited per the established-methodology rule:
   ``a U+0316 U+1AC1`` reorders the marks on 3.10, where U+1AC1 is unassigned, and not on 3.12.
 - ``POST_13_0_NORMALIZATION_SENSITIVE``: the 171 code points assigned after Unicode 13.0 (in
   the 15.0 database of Python 3.12, ``Cn`` in the 13.0 database of Python 3.10) whose canonical
-  combining class is non-zero or which have a decomposition. Generated once by the script in
-  ``docs/records/2026-11-02-f34-e1-build.md`` and frozen here as a literal; it is never
-  computed at import, because the 3.10 database cannot see these code points.
+  combining class is non-zero or which have a decomposition. Generated once and frozen here as a
+  literal; it is never computed at import, because the 3.10 database cannot see these code points.
+  To regenerate it, dump the category, combining class and decomposition of every code point
+  under Python 3.10 (Unicode 13.0) and 3.12 (15.0). The table is every code point unassigned in
+  13.0 and assigned in 15.0 with a combining class other than 0 or a decomposition. The SHA-256
+  of the comma-joined list of the sorted code points, each written as uppercase hex padded to at
+  least four digits (``",".join(f"{cp:04X}" for cp in sorted(table))``), is
+  ``97026761caf0ee9200ab30987f6970957d7e43fa8a4856aa52c18e7d2b9e955a`` (171 entries).
 
 Text holding a table code point is not normalized (``normalize_m3`` returns ``None``): the
 caller rejects such a canary and leaves such a cell uncompared, so M3 output is equal on every

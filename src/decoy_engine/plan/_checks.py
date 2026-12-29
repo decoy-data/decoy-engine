@@ -32,7 +32,7 @@ from decoy_engine.config import generate_columns_of, relationship_shape_error
 from decoy_engine.generation.pool import PoolCapacityError
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan._pool_size import resolve_pool_size
-from decoy_engine.plan.column_access import has_when
+from decoy_engine.plan.column_access import column_names_of, has_when
 from decoy_engine.profile._types import Profile
 
 # Strategies under which a null-bearing integer source column is ambiguous: an
@@ -467,14 +467,7 @@ def check_derived_column_refs(config: dict[str, Any]) -> None:
             continue
         table_name = table_entry.get("name", "?")
 
-        # Build the full set of column names known in this table.
-        all_col_names: set[str] = set()
-        for col_entry in table_entry.get("columns", []) or []:
-            if isinstance(col_entry, dict) and col_entry.get("name"):
-                all_col_names.add(str(col_entry["name"]))
-        for col_entry in generate_columns_of(table_entry):
-            if isinstance(col_entry, dict) and col_entry.get("name"):
-                all_col_names.add(str(col_entry["name"]))
+        all_col_names = column_names_of(table_entry)
 
         # Collect derived column definitions: {col_name -> frozenset of refs}.
         # Scans both mask-kind columns (strategy: derived, provider_config.expression)

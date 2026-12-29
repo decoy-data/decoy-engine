@@ -245,6 +245,35 @@ def test_the_value_of_an_operand_decides_not_its_form(
     assert small.type == pa.int64()
 
 
+# 2**53 + 1 is the first whole number that a float cannot hold.
+_WIDE = pa.array([2**53, 2**53 + 1, 2**53 + 2, None], pa.int64())
+
+
+@pytest.mark.parametrize(
+    ("condition", "rows"),
+    [
+        ("v + 0 == 9007199254740992.0", [0]),
+        ("v + 1 == 9007199254740993", [0]),
+        ("v + 1 > 9007199254740993", [1, 2]),
+        ("9007199254740993 < v + 1", [1, 2]),
+        ("v + 1 != 9007199254740993", [1, 2, 3]),
+        ("v + 1 in [9007199254740993, 5]", [0]),
+        ("v + 1 not in [9007199254740993]", [1, 2, 3]),
+        ("v + 1 == [9007199254740993]", [0]),
+        ("v.fillna(0) == 9007199254740993", [1]),
+        ("v.fillna(0) >= 9007199254740993", [1, 2]),
+        ("v.abs() <= 9007199254740992.0", [0]),
+        ("-v == -9007199254740993", [1]),
+        ("v * 2 >= 18014398509481986", [1, 2]),
+        ("v * 2 == 18014398509481984.0", [0]),
+        ("v.max() + 1 == 9007199254740995", [0, 1, 2, 3]),
+    ],
+)
+def test_a_calculated_whole_number_compares_exactly(condition: str, rows: list[int]) -> None:
+    cells = _WIDE.to_pylist()
+    assert _kept(condition, v=_WIDE) == [cells[row] for row in rows]
+
+
 def test_a_negated_part_is_an_operand() -> None:
     v = pa.array([2**63 - 1, 1, None], pa.int64())
     assert _derive("~v.fillna(0)", v=v).to_pylist() == [-(2**63), -2, -1]

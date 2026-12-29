@@ -100,6 +100,7 @@ __all__ = [
     "SOURCE_FILE_PARTS_SCHEMA_MISMATCH",
     "SOURCE_FILE_PARTS_TOO_MANY",
     "SOURCE_FILE_PARTS_UNREADABLE",
+    "SOURCE_FILE_READ_AS_TEXT_UNSUPPORTED",
     "SOURCE_FILE_UNDECLARED_COLUMN",
     "SOURCE_FILE_UNDECLARED_TABLE",
     "SOURCE_FILE_UNSUPPORTED_FORMAT",
@@ -175,6 +176,11 @@ SOURCE_FILE_DECLARED_COLUMN_MISSING = _d(
     "source_file.declared_column_missing",
     "Source file declared column missing.",
     since="1.25.0",
+)
+SOURCE_FILE_READ_AS_TEXT_UNSUPPORTED = _d(
+    "source_file.read_as_text_unsupported",
+    "read_as_text takes whole-number columns of a Parquet source only.",
+    since=UNRELEASED,
 )
 SOURCE_FILE_UNDECLARED_COLUMN = _d(
     "source_file.undeclared_column",

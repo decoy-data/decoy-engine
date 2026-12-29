@@ -19,6 +19,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._canonical import CanonicalJsonError
+from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.fileaccess.adapters import serial
 from decoy_engine.plan import job_seed_for_config
@@ -378,15 +379,17 @@ def subset_inputs_from_config(
                 "not a folder of parts",
             )
         if kind == "file":
-            sources[name] = SubsetSource(path=src["path"], format=src["format"])
+            path = src["path"]
         elif kind in _REMOTE_SOURCE_TYPES and name in (local_copies or {}):
-            sources[name] = SubsetSource(path=(local_copies or {})[name], format=src["format"])
+            path = (local_copies or {})[name]
         else:
             raise SubsetConfigError(
                 code=reasons.config.SUBSET_SOURCE_TYPE_UNSUPPORTED,
                 message=f"table {name!r}: subsetting reads local files; a remote source "
                 "needs a local copy from the caller",
             )
+        declared = read_as_text_columns(src)
+        sources[name] = SubsetSource(path=path, format=src["format"], read_as_text=declared)
 
     # The block was checked above, so the request is never None. Relationships stay unfiltered:
     # the generate-table filter belongs to the run path, and standalone subsetting refuses an

@@ -104,12 +104,15 @@ class OptionSpec:
     `maximum` bound a number. `valid` says in words what is valid when type and choices do not.
     `rule` returns the reason code or the `OptionProblem` of a value that has the right type and is
     still wrong, given all options of the mapping. `is_missing` says when a required option is not
-    set, when that is more than a null, an empty text or an empty list. `owner` names the code that holds the rule, as `module:name`.
+    set, when that is more than a null, an empty text or an empty list. `owner` names the code that holds the rule,
+    as `module:name`.
     `names_column` marks text that names a column of the table, except when the sibling
     `any_text_when` has its value. `excludes` are options that cannot be set beside this one, and
     `null_refused_beside` are options beside which a null is refused.
+    `false_means_missing` marks a required option that every false value (`0`, `false`) leaves unset.
     `weakens` marks an option whose wrong value would have shown more than the config asks for.
-    `reason` is the code of a wrong value and `missing` that of a required option that is not set,
+    `reason` is the code of a wrong value, `range_reason` that of a number outside the bounds when it
+    has one of its own, and `missing` that of a required option that is not set,
     which plan compile then reports whoever checks the value.
     """
 
@@ -128,10 +131,12 @@ class OptionSpec:
     checked: Checked = Checked.PART
     names_column: bool = False
     any_text_when: Sibling | None = None
+    false_means_missing: bool = False
     excludes: tuple[str, ...] = ()
     null_refused_beside: tuple[str, ...] = ()
     weakens: bool = False
     reason: str = reasons.plan.STRATEGY_OPTION_VALUE_INVALID
+    range_reason: str | None = None
     missing: str | None = None
 
     @property
@@ -144,7 +149,8 @@ class OptionSpec:
         """Whether a required option is not set."""
         if self.is_missing is not None:
             return self.is_missing(written)
-        return written.get(str(self.name)) in (None, "", [])
+        value = written.get(str(self.name))
+        return not value if self.false_means_missing else value in (None, "", [])
 
     def problem(self, written: Mapping[str, Any]) -> OptionProblem | None:
         """Why the strategy cannot use the value that `written` has for this option, or None.
@@ -158,15 +164,18 @@ class OptionSpec:
         value = written[str(self.name)]
         if value is None and self.null is NullMeans.NOT_SET:
             return None
-        if (
-            not any(kind.holds(value) for kind in self.types)
-            or (self.choices and value not in map(str, self.choices))
-            or (self.minimum is not None and value < self.minimum)
-            or (self.maximum is not None and value > self.maximum)
+        if not any(kind.holds(value) for kind in self.types) or (
+            self.choices and value not in map(str, self.choices)
         ):
             return OptionProblem(self.reason)
         found = self.rule(written) if self.rule is not None else None
-        return OptionProblem(found) if isinstance(found, str) else found
+        if found is not None:
+            return OptionProblem(found) if isinstance(found, str) else found
+        if (self.minimum is not None and value < self.minimum) or (
+            self.maximum is not None and value > self.maximum
+        ):
+            return OptionProblem(self.range_reason or self.reason)
+        return None
 
 
 @dataclass(frozen=True)

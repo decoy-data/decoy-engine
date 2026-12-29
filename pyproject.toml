@@ -175,7 +175,7 @@ dependencies = [
     # still resolves.
     # HKDF.extract (determinism/_hkdf.py) needs 49.
     "cryptography>=49",
-    # F33 signed evidence (docs/plans/2026-11-17-f33-v1.md): detached ES256 JWS (RFC 7515) over a
+    # F33 signed evidence (the `f33-v1` plan (2026-11-17)): detached ES256 JWS (RFC 7515) over a
     # JCS (RFC 8785) statement. joserfc (BSD-3-Clause) supplies the JOSE protocol and the supported
     # external-signer extension point the KMS seam needs; rfc8785 (Apache-2.0, Trail of Bits)
     # supplies canonical bytes. Neither is hand-rolled here. Upper bounds because a minor release
@@ -183,7 +183,7 @@ dependencies = [
     # corpus green.
     "joserfc>=1.7.7,<2",
     "rfc8785>=0.1.4,<0.2",
-    # F09 vault v3 (docs/plans/2026-11-18-f09-vault-header-v1.md): libsodium secretstream through
+    # F09 vault v3 (the `f09-vault-header-v1` plan (2026-11-18)): libsodium secretstream through
     # PyNaCl's nacl.bindings (Apache-2.0, bundles libsodium under ISC). Upper bound as for the
     # other crypto dependencies: a major release can change the bindings.
     "pynacl>=1.6.2,<2",

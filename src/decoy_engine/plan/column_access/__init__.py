@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from decoy_engine.contracts.strategy_requirements import SIBLING_REFERENCE_KEYS
 from decoy_engine.plan.column_access._anchors import (
+    column_names_of,
     group_by_sibling,
     source_anchor_sibling,
     windowed_date_anchor,
@@ -47,6 +48,8 @@ from decoy_engine.plan.column_access._retention import (
     MASKS_EVERY_VALUE,
     MAY_KEEP_A_VALUE,
     Kind,
+    MustChange,
+    must_change,
     removes_kind,
 )
 from decoy_engine.plan.column_access._transform_ops import transform_op_writes
@@ -68,6 +71,7 @@ from decoy_engine.plan.column_access._value_origin import (
     WRITTEN_BY_JOINT_MASK,
     FpeRule,
     MaskedRows,
+    RowRule,
     ValueOrigin,
     ValueOrigins,
 )
@@ -108,12 +112,15 @@ __all__ = [
     "KnownEmpty",
     "KnownSet",
     "MaskedRows",
+    "MustChange",
     "ProviderBindings",
+    "RowRule",
     "TableWrites",
     "Unknown",
     "ValueOrigin",
     "ValueOrigins",
     "column_access",
+    "column_names_of",
     "composite_group",
     "composite_provider_offenders",
     "config_child_keys",
@@ -128,6 +135,7 @@ __all__ = [
     "handler_written_columns",
     "has_when",
     "may_write",
+    "must_change",
     "plan_bindings",
     "plan_date_reads",
     "predicate_names",

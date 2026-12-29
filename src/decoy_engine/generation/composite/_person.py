@@ -47,6 +47,7 @@ from decoy_engine.determinism import (
 from decoy_engine.generation._dob_anchor import age_on_anchor
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
+from decoy_engine.generation.composite._email import render_email
 from decoy_engine.generation.composite._errors import CompositeError
 from decoy_engine.generation.composite._frames import (
     RowLatents,
@@ -149,10 +150,6 @@ class CompositePerson:
             )
         return tuple(configured)
 
-    @staticmethod
-    def _email(first: Any, last: Any, domain: str, fmt: str) -> str:
-        return fmt.format(first=str(first).lower(), last=str(last).lower(), domain=domain)
-
     def _refuse_optional_without_source(self) -> None:
         # The pool path has no per-row source to key the sex draw on; only the keyed path emits them.
         if self._optional:
@@ -191,7 +188,7 @@ class CompositePerson:
             last = last_arr[li[k]]
             domain = domains[di[k]]
             dob = dob_arr[dbi[k]]
-            email = self._email(first, last, domain, fmt)
+            email = render_email(fmt, first, last, domain)
             # Order matches output_columns (alphabetical): dob, email, first_name, last_name.
             values[k] = (dob, email, first, last)
         values.setflags(write=False)
@@ -257,7 +254,7 @@ class CompositePerson:
             last = last_arr[last_slots[i]]
             first_vals.append(first)
             last_vals.append(last)
-            email_vals.append(self._email(first, last, domains[domain_slots[i]], fmt))
+            email_vals.append(render_email(fmt, first, last, domains[domain_slots[i]]))
             dob = dob_arr[dob_slots[i]]
             dob_vals.append(dob)
             if want_age:

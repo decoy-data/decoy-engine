@@ -36,8 +36,7 @@ pins that (`tests/unit/quality/test_opendp_dependency.py`). It is what makes
 "every release went through the mandated chain" checkable.
 
 The `opendp[polars]` extra must never be installed. Its FFI layer pins one
-exact Polars version, which conflicts with the engine's Polars range
-(`docs/plans/2026-07-22-dps-scope-b-spike-result.md`).
+exact Polars version, which conflicts with the engine's Polars range.
 
 ## The fit, step by step
 
@@ -261,7 +260,7 @@ bookkeeping. Production never passes one.
 
 ## Measured utility and cost
 
-From `docs/records/2026-11-10-cli-qa-generation-distribution-models.md` in the
+From the `cli-qa-generation-distribution-models` record (2026-11-10) in the
 `decoy` repo. Labels surviving for a 5-value and a 20-value column, delta 1e-6,
 one draw per cell.
 
@@ -293,11 +292,7 @@ DP schema all passed `verify_dp_snapshots`.
 
 ## Design history
 
-`docs/plans/2026-07-22-dps-established-library-survey.md`,
-`2026-07-22-dps-scope-b-implementation-guide.md`,
-`2026-07-22-dps-scope-b-spike-result.md`,
-`2026-07-23-dps-codec-implementation-guide.md`,
-`2026-07-24-dp-test-certification-awareness.md`.
+The plans for the library survey, the scope B spike and guide, the codec guide and the test certification are behind the history tag. [history.md](https://github.com/decoy-data/decoy-engine/blob/main/docs/history.md) lists them.
 
 An earlier design (Option A, `apply_dp_noise`) noised an already-computed exact
 snapshot. It never met the bound it claimed and was deleted. Do not route a DP

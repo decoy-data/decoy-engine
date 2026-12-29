@@ -499,6 +499,22 @@
           "type": "string",
           "x-decoy-path": true
         },
+        "read_as_text": {
+          "anyOf": [
+            {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Read As Text"
+        },
         "type": {
           "const": "file",
           "title": "Type",
@@ -687,6 +703,22 @@
           "title": "Object",
           "type": "string",
           "x-decoy-path": true
+        },
+        "read_as_text": {
+          "anyOf": [
+            {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Read As Text"
         },
         "type": {
           "const": "gcs",
@@ -1821,6 +1853,22 @@
           "title": "Key",
           "type": "string",
           "x-decoy-path": true
+        },
+        "read_as_text": {
+          "anyOf": [
+            {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Read As Text"
         },
         "region": {
           "anyOf": [

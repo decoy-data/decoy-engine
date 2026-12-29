@@ -240,7 +240,7 @@ def test_an_accepted_windowed_date_window_runs(
 
 
 @pytest.mark.parametrize("bounds", [{"max_days": 0}, {"min_days": 0, "max_days": 0}])
-def test_an_own_anchor_written_as_a_number_is_read_as_text(bounds: dict[str, Any]) -> None:
+def test_an_own_anchor_written_as_a_number_is_refused(bounds: dict[str, Any]) -> None:
     def job(anchor: int) -> dict[str, Any]:
         column = {
             "name": "2020",
@@ -254,7 +254,7 @@ def test_an_own_anchor_written_as_a_number_is_read_as_text(bounds: dict[str, Any
     assert exc.value.code == "windowed_date_self_anchor_window_zero"
     with pytest.raises(PlanCompileError) as read:
         WindowedDateConfig.from_dict({"anchor": 2020, **bounds}, own="2020")
-    assert read.value.code == "windowed_date_self_anchor_window_zero"
+    assert read.value.code == "windowed_date_missing_anchor_ref"
     check_windowed_date_refs(job(2021))
 
 

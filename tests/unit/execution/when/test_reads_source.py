@@ -1,6 +1,6 @@
 """WHEN-READS-SOURCE S2: a `when:` selects rows by the ORIGINAL value of every column it names.
 
-Plan: `docs/plans/2026-11-22-when-reads-source.md` rev 2.2, section 9 (W2 to W6, W8). An earlier
+Plan: the `when-reads-source` plan (2026-11-22) rev 2.2, section 9 (W2 to W6, W8). An earlier
 node in work order masks `status` in place; the gated column's predicate must still see the
 source `status` on every route, and the native lanes must admit the table.
 """

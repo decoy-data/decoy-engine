@@ -1,6 +1,6 @@
 """F26 stage reclaim: `fileaccess.reclaim_stages` judges dead `publication` stages (plan 6.1).
 
-Plan `docs/plans/2026-11-16-f26-v1-rescope.md` (revision 6.1) G1, G3, G5, 3.1 and 4. E2a lands
+Plan the `f26-v1-rescope` plan (2026-11-16) (revision 6.1) G1, G3, G5, 3.1 and 4. E2a lands
 the preview (`apply=False`) cells: AT-E5 non-removal, AT-E6, AT-E8, AT-E9 and AT-E10. Every tree
 is the test's own `tmp_path`; the only process outside the test is a `LiveWriter` child.
 """

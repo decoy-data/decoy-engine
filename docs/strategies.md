@@ -72,13 +72,59 @@ the same config.
 | `joint_mask.reference` | a shipped `joint_mask` table, or `customer:` and the path of your table | refused | refused |
 | `joint_mask.key_by` | text; in mode `mask`, a column that the table declares | refused | refused |
 | `faker.locale` | a locale that Faker has for the provider, in each spelling that Faker reads | the default locale | not set |
+| `fpe.charset` | `digits`, `alpha`, `ALPHA`, `alphanum`, `ALPHANUM`, or a text of 2 or more different printable ASCII characters; it covers the characters that the `checksum` needs | `digits` | refused |
+| `fpe.checksum` | `luhn`, `npi`, `vin`, `isbn13`, `ean13`, `gtin` | no checksum | not set |
+| `fpe.fpe_join_group` | text that two or more `fpe` columns share; a `nested` child counts as a member | no group | not set |
+| `truncate.length` | a whole number of 1 or more | refused | refused |
+| `hash.truncate` | a whole number of 1 or more; more than 64 keeps the whole token | the whole token | not set |
+| `code_set.corpus_source` | `shipped`, or `customer:` and the path of your file | `shipped` | not set |
+| `bucketize.format` | `lower`, `range`, `midpoint`, in any letter case | `lower` | not set |
+| `bucketize.declared_integer_output` | leave it out: the engine sets it from `logical_type` | set by the engine | not set |
+| `date_shift.group_by` | a column that the table declares | no group | not set |
+| `grouped_series.group_by`, `order_by` | two different columns of the table | refused | refused |
+| `grouped_series.start` | a whole number | `0`, or `1` for `monotone_walk` | refused |
+| `grouped_series.step`, `max_step` | whole numbers of 0 or more, with `step` not above `max_step` | `1` and `10` | refused |
+| `group_key.group_by` | a column of the table | refused | refused |
+| `group_key.length` | an even whole number from 8 to 64 | `16` | refused |
+| `group_key.prefix` | text | empty | refused |
+| `text_mask.token` | text | `[REDACTED]` | refused |
+| `derived.expression` | the text of an expression, or a number | refused | refused |
+| `derived.bounds` | a mapping of `min` and `max` and no other name; each is a number, the text of a number or null, and `min` is not above `max` | no bounds | not set |
+| `derived_aggregate.column`, `windowed_date.anchor` | a column of the table | refused | refused |
+
+The options of the built-in providers are checked in the same way, for a `faker` column, a composite
+group and an item of a `composite_custom` bundle:
+
+| Option | Valid values | If not set | Null |
+|---|---|---|---|
+| `composite_name_email`, `composite_person`: `domain_pool` | a list of one or more texts | the built-in domains | not set |
+| `composite_name_email`, `composite_person`: `email_format` | text with no placeholder but `{first}`, `{last}` and `{domain}`, or one character of them, such as `{first[0]}`; each configured domain and a name of two letters have that character | `{first}.{last}@{domain}` | refused |
+| `person_email.domain` | text | no fixed domain | not set |
+| `person_email.safe` | `true`, `false` | `true` | refused |
+| `person_dob.minimum_age`, `maximum_age` | whole numbers from 0 to 2024, with the minimum not above the maximum | `0` and `115` | refused |
+| `address_zip.formatted` | `true`, `false`, with the locale `pt_BR` | `true` | refused |
+| `lorem_text.ext_word_list` | a list of one or more texts that can stay below `max_nb_chars`, see below | the words of the locale | not set |
+| `lorem_text.max_nb_chars` | a whole number of 5 or more | `200` | refused |
+| `synthetic_member_id.text`, `synthetic_plan_id.text` | text with one or more of the placeholders `#`, `%`, `$`, `!`, `@` | `MBR########`, `PLN######` | refused |
+| `synthetic_mrn.mrn_digit_count` | a whole number of 1 or more | `8` | refused |
+| `synthetic_mrn.mrn_alpha_prefix` | text | empty | refused |
+| `synthetic_mrn.allow_leading_zero` | `true`, `false` | `false` | not set |
+| `synthetic_ndc.ndc_segment_layout` | `[4, 4, 2]`, `[5, 3, 2]`, `[5, 4, 1]`, `[5, 4, 2]` | `[5, 4, 2]` | not set |
+
+A `lorem_text` whose word list never fits its limit cannot be drawn. With `max_nb_chars` below 25, no
+text of `ext_word_list` is empty and one is shorter than the limit. From 25 on, the shortest sentence is
+shorter than the limit: the shortest text in title case, two more of the shortest text, and the spaces
+and full stop of the locale.
+
+`person_email` draws with Faker when `domain` or `safe` is set, also when the `mimesis` extra is
+installed, because Mimesis does not take these options.
 
 A number or a boolean in quotes is text, so `k_threshold: "20000"` and `from_end: "false"` are
 refused. Write them without quotes. A `customer:` file is opened by the run, not by `decoy validate`.
 
 An option with a reason code of its own keeps it (for example `geo_generalize_invalid_cascade_level`).
-The others are refused with `strategy_option_value_invalid`. The `locale` of a provider that you
-registered yourself is not checked.
+The others are refused with `strategy_option_value_invalid`. The `locale` and the options of a provider
+that you registered yourself are not checked.
 
 ## Output rules
 
@@ -1985,9 +2031,7 @@ the table under [Options are checked per type](#options-are-checked-per-type).
 
 **Carry-forwards (SP-10c and later, not yet built):** FK extensions
 (`cardinality`, `composite_depth`, `null_m2m`); layer-2/3 features
-(`conditioned_on`, `reconciliation_pass`). The FK-driven cross-table aggregate
-(parent.total = sum(child.amount), Gen Gap 4) is also not yet built; it is
-deferred to SP-10c.
+(`conditioned_on`, `reconciliation_pass`).
 
 ```yaml
 # Mask mode: replace an existing column value using source siblings.
@@ -2380,18 +2424,23 @@ print (for example one with a `/`).
 column is compared with a literal of its own type, else it is refused with
 `plan/expression_literal_type_mismatch` by validation when the type is known, and otherwise with
 `runtime/expression_literal_type_mismatch` before the table gives output. A calculation has the type
-of its result: `first_name + 'x'` is text. A blank row counts as in a `when:`, also in an integer column. A list takes
-text, numbers, `True` and `False`; `None` and a column in the list are refused. An expression that
-calculates with a text column (`age * 2`, `abs(age)`) is refused with the same code. Text joins to
-text: `first_name + ' ' + last_name`; a missing part gives a missing result. Two things
-differ from `when:`:
+of its result: `first_name + 'x'` is text. A blank row counts as in a `when:`, also in an integer
+column. A list takes text, numbers, `True` and `False`; `None` and a column in the list are refused.
+An expression that calculates with a text column (`age * 2`, `abs(age)`) is refused with the same
+code. Text joins to text: `first_name + ' ' + last_name`; a missing part gives a missing result.
 
-- A transform reads the source before the declared cast, so a CSV column is text there even with a
-  number `logical_type`. To compare by size, use a source that stores numbers, such as Parquet.
-- A `filter` cannot compare a `date` column with a quoted day. Use a timestamp column. A `derive` can:
-  `day == '2024-01-31'`.
+A `filter`, a `derive` and a `sort` read a column by its declared `logical_type`, as a `when:` does:
+with `logical_type: integer` on a CSV column, `age >= 18` and `age * 2` work, and `sort` puts 9
+before 10. With `logical_type: date`, `day >= '2024-01-31'` works. The table itself keeps its text
+until the declared cast, after the transforms, so `dedupe` still sees `007` and `7` as two rows. A
+cell that does not parse follows the `error_policy` of the column at the first transform that reads
+it ([declared casting](declared-casting.md)).
 
-A comparison of two columns, an attribute (`name.str`) and a column of unknown type are not judged.
+A decimal column compares with the number as it is written: `price == 1.10` finds 1.10. A
+calculation with a decimal column is refused.
+
+A text column beside a column of another type (`code == printed`) is refused too. Two columns of
+other types, an attribute (`name.str`) and a column of unknown type are not judged.
 
 **Whole numbers in a table's `transforms`** are calculated in 64 bits, whatever the size of the source
 column: a derived column is `int64`, or `uint64` for a result above the `int64` range. What an operand
@@ -3503,14 +3552,11 @@ numeric/date coercion (`format_error`), or a `code_set` `chapter_preserve`
 value that cannot be masked -- input chapter absent from the corpus, or a
 sole-member chapter bucket (`mask_error`).
 
-**Behavior change (pre-GA hard cutover, no flag):** before this sprint, such a
-cell silently kept its ORIGINAL source value in the masked output -- a silent
-per-row leak. Now the job either fails loud by default (`RowErrorsFailedError`,
+A cell that cannot be masked is a row error. The job either fails loud by default (`RowErrorsFailedError`,
 exported from `decoy_engine.errors`, naming counts by table/column/trigger with
 no cell values) or, when quarantine is enabled with the matching trigger, the
 offending rows are removed from the main output and written to the quarantine
-JSONL exactly like a validator finding. There is no way to restore the old
-silent-leak behavior.
+JSONL exactly like a validator finding. A cell that cannot be masked is never written to the main output.
 
 Row-error counts are persisted to the evidence manifest under
 `quality_metrics["row_errors"]` (counts by `table.column[trigger]`, no cell

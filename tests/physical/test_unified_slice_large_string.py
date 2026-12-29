@@ -1,6 +1,6 @@
 """LARGE-STRING-CAST S3a: a targeted `large_string` column runs on the unified slice.
 
-Plan: docs/plans/2026-12-04-large-string-cast-s3.md revision 4, acceptance tests AT-1 to AT-6.
+Plan: the `large-string-cast-s3` plan (2026-12-04) revision 4, acceptance tests AT-1 to AT-6.
 The unified slice narrows every `large_string` column a string-domain rule targets to `string`
 before it builds the pandas frame, so the table no longer declines with
 `slice_frame_round_trip_mismatch`. The oracle for every comparison is the same job with

@@ -32,7 +32,7 @@ modules:
   # strategy modules is V2.1 follow-up.
 
   # F33 signed evidence (2026-10-29): detached ES256 JWS over a JCS statement.
-  # docs/plans/2026-11-17-f33-v1.md.
+  # the `f33-v1` plan (2026-11-17).
   - path: src/decoy_engine/signed_evidence/_jws.py
     pattern: RFC 7515 flattened JSON serialization
     source: RFC 7515 Appendix F, RFC 7518 section 3.4; joserfc (BSD-3-Clause); Sigstore signature.Signer
