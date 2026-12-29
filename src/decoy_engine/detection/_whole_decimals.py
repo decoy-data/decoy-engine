@@ -23,9 +23,8 @@ _STATED: ContextVar[Mapping[str, bool] | None] = ContextVar("whole_decimal_colum
 
 @contextmanager
 def stated_columns(answers: Mapping[str, bool]) -> Iterator[None]:
-    """For the detectors in this block, `answers` says which columns are whole. An answer that
-    an outer block gave stays: it comes from a reader that saw more of the column."""
-    token = _STATED.set({**answers, **(_STATED.get() or {})})
+    """For the detectors in this block, `answers` says which columns are whole."""
+    token = _STATED.set({**(_STATED.get() or {}), **answers})
     try:
         yield
     finally:
