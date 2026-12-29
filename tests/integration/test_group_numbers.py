@@ -13,8 +13,8 @@ import pytest
 
 from decoy_engine import PipelineConfig
 from decoy_engine.execution._pipeline import run_pipeline
+from decoy_engine.execution.native._determinism_protocol import provider_for
 from decoy_engine.execution.native._group_key_kernel import stringify_group_by_series
-from decoy_engine.execution.native.protocol import provider_for
 from decoy_engine.generation._grouped_windowed_generators import (
     _group_key_generate,
     _grouped_series_generate,
