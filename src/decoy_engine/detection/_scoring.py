@@ -70,9 +70,12 @@ class PreparedValues:
         values = None if stated(series.name) is False else typed_decimals(series)
         if values is None:
             return texts
-        _, first = np.unique(codes, return_index=True)
+        rows = np.empty(len(texts), dtype=np.int64)
+        rows[codes] = np.arange(
+            len(codes)
+        )  # a row of each distinct text; equal texts, equal values
         # The distinct values are all the values, so their cast also answers for the series.
-        digits = plain_digits(values.take(first))
+        digits = plain_digits(values.take(rows))
         if digits is None:
             return texts
         return pd.Series(digits.to_numpy(zero_copy_only=False).astype(object), index=texts.index)

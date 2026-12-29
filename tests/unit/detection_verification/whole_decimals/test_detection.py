@@ -349,3 +349,13 @@ def test_the_dismissal_the_changelog_describes_is_the_one_that_counts(
         entry["strategy"] = expected
     confirmed = {**config, "post_scan": {"dismissed": [entry]}}
     assert check_unmasked_columns(confirmed, core).status == "passed"
+
+
+def test_cells_of_different_places_are_one_column() -> None:
+    cells = [Decimal(f"{v}" if i % 2 else f"{v}.0000") for i, v in enumerate(_SSNS)]
+    assert detect_ssn(pd.Series(cells, name="custno"), "custno") is not None
+
+
+def test_a_column_wider_than_the_declared_type_is_read_as_written() -> None:
+    cells = [Decimal(f"{v}." + "0" * 40) for v in _SSNS]
+    assert detect_ssn(pd.Series(cells, name="custno"), "custno") is None

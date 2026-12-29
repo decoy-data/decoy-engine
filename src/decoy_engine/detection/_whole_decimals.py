@@ -36,6 +36,10 @@ def stated(column: Hashable) -> bool | None:
     return (_STATED.get() or {}).get(column)  # type: ignore[call-overload, unused-ignore]
 
 
+# One declared type that holds every decimal128 column, so no type is inferred from the cells.
+_ANY_DECIMAL = pa.decimal256(76, 38)
+
+
 def typed_decimals(series: Any) -> pa.Array | None:
     """The non-empty values of a pandas column that holds Decimals only, as one Arrow array,
     or None for any other column."""
@@ -47,8 +51,8 @@ def typed_decimals(series: Any) -> pa.Array | None:
     if not len(cells) or not all(isinstance(cell, Decimal) for cell in cells):
         return None
     try:
-        return pa.array(cells)
-    except pa.ArrowException:  # wider than any Arrow decimal; the message can quote a value
+        return pa.array(cells, type=_ANY_DECIMAL)
+    except pa.ArrowException:  # over 38 places or digits; the message can quote a value
         return None
 
 
