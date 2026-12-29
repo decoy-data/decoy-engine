@@ -23,7 +23,7 @@ refusal below, never the decoder's own text, which can quote the bytes it choked
 from __future__ import annotations
 
 import contextlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -31,6 +31,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine._execution_error import lazy_source_changed as lazy_source_changed
+from decoy_engine._lexeme import lexeme_columns_by_table
 from decoy_engine.config._csv_dialect import CsvDialect
 from decoy_engine.profile._csv_reader import csv_compression, read_csv_source, resolve_csv_dialect
 from decoy_engine.profile._lazy_identity import LazyFileIdentity, check_batch_rows
@@ -237,4 +238,20 @@ class CsvLazySource(LazyFileIdentity, LazySource):
         return pa.Table.from_batches(batches, schema=schema)
 
 
-__all__ = ["CsvLazySource", "OpenedCsvBatches"]
+def read_as_declared(
+    sources: Mapping[str, pa.Table | LazySource], config: Mapping[str, Any]
+) -> dict[str, pa.Table | LazySource]:
+    """`sources`, with each lazy CSV read by the types that `config` declares for its table, so the
+    result depends neither on the caller nor on the config that the source was built for."""
+    declared = lexeme_columns_by_table(config)
+    out = dict(sources)
+    for table, source in sources.items():
+        columns = declared.get(table, frozenset())
+        if isinstance(source, CsvLazySource) and set(source.dialect.lexeme_columns) != columns:
+            dialect = replace(source.dialect, lexeme_columns=tuple(sorted(columns)))
+            # The facts of another reading (its count of empty cells) do not hold for this one.
+            out[table] = replace(source, dialect=dialect, _seen={})
+    return out
+
+
+__all__ = ["CsvLazySource", "OpenedCsvBatches", "read_as_declared"]

@@ -48,7 +48,10 @@ _ACCESS: dict[str, Any] = {
 }
 
 DECLARED_INTEGER_INVALID = _d(
-    "declared_integer_invalid", "A value does not match the declared integer grammar.", **_VALUE
+    "declared_integer_invalid",
+    "A value does not match the declared integer grammar. If it is a word for no value, such as "
+    "NA, list it in sentinel_to_null.",
+    **_VALUE,
 )
 DECLARED_INTEGER_OVERFLOW = _d(
     "declared_integer_overflow", "A value is outside the declared integer range.", **_VALUE
@@ -59,7 +62,10 @@ DECLARED_BOOLEAN_INVALID = _d(
     **{**_VALUE, "since": "1.23.0"},
 )
 DECLARED_DECIMAL_INVALID = _d(
-    "declared_decimal_invalid", "A value does not match the declared decimal grammar.", **_VALUE
+    "declared_decimal_invalid",
+    "A value does not match the declared decimal grammar. If it is a word for no value, such as "
+    "NA, list it in sentinel_to_null.",
+    **_VALUE,
 )
 DECLARED_DECIMAL_PRECISION_LOSS = _d(
     "declared_decimal_precision_loss",
@@ -70,10 +76,16 @@ DECLARED_DECIMAL_OVERFLOW = _d(
     "declared_decimal_overflow", "A value exceeds the declared decimal precision.", **_VALUE
 )
 DECLARED_DATE_INVALID = _d(
-    "declared_date_invalid", "A value is not a valid date under the declared format.", **_VALUE
+    "declared_date_invalid",
+    "A value is not a valid date under the declared format. If it is a word for no value, such as "
+    "NA, list it in sentinel_to_null.",
+    **_VALUE,
 )
 DECLARED_CURRENCY_INVALID = _d(
-    "declared_currency_invalid", "A value does not match the declared currency format.", **_VALUE
+    "declared_currency_invalid",
+    "A value does not match the declared currency format. If it is a word for no value, such as "
+    "NA, list it in sentinel_to_null.",
+    **_VALUE,
 )
 DECLARED_COBOL_INVALID = _d(
     "declared_cobol_invalid", "A value does not match the declared COBOL field encoding.", **_VALUE

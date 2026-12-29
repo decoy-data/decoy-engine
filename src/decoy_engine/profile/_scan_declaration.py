@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import Any
 
+from decoy_engine._lexeme import LEXEME_KEY, with_declared
 from decoy_engine.config import PipelineConfig, PipelineConfigError
 from decoy_engine.fileaccess import FileAccess
 from decoy_engine.profile._csv_reader import CsvDialect, resolve_csv_dialect
@@ -20,7 +21,10 @@ from decoy_engine.profile._csv_reader import CsvDialect, resolve_csv_dialect
 _SCAN_KEYS = frozenset({"sources", "relationships", "version"})
 _PIPELINE_ONLY = frozenset(PipelineConfig.model_fields) - _SCAN_KEYS
 # What a resolved dialect writes back into a descriptor: its own fields and the names file.
-_DIALECT_KEYS = frozenset({*(f.name for f in dataclasses.fields(CsvDialect)), "column_names_file"})
+# The declared columns stay as the descriptor carries them.
+_DIALECT_KEYS = frozenset(
+    {*(f.name for f in dataclasses.fields(CsvDialect)), "column_names_file"} - {LEXEME_KEY}
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -79,7 +83,7 @@ def scan_declaration(config: Mapping[str, Any], tables: Sequence[str] | None) ->
     checked = validate_scan_inputs(sources, tables, relationships, full_pipeline=bool(ignored))
     positions = tuple(d.position for d in checked.declared)
     return ScanDeclaration(
-        _frozen_descriptors(checked.descriptors),
+        _frozen_descriptors(with_declared(checked.descriptors, config)),
         tuple(checked.selected),
         tuple(MappingProxyType(copy.deepcopy(dict(relationships[p - 1]))) for p in positions),
         positions,
@@ -94,7 +98,9 @@ def _csv_inline(name: str, descriptor: Mapping[str, Any], file_access: FileAcces
     if descriptor.get("type") != "file" or descriptor.get("format") != "csv":
         return descriptor
     dialect = resolve_csv_dialect(descriptor, table=name, file_access=file_access)
-    resolved = {k: v for k, v in dataclasses.asdict(dialect).items() if v is not None}
+    resolved = {
+        k: v for k, v in dataclasses.asdict(dialect).items() if k in _DIALECT_KEYS and v is not None
+    }
     kept = {k: v for k, v in descriptor.items() if k not in _DIALECT_KEYS}
     return (
         kept

@@ -109,6 +109,9 @@ class CsvDialect:
     has_header: bool = CSV_DIALECT_DEFAULTS.has_header
     column_names: tuple[str, ...] | None = CSV_DIALECT_DEFAULTS.column_names
     delimiter: str = CSV_DIALECT_DEFAULTS.delimiter
+    # The columns with a declared type (`declared_casting.lexeme_columns_by_table`): each cell is
+    # its exact text, and only an empty field is null.
+    lexeme_columns: Sequence[str] = ()
 
     def __post_init__(self) -> None:
         # The rule runs on the raw value first, then the names are frozen to a tuple.
@@ -117,6 +120,12 @@ class CsvDialect:
             raise ConfigError(f"CsvDialect: {problem}")
         if self.column_names is not None:
             object.__setattr__(self, "column_names", tuple(self.column_names))
+        if not isinstance(self.lexeme_columns, (list, tuple)) or not all(
+            isinstance(name, str) for name in self.lexeme_columns
+        ):
+            # A bare string would split into characters, as for `column_names`.
+            raise ConfigError("CsvDialect: `lexeme_columns` must be a list or tuple of strings")
+        object.__setattr__(self, "lexeme_columns", tuple(self.lexeme_columns))
 
 
 __all__ = [

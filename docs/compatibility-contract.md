@@ -1358,7 +1358,8 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   columns=None, compression="infer", exact_text=False, column_types=None)` reads
   a CSV source under its declared dialect. `compression` is pandas' argument; the default infers
   it from the declared file name. `columns` is a list of names, or a number `n` for the first n
-  columns. `exact_text` reads every cell as the text it is, `NA` and an empty field too. `column_types`
+  columns. `exact_text` reads every cell as the text it is, `NA` and an empty field too; an empty field
+  of a column in `CsvDialect.lexeme_columns` is an empty cell. `column_types`
   (2026-12-28), for a whole read with `dtype=None`, maps a column to `str` (it stays text) or
   `datetime.date` (it becomes dates by the rule of pandas' `parse_dates`); a name the file lacks
   is a `ValueError`, and a repeated name means its first column (the others are text).
@@ -2369,6 +2370,14 @@ that code for a source with rows; it raised `PlanCompileError` with
 golden baseline, artifact shape, plan hash or reason code changes.
 
 ---
+
+**Words for no value in declared columns (DECLARED-WORDS, decided 2026-12-28).** In a CSV column with a
+`logical_type`, the words that pandas reads as empty cells (`NA`, `n/a`, `null` and 15 more) are
+text on every reader and route. A number, date or currency column gives such a cell to its
+`error_policy`, and a `string` column keeps or masks it. An empty field is null, also in quotes;
+`iter_csv_chunks(lexeme_columns=...)` and the profile gave the text `""`. A word in
+`sentinel_to_null` is empty, as before. A column without a `logical_type` does not change. Pre-GA,
+this is the dated entry; no config key, plan hash or reason code moves.
 
 **Generation route record, per-column routes (GEN-PER-COLUMN S2a, 2026-12-06).** A plan whose
 declined columns are all simple held columns (`unique` on a built-in kind, `formula` without

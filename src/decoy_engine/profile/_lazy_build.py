@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine import fileaccess
-from decoy_engine._lexeme import LEXEME_KEY
 from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.profile._csv_reader import resolve_csv_dialect
 from decoy_engine.profile._lazy_csv import CsvLazySource
@@ -71,7 +70,7 @@ def _resident_csv(descriptor: dict[str, Any], field_key: str, table: str) -> Pro
         has_header=dialect.has_header,
         column_names=None if dialect.column_names is None else list(dialect.column_names),
         delimiter=dialect.delimiter,
-        lexeme_columns=tuple(descriptor.get(LEXEME_KEY) or ()),
+        lexeme_columns=tuple(dialect.lexeme_columns),
         field_key=field_key,
         table=table,
     )
