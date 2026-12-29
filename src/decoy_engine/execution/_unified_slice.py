@@ -46,7 +46,7 @@ from decoy_engine.execution import _guards
 from decoy_engine.execution import _unified_slice_admission as _admission
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._row_errors import RowErrorRecord
-from decoy_engine.execution._substrate import resident_mask_phase
+from decoy_engine.execution._substrate import start_resident_mask_phase
 from decoy_engine.execution._unified_slice_when import compute_when_masks
 from decoy_engine.execution.native._route_decline_codes import (
     RouteDeclineCode,
@@ -63,9 +63,12 @@ from decoy_engine.io.bounded_reader import (
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    import numpy as np
+
     from decoy_engine.execution._adapter import ExecutionAdapter, ExecutionResult
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision
     from decoy_engine.execution._planner import ExecutionPlan
+    from decoy_engine.execution.physical._plan import PhysicalNode
     from decoy_engine.execution.pipeline import ResidentFit
     from decoy_engine.generation.pool import PoolCache
     from decoy_engine.keyprovider import KeyProvider
@@ -165,6 +168,43 @@ def _typed_row_errors(items: tuple[object, ...]) -> tuple[RowErrorRecord, ...]:
     return items  # type: ignore[return-value]  # narrowed by the loop above
 
 
+def _source_shaped_outputs(
+    candidate: _admission.CheapCandidate,
+    *,
+    config: dict[str, Any],
+    registry: ProviderRegistry,
+    masked_table: pa.Table,
+    nodes: tuple[PhysicalNode, ...],
+    when_selected: Mapping[str, np.ndarray[Any, np.dtype[np.bool_]]],
+) -> tuple[dict[str, pa.Table], float]:
+    """The lane's output in the source's shape (see `reconstruct_source_shaped_output`), and
+    `boundary_conversion_ms`, which covers this step."""
+    bridge_t0 = time.perf_counter()
+    from decoy_engine.execution._chunked_carry import passthrough_columns
+    from decoy_engine.execution._faker_degenerate_pin import deterministic_faker_pin_columns
+    from decoy_engine.execution._unified_slice_evidence import reconstruct_source_shaped_output
+
+    # `candidate.source` is the resident `pa.Table`; the caller's `is not` identity check
+    # narrows its static type to a union, so cast it back.
+    source_table = cast("pa.Table", candidate.source)
+    source_schema = source_table.schema
+    outputs = reconstruct_source_shaped_output(
+        table=candidate.table,
+        frame=candidate.source_frame,
+        source=source_table,
+        untouched=passthrough_columns(
+            config, table=candidate.table, names=source_schema.names, registry=registry
+        ),
+        masked_table=masked_table,
+        nodes=nodes,
+        when_selected=when_selected,
+        degenerate_pin=deterministic_faker_pin_columns(
+            config, candidate.table, source_schema, registry
+        ),
+    )
+    return outputs, candidate.boundary_conversion_ms + (time.perf_counter() - bridge_t0) * 1000.0
+
+
 def _execute_admitted(
     *,
     candidate: _admission.CheapCandidate,
@@ -214,11 +254,7 @@ def _execute_admitted(
 
     from decoy_engine.execution import _pipeline_finalize, _pipeline_route_exec
     from decoy_engine.execution._adapter import ExecutionResult
-    from decoy_engine.execution._chunked_carry import passthrough_columns
-    from decoy_engine.execution._unified_slice_evidence import (
-        assemble_node_evidence,
-        reconstruct_source_shaped_output,
-    )
+    from decoy_engine.execution._unified_slice_evidence import assemble_node_evidence
     from decoy_engine.execution.physical._activation import build_unified_slice_activation
     from decoy_engine.execution.physical._compiler import compile_physical_plan
     from decoy_engine.execution.physical._live_inputs import build_live_physical_plan_inputs
@@ -311,7 +347,8 @@ def _execute_admitted(
             return table_decline(RouteDeclineCode.SLICE_RUNTIME_REROUTE, candidate.table)
         collector = TimingCollector()
         try:
-            with use_collector(collector), resident_mask_phase(len(candidate.source_frame)):
+            finish_mask = start_resident_mask_phase(len(candidate.source_frame))
+            with use_collector(collector):
                 shadow_result = ShadowCoordinator(
                     ctx=ctx, registry=inputs.registry, pool_cache=pool_cache
                 ).run(physical_plan, snapshot, when_masks=when.arrow)
@@ -345,31 +382,13 @@ def _execute_admitted(
             physical_table.nodes, shadow_result.route_evidence, collector.records
         )
 
-        # Source-shaped output reconstruction (see `reconstruct_source_shaped_output`).
-        # The clock stays here so `boundary_conversion_ms` still covers it.
-        bridge_t0 = time.perf_counter()
-        from decoy_engine.execution._faker_degenerate_pin import deterministic_faker_pin_columns
-
-        # `candidate.source` is the resident `pa.Table`; the `is not` identity check above
-        # narrows its static type to a union for the rest of the function, so cast it back.
-        source_table = cast("pa.Table", candidate.source)
-        source_schema = source_table.schema
-        outputs = reconstruct_source_shaped_output(
-            table=candidate.table,
-            frame=candidate.source_frame,
-            source=source_table,
-            untouched=passthrough_columns(
-                config, table=candidate.table, names=source_schema.names, registry=registry
-            ),
+        outputs, boundary_conversion_ms = _source_shaped_outputs(
+            candidate,
+            config=config,
+            registry=registry,
             masked_table=shadow_result.outputs[candidate.table],
             nodes=physical_table.nodes,
             when_selected=when.selected,
-            degenerate_pin=deterministic_faker_pin_columns(
-                config, candidate.table, source_schema, registry
-            ),
-        )
-        boundary_conversion_ms = (
-            candidate.boundary_conversion_ms + (time.perf_counter() - bridge_t0) * 1000.0
         )
         quality_metrics: dict[str, Any] = {}
         _pipeline_finalize.stamp_execution_metrics(
@@ -410,7 +429,7 @@ def _execute_admitted(
             "nodes": node_evidence,
         }
 
-        return ExecutionResult(
+        result = ExecutionResult(
             outputs=outputs,
             timings=tuple(collector.records),
             boundary_conversion_ms=boundary_conversion_ms,
@@ -419,6 +438,8 @@ def _execute_admitted(
             table_kinds=dict(table_kinds),
             row_errors=_typed_row_errors(shadow_result.row_errors),
         )
+        finish_mask(rows_out=len(candidate.source_frame))
+        return result
     except (
         UnifiedSliceInvariantError,
         SourceDateUnrepresentableError,

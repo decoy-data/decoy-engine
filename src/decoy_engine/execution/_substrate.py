@@ -9,8 +9,8 @@ knob and the `max_workers` / `fallback_to_pandas` no-ops were removed pre-GA.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
@@ -87,19 +87,16 @@ def select_execution_adapter(
     return cls(fpe_chunk_count=fpe_chunk_count)
 
 
-@contextmanager
-def resident_mask_phase(rows_in: int) -> Iterator[list[int]]:
-    """The `mask` phase of tables masked whole, in one run: it names no table.
+def start_resident_mask_phase(rows_in: int) -> Callable[..., None]:
+    """Start the `mask` phase of tables masked whole, in one run: it names no table.
 
-    Yields the row count the finish reports, preset to `rows_in` for a lane that keeps every row.
-    A failure leaves the phase open for the run's scope to close. So does a lane that hands the job
+    The lane calls the returned `finish(rows_out=...)` once its result is ready to return. A
+    failure leaves the phase open for the run's scope to close. So does a lane that hands the job
     back, and the start of the lane that takes it replaces this one.
     """
     channel = get_active_channel()
     started = channel.phase_start("mask", rows_in=rows_in)
-    rows_out = [rows_in]
-    yield rows_out
-    channel.phase_finish("mask", started, rows_out=rows_out[0])
+    return partial(channel.phase_finish, "mask", started)
 
 
 def run_resident(
@@ -114,12 +111,14 @@ def run_resident(
     (a test double, a custom class) is called through its own `run` with the public arguments
     only: it gets no store, and its quarantine record shows null for a failed cell."""
     run_into = getattr(adapter, "_run_into", None)
-    with resident_mask_phase(sum(getattr(t, "num_rows", 0) for t in sources.values())) as rows_out:
-        if run_into is None:
-            result = adapter.run(plan, sources, **kwargs)
-        else:
-            result = run_into(plan, sources, failed, **kwargs)
-        rows_out[0] = sum(t.num_rows for t in result.outputs.values())
+    finish_mask = start_resident_mask_phase(
+        sum(getattr(t, "num_rows", 0) for t in sources.values())
+    )
+    if run_into is None:
+        result = adapter.run(plan, sources, **kwargs)
+    else:
+        result = run_into(plan, sources, failed, **kwargs)
+    finish_mask(rows_out=sum(t.num_rows for t in result.outputs.values()))
     return result
 
 
@@ -127,7 +126,7 @@ __all__ = [
     "SUBSTRATE",
     "require_bool",
     "require_positive_int",
-    "resident_mask_phase",
     "run_resident",
     "select_execution_adapter",
+    "start_resident_mask_phase",
 ]
