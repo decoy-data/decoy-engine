@@ -439,5 +439,5 @@ ISOLATED_FUNCTION_NOT_CARRIED = _d(
     "isolated_function_not_carried",
     "The job draws from a registered Faker function, and an isolated run cannot take it along.",
     phases=(Phase.CONFIGURATION,),
-    since=UNRELEASED,
+    since="1.50.0",
 )

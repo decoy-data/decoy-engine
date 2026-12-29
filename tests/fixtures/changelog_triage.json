@@ -1,4 +1,12 @@
 {
+  "0.28.26": {
+    "- Two columns of one group that write one option with differ": "the Breaking bullet on an option of a composite group covers it",
+    "- Validation judges an option beside those of the whole grou": "the Breaking bullet on an option of a composite group covers it",
+    "- A foreign key between two groups accepts equal options on ": "the Breaking bullet on an option of a composite group covers it",
+    "- A group whose first column is part of a composite foreign ": "the Breaking bullet on an option of a composite group covers it; the plan hash follows the options and the run is refused as before",
+    "- `run_pipeline_isolated` refuses a job that draws from a fu": "the Breaking bullet on `run_pipeline_isolated` covers it",
+    "- A job can also be refused although it would not draw from ": "the Breaking bullet on `run_pipeline_isolated` covers these cases"
+  },
   "0.28.25": {
     "- `decoy validate` refuses a `composite_custom` bundle that ": "validate now says in advance what a run could not draw before; no config that ran is refused",
     "- `decoy validate` refuses a `nested` column in the single f": "validate now says in advance what a run could not draw before; no config that ran is refused",
