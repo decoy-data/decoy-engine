@@ -128,18 +128,18 @@ def write_lines(
         name, source = table["name"], config["sources"].get(table["name"])
         if source is None:
             continue
-        before = list(source.get(READ_AS_TEXT_KEY) or ())
-        kept = [c for c in before if (name, c) not in reads.written]
-        lines = [
+        ours = [
             c["name"]
             for c in table["columns"]
-            if decided.get((name, c["name"])) is TextRead.WRITTEN and c["name"] not in kept
+            if decided.get((name, c["name"])) is TextRead.WRITTEN
         ]
-        written |= {(name, line) for line in lines}
-        if [*kept, *lines] == before:
-            continue
-        source[READ_AS_TEXT_KEY] = [*kept, *lines]
-        if not source[READ_AS_TEXT_KEY]:
+        written |= {(name, column) for column in ours}
+        before = list(source.get(READ_AS_TEXT_KEY) or ())
+        lines = [c for c in before if (name, c) not in reads.written or c in ours]
+        lines += [c for c in ours if c not in lines]
+        if lines and lines != before:
+            source[READ_AS_TEXT_KEY] = lines
+        elif before and not lines:
             del source[READ_AS_TEXT_KEY]
     return dataclasses.replace(reads, written=frozenset(written))
 
