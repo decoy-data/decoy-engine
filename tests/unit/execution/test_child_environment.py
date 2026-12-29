@@ -58,10 +58,10 @@ def test_the_child_gets_no_variable_that_the_job_does_not_name(
     assert result.outcome == "completed"
     assert not set(CREDENTIALS) & set(seen)
     assert (seen["LC_ALL"], seen["TZ"]) == ("C.UTF-8", "America/Chicago")
-    # The parent adds the thread limits and the marker of a child.
-    added = ("OMP_", "MKL_", "OPENBLAS_", "DECOY_INSIDE_ISOLATED_WORKER")
-    allowed = (*added, *(name.rstrip("*") for name in PASSED_ON[ALWAYS]))
-    assert [name for name in seen if not name.startswith(allowed)] == []
+    # The parent adds the memory and thread limits and the marker of a child.
+    added = ("OMP_", "MKL_", "OPENBLAS_NUM_", "MALLOC_ARENA_", "ARROW_DEFAULT_", "DECOY_INSIDE_")
+    left = {name for name in seen if not name.startswith(added)}
+    assert left <= set(PASSED_ON[ALWAYS])
 
 
 def test_the_child_gets_the_variable_of_the_mask_secret(
