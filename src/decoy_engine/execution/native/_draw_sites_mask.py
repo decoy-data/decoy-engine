@@ -391,8 +391,8 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         call_site="transforms/grouped_series.py::_apply_monotone_walk",
         entropy_root="mask_key",
         seed_derivation=(
-            'int.from_bytes(derive(grouped_series_root, namespace, str(g).encode("utf-8", '
-            'errors="replace"))[:8], "big")  # one seed per group label g'
+            "int.from_bytes(derive(grouped_series_root, namespace, group_label_source(g))[:8], "
+            '"big")  # one seed per group label g'
         ),
         api_operation="numpy.random.default_rng(g_seed).integers, advanced per row in group",
         call_shape="group_rng.integers(step, max_step + 1)  # sequential within a group",

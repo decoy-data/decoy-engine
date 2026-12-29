@@ -45,6 +45,7 @@ Validation timing:
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -53,7 +54,9 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine.determinism._derive import derive
+from decoy_engine.determinism._group_label import group_label_source
 from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.transforms.group_key import no_group_value
 from decoy_engine.transforms.option_lists import refuse_wrong_options
 from decoy_engine.transforms.option_lists._computed_rows import DEFAULT_MAX_STEP, DEFAULT_STEP
 
@@ -164,6 +167,10 @@ def apply_grouped_series(
         # Annotate with original position so we can map results back to input order.
         pos_col = "__decoy_row_pos__"
         working = df[[group_col, order_col]].copy()
+        # One missing label before the sort, so the rows with no group value stay together.
+        missing = no_group_value(working[group_col])
+        if missing.any():
+            working[group_col] = working[group_col].mask(missing)
         working[pos_col] = range(n)
 
         if config.generator == "cumcount":
@@ -175,6 +182,23 @@ def apply_grouped_series(
     except BaseException:
         del seed
         raise
+
+
+def _groups_in_order(
+    sorted_df: pd.DataFrame, group_col: str, pos_col: str
+) -> Iterator[tuple[Any, int]]:
+    """The group value and the source position of each row, each from its own typed column.
+
+    A row of a frame has one common type, so read by row an integer group beside a float column is
+    a float: ids above 2**53 fall together, and the text of an id depends on the other column.
+    Every missing label comes out as None, so the missing rows are one group.
+    """
+    groups = sorted_df[group_col]
+    labels = [
+        None if missing else label
+        for label, missing in zip(groups.tolist(), groups.isna().tolist(), strict=True)
+    ]
+    return zip(labels, sorted_df[pos_col].tolist(), strict=True)
 
 
 def _apply_cumcount(
@@ -196,9 +220,7 @@ def _apply_cumcount(
     current_group: Any = object()  # sentinel, never equal to a real value
     counter = 0
 
-    for _, row in sorted_df.iterrows():
-        g = row[group_col]
-        orig_pos = int(row[pos_col])
+    for g, orig_pos in _groups_in_order(sorted_df, group_col, pos_col):
         if g != current_group:
             current_group = g
             counter = 0
@@ -237,14 +259,12 @@ def _apply_monotone_walk(
         cumulative = config.start
         group_rng: np.random.Generator | None = None
 
-        for _, row in sorted_df.iterrows():
-            g = row[group_col]
-            orig_pos = int(row[pos_col])
+        for g, orig_pos in _groups_in_order(sorted_df, group_col, pos_col):
             if g != current_group:
                 current_group = g
                 cumulative = config.start
                 g_seed = int.from_bytes(
-                    derive(seed, namespace, str(g).encode("utf-8", errors="replace"))[:8],
+                    derive(seed, namespace, group_label_source(g))[:8],
                     "big",
                 )
                 group_rng = np.random.default_rng(g_seed)

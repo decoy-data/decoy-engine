@@ -459,10 +459,9 @@ class TestNullSentinelPerDtype:
 
 
 class TestCacheCollisionFloatSignedZero:
-    def test_collision_is_real_via_direct_handler_baseline(self) -> None:
-        """Whole-frame [0.0, 1.0, -0.0] vs chunked [0.0, 1.0] + [-0.0]: the
-        cache is per-call, so the -0.0 row's key differs across the split
-        (independent of the chunked route entirely)."""
+    def test_both_zeros_have_one_key_in_any_split(self) -> None:
+        """A whole float is keyed as an integer, so 0.0 and -0.0 are the group 0 in one frame and
+        in two."""
         config = GroupKeyConfig.from_dict({"group_by": "v"})
         ns = "group_key/k"
         whole_df = pd.DataFrame({"v": [0.0, 1.0, -0.0]})
@@ -474,8 +473,8 @@ class TestCacheCollisionFloatSignedZero:
             config, chunk_a, seed=_JOB_SEED, namespace=ns
         ) + apply_group_key(config, chunk_b, seed=_JOB_SEED, namespace=ns)
 
-        assert whole_keys != chunked_keys
-        assert whole_keys[2] != chunked_keys[2]
+        assert whole_keys == chunked_keys
+        assert whole_keys[0] == whole_keys[2] != whole_keys[1]
 
     def test_auto_route_selects_oracle_chunked_runner_never_invoked(self, tmp_path) -> None:
         n = 20

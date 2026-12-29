@@ -159,8 +159,8 @@ on the full-frame route (`tests/physical/test_shadow_group_key.py:510`). `group_
 the resolver's domain.
 
 **Null and NaN.** A null source cell stays null unless its section says otherwise.
-`derived` fills a null target from its inputs. `group_key` gives a null group value a key
-(today from its text form, see the decisions of 2026-12-02 below). NaN handling differs by route
+`derived` fills a null target from its inputs. `group_key` gives a null group value a null key.
+NaN handling differs by route
 today. A positional `faker` on the native path skips the draw for a NumPy-backed NaN and
 draws for a valid Arrow-extension NaN. `code_set` maps NaN to null
 (`src/decoy_engine/kernel/_code_set.py:35`). Planned for 1.x (OS-7b): a positional `faker`
@@ -177,9 +177,6 @@ so the same input can give different hash tokens.
 **Decided 2026-12-02.** Each rule below is the target. The current build differs
 where noted, until the named slice lands.
 
-- A null `group_by` value gets a null group key, not a key shared by all null rows. The
-  current build keys a null group value from its text form (see `group_key`). The change
-  lands with GROUP-KEY-NULL.
 - A multi-parent foreign-key job whose parent key types differ runs sequential, not
   out-of-core, on every auto path: the full-frame estimate fits, does not fit or cannot be
   priced, and the row-count rule with byte-estimate routing off. A forced
@@ -1869,7 +1866,8 @@ when the run has no mask secret.
 - `prefix`: constant text put before the key. Default none.
 
 Rows with the same `group_by` value get the same key on every run that uses the
-same mask secret. A row whose group value is null gets a null key. No placeholder
+same mask secret. A whole number stored as a float (`101.0`, below 2^53) is the same group value as
+the integer or the text `101`. A row whose group value is null gets a null key. No placeholder
 text is used, so a null never shares a key with a real "None", "<NA>" or "nan" value.
 
 Refusals at compile time: `group_key_group_by_missing`, `group_key_length_odd`,
@@ -1893,7 +1891,7 @@ column is not used.
 `cumcount` counts rows inside each group in `order_by` order and draws nothing.
 `monotone_walk` never decreases inside a group. Its steps are drawn from a
 stream derived from the mask key, the namespace `grouped_series/<column>` and the
-group value, so a run with the same secret writes the same walk. Both
+group value, whatever the type of the `order_by` column, so a run with the same secret writes the same walk. Both
 generators are treated as keyed, so a run with no mask secret is refused even
 for `cumcount`.
 

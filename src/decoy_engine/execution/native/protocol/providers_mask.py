@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 
 from decoy_engine.determinism import derive, derive_index, purpose_source
+from decoy_engine.determinism._group_label import group_label_source
 from decoy_engine.execution.native.protocol.providers_base import DrawSiteProvider
 
 # ---------------------------------------------------------------------------
@@ -265,7 +266,7 @@ class GroupedSeriesWalkProvider(DrawSiteProvider):
     """``mask.grouped_series_monotone_walk``: per-group sequential stream.
 
     Per group label ``g``: seed
-    ``int.from_bytes(derive(mask_key, namespace, str(g).encode("utf-8", "replace"))[:8], "big")``
+    ``int.from_bytes(derive(mask_key, namespace, group_label_source(g))[:8], "big")``
     seeds ``default_rng(g_seed)``, advanced per row within the group by
     ``integers(step, max_step + 1)`` and accumulated from ``start``. NON-partitionable:
     splitting a group across partitions loses the running sum.
@@ -275,7 +276,7 @@ class GroupedSeriesWalkProvider(DrawSiteProvider):
 
     def group_seed_int(self, mask_key: bytes, namespace: str, group_label: Any) -> int:
         try:
-            source = str(group_label).encode("utf-8", errors="replace")
+            source = group_label_source(group_label)
             return int.from_bytes(derive(mask_key, namespace, source)[:8], "big")
         except BaseException:
             del mask_key

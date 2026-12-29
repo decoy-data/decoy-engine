@@ -21,7 +21,7 @@ where:
 
   seed            = the 8-byte job seed from the plan
   namespace       = "group_key/<column_name>" (per-column isolation)
-  source_bytes    = group_by column value encoded as UTF-8
+  source_bytes    = the text of the group_by column value (`group_text`), as UTF-8
 
 The output bytes are hex-encoded and optionally prefixed. The HKDF step binds
 the derivation to a per-column context; the HMAC step mixes the per-group
@@ -57,9 +57,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from decoy_engine.determinism._derive import derive
+from decoy_engine.determinism._group_label import group_text
 from decoy_engine.transforms.option_lists import refuse_wrong_options
 
 
@@ -97,6 +99,18 @@ class GroupKeyConfig:
         return cls(
             group_by=cfg["group_by"], length=cfg.get("length", 16), prefix=cfg.get("prefix", "")
         )
+
+
+def no_group_value(values: pd.Series) -> np.ndarray:
+    """True for each row with no group value: a null in any storage form, a NaN included.
+
+    A nullable float column can hold a NaN that `isna` does not report beside its own null.
+    """
+    missing = values.isna().to_numpy(dtype=bool)
+    if values.dtype.kind not in "fO":
+        return missing
+    nan = [isinstance(v, float | np.floating) and bool(np.isnan(v)) for v in values]
+    return missing | np.array(nan, dtype=bool)
 
 
 def apply_group_key(
@@ -142,10 +156,8 @@ def apply_group_key(
                 result.append(None)
                 continue
             if raw_val not in key_cache:
-                source = str(raw_val).encode("utf-8")
-                raw_bytes = derive(seed, namespace, source)
-                hex_key = raw_bytes[:n_bytes].hex()
-                key_cache[raw_val] = config.prefix + hex_key
+                raw_bytes = derive(seed, namespace, group_text(raw_val).encode("utf-8"))
+                key_cache[raw_val] = config.prefix + raw_bytes[:n_bytes].hex()
             result.append(key_cache[raw_val])
 
         return result
