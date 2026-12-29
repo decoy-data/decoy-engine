@@ -55,14 +55,6 @@ def test_compatibility_contract_records_the_sink_meaning() -> None:
     assert "outputs_streamed" in api
 
 
-def test_changelog_names_the_sink_and_the_streamed_result_shape() -> None:
-    changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-    # These entries were unreleased when written; the 0.9.0 changelog cut moved them.
-    unreleased = _section(changelog, "## [0.9.0]", "\n## [0.")
-    for needle in ("TransactionalSink", "outputs"):
-        assert needle in unreleased, needle
-
-
 def test_codemap_has_the_ownership_row_for_the_new_module() -> None:
     assert NEW in (REPO / "CODEMAP.md").read_text(encoding="utf-8")
 

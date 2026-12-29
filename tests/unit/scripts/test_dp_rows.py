@@ -331,7 +331,8 @@ def test_a_late_refusal_leaves_the_tree_unchanged(clone: Path, pins: dict[str, P
     """A version CHANGELOG.md already holds fails after the DP plan exists; nothing is written."""
     before = (clone / PROVENANCE).read_bytes()
     argv = _args(pins)
-    argv[argv.index("--version") + 1] = "0.28.0"
+    held = sr.release_sections((clone / "CHANGELOG.md").read_text(encoding="utf-8"))[0][0]
+    argv[argv.index("--version") + 1] = held
     assert _run(clone, argv) == 1
     assert _git(clone, "status", "--porcelain", "--untracked-files=all") == ""
     assert (clone / PROVENANCE).read_bytes() == before
