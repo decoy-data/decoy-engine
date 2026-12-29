@@ -343,7 +343,7 @@ def namespace_type_splits(
     out: list[NamespaceTypeSplit] = []
     for ends in named.values():
         apart = (
-            NamespaceTypeSplit(tuple(one), tuple(other))
+            NamespaceTypeSplit((one.table, one.column), (other.table, other.column))
             for (kind, one), (other_kind, other) in permutations(ends, 2)
             if kind == NUMBER and other_kind == STRING and one.table != other.table
         )
