@@ -226,7 +226,7 @@ ACCEPTED_JOBS: list[tuple[str, dict[str, Any]]] = [
         tables(
             [("p", ["id", "email"], "c", ["id", "email"], "preserve")],
             p=[column("id", "hash"), column()],
-            c=[column("id", "passthrough"), column()],
+            c=[column("id", "hash"), column()],
         ),
     ),
     ("preserve then preserve", chain("preserve", "preserve")),
@@ -239,7 +239,7 @@ ACCEPTED_JOBS: list[tuple[str, dict[str, Any]]] = [
     ),
     (
         "no email_mask",
-        _pair(column(strategy="hash"), column(strategy="passthrough"), "remap"),
+        _pair(column(strategy="hash"), column(strategy="from_parent"), "remap"),
     ),
 ]
 
