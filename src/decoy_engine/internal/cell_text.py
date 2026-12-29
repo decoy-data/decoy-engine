@@ -317,6 +317,11 @@ def _is_integral(exact: tuple[bool, str, int]) -> bool:
     return not coefficient or exponent >= 0
 
 
+def is_whole_decimal(value: Decimal) -> bool:
+    """Whether a finite decimal has no fraction, whatever the places it is written with."""
+    return value.is_finite() and _is_integral(decimal_exact(value))
+
+
 # Export spellings: a cell as Python, NumPy or `json.dumps(default=str)` write it, rendered
 # from digits so neither the int-to-str limit nor the decimal context changes the text.
 def holds_decimal(value: object) -> bool:

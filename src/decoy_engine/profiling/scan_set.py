@@ -139,8 +139,8 @@ class TableScan:
     null_counts: dict[str, int]
     leading_zero_counts: dict[str, int | None]
     model_hits: Mapping[str, tuple[ModelHit, ...]] = field(default_factory=dict)
-    # column -> (places, every value whole) for a column of decimals. For the starter only.
-    decimal_columns: Mapping[str, tuple[int, bool]] = field(default_factory=dict)
+    # column -> (precision, places, values say whole numbers) for decimals. For the starter only.
+    decimal_columns: Mapping[str, tuple[int, int, bool]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -424,7 +424,7 @@ def _read_and_profile(
         hits = models.run(shown, name, position)
         del shown
     zero_counts = text.leading_zeros if text is not None and count_zeros else None
-    decimals = decimal_columns(frame)
+    decimals = decimal_columns(src.source_schema(reader), frame, whole_file=reached_end)
     del frame, text
     scanned = _table_scan(name, descriptor, profile, tuple(warned), total, exact, zero_counts, hits)
     return replace(scanned, decimal_columns=decimals)

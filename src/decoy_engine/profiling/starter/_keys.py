@@ -18,7 +18,12 @@ from typing import Any
 from decoy_engine import reasons
 from decoy_engine.config import NAMESPACE_PLACEHOLDER_PREFIX, PipelineConfigError
 from decoy_engine.contracts.column_shape import NOT_HASHABLE_SHAPES, ColumnShape
-from decoy_engine.profiling._starter_inference import ELIGIBLE_SHAPES, joined_name, key_named
+from decoy_engine.profiling._starter_inference import (
+    ELIGIBLE_SHAPES,
+    joined_name,
+    key_named,
+    removed_kind,
+)
 from decoy_engine.profiling.scan_set import ScanSet
 from decoy_engine.profiling.starter._text_reads import Stored, stored_numbers
 from decoy_engine.safe_output import ConfigProblem
@@ -107,7 +112,7 @@ def key_rules(
         t.name for t in scan.tables if formats_allowed(t.descriptor, targets.get(t.name, {}))
     }
     stored = stored_numbers(scan)
-    decimals = {t.name: t.decimal_columns for t in scan.tables}
+    tables = {t.name: t for t in scan.tables}
     names: dict[str, list[tuple[str, Any]]] = {}
     for scanned in scan.tables:
         for stats in scanned.profile.fields:
@@ -136,9 +141,12 @@ def key_rules(
                     None, sentence, members=copies, shape=stats.shape.value
                 )
         forms = [
-            (t, s, _written_form(s, stored.get((t, s.name)), decimals[t].get(s.name)))
+            (t, s, _written_form(s, stored.get((t, s.name)), tables[t].decimal_columns.get(s.name)))
             for t, s in members
-            if t in eligible and s.shape in ELIGIBLE_SHAPES
+            if t in eligible
+            and s.shape in ELIGIBLE_SHAPES
+            # The detectors decide first: a group never keeps what a column alone must remove.
+            and not removed_kind(s, tables[t].model_hits.get(s.name, ()))
         ]
         usable = _one_group(forms)
         if not usable:
@@ -154,18 +162,16 @@ def key_rules(
 
 
 def _written_form(
-    stats: Any, stored: Stored | None, decimal: tuple[int, bool] | None
-) -> ColumnShape | int | None:
+    stats: Any, stored: Stored | None, decimal: tuple[int, int, bool] | None
+) -> ColumnShape | int:
     """How `hash` reads the values: as text (also an integer in `read_as_text`, and a decimal
-    with no places), as integers, or as decimals with this many places. None: nothing to say."""
-    if stats.shape in (ColumnShape.DECIMAL, ColumnShape.DECIMAL_WIDE):
-        if decimal is None:  # no value, or a source that gives no decimals
-            return None
-        return decimal[0] or ColumnShape.TEXT
+    with no places), as integers, or as decimals with this many places."""
+    if decimal is not None:
+        return decimal[1] or ColumnShape.TEXT
     return ColumnShape.TEXT if stored is Stored.WHOLE else stats.shape
 
 
-def _one_group(forms: list[tuple[str, Any, ColumnShape | int | None]]) -> list[tuple[str, Any]]:
+def _one_group(forms: list[tuple[str, Any, ColumnShape | int]]) -> list[tuple[str, Any]]:
     """The members of the one group among `forms`, or none. Decimals with places come second:
     they never join text or integers, so they must not end a group of those."""
     plain = [f for f in forms if isinstance(f[2], ColumnShape)]

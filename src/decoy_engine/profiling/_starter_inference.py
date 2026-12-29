@@ -98,6 +98,14 @@ _INTEGER_KEY_REVIEW = (
 )
 
 
+_DECIMAL_KEY_REVIEW = (
+    "No PII detector fired, but this column is stored as decimal numbers, every value the scan "
+    "read is a whole number and the values look unique (possible FK key). Hash preserves "
+    "joinability; replace with passthrough if the column should be kept verbatim, or with faker "
+    "if a real-shape replacement is preferred."
+)
+
+
 _NAME_KEY_REVIEW = (
     "The name of this column says it is a key, and no detector decided it. hash keeps equal "
     "values equal, so a join holds when both sides have the same namespace and stored type. "
@@ -174,6 +182,13 @@ def after_model_hits(decision: StarterDecision, model_hits: Sequence[Any]) -> St
         if decision.name_key and recommendations.starter_choice(hit.detector_id) is None:
             return _kept_for_review(_NO_STARTER_REVIEW.format(kind=hit.detector_id))
     return decision
+
+
+def removed_kind(stats: Any, model_hits: Sequence[Any]) -> bool:
+    """Whether a detector or a classifier saw a kind that may not be kept in any form."""
+    found = [getattr(match, "detector_id", "") for match in confident_matches(stats)]
+    found += [hit.detector_id for hit in model_hits if hit.source == "classifier"]
+    return any(must_remove(detector_id) for detector_id in found)
 
 
 def _kept_for_review(review: str) -> StarterDecision:
@@ -414,7 +429,8 @@ def infer_starter_strategy(field_stats: Any, *, whole_decimal: bool = False) -> 
 
     whole = whole_decimal or getattr(field_stats, "inferred_type", "") == "integer"
     if whole and getattr(field_stats, "is_likely_unique", False):
-        return StarterDecision(strategy="hash", review=_INTEGER_KEY_REVIEW)
+        review = _DECIMAL_KEY_REVIEW if whole_decimal else _INTEGER_KEY_REVIEW
+        return StarterDecision(strategy="hash", review=review)
 
     if getattr(field_stats, "shape", ColumnShape.UNKNOWN) in ELIGIBLE_SHAPES and key_named(
         getattr(field_stats, "name", "")

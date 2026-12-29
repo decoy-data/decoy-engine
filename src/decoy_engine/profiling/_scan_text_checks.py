@@ -19,15 +19,15 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Collection, Iterable, Sequence
-from decimal import Decimal
 from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 from decoy_engine._execution_error import lazy_source_changed, source_column_unrepresentable
 from decoy_engine.detection.detectors import run_all_detectors
-from decoy_engine.internal.cell_text import column_text
+from decoy_engine.internal.cell_text import column_text, is_whole_decimal
 from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
 from decoy_engine.profiling.cell_format import leading_zero_mask
 
@@ -237,18 +237,21 @@ def restore_whole_numbers(frame: pd.DataFrame, text: pd.DataFrame) -> pd.DataFra
     return restored
 
 
-def decimal_columns(frame: pd.DataFrame) -> dict[str, tuple[int, bool]]:
-    """Each column of decimals with the places its values are written with, and whether every
-    value is a whole number. The places are what `hash` reads: 5 and 5.00 get two tokens."""
-    found: dict[str, tuple[int, bool]] = {}
-    for name in frame.columns:
-        if frame[name].dtype != object:
+def decimal_columns(
+    schema: Any, frame: pd.DataFrame, *, whole_file: bool
+) -> dict[str, tuple[int, int, bool]]:
+    """Each column a source stores as decimals, with its precision, its places and whether its
+    values say whole numbers. `hash` reads the places: 5 and 5.00 get two tokens. A column with
+    places needs the whole file read for the last part, because a sample can miss a fraction."""
+    found: dict[str, tuple[int, int, bool]] = {}
+    for field in schema or ():
+        kind = field.type
+        if not pa.types.is_decimal(kind) or field.name not in frame:
             continue
-        cells = frame[name].dropna().to_numpy(dtype=object)
-        if len(cells) == 0 or not all(isinstance(cell, Decimal) for cell in cells):
-            continue
-        places = -int(cells[0].as_tuple().exponent)
-        found[str(name)] = (places, all(cell == cell.to_integral_value() for cell in cells))
+        cells = frame[field.name].dropna()
+        whole = (whole_file or kind.scale <= 0) and len(cells) > 0
+        whole = whole and all(is_whole_decimal(cell) for cell in cells)
+        found[field.name] = (kind.precision, kind.scale, whole)
     return found
 
 

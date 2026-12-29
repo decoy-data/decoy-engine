@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from decoy_engine.contracts.declared_casting import MAX_PRECISION
 from decoy_engine.profiling._starter_inference import confident_matches
 from decoy_engine.profiling.starter._fit import DATE, NUMBER, TRUE_FALSE, Fit
 from decoy_engine.profiling.starter._text_reads import TextRead, TextReads
@@ -88,11 +89,9 @@ _TEXT_READ_NOTES = {
         "this column needs quotes."
     ),
     TextRead.DECIMAL: (
-        "The file stores this column as decimal numbers, and hash reads their digits. A number "
-        "without decimal places has the token of the same ID stored as text. With decimal places "
-        "it does not: 123.00 and 123 are two IDs. To join such a column with that ID in a CSV "
-        "file, add logical_type: decimal and parse_format: {id: decimal/plain/v1, precision: 38, "
-        "scale: N} to the CSV column, where N is the number of decimal places here."
+        "The file stores this column as decimal numbers, and hash reads them as written. Another "
+        "column joins this one only with the same namespace, the same hash settings, the same "
+        "secret and the same spelling of each ID."
     ),
     TextRead.IN_A_CONDITION: (
         "This column stays a number, because a condition, a transform or a subset in the config "
@@ -106,14 +105,6 @@ _TEXT_READ_NOTES = {
         "related keys only, the relationship would not join."
     ),
 }
-
-# The short note where it says more than that the column stays a number.
-_STAYS = {
-    TextRead.DECIMAL: (
-        "stays a number; with decimal places a CSV ID joins it only as logical_type: decimal"
-    )
-}
-
 
 # The plural of what a column held before it became text.
 _HELD = {NUMBER: "numbers", DATE: "dates", TRUE_FALSE: "true/false values"}
@@ -436,27 +427,53 @@ def long_note(
     return " ".join(p for p in parts if p)
 
 
-def _without_text_reads(note: str) -> str:
+def _read_note(read: TextRead, decimal: tuple[int, int] | None) -> tuple[str, str]:
+    """The long and the short words for `read`. `decimal`: (precision, places) of the column. A
+    decimal with places is offered as a declaration only where `decimal/plain/v1` can hold it."""
+    long, short = _TEXT_READ_NOTES[read], "stays a number"
+    if read is not TextRead.DECIMAL or decimal is None or not decimal[1]:
+        return long, short
+    precision, places = decimal
+    long = f"{long} Here each ID has {places} decimal places, so 123 is not the ID in this file."
+    if 0 < places <= MAX_PRECISION and precision <= MAX_PRECISION:
+        declared = f"{{id: decimal/plain/v1, precision: {MAX_PRECISION}, scale: {places}}}"
+        return (
+            f"{long} A CSV column that writes 123 can join with the same namespace and with "
+            f"logical_type: decimal and parse_format: {declared} on that column.",
+            f"{short}; a CSV ID without places joins after declaring it decimal with scale "
+            f"{places}",
+        )
+    return (
+        f"{long} A CSV column joins only if each ID in it is spelled the same, with its places.",
+        f"{short}; a CSV ID joins only if spelled the same",
+    )
+
+
+def _without_text_reads(note: str, decimal: tuple[int, int] | None) -> str:
     """`note` without the sentences of `_with_text_read`, for a review that decides again."""
-    for text in _TEXT_READ_NOTES.values():
-        note = note.removesuffix(text).rstrip()
+    for read in TextRead:
+        note = note.removesuffix(_read_note(read, decimal)[0]).rstrip()
     return note
 
 
 def _with_text_read(
-    note: str, short: ColumnNote | None, read: TextRead | None
+    note: str,
+    short: ColumnNote | None,
+    read: TextRead | None,
+    decimal: tuple[int, int] | None,
 ) -> tuple[str, ColumnNote | None]:
     """The long and the short note of a column with what `read` says. The long note ends with it;
     in the short note it stands before the schema part. Any earlier word on it goes."""
     kinds = (NoteKind.READ_AS_TEXT, NoteKind.STAYS_NUMBER)
     parts = [p for p in (short.parts if short else ()) if p.kind not in kinds]
-    note = _without_text_reads(note)
+    note = _without_text_reads(note, decimal)
     if read is not None:
-        note = f"{note} {_TEXT_READ_NOTES[read]}".strip()
+        long, brief = _read_note(read, decimal)
+        note = f"{note} {long}".strip()
         said = (
             _part(NoteKind.READ_AS_TEXT, "read as text")
             if read is TextRead.WRITTEN
-            else _part(NoteKind.STAYS_NUMBER, _STAYS.get(read, "stays a number"))
+            else _part(NoteKind.STAYS_NUMBER, brief)
         )
         last = len(parts) - 1 if parts and parts[-1].kind is NoteKind.SCHEMA_FIT else len(parts)
         parts.insert(last, said)
@@ -472,9 +489,10 @@ def note_text_reads(
     """Say in the notes what `write_lines` decided, and take out what an earlier call said."""
     for slot in reads.stored:
         note = notes.get(slot, "")
-        if slot not in decided and _without_text_reads(note) == note:
+        decimal = reads.decimals.get(slot)
+        if slot not in decided and _without_text_reads(note, decimal) == note:
             continue
-        text, brief = _with_text_read(note, short.get(slot), decided.get(slot))
+        text, brief = _with_text_read(note, short.get(slot), decided.get(slot), decimal)
         if brief is None:
             notes.pop(slot, None)
             short.pop(slot, None)

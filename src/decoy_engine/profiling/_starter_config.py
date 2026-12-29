@@ -69,11 +69,11 @@ from decoy_engine.profiling.starter import (
     column_note,
     declared_key_namespaces,
     formats_allowed,
+    found_reads,
     key_rules,
     long_note,
     note_text_reads,
     one_line,
-    stored_numbers,
     write_lines,
 )
 from decoy_engine.safe_output import ConfigProblem
@@ -241,7 +241,7 @@ def starter_config(
             short[(table.name, "")] = cloud_note()
         columns = []
         for stats in table.profile.fields:
-            whole = table.decimal_columns.get(stats.name, (0, False))[1]
+            whole = table.decimal_columns.get(stats.name, (0, 0, False))[2]
             decision = infer_starter_strategy(stats, whole_decimal=whole)
             if decision.name_key and not formats_allowed(table.descriptor, allocated[table.name]):
                 decision = without_name_rule()
@@ -278,7 +278,7 @@ def starter_config(
         config["scan_baseline"] = {"path": baseline_path, "schema": SCAN_SET_SCHEMA}
         if baseline_sha256 is not None:
             config["scan_baseline"]["sha256"] = baseline_sha256
-    reads, decided = write_lines(config, TextReads(stored_numbers(scan)))
+    reads, decided = write_lines(config, found_reads(scan))
     note_text_reads(reads, decided, notes, short)
     refuse_shared_destinations(allocated, [t["name"] for t in tables])
     check_starter_config(config)

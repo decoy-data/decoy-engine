@@ -34,7 +34,15 @@ from decoy_engine.expressions._expression_types import columns_read
 if TYPE_CHECKING:
     from decoy_engine.profiling.scan_set import ScanSet
 
-__all__ = ["Stored", "TextRead", "TextReads", "read_as_numbers", "stored_numbers", "write_lines"]
+__all__ = [
+    "Stored",
+    "TextRead",
+    "TextReads",
+    "found_reads",
+    "read_as_numbers",
+    "stored_numbers",
+    "write_lines",
+]
 
 Slot = tuple[str, str]
 
@@ -63,6 +71,18 @@ class TextReads:
 
     stored: Mapping[Slot, Stored] = field(default_factory=lambda: MappingProxyType({}))
     written: frozenset[Slot] = frozenset()
+    # (precision, places) of each column that a Parquet file stores as decimals.
+    decimals: Mapping[Slot, tuple[int, int]] = field(default_factory=lambda: MappingProxyType({}))
+
+
+def found_reads(scan: ScanSet) -> TextReads:
+    """What `scan` says about its columns of numbers, before a starter writes a line."""
+    decimals = {
+        (table.name, column): (precision, places)
+        for table in scan.tables
+        for column, (precision, places, _) in table.decimal_columns.items()
+    }
+    return TextReads(stored_numbers(scan), decimals=MappingProxyType(decimals))
 
 
 def stored_numbers(scan: ScanSet) -> dict[Slot, Stored]:
