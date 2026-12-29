@@ -381,9 +381,8 @@ def _read_rows(
     """The shared core: one frame, or an iterator of frames when `chunksize` is set.
     Converter keys are built here, once: by name with a header, by position headerless (pandas
     ignores a name key when `header=None`). A headerless read scans the whole file (or `nrows`
-    records) at the call; `nrows=0` skips the scan and the parse. With a header, pandas reads the
-    guarded stream, so `nrows=0` still refuses a NUL in the header. The per-chunk width check is a
-    backstop for a parser disagreement.
+    records) at the call; `nrows=0` skips the scan and the parse. With a header, the guarded stream
+    still refuses a NUL in it. The per-chunk width check is a backstop for a parser disagreement.
     """
     c_parser = takes_c_parser(dialect.delimiter)
     declared, nulls = dialect.lexeme_columns, None
@@ -410,14 +409,12 @@ def _read_rows(
         read_opts = pandas_lexeme_kwargs(declared, c_parser=c_parser)
     else:
         if nrows == 0:
-            # No record is consumed, so none is scanned or tokenized: a malformed file reads
-            # as the empty frame under every policy.
+            # No record is read, so a malformed file gives the empty frame under every policy.
             return _zero_rows(
                 open_handle,
                 names if columns is None else list(columns),
                 chunked=chunksize is not None,
             )
-        # pandas opens the file itself here, so this scan is what sees the bytes first.
         blank = _scan_record_widths(
             open_handle, dialect, table=table, nrows=nrows, compression=compression, watch=watch
         )
