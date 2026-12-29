@@ -2677,13 +2677,22 @@ its output (class A, section 4.7), its plan hash and its artifacts.
 
 **Pre-GA change and refusal added (options of a composite group, GROUP-OPTIONS, 2026-12-29).** An option of a
 `coherent_with` group counts on whichever column of the group it stands. Before, a run read the options of the first column
-only. A config whose later column writes an option that the first column does not write gets that option now, so its masked
-values change once, and with them the default namespace of the group and the plan (class C, section 4.7). To keep the old
-values: remove the option that had no effect. `run_config_only_checks`, `compile_plan` and each run entry refuse a group that
-writes one option with two values, with `plan/composite_wiring_inconsistent`: `path` names the second column and `reference`
-the first. Such a config ran before with the value of the first column. To migrate: write the option on one column, or the
-same value on both. A group with its options on the first column only, or with the same options on every column, keeps its
-output and its plan hash. `keep` keeps its own rule.
+only. A config whose later column writes an option that the first column does not write gets that option now. Its masked
+values change once, and with them the default namespace of the group and the plan hash (class C, section 4.7). To keep the
+old values: remove the option that had no effect. A default value on a later column changes the plan hash and not the cells.
+When the first column of the group is a part of a composite foreign key, the plan seed of the next column gets the options of
+the first one now, so the plan hash changes. A run of such a job is refused as before, with
+`plan/relationship_key_order_unsupported`. `run_config_only_checks`, `compile_plan` and each run
+entry refuse a group that writes one option with two values, with `plan/composite_wiring_inconsistent`: `path` names the
+second column and `reference` the first. Such a config ran before with the value of the first column. To migrate: write the
+option on one column, or the same value on both. An option value is judged beside the options of its whole group, so an
+`email_format` that takes a character which a configured domain of another column does not have is refused with
+`plan/strategy_option_value_invalid`. A foreign key between two groups compares the options of the whole groups: equal options
+on different columns are accepted now, and different options are refused with `plan/relationship_child_rule_differs` also when
+they stand beside the key column. To migrate: write the options of the parent group on the child group. The check
+`composite_coherence` of `post_validation` reads the `email_format` of the group; before, it reported each address of another
+format than the default. A group with its options on the first column only, or with the same options on every column, keeps
+its output and its plan hash, except in the foreign-key case above. `keep` keeps its own rule.
 
 ## Pre-GA corpus action item
 

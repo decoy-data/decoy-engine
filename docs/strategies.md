@@ -43,8 +43,10 @@ whatever strategy it names.
 
 An option of a composite group counts on whichever column of the group it stands. Write it once, or
 write the same value on several columns. Two different values for one option are refused with
-`composite_wiring_inconsistent`, which names both columns. A bundle is one option, and the order of its
-items is no difference. `keep` stands on every masked column (see Address groups).
+`composite_wiring_inconsistent`, which names both columns. A bundle is one option. Two columns may list
+its items in a different order: the order of the first column that writes the bundle counts, and the
+order is a part of the draw. A foreign key between two groups needs the same options in both, whichever
+columns they stand on. `keep` stands on every masked column (see Address groups).
 
 An item of a `composite_custom` bundle takes `column`, `provider` and `config`, and its `config`
 takes the options of the item's provider. Each item needs a provider that can build a pool of values

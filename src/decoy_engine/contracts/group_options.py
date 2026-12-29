@@ -3,7 +3,8 @@
 The columns of a `coherent_with` group are drawn in one pass from the entry of its first column. So
 the first column gets the options that the others write, here and nowhere else: the plan seeds, the
 default namespace and the provider bindings all read the entries that `join_group_options` returns.
-A group that writes one option with two values is refused at validation
+A check that judges one member asks `effective_entries`, where each member has the options of its
+group. A group that writes one option with two values is refused at validation
 (`plan.checks._composite_keep`), which asks `group_option_conflict`.
 """
 
@@ -13,7 +14,12 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["OptionConflict", "group_option_conflict", "join_group_options"]
+__all__ = [
+    "OptionConflict",
+    "effective_entries",
+    "group_option_conflict",
+    "join_group_options",
+]
 
 Entry = Mapping[str, Any]
 
@@ -34,9 +40,19 @@ def _options(entry: Entry) -> dict[Any, Any]:
     return {key: value for key, value in options.items() if value is not None}
 
 
+def _plain(value: Any) -> Any:
+    """`value` with each tuple as a list: both hold the same items in the same order."""
+    if isinstance(value, list | tuple):
+        return [_plain(item) for item in value]
+    if isinstance(value, Mapping):
+        return {key: _plain(item) for key, item in value.items()}
+    return value
+
+
 def _comparable(option: Any, value: Any) -> Any:
-    """`value` as it is compared. A bundle is read by column: the order of its items and an empty
-    `config` are no difference."""
+    """`value` as two columns compare it. Two bundles are compared by column: the order of the items
+    and an empty `config` are no contradiction. The order does count in the one that is drawn."""
+    value = _plain(value)
     if option != "bundle" or not isinstance(value, list):
         return value
     if not all(isinstance(item, Mapping) for item in value):
@@ -73,17 +89,35 @@ def _groups(columns: Sequence[Entry]) -> Iterator[tuple[int, list[Entry]]]:
         )
 
 
+def _joined(members: Sequence[Entry]) -> dict[Any, Any]:
+    """The options that the columns of one group write. The first column that writes one gives it."""
+    return {k: v for entry in reversed(members) for k, v in _options(entry).items()}
+
+
 def join_group_options(columns: Sequence[Entry]) -> list[Entry]:
     """`columns` with the options of each group on its first column. A column whose options do not
     change keeps its own entry, so its plan seed stays the same."""
-    joined = list(columns)
-    for place, (head, *others) in _groups(columns):
-        own = _options(head)
-        added = {k: v for entry in reversed(others) for k, v in _options(entry).items()}
-        added = {k: v for k, v in added.items() if k not in own}
-        if added:
-            joined[place] = {**head, "provider_config": {**own, **added}}
-    return joined
+    entries = list(columns)
+    for place, members in _groups(columns):
+        joined = _joined(members)
+        if joined.keys() != _options(members[0]).keys():
+            entries[place] = {**members[0], "provider_config": joined}
+    return entries
+
+
+def effective_entries(columns: Sequence[Entry]) -> list[Entry]:
+    """`columns` with the options of its group on every member, for a check that reads one member."""
+    joined: dict[Any, dict[Any, Any]] = {}
+    for _, members in _groups(columns):
+        options = _joined(members)
+        for entry in members:
+            joined.setdefault(entry["name"], options)
+    return [
+        {**entry, "provider_config": joined[entry["name"]]}
+        if entry.get("name") in joined
+        else entry
+        for entry in columns
+    ]
 
 
 def group_option_conflict(columns: Sequence[Entry]) -> OptionConflict | None:

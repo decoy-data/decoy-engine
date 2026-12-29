@@ -14,7 +14,9 @@ from decoy_engine.contracts.column_shape import source_facts_of
 from decoy_engine.execution import run_pipeline, run_pipeline_isolated
 from decoy_engine.plan import PlanCompileError, compile_plan, run_config_only_checks
 from decoy_engine.plan._seed_envelope import _seeded_entries
+from decoy_engine.plan.checks._relationship_child_rules import check_relationship_child_rules
 from decoy_engine.profile import profile_source
+from decoy_engine.validation.post._checks._composite_coherence import _audit
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.acceptance.option_values.test_provider_runs import CITY, NAME, SOURCE, _job, _ran
 
@@ -79,8 +81,19 @@ def _plan(config: dict[str, Any]) -> Any:
         (A, {"domain_pool": None}, None),
         ({"domain_pool": None}, None, A),
         (A, None, DEFAULT),
+        (A, None, {"domain_pool": ("a.test",)}),
     ],
-    ids=["first", "last", "middle", "all", "two", "null later", "null first", "default later"],
+    ids=[
+        "first",
+        "last",
+        "middle",
+        "all",
+        "two",
+        "null later",
+        "null first",
+        "default later",
+        "a tuple",
+    ],
 )
 def test_an_option_gives_the_same_cells_on_whichever_column_it_stands(
     tmp_path: Path, options: tuple[Any, ...]
@@ -217,3 +230,109 @@ def test_a_group_whose_first_column_is_a_foreign_key_runs_from_the_next_one() ->
     entries = _seeded_entries({"columns": columns}, {"first_name"})
     assert [e["name"] for e in entries] == ["last_name", "email", "first_name"]
     assert [e.get("provider_config") for e in entries] == [A, None, A]
+
+
+SHORT, THIRD_LETTER = {"domain_pool": ["x"]}, {"email_format": "{first}@{domain[2]}"}
+LONG = {"domain_pool": ["abcdefghijklmnopqrstuvwxyz"]}
+FAR_LETTER = {"email_format": "{first}@{domain[20]}"}
+
+
+@pytest.mark.parametrize(
+    ("options", "column"),
+    [
+        ((THIRD_LETTER, None, SHORT), "first_name"),
+        ((SHORT, None, THIRD_LETTER), "email"),
+        ((FAR_LETTER, None, LONG), None),
+        ((FAR_LETTER, None, None), "first_name"),
+    ],
+    ids=["format first", "format last", "the group's domain has it", "no built-in domain has it"],
+)
+def test_a_value_is_judged_beside_the_options_of_its_group(
+    tmp_path: Path, options: tuple[Any, ...], column: str | None
+) -> None:
+    config = _person(tmp_path, *options)
+    if column is None:
+        run_config_only_checks(config)
+        assert _run(config, PERSON).num_rows == 2
+        return
+    with pytest.raises(PlanCompileError) as exc:
+        run_config_only_checks(config)
+    assert exc.value.path == f"tables.t.columns.{column}.provider_config.email_format"
+    with pytest.raises(PlanCompileError, match=str(exc.value.code)):
+        _run(config, PERSON)
+
+
+def _linked(folder: Path, parent: tuple[Any, ...], child: tuple[Any, ...]) -> dict[str, Any]:
+    """Two person groups. The email of `t` is the foreign key of the email of `p`."""
+    config, other = (_person(folder, *options) for options in (child, parent))
+    for part in ("sources", "targets"):
+        config[part]["p"] = {**other[part]["t"], "path": str(folder / f"p_{part}.parquet")}
+    config["tables"].insert(0, {**other["tables"][0], "name": "p"})
+    config["relationships"] = [
+        {
+            "parent": {"table": "p", "columns": ["email"]},
+            "children": [{"table": "t", "columns": ["email"]}],
+            "orphan_policy": "preserve",
+        }
+    ]
+    return PipelineConfig.model_validate(config).model_dump()
+
+
+@pytest.mark.parametrize(
+    ("parent", "child", "agree"),
+    [
+        ((A, None, None), (A, None, None), True),
+        ((A, None, None), (None, None, A), True),
+        ((None, None, A), (A, None, None), True),
+        ((A, None, None), (B, None, None), False),
+        ((A, None, None), (None, None, None), False),
+    ],
+    ids=["equal", "child on email", "parent on email", "two values", "parent only"],
+)
+def test_a_foreign_key_compares_the_rules_of_the_two_groups(
+    tmp_path: Path, parent: Any, child: Any, agree: bool
+) -> None:
+    config = _linked(tmp_path, parent, child)
+    if agree:
+        check_relationship_child_rules(config)
+        return
+    with pytest.raises(PlanCompileError) as exc:
+        check_relationship_child_rules(config)
+    assert exc.value.code == "relationship_child_rule_differs"
+
+
+WHOLE = PERSON.append_column("dob", pa.array(["1990-01-01", "1980-01-01"]))
+
+
+@pytest.mark.parametrize(
+    ("provider", "source"), [("composite_name_email", PERSON), ("composite_person", WHOLE)]
+)
+@pytest.mark.parametrize(
+    "later",
+    [FORMAT, {"email_format": "{first[0]}{last}@{domain}"}, {**A, **THIRD_LETTER}],
+    ids=["last name", "first letter", "a letter of the domain"],
+)
+def test_the_check_after_masking_knows_the_format_of_the_group(
+    tmp_path: Path, provider: str, source: pa.Table, later: dict[str, Any]
+) -> None:
+    options: list[Any] = [None] * source.num_columns
+    options[source.column_names.index("email")] = later
+    config = _config(tmp_path, provider, source, *options)
+    result = run_pipeline(
+        config,
+        {"t": source},
+        engine_version="0.0.0-test",
+        key_provider=THROWAWAY_KEY_PROVIDER,
+        post_validation=True,
+    )
+    report = result.quality_metrics["quality_summary"]["composite_coherence"][f"t:{provider}"]
+    assert (report["total_rows"], report["incoherent_rows"]) == (2, 0)
+
+
+def test_the_check_after_masking_still_finds_an_address_of_another_person() -> None:
+    table = pa.table({"first_name": ["Al"], "last_name": ["Le"], "email": ["le@a.test"]})
+    report = _audit("composite_name_email", table, options=FORMAT)
+    assert report is not None and report.incoherent_rows == 0
+    other = table.set_column(1, "last_name", pa.array(["Ray"]))
+    report = _audit("composite_name_email", other, options=FORMAT)
+    assert report is not None and report.incoherent_rows == 1
