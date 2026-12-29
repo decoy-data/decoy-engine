@@ -9,9 +9,9 @@ from __future__ import annotations
 from typing import Any, Final
 
 import numpy as np
-import pandas as pd
 
 from decoy_engine.determinism._purpose import purpose_source
+from decoy_engine.internal.cell_atoms import is_null
 
 _FLOAT_EXACT: Final = 2**53  # below it a whole float is exactly one integer
 # The derive source of the walk of the rows with no group value: not the text of any value.
@@ -32,6 +32,6 @@ def group_text(value: Any) -> str:
 def group_label_source(label: Any) -> bytes:
     """What the step stream of one walk group is derived from. Every missing label, in whatever
     form it arrives, is the missing group."""
-    if label is None or (pd.api.types.is_scalar(label) and pd.isna(label)):
+    if is_null(label):
         return _NO_GROUP_SOURCE
     return group_text(label).encode("utf-8", errors="replace")

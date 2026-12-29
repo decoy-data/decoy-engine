@@ -22,6 +22,17 @@ import pyarrow as pa
 from decoy_engine.generators.derivation import TABLE_KEY, column_identity
 
 
+def _frame_column(generated: list[Any]) -> Any:
+    """A generated list as one exact frame column: pandas would read integers beside an empty cell
+    as floats."""
+    from decoy_engine.internal.exact_values import CellColumn, produced_array
+
+    cells = CellColumn()
+    for value in generated:
+        cells.append(value)
+    return produced_array(cells)
+
+
 def _grouped_series_generate(
     col: dict[str, Any],
     n: int,
@@ -44,7 +55,6 @@ def _grouped_series_generate(
     """
     import pandas as pd
 
-    from decoy_engine.internal.exact_values import frame_values
     from decoy_engine.transforms.grouped_series import GroupedSeriesConfig, apply_grouped_series
 
     cfg_dict: dict[str, Any] = {
@@ -61,9 +71,8 @@ def _grouped_series_generate(
     config = GroupedSeriesConfig.from_dict(cfg_dict)
     group_vals = generated.get(config.group_by, [None] * n)
     order_vals = generated.get(config.order_by, list(range(n)))
-    # Exact columns: pandas would read integers beside an empty cell as floats.
     df = pd.DataFrame(
-        {config.group_by: frame_values(group_vals), config.order_by: frame_values(order_vals)}
+        {config.group_by: _frame_column(group_vals), config.order_by: _frame_column(order_vals)}
     )
     # Convert seed int -> 8 bytes for the transform layer. The seed int from
     # _normalize_job_seed_int fits in 8 bytes (same as _normalize_job_seed).
@@ -195,7 +204,6 @@ def _group_key_generate(
     """
     import pandas as pd
 
-    from decoy_engine.internal.exact_values import frame_values
     from decoy_engine.transforms.group_key import GroupKeyConfig, apply_group_key
 
     config = GroupKeyConfig.from_dict(
@@ -206,7 +214,7 @@ def _group_key_generate(
         }
     )
     group_vals = generated.get(config.group_by, [None] * n)
-    df = pd.DataFrame({config.group_by: frame_values(group_vals)})
+    df = pd.DataFrame({config.group_by: _frame_column(group_vals)})
     # Namespace isolates this column's derivation from other group_key columns.
     namespace = f"group_key/{column_identity(col)}"
     # derive() requires exactly 8 bytes as the seed. The seed int from
