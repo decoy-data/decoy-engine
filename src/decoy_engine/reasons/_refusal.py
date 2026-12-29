@@ -5,8 +5,9 @@ Two parts, both registry-tier (no pandas, pyarrow, fileaccess or safe_output imp
 * `CodedRefusal` is the base of the four coded public refusal families (carrier, transform, DP fit
   and DP budget). Its text is a pure function of ``(family, code, column, problem)``: the registry
   summary of the code, the fixed text of the `TypeProblem` or else the fixed hint the family
-  declares for that code, and a configured column name that passed `approve_name`. It accepts no free text, so a raise site cannot put a submitted
-  value into the exception, and a rebuilt copy (pickle, boundary) has the same text.
+  declares for that code, and a configured column name that passed `approve_name`. It accepts no
+  free text, so a raise site cannot put a submitted value into the exception, and a rebuilt copy
+  (pickle, boundary) has the same text.
 * `refusal_boundary` wraps a public entry. A failure the engine did not raise itself (a pandas,
   numpy or OpenDP error) never leaves: it is replaced by the entry's fixed fallback, raised with no
   chain. An engine `CodedRefusal` is rebuilt from its checked fields, so notes, stale args and an
