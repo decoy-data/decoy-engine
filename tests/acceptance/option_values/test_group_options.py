@@ -285,10 +285,11 @@ def _linked(folder: Path, parent: tuple[Any, ...], child: tuple[Any, ...]) -> di
         ((A, None, None), (A, None, None), True),
         ((A, None, None), (None, None, A), True),
         ((None, None, A), (A, None, None), True),
+        ((A, None, None), ({"domain_pool": ("a.test",)}, None, None), True),
         ((A, None, None), (B, None, None), False),
         ((A, None, None), (None, None, None), False),
     ],
-    ids=["equal", "child on email", "parent on email", "two values", "parent only"],
+    ids=["equal", "child on email", "parent on email", "a tuple", "two values", "parent only"],
 )
 def test_a_foreign_key_compares_the_rules_of_the_two_groups(
     tmp_path: Path, parent: Any, child: Any, agree: bool
@@ -310,8 +311,13 @@ WHOLE = PERSON.append_column("dob", pa.array(["1990-01-01", "1980-01-01"]))
 )
 @pytest.mark.parametrize(
     "later",
-    [FORMAT, {"email_format": "{first[0]}{last}@{domain}"}, {**A, **THIRD_LETTER}],
-    ids=["last name", "first letter", "a letter of the domain"],
+    [
+        FORMAT,
+        {"email_format": "{first[0]}{last}@{domain}"},
+        {**A, **THIRD_LETTER},
+        {"email_format": ""},
+    ],
+    ids=["last name", "first letter", "a letter of the domain", "an empty text"],
 )
 def test_the_check_after_masking_knows_the_format_of_the_group(
     tmp_path: Path, provider: str, source: pa.Table, later: dict[str, Any]

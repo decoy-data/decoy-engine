@@ -16,7 +16,8 @@ Breaking: an option on a later column of a composite group (`coherent_with`) now
 - A foreign key between two groups accepts equal options on different columns. Different options are
   refused also when they stand beside the key column.
 - A group whose first column is part of a composite foreign key gets a new plan hash when that column
-  has options. Before, `domain_pool: [corp.test]` on `first_name` was in no plan seed. After, the seed of
-  `last_name` holds it. A run of such a job is refused as before.
+  has options that the next one lacks. Before, only the plan seed of `first_name` held its
+  `domain_pool: [corp.test]`. After, the seed of `last_name` holds it too. A run of such a job is refused as before.
 - The `composite_coherence` check of `post_validation` knows the `email_format` of the group. Before, it
-  reported every address of another format as incoherent.
+  reported a right address as incoherent when the part before the `@` was not `first.last`, as with
+  `{last}@{domain}`.

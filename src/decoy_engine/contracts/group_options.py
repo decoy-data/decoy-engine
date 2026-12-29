@@ -19,6 +19,7 @@ __all__ = [
     "effective_entries",
     "group_option_conflict",
     "join_group_options",
+    "same_value",
 ]
 
 Entry = Mapping[str, Any]
@@ -40,20 +41,22 @@ def _options(entry: Entry) -> dict[Any, Any]:
     return {key: value for key, value in options.items() if value is not None}
 
 
-def _plain(value: Any) -> Any:
-    """`value` with each tuple as a list: both hold the same items in the same order."""
-    if isinstance(value, list | tuple):
-        return [_plain(item) for item in value]
-    if isinstance(value, Mapping):
-        return {key: _plain(item) for key, item in value.items()}
-    return value
+def same_value(one: Any, other: Any) -> bool:
+    """Equal in value and type all the way down: `True`, `1` and `1.0` are three values. A list and a
+    tuple of the same items in the same order are one."""
+    if isinstance(one, list | tuple) and isinstance(other, list | tuple):
+        return len(one) == len(other) and all(map(same_value, one, other))
+    if type(one) is not type(other):
+        return False
+    if isinstance(one, dict):
+        return one.keys() == other.keys() and all(same_value(v, other[k]) for k, v in one.items())
+    return bool(one == other)
 
 
 def _comparable(option: Any, value: Any) -> Any:
     """`value` as two columns compare it. Two bundles are compared by column: the order of the items
     and an empty `config` are no contradiction. The order does count in the one that is drawn."""
-    value = _plain(value)
-    if option != "bundle" or not isinstance(value, list):
+    if option != "bundle" or not isinstance(value, list | tuple):
         return value
     if not all(isinstance(item, Mapping) for item in value):
         return value
@@ -127,6 +130,6 @@ def group_option_conflict(columns: Sequence[Entry]) -> OptionConflict | None:
         for entry in members:
             for option, value in _options(entry).items():
                 first, wanted = written.setdefault(option, (entry, value))
-                if _comparable(option, value) != _comparable(option, wanted):
+                if not same_value(_comparable(option, value), _comparable(option, wanted)):
                     return OptionConflict(first["name"], entry["name"], option)
     return None

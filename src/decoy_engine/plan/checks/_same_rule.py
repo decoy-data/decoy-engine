@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any, Final
 
+from decoy_engine.contracts.group_options import same_value
 from decoy_engine.contracts.value_keyed import (
     declared_namespace_bindings,
     is_own_scope_default,
@@ -38,20 +39,9 @@ _SETTINGS: Final[Mapping[str, Any]] = {
 }
 
 
-def _alike(one: Any, other: Any) -> bool:
-    """Equal in value and type all the way down: `True`, `1` and `1.0` are three values."""
-    if type(one) is not type(other):
-        return False
-    if isinstance(one, dict):
-        return one.keys() == other.keys() and all(_alike(v, other[k]) for k, v in one.items())
-    if isinstance(one, list | tuple):
-        return len(one) == len(other) and all(map(_alike, one, other))
-    return bool(one == other)
-
-
 def same_options(one: Entry, other: Entry) -> bool:
     """The same strategy with the same options, as written."""
-    return one.get("strategy") == other.get("strategy") and _alike(
+    return one.get("strategy") == other.get("strategy") and same_value(
         one.get("provider_config") or {}, other.get("provider_config") or {}
     )
 
@@ -101,7 +91,7 @@ def same_rule(child: Declared, parent: Declared, namespaces: Namespaces) -> bool
     (_, one), (_, other) = child, parent
     return (
         same_options(one, other)
-        and all(_alike(one.get(k, v), other.get(k, v)) for k, v in _SETTINGS.items())
+        and all(same_value(one.get(k, v), other.get(k, v)) for k, v in _SETTINGS.items())
         and list(one.get("coherent_with") or ()) == list(other.get("coherent_with") or ())
         and namespaces.agree(child, parent)
     )

@@ -123,7 +123,7 @@ def _email_rows(
     """(rows checked, rows whose address is the one the group writes for the two names). A row with a
     null is skipped. The domain is no part of the contract, so the address's own is tried first. A
     format that writes a part of the domain is tried with each of the group's."""
-    template = str(options.get("email_format") or COMPOSITE_EMAIL_FORMAT_DEFAULT)
+    template = str(options.get("email_format", COMPOSITE_EMAIL_FORMAT_DEFAULT))
     domains = tuple(options.get("domain_pool") or COMPOSITE_DOMAIN_POOL_DEFAULT)
     total = coherent = 0
     for first, last, email in zip(firsts, lasts, emails, strict=False):
