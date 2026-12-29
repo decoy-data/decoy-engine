@@ -528,6 +528,12 @@ SOURCES: tuple[Source, ...] = (
         lambda: set(_own_counts("runtime-inference")),
         maxes=lambda: _own_counts("runtime-inference"),
     ),
+    Source(  # the baseline is the allowlist; layout/test_code_health.py holds it against the live code
+        "code-health",
+        "tests/sentry/baselines/code-health.json",
+        lambda: set(_own_counts("code-health")),
+        maxes=lambda: _own_counts("code-health"),
+    ),
     Source(  # counted hits of the baseline itself; release/test_old_org_refs.py compares them
         "old-org-refs",
         "tests/sentry/baselines/old-org-refs.json",

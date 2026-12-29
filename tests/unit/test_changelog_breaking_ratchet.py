@@ -32,6 +32,111 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.25", "- `decoy validate` refuses a `composite_custom` bundle that "): (
+        "validate now says in advance what a run could not draw before; no config that ran is refused"
+    ),
+    ("0.28.25", "- `decoy validate` refuses a `nested` column in the single f"): (
+        "validate now says in advance what a run could not draw before; no config that ran is refused"
+    ),
+    ("0.28.25", '- `column_types={"zip": str, "day": date}` declares the type'): (
+        "a new option; its refusal applies only to a call that uses it"
+    ),
+    ("0.28.25", "- A relationship whose two key columns can never hold an equ"): (
+        "the Breaking bullet on a relationship between key types that never match covers it"
+    ),
+    ("0.28.25", "- `decoy validate` refuses it when it can see both types, al"): (
+        "the Breaking bullet on a relationship between key types that never match covers it"
+    ),
+    ("0.28.25", "- A column of unknown type or with only empty cells is not r"): (
+        "the Breaking bullet on a relationship between key types that never match covers it"
+    ),
+    ("0.28.25", "- A result above the `int64` range is `uint64`. A result tha"): (
+        "the Breaking bullet on whole-number calculations in `derive` and `filter` covers it"
+    ),
+    ("0.28.25", "- A column of whole numbers to a negative power (`v ** -1`) "): (
+        "the Breaking bullet on whole-number calculations in `derive` and `filter` covers it"
+    ),
+    ("0.28.25", "- `//` and `%` by zero are refused with the same codes. `//`"): (
+        "the Breaking bullet on whole-number calculations in `derive` and `filter` covers it"
+    ),
+    ("0.28.25", "- `code == '007'` on a declared number is refused. Remove th"): (
+        "the Breaking bullet on declared types in transforms covers it"
+    ),
+    ("0.28.25", "- `age != 'n/a'` is refused. Declare `n/a` in `sentinel_to_n"): (
+        "the Breaking bullet on declared types in transforms covers it"
+    ),
+    ("0.28.25", "- `'x' + code` is refused. Join a text copy of the column. A"): (
+        "the Breaking bullet on declared types in transforms covers it"
+    ),
+    ("0.28.25", "- A comparison of the column with a text column is refused. "): (
+        "the Breaking bullet on declared types in transforms covers it"
+    ),
+    ("0.28.25", "- A decimal column compares with the number as it is written"): (
+        "a comparison that found nothing finds its rows now; the ten-digit exponent refusal is the one of the entry on huge exponents, which stopped Python before"
+    ),
+    ("0.28.25", "- A text column beside a column of another type is refused i"): (
+        "the Breaking bullet on a `filter` or `derive` that compares a column with a literal of another type covers it"
+    ),
+    ("0.28.25", "The column must be stored as an integer or as a decimal with"): (
+        "a new option; its refusal applies only to a call that uses it"
+    ),
+    ("0.28.25", "- The rules are the same for local, compressed and cloud fil"): (
+        "the Breaking bullet on a CSV record with an extra field covers it"
+    ),
+    ("0.28.25", "- A `derive` follows the type rule of a `filter`. A comparis"): (
+        "the Breaking bullet on a `filter` or `derive` that compares a column with a literal of another type covers it"
+    ),
+    ("0.28.25", "- `None` or a column in a list, a text that is no day beside"): (
+        "the Breaking bullet on a `filter` or `derive` that compares a column with a literal of another type covers it"
+    ),
+    ("0.28.25", "- A calculation is judged by the type of its result, in a `f"): (
+        "the Breaking bullet on a `filter` or `derive` that compares a column with a literal of another type covers it"
+    ),
+    ("0.28.25", "- A `filter` that compares a text column with a number (`age"): (
+        "the Breaking bullet on a `filter` or `derive` that compares a column with a literal of another type covers it"
+    ),
+    ("0.28.25", "- A type that only the values show is refused with `runtime/"): (
+        "the Breaking bullet on a `filter` or `derive` that compares a column with a literal of another type covers it"
+    ),
+    ("0.28.25", "- A `filter` or `derive` that calculates with a text column "): (
+        "the Breaking bullet on a `filter` or `derive` that compares a column with a literal of another type covers it"
+    ),
+    ("0.28.25", "- A `filter` compares a timestamp column as a `when:` does: "): (
+        "the Breaking bullet on a `filter` or `derive` that compares a column with a literal of another type covers it"
+    ),
+    ("0.28.25", "- A list in a `filter` takes text, numbers, `True` and `Fals"): (
+        "the Breaking bullet on a `filter` or `derive` that compares a column with a literal of another type covers it"
+    ),
+    ("0.28.25", "- Every other pair of types is refused. When the schema is k"): (
+        "the Breaking bullet on a `when:` with a value of another type covers it"
+    ),
+    ("0.28.25", "- `now`, `today`, a time with no day (`10:00`) and a time wi"): (
+        "the Breaking bullet on a `when:` with a value of another type covers it"
+    ),
+    ("0.28.25", "- An empty text (`seen == ''`) on a timestamp column is refu"): (
+        "the Breaking bullet on a `when:` with a value of another type covers it"
+    ),
+    ("0.28.25", "A `faker` or composite value differs from its row's source i"): (
+        "the Breaking bullet on a `faker` or composite value that differs from its source covers it"
+    ),
+    ("0.28.25", "A foreign key child column holds the masked values of its pa"): (
+        "the Breaking bullet on a foreign key child column of a masked parent key covers it"
+    ),
+    ("0.28.25", "- To fix it, write `strategy: from_parent` on the child, or "): (
+        "the Breaking bullet on a foreign key child column of a masked parent key covers it"
+    ),
+    ("0.28.25", "- `passthrough` under a masked parent key is refused. It sta"): (
+        "the Breaking bullet on a foreign key child column of a masked parent key covers it"
+    ),
+    ("0.28.25", "The message names the strategy, the option and the valid val"): (
+        "the Breaking bullet on option values that would write wrong data covers it"
+    ),
+    ("0.28.25", "- A `when:` that compares a text column with a number (`code"): (
+        "the Breaking bullet on a `when:` with a value of another type covers it"
+    ),
+    ("0.28.25", "`distribution_snapshot_document` takes the optional `detecti"): (
+        "a new optional parameter; no call that omits it changes"
+    ),
     ("0.28.24", "A `truncate` rule runs on a column of whole numbers with emp"): (
         "the column was refused before and runs now; the Breaking bullet on error types covers the chunked entry"
     ),

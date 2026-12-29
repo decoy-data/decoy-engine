@@ -71,7 +71,7 @@ LOCALITY_SMALL_CANDIDATE_SET = _d(
     "Rows of an address group that keeps its state drew from fewer than twenty candidate rows.",
     since="1.47.0",
 )
-MEMORY_NOT_MEASURED = _d("memory_not_measured", "Memory was not measured.", since=UNRELEASED)
+MEMORY_NOT_MEASURED = _d("memory_not_measured", "Memory was not measured.", since="1.49.0")
 CARDINALITY_COLLISIONS = _d("cardinality_collisions", "Cardinality collisions.", since="1.30.0")
 CARDINALITY_MATCH_DEVIATION = _d("cardinality_match_deviation", "Cardinality match deviation.")
 CARDINALITY_NOT_CHECKED = _d(

@@ -30,6 +30,7 @@ IDENTITY: dict[str, Identity] = {
     "f29-consumer-inventory": Identity("FQB", _E),
     "secret-material-census": Identity("FQB", "src/"),
     "module-size": Identity("F", ""),
+    "code-health": Identity("FNB", ""),
     "public-import-boundary": Identity("F", _E),
     "exception-hierarchy": Identity("MQ", "src/"),
     "file-access-entry-seams": Identity("D", "src/"),

@@ -132,7 +132,7 @@ NAMESPACE_KEY_TYPES_DIFFER = _d(
     "namespace_key_types_differ",
     "Two columns share a namespace, but one holds numbers and the other text, so equal values get "
     "different masked values.",
-    since=UNRELEASED,
+    since="1.49.0",
 )
 NAMESPACE_RESERVED = _d(
     "namespace_reserved", "A namespace is reserved for the engine.", since="1.48.0"
@@ -315,7 +315,7 @@ RELATIONSHIP_CHILD_RULE_DIFFERS = _d(
     "A foreign key column and its parent key have different rules, but a key and its child must hold "
     "the same masked values. Write from_parent on the child, or give it the rule of the parent key. "
     "Either one takes no when.",
-    since=UNRELEASED,
+    since="1.49.0",
 )
 RELATIONSHIP_CHILD_RULE_MISMATCH = _d(
     "relationship_child_rule_mismatch",
@@ -334,7 +334,7 @@ RELATIONSHIP_KEY_TYPES_DIFFER = _d(
     "relationship_key_types_differ",
     "The two key columns of a relationship hold types that never have an equal key, so no row can "
     "match. Store or read both columns with the same type.",
-    since=UNRELEASED,
+    since="1.49.0",
 )
 RELATIONSHIP_ORPHAN_POLICY_UNMASKED = _d(
     "relationship_orphan_policy_unmasked",
@@ -432,5 +432,5 @@ STRATEGY_OPTION_VALUE_INVALID = _d(
     "strategy_option_value_invalid",
     "A column sets an option of its mask strategy to a value the strategy cannot use.",
     phases=(Phase.CONFIGURATION, Phase.COMPILE),
-    since=UNRELEASED,
+    since="1.49.0",
 )
