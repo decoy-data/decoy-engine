@@ -449,9 +449,11 @@ type is `float` or `timestamp_naive`, which the hash canonicalizer refuses.
 integer column of a Parquet source that it writes as `hash` in `read_as_text` of that source. The keys that declared
 relationships connect are decided together: if one of them must stay a number (a decimal, or a number in a fixed-width
 file), none gets the line. `apply_review` decides again from the reviewed entries. It changes
-only the lines that the starter wrote and leaves an entry of the user as it is. The token of such a column is the one
+only the lines that the starter wrote and leaves an entry of the user as it is. It adds no line for a column that a
+`when`, a transform or a subset names, because the config would then be refused. The token of such a column is the one
 its text has, so it differs from the token of an earlier starter; a config that is already written does not change. Text
-and integer copies of one key name now form one shared key when the integers come from Parquet. `StarterConfig` gains
+and integer copies of one key name now form one shared key when the integers come from Parquet. A review keeps a shared key only while all its columns have
+the same `hash` settings and are read as one type. `StarterConfig` gains
 `text_reads` (default empty), and `NoteKind` gains `read_as_text` and `stays_number`, so a consumer that lists the note
 kinds must add them. A table that a caller hands over for such a config must hold the column as text.
 

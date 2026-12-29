@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
-from collections.abc import Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -46,9 +46,11 @@ from decoy_engine.profiling import (
 from decoy_engine.profiling.starter import (
     ColumnNote,
     join_claim,
+    note_text_reads,
+    read_as_numbers,
     rejected,
     with_join_claim,
-    write_text_reads,
+    write_lines,
 )
 from decoy_engine.reasons import ReasonCode
 
@@ -300,9 +302,10 @@ def apply_review(
         reasons.pop(slot, None)
     for table_name in sorted(dropped):
         _drop(tables[table_name], dropped[table_name])
-    shared = _derived_groups(candidates, tables)
+    reads, decided = write_lines(config, starter.text_reads)
+    shared = _derived_groups(candidates, tables, read_as_numbers(config, reads))
     _write_join_claims(starter, tables, candidates, shared, notes, reasons)
-    reads = write_text_reads(config, starter.text_reads, notes, reasons)
+    note_text_reads(reads, decided, notes, reasons)
     problems = _validation_problems(config, file_access, base_dir)
     if problems:
         raise ReviewEntryError(f"the reviewed config fails validation ({problems})")
@@ -331,7 +334,7 @@ def _write_join_claims(
     final = {slot: g for g in shared for slot in g.columns}
     for namespace, slots in candidates.items():
         for slot in slots:
-            if not _is_member(tables.get(slot[0]), slot[1], namespace):
+            if _member(tables.get(slot[0]), slot[1], namespace) is None:
                 continue
             facts = starter.shared_facts.get(slot)
             if facts is None:
@@ -376,28 +379,35 @@ def _candidates(starter: StarterConfig) -> dict[str, list[tuple[str, str]]]:
 
 
 def _derived_groups(
-    candidates: Mapping[str, Sequence[tuple[str, str]]], tables: Mapping[str, Mapping[str, Any]]
+    candidates: Mapping[str, Sequence[tuple[str, str]]],
+    tables: Mapping[str, Mapping[str, Any]],
+    numbers: Container[tuple[str, str]],
 ) -> tuple[SharedKey, ...]:
-    """The groups the final config holds: members still `hash` in the group's namespace, and only
-    groups that span two tables."""
+    """The groups the final config holds: members still `hash` in the group's namespace, over two
+    tables or more, all with the same settings and all read as text or all as numbers."""
     kept: list[SharedKey] = []
     for namespace, slots in candidates.items():
-        members = tuple(
-            (table, column)
+        members = {
+            (table, column): ({**entry, "name": ""}, (table, column) in numbers)
             for table, column in slots
-            if _is_member(tables.get(table), column, namespace)
-        )
-        if len({table for table, _ in members}) >= 2:
-            kept.append(SharedKey(namespace, members))
+            if (entry := _member(tables.get(table), column, namespace)) is not None
+        }
+        settings = list(members.values())
+        if len({table for table, _ in members}) >= 2 and all(s == settings[0] for s in settings):
+            kept.append(SharedKey(namespace, tuple(members)))
     return tuple(kept)
 
 
-def _is_member(table: Mapping[str, Any] | None, column: str, namespace: str) -> bool:
+def _member(
+    table: Mapping[str, Any] | None, column: str, namespace: str
+) -> Mapping[str, Any] | None:
+    """The entry of `column` if it is `hash` in `namespace`."""
     index = _index_of(table, column)
     if table is None or index is None:
-        return False
-    entry = table["columns"][index]
-    return entry.get("strategy") == "hash" and entry.get("namespace") == namespace
+        return None
+    entry: Mapping[str, Any] = table["columns"][index]
+    fits = entry.get("strategy") == "hash" and entry.get("namespace") == namespace
+    return entry if fits else None
 
 
 def _blank(value: object) -> bool:

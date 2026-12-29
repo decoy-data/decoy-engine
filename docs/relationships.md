@@ -190,6 +190,14 @@ scaffold them apart, set one namespace in both:
 `init` leaves the line out when a related key must stay a number, such as a decimal or an integer in a
 fixed-width file. The relationship then joins number with number, and the note says so.
 
+A decimal column needs no line: `hash` reads its digits. A number without decimal places gets the
+masked value of the same ID stored as text. With decimal places it does not, so `123.00` and `123`
+are two IDs.
+
+`init` writes a new config, so it finds no condition in it. If you add a `when`, a transform or a subset
+that names a number column, a later review of that config adds no line for the column. The note says
+that the condition needs quotes first.
+
 - The column must be stored as whole numbers: an integer type, or a decimal type with scale 0. Any
   other type is refused with `source_file.read_as_text_unsupported` before a row is read. A text
   column stays as it is, and an empty cell stays empty.

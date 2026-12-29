@@ -28,14 +28,16 @@ from decoy_engine.profiling.starter._notes import (
     column_note,
     long_note,
     note_legend,
+    note_text_reads,
     one_line,
     rejected,
     with_join_claim,
-    write_text_reads,
 )
 from decoy_engine.profiling.starter._text_reads import (
     TextReads,
+    read_as_numbers,
     stored_numbers,
+    write_lines,
 )
 
 __all__ = [
@@ -60,9 +62,11 @@ __all__ = [
     "key_rules",
     "long_note",
     "note_legend",
+    "note_text_reads",
     "one_line",
+    "read_as_numbers",
     "rejected",
     "stored_numbers",
     "with_join_claim",
-    "write_text_reads",
+    "write_lines",
 ]

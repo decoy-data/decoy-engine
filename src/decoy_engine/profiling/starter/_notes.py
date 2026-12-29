@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from decoy_engine.profiling._starter_inference import confident_matches
 from decoy_engine.profiling.starter._fit import DATE, NUMBER, TRUE_FALSE, Fit
-from decoy_engine.profiling.starter._text_reads import TextRead, TextReads, decide, write_lines
+from decoy_engine.profiling.starter._text_reads import TextRead, TextReads
 
 if TYPE_CHECKING:
     from decoy_engine.profiling._model_pass import ModelHit
@@ -44,10 +44,10 @@ __all__ = [
     "long_note",
     "main_part",
     "note_legend",
+    "note_text_reads",
     "one_line",
     "rejected",
     "with_join_claim",
-    "write_text_reads",
 ]
 
 Slot = tuple[str, str]
@@ -87,16 +87,21 @@ _TEXT_READ_NOTES = {
         "same secret, and the ID is spelled the same: 00123 and 123 stay two IDs. A condition on "
         "this column needs quotes."
     ),
-    TextRead.LEFT_TO_USER: (
-        "The file stores this column as decimal numbers, so its tokens differ from those of the "
-        "same ID stored as text. If the decimal type has scale 0, add this line to the source, with "
-        "the name of the column: read_as_text: [column]. decoy init did not add it, because the "
-        "scan does not record the scale."
+    TextRead.DECIMAL: (
+        "The file stores this column as decimal numbers, and hash reads their digits. A number "
+        "without decimal places has the token of the same ID stored as text. With decimal places "
+        "it does not: 123.00 and 123 are two IDs."
+    ),
+    TextRead.IN_A_CONDITION: (
+        "This column stays a number, because a condition, a transform or a subset in the config "
+        "names it. With read_as_text a comparison there needs quotes, so decoy init did not add "
+        "the line. To join this ID with the same ID stored as text, put the quotes in and add "
+        "this line to the source, with the name of the column: read_as_text: [column]."
     ),
     TextRead.LIKE_ITS_PEERS: (
-        "This key stays a number, because a related key does: a decimal, or a number in a "
-        "fixed-width file. With read_as_text on some of the related keys only, the relationship "
-        "would not join. Its tokens differ from those of the same ID stored as text."
+        "This key stays a number, because a related key does: a decimal, a number in a "
+        "fixed-width file, or a key that a condition names. With read_as_text on some of the "
+        "related keys only, the relationship would not join."
     ),
 }
 
@@ -384,7 +389,7 @@ NOTE_LEGEND: Mapping[NoteKind, str] = {
     NoteKind.MODEL_SAYS: "model says X: an optional model also flagged this; init --json shows the model and rate.",
     NoteKind.LEADING_ZEROS: "leading zeros in sample: decoy run reads CSV as text; check that the rule keeps them.",
     NoteKind.READ_AS_TEXT: "read as text: read_as_text in the source makes a whole number equal the same ID stored as text.",
-    NoteKind.STAYS_NUMBER: "stays a number: it or a related key is not read as text; the same ID stored as text differs.",
+    NoteKind.STAYS_NUMBER: "stays a number: no read_as_text line, because of its type, a related key or a condition.",
     NoteKind.PLACEHOLDER: "set the namespace: a declared key has a placeholder; set a real one before running.",
     NoteKind.REJECTED: "rejected, suggested X: a review turned down the suggested rule, so the column is redact.",
     NoteKind.CAN_BE_EMPTY: "a cell can come out empty: not a 5 or 9 digit ZIP code, or its 3-digit area is withheld.",
@@ -449,15 +454,13 @@ def _with_text_read(
     return note, ColumnNote(tuple(parts), short.names if short else ()) if parts else None
 
 
-def write_text_reads(
-    config: dict[str, Any],
+def note_text_reads(
     reads: TextReads,
+    decided: Mapping[Slot, TextRead],
     notes: dict[Slot, str],
     short: dict[Slot, ColumnNote],
-) -> TextReads:
-    """Write the `read_as_text` lines of `config` and what the notes say about them, from its
-    final entries. The one step that a starter and its review share."""
-    decided = decide(config, reads)
+) -> None:
+    """Say in the notes what `write_lines` decided, and take out what an earlier call said."""
     for slot in reads.stored:
         note = notes.get(slot, "")
         if slot not in decided and _without_text_reads(note) == note:
@@ -468,7 +471,6 @@ def write_text_reads(
             short.pop(slot, None)
         else:
             notes[slot], short[slot] = text, brief
-    return write_lines(config, reads, decided)
 
 
 def _evidence(stats: Any, hits: Sequence[ModelHit], *, keyed: bool = False) -> str:

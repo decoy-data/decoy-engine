@@ -71,9 +71,10 @@ from decoy_engine.profiling.starter import (
     formats_allowed,
     key_rules,
     long_note,
+    note_text_reads,
     one_line,
     stored_numbers,
-    write_text_reads,
+    write_lines,
 )
 from decoy_engine.safe_output import ConfigProblem
 
@@ -276,7 +277,8 @@ def starter_config(
         config["scan_baseline"] = {"path": baseline_path, "schema": SCAN_SET_SCHEMA}
         if baseline_sha256 is not None:
             config["scan_baseline"]["sha256"] = baseline_sha256
-    reads = write_text_reads(config, TextReads(stored_numbers(scan)), notes, short)
+    reads, decided = write_lines(config, TextReads(stored_numbers(scan)))
+    note_text_reads(reads, decided, notes, short)
     refuse_shared_destinations(allocated, [t["name"] for t in tables])
     check_starter_config(config)
     return StarterConfig(
