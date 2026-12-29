@@ -185,8 +185,14 @@ def _groups_in_order(
 
     A row of a frame has one common type, so read by row an integer group beside a float column is
     a float: ids above 2**53 fall together, and the text of an id depends on the other column.
+    Every missing label comes out as None, so the missing rows are one group.
     """
-    return zip(sorted_df[group_col].tolist(), sorted_df[pos_col].tolist(), strict=True)
+    groups = sorted_df[group_col]
+    labels = [
+        None if missing else label
+        for label, missing in zip(groups.tolist(), groups.isna().tolist(), strict=True)
+    ]
+    return zip(labels, sorted_df[pos_col].tolist(), strict=True)
 
 
 def _apply_cumcount(

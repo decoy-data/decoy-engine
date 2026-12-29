@@ -54,7 +54,7 @@ from decoy_engine.transforms.group_key import group_text
 
 def stringify_group_by_series(series: Any) -> pa.Array:
     """Stringify a group_by sibling pandas Series exactly as the oracle's frame
-    path does: `Series.astype(str)` into a `pa.string()` array, a float by `group_text`.
+    path does: `group_text` of every populated cell, into a `pa.string()` array.
 
     This is the one stringify boundary shared by every route. The CALLER is
     responsible for handing a Series taken from a `to_pandas_fk_safe` frame (the
@@ -65,12 +65,10 @@ def stringify_group_by_series(series: Any) -> pa.Array:
     in the result (no `"None"`/`"<NA>"` sentinel), so it can get a null key.
     """
     null_mask = series.isna().to_numpy(dtype=bool)
-    if series.dtype.kind == "f":  # `str` writes 101.0; the oracle keys a whole float as 101
-        return pa.array(
-            [None if null else group_text(v) for v, null in zip(series, null_mask, strict=True)],
-            type=pa.string(),
-        )
-    return pa.array(series.astype(str).to_numpy(), type=pa.string(), mask=null_mask)
+    return pa.array(
+        [None if null else group_text(v) for v, null in zip(series, null_mask, strict=True)],
+        type=pa.string(),
+    )
 
 
 def derive_group_key_from_strings(

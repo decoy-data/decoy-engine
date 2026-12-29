@@ -107,7 +107,11 @@ def group_text(value: Any) -> str:
     An id column with an empty cell is often stored as float, so 101.0 is the id 101. From 2**53 on
     a float no longer holds one integer, so it keeps its own text.
     """
-    if isinstance(value, float | np.floating) and abs(value) < EXACT_FLOAT_INT and value == int(value):
+    if (
+        isinstance(value, float | np.floating)
+        and abs(value) < EXACT_FLOAT_INT
+        and value == int(value)
+    ):
         return str(int(value))
     return str(value)
 

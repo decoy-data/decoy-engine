@@ -159,8 +159,8 @@ on the full-frame route (`tests/physical/test_shadow_group_key.py:510`). `group_
 the resolver's domain.
 
 **Null and NaN.** A null source cell stays null unless its section says otherwise.
-`derived` fills a null target from its inputs. `group_key` gives a null group value a key
-(today from its text form, see the decisions of 2026-12-02 below). NaN handling differs by route
+`derived` fills a null target from its inputs. `group_key` gives a null group value a null key.
+NaN handling differs by route
 today. A positional `faker` on the native path skips the draw for a NumPy-backed NaN and
 draws for a valid Arrow-extension NaN. `code_set` maps NaN to null
 (`src/decoy_engine/kernel/_code_set.py:35`). Planned for 1.x (OS-7b): a positional `faker`
@@ -177,9 +177,6 @@ so the same input can give different hash tokens.
 **Decided 2026-12-02.** Each rule below is the target. The current build differs
 where noted, until the named slice lands.
 
-- A null `group_by` value gets a null group key, not a key shared by all null rows. The
-  current build keys a null group value from its text form (see `group_key`). The change
-  lands with GROUP-KEY-NULL.
 - A multi-parent foreign-key job whose parent key types differ runs sequential, not
   out-of-core, on every auto path: the full-frame estimate fits, does not fit or cannot be
   priced, and the row-count rule with byte-estimate routing off. A forced

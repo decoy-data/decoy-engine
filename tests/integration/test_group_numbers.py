@@ -5,12 +5,20 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import PipelineConfig
 from decoy_engine.execution._pipeline import run_pipeline
+from decoy_engine.execution.native._group_key_kernel import stringify_group_by_series
+from decoy_engine.generation._grouped_windowed_generators import (
+    _group_key_generate,
+    _grouped_series_generate,
+)
+from decoy_engine.transforms.group_key import group_text
+from decoy_engine.transforms.grouped_series import GroupedSeriesConfig, apply_grouped_series
 
 EXACT = 2**53
 
@@ -79,3 +87,53 @@ def test_a_float_that_is_no_exact_integer_keeps_its_own_text(tmp_path: Path) -> 
     assert _keys(tmp_path, values, pa.float64()) == _keys(tmp_path, texts, pa.string())
     largest = [float(EXACT - 1)]
     assert _keys(tmp_path, largest, pa.float64()) == _keys(tmp_path, [EXACT - 1], pa.int64())
+
+
+@pytest.mark.parametrize("generator", ["cumcount", "monotone_walk"])
+def test_a_generated_table_keeps_large_ids_apart_beside_an_empty_one(generator: str) -> None:
+    col = {"name": "x", "group_by": "g", "order_by": "o", "generator": generator, "max_step": 9}
+    ids = [EXACT, EXACT, EXACT + 1, EXACT + 1, None]
+    got = _grouped_series_generate(col, len(ids), 7, {"g": ids, "o": list(range(len(ids)))})
+    first = got[0]
+    assert got[2] == first and got[1] >= first
+
+
+def test_a_generated_group_key_keeps_large_ids_apart_beside_an_empty_one() -> None:
+    col = {"name": "x", "group_by": "g"}
+    keys = _group_key_generate(col, 3, 7, {"g": [EXACT, EXACT + 1, None]})
+    alone = _group_key_generate(col, 2, 7, {"g": [EXACT, EXACT + 1]})
+    assert keys == [*alone, None] and keys[0] != keys[1]
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
+        pd.Series([float("nan"), float("nan")]),
+        pd.Series([pd.NA, pd.NA], dtype="Int64"),
+        pd.Series([1, pd.NA, pd.NA], dtype="Int64"),
+    ],
+    ids=["float-nan", "all-na", "na-beside-a-value"],
+)
+def test_missing_group_labels_are_one_group(labels: pd.Series) -> None:
+    config = GroupedSeriesConfig.from_dict({"group_by": "g", "order_by": "o"})
+    frame = pd.DataFrame({"g": labels, "o": range(len(labels))})
+    counted = apply_grouped_series(config, frame, seed=b"s" * 8, namespace="n")
+    assert list(counted)[-2:] == [0, 1]
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pd.Series([101.0, None], dtype="category"),
+        pd.Series(["101", None], dtype="category"),
+        pd.Series(pd.to_datetime(["2024-01-01", None])),
+        pd.Series([101, None], dtype="Int64"),
+        pd.Series([True, False]),
+    ],
+    ids=["float-category", "text-category", "datetime", "nullable-int", "bool"],
+)
+def test_the_native_text_of_a_group_value_is_the_text_the_key_is_made_from(
+    values: pd.Series,
+) -> None:
+    expected = [None if pd.isna(v) else group_text(v) for v in values]
+    assert stringify_group_by_series(values).to_pylist() == expected
