@@ -1341,10 +1341,11 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   columns=None, compression="infer", exact_text=False, column_types=None)` reads
   a CSV source under its declared dialect. `compression` is pandas' argument; the default infers
   it from the declared file name. `columns` is a list of names, or a number `n` for the first n
-  columns. `exact_text` keeps `NA` and an empty field as the text they are. `column_types`
+  columns. `exact_text` reads every cell as the text it is, `NA` and an empty field too. `column_types`
   (2026-12-28), for a whole read with `dtype=None`, maps a column to `str` (it stays text) or
-  `datetime.date` (it becomes dates by the rule of pandas' `parse_dates`); a name the file lacks
-  is a `ValueError`. `read_csv_bytes` takes `dtype`, `exact_text` and `column_types` too. `dtype=str` with the default dialect
+  `datetime.date` (it becomes dates by the rule of pandas' `parse_dates`); a name the file lacks,
+  or a date column whose name occurs twice, is a `ValueError`. `read_csv_bytes` takes `dtype`,
+  `exact_text` and `column_types` with the same result; without one, every cell is exact text. `dtype=str` with the default dialect
   equals `pd.read_csv(path, dtype=str)` when no record is wider than the header.
   With `dtype=None` a column that holds a number with an exponent of ten or more digits
   is text (2026-12-27); every other column has the type and the

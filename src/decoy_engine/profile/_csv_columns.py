@@ -7,7 +7,7 @@ restored here for every frame and chunk. No message here quotes a column name.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
@@ -35,25 +35,46 @@ def _name_position(names: Sequence[str]) -> str | None:
 
 
 def _declared_dtype(
-    types: ColumnTypes | None, names: list[str] | None, dtype: type[str] | None, *, whole: bool
+    types: ColumnTypes | None,
+    names: list[str] | None,
+    dtype: type[str] | None,
+    *,
+    exact_text: bool,
+    whole: bool,
 ) -> Any:
-    """The pandas `dtype`: `dtype`, or the columns of `types` as text (a date is parsed later).
-    A headerless file (`names`) keys its columns by position."""
+    """The pandas `dtype`: text for `exact_text`, else `dtype`, else the columns of `types` as text
+    (a date is parsed later). A headerless file (`names`) keys its columns by position."""
+    if dtype is not None and dtype is not str:
+        raise TypeError("read_csv_source: dtype must be None or str")
     if not types:
-        return dtype
-    if dtype is not None or not whole or not set(types.values()) <= {str, date}:
+        return str if exact_text else dtype
+    if exact_text or dtype or not whole or not set(types.values()) <= {str, date}:
         raise ValueError(
             "read_csv_source: column_types needs dtype=None, a whole read and the types str or date"
         )
-    known = types if names is None else [names.index(c) for c in types if c in names]
-    return dict.fromkeys(known, str)
+    if names is not None:
+        _known(types, names)
+    return dict.fromkeys(types if names is None else map(names.index, types), str)
 
 
-def _with_dates(frame: pd.DataFrame, types: ColumnTypes | None) -> pd.DataFrame:
-    """`frame` with the date columns of `types`, read as text, parsed. Every name must be there."""
-    if types and not set(types) <= set(frame.columns):
+def _known(types: ColumnTypes, header: Collection[str]) -> None:
+    if not set(types) <= set(header):
         raise ValueError("read_csv_source: column_types names a column the file does not have")
-    for name in [c for c, kind in (types or {}).items() if kind is date and len(frame)]:
+
+
+def _with_dates(
+    frame: pd.DataFrame, types: ColumnTypes, use: dict[str, Any], raw_header: Callable[[], Any]
+) -> pd.DataFrame:
+    """`frame` with the date columns of `types`, read as text, parsed. `use` is its projection."""
+    kept = use.get("usecols")
+    header = kept.header if isinstance(kept, _Kept) else frame.columns
+    dates = [c for c, kind in types.items() if kind is date]
+    if not isinstance(kept, list):  # headerless names were checked before the read
+        _known(types, header)
+    # pandas numbers a repeated name (`day.1`) and gives it the text type of the first one.
+    if any(f"{c}.1" in header for c in dates) and any(raw_header().count(c) > 1 for c in dates):
+        raise ValueError("read_csv_source: column_types names a date column the file has twice")
+    for name in [c for c in dates if c in frame.columns and len(frame)]:
         with contextlib.suppress(ValueError, TypeError):  # a cell that is no date
             cells = frame[name].to_numpy(dtype=object)
             frame[name] = parse_source_dates(cells, errors="raise").to_numpy()
@@ -89,6 +110,21 @@ def _shaped_chunks(
             close()
 
 
+class _Kept:
+    """The `usecols` of a file with a header: the `wanted` names, or the first n columns.
+
+    A callable keeps a missing name from raising a pandas error that quotes it. pandas asks it for
+    every name of the header, so it also knows the names that are not kept."""
+
+    def __init__(self, wanted: Collection[str] | int) -> None:
+        self.wanted = wanted
+        self.header: dict[str, int] = {}
+
+    def __call__(self, name: str) -> bool:
+        at = self.header.setdefault(name, len(self.header))
+        return at < self.wanted if isinstance(self.wanted, int) else name in self.wanted
+
+
 def _projection(
     dialect: CsvDialect, columns: Sequence[str] | int
 ) -> tuple[dict[str, Any], list[str] | None, Sequence[str] | None]:
@@ -96,20 +132,20 @@ def _projection(
     (headerless only; with a header pandas names them itself), and the names to order by (None
     for the first n columns of a file with a header, which pandas already returns in order).
 
-    With a header a callable keeps a missing name from raising a pandas error that quotes it;
-    `_ordered` then refuses the mismatch with a fixed message."""
+    `_ordered` refuses a name that a file with a header does not have."""
     declared = list(dialect.column_names or ())
     if isinstance(columns, int):
-        if columns > 0 and dialect.has_header:
-            return {"usecols": range(columns)}, None, None
-        columns = declared[: max(columns, 0)]
+        if isinstance(columns, bool) or columns < 1:
+            raise ValueError("read_csv_source: columns names no column")
+        if dialect.has_header:
+            return {"usecols": _Kept(columns)}, None, None
+        columns = declared[:columns]
     if not columns:
         raise ValueError("read_csv_source: columns names no column")
     if len(set(columns)) != len(columns):
         raise ValueError("read_csv_source: columns names a column more than once")
     if dialect.has_header:
-        wanted = frozenset(columns)
-        return {"usecols": lambda name: name in wanted}, None, columns
+        return {"usecols": _Kept(frozenset(columns))}, None, columns
     if any(c not in declared for c in columns):
         raise ValueError("read_csv_source: columns names a column the file does not have")
     positions = sorted(declared.index(c) for c in columns)
