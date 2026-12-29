@@ -160,7 +160,7 @@ def test_a_sample_scan_answers_for_the_whole_file(
 
 def test_a_cloud_source_is_not_read_again_and_proves_nothing() -> None:
     table = pa.table({"custno": _column(_SSNS, 22, 2)})
-    found = decimal_columns({"type": "s3"}, table.schema, table.to_pandas(), reached_end=False)
+    found = decimal_columns("t", {"type": "s3"}, table.schema, table.to_pandas(), reached_end=False)
     assert found["custno"][:3] == (22, 2, False)
 
 

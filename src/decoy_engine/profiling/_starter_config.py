@@ -415,7 +415,13 @@ def _classifier_suggestion(table: str, stats: Any, hit: ModelHit) -> _Decided | 
         return None
     date_format = complete_date_format(stats, hit.detector_id, choice)
     no_format = choice.detected_date_format and date_format is None
-    unread = decimal_review(getattr(stats, "shape", None), hit.detector_id, hit.detector_id)
+    shape = getattr(stats, "shape", None)
+    # Decimals only: a float column keeps what the key rules decide for it.
+    unread = (
+        None
+        if shape is ColumnShape.FLOAT
+        else decimal_review(shape, hit.detector_id, hit.detector_id)
+    )
     if unread:
         entry: dict[str, Any] | None = build_entry(_REDACT, stats.name)
         note = unread

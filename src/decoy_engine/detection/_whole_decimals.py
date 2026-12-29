@@ -40,6 +40,9 @@ def stated(column: Hashable) -> bool | None:
 def typed_decimals(series: Any) -> pa.Array | None:
     """The non-empty values of a pandas column that holds Decimals only, as one Arrow array,
     or None for any other column."""
+    # Only an object column, or an Arrow one of decimals; some dtypes cannot even be listed.
+    if not str(series.dtype).startswith(("object", "decimal")):
+        return None
     cells = series.dropna().to_numpy()
     # A column of text or of numbers stops at its first value.
     if not len(cells) or not all(isinstance(cell, Decimal) for cell in cells):

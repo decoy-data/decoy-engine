@@ -192,7 +192,7 @@ def test_the_places_of_an_empty_decimal_come_from_the_file_schema(tmp_path: Path
         "orders": _write(tmp_path, "orders", pa.table({"CUSTOMER_ID": KEY_FORMS["dec_38_10"]})),
     }
     scan = scan_sources(sources, sample_rows=100)
-    assert scan.tables[0].decimal_columns["customer_id"][:3] == (38, 10, False)
+    assert scan.tables[0].decimal_columns["customer_id"][:3] == (38, 10, True)
     (group,) = starter_config(scan).shared_keys
     assert group.columns == (("customers", "customer_id"), ("orders", "CUSTOMER_ID"))
 

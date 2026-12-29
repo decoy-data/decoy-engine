@@ -22,8 +22,18 @@ from decoy_engine.profiling._model_pass import ModelHit
 from decoy_engine.profiling.recommendations import DETECTOR_DESCRIPTORS
 
 ROWS = 60
-# Sixteen digits that pass the Luhn check, so a rule that validates its input has one.
-_VALUES = [4111111111111111 + 10 * i for i in range(ROWS)]
+
+
+def _luhn(body: str) -> int:
+    total = 0
+    for position, digit in enumerate(reversed([int(c) for c in body])):
+        value = digit * 2 if position % 2 == 0 else digit
+        total += value - 9 if value > 9 else value
+    return int(body + str((10 - total % 10) % 10))
+
+
+# Sixteen digits that pass the Luhn check, so the card detector finds them.
+_VALUES = [_luhn(str(411111111000000 + 11 * i)) for i in range(ROWS)]
 TYPES = [(22, 2), (38, 10)]
 
 
