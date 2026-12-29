@@ -38,7 +38,8 @@ INTEGER = {"logical_type": "integer", "parse_format": {"id": "integer/ascii/v1"}
 CODE = {"code": INTEGER}
 WORDS = {"sentinel_to_null": {"id": "sentinel/exact/v1", "values": ["n/a"]}}
 BOTH = {"code": INTEGER, "copy": {**INTEGER, **WORDS}}
-COPY = {**CODE, "copy": {"logical_type": "string"}}
+STRING = {"logical_type": "string", "parse_format": {"id": "string/exact/v1"}}
+COPY = {**CODE, "copy": STRING}
 STAMP, OFFSET = "2024-01-31 10:00:00", "2024-01-31 10:00:00+00:00"
 
 # The kind, the expression with its declared columns, and both after the edit, with the rows that

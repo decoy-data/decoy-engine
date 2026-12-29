@@ -368,7 +368,7 @@ REFUSED = [
     (_filter("k == '007'"), "Write a number without quotes"),
     (_derive("k == '007'"), "Write a number without quotes"),
     (_filter("k != 'n/a'"), "Write a number without quotes"),
-    (_derive("'x' + k"), "text copy"),
+    (_derive("'x' + k"), "logical_type: string"),
     (_filter("k == printed"), "Declare both"),
     (_derive("printed != k"), "Declare both"),
 ]
