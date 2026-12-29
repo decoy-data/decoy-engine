@@ -14,7 +14,6 @@ from decoy_engine.config import PipelineConfig
 from decoy_engine.determinism import fresh_seed
 from decoy_engine.execution import run_pipeline_isolated
 from decoy_engine.execution._probe import probe_peak_bytes
-from decoy_engine.execution.isolated._functions import registered_functions_of
 from decoy_engine.generation.composite import COMPOSITES, OPTIONAL_FIELDS_KEY
 from decoy_engine.generation.pool._builder import PoolBuilder
 from decoy_engine.plan import PlanCompileError
@@ -155,9 +154,10 @@ def test_a_generated_faker_column_with_a_registered_function_is_refused(
     register(name, generate=True)
     config = _generate(type="faker", faker_type="city")
     config["tables"][0]["generate_columns"][0]["faker_type"] = faker_type
-    assert list(registered_functions_of(config)) == [
-        ("tables.t.generate_columns.c.faker_type", name)
-    ]
+    with pytest.raises(PlanCompileError) as caught:
+        run_pipeline_isolated(config, {}, engine_version="0.0.0-test")
+    assert caught.value.path == "tables.t.generate_columns.c.faker_type"
+    assert caught.value.reference == name
 
 
 def test_a_function_that_the_job_does_not_use_changes_nothing(

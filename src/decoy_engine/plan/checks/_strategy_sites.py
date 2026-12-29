@@ -152,7 +152,6 @@ class ProviderSite:
     # An item of a `composite_custom` bundle: it always draws from a pool, in the run's registry.
     bundled: bool = False
     nested: bool = False
-    options: Any = None
 
 
 def provider_sites(config: Mapping[str, Any]) -> Iterator[ProviderSite]:
@@ -169,12 +168,7 @@ def provider_sites(config: Mapping[str, Any]) -> Iterator[ProviderSite]:
             continue
         pooled = site.strategy == "faker"
         yield ProviderSite(
-            site.provider_path,
-            site.provider,
-            pooled,
-            site.label,
-            nested=site.nested,
-            options=site.config,
+            site.provider_path, site.provider, pooled, site.label, nested=site.nested
         )
         # A composite runs from its provider, whatever strategy the column names.
         if site.provider != "composite_custom" or site.nested:
@@ -183,6 +177,4 @@ def provider_sites(config: Mapping[str, Any]) -> Iterator[ProviderSite]:
         for index, item in enumerate(bundle if isinstance(bundle, list) else ()):
             if isinstance(item, Mapping) and isinstance(item.get("provider"), str):
                 path = f"{site.config_path}.bundle[{index}].provider"
-                yield ProviderSite(
-                    path, item["provider"], True, site.label, True, options=item.get("config")
-                )
+                yield ProviderSite(path, item["provider"], True, site.label, bundled=True)
