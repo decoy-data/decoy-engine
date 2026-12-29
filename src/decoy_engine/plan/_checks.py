@@ -21,7 +21,7 @@ alongside the graph builder that consumes its lookup output.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
 from decoy_engine._capacity.profiled import exact_profiled_columns, profile_proves_keyed_overflow
@@ -41,6 +41,9 @@ from decoy_engine.profile._types import Profile
 # 2026-05-28: reject at validation.
 _INT_NULL_REJECTED_STRATEGIES = frozenset({"categorical"})
 
+if TYPE_CHECKING:
+    from decoy_engine.plan.checks._strategy_sites import ProviderSite
+
 
 def _is_integer_dtype(dtype: str) -> bool:
     """True for pandas/numpy/arrow/DB integer dtype strings.
@@ -56,7 +59,24 @@ def _is_integer_dtype(dtype: str) -> bool:
     return bool(re.fullmatch(r"u?int(8|16|32|64)?", base))
 
 
-def check_unknown_provider(config: dict[str, Any]) -> None:
+def _judging_registry(site: ProviderSite, registry: Any) -> Any:
+    """The registry that knows the provider of `site`, or None when the caller rebound the
+    composite and so owns what it means. A bundle and a composite are read in the run's registry."""
+    from decoy_engine.providers_v2 import get_default_registry
+
+    default = get_default_registry()
+    composite = "composite_custom" if site.bundled else site.provider
+    if registry is None or not (site.bundled or str(composite).startswith("composite_")):
+        return default
+    if not default.has(composite):
+        return default
+    own = registry.has(composite) and registry.get_adapter(composite) is default.get_adapter(
+        composite
+    )
+    return registry if own else None
+
+
+def check_unknown_provider(config: dict[str, Any], registry: Any = None) -> None:
     """Reject configs that reference a provider not in the registry.
 
     Compile-check ownership table row #2. S1 shipped this against
@@ -78,7 +98,8 @@ def check_unknown_provider(config: dict[str, Any]) -> None:
 
     known = get_default_registry().known_providers()
     for site in provider_sites(config):
-        if site.provider not in known:
+        judge = _judging_registry(site, registry)
+        if judge is not None and not judge.has(site.provider):
             raise PlanCompileError(
                 code=reasons.plan.UNKNOWN_PROVIDER,
                 path=site.path,
@@ -91,7 +112,9 @@ def check_unknown_provider(config: dict[str, Any]) -> None:
             )
 
 
-def check_non_poolable_provider_with_pool_backend(config: dict[str, Any]) -> None:
+def check_non_poolable_provider_with_pool_backend(
+    config: dict[str, Any], registry: Any = None
+) -> None:
     """Reject pool-routed columns whose provider declares poolable=False.
 
     Compile-check ownership table row #11 (audit H5, 2026-06-12). Pool
@@ -108,16 +131,16 @@ def check_non_poolable_provider_with_pool_backend(config: dict[str, Any]) -> Non
     mode and in config-only validation paths.
     """
     from decoy_engine.plan.checks._strategy_sites import provider_sites
-    from decoy_engine.providers_v2 import get_default_registry
 
-    registry = get_default_registry()
-    known = registry.known_providers()
     for site in provider_sites(config):
-        if not site.pooled or site.provider not in known:
+        judge = _judging_registry(site, registry)
+        if not site.pooled or judge is None or not judge.has(site.provider):
             continue  # unknown_provider (row 2) owns missing/unknown
-        caps = registry.get_capabilities(site.provider)
-        # A computed draw builds no pool; `check_computed_draws` owns its refusals.
-        if not caps.poolable and caps.draw != "computed":
+        caps = judge.get_capabilities(site.provider)
+        # A computed draw builds no pool; `check_computed_draws` owns its refusals. A bundle has
+        # nothing but pools, and a nested child writes one value, which no composite draws.
+        no_pool = not caps.poolable and (site.bundled or caps.draw != "computed")
+        if no_pool or (site.nested and caps.backend_type == "composite"):
             raise PlanCompileError(
                 code=reasons.plan.NON_POOLABLE_PROVIDER_WITH_POOL_BACKEND,
                 path=site.path,

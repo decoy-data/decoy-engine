@@ -2640,6 +2640,15 @@ column beside a column of another type. A decimal column compares with a literal
 each table with a `logical_type` and a `filter`, `derive` or `sort` on the same column, and each condition over a decimal
 column with a fraction.
 
+**Pre-GA refusal added (composite bundles, SYNTHETIC-IDS, 2026-12-28).** `run_config_only_checks`, `compile_plan` and
+each run entry refuse a `composite_custom` bundle that a run cannot draw: an unknown provider, a provider with no pool, a
+composite inside a bundle, more than 4 items, or an item with a missing or wrong `column` or `provider`. They also refuse a
+`nested` column in the single form whose child is `faker` and that names no `provider`
+(`plan/nested_rule_faker_provider_missing`), and a `faker` child with a composite provider
+(`plan/non_poolable_provider_with_pool_backend`). Such configs stopped at the run before, as soon as there was a value to
+mask. To migrate: name a provider that has a pool, and for the single form name it on the column. An accepted config keeps
+its output (class A, section 4.7), its plan hash and its artifacts.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering

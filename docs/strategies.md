@@ -42,7 +42,9 @@ and locale. A composite writes its members, so a member takes the options of the
 whatever strategy it names.
 
 An item of a `composite_custom` bundle takes `column`, `provider` and `config`, and its `config`
-takes the options of the item's provider. The `bounds` of a `derived` column take `min` and `max`.
+takes the options of the item's provider. Each item needs a provider that can build a pool of values
+for one column. `decoy validate` refuses an item whose provider cannot, and names the item. The
+`bounds` of a `derived` column take `min` and `max`.
 
 The options of a provider that you registered yourself are not checked, because the engine does not
 know them. This includes a built-in provider name that you bound to your own function or adapter.
@@ -109,6 +111,10 @@ group and an item of a `composite_custom` bundle:
 | `synthetic_mrn.mrn_alpha_prefix` | text | empty | refused |
 | `synthetic_mrn.allow_leading_zero` | `true`, `false` | `false` | not set |
 | `synthetic_ndc.ndc_segment_layout` | `[4, 4, 2]`, `[5, 3, 2]`, `[5, 4, 1]`, `[5, 4, 2]` | `[5, 4, 2]` | not set |
+
+The options of `synthetic_mrn` have no effect today: a mask refuses the provider, and a generated
+column does not take them. The same is true for the option of `synthetic_ndc`. To mask such a column
+and keep its shape, use `fpe`.
 
 A `lorem_text` whose word list never fits its limit cannot be drawn. With `max_nb_chars` below 25, no
 text of `ext_word_list` is empty and one is shorter than the limit. From 25 on, the shortest sentence is

@@ -306,6 +306,36 @@ def test_a_provider_option_is_held_to_its_description(provider: str, spec: Optio
     _judge(provider, {name: default})
 
 
+# No place of a config that runs can name these two, so their options are judged here only.
+@pytest.mark.parametrize(
+    ("provider", "options", "wrong"),
+    [
+        *(("synthetic_mrn", {"allow_leading_zero": v}, True) for v in ("false", 1)),
+        *(("synthetic_mrn", {"mrn_digit_count": v}, True) for v in (8.9, "8", 0, True, None)),
+        *(("synthetic_mrn", {"mrn_alpha_prefix": v}, True) for v in (None, 5)),
+        *(
+            ("synthetic_ndc", {"ndc_segment_layout": v}, True)
+            for v in ([9, 9, 9], "5-4-2", [5.9, 4, 2], [5.0, 4, 2], [5, 4], [], 542)
+        ),
+        ("synthetic_mrn", {"mrn_digit_count": 5, "mrn_alpha_prefix": "M"}, False),
+        ("synthetic_mrn", {"allow_leading_zero": None}, False),
+        ("synthetic_ndc", {"ndc_segment_layout": [5, 4, 1]}, False),
+        ("synthetic_ndc", {"ndc_segment_layout": None}, False),
+    ],
+    ids=str,
+)
+def test_the_options_of_an_identifier_without_a_pool(
+    provider: str, options: dict[str, Any], wrong: bool
+) -> None:
+    if not wrong:
+        _judge(provider, options)
+        return
+    with pytest.raises(PlanCompileError) as exc:
+        _judge(provider, options)
+    assert exc.value.path == f"tables.t.columns.c.provider_config.{next(iter(options))}"
+    assert f"the {provider} provider" in str(exc.value)
+
+
 def test_the_layouts_shown_are_the_layouts_the_provider_has() -> None:
     (spec,) = PROVIDER_OPTION_KEYS["synthetic_ndc"].specs
     shown = {tuple(map(int, found)) for found in re.findall(r"(\d), (\d), (\d)", str(spec.valid))}
