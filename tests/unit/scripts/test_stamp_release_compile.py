@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from _fragment_repo import REPO, ScratchRepo, fragment
 from scripts.release import stamp_release as sr
+from scripts.release.changelog_sections import KEEP_RELEASES
 
 OLD_CHANGELOG = """# Changelog
 
@@ -141,7 +142,7 @@ def test_compile_drops_the_pins_of_the_releases_it_trims(tmp_path: Path) -> None
     sr.compile_fragments(r.path, "0.3.0", "2026-11-10")
     text = (r.path / "CHANGELOG.md").read_text(encoding="utf-8")
     kept = [v for v, _ in sr.release_sections(text)]
-    assert len(kept) == sr.KEEP_RELEASES and kept[0] == "0.3.0" and "0.2.1" not in kept
+    assert len(kept) == KEEP_RELEASES and kept[0] == "0.3.0" and "0.2.1" not in kept
     assert set(json.loads((r.path / PIN).read_text())) == set(kept[1:])
 
 
@@ -186,7 +187,7 @@ def test_compile_drops_the_triage_rows_of_a_trimmed_release_and_the_ratchet_stay
 
 def test_the_real_changelog_holds_at_most_the_newest_releases() -> None:
     text = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert len(sr.release_sections(text)) <= sr.KEEP_RELEASES, (
+    assert len(sr.release_sections(text)) <= KEEP_RELEASES, (
         "CHANGELOG.md keeps the newest releases only; run `python3 -c` with "
         "`stamp_release.trim_changelog`, or let the next stamp do it"
     )
