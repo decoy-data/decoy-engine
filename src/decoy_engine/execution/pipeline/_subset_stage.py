@@ -26,11 +26,13 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import resolve_temp_disk_budget
 from decoy_engine.execution.pipeline._sample import approximate_columns
 from decoy_engine.fileaccess import ScratchArena, ScratchDir, stage_child, stage_scratch
+from decoy_engine.plan.checks._relationship_keys import check_relationship_key_types
 from decoy_engine.profile import LazySource, Profile, TableProfile
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
 
+    from decoy_engine.contracts.column_shape import SourceFacts
     from decoy_engine.subset import SubsetRequest, SubsetSelection
 
 _BATCH_ROWS = 65_536
@@ -76,6 +78,12 @@ class SubsetStageScope:
 
     def __exit__(self, *exc: object) -> None:
         self._stack.close()
+
+    def checked(self, config: dict[str, Any], facts: SourceFacts) -> SubsetStageScope:
+        """This stage, once the key types can match: the refusal that validation gives comes
+        before the selection's own rules."""
+        check_relationship_key_types(config, sources=facts)
+        return self
 
     def apply(
         self, sources: Mapping[str, pa.Table | LazySource], config: dict[str, Any]

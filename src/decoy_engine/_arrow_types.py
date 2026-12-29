@@ -158,6 +158,25 @@ def is_text(t: pa.DataType) -> bool:
     return pa.types.is_string(t) or pa.types.is_large_string(t)
 
 
+def is_text_or_view(t: pa.DataType) -> bool:
+    """`is_text`, or `string_view`, which pyarrow has from version 16."""
+    view = getattr(pa.types, "is_string_view", None)
+    return is_text(t) or (view is not None and bool(view(t)))
+
+
+def is_binary_or_view(t: pa.DataType) -> bool:
+    """True for `binary`, `large_binary` and `binary_view`; not for a fixed width."""
+    view = getattr(pa.types, "is_binary_view", None)
+    plain = pa.types.is_binary(t) or pa.types.is_large_binary(t)
+    return plain or (view is not None and bool(view(t)))
+
+
+def is_whole_number(kind: pa.DataType) -> bool:
+    """Whether the type holds whole numbers only: an integer, or a decimal with scale 0. These are the
+    types that `read_as_text` takes."""
+    return bool(pa.types.is_integer(kind) or (pa.types.is_decimal(kind) and kind.scale == 0))
+
+
 def narrow_text(array: pa.Array) -> pa.Array:
     """Return `array` as a `string` array: `string` unchanged, `large_string` safely cast.
 

@@ -2594,6 +2594,23 @@ An absent key, `null` and an empty list mean the same, stay out of a config dump
 and the plan hash of an existing config as they were. No determinism golden, reason code or artifact shape changes for a
 config without the key.
 
+**Pre-GA refusal added (key types of a relationship, KEY-TYPES, 2026-12-28).** A relationship whose two ends
+hold types that never have an equal key is refused with `plan/relationship_key_types_differ`: a number against text,
+binary against anything else, a date against a timestamp, a timestamp with a time zone against one without. Each column
+of a composite key is judged. `run_config_only_checks` and `compile_plan` refuse it when they know both types, a
+generated column's included where the config fixes it. A `subset:` run gives this refusal before the subset's own
+rules. Every runner judges the tables it is given before it masks the child table: `run_pipeline`,
+`PandasExecutionAdapter.run` and `run_sequential`, and the out-of-core runner. `run_sequential` knows the type of a
+derived key only when it loads the table, so earlier tables are masked by then: a `TransactionalSink` publishes nothing,
+and a plain callable sink keeps what it was given, as for every later failure of that route. The refusal holds for
+every orphan policy, so under `remap` such a pair can now have this reason in place of
+`out_of_core_fk_key_dtype_unsupported`. The error's `path` is the column to change and `reference` the other end. A
+column of unknown type and an all-empty column with no type are not judged. `SourceFacts` gains the field
+`handed_over`, the tables that a caller supplies as Arrow data. The compile warning `plan/namespace_key_types_differ`
+is additive. A config that is accepted keeps its output, plan hash and artifacts. To migrate, make the edit that the
+error names: `read_as_text` for a whole-number column of a Parquet file, and for every other source the one in
+`docs/relationships.md`.
+
 **Pre-GA refusal added (types in a `when:` condition, WHEN-TYPES, 2026-12-28).** A `when:` that compares a
 text column with a number, or a number column with quoted text, is refused with `plan/when_literal_type_mismatch` by
 `run_config_only_checks`, `compile_plan`, `run_pipeline`, `run_mask_chunked` and `run_mask_pipeline_chunked`. It holds
@@ -2630,6 +2647,15 @@ reads the source before the declared cast (changed by the entry below). Additive
 `derive_expression_error` or `filter_expression_error` (class D, section 4.7). Every other expression keeps its result.
 No plan hash, artifact shape or config key changes. Re-check: each `filter` that compares a CSV column with an unquoted
 number, or a Parquet number column with a quoted one; with `!=` or `not in` it kept every row; and each such `derive`, which gave one value in every row.
+
+**Pre-GA change (whole numbers in table transforms, TRANSFORM-INTEGERS, 2026-12-28).** A `filter` or `derive` expression
+calculates whole numbers in 64 bits, with or without an empty cell. The result of `+`, `-`, `*`, `//`, `%`, `**` and a sign over
+operands that all hold whole numbers or truth values, a call such as `v.fillna(0)` among them, is exact: `int64`, or `uint64` for a result above the
+`int64` range. `//` rounds down, and `%` gives the remainder that belongs to it. Truth values alone (`b + b`) are no calculation of whole numbers. A result that fits neither type, a division by zero with `//` or `%`,
+and a column of whole numbers to a negative power are refused with `derive_expression_error` or `filter_expression_error`, before the table gives output. Class D. A `derive` over a nullable
+column narrower than 64 bits is `int64` where it had the type of the column, and one over a `uint64` column is `int64` or `uint64` where it could be
+`double`. A `derive` that copies a column keeps its type. Additive: a number before `//` (`7 // v`). No plan hash, artifact shape or config key changes. Re-check:
+each `derive` or `filter` that calculates with a whole-number column of a Parquet source.
 
 **Pre-GA change (declared types in table transforms, DECLARED-VIEW, 2026-12-28).** A `filter`, `derive` or `sort` reads a
 source column with a `logical_type` through a typed view, with the parser, sentinels and `error_policy` of the declared

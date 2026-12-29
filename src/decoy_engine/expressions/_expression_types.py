@@ -31,11 +31,9 @@ from decoy_engine.contracts.value_kind import (
     decoded,
     has_long_exponent,
 )
-from decoy_engine.expressions._when_dates import (
-    column_leaf,
-    is_narrow_float,
-    narrow_float_leaf,
-)
+from decoy_engine.expressions._exact_numbers import is_narrow_float, is_number, narrow_float_leaf
+from decoy_engine.expressions._integer_steps import IntegerParts
+from decoy_engine.expressions._when_dates import column_leaf
 from decoy_engine.expressions._when_parser import Compare, InList
 from decoy_engine.expressions._when_types import WhenTypeMismatch, WhenTypeProblem, literal_problem
 
@@ -382,6 +380,11 @@ class ExpressionBinder(ast.NodeTransformer):
             n: known.get(n) or compared_family_of_values(c) for n, c in self._plain.items()
         }
         self._judge = _Judge(parsed, self.families.get)
+        self._integers = IntegerParts(
+            {name: self._plain.get(parsed.column(name)) for name in _bare_names(parsed.body)},
+            frame.index,
+            self._evaluated,
+        )
         self._prefix = unused_prefix("_v", ast.unparse(parsed.body))
         self.bound: dict[str, Any] = {}
 
@@ -399,9 +402,21 @@ class ExpressionBinder(ast.NodeTransformer):
         self.bound[name] = value
         return ast.Name(name, ast.Load())
 
+    def _evaluated(self, node: ast.expr) -> Any:
+        """The result of a part that is evaluated by itself, or None when it reads no column."""
+        part = self.visit(copy.deepcopy(node))
+        read = self._reads(part)
+        if isinstance(part, ast.Name) or not read:
+            return read.get(getattr(part, "id", ""))
+        return self._evaluate(ast.unparse(part), read)
+
     def visit_Name(self, node: ast.Name) -> ast.expr:
         name = self._parsed.column(node.id)
-        return self._bind(self._raw[name]) if name in self._raw else node
+        if name not in self._raw:
+            return node
+        column = self._raw[name]
+        copied = node.id == getattr(self._parsed.body, "id", None)  # the column alone, as it is
+        return self._bind(column if copied else self._integers.widened(node.id, column))
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         if isinstance(node.func, ast.Name):  # a function, never a column of that name
@@ -412,7 +427,8 @@ class ExpressionBinder(ast.NodeTransformer):
     def visit_BinOp(self, node: ast.BinOp) -> ast.expr:
         if self._judge.family(node) == STRING:
             return self._bind(self._joined(node))
-        return cast("ast.expr", self.generic_visit(node))
+        whole = self._integers.calculated(node)
+        return cast("ast.expr", self.generic_visit(node)) if whole is None else self._bind(whole)
 
     def _joined(self, node: ast.expr) -> Any:
         """The text of a join, because pandas' evaluator joins no literal. A missing part gives a
@@ -428,6 +444,9 @@ class ExpressionBinder(ast.NodeTransformer):
         return ast.BoolOp(node.op, [self._truth(value) for value in node.values])
 
     def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.expr:
+        whole = self._integers.calculated(node)
+        if whole is not None:
+            return self._bind(whole)
         negates = isinstance(node.op, ast.Not) or (
             isinstance(node.op, ast.Invert) and self._judge.family(node.operand) == BOOL
         )
@@ -467,19 +486,28 @@ class ExpressionBinder(ast.NodeTransformer):
             if leaf is not None:
                 cells = self._plain[leaf.ref]
                 mask = column_leaf(cells, self.families[leaf.ref], leaf)
-                if mask is not None:
-                    return self._bind(mask)
-        operand, values = self._operand(left), self._values(right)
-        if isinstance(op, (ast.In, ast.NotIn)) and values and _NO_VALUE not in values:
-            # A calculation on narrow floats: membership at the precision of its result.
-            read = self._reads(operand)
-            if any(is_narrow_float(column) for column in read.values()):
-                result = self._evaluate(ast.unparse(operand), read)
-                if is_narrow_float(result):
-                    leaf = InList("", values, negated=isinstance(op, ast.NotIn))
-                    return self._bind(narrow_float_leaf(result, leaf))
-        test = ast.Compare(operand, [op], [self._operand(right)])
+            else:
+                mask = self._calculated_leaf(column, op, other, literal_first=first)
+            if mask is not None:
+                return self._bind(mask)
+        test = ast.Compare(self._operand(left), [op], [self._operand(right)])
         return self._settled(test, blank=isinstance(op, (ast.NotEq, ast.NotIn)))
+
+    def _calculated_leaf(
+        self, part: ast.expr, op: ast.cmpop, other: ast.expr, *, literal_first: bool
+    ) -> Any:
+        """The answer for a calculation or a call that gives whole numbers, and for membership of
+        one that gives narrow floats, by the rules of a column that holds them. Else None."""
+        values = () if isinstance(part, (ast.Name, *_LISTS)) else self._values(other) or ()
+        numbers = bool(values) and all(map(is_number, values))
+        leaf = _as_leaf("", values, op, other, literal_first=literal_first) if numbers else None
+        result = None if leaf is None else self._evaluated(part)
+        if leaf is None or result is None or np.ndim(result) == 0:  # one number for every row
+            return None
+        if result.dtype.kind in "iu":
+            return column_leaf(result, NUMBER, leaf)
+        narrow = isinstance(leaf, InList) and is_narrow_float(result)
+        return narrow_float_leaf(result, leaf) if narrow else None
 
     def _values(self, node: ast.expr) -> tuple[Any, ...] | None:
         """`_literals`, with the result of each item that calculates (`1 + 1`)."""
@@ -495,7 +523,8 @@ class ExpressionBinder(ast.NodeTransformer):
 
     def _operand(self, node: ast.expr) -> ast.expr:
         if isinstance(node, ast.Name) and self._parsed.column(node.id) in self._plain:
-            return self._bind(self._plain[self._parsed.column(node.id)])
+            column = self._plain[self._parsed.column(node.id)]
+            return self._bind(self._integers.widened(node.id, column))
         return cast("ast.expr", self.visit(node))
 
     def _leaf(
@@ -510,12 +539,17 @@ class ExpressionBinder(ast.NodeTransformer):
             return None
         if any(value is _NO_VALUE or literal_problem(held, value) for value in values):
             return None
-        if isinstance(op, (ast.In, ast.NotIn)):
-            negated = isinstance(op, ast.NotIn)
-            return None if literal_first else InList(name, values, negated=negated)
-        if isinstance(other, _LISTS):
-            return None
-        return Compare(name, _SIGNS[type(op)], values[0], literal_first=literal_first)
+        return _as_leaf(name, values, op, other, literal_first=literal_first)
+
+
+def _as_leaf(
+    ref: str, values: tuple[Any, ...], op: ast.cmpop, other: ast.expr, *, literal_first: bool
+) -> Compare | InList | None:
+    if isinstance(op, (ast.In, ast.NotIn)):
+        return None if literal_first else InList(ref, values, negated=isinstance(op, ast.NotIn))
+    if isinstance(other, _LISTS):
+        return None
+    return Compare(ref, _SIGNS[type(op)], values[0], literal_first=literal_first)
 
 
 _SIGNS: dict[type[ast.cmpop], str] = {
@@ -533,6 +567,10 @@ _PLAIN = np.dtype(object)
 
 def _is_bound(node: ast.AST, bound: Mapping[str, Any]) -> TypeGuard[ast.Name]:
     return isinstance(node, ast.Name) and node.id in bound
+
+
+def _bare_names(node: ast.AST) -> set[str]:
+    return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
 
 
 def _columns_read(parsed: ParsedExpression, frame: Any) -> list[str]:

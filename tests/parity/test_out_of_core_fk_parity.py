@@ -52,6 +52,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from decoy_engine import PlanCompileError
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._runner import build_work_list, order_work
@@ -2143,9 +2144,7 @@ def _refusal_cells() -> list[Any]:
         for policy in _POLICIES:
             mixed = name in ("date32_child_of_timestamp", "tz_aware_child_of_naive")
             code = (
-                "orphan_fk_violation"
-                if mixed and policy is OrphanPolicy.FAIL
-                else "out_of_core_fk_key_dtype_unsupported"
+                "relationship_key_types_differ" if mixed else "out_of_core_fk_key_dtype_unsupported"
             )
             for composite in (False, True):
                 cells.append(
@@ -2168,14 +2167,13 @@ def _refusal_cells() -> list[Any]:
 )
 def test_fk_key_type_matrix_refusals(ptype, ctype, pvals, cvals, policy, composite, code) -> None:
     """T3 refusals (CH): decimal and uint64 refuse under every policy (the masked-parent
-    candidate); a date32 or zone-aware child of a naive timestamp parent refuses under
-    PRESERVE/WARN/REMAP and raises `orphan_fk_violation` under FAIL, because FAIL never consults
-    the child type and its tokens never equal the parent's."""
+    candidate); a date32 or zone-aware child of a naive timestamp parent never equals a parent key,
+    so the relationship itself is refused, also under every policy."""
     if composite:
         shape = _tf.composite_shape(policy, ptype, ctype, pvals, cvals, ["a"] * len(cvals))
     else:
         shape = _tf.scalar_shape(policy, ptype, ctype, pvals, cvals)
-    with pytest.raises(ExecutionError) as exc:
+    with pytest.raises((ExecutionError, PlanCompileError)) as exc:
         _dco.run_ooc(shape)
     assert exc.value.code == code
 

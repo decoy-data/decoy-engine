@@ -4,8 +4,11 @@ folder of the probe's own, which is gone when the run of the sample is over.
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import os
 import signal
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -79,7 +82,6 @@ def test_a_quarantine_file_of_an_earlier_run_stays_byte_identical(
     assert users_file.read_bytes() == earlier
 
 
-@pytest.mark.serial
 def test_a_refused_run_leaves_the_quarantine_file_as_it_was(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -88,9 +90,9 @@ def test_a_refused_run_leaves_the_quarantine_file_as_it_was(
     monkeypatch.setenv(_ENV, "ab" * 32)
     earlier = b'{"row": "of an earlier run"}\n'
     users_file.write_bytes(earlier)
-    # A near-unique column beside the bad cell, on a host taken to hold less than the job needs:
-    # only the measurement, with its sample runs, can refuse.
-    rows = 3_000_000
+    # The near-unique column leaves the answer to the sample runs. Enough rows that the two
+    # samples differ in size.
+    rows = 40_000
     table = pa.table(
         {
             "code": pa.array([101, BIG] + [101] * (rows - 2), pa.int64()),
@@ -99,12 +101,36 @@ def test_a_refused_run_leaves_the_quarantine_file_as_it_was(
     )
     pq.write_table(table, config["sources"]["t"]["path"])
     config["tables"][0]["columns"].append({"name": "id", "strategy": "passthrough"})
+    run_child = _probe.run_pipeline_isolated
+    child_outcomes: list[str] = []
+
+    def measured_over_budget(cfg: dict, sources: dict, **kwargs: Any) -> Any:
+        """A real sample run, reporting a peak the test sets: 1 MiB for each of its rows."""
+        result = run_child(cfg, sources, **{**kwargs, "mem_cap_bytes": None})
+        child_outcomes.append(result.outcome)
+        return dataclasses.replace(result, peak_rss_mb=float(sources["t"].num_rows))
+
+    monkeypatch.setitem(
+        _probe.probe_peak_bytes.__kwdefaults__, "run_isolated", measured_over_budget
+    )
     monkeypatch.setattr(
         "decoy_engine.execution.out_of_core.detect_effective_memory_bytes", lambda: 1 << 30
     )
+    sample_wrote: list[bool] = []
+    real = _probe.private_outputs
+
+    @contextlib.contextmanager
+    def watched(cfg: dict) -> Iterator[dict]:
+        with real(cfg) as child:
+            yield child
+            sample_wrote.append(Path(child["quarantine"]["output_path"]).exists())
+
+    monkeypatch.setattr(_probe, "private_outputs", watched)
     with pytest.raises(ExecutionError) as refused:
         run_pipeline(config, {"t": table}, engine_version="x", auto_chunk=False)
     assert refused.value.code == "nonfk_full_frame_capacity_exceeded"
+    assert child_outcomes == ["completed", "completed"]
+    assert sample_wrote == [True, True], "the refusal must follow sample runs that wrote"
     assert users_file.read_bytes() == earlier
 
 
@@ -116,15 +142,24 @@ def test_the_output_folder_is_gone_however_the_sample_run_ends(
     config["global_settings"]["mask_secret_ref"] = f"env:{_ENV}"
     monkeypatch.setenv(_ENV, "ab" * 32)
     folders: list[Path] = []
+    outcomes: list[tuple[str, bool]] = []
+    spawned: list[int] = []
     real = _probe.run_pipeline_isolated
+
+    def on_spawn(pid: int) -> None:
+        spawned.append(pid)
+        if ending == "killed":
+            os.kill(pid, signal.SIGKILL)
 
     def runner(cfg: dict, *args: Any, **kwargs: Any) -> Any:
         folders.append(Path(cfg["quarantine"]["output_path"]).parent)
         assert folders[-1].is_dir()
-        if ending == "killed":
-            return real(cfg, *args, on_spawn=lambda pid: os.kill(pid, signal.SIGKILL), **kwargs)
-        cfg["tables"][0]["columns"][0]["name"] = "no_such_column"
-        return real(cfg, *args, **kwargs)
+        if ending == "failed":
+            # The bad cell now ends the run, which only the child reading the rows can find.
+            cfg["quarantine"]["triggers"] = ["validation_fail"]
+        result = real(cfg, *args, on_spawn=on_spawn, **kwargs)
+        outcomes.append((result.outcome, result.isolated))
+        return result
 
     result = _probe.probe_peak_bytes(
         config,
@@ -137,6 +172,7 @@ def test_the_output_folder_is_gone_however_the_sample_run_ends(
         run_isolated=runner,
     )
     assert not result.conclusive and result.low_point is None
+    assert len(spawned) == 1 and outcomes[0][1] and outcomes[0][0] != "completed", outcomes
     assert folders and not any(folder.exists() for folder in folders)
 
 

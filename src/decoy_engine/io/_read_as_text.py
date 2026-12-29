@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine._arrow_types import is_text
+from decoy_engine._arrow_types import is_text_or_view, is_whole_number
 from decoy_engine._config_text import (
     ConfigPosition,
     Name,
@@ -42,14 +42,7 @@ _Rows = TypeVar("_Rows", pa.Table, pa.RecordBatch)
 
 
 def _is_text(kind: pa.DataType) -> bool:
-    if pa.types.is_dictionary(kind):
-        kind = kind.value_type
-    view = getattr(pa.types, "is_string_view", None)  # pyarrow 16
-    return is_text(kind) or (view is not None and bool(view(kind)))
-
-
-def _is_whole_number(kind: pa.DataType) -> bool:
-    return bool(pa.types.is_integer(kind) or (pa.types.is_decimal(kind) and kind.scale == 0))
+    return is_text_or_view(kind.value_type if pa.types.is_dictionary(kind) else kind)
 
 
 def _setting(table: str) -> ConfigPosition:
@@ -104,7 +97,7 @@ def _text_schema(schema: pa.Schema, columns: Collection[str], at: ConfigPosition
         held.add(field.name)
         if _is_text(field.type):
             continue
-        if not (_is_whole_number(field.type) or pa.types.is_null(field.type)):
+        if not (is_whole_number(field.type) or pa.types.is_null(field.type)):
             refusal = config_refusal(
                 at,
                 Problem.WRONG_TYPE,
@@ -197,4 +190,9 @@ def read_text_table(
     return _text_columns(arrow_adapter.read_unique_table(handle, projection), columns, table)
 
 
-__all__ = ["TextParquetFile", "check_handed_over", "open_text_parquet", "read_text_table"]
+__all__ = [
+    "TextParquetFile",
+    "check_handed_over",
+    "open_text_parquet",
+    "read_text_table",
+]

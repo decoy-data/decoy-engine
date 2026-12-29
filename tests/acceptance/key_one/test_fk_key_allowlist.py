@@ -15,6 +15,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import PlanCompileError
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.generation.pool._errors import GenerationError
 from tests.acceptance.key_one._helpers import fk_output
@@ -56,13 +57,14 @@ REFUSED: dict[str, tuple[pa.Array, pa.Array]] = {
 
 
 # The pair is judged when the child is joined. On the out-of-core route the parent is masked first,
-# so a parent whose own key hashing refuses its source type (float, naive datetime) fails there,
-# before anything is published, with that check's code instead of the pair code.
+# so a parent whose own key hashing refuses its source type (float) fails there, before anything
+# is published, with that check's code instead of the pair code.
 OUT_OF_CORE_PARENT_REFUSES: dict[tuple[str, str], tuple[type[Exception], str]] = {
     ("float/int", "out_of_core"): (GenerationError, "float_canonicalization_unsupported"),
     ("float/decimal", "out_of_core"): (GenerationError, "float_canonicalization_unsupported"),
-    ("naive/aware", "out_of_core"): (GenerationError, "timezone_naive_datetime"),
 }
+# Types that never have an equal key: the plan refuses the relationship under every orphan policy.
+NEVER_MATCH = {"string/int", "naive/aware", "date/timestamp"}
 
 
 @pytest.mark.parametrize("mode", MODES)
@@ -70,6 +72,8 @@ OUT_OF_CORE_PARENT_REFUSES: dict[tuple[str, str], tuple[type[Exception], str]] =
 def test_refused_pair(tmp_path: Path, pair: str, mode: str) -> None:
     parent, child = REFUSED[pair]
     error_type, code = OUT_OF_CORE_PARENT_REFUSES.get((pair, mode), (ExecutionError, CODE))
+    if pair in NEVER_MATCH:
+        error_type, code = PlanCompileError, "relationship_key_types_differ"
     with pytest.raises(error_type) as caught:
         fk_output(tmp_path, parent, child, mode)
     assert caught.value.code == code

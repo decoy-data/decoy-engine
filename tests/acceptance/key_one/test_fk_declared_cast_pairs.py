@@ -16,6 +16,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import PlanCompileError
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._errors import ExecutionError
@@ -319,7 +320,7 @@ def test_transform_replaced_composite_key_is_admitted(tmp_path: Path, mode: str)
 def test_transform_derived_int_key_under_a_text_parent_is_refused(
     tmp_path: Path, mode: str
 ) -> None:
-    with pytest.raises(ExecutionError) as caught:
+    with pytest.raises(PlanCompileError) as caught:
         _run_derived(tmp_path, mode, pa.array([5, 6], pa.int64()), pa.array(["a", "b"]))
-    assert caught.value.code == CODE
+    assert caught.value.code == "relationship_key_types_differ"
     assert not list((tmp_path / "published").glob("*.parquet"))

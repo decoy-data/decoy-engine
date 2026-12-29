@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -239,7 +240,19 @@ def reference_frame(table: pa.Table) -> pd.DataFrame:
 def _eval(df: pd.DataFrame, expression: str) -> Any:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return df.eval(expression)
+        return _wide(df, expression).eval(expression)
+
+
+def _wide(df: pd.DataFrame, expression: str) -> pd.DataFrame:
+    """Whole numbers are calculated in 64 bits; an expression that only names a column copies it."""
+    if expression in df.columns:
+        return df
+    wide = {
+        name: "int64" if isinstance(kind, np.dtype) else "Int64"
+        for name, kind in df.dtypes.items()
+        if pd.api.types.is_integer_dtype(kind) and str(kind).lower() != "uint64"
+    }
+    return df.astype(wide)
 
 
 def reference_apply(df: pd.DataFrame, op: dict[str, Any]) -> pd.DataFrame:

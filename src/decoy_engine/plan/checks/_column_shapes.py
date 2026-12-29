@@ -24,7 +24,7 @@ from decoy_engine.contracts.column_shape import (
     declared_shape,
     source_format_for,
 )
-from decoy_engine.contracts.read_as_text import read_as_text_columns
+from decoy_engine.contracts.read_as_text import read_as_text_columns, source_descriptor
 from decoy_engine.contracts.strategy_requirements import SHAPE_REQUIREMENTS_BY_STRATEGY
 
 if TYPE_CHECKING:
@@ -74,7 +74,7 @@ def _profiled(profile: Profile | None, table: str, column: str) -> ColumnShape:
 
 
 def _read_as_text(config: Mapping[str, Any], table: str, column: str) -> bool:
-    return column in read_as_text_columns((config.get("sources") or {}).get(table))
+    return column in read_as_text_columns(source_descriptor(config, table))
 
 
 def source_arrow_type(

@@ -13,6 +13,14 @@ from typing import Any
 READ_AS_TEXT_KEY = "read_as_text"
 
 
+def source_descriptor(config: Mapping[str, Any], table: str) -> Mapping[str, Any] | None:
+    """The source of `table` in a config, or None when it has none. A raw config that the schema
+    refuses can hold any shape here."""
+    sources = config.get("sources")
+    found = sources.get(table) if isinstance(sources, Mapping) else None
+    return found if isinstance(found, Mapping) else None
+
+
 def read_as_text_columns(descriptor: Mapping[str, Any] | None) -> tuple[str, ...]:
     """The declared columns of one source descriptor, each once, in config order."""
     declared = descriptor.get(READ_AS_TEXT_KEY) if isinstance(descriptor, Mapping) else None
