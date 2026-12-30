@@ -6,7 +6,7 @@ from typing import Any
 
 import pandas as pd
 
-from decoy_engine.fileaccess._memory import MemoryHandle
+from decoy_engine.fileaccess.adapters.memory import MemoryHandle
 from decoy_engine.profile._csv_reader import CsvDialect, _read_csv_rows
 
 

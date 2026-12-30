@@ -16,6 +16,7 @@ import sys
 import tarfile
 import zipfile
 import zlib
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -25,7 +26,7 @@ from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError, name_repr
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Iterator
 
 # What a decoder raises on bad bytes: invalid UTF-8, or a damaged or truncated gzip, bzip2, xz, zip
 # or tar stream. Each one's text can quote the bytes. An `OSError` with no errno is a decoder's
