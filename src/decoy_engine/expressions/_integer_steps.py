@@ -178,7 +178,7 @@ def _leaves(node: ast.expr) -> list[ast.expr] | None:
     is none of whole numbers."""
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
         return _leaves(node.operand)
-    if not isinstance(node, ast.BinOp) or joins_text(node):
+    if not isinstance(node, ast.BinOp):
         return [node]
     if type(node.op) not in _STEPS:
         return None
