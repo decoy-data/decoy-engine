@@ -1,11 +1,11 @@
-"""The staging folder of a subset run: its files are owner-only until publish, and a run that
-fails leaves none of them, even when an interrupt arrives while the folder is being removed."""
+"""A failed subset run leaves none of its staging folder, even when an interrupt arrives while the
+folder is being removed, and the interrupt is not lost when the removal itself then fails."""
 
 from __future__ import annotations
 
+import errno
 import os
 import signal
-import stat
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -13,15 +13,14 @@ from typing import Any
 
 import pytest
 
-from decoy_engine.fileaccess import FileAccess
-from decoy_engine.fileaccess._local import LocalOutputTxn
-from decoy_engine.fileaccess._output import RootedOutputTxn
+from decoy_engine.fileaccess import FileAccess, _output
+from decoy_engine.fileaccess._output import RootedOutputTxn, finish_through_interrupt
 from decoy_engine.subset import _api, _materialize, run_subset
 from tests.unit.subset._fixtures_inputs import request
 from tests.unit.subset.conftest import JOB_SEED
 from tests.unit.subset.test_select_subset import _open_policy, _parquet_inputs
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes and signals")
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
 
 
 @pytest.fixture(params=["ambient", "strict"])
@@ -44,45 +43,6 @@ def _run(tmp_path: Path, policy: FileAccess | None, sources: Any = None) -> Path
         file_access=policy,
     )
     return out
-
-
-def _mode(path: Path) -> int:
-    return stat.S_IMODE(path.lstat().st_mode)
-
-
-@pytest.mark.parametrize("umask", [0o022, 0o002, 0o077, 0o477], ids=oct)
-def test_staged_files_are_owner_only_until_publish(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, policy: FileAccess | None, umask: int
-) -> None:
-    staged: dict[str, int] = {}
-    for cls in (LocalOutputTxn, RootedOutputTxn):
-        real = cls.publish
-
-        def publish(self: Any, real: Any = real) -> None:
-            (stage,) = tmp_path.glob("results/_decoy_subset_stage_*")
-            staged.update({p.name: _mode(p) for p in stage.iterdir()})
-            staged["."] = _mode(stage)
-            real(self)
-
-        monkeypatch.setattr(cls, "publish", publish)
-    (tmp_path / "results").mkdir()
-    (tmp_path / "results").chmod(0o755)
-    sources = _parquet_inputs(tmp_path)  # before the umask, which may take the owner's read
-    previous = os.umask(umask)
-    try:
-        with open(tmp_path / "plain", "wb"):  # what a plain create gives under this umask
-            pass
-        out = _run(tmp_path, policy, sources)
-    finally:
-        os.umask(previous)
-
-    files = sorted(p.name for p in out.iterdir())
-    assert "subset-manifest.json" in files and len(files) > 2
-    assert sorted(staged) == sorted([".", *files])
-    assert {staged[name] for name in files} == {0o600}
-    assert staged["."] == 0o700
-    assert {_mode(out / name) for name in files} == {_mode(tmp_path / "plain")}
-    assert _mode(tmp_path / "results") == 0o755
 
 
 @pytest.fixture
@@ -161,3 +121,117 @@ def test_a_failure_with_no_interrupt_still_raises_itself(
         _run(tmp_path, policy)
 
     assert list((tmp_path / "results").iterdir()) == []
+
+
+def _chain(error: BaseException) -> list[str]:
+    """The texts of `error` and everything in its context chain."""
+    texts: list[str] = []
+    link: BaseException | None = error
+    while link is not None:
+        texts.append(f"{type(link).__name__}: {link}")
+        link = link.__context__
+    return texts
+
+
+def test_the_job_error_stays_visible_behind_the_interrupt(
+    ctrl_c: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, policy: FileAccess | None
+) -> None:
+    _fail_after_the_manifest(monkeypatch)
+    _interrupt_during_removal(monkeypatch, 1)
+
+    with pytest.raises(KeyboardInterrupt) as stopped:
+        _run(tmp_path, policy)
+
+    assert "OSError: the disk went away" in _chain(stopped.value)
+
+
+def test_an_interrupt_is_not_lost_when_the_retry_fails(
+    ctrl_c: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, policy: FileAccess | None
+) -> None:
+    _fail_after_the_manifest(monkeypatch)
+    real = os.unlink
+    calls: list[str] = []
+
+    def unlink(path: Any, *args: Any, **kwargs: Any) -> None:
+        if os.path.basename(os.fspath(path)).endswith((".parquet", ".json")):
+            calls.append(os.fspath(path))
+            if len(calls) == 1:
+                signal.raise_signal(signal.SIGINT)
+            raise OSError(errno.EIO, "no more removing")
+        real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", unlink)
+
+    with pytest.raises(KeyboardInterrupt) as stopped:
+        _run(tmp_path, policy)
+
+    assert "OSError: the disk went away" in _chain(stopped.value)
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_an_interrupt_around_the_folder_removal_is_raised_and_the_descriptor_closed(
+    ctrl_c: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    policy: FileAccess | None,
+    when: str,
+) -> None:
+    _fail_after_the_manifest(monkeypatch)
+    held: list[int] = []
+    closed: list[int] = []
+    begin, close, rmdir = RootedOutputTxn.__init__, _output._close, os.rmdir
+    sent: list[str] = []
+
+    def init(self: Any, *args: Any, **kwargs: Any) -> None:
+        begin(self, *args, **kwargs)
+        held.append(self._state.stage_fd)
+
+    def closing(fd: int) -> None:
+        closed.append(fd)
+        close(fd)
+
+    def removing(path: Any, *args: Any, **kwargs: Any) -> None:
+        first = "_decoy_subset_stage_" in os.fspath(path) and not sent
+        if first and when == "before":
+            sent.append(when)
+            signal.raise_signal(signal.SIGINT)
+        rmdir(path, *args, **kwargs)
+        if first and when == "after":
+            sent.append(when)
+            signal.raise_signal(signal.SIGINT)
+
+    monkeypatch.setattr(RootedOutputTxn, "__init__", init)
+    monkeypatch.setattr(_output, "_close", closing)
+    monkeypatch.setattr(os, "rmdir", removing)
+
+    with pytest.raises(KeyboardInterrupt):
+        _run(tmp_path, policy)
+
+    assert sent == [when]
+    assert list((tmp_path / "results").iterdir()) == []
+    assert set(held) <= set(closed)
+
+
+@pytest.mark.parametrize("error", [OSError(errno.EIO, "gone bad"), FileNotFoundError("gone")])
+def test_the_helper_raises_the_pending_interrupt_over_the_cleanup_error(error: OSError) -> None:
+    outcomes: list[BaseException] = [KeyboardInterrupt(), error]
+
+    def step() -> None:
+        raise outcomes.pop(0)
+
+    with pytest.raises(KeyboardInterrupt) as stopped:
+        try:
+            raise ValueError("the job")
+        except ValueError:
+            finish_through_interrupt(step)
+
+    assert stopped.value.__context__ is error
+    assert isinstance(error.__context__, ValueError)
+
+
+def test_the_helper_passes_a_cleanup_error_on_when_nothing_interrupted() -> None:
+    def step() -> None:
+        raise OSError("only this")
+
+    with pytest.raises(OSError, match="only this"):
+        finish_through_interrupt(step)

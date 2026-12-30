@@ -22,7 +22,6 @@ from decoy_engine.fileaccess._fdtree import _close, _physical_parent
 from decoy_engine.fileaccess._link import raise_link_error
 from decoy_engine.fileaccess._output import (
     CREATES_PARENTS,
-    HELD_PRIVATE_LABELS,
     STAGE_PREFIX,
     _call,
     _mark_publication_stage,
@@ -77,16 +76,6 @@ def anchored(locator: str) -> Path:
     `link/..` stays, so the kernel still resolves it through the link, and the leaf is not
     followed. Later owner operations keep naming the same place after a `chdir`."""
     return Path(locator if os.path.isabs(locator) else os.path.join(os.getcwd(), locator))
-
-
-def release_held_stage(path: Path, label: str) -> None:
-    """`_release_held_files` for a path stage, when its label holds files back."""
-    if label in HELD_PRIVATE_LABELS:
-        fd = _open_dir(path)
-        try:
-            _durable._release_held_files(fd)
-        finally:
-            _close(fd)
 
 
 def _make_stage_dir(

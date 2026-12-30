@@ -53,8 +53,6 @@ DURABLE_REPLACE_LABELS: frozenset[str] = frozenset({"pointer"})  # stage fsync, 
 PRIVATE_LABELS = DURABLE_REPLACE_LABELS | {
     *("quarantine", "isolated", "vault", "publication", "delivery_slots")
 }
-# Directory stages whose files are 0600 until `publish` gives them their final mode.
-HELD_PRIVATE_LABELS: frozenset[str] = frozenset({"subset"})
 # `DURABLE_LABELS` publish exclusively: the writer fsyncs the stage, it is linked, then the parent is
 # fsynced (the commit point; its failure is raised). A failure removes only the stage.
 DURABLE_LABELS: frozenset[str] = frozenset({"vault"})
@@ -234,10 +232,12 @@ def create_output_file_at(dir_fd: int, name: str, mode: int) -> int:
 
 
 def finish_through_interrupt(step: Callable[[], T]) -> T:
-    """Run `step` to its end although interrupts arrive, then let the first one go on.
+    """Run `step` to its end although interrupts arrive, then raise the first of them.
 
     For the removal of staged data: stopped half way it leaves unmasked rows behind, and nothing
-    runs it again. `step` must be safe to run again from its start."""
+    runs it again. `step` must be safe to run again from its start. The interrupt is raised even
+    when a later run fails (that error is its context, and the caller's error is behind it)."""
+    behind = sys.exception()
     held: BaseException | None = None
     while True:
         try:
@@ -245,9 +245,17 @@ def finish_through_interrupt(step: Callable[[], T]) -> T:
             break
         except (KeyboardInterrupt, SystemExit) as interrupt:
             held = held or interrupt
-    if held is not None:
+        except BaseException as error:
+            if held is None:
+                raise
+            behind = error
+            break
+    if held is None:
+        return result
+    try:
         raise held
-    return result
+    finally:
+        held.__context__ = behind  # set after the raise, which would put the caller's error here
 
 
 def _dup(held_fd: int) -> int:
@@ -299,21 +307,21 @@ def _discard(state: _State) -> None:
     try:
         if state.kind == "dir":
             try:
-                if state.stage_fd >= 0:
+                try:
+                    if state.stage_fd >= 0:
+                        with contextlib.suppress(OSError):
+                            finish_through_interrupt(
+                                lambda: _rmtree_fd(
+                                    state.stage_fd, state.parent_fd, _fdtree.STAGE_MARKER
+                                )
+                            )
+                finally:
                     with contextlib.suppress(OSError):
                         finish_through_interrupt(
-                            lambda: _rmtree_fd(
-                                state.stage_fd, state.parent_fd, _fdtree.STAGE_MARKER
-                            )
+                            lambda: os.rmdir(state.stage_name, dir_fd=state.parent_fd)
                         )
             finally:
-                with contextlib.suppress(OSError):
-                    finish_through_interrupt(
-                        lambda: os.rmdir(state.stage_name, dir_fd=state.parent_fd)
-                    )
-                _close(
-                    state.stage_fd
-                )  # after the rmdir: the liveness lock outlives the name  # after the rmdir: the liveness lock outlives the name
+                _close(state.stage_fd)  # after the rmdir: the liveness lock outlives the name
         else:
             with contextlib.suppress(OSError):
                 os.unlink(state.stage_name, dir_fd=state.parent_fd)
@@ -427,7 +435,7 @@ class RootedOutputTxn(_StageDir):
         except BaseException:
             _close_all([*state.chain_fds, state.stage_fd, state.parent_fd])
             raise
-        self._private = label in PRIVATE_LABELS | HELD_PRIVATE_LABELS
+        self._private = label in PRIVATE_LABELS
         super().__init__(state.stage_fd, display, state, 0o600 if self._private else 0o666)
         self._finalizer = weakref.finalize(self, _discard, state)
 
@@ -474,8 +482,6 @@ class RootedOutputTxn(_StageDir):
         else:
             if self._durable_dir:  # a failure here leaves the stage for abort()
                 _durable._sync_tree(state.stage_fd)
-            elif state.kind == "dir" and self.label in HELD_PRIVATE_LABELS:
-                _durable._release_held_files(state.stage_fd)
             self._rename_stage()
             if state.kind == "file":
                 _durable._sync(parent)

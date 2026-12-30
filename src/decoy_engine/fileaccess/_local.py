@@ -37,7 +37,6 @@ from decoy_engine.fileaccess._local_chain import (
     _publish_durable_dir,
     anchored,
     link_noclobber_beside,
-    release_held_stage,
 )
 from decoy_engine.fileaccess._output import (
     CREATES_PARENTS,
@@ -236,13 +235,15 @@ def _sync_dir(directory: Path) -> None:
 
 
 def _probe_dir(path: str) -> os.stat_result:
-    """`lstat` of a durable chain directory, for its device (the mount boundary) and owner: it
-    needs search on the one above, not read on this one. A failure keeps only its errno."""
+    """`lstat` of a directory on a durable chain, for its device (the mount boundary) and its
+    owner; it needs search permission on the directory above, not read permission on this one.
+    A failure keeps only its errno, like every other call on the chain."""
     return _call(os.stat, path, follow_symlinks=False)
 
 
 def _sync_up(directory: Path, strict_levels: int) -> None:
-    """`_durable._walk_up` over the physical chain: links resolved first, then opened by path."""
+    """The ambient durable walk (`_durable._walk_up`) over the physical chain: links in the caller
+    path are resolved first, and each directory is probed and opened by path here."""
     _durable._walk_up(
         os.path.realpath(directory), strict_levels, _probe_dir, lambda path: _open_dir(Path(path))
     )
@@ -324,11 +325,11 @@ class LocalOutputTxn(_LocalStageDir):
                 if label != "publication":
                     self._held.close()
                 weakref.finalize(self, self._held.close)
+        # Other private labels keep main's 0666 here; only a durable unit is owner-only (Q8).
         super().__init__(
             stage if stage is not None else target.parent, str(target), private=self._durable_dir
         )
         self._stage = stage
-        self._private = self._private or label in _output.HELD_PRIVATE_LABELS  # else 0666
 
     def create_file(self, component: str) -> int:
         if self._kind == "file":
@@ -437,7 +438,6 @@ class LocalOutputTxn(_LocalStageDir):
                 self._target.parent.mkdir(parents=True, exist_ok=True)
             else:
                 _ensure_dirs(self._target.parent)
-                release_held_stage(self._stage, self._label)
             os.replace(self._stage, self._target)
             self._stage = None
             self._life.end()
