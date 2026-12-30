@@ -14,7 +14,6 @@ import unicodedata
 from typing import Any
 
 import numpy as np
-import pandas as pd
 
 
 def unused_prefix(prefix: str, text: str) -> str:
@@ -120,18 +119,14 @@ def joins_text(node: ast.expr) -> bool:
     return getattr(node, _JOINS, False)
 
 
-class NotTextError(Exception):
-    """An operand of `concat` evaluated to something that is neither text nor missing."""
-
-    def __init__(self, operand: ast.expr) -> None:
-        super().__init__()
-        self.operand = operand
+NOT_TEXT = object()
 
 
-def as_text(value: Any, operand: ast.expr) -> Any:
-    """An evaluated operand of `concat`, a column or one value, with None for each missing one."""
-    cells = pd.Series([value] if np.ndim(value) == 0 else value).astype(object)
+def as_text(value: Any) -> Any:
+    """An evaluated operand of `concat`, a column or one value, with None for each missing one,
+    or `NOT_TEXT` when it holds anything else than text."""
+    if np.ndim(value) == 0:
+        return value if value is None or isinstance(value, str) else NOT_TEXT
+    cells = value.astype(object)
     cells = cells.where(cells.notna(), None)
-    if pd.api.types.infer_dtype(cells, skipna=True) not in ("string", "empty"):
-        raise NotTextError(operand)
-    return cells.iloc[0] if np.ndim(value) == 0 else cells
+    return cells if all(c is None or isinstance(c, str) for c in cells) else NOT_TEXT
