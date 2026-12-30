@@ -14,7 +14,6 @@ import copy
 import io
 import itertools
 import tokenize
-import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, TypeGuard, cast
@@ -33,6 +32,14 @@ from decoy_engine.contracts.value_kind import (
 )
 from decoy_engine.expressions._exact_numbers import is_narrow_float, is_number, narrow_float_leaf
 from decoy_engine.expressions._integer_steps import IntegerParts
+from decoy_engine.expressions._transform_syntax import (
+    GENERATE_ONLY,
+    as_pandas_reads_it,
+    joins_text,
+    unused_prefix,
+    with_if_calls,
+    without_backticks,
+)
 from decoy_engine.expressions._when_dates import column_leaf
 from decoy_engine.expressions._when_parser import Compare, InList
 from decoy_engine.expressions._when_types import WhenTypeMismatch, literal_problem
@@ -64,52 +71,9 @@ class ParsedExpression:
         return [self.column(n.id) for n in nodes if isinstance(n, ast.Name) and id(n) not in called]
 
 
-def unused_prefix(prefix: str, text: str) -> str:
-    """`prefix`, made longer until no name in `text` can start with it. Python reads a name in its
-    NFKC form, so the text is searched in that form."""
-    text = unicodedata.normalize("NFKC", text)
-    while prefix in text:
-        prefix += "_"
-    return prefix
-
-
-def _without_backticks(text: str) -> tuple[str, dict[str, str]]:
-    """`text` with a stand-in for each name in backticks, and the names by stand-in. A backtick
-    inside a string literal stays."""
-    columns: dict[str, str] = {}
-    out: list[str] = []
-    prefix = unused_prefix("_q", text)
-    quote, escaped, at = "", False, 0
-    while at < len(text):
-        char = text[at]
-        end = text.find("`", at + 1) if char == "`" and not quote else -1
-        if end > at + 1:
-            name = f"{prefix}{len(columns)}"
-            columns[name] = text[at + 1 : end]
-            out.append(name)
-            at = end + 1
-            continue
-        if quote:
-            quote = "" if char == quote and not escaped else quote
-            escaped = char == "\\" and not escaped
-        elif char in ("'", '"'):
-            quote = char
-        out.append(char)
-        at += 1
-    return "".join(out), columns
-
-
-class _SetsAsLists(ast.NodeTransformer):
-    """A set of literals means what a list of them means, and the evaluator knows no set."""
-
-    def visit_Set(self, node: ast.Set) -> ast.expr:
-        self.generic_visit(node)
-        return ast.copy_location(ast.List(node.elts, ast.Load()), node)
-
-
 def parse_expression(text: str) -> ParsedExpression | None:
     """`text` parsed, or None when Python cannot read it: the evaluator refuses it then."""
-    plain, columns = _without_backticks(text.strip())
+    plain, columns = without_backticks(text.strip())
     try:
         read = list(tokenize.generate_tokens(io.StringIO(plain).readline))
         tokens = [
@@ -118,13 +82,13 @@ def parse_expression(text: str) -> ParsedExpression | None:
             else (token.type, token.string)
             for token in read
         ]
-        written = tokenize.untokenize(tokens).strip()
+        written = tokenize.untokenize(with_if_calls(tokens)).strip()
         body = ast.parse(written, mode="eval").body
         for node in ast.walk(body):
             if isinstance(node, ast.Constant) and isinstance(node.value, float):
                 digits = ast.get_source_segment(written, node) or repr(node.value)
                 node.value = WrittenFloat(digits.replace("_", ""))
-        body = _SetsAsLists().visit(body)
+        body = as_pandas_reads_it(body)
     except (SyntaxError, ValueError, tokenize.TokenError, RecursionError, MemoryError):
         return None
     long = any(t.type == tokenize.NUMBER and has_long_exponent(t.string) for t in read)
@@ -210,9 +174,13 @@ class _Judge:
         self.found: WhenTypeMismatch | None = None
 
     def _report(self, node: ast.expr, problem: TypeProblem) -> None:
-        names = self._parsed.names(node)
-        if self.found is None and names:
-            self.found = WhenTypeMismatch(names[0], problem)
+        if self._parsed.names(node):
+            self._refuse(node, problem)
+
+    def _refuse(self, node: ast.expr, problem: TypeProblem) -> None:
+        """A refusal that stands also where `node` reads no column."""
+        if self.found is None:
+            self.found = WhenTypeMismatch(next(iter(self._parsed.names(node)), ""), problem)
 
     def family(self, node: ast.expr) -> str | None:
         if isinstance(node, ast.Name):
@@ -252,6 +220,9 @@ class _Judge:
 
     def _function(self, node: ast.Call) -> str | None:
         """The functions pandas has are those of numbers."""
+        if cast("ast.Name", node.func).id in GENERATE_ONLY:
+            self._refuse(node, TypeProblem.GENERATE_ONLY_FUNCTION)
+            return None
         held = [self.family(argument) for argument in node.args]
         for keyword in node.keywords:
             self._inside(keyword)
@@ -263,6 +234,8 @@ class _Judge:
     def _arithmetic(self, node: ast.BinOp) -> str | None:
         left, right = self.family(node.left), self.family(node.right)
         joins = isinstance(node.op, ast.Add)
+        if joins_text(node) and {left, right} - {STRING, NULL, None}:
+            self._refuse(node, TypeProblem.NUMBER_IN_TEXT)  # `concat` never adds
         if joins and {left, right} in ({STRING}, {STRING, NULL}, {NULL}):
             return STRING  # a column without a value joins too: every result is missing
         for text, held, other, across in (
