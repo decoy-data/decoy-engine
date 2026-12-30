@@ -37,7 +37,7 @@ from pydantic import TypeAdapter
 from pydantic import ValidationError as _PydanticValidationError
 
 from decoy_engine import reason_adapter, reasons
-from decoy_engine._execution_error import lazy_source_changed, name_repr
+from decoy_engine._execution_error import lazy_source_changed, name_repr, name_text
 from decoy_engine._field_names import repeated_names
 from decoy_engine._lexeme import split_declared
 from decoy_engine.config import PipelineConfigError, SourceDescriptor
@@ -116,9 +116,9 @@ class ScanSourceError(DecoyError):
     """A table could not be scanned. Carries the table name and the cause's class only."""
 
     def __init__(self, table: str, cause_class: str) -> None:
-        self.table = table
+        self.table = name_text(table)
         self.cause_class = cause_class
-        super().__init__(f"scan of table {table!r} failed: {cause_class}")
+        super().__init__(f"scan of table {name_repr(table)} failed: {cause_class}")
 
 
 # ---------------------------------------------------------------------------

@@ -60,6 +60,7 @@ import pyarrow as pa
 from pydantic import ValidationError as PydanticValidationError
 
 from decoy_engine import fileaccess
+from decoy_engine._execution_error import name_repr
 from decoy_engine.config._fixed_width import FixedWidthColumn, FixedWidthLayout
 from decoy_engine.errors import ConfigError, FixedWidthParseError, FixedWidthRecordOverlongError
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
@@ -136,7 +137,7 @@ def _cast_value(
         # The caught exception's text embeds the raw value, so only its type
         # name is disclosed.
         return None, (
-            f"{_render_path(path)}: line {line_no}: column {column.name!r} "
+            f"{_render_path(path)}: line {line_no}: column {name_repr(column.name)} "
             f"(value length {len(candidate)}) cannot cast to type {column.type!r} "
             f"(caster raised {type(exc).__name__})"
         )

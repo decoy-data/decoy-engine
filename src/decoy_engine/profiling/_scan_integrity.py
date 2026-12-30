@@ -373,7 +373,10 @@ _SPANS: Final = {"BIGINT": _span(pa.int64()), "HUGEINT": (-(2**127), 2**127 - 1)
 
 
 def _check_widths(
-    batch: pa.RecordBatch, keys: KeyBatches, duck: Sequence[str | pa.DataType | None], role: str
+    batch: pa.RecordBatch,
+    keys: KeyBatches,
+    duck: Sequence[str | pa.DataType | None],
+    role: Literal["parent", "child"],
 ) -> None:
     """Refuse a batch whose integer key column does not fit the type its table was created with.
     DuckDB would raise its own overflow error, whose text can carry the value."""
@@ -398,7 +401,10 @@ def _check_widths(
 
 
 def _load(
-    conn: Any, table: str, keys: KeyBatches, duck: Sequence[str | pa.DataType | None]
+    conn: Any,
+    table: Literal["parent", "child"],
+    keys: KeyBatches,
+    duck: Sequence[str | pa.DataType | None],
 ) -> bool:
     """Create `table` from the empty schema, then append every batch. False if a value has no token."""
     schema = pa.schema(

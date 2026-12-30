@@ -27,7 +27,7 @@ from typing import BinaryIO, TextIO
 from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import _openat2, _osflags
 from decoy_engine.fileaccess._durable import entries_at
-from decoy_engine.fileaccess._errors import deny
+from decoy_engine.fileaccess._errors import deny, safe_place
 from decoy_engine.fileaccess._types import (
     Access,
     DenialKind,
@@ -310,14 +310,14 @@ class RootedFileAccess:
             raise deny(req.field_key)
         root, rel = self.select(req)
         fd = self.open_beneath(root, rel, field_key=req.field_key)
-        return FdHandle(fd, req.field_key)
+        return FdHandle(fd, safe_place(req.field_key))
 
     def open_dir(self, req: FileRequest) -> FdDirHandle:
         if req.access not in ("read_dir", "read"):
             raise deny(req.field_key)
         root, rel = self.select(req)
         fd = self.open_beneath(root, rel, field_key=req.field_key, want="dir")
-        return FdDirHandle(fd, req.field_key, self.deny_inodes)
+        return FdDirHandle(fd, safe_place(req.field_key), self.deny_inodes)
 
     def stat(self, req: FileRequest) -> os.stat_result:
         if req.access not in ("stat", "read_dir", "read"):
