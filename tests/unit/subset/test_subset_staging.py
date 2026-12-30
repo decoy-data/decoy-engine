@@ -212,8 +212,12 @@ def test_an_interrupt_around_the_folder_removal_is_raised_and_the_descriptor_clo
     assert set(held) <= set(closed)
 
 
-@pytest.mark.parametrize("error", [OSError(errno.EIO, "gone bad"), FileNotFoundError("gone")])
-def test_the_helper_raises_the_pending_interrupt_over_the_cleanup_error(error: OSError) -> None:
+@pytest.mark.parametrize(
+    "error", [OSError(errno.EIO, "gone bad"), FileNotFoundError("gone"), MemoryError()]
+)
+def test_the_helper_raises_the_pending_interrupt_over_the_cleanup_error(
+    error: BaseException,
+) -> None:
     outcomes: list[BaseException] = [KeyboardInterrupt(), error]
 
     def step() -> None:
@@ -235,16 +239,3 @@ def test_the_helper_passes_a_cleanup_error_on_when_nothing_interrupted() -> None
 
     with pytest.raises(OSError, match="only this"):
         finish_through_interrupt(step)
-
-
-def test_a_memory_error_in_a_retry_still_leaves_as_one_with_the_interrupt_behind_it() -> None:
-    interrupt = KeyboardInterrupt()
-    outcomes: list[BaseException] = [interrupt, MemoryError()]
-
-    def step() -> None:
-        raise outcomes.pop(0)
-
-    with pytest.raises(MemoryError) as stopped:
-        finish_through_interrupt(step)
-
-    assert stopped.value.__context__ is interrupt

@@ -236,30 +236,17 @@ def finish_through_interrupt(step: Callable[[], T]) -> T:
 
     For the removal of staged data: stopped half way it leaves unmasked rows behind, and nothing
     runs it again. `step` must be safe to run again from its start. The interrupt is raised even
-    when a later run fails (that error is its context, and the caller's error is behind it); only a
-    `MemoryError` goes on in its place, with the interrupt as its context."""
-    behind = sys.exception()
+    when a later run fails: that error is its context, and the caller's error is behind it."""
     held: BaseException | None = None
-    while True:
-        try:
-            result = step()
-            break
-        except (KeyboardInterrupt, SystemExit) as interrupt:
-            held = held or interrupt
-        except MemoryError as memory:  # reaches its own boundary, the interrupt behind it
-            memory.__context__ = held or memory.__context__
-            raise
-        except BaseException as error:
-            if held is None:
-                raise
-            behind = error
-            break
-    if held is None:
-        return result
     try:
-        raise held
+        while True:
+            try:
+                return step()
+            except (KeyboardInterrupt, SystemExit) as interrupt:
+                held = held or interrupt
     finally:
-        held.__context__ = behind  # set after the raise, which would put the caller's error here
+        if held is not None:
+            raise held  # over whatever the last run raised, which Python makes its context
 
 
 def _dup(held_fd: int) -> int:
