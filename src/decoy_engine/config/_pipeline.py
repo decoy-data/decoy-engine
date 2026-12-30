@@ -50,6 +50,7 @@ from decoy_engine.config._delivery import (
     best_effort_text,
     is_unreleased_delivery_mode,
 )
+from decoy_engine.config._errors import refusals_placed_at
 from decoy_engine.config._generate_options import problem_details
 from decoy_engine.config._generate_relational import (
     aggregate_problems,
@@ -64,7 +65,6 @@ from decoy_engine.config._global_settings import GlobalSettings
 from decoy_engine.config._namespaces import NamespaceConfig
 from decoy_engine.config._post_scan import PostScanConfig
 from decoy_engine.config._pre_scan import PreScanConfig
-from decoy_engine.config._reference_refusal import reference_refusal
 from decoy_engine.config._relationships import RelationshipConfig
 from decoy_engine.config._scan_baseline import ScanBaselineConfig
 from decoy_engine.config._sources import FileSource, SourceDescriptor
@@ -132,9 +132,8 @@ class PipelineConfig(BaseModel):
     # legitimate mixed-mode submission. Pre-FC-1 the field defaulted to
     # "mask" and gated the _mode_consistency validator; both are gone.
     global_settings: GlobalSettings
-    # Sources may be empty IFF every table is generate-kind. The cross-table
-    # invariant validator (`_per_table_kind_consistency` below) enforces
-    # this; pure-generate, pure-mask, and mixed configs all pass.
+    # Sources may be empty IFF every table is generate-kind (`_per_table_kind_consistency`
+    # below); pure-generate, pure-mask and mixed configs all pass.
     sources: dict[str, SourceDescriptor] = Field(default_factory=dict)
     tables: list[TableConfig] = Field(min_length=1)
     relationships: list[RelationshipConfig] = Field(default_factory=list)
@@ -309,8 +308,16 @@ class PipelineConfig(BaseModel):
     def _reference_graph_valid(self) -> PipelineConfig:
         """Reference relationships are valid across mask + generate tables.
 
-        Every `reference_table` must exist in the config, every `reference_column` must exist on
-        that parent (mask or generate kind), and the reference graph must be acyclic.
+        FC-1 (2026-06-02) rewrite: pre-FC-1 the validator only ran on
+        pure-generate configs and enforced that reference parents
+        were also generate-kind. With mixed-mode the engine resolves
+        FK relationships across both kinds (a generate child can
+        reference a mask parent: the generate side mints values from
+        the mask side's pool; a mask child can reference a generate
+        parent: the generate output becomes a source for the mask
+        side). The invariants now are: every `reference_table` must
+        exist in the config; every `reference_column` must exist on
+        that parent; the reference graph must be acyclic.
         """
         by_name = {t.name: t for t in self.tables}
         # Build dep graph: table_name -> set of parent table names referenced by
@@ -321,51 +328,53 @@ class PipelineConfig(BaseModel):
             for j, col in enumerate(table.generate_columns):
                 if col.type != "reference":
                     continue
-                extras = col.model_extra or {}
-                ref_table = extras.get("reference_table")
-                ref_column = extras.get("reference_column")
-                if ref_table not in by_name:
-                    raise reference_refusal(
-                        (i, j),
-                        "reference_table",
-                        f"table {table.name!r}: reference column {col.name!r} "
-                        f"points to unknown table {ref_table!r}",
-                    )
-                parent = by_name[ref_table]
-                # FC-1: parent may be mask-kind (columns) or generate-kind
-                # (generate_columns). The reference column must exist on
-                # whichever kind the parent declares.
-                if parent.generate_columns:
-                    parent_cols = {c.name for c in parent.generate_columns}
-                elif parent.columns:
-                    # This direction would fail in the run with an untyped error, after submit.
-                    raise reference_refusal(
-                        (i, j),
-                        "reference_table",
-                        f"table {table.name!r}: reference column {col.name!r} "
-                        f"points to mask-kind table {ref_table!r}; generate-to-mask "
-                        "FK is deferred to V2.1. Use a generate parent, or wait "
-                        "for V2.1.",
-                    )
-                else:
-                    raise reference_refusal(
-                        (i, j),
-                        "reference_table",
-                        f"table {table.name!r}: reference column {col.name!r} "
-                        f"points to {ref_table!r} which has no columns OR "
-                        "generate_columns; parent must declare at least one",
-                    )
-                if ref_column not in parent_cols:
-                    raise reference_refusal(
-                        (i, j),
-                        "reference_column",
-                        f"table {table.name!r}: reference column {col.name!r} "
-                        f"points to {ref_table}.{ref_column!r}, but "
-                        f"{ref_table!r} declares no such column",
-                    )
-                # A self-reference is a tree inside one table, not an edge between tables.
-                if not is_self_reference(table.name, {"type": col.type, **extras}):
-                    d.add(ref_table)
+                with refusals_placed_at("tables", i, "generate_columns", j):
+                    extras = col.model_extra or {}
+                    ref_table = extras.get("reference_table")
+                    ref_column = extras.get("reference_column")
+                    if ref_table not in by_name:
+                        raise ConfigRuleError(
+                            f"table {table.name!r}: reference column {col.name!r} "
+                            f"points to unknown table {ref_table!r}"
+                        )
+                    parent = by_name[ref_table]
+                    # FC-1: the reference column must exist on whichever kind the parent
+                    # declares, mask (columns) or generate (generate_columns).
+                    if parent.generate_columns:
+                        parent_cols = {c.name for c in parent.generate_columns}
+                    elif parent.columns:
+                        # FC-1 fix (2026-06-02): generation from a generate child to a
+                        # mask parent is not supported yet; this FK
+                        # direction is deferred to V2.1 per the engine
+                        # execution/_pipeline.py module docstring ("Generate
+                        # child to mask parent FK direction... the resolution
+                        # path is V2.1"). The synthesize pipeline raises a
+                        # plain ValueError on this case at runtime, which
+                        # the platform's typed-exception handler does not
+                        # catch -- the job hangs in `running`. Reject here
+                        # at validation time so the operator sees a clear
+                        # error at submit, not a hung job.
+                        raise ConfigRuleError(
+                            f"table {table.name!r}: reference column {col.name!r} "
+                            f"points to mask-kind table {ref_table!r}; generate-to-mask "
+                            "FK is deferred to V2.1. Use a generate parent, or wait "
+                            "for V2.1."
+                        )
+                    else:
+                        raise ConfigRuleError(
+                            f"table {table.name!r}: reference column {col.name!r} "
+                            f"points to {ref_table!r} which has no columns OR "
+                            "generate_columns; parent must declare at least one"
+                        )
+                    if ref_column not in parent_cols:
+                        raise ConfigRuleError(
+                            f"table {table.name!r}: reference column {col.name!r} "
+                            f"points to {ref_table}.{ref_column!r}, but "
+                            f"{ref_table!r} declares no such column"
+                        )
+                    # A self-reference is a tree inside one table, not an edge between tables.
+                    if not is_self_reference(table.name, {"type": col.type, **extras}):
+                        d.add(ref_table)
             deps[table.name] = d
         # Detect cycles via DFS three-color marking.
         # QA walks/generators F4 (2026-06-01, reliability): iterative

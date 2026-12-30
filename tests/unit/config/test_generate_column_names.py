@@ -53,20 +53,20 @@ def test_an_option_problem_names_its_table_and_column(
 
 
 @pytest.mark.parametrize(
-    ("table", "column", "option", "says"),
+    ("table", "column", "says"),
     [
-        ("nope", "id", "reference_table", "points to unknown table 'nope'"),
-        ("p", "nope", "reference_column", "declares no such column"),
+        ("nope", "id", "points to unknown table 'nope'"),
+        ("p", "nope", "declares no such column"),
     ],
 )
 def test_a_reference_to_nothing_says_where_it_stands(
-    table: str, column: str, option: str, says: str
+    table: str, column: str, says: str
 ) -> None:
     who = {"name": "who", "type": "reference", "reference_table": table, "reference_column": column}
     ((code, location, text),) = _problems(
         _config({"name": "n", "type": "sequence", "start": 1}, who, tables=(_PARENT,))
     )
     assert code == "value_error"
-    assert location == f"tables[1].generate_columns[1].{option}"
+    assert location == "tables[1].generate_columns[1]"
     assert says in text
     assert "table 't': reference column 'who'" in text

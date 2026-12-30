@@ -49,9 +49,10 @@ _GRAMMAR_PATH = Path(__file__).parent / "grammar.lark"
 # earley handles the slightly ambiguous ternary rule cleanly; lalr(1)
 # is faster but requires a fully unambiguous grammar. earley is fine
 # for the 10k-eval/s budget; measured at <0.05ms/parse.
-# `open` resolves the grammar's import of the `when:` grammar's terminal beside it.
-_PARSER = lark.Lark.open(
-    str(_GRAMMAR_PATH),
+_PARSER = lark.Lark(
+    _GRAMMAR_PATH.read_text(encoding="utf-8"),
+    # The grammar imports a terminal of the `when:` grammar beside it.
+    source_path=str(_GRAMMAR_PATH),
     parser="earley",
     ambiguity="resolve",
 )
