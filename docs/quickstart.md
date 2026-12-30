@@ -74,12 +74,12 @@ targets:
 `redact` replaces every non-null value with a constant; `passthrough` leaves
 the column untouched. The full catalog is in [strategies](strategies.md).
 
-A table, column, reference, namespace or layout name may not be a URL that holds a password
-(`scheme://user:password@host`). The engine repeats names in messages, logs and records, so it
-refuses such a name where it comes in, with `name_holds_password` and the position (for example
-`tables[1].source.columns[3]`, the fourth column of that table's source), never the name. Rename the column or table. A plain URL, a
-URL with a user and no password, a query or a fragment, an e-mail address, a unit and a path are
-accepted.
+A table, column, reference, namespace or layout name that itself begins
+`scheme://user:password@host` is refused with `name_holds_password` and a position, never the name.
+Rename the column or table. The check holds for a config that is validated or compiled, for source
+headers, names files, footers and supplied tables as a run or a profile prepares them, for profiled
+frames, scan and subset sources, review decisions, and the exact and DP fit. Other entry points do
+not check yet. Every other form of name is accepted.
 A `format: parquet` source is one file. It delivers the columns of that file; a folder name such as
 `dt=2026-01-01` adds none.
 

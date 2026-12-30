@@ -170,6 +170,15 @@ def _missing_finding(
     )
 
 
+def _refuse_source_names(config: Mapping[str, Any], inputs: Sequence[DeclarationInput]) -> None:
+    """The table keys and column names of `inputs`, once, as their catalogs are prepared."""
+    tables = enumerate(e for e in config.get("tables") or [] if isinstance(e, Mapping))
+    places = {entry.get("name"): ("tables", index) for index, entry in tables}
+    for item in inputs:
+        refuse_name(item.table, "sources")
+        refuse_names(item.columns or (), *places.get(item.table, ()), "source", "columns")
+
+
 def declaration_findings(
     config: Mapping[str, Any], inputs: Sequence[DeclarationInput]
 ) -> tuple[DeclarationFinding, ...]:
@@ -184,11 +193,7 @@ def declaration_findings(
     tables: list[DeclarationFinding] = []
     columns: list[DeclarationFinding] = []
     absent: list[DeclarationFinding] = []
-    order = [e.get("name") for e in config.get("tables") or [] if isinstance(e, Mapping)]
     for item in inputs:
-        at = ("tables", order.index(item.table)) if item.table in order else ()
-        refuse_name(item.table, "sources")
-        refuse_names(item.columns or (), *at, "source", "columns")
         if item.table not in known:
             width = "" if item.columns is None else f" ({len(item.columns)} columns)"
             tables.append(
@@ -570,6 +575,7 @@ def prepare_declared_sources(
     inputs = (*resolved, *(i for i in named if i.origin != _ADMISSION_ONLY))
     if created_targets is not None:
         inputs = tuple(_with_created(cfg, i, created_targets) for i in inputs)
+    _refuse_source_names(cfg, inputs)
     check_columns_declared(cfg, inputs)
     covered = frozenset(name for name, _ in request._descriptors)
     return PreparedDeclaredSources(_TOKEN, cfg, inputs, created_targets, scan, date_reads, covered)

@@ -1,9 +1,8 @@
 """Where a config holds names, and the check of each.
 
 `NAME_PLACES` lists the places; the option keys that hold a name come from the catalogs
-(`name_options`). A name that is a URL with a password is refused (`_config_text.refuse_name`). A
-query, a fragment, a user with no password, a plain URL, an e-mail address, a unit, a path and a
-UNC name all pass.
+(`name_options`). A name that itself begins `scheme://user:password@` is refused
+(`_config_text.refuse_name`); every other form passes.
 """
 
 from __future__ import annotations
@@ -39,9 +38,11 @@ NAME_PLACES: tuple[tuple[str, ...], ...] = (
     ("namespaces", KEYS),
     ("namespaces", EACH, "declared_by"),
     ("sources", EACH, "column_names"),
+    ("sources", EACH, "read_as_text"),
     ("sources", EACH, "layout", "columns", EACH, "name"),
     ("targets", EACH, "layout", "columns", EACH, "name"),
     ("tables", EACH, "name"),
+    ("tables", EACH, "unique_together", EACH),
     ("tables", EACH, "columns", EACH, "name"),
     ("tables", EACH, "columns", EACH, "namespace"),
     ("tables", EACH, "columns", EACH, "coherent_with"),

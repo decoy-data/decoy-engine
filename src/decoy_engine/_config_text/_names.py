@@ -1,8 +1,8 @@
 """The one refusal of a name that is a URL with a password, wherever a name comes in.
 
 A table, column, reference, namespace or layout name is data the engine repeats: in messages,
-logs, plans and records. The locator decides (`holds_password`), and the refusal gives the
-position, made of field words and indexes, and never the name.
+logs, plans and records. A name that itself begins `scheme://user:password@` is refused; the
+refusal gives the position, made of field words and indexes, and never the name.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from decoy_engine._config_text._refusal import (
     config_refusal,
     config_root_position,
 )
-from decoy_engine._safe_text._locator import scan_locator
+from decoy_engine._safe_text._locator import own_url_holds_password
 from decoy_engine.errors import PipelineValidationError
 
 
@@ -30,7 +30,7 @@ def _refuse(position: ConfigPosition) -> NoReturn:
 
 def refuse_name(name: object, *segments: str | int) -> None:
     """Refuse `name` at the position `segments` spell when it is a URL with a password."""
-    if isinstance(name, str) and ":" in name and scan_locator(name).holds_password:
+    if isinstance(name, str) and own_url_holds_password(name):
         _refuse(config_root_position(*segments))
 
 

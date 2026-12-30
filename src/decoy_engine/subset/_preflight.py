@@ -33,6 +33,7 @@ import polars as pl
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._config_text import refuse_names
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.plan._types import PlanRelationship
 from decoy_engine.profile import LazySource
@@ -129,6 +130,7 @@ def run_subset_preflight(
 
     inputs = {table: as_input(table, sources[table]) for table in tables_referenced}
     schemas: dict[str, pl.Schema] = {t: inp.polars_schema for t, inp in inputs.items()}
+    refuse_names([c for t in sorted(schemas) for c in schemas[t].names()], "subset_sources")
 
     # 5.1: dangling column / duplicate column / reserved column, per edge end.
     schema_ok_edges: list[SubsetEdge] = []

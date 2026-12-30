@@ -1,9 +1,9 @@
-Breaking: a table, column, reference, namespace or layout name that is a URL with a password is now refused (`name_holds_password`); rename the column or table.
+Breaking: a table, column, reference, namespace or layout name that begins `scheme://user:password@` is now refused (`name_holds_password`); rename the column or table.
 ### Changed (a name that holds a password is refused where it comes in, NAMES, 2026-12-30)
 
-Config validation, the profile-free and compile checks, source headers and footers, supplied
-tables, fixed-width layouts, data frames that are profiled, scan and subset sources, query results
-and review decisions refuse such a name with
-`config/name_holds_password`. The refusal gives the position and never the name. A plain
-URL, a URL with a user and no password, a query or a fragment, an e-mail address, a unit, a path
-and a UNC name are accepted as before.
+A validated or compiled config, source headers, names files, footers and supplied tables as a run
+or a profile prepares them, profiled frames, scan and subset sources, review decisions and the
+exact and DP fit refuse a name that itself begins `scheme://user:password@`, with
+`config/name_holds_password` and a position, never the name. The config parsers report it as
+`PipelineConfigError`. SQL discovery, policy expansion, unmask and standalone validators do not
+check yet.

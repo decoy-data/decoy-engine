@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from decoy_engine import reasons
 from decoy_engine._config_text import refuse_names
 from decoy_engine._safe_text import SafeText
-from decoy_engine._safe_text._locator import scan_locator
+from decoy_engine._safe_text._locator import own_url_holds_password
 from decoy_engine.config import PipelineConfig, parse_pipeline_config
 from decoy_engine.config._entry_names import (
     EACH,
@@ -28,10 +28,11 @@ from decoy_engine.config._entry_names import (
     OPTIONS,
     refuse_config_names,
 )
+from decoy_engine.config._errors import PipelineConfigError
 from decoy_engine.config._fixed_width import FixedWidthLayout
+from decoy_engine.config._override import override_sources
 from decoy_engine.config._parse import parse_relationship_config
 from decoy_engine.contracts import option_row as option_row_module
-from decoy_engine.data_discovery import run_discovery_sql
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.plan import run_config_only_checks
 from decoy_engine.profile import profile_source
@@ -39,6 +40,9 @@ from decoy_engine.profile._declared_columns import DeclarationRequest, prepare_d
 from decoy_engine.profile._walk import walk_dataframe
 from decoy_engine.profiling.profiler import profile_columns
 from decoy_engine.profiling.scan_set import scan_sources
+from decoy_engine.quality.dp import fit_dp_snapshot
+from decoy_engine.quality.snapshot import compute_distribution_snapshot
+from decoy_engine.subset import SeedSpec, run_subset_preflight
 from decoy_engine.subset._inputs import as_input
 from decoy_engine.validation.finding_review import finding_edits
 from decoy_engine.validation.starter_review import apply_review
@@ -46,29 +50,13 @@ from decoy_engine.validation.starter_review import apply_review
 PASSWORD = "made-up-pw-93"
 NAME = f"postgres://admin:{PASSWORD}@db.internal:5432/app"
 
+# The rule: the name itself begins `scheme://user:password@`. Nothing inside it, and no other form.
 REFUSED = [
     NAME,
     f"https://:{PASSWORD}@host",
     f"sftp://deploy:{PASSWORD}@host/path",
-    f"see s3://key:{PASSWORD}@bucket/x here",
-    f"jdbc:postgresql://admin:{PASSWORD}@db/app",
-    f"//admin:{PASSWORD}@host/share",
-    f"postgres://admin:{PASSWORD}/x@db/app",
-    # a user that holds an "@", with a password that was not encoded
     f"postgres://us@corp.com:{PASSWORD}@host/db",
-    f"postgres://us@corp.com:{PASSWORD}/x@host",
-    f"postgres://us@corp.com:{PASSWORD}?x@host",
-    f"postgres://us@corp.com:{PASSWORD}#x@host",
-    # a second URL inside a query or a fragment
-    f"https://h/x?next=postgres://u:{PASSWORD}@db/a",
-    f"https://h/x#postgres://u:{PASSWORD}@db",
-    f"https://h/x?a=1&b=https://h2/y&c=https://u:{PASSWORD}@h3",
-    # a first host that does not parse, then a second URL
-    f"https://ho st/a https://u:{PASSWORD}@h",
-    f"https://ho st/a?n=https://u:{PASSWORD}@h",
-    f"https://ho st/a#https://u:{PASSWORD}@h",
-    # a drive-like form whose first segment reads as a user and a password
-    f"C:/u:{PASSWORD}@host",
+    f"  postgres://admin:{PASSWORD}@db/app",
 ]
 ACCEPTED = [
     "customer_id",
@@ -80,36 +68,40 @@ ACCEPTED = [
     "a@b:c/d",
     "\\\\server\\share\\col",
     "//fileserver/share",
+    "//admin:x@host/share",
     "C:\\data\\col",
+    "C:/u:x@host",
     "/var/data/col",
     "http://example.com/path",
     "https://example.com/?id=5",
     "see https://x.io/a#frag",
+    "see s3://key:x@bucket/a",
+    "jdbc:postgresql://admin:x@db/app",
     "https://host:8080/a@b",
+    "https://b\u00fccher.example:443/contact/a@b",
+    "localhost:8080/a@b",
     "https://token@host",
     "sftp://deploy@host/path",
     "abfss://container@account.dfs.core.windows.net/x",
     "https://h/x?user=a&password=b",
+    "https://h/x?next=postgres://u:x@db/a",
+    "https://h/x#postgres://u:x@db",
+    "https://h/postgres://u:x@db",
+    "https://ho st/a https://u:x@h",
+    "postgres://admin:x/y@db/app",
     "postgres://admin:@db/app",
-    # a host with a port, then an "@" later: the same text as a user with a numeric password
-    "localhost:8080/a@b",
-    "http://localhost:8080/a@b",
-    "https://host:8080/u/jane@example.com",
-    "https://host:443?mail=a@b.com",
-    "https://h/x?next=https://h2/y",
-    "https://h/x?next=sftp://deploy@h2",
-    "C:/u@host",
 ]
 
 
 @pytest.mark.parametrize("name", REFUSED)
-def test_the_locator_says_a_url_holds_a_password(name: str) -> None:
-    assert scan_locator(name).holds_password
+def test_a_name_that_begins_with_a_password_url(name: str) -> None:
+    assert own_url_holds_password(name)
+    _refused(lambda: refuse_names([name], "columns"))
 
 
 @pytest.mark.parametrize("name", ACCEPTED)
 def test_a_legal_name_is_accepted(name: str) -> None:
-    assert not scan_locator(name).holds_password
+    assert not own_url_holds_password(name)
     refuse_names([name], "columns")
 
 
@@ -137,11 +129,58 @@ def _holding(place: tuple[str, ...]) -> Any:
     return {head: _holding(rest)}
 
 
+def _parse_refused(call: Callable[[], object]) -> str:
+    """The public parsers keep their own error class; the code and the position come through."""
+    with pytest.raises(PipelineConfigError) as raised:
+        call()
+    error = raised.value
+    (problem,) = error.problems
+    assert problem.code == reasons.config.NAME_HOLDS_PASSWORD
+    assert PASSWORD not in f"{error} {error.args} {error.problems}"
+    assert error.__context__ is None and error.__cause__ is None
+    return problem.location
+
+
 @pytest.mark.parametrize("place", NAME_PLACES, ids=".".join)
 def test_every_config_place(place: tuple[str, ...]) -> None:
     raw = _holding(place)
-    _refused(lambda: PipelineConfig.model_validate(raw))
-    _refused(lambda: parse_pipeline_config(raw))
+    inner = _refused(lambda: PipelineConfig.model_validate(raw))
+    assert _parse_refused(lambda: parse_pipeline_config(raw)) == inner.path
+
+
+@pytest.mark.parametrize("option", ["fpe_join_group", "columns", "namespace"])
+def test_an_option_a_strategy_row_marks(option: str) -> None:
+    column = {"name": "c", "provider_config": {option: NAME}}
+    _refused(lambda: PipelineConfig.model_validate({"tables": [{"columns": [column]}]}))
+
+
+def test_override_sources_refuses_the_same_way() -> None:
+    config = _config(targets={"t": {"type": "file", "format": "csv", "path": "o.csv"}})
+    sources = {NAME: {"type": "file", "format": "csv", "has_header": True, "path": "a.csv"}}
+    with pytest.raises(PipelineConfigError) as raised:
+        override_sources(config, sources)
+    assert PASSWORD not in str(raised.value)
+
+
+def test_a_source_is_checked_once_however_many_chunks_follow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from decoy_engine.profile import _declared_columns
+
+    calls: list[object] = []
+    real = _declared_columns.refuse_names
+
+    def counting(names: Any, *segments: Any, **kwargs: Any) -> None:
+        calls.append(segments)
+        real(names, *segments, **kwargs)
+
+    monkeypatch.setattr(_declared_columns, "refuse_names", counting)
+    schema = pa.schema([("id", pa.int64())])
+    prepared = prepare_declared_sources(DeclarationRequest.for_supplied(_config(), {"t": schema}))
+    for _ in range(3):
+        prepared.check_names("t", ["id"])
+
+    assert len(calls) == 1
 
 
 def _config(**more: Any) -> dict[str, Any]:
@@ -197,12 +236,6 @@ def _profile(tmp_path: Path) -> object:
     return profile_source(_config(sources={"t": _source(_csv(tmp_path))}))
 
 
-def _query(tmp_path: Path) -> object:
-    path = tmp_path / "q.parquet"
-    pq.write_table(pa.table({"id": [1]}), path)
-    return run_discovery_sql(f'SELECT id AS "{NAME}" FROM t', {"t": str(path)})
-
-
 class _Decision:
     def __init__(self, table: str, column: str) -> None:
         self.table, self.column = table, column
@@ -240,7 +273,15 @@ WAYS: dict[str, Callable[[Path], object]] = {
     ),
     "scan descriptors": lambda tmp: scan_sources({NAME: _source(tmp / "a.csv")}),
     "subset sources": lambda _: as_input(NAME, pa.table({"id": [1]})),
-    "query result": _query,
+    "exact fit": lambda _: compute_distribution_snapshot(FRAME),
+    "dp fit": lambda _: fit_dp_snapshot(
+        FRAME, {NAME: {"carrier": "number", "bounds": [0, 1]}}, epsilon=1.0
+    ),
+    "standalone subset, a payload column": lambda tmp: run_subset_preflight(
+        sources={"t": pa.table({"id": [1], NAME: [2]})},
+        relationships=(),
+        seeds=(SeedSpec(table="t", mode="count", count=1),),
+    ),
     "review decision": lambda _: apply_review(None, [_Decision("t", NAME)]),  # type: ignore[arg-type,list-item]
     "finding decision": lambda _: finding_edits({}, {}, [_Decision(NAME, "id")]),  # type: ignore[list-item]
 }
@@ -248,7 +289,10 @@ WAYS: dict[str, Callable[[Path], object]] = {
 
 @pytest.mark.parametrize("way", sorted(WAYS))
 def test_every_other_way_in(tmp_path: Path, way: str) -> None:
-    _refused(lambda: WAYS[way](tmp_path))
+    if way.startswith("relationship"):
+        _parse_refused(lambda: WAYS[way](tmp_path))
+    else:
+        _refused(lambda: WAYS[way](tmp_path))
 
 
 def test_the_position_of_a_header_and_of_a_column(tmp_path: Path) -> None:
@@ -288,9 +332,23 @@ def _leaves(
             stack.extend((a, (*path, EACH) if many else path) for a in typing.get_args(kind))
         if not inner:
             yield model.__name__, name, (*at, name)
+            if _holds_texts(field.annotation):
+                yield model.__name__, f"{name} (texts)", (*at, name)
         for kind, path in inner:
             if kind not in above:
                 yield from _leaves(kind, path, above | {kind})
+
+
+def _holds_texts(annotation: Any) -> bool:
+    """A list, set, tuple or mapping that holds text, at any depth of the annotation."""
+    stack = [annotation]
+    while stack:
+        kind = stack.pop()
+        args = typing.get_args(kind)
+        if typing.get_origin(kind) in (list, set, frozenset, tuple, dict) and str in args:
+            return True
+        stack.extend(args)
+    return False
 
 
 def test_every_name_field_of_a_config_model_has_a_place() -> None:
@@ -298,7 +356,8 @@ def test_every_name_field_of_a_config_model_has_a_place() -> None:
         {
             (model, field, ".".join(path))
             for model, field, path in _leaves(PipelineConfig, (), frozenset({PipelineConfig}))
-            if _NAME_WORD.search(field) and (model, field) not in _NOT_A_NAME
+            if _NAME_WORD.search(field) or field.endswith("(texts)")
+            if (model, field) not in _NOT_A_NAME
             if not any(place[: len(path)] == path for place in NAME_PLACES)
         }
     )

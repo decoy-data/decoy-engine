@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, cast, overload
 import pandas as pd
 
 from decoy_engine import fileaccess
+from decoy_engine._config_text import refuse_names
 from decoy_engine._execution_error import name_text
 from decoy_engine._lexeme import bytes_to_text, declared_of, pandas_lexeme_kwargs, text_with_nulls
 from decoy_engine._safe_text import SafeText
@@ -177,6 +178,7 @@ def resolve_column_names_file(path: str, *, delimiter: str, table: str) -> tuple
     if failure is not None:
         raise _names_file_refusal(table, failure)
     names = records[0]
+    refuse_names(names, "source", "column_names_file")
     problem = csv_dialect_problem(False, names, delimiter)
     if problem is not None:
         # `csv_dialect_problem` decides; the position only says where.

@@ -41,6 +41,7 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine._config_text import refuse_names
 from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts.distribution_sentinels import SENTINELS_KEY, encode_sentinels
 from decoy_engine.contracts.distribution_snapshot import SCHEMA_VERSION_V2
@@ -206,6 +207,7 @@ def compute_distribution_snapshot(
                 "(e.g. a list/set/tuple), not a bare string. Pass ['code'], not 'code'."
             ),
         )
+    refuse_names(df.columns, "frame", "columns")
     high_cardinality_set = frozenset(str(c) for c in high_cardinality_columns)
     declared = declared_days_by_column(preserve_values_by_column, df.columns)
     columns_block: dict[str, dict[str, Any]] = {}

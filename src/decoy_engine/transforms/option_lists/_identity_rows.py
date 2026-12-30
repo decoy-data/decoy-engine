@@ -162,6 +162,7 @@ _FPE = option_row(
     OptionSpec(
         SafeText.const("fpe_join_group"),
         _TEXT,
+        holds_names=True,
         null=NullMeans.NOT_SET,
         valid=SafeText.const("text that two or more fpe columns share"),
         owner="decoy_engine.plan._checks_fpe_join:check_fpe_join_groups",
