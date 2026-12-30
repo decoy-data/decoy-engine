@@ -148,7 +148,13 @@ ENDPOINT_URL_INVALID = _d(
     "Endpoint URL must be an http or https URL with a host and carry no credentials, query or fragment.",
     since="1.10.0",
 )
-POST_SCAN_INACTIVE = _d("post_scan_inactive", "Post-scan inactive.", since="1.8.0")
+POST_SCAN_INACTIVE = _d(
+    "post_scan_inactive",
+    "A post_scan setting has no effect without another one. A detector other than regex, "
+    "ner_findings and distribution need post_scan.integrity: true. ner_findings and ner_model "
+    "also need ner in post_scan.detectors.",
+    since="1.8.0",
+)
 PRE_SCAN_NER_INACTIVE = _d("pre_scan_ner_inactive", "Pre-scan NER inactive.", since="1.8.0")
 SOURCE_FILE_COLUMN_COUNT_MISMATCH = _d(
     "source_file.column_count_mismatch", "Source file column count mismatch."
@@ -160,7 +166,8 @@ SOURCE_FILE_COLUMN_NAMES_FILE_INVALID = _d(
 )
 SOURCE_FILE_DECLARED_COLUMN_MISSING = _d(
     "source_file.declared_column_missing",
-    "Source file declared column missing.",
+    "A column that the pipeline names is not in the source, or not with the type the pipeline "
+    "declares. Remove it, or fix its name or type.",
     since="1.25.0",
 )
 SOURCE_FILE_READ_AS_TEXT_UNSUPPORTED = _d(
@@ -302,7 +309,10 @@ SOURCE_FILE_CSV_PARAM_ON_NON_CSV = _d(
 )
 SOURCE_FILE_FILE_NOT_FOUND = _d("source_file.file_not_found", "Source file file not found.")
 SOURCE_FILE_HAS_HEADER_REQUIRED = _d(
-    "source_file.has_header_required", "Source file has header required.", since="1.15.0"
+    "source_file.has_header_required",
+    "A CSV source needs has_header. Write has_header: true when the first row names the columns, "
+    "or has_header: false with column_names or column_names_file.",
+    since="1.15.0",
 )
 SOURCE_FILE_MISSING_FW_COLUMNS = _d(
     "source_file.missing_fw_columns", "Source file missing fw columns."

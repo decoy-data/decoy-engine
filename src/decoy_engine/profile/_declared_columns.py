@@ -256,7 +256,12 @@ def check_columns_declared(config: Mapping[str, Any], inputs: Sequence[Declarati
     if kind == "column":
         raise source_refusal(CODES.SOURCE_FILE_UNDECLARED_COLUMN, first.table, first.detail)
     if kind == "missing":
-        raise source_refusal(CODES.SOURCE_FILE_DECLARED_COLUMN_MISSING, first.table, first.detail)
+        refusal = source_refusal(
+            CODES.SOURCE_FILE_DECLARED_COLUMN_MISSING, first.table, first.detail
+        )
+        # The config's own names, so a caller can say which column without reading the text.
+        refusal.path = f"tables.{first.table}.columns.{first.undeclared[0]}"
+        raise refusal
     raise AssertionError("unreachable finding kind")
 
 

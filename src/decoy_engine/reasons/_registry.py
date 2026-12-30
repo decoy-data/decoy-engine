@@ -28,7 +28,13 @@ REASON_SCHEMA_VERSION = 1
 EVENT_SCHEMA_VERSION = 1
 # Released identities whose summary carries an editorial correction the next release ships as a
 # patch. Release prep empties the set when it stamps the registry.
-PENDING_SUMMARY_EDITS: frozenset[tuple[str, str]] = frozenset()
+PENDING_SUMMARY_EDITS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("config", "post_scan_inactive"),
+        ("config", "source_file.declared_column_missing"),
+        ("config", "source_file.has_header_required"),
+    }
+)
 
 _SPECS: dict[tuple[str, str], ReasonSpec] = {}
 _BY_CODE: dict[str, list[ReasonSpec]] = {}

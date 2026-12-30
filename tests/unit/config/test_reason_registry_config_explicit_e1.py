@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from scripts.release.reason_manifest_policy import append_only_violations
+from scripts.release.reason_manifest_policy import append_only_violations, fixture_entry_view
 
 from decoy_engine import reasons
 from decoy_engine.validation_result import CODES
@@ -42,7 +42,9 @@ def test_config_explicit_e1_reasons_equal_the_frozen_fixture() -> None:
     live = json.loads(json.dumps(reasons.manifest()))
     live["entries"] = [e for e in live["entries"] if (e["namespace"], e["code"]) in _keys(pinned)]
     assert append_only_violations(pinned, live) == []
-    assert pinned["entries"] == live["entries"]
+    # A historical fixture does not freeze summaries; the release pin does.
+    frozen = [fixture_entry_view(e) for e in pinned["entries"]]
+    assert frozen == [fixture_entry_view(e) for e in live["entries"]]
 
 
 def _keys(manifest: dict) -> set[tuple[str, str]]:
