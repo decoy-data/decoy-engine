@@ -143,7 +143,7 @@ class VaultWriter:
         _require_vault_key(_key_size(prepared.mask_key()))
         self._prepared = prepared.clone()
         try:
-            self._entries: set[tuple[str, str, str]] = set()
+            self._entries: set[tuple[str, str, str | None]] = set()
             # The writer writes after the entry point that built it returned, so it keeps the
             # policy it was built under and never looks one up later.
             self._access = fileaccess.capture(file_access)
