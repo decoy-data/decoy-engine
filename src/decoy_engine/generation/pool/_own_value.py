@@ -488,7 +488,8 @@ def _own_now(
     slots: Ints,
 ) -> Ints:
     """Rows whose delivered value is the source cell, or any spelling in its group, under either
-    leak check. Asks about the real columns, whole and in delivery order."""
+    leak check. Asks about the real columns, in delivery order. Plain source text that is typed
+    Arrow text is settled in bulk and only the other rows are asked, which gives the same answer."""
     delivered = values.take(slots)
     bulk = values.own_text(source, slots) if isinstance(values, SlotSet) else None
     if bulk is None:
