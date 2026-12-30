@@ -36,7 +36,7 @@ class ReadFacts:
 
 
 def empty_refusal(refuse: Refuse, table: str) -> PipelineValidationError:
-    return refuse(CODES.SOURCE_FILE_EMPTY, table, "holds no data")
+    return refuse(CODES.SOURCE_FILE_EMPTY, table, "is empty, with no data rows")
 
 
 def open_quote_refusal(refuse: Refuse, table: str) -> PipelineValidationError:

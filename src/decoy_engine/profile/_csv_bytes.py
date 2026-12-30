@@ -33,7 +33,7 @@ def read_csv_bytes(
     handle = MemoryHandle(raw, field_key)
     frame = _read_csv_rows(
         lambda: handle,
-        CsvDialect(),
+        CsvDialect(has_header=True),
         table=table,
         compression=None,
         refuse_decoder=False,
