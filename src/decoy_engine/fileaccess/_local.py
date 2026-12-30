@@ -27,6 +27,7 @@ from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import _durable, _osflags, _output
 from decoy_engine.fileaccess._component import validate_component, validate_publication_leaf
 from decoy_engine.fileaccess._errors import deny
+from decoy_engine.fileaccess._fdtree import remove_confirmed
 from decoy_engine.fileaccess._local_chain import (
     HeldStage,
     _ensure_dirs,
@@ -36,6 +37,7 @@ from decoy_engine.fileaccess._local_chain import (
     _publish_durable_dir,
     anchored,
     link_noclobber_beside,
+    release_held_stage,
 )
 from decoy_engine.fileaccess._output import (
     CREATES_PARENTS,
@@ -234,15 +236,13 @@ def _sync_dir(directory: Path) -> None:
 
 
 def _probe_dir(path: str) -> os.stat_result:
-    """`lstat` of a directory on a durable chain, for its device (the mount boundary) and its
-    owner; it needs search permission on the directory above, not read permission on this one.
-    A failure keeps only its errno, like every other call on the chain."""
+    """`lstat` of a durable chain directory, for its device (the mount boundary) and owner: it
+    needs search on the one above, not read on this one. A failure keeps only its errno."""
     return _call(os.stat, path, follow_symlinks=False)
 
 
 def _sync_up(directory: Path, strict_levels: int) -> None:
-    """The ambient durable walk (`_durable._walk_up`) over the physical chain: links in the caller
-    path are resolved first, and each directory is probed and opened by path here."""
+    """`_durable._walk_up` over the physical chain: links resolved first, then opened by path."""
     _durable._walk_up(
         os.path.realpath(directory), strict_levels, _probe_dir, lambda path: _open_dir(Path(path))
     )
@@ -281,8 +281,7 @@ def own_entry(path: Path, mode: int, *, directory: bool = False) -> None:
 
 
 class LocalOutputTxn(_LocalStageDir):
-    """The legacy stage: a private stage directory (or one `mkstemp` file) in the target's
-    parent."""
+    """The legacy stage: a private directory, or one `mkstemp` file, in the target's parent."""
 
     def __init__(
         self,
@@ -413,8 +412,7 @@ class LocalOutputTxn(_LocalStageDir):
             self._close_parent()
 
     def _writes_through(self) -> bool:
-        """A special file (`/dev/null`) or symlink is written in place, as the un-staged writer
-        always did: a stage beside it cannot be renamed over it."""
+        """A special file (`/dev/null`) or symlink is written in place: no stage renames over it."""
         return self._target.is_symlink() or (self._target.exists() and not self._target.is_file())
 
     def local_stage_path(self) -> str:
@@ -439,7 +437,7 @@ class LocalOutputTxn(_LocalStageDir):
                 self._target.parent.mkdir(parents=True, exist_ok=True)
             else:
                 _ensure_dirs(self._target.parent)
-                _output.release_held_stage(self._stage, self._label)
+                release_held_stage(self._stage, self._label)
             os.replace(self._stage, self._target)
             self._stage = None
             self._life.end()
@@ -483,7 +481,9 @@ class LocalOutputTxn(_LocalStageDir):
             return
         self._life.end()
         try:
-            if self._stage is not None and _output.remove_stage_confirmed(str(self._stage)):
+            if self._stage is not None and _output.finish_through_interrupt(
+                lambda: remove_confirmed(str(self._stage))
+            ):
                 self._stage = None  # kept until the removal is proven, so a retry can finish it
         finally:
             self._held.close()  # after the stage is gone: the lock outlives the name

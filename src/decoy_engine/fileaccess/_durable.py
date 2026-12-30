@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import secrets
 import stat
 import time
 import weakref
@@ -34,7 +35,9 @@ from decoy_engine.fileaccess._output import (
     _close,
     _open_existing_dir,
     _restore_missing_owner_bits,
+    create_output_file_at,
     link_noclobber_at,
+    set_mode_fd,
 )
 from decoy_engine.fileaccess._types import (
     CommitUncertain,
@@ -80,6 +83,26 @@ def _sync(dir_fd: int) -> None:
         os.fsync(dir_fd)
     except OSError:
         pass
+
+
+def _release_held_files(dir_fd: int) -> None:
+    """Give each file of a held-private stage the mode a plain create there gives. The mode is read
+    off an empty probe file, so the umask is never read or set and a default ACL counts."""
+    probe = f"._decoy_mode_probe_{secrets.token_hex(6)}"
+    fd = create_output_file_at(dir_fd, probe, 0o666)
+    try:
+        plain = stat.S_IMODE(_call(os.fstat, fd).st_mode)
+    finally:
+        _close(fd)
+        discard_stage_at(dir_fd, probe)
+    for entry in list(os.scandir(dir_fd)):
+        if entry.is_file(follow_symlinks=False):
+            held = _open_leaf_at(dir_fd, entry.name)
+            try:
+                if stat.S_IMODE(_call(os.fstat, held).st_mode) != plain:
+                    set_mode_fd(held, plain)
+            finally:
+                _close(held)
 
 
 def _sync_tree(dir_fd: int) -> None:

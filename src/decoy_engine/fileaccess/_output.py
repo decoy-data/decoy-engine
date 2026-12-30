@@ -31,14 +31,13 @@ import stat
 import sys
 import weakref
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import _fdtree, _osflags
 from decoy_engine.fileaccess._component import validate_component
 from decoy_engine.fileaccess._errors import deny
-from decoy_engine.fileaccess._fdtree import _DIR_FLAGS, _close, _rmtree_fd, remove_confirmed
+from decoy_engine.fileaccess._fdtree import _DIR_FLAGS, _close, _rmtree_fd
 from decoy_engine.fileaccess._link import CREATOR_KEY as _CREATOR_KEY
 from decoy_engine.fileaccess._link import raise_link_error
 from decoy_engine.fileaccess._stage_claim import StageClaim
@@ -251,41 +250,6 @@ def finish_through_interrupt(step: Callable[[], T]) -> T:
     return result
 
 
-def remove_stage_confirmed(path: str) -> bool:
-    """`remove_confirmed` that an interrupt does not cut short."""
-    return finish_through_interrupt(lambda: remove_confirmed(path))
-
-
-def release_held_files(dir_fd: int) -> None:
-    """Give each file of a held-private stage the mode a plain create there gives. The mode is read
-    off an empty probe file, so the umask is never read or set and a default ACL counts."""
-    probe = f"._decoy_mode_probe_{secrets.token_hex(6)}"
-    fd = create_output_file_at(dir_fd, probe, 0o666)
-    try:
-        plain = stat.S_IMODE(_call(os.fstat, fd).st_mode)
-    finally:
-        _close(fd)
-        _call(os.unlink, probe, dir_fd=dir_fd)
-    for name in _call(os.listdir, dir_fd):
-        held = _call(os.open, name, _osflags.RDONLY | _NOFOLLOW_CLOEXEC, dir_fd=dir_fd)
-        try:
-            found = os.fstat(held).st_mode
-            if stat.S_ISREG(found) and stat.S_IMODE(found) != plain:
-                set_mode_fd(held, plain)
-        finally:
-            _close(held)
-
-
-def release_held_stage(path: Path, label: str) -> None:
-    """`release_held_files` for a path stage, when its label holds files back."""
-    if label in HELD_PRIVATE_LABELS:
-        fd = _call(os.open, path, _DIR_FLAGS)
-        try:
-            release_held_files(fd)
-        finally:
-            _close(fd)
-
-
 def _dup(held_fd: int) -> int:
     return os.dup(held_fd)
 
@@ -328,22 +292,28 @@ def _close_all(fds: list[int]) -> None:
         _close(fds.pop())
 
 
-def _remove_stage_dir(state: _State) -> None:
-    if state.stage_fd >= 0:
-        with contextlib.suppress(OSError):
-            _rmtree_fd(state.stage_fd, state.parent_fd, _fdtree.STAGE_MARKER)
-    with contextlib.suppress(OSError):
-        os.rmdir(state.stage_name, dir_fd=state.parent_fd)
-
-
 def _discard(state: _State) -> None:
     if state.finished:
         return
     state.end()
     try:
         if state.kind == "dir":
-            finish_through_interrupt(lambda: _remove_stage_dir(state))
-            _close(state.stage_fd)  # after the rmdir: the liveness lock outlives the name
+            try:
+                if state.stage_fd >= 0:
+                    with contextlib.suppress(OSError):
+                        finish_through_interrupt(
+                            lambda: _rmtree_fd(
+                                state.stage_fd, state.parent_fd, _fdtree.STAGE_MARKER
+                            )
+                        )
+            finally:
+                with contextlib.suppress(OSError):
+                    finish_through_interrupt(
+                        lambda: os.rmdir(state.stage_name, dir_fd=state.parent_fd)
+                    )
+                _close(
+                    state.stage_fd
+                )  # after the rmdir: the liveness lock outlives the name  # after the rmdir: the liveness lock outlives the name
         else:
             with contextlib.suppress(OSError):
                 os.unlink(state.stage_name, dir_fd=state.parent_fd)
@@ -505,7 +475,7 @@ class RootedOutputTxn(_StageDir):
             if self._durable_dir:  # a failure here leaves the stage for abort()
                 _durable._sync_tree(state.stage_fd)
             elif state.kind == "dir" and self.label in HELD_PRIVATE_LABELS:
-                release_held_files(state.stage_fd)
+                _durable._release_held_files(state.stage_fd)
             self._rename_stage()
             if state.kind == "file":
                 _durable._sync(parent)
