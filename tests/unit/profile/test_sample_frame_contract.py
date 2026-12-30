@@ -24,7 +24,6 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import PipelineValidationError
-from decoy_engine.errors import PipelineValidationError
 from decoy_engine.profile._readers import ProfileSource, build_profile_source
 from tests._cloud_fakes import FakeGcsSession, GcsObject, install_gcs
 

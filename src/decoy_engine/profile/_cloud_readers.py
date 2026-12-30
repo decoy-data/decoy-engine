@@ -209,9 +209,8 @@ def _csv_sample_from_window(
 ) -> pd.DataFrame:
     """Parse up to `sample_rows` rows from a leading CSV byte window.
 
-    A prefix of a larger object may end mid-row; the last fragment is dropped before parsing.
-    A column that mixes numbers and text comes back as objects of both kinds, which
-    `_csv_schema_from_window` settles. A failure the read can name leaves as its refusal.
+    A prefix of a larger object may end mid-row; that fragment is dropped. Mixed columns are settled
+    by `_csv_schema_from_window`. A failure the read can name leaves as its refusal.
     """
     if len(window) < size:
         # One copy up to the last newline; both callers hand over a prefix that holds one.
@@ -269,14 +268,14 @@ def _csv_rows_from_ranges(
     """The first `n` data rows of a CSV object, fewer only when the object has fewer. Fetches the first
     window, then ranged windows of doubling size appended to the buffer (a byte is never fetched
     twice), until the buffer cut at its last newline parses to `n + 1` rows or the buffer is the
-    whole object. One row past `n` proves row `n` complete. A prefix that ends `n` lines or
-    fewer cannot hold `n + 1` rows and is not parsed, so a sample that needs the whole object
-    costs one parse, not one per window. A row error on a prefix may be a quoted field cut open
-    at the last newline, so it fetches again; on the whole object it is raised as `to_frame`
-    would. A record with too many fields is no such cut, so that refusal decides at once. A
-    ranged response shorter than asked raises `source_changed`: the object shrank or the store
-    misbehaved. The bytes fetched stop at `_CSV_SAMPLE_MAX_BYTES`; rows not found by then on a
-    larger object raise `SampleWindowExceeded`.
+    whole object. One row past `n` proves row `n` complete. A prefix that ends `n` lines or fewer
+    cannot hold `n + 1` rows and is not parsed, so a sample that needs the whole object costs one
+    parse, not one per window. A row error on a prefix may be a quoted field cut open at the last
+    newline, so it fetches again; on the whole object it is raised as `to_frame` would. A record
+    with too many fields is no such cut, so that refusal decides at once. A ranged response shorter
+    than asked raises `source_changed`: the object shrank or the store misbehaved. The bytes
+    fetched stop at `_CSV_SAMPLE_MAX_BYTES`; rows not found by then on a larger object raise
+    `SampleWindowExceeded`.
     """
     buffer = b""
     window = _CSV_SAMPLE_WINDOW_BYTES
