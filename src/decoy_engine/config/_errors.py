@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 
-from pydantic_core import ValidationError
+from pydantic_core import InitErrorDetails, ValidationError
 
 from decoy_engine.errors import ConfigRuleError, DecoyError
 from decoy_engine.safe_output import ConfigProblem
@@ -47,5 +47,6 @@ def refusals_placed_at(*where: str | int) -> Iterator[None]:
     except ConfigRuleError as exc:
         refused = exc
     if refused is not None:
-        error = {"type": "value_error", "loc": where, "input": None, "ctx": {"error": refused}}
+        ctx = {"error": refused}
+        error = InitErrorDetails(type="value_error", loc=where, input=None, ctx=ctx)
         raise ValidationError.from_exception_data("PipelineConfig", [error])
