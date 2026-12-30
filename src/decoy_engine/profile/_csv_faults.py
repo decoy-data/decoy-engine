@@ -8,7 +8,8 @@ stays what it is. The text never holds the library's own message, which can quot
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, TypeVar
+from functools import partial
+from typing import Any
 
 import pandas as pd
 
@@ -16,22 +17,15 @@ from decoy_engine.errors import PipelineValidationError
 from decoy_engine.profile._csv_decode import is_decoder_failure
 from decoy_engine.validation_result import CODES
 
+# The refusals that say a record did not parse: past a sample, they show that a row exists.
+UNPARSED_ROW = (
+    CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH,
+    CODES.SOURCE_FILE_UNTERMINATED_QUOTE,
+    CODES.SOURCE_FILE_NOT_UTF8,
+)
+
 # `_csv_reader.source_refusal`: the one constructor of a CSV source refusal.
 Refuse = Callable[[str, str, str], PipelineValidationError]
-
-
-_T = TypeVar("_T")
-
-
-def named_read(call: Callable[[], _T], typed: Callable[[Exception], Exception | None]) -> _T:
-    """`call()`, with a failure `typed` can name replaced by its refusal, unchained."""
-    try:
-        return call()
-    except Exception as exc:
-        refusal = typed(exc)
-        if refusal is None:
-            raise
-    raise refusal
 
 
 class ReadFacts:
@@ -71,3 +65,12 @@ def typed_fault(
         detail = "is damaged or cut short; make the file again"
         return refuse(CODES.SOURCE_FILE_DAMAGED_COMPRESSED, table, detail)
     return None
+
+
+def stream_fault(
+    refuse: Refuse, table: str, widths: Any
+) -> Callable[[Exception], PipelineValidationError | None]:
+    """`typed_fault` for a read of a stream that is never unpacked (a cloud object)."""
+    facts = ReadFacts(None)
+    facts.widths = widths
+    return partial(typed_fault, refuse, table, facts)

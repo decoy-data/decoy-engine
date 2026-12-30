@@ -42,7 +42,7 @@ from decoy_engine.profile._cloud_ranges import (
     _line_ends,
     _RangeFileReader,
 )
-from decoy_engine.profile._csv_faults import ReadFacts, named_read, typed_fault
+from decoy_engine.profile._csv_faults import stream_fault
 from decoy_engine.profile._csv_guard import is_byte_refusal
 from decoy_engine.profile._csv_numbers import text_columns, typed_frame
 from decoy_engine.profile._csv_reader import byte_refusals, header_widths, source_refusal
@@ -157,17 +157,19 @@ def _read_csv_frame(
         header_widths(table or provider, ",", None),
     )
     options = {**pandas_lexeme_kwargs(lexemes), **options}
-    typed = _named_fault(table or provider, guarded.check)
+    named = stream_fault(source_refusal, table or provider, guarded.check)
+
+    def passes(exc: Exception) -> bool:
+        return is_byte_refusal(exc) or named(exc) is not None
+
     with StreamHandle(cast("BinaryIO", guarded), provider) as handle:  # the coded refusals cross it
-        passes = lambda exc: is_byte_refusal(exc) or typed(exc) is not None
-        read = partial(pandas_adapter.read_csv, handle, decoder_passthrough=passes, **options)
-        return named_read(read, typed)
-
-
-def _named_fault(table: str, widths: Any) -> Callable[[Exception], Exception | None]:
-    facts = ReadFacts(None)  # a cloud CSV is never unpacked
-    facts.widths = widths
-    return partial(typed_fault, source_refusal, table, facts)
+        try:
+            return pandas_adapter.read_csv(handle, decoder_passthrough=passes, **options)
+        except Exception as exc:
+            refusal = named(exc)
+            if refusal is None:
+                raise
+    raise refusal
 
 
 def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
@@ -208,10 +210,8 @@ def _csv_sample_from_window(
     """Parse up to `sample_rows` rows from a leading CSV byte window.
 
     A prefix of a larger object may end mid-row; the last fragment is dropped before parsing.
-    `low_memory=False` would hold a wide window's whole token table at once. A column that mixes
-    numbers and text comes back as objects of both kinds; `_csv_schema_from_window` settles its type.
-
-    A failure the read can name leaves as its refusal, which holds none of the input bytes.
+    A column that mixes numbers and text comes back as objects of both kinds, which
+    `_csv_schema_from_window` settles. A failure the read can name leaves as its refusal.
     """
     if len(window) < size:
         # One copy up to the last newline; both callers hand over a prefix that holds one.
@@ -221,17 +221,18 @@ def _csv_sample_from_window(
     window = widths.feed(window)
     if whole:
         window += widths.end()
-    parse = partial(_parse_window, window, sample_rows, lexeme_columns)
-    return named_read(parse, _named_fault(table, widths))
-
-
-def _parse_window(window: bytes, sample_rows: int, lexeme_columns: Any) -> pd.DataFrame:
     frame, typed = pd.DataFrame(), pandas_lexeme_kwargs(lexeme_columns)
-    for options in [{"dtype": str}, typed] if LongExponentWatch().note(window) else [typed]:
-        frame = pd.read_csv(io.BytesIO(window), nrows=sample_rows, index_col=False, **options)
-        if options is not typed:
-            typed["dtype"] = text_columns([frame], lexeme_columns or ())
-    return frame
+    try:
+        for options in [{"dtype": str}, typed] if LongExponentWatch().note(window) else [typed]:
+            frame = pd.read_csv(io.BytesIO(window), nrows=sample_rows, index_col=False, **options)
+            if options is not typed:
+                typed["dtype"] = text_columns([frame], lexeme_columns or ())
+        return frame
+    except Exception as exc:
+        refusal = stream_fault(source_refusal, table, widths)(exc)
+        if refusal is None:
+            raise
+    raise refusal
 
 
 def _csv_schema_from_window(
