@@ -487,9 +487,10 @@ PROOF_READ_ERRORS: tuple[type[Exception], ...] = (pd.errors.ParserError, Unicode
 
 
 def is_row_error(exc: Exception) -> bool:
-    """`PROOF_READ_ERRORS`, or the refusal of a CSV record with more fields than the header."""
+    """`PROOF_READ_ERRORS`, or the refusal of a CSV record that does not parse."""
     if isinstance(exc, PipelineValidationError):
-        return exc.code == CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH
+        unparsed = CODES.SOURCE_FILE_UNTERMINATED_QUOTE
+        return exc.code in (CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH, unparsed)
     return isinstance(exc, PROOF_READ_ERRORS)
 
 

@@ -95,6 +95,10 @@ class GuardedBytes(io.BufferedIOBase):
         self._ready = io.BytesIO()  # a piece can be longer than what is asked for: a long line
         self._ended = False
 
+    @property
+    def check(self) -> PieceCheck | None:
+        return self._check
+
     def readable(self) -> bool:
         return True
 

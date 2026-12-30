@@ -8,7 +8,7 @@ stays what it is. The text never holds the library's own message, which can quot
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, TypeVar
 
 import pandas as pd
 
@@ -18,6 +18,20 @@ from decoy_engine.validation_result import CODES
 
 # `_csv_reader.source_refusal`: the one constructor of a CSV source refusal.
 Refuse = Callable[[str, str, str], PipelineValidationError]
+
+
+_T = TypeVar("_T")
+
+
+def named_read(call: Callable[[], _T], typed: Callable[[Exception], Exception | None]) -> _T:
+    """`call()`, with a failure `typed` can name replaced by its refusal, unchained."""
+    try:
+        return call()
+    except Exception as exc:
+        refusal = typed(exc)
+        if refusal is None:
+            raise
+    raise refusal
 
 
 class ReadFacts:
