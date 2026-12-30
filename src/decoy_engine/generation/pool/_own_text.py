@@ -25,7 +25,7 @@ Equal texts have equal keys, so the answer is "the lower-case source equals the 
 text". The keys of the drawn side come from `canonical_key` itself (`DomainKeys`), so the fold
 of a pool value is never written a second time. Only the source side is folded here, by
 `utf8_lower`, which equals `str.casefold` on the plain class.
-`tests/unit/internal/test_own_text.py` checks all 128 ASCII characters and a generated set of
+`tests/unit/generation/pool/test_own_text.py` checks all 128 ASCII characters and a generated set of
 pairs against `own_value_rows` on every run.
 """
 

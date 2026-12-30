@@ -42,11 +42,11 @@ from decoy_engine.generation.pool._own_runs import (
     nth_allowed_slot,
     runs_of_slots,
 )
+from decoy_engine.generation.pool._own_text import own_text_rows
+from decoy_engine.generation.pool._own_text import text_keys as arrow_text_keys
 from decoy_engine.internal.cell_atoms import is_null
 from decoy_engine.internal.cell_codes import cell_key, has_null, join_keys, row_codes
 from decoy_engine.internal.cell_text import UnreadableCellError
-from decoy_engine.internal.own_text import own_text_rows
-from decoy_engine.internal.own_text import text_keys as arrow_text_keys
 from decoy_engine.internal.own_value import (
     SMALL_DOMAIN_MAX,
     DomainKeys,
@@ -186,7 +186,7 @@ class SlotSet:
 
     def own_rows(self, source: Column, slots: Ints) -> Ints:
         """`own_value_rows(source, self.take(slots))`. Plain source texts are answered in bulk
-        (`internal/own_text.py`); every other row goes to that function, so the answer is the same."""
+        (`generation/pool/_own_text.py`); every other row goes to that function, so the answer is the same."""
         keys = self.text_keys
         decided = None if keys is None else own_text_rows(source, keys, self.slot_key[slots])
         if decided is None:

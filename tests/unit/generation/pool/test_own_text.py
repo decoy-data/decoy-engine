@@ -14,8 +14,8 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
+from decoy_engine.generation.pool import _own_text as own_text
 from decoy_engine.generation.pool._own_value import SlotSet
-from decoy_engine.internal import own_text
 from decoy_engine.internal.own_value import fold_text, own_value_rows
 
 PAIRS = 120_000
@@ -23,11 +23,65 @@ PAIRS = 120_000
 # Pieces that stress the gate: letter case, Turkish and German letters, combining marks, full-width
 # digits, spaces, zero-width characters, signs, exponents, number words, leading zeros.
 _PIECES = [
-    "a", "A", "b", "z", "e", "E", "i", "I", "n", "N", "f", "F", "t", "y", "x", "k",
-    "0", "1", "7", "00", "007", "1e5", "e", "+", "-", ".", "_", "1_0", " ", "  ", "\t", "\n",
-    "\x00", "\x1c", "\x7f", "\u0130", "\u0131", "\u00df", "SS", "ss", "\u00e9", "e\u0301",
-    "\uff11", "\uff21", "\u200b", "\u00a0", "\u2003", "nan", "NaN", "inf", "-inf", "+Infinity",
-    "infinity", "1e", "e5", ".5", "5.", "0x10", "\u0663",
+    "a",
+    "A",
+    "b",
+    "z",
+    "e",
+    "E",
+    "i",
+    "I",
+    "n",
+    "N",
+    "f",
+    "F",
+    "t",
+    "y",
+    "x",
+    "k",
+    "0",
+    "1",
+    "7",
+    "00",
+    "007",
+    "1e5",
+    "e",
+    "+",
+    "-",
+    ".",
+    "_",
+    "1_0",
+    " ",
+    "  ",
+    "\t",
+    "\n",
+    "\x00",
+    "\x1c",
+    "\x7f",
+    "\u0130",
+    "\u0131",
+    "\u00df",
+    "SS",
+    "ss",
+    "\u00e9",
+    "e\u0301",
+    "\uff11",
+    "\uff21",
+    "\u200b",
+    "\u00a0",
+    "\u2003",
+    "nan",
+    "NaN",
+    "inf",
+    "-inf",
+    "+Infinity",
+    "infinity",
+    "1e",
+    "e5",
+    ".5",
+    "5.",
+    "0x10",
+    "\u0663",
 ]
 _WORDS = ["Anne", "anne", "ANNE", "Smith", "smith", "SMITH", "x1", "pgmark1_fn", "a b", "A B"]
 
@@ -44,8 +98,15 @@ def _text(rng: random.Random) -> str:
 def _variant(rng: random.Random, text: str) -> str:
     return rng.choice(
         [
-            text, text.upper(), text.lower(), text.swapcase(), " " + text, text + " ",
-            text.replace(" ", "  "), text + "\u200b", text.replace("a", "\u00e1"),
+            text,
+            text.upper(),
+            text.lower(),
+            text.swapcase(),
+            " " + text,
+            text + " ",
+            text.replace(" ", "  "),
+            text + "\u200b",
+            text.replace("a", "\u00e1"),
         ]
     )
 
@@ -53,7 +114,9 @@ def _variant(rng: random.Random, text: str) -> str:
 def _case(seed: int, rows: int) -> tuple[pa.Array, SlotSet, np.ndarray]:
     rng = random.Random(seed)
     pool = [_text(rng) for _ in range(rows // 20)] + _WORDS
-    source = [_variant(rng, rng.choice(pool)) if rng.random() < 0.5 else _text(rng) for _ in range(rows)]
+    source = [
+        _variant(rng, rng.choice(pool)) if rng.random() < 0.5 else _text(rng) for _ in range(rows)
+    ]
     slots = np.array([rng.randrange(len(pool)) for _ in range(rows)], dtype=np.int64)
     # Make a share of the rows the same text under another case or spacing, so own rows exist.
     for i in range(0, rows, 3):
@@ -122,6 +185,6 @@ def test_number_texts_in_the_pool_have_no_text_key() -> None:
 def test_a_wrong_bulk_answer_turns_the_comparison_red(monkeypatch: pytest.MonkeyPatch) -> None:
     source, values, slots = _case(13, 5_000)
     assert _differences(source, values, slots) == 0
-    everyone = lambda text, lowered: np.ones(len(text), dtype=bool)  # noqa: E731
+    everyone = lambda text, lowered: np.ones(len(text), dtype=bool)
     monkeypatch.setattr(own_text, "plain_text_rows", everyone)
     assert _differences(source, values, slots) > 0
