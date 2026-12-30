@@ -3,6 +3,7 @@ Breaking: a table, column, reference, namespace or layout name that is a URL wit
 
 Config validation, the profile-free and compile checks, source headers and footers, supplied
 tables, fixed-width layouts, data frames that are profiled, scan and subset sources, query results
-and review decisions refuse such a name. The refusal gives the position and never the name. A plain
+and review decisions refuse such a name with
+`config/name_holds_password`. The refusal gives the position and never the name. A plain
 URL, a URL with a user and no password, a query or a fragment, an e-mail address, a unit, a path
 and a UNC name are accepted as before.
