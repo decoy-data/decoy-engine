@@ -237,7 +237,7 @@ def test_a_key_set_arrow_cannot_hold_goes_to_the_old_path(monkeypatch: pytest.Mo
 def test_an_arrow_build_without_regular_expressions_takes_the_slow_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delattr(own_text.pc, "match_substring_regex")
+    monkeypatch.delattr(own_text.pc, "match_substring_regex", raising=False)
     assert own_text.own_text_rows(pa.array(["anna", "bert"]), ("anna",), np.array([0, 0])) is None
 
 
