@@ -17,7 +17,12 @@ from typing import Any, BinaryIO, TextIO
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess import FileHandle
 from decoy_engine.io.csv_bytes import GuardedBytes, PieceCheck, Refusal, Watch
-from decoy_engine.profile._csv_decode import csv_compression, decompressed, is_decoder_failure
+from decoy_engine.profile._csv_decode import (
+    csv_compression,
+    decompressed,
+    is_decoder_failure,
+    source_refusal,
+)
 from decoy_engine.validation_result import CODES
 
 _BYTE_CODES = (
@@ -27,17 +32,34 @@ _BYTE_CODES = (
 )
 
 
+_NUL_DETAIL = "contains a NUL byte, which is not valid in a text delimited file"
+_LONE_CR_DETAIL = "contains a lone carriage return (only LF and CRLF line endings are supported)"
+
+
+def byte_refusals(table: str) -> tuple[Refusal, Refusal]:
+    """The one mapping of the byte guard's two refusals to codes: (NUL, lone CR)."""
+    return (
+        lambda: source_refusal(CODES.SOURCE_FILE_NUL_BYTE, table, _NUL_DETAIL),
+        lambda: source_refusal(CODES.SOURCE_FILE_LONE_CR, table, _LONE_CR_DETAIL),
+    )
+
+
 def is_byte_refusal(exc: Exception) -> bool:
     """True for the refusals of the guarded stream, which must cross a strict policy unchanged."""
     return isinstance(exc, PipelineValidationError) and exc.code in _BYTE_CODES
 
 
-def passes_through(*, headed: bool, refuse_decoder: bool) -> Callable[[Exception], bool] | None:
+def passes_through(
+    *, headed: bool, typed_fault: Callable[[Exception], object] | None
+) -> Callable[[Exception], bool] | None:
     """What a strict policy lets through unchanged: the byte refusals of a guarded (headed) read,
-    and decoder failures when the caller turns those into its own coded refusal."""
-    if not refuse_decoder:
+    and, when the caller turns failures into coded refusals (`typed_fault` names one), the
+    decoder failures and every error it can name."""
+    if typed_fault is None:
         return is_byte_refusal if headed else None
-    return lambda exc: is_decoder_failure(exc) or (headed and is_byte_refusal(exc))
+    return lambda exc: (
+        is_decoder_failure(exc) or typed_fault(exc) is not None or (headed and is_byte_refusal(exc))
+    )
 
 
 class GuardedHandle:
@@ -65,6 +87,7 @@ class GuardedHandle:
         self._check = check
         self._stack = contextlib.ExitStack()
         self._inner: FileHandle | None = None
+        self.codec: str | None = None  # what the read unpacked, once it has started
 
     @property
     def _handle(self) -> FileHandle:
@@ -92,6 +115,7 @@ class GuardedHandle:
         codec = (
             csv_compression(handle.display) if self._compression == "infer" else self._compression
         )
+        self.codec = None if codec == "infer" else codec  # set first: unpacking can fail
         plain: BinaryIO = self._stack.enter_context(decompressed(raw, codec))
         return plain
 

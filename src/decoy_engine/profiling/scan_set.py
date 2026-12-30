@@ -318,6 +318,8 @@ def _scan_one(
     try:
         return _read_and_profile(name, descriptor, sample_rows, strategy, file_access, model_pass)
     except Exception as exc:
+        if isinstance(exc, PipelineValidationError):
+            exc.table = exc.table or name
         if passes_through(exc):
             raise
         cause = safe_error_type(exc).value

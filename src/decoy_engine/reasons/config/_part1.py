@@ -81,18 +81,22 @@ __all__ = [
     "SOURCE_FILE_COLUMN_NAMES_SOURCE_CONFLICT",
     "SOURCE_FILE_COLUMN_NAMES_WITH_HEADER",
     "SOURCE_FILE_CSV_PARAM_ON_NON_CSV",
+    "SOURCE_FILE_DAMAGED_COMPRESSED",
     "SOURCE_FILE_DECLARED_COLUMN_MISSING",
+    "SOURCE_FILE_EMPTY",
     "SOURCE_FILE_FILE_NOT_FOUND",
     "SOURCE_FILE_HAS_HEADER_REQUIRED",
     "SOURCE_FILE_LONE_CR",
     "SOURCE_FILE_MISSING_FW_COLUMNS",
     "SOURCE_FILE_MISSING_PATH",
+    "SOURCE_FILE_NOT_UTF8",
     "SOURCE_FILE_NO_HEADER_COLUMNS",
     "SOURCE_FILE_NUL_BYTE",
     "SOURCE_FILE_READ_AS_TEXT_UNSUPPORTED",
     "SOURCE_FILE_UNDECLARED_COLUMN",
     "SOURCE_FILE_UNDECLARED_TABLE",
     "SOURCE_FILE_UNSUPPORTED_FORMAT",
+    "SOURCE_FILE_UNTERMINATED_QUOTE",
     "SOURCE_GCS_MISSING_BUCKET",
     "SOURCE_GCS_MISSING_CREDENTIALS",
     "SOURCE_GCS_MISSING_PATH",
@@ -186,7 +190,27 @@ SOURCE_FILE_UNDECLARED_TABLE = _d(
     since="1.19.0",
 )
 SOURCE_FILE_LONE_CR = _d("source_file.lone_cr", "Source file lone CR.")
+SOURCE_FILE_DAMAGED_COMPRESSED = _d(
+    "source_file.damaged_compressed",
+    "The compressed source file is damaged or cut short. Make the file again, then run again.",
+    since=UNRELEASED,
+)
+SOURCE_FILE_EMPTY = _d(
+    "source_file.empty",
+    "The source file holds no data. Give it a header row and rows, or remove the source.",
+    since=UNRELEASED,
+)
+SOURCE_FILE_NOT_UTF8 = _d(
+    "source_file.not_utf8",
+    "The source file is not UTF-8 text. Save it as UTF-8, then run again.",
+    since=UNRELEASED,
+)
 SOURCE_FILE_NUL_BYTE = _d("source_file.nul_byte", "Source file NUL byte.")
+SOURCE_FILE_UNTERMINATED_QUOTE = _d(
+    "source_file.unterminated_quote",
+    "The source file has a quoted field with no closing quote. Add the quote, then run again.",
+    since=UNRELEASED,
+)
 SUBSET_RUN_UNSUPPORTED = _d("subset_run_unsupported", "Subset run unsupported.", since="1.6.0")
 
 _d = _catalog.config("NerModelNameError")
