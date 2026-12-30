@@ -375,9 +375,13 @@ def _read_csv_rows(
     """`_read_rows` with a failed read replaced by its coded refusal: every CSV read goes through
     here. `refuse_decoder=False` is the bytes seam, which keeps `FileAccessReadError`."""
     facts = ReadFacts()
-    typed = partial(typed_fault, source_refusal, table, facts) if refuse_decoder else None
-    call = partial(_read_rows, open_handle, dialect, table=table, facts=facts, typed=typed)
-    return call(**options) if typed is None else refusing(table, lambda: call(**options), typed)
+    name_fault = partial(typed_fault, source_refusal, table, facts) if refuse_decoder else None
+    call = partial(
+        _read_rows, open_handle, dialect, table=table, facts=facts, typed_fault_of=name_fault
+    )
+    if name_fault is None:
+        return call(**options)
+    return refusing(table, lambda: call(**options), name_fault)
 
 
 def _read_rows(
@@ -393,7 +397,7 @@ def _read_rows(
     column_types: ColumnTypes | None = None,
     compression: str | None,
     facts: ReadFacts,
-    typed: Callable[[Exception], object] | None,
+    typed_fault_of: Callable[[Exception], object] | None,
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:
     """The shared core: one frame, or an iterator of frames when `chunksize` is set. Converter keys
     are names with a header, else positions, where pandas ignores a name. A headerless read scans
@@ -444,7 +448,7 @@ def _read_rows(
         if nrows is not None and not c_parser:
             nrows += blank  # that parser counts a blank record as a row it was asked for
         read_opts = {"header": None, **_positional_lexemes(declared, names, c_parser)}
-    passes = passes_through(headed=dialect.has_header, typed=typed)
+    passes = passes_through(headed=dialect.has_header, typed_fault_of=typed_fault_of)
     kwargs: dict[str, Any] = {"sep": dialect.delimiter, "dtype": typed, **read_opts, **use}
     if dialect.has_header:
         kwargs["compression"] = None  # the guarded stream is already decompressed

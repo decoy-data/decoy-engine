@@ -33,15 +33,17 @@ def is_byte_refusal(exc: Exception) -> bool:
 
 
 def passes_through(
-    *, headed: bool, typed: Callable[[Exception], object] | None
+    *, headed: bool, typed_fault_of: Callable[[Exception], object] | None
 ) -> Callable[[Exception], bool] | None:
     """What a strict policy lets through unchanged: the byte refusals of a guarded (headed) read,
-    and, when the caller turns failures into coded refusals (`typed` names one), the decoder
+    and, when the caller turns failures into coded refusals (`typed_fault_of` names one), the decoder
     failures and every error it can name."""
-    if typed is None:
+    if typed_fault_of is None:
         return is_byte_refusal if headed else None
     return lambda exc: (
-        is_decoder_failure(exc) or typed(exc) is not None or (headed and is_byte_refusal(exc))
+        is_decoder_failure(exc)
+        or typed_fault_of(exc) is not None
+        or (headed and is_byte_refusal(exc))
     )
 
 
