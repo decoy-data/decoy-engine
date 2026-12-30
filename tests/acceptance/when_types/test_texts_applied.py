@@ -76,6 +76,12 @@ EDITS: list[tuple[Kind, Side, Side, list[int]]] = [
     (Kind.NO_VALUE, ("word in ['Ann', None]", {}), ("word in ['Ann']", {}), [1]),
     (Kind.NO_VALUE, ("word == None", {}), ("word != word", {}), [2]),
     (Kind.NO_VALUE, ("word != None", {}), ("word == word", {}), [0, 1, 3]),
+    (
+        Kind.GENERATE_ONLY_FUNCTION,
+        ("slice(word, 0, 1) == 'A'", {}),
+        ("word == 'Ann'", {}),
+        [1],
+    ),
 ]
 
 
