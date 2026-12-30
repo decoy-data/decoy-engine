@@ -181,7 +181,7 @@ class SlotSet:
         )
         total += sys.getsizeof(self.key_order) + sum(count(at) for at in self.key_order.values())
         keys = self.text_keys
-        total += 0 if keys is None else int(keys.nbytes)
+        total += 0 if keys is None else sum(b.size for b in keys.buffers() if b is not None)
         return total + int(self.slot_key.nbytes) + header
 
     def own_rows(self, source: Column, slots: Ints) -> Ints:

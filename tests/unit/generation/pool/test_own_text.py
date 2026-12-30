@@ -198,7 +198,7 @@ def test_the_keys_are_charged_to_the_set() -> None:
     assert keys is not None
     charged = values.retained_bytes()
     values.__dict__["text_keys"] = None  # the same set as if it held no text keys
-    assert charged - values.retained_bytes() == int(keys.nbytes)
+    assert charged - values.retained_bytes() == sum(b.size for b in keys.buffers() if b is not None)
 
 
 def test_own_value_ready_builds_the_keys_before_the_ledger_measures() -> None:
