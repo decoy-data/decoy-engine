@@ -250,3 +250,17 @@ def test_the_table_at_fault_is_named_among_several(tmp_path: Path, route: str) -
         estimate_job_capacity(config, tmp_path)
 
     _refused(work, EMPTY, tmp_path / "bad.csv")
+
+
+def test_an_open_quote_past_the_sample_still_proves_there_are_more_rows(tmp_path: Path) -> None:
+    """The one row past a sample is read only to know it exists; a fault in it says it does."""
+    from decoy_engine.profile._readers import has_row_beyond
+
+    (tmp_path / "d.csv").write_bytes(b"name,n\n" + ROW * 3 + b'"abc,1\n')
+    descriptor = _descriptor(tmp_path / "d.csv")
+    dialect = _lazy(descriptor).dialect
+
+    def first(rows: int) -> Any:
+        return read_csv_source(descriptor["path"], dialect, table=TABLE, nrows=rows)
+
+    assert has_row_beyond(first, 3) is True
