@@ -86,7 +86,8 @@ def test_a_refused_column_has_its_names_whatever_the_text_says() -> None:
 
 
 _PASSWORD = "made-up-pw-93"
-_URL = f"postgres://admin:{_PASSWORD}@db.internal:5432/app"
+# A secret in the query: the display policy refuses it, and the entry check lets it in.
+_URL = f"postgres://db.internal:5432/app?password={_PASSWORD}"
 
 
 @pytest.mark.parametrize(
