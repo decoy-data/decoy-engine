@@ -2394,6 +2394,18 @@ acceptable cost.
       and the read-set rule still match the code, and the public oracle and
       `run_native_or_oracle_chunked` still convert every passthrough column.
 
+**Typed reasons for a CSV source that cannot be read (CSV-FAULT-REASONS, decided 2026-12-30).** A CSV source
+that cannot be read raises `PipelineValidationError` with a `source_file.*` code and the table in `.table`:
+`config/source_file.empty`, `config/source_file.not_utf8`, `config/source_file.damaged_compressed` and
+`config/source_file.unterminated_quote` are new. A decode failure raised `ExecutionError` with
+`runtime/chunked_passthrough_value_unrepresentable`; that code is not retired and keeps its meaning for a carried
+column, and it is still raised for a decoder failure the read cannot name. An empty file raised pandas
+`EmptyDataError`, an unclosed quote a pandas parser error (or `FileAccessReadError` under a strict policy), and a
+headerless file that is empty or ends inside quotes gave `source_file.column_count_mismatch`. A NUL byte, a lone
+carriage return and a row with too many fields keep their codes. A row with too few fields is still accepted, and
+no file that was read before is refused. Pre-GA, this is the dated entry. No config key, plan hash, artifact shape
+or golden baseline changes.
+
 **Truncate reads whole numbers with empty cells (decided 2026-12-27).** A `truncate` column of
 whole numbers may hold empty cells: `truncate(3)` on `[60601, 7, empty]` gives `"606"`, `"7"` and
 empty. `categorical` refuses such a column with `null_bearing_int_unsupported`. A `truncate` column

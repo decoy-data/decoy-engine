@@ -9,4 +9,4 @@ A CSV source that cannot be read now gives a typed reason and the table (`Pipeli
 - `config/source_file.damaged_compressed`: a compressed file is damaged or cut short.
 - `config/source_file.unterminated_quote`: a quoted field has no closing quote. A headerless file gave `source_file.column_count_mismatch`.
 
-`scan_sources` sets `table` on every `PipelineValidationError` it passes on. A NUL byte, a lone carriage return and a row with too many fields keep their codes. A row with too few fields is still accepted.
+The same reasons come from local reads, the cloud CSV readers, the capacity estimate and a run. `scan_sources` sets `table` on every `PipelineValidationError` it passes on. A NUL byte, a lone carriage return and a row with too many fields keep their codes. A row with too few fields is still accepted.
