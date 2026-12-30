@@ -125,7 +125,7 @@ class TestRoundTrip:
         outputs, vault_path = _mask_with_vault(tmp_path, cfg, df)
         assert outputs["accounts"].column("email").to_pylist() != df["email"].tolist()
 
-        result = unmask_pipeline(cfg, outputs, vault_path=str(vault_path))
+        result = unmask_pipeline(cfg, outputs, vault_path=str(vault_path), vault_origin="proven")
         out = result.outputs["accounts"]
         assert out.column("email").to_pylist() == df["email"].tolist()
         statuses = {(r.column, r.status) for r in result.columns}
@@ -146,7 +146,7 @@ class TestRoundTrip:
         mask_key = vault_writer_for_config(cfg)._prepared.mask_key()
         vault_map, _ = load_vault(vault_path, mask_key)
 
-        result = unmask_pipeline(cfg, outputs, vault_path=str(vault_path))
+        result = unmask_pipeline(cfg, outputs, vault_path=str(vault_path), vault_origin="proven")
         recovered = result.outputs["accounts"].column("contact").to_pylist()
         for i, masked in enumerate(masked_contacts):
             expected = vault_map.get(("contact_ns", masked))
@@ -164,7 +164,7 @@ class TestRoundTrip:
         df.loc[3, "email"] = None
         cfg = _config(tmp_path, _VAULT_COLUMNS)
         outputs, vault_path = _mask_with_vault(tmp_path, cfg, df)
-        result = unmask_pipeline(cfg, outputs, vault_path=str(vault_path))
+        result = unmask_pipeline(cfg, outputs, vault_path=str(vault_path), vault_origin="proven")
         assert result.outputs["accounts"].column("email").to_pylist()[3] is None
 
     def test_vaulted_column_without_vault_path_stays_irreversible(self, tmp_path):
@@ -185,7 +185,7 @@ class TestRoundTrip:
         other_writer.add([("email_ns", "not-a-real-masked-value", "x@example.com")])
         other_path = tmp_path / "other.bin"
         other_writer.write(other_path)
-        result = unmask_pipeline(cfg, outputs, vault_path=str(other_path))
+        result = unmask_pipeline(cfg, outputs, vault_path=str(other_path), vault_origin="stated")
         report = next(r for r in result.columns if r.column == "email")
         assert report.status == "vault_miss"
 

@@ -805,6 +805,7 @@ class TestNfcEnvelope:
             dict(result.outputs),
             vault_path=str(tmp_path / "nfc.vault"),
             key_provider=THROWAWAY_KEY_PROVIDER,
+            vault_origin="proven",
         )
         statuses = {r.column: r.status for r in recovered.columns}
         assert statuses["email"] == "vault_reversed"

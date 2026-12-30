@@ -65,7 +65,11 @@ def test_a_vaulted_column_with_a_default_namespace_round_trips(
     assert texts(masked["t"], "x") != texts(SOURCE, "x")
     before = copy.deepcopy(raw)
     result = unmask_pipeline(
-        raw, masked, vault_path=str(tmp_path / "v.bin"), key_provider=THROWAWAY_KEY_PROVIDER
+        raw,
+        masked,
+        vault_path=str(tmp_path / "v.bin"),
+        key_provider=THROWAWAY_KEY_PROVIDER,
+        vault_origin="proven",
     )
     assert raw == before
     assert texts(result.outputs["t"], "x") == texts(SOURCE, "x")
@@ -183,7 +187,11 @@ def test_a_numeric_value_the_vault_does_not_hold_stays(
     assert len(set(drawn)) < len(drawn)
     assert (status == "vault_miss") == all(drawn.count(v) > 1 for v in drawn)
     result = unmask_pipeline(
-        raw, masked, vault_path=str(tmp_path / "v.bin"), key_provider=THROWAWAY_KEY_PROVIDER
+        raw,
+        masked,
+        vault_path=str(tmp_path / "v.bin"),
+        key_provider=THROWAWAY_KEY_PROVIDER,
+        vault_origin="proven",
     )
     assert [r.status for r in result.columns] == [status]
     if status == "vault_miss":

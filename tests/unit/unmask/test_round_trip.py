@@ -140,6 +140,7 @@ def test_a_lost_composite_key_is_counted_beside_a_vault_outcome(held: bool, tmp_
         {"c": table},
         vault_path=str(tmp_path / "v.bin"),
         key_provider=THROWAWAY_KEY_PROVIDER,
+        vault_origin="proven",
     )
     for report in (r for r in result.columns if r.table == "c"):
         assert report.status == ("vault_reversed" if held else "vault_miss")
