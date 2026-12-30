@@ -14,6 +14,7 @@ from typing import Any, NewType, TypeVar
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
 from decoy_engine._safe_text import passes_by_type, resource_oserror_copy, resurface_scrubbed
+from decoy_engine._safe_text._locator import NAME_FORBIDDEN
 from decoy_engine.errors import ConnectorError
 from decoy_engine.fileaccess._types import (
     DenialKind,
@@ -25,6 +26,8 @@ from decoy_engine.fileaccess._types import (
 EncodedKey = NewType("EncodedKey", str)
 
 _MAX_KEY = 256
+# A config position that holds a name: the last word is one of these, whatever the name holds.
+_KEYED_PLACE = re.compile(r"(sources|targets)\..*\.(path|column_names_file|layout)", re.DOTALL)
 _TRUNCATED = "...[truncated]"
 T = TypeVar("T")
 
@@ -36,9 +39,23 @@ _FD_PATH_RE = re.compile(r"/proc/self/fd/\d+|/dev/fd/\d+")
 _FD_REDACTED = "<redacted>"
 
 
+def _safe_place(key: str) -> str:
+    """`key` unless it holds a mark that no name may hold (`approve_name`'s): the name is then
+    `<name>`. A grant is matched on the exact key, which the request keeps."""
+    if not NAME_FORBIDDEN.search(key):
+        return key
+    keyed = _KEYED_PLACE.fullmatch(key)
+    if keyed:
+        return f"{keyed[1]}.<name>.{keyed[2]}"
+    root, dot, _ = key.partition(".")
+    return f"{root}.<name>" if dot and not NAME_FORBIDDEN.search(root) else "<name>"
+
+
 def encode_field_key(key: str) -> EncodedKey:
-    """Backslash-escape non-printables, then bound to 256 characters with a marker."""
-    escaped = "".join(ch if ch.isprintable() and ch != "\\" else _escape(ch) for ch in str(key))
+    """The key as a message shows it: no refused name, non-printables backslash-escaped, then
+    bounded to 256 characters with a marker."""
+    shown = _safe_place(str(key))
+    escaped = "".join(ch if ch.isprintable() and ch != "\\" else _escape(ch) for ch in shown)
     if len(escaped) > _MAX_KEY:
         escaped = escaped[: _MAX_KEY - len(_TRUNCATED)] + _TRUNCATED
     return EncodedKey(escaped)

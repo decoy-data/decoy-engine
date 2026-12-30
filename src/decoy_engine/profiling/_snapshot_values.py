@@ -30,6 +30,7 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts.distribution_snapshot import (
     MAX_SAMPLED_YEAR,
     SCHEMA_VERSION_V2,
@@ -487,7 +488,7 @@ def _refuse_raised_cap_on_raw_kinds(doc: dict[str, Any]) -> None:
                 raise DistributionSnapshotError(
                     code=reasons.quality.CONTINGENCY_TOP_K_KIND_UNSUPPORTED,
                     message=(
-                        f"joint column {name!r} has kind {kind}; a joint cell cap above "
+                        f"joint column {name_repr(name)} has kind {kind}; a joint cell cap above "
                         f"{DEFAULT_CONTINGENCY_TOP_K} needs plain categorical columns "
                         "unless values are included."
                     ),

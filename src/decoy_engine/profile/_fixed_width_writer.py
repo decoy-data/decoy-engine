@@ -54,6 +54,7 @@ from typing import Any
 import pandas as pd
 
 from decoy_engine import fileaccess
+from decoy_engine._execution_error import name_repr
 from decoy_engine.config._fixed_width import FixedWidthColumn, FixedWidthLayout
 from decoy_engine.errors import FixedWidthWriteError
 from decoy_engine.fileaccess import FileAccess, FileRequest, FileRole
@@ -84,7 +85,7 @@ def _render_value(value: Any, column: FixedWidthColumn) -> tuple[str, str | None
             return "", _type_message(column, value, want="str")
         if "\n" in value or "\r" in value:
             return "", (
-                f"column {column.name!r}: str value (length {len(value)}) contains an "
+                f"column {name_repr(column.name)}: str value (length {len(value)}) contains an "
                 "embedded newline, which would split the fixed-width record"
             )
         return value, None
@@ -98,7 +99,7 @@ def _render_value(value: Any, column: FixedWidthColumn) -> tuple[str, str | None
         except ValueError:
             # Python caps int->str past ~4300 digits (sys.get_int_max_str_digits);
             # such a value cannot render, so fail closed with a value-free message.
-            return "", f"column {column.name!r}: integer is too large to render"
+            return "", f"column {name_repr(column.name)}: integer is too large to render"
         return rendered, None
     # float: a strictly-fractional real (float / numpy float / Decimal), never an
     # int (Integral) or bool. repr round-trips a Python float exactly.
@@ -107,7 +108,10 @@ def _render_value(value: Any, column: FixedWidthColumn) -> tuple[str, str | None
     if isnan(value):
         # The reader fails a blank numeric rather than emitting NaN, so a NaN
         # cannot round-trip; refuse it explicitly rather than write "nan".
-        return "", f"column {column.name!r}: float value is NaN, which has no round-trip encoding"
+        return (
+            "",
+            f"column {name_repr(column.name)}: float value is NaN, which has no round-trip encoding",
+        )
     return repr(float(value)), None
 
 
@@ -115,7 +119,7 @@ def _type_message(column: FixedWidthColumn, value: Any, *, want: str) -> str:
     """A value-free type-mismatch message (the Python type name is structural,
     not content; no value or length that could echo content is included)."""
     return (
-        f"column {column.name!r}: expected a {want} value for a {column.type!r} column, "
+        f"column {name_repr(column.name)}: expected a {want} value for a {column.type!r} column, "
         f"got {type(value).__name__}"
     )
 
@@ -136,7 +140,7 @@ def _render_field(value: Any, column: FixedWidthColumn) -> tuple[str, str | None
         return "", message
     if len(rendered) > column.width:
         return "", (
-            f"column {column.name!r}: rendered value is {len(rendered)} chars, wider than "
+            f"column {name_repr(column.name)}: rendered value is {len(rendered)} chars, wider than "
             f"the column width {column.width} (overflow)"
         )
     try:
@@ -146,7 +150,7 @@ def _render_field(value: Any, column: FixedWidthColumn) -> tuple[str, str | None
         # char is unencodable, and never let it chain in (we are not in an
         # `except` that re-raises -- we return).
         return "", (
-            f"column {column.name!r}: value (length {len(rendered)}) contains a character "
+            f"column {name_repr(column.name)}: value (length {len(rendered)}) contains a character "
             "that cannot encode as UTF-8"
         )
     field = _pad_field(rendered, column)
@@ -156,7 +160,7 @@ def _render_field(value: Any, column: FixedWidthColumn) -> tuple[str, str | None
     decoded, cast_failure = _cast_value(stripped, field, column, path="", line_no=0)
     if cast_failure is not None or not _equal(decoded, value):
         return "", (
-            f"column {column.name!r}: value (length {len(rendered)}) does not round-trip "
+            f"column {name_repr(column.name)}: value (length {len(rendered)}) does not round-trip "
             f"through the layout (pad={column.pad!r} align={column.align!r} width="
             f"{column.width}); the reader would decode it to a different value"
         )
@@ -272,7 +276,7 @@ def _check_layout(spec: FixedWidthLayout) -> str | None:
     for column in spec.columns:
         if column.pad in ("\n", "\r"):
             return (
-                f"column {column.name!r} pads with a line separator (pad={column.pad!r}); "
+                f"column {name_repr(column.name)} pads with a line separator (pad={column.pad!r}); "
                 "records are newline-delimited, so this cannot round-trip through the reader"
             )
     return None

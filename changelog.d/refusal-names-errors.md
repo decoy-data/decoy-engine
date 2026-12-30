@@ -1,0 +1,6 @@
+### Fixed (names in scan, file and generation errors, NAMES, 2026-12-30)
+
+The errors for a source that cannot be read, a denied or unreadable file, a fixed-width cast or
+width fault, a snapshot's joint or high-cardinality refusal and a pool that runs out show a table
+or column name only when it is a plain name, and `<name>` otherwise. A plain name is shown as
+before. `ScanSourceError.table` holds the name as shown.
