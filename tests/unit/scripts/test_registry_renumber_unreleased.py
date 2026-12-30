@@ -117,8 +117,8 @@ def test_to_unreleased_converts_an_identity_addition_branch(repo):  # AT-10
 
 
 def _patch(version: str) -> str:
-    major, minor, _ = version.split(".")
-    return f"{major}.{minor}.1"
+    major, minor, patch = version.split(".")
+    return f"{major}.{minor}.{int(patch) + 1}"
 
 
 def _first_deprecation(repo: Path, m0: str) -> None:

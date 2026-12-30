@@ -506,6 +506,12 @@ class Versions:
         return bump(self.base, minor=1)
 
     @property
+    def ceiling(self) -> str:
+        """The greatest `since`: identities come with a minor only, never with a patch."""
+        major, minor, _ = self.base.split(".")
+        return f"{major}.{minor}.0"
+
+    @property
     def patch1(self) -> str:
         return bump(self.base, patch=1)
 
@@ -644,7 +650,7 @@ def test_at8_a_patch_release_moves_the_registry_and_keeps_the_ceiling(
     live = manifest(r.path)
     assert live["registry_version"] == v.patch1 and _fixtures(r.path) == before
     pin = _pin(r.path)
-    assert (pin["registry_version"], pin["baseline_ceiling"]) == (v.patch1, v.base)
+    assert (pin["registry_version"], pin["baseline_ceiling"]) == (v.patch1, v.ceiling)
     assert EMPTY_MARKERS in (r.path / REGISTRY).read_text(encoding="utf-8")
     if case == "deprecation":
         entry = next(e for e in live["entries"] if e["code"] == "pipeline_name_invalid")
@@ -658,7 +664,7 @@ def test_at8_a_patch_release_moves_the_registry_and_keeps_the_ceiling(
     r.commit({}, "fix: correct another summary")
     assert _stamp(r, "0.30.0") == v.patch2
     pin = _pin(r.path)
-    assert (pin["registry_version"], pin["baseline_ceiling"]) == (v.patch2, v.base)
+    assert (pin["registry_version"], pin["baseline_ceiling"]) == (v.patch2, v.ceiling)
     assert _fixtures(r.path) == before
     _both_gates_pass(r)
 
@@ -672,7 +678,7 @@ def test_at8_a_release_with_nothing_pending_recaptures_the_pin(
     assert _pin(r.path)["registry_version"] == v.pin
     assert _stamp(r) == v.base
     pin = _pin(r.path)
-    assert (pin["registry_version"], pin["baseline_ceiling"]) == (v.base, v.base)
+    assert (pin["registry_version"], pin["baseline_ceiling"]) == (v.base, v.ceiling)
     assert manifest(r.path)["registry_version"] == v.base and _fixtures(r.path) == before
     _both_gates_pass(r)
 
