@@ -54,7 +54,7 @@ from typing import Any
 import pandas as pd
 
 from decoy_engine import fileaccess
-from decoy_engine._execution_error import name_repr
+from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.config._fixed_width import FixedWidthColumn, FixedWidthLayout
 from decoy_engine.errors import FixedWidthWriteError
 from decoy_engine.fileaccess import FileAccess, FileRequest, FileRole
@@ -289,17 +289,17 @@ def _check_columns(frame: pd.DataFrame, spec: FixedWidthLayout) -> str | None:
     duplicates = sorted({str(name) for name in frame_columns if frame_columns.count(name) > 1})
     if duplicates:
         return (
-            f"frame carries duplicate column label(s) {duplicates}; a fixed-width layout "
+            f"frame carries duplicate column label(s) {names_text(duplicates)}; a fixed-width layout "
             "names each column once"
         )
     layout_names = [column.name for column in spec.columns]
     missing = [name for name in layout_names if name not in frame_columns]
     if missing:
-        return f"frame is missing layout column(s) {sorted(missing)}"
+        return f"frame is missing layout column(s) {names_text(sorted(missing))}"
     extra = [str(name) for name in frame_columns if name not in layout_names]
     if extra:
         return (
-            f"frame carries column(s) {sorted(extra)} the layout does not name; declare them "
+            f"frame carries column(s) {names_text(sorted(extra))} the layout does not name; declare them "
             "in the layout or drop them before writing (no silent drop)"
         )
     return None

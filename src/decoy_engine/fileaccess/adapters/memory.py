@@ -15,6 +15,8 @@ import os
 from collections.abc import Callable
 from typing import Any, BinaryIO, TextIO
 
+from decoy_engine.fileaccess._errors import safe_place
+
 _READ_PIECE_BYTES = 1 << 20
 
 
@@ -23,9 +25,10 @@ class MemoryHandle:
 
     strict = True
 
-    def __init__(self, data: bytes, display: str) -> None:
+    def __init__(self, data: bytes, position: str) -> None:
         self._data = data
-        self.display = display
+        self._position = position  # tells one memory handle from another
+        self.display = safe_place(position)
 
     def fileno(self) -> int:
         raise io.UnsupportedOperation("a memory handle has no descriptor")
@@ -38,7 +41,7 @@ class MemoryHandle:
         return os.stat_result((0o100444, 0, 0, 1, 0, 0, len(self._data), 0, 0, 0))
 
     def identity(self) -> str:
-        return self.display
+        return self._position
 
     def read_all(self, limit: int | None = None) -> bytes:
         return self._data if limit is None else self._data[:limit]

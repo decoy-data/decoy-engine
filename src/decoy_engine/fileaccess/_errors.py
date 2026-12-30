@@ -1,6 +1,6 @@
 """Denial hygiene: field-key encoding and boundary scrubbing.
 
-A denial names only a config position, escaped and bounded so a table or column name
+A denial names only a config position, its names passed through the name policy and bounded so a table or column name
 carrying control characters cannot forge a log line (CWE-117) and no locator, path,
 basename or third-party error text rides with it (CWE-209).
 """
@@ -12,9 +12,9 @@ from collections.abc import Callable, Iterable, Iterator
 from typing import Any, NewType, TypeVar
 
 from decoy_engine import reasons
-from decoy_engine._execution_error import ExecutionError
+from decoy_engine._execution_error import ExecutionError, name_text
 from decoy_engine._safe_text import passes_by_type, resource_oserror_copy, resurface_scrubbed
-from decoy_engine._safe_text._locator import NAME_FORBIDDEN
+from decoy_engine._safe_text._name import approve_name
 from decoy_engine.errors import ConnectorError
 from decoy_engine.fileaccess._types import (
     DenialKind,
@@ -26,8 +26,19 @@ from decoy_engine.fileaccess._types import (
 EncodedKey = NewType("EncodedKey", str)
 
 _MAX_KEY = 256
-# A config position that holds a name: the last word is one of these, whatever the name holds.
-_KEYED_PLACE = re.compile(r"(sources|targets)\..*\.(path|column_names_file|layout)", re.DOTALL)
+# The config positions that hold names. A match alternates engine text (even groups) and a name
+# (odd groups); everything outside these shapes is judged as one name.
+_PLACES = tuple(
+    re.compile(shape, re.DOTALL)
+    for shape in (
+        r"(targets\.)(.*)(\.layout\.columns\.)(.*)",
+        r"((?:subset\.)?sources\.|targets\.)(.*)(\.(?:path|column_names_file|layout))",
+        r"(discovery\.tables\.)(.*)",
+        r"(tables\.)(.*?)(\.(?:columns|generate_columns)\.)(.*?)"
+        r"((?:\.(?:file|snapshot_file|codeset|code_set\.corpus_source|joint_mask\.reference))?)",
+    )
+)
+_ROOTS = frozenset({"sources", "targets", "tables", "subset", "discovery"})
 _TRUNCATED = "...[truncated]"
 T = TypeVar("T")
 
@@ -40,29 +51,26 @@ _FD_REDACTED = "<redacted>"
 
 
 def safe_place(key: str) -> str:
-    """`key` unless it holds a mark that no name may hold (`approve_name`'s): the name is then
-    `<name>`. Errors and strict handles show this; a grant is matched on the request's exact key."""
-    if not NAME_FORBIDDEN.search(key):
+    """`key` with each name in it as the name policy shows it (`name_text`). Errors and strict
+    handles show this; a grant is matched on the request's exact key."""
+    for place in _PLACES:
+        found = place.fullmatch(key)
+        if found:
+            parts = enumerate(found.groups())
+            return "".join(name_text(part) if at % 2 else part for at, part in parts)
+    if approve_name(key) is not None:
         return key
-    keyed = _KEYED_PLACE.fullmatch(key)
-    if keyed:
-        return f"{keyed[1]}.<name>.{keyed[2]}"
-    root, dot, _ = key.partition(".")
-    return f"{root}.<name>" if dot and not NAME_FORBIDDEN.search(root) else "<name>"
+    root = key.partition(".")[0]
+    return f"{root}.<name>" if root in _ROOTS else "<name>"
 
 
 def encode_field_key(key: str) -> EncodedKey:
-    """The key as a message shows it: no refused name, non-printables backslash-escaped, then
-    bounded to 256 characters with a marker."""
+    """The key as a message shows it: `safe_place`, bounded to 256 characters with a marker. No
+    name that is not printable passes the policy, so nothing is left to escape."""
     shown = safe_place(str(key))
-    escaped = "".join(ch if ch.isprintable() and ch != "\\" else _escape(ch) for ch in shown)
-    if len(escaped) > _MAX_KEY:
-        escaped = escaped[: _MAX_KEY - len(_TRUNCATED)] + _TRUNCATED
-    return EncodedKey(escaped)
-
-
-def _escape(ch: str) -> str:
-    return ch.encode("unicode_escape").decode("ascii")
+    if len(shown) > _MAX_KEY:
+        shown = shown[: _MAX_KEY - len(_TRUNCATED)] + _TRUNCATED
+    return EncodedKey(shown)
 
 
 def deny(field_key: str, *, kind: DenialKind | None = None) -> FileAccessDenied:

@@ -13,6 +13,7 @@ import pytest
 
 from decoy_engine import reasons
 from decoy_engine.fileaccess import FileAccessDenied, FileAccessReadError, encode_field_key
+from decoy_engine.fileaccess.adapters.memory import MemoryHandle
 from decoy_engine.generation.pool import raise_uniqueness_impossible
 from decoy_engine.profile._fixed_width_reader import read_fixed_width
 from decoy_engine.profile._fixed_width_writer import write_fixed_width
@@ -21,6 +22,7 @@ from decoy_engine.profiling.scan_set import ScanSourceError, scan_sources
 
 PASSWORD = "made-up-pw-93"
 URL = f"postgres://admin:{PASSWORD}@db.internal:5432/app"
+LONG = "long" * 40  # no forbidden mark, but over the policy's length
 
 
 @pytest.mark.parametrize(
@@ -43,11 +45,27 @@ _KEYS = [
     (f"sources.{URL}.path", "sources.<name>.path"),
     (f"sources.{URL}.column_names_file", "sources.<name>.column_names_file"),
     (f"targets.{URL}.layout", "targets.<name>.layout"),
-    (f"tables.{URL}.columns.id", "tables.<name>"),
+    (f"tables.{URL}.columns.id", "tables.<name>.columns.id"),
     (URL, "<name>"),
     ("sources.account.id.path", "sources.account.id.path"),
     ("tables.t.columns.c.reference", "tables.t.columns.c.reference"),
-    (f"sources.{'long' * 40}.path", f"sources.{'long' * 40}.path"),
+    (f"sources.{LONG}.path", "sources.<name>.path"),
+    (f"subset.sources.{LONG}.path", "subset.sources.<name>.path"),
+    (f"discovery.tables.{LONG}", "discovery.tables.<name>"),
+    (f"targets.t.layout.columns.{LONG}", "targets.t.layout.columns.<name>"),
+    (
+        f"tables.t.generate_columns.{LONG}.snapshot_file",
+        "tables.t.generate_columns.<name>.snapshot_file",
+    ),
+    (
+        f"tables.{LONG}.columns.account.id.code_set.corpus_source",
+        "tables.<name>.columns.account.id.code_set.corpus_source",
+    ),
+    (f"tables.{LONG}", "tables.<name>"),
+    (LONG, "<name>"),
+    ("sources.a\nb.path", "sources.<name>.path"),
+    ("quarantine.output_path", "quarantine.output_path"),
+    ("evidence directory", "evidence directory"),
 ]
 
 
@@ -98,3 +116,29 @@ def test_the_fixed_width_reader_and_writer(tmp_path: Path, name: str, shown: str
         assert f"column {shown}" in str(written.value)
         assert PASSWORD not in str(written.value)
     assert PASSWORD not in str(read.value)
+
+
+@pytest.mark.parametrize(("name", "shown"), [(URL, "<name>"), ("account.id", "account.id")])
+@pytest.mark.parametrize("fault", ["missing", "duplicate", "extra"])
+def test_the_writer_schema_mismatch(tmp_path: Path, fault: str, name: str, shown: str) -> None:
+    layout = _layout(name if fault == "missing" else "a", "str")
+    columns = {"missing": ["a"], "duplicate": ["a", name, name], "extra": ["a", name]}[fault]
+    frame = pd.DataFrame([["x"] * len(columns)], columns=columns)
+    with pytest.raises(Exception) as written:
+        write_fixed_width(frame, layout, tmp_path / "o.txt")
+    assert f"['{shown}']" in str(written.value)
+    assert PASSWORD not in f"{written.value} {written.value.args}"
+
+
+@pytest.mark.parametrize(
+    ("key", "place"),
+    [
+        (f"tables.{URL}.generate_columns.c.file", "tables.<name>.generate_columns.c.file"),
+        ("tables.t.generate_columns.account.id.file", "tables.t.generate_columns.account.id.file"),
+    ],
+    ids=["refused", "plain"],
+)
+def test_a_memory_handle(key: str, place: str) -> None:
+    handle = MemoryHandle(b"x", key)
+    assert handle.display == place
+    assert handle.identity() == key
