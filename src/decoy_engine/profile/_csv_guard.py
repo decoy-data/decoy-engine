@@ -18,7 +18,6 @@ from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess import FileHandle
 from decoy_engine.io.csv_bytes import GuardedBytes, PieceCheck, Refusal, Watch
 from decoy_engine.profile._csv_decode import (
-    ArchiveUnreadable,
     FromArchive,
     csv_compression,
     decompressed,
@@ -30,6 +29,7 @@ _BYTE_CODES = (
     CODES.SOURCE_FILE_NUL_BYTE,
     CODES.SOURCE_FILE_LONE_CR,
     CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH,
+    CODES.SOURCE_FILE_DAMAGED_COMPRESSED,
 )
 
 
@@ -80,6 +80,7 @@ class GuardedHandle:
         self._on_lone_cr = on_lone_cr
         self._watch = watch
         self._check = check
+        self.on_archive: Refusal | None = None  # the refusal of an archive it cannot unpack
         self._stack = contextlib.ExitStack()
         self._inner: FileHandle | None = None
 
@@ -109,8 +110,8 @@ class GuardedHandle:
         codec = (
             csv_compression(handle.display) if self._compression == "infer" else self._compression
         )
-        if codec in (None, "infer"):
-            return raw
+        if codec in (None, "infer") or self.on_archive is None:
+            return cast("BinaryIO", self._stack.enter_context(decompressed(raw, codec)))
         try:  # opening reads an archive's own directory, never the text in it
             plain: BinaryIO = self._stack.enter_context(decompressed(raw, codec))
         except (MemoryError, ImportError):
@@ -119,8 +120,8 @@ class GuardedHandle:
             if isinstance(exc, OSError) and exc.errno is not None:
                 raise
         else:
-            return cast("BinaryIO", FromArchive(plain))
-        raise ArchiveUnreadable
+            return cast("BinaryIO", FromArchive(plain, self.on_archive))
+        raise self.on_archive()
 
     def library_path(self) -> Any:
         """The guarded stream: the parser reads this instead of the file."""

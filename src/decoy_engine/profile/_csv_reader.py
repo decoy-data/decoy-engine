@@ -71,6 +71,7 @@ from decoy_engine.profile._csv_columns import (
 )
 from decoy_engine.profile._csv_decode import (
     ReadFacts,
+    archive_refusal,
     csv_compression,
     csv_is_compressed,
     empty_refusal,
@@ -248,7 +249,9 @@ def _guarded(
     check = None if widths is None else widths()
     if facts is not None:
         facts.widths = check
-    return GuardedHandle(open_handle, compression, *byte_refusals(table), watch, check)
+    handle = GuardedHandle(open_handle, compression, *byte_refusals(table), watch, check)
+    handle.on_archive = partial(archive_refusal, source_refusal, table)
+    return handle
 
 
 def _scan_record_widths(

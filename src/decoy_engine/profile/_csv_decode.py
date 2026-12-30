@@ -144,6 +144,11 @@ def empty_refusal(refuse: Refuse, table: str) -> PipelineValidationError:
     return refuse(CODES.SOURCE_FILE_EMPTY, table, "is empty, with no data rows")
 
 
+def archive_refusal(refuse: Refuse, table: str) -> PipelineValidationError:
+    detail = "is damaged, cut short or holds more than one file; make the file again"
+    return refuse(CODES.SOURCE_FILE_DAMAGED_COMPRESSED, table, detail)
+
+
 def open_quote_refusal(refuse: Refuse, table: str) -> PipelineValidationError:
     detail = "has a quoted field with no closing quote; add the quote"
     return refuse(CODES.SOURCE_FILE_UNTERMINATED_QUOTE, table, detail)
@@ -162,9 +167,8 @@ def typed_fault(
         return open_quote_refusal(refuse, table)
     # An `OSError` with no errno says nothing of where it came from: the guard marks its own.
     unpacking = facts.codec is not None and type(exc) is not OSError and is_decoder_failure(exc)
-    if unpacking or isinstance(exc, ArchiveUnreadable):
-        detail = "is damaged, cut short or holds more than one file; make the file again"
-        return refuse(CODES.SOURCE_FILE_DAMAGED_COMPRESSED, table, detail)
+    if unpacking:
+        return archive_refusal(refuse, table)
     return None
 
 
@@ -188,16 +192,13 @@ def named_read(call: Callable[[], _T], typed: Typed) -> _T:
     raise refusal
 
 
-class ArchiveUnreadable(Exception):  # noqa: N818 - internal marker, never leaves a read
-    """A compressed source that its own decompressor cannot open or read."""
-
-
 class FromArchive:
     """The unpacked stream of a source: an `OSError` without errno that reading it raises is the
-    decompressor's own."""
+    decompressor's own, and leaves as `refusal`."""
 
-    def __init__(self, stream: Any) -> None:
+    def __init__(self, stream: Any, refusal: Callable[[], Exception]) -> None:
         self._stream = stream
+        self._refusal = refusal
 
     def read(self, size: int = -1) -> bytes:
         try:
@@ -205,7 +206,7 @@ class FromArchive:
         except OSError as exc:
             if exc.errno is not None:
                 raise
-        raise ArchiveUnreadable
+        raise self._refusal()
 
 
 def names_its_table(source_class: type[_C]) -> type[_C]:
