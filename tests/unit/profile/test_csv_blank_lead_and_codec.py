@@ -75,9 +75,10 @@ def test_the_bounded_profile_of_a_blank_led_object(
 
     monkeypatch.setattr(cr, "_CSV_SAMPLE_WINDOW_BYTES", 16)
     _serve(monkeypatch, provider, b"\n" * 40 + SHORT)
+    columns = [{"name": name, "strategy": "passthrough"} for name in ("id", "v")]
     config = {
         "sources": {"t": {**_desc(provider, "csv"), "type": provider}},
-        "tables": [{"name": "t"}],
+        "tables": [{"name": "t", "columns": columns}],
     }
 
     table = profile_source(config).tables[0]

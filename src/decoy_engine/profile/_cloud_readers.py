@@ -192,9 +192,7 @@ def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
             window, sample = past_blank_lead(buffer, _CSV_SAMPLE_WINDOW_BYTES, limit)
             if window:
                 continue
-            if sample.endswith(b"\r") and len(sample) == len(
-                buffer
-            ):  # else the next byte was vetted
+            if sample == buffer and sample.endswith(b"\r"):  # a cut sample's next byte is vetted
                 # One byte decides the CR. It is vetted only: the window stays as it was, so a
                 # CRLF on the boundary changes neither the rows read nor the budget.
                 vet.feed(_fetch_span(fetch, len(buffer), len(buffer), provider))
