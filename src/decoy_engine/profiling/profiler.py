@@ -379,7 +379,7 @@ def profile_columns(
     job does. None preserves the pure-function behavior for CLI / test
     callers that don't have a Job bound.
     """
-    refuse_names(df.columns, "column {} of the frame")
+    refuse_names(df.columns, "column {} of the frame", label=source_label)
     logger = ctx.logger if ctx is not None else None
     emit_lineage(logger, "source", source_label, "dataset")
     emit_step(logger, "pre_scan.profile", status="start")

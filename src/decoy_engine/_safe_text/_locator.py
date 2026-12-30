@@ -30,8 +30,8 @@ _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:")
 _HOST = re.compile(r"(?:\[[0-9A-Za-z:.%_~-]+\]|[A-Za-z0-9._~%!$&'()*+,;=-]*)(?::[0-9]*)?")
 # `name:secret@` inside one segment: an scp-style or `/tmp/a:b@c` shape (D6).
 _SEGMENT_BREAK = re.compile(r"[\s/\\]+")
-# `name:secret@` from an authority's start, whatever the secret holds.
-_PASSWORD_AT = re.compile(r"[^/?#\\@:]*:[^@]+@")
+# `name:secret@` from an authority's start, whatever the secret holds; the name may hold an `@`.
+_PASSWORD_AT = re.compile(r"[^/?#\\:]*:[^@]+@")
 # Marks a printable table or column name must not hold (see `_name.approve_name`).
 NAME_FORBIDDEN = re.compile(r"[/\\;=@]|://")
 _SCHEME_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-")
@@ -155,19 +155,20 @@ class _Walk:
         at = seg.rfind("@")
         if at > colon:
             self.replaced.append((start, start + at))
+            self.holds_password = self.holds_password or at > colon + 1
         elif "@" in body[end:]:
             self.replaced.append((start, len(body)))
+            self.holds_password = True
             end = len(body)
         else:
             return end
         self.userinfo_hidden = True
         return end
 
-    def _span(self, scheme: str, auth: int, literal: bool) -> tuple[str, int, bool] | None:
-        """Parse one authority and its path. Returns the next URL start, or None at the end."""
+    def _authority(self, auth: int, literal: bool) -> tuple[int, int, str]:
+        """`(index of the userinfo's "@" or -1, end of the authority, host)` of the authority at
+        `auth`. Notes a password in the userinfo, parsable or not."""
         body = self.body
-        if scheme:
-            self.urls += 1
         w_end = _scan(body, auth, "/?#\\")
         at = body.rfind("@", auth, w_end)
         end = w_end
@@ -180,14 +181,30 @@ class _Walk:
         if _HOST.fullmatch(host) is None:
             # `user:pa/ss@host`: a password that was not encoded, so no authority parses.
             self.holds_password = self.holds_password or bool(_PASSWORD_AT.match(body, auth))
+        elif at >= 0 and body[auth:at].partition(":")[2]:
+            self.holds_password = True
+        return at, end, host
+
+    def _note_passwords_after(self, start: int) -> None:
+        """A URL inside a query or fragment is hidden with it, and may hold a password too."""
+        found = self._next_start(start)
+        while found is not None:
+            self._authority(found[1], found[2])
+            found = self._next_start(found[1])
+
+    def _span(self, scheme: str, auth: int, literal: bool) -> tuple[str, int, bool] | None:
+        """Parse one authority and its path. Returns the next URL start, or None at the end."""
+        body = self.body
+        if scheme:
+            self.urls += 1
+        at, end, host = self._authority(auth, literal)
+        if _HOST.fullmatch(host) is None:
             self.replaced.append((auth, len(body)))
             self.withhold = True
             return None
         if "%" in body[auth:end]:
             self.withhold = True
         userinfo = body[auth:at] if at >= 0 else ""
-        if userinfo.partition(":")[2]:
-            self.holds_password = True
         if userinfo and (scheme.lower() not in _ID_SCHEMES or ":" in userinfo):
             self.replaced.append((auth, at))
         origin = f"{scheme}://{host}" if scheme else f"//{host}"
@@ -199,6 +216,7 @@ class _Walk:
             if q + 1 < len(body):
                 self.replaced.append((q + 1, len(body)))
             self.origins.append(origin + "/" + _REDACTED)
+            self._note_passwords_after(q + 1)
             return None
         chunk = body[end:limit]
         piece = origin + ("/" + _REDACTED if chunk else "")

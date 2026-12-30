@@ -17,11 +17,20 @@ import pytest
 from pydantic import BaseModel
 
 from decoy_engine import reasons
+from decoy_engine._safe_text import SafeText
 from decoy_engine._safe_text._locator import scan_locator
 from decoy_engine.config import PipelineConfig, parse_pipeline_config
-from decoy_engine.config._entry_names import EACH, KEYS, NAME_PLACES, refuse_names
+from decoy_engine.config._entry_names import (
+    EACH,
+    KEYS,
+    NAME_PLACES,
+    OPTIONS,
+    refuse_config_names,
+    refuse_names,
+)
 from decoy_engine.config._fixed_width import FixedWidthLayout
 from decoy_engine.config._parse import parse_relationship_config
+from decoy_engine.contracts import option_row as option_row_module
 from decoy_engine.data_discovery import run_discovery_sql
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.plan import run_config_only_checks
@@ -45,6 +54,17 @@ REFUSED = [
     f"jdbc:postgresql://admin:{PASSWORD}@db/app",
     f"//admin:{PASSWORD}@host/share",
     f"postgres://admin:{PASSWORD}/x@db/app",
+    # a user that holds an "@", with a password that was not encoded
+    f"postgres://us@corp.com:{PASSWORD}@host/db",
+    f"postgres://us@corp.com:{PASSWORD}/x@host",
+    f"postgres://us@corp.com:{PASSWORD}?x@host",
+    f"postgres://us@corp.com:{PASSWORD}#x@host",
+    # a second URL inside a query or a fragment
+    f"https://h/x?next=postgres://u:{PASSWORD}@db/a",
+    f"https://h/x#postgres://u:{PASSWORD}@db",
+    f"https://h/x?a=1&b=https://h2/y&c=https://u:{PASSWORD}@h3",
+    # a drive-like form whose first segment reads as a user and a password
+    f"C:/u:{PASSWORD}@host",
 ]
 ACCEPTED = [
     "customer_id",
@@ -67,6 +87,14 @@ ACCEPTED = [
     "abfss://container@account.dfs.core.windows.net/x",
     "https://h/x?user=a&password=b",
     "postgres://admin:@db/app",
+    # a host with a port, then an "@" later: the same text as a user with a numeric password
+    "localhost:8080/a@b",
+    "http://localhost:8080/a@b",
+    "https://host:8080/u/jane@example.com",
+    "https://host:443?mail=a@b.com",
+    "https://h/x?next=https://h2/y",
+    "https://h/x?next=sftp://deploy@h2",
+    "C:/u@host",
 ]
 
 
@@ -96,6 +124,8 @@ def _holding(place: tuple[str, ...]) -> Any:
     if not place:
         return NAME
     head, rest = place[0], place[1:]
+    if head == OPTIONS:
+        return {"group_by": NAME}
     if head == KEYS:
         return {NAME: {}}
     if head == EACH:
@@ -276,3 +306,102 @@ def test_ten_thousand_names_cost_little() -> None:
     start = time.process_time()
     refuse_names(names, "column {}")
     assert time.process_time() - start < 0.5
+
+
+_OPTION_PLACES = {
+    "order_by": "a_series",
+    "group_by": "a_series",
+    "columns": ["id"],
+    "key_by": "id",
+    "column": "id",
+    "anchor": "id",
+    "namespace": "n",
+}
+
+
+@pytest.mark.parametrize("option", sorted(_OPTION_PLACES))
+@pytest.mark.parametrize("depth", ["column", "nested child"])
+def test_a_mask_option_that_holds_a_name(option: str, depth: str) -> None:
+    held: Any = [NAME] if isinstance(_OPTION_PLACES[option], list) else NAME
+    provider_config: Any = {option: held}
+    if depth == "nested child":
+        provider_config = {"rules": [{"target": "a", "strategy_config": provider_config}]}
+    column = {"name": "c", "strategy": "x", "provider_config": provider_config}
+    _refused(lambda: PipelineConfig.model_validate({"tables": [{"columns": [column]}]}))
+
+
+@pytest.mark.parametrize(
+    "option", ["source_column", "from_table", "value_column", "via", "group_by"]
+)
+def test_a_generate_option_that_holds_a_name(option: str) -> None:
+    column = {"name": "c", option: NAME}
+    _refused(lambda: PipelineConfig.model_validate({"tables": [{"generate_columns": [column]}]}))
+
+
+def test_a_new_option_that_names_a_column_is_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = {"tables": [{"columns": [{"name": "c", "provider_config": {"made_up": NAME}}]}]}
+    refuse_config_names(config)  # nothing lists it yet
+    monkeypatch.setattr(option_row_module, "_NAME_OPTIONS", set(option_row_module._NAME_OPTIONS))
+
+    option_row_module.option_row(
+        SafeText.const("a_new_strategy"),
+        option_row_module.OptionSpec(SafeText.const("made_up"), names_column=True),
+    )
+
+    _refused(lambda: refuse_config_names(config))
+
+
+@pytest.mark.parametrize(
+    "param",
+    [
+        "parent_table",
+        "parent_column",
+        "child_table",
+        "child_column",
+        "window_start_column",
+        "window_end_column",
+    ],
+)
+def test_a_validator_parameter_that_holds_a_name(param: str) -> None:
+    entry = {"name": "reconciliation_holds", "params": {param: NAME}}
+    _refused(lambda: PipelineConfig.model_validate({"validators": [entry]}))
+
+
+@pytest.mark.parametrize("exempt", [{NAME: ["c"]}, {"t": [NAME]}], ids=["table", "column"])
+def test_an_exempt_entry_that_holds_a_name(exempt: dict[str, list[str]]) -> None:
+    entry = {"name": "leak_check", "params": {"exempt": exempt}}
+    _refused(lambda: PipelineConfig.model_validate({"validators": [entry]}))
+
+
+def test_every_name_parameter_a_validator_reads_has_a_place() -> None:
+    validators = Path(__file__).resolve().parents[3] / "src" / "decoy_engine" / "validators"
+    read = {
+        name
+        for path in validators.glob("*.py")
+        for name in re.findall(r'"([a-z_]+_(?:table|column))"', path.read_text(encoding="utf-8"))
+    }
+    placed = {place[-1] for place in NAME_PLACES if place[:3] == ("validators", EACH, "params")}
+    assert "parent_table" in read
+    assert read - placed == set()
+
+
+@pytest.mark.parametrize("call", ["profile_columns", "walk_dataframe"])
+def test_a_label_of_a_frame_is_refused_before_it_is_logged(
+    call: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    frame = pd.DataFrame({"id": [1]})
+    caplog.set_level("DEBUG")
+    if call == "profile_columns":
+        _refused(lambda: profile_columns(frame, NAME))
+    else:
+        _refused(
+            lambda: walk_dataframe(
+                frame,
+                table_name=NAME,
+                declared_pk_cols=(),
+                fk_specs={},
+                sample_rows=None,
+                rng=None,
+            )
+        )
+    assert PASSWORD not in caplog.text

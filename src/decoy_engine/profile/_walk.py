@@ -102,7 +102,7 @@ def walk_dataframe(
             ColumnProfile.__post_init__), or if the DataFrame has
             duplicate column names.
     """
-    refuse_names(df.columns, "column {} of the frame")
+    refuse_names(df.columns, "column {} of the frame", label=table_name)
     # Reject duplicate column names early (slice 2). pandas
     # auto-suffixes on read_csv but accepts duplicates on hand-constructed
     # DataFrames. Without this guard, df[duplicate_col] would return a
