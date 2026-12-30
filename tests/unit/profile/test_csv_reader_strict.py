@@ -60,9 +60,11 @@ def strict(tmp_path: Path) -> Iterator[tuple[Path, RootedFileAccess]]:
         os.close(fd)
 
 
-def _assert_value_free_refusal(err: BaseException) -> None:
+def _assert_value_free_refusal(
+    err: BaseException, code: str = CODES.SOURCE_FILE_UNTERMINATED_QUOTE
+) -> None:
     assert isinstance(err, PipelineValidationError)
-    assert err.code == CODES.SOURCE_FILE_UNTERMINATED_QUOTE
+    assert err.code == code
     assert str(err).startswith(f"{err.code}: source events ")
     for leak in ("zz_marker_a", "zz_marker_b", "events_secret.csv", "EOF inside", "tokenizing"):
         assert leak not in str(err) and leak not in repr(err)
@@ -111,7 +113,8 @@ def test_strict_policy_never_carries_the_parser_text(
                 field_key="k",
             )
         )
-    _assert_value_free_refusal(info.value)
+    # No open quote in the file, so the read cannot say more than that it did not fit.
+    _assert_value_free_refusal(info.value, CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH)
 
 
 @pytest.mark.parametrize("chunksize", [None, 2], ids=["whole", "chunked"])

@@ -162,7 +162,7 @@ def test_a_file_replaced_between_facts_and_read_is_refused(
     lazy = _lazy(directory, access, path.name)
     expected = ci.source_facts(lazy)
     path.write_bytes(gzip.compress(b"a,b\n1,x\n2,y\n3,z\n"))
-    with pytest.raises(PipelineValidationError) as exc:
+    with pytest.raises(ExecutionError) as exc:
         ci.open_input(lazy, table="t", chunk_size_rows=2, expected=expected, native_threads=1)
     assert exc.value.code == reasons.runtime.LAZY_SOURCE_CHANGED
 
