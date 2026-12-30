@@ -85,6 +85,14 @@ def test_staged_files_are_owner_only_until_publish(
     assert _mode(tmp_path / "results") == 0o755
 
 
+@pytest.fixture
+def ctrl_c() -> Iterator[None]:
+    """Python's own Ctrl-C handler: a test run started in the background inherits SIGINT ignored."""
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    signal.signal(signal.SIGINT, previous)
+
+
 def _interrupt_during_removal(monkeypatch: pytest.MonkeyPatch, times: int) -> list[str]:
     """Send a real SIGINT just before each of the first `times` removals of a staged file."""
     seen: list[str] = []
@@ -127,6 +135,7 @@ def _fail_after_the_manifest(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize("times", [1, 2])
 @pytest.mark.parametrize("fail", [_fail_on_the_second_table, _fail_after_the_manifest])
 def test_an_interrupt_waits_for_the_staging_folder_to_be_removed(
+    ctrl_c: None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     policy: FileAccess | None,
