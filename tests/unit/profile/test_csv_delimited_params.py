@@ -90,7 +90,7 @@ def test_empty_headerless_file_is_coded_error(tmp_path: Path) -> None:
     path.write_text("", encoding="utf-8")
     with pytest.raises(PipelineValidationError, match="no data rows") as exc:
         CsvFileSource(path, has_header=False, column_names=["id"]).to_frame()
-    assert exc.value.code == CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH
+    assert exc.value.code == CODES.SOURCE_FILE_EMPTY
 
 
 def test_quoted_delimiter_counts_as_one_field(tmp_path: Path) -> None:
@@ -203,15 +203,13 @@ def test_blank_interior_line_is_documented_limitation(
 
 
 def test_unterminated_quote_fails_closed_coded(tmp_path: Path) -> None:
-    # The stdlib csv scan tolerates an unterminated quote (`1,2,"3`) and sees three
-    # fields, but pandas rejects it. The pandas-read backstop catches the residual
-    # within-line disagreement with a coded error -- no frame or misaligned value
-    # escapes. Pins the "no frame escapes" guarantee the docstring now qualifies.
+    # The stdlib csv scan sees three fields in `1,2,"3` and says nothing of the open quote; the
+    # scan looks for that itself. No frame or misaligned value escapes.
     path = tmp_path / "unterminated_quote.csv"
     path.write_bytes(b'1,2,"3')
     with pytest.raises(PipelineValidationError) as exc:
         CsvFileSource(path, has_header=False, column_names=_NAMES).to_frame()
-    assert exc.value.code == CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH
+    assert exc.value.code == CODES.SOURCE_FILE_UNTERMINATED_QUOTE
 
 
 def test_mismatch_line_number_is_physical(tmp_path: Path) -> None:

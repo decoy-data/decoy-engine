@@ -20,7 +20,7 @@ import pandas as pd
 import pytest
 
 from decoy_engine import reasons
-from decoy_engine.execution import ExecutionError
+from decoy_engine.errors import PipelineValidationError
 from decoy_engine.execution import _chunked_input as ci
 from decoy_engine.fileaccess import FileAccess, FileRole, LocalFileAccess, Root, RootedFileAccess
 from decoy_engine.fileaccess._openat2 import openat2_usable
@@ -125,12 +125,12 @@ def test_a_compressed_file_with_no_content_fails_as_the_resident_read_does(
     directory, access = policy
     path = directory / f"f{suffix}"
     path.write_bytes(CODECS[suffix](b""))
-    with pytest.raises(pd.errors.EmptyDataError):
+    with pytest.raises(PipelineValidationError) as resident:
         _resident(path)
     lazy = _lazy(directory, access, path.name)
-    with pytest.raises(Exception) as err:
+    with pytest.raises(PipelineValidationError) as err:
         lazy.footer_facts()
-    assert type(err.value).__name__ in {"EmptyDataError", "FileAccessReadError"}
+    assert resident.value.code == err.value.code == reasons.config.SOURCE_FILE_EMPTY
 
 
 def test_a_headerless_compressed_csv_reads_lazily(policy: tuple[Path, FileAccess | None]) -> None:
@@ -162,7 +162,7 @@ def test_a_file_replaced_between_facts_and_read_is_refused(
     lazy = _lazy(directory, access, path.name)
     expected = ci.source_facts(lazy)
     path.write_bytes(gzip.compress(b"a,b\n1,x\n2,y\n3,z\n"))
-    with pytest.raises(ExecutionError) as exc:
+    with pytest.raises(PipelineValidationError) as exc:
         ci.open_input(lazy, table="t", chunk_size_rows=2, expected=expected, native_threads=1)
     assert exc.value.code == reasons.runtime.LAZY_SOURCE_CHANGED
 
@@ -208,7 +208,7 @@ def test_a_decoder_failure_is_the_coded_value_free_refusal(
     path = tmp_path / f"f{suffix}"
     path.write_bytes(raw)
     lazy = _lazy(tmp_path, None, path.name)
-    with pytest.raises(ExecutionError) as err:
+    with pytest.raises(PipelineValidationError) as err:
         if op == "batches":
             _rows(lazy.iter_batches(7))
         elif op == "facts":
@@ -216,8 +216,8 @@ def test_a_decoder_failure_is_the_coded_value_free_refusal(
         else:
             lazy.to_table()
     exc = err.value
-    assert exc.code == reasons.runtime.CHUNKED_PASSTHROUGH_VALUE_UNREPRESENTABLE
-    text = f"{exc!s} {exc!r} {exc.message}"
+    assert exc.code == reasons.config.SOURCE_FILE_DAMAGED_COMPRESSED
+    text = f"{exc!s} {exc!r}"
     for marker in (CANARY, "secret@x.com", "gzipped", "Invalid data", "b'", str(tmp_path)):
         assert marker not in text, marker
     assert exc.__cause__ is None and exc.__context__ is None
@@ -229,7 +229,7 @@ def test_a_decoder_failure_in_the_rooted_policy_carries_no_cell_text(tmp_path: P
         suffix, raw = _damaged()["gzip_plaintext_tail"]
         (tmp_path / f"f{suffix}").write_bytes(raw)
         lazy = _lazy(tmp_path, access, f"f{suffix}")
-        with pytest.raises(ExecutionError) as err:
+        with pytest.raises(PipelineValidationError) as err:
             _rows(lazy.iter_batches(7))
         _assert_refusal(err.value)
     finally:
@@ -248,7 +248,7 @@ def test_a_rooted_zstd_failure_after_a_valid_batch_is_the_coded_refusal(tmp_path
         batches = lazy.iter_batches(7)
         first = next(iter(batches))
         assert first.num_rows == 7
-        with pytest.raises(ExecutionError) as err:
+        with pytest.raises(PipelineValidationError) as err:
             _rows(batches)
         _assert_refusal(err.value)
     finally:
@@ -256,9 +256,9 @@ def test_a_rooted_zstd_failure_after_a_valid_batch_is_the_coded_refusal(tmp_path
 
 
 # V1: the shared reader, not only the lazy wrapper, owns decoder-error translation.
-def _assert_refusal(exc: ExecutionError) -> None:
-    assert exc.code == reasons.runtime.CHUNKED_PASSTHROUGH_VALUE_UNREPRESENTABLE
-    text = f"{exc!s} {exc!r} {exc.message}"
+def _assert_refusal(exc: PipelineValidationError) -> None:
+    assert exc.code == reasons.config.SOURCE_FILE_DAMAGED_COMPRESSED
+    text = f"{exc!s} {exc!r}"
     for marker in (CANARY, "secret@x.com", "gzipped", "Invalid data", "b'"):
         assert marker not in text, marker
     assert exc.__cause__ is None and exc.__context__ is None
@@ -272,12 +272,12 @@ def test_a_direct_headerless_read_of_a_damaged_gzip_is_the_coded_refusal(
     path = tmp_path / f"f{suffix}"
     path.write_bytes(raw)
     dialect = CsvDialect(has_header=False, column_names=("a", "b"))
-    with pytest.raises(ExecutionError) as err:
+    with pytest.raises(PipelineValidationError) as err:
         result = read_csv_source(path, dialect, table="t", dtype=str, chunksize=chunksize)
         if chunksize is not None:
             _rows(result)
     _assert_refusal(err.value)
-    assert str(tmp_path) not in f"{err.value!s} {err.value.message}"
+    assert str(tmp_path) not in f"{err.value!s}"
 
 
 def test_a_corrupt_zstd_file_is_the_coded_refusal(tmp_path: Path) -> None:
@@ -287,7 +287,7 @@ def test_a_corrupt_zstd_file_is_the_coded_refusal(tmp_path: Path) -> None:
     path.write_bytes(b"\x28\xb5\x2f\xfd" + b"\xff" * 64)
     lazy = _lazy(tmp_path, None, path.name)
     for op in (lambda: _rows(lazy.iter_batches(7)), lazy.footer_facts, lazy.to_table):
-        with pytest.raises(ExecutionError) as err:
+        with pytest.raises(PipelineValidationError) as err:
             op()
         _assert_refusal(err.value)
 
@@ -310,7 +310,7 @@ def test_a_zstd_backend_error_is_the_coded_refusal_without_the_backend(
     monkeypatch.setattr(csv_reader.pandas_adapter, "read_csv_chunks", _raise)
     (tmp_path / "f.csv.zst").write_bytes(b"x")
     dialect = CsvDialect()
-    with pytest.raises(ExecutionError) as err:
+    with pytest.raises(PipelineValidationError) as err:
         _rows(read_csv_source(tmp_path / "f.csv.zst", dialect, table="t", dtype=str, chunksize=7))
     _assert_refusal(err.value)
 
@@ -342,7 +342,7 @@ def test_a_rooted_zstd_error_after_a_valid_batch_is_the_coded_refusal_without_th
         lazy = _lazy(tmp_path, access, "f.csv.zst")
         batches = iter(lazy.iter_batches(7))
         assert next(batches).num_rows == 7
-        with pytest.raises(ExecutionError) as err:
+        with pytest.raises(PipelineValidationError) as err:
             next(batches)
         _assert_refusal(err.value)
     finally:
@@ -358,7 +358,7 @@ def test_the_resident_declared_source_refuses_a_damaged_gzip_with_the_coded_erro
     source = build_declared_source(
         "t", {"type": "file", "format": "csv", "path": str(path), "has_header": True}
     )
-    with pytest.raises(ExecutionError) as err:
+    with pytest.raises(PipelineValidationError) as err:
         source.to_frame()
     _assert_refusal(err.value)
 
