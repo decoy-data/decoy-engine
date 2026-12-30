@@ -2395,7 +2395,8 @@ acceptable cost.
       `run_native_or_oracle_chunked` still convert every passthrough column.
 
 **Typed reasons for a CSV source that cannot be read (CSV-FAULT-REASONS, decided 2026-12-30).** A CSV source
-that cannot be read raises `PipelineValidationError` with a `source_file.*` code and the table in `.table`:
+that cannot be read raises `PipelineValidationError` with a `source_file.*` code and the table in `.table` (as the name
+policy shows it; empty for a cloud source that has no table):
 `config/source_file.empty`, `config/source_file.not_utf8`, `config/source_file.damaged_compressed` and
 `config/source_file.unterminated_quote` are new. A decode failure raised `ExecutionError` with
 `runtime/chunked_passthrough_value_unrepresentable`; that code is not retired and keeps its meaning for a carried

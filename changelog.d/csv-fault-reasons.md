@@ -2,7 +2,7 @@ Breaking: a CSV source that cannot be read raises `PipelineValidationError` with
 
 ### Changed (typed reasons for a CSV source that cannot be read, CSV-FAULT-REASONS, 2026-12-30)
 
-A CSV source that cannot be read now gives a typed reason and the table (`PipelineValidationError.table`):
+A CSV source that cannot be read now gives a typed reason and the table (`PipelineValidationError.table`, as the name policy shows it; empty for a cloud source that has no table):
 
 - `config/source_file.empty`: the file holds no data. A headerless file with no rows gives this too; it gave `source_file.column_count_mismatch`.
 - `config/source_file.not_utf8`: the file is not UTF-8 text.
