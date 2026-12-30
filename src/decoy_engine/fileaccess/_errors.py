@@ -28,15 +28,17 @@ EncodedKey = NewType("EncodedKey", str)
 _MAX_KEY = 256
 # The config positions that hold names. A match alternates engine text (even groups) and a name
 # (odd groups); everything outside these shapes is judged as one name.
-_PLACES = tuple(
-    re.compile(shape, re.DOTALL)
-    for shape in (
-        r"(targets\.)(.*)(\.layout\.columns\.)(.*)",
-        r"((?:subset\.)?sources\.|targets\.)(.*)(\.(?:path|column_names_file|layout))",
-        r"(discovery\.tables\.)(.*)",
+_PLACES = (
+    re.compile(r"(targets\.)(.*)(\.layout\.columns\.)(.*)", re.DOTALL),
+    re.compile(
+        r"((?:subset\.)?sources\.|targets\.)(.*)(\.(?:path|column_names_file|layout))", re.DOTALL
+    ),
+    re.compile(r"(discovery\.tables\.)(.*)", re.DOTALL),
+    re.compile(
         r"(tables\.)(.*?)(\.(?:columns|generate_columns)\.)(.*?)"
         r"((?:\.(?:file|snapshot_file|codeset|code_set\.corpus_source|joint_mask\.reference))?)",
-    )
+        re.DOTALL,
+    ),
 )
 _ROOTS = frozenset({"sources", "targets", "tables", "subset", "discovery"})
 _TRUNCATED = "...[truncated]"
