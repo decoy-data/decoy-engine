@@ -59,6 +59,8 @@ def test_a_function_of_a_generate_table_is_refused_by_what_to_write(
     assert refused.value.problem == TypeProblem.GENERATE_ONLY_FUNCTION
     text = str(type_problem_text(refused.value.problem))
     assert "join text with +" in text and "truncate" in text and "when:" in text
+    # A masked column with `strategy: derived` takes these functions, so it is not a generate rule.
+    assert "filter and derive" in text and "generate" not in text
     assert text in str(refused.value)
 
 

@@ -180,8 +180,7 @@ _PROBLEM_TEXTS = {
         "compared with itself, as in name != name, finds the rows without a value."
     ),
     TypeProblem.GENERATE_ONLY_FUNCTION: SafeText.const(
-        "The transform calls a function that only a derived column of a generate table has. "
-        "Remove the call. To put texts together, join text with +, as in first + ' ' + last. To "
+        "The transform calls a function that filter and derive do not have. Remove the call. To put texts together, join text with +, as in first + ' ' + last. To "
         "keep part of a text, give the column the truncate strategy. To change only some rows, "
         "give the column's rule a when: condition."
     ),

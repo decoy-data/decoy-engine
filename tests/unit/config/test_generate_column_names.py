@@ -83,3 +83,35 @@ def test_a_refused_column_has_its_names_whatever_the_text_says() -> None:
     found = _problems(_config({"name": "column 'who'", "type": "sequence", "start": 1, "x": 1}))
     ((_, _, text),) = found
     assert text.endswith(""" At table 't', column "column 'who'".""")
+
+
+_PASSWORD = "made-up-pw-93"
+_URL = f"postgres://admin:{_PASSWORD}@db.internal:5432/app"
+
+
+@pytest.mark.parametrize(
+    ("table", "column", "ending"),
+    [
+        ("t", _URL, " At table 't'."),
+        (_URL, "c", " At column 'c'."),
+        (_URL, _URL, None),
+        ("t", "a\nb", " At table 't'."),
+    ],
+    ids=["column", "table", "both", "control_character"],
+)
+def test_a_name_that_the_name_policy_refuses_is_not_shown(
+    table: str, column: str, ending: str | None
+) -> None:
+    config = _config({"name": column, "type": "constant"})
+    config["tables"][0]["name"] = table
+    with pytest.raises(PipelineConfigError) as refused:
+        parse_pipeline_config(config)
+    (problem,) = refused.value.problems
+    assert problem.location == "tables[0].generate_columns[0].value"
+    for surface in (problem.text, str(refused.value)):
+        assert _PASSWORD not in surface
+        assert "a\nb" not in surface
+    if ending is None:
+        assert " At " not in problem.text
+    else:
+        assert problem.text.endswith(ending)

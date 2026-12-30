@@ -44,6 +44,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError, ValidationError
 
 from decoy_engine import reasons
+from decoy_engine._config_text import config_root_position
 from decoy_engine.config._generate_option_catalog import POOLED_TYPE, closed_key_schema
 from decoy_engine.config._generate_options import option_problems, problem_details
 from decoy_engine.config._generate_unique import (
@@ -506,21 +507,23 @@ def declared_column_places(config: Mapping[str, Any], table: str) -> dict[str, s
     named = ((i, t) for i, t in enumerate(tables) if isinstance(t, Mapping))
     at_table, entry = next(((i, t) for i, t in named if t.get("name") == table), (0, {}))
     found = [
-        (c["name"], f"tables[{at_table}].columns[{i}]")
+        (c["name"], config_root_position("tables", at_table, "columns", i).key)
         for i, c in enumerate(entry.get("columns") or [])
         if isinstance(c, Mapping) and is_declared_column(c)
     ]
     for at, op in enumerate(entry.get("transforms") or []):
         if isinstance(op, Mapping) and op.get("op") == "drop_column":
-            where = f"tables[{at_table}].transforms[{at}].columns"
-            found += [(c, f"{where}[{i}]") for i, c in enumerate(op.get("columns") or [])]
+            found += [
+                (c, config_root_position("tables", at_table, "transforms", at, "columns", i).key)
+                for i, c in enumerate(op.get("columns") or [])
+            ]
     for at, rel in enumerate(config.get("relationships") or []):
         children = (rel.get("children") or []) if isinstance(rel, Mapping) else []
         for child_at, child in enumerate(children):
             cols = child.get("columns") if isinstance(child, Mapping) else None
             if child.get("table") == table and isinstance(cols, list) and len(cols) > 1:
-                where = f"relationships[{at}].children[{child_at}].columns"
-                found += [(c, f"{where}[{i}]") for i, c in enumerate(cols)]
+                where = ("relationships", at, "children", child_at, "columns")
+                found += [(c, config_root_position(*where, i).key) for i, c in enumerate(cols)]
     places: dict[str, str] = {}
     for name, path in found:
         if isinstance(name, str):

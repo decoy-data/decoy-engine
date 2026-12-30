@@ -248,7 +248,8 @@ def _problem(err: Mapping[str, Any]) -> ConfigProblem:
 
 def _column_names(err: Mapping[str, Any], config: Any) -> str:
     """The table and column of an error inside a generate column, read by the positions in its
-    location. Empty elsewhere, and where the config gives no name as text."""
+    location. Empty elsewhere. A name that `approve_name` refuses (a connection string typed in
+    the wrong field, say) is left out; the location still gives the position."""
     error = (err.get("ctx") or {}).get("error")
     if type(error) is ConfigRuleError and error.names_its_place:
         return ""
@@ -262,9 +263,9 @@ def _column_names(err: Mapping[str, Any], config: Any) -> str:
         names = (table["name"], table["generate_columns"][column]["name"])
     except (KeyError, IndexError, TypeError):
         return ""
-    if not all(isinstance(name, str) for name in names):
-        return ""
-    return f" At table {names[0]!r}, column {names[1]!r}."
+    approved = zip(("table", "column"), map(reasons.approve_name, names), strict=True)
+    shown = ", ".join(f"{kind} {name!r}" for kind, name in approved if name is not None)
+    return f" At {shown}." if shown else ""
 
 
 def validation_problems(exc: ValidationError, *, config: Any = None) -> tuple[ConfigProblem, ...]:
