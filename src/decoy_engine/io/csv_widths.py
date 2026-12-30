@@ -135,8 +135,8 @@ class RecordWidths:
     @property
     def open_at_end(self) -> bool:
         """Whether the file ended inside a quoted field (not known for a read of the first rows
-        that had all of them before the end)."""
-        return self._ending and not self._done and self._open > 0
+        that had all of them before that field)."""
+        return self._ending and self._open > 0
 
     def end(self) -> bytes:
         """What is left at the end of the file: a last line without a line end."""
@@ -170,7 +170,9 @@ class RecordWidths:
             block = self._count_parsed(block, before)
         else:
             block = self._count_lines(block, ends, before)
-        self._done = self._done or (self._rows is not None and self._records >= self._rows)
+        # A record still open is followed to its end, so the read knows whether the file closed it.
+        enough = self._rows is not None and self._records >= self._rows
+        self._done = self._done or (enough and not self._open and not self._wait)
         return head + block[1:] if head else block
 
     def _is_blank(self, line: str, record: list[str]) -> bool:
