@@ -80,6 +80,46 @@ The key check value reveals nothing about a strong secret, but a weak
 passphrase can be tested offline against it, as with the resume store's key
 check. The key floor is on length, not entropy. Choose a strong secret.
 
+## Which values unmask brings back
+
+A vault does not record which run wrote a file. Its entries are keyed by namespace and masked
+value, and the same key can stand for another value in another run: two runs of one pipeline can
+write identical `redact` output from different data. `unmask_pipeline` therefore takes what the
+caller knows, as `vault_origin`. The engine does not guess it.
+
+| `vault_origin` | Meaning | What comes back | Status |
+|---|---|---|---|
+| `"proven"` | The caller checked that one run wrote the vault and the files. | Every recorded value. | `vault_reversed` |
+| `"stated"` | A person says that they belong together, or one `VaultWriter` recorded the run that wrote each of these tables. | Every recorded value. | `vault_reversed_unverified` |
+| `None` (default) | Nothing is known. | Columns that a full-length `hash` alone can have made. | `vault_reversed_unverified` |
+
+With `None`, a vaulted column comes back only when every vaulted column of its namespace in the
+config is a full-length `hash`. A foreign key child counts as the rule of its parent key. Every
+other vaulted column that holds a value refuses the whole call, before anything is returned:
+`runtime.vault_origin_unproven`, with the `(table, column)` names in `.columns` and no value.
+`fpe` columns in the same call are not reversed either. Run without the vault to reverse only
+those.
+
+`restored` and `left_masked` on each `UnmaskColumnReport` count the cells. A vault that knows no
+value of a column gives `vault_miss` and leaves it masked.
+
+A caller can prove the origin of a delivered run folder: its publication record holds the digest
+of each file, of the vault and, when the caller gave one, of the pipeline file
+([publication](../publication.md)).
+
+Limits:
+
+- Text comes back in one Unicode spelling per token. Two spellings of one text (composed and
+  decomposed accents) share a token, and so do two UTC offsets of one instant. A column that holds
+  both spellings in one run leaves them masked. A vault of another run of the same pipeline can
+  give the other spelling or offset for a `hash` column.
+- Another pipeline that uses the same secret and namespace, and that cut or shuffled data that
+  already held these tokens, can record something else for a `hash` token.
+- The rule reads the config the caller passes. A config whose strategies or namespaces changed
+  after the run describes another run.
+- A masked value that a person copied into another row brings back that row's original.
+- `"stated"` is not checked. A wrong statement gives wrong values, marked not verified.
+
 ## Threat model
 
 - **Vault + mask secret = re-identification.** The run's `mask_key`
@@ -180,5 +220,6 @@ returns a clear typed error rather than a generic `vault_key_mismatch`.
 - Not part of the determinism contract: the file embeds a random IV
   and timestamp, so it is not byte-reproducible. Vault CONTENTS are a
   pure function of (config, sources).
-- Not a cross-run consistency store: it maps one run's outputs. The
-  managed seed/namespace store remains a separate follow-up.
+- Not a cross-run consistency store: it maps the outputs of the runs its
+  writer recorded. The managed seed/namespace store remains a separate
+  follow-up.

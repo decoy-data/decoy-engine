@@ -146,7 +146,8 @@ def test_the_refusal_names_the_columns_and_no_value(tmp_path: Path) -> None:
     )
     error = _refused(lambda: unmask(run))
     assert error.columns == (("t", "r"), ("t", "s"))
-    assert pickle.loads(pickle.dumps(error)).columns == error.columns
+    copy = pickle.loads(pickle.dumps(error))  # noqa: S301 - a round trip of this process's own error
+    assert copy.columns == error.columns
     shown = f"{error} {error!r} {vars(error)}"
     masked = [value for column in ("h", "r", "s") for value in cells(run.masked["t"], column)]
     for value in ["heidi-secret", "ivan-secret", "judy-secret", *masked]:

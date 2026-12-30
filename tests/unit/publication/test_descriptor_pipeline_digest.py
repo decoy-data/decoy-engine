@@ -6,7 +6,6 @@ A run that gives no digest writes `v1` as before, and every `v1` record still re
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 from typing import Any
 
 import pytest

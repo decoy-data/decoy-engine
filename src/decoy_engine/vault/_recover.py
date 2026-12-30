@@ -24,7 +24,7 @@ _VAULT_ORIGINS = (None, "stated", "proven")
 _NOT_VERIFIED = "not verified: nothing proves that this vault is from the run of these values"
 
 
-class VaultOriginUnproven(ExecutionError):
+class VaultOriginError(ExecutionError):
     """The call gives no `vault_origin` and holds values that need one. `columns` are the
     `(table, column)` names, never a value."""
 
@@ -73,7 +73,7 @@ def refuse_unproven(
         if namespace in unsafe and _holds_a_value(masked_sources.get(table), column)
     )
     if held:
-        raise VaultOriginUnproven(held)
+        raise VaultOriginError(held)
 
 
 def _holds_a_value(table: pa.Table | None, column: str) -> bool:
