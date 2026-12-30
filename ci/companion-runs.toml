@@ -204,6 +204,14 @@ job = "native-companion.yml:core-companion-present"
 path = "tests/unit/strategies/test_bucket_perturb_shape.py"
 job = "native-companion.yml:core-companion-present"
 
+[[cover]]
+path = "tests/unit/test_mask_phase_routes.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/unit/test_telemetry_recorder.py"
+job = "native-companion.yml:core-companion-present"
+
 [[pending]]
 path = "tests/physical/test_c6b_i_text_mask_unified.py"
 question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"

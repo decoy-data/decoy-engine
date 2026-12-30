@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+from scripts.release.reason_manifest_policy import fixture_entry_view
 
 from decoy_engine import reasons
 
@@ -54,7 +55,11 @@ def test_the_minor_is_pinned_in_its_own_fixture() -> None:
     live = json.loads(json.dumps(reasons.manifest()))
     assert pinned["registry_version"] == "1.8.0"
     assert pinned["reason_schema_version"] == live["reason_schema_version"]
-    assert pinned["entries"] == [e for e in live["entries"] if e["since"] == "1.8.0"]
+    added = [e for e in live["entries"] if e["since"] == "1.8.0"]
+    # A historical fixture does not freeze summaries; the release pin does.
+    assert [fixture_entry_view(e) for e in pinned["entries"]] == [
+        fixture_entry_view(e) for e in added
+    ]
 
 
 def test_the_exceptions_map_to_their_reasons() -> None:

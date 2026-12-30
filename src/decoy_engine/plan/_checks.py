@@ -27,7 +27,7 @@ from decoy_engine import reasons
 from decoy_engine._capacity.profiled import exact_profiled_columns, profile_proves_keyed_overflow
 from decoy_engine._config_text import Problem, at_generate_column, config_position, config_refusal
 from decoy_engine._error_base import raise_bare
-from decoy_engine._execution_error import resolve_code
+from decoy_engine._execution_error import name_text, resolve_code
 from decoy_engine.config import generate_columns_of, relationship_shape_error
 from decoy_engine.generation.pool import PoolCapacityError
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
@@ -173,7 +173,7 @@ def check_basic_uniqueness_pre_flight(config: dict[str, Any], profile: Profile) 
                 raise PoolCapacityError(
                     code=reasons.runtime.UNIQUENESS_IMPOSSIBLE,
                     message=(
-                        f"Column {table_name}.{col_name} needs {distinct:,} distinct pool "
+                        f"Column {name_text(table_name)}.{name_text(col_name)} needs {distinct:,} distinct pool "
                         f"values (one per distinct source value) but pool_size={pool_size:,}. "
                         "Raise pool_size, or use fpe or hash for a column that must stay unique."
                     ),

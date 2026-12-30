@@ -10,7 +10,8 @@ letter case or spacing. A small
 replacement set (at most `SMALL_DOMAIN_MAX` canonical keys) is first checked against the keys:
 the union is not transitive, so a set where key equality and the checks disagree is refused before
 anything is drawn. A large set excludes pair by pair. Whatever the candidates were, every pick is
-then cleared by one call of `own_value_rows` on the real source and the delivered column.
+then cleared by `own_value_rows` on the real source and the delivered column; plain text is
+answered in bulk by `_own_text`, which gives the same answer.
 
 Two kinds of set exist: `SlotSet`, held in memory (a pool, an element tuple, a composite slot
 array), and `IntRange`, an integer range that is never expanded.
@@ -42,6 +43,7 @@ from decoy_engine.generation.pool._own_runs import (
     nth_allowed_slot,
     runs_of_slots,
 )
+from decoy_engine.generation.pool._own_text import own_text_rows
 from decoy_engine.internal.cell_atoms import is_null
 from decoy_engine.internal.cell_codes import cell_key, has_null, join_keys, row_codes
 from decoy_engine.internal.cell_text import UnreadableCellError
@@ -173,6 +175,13 @@ class SlotSet:
         )
         total += sys.getsizeof(self.key_order) + sum(count(at) for at in self.key_order.values())
         return total + int(self.slot_key.nbytes) + header
+
+    def own_text(self, source: Column, slots: Ints) -> tuple[Ints, Ints] | None:
+        """The rows of `own_value_rows(source, self.take(slots))` that plain source text settles in
+        bulk (`_own_text.py`), and the rows left to that function. None: ask it about every row."""
+        if not self.all_text:
+            return None
+        return own_text_rows(source, self.domain.keys, self.slot_key[slots])
 
     def analyze(self, cells: list[object]) -> Analysis:
         return _SlotAnalysis(self, cells)
@@ -472,9 +481,17 @@ def _own_now(
     slots: Ints,
 ) -> Ints:
     """Rows whose delivered value is the source cell, or any spelling in its group, under either
-    leak check. Asks about the real columns, whole and in delivery order."""
+    leak check. Asks about the real columns, in delivery order. Plain source text that is typed
+    Arrow text is settled in bulk and only the other rows are asked, which gives the same answer."""
     delivered = values.take(slots)
-    own = np.array(own_value_rows(source, delivered), dtype=bool)
+    bulk = values.own_text(source, slots) if isinstance(values, SlotSet) else None
+    if bulk is None:
+        own = np.array(own_value_rows(source, delivered), dtype=bool)
+    else:
+        own, rest = bulk
+        if rest.size:  # the rows plain text does not settle: the one definition answers them
+            asked = own_value_rows(take_rows(source, rest), take_rows(delivered, rest))
+            own[rest] = np.asarray(asked, dtype=bool)
     if groups is not None:
         own |= own_value_spellings(groups, delivered)
     return own

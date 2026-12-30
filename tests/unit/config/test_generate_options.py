@@ -102,7 +102,8 @@ def test_parse_pipeline_config_reports_registry_summary_and_location() -> None:
     (problem,) = info.value.problems
     assert problem.code == UNKNOWN_KEY
     assert problem.location == "tables[0].generate_columns[0].weigths"
-    assert problem.text == reasons.lookup(UNKNOWN_KEY)[0].summary
+    summary = reasons.lookup(UNKNOWN_KEY)[0].summary
+    assert problem.text == f"{summary} At table 't', column 'c'."
 
 
 def test_unknown_key_in_second_column_names_that_column() -> None:

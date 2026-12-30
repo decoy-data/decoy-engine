@@ -65,6 +65,7 @@ from pydantic import (
     model_validator,
 )
 
+from decoy_engine._execution_error import name_repr
 from decoy_engine.errors import ConfigRuleError
 
 
@@ -136,11 +137,13 @@ class FixedWidthLayout(BaseModel):
         prev_end = 0
         for column in self.columns:
             if column.name in seen_names:
-                raise ConfigRuleError(f"fixed_width layout: duplicate column name {column.name!r}")
+                raise ConfigRuleError(
+                    f"fixed_width layout: duplicate column name {name_repr(column.name)}"
+                )
             seen_names.add(column.name)
             if column.start < prev_end:
                 raise ConfigRuleError(
-                    f"fixed_width layout: column {column.name!r} (start={column.start}) "
+                    f"fixed_width layout: column {name_repr(column.name)} (start={column.start}) "
                     f"overlaps a preceding column or is out of order (preceding column "
                     f"ends at {prev_end}); columns must be listed in ascending, "
                     "non-overlapping start order"

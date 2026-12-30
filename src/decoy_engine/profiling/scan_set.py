@@ -37,7 +37,7 @@ from pydantic import TypeAdapter
 from pydantic import ValidationError as _PydanticValidationError
 
 from decoy_engine import reason_adapter, reasons
-from decoy_engine._execution_error import lazy_source_changed
+from decoy_engine._execution_error import lazy_source_changed, name_repr
 from decoy_engine._field_names import repeated_names
 from decoy_engine._lexeme import split_declared
 from decoy_engine.config import PipelineConfigError, SourceDescriptor
@@ -301,7 +301,7 @@ def _validated(name: str, raw: Mapping[str, Any]) -> dict[str, Any]:
         failed = True
     if failed:
         # Raised outside the handler so no validation error, and the input it holds, is chained.
-        raise PipelineConfigError(f"source descriptor for table {name!r} is invalid")
+        raise PipelineConfigError(f"source descriptor for table {name_repr(name)} is invalid")
     dumped: dict[str, Any] = model.model_dump(mode="json")
     return dumped | declared
 
@@ -525,7 +525,7 @@ def _field_core(
     # cell text and must not reach the core.
     return FieldCore(
         name=name,
-        dtype=f.inferred_type,
+        dtype=f.shown_type,
         null_count=f.null_count,
         null_rate=_finite(round(f.null_rate, 4)) if scanned > 0 else None,
         distinct_count=f.distinct_count,

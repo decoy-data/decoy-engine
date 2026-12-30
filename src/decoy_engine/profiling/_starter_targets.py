@@ -14,6 +14,7 @@ from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 
+from decoy_engine._execution_error import name_repr
 from decoy_engine.config import (
     PipelineConfigError,
     TargetDescriptor,
@@ -58,7 +59,9 @@ def allocate_targets(scan: ScanSet, given: Mapping[str, Any]) -> dict[str, Any]:
         if name in given:
             explicit = given[name]
             if not isinstance(explicit, Mapping) or not explicit:
-                raise ValueError(f"the target given for table {name!r} is empty or not a mapping")
+                raise ValueError(
+                    f"the target given for table {name_repr(name)} is empty or not a mapping"
+                )
             out[name] = copy.deepcopy(dict(explicit))
         else:
             shared = table.descriptor["type"] == "file" and readers[table.descriptor["path"]] > 1
@@ -96,4 +99,6 @@ def refuse_shared_destinations(targets: Mapping[str, Any], table_names: Sequence
     groups = duplicate_target_groups(validated, table_names)
     if groups:
         first, second = groups[0][:2]
-        raise ValueError(f"tables {first!r} and {second!r} share one target destination")
+        raise ValueError(
+            f"tables {name_repr(first)} and {name_repr(second)} share one target destination"
+        )

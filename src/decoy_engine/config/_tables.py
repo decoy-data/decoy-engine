@@ -44,6 +44,8 @@ from pydantic import (
 from pydantic_core import PydanticCustomError, ValidationError
 
 from decoy_engine import reasons
+from decoy_engine._config_text import config_root_position
+from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.config._generate_option_catalog import POOLED_TYPE, closed_key_schema
 from decoy_engine.config._generate_options import option_problems, problem_details
 from decoy_engine.config._generate_unique import (
@@ -448,22 +450,22 @@ class TableConfig(BaseModel):
         if self.generate_columns:
             if self.columns:
                 raise ConfigRuleError(
-                    f"table {self.name!r}: a generate table (generate_columns) must "
+                    f"table {name_repr(self.name)}: a generate table (generate_columns) must "
                     f"not also declare mask columns"
                 )
             if self.row_count is None or self.row_count < 0:
                 raise ConfigRuleError(
-                    f"table {self.name!r}: a generate table requires a non-negative row_count"
+                    f"table {name_repr(self.name)}: a generate table requires a non-negative row_count"
                 )
         else:
             if not self.columns:
                 raise ConfigRuleError(
-                    f"table {self.name!r}: a mask table requires at least one column "
+                    f"table {name_repr(self.name)}: a mask table requires at least one column "
                     f"(or use generate_columns + row_count to generate)"
                 )
             if self.row_count is not None:
                 raise ConfigRuleError(
-                    f"table {self.name!r}: row_count is only valid on a generate table "
+                    f"table {name_repr(self.name)}: row_count is only valid on a generate table "
                     f"(with generate_columns)"
                 )
         # S17 Phase B (2026-05-30): cross-check
@@ -481,13 +483,53 @@ class TableConfig(BaseModel):
                     conflicts = mask_col_names & set(op.columns)
                     if conflicts:
                         raise ConfigRuleError(
-                            f"table {self.name!r}: drop_column transform drops columns "
-                            f"{sorted(conflicts)} that also have mask strategies declared. "
+                            f"table {name_repr(self.name)}: drop_column transform drops columns "
+                            f"{names_text(sorted(conflicts))} that also have mask strategies declared. "
                             f"Either drop the columns OR mask them, not both -- mask "
                             f"strategies run AFTER transforms, so the strategy would land "
                             f"on a missing column and fail mid-run."
                         )
         return self
+
+
+def is_declared_column(entry: Mapping[str, Any]) -> bool:
+    """A column entry counts as declared when it has a non-empty name and strategy."""
+    name, strategy = entry.get("name"), entry.get("strategy")
+    return isinstance(name, str) and bool(name) and isinstance(strategy, str) and bool(strategy)
+
+
+def declared_column_places(config: Mapping[str, Any], table: str) -> dict[str, str]:
+    """Each declared column of `table` with the config path of its first declaration, in order.
+    A path holds list positions, never names, which may hold a dot. The declarations are:
+    its `columns` entries, the columns of its `drop_column` transforms, then the child columns of
+    every composite relationship whose child is `table`. Scalar FK children are not added; they
+    must be `columns` entries."""
+    tables = config.get("tables") or []
+    named = ((i, t) for i, t in enumerate(tables) if isinstance(t, Mapping))
+    at_table, entry = next(((i, t) for i, t in named if t.get("name") == table), (0, {}))
+    found = [
+        (c["name"], config_root_position("tables", at_table, "columns", i).key)
+        for i, c in enumerate(entry.get("columns") or [])
+        if isinstance(c, Mapping) and is_declared_column(c)
+    ]
+    for at, op in enumerate(entry.get("transforms") or []):
+        if isinstance(op, Mapping) and op.get("op") == "drop_column":
+            found += [
+                (c, config_root_position("tables", at_table, "transforms", at, "columns", i).key)
+                for i, c in enumerate(op.get("columns") or [])
+            ]
+    for at, rel in enumerate(config.get("relationships") or []):
+        children = (rel.get("children") or []) if isinstance(rel, Mapping) else []
+        for child_at, child in enumerate(children):
+            cols = child.get("columns") if isinstance(child, Mapping) else None
+            if child.get("table") == table and isinstance(cols, list) and len(cols) > 1:
+                where = ("relationships", at, "children", child_at, "columns")
+                found += [(c, config_root_position(*where, i).key) for i, c in enumerate(cols)]
+    places: dict[str, str] = {}
+    for name, path in found:
+        if isinstance(name, str):
+            places.setdefault(name, path)
+    return places
 
 
 def generate_columns_of(table: Mapping[str, Any]) -> list[Any]:

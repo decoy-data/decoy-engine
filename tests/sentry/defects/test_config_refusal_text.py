@@ -134,7 +134,7 @@ def test_an_unapproved_new_key_still_fails_the_merge_base_check() -> None:
 
 
 def test_the_approved_keys_come_from_this_sentrys_registry_rows() -> None:
-    assert "config/_pipeline.py::PipelineConfig._subset_stage_constraints::63b8b5c469" in (
+    assert "config/_pipeline.py::PipelineConfig._subset_stage_constraints::b11a9f4e69" in (
         _approved_keys()
     )
 

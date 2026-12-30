@@ -140,6 +140,7 @@ from decoy_engine.config._tables import (
     GenerateColumnConfig,
     TableConfig,
     classify_table_kinds,
+    declared_column_places,
     generate_columns_of,
 )
 from decoy_engine.config._targets import (
@@ -221,6 +222,7 @@ __all__ = [
     "categorical_categories",
     "classify_table_kinds",
     "constant_arrow_type",
+    "declared_column_places",
     "declares_unique",
     "dismissal_matches",
     "distinct_categories",

@@ -542,10 +542,6 @@
    "reason": "over the limit when the code-health ratchet was recorded (2026-12-29); may only shrink",
    "max": 105
   },
-  "src/decoy_engine/expressions/_lark_parser.py::compile_expr::lines": {
-   "reason": "over the limit when the code-health ratchet was recorded (2026-12-29); may only shrink",
-   "max": 120
-  },
   "src/decoy_engine/generation/_admission.py::classify_plan::lines": {
    "reason": "over the limit when the code-health ratchet was recorded (2026-12-29); may only shrink",
    "max": 252

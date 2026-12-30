@@ -51,6 +51,8 @@ _GRAMMAR_PATH = Path(__file__).parent / "grammar.lark"
 # for the 10k-eval/s budget; measured at <0.05ms/parse.
 _PARSER = lark.Lark(
     _GRAMMAR_PATH.read_text(encoding="utf-8"),
+    # The grammar imports a terminal of the `when:` grammar beside it.
+    source_path=str(_GRAMMAR_PATH),
     parser="earley",
     ambiguity="resolve",
 )
@@ -93,8 +95,8 @@ def compile_expr(expr_string: str) -> CompiledExpression:
     validated at compile time so a bad escape fails immediately rather
     than crashing per-row at evaluate time.
 
-    Note: string literals must use double quotes. Single-quoted strings
-    (e.g. ``'hello'``) are not in the closed grammar; use ``"hello"``.
+    Text is ``"hello"``, with backslash escapes, or ``'hello'``, taken as written
+    as in ``when:``: no quote, backslash or control character.
 
     Supported built-in forms: ``concat(a, b, ...)`` (two or more arguments),
     ``slice(s, start[, end])`` (Python-native 0-indexed slicing, e.g.
@@ -139,40 +141,7 @@ def compile_expr(expr_string: str) -> CompiledExpression:
             f"into intermediate columns."
         )
 
-    try:
-        tree = _PARSER.parse(expr_string)
-    except (
-        lark.exceptions.ParseError,
-        lark.exceptions.UnexpectedCharacters,
-        lark.exceptions.UnexpectedToken,
-        lark.exceptions.UnexpectedEOF,
-    ) as exc:
-        # L1: if the expression contains single quotes, add a targeted hint.
-        single_quote_hint = (
-            " Note: string literals must use double quotes, not single quotes "
-            "(e.g. \"hello\" not 'hello')."
-            if "'" in expr_string
-            else ""
-        )
-        raise ValidationError(
-            f"unsupported expression{_position(exc)}: it is outside the closed "
-            f"operator set. Only arithmetic (+,-,*,/,//), comparison "
-            f"(==,!=,<,>,<=,>=,in), logical (and,or,not), concat() (n-arg, "
-            f"two or more), slice(s, start[, end]), days_between(), "
-            f"case_when(cond, val, ..., default), if(cond, val, other), if/else "
-            f"ternary, literals, "
-            f"and column references are allowed. Workaround: use a formula "
-            f"strategy for arbitrary Python expressions.{single_quote_hint}"
-        ) from exc
-    except RecursionError as exc:
-        # Belt-and-suspenders: the depth bound above prevents most cases,
-        # but catch any RecursionError that slips through and surface it
-        # as ValidationError so the closed-grammar contract holds.
-        raise ValidationError(
-            f"expression is too deeply nested to parse (exceeded Python "
-            f"recursion limit). Maximum nesting depth is {_MAX_NESTING_DEPTH}. "
-            f"Refactor deeply nested subexpressions into intermediate columns."
-        ) from exc
+    tree = _parsed(expr_string)
 
     # Walk the parse tree and reject dunder identifiers. The grammar's
     # IDENTIFIER regex allows them (underscore is a valid leading char),
@@ -197,6 +166,45 @@ def compile_expr(expr_string: str) -> CompiledExpression:
     _rewrite_if_calls(tree)
 
     return CompiledExpression(source=expr_string, tree=tree)
+
+
+def _parsed(expr_string: str) -> lark.Tree[Any]:
+    """The parse tree, or a fixed refusal, raised after the handlers so that it stands alone."""
+    try:
+        return _PARSER.parse(expr_string)
+    except (
+        lark.exceptions.ParseError,
+        lark.exceptions.UnexpectedCharacters,
+        lark.exceptions.UnexpectedToken,
+        lark.exceptions.UnexpectedEOF,
+    ) as exc:
+        # L1: if the expression contains single quotes, add a targeted hint.
+        single_quote_hint = (
+            " Note: a text in single quotes holds no quote and no backslash; "
+            "write it in double quotes."
+            if "'" in expr_string
+            else ""
+        )
+        refused = ValidationError(
+            f"unsupported expression{_position(exc)}: it is outside the closed "
+            f"operator set. Only arithmetic (+,-,*,/,//), comparison "
+            f"(==,!=,<,>,<=,>=,in), logical (and,or,not), concat() (n-arg, "
+            f"two or more), slice(s, start[, end]), days_between(), "
+            f"case_when(cond, val, ..., default), if(cond, val, other), if/else "
+            f"ternary, literals, "
+            f"and column references are allowed. Workaround: use a formula "
+            f"strategy for arbitrary Python expressions.{single_quote_hint}"
+        )
+    except RecursionError:
+        # Belt-and-suspenders: the depth bound above prevents most cases,
+        # but catch any RecursionError that slips through and surface it
+        # as ValidationError so the closed-grammar contract holds.
+        refused = ValidationError(
+            f"expression is too deeply nested to parse (exceeded Python "
+            f"recursion limit). Maximum nesting depth is {_MAX_NESTING_DEPTH}. "
+            f"Refactor deeply nested subexpressions into intermediate columns."
+        )
+    raise refused
 
 
 def column_refs(compiled: CompiledExpression | lark.Tree[Any]) -> frozenset[str]:
@@ -245,7 +253,7 @@ def _validate_string_escapes(tree: lark.Tree[Any]) -> None:
     for subtree in tree.iter_subtrees():
         if subtree.data == "string_lit":
             token = subtree.children[0]
-            content = str(token)[1:-1]  # strip surrounding double-quote chars
+            content = str(token)[1:-1]  # strip the surrounding quotes
             try:
                 content.encode("raw_unicode_escape").decode("unicode_escape")
                 bad_escape = False
@@ -535,7 +543,7 @@ class _ExprTransformer(lark.Transformer):  # type: ignore[type-arg]
         return int(raw)
 
     def string_lit(self, items: list[Any]) -> str:
-        # ESCAPED_STRING includes surrounding double-quote chars.
+        # The token includes its surrounding quotes.
         raw = str(items[0])
         # Decode standard escape sequences (\n, \t, \\, etc.).
         return raw[1:-1].encode("raw_unicode_escape").decode("unicode_escape")

@@ -29,7 +29,7 @@ def parse_pipeline_config(raw: Any) -> PipelineConfig:
     try:
         return PipelineConfig.model_validate(raw)
     except ValidationError as exc:
-        problems = validation_problems(exc)
+        problems = validation_problems(exc, config=raw)
     # Raised outside the handler so the Pydantic error is not implicit context.
     raise PipelineConfigError.from_problems(problems)
 

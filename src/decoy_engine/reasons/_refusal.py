@@ -104,6 +104,7 @@ class TypeProblem(str, Enum):
     NUMBER_IN_TEXT = "number_in_text"
     TWO_COLUMNS = "two_columns"
     NO_VALUE = "no_value"
+    GENERATE_ONLY_FUNCTION = "generate_only_function"
 
     @classmethod
     def token(cls, value: object) -> str | None:
@@ -177,6 +178,11 @@ _PROBLEM_TEXTS = {
         "The transform compares a column with something that is no text, number, True or False, "
         "such as None. Leave it out of a list. Elsewhere compare with a plain value; a column "
         "compared with itself, as in name != name, finds the rows without a value."
+    ),
+    TypeProblem.GENERATE_ONLY_FUNCTION: SafeText.const(
+        "The transform calls a function that filter and derive do not have. Remove the call. To put texts together, join text with +, as in first + ' ' + last. To "
+        "keep part of a text, give the column the truncate strategy. To change only some rows, "
+        "give the column's rule a when: condition."
     ),
     TypeProblem.LONG_EXPONENT: SafeText.const(
         "The transform holds a number whose exponent is written with ten digits or more. Write the "

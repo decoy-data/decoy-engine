@@ -22,6 +22,15 @@ from decoy_engine.detection.types import DetectionSignal, DetectorMatch
 from decoy_engine.internal.pandas_compat import WidenedTypeName
 from decoy_engine.profiling._basis import Basis
 
+# The pandas type of a column of these shapes is `object` when a cell is empty or the values are
+# decimals, which reads as "mixed". The source says what they hold.
+_HELD_AS_OBJECTS: Final = {
+    ColumnShape.TEXT: "string",
+    ColumnShape.BOOLEAN: "boolean",
+    ColumnShape.DECIMAL: "decimal",
+    ColumnShape.DECIMAL_WIDE: "decimal",
+}
+
 # What a null cell reads as in `TopValue.value`, so a literal cell can read the same.
 NULL_CELL_TEXT: Final = "(null)"
 
@@ -173,6 +182,14 @@ class FieldStats:
     # The Arrow type the source column had before it was widened to read (`date32[day]` for a date
     # past year 9999), else None. Value-free: a type name. `to_dict` omits it when None.
     source_arrow_type: WidenedTypeName | None = None
+
+    @property
+    def shown_type(self) -> str:
+        """The word a saved scan shows. `inferred_type`, which decides how a column is profiled
+        and fitted, is not changed by it."""
+        if self.inferred_type != "mixed":
+            return self.inferred_type
+        return _HELD_AS_OBJECTS.get(self.shape, self.inferred_type)
 
 
 @dataclass

@@ -20,6 +20,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_text
 from decoy_engine.config._namespaces import refuse_namespace_placeholder
 
 OrphanPolicyLiteral = Literal["preserve", "remap", "warn", "fail"]
@@ -68,20 +69,22 @@ def relationship_shape_error(
     apply. Checked in order: an unknown parent or child table, a parent/child column-count
     mismatch, a key column missing from a table whose columns are known. With
     `columns_by_table=None` only the count rule runs. The path names tables and columns, never
-    a value.
+    a value, and a name that the name policy refuses as `<name>`.
     """
     parent = rel["parent"]
-    here = f"relationships[{parent['table']}]"
+    here = f"relationships[{name_text(parent['table'])}]"
     ends = [(parent, "parent"), *((child, "children") for child in rel["children"])]
     if columns_by_table is not None:
         for end, side in ends:
             if end["table"] not in columns_by_table:
-                return str(reasons.config.FK_UNKNOWN_NODE), f"{here}.{side}.{end['table']}"
+                return str(
+                    reasons.config.FK_UNKNOWN_NODE
+                ), f"{here}.{side}.{name_text(end['table'])}"
     for child in rel["children"]:
         if len(parent["columns"]) != len(child["columns"]):
             return (
                 str(reasons.plan.COMPOSITE_COLUMNS_LENGTH_MISMATCH),
-                f"{here}.children.{child['table']}",
+                f"{here}.children.{name_text(child['table'])}",
             )
     if columns_by_table is not None:
         for end, side in ends:
@@ -90,6 +93,6 @@ def relationship_shape_error(
                 if column not in known:
                     return (
                         str(reasons.config.FK_UNKNOWN_COLUMN),
-                        f"{here}.{side}.{end['table']}.{column}",
+                        f"{here}.{side}.{name_text(end['table'])}.{name_text(column)}",
                     )
     return None

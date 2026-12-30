@@ -433,9 +433,10 @@ jobs:
           tests/unit/execution/test_o1_when_routes.py
           -v --tb=short
 
-      # Four companion-gated files outside every other step here (20 tests: the compiled-index
-      # sampler parity, the F31 translator canary, windowed date offsets, bucket perturb shape).
-      # Without this step they skip in every lane. ci/companion-runs.toml lists them as cover.
+      # Files outside every other step here with tests that need the companion: the compiled-index
+      # sampler parity, the F31 translator canary, windowed date offsets, bucket perturb shape, and
+      # the mask phase and telemetry records of a native run. Without this step no lane runs their
+      # companion cases. ci/companion-runs.toml lists the files as cover.
       - name: Companion-gated generation, security and strategy files (companion-present case)
         run: >
           python scripts/ci/pytest_must_not_skip.py --require-companion
@@ -443,6 +444,8 @@ jobs:
           tests/security/test_f31_translator_canary.py
           tests/unit/generation/test_windowed_date_offsets.py
           tests/unit/strategies/test_bucket_perturb_shape.py
+          tests/unit/test_mask_phase_routes.py
+          tests/unit/test_telemetry_recorder.py
           -v --tb=short
 
       # NATIVE-THREADS-DEFAULT A1: masked bytes equal at every thread count, kernels and a

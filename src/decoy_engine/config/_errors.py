@@ -7,9 +7,12 @@ that error holds the submitted values, so it is neither the ``__cause__`` nor th
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 
-from decoy_engine.errors import DecoyError
+from pydantic_core import InitErrorDetails, ValidationError
+
+from decoy_engine.errors import ConfigRuleError, DecoyError
 from decoy_engine.safe_output import ConfigProblem
 
 
@@ -32,3 +35,20 @@ class PipelineConfigError(DecoyError, ValueError):
         lines = [f"{prefix} ({len(problems)} problem{'' if len(problems) == 1 else 's'}):"]
         lines += [f"  {p.location or '(root)'}: {p.text} [{p.code}]" for p in problems]
         return cls("\n".join(lines), problems=problems)
+
+
+@contextmanager
+def refusals_placed_at(*where: str | int) -> Iterator[None]:
+    """A `ConfigRuleError` raised inside becomes a validation error at `where`: a model
+    validator's own error has no location below the model. For a rule whose message names the
+    place itself."""
+    refused: ConfigRuleError | None = None
+    try:
+        yield
+    except ConfigRuleError as exc:
+        refused = exc
+        refused.names_its_place = True
+    if refused is not None:
+        ctx = {"error": refused}
+        error = InitErrorDetails(type="value_error", loc=where, input=None, ctx=ctx)
+        raise ValidationError.from_exception_data("PipelineConfig", [error])
