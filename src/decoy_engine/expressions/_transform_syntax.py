@@ -12,6 +12,7 @@ import ast
 import tokenize
 import unicodedata
 
+
 def unused_prefix(prefix: str, text: str) -> str:
     """`prefix`, made longer until no name in `text` can start with it. Python reads a name in its
     NFKC form, so the text is searched in that form."""

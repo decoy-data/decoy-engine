@@ -56,12 +56,17 @@ def test_concat_inside_a_condition_keeps_the_rows_that_plus_keeps() -> None:
 
 @pytest.mark.parametrize(
     "expression",
-    ["concat(n, n)", "concat(a, n)", "concat(n, a)", "concat(a, 1)", "concat(1, 2)", "concat(d, a)"],
+    [
+        "concat(n, n)",
+        "concat(a, n)",
+        "concat(n, a)",
+        "concat(a, 1)",
+        "concat(1, 2)",
+        "concat(d, a)",
+    ],
 )
 def test_concat_never_adds_and_refuses_what_is_no_text(expression: str) -> None:
-    table = pa.table(
-        {"a": ["x"], "n": pa.array([2]), "d": pa.array([0], type=pa.date32())}
-    )
+    table = pa.table({"a": ["x"], "n": pa.array([2]), "d": pa.array([0], type=pa.date32())})
     with pytest.raises(TransformError) as refused:
         _apply(expression, table)
     assert refused.value.problem == TypeProblem.NUMBER_IN_TEXT
