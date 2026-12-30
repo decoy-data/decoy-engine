@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from decoy_engine._execution_error import name_text
 from decoy_engine.config import PipelineConfig
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.execution import run_pipeline
@@ -321,3 +322,34 @@ def test_a_scan_names_the_table_of_a_refusal_that_did_not_carry_one(tmp_path: Pa
         scan_sources(sources)
 
     assert raised.value.table == TABLE
+
+
+# A source named with a URL that carries a made-up password: the name policy refuses it.
+PASSWORD = "madeUpPw9q"
+URL_NAME = f"postgres://loader:{PASSWORD}@db.invalid:5432/people"
+
+
+@pytest.mark.parametrize("route", ["whole", "chunked", "scan"])
+@pytest.mark.parametrize("fault", ["empty", "utf8-body", "gz-garbage", "open-quote"])
+def test_a_source_named_like_a_secret_shows_only_the_safe_name(
+    tmp_path: Path, fault: str, route: str
+) -> None:
+    name, data, code = FAULTS[fault]
+    (tmp_path / name).write_bytes(data)
+    descriptor = _descriptor(tmp_path / name)
+    dialect = _lazy(descriptor).dialect
+
+    def work() -> None:
+        if route == "scan":
+            scan_sources({URL_NAME: descriptor})
+            return
+        options = {} if route == "whole" else {"chunksize": 500}
+        result = read_csv_source(descriptor["path"], dialect, table=URL_NAME, **options)
+        list(result) if route == "chunked" else None
+
+    with pytest.raises(PipelineValidationError) as raised:
+        work()
+
+    error = raised.value
+    assert (str(error.code), error.table) == (code, name_text(URL_NAME))
+    assert PASSWORD not in f"{error} {error.args!r} {error.table}"
