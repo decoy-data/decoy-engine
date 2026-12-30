@@ -20,6 +20,7 @@ from typing import Any, Literal
 
 from decoy_engine import reasons
 from decoy_engine.config import Dismissal, PipelineConfigError
+from decoy_engine.config._entry_names import refuse_decisions
 from decoy_engine.detection.types import DetectorSource, ModelRef
 from decoy_engine.profiling import (
     check_starter_config,
@@ -110,6 +111,7 @@ def finding_edits(
     config: Mapping[str, Any], report: Mapping[str, Any], decisions: Sequence[FindingDecision]
 ) -> tuple[ConfigEdit, ...]:
     """The config edits that carry out `decisions` over the findings of `report`."""
+    refuse_decisions(decisions)
     rows = _report_rows(report)
     keys = declared_key_namespaces(config.get("relationships") or ())
     tables = {t.get("name"): t for t in config.get("tables") or () if isinstance(t, Mapping)}

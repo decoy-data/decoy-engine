@@ -40,7 +40,7 @@ from decoy_engine import reason_adapter, reasons
 from decoy_engine._execution_error import lazy_source_changed, name_repr, name_text
 from decoy_engine._field_names import repeated_names
 from decoy_engine._lexeme import split_declared
-from decoy_engine.config import PipelineConfigError, SourceDescriptor
+from decoy_engine.config import PipelineConfigError, SourceDescriptor, refused_table
 from decoy_engine.config._pre_scan import PreScanConfig
 from decoy_engine.contracts.column_shape import ColumnShape, classify_column, source_format_for
 from decoy_engine.detection import stated_columns
@@ -258,7 +258,7 @@ def validate_scan_inputs(
     `full_pipeline` is for a config that is a whole pipeline: a relationship with a generate
     end (a table not in `sources`) is counted in `unchecked`, not refused, and positions are
     the entries' own. Otherwise every relationship must name sources; `positions` renumbers."""
-    descriptors = {name: _validated(name, raw) for name, raw in sources.items()}
+    descriptors = {refused_table(n): _validated(n, raw) for n, raw in sources.items()}
     selected = list(descriptors) if tables is None else list(tables)
     if repeated_names(selected):
         raise PipelineConfigError("tables selects the same table more than once")

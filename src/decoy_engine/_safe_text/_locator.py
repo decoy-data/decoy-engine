@@ -30,6 +30,8 @@ _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:")
 _HOST = re.compile(r"(?:\[[0-9A-Za-z:.%_~-]+\]|[A-Za-z0-9._~%!$&'()*+,;=-]*)(?::[0-9]*)?")
 # `name:secret@` inside one segment: an scp-style or `/tmp/a:b@c` shape (D6).
 _SEGMENT_BREAK = re.compile(r"[\s/\\]+")
+# `name:secret@` from an authority's start, whatever the secret holds.
+_PASSWORD_AT = re.compile(r"[^/?#\\@:]*:[^@]+@")
 # Marks a printable table or column name must not hold (see `_name.approve_name`).
 NAME_FORBIDDEN = re.compile(r"[/\\;=@]|://")
 _SCHEME_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-")
@@ -49,6 +51,7 @@ class LocatorScan:
     shown: str  # display text; credential spans replaced by "<redacted>"
     carries_credentials: bool  # True exactly when shown != text
     published: str | None  # third-party publish form (D6); None means withhold the value
+    holds_password: bool = False  # a URL whose userinfo has a password (`user:password@host`)
 
 
 def scan_locator(text: str) -> LocatorScan:
@@ -63,7 +66,8 @@ def scan_locator(text: str) -> LocatorScan:
         shown += walk.body[pos:start] + _REDACTED
         pos = end
     shown += walk.body[pos:]
-    return LocatorScan(kind, shown, shown != text, walk.published(text, shown))
+    published = walk.published(text, shown)
+    return LocatorScan(kind, shown, shown != text, published, walk.holds_password)
 
 
 _C0_AND_SPACE = "".join(map(chr, range(0x21)))
@@ -81,6 +85,7 @@ class _Walk:
         self.urls = 0
         self.withhold = False
         self.userinfo_hidden = False
+        self.holds_password = False
 
     def run(self) -> LocatorKind:
         body = self.body
@@ -173,12 +178,16 @@ class _Walk:
                 at, end = u_at, u_end
         host = body[at + 1 : end] if at >= 0 else body[auth:end]
         if _HOST.fullmatch(host) is None:
+            # `user:pa/ss@host`: a password that was not encoded, so no authority parses.
+            self.holds_password = self.holds_password or bool(_PASSWORD_AT.match(body, auth))
             self.replaced.append((auth, len(body)))
             self.withhold = True
             return None
         if "%" in body[auth:end]:
             self.withhold = True
         userinfo = body[auth:at] if at >= 0 else ""
+        if userinfo.partition(":")[2]:
+            self.holds_password = True
         if userinfo and (scheme.lower() not in _ID_SCHEMES or ":" in userinfo):
             self.replaced.append((auth, at))
         origin = f"{scheme}://{host}" if scheme else f"//{host}"

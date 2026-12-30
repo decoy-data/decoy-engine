@@ -16,6 +16,7 @@ import polars as pl
 import pyarrow as pa
 
 from decoy_engine import fileaccess
+from decoy_engine.config._entry_names import refuse_name
 from decoy_engine.fileaccess import FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.fileaccess.adapters import polars as polars_adapter
@@ -176,6 +177,7 @@ class ParquetPathInput:
 def as_input(name: str, value: object) -> TableInput:
     """Wrap one supplied table; an input already wrapped passes through unchanged. Anything
     but the known kinds is a programming error."""
+    refuse_name(name, "a table name among the subset sources")
     # The concrete kinds go first: before Python 3.12 a protocol isinstance reads every property,
     # and `ParquetPathInput`'s properties open the file.
     if isinstance(value, (ResidentInput, LazyInput, ParquetPathInput)):

@@ -32,7 +32,6 @@ from collections.abc import Iterator
 from typing import Any, Literal
 
 from pydantic import (
-    BaseModel,
     ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
@@ -51,6 +50,7 @@ from decoy_engine.config._delivery import (
     best_effort_text,
     is_unreleased_delivery_mode,
 )
+from decoy_engine.config._entry_names import NAME_PLACES, CheckedNames
 from decoy_engine.config._errors import refusals_placed_at
 from decoy_engine.config._generate_options import problem_details
 from decoy_engine.config._generate_relational import (
@@ -109,7 +109,7 @@ def is_valid_pipeline_name(value: object) -> bool:
     return value.split(".", 1)[0].upper() not in _WINDOWS_DEVICES
 
 
-class PipelineConfig(BaseModel):
+class PipelineConfig(CheckedNames):
     """Strict, validated pipeline configuration.
 
     Callers do:
@@ -122,6 +122,7 @@ class PipelineConfig(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    name_places = NAME_PLACES
 
     version: Literal[2]
     # Optional pipeline name (PROJECT-LAYOUT). Strict: a non-string is refused, never coerced.

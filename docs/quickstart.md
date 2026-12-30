@@ -73,6 +73,13 @@ targets:
 `strategy: faker` swaps a value for a synthetic one from a named provider;
 `redact` replaces every non-null value with a constant; `passthrough` leaves
 the column untouched. The full catalog is in [strategies](strategies.md).
+
+A table, column, reference, namespace or layout name may not be a URL that holds a password
+(`scheme://user:password@host`). The engine repeats names in messages, logs and records, so it
+refuses such a name where it comes in, with `name_holds_password` and the position (for example
+`column 4 of the source of tables[1]`), never the name. Rename the column or table. A plain URL, a
+URL with a user and no password, a query or a fragment, an e-mail address, a unit and a path are
+accepted.
 A `format: parquet` source is one file. It delivers the columns of that file; a folder name such as
 `dt=2026-01-01` adds none.
 
