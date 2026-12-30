@@ -236,7 +236,8 @@ def finish_through_interrupt(step: Callable[[], T]) -> T:
 
     For the removal of staged data: stopped half way it leaves unmasked rows behind, and nothing
     runs it again. `step` must be safe to run again from its start. The interrupt is raised even
-    when a later run fails (that error is its context, and the caller's error is behind it)."""
+    when a later run fails (that error is its context, and the caller's error is behind it); only a
+    `MemoryError` goes on in its place, with the interrupt as its context."""
     behind = sys.exception()
     held: BaseException | None = None
     while True:
@@ -245,6 +246,9 @@ def finish_through_interrupt(step: Callable[[], T]) -> T:
             break
         except (KeyboardInterrupt, SystemExit) as interrupt:
             held = held or interrupt
+        except MemoryError as memory:  # reaches its own boundary, the interrupt behind it
+            memory.__context__ = held or memory.__context__
+            raise
         except BaseException as error:
             if held is None:
                 raise
