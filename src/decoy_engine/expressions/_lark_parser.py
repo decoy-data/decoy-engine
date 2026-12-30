@@ -49,8 +49,9 @@ _GRAMMAR_PATH = Path(__file__).parent / "grammar.lark"
 # earley handles the slightly ambiguous ternary rule cleanly; lalr(1)
 # is faster but requires a fully unambiguous grammar. earley is fine
 # for the 10k-eval/s budget; measured at <0.05ms/parse.
-_PARSER = lark.Lark(
-    _GRAMMAR_PATH.read_text(encoding="utf-8"),
+# `open` resolves the grammar's import of the `when:` grammar's terminal beside it.
+_PARSER = lark.Lark.open(
+    str(_GRAMMAR_PATH),
     parser="earley",
     ambiguity="resolve",
 )
@@ -93,8 +94,9 @@ def compile_expr(expr_string: str) -> CompiledExpression:
     validated at compile time so a bad escape fails immediately rather
     than crashing per-row at evaluate time.
 
-    Note: string literals must use double quotes. Single-quoted strings
-    (e.g. ``'hello'``) are not in the closed grammar; use ``"hello"``.
+    Text is written ``"hello"`` or ``'hello'``. Double quotes read backslash
+    escapes. Single quotes hold the text as written, as in ``when:``: no quote,
+    backslash or control character.
 
     Supported built-in forms: ``concat(a, b, ...)`` (two or more arguments),
     ``slice(s, start[, end])`` (Python-native 0-indexed slicing, e.g.
@@ -149,8 +151,8 @@ def compile_expr(expr_string: str) -> CompiledExpression:
     ) as exc:
         # L1: if the expression contains single quotes, add a targeted hint.
         single_quote_hint = (
-            " Note: string literals must use double quotes, not single quotes "
-            "(e.g. \"hello\" not 'hello')."
+            " Note: a text in single quotes holds no quote and no backslash; "
+            "write it in double quotes."
             if "'" in expr_string
             else ""
         )
@@ -245,7 +247,7 @@ def _validate_string_escapes(tree: lark.Tree[Any]) -> None:
     for subtree in tree.iter_subtrees():
         if subtree.data == "string_lit":
             token = subtree.children[0]
-            content = str(token)[1:-1]  # strip surrounding double-quote chars
+            content = str(token)[1:-1]  # strip the surrounding quotes
             try:
                 content.encode("raw_unicode_escape").decode("unicode_escape")
                 bad_escape = False
@@ -535,7 +537,7 @@ class _ExprTransformer(lark.Transformer):  # type: ignore[type-arg]
         return int(raw)
 
     def string_lit(self, items: list[Any]) -> str:
-        # ESCAPED_STRING includes surrounding double-quote chars.
+        # The token includes its surrounding quotes.
         raw = str(items[0])
         # Decode standard escape sequences (\n, \t, \\, etc.).
         return raw[1:-1].encode("raw_unicode_escape").decode("unicode_escape")

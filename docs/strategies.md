@@ -3427,9 +3427,10 @@ other than `concat`, `slice`, `days_between`, `case_when` and `if`, attribute
 access (`.`), subscript syntax (`[]`), `import`, and dunder identifiers
 (`__class__`, etc.).
 
-String literals must use double quotes (`"hello"`); single-quoted strings
-(`'hello'`) are not in the grammar. String escape sequences are validated at
-compile time.
+A text is written in double quotes (`"hello"`) or in single quotes (`'hello'`).
+Double quotes read backslash escapes, which are validated at compile time.
+Single quotes hold the text as written, as in `when:`: no quote, backslash or
+control character.
 
 #### API
 

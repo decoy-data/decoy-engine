@@ -496,19 +496,29 @@ class TestStringEscapeCompileTime:
         assert result == "a\\b"
 
 
-class TestSingleQuoteHint:
-    """L1: single-quoted strings get a helpful error message."""
+class TestSingleQuotedText:
+    """Single quotes hold text here as they do in `when:` and `where`."""
 
-    def test_single_quoted_string_mentions_double_quotes(self):
-        """Rejection of single-quoted strings must hint at double quotes."""
-        compile_expr, _ = _get_parser()
-        with pytest.raises(ValidationError, match="double"):
-            compile_expr("'hello'")
+    @pytest.mark.parametrize("text", ["-", "hello", "", "a b", "é€", "a`b"])
+    def test_single_quotes_give_the_text_that_double_quotes_give(self, text):
+        compile_expr, evaluate = _get_parser()
+        single = evaluate(compile_expr(f"concat('{text}', x)"), {"x": "!"})
+        double = evaluate(compile_expr(f'concat("{text}", x)'), {"x": "!"})
+        assert single == double == f"{text}!"
 
-    def test_single_quoted_membership_mentions_double_quotes(self):
+    def test_single_quoted_membership(self):
+        compile_expr, evaluate = _get_parser()
+        assert evaluate(compile_expr("x in ['cat', 'dog']"), {"x": "dog"}) is True
+
+    def test_a_quote_inside_double_quotes_is_still_text(self):
+        compile_expr, evaluate = _get_parser()
+        assert evaluate(compile_expr("""concat("a'", "'b")"""), {}) == "a''b"
+
+    @pytest.mark.parametrize("expr", ["""'say "hi"'""", r"'a\nb'", "'a\tb'", "'open"])
+    def test_what_single_quotes_cannot_hold_points_at_double_quotes(self, expr):
         compile_expr, _ = _get_parser()
-        with pytest.raises(ValidationError, match="double"):
-            compile_expr("x in 'cat'")
+        with pytest.raises(ValidationError, match="write it in double quotes"):
+            compile_expr(expr)
 
 
 @pytest.mark.perf
