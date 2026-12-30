@@ -63,6 +63,10 @@ REFUSED = [
     f"https://h/x?next=postgres://u:{PASSWORD}@db/a",
     f"https://h/x#postgres://u:{PASSWORD}@db",
     f"https://h/x?a=1&b=https://h2/y&c=https://u:{PASSWORD}@h3",
+    # a first host that does not parse, then a second URL
+    f"https://ho st/a https://u:{PASSWORD}@h",
+    f"https://ho st/a?n=https://u:{PASSWORD}@h",
+    f"https://ho st/a#https://u:{PASSWORD}@h",
     # a drive-like form whose first segment reads as a user and a password
     f"C:/u:{PASSWORD}@host",
 ]

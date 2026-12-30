@@ -186,7 +186,8 @@ class _Walk:
         return at, end, host
 
     def _note_passwords_after(self, start: int) -> None:
-        """A URL inside a query or fragment is hidden with it, and may hold a password too."""
+        """A URL inside text that is hidden whole (a query, a fragment, an unparsable rest) may
+        hold a password too."""
         found = self._next_start(start)
         while found is not None:
             self._authority(found[1], found[2])
@@ -201,6 +202,7 @@ class _Walk:
         if _HOST.fullmatch(host) is None:
             self.replaced.append((auth, len(body)))
             self.withhold = True
+            self._note_passwords_after(auth)
             return None
         if "%" in body[auth:end]:
             self.withhold = True
