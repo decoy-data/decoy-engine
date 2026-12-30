@@ -190,3 +190,24 @@ def test_a_wrong_bulk_answer_turns_the_comparison_red(monkeypatch: pytest.Monkey
     everyone = lambda text, lowered: np.ones(len(text), dtype=bool)
     monkeypatch.setattr(own_text, "plain_text_rows", everyone)
     assert _differences(source, values, slots) > 0
+
+
+def test_the_keys_are_charged_to_the_set() -> None:
+    values = SlotSet.of(pd.Series(np.array([f"name{i}" for i in range(500)], dtype=object)))
+    keys = values.text_keys
+    assert keys is not None
+    charged = values.retained_bytes()
+    values.__dict__["text_keys"] = None  # the same set as if it held no text keys
+    assert charged - values.retained_bytes() == int(keys.nbytes)
+
+
+def test_own_value_ready_builds_the_keys_before_the_ledger_measures() -> None:
+    from decoy_engine.generation.pool._own_value import own_value_ready
+
+    class _Pool:
+        own_value_set = None
+        values = np.array(["Ann", "Bob", "Cy"], dtype=object)
+
+    pool = _Pool()
+    own_value_ready(pool)  # type: ignore[arg-type]
+    assert "text_keys" in pool.own_value_set.__dict__
