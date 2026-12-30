@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from decoy_engine import fileaccess
+from decoy_engine._execution_error import name_text
 from decoy_engine._pandas_meta import arrow_columns
 from decoy_engine.config import declared_column_places
 from decoy_engine.contracts.read_as_text import read_as_text_columns
@@ -160,7 +161,7 @@ def _missing_finding(
     return DeclarationFinding(
         "missing",
         table,
-        f"column {lacking[0]} is declared but the source has no such column "
+        f"column {name_text(lacking[0])} is declared but the source has no such column "
         f"({len(lacking)} missing); {fix}",
         tuple(lacking),
         places[lacking[0]],
@@ -188,7 +189,7 @@ def declaration_findings(
                 DeclarationFinding(
                     "table",
                     item.table,
-                    f"has no tables entry{width}; add a table named {item.table} that lists "
+                    f"has no tables entry{width}; add a table named {name_text(item.table)} that lists "
                     "every column, or remove the source",
                     item.columns or (),
                 )

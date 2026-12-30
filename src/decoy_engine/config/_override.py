@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from decoy_engine._execution_error import names_text
 from decoy_engine.config._errors import PipelineConfigError
 from decoy_engine.config._parse import parse_pipeline_config
 
@@ -51,9 +52,9 @@ def override_sources(
     if missing or extra:
         parts: list[str] = []
         if missing:
-            parts.append(f"missing source binding for tables: {sorted(missing)!r}")
+            parts.append(f"missing source binding for tables: {names_text(sorted(missing))}")
         if extra:
-            parts.append(f"extra source keys not in tables: {sorted(extra)!r}")
+            parts.append(f"extra source keys not in tables: {names_text(sorted(extra))}")
         raise PipelineConfigError(
             "override_sources: source binding does not match declared tables: " + "; ".join(parts)
         )

@@ -205,6 +205,8 @@ def _location(loc: tuple[Any, ...]) -> str:
     for seg in loc:
         if isinstance(seg, int):
             parts.append(f"[{seg}]")
+        elif reasons.approve_name(str(seg)) is None:
+            break  # a key the user typed: the location stops at its parent
         else:
             parts.append(("." if parts else "") + str(seg))
     return "".join(parts)

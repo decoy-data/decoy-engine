@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from decoy_engine._execution_error import name_repr
 from decoy_engine.errors import ConfigRuleError
 
 PredicateOpLiteral = Literal["eq", "ne", "lt", "le", "gt", "ge", "in", "is_null", "is_not_null"]
@@ -45,33 +46,33 @@ class SubsetSeedConfig(BaseModel):
         if self.mode == "sample":
             if not self.key_columns:
                 raise ConfigRuleError(
-                    f"subset seed for table {self.table!r}: mode='sample' requires "
+                    f"subset seed for table {name_repr(self.table)}: mode='sample' requires "
                     "non-empty key_columns"
                 )
             has_fraction = self.fraction is not None
             has_count = self.count is not None
             if has_fraction == has_count:
                 raise ConfigRuleError(
-                    f"subset seed for table {self.table!r}: mode='sample' requires exactly "
+                    f"subset seed for table {name_repr(self.table)}: mode='sample' requires exactly "
                     "one of fraction/count"
                 )
         elif self.mode == "filter":
             if not self.predicates:
                 raise ConfigRuleError(
-                    f"subset seed for table {self.table!r}: mode='filter' requires "
+                    f"subset seed for table {name_repr(self.table)}: mode='filter' requires "
                     "non-empty predicates"
                 )
         elif self.mode == "keys":
             if not self.key_columns or not self.keys:
                 raise ConfigRuleError(
-                    f"subset seed for table {self.table!r}: mode='keys' requires non-empty "
+                    f"subset seed for table {name_repr(self.table)}: mode='keys' requires non-empty "
                     "key_columns and keys"
                 )
             width = len(self.key_columns)
             for tup in self.keys:
                 if len(tup) != width:
                     raise ConfigRuleError(
-                        f"subset seed for table {self.table!r}: every key tuple must have "
+                        f"subset seed for table {name_repr(self.table)}: every key tuple must have "
                         f"length {width} (== len(key_columns))"
                     )
         return self

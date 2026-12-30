@@ -89,7 +89,9 @@ STRUCTURAL_ROOTS = frozenset(
         "kind",
     }
 )
-_BENIGN_CALLS = frozenset(
+# The renderers that put a name through the name policy (`_execution_error`).
+_RENDERERS = frozenset({"name_repr", "name_text", "names_text"})
+_BENIGN_CALLS = _RENDERERS | frozenset(
     {"str", "repr", "sorted", "len", "format", "join", "list", "tuple", "set"}
 )
 
@@ -309,7 +311,8 @@ def engine_producers() -> Producers:
     ambiguous: set[str] = set()
     for path in sorted(SRC.rglob("*.py")):
         for node in ast.parse(path.read_text(encoding="utf-8")).body:
-            if not isinstance(node, ast.FunctionDef):
+            # A renderer is judged by its argument, not by what it returns.
+            if not isinstance(node, ast.FunctionDef) or node.name in _RENDERERS:
                 continue
             if node.name in found:
                 ambiguous.add(node.name)
@@ -578,3 +581,105 @@ def test_message_scan_reaches_modules_that_define_no_public_model(tmp_path: Path
     )
     found = scan_messages(tmp_path, frozenset(), producers={})
     assert any(k.startswith("value-bearing::helper.py::check::") for k in found)
+
+
+# -- rule 3: a name in a refusal message goes through the name policy -------------------------
+
+# Interpolated expressions that hold no name. A new entry needs its reason.
+_NOT_NAMES = {
+    "self.format": "a Literal of the engine",
+    "column.start": "an int",
+    "prev_end": "an int",
+    "width": "an int",
+    "sorted(_WIRED_TRIGGERS)": "engine constants",
+    "problem": "a fixed dialect phrase",
+    "position": "a count",
+    "label": "a generated key label",
+    "role": "a fixed word",
+    "kind": "a type name of the engine",
+    "'; '.join(parts)": "parts that are built with names_text",
+}
+
+
+def _rendered(part: ast.expr, binds: Mapping[str, ast.expr]) -> bool:
+    """A renderer call, a join of renderer calls, or a local that is bound to one of those."""
+    if isinstance(part, ast.Name) and part.id in binds:
+        return _rendered(binds[part.id], {})
+    if not isinstance(part, ast.Call):
+        return False
+    if _last_name(part.func) in _RENDERERS:
+        return True
+    if _last_name(part.func) != "join" or not part.args:
+        return False
+    mapped = part.args[0]  # `map(name_text, names)`
+    return (
+        isinstance(mapped, ast.Call)
+        and _last_name(mapped.func) == "map"
+        and _last_name(mapped.args[0]) in _RENDERERS
+    )
+
+
+def unrendered_names(source: str) -> list[str]:
+    """Each interpolated part of a `ConfigRuleError` or `PipelineConfigError` message that is
+    neither rendered through the name policy nor listed as holding no name."""
+    tree = ast.parse(source)
+    refusals = _rule_error_names(tree) | {"PipelineConfigError"}
+    found: list[str] = []
+    functions = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
+    for scope in [*functions, tree]:
+        inner = [n for n in ast.walk(scope) if n is not scope]
+        if scope is tree:
+            inside = {id(c) for f in functions for c in ast.walk(f)}
+            inner = [n for n in inner if id(n) not in inside]
+        binds = {
+            n.targets[0].id: n.value
+            for n in inner
+            if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
+        }
+        for call in inner:
+            if not isinstance(call, ast.Call) or _last_name(call.func) not in refusals:
+                continue
+            for part in _interpolated(call.args[0]) if call.args else []:
+                constant = isinstance(part, ast.Name) and part.id.isupper()
+                if constant or ast.unparse(part) in _NOT_NAMES or _rendered(part, binds):
+                    continue
+                found.append(ast.unparse(part))
+    return found
+
+
+def test_every_refusal_message_renders_its_names() -> None:
+    found = {
+        path.relative_to(SRC).as_posix(): parts
+        for path in sorted(SRC.rglob("*.py"))
+        if (parts := unrendered_names(path.read_text(encoding="utf-8")))
+    }
+    assert found == {}, "render each name with name_repr, name_text or names_text"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "f'table {self.name!r} is wrong'",
+        "f'table {table} is wrong'",
+        "'table ' + name",
+        "'table {} is wrong'.format(name)",
+        "f\"cycle {' -> '.join(cycle)}\"",
+        "message",
+    ],
+)
+@pytest.mark.parametrize("refusal", ["ConfigRuleError", "PipelineConfigError"])
+def test_the_guard_sees_an_unrendered_name(refusal: str, message: str) -> None:
+    assert unrendered_names(f"def v(self):\n    raise {refusal}({message})\n")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "raise ConfigRuleError(f'table {name_repr(self.name)} is wrong')",
+        "raise PipelineConfigError(f'relationship {position} names {name_text(table)}')",
+        "cycle = ' -> '.join(map(name_text, path))\n    raise ConfigRuleError(f'{cycle}')",
+        "raise ConfigRuleError('fixed')",
+    ],
+)
+def test_the_guard_accepts_a_rendered_name(body: str) -> None:
+    assert unrendered_names(f"def v(self):\n    {body}\n") == []

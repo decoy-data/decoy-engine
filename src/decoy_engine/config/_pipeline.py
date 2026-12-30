@@ -44,6 +44,7 @@ from pydantic_core import PydanticCustomError, ValidationError
 
 from decoy_engine import reasons
 from decoy_engine._config_text import register_config_root_keys
+from decoy_engine._execution_error import name_repr, name_text
 from decoy_engine._field_names import repeated_names
 from decoy_engine.config._delivery import (
     DeliveryConfig,
@@ -126,11 +127,8 @@ class PipelineConfig(BaseModel):
     # Optional pipeline name (PROJECT-LAYOUT). Strict: a non-string is refused, never coerced.
     # Unset stays out of dumps and hashes, so a config without it is byte-identical to before.
     name: str | None = None
-    # FC-1 (2026-06-02): top-level `mode` discriminator dropped. Per-table
-    # kind is inferred from `columns` (mask) vs `generate_columns` (generate)
-    # presence on each TableConfig; a config that lists both kinds is a
-    # legitimate mixed-mode submission. Pre-FC-1 the field defaulted to
-    # "mask" and gated the _mode_consistency validator; both are gone.
+    # There is no top-level `mode`: a table's kind is inferred from `columns` (mask) or
+    # `generate_columns` (generate), and a config may hold both kinds.
     global_settings: GlobalSettings
     # Sources may be empty IFF every table is generate-kind (`_per_table_kind_consistency`
     # below); pure-generate, pure-mask and mixed configs all pass.
@@ -275,13 +273,13 @@ class PipelineConfig(BaseModel):
         if mask_table_names and not self.sources:
             raise ConfigRuleError(
                 "config has at least one mask-kind table "
-                f"({mask_table_names[0]!r}) but no `sources:` block; "
+                f"({name_repr(mask_table_names[0])}) but no `sources:` block; "
                 "mask tables require a declared source"
             )
         for table in generate_tables:
             if not isinstance(table.row_count, int) or table.row_count < 0:
                 raise ConfigRuleError(
-                    f"generate table {table.name!r} must declare a non-negative integer `row_count`"
+                    f"generate table {name_repr(table.name)} must declare a non-negative integer `row_count`"
                 )
         return self
 
@@ -334,8 +332,8 @@ class PipelineConfig(BaseModel):
                     ref_column = extras.get("reference_column")
                     if ref_table not in by_name:
                         raise ConfigRuleError(
-                            f"table {table.name!r}: reference column {col.name!r} "
-                            f"points to unknown table {ref_table!r}"
+                            f"table {name_repr(table.name)}: reference column {name_repr(col.name)} "
+                            f"points to unknown table {name_repr(ref_table)}"
                         )
                     parent = by_name[ref_table]
                     # FC-1: the reference column must exist on whichever kind the parent
@@ -355,36 +353,30 @@ class PipelineConfig(BaseModel):
                         # at validation time so the operator sees a clear
                         # error at submit, not a hung job.
                         raise ConfigRuleError(
-                            f"table {table.name!r}: reference column {col.name!r} "
-                            f"points to mask-kind table {ref_table!r}; generate-to-mask "
+                            f"table {name_repr(table.name)}: reference column {name_repr(col.name)} "
+                            f"points to mask-kind table {name_repr(ref_table)}; generate-to-mask "
                             "FK is deferred to V2.1. Use a generate parent, or wait "
                             "for V2.1."
                         )
                     else:
                         raise ConfigRuleError(
-                            f"table {table.name!r}: reference column {col.name!r} "
-                            f"points to {ref_table!r} which has no columns OR "
+                            f"table {name_repr(table.name)}: reference column {name_repr(col.name)} "
+                            f"points to {name_repr(ref_table)} which has no columns OR "
                             "generate_columns; parent must declare at least one"
                         )
                     if ref_column not in parent_cols:
                         raise ConfigRuleError(
-                            f"table {table.name!r}: reference column {col.name!r} "
-                            f"points to {ref_table}.{ref_column!r}, but "
-                            f"{ref_table!r} declares no such column"
+                            f"table {name_repr(table.name)}: reference column {name_repr(col.name)} "
+                            f"points to {name_text(ref_table)}.{name_repr(ref_column)}, but "
+                            f"{name_repr(ref_table)} declares no such column"
                         )
                     # A self-reference is a tree inside one table, not an edge between tables.
                     if not is_self_reference(table.name, {"type": col.type, **extras}):
                         d.add(ref_table)
             deps[table.name] = d
-        # Detect cycles via DFS three-color marking.
-        # QA walks/generators F4 (2026-06-01, reliability): iterative
-        # DFS with an explicit stack mirrors the rewrite in
-        # `walks/hazards.py::_detect_cycles`. Pre-fix a chain of >1000
-        # tables (or any cycle of depth >1000) raised Python's default
-        # RecursionError at config-load time. Pipeline configs that
-        # large are uncommon, but config validation must never fail
-        # for stack-depth reasons. Iterative DFS produces identical
-        # cycle-detection semantics.
+        # Detect cycles by DFS three-color marking, with an explicit stack as in
+        # `walks/hazards.py::_detect_cycles`: a chain of over 1000 tables must not raise
+        # RecursionError at config load.
         WHITE, GRAY, BLACK = 0, 1, 2
         state = {n: WHITE for n in deps}
 
@@ -409,7 +401,9 @@ class PipelineConfig(BaseModel):
                     continue
                 ps = state.get(parent_name, WHITE)
                 if ps == GRAY:
-                    cycle = " -> ".join([*path[path.index(parent_name) :], parent_name])
+                    cycle = " -> ".join(
+                        map(name_text, [*path[path.index(parent_name) :], parent_name])
+                    )
                     raise ConfigRuleError(f"reference cycle in generate config: {cycle}")
                 if ps == WHITE:
                     state[parent_name] = GRAY
@@ -575,7 +569,7 @@ class PipelineConfig(BaseModel):
         for seed in self.subset.seeds:
             if seed.table not in mask_table_names:
                 raise ConfigRuleError(
-                    f"subset seed names table {seed.table!r}, which is not a declared "
+                    f"subset seed names table {name_repr(seed.table)}, which is not a declared "
                     "mask-kind table with a source in this config"
                 )
 
@@ -588,7 +582,7 @@ class PipelineConfig(BaseModel):
             if os.path.normpath(src.path) in target_paths:
                 # Name the source, never its locator: a path can carry credentials.
                 raise ConfigRuleError(
-                    f"subset input of source {source_name!r} is also a mask target of this "
+                    f"subset input of source {name_repr(source_name)} is also a mask target of this "
                     "pipeline; "
                     "subsetting runs BEFORE masking (subset-then-mask), it cannot consume "
                     "masked output"
