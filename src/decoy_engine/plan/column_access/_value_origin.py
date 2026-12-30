@@ -48,6 +48,11 @@ MIXED_CAUSES: Final = (
 )
 
 Column = tuple[str, str]
+# What can have written a cell. `ValueOrigin.hash_only` holds only when the first is all there is.
+_FULL_HASH: Final = "full_hash"
+_OTHER_RULE: Final = "other_rule"
+_NO_RULE: Final = "no_rule"
+_UNKNOWN: Final = "unknown"
 # In how many rows a rule replaces the source value.
 MaskedRows = Literal["all", "some", "none"]
 # `relationships.normalize_orphan_policy_lookup` keys: parent table and columns, child table and
@@ -74,7 +79,8 @@ class ValueOrigin:
     the column. `null_loses_key` says a null may stand for a key of which only one part was null:
     masking writes a null to every column of such a key. `may_hold_parent_value` marks a foreign
     key the config does not list: the out-of-core join can have written a masked parent value into
-    it. `hash_only` says every cell a rule changed holds a full-length `hash` token."""
+    it. `hash_only` says a full-length `hash` wrote the column and nothing else can have written
+    or left a cell of it."""
 
     fpe: FpeRule | None
     cause: str | None
@@ -100,14 +106,14 @@ class RowRule:
 class _Makers:
     """The rules that can have made a column's cells. `raw` is a cell no rule changed, and
     `source` says a cell may still hold its source value: unlike `raw`, it is false for a column
-    that another rule overwrites in every row. `unhashed` says a rule other than a full-length
-    `hash` can have made a cell."""
+    that another rule overwrites in every row. `writers` names everything that can have written
+    or left a cell."""
 
     fpe: list[FpeRule] = field(default_factory=list)
     one_way: bool = False
     raw: bool = False
     source: bool = False
-    unhashed: bool = False
+    writers: set[str] = field(default_factory=set)
     causes: set[str] = field(default_factory=set)
 
     def add(self, other: _Makers) -> None:
@@ -115,7 +121,7 @@ class _Makers:
         self.one_way |= other.one_way
         self.raw |= other.raw
         self.source |= other.source
-        self.unhashed |= other.unhashed
+        self.writers |= other.writers
         self.causes |= other.causes
 
     def covers(self, other: _Makers) -> bool:
@@ -187,7 +193,7 @@ class ValueOrigins:
             # Only the key that writes this column counts, not a composite key further up.
             null_loses_key=any(composite for _, _, composite in self._steps((table, column))),
             may_hold_parent_value=self._below_a_masked_key((table, column)),
-            hash_only=not makers.unhashed,
+            hash_only=makers.writers == {_FULL_HASH},
         )
 
     def row_rule(self, table: str, column: str) -> RowRule | None:
@@ -276,17 +282,18 @@ class ValueOrigins:
             above = _Makers()
             # A key that leads back to itself is not settled yet: nothing proves its first value.
             above.add(
-                self._settled.get(parent) or _Makers(one_way=True, source=True, unhashed=True)
+                self._settled.get(parent) or _Makers(one_way=True, source=True, writers={_UNKNOWN})
             )
             if policy in ("preserve", "warn"):
                 above.raw = above.source = True
+                above.writers.add(_NO_RULE)
                 above.causes.add(ORPHAN_POLICY)
             elif policy == "remap":
                 # The run masks an orphan with the rule the parent column declares, ungated.
                 minted = self._declared(self._entries.get(parent))
                 above.source |= minted.source
                 # `covers` does not tell one one-way rule from another, so this is carried alone.
-                above.unhashed |= minted.unhashed
+                above.writers |= minted.writers
                 if not above.covers(minted):
                     above.causes.add(ORPHAN_POLICY)
                     above.add(minted)
@@ -295,6 +302,7 @@ class ValueOrigins:
             found.add(self._declared(entry))
             if entry is not None and has_when(entry):
                 found.raw = found.source = True
+                found.writers.add(_NO_RULE)
                 found.causes.add(WHEN_GATE)
         self._add_other_writers(column, found)
         if not parents and self._overwritten(column):
@@ -316,14 +324,14 @@ class ValueOrigins:
         """What the column's own rule makes, on the rows it runs on."""
         strategy = None if entry is None else entry.get("strategy")
         if entry is None or strategy in (None, "passthrough"):
-            return _Makers(raw=True, source=True)
+            return _Makers(raw=True, source=True, writers={_NO_RULE})
         if self._asks is not None and not removes_kind(entry, self._asks[0], self._registry):
-            return _Makers(raw=True, source=True)
+            return _Makers(raw=True, source=True, writers={_NO_RULE})
         cfg = entry.get("provider_config") or {}
         composite = provider_is_composite(entry.get("provider"), self._registry)
         if strategy != "fpe" or composite:
             full = strategy == "hash" and not composite and hash_width(cfg) == hash_width({})
-            return _Makers(one_way=True, unhashed=not full)
+            return _Makers(one_way=True, writers={_FULL_HASH if full else _OTHER_RULE})
         name = str(entry.get("name"))
         group = cfg.get("fpe_join_group") or None
         rule = FpeRule(
@@ -332,7 +340,7 @@ class ValueOrigins:
             settings=resolve_fpe_settings(cfg),
             column=name,
         )
-        return _Makers(fpe=[rule], unhashed=True)
+        return _Makers(fpe=[rule], writers={_OTHER_RULE})
 
     def _never_runs(self, column: Column, entry: Mapping[str, Any]) -> bool:
         """A child key column's own strategy does not run, so it writes nothing beside the key. A
@@ -354,6 +362,7 @@ class ValueOrigins:
         for entry in self._other_writers(column):
             access = column_access(entry, self._registry)
             if column[1] in access.writes or access.writes_unknown:
-                found.one_way = found.unhashed = True
+                found.one_way = True
+                found.writers.add(_OTHER_RULE)
                 joint = entry.get("strategy") == "joint_mask"
                 found.causes.add(WRITTEN_BY_JOINT_MASK if joint else WRITTEN_BY_ANOTHER_RULE)

@@ -249,13 +249,13 @@ def _declare(run: Run, table: str, **changes: Any) -> None:
     next(t for t in run.config["tables"] if t["name"] == table)["columns"][0].update(changes)
 
 
-@pytest.mark.parametrize("declared", ["from_parent", "redact"])
 @pytest.mark.parametrize("policy", ["preserve", "warn"])
 def test_a_key_that_keeps_orphans_needs_a_statement(tmp_path: Path, policy: str) -> None:
     run = _keyed(tmp_path, CASES["hash"].column, policy)
     assert _refused(lambda: unmask(run)).columns == (("p", "v"), ("c", "v"))
 
 
+@pytest.mark.parametrize("declared", ["from_parent", "redact"])
 @pytest.mark.parametrize("policy", ["fail", "remap"])
 def test_a_child_of_a_hash_key_comes_back(tmp_path: Path, policy: str, declared: str) -> None:
     # A child's own strategy never runs: its values are its parent's.

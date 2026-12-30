@@ -291,8 +291,18 @@ def build_descriptor(
     return _check_document(_dump(_document_for(descriptor.schema), descriptor))
 
 
+def meets_pipeline(bound: Descriptor, required: str | None) -> bool:
+    """Whether a stored record answers a request: one that names a pipeline digest is answered
+    only by a record that carries the same digest, so never by a v1 record."""
+    return required is None or bound.pipeline_sha256 == required
+
+
 def encode_descriptor(descriptor: Descriptor) -> bytes:
     """The canonical bytes of ``descriptor``, refused on the same rules the reader applies."""
+    # The field list of a tag would drop or miss the digest without a word.
+    if type(descriptor) is Descriptor:
+        if (descriptor.schema == SCHEMA_V2) != (descriptor.pipeline_sha256 is not None):
+            _refuse("missing_field" if descriptor.pipeline_sha256 is None else "unknown_field")
     document = _dump(_document_for(getattr(descriptor, "schema", None)), descriptor)
     _check_document(document)
     data = _canonical_or_refuse(document)

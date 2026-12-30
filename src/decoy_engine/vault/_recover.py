@@ -10,14 +10,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError, name_text
 from decoy_engine.internal.vault_entries import iter_vault_columns
-from decoy_engine.plan.column_access import ValueOrigins
+
+if TYPE_CHECKING:
+    from decoy_engine.plan.column_access import ValueOrigins
 
 # What a caller can say about where a vault comes from: nothing, a statement, or proof.
 _VAULT_ORIGINS = (None, "stated", "proven")
@@ -79,7 +81,8 @@ def refuse_unproven(
 def _holds_a_value(table: pa.Table | None, column: str) -> bool:
     if table is None or column not in table.schema.names:
         return False
-    return bool(table.column(column).null_count < table.num_rows)
+    # Cell by cell: the null count of a dictionary or other encoded array counts its indices.
+    return any(cell.as_py() is not None for cell in table.column(column))
 
 
 def recover_column(table: pa.Table, column: str, namespace: str, vault: OpenVault) -> Recovery:

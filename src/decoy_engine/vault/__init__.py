@@ -55,7 +55,7 @@ trips hold only for keys no other source value masked to; no strategy,
 hash included, is collision-free unless it is unique-mode.
 
 Package layout. `_format.py` owns the file layout and the crypto, `_writer.py` the writer and its
-commit token, `_reader.py` the read path. This module re-exports the public names so
+commit token, `_reader.py` the read path, `_recover.py` what `unmask` reads and when it refuses. This module re-exports the public names so
 `from decoy_engine.vault import ...` is unchanged.
 """
 
@@ -81,6 +81,10 @@ from decoy_engine.vault._reader import OpenedVault as OpenedVault
 from decoy_engine.vault._reader import VaultHeader as VaultHeader
 from decoy_engine.vault._reader import load_vault as load_vault
 from decoy_engine.vault._reader import open_vault as open_vault
+from decoy_engine.vault._recover import OpenVault as OpenVault
+from decoy_engine.vault._recover import recover_column as recover_column
+from decoy_engine.vault._recover import refuse_unproven as refuse_unproven
+from decoy_engine.vault._recover import require_vault_origin_word as require_vault_origin_word
 # isort: on
 
 # The codes a vault read or write can raise, from the registry constants, so a caller (the CLI)

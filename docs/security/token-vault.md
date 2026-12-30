@@ -89,23 +89,39 @@ caller knows, as `vault_origin`. The engine does not guess it.
 
 | `vault_origin` | Meaning | What comes back | Status |
 |---|---|---|---|
-| `"proven"` | The caller checked that one run wrote the vault and the files. | Every recorded value. | `vault_reversed` |
+| `"proven"` | The caller checked all four conditions below against the publication record. | Every recorded value. | `vault_reversed` |
 | `"stated"` | A person says that they belong together, or one `VaultWriter` recorded the run that wrote each of these tables. | Every recorded value. | `vault_reversed_unverified` |
 | `None` (default) | Nothing is known. | Columns that a full-length `hash` alone can have made. | `vault_reversed_unverified` |
 
-With `None`, a vaulted column comes back only when every vaulted column of its namespace in the
-config is a full-length `hash`. A foreign key child counts as the rule of its parent key. Every
-other vaulted column that holds a value refuses the whole call, before anything is returned:
+With `None`, a vaulted column comes back only when the config shows that a full-length `hash`
+wrote every cell of every vaulted column of its namespace, and nothing else can have written or
+left one. A foreign key child counts as the rule of its parent key. A `when:` rule, a passthrough
+parent key and an `orphan_policy` of `preserve` or `warn` leave cells as they were, so they do not
+qualify. Every other vaulted column that holds a value refuses the whole call, before anything is returned:
 `runtime.vault_origin_unproven`, with the `(table, column)` names in `.columns` and no value.
 `fpe` columns in the same call are not reversed either. Run without the vault to reverse only
 those.
 
+`"proven"` needs all four of these from one `decoy-publication/v2` record
+([publication](../publication.md)):
+
+1. the bytes of the masked file match the digest the record holds for it,
+2. the bytes of the vault match the record's vault digest,
+3. the bytes of the pipeline file match the record's `pipeline_sha256`,
+4. the record lists that file at the target path of the table it is unmasked as.
+
+Three of four are not proof. Two tables can hold identical masked bytes, so a file unmasked as the
+wrong table passes the first three. A `v1` record names no pipeline and proves nothing. A vault that
+an older engine wrote can be stated, never proven: only a `v2` record leads to `"proven"`, and every
+engine that writes `v2` also drops the keys described next.
+
+A masked value that one row received without an original (a null source under a rule that computes
+from other columns, or a column the source does not have) is ambiguous: the vault drops it, and
+every cell that holds it stays masked. An older vault does not have this rule, so a `"stated"` call
+with one can give such a cell another row's original.
+
 `restored` and `left_masked` on each `UnmaskColumnReport` count the cells. A vault that knows no
 value of a column gives `vault_miss` and leaves it masked.
-
-A caller can prove the origin of a delivered run folder: its publication record holds the digest
-of each file, of the vault and, when the caller gave one, of the pipeline file
-([publication](../publication.md)).
 
 Limits:
 

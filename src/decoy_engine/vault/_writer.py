@@ -192,8 +192,9 @@ class VaultWriter:
             del mask_key  # a traceback keeps this frame: the key must not be among its locals
             raise
 
-    def add(self, entries: Iterable[tuple[str, str, str]]) -> None:
-        """Accumulate `(namespace, masked, source)` triples."""
+    def add(self, entries: Iterable[tuple[str, str, str | None]]) -> None:
+        """Accumulate `(namespace, masked, source)` triples. A `source` of None says a row got
+        this masked value without an original, so the key is not invertible."""
         self._entries.update(entries)
 
     def write(self, path: str | Path | OutputDir) -> int:

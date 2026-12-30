@@ -98,14 +98,21 @@ or "nan", so it shared a key with a real string of that spelling. Rows with a re
 any other value raises `ValueError`. With `None` and a vault, only a column that a full-length `hash`
 alone can have made comes back, and any other vaulted column that holds a value raises
 `runtime.vault_origin_unproven` with the `(table, column)` names in `.columns`
-([token vault](security/token-vault.md)). Before, every vaulted column came back. A caller that knows
-that the vault is from the run of the files passes `"proven"`; a caller that only has a statement of
-this passes `"stated"`. `UnmaskColumnReport.status` has a new value, `vault_reversed_unverified`, for
+([token vault](security/token-vault.md)). Before, every vaulted column came back. A caller passes
+`"proven"` only when one `decoy-publication/v2` record matches all four: the bytes of each masked
+file, the bytes of the vault, the bytes of the pipeline file, and the file listed at the target path
+of the table it is unmasked as. A `v1` record proves nothing, so a vault an older engine wrote can be
+stated, not proven. A caller that only has a statement passes `"stated"`. A vault now drops a masked
+value that any row received without an original (null or absent source), so
+`collect_vault_entries` returns None as the source of such a row and `VaultWriter.add` takes it;
+the vault format is unchanged. `UnmaskColumnReport.status` has a new value, `vault_reversed_unverified`, for
 `None` and `"stated"`; `vault_reversed` now means `"proven"`. `UnmaskColumnReport` has two new fields,
 last and with a default of `None`: `restored` and `left_masked`. The vault formats and their readers
 do not change. The publication record has a new tag, `decoy-publication/v2`: `v1` plus
 `pipeline_sha256`, written only when the caller passes `pipeline_sha256` to `DeliveryStage.open` or
-`PublicationRequest`. `v1` records stay readable, and a caller that passes nothing writes the same
+`PublicationRequest`. A request that carries a digest is never answered by an existing record with
+another digest or by a `v1` record: the outcome is `operation_conflict` with
+`decoy.publication_operation_conflict`. `v1` records stay readable, and a caller that passes nothing writes the same
 bytes as before. An engine without this change treats a `v2` run folder as occupied and does not
 write into it.
 

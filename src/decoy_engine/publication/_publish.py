@@ -60,6 +60,7 @@ from decoy_engine.publication._descriptor import (
     decode_descriptor,
     descriptor_digest,
     encode_descriptor,
+    meets_pipeline,
 )
 from decoy_engine.publication._members import (
     Member,
@@ -301,6 +302,13 @@ def _judge(
     bound = stored.descriptor
     if bound is not None:
         if bound.result_id == mine.result_id:
+            if not meets_pipeline(bound, request.pipeline_sha256):
+                return _receipt(
+                    request,
+                    "operation_conflict",
+                    reasons.decoy.PUBLICATION_OPERATION_CONFLICT,
+                    descriptor=mine,
+                )
             return _already(out, request, bound, stored.digest)
         if bound.operation_id == request.operation_id:
             return _receipt(

@@ -28,6 +28,7 @@ from decoy_engine.publication._descriptor import (
     MAX_DESCRIPTOR_BYTES,
     decode_descriptor,
     descriptor_digest,
+    meets_pipeline,
 )
 from decoy_engine.publication._publish import _errno_name
 from decoy_engine.publication._types import CommitReceipt, PublicationRefused, is_operation_id
@@ -258,7 +259,8 @@ class SinkStateMachine:
 def recover(
     out: OutputDir, prior: CommitReceipt, pipeline_sha256: str | None = None
 ) -> tuple[Exit, CommitReceipt]:
-    """RECOVERING's I/O: this result bound, then D4 (D2 only: a sink has no vault, rule B0)."""
+    """RECOVERING's I/O: this result bound, then D4 (D2 only: a sink has no vault, rule B0).
+    A record of the same result with another pipeline digest than the request's is a conflict."""
     found = data = None
     try:
         data = out.read_member(DESCRIPTOR_NAME, limit=MAX_DESCRIPTOR_BYTES)
@@ -270,6 +272,10 @@ def recover(
     if found is None or found.result_id != prior.result_id:
         code = str(reasons.decoy.PUBLICATION_COMMIT_NOT_VISIBLE)
         return Exit.NOT_VISIBLE, replace(prior, outcome="refused", reason_code=code, visible=False)
+    if not meets_pipeline(found, pipeline_sha256):
+        code = str(reasons.decoy.PUBLICATION_OPERATION_CONFLICT)
+        conflict = replace(prior, outcome="operation_conflict", reason_code=code, visible=False)
+        return Exit.NOT_VISIBLE, conflict
     try:
         out.sync_chain()
     except OSError as exc:

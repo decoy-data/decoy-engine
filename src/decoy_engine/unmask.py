@@ -33,7 +33,7 @@ cannot come back. The report counts the rows whose key is null.
 
 A vault does not say which run made a file, so the caller says what it knows as `vault_origin`:
 `"proven"`, `"stated"` or nothing. With nothing, only a column that a full-length `hash` alone can
-have made is read (`vault/_recover.py`); any other vaulted column that holds a value refuses the
+have made is read (`decoy_engine.vault`); any other vaulted column that holds a value refuses the
 whole call with `vault_origin_unproven`. Statuses: `vault_reversed` (origin proven),
 `vault_reversed_unverified` (stated, or a `hash` column without a statement) and `vault_miss` (no
 value of the column is in the vault). `restored` and `left_masked` count the cells. A vaulted
@@ -84,7 +84,7 @@ from decoy_engine.transforms.fpe import (
     fpe_decrypt_value,
 )
 from decoy_engine.transforms.fpe_options import FpeSettings
-from decoy_engine.vault._recover import (
+from decoy_engine.vault import (
     OpenVault,
     recover_column,
     refuse_unproven,
@@ -406,19 +406,18 @@ def unmask_pipeline(
 ) -> UnmaskResult:
     """Invert the fpe and vaulted columns of `masked_sources` under `config`.
 
-    `config` is the pipeline config the mask run used (validated dump or
-    raw dict; only `global_settings`, the per-table `columns` entries and
-    `relationships` are consulted). Tables in `masked_sources` that the config
-    does not mention pass through unchanged; configured tables absent
-    from `masked_sources` are reported `table_missing`, never invented.
-    `vault_path` names the encrypted vault artifact the mask run wrote;
-    one-way columns declared `vault: true` recover through it (see
-    `decoy_engine.vault` for the security model). `vault` is a handle the policy issued
-    for that artifact; a `vault_path` string is accepted only under the ambient CLI policy.
+    `config` is the mask run's pipeline config (validated dump or raw dict; `global_settings`,
+    the per-table `columns` and `relationships` are read). Tables in `masked_sources` that it
+    does not mention pass through; configured tables absent from them are reported
+    `table_missing`. `vault_path` names the run's vault, through which `vault: true` columns
+    recover (`decoy_engine.vault`: security model); `vault` is a handle the policy issued for
+    it, and a path string is accepted only under the ambient CLI policy.
 
-    `vault_origin` is what the caller knows about the vault and these files, never guessed here:
-    `"proven"` (the caller checked that one run wrote them), `"stated"` (a person says so, or one
-    `VaultWriter` recorded the run of each table) or `None`.
+    `vault_origin` is what the caller knows about vault and files, never guessed here: `None`;
+    `"stated"` (a person says they belong together, or one `VaultWriter` recorded each table's
+    run); or `"proven"`: one run's `decoy-publication/v2` record matches the bytes of each file,
+    of the vault and of the pipeline file, and lists the file at its table's own target path.
+    Proof needs all four. A `v1` record proves nothing.
 
     Raises:
         ExecutionError: ``code='fpe_requires_namespace'`` when an fpe

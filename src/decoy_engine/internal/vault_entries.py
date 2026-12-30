@@ -42,26 +42,28 @@ def collect_vault_entries(
     config: dict[str, Any],
     sources: Mapping[str, pa.Table],
     outputs: Mapping[str, pa.Table],
-) -> list[tuple[str, str, str]]:
+) -> list[tuple[str, str, str | None]]:
     """Pair source and masked values for every vaulted column.
 
-    Returns `(namespace, masked, source)` string triples. Masking
-    preserves row count and order, so pairing is positional: source row
-    i maps to output row i. Rows where either side is null are skipped
-    (null is preserved by every strategy; there is nothing to recover).
+    Returns `(namespace, masked, source)` triples. Masking preserves row
+    count and order, so pairing is positional: source row i maps to output
+    row i. A null output holds nothing to recover. An output whose source is
+    null or absent (a rule that computes from other columns gives one) has no
+    original, and `source` is None: the writer then drops the key, so that no
+    other row's original is given back for it.
     """
-    entries: list[tuple[str, str, str]] = []
+    entries: list[tuple[str, str, str | None]] = []
     for table, column, namespace in iter_vault_columns(config):
-        src_tbl = sources.get(table)
         out_tbl = outputs.get(table)
-        if src_tbl is None or out_tbl is None:
+        if out_tbl is None or column not in out_tbl.schema.names:
             continue
-        if column not in src_tbl.schema.names or column not in out_tbl.schema.names:
-            continue
-        src_values = src_tbl.column(column).to_pylist()
         out_values = out_tbl.column(column).to_pylist()
+        src_tbl = sources.get(table)
+        if src_tbl is None or column not in src_tbl.schema.names:
+            src_values = [None] * len(out_values)
+        else:
+            src_values = src_tbl.column(column).to_pylist()
         for src, masked in zip(src_values, out_values, strict=True):
-            if src is None or masked is None:
-                continue
-            entries.append((namespace, str(masked), str(src)))
+            if masked is not None:
+                entries.append((namespace, str(masked), None if src is None else str(src)))
     return entries
