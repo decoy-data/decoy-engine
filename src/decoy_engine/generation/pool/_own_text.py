@@ -31,11 +31,15 @@ pairs against `own_value_rows` on every run.
 
 from __future__ import annotations
 
+import importlib
+from typing import Any
+
 import numpy as np
 import pyarrow as pa
-import pyarrow.compute as pc
 
 __all__ = ["own_text_rows", "plain_text_rows", "text_keys"]
+
+pc: Any = importlib.import_module("pyarrow.compute")
 
 _SHAPE = r"^[\x21-\x7e]+( [\x21-\x7e]+)*$"
 _NOT_NUMERIC_CHAR = r"[^0-9+\-._eE]"
