@@ -96,7 +96,7 @@ def test_the_own_vault_gives_back_every_value_with_one_source(
             want.append(None)
             continue
         sources = found.get(("ns", was), set())
-        if len(sources) == 1:
+        if len(sources) == 1 and None not in sources:
             assert sources == {source}
             want.append(source)
             restored += 1
@@ -250,7 +250,13 @@ def _declare(run: Run, table: str, **changes: Any) -> None:
 
 
 @pytest.mark.parametrize("declared", ["from_parent", "redact"])
-@pytest.mark.parametrize("policy", ["fail", "preserve", "remap"])
+@pytest.mark.parametrize("policy", ["preserve", "warn"])
+def test_a_key_that_keeps_orphans_needs_a_statement(tmp_path: Path, policy: str) -> None:
+    run = _keyed(tmp_path, CASES["hash"].column, policy)
+    assert _refused(lambda: unmask(run)).columns == (("p", "v"), ("c", "v"))
+
+
+@pytest.mark.parametrize("policy", ["fail", "remap"])
 def test_a_child_of_a_hash_key_comes_back(tmp_path: Path, policy: str, declared: str) -> None:
     # A child's own strategy never runs: its values are its parent's.
     run = _keyed(tmp_path, CASES["hash"].column, policy)
@@ -285,11 +291,31 @@ def test_a_remapped_orphan_takes_the_rule_of_the_key_above_it(tmp_path: Path) ->
     assert _refused(lambda: unmask(run)).columns == (("a", "v"), ("c", "v"))
 
 
-def test_a_when_gate_on_a_hash_column_needs_no_statement(tmp_path: Path) -> None:
+def _gated(folder: Path, values: list[str]) -> Run:
     gated = {**CASES["hash"].column, "when": "keep == 'n'"}
     columns = [gated, {"name": "keep", "strategy": "passthrough"}]
-    run = mask(tmp_path, {"t": ({"v": ["heidi", "ivan"], "keep": ["n", "y"]}, columns)})
-    assert cells(unmask(run).outputs["t"], "v") == ["heidi", "ivan"]
+    return mask(folder, {"t": ({"v": values, "keep": ["n", "y"]}, columns)})
+
+
+def test_a_when_gate_on_a_hash_column_needs_a_statement(tmp_path: Path) -> None:
+    run = _gated(tmp_path, ["heidi", "ivan"])
+    assert _refused(lambda: unmask(run)).columns == (("t", "v"),)
+    stated = unmask(run, vault_origin="stated")
+    assert cells(stated.outputs["t"], "v") == ["heidi", "ivan"]
+
+
+def test_a_raw_cell_that_holds_another_runs_token_is_not_looked_up(tmp_path: Path) -> None:
+    a = _gated(tmp_path / "a", ["heidi", "ivan"])
+    token = cells(a.masked["t"], "v")[0]
+    b = _gated(tmp_path / "b", ["judy", token])
+    assert cells(b.masked["t"], "v")[1] == token
+    _refused(lambda: unmask(b, a.vault))
+
+
+def test_a_child_of_a_passthrough_key_needs_a_statement(tmp_path: Path) -> None:
+    run = _keyed(tmp_path, {"name": "v", "strategy": "passthrough", "namespace": "ns"}, "fail")
+    _declare(run, "c", strategy="hash")
+    assert _refused(lambda: unmask(run)).columns == (("c", "v"),)
 
 
 @pytest.mark.parametrize("data", [[None, None], []], ids=["all_null", "no_rows"])
@@ -298,6 +324,21 @@ def test_a_column_that_holds_no_value_is_not_refused(tmp_path: Path, data: list[
     run.masked["t"] = pa.table({"v": pa.array(data, type=pa.string())})
     report = _report(unmask(run), "v")
     assert (report.status, report.restored, report.left_masked) == (NOT_VERIFIED, 0, 0)
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        pa.DictionaryArray.from_arrays(pa.array([0, 0], pa.int8()), pa.array([None], pa.string())),
+        pa.DictionaryArray.from_arrays(pa.array([None], pa.int8()), pa.array(["x"], pa.string())),
+    ],
+    ids=["null_value", "null_index"],
+)
+def test_an_encoded_column_of_nulls_holds_no_value(tmp_path: Path, column: pa.Array) -> None:
+    run = mask_case(tmp_path, CASES["redact"], {"v": ["heidi"]})
+    run.masked["t"] = pa.table({"v": column})
+    report = _report(unmask(run), "v")
+    assert (report.restored, report.left_masked) == (0, 0)
 
 
 def test_an_empty_text_is_a_value(tmp_path: Path) -> None:

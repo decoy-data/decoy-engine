@@ -159,6 +159,7 @@ def mask(
     tables: dict[str, tuple[Data, list[dict[str, Any]]]],
     *,
     token_vault: bool = False,
+    run_kwargs: dict[str, Any] | None = None,
     **extra: Any,
 ) -> Run:
     """Run the mask pipeline over `tables` and write its vault."""
@@ -173,6 +174,7 @@ def mask(
         engine_version="vault-origin",
         key_provider=THROWAWAY_KEY_PROVIDER,
         vault_writer=writer,
+        **(run_kwargs or {}),
         **({"token_vault_writer": Vault()} if token_vault else {}),
     )
     path = str(folder / "v.bin")
@@ -199,9 +201,9 @@ def cells(table: pa.Table, column: str) -> list[str | None]:
     return [None if v is None else str(v) for v in table[column].to_pylist()]
 
 
-def recorded(run: Run) -> dict[tuple[str, str], set[str]]:
-    """Every source each `(namespace, masked)` key stood for in the run."""
-    found: dict[tuple[str, str], set[str]] = {}
+def recorded(run: Run) -> dict[tuple[str, str], set[str | None]]:
+    """Every source each `(namespace, masked)` key stood for in the run, None for no original."""
+    found: dict[tuple[str, str], set[str | None]] = {}
     for namespace, masked, source in collect_vault_entries(run.config, run.source, run.masked):
         found.setdefault((namespace, masked), set()).add(source)
     return found
