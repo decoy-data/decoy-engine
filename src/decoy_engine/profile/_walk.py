@@ -31,8 +31,8 @@ import random
 import pandas as pd
 import pyarrow as pa
 
+from decoy_engine._config_text import refuse_names
 from decoy_engine._field_names import DuplicateFieldNamesError, duplicate_names_message
-from decoy_engine.config._entry_names import refuse_names
 from decoy_engine.contracts.column_shape import ColumnShape, classify_column, is_nested_type
 from decoy_engine.internal.pandas_compat import canonical_dtype_label, widened_columns
 from decoy_engine.profile._pii import detect_pii_classes
@@ -102,7 +102,7 @@ def walk_dataframe(
             ColumnProfile.__post_init__), or if the DataFrame has
             duplicate column names.
     """
-    refuse_names(df.columns, "column {} of the frame", label=table_name)
+    refuse_names(df.columns, "frame", "columns", label=table_name)
     # Reject duplicate column names early (slice 2). pandas
     # auto-suffixes on read_csv but accepts duplicates on hand-constructed
     # DataFrames. Without this guard, df[duplicate_col] would return a

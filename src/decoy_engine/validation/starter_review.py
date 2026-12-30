@@ -28,8 +28,8 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from decoy_engine import reasons
+from decoy_engine._config_text import refuse_decisions
 from decoy_engine.config import PipelineConfigError
-from decoy_engine.config._entry_names import refuse_decisions
 from decoy_engine.contracts.strategy_requirements import lookup_path, requirement_applies
 from decoy_engine.detection.types import DetectorSource, ModelRef
 from decoy_engine.errors import DecoyError

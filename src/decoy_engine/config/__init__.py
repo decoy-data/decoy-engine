@@ -35,8 +35,8 @@ ships the real binding).
 
 from __future__ import annotations
 
+from decoy_engine._config_text import refused_table
 from decoy_engine.config._delivery import DeliveryConfig, refuse_unreleased_delivery
-from decoy_engine.config._entry_names import refused_table
 from decoy_engine.config._errors import PipelineConfigError
 from decoy_engine.config._fixed_width import FixedWidthColumn, FixedWidthLayout
 from decoy_engine.config._generate_option_catalog import (

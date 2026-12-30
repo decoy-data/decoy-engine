@@ -39,6 +39,7 @@ from decoy_engine.config._generate_type_checks import (
     weights_list,
 )
 from decoy_engine.config._generate_unique import unique_flag
+from decoy_engine.contracts.option_row import register_name_options
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.expressions import parse_formula
 
@@ -430,6 +431,9 @@ GENERATE_OPTIONS: Mapping[str, TypeOptions] = {
     else opts
     for name, opts in _BASE_OPTIONS.items()
 }
+
+_SPECS = [item for options in GENERATE_OPTIONS.values() for item in options.keys.items()]
+register_name_options(k for k, s in _SPECS if s.ref_kind not in (None, "expression"))  # columns
 
 # Optional keys whose readers treat None as "not given" (`col.get(k)`, `col.get(k) or default`, or
 # an explicit None test). A None on any other key reaches `int(None)`, `str(None)` or a literal

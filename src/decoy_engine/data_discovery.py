@@ -27,8 +27,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from decoy_engine import fileaccess
+from decoy_engine._config_text import refuse_names
 from decoy_engine._safe_text import SafeText
-from decoy_engine.config._entry_names import refuse_names
 from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 
@@ -295,7 +295,7 @@ def run_discovery_sql(
                 message = _failure_message(failure)
                 failure = None
                 raise DiscoverySqlError(message) from None
-            refuse_names(cols, "column {} of the query result")
+            refuse_names(cols, "query_result", "columns")
             rows = [
                 {col: _coerce(value) for col, value in zip(cols, row, strict=False)} for row in raw
             ]

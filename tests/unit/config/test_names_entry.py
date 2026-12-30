@@ -17,6 +17,7 @@ import pytest
 from pydantic import BaseModel
 
 from decoy_engine import reasons
+from decoy_engine._config_text import refuse_names
 from decoy_engine._safe_text import SafeText
 from decoy_engine._safe_text._locator import scan_locator
 from decoy_engine.config import PipelineConfig, parse_pipeline_config
@@ -26,7 +27,6 @@ from decoy_engine.config._entry_names import (
     NAME_PLACES,
     OPTIONS,
     refuse_config_names,
-    refuse_names,
 )
 from decoy_engine.config._fixed_width import FixedWidthLayout
 from decoy_engine.config._parse import parse_relationship_config
@@ -110,7 +110,7 @@ def test_the_locator_says_a_url_holds_a_password(name: str) -> None:
 @pytest.mark.parametrize("name", ACCEPTED)
 def test_a_legal_name_is_accepted(name: str) -> None:
     assert not scan_locator(name).holds_password
-    refuse_names([name], "column {}")
+    refuse_names([name], "columns")
 
 
 def _refused(call: Callable[[], object]) -> PipelineValidationError:
@@ -253,13 +253,13 @@ def test_every_other_way_in(tmp_path: Path, way: str) -> None:
 
 def test_the_position_of_a_header_and_of_a_column(tmp_path: Path) -> None:
     header = _refused(lambda: _prepare(_config(sources={"t": _source(_csv(tmp_path))})))
-    assert header.path == "column 2 of the source of tables[0]"
+    assert header.path == "tables[0].source.columns[1]"
     config = _refused(
         lambda: PipelineConfig.model_validate(_holding(("tables", EACH, "columns", EACH, "name")))
     )
     assert config.path == "tables[0].columns[0].name"
     key = _refused(lambda: PipelineConfig.model_validate({"sources": {"a": {}, NAME: {}}}))
-    assert key.path == "sources, entry 2"
+    assert key.path == "sources[1]"
 
 
 # Fields of a config model whose word suggests a name, and are none.
@@ -305,10 +305,11 @@ def test_every_name_field_of_a_config_model_has_a_place() -> None:
     assert missing == []
 
 
+@pytest.mark.serial
 def test_ten_thousand_names_cost_little() -> None:
     names = [f"column_{i}" for i in range(10_000)] + [f"m{i}@example.com" for i in range(10_000)]
     start = time.process_time()
-    refuse_names(names, "column {}")
+    refuse_names(names, "columns")
     assert time.process_time() - start < 0.5
 
 

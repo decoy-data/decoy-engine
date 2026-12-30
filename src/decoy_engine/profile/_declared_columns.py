@@ -14,10 +14,11 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from decoy_engine import fileaccess
+from decoy_engine._config_text import refuse_name, refuse_names
 from decoy_engine._execution_error import name_text
 from decoy_engine._pandas_meta import arrow_columns
 from decoy_engine.config import declared_column_places
-from decoy_engine.config._entry_names import refuse_config_names, refuse_name, refuse_names
+from decoy_engine.config._entry_names import refuse_config_names
 from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.fileaccess import FileAccess
 from decoy_engine.io import check_handed_over
@@ -185,9 +186,9 @@ def declaration_findings(
     absent: list[DeclarationFinding] = []
     order = [e.get("name") for e in config.get("tables") or [] if isinstance(e, Mapping)]
     for item in inputs:
-        at = f"tables[{order.index(item.table)}]" if item.table in order else "an unlisted table"
-        refuse_name(item.table, f"the table name of {at}")
-        refuse_names(item.columns or (), "column {} of the source of " + at)
+        at = ("tables", order.index(item.table)) if item.table in order else ()
+        refuse_name(item.table, "sources")
+        refuse_names(item.columns or (), *at, "source", "columns")
         if item.table not in known:
             width = "" if item.columns is None else f" ({len(item.columns)} columns)"
             tables.append(
