@@ -64,7 +64,7 @@ def test_a_refusal_in_the_child_keeps_its_reason_and_no_name(
 
     result = _run(tmp_path, source)
 
-    assert not result.success
+    assert result.outcome == "crashed"
     assert result.reason is not None and str(result.reason.code) == "source_file.empty"
     assert not hasattr(result, "table")
     assert PASSWORD not in f"{result.error} {result.reason.to_payload()}"

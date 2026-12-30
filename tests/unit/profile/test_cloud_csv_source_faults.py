@@ -29,7 +29,8 @@ def test_a_cloud_read_gives_the_reason_and_the_table(
 ) -> None:
     data, code = FAULTS[fault]
     _serve(monkeypatch, provider, data)
-    source = _source(provider, "csv")
+    source: Any = _source(provider, "csv")
+    source._table = "people"
 
     with pytest.raises(PipelineValidationError) as info:
         if read == "schema":
@@ -40,6 +41,6 @@ def test_a_cloud_read_gives_the_reason_and_the_table(
             source.to_frame()
 
     error: Any = info.value
-    assert (error.code, bool(error.table)) == (code, True)
+    assert (error.code, error.table) == (code, "people")
     _value_free(error)
     assert "zz_marker" not in str(error)
