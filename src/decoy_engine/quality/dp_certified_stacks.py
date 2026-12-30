@@ -15,6 +15,7 @@ CERTIFIED_ROWS: dict[str, frozenset[str]] = {
             # decoy-engine dev/CI profile (`uv sync --frozen --extra dev --extra lint --extra vault
             # --extra cloud`, Python 3.12.16). Re-pin from a fresh sync (installed_distribution_set,
             # compute_lock_fingerprint). A stamp moves only the engine version; old snapshots stay.
+            "2faf85349bdf0060afe297cf2ba62cb783bb12bee74e5e08ee52df976a29befb",
             "5e761ae56426efdf5e78070a71b45536fae0167248283e41787c04586efd0158",
             "e5cdc357009c80d4016d83e260569d60b136584a19f3afeb30baf139de736e67",
             "ba78db50077712a590f9601fe89f2cb74adf89645a4c83d36f8f6d85c5cdb07b",
