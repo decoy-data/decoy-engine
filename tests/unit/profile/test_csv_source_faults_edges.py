@@ -18,9 +18,10 @@ from decoy_engine.fileaccess import FileAccessReadError
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
 from decoy_engine.profile import read_csv_source
 from decoy_engine.profile._csv_reader import CsvDialect
+from tests.unit.profile import test_csv_reader_strict as strict_tests
 from tests.unit.profile.test_cloud_to_frame_bounded import _serve, _source
-from tests.unit.profile.test_csv_reader_strict import strict  # noqa: F401 - the fixture
 
+strict = strict_tests.strict  # the rooted-policy fixture
 HEADERLESS = CsvDialect(False, ("name", "n"), ",")
 EMPTY = "source_file.empty"
 DAMAGED = "source_file.damaged_compressed"
@@ -119,7 +120,7 @@ def test_an_archive_that_cannot_be_opened_is_the_archive_fault(
 def test_a_strict_read_of_such_an_archive_names_no_member(
     strict: Any,
     kind: str,
-    dialect: CsvDialect,  # noqa: F811
+    dialect: CsvDialect,
 ) -> None:
     root, policy = strict
     (root / "d.csv.zip").write_bytes(ARCHIVES[kind])

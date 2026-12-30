@@ -12,12 +12,18 @@ import contextlib
 import io
 import os
 from collections.abc import Callable
-from typing import Any, BinaryIO, TextIO
+from typing import Any, BinaryIO, TextIO, cast
 
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess import FileHandle
 from decoy_engine.io.csv_bytes import GuardedBytes, PieceCheck, Refusal, Watch
-from decoy_engine.profile._csv_decode import csv_compression, decompressed, is_decoder_failure
+from decoy_engine.profile._csv_decode import (
+    ArchiveUnreadable,
+    FromArchive,
+    csv_compression,
+    decompressed,
+    is_decoder_failure,
+)
 from decoy_engine.validation_result import CODES
 
 _BYTE_CODES = (
@@ -33,16 +39,20 @@ def is_byte_refusal(exc: Exception) -> bool:
 
 
 def passes_through(
-    *, headed: bool, typed_fault_of: Callable[[Exception], object] | None
+    *,
+    headed: bool,
+    typed_fault_of: Callable[[Exception], object] | None,
+    unnamed_decoder: bool = True,
 ) -> Callable[[Exception], bool] | None:
-    """What a strict policy lets through unchanged: the byte refusals of a guarded (headed) read,
-    and, when the caller turns failures into coded refusals (`typed_fault_of` names one), the decoder
-    failures and every error it can name."""
+    """May this library error cross a strict adapter unchanged? The one answer, local and cloud:
+    the byte refusals of a guarded (headed) read and, when the caller turns failures into coded
+    refusals (`typed_fault_of` names one), every error it can name. `unnamed_decoder` also lets a
+    local decoder failure nothing can name through, for its general refusal."""
     if typed_fault_of is None:
         return is_byte_refusal if headed else None
     return lambda exc: (
-        is_decoder_failure(exc)
-        or typed_fault_of(exc) is not None
+        typed_fault_of(exc) is not None
+        or (unnamed_decoder and is_decoder_failure(exc))
         or (headed and is_byte_refusal(exc))
     )
 
@@ -99,8 +109,18 @@ class GuardedHandle:
         codec = (
             csv_compression(handle.display) if self._compression == "infer" else self._compression
         )
-        plain: BinaryIO = self._stack.enter_context(decompressed(raw, codec))
-        return plain
+        if codec in (None, "infer"):
+            return raw
+        try:  # opening reads an archive's own directory, never the text in it
+            plain: BinaryIO = self._stack.enter_context(decompressed(raw, codec))
+        except (MemoryError, ImportError):
+            raise
+        except Exception as exc:
+            if isinstance(exc, OSError) and exc.errno is not None:
+                raise
+        else:
+            return cast("BinaryIO", FromArchive(plain))
+        raise ArchiveUnreadable
 
     def library_path(self) -> Any:
         """The guarded stream: the parser reads this instead of the file."""

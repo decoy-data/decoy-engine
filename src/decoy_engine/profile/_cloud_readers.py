@@ -42,8 +42,8 @@ from decoy_engine.profile._cloud_ranges import (
     _line_ends,
     _RangeFileReader,
 )
-from decoy_engine.profile._csv_decode import names_its_table, stream_fault
-from decoy_engine.profile._csv_guard import is_byte_refusal
+from decoy_engine.profile._csv_decode import named_read, names_its_table, stream_fault
+from decoy_engine.profile._csv_guard import passes_through
 from decoy_engine.profile._csv_numbers import text_columns, typed_frame
 from decoy_engine.profile._csv_reader import byte_refusals, header_widths, source_refusal
 from decoy_engine.profile._readers import ProfileSource, RowCount, is_row_error
@@ -158,18 +158,11 @@ def _read_csv_frame(
     )
     options = {**pandas_lexeme_kwargs(lexemes), **options}
     named = stream_fault(source_refusal, table or provider, guarded.check)
-
-    def passes(exc: Exception) -> bool:
-        return is_byte_refusal(exc) or named(exc) is not None
-
+    passes = passes_through(headed=True, typed_fault_of=named, unnamed_decoder=False)
     with StreamHandle(cast("BinaryIO", guarded), provider) as handle:  # the coded refusals cross it
-        try:
-            return pandas_adapter.read_csv(handle, decoder_passthrough=passes, **options)
-        except Exception as exc:
-            refusal = named(exc)
-            if refusal is None:
-                raise
-    raise refusal
+        return named_read(
+            lambda: pandas_adapter.read_csv(handle, decoder_passthrough=passes, **options), named
+        )
 
 
 def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
@@ -193,7 +186,7 @@ def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
         if len(buffer) >= size:
             vet.end()
             return buffer
-        if b"\n" in buffer:
+        if b"\n" in buffer.removeprefix(b"\xef\xbb\xbf").lstrip():  # past blank lines
             if buffer.endswith(b"\r"):
                 # One byte decides the CR. It is vetted only: the window stays as it was, so a
                 # CRLF on the boundary changes neither the rows read nor the budget.
@@ -212,11 +205,11 @@ def _csv_sample_from_window(
     A prefix of a larger object may end mid-row; that fragment is dropped. Mixed columns are settled
     by `_csv_schema_from_window`. A failure the read can name leaves as its refusal.
     """
-    if len(window) < size:
+    whole = len(window) >= size
+    if not whole:
         # One copy up to the last newline; both callers hand over a prefix that holds one.
         window = window[: window.rfind(b"\n") + 1]
     widths = header_widths(table, ",", sample_rows)
-    whole = len(window) >= size
     window = widths.feed(window)
     if whole:
         window += widths.end()
@@ -228,7 +221,7 @@ def _csv_sample_from_window(
                 typed["dtype"] = text_columns([frame], lexeme_columns or ())
         return frame
     except Exception as exc:
-        refusal = stream_fault(source_refusal, table, widths)(exc)
+        refusal = stream_fault(source_refusal, table, widths, whole=whole)(exc)
         if refusal is None:
             raise
     raise refusal
@@ -303,7 +296,8 @@ def _csv_rows_from_ranges(
                     buffer, size, n + 1, lexeme_columns, table or provider
                 )
             except Exception as exc:
-                if not is_row_error(exc):
+                prefix_of_blanks = isinstance(exc, pd.errors.EmptyDataError) and not whole
+                if not prefix_of_blanks and not is_row_error(exc):
                     raise
                 last = whole or isinstance(exc, PipelineValidationError)
             if frame is None:

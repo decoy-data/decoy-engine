@@ -20,7 +20,7 @@ import zipfile
 import zlib
 from collections.abc import Callable
 from functools import partial, wraps
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import pandas as pd
 from pandas.io.common import get_handle, infer_compression
@@ -66,6 +66,7 @@ def _decode_refusal(table: str) -> ExecutionError:
 
 
 _C = TypeVar("_C")
+_T = TypeVar("_T")
 
 # What a caller can name of a failed read: its typed refusal, or None.
 Typed = Callable[[Exception], Exception | None]
@@ -129,6 +130,7 @@ class ReadFacts:
     """What one read knows about its file: the codec it unpacks and where its records ended."""
 
     widths: Any = None  # the record check of the read, set when the read makes one
+    whole = True  # False for a read of a first range of an object, which cannot say it is empty
 
     def __init__(self, codec: str | None) -> None:
         self.codec = codec
@@ -155,22 +157,55 @@ def typed_fault(
         detail = "is not UTF-8 text; save it as UTF-8"
         return refuse(CODES.SOURCE_FILE_NOT_UTF8, table, detail)
     if isinstance(exc, pd.errors.EmptyDataError):
-        return empty_refusal(refuse, table)
+        return empty_refusal(refuse, table) if facts.whole else None
     if isinstance(exc, pd.errors.ParserError) and facts.open_quote:
         return open_quote_refusal(refuse, table)
-    if facts.codec is not None and is_decoder_failure(exc):
-        detail = "is damaged or cut short; make the file again"
+    # An `OSError` with no errno says nothing of where it came from: the guard marks its own.
+    unpacking = facts.codec is not None and type(exc) is not OSError and is_decoder_failure(exc)
+    if unpacking or isinstance(exc, ArchiveUnreadable):
+        detail = "is damaged, cut short or holds more than one file; make the file again"
         return refuse(CODES.SOURCE_FILE_DAMAGED_COMPRESSED, table, detail)
     return None
 
 
 def stream_fault(
-    refuse: Refuse, table: str, widths: Any
+    refuse: Refuse, table: str, widths: Any, *, whole: bool = True
 ) -> Callable[[Exception], PipelineValidationError | None]:
     """`typed_fault` for a read of a stream that is never unpacked (a cloud object)."""
     facts = ReadFacts(None)
-    facts.widths = widths
+    facts.widths, facts.whole = widths, whole
     return partial(typed_fault, refuse, table, facts)
+
+
+def named_read(call: Callable[[], _T], typed: Typed) -> _T:
+    """`call()`, with a failure `typed` can name replaced by its refusal, unchained."""
+    try:
+        return call()
+    except Exception as exc:
+        refusal = typed(exc)
+        if refusal is None:
+            raise
+    raise refusal
+
+
+class ArchiveUnreadable(Exception):  # noqa: N818 - internal marker, never leaves a read
+    """A compressed source that its own decompressor cannot open or read."""
+
+
+class FromArchive:
+    """The unpacked stream of a source: an `OSError` without errno that reading it raises is the
+    decompressor's own."""
+
+    def __init__(self, stream: Any) -> None:
+        self._stream = stream
+
+    def read(self, size: int = -1) -> bytes:
+        try:
+            return cast("bytes", self._stream.read(size))
+        except OSError as exc:
+            if exc.errno is not None:
+                raise
+        raise ArchiveUnreadable
 
 
 def names_its_table(source_class: type[_C]) -> type[_C]:
@@ -179,9 +214,9 @@ def names_its_table(source_class: type[_C]) -> type[_C]:
 
     def about(read: Callable[..., Any]) -> Callable[..., Any]:
         @wraps(read)
-        def call(self: Any, *args: Any) -> Any:
+        def call(self: Any, *args: Any, **kwargs: Any) -> Any:
             try:
-                return read(self, *args)
+                return read(self, *args, **kwargs)
             except PipelineValidationError as exc:
                 exc.table = None if self._table is None else name_text(self._table)
                 raise
