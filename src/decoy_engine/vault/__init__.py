@@ -93,6 +93,7 @@ VAULT_REFUSAL_CODES: frozenset[str] = frozenset(
         reasons.runtime.VAULT_EXISTS,
         reasons.runtime.VAULT_FORMAT_UNSUPPORTED,
         reasons.runtime.VAULT_KEY_MISMATCH,
+        reasons.runtime.VAULT_ORIGIN_UNPROVEN,
         reasons.runtime.VAULT_PROTOCOL_VERSION_MISMATCH,
         reasons.runtime.VAULT_TAMPERED,
         reasons.runtime.VAULT_UNREADABLE,

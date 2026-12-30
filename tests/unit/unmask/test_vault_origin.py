@@ -19,6 +19,8 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
 from decoy_engine.plan import PlanCompileError
 from decoy_engine.plan._checks_correctness import check_vault_columns
+from decoy_engine.plan.column_access import ValueOrigins
+from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.vault import collect_vault_entries, vault_writer_for_config
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.unit.unmask._vault_cases import (
@@ -353,3 +355,35 @@ def test_a_conflict_between_two_jobs_stays_masked(tmp_path: Path) -> None:
     assert result.outputs["t"] == a.masked["t"]
     report = _report(result, "v")
     assert (report.status, report.restored, report.left_masked) == ("vault_miss", 0, 1)
+
+
+def _hash_only(*columns: dict[str, Any]) -> bool:
+    config = {"tables": [{"name": "t", "columns": list(columns)}]}
+    return ValueOrigins.from_config(config, get_default_registry()).of("t", "v").hash_only
+
+
+@pytest.mark.parametrize(
+    ("options", "full"),
+    [
+        ({}, True),
+        ({"truncate": 64}, True),
+        ({"truncate": 100}, True),
+        ({"truncate": 0}, True),
+        ({"truncate": 63}, False),
+        ({"truncate": True}, False),
+    ],
+)
+def test_which_hash_is_full_length(options: dict[str, Any], full: bool) -> None:
+    assert _hash_only({**CASES["hash"].column, "provider_config": options}) is full
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"name": "w", "strategy": "joint_mask", "provider_config": {"columns": ["w", "v"]}},
+        {"name": "w", "strategy": "faker", "provider": "composite_custom", "coherent_with": ["v"]},
+    ],
+    ids=["joint_mask", "composite"],
+)
+def test_a_column_that_another_rule_writes_is_not_hash_only(other: dict[str, Any]) -> None:
+    assert not _hash_only(CASES["hash"].column, other)
