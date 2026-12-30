@@ -482,6 +482,30 @@ source and target are `csv` or `parquet`, and it is stored as text or a whole nu
 `name`, and `NoteKind` gains `name_key` with its `NOTE_LEGEND` line. A consumer that indexes by `decided_by` must read
 `DECIDED_BY`. A unique whole number column that a classifier calls a card security code gets `redact`. A config already written keeps its output, its plan hash and its artifacts.
 
+**Pre-GA change (starter hashes a decimal key, INIT-STARTERS, 2026-12-29).** `starter_config` now writes `hash` where it
+wrote `redact` for a column that a Parquet source stores as a decimal, when no detector decided it and its name says key,
+or every value is a whole number and the values look unique. For a decimal with places the second sign needs the whole
+file read; a sample is not enough. A column with neither sign keeps `redact`, and so does a `float` column, which `hash`
+cannot read. `hash` reads the written digits of a decimal, so two decimal keys join when they have the same number of
+places; a shared key group holds decimals with places only together with decimals of the same places. A column that holds a
+kind that must be removed (by a confident detector match, or without one by a classifier) is in no shared key group,
+whatever its type, so it no longer gets `hash` because another table has a column of the same name. `TableScan` gains `decimal_columns` and `TextReads`
+gains `decimals` (both default empty); a saved scan carries neither. A config already written keeps its output, its plan
+hash and its artifacts.
+
+**Pre-GA change (detectors read whole decimals as numbers, INIT-STARTERS, 2026-12-29).** A column of decimals whose every
+non-empty value is a whole number is now read by the detectors as the column of whole numbers it is: `321549876.00` as
+`321549876`. One value with a fraction keeps the whole column as written. This reaches the scan, the starter, the check
+before a run and the check after a run. A run with `pre_scan.on_findings: fail` can therefore now stop on such a column,
+where it passed; a `post_scan.dismissed` entry or a masking strategy covers it. A column of whole amounts can be named
+like the same column of integers, for example five digits as a ZIP code. A scan of a sample reads such columns of a
+local Parquet file once more; a sampled cloud object is read as written. No masked value of an existing config changes.
+For the starter, a decimal with places now counts as whole numbers when the local file read says so. Where the plan's
+shape table says that the rule of a found kind cannot read a decimal (`fpe` for a card number), `starter_config` writes
+`redact`, as it does for a kind found in a float column; a kind that only a model finds, in a column with no name hint,
+keeps the `hash` of the values-only key rule. `decoy_engine.detection` gains `all_whole`,
+`batches_are_whole`, `head_of`, `stated_columns` and `whole_columns`, which profiling and verification use.
+
 **Pre-GA change (starter ZIP rule, INIT-STARTERS, 2026-12-27).** `starter_config` and the starter review now write
 `geo_generalize` with `type: zip` and `cascade: [zip3, suppress]` for a ZIP column, where they wrote `truncate` with
 `length: 3`. A cell that is not a 5 or 9 digit ZIP code comes out empty, and so does one whose 3-digit area is
@@ -542,6 +566,15 @@ membership means that some configs are admitted. No config key, plan hash, reaso
 **Pre-GA change (`gdpr` disguise text, 2026-12-27).** The `gdpr` disguise is version `2026-12-27`. The `why` text of its
 ZIP rule says that the first 3 digits stay and that small areas stay visible. Every rule, trigger and expected field is
 that of `2026-06-12`, so masked output does not change.
+
+**Pre-GA change (disguise summaries, 2026-12-29).** The `ccpa`, `default`, `ferpa`, `gdpr`, `pc` and `sox` disguises
+are version `2026-12-29`. Their summaries say what their rules cover: `ccpa` has no hash rule and its rules match US
+phone numbers and IPv4 addresses, as the phone rules of `default`, `ferpa`, `pc` and `sox` match US numbers; `ferpa`
+has no rule for grades, `gdpr` shifts dates where its summary said that they are generalised, and `sox` has no rule
+for pay amounts. Every rule, trigger and expected field is unchanged, so masked output does not change. A config holds
+its rules and runs as before, because the engine does not compare a pin with the shipped version. A policy expansion
+records the pin it was given in its fingerprint, so a pin moved to the new date changes that fingerprint. A check that
+compares a recorded version with the shipped one, such as the CLI's template check, needs the new date.
 
 **Pre-GA change (optional seed, KEY-ONE E1, 2026-12-09).** `global_settings.seed` is optional: the frozen config
 schema drops it from `required` and types it `integer` or `null`, default `null`. A config with no seed, or `seed: null`,

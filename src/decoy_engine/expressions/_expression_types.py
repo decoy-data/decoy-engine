@@ -35,7 +35,8 @@ from decoy_engine.expressions._exact_numbers import is_narrow_float, is_number, 
 from decoy_engine.expressions._integer_steps import IntegerParts
 from decoy_engine.expressions._when_dates import column_leaf
 from decoy_engine.expressions._when_parser import Compare, InList
-from decoy_engine.expressions._when_types import WhenTypeMismatch, WhenTypeProblem, literal_problem
+from decoy_engine.expressions._when_types import WhenTypeMismatch, literal_problem
+from decoy_engine.reasons import TypeProblem
 
 FamilyOf = Callable[[str], "str | None"]
 Families = Mapping[str, "str | None"]
@@ -208,7 +209,7 @@ class _Judge:
         self._family_of = family_of
         self.found: WhenTypeMismatch | None = None
 
-    def _report(self, node: ast.expr, problem: WhenTypeProblem) -> None:
+    def _report(self, node: ast.expr, problem: TypeProblem) -> None:
         names = self._parsed.names(node)
         if self.found is None and names:
             self.found = WhenTypeMismatch(names[0], problem)
@@ -246,7 +247,7 @@ class _Judge:
         if isinstance(node.op, ast.Not):
             return BOOL
         if held == STRING:
-            self._report(node.operand, WhenTypeProblem.TEXT_IN_ARITHMETIC)
+            self._report(node.operand, TypeProblem.TEXT_IN_ARITHMETIC)
         return held if held in (NUMBER, BOOL) else None
 
     def _function(self, node: ast.Call) -> str | None:
@@ -256,7 +257,7 @@ class _Judge:
             self._inside(keyword)
         for argument, one in zip(node.args, held, strict=True):
             if one == STRING:
-                self._report(argument, WhenTypeProblem.TEXT_IN_ARITHMETIC)
+                self._report(argument, TypeProblem.TEXT_IN_ARITHMETIC)
         return NUMBER if held and all(one == NUMBER for one in held) else None
 
     def _arithmetic(self, node: ast.BinOp) -> str | None:
@@ -271,11 +272,9 @@ class _Judge:
             if held != STRING or (joins and across is None):
                 continue
             if any(isinstance(n, ast.Name) for n in ast.walk(text)):
-                self._report(text, WhenTypeProblem.TEXT_IN_ARITHMETIC)
+                self._report(text, TypeProblem.TEXT_IN_ARITHMETIC)
             elif across == NUMBER:
-                mixed = (
-                    WhenTypeProblem.NUMBER_IN_TEXT if joins else WhenTypeProblem.NUMBER_WITH_TEXT
-                )
+                mixed = TypeProblem.NUMBER_IN_TEXT if joins else TypeProblem.NUMBER_WITH_TEXT
                 self._report(other, mixed)
         return NUMBER if left == right == NUMBER else None
 
@@ -298,12 +297,12 @@ class _Judge:
             return
         for (text, held), (_, across) in ((left, right), (right, left)):
             if held == STRING and across not in (None, NULL, STRING):
-                self._report(text, WhenTypeProblem.TWO_COLUMNS)
+                self._report(text, TypeProblem.TWO_COLUMNS)
 
     def _judge_literals(self, column: ast.expr, held: str | None, values: tuple[Any, ...]) -> None:
         for value in values:
             if value is _NO_VALUE:
-                self._report(column, WhenTypeProblem.NO_VALUE)
+                self._report(column, TypeProblem.NO_VALUE)
                 return
             problem = literal_problem(held, value)
             if problem is not None:
@@ -324,7 +323,7 @@ def expression_type_mismatch(
     """The first place where the expression meets two types, or None. A number that no type can hold
     is refused first, wherever it stands."""
     if parsed.long_exponent:
-        return WhenTypeMismatch(next(iter(parsed.names()), ""), WhenTypeProblem.LONG_EXPONENT)
+        return WhenTypeMismatch(next(iter(parsed.names()), ""), TypeProblem.LONG_EXPONENT)
     judge = _Judge(parsed, family_of)
     judge.family(parsed.body)
     return judge.found

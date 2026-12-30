@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from decoy_engine.contracts.declared_casting import MAX_PRECISION
 from decoy_engine.profiling._starter_inference import confident_matches
 from decoy_engine.profiling.starter._fit import DATE, NUMBER, TRUE_FALSE, Fit
 from decoy_engine.profiling.starter._text_reads import TextRead, TextReads
@@ -88,9 +89,9 @@ _TEXT_READ_NOTES = {
         "this column needs quotes."
     ),
     TextRead.DECIMAL: (
-        "The file stores this column as decimal numbers, and hash reads their digits. A number "
-        "without decimal places has the token of the same ID stored as text. With decimal places "
-        "it does not: 123.00 and 123 are two IDs."
+        "The file stores this column as decimal numbers, and hash reads them as written. Another "
+        "column joins this one only with the same namespace, the same hash settings, the same "
+        "secret and the same spelling of each ID: 123.00 and 123 are two IDs."
     ),
     TextRead.IN_A_CONDITION: (
         "This column stays a number, because a condition, a transform or a subset in the config "
@@ -104,7 +105,6 @@ _TEXT_READ_NOTES = {
         "related keys only, the relationship would not join."
     ),
 }
-
 
 # The plural of what a column held before it became text.
 _HELD = {NUMBER: "numbers", DATE: "dates", TRUE_FALSE: "true/false values"}
@@ -378,7 +378,7 @@ NOTE_LEGEND: Mapping[NoteKind, str] = {
     NoteKind.CLASSIFIER: "model found X: an optional model read the column as X; the rule is its default.",
     NoteKind.AMBIGUOUS: "found X or Y: two detectors fit about equally; the rule follows the first one.",
     NoteKind.VALUES_ONLY: "values look like X, name gives no hint: hash, which keeps different values apart.",
-    NoteKind.STORED_DECIMAL: "found X, stored as decimal numbers: redact, because hash and fpe cannot read decimals.",
+    NoteKind.STORED_DECIMAL: "found X, stored as decimal numbers: redact, because the rule for that kind cannot read them.",
     NoteKind.DECLARED_KEY: "key of a declared relationship: hash in one namespace keeps the join.",
     NoteKind.SHARED_KEY: "shared key with X: the same key name is in other tables; hash in one namespace keeps the join.",
     NoteKind.INTEGER_KEY: "unique whole numbers, likely a key: a join needs hash, one namespace and the same stored type.",
@@ -427,27 +427,52 @@ def long_note(
     return " ".join(p for p in parts if p)
 
 
-def _without_text_reads(note: str) -> str:
+def _read_note(read: TextRead, decimal: tuple[int, bool] | None) -> tuple[str, str]:
+    """The long and the short words for `read`. `decimal`: (places, declarable) of the column.
+    The same spelling is one edit that always joins; the declaration is offered beside it only
+    where it can hold the values read."""
+    long, short = _TEXT_READ_NOTES[read], "stays a number"
+    if read is not TextRead.DECIMAL or decimal is None or not decimal[0]:
+        return long, short
+    places, declarable = decimal
+    spelled = f"that spelling, for example 123.{'0' * places}" if places > 0 else "its spelling"
+    long = f"{long} A CSV file joins when it holds each ID with {spelled}."
+    short = f"{short}; a CSV ID joins when spelled the same"
+    if not declarable:
+        return long, short
+    declared = f"{{id: decimal/plain/v1, precision: {MAX_PRECISION}, scale: {places}}}"
+    return (
+        f"{long} A CSV column that writes whole numbers can instead be declared with logical_type: "
+        f"decimal and parse_format: {declared}, if each of its values fits.",
+        f"{short}, or declared decimal with scale {places}",
+    )
+
+
+def _without_text_reads(note: str, decimal: tuple[int, bool] | None) -> str:
     """`note` without the sentences of `_with_text_read`, for a review that decides again."""
-    for text in _TEXT_READ_NOTES.values():
-        note = note.removesuffix(text).rstrip()
+    for read in TextRead:
+        note = note.removesuffix(_read_note(read, decimal)[0]).rstrip()
     return note
 
 
 def _with_text_read(
-    note: str, short: ColumnNote | None, read: TextRead | None
+    note: str,
+    short: ColumnNote | None,
+    read: TextRead | None,
+    decimal: tuple[int, bool] | None,
 ) -> tuple[str, ColumnNote | None]:
     """The long and the short note of a column with what `read` says. The long note ends with it;
     in the short note it stands before the schema part. Any earlier word on it goes."""
     kinds = (NoteKind.READ_AS_TEXT, NoteKind.STAYS_NUMBER)
     parts = [p for p in (short.parts if short else ()) if p.kind not in kinds]
-    note = _without_text_reads(note)
+    note = _without_text_reads(note, decimal)
     if read is not None:
-        note = f"{note} {_TEXT_READ_NOTES[read]}".strip()
+        long, brief = _read_note(read, decimal)
+        note = f"{note} {long}".strip()
         said = (
             _part(NoteKind.READ_AS_TEXT, "read as text")
             if read is TextRead.WRITTEN
-            else _part(NoteKind.STAYS_NUMBER, "stays a number")
+            else _part(NoteKind.STAYS_NUMBER, brief)
         )
         last = len(parts) - 1 if parts and parts[-1].kind is NoteKind.SCHEMA_FIT else len(parts)
         parts.insert(last, said)
@@ -463,9 +488,10 @@ def note_text_reads(
     """Say in the notes what `write_lines` decided, and take out what an earlier call said."""
     for slot in reads.stored:
         note = notes.get(slot, "")
-        if slot not in decided and _without_text_reads(note) == note:
+        decimal = reads.decimals.get(slot)
+        if slot not in decided and _without_text_reads(note, decimal) == note:
             continue
-        text, brief = _with_text_read(note, short.get(slot), decided.get(slot))
+        text, brief = _with_text_read(note, short.get(slot), decided.get(slot), decimal)
         if brief is None:
             notes.pop(slot, None)
             short.pop(slot, None)

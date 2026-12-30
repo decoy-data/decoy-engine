@@ -337,8 +337,8 @@ def _add_identity(tally: _Tally, facts: IdentityFacts | IdentityFailure) -> None
         tally.identity = facts if tally.identity is None else tally.identity.merge(facts)
 
 
-def _add_detectors(tally: _Tally, out: pd.Series, column: str) -> None:
-    with counting_scope() as counts:
+def _add_detectors(tally: _Tally, out: pd.Series, column: str, table: TableBatches) -> None:
+    with table.reading(column), counting_scope() as counts:
         run_all_detectors(out, column)
     seen = tally.detectors if tally.detectors is not None else {}
     for c in counts:
@@ -512,7 +512,7 @@ def column_facts(
                 tallies[c].not_inspectable = True
                 tallies[c].unreadable = True
                 continue
-            _add_detectors(tallies[c], out_s, c)
+            _add_detectors(tallies[c], out_s, c, output)
             values = tallies[c].values
             if values is not None:
                 values.add(_column(out_batch, c))

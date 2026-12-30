@@ -13,9 +13,9 @@
 # Sprint B · Item 31 phase 2 from forge-platform/ROADMAP.md.
 
 id: ferpa
-version: "2026-06-12"
+version: "2026-12-29"
 name: "FERPA Disguise"
-summary: "FERPA student record protection: names, SSN, enrollment dates, grades, contact info."
+summary: "FERPA student record protection: names, SSN, enrollment dates, email, US phone numbers, ZIP codes and payment card numbers. Grades have no rule."
 regulation: "Family Educational Rights and Privacy Act - 20 U.S.C. §1232g, 34 CFR Part 99"
 primary_buyer: "EdTech companies and university data engineers"
 

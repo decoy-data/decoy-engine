@@ -30,6 +30,7 @@ from decoy_engine._execution_error import (
 )
 from decoy_engine._safe_text._name import approve_name
 from decoy_engine.errors import DecoyError
+from decoy_engine.reasons import TypeProblem, type_problem_text
 
 if TYPE_CHECKING:
     from decoy_engine._config_text import Refusal
@@ -49,9 +50,11 @@ class PlanCompileError(DecoyError):
             catalog summary, or the exact ``SafeText`` passed as ``text``.
         reference: a second column the refusal is about (the column a `when:` compares), for a
             caller that names it. Kept only when it passes `approve_name`, else None.
+        problem: the kind of a type mismatch, a value of `reasons.TypeProblem`, else None. Its
+            fixed text is then the text.
     """
 
-    _FIELDS: tuple[str, ...] = ("path", "reference")
+    _FIELDS: tuple[str, ...] = ("path", "reference", "problem")
     message = property(checked_message)
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -66,11 +69,15 @@ class PlanCompileError(DecoyError):
         *,
         text: object = None,
         reference: object = None,
+        problem: object = None,
     ) -> None:
         del message  # dropped: free text never reaches the public text
         self.path = approved_path(path)
         self.reference = approve_name(reference)
+        self.problem = TypeProblem.token(problem)
         self.code = resolve_code(type(self), code)
+        if self.problem is not None:
+            text = type_problem_text(self.problem)
         install_text(self, self.code, text)
 
     def __reduce__(self) -> tuple[Any, ...]:
@@ -78,7 +85,12 @@ class PlanCompileError(DecoyError):
 
 
 def refusal_error(
-    code: str, refusal: Refusal, *, text: object = None, reference: object = None
+    code: str,
+    refusal: Refusal,
+    *,
+    text: object = None,
+    reference: object = None,
+    problem: object = None,
 ) -> PlanCompileError:
     """The compile error for a built refusal: its key as the path, the code's summary, or the
     `SafeText` given as ``text``, as the text.
@@ -87,5 +99,10 @@ def refusal_error(
     as ``code`` so its namespace survives when it is not a plan reason. The detail is passed as
     the legacy message, which the summary-only core drops."""
     return PlanCompileError(
-        code=code, path=refusal.key, message=refusal.detail, text=text, reference=reference
+        code=code,
+        path=refusal.key,
+        message=refusal.detail,
+        text=text,
+        reference=reference,
+        problem=problem,
     )

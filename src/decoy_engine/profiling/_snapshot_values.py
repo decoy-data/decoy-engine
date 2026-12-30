@@ -37,6 +37,7 @@ from decoy_engine.contracts.distribution_snapshot import (
     encode_datetime_buckets,
 )
 from decoy_engine.contracts.snapshot_columns import freetext_stats
+from decoy_engine.detection import head_of
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.internal.pandas_compat import finite_numeric_cells
 from decoy_engine.profiling._distributions import (
@@ -588,9 +589,9 @@ def distribution_snapshot_document(
     )
     if not include_values and contingency_top_k > DEFAULT_CONTINGENCY_TOP_K:
         _refuse_raised_cap_on_raw_kinds(doc)
-    profiled = df if profile_row_cap is None else df.head(profile_row_cap)
     text = detection_text_for(df, detection_text, profile_row_cap)
-    profile = profile_columns(profiled, source_label, text=text)
+    with head_of(df, profile_row_cap) as profiled:
+        profile = profile_columns(profiled, source_label, text=text)
     names = value_sensitive_names(profile.to_dict()["fields"])
     if text is not None:
         names = with_typed_finds(profiled, text, names)

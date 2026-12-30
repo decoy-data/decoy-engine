@@ -45,7 +45,15 @@ def _match(detector_id: str, rate: float = 1.0) -> list[DetectorMatch]:
     return [DetectorMatch(detector_id=detector_id, match_rate=rate)]
 
 
-@pytest.mark.parametrize("shape", [ColumnShape.TEXT, ColumnShape.INTEGER])
+_HASHED_SHAPES = (
+    ColumnShape.TEXT,
+    ColumnShape.INTEGER,
+    ColumnShape.DECIMAL,
+    ColumnShape.DECIMAL_WIDE,
+)
+
+
+@pytest.mark.parametrize("shape", _HASHED_SHAPES)
 @pytest.mark.parametrize(
     "name", ["order_id", "OrderID", "api_key", "session_uuid", "row_guid", "id", "key"]
 )
@@ -63,7 +71,7 @@ def test_another_name_stays_redact(name: str) -> None:
 
 @pytest.mark.parametrize(
     "shape",
-    [s for s in ColumnShape if s not in (ColumnShape.TEXT, ColumnShape.INTEGER)],
+    [s for s in ColumnShape if s not in _HASHED_SHAPES],
 )
 def test_a_key_stored_as_another_type_stays_redact(shape: ColumnShape) -> None:
     assert infer_starter_strategy(_stats("order_id", shape)).strategy == "redact"

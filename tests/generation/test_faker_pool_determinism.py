@@ -131,17 +131,72 @@ def test_positive_control_types_are_certified_where_available() -> None:
     )
 
 
-# Spawns the full determinism matrix: 260 s on the Mac, 570 s on a Linux VM, so 3x the slower.
-@pytest.mark.timeout(1800)
+def _parts(count: int = 4) -> list[tuple[str, ...]]:
+    """The types of the full matrix in `count` parts, so that each part has its own limit."""
+    return [check_determinism.DEFAULT_TYPES[start::count] for start in range(count)]
+
+
+def test_the_parts_are_the_full_matrix() -> None:
+    """Every candidate of the default matrix is in exactly one part, and every golden entry too."""
+    default = check_determinism.parse_and_validate_args([])
+    full = [c.key for c in check_determinism.build_matrix(default.types, default.locales, {})]
+    split: list[str] = []
+    for types in _parts():
+        args = check_determinism.parse_and_validate_args(["--types", ",".join(types)])
+        assert args.hash_seeds == list(check_determinism.DEFAULT_HASH_SEEDS)
+        split += [
+            c.key for c in check_determinism.build_matrix(args.types, args.locales, args.kwargs)
+        ]
+    assert sorted(split) == sorted(full)
+    assert set(_GOLDEN) <= set(split)
+
+
+def _check_every_candidate_ran(report: dict[str, Any], types: tuple[str, ...]) -> None:
+    """The report has one row per candidate of `types`, certified or not, each from 8 seeds. A
+    candidate without a golden entry would else be left out unseen."""
+    ran = sorted((r["faker_type"], r["locale"]) for r in report["results"])
+    assert ran == sorted((t, loc) for t in types for loc in check_determinism.DEFAULT_LOCALES)
+    assert all(r["kwargs"] == {} for r in report["results"])
+    assert report["hash_seeds"] == list(range(8))
+    assert {r["k"] for r in report["results"]} == {8}
+
+
+@pytest.mark.parametrize("fault", ["none", "candidate", "row_k", "seeds"])
+def test_a_report_that_lacks_a_candidate_or_a_seed_is_refused(fault: str) -> None:
+    types = ("military_state", "first_name")
+    rows = [
+        {"faker_type": t, "locale": loc, "kwargs": {}, "status": "not_available", "k": 8}
+        for t in types
+        for loc in check_determinism.DEFAULT_LOCALES
+    ]
+    report: dict[str, Any] = {"results": rows, "hash_seeds": list(range(8))}
+    if fault == "candidate":
+        rows.remove(next(r for r in rows if r["faker_type"] == "military_state"))
+    elif fault == "row_k":
+        rows[0]["k"] = 1
+    elif fault == "seeds":
+        report["hash_seeds"] = [0]
+    if fault == "none":
+        _check_every_candidate_ran(report, types)
+    else:
+        with pytest.raises(AssertionError):
+            _check_every_candidate_ran(report, types)
+
+
+# One part took 75 to 131 s on a Mac and 179 to 190 s on a Linux node, so 3x the slower.
+@pytest.mark.timeout(600)
 @pytest.mark.determinism_harness
 @pytest.mark.skipif(not _GOLDEN, reason="golden_digests.json is empty or not yet generated")
-def test_full_matrix_against_golden(tmp_path: Path) -> None:
-    """The real cross-time regression gate: the full default candidate
+@pytest.mark.parametrize("types", _parts(), ids=lambda types: f"from-{types[0]}")
+def test_full_matrix_against_golden(types: tuple[str, ...], tmp_path: Path) -> None:
+    """The real cross-time regression gate: one part of the full default candidate
     matrix, K=8, asserted against the committed golden. Deliberately slow
-    (spawns thousands of subprocesses) -- excluded from the default loop,
+    (spawns hundreds of subprocesses) -- excluded from the default loop,
     run explicitly via `pytest -m determinism_harness`."""
     exit_code = check_determinism.main(
         [
+            "--types",
+            ",".join(types),
             "--certified-out",
             str(tmp_path / "certified.json"),
             "--report-out",
@@ -153,3 +208,8 @@ def test_full_matrix_against_golden(tmp_path: Path) -> None:
     report = json.loads((tmp_path / "report.json").read_text())
     assert exit_code == 0, f"regressions: {report.get('regressions')}"
     assert report["run_ok"] is True
+    _check_every_candidate_ran(report, types)
+    # A golden candidate that no longer certifies is a regression, so every one was checked.
+    expected = {key for key, row in _GOLDEN.items() if row["faker_type"] in types}
+    certified = json.loads((tmp_path / "certified.json").read_text())
+    assert expected <= {f"{r['faker_type']}|{r['locale']}|{{}}" for r in certified}

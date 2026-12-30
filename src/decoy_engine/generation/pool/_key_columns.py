@@ -11,8 +11,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from decoy_engine.config import generate_columns_of, iter_generate_input_refs
-
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
@@ -41,6 +39,9 @@ class KeyColumns:
 
 
 def key_column_set(tables: Sequence[Mapping[str, Any]]) -> KeyColumns:
+    # Here and not above: a pool draw imports this package and reads no config.
+    from decoy_engine.config import generate_columns_of, iter_generate_input_refs
+
     reference: set[tuple[str, str]] = set()
     inherit: dict[tuple[str, str], set[str]] = {}
     for t in tables:

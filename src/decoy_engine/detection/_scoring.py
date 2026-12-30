@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine.contracts.calendar_dates import parse_source_dates
+from decoy_engine.detection._whole_decimals import plain_digits, stated, typed_decimals
 from decoy_engine.detection.domains import domain_for
 from decoy_engine.detection.types import DetectorMatch
 from decoy_engine.internal.cell_text import column_text, whole_number_digits
@@ -58,8 +59,26 @@ class PreparedValues:
         self.raw_uniques: pd.Series = pd.Series(uniques.astype(object))
         # Stripping the distinct values is the same as stripping every cell.
         # `raw_uniques` keeps the cell as written, for the lengths and the date parse of a run.
-        self.uniques: pd.Series = whole_number_digits(self.raw_uniques.str.strip())
+        read = self._read_decimals(series, codes, self.raw_uniques)
+        self.uniques: pd.Series = whole_number_digits(read.str.strip())
         self.counts: np.ndarray = np.bincount(codes, minlength=len(uniques))
+
+    @staticmethod
+    def _read_decimals(series: pd.Series, codes: np.ndarray, texts: pd.Series) -> pd.Series:
+        """`texts`, the distinct texts of the cells of `series`, as the detectors read them: the
+        plain digits for a column of whole decimals, unchanged for any other column."""
+        values = None if stated(series.name) is False else typed_decimals(series)
+        if values is None:
+            return texts
+        rows = np.empty(len(texts), dtype=np.int64)
+        rows[codes] = np.arange(
+            len(codes)
+        )  # a row of each distinct text; equal texts, equal values
+        # The distinct values are all the values, so their cast also answers for the series.
+        digits = plain_digits(values.take(rows))
+        if digits is None:
+            return texts
+        return pd.Series(digits.to_numpy(zero_copy_only=False).astype(object), index=texts.index)
 
     def length_stats(self) -> tuple[int, int, float]:
         """(min, max, mean) of the unstripped string length over every cell."""

@@ -42,7 +42,6 @@ from decoy_engine.plan.checks._relationship_keys import (
     refuse_unmatchable_keys,
 )
 from decoy_engine.profile._readers import LazySource
-from decoy_engine.progress import get_active_channel
 
 __all__ = ["GenerateMaskStepResult", "run_generate_and_mask_steps"]
 
@@ -317,10 +316,6 @@ def run_generate_and_mask_steps(
                         modes.get(mask_table_name, ("", _chunked_input.REASON_RESIDENT_SOURCE))[1]
                     )
         else:
-            _pg = get_active_channel()
-            _pg_started = _pg.phase_start(
-                "mask", rows_in=sum(getattr(t, "num_rows", 0) for t in merged_sources.values())
-            )
             mask_result = run_resident(
                 adapter,
                 failed_cells if failed_cells is not None else FailedCells(),
@@ -338,9 +333,6 @@ def run_generate_and_mask_steps(
                 # Full-frame route: pin an admitted deterministic-Faker column's degenerate
                 # output to `string` (C5c-ii option A). The chunked legs pin their own way.
                 pin_degenerate_faker=True,
-            )
-            _pg.phase_finish(
-                "mask", _pg_started, rows_out=sum(t.num_rows for t in mask_result.outputs.values())
             )
             # Adapters echo every source frame in `outputs` (generate-kind
             # entries in `merged_sources` come back round-tripped through the

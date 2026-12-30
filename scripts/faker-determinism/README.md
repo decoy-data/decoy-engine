@@ -19,6 +19,11 @@ touch `pool_eligible` or `POOL_ELIGIBLE_FAKER_TYPES`.
   (`_faker_pool._build_and_sample_returning_pool`) exactly once, digests
   the returned pool and selected output, and prints one
   `POOL_DETERMINISM_JSON` line.
+- `bare_packages.py` -- lets the pool worker import engine modules without the
+  re-exports of `decoy_engine/__init__.py` and three more packages. The harness
+  starts more than 2,000 processes, so the import time of one start is most of
+  the run. The draw code is the production code; a test compares the record
+  with that of a start that loads the whole package.
 - `hash_order_probe_worker.py` -- the mandatory synthetic fail-control
   target: its digest is built from Python `set` iteration order over
   strings, which genuinely depends on `PYTHONHASHSEED`. Used only to prove

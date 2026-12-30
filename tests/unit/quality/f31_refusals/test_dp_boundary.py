@@ -82,8 +82,9 @@ def test_families_take_a_code_and_a_column_only(family):
 
 
 def test_no_call_site_passes_free_text_to_a_refusal_family():
-    """By construction: the only argument is a code, the only keyword is `column`, no unpacking,
-    under any alias or qualified spelling."""
+    """By construction: the only argument is a code, the only keywords are `column` and `problem`
+    (the constructor keeps a `TypeProblem` and drops anything else), no unpacking, under any alias
+    or qualified spelling."""
     root = Path(__file__).resolve().parents[4] / "src" / "decoy_engine"
     names = {"CarrierError", "DpError", "DpBudgetError", "TransformError"}
     offenders = []
@@ -105,7 +106,7 @@ def test_no_call_site_passes_free_text_to_a_refusal_family():
             bad = (
                 len(node.args) != 1
                 or isinstance(node.args[0], ast.Starred)
-                or any(k.arg != "column" for k in node.keywords)
+                or any(k.arg not in ("column", "problem") for k in node.keywords)
             )
             if bad:
                 offenders.append(f"{path.relative_to(root)}:{node.lineno}")

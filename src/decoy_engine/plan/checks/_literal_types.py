@@ -17,7 +17,6 @@ import pydantic
 
 from decoy_engine import reasons
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
-from decoy_engine._safe_text import SafeText
 from decoy_engine.config import (
     SOURCE_ORIGIN,
     DeriveOp,
@@ -44,8 +43,7 @@ from decoy_engine.expressions._expression_types import (
     expression_type_mismatch,
     parse_expression,
 )
-from decoy_engine.expressions._when_types import WhenTypeProblem
-from decoy_engine.plan._checks_when import WHEN_REPAIR, check_when_types
+from decoy_engine.plan._checks_when import check_when_types
 from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan.checks._column_shapes import source_arrow_type, source_column_shape
 from decoy_engine.plan.column_access import creates_own_target
@@ -66,30 +64,6 @@ _FAMILY_OF_SHAPE: dict[ColumnShape, str] = {
     ColumnShape.DATE: DATE,
     ColumnShape.TIMESTAMP_NAIVE: TIMESTAMP,
     ColumnShape.TIMESTAMP_TZ: TIMESTAMP_TZ,
-}
-# The edits that differ from those of a `when:`.
-_TRANSFORM_REPAIR = {
-    **WHEN_REPAIR,
-    WhenTypeProblem.TEXT_IN_ARITHMETIC: SafeText.const(
-        "The transform calculates with a text column. Text can only be joined to text with +. To "
-        "calculate, declare the column as a number with logical_type."
-    ),
-    WhenTypeProblem.NUMBER_IN_TEXT: SafeText.const(
-        "The transform joins text to a number column. Text joins to text only: use a text copy of "
-        "the column, one without a logical_type."
-    ),
-    WhenTypeProblem.TWO_COLUMNS: SafeText.const(
-        "The transform compares a text column with a column of another type. Declare both with the "
-        "same logical_type, or compare a text copy of the column, one without a logical_type."
-    ),
-    WhenTypeProblem.NO_VALUE: SafeText.const(
-        "The transform compares a column with something that is no text, number, True or False, "
-        "such as None. Leave it out: a list takes plain values only."
-    ),
-    WhenTypeProblem.LONG_EXPONENT: SafeText.const(
-        "The transform holds a number whose exponent is written with ten digits or more. Write the "
-        "number with a shorter exponent, or without one."
-    ),
 }
 
 
@@ -231,7 +205,7 @@ def _check_transforms(table: _SourceTable, columns: list[str]) -> None:
                 raise refusal_error(
                     reasons.plan.EXPRESSION_LITERAL_TYPE_MISMATCH,
                     config_refusal(at, Problem.WRONG_TYPE),
-                    text=_TRANSFORM_REPAIR[found.problem],
+                    problem=found.problem,
                     reference=found.reference,
                 )
         held = families_after(op, held)

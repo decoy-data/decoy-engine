@@ -3,6 +3,10 @@
 Each locale is opened in a fresh interpreter with no bytecode cache, the cold case: Python
 compiles the locale's provider modules, and the compile is the transient peak. tracemalloc
 counts the bytes held after the build and the peak while it ran.
+
+Python keeps every interned name in one process-wide table that grows in steps of megabytes. A step
+belongs to the process, and it would land on whichever locale happens to cross the limit, so the
+worker grows the table before it measures.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ import gc, json, sys, tempfile, tracemalloc
 sys.pycache_prefix = tempfile.mkdtemp()
 sys.dont_write_bytecode = True
 from decoy_engine.internal.faker_setup import get_faker_providers, make_faker
+grown = [sys.intern(f"decoy-measure-{i}") for i in range(100_000)]
 gc.collect()
 tracemalloc.start()
 base = tracemalloc.get_traced_memory()[0]

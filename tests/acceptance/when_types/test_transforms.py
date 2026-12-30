@@ -8,7 +8,8 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import PlanCompileError, apply_table_transforms, run_config_only_checks
+from decoy_engine import PlanCompileError, apply_table_transforms, reasons, run_config_only_checks
+from decoy_engine.execution._transforms import TransformError
 from tests.acceptance.when_types._job import SECRETS, Sink, facts, job, run
 
 ROUTES = ["default", "full_frame", "sequential"]
@@ -98,43 +99,49 @@ def test_a_filter_of_one_type_keeps_its_rows(
 
 
 REFUSED = [
-    ("csv", _filter("age >= 18"), 0, "age", "Put the number in quotes"),
-    ("csv", _filter("first != 'TEST' and age >= 18"), 0, "age", "Put the number in quotes"),
-    ("csv", _filter("(age == 7) | (first == 'Ann')"), 0, "age", "Put the number in quotes"),
-    ("csv", _filter("first == 'Ann' & age == 7"), 0, "age", "Put the number in quotes"),
-    ("csv", _filter("age in [7, 9]"), 0, "age", "Put the number in quotes"),
-    ("csv", _filter("7 != age"), 0, "age", "Put the number in quotes"),
-    ("csv", _filter("`last name` == 7"), 0, "last name", "Put the number in quotes"),
+    ("csv", _filter("age >= 18"), 0, "age", "Write the value in quotes"),
+    ("csv", _filter("first != 'TEST' and age >= 18"), 0, "age", "Write the value in quotes"),
+    ("csv", _filter("(age == 7) | (first == 'Ann')"), 0, "age", "Write the value in quotes"),
+    ("csv", _filter("first == 'Ann' & age == 7"), 0, "age", "Write the value in quotes"),
+    ("csv", _filter("age in [7, 9]"), 0, "age", "Write the value in quotes"),
+    ("csv", _filter("7 != age"), 0, "age", "Write the value in quotes"),
+    ("csv", _filter("`last name` == 7"), 0, "last name", "Write the value in quotes"),
     ("csv", _derive("age * 2"), 0, "age", "calculates with a text column"),
     ("csv", _derive("age + 1"), 0, "age", "calculates with a text column"),
     ("csv", _derive("-age"), 0, "age", "calculates with a text column"),
     ("csv", _filter("abs(age) > 3"), 0, "age", "calculates with a text column"),
     ("csv", _derive("first + `last name`") + _filter("made > 3"), 1, "made", "in quotes"),
-    ("parquet", _filter("n == '7'"), 0, "n", "Remove the quotes"),
+    ("parquet", _filter("n == '7'"), 0, "n", "Write a number without quotes"),
     ("parquet", _filter("ok == 'True'"), 0, "ok", "without quotes"),
     ("parquet", _filter("day >= 'someday'"), 0, "day", "YYYY-MM-DD"),
-    ("csv", _derive("age == 7"), 0, "age", "Put the number in quotes"),
-    ("parquet", _derive("n == '7'"), 0, "n", "Remove the quotes"),
-    ("csv", _derive("age in ['7', 9]"), 0, "age", "Put the number in quotes"),
+    ("csv", _derive("age == 7"), 0, "age", "Write the value in quotes"),
+    ("parquet", _derive("n == '7'"), 0, "n", "Write a number without quotes"),
+    ("csv", _derive("age in ['7', 9]"), 0, "age", "Write the value in quotes"),
     ("csv", _derive("first == None"), 0, "first", "Leave it out"),
-    ("csv", _derive("first == 'Ann' or age != 7"), 0, "age", "Put the number in quotes"),
+    ("csv", _derive("first == 'Ann' or age != 7"), 0, "age", "Write the value in quotes"),
     ("parquet", _derive("ok == 'True'"), 0, "ok", "without quotes"),
     ("parquet", _derive("day == 'someday'"), 0, "day", "YYYY-MM-DD"),
     ("parquet", _derive("day == 2"), 0, "day", "YYYY-MM-DD"),
-    ("csv", _derive("first + 'x' in [7]"), 0, "first", "Put the number in quotes"),
-    ("csv", _filter("first + `last name` == 7"), 0, "first", "Put the number in quotes"),
-    ("parquet", _derive("n * 2 == '14'"), 0, "n", "Remove the quotes"),
-    ("parquet", _derive("abs(n) in [7, '7']"), 0, "n", "Remove the quotes"),
-    ("csv", _derive("age in [1 + 1]"), 0, "age", "Put the number in quotes"),
+    ("csv", _derive("first + 'x' in [7]"), 0, "first", "Write the value in quotes"),
+    ("csv", _filter("first + `last name` == 7"), 0, "first", "Write the value in quotes"),
+    ("parquet", _derive("n * 2 == '14'"), 0, "n", "Write a number without quotes"),
+    ("parquet", _derive("abs(n) in [7, '7']"), 0, "n", "Write a number without quotes"),
+    ("csv", _derive("age in [1 + 1]"), 0, "age", "Write the value in quotes"),
     ("csv", _derive("age in ['a' + 'b']"), 0, "age", "Leave it out"),
-    ("parquet", _derive("n + 'x'"), 0, "n", "text copy"),
-    ("csv", _filter("age in [7, None]"), 0, "age", "Put the number in quotes"),
+    ("parquet", _derive("n + 'x'"), 0, "n", "logical_type: string"),
+    ("csv", _filter("age in [7, None]"), 0, "age", "Write the value in quotes"),
     ("csv", _filter("age in [None, 7]"), 0, "age", "Leave it out"),
     ("csv", _filter("age in ['7', first]"), 0, "age", "Leave it out"),
     ("csv", _filter("first == None"), 0, "first", "Leave it out"),
     ("parquet", _filter("n not in [7, None]"), 0, "n", "Leave it out"),
     ("parquet", _filter("ok in [True, b'x']"), 0, "ok", "Leave it out"),
-    ("parquet", _derive("n * 2") + _filter("made == '14'"), 1, "made", "Remove the quotes"),
+    (
+        "parquet",
+        _derive("n * 2") + _filter("made == '14'"),
+        1,
+        "made",
+        "Write a number without quotes",
+    ),
 ]
 
 
@@ -161,6 +168,7 @@ def test_two_types_are_refused_with_the_edit(
     assert error.path == f"tables.t.transforms[{step}].expression"
     assert error.reference == column
     assert edit in str(error)
+    assert str(error) == str(reasons.type_problem_text(error.problem))
     assert ops[step]["expression"] not in str(error)
     assert sink.written == []
 
@@ -197,9 +205,10 @@ def test_a_comparison_is_judged_in_every_place(
         run_config_only_checks(config, sources=facts(config))
     assert caught.value.code == "expression_literal_type_mismatch"
     assert caught.value.reference == column
-    with pytest.raises(Exception) as ran:
+    with pytest.raises(TransformError) as ran:
         apply_table_transforms(config, "t", TYPED)
-    assert getattr(ran.value, "code", None) == "expression_literal_type_mismatch"
+    assert ran.value.code == "expression_literal_type_mismatch"
+    assert ran.value.problem == caught.value.problem is not None
 
 
 @pytest.mark.parametrize("route", ROUTES)

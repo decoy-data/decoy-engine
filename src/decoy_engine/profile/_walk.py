@@ -115,7 +115,7 @@ def walk_dataframe(
     # on the full DataFrame, not per-column. When run_pii_detection is
     # False (default), pii_tags stays empty and every ColumnProfile gets
     # pii_class=None, preserving slice-2 behavior exactly.
-    pii_tags: dict[str, PIIClass] = detect_pii_classes(df, table_name) if run_pii_detection else {}
+    pii_tags = detect_pii_classes(df, table_name, total_row_count) if run_pii_detection else {}
 
     frame_len = len(df)
     # The reported total: the source's true count when `df` is a bounded

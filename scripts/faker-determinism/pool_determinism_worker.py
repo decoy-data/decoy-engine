@@ -38,6 +38,9 @@ import random
 import sys
 from typing import Any
 
+# A pool draw does no linear algebra, and without this each start spins up one thread per core.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 import numpy as np
 
 # `digest_codec` is a sibling file in this same directory; the interpreter
@@ -48,6 +51,7 @@ import numpy as np
 # bench_worker_gen.py`'s convention, so the same env-controlled-subprocess
 # pattern check_determinism.py already knows how to drive is the only place
 # `src` gets onto the path.
+from bare_packages import skip_reexports
 from digest_codec import CODEC_VERSION, _pool_digest
 
 # Perturb both global generators BEFORE importing/using anything else, so a
@@ -56,12 +60,15 @@ from digest_codec import CODEC_VERSION, _pool_digest
 random.seed(os.urandom(8))
 np.random.seed(int.from_bytes(os.urandom(4), "big"))  # legacy global RNG only
 
+# Before the first engine import: a pool draw needs none of what the packages re-export.
+skip_reexports()
+
 from _engine_access import _faker_pool, make_faker  # noqa: E402
 from faker import VERSION as _FAKER_VERSION  # noqa: E402
 
-from decoy_engine import __version__ as _engine_version  # noqa: E402
 from decoy_engine.generation.pool._runtime_pool_size import DEFAULT_POOL_SIZE  # noqa: E402
 from decoy_engine.generators.derivation import GenDeriveContext, with_table  # noqa: E402
+from decoy_engine.release import __version__ as _engine_version  # noqa: E402
 
 ENGINE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 

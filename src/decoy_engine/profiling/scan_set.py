@@ -43,6 +43,7 @@ from decoy_engine._lexeme import split_declared
 from decoy_engine.config import PipelineConfigError, SourceDescriptor
 from decoy_engine.config._pre_scan import PreScanConfig
 from decoy_engine.contracts.column_shape import ColumnShape, classify_column, source_format_for
+from decoy_engine.detection import stated_columns
 from decoy_engine.detection.types import DetectorRun
 from decoy_engine.errors import DecoyError, PipelineValidationError
 from decoy_engine.fileaccess import (
@@ -77,6 +78,7 @@ from decoy_engine.profiling._scan_core import (
 from decoy_engine.profiling._scan_integrity import RelationshipFacts
 from decoy_engine.profiling._scan_text_checks import (
     SourceText,
+    decimal_columns,
     frame_for_models,
     header_looks_like_data,
     number_columns,
@@ -84,6 +86,7 @@ from decoy_engine.profiling._scan_text_checks import (
     restore_whole_numbers,
     stored_integers,
     text_is_missing,
+    whole_answers,
 )
 from decoy_engine.profiling.profiler import profile_columns
 from decoy_engine.profiling.types import ColumnProfile, FieldStats
@@ -138,6 +141,8 @@ class TableScan:
     null_counts: dict[str, int]
     leading_zero_counts: dict[str, int | None]
     model_hits: Mapping[str, tuple[ModelHit, ...]] = field(default_factory=dict)
+    # column -> (precision, places, the whole column is whole, integer digits) for decimals.
+    decimal_columns: Mapping[str, tuple[int, int, bool, int]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -404,15 +409,19 @@ def _read_and_profile(
             frame = restore_whole_numbers(frame, text.numbers)
 
     row_cap = None if whole else sample_rows
-    profile = profile_columns(
-        frame,
-        name,
-        sample_strategy="full" if whole else strategy,
-        sample_row_cap=row_cap,
-        file_access=file_access,
-        shapes=_column_shapes(src, reader, descriptor, [str(c) for c in frame.columns]),
-        text=None if text is None else text.numbers,
+    found = decimal_columns(
+        name, descriptor, src.source_schema(reader), frame, reached_end=reached_end
     )
+    with stated_columns(whole_answers(found)):
+        profile = profile_columns(
+            frame,
+            name,
+            sample_strategy="full" if whole else strategy,
+            sample_row_cap=row_cap,
+            file_access=file_access,
+            shapes=_column_shapes(src, reader, descriptor, [str(c) for c in frame.columns]),
+            text=None if text is None else text.numbers,
+        )
     profile = replace(profile, basis=read_basis(profile.sample_strategy, row_cap, reached_end))
     models, position = model_pass
     hits: Mapping[str, tuple[ModelHit, ...]] = {}
@@ -422,7 +431,8 @@ def _read_and_profile(
         del shown
     zero_counts = text.leading_zeros if text is not None and count_zeros else None
     del frame, text
-    return _table_scan(name, descriptor, profile, tuple(warned), total, exact, zero_counts, hits)
+    scanned = _table_scan(name, descriptor, profile, tuple(warned), total, exact, zero_counts, hits)
+    return replace(scanned, decimal_columns=found)
 
 
 def _column_shapes(

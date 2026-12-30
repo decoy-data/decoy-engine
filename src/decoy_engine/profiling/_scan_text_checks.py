@@ -18,16 +18,22 @@ no pandas read of their own.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from pathlib import Path
 from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
+from decoy_engine._arrow_types import INPUT_BUFFER_BYTES
 from decoy_engine._execution_error import lazy_source_changed, source_column_unrepresentable
+from decoy_engine.contracts.read_as_text import read_as_text_columns
+from decoy_engine.detection import all_whole, batches_are_whole
 from decoy_engine.detection.detectors import run_all_detectors
 from decoy_engine.internal.cell_text import column_text
 from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
+from decoy_engine.profiling._scan_integrity import KEY_BATCH_ROWS
 from decoy_engine.profiling.cell_format import leading_zero_mask
 
 # Detectors that recognise a value by its own shape. A name-hinted detector (person name,
@@ -234,6 +240,61 @@ def restore_whole_numbers(frame: pd.DataFrame, text: pd.DataFrame) -> pd.DataFra
             continue
         restored[column] = pd.arrays.IntegerArray(numbers, ~filled)
     return restored
+
+
+def decimal_columns(
+    table: str,
+    descriptor: Mapping[str, Any],
+    schema: Any,
+    frame: pd.DataFrame,
+    *,
+    reached_end: bool,
+) -> dict[str, tuple[int, int, bool, int]]:
+    """Each column a source stores as decimals, with its precision, its places, whether the
+    whole column holds whole numbers and the integer digits of the longest value read. `hash`
+    reads the places: 5 and 5.00 get two tokens. Where the column has places and `frame` is a
+    sample, the column is read again from a local file. A cloud object is not read again, so it
+    proves nothing and the answer is no. A sample with no value in the column reads it too,
+    whatever its places."""
+    found: dict[str, tuple[int, int, bool, int]] = {}
+    for field in schema or ():
+        kind = field.type
+        if not pa.types.is_decimal(kind) or field.name not in frame:
+            continue
+        cells = frame[field.name].dropna()
+        if reached_end or (len(cells) > 0 and kind.scale <= 0):
+            whole = len(cells) > 0 and (kind.scale <= 0 or all_whole(pa.array(cells, type=kind)))
+        else:
+            whole = _file_is_whole(table, descriptor, field.name)
+        digits = max((cell.adjusted() + 1 for cell in cells if cell), default=0)
+        found[field.name] = (kind.precision, kind.scale, whole, max(digits, 0))
+    return found
+
+
+def whole_answers(found: Mapping[str, tuple[int, int, bool, int]]) -> dict[str, bool]:
+    """What the detectors are told about the decimal columns with places of `decimal_columns`."""
+    return {name: whole for name, (_, places, whole, _) in found.items() if places > 0}
+
+
+def _file_is_whole(table: str, descriptor: Mapping[str, Any], column: str) -> bool:
+    """One column of a local file, read again with the bounded open of a chunked run."""
+    if descriptor.get("type") != "file":
+        return False
+    # Imported here because decoy_engine.profile imports this package.
+    from decoy_engine.profile import LazySource
+
+    source = LazySource(
+        Path(descriptor["path"]),
+        field_key=f"sources.{table}.path",
+        read_as_text=read_as_text_columns(descriptor),
+    )
+    opened = source.open_batches(
+        KEY_BATCH_ROWS, pre_buffer=False, buffer_size=INPUT_BUFFER_BYTES, columns=[column]
+    )
+    try:
+        return batches_are_whole(opened.batches)
+    finally:
+        opened.close()
 
 
 def frame_for_models(frame: pd.DataFrame, text: pd.DataFrame) -> pd.DataFrame:

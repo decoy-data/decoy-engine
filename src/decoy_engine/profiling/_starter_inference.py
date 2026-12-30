@@ -50,9 +50,12 @@ __all__ = [
 VALUES_ONLY_STRATEGY = "hash"
 # A column whose last word is one of these is named as a key.
 KEY_WORD = re.compile(r"id|key|uuid|guid")
-# The shapes a key is hashed from, by name and in a shared group. `hash` reads text and integers,
-# and a 64-character token fits a csv or parquet target. An allowlist, never an exclusion.
-ELIGIBLE_SHAPES = frozenset({ColumnShape.TEXT, ColumnShape.INTEGER})
+# The shapes a key is hashed from, by name and in a shared group. `hash` reads text, integers and
+# the digits of a decimal, and a 64-character token fits a csv or parquet target. An allowlist,
+# never an exclusion.
+ELIGIBLE_SHAPES = frozenset(
+    {ColumnShape.TEXT, ColumnShape.INTEGER, ColumnShape.DECIMAL, ColumnShape.DECIMAL_WIDE}
+)
 # The behaviour labels of a strategy that makes different values equal or removes them.
 _LOSES_VALUES = frozenset({"coarsens", "collapses"})
 _VALUES_ONLY_REVIEW = (
@@ -86,12 +89,25 @@ _STORED_DECIMAL_TEMPLATE = (
     "cannot read those. redact removes the values. To keep a join, store the column as text or "
     "whole numbers and run decoy init again."
 )
+_UNREADABLE_DECIMAL_TEMPLATE = (
+    "The scan detected {kind}, but the column is stored as decimal numbers, and {strategy} cannot "
+    "read those. redact removes the values. To keep a join, store the column as text or whole "
+    "numbers and run decoy init again."
+)
 _INTEGER_KEY_REVIEW = (
     "No PII detector fired, but this column is a likely-unique "
     "integer (possible FK key). Hash preserves joinability; "
     "replace with passthrough if the column should be kept "
     "verbatim, or with faker if a real-shape replacement is "
     "preferred."
+)
+
+
+_DECIMAL_KEY_REVIEW = (
+    "No PII detector fired, but this column is stored as decimal numbers, every value the scan "
+    "read is a whole number and the values look unique (possible FK key). Hash preserves "
+    "joinability; replace with passthrough if the column should be kept verbatim, or with faker "
+    "if a real-shape replacement is preferred."
 )
 
 
@@ -171,6 +187,15 @@ def after_model_hits(decision: StarterDecision, model_hits: Sequence[Any]) -> St
         if decision.name_key and recommendations.starter_choice(hit.detector_id) is None:
             return _kept_for_review(_NO_STARTER_REVIEW.format(kind=hit.detector_id))
     return decision
+
+
+def removed_kind(stats: Any, model_hits: Sequence[Any]) -> bool:
+    """Whether the column alone holds a kind that may not be kept in any form. A confident regex
+    match decides; without one, any classifier hit that says so."""
+    found = [getattr(match, "detector_id", "") for match in confident_matches(stats)]
+    if not found:
+        found = [hit.detector_id for hit in model_hits if hit.source == "classifier"]
+    return any(must_remove(detector_id) for detector_id in found)
 
 
 def _kept_for_review(review: str) -> StarterDecision:
@@ -287,13 +312,19 @@ def confident_matches(field_stats: Any) -> list[Any]:
     return confident
 
 
-def _stored_decimal(shape: Any, detector_id: str) -> bool:
-    """Whether the column keeps `redact` because its source stores it as decimal numbers. A kind
-    whose own choice is `redact` keeps that choice and its note."""
+def decimal_review(shape: Any, detector_id: str, kind: str) -> str | None:
+    """The review of a column that keeps `redact` because its source stores it as decimal
+    numbers, or None. A float column does for every kind whose rule is not `redact` itself. A
+    decimal column does where the plan's shape table says the rule cannot read it."""
     choice = recommendations.starter_choice(detector_id)
-    return (
-        shape is ColumnShape.FLOAT and choice is not None and choice.strategy != _FALLBACK.strategy
-    )
+    if choice is None or choice.strategy == _FALLBACK.strategy:
+        return None
+    if shape is ColumnShape.FLOAT:
+        return _STORED_DECIMAL_TEMPLATE.format(kind=kind)
+    decimal = shape in (ColumnShape.DECIMAL, ColumnShape.DECIMAL_WIDE)
+    if decimal and format_needed(choice.strategy, shape) is None:
+        return _UNREADABLE_DECIMAL_TEMPLATE.format(kind=kind, strategy=choice.strategy)
+    return None
 
 
 def values_only_match(
@@ -339,16 +370,17 @@ def key_named(name: str) -> bool:
     return bool(words) and bool(KEY_WORD.fullmatch(words[-1])) and joined_name(name) is not None
 
 
-def infer_starter_strategy(field_stats: Any) -> StarterDecision:
+def infer_starter_strategy(field_stats: Any, *, whole_decimal: bool = False) -> StarterDecision:
     """Pick a strategy for one column from its `FieldStats`.
 
     Decision order:
       1. A detector match that is confident (bucket high or medium, or match rate of 0.5 or
          more): take the starter choice of the highest-rate one. When a second confident match
          is within 0.1 of it, the review names up to three candidates and the top choice stays.
-      2. No confident match and a likely-unique integer column: `hash` (a possible FK key).
-      3. No detector match of any strength, a name that says key and a stored type of text or
-         whole number: `hash`, unique or not, so two files scanned apart still join.
+      2. No confident match and a likely-unique column of whole numbers: `hash` (a possible FK
+         key). `whole_decimal` says a column of decimals holds whole numbers only.
+      3. No detector match of any strength, a name that says key and a stored type of text,
+         integer or decimal: `hash`, unique or not, so two files scanned apart still join.
       4. Otherwise `redact` with the louder review.
 
     The choice of step 1 becomes `hash`, with its own review, when `values_only_match` says so.
@@ -377,10 +409,11 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
         )
         signals = tuple(getattr(m, "detector_id", "?") for m in confident[:3]) if ambiguous else ()
         joined = ", ".join(signals)
-        if _stored_decimal(shape, top_id):
+        unread = decimal_review(shape, top_id, joined or top_id)
+        if unread:
             return StarterDecision(
                 strategy=_FALLBACK.strategy,
-                review=_STORED_DECIMAL_TEMPLATE.format(kind=joined or top_id),
+                review=unread,
                 detector_id=top_id,
                 confidence_bucket=bucket if isinstance(bucket, str) else None,
                 signals=signals,
@@ -408,10 +441,10 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
             signals=signals,
         )
 
-    if getattr(field_stats, "inferred_type", "") == "integer" and getattr(
-        field_stats, "is_likely_unique", False
-    ):
-        return StarterDecision(strategy="hash", review=_INTEGER_KEY_REVIEW)
+    whole = whole_decimal or getattr(field_stats, "inferred_type", "") == "integer"
+    if whole and getattr(field_stats, "is_likely_unique", False):
+        review = _DECIMAL_KEY_REVIEW if whole_decimal else _INTEGER_KEY_REVIEW
+        return StarterDecision(strategy="hash", review=review)
 
     if getattr(field_stats, "shape", ColumnShape.UNKNOWN) in ELIGIBLE_SHAPES and key_named(
         getattr(field_stats, "name", "")

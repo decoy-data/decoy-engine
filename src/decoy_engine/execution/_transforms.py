@@ -184,7 +184,9 @@ def _eval_guarded(
             found = expression_type_mismatch(parsed, held)
             if found is not None:
                 raise TransformError(
-                    reasons.runtime.EXPRESSION_LITERAL_TYPE_MISMATCH, column=found.reference
+                    reasons.runtime.EXPRESSION_LITERAL_TYPE_MISMATCH,
+                    column=found.reference,
+                    problem=found.problem,
                 )
             expression, made = binder.expression(test=label == "filter")
             df = pd.DataFrame(binder.bound, index=df.index, copy=False)
@@ -219,9 +221,6 @@ class TransformError(CodedRefusal):
             "reference a data column instead."
         ),
         "numexpr_required": "Transforms require numexpr; install it with: pip install numexpr",
-        "expression_literal_type_mismatch": (
-            "An expression compares or calculates with a column and a value of another type."
-        ),
         "sort_column_missing": "A sort.by column is not in the table.",
         "sort_ascending_length_mismatch": "sort.ascending must have one entry per sort.by column.",
         "sort_unsupported_type": (

@@ -91,11 +91,11 @@ class TestPcPackStructure:
         pack = _pc_pack()
         assert pack.id == "pc", f"Expected id='pc', got {pack.id!r}"
 
-    def test_P1_pack_version_is_sp12_date(self):
-        """Pack version must be '2026-06-29' (SP-12 ship date)."""
+    def test_P1_pack_version_is_dated(self):
+        """Pack version must be '2026-12-29' (its summary changed)."""
         pack = _pc_pack()
-        assert pack.version == "2026-06-29", (
-            f"P&C pack version must be '2026-06-29'; got {pack.version!r}"
+        assert pack.version == "2026-12-29", (
+            f"P&C pack version must be '2026-12-29'; got {pack.version!r}"
         )
 
     def test_P2_vin_uses_fpe_with_checksum_vin(self):
