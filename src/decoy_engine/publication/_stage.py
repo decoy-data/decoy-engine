@@ -179,6 +179,7 @@ class DeliveryStage:
         *,
         lock_timeout_s: float = DEFAULT_LOCK_TIMEOUT_S,
         names_later: Callable[[str], bool | None] | None = None,
+        pipeline_sha256: str | None = None,
     ) -> DeliveryStage:
         """Check the destination, read the pointer (the state `deliver` compares against), open
         the unit stage and the slots stage beside the run folder, and probe that the target can

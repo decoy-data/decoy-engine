@@ -217,6 +217,7 @@ class PublicationRequest:
     overwrite: Literal["refuse_different"] = "refuse_different"
     vault: VaultBinding | None = None
     lock_timeout_s: float = DEFAULT_LOCK_TIMEOUT_S
+    pipeline_sha256: str | None = None
 
     def __post_init__(self) -> None:
         _require(is_operation_id(self.operation_id), "operation_id")

@@ -142,6 +142,8 @@ class UnmaskColumnReport:
     detail: str = ""
     # For `not_reversed_mixed`: one of `column_access.MIXED_CAUSES`. Empty for every other status.
     cause: str = ""
+    restored: int | None = None
+    left_masked: int | None = None
 
 
 @dataclass(frozen=True)
@@ -444,6 +446,7 @@ def unmask_pipeline(
     key_provider: KeyProvider | None = None,
     vault: FileHandle | None = None,
     file_access: FileAccess | None = None,
+    vault_origin: str | None = None,
 ) -> UnmaskResult:
     """Invert the fpe and vaulted columns of `masked_sources` under `config`.
 
