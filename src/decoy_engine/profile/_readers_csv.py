@@ -125,18 +125,30 @@ def estimate_csv_rows(total_bytes: int, header_bytes: int, line_bytes: list[int]
     return RowCount(max(estimate, sampled), exact=False)
 
 
+def blank_lead(window: bytes) -> int:
+    """The length of the blank lines before the header, with a BOM; 0 when there are none."""
+    text = window.removeprefix(b"\xef\xbb\xbf")
+    cut = text.rfind(b"\n", 0, len(text) - len(text.lstrip())) + 1
+    return len(window) - len(text) + cut if cut else 0
+
+
 def _csv_row_count_from_window(size: int, window: bytes) -> RowCount:
     """Estimate CSV rows from the object size and a leading byte window.
 
     Splits the window into header + data lines to measure mean row width, then
-    scales to the full object size, flagged and computed as the local CSV estimate is.
+    scales to the full object size, flagged and computed as the local CSV estimate is. Blank lines
+    before the header count as neither header nor data, and a window that then holds the whole
+    object is counted by its lines.
     """
     from decoy_engine.profile._readers import RowCount
 
-    lines = window.split(b"\n")
+    lead = blank_lead(window)
+    lines = window[lead:].split(b"\n")
     if not lines:
         return RowCount(0, exact=False)
-    header_bytes = len(lines[0]) + 1  # + the split-stripped newline
+    if lead and len(window) >= size:
+        return RowCount(sum(1 for line in lines[1:] if line.strip()), exact=False)
+    header_bytes = lead + len(lines[0]) + 1  # + the split-stripped newline
     # Drop the header and a possibly-truncated final fragment; keep whole lines.
     data_lines = [len(line) + 1 for line in lines[1:-1] if line]
     return estimate_csv_rows(size, header_bytes, data_lines)

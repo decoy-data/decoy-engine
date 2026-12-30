@@ -47,7 +47,7 @@ from decoy_engine.profile._csv_guard import passes_through
 from decoy_engine.profile._csv_numbers import text_columns, typed_frame
 from decoy_engine.profile._csv_reader import byte_refusals, header_widths, source_refusal
 from decoy_engine.profile._readers import ProfileSource, RowCount, is_row_error
-from decoy_engine.profile._readers_csv import _csv_row_count_from_window
+from decoy_engine.profile._readers_csv import _csv_row_count_from_window, blank_lead
 from decoy_engine.profile.arrow import head_table_from_batches, sample_table_frame
 from decoy_engine.reasons import connector as _connector_reasons
 from decoy_engine.sdk import PermanentError
@@ -170,7 +170,8 @@ def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
 
     Every fetched byte goes through the byte guard before it is trimmed, counted or parsed.
     A window that is a prefix of a larger object is extended while it holds no line end (a
-    header cut mid-name must not read as the header), within the sample byte limit. A trailing
+    header cut mid-name must not read as the header), within the sample byte limit. Blank lines
+    before the header do not use up the window: it then reaches one window past them. A trailing
     CR is decided by the one byte after the window.
     """
     if size <= 0:
@@ -187,6 +188,10 @@ def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
             vet.end()
             return buffer
         if b"\n" in buffer.removeprefix(b"\xef\xbb\xbf").lstrip():  # past blank lines
+            lead = blank_lead(buffer)
+            window = min(lead + _CSV_SAMPLE_WINDOW_BYTES, size, _CSV_SAMPLE_MAX_BYTES) - len(buffer)
+            if lead and window > 0:
+                continue
             if buffer.endswith(b"\r"):
                 # One byte decides the CR. It is vetted only: the window stays as it was, so a
                 # CRLF on the boundary changes neither the rows read nor the budget.

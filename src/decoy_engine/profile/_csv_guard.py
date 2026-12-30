@@ -25,6 +25,7 @@ from decoy_engine.profile._csv_decode import (
 )
 from decoy_engine.validation_result import CODES
 
+_CODECS = ("gzip", "bz2", "zip", "xz", "zstd", "tar")  # what pandas unpacks
 _BYTE_CODES = (
     CODES.SOURCE_FILE_NUL_BYTE,
     CODES.SOURCE_FILE_LONE_CR,
@@ -110,7 +111,9 @@ class GuardedHandle:
         codec = (
             csv_compression(handle.display) if self._compression == "infer" else self._compression
         )
-        if codec in (None, "infer") or self.on_archive is None:
+        if (
+            str(codec).lower() not in _CODECS or self.on_archive is None
+        ):  # an unknown one fails as pandas does
             return cast("BinaryIO", self._stack.enter_context(decompressed(raw, codec)))
         try:  # opening reads an archive's own directory, never the text in it
             plain: BinaryIO = self._stack.enter_context(decompressed(raw, codec))

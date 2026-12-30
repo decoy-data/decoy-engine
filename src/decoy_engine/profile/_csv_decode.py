@@ -208,6 +208,9 @@ class FromArchive:
                 raise
         raise self._refusal()
 
+    def close(self) -> None:
+        self._stream.close()
+
 
 def names_its_table(source_class: type[_C]) -> type[_C]:
     """For a cloud CSV source: a refusal's `.table` is the source's table, or empty when it has
