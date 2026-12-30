@@ -490,6 +490,43 @@ class TableConfig(BaseModel):
         return self
 
 
+def is_declared_column(entry: Mapping[str, Any]) -> bool:
+    """A column entry counts as declared when it has a non-empty name and strategy."""
+    name, strategy = entry.get("name"), entry.get("strategy")
+    return isinstance(name, str) and bool(name) and isinstance(strategy, str) and bool(strategy)
+
+
+def declared_column_places(config: Mapping[str, Any], table: str) -> dict[str, str]:
+    """Each declared column of `table` with the config path of its first declaration, in order:
+    its `columns` entries, the columns of its `drop_column` transforms, then the child columns of
+    every composite relationship whose child is `table`. Scalar FK children are not added; they
+    must be `columns` entries."""
+    tables = config.get("tables") or []
+    named = (t for t in tables if isinstance(t, Mapping) and t.get("name") == table)
+    entry: Mapping[str, Any] = next(named, {})
+    found = [
+        (c["name"], f"tables.{table}.columns.{c['name']}")
+        for c in entry.get("columns") or []
+        if isinstance(c, Mapping) and is_declared_column(c)
+    ]
+    for at, op in enumerate(entry.get("transforms") or []):
+        if isinstance(op, Mapping) and op.get("op") == "drop_column":
+            where = f"tables.{table}.transforms[{at}].columns"
+            found += [(c, f"{where}[{i}]") for i, c in enumerate(op.get("columns") or [])]
+    for at, rel in enumerate(config.get("relationships") or []):
+        children = (rel.get("children") or []) if isinstance(rel, Mapping) else []
+        for child_at, child in enumerate(children):
+            cols = child.get("columns") if isinstance(child, Mapping) else None
+            if child.get("table") == table and isinstance(cols, list) and len(cols) > 1:
+                where = f"relationships[{at}].children[{child_at}].columns"
+                found += [(c, f"{where}[{i}]") for i, c in enumerate(cols)]
+    places: dict[str, str] = {}
+    for name, path in found:
+        if isinstance(name, str):
+            places.setdefault(name, path)
+    return places
+
+
 def generate_columns_of(table: Mapping[str, Any]) -> list[Any]:
     """A table's `generate_columns`; an empty list when the key is missing, None or empty."""
     return table.get("generate_columns") or []

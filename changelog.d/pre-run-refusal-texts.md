@@ -2,4 +2,6 @@
 
 The texts for a CSV source without `has_header`, for a listed column that the source does not
 have and for a `post_scan` setting that has no effect now say what to change. The refusal for a
-missing column carries its place, `tables.<table>.columns.<column>`, as the error's `path`.
+missing column carries its place as the error's `path`.
+The path is where the config declares the column: its `columns` entry, a `drop_column`
+transform or a relationship child.

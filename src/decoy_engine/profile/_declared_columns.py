@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from decoy_engine import fileaccess
 from decoy_engine._pandas_meta import arrow_columns
+from decoy_engine.config._tables import declared_column_places
 from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.fileaccess import FileAccess
 from decoy_engine.io import check_handed_over
@@ -67,12 +68,6 @@ def _candidates(
     return None if policy is None else policy(_table_entry(config, table))
 
 
-def is_declared_column(entry: Mapping[str, Any]) -> bool:
-    """A column entry counts as declared when it has a non-empty name and strategy."""
-    name, strategy = entry.get("name"), entry.get("strategy")
-    return isinstance(name, str) and bool(name) and isinstance(strategy, str) and bool(strategy)
-
-
 def _table_entry(config: Mapping[str, Any], table: str) -> Mapping[str, Any]:
     for entry in config.get("tables") or []:
         if isinstance(entry, Mapping) and entry.get("name") == table:
@@ -81,24 +76,8 @@ def _table_entry(config: Mapping[str, Any], table: str) -> Mapping[str, Any]:
 
 
 def declared_columns(config: Mapping[str, Any], table: str) -> tuple[str, ...]:
-    """Declared columns of `table` in order: its `columns` entries, the columns of its
-    `drop_column` transforms, then the child columns of every composite relationship whose
-    child is `table`. Scalar FK children are not added; they must be `columns` entries."""
-    entry = _table_entry(config, table)
-    names = [
-        c["name"]
-        for c in entry.get("columns") or []
-        if isinstance(c, Mapping) and is_declared_column(c)
-    ]
-    for op in entry.get("transforms") or []:
-        if isinstance(op, Mapping) and op.get("op") == "drop_column":
-            names.extend(c for c in op.get("columns") or [] if isinstance(c, str))
-    for rel in config.get("relationships") or []:
-        for child in (rel.get("children") or []) if isinstance(rel, Mapping) else []:
-            cols = child.get("columns") if isinstance(child, Mapping) else None
-            if child.get("table") == table and isinstance(cols, list) and len(cols) > 1:
-                names.extend(c for c in cols if isinstance(c, str))
-    return tuple(dict.fromkeys(names))
+    """The names of `declared_column_places`."""
+    return tuple(declared_column_places(config, table))
 
 
 def _descriptor_columns(
@@ -165,9 +144,12 @@ class DeclarationFinding:
     table: str
     detail: str
     undeclared: tuple[str, ...] = dataclasses.field(default=(), repr=False)
+    path: str | None = dataclasses.field(default=None, repr=False)  # of a missing column
 
 
-def _missing_finding(item: DeclarationInput, lacking: Sequence[str]) -> DeclarationFinding:
+def _missing_finding(
+    item: DeclarationInput, lacking: Sequence[str], places: Mapping[str, str]
+) -> DeclarationFinding:
     """`lacking` is in config order, so the name reported is the first one the config lists.
     When the catalog is the chunked caller's `source_schema`, or a chunk its schema also omits,
     the schema may be what is wrong."""
@@ -181,6 +163,7 @@ def _missing_finding(item: DeclarationInput, lacking: Sequence[str]) -> Declarat
         f"column {lacking[0]} is declared but the source has no such column "
         f"({len(lacking)} missing); {fix}",
         tuple(lacking),
+        places[lacking[0]],
     )
 
 
@@ -211,7 +194,8 @@ def declaration_findings(
                 )
             )
         elif item.columns is not None and kinds.get(item.table) == "mask":
-            ordered = declared_columns(config, item.table)
+            places = declared_column_places(config, item.table)
+            ordered = tuple(places)
             in_config = frozenset(ordered)
             declared = in_config
             if item.within is not None:
@@ -240,7 +224,7 @@ def declaration_findings(
                 else [c for c in ordered if c not in item.columns and c not in item.created]
             )
             if lacking:
-                absent.append(_missing_finding(item, lacking))
+                absent.append(_missing_finding(item, lacking, places))
     return (*tables, *columns, *absent)
 
 
@@ -259,8 +243,8 @@ def check_columns_declared(config: Mapping[str, Any], inputs: Sequence[Declarati
         refusal = source_refusal(
             CODES.SOURCE_FILE_DECLARED_COLUMN_MISSING, first.table, first.detail
         )
-        # The config's own names, so a caller can say which column without reading the text.
-        refusal.path = f"tables.{first.table}.columns.{first.undeclared[0]}"
+        # Where the config declares it, so a caller can say which column without the text.
+        refusal.path = first.path
         raise refusal
     raise AssertionError("unreachable finding kind")
 
