@@ -392,6 +392,12 @@ def test_dropping_the_byte_refusal_pass_through_at_the_cloud_call_is_red(
     ]
 
 
+def test_a_pass_through_that_lets_every_error_cross_is_red(tree: dict[str, str]) -> None:
+    guard = "profile/_csv_guard.py"
+    seeded = swap(tree, guard, "is_byte_refusal(exc)\n", "is_byte_refusal(exc) or True\n")
+    assert problems(seeded) == [f"{guard}::passes_through lets more than the named errors cross"]
+
+
 def test_removing_the_guard_at_the_window_estimator_is_red(tree: dict[str, str]) -> None:
     seeded = swap(
         tree,
