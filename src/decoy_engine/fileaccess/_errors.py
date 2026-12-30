@@ -39,9 +39,9 @@ _FD_PATH_RE = re.compile(r"/proc/self/fd/\d+|/dev/fd/\d+")
 _FD_REDACTED = "<redacted>"
 
 
-def _safe_place(key: str) -> str:
+def safe_place(key: str) -> str:
     """`key` unless it holds a mark that no name may hold (`approve_name`'s): the name is then
-    `<name>`. A grant is matched on the exact key, which the request keeps."""
+    `<name>`. Errors and strict handles show this; a grant is matched on the request's exact key."""
     if not NAME_FORBIDDEN.search(key):
         return key
     keyed = _KEYED_PLACE.fullmatch(key)
@@ -54,7 +54,7 @@ def _safe_place(key: str) -> str:
 def encode_field_key(key: str) -> EncodedKey:
     """The key as a message shows it: no refused name, non-printables backslash-escaped, then
     bounded to 256 characters with a marker."""
-    shown = _safe_place(str(key))
+    shown = safe_place(str(key))
     escaped = "".join(ch if ch.isprintable() and ch != "\\" else _escape(ch) for ch in shown)
     if len(escaped) > _MAX_KEY:
         escaped = escaped[: _MAX_KEY - len(_TRUNCATED)] + _TRUNCATED
