@@ -132,6 +132,19 @@ def blank_lead(window: bytes) -> int:
     return len(window) - len(text) + cut if cut else 0
 
 
+def past_blank_lead(buffer: bytes, width: int, size: int) -> tuple[int, bytes]:
+    """(bytes still to fetch, the sample). A blank-led object is sampled `width` bytes past its
+    lead, so it is judged on the same bytes as the object without the blank lines."""
+    lead = blank_lead(buffer)
+    if not lead:
+        return 0, buffer
+    end = min(lead + width, size)
+    if len(buffer) < end:
+        return end - len(buffer), buffer
+    cut = buffer[:end]
+    return 0, cut if b"\n" in cut[lead:] else buffer  # a header longer than `width` keeps all
+
+
 def _csv_row_count_from_window(size: int, window: bytes) -> RowCount:
     """Estimate CSV rows from the object size and a leading byte window.
 

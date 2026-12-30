@@ -75,7 +75,10 @@ def test_the_bounded_profile_of_a_blank_led_object(
 
     monkeypatch.setattr(cr, "_CSV_SAMPLE_WINDOW_BYTES", 16)
     _serve(monkeypatch, provider, b"\n" * 40 + SHORT)
-    config = {"sources": {"t": _desc(provider, "csv")}, "tables": [{"name": "t"}]}
+    config = {
+        "sources": {"t": {**_desc(provider, "csv"), "type": provider}},
+        "tables": [{"name": "t"}],
+    }
 
     table = profile_source(config).tables[0]
 
@@ -105,3 +108,12 @@ def test_an_unsupported_codec_is_not_called_damaged(tmp_path: Path) -> None:
 
     assert getattr(raised.value, "code", None) != "source_file.damaged_compressed"
     assert "damaged" not in str(raised.value)
+
+
+@pytest.mark.parametrize("provider", ["s3", "gcs"])
+def test_a_header_longer_than_the_window_after_a_blank_lead(
+    monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    header = b"a" * 100 + b",v\n"
+    data = header + b"1,x\n2,y\n"
+    assert _count(monkeypatch, provider, b"\n" * 40 + data) == 2

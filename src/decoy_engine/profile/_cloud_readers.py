@@ -47,7 +47,7 @@ from decoy_engine.profile._csv_guard import passes_through
 from decoy_engine.profile._csv_numbers import text_columns, typed_frame
 from decoy_engine.profile._csv_reader import byte_refusals, header_widths, source_refusal
 from decoy_engine.profile._readers import ProfileSource, RowCount, is_row_error
-from decoy_engine.profile._readers_csv import _csv_row_count_from_window, blank_lead
+from decoy_engine.profile._readers_csv import _csv_row_count_from_window, past_blank_lead
 from decoy_engine.profile.arrow import head_table_from_batches, sample_table_frame
 from decoy_engine.reasons import connector as _connector_reasons
 from decoy_engine.sdk import PermanentError
@@ -188,15 +188,17 @@ def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
             vet.end()
             return buffer
         if b"\n" in buffer.removeprefix(b"\xef\xbb\xbf").lstrip():  # past blank lines
-            lead = blank_lead(buffer)
-            window = min(lead + _CSV_SAMPLE_WINDOW_BYTES, size, _CSV_SAMPLE_MAX_BYTES) - len(buffer)
-            if lead and window > 0:
+            limit = min(size, _CSV_SAMPLE_MAX_BYTES)
+            window, sample = past_blank_lead(buffer, _CSV_SAMPLE_WINDOW_BYTES, limit)
+            if window:
                 continue
-            if buffer.endswith(b"\r"):
+            if sample.endswith(b"\r") and len(sample) == len(
+                buffer
+            ):  # else the next byte was vetted
                 # One byte decides the CR. It is vetted only: the window stays as it was, so a
                 # CRLF on the boundary changes neither the rows read nor the budget.
                 vet.feed(_fetch_span(fetch, len(buffer), len(buffer), provider))
-            return buffer
+            return sample
         if len(buffer) >= _CSV_SAMPLE_MAX_BYTES:
             raise SampleWindowExceeded()
         window *= 2
