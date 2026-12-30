@@ -158,7 +158,7 @@ def test_override_sources_refuses_the_same_way() -> None:
     config = _config(targets={"t": {"type": "file", "format": "csv", "path": "o.csv"}})
     sources = {NAME: {"type": "file", "format": "csv", "has_header": True, "path": "a.csv"}}
     with pytest.raises(PipelineConfigError) as raised:
-        override_sources(config, sources)
+        override_sources(config, sources=sources)
     assert PASSWORD not in str(raised.value)
 
 
@@ -208,9 +208,9 @@ def _prepare(config: dict[str, Any]) -> object:
     return prepare_declared_sources(DeclarationRequest.for_descriptors(config))
 
 
-def _chunk(_: Path) -> object:
-    prepared = _prepare(_config())
-    return prepared.check_names("t", ["id", NAME])  # type: ignore[attr-defined]
+def _chunk_schema(_: Path) -> object:
+    schema = pa.schema([("id", pa.int64()), (NAME, pa.int64())])
+    return prepare_declared_sources(DeclarationRequest.for_chunks(_config(), "t", schema))
 
 
 def _supplied(_: Path) -> object:
@@ -266,7 +266,7 @@ WAYS: dict[str, Callable[[Path], object]] = {
     "profile_source": _profile,
     "supplied table's columns": _supplied,
     "supplied table's name": _supplied_table,
-    "chunk": _chunk,
+    "chunked run, the source schema": _chunk_schema,
     "frame, profile_columns": lambda _: profile_columns(FRAME, "t"),
     "frame, walk_dataframe": lambda _: walk_dataframe(
         FRAME, table_name="t", declared_pk_cols=(), fk_specs={}, sample_rows=None, rng=None
@@ -275,7 +275,7 @@ WAYS: dict[str, Callable[[Path], object]] = {
     "subset sources": lambda _: as_input(NAME, pa.table({"id": [1]})),
     "exact fit": lambda _: compute_distribution_snapshot(FRAME),
     "dp fit": lambda _: fit_dp_snapshot(
-        FRAME, {NAME: {"carrier": "number", "bounds": [0, 1]}}, epsilon=1.0
+        FRAME, {NAME: {"carrier": "number", "bounds": [0, 1]}}, epsilon=1.0, delta=1e-6
     ),
     "standalone subset, a payload column": lambda tmp: run_subset_preflight(
         sources={"t": pa.table({"id": [1], NAME: [2]})},
@@ -313,6 +313,7 @@ _NOT_A_NAME = {
     ("S3Source", "key"),  # an object key, a locator
     ("S3Target", "key"),
     ("Dismissal", "source"),  # which detector layer
+    ("QuarantineConfig", "triggers (texts)"),  # fixed trigger words
 }
 _NAME_WORD = re.compile(r"(name|names|table|column|columns|namespace|declared_by|^by)$")
 

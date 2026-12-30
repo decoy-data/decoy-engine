@@ -231,7 +231,6 @@ def compute_distribution_snapshot(
     from decoy_engine.generation.statistical import add_numeric_shape
 
     add_numeric_shape(columns_block, df)
-
     joints_block: list[dict[str, Any]] = []
     if joint_columns:
         for raw_pair in joint_columns:

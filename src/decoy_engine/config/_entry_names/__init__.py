@@ -64,6 +64,7 @@ NAME_PLACES: tuple[tuple[str, ...], ...] = (
     ("validators", EACH, "params", "exempt", EACH),
     ("post_scan", "dismissed", EACH, "table"),
     ("post_scan", "dismissed", EACH, "column"),
+    ("subset", "edge_directions", KEYS),
     ("subset", "seeds", EACH, "table"),
     ("subset", "seeds", EACH, "key_columns"),
     ("subset", "seeds", EACH, "predicates", EACH, "column"),
