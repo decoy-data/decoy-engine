@@ -24,10 +24,9 @@ from pathlib import Path
 from typing import BinaryIO, Literal, TextIO
 
 from decoy_engine._safe_text import SafeText
-from decoy_engine.fileaccess import _durable, _osflags
+from decoy_engine.fileaccess import _durable, _osflags, _output
 from decoy_engine.fileaccess._component import validate_component, validate_publication_leaf
 from decoy_engine.fileaccess._errors import deny
-from decoy_engine.fileaccess._fdtree import remove_confirmed
 from decoy_engine.fileaccess._local_chain import (
     HeldStage,
     _ensure_dirs,
@@ -326,11 +325,11 @@ class LocalOutputTxn(_LocalStageDir):
                 if label != "publication":
                     self._held.close()
                 weakref.finalize(self, self._held.close)
-        # Other private labels keep main's 0666 here; only a durable unit is owner-only (Q8).
         super().__init__(
             stage if stage is not None else target.parent, str(target), private=self._durable_dir
         )
         self._stage = stage
+        self._private = self._private or label in _output.HELD_PRIVATE_LABELS  # else 0666
 
     def create_file(self, component: str) -> int:
         if self._kind == "file":
@@ -440,6 +439,7 @@ class LocalOutputTxn(_LocalStageDir):
                 self._target.parent.mkdir(parents=True, exist_ok=True)
             else:
                 _ensure_dirs(self._target.parent)
+                _output.release_held_stage(self._stage, self._label)
             os.replace(self._stage, self._target)
             self._stage = None
             self._life.end()
@@ -483,7 +483,7 @@ class LocalOutputTxn(_LocalStageDir):
             return
         self._life.end()
         try:
-            if self._stage is not None and remove_confirmed(str(self._stage)):
+            if self._stage is not None and _output.remove_stage_confirmed(str(self._stage)):
                 self._stage = None  # kept until the removal is proven, so a retry can finish it
         finally:
             self._held.close()  # after the stage is gone: the lock outlives the name

@@ -31,13 +31,14 @@ import stat
 import sys
 import weakref
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import _fdtree, _osflags
 from decoy_engine.fileaccess._component import validate_component
 from decoy_engine.fileaccess._errors import deny
-from decoy_engine.fileaccess._fdtree import _DIR_FLAGS, _close, _rmtree_fd
+from decoy_engine.fileaccess._fdtree import _DIR_FLAGS, _close, _rmtree_fd, remove_confirmed
 from decoy_engine.fileaccess._link import CREATOR_KEY as _CREATOR_KEY
 from decoy_engine.fileaccess._link import raise_link_error
 from decoy_engine.fileaccess._stage_claim import StageClaim
@@ -53,6 +54,8 @@ DURABLE_REPLACE_LABELS: frozenset[str] = frozenset({"pointer"})  # stage fsync, 
 PRIVATE_LABELS = DURABLE_REPLACE_LABELS | {
     *("quarantine", "isolated", "vault", "publication", "delivery_slots")
 }
+# Directory stages whose files are 0600 until `publish` gives them their final mode.
+HELD_PRIVATE_LABELS: frozenset[str] = frozenset({"subset"})
 # `DURABLE_LABELS` publish exclusively: the writer fsyncs the stage, it is linked, then the parent is
 # fsynced (the commit point; its failure is raised). A failure removes only the stage.
 DURABLE_LABELS: frozenset[str] = frozenset({"vault"})
@@ -231,6 +234,58 @@ def create_output_file_at(dir_fd: int, name: str, mode: int) -> int:
     return _call(os.open, name, _FILE_CREATE, mode, dir_fd=dir_fd)
 
 
+def finish_through_interrupt(step: Callable[[], T]) -> T:
+    """Run `step` to its end although interrupts arrive, then let the first one go on.
+
+    For the removal of staged data: stopped half way it leaves unmasked rows behind, and nothing
+    runs it again. `step` must be safe to run again from its start."""
+    held: BaseException | None = None
+    while True:
+        try:
+            result = step()
+            break
+        except (KeyboardInterrupt, SystemExit) as interrupt:
+            held = held or interrupt
+    if held is not None:
+        raise held
+    return result
+
+
+def remove_stage_confirmed(path: str) -> bool:
+    """`remove_confirmed` that an interrupt does not cut short."""
+    return finish_through_interrupt(lambda: remove_confirmed(path))
+
+
+def release_held_files(dir_fd: int) -> None:
+    """Give each file of a held-private stage the mode a plain create there gives. The mode is read
+    off an empty probe file, so the umask is never read or set and a default ACL counts."""
+    probe = f"._decoy_mode_probe_{secrets.token_hex(6)}"
+    fd = create_output_file_at(dir_fd, probe, 0o666)
+    try:
+        plain = stat.S_IMODE(_call(os.fstat, fd).st_mode)
+    finally:
+        _close(fd)
+        _call(os.unlink, probe, dir_fd=dir_fd)
+    for name in _call(os.listdir, dir_fd):
+        held = _call(os.open, name, _osflags.RDONLY | _NOFOLLOW_CLOEXEC, dir_fd=dir_fd)
+        try:
+            found = os.fstat(held).st_mode
+            if stat.S_ISREG(found) and stat.S_IMODE(found) != plain:
+                set_mode_fd(held, plain)
+        finally:
+            _close(held)
+
+
+def release_held_stage(path: Path, label: str) -> None:
+    """`release_held_files` for a path stage, when its label holds files back."""
+    if label in HELD_PRIVATE_LABELS:
+        fd = _call(os.open, path, _DIR_FLAGS)
+        try:
+            release_held_files(fd)
+        finally:
+            _close(fd)
+
+
 def _dup(held_fd: int) -> int:
     return os.dup(held_fd)
 
@@ -273,17 +328,21 @@ def _close_all(fds: list[int]) -> None:
         _close(fds.pop())
 
 
+def _remove_stage_dir(state: _State) -> None:
+    if state.stage_fd >= 0:
+        with contextlib.suppress(OSError):
+            _rmtree_fd(state.stage_fd, state.parent_fd, _fdtree.STAGE_MARKER)
+    with contextlib.suppress(OSError):
+        os.rmdir(state.stage_name, dir_fd=state.parent_fd)
+
+
 def _discard(state: _State) -> None:
     if state.finished:
         return
     state.end()
     try:
         if state.kind == "dir":
-            if state.stage_fd >= 0:
-                with contextlib.suppress(OSError):
-                    _rmtree_fd(state.stage_fd, state.parent_fd, _fdtree.STAGE_MARKER)
-            with contextlib.suppress(OSError):
-                os.rmdir(state.stage_name, dir_fd=state.parent_fd)
+            finish_through_interrupt(lambda: _remove_stage_dir(state))
             _close(state.stage_fd)  # after the rmdir: the liveness lock outlives the name
         else:
             with contextlib.suppress(OSError):
@@ -398,7 +457,7 @@ class RootedOutputTxn(_StageDir):
         except BaseException:
             _close_all([*state.chain_fds, state.stage_fd, state.parent_fd])
             raise
-        self._private = label in PRIVATE_LABELS
+        self._private = label in PRIVATE_LABELS | HELD_PRIVATE_LABELS
         super().__init__(state.stage_fd, display, state, 0o600 if self._private else 0o666)
         self._finalizer = weakref.finalize(self, _discard, state)
 
@@ -445,6 +504,8 @@ class RootedOutputTxn(_StageDir):
         else:
             if self._durable_dir:  # a failure here leaves the stage for abort()
                 _durable._sync_tree(state.stage_fd)
+            elif state.kind == "dir" and self.label in HELD_PRIVATE_LABELS:
+                release_held_files(state.stage_fd)
             self._rename_stage()
             if state.kind == "file":
                 _durable._sync(parent)
