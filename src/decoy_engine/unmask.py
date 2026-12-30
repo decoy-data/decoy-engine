@@ -31,10 +31,13 @@ rule made some cells and something else may have made the rest (a `when:` gate, 
 A composite foreign key with one null part is masked to nulls in every part, so the other parts
 cannot come back. The report counts the rows whose key is null.
 
-Vault statuses: `vault_reversed` (at least one value recovered; the
-detail carries the miss count when partial) and `vault_miss` (zero
-hits, usually the wrong vault for this output). A vaulted column with
-no vault supplied stays `irreversible` with a pointer in the detail.
+A vault does not say which run made a file, so the caller says what it knows as `vault_origin`:
+`"proven"`, `"stated"` or nothing. With nothing, only a column that a full-length `hash` alone can
+have made is read (`vault/_recover.py`); any other vaulted column that holds a value refuses the
+whole call with `vault_origin_unproven`. Statuses: `vault_reversed` (origin proven),
+`vault_reversed_unverified` (stated, or a `hash` column without a statement) and `vault_miss` (no
+value of the column is in the vault). `restored` and `left_masked` count the cells. A vaulted
+column with no vault supplied stays `irreversible` with a pointer in the detail.
 
 Luhn caveat: fpe columns with `validate_luhn: true` recompute the check
 digit on decrypt (it is not stored), so the round trip is byte-exact iff
@@ -81,6 +84,12 @@ from decoy_engine.transforms.fpe import (
     fpe_decrypt_value,
 )
 from decoy_engine.transforms.fpe_options import FpeSettings
+from decoy_engine.vault._recover import (
+    OpenVault,
+    recover_column,
+    refuse_unproven,
+    require_vault_origin_word,
+)
 
 if TYPE_CHECKING:
     from decoy_engine.keyprovider import KeyProvider
@@ -137,11 +146,13 @@ class UnmaskColumnReport:
     column: str
     strategy: str | None
     # reversed | reversed_unverified (fpe under the non-secret fallback, DE-02) |
-    # vault_reversed | vault_miss | irreversible | untouched | table_missing | not_reversed_mixed
+    # vault_reversed | vault_reversed_unverified | vault_miss | irreversible | untouched |
+    # table_missing | not_reversed_mixed
     status: str
     detail: str = ""
     # For `not_reversed_mixed`: one of `column_access.MIXED_CAUSES`. Empty for every other status.
     cause: str = ""
+    # For a column the vault was read for: the cells brought back and the cells left masked.
     restored: int | None = None
     left_masked: int | None = None
 
@@ -248,55 +259,6 @@ def _decrypt_column(
         raise
 
 
-def _vault_recover_column(
-    table: pa.Table,
-    column: str,
-    *,
-    namespace: str,
-    strategy: str | None,
-    table_name: str,
-    vault_map: dict[tuple[str, str], str],
-    vault_ambiguous: int,
-) -> tuple[pa.Table, UnmaskColumnReport]:
-    """Replace vault hits in `column`; misses keep the masked value."""
-    values = table.column(column).to_pylist()
-    recovered: list[Any] = []
-    hits = 0
-    total = 0
-    for v in values:
-        if v is None:
-            recovered.append(None)
-            continue
-        total += 1
-        source = vault_map.get((namespace, str(v)))
-        if source is None:
-            recovered.append(str(v))  # the restored values are text, so the column is
-        else:
-            recovered.append(source)
-            hits += 1
-    misses = total - hits
-    if hits == 0 and total > 0:
-        detail = "no masked value of this column is in the vault; wrong vault for this output?"
-        status = "vault_miss"
-    else:
-        status = "vault_reversed"
-        parts = []
-        if misses > 0:
-            parts.append(f"{misses} of {total} values not in the vault; left masked")
-        if vault_ambiguous > 0:
-            parts.append(
-                f"vault dropped {vault_ambiguous} ambiguous key(s) at write time "
-                "(conflicting sources for one masked value)"
-            )
-        detail = "; ".join(parts)
-    if hits:
-        idx = table.schema.get_field_index(column)
-        table = table.set_column(idx, column, pa.array(recovered, type=pa.string()))
-    return table, UnmaskColumnReport(
-        table=table_name, column=column, strategy=strategy, status=status, detail=detail
-    )
-
-
 def _present_columns(table_cfg: dict[str, Any], table: pa.Table) -> list[dict[str, Any]]:
     """The configured columns `table` holds, in config order, then a bare entry per other column."""
     present = set(table.schema.names)
@@ -330,21 +292,12 @@ def _settle_column(
     table_name: str,
     col_cfg: dict[str, Any],
     origin: ValueOrigin,
-    *,
-    vault_map: dict[tuple[str, str], str] | None,
-    vault_ambiguous: int,
+    vault: OpenVault | None,
 ) -> tuple[pa.Table, UnmaskColumnReport, str, FpeRule | None]:
     """Decide one column. Returns the table (vault values restored), the column's report, a warning
     or "", and the fpe rule the caller reverses the column with, which can be another column's."""
     nulls = table.column(col_cfg["name"]).null_count if origin.null_loses_key else 0
-    table, report, warning, rule = _decide_column(
-        table,
-        table_name,
-        col_cfg,
-        origin,
-        vault_map=vault_map,
-        vault_ambiguous=vault_ambiguous,
-    )
+    table, report, warning, rule = _decide_column(table, table_name, col_cfg, origin, vault)
     if nulls:
         report, warning = _with_lost_keys(report, warning, nulls, table.num_rows)
     return table, report, warning, rule
@@ -355,9 +308,7 @@ def _decide_column(
     table_name: str,
     col_cfg: dict[str, Any],
     origin: ValueOrigin,
-    *,
-    vault_map: dict[tuple[str, str], str] | None,
-    vault_ambiguous: int,
+    vault: OpenVault | None,
 ) -> tuple[pa.Table, UnmaskColumnReport, str, FpeRule | None]:
     """The verdict of the column's own rule, before the keys a composite key lost are added."""
     col = col_cfg["name"]
@@ -371,18 +322,14 @@ def _decide_column(
         return f"column {name_repr(col)} in table {name_repr(table_name)}: {detail}"
 
     vaulted = bool(col_cfg.get("vault")) and strategy not in (None, "fpe")
-    if vaulted and vault_map is not None and namespace:
-        # The vault holds the pairs the run recorded, so it needs no proof of the rule.
-        table, report = _vault_recover_column(
-            table,
-            col,
-            namespace=str(namespace),
-            strategy=strategy,
-            table_name=table_name,
-            vault_map=vault_map,
-            vault_ambiguous=vault_ambiguous,
+    if vaulted and vault is not None and namespace:
+        # The vault holds the pairs a run recorded, so it needs no proof of the rule here.
+        # Whether it may be read at all is settled for the whole call (`refuse_unproven`).
+        got = recover_column(table, col, str(namespace), vault)
+        report = replace(
+            reported(got.status, got.detail), restored=got.restored, left_masked=got.left_masked
         )
-        return table, report, "", None
+        return got.table, report, "", None
     if origin.fpe is not None:
         if not origin.fpe.namespace:
             raise ExecutionError(
@@ -417,6 +364,40 @@ def _decide_column(
         return table, reported(status, "the column holds no fpe output; left as it is"), "", None
     detail = f"{strategy} does not retain the information needed to invert"
     return table, reported("irreversible", detail), "", None
+
+
+def _unmask_table(
+    table: pa.Table,
+    table_name: str,
+    table_cfg: dict[str, Any],
+    *,
+    origins: ValueOrigins,
+    vault: OpenVault | None,
+    mask_key: OpaqueBox,
+) -> tuple[pa.Table, list[UnmaskColumnReport], list[str]]:
+    """Every column of one table: vault values restored and fpe columns decrypted."""
+    reports: list[UnmaskColumnReport] = []
+    warnings: list[str] = []
+    for col_cfg in _present_columns(table_cfg, table):
+        origin = origins.of(table_name, col_cfg["name"])
+        table, report, warning, rule = _settle_column(table, table_name, col_cfg, origin, vault)
+        if rule is not None:
+            table = _decrypt_column(
+                table,
+                report.column,
+                key=derive(
+                    strategy_key(mask_key.open()[0], "fpe", keyed=True, namespace=rule.namespace),
+                    str(rule.namespace),
+                    FF1_KEY_LABEL,
+                ),
+                settings=rule.settings,
+                tweak=_rule_tweak(rule),
+                table_name=table_name,
+            )
+        reports.append(report)
+        if warning:
+            warnings.append(warning)
+    return table, reports, warnings
 
 
 def _rule_tweak(rule: FpeRule) -> bytes:
@@ -460,6 +441,10 @@ def unmask_pipeline(
     `decoy_engine.vault` for the security model). `vault` is a handle the policy issued
     for that artifact; a `vault_path` string is accepted only under the ambient CLI policy.
 
+    `vault_origin` is what the caller knows about the vault and these files, never guessed here:
+    `"proven"` (the caller checked that one run wrote them), `"stated"` (a person says so, or one
+    `VaultWriter` recorded the run of each table) or `None`.
+
     Raises:
         ExecutionError: ``code='fpe_requires_namespace'`` when an fpe
             column has no namespace (the key cannot be derived);
@@ -469,8 +454,12 @@ def unmask_pipeline(
             ``code='vault_protocol_version_mismatch'`` when the vault was
             written under a different ``SEED_PROTOCOL_VERSION``, or
             ``code='vault_key_mismatch'`` when the supplied vault cannot
-            be opened under this config.
+            be opened under this config, or ``code='vault_origin_unproven'``
+            (with ``columns``) when `vault_origin` is `None` and a vaulted column
+            holds a value and its namespace is not made by full-length `hash` alone.
+        ValueError: `vault_origin` is none of the three values.
     """
+    require_vault_origin_word(vault_origin)
     # The names the run used: validation fills a default namespace before anything is masked, and a
     # vault entry is stored under it. The caller's config is not changed.
     config = with_stamped_mask_tables(config)
@@ -508,22 +497,24 @@ def unmask_pipeline(
             "Supply run(...)'s key_provider or global_settings.mask_secret_ref; the 8-byte "
             "job_seed fallback is not accepted."
         )
-    vault_map: dict[tuple[str, str], str] | None = None
-    vault_ambiguous = 0
+    opened: OpenVault | None = None
     if vault_path is not None or vault is not None:
         from decoy_engine.vault import VaultError, load_vault
 
         try:
-            vault_map, vault_ambiguous = load_vault(vault_path, mask_key.open()[0], vault=vault)
+            entries, ambiguous = load_vault(vault_path, mask_key.open()[0], vault=vault)
         except VaultError as exc:
             raise ExecutionError(
                 code=exc.code, message=reasons.lookup(exc.code)[0].summary
             ) from exc
+        opened = OpenVault(entries, ambiguous, proven=vault_origin == "proven")
     reports: list[UnmaskColumnReport] = []
     outputs: dict[str, pa.Table] = {}
     warnings: list[str] = []
     configured_tables: set[str] = set()
     origins = ValueOrigins.from_config(config, get_default_registry())
+    if opened is not None and vault_origin is None:
+        refuse_unproven(config, masked_sources, origins)
 
     for table_cfg in config.get("tables") or []:
         name = table_cfg.get("name")
@@ -556,34 +547,11 @@ def unmask_pipeline(
             outputs[name] = table
             continue
 
-        for col_cfg in _present_columns(table_cfg, table):
-            table, report, warning, rule = _settle_column(
-                table,
-                name,
-                col_cfg,
-                origins.of(name, col_cfg["name"]),
-                vault_map=vault_map,
-                vault_ambiguous=vault_ambiguous,
-            )
-            if rule is not None:
-                table = _decrypt_column(
-                    table,
-                    report.column,
-                    key=derive(
-                        strategy_key(
-                            mask_key.open()[0], "fpe", keyed=True, namespace=rule.namespace
-                        ),
-                        str(rule.namespace),
-                        FF1_KEY_LABEL,
-                    ),
-                    settings=rule.settings,
-                    tweak=_rule_tweak(rule),
-                    table_name=name,
-                )
-            reports.append(report)
-            if warning:
-                warnings.append(warning)
-        outputs[name] = table
+        outputs[name], column_reports, column_warnings = _unmask_table(
+            table, name, table_cfg, origins=origins, vault=opened, mask_key=mask_key
+        )
+        reports += column_reports
+        warnings += column_warnings
 
     for name, table in masked_sources.items():
         if name not in configured_tables:

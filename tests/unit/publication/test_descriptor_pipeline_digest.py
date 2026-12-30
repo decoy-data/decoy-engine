@@ -22,7 +22,7 @@ V2 = "decoy-publication/v2"
 
 
 def v2_doc(**over: Any) -> dict[str, Any]:
-    return _doc.doc(schema=V2, pipeline_sha256=DIGEST, **over)
+    return _doc.doc(**{"schema": V2, "pipeline_sha256": DIGEST, **over})
 
 
 def test_a_v2_record_reads_back_the_same_bytes() -> None:
@@ -45,7 +45,7 @@ def test_a_v1_record_names_no_pipeline() -> None:
         (v2_doc(pipeline_sha256=None), "wrong_type"),
         (v2_doc(pipeline_sha256=DIGEST + "\n"), "bad_token"),
         (_doc.doc(schema="decoy-publication/v3"), "schema_unknown"),
-        (_doc.doc(schema=2), "wrong_type"),
+        (_doc.doc(schema=2), "schema_unknown"),
     ],
     ids=["v1_extra", "v2_without", "v2_null", "v2_newline", "v3", "schema_number"],
 )
@@ -76,7 +76,7 @@ def test_a_delivered_run_records_the_digest_it_was_given(
         bound, root_fd = binding("ambient", run.base)
         assert root_fd == -1
         stage.set_vault(bound)
-    assert deliver(stage).outcome == "delivered"
+    assert deliver(stage).state == "delivered"
     record = descriptor(run.folder / "r1")
     assert (record["vault"] is not None) == vault
     if digest is None:

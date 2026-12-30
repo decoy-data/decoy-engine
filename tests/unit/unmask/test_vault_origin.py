@@ -65,14 +65,14 @@ def test_the_vault_of_another_run_gives_no_original_of_that_run(tmp_path: Path, 
     a = mask_case(tmp_path / "a", case, case.a)
     b = mask_case(tmp_path / "b", case, case.b)
     if name == "redact":
-        assert cells(a.masked["t"], "v") == cells(b.masked["t"], "v")
+        assert cells(a.masked["t"], case.name) == cells(b.masked["t"], case.name)
     if not case.is_full_hash:
         _refused(lambda: unmask(b, a.vault))
         return
     result = unmask(b, a.vault)
-    own = cells(b.source["t"], "v")
-    masked = cells(b.masked["t"], "v")
-    for got, source, was in zip(cells(result.outputs["t"], "v"), own, masked, strict=True):
+    own = cells(b.source["t"], case.name)
+    masked = cells(b.masked["t"], case.name)
+    for got, source, was in zip(cells(result.outputs["t"], case.name), own, masked, strict=True):
         assert got in (source, was)
 
 
@@ -87,7 +87,9 @@ def test_the_own_vault_gives_back_every_value_with_one_source(
     found = recorded(run)
     restored = left = 0
     want: list[str | None] = []
-    for source, was in zip(cells(run.source["t"], "v"), cells(run.masked["t"], "v"), strict=True):
+    for source, was in zip(
+        cells(run.source["t"], case.name), cells(run.masked["t"], case.name), strict=True
+    ):
         if was is None:
             want.append(None)
             continue
@@ -99,8 +101,8 @@ def test_the_own_vault_gives_back_every_value_with_one_source(
         else:
             want.append(was)
             left += 1
-    assert cells(result.outputs["t"], "v") == want
-    report = _report(result, "v")
+    assert cells(result.outputs["t"], case.name) == want
+    report = _report(result, case.name)
     assert (report.restored, report.left_masked) == (restored, left)
     if restored or not left:
         word = "vault_reversed" if vault_origin == "proven" else NOT_VERIFIED
@@ -213,71 +215,71 @@ def test_another_table_that_shares_the_namespace_counts(tmp_path: Path) -> None:
     assert _refused(lambda: unmask(run)).columns == (("t", "v"),)
 
 
-def _keyed(folder: Path, parent: dict[str, Any], policy: str, child: dict[str, Any]) -> Run:
-    relationships = [
-        {
-            "parent": {"table": "p", "columns": ["v"]},
-            "children": [{"table": "c", "columns": ["v"]}],
-            "orphan_policy": policy,
-        }
-    ]
+def _edge(parent: str, child: str, policy: str) -> dict[str, Any]:
+    return {
+        "parent": {"table": parent, "columns": ["v"]},
+        "children": [{"table": child, "columns": ["v"]}],
+        "orphan_policy": policy,
+        "namespace": "ns",
+    }
+
+
+def _from_parent(**more: Any) -> dict[str, Any]:
+    return {"name": "v", "strategy": "from_parent", "namespace": "ns", **more}
+
+
+def _keyed(folder: Path, parent: dict[str, Any], policy: str) -> Run:
+    """A parent key and a vaulted child key, which holds the parent's masked values."""
     orphan = [] if policy == "fail" else ["zoe"]
     return mask(
         folder,
         {
             "p": ({"v": ["heidi", "ivan"]}, [parent]),
-            "c": ({"v": ["ivan", "heidi", *orphan]}, [child]),
+            "c": ({"v": ["ivan", "heidi", *orphan]}, [_from_parent(vault=True)]),
         },
-        relationships=relationships,
+        relationships=[_edge("p", "c", policy)],
     )
 
 
+def _declare(run: Run, table: str, **changes: Any) -> None:
+    """What `unmask` reads of a column, when its config says more than the run needed."""
+    next(t for t in run.config["tables"] if t["name"] == table)["columns"][0].update(changes)
+
+
+@pytest.mark.parametrize("declared", ["from_parent", "redact"])
 @pytest.mark.parametrize("policy", ["fail", "preserve", "remap"])
-def test_a_child_of_a_hash_key_comes_back(tmp_path: Path, policy: str) -> None:
-    # The child declares another strategy, which never runs: its values are its parent's.
-    parent = {**CASES["hash"].column, "namespace": "p"}
-    child = {**CASES["redact"].column, "namespace": "c"}
-    run = _keyed(tmp_path, parent, policy, child)
+def test_a_child_of_a_hash_key_comes_back(tmp_path: Path, policy: str, declared: str) -> None:
+    # A child's own strategy never runs: its values are its parent's.
+    run = _keyed(tmp_path, CASES["hash"].column, policy)
+    _declare(run, "c", strategy=declared)
     result = unmask(run)
     for table in ("p", "c"):
         assert cells(result.outputs[table], "v") == cells(run.source[table], "v")
         assert _report(result, "v", table).status == NOT_VERIFIED
 
 
+@pytest.mark.parametrize("declared", ["from_parent", "hash"])
 @pytest.mark.parametrize("policy", ["fail", "preserve", "remap"])
-def test_a_child_of_a_faker_key_is_refused(tmp_path: Path, policy: str) -> None:
-    parent = {**CASES["faker"].column, "vault": False, "namespace": "p"}
-    child = {**CASES["hash"].column, "namespace": "c"}
-    run = _keyed(tmp_path, parent, policy, child)
+def test_a_child_of_a_faker_key_is_refused(tmp_path: Path, policy: str, declared: str) -> None:
+    run = _keyed(tmp_path, {**CASES["faker"].column, "vault": False}, policy)
+    _declare(run, "c", strategy=declared)
     assert _refused(lambda: unmask(run)).columns == (("c", "v"),)
 
 
 def test_a_remapped_orphan_takes_the_rule_of_the_key_above_it(tmp_path: Path) -> None:
-    """A middle key holds its parent's hash, but orphans below it are made by its own `redact`."""
-    top = {**CASES["hash"].column, "namespace": "top"}
-    mid = {**CASES["redact"].column, "vault": False, "namespace": "mid"}
-    low = {**CASES["hash"].column, "namespace": "low"}
+    """The middle key holds its parent's hash, but an orphan below it is made by its own rule."""
     run = mask(
         tmp_path,
         {
-            "a": ({"v": ["heidi"]}, [top]),
-            "b": ({"v": ["heidi"]}, [mid]),
-            "c": ({"v": ["heidi", "zoe"]}, [low]),
+            "a": ({"v": ["heidi"]}, [CASES["hash"].column]),
+            "b": ({"v": ["heidi"]}, [{**CASES["hash"].column, "vault": False}]),
+            "c": ({"v": ["heidi", "zoe"]}, [_from_parent(vault=True)]),
         },
-        relationships=[
-            {
-                "parent": {"table": "a", "columns": ["v"]},
-                "children": [{"table": "b", "columns": ["v"]}],
-                "orphan_policy": "fail",
-            },
-            {
-                "parent": {"table": "b", "columns": ["v"]},
-                "children": [{"table": "c", "columns": ["v"]}],
-                "orphan_policy": "remap",
-            },
-        ],
+        relationships=[_edge("a", "b", "fail"), _edge("b", "c", "remap")],
     )
-    assert _refused(lambda: unmask(run)).columns == (("c", "v"),)
+    assert cells(unmask(run).outputs["c"], "v")[0] == "heidi"
+    _declare(run, "b", strategy="redact")
+    assert _refused(lambda: unmask(run)).columns == (("a", "v"), ("c", "v"))
 
 
 def test_a_when_gate_on_a_hash_column_needs_no_statement(tmp_path: Path) -> None:

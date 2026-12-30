@@ -1,4 +1,4 @@
-"""One vaulted column `v` per strategy, with the data of two runs, `a` and `b`."""
+"""One vaulted column per strategy, with the data of two runs, `a` and `b`."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ Data = dict[str, list[Any]]
 
 @dataclass(frozen=True)
 class VaultCase:
-    """`column` is the entry of `v`; `helpers` are passthrough columns it reads."""
+    """`column` is the vaulted entry; `helpers` are passthrough columns it reads."""
 
     column: dict[str, Any]
     a: Data
@@ -31,12 +31,16 @@ class VaultCase:
     token_vault: bool = False
 
     @property
+    def name(self) -> str:
+        return str(self.column["name"])
+
+    @property
     def is_full_hash(self) -> bool:
         return self.column["strategy"] == "hash" and not self.column.get("provider_config")
 
 
 def _v(strategy: str, **more: Any) -> dict[str, Any]:
-    return {"name": "v", "strategy": strategy, "namespace": "ns", "vault": True, **more}
+    return {"name": "v", "strategy": strategy, "namespace": "ns", "vault": True} | more
 
 
 def _plain(a: list[Any], b: list[Any], strategy: str, **more: Any) -> VaultCase:
@@ -81,7 +85,9 @@ CASES: dict[str, VaultCase] = {
     ),
     "code_set": _plain(CODES_A, CODES_B, "code_set", provider_config={"code_set": "icd10"}),
     "bucketize": _plain(NUMS_A, NUMS_B, "bucketize", provider_config={"width": 10}),
-    "top_code": _plain(NUMS_A, NUMS_B, "top_code", provider_config={"cap": 30}),
+    "top_code": _plain(
+        NUMS_A, NUMS_B, "top_code", provider_config={"cap": 30, "over_label": "30+"}
+    ),
     "shuffle": _plain(NAMES_A, NAMES_B, "shuffle"),
     "date_shift": _plain(
         DATES_A, DATES_B, "date_shift", provider_config={"min_days": -30, "max_days": 30, **DATE}
@@ -107,16 +113,18 @@ CASES: dict[str, VaultCase] = {
     "group_key": _reading(
         "group_key", {"group_by": "g"}, NAMES_A[:4], NAMES_B[:4], g=["1", "2", "1", "3"]
     ),
-    "joint_mask": _reading(
-        "joint_mask",
-        {"columns": ["v"], "reference": "us_zip5_city_state", "key_by": "id"},
-        ["78701", "02108", "60601"],
-        ["94110", "10001", "73301"],
-        id=["p1", "p2", "p3"],
+    # A joint_mask column carries the name its reference table gives it.
+    "joint_mask": VaultCase(
+        _v(
+            "joint_mask",
+            name="zip",
+            provider_config={"columns": ["zip"], "reference": "us_zip5_city_state", "key_by": "id"},
+        ),
+        {"zip": ["78701", "02108", "60601"], "id": ["p1", "p2", "p3"]},
+        {"zip": ["94110", "10001", "73301"], "id": ["p1", "p2", "p3"]},
+        helpers=("id",),
     ),
-    "derived": _reading(
-        "derived", {"expression": "n + 1"}, NAMES_A[:3], NAMES_B[:3], n=[1, 2, 3]
-    ),
+    "derived": _reading("derived", {"expression": "n + 1"}, NAMES_A[:3], NAMES_B[:3], n=[1, 2, 3]),
     "derived_aggregate": _reading(
         "derived_aggregate", {"column": "n", "op": "sum"}, NAMES_A[:1], NAMES_B[:1], n=[5]
     ),
