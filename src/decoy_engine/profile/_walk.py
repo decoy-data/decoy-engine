@@ -106,9 +106,8 @@ def walk_dataframe(
     # Reject duplicate column names early (slice 2). pandas
     # auto-suffixes on read_csv but accepts duplicates on hand-constructed
     # DataFrames. Without this guard, df[duplicate_col] would return a
-    # DataFrame instead of a Series and downstream .isna().sum() would
-    # raise TypeError. The text is the shared value-free one: a header is
-    # producer-controlled, so it is counted, never named.
+    # DataFrame and .isna().sum() would raise TypeError. The text is the shared
+    # value-free one: a header is producer-controlled, so it is counted, never named.
     message = duplicate_names_message(table_name, (str(c) for c in df.columns))
     if message is not None:
         raise DuplicateFieldNamesError(message)
