@@ -525,7 +525,7 @@ def _field_core(
     # cell text and must not reach the core.
     return FieldCore(
         name=name,
-        dtype=f.inferred_type,
+        dtype=f.shown_type,
         null_count=f.null_count,
         null_rate=_finite(round(f.null_rate, 4)) if scanned > 0 else None,
         distinct_count=f.distinct_count,
