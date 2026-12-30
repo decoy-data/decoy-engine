@@ -243,10 +243,9 @@ def _guarded(
     """The one byte guard of this module, with the one mapping of its two refusals to codes. For a
     file with a header, `widths` makes the check of the fields of each record."""
     check = None if widths is None else widths()
-    handle = GuardedHandle(open_handle, compression, *byte_refusals(table), watch, check)
     if facts is not None:
-        facts.handle, facts.widths = handle, check
-    return handle
+        facts.widths = check
+    return GuardedHandle(open_handle, compression, *byte_refusals(table), watch, check)
 
 
 def _scan_record_widths(
@@ -374,7 +373,7 @@ def _read_csv_rows(
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:
     """`_read_rows` with a failed read replaced by its coded refusal: every CSV read goes through
     here. `refuse_decoder=False` is the bytes seam, which keeps `FileAccessReadError`."""
-    facts = ReadFacts()
+    facts = ReadFacts(options["compression"])
     name_fault = partial(typed_fault, source_refusal, table, facts) if refuse_decoder else None
     call = partial(
         _read_rows, open_handle, dialect, table=table, facts=facts, typed_fault_of=name_fault

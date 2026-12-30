@@ -21,14 +21,12 @@ Refuse = Callable[[str, str, str], PipelineValidationError]
 
 
 class ReadFacts:
-    """What one read found out about its file, from the objects that did the reading."""
+    """What one read knows about its file: the codec it unpacks and where its records ended."""
 
-    handle: Any = None  # the guarded handle of the read, which knows the codec it unpacked
-    widths: Any = None  # the record check of the read, which knows where the records ended
+    widths: Any = None  # the record check of the read, set when the read makes one
 
-    @property
-    def codec(self) -> str | None:
-        return getattr(self.handle, "codec", None)
+    def __init__(self, codec: str | None) -> None:
+        self.codec = codec
 
     @property
     def open_quote(self) -> bool:

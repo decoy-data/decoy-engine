@@ -72,7 +72,6 @@ class GuardedHandle:
         self._check = check
         self._stack = contextlib.ExitStack()
         self._inner: FileHandle | None = None
-        self.codec: str | None = None  # what the read unpacked, once it has started
 
     @property
     def _handle(self) -> FileHandle:
@@ -100,7 +99,6 @@ class GuardedHandle:
         codec = (
             csv_compression(handle.display) if self._compression == "infer" else self._compression
         )
-        self.codec = None if codec == "infer" else codec  # set first: unpacking can fail
         plain: BinaryIO = self._stack.enter_context(decompressed(raw, codec))
         return plain
 
