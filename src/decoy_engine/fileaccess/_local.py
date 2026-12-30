@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import BinaryIO, Literal, TextIO
 
 from decoy_engine._safe_text import SafeText
-from decoy_engine.fileaccess import _durable, _osflags
+from decoy_engine.fileaccess import _durable, _osflags, _output
 from decoy_engine.fileaccess._component import validate_component, validate_publication_leaf
 from decoy_engine.fileaccess._errors import deny
 from decoy_engine.fileaccess._fdtree import remove_confirmed
@@ -282,8 +282,7 @@ def own_entry(path: Path, mode: int, *, directory: bool = False) -> None:
 
 
 class LocalOutputTxn(_LocalStageDir):
-    """The legacy stage: a private stage directory (or one `mkstemp` file) in the target's
-    parent."""
+    """The legacy stage: a private directory, or one `mkstemp` file, in the target's parent."""
 
     def __init__(
         self,
@@ -414,8 +413,7 @@ class LocalOutputTxn(_LocalStageDir):
             self._close_parent()
 
     def _writes_through(self) -> bool:
-        """A special file (`/dev/null`) or symlink is written in place, as the un-staged writer
-        always did: a stage beside it cannot be renamed over it."""
+        """A special file (`/dev/null`) or symlink is written in place: no stage renames over it."""
         return self._target.is_symlink() or (self._target.exists() and not self._target.is_file())
 
     def local_stage_path(self) -> str:
@@ -483,7 +481,9 @@ class LocalOutputTxn(_LocalStageDir):
             return
         self._life.end()
         try:
-            if self._stage is not None and remove_confirmed(str(self._stage)):
+            if self._stage is not None and _output.finish_through_interrupt(
+                lambda: remove_confirmed(str(self._stage))
+            ):
                 self._stage = None  # kept until the removal is proven, so a retry can finish it
         finally:
             self._held.close()  # after the stage is gone: the lock outlives the name
