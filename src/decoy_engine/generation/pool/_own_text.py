@@ -50,9 +50,8 @@ def text_keys(keys: tuple[object, ...]) -> pa.Array:
 
 
 def _arrow_text(column: object) -> pa.Array | None:
-    """The column as one Arrow text array with no null, or None for anything else."""
-    if isinstance(column, pa.ChunkedArray):
-        column = column.combine_chunks()
+    """The column as one Arrow text array with no null, or None for anything else. A chunked
+    column is never combined (`internal/row_select.py`): it goes to `own_value_rows`."""
     if not isinstance(column, pa.Array) or column.null_count:
         return None
     if not (pa.types.is_string(column.type) or pa.types.is_large_string(column.type)):

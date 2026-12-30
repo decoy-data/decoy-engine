@@ -172,6 +172,8 @@ def test_other_sources_take_the_slow_path() -> None:
     assert keys is not None
     assert own_text.own_text_rows(pa.array(["ann", None], pa.string()), keys, slots) is None
     assert own_text.own_text_rows(pa.array([1, 2]), keys, slots) is None
+    chunked = pa.chunked_array([pa.array(["ann"]), pa.array(["bob"])])
+    assert own_text.own_text_rows(chunked, keys, slots) is None
     assert own_text.own_text_rows(pd.Series(["ann", "bob"]), keys, slots) is None
     assert values.own_rows(pd.Series(["ann", "zed"], dtype=object), slots).tolist() == [True, False]
 
