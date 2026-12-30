@@ -49,7 +49,7 @@ import logging
 import warnings
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any, NoReturn, TypeVar
+from typing import Any, TypeVar
 
 import numpy as np
 import pandas as pd
@@ -74,7 +74,6 @@ from decoy_engine.expressions._expression_types import (
     first_column_read,
     parse_expression,
 )
-from decoy_engine.expressions._when_types import WhenTypeMismatch
 from decoy_engine.reasons import CodedRefusal
 
 _log = logging.getLogger(__name__)
@@ -154,14 +153,6 @@ def _typed(source: SourceColumns, df: pd.DataFrame, names: Iterable[str]) -> pd.
     return pd.DataFrame(read, index=df.index, copy=False)
 
 
-def _refuse_types(found: WhenTypeMismatch) -> NoReturn:
-    raise TransformError(
-        reasons.runtime.EXPRESSION_LITERAL_TYPE_MISMATCH,
-        column=found.reference,
-        problem=found.problem,
-    )
-
-
 def _eval_guarded(
     df: pd.DataFrame, expression: str, *, label: str, source: SourceColumns = NO_SOURCE
 ) -> object:
@@ -188,11 +179,15 @@ def _eval_guarded(
                     raise ValueError("a part of the expression has no answer for some rows")
                 return answer.reindex(index)
 
-            binder = ExpressionBinder(parsed, df, evaluate, source.families, _refuse_types)
+            binder = ExpressionBinder(parsed, df, evaluate, source.families)
             held = binder.families.get
             found = expression_type_mismatch(parsed, held)
             if found is not None:
-                _refuse_types(found)
+                raise TransformError(
+                    reasons.runtime.EXPRESSION_LITERAL_TYPE_MISMATCH,
+                    column=found.reference,
+                    problem=found.problem,
+                )
             expression, made = binder.expression(test=label == "filter")
             df = pd.DataFrame(binder.bound, index=df.index, copy=False)
             if made:

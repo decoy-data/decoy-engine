@@ -23,7 +23,6 @@ import numpy as np
 
 from decoy_engine.contracts.value_kind import BOOL, integer_column, kind_of_values
 from decoy_engine.expressions._exact_numbers import python_numbers
-from decoy_engine.expressions._transform_syntax import joins_text
 
 Range = tuple[int, int]
 
@@ -162,7 +161,7 @@ class IntegerParts:
                 return inner
             zero = _Operand(0, (0, 0))
             return _Step(ast.Sub(), zero, inner, _bounds(ast.Sub(), zero.range, inner.range))
-        if not (isinstance(node, ast.BinOp) and type(node.op) in _STEPS) or joins_text(node):
+        if not (isinstance(node, ast.BinOp) and type(node.op) in _STEPS):
             return self._operand(node)
         left, right = self._part(node.left), self._part(node.right)
         if left is None or right is None:

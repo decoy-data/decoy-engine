@@ -16,7 +16,7 @@ import itertools
 import tokenize
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, NoReturn, TypeGuard, cast
+from typing import Any, TypeGuard, cast
 
 import numpy as np
 
@@ -34,10 +34,7 @@ from decoy_engine.expressions._exact_numbers import is_narrow_float, is_number, 
 from decoy_engine.expressions._integer_steps import IntegerParts
 from decoy_engine.expressions._transform_syntax import (
     GENERATE_ONLY,
-    NOT_TEXT,
-    as_pandas_reads_it,
-    as_text,
-    joins_text,
+    SetsAsLists,
     unused_prefix,
     with_if_calls,
     without_backticks,
@@ -90,7 +87,7 @@ def parse_expression(text: str) -> ParsedExpression | None:
             if isinstance(node, ast.Constant) and isinstance(node.value, float):
                 digits = ast.get_source_segment(written, node) or repr(node.value)
                 node.value = WrittenFloat(digits.replace("_", ""))
-        body = as_pandas_reads_it(body)
+        body = SetsAsLists().visit(body)
     except (SyntaxError, ValueError, tokenize.TokenError, RecursionError, MemoryError):
         return None
     long = any(t.type == tokenize.NUMBER and has_long_exponent(t.string) for t in read)
@@ -236,10 +233,6 @@ class _Judge:
     def _arithmetic(self, node: ast.BinOp) -> str | None:
         left, right = self.family(node.left), self.family(node.right)
         joins = isinstance(node.op, ast.Add)
-        if joins_text(node):  # `concat` never adds; the run checks a part of unknown type
-            if {left, right} - {STRING, NULL, None}:
-                self._refuse(node, TypeProblem.NUMBER_IN_TEXT)
-            return STRING
         if joins and {left, right} in ({STRING}, {STRING, NULL}, {NULL}):
             return STRING  # a column without a value joins too: every result is missing
         for text, held, other, across in (
@@ -343,15 +336,10 @@ class ExpressionBinder(ast.NodeTransformer):
     one) is evaluated by itself, and each blank in its answer is settled: only `!=` and `not in`
     are true for a blank. So `and`, `or` and `not` combine plain True and False only. `evaluate`
     runs one expression over the columns it is given. `known` gives what a column holds where the
-    source says it, which the values of an all-blank column do not; `refuse` raises for the rest."""
+    source says it: the values of an all-blank column do not."""
 
     def __init__(
-        self,
-        parsed: ParsedExpression,
-        frame: Any,
-        evaluate: Evaluate,
-        known: Families,
-        refuse: Callable[[WhenTypeMismatch], NoReturn],
+        self, parsed: ParsedExpression, frame: Any, evaluate: Evaluate, known: Families
     ) -> None:
         self._parsed = parsed
         self._evaluate = evaluate
@@ -368,7 +356,6 @@ class ExpressionBinder(ast.NodeTransformer):
         )
         self._prefix = unused_prefix("_v", ast.unparse(parsed.body))
         self.bound: dict[str, Any] = {}
-        self._refuse = refuse
 
     def expression(self, *, test: bool) -> tuple[str, bool]:
         """The expression over the reserved names of `bound`, and whether it is one of them (a join, a
@@ -416,30 +403,11 @@ class ExpressionBinder(ast.NodeTransformer):
         """The text of a join, because pandas' evaluator joins no literal. A missing part gives a
         missing result."""
         if isinstance(node, ast.BinOp):
-            part = self._operand_text if joins_text(node) else self._joined
-            return part(node.left) + part(node.right)
+            return self._joined(node.left) + self._joined(node.right)
         if isinstance(node, ast.Constant):
             return node.value
         column = self._plain[self._parsed.column(cast("ast.Name", node).id)].astype(object)
         return column.where(column.notna(), None)
-
-    def _operand_text(self, node: ast.expr) -> Any:
-        """An operand of `concat` as text, refused by what it evaluates to before any `+`."""
-        text = as_text(self._operand_value(node))
-        if text is NOT_TEXT:
-            name = next(iter(self._parsed.names(node)), "")
-            self._refuse(WhenTypeMismatch(name, TypeProblem.NUMBER_IN_TEXT))
-        return text
-
-    def _operand_value(self, node: ast.expr) -> Any:
-        if isinstance(node, ast.Constant):
-            return node.value
-        if isinstance(node, ast.Name) or (isinstance(node, ast.BinOp) and joins_text(node)):
-            return self._joined(node)
-        part = self.visit(copy.deepcopy(node))
-        read = self._reads(part)
-        bare = isinstance(part, ast.Name) and part.id in read
-        return read[part.id] if bare else self._evaluate(ast.unparse(part), read)
 
     def visit_BoolOp(self, node: ast.BoolOp) -> ast.expr:
         return ast.BoolOp(node.op, [self._truth(value) for value in node.values])
