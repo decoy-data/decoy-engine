@@ -381,7 +381,13 @@ def test_which_hash_is_full_length(options: dict[str, Any], full: bool) -> None:
     "other",
     [
         {"name": "w", "strategy": "joint_mask", "provider_config": {"columns": ["w", "v"]}},
-        {"name": "w", "strategy": "faker", "provider": "composite_custom", "coherent_with": ["v"]},
+        {
+            "name": "w",
+            "strategy": "faker",
+            "provider": "composite_custom",
+            "coherent_with": ["v"],
+            "provider_config": {"bundle": [{"column": "w"}, {"column": "v"}]},
+        },
     ],
     ids=["joint_mask", "composite"],
 )
