@@ -347,3 +347,21 @@ def test_a_strict_read_of_text_lets_no_library_error_out(
         assert not isinstance(link, UnicodeError | pd.errors.ParserError | pd.errors.EmptyDataError)
         assert "zz_marker" not in f"{link!s} {link.args!r}"
         link = link.__cause__ or link.__context__
+
+
+@pytest.mark.parametrize("read", [_bytes_read, _text_read], ids=["bytes", "dtype-str"])
+def test_a_strict_read_of_text_hides_an_error_nothing_can_name(
+    strict: tuple[Path, RootedFileAccess], monkeypatch: pytest.MonkeyPatch, read: Any
+) -> None:
+    root, policy = strict
+
+    def quoting(*args: Any, **kwargs: Any) -> Any:
+        raise ValueError("could not convert zz_marker_a")
+
+    monkeypatch.setattr(pd, "read_csv", quoting)
+
+    with fileaccess.scope(policy), pytest.raises(FileAccessReadError) as info:
+        read(policy, b"a,b\n1,2\n", root)
+
+    assert "zz_marker" not in f"{info.value!s} {info.value.args!r}"
+    assert info.value.__cause__ is None and info.value.__context__ is None
