@@ -11,6 +11,10 @@ from __future__ import annotations
 import ast
 import tokenize
 import unicodedata
+from typing import Any
+
+import numpy as np
+import pandas as pd
 
 
 def unused_prefix(prefix: str, text: str) -> str:
@@ -48,9 +52,22 @@ def without_backticks(text: str) -> tuple[str, dict[str, str]]:
     return "".join(out), columns
 
 
+# Every call of the expression language, and whether a `filter` or `derive` has it. All of them
+# stand in a `derived` column (`grammar.lark`; a test holds the two together).
+FUNCTIONS = {
+    "concat": True,
+    "slice": False,
+    "days_between": False,
+    "if": False,
+    "case_when": False,
+}
 # `if` is a Python keyword, so a call of it is read under this name.
 _IF_CALL = "__if__"
-GENERATE_ONLY = frozenset({_IF_CALL, "case_when", "days_between", "slice"})
+GENERATE_ONLY = frozenset(
+    _IF_CALL if name == "if" else name
+    for name, in_transform in FUNCTIONS.items()
+    if not in_transform
+)
 _JOINS = "joins_text"
 
 
@@ -101,3 +118,20 @@ def as_pandas_reads_it(body: ast.expr) -> ast.expr:
 def joins_text(node: ast.expr) -> bool:
     """Whether `node` was written as `concat`."""
     return getattr(node, _JOINS, False)
+
+
+class NotTextError(Exception):
+    """An operand of `concat` evaluated to something that is neither text nor missing."""
+
+    def __init__(self, operand: ast.expr) -> None:
+        super().__init__()
+        self.operand = operand
+
+
+def as_text(value: Any, operand: ast.expr) -> Any:
+    """An evaluated operand of `concat`, a column or one value, with None for each missing one."""
+    cells = pd.Series([value] if np.ndim(value) == 0 else value).astype(object)
+    cells = cells.where(cells.notna(), None)
+    if pd.api.types.infer_dtype(cells, skipna=True) not in ("string", "empty"):
+        raise NotTextError(operand)
+    return cells.iloc[0] if np.ndim(value) == 0 else cells

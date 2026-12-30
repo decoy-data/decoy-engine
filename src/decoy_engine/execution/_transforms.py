@@ -182,13 +182,15 @@ def _eval_guarded(
             binder = ExpressionBinder(parsed, df, evaluate, source.families)
             held = binder.families.get
             found = expression_type_mismatch(parsed, held)
+            if found is None:
+                expression, made = binder.expression(test=label == "filter")
+                found = binder.refused
             if found is not None:
                 raise TransformError(
                     reasons.runtime.EXPRESSION_LITERAL_TYPE_MISMATCH,
                     column=found.reference,
                     problem=found.problem,
                 )
-            expression, made = binder.expression(test=label == "filter")
             df = pd.DataFrame(binder.bound, index=df.index, copy=False)
             if made:
                 return df[expression]

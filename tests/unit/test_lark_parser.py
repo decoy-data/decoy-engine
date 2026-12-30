@@ -521,6 +521,18 @@ class TestSingleQuotedText:
             compile_expr(expr)
 
 
+class TestRefusalKeepsNoInput:
+    """A refused expression can hold a value, so no error chained to the refusal holds it."""
+
+    @pytest.mark.parametrize("expr", ["name == 'CANARY-77' +", "CANARY77 $", "concat(CANARY77"])
+    def test_no_chained_error(self, expr):
+        compile_expr, _ = _get_parser()
+        with pytest.raises(ValidationError) as refused:
+            compile_expr(expr)
+        assert refused.value.__cause__ is None
+        assert refused.value.__context__ is None
+
+
 @pytest.mark.perf
 class TestPerformance:
     """SP-06 perf budget: compile once + evaluate 10k rows in under 5s."""

@@ -141,40 +141,7 @@ def compile_expr(expr_string: str) -> CompiledExpression:
             f"into intermediate columns."
         )
 
-    try:
-        tree = _PARSER.parse(expr_string)
-    except (
-        lark.exceptions.ParseError,
-        lark.exceptions.UnexpectedCharacters,
-        lark.exceptions.UnexpectedToken,
-        lark.exceptions.UnexpectedEOF,
-    ) as exc:
-        # L1: if the expression contains single quotes, add a targeted hint.
-        single_quote_hint = (
-            " Note: a text in single quotes holds no quote and no backslash; "
-            "write it in double quotes."
-            if "'" in expr_string
-            else ""
-        )
-        raise ValidationError(
-            f"unsupported expression{_position(exc)}: it is outside the closed "
-            f"operator set. Only arithmetic (+,-,*,/,//), comparison "
-            f"(==,!=,<,>,<=,>=,in), logical (and,or,not), concat() (n-arg, "
-            f"two or more), slice(s, start[, end]), days_between(), "
-            f"case_when(cond, val, ..., default), if(cond, val, other), if/else "
-            f"ternary, literals, "
-            f"and column references are allowed. Workaround: use a formula "
-            f"strategy for arbitrary Python expressions.{single_quote_hint}"
-        ) from exc
-    except RecursionError as exc:
-        # Belt-and-suspenders: the depth bound above prevents most cases,
-        # but catch any RecursionError that slips through and surface it
-        # as ValidationError so the closed-grammar contract holds.
-        raise ValidationError(
-            f"expression is too deeply nested to parse (exceeded Python "
-            f"recursion limit). Maximum nesting depth is {_MAX_NESTING_DEPTH}. "
-            f"Refactor deeply nested subexpressions into intermediate columns."
-        ) from exc
+    tree = _parsed(expr_string)
 
     # Walk the parse tree and reject dunder identifiers. The grammar's
     # IDENTIFIER regex allows them (underscore is a valid leading char),
@@ -199,6 +166,46 @@ def compile_expr(expr_string: str) -> CompiledExpression:
     _rewrite_if_calls(tree)
 
     return CompiledExpression(source=expr_string, tree=tree)
+
+
+def _parsed(expr_string: str) -> lark.Tree[Any]:
+    """The parse tree, or a fixed refusal. It is raised after the handlers, so it chains no
+    parser error: those hold the expression's text, which can hold a value."""
+    try:
+        return _PARSER.parse(expr_string)
+    except (
+        lark.exceptions.ParseError,
+        lark.exceptions.UnexpectedCharacters,
+        lark.exceptions.UnexpectedToken,
+        lark.exceptions.UnexpectedEOF,
+    ) as exc:
+        # L1: if the expression contains single quotes, add a targeted hint.
+        single_quote_hint = (
+            " Note: a text in single quotes holds no quote and no backslash; "
+            "write it in double quotes."
+            if "'" in expr_string
+            else ""
+        )
+        refused = ValidationError(
+            f"unsupported expression{_position(exc)}: it is outside the closed "
+            f"operator set. Only arithmetic (+,-,*,/,//), comparison "
+            f"(==,!=,<,>,<=,>=,in), logical (and,or,not), concat() (n-arg, "
+            f"two or more), slice(s, start[, end]), days_between(), "
+            f"case_when(cond, val, ..., default), if(cond, val, other), if/else "
+            f"ternary, literals, "
+            f"and column references are allowed. Workaround: use a formula "
+            f"strategy for arbitrary Python expressions.{single_quote_hint}"
+        )
+    except RecursionError:
+        # Belt-and-suspenders: the depth bound above prevents most cases,
+        # but catch any RecursionError that slips through and surface it
+        # as ValidationError so the closed-grammar contract holds.
+        refused = ValidationError(
+            f"expression is too deeply nested to parse (exceeded Python "
+            f"recursion limit). Maximum nesting depth is {_MAX_NESTING_DEPTH}. "
+            f"Refactor deeply nested subexpressions into intermediate columns."
+        )
+    raise refused
 
 
 def column_refs(compiled: CompiledExpression | lark.Tree[Any]) -> frozenset[str]:

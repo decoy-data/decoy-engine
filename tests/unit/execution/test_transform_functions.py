@@ -146,3 +146,76 @@ def test_a_run_from_a_csv_file_judges_the_function_call(tmp_path: Any, expressio
     with pytest.raises(PlanCompileError) as refused:
         run_pipeline(config, table, engine_version="test")
     assert refused.value.problem == TypeProblem.GENERATE_ONLY_FUNCTION
+
+
+def _mixed() -> pa.Table:
+    return pa.table(
+        {
+            "a": pa.array(["x", "y"]),
+            "v": pa.array([2, 3]),
+            "e": pa.array([None, None], pa.int64()),
+            "blank": pa.array([None, None], pa.string()),
+            "void": pa.array([None, None], pa.null()),
+            "ok": pa.array([True, False]),
+            "d": pa.array([0, 1], pa.date32()),
+        }
+    )
+
+
+@pytest.mark.parametrize("op", ["derive", "filter"])
+@pytest.mark.parametrize(
+    "joined",
+    [
+        "concat(v.fillna(0), v.fillna(0))",
+        "concat(v.fillna(0) + 1, v.fillna(0))",
+        "concat(v.abs(), v.abs())",
+        "concat(a, v.fillna(0))",
+        "concat(e.fillna(0), e.fillna(0))",
+        "concat(concat(v.fillna(0), v.fillna(0)), a)",
+        "concat(a, concat(a, v.fillna(0)))",
+        "concat(ok.fillna(False), ok.fillna(False))",
+        "concat(v.fillna(0), v.fillna(0)) + v.fillna(0)",
+    ],
+)
+def test_concat_refuses_a_computed_value_that_is_no_text(op: str, joined: str) -> None:
+    expression = joined if op == "derive" else f"{joined} != 'q'"
+    with pytest.raises(TransformError) as refused:
+        _apply(expression, _mixed(), op)
+    assert refused.value.problem == TypeProblem.NUMBER_IN_TEXT
+
+
+@pytest.mark.parametrize("op", ["derive", "filter"])
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "concat(v.fillna(0), v.fillna(0)) == 4",
+        "concat(v.fillna(0), v.fillna(0)) + 1 == 5",
+        "concat(d.fillna(d), d.fillna(d)) != 'q'",
+    ],
+)
+def test_concat_of_computed_numbers_or_dates_is_never_added(op: str, expression: str) -> None:
+    with pytest.raises(TransformError):
+        _apply(expression, _mixed(), op)
+
+
+@pytest.mark.parametrize(
+    ("joined", "expected"),
+    [
+        ("concat(a + '!', a)", ["x!x", "y!y"]),
+        ("concat(concat(a, '.'), a + a)", ["x.xx", "y.yy"]),
+        ("concat(blank, a)", [None, None]),
+        ("concat(a, void)", [None, None]),
+    ],
+)
+def test_concat_takes_computed_text_and_missing_values(joined: str, expected: list[Any]) -> None:
+    assert _apply(joined, _mixed()).column("m").to_pylist() == expected
+    assert _apply(f"{joined} != 'q'", _mixed(), "filter").num_rows == 2
+
+
+@pytest.mark.parametrize("column", ["a", "v"])
+def test_a_call_that_plus_cannot_evaluate_is_refused_in_concat_too(column: str) -> None:
+    text_call = f"{column}.astype('str')"
+    for expression in (f"{text_call} + a", f"concat({text_call}, a)"):
+        with pytest.raises(TransformError) as refused:
+            _apply(expression, _mixed())
+        assert refused.value.code == "derive_expression_error"

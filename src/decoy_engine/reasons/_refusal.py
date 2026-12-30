@@ -180,10 +180,9 @@ _PROBLEM_TEXTS = {
         "compared with itself, as in name != name, finds the rows without a value."
     ),
     TypeProblem.GENERATE_ONLY_FUNCTION: SafeText.const(
-        "The transform uses if(), case_when(), slice() or days_between(), which only a derived "
-        "column of a generate table has. Remove the function. To keep part of a text, give the "
-        "column the truncate strategy. To change only some rows, give the column's rule a when: "
-        "condition."
+        "The transform calls a function that only a derived column of a generate table has. "
+        "Remove the call. To keep part of a text, give the column the truncate strategy. To "
+        "change only some rows, give the column's rule a when: condition."
     ),
     TypeProblem.LONG_EXPONENT: SafeText.const(
         "The transform holds a number whose exponent is written with ten digits or more. Write the "

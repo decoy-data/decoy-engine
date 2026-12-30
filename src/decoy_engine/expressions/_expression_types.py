@@ -34,7 +34,9 @@ from decoy_engine.expressions._exact_numbers import is_narrow_float, is_number, 
 from decoy_engine.expressions._integer_steps import IntegerParts
 from decoy_engine.expressions._transform_syntax import (
     GENERATE_ONLY,
+    NotTextError,
     as_pandas_reads_it,
+    as_text,
     joins_text,
     unused_prefix,
     with_if_calls,
@@ -234,8 +236,10 @@ class _Judge:
     def _arithmetic(self, node: ast.BinOp) -> str | None:
         left, right = self.family(node.left), self.family(node.right)
         joins = isinstance(node.op, ast.Add)
-        if joins_text(node) and {left, right} - {STRING, NULL, None}:
-            self._refuse(node, TypeProblem.NUMBER_IN_TEXT)  # `concat` never adds
+        if joins_text(node):  # `concat` never adds; the run checks a part of unknown type
+            if {left, right} - {STRING, NULL, None}:
+                self._refuse(node, TypeProblem.NUMBER_IN_TEXT)
+            return STRING
         if joins and {left, right} in ({STRING}, {STRING, NULL}, {NULL}):
             return STRING  # a column without a value joins too: every result is missing
         for text, held, other, across in (
@@ -359,13 +363,19 @@ class ExpressionBinder(ast.NodeTransformer):
         )
         self._prefix = unused_prefix("_v", ast.unparse(parsed.body))
         self.bound: dict[str, Any] = {}
+        self.refused: WhenTypeMismatch | None = None
 
     def expression(self, *, test: bool) -> tuple[str, bool]:
         """The expression over the reserved names of `bound`, and whether it is one of them (a join, a
         test or a column alone), so nothing is left to evaluate: the evaluator copies no text and no
         date. `test` says that the result chooses rows."""
         body = copy.deepcopy(self._parsed.body)
-        body = self._truth(body) if test else self.visit(body)
+        try:
+            body = self._truth(body) if test else self.visit(body)
+        except NotTextError as refused:
+            names = self._parsed.names(refused.operand)
+            self.refused = WhenTypeMismatch(next(iter(names), ""), TypeProblem.NUMBER_IN_TEXT)
+            return "", False
         whole = isinstance(body, ast.Name) and body.id in self.bound
         return ast.unparse(body), whole
 
@@ -406,11 +416,24 @@ class ExpressionBinder(ast.NodeTransformer):
         """The text of a join, because pandas' evaluator joins no literal. A missing part gives a
         missing result."""
         if isinstance(node, ast.BinOp):
-            return self._joined(node.left) + self._joined(node.right)
+            part = self._operand_text if joins_text(node) else self._joined
+            return part(node.left) + part(node.right)
         if isinstance(node, ast.Constant):
             return node.value
         column = self._plain[self._parsed.column(cast("ast.Name", node).id)].astype(object)
         return column.where(column.notna(), None)
+
+    def _operand_text(self, node: ast.expr) -> Any:
+        """An operand of `concat` as text, refused by what it evaluates to before any `+`."""
+        if isinstance(node, ast.Constant):
+            return as_text(node.value, node)
+        if isinstance(node, ast.Name) or (isinstance(node, ast.BinOp) and joins_text(node)):
+            return as_text(self._joined(node), node)
+        part = self.visit(copy.deepcopy(node))
+        read = self._reads(part)
+        if isinstance(part, ast.Name) and part.id in read:
+            return as_text(read[part.id], node)
+        return as_text(self._evaluate(ast.unparse(part), read), node)
 
     def visit_BoolOp(self, node: ast.BoolOp) -> ast.expr:
         return ast.BoolOp(node.op, [self._truth(value) for value in node.values])
