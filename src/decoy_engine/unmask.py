@@ -167,6 +167,15 @@ class UnmaskResult:
     warnings: tuple[str, ...] = ()
 
 
+_MISSING_DETAIL = "configured table absent from the provided inputs"
+_GENERATED_DETAIL = "generated synthetic table; no source to recover"
+
+
+def _table_report(table: str, status: str, detail: str) -> UnmaskColumnReport:
+    """A verdict on a whole table: it names no column and no strategy."""
+    return UnmaskColumnReport(table, "*", None, status, detail)
+
+
 def _require_known_checksum_scheme(scheme: object, column: str, table_name: str) -> None:
     """Raise a value-free `ExecutionError` unless `scheme` is one FPE can mask, so it can be reversed.
 
@@ -366,40 +375,6 @@ def _decide_column(
     return table, reported("irreversible", detail), "", None
 
 
-def _unmask_table(
-    table: pa.Table,
-    table_name: str,
-    table_cfg: dict[str, Any],
-    *,
-    origins: ValueOrigins,
-    vault: OpenVault | None,
-    mask_key: OpaqueBox,
-) -> tuple[pa.Table, list[UnmaskColumnReport], list[str]]:
-    """Every column of one table: vault values restored and fpe columns decrypted."""
-    reports: list[UnmaskColumnReport] = []
-    warnings: list[str] = []
-    for col_cfg in _present_columns(table_cfg, table):
-        origin = origins.of(table_name, col_cfg["name"])
-        table, report, warning, rule = _settle_column(table, table_name, col_cfg, origin, vault)
-        if rule is not None:
-            table = _decrypt_column(
-                table,
-                report.column,
-                key=derive(
-                    strategy_key(mask_key.open()[0], "fpe", keyed=True, namespace=rule.namespace),
-                    str(rule.namespace),
-                    FF1_KEY_LABEL,
-                ),
-                settings=rule.settings,
-                tweak=_rule_tweak(rule),
-                table_name=table_name,
-            )
-        reports.append(report)
-        if warning:
-            warnings.append(warning)
-    return table, reports, warnings
-
-
 def _rule_tweak(rule: FpeRule) -> bytes:
     kind, identity = rule.identity
     return build_ff1_tweak(
@@ -522,48 +497,41 @@ def unmask_pipeline(
             continue
         configured_tables.add(name)
         if name not in masked_sources:
-            reports.append(
-                UnmaskColumnReport(
-                    table=name,
-                    column="*",
-                    strategy=None,
-                    status="table_missing",
-                    detail="configured table absent from the provided inputs",
-                )
-            )
+            reports.append(_table_report(name, "table_missing", _MISSING_DETAIL))
             continue
         table = masked_sources[name]
 
         if generate_columns_of(table_cfg):
-            reports.append(
-                UnmaskColumnReport(
-                    table=name,
-                    column="*",
-                    strategy=None,
-                    status="irreversible",
-                    detail="generated synthetic table; no source to recover",
-                )
-            )
+            reports.append(_table_report(name, "irreversible", _GENERATED_DETAIL))
             outputs[name] = table
             continue
 
-        outputs[name], column_reports, column_warnings = _unmask_table(
-            table, name, table_cfg, origins=origins, vault=opened, mask_key=mask_key
-        )
-        reports += column_reports
-        warnings += column_warnings
+        for col_cfg in _present_columns(table_cfg, table):
+            origin = origins.of(name, col_cfg["name"])
+            table, report, warning, rule = _settle_column(table, name, col_cfg, origin, opened)
+            if rule is not None:
+                table = _decrypt_column(
+                    table,
+                    report.column,
+                    key=derive(
+                        strategy_key(
+                            mask_key.open()[0], "fpe", keyed=True, namespace=rule.namespace
+                        ),
+                        str(rule.namespace),
+                        FF1_KEY_LABEL,
+                    ),
+                    settings=rule.settings,
+                    tweak=_rule_tweak(rule),
+                    table_name=name,
+                )
+            reports.append(report)
+            if warning:
+                warnings.append(warning)
+        outputs[name] = table
 
     for name, table in masked_sources.items():
         if name not in configured_tables:
             outputs[name] = table
-            reports.append(
-                UnmaskColumnReport(
-                    table=name,
-                    column="*",
-                    strategy=None,
-                    status="untouched",
-                    detail="table not in the pipeline config",
-                )
-            )
+            reports.append(_table_report(name, "untouched", "table not in the pipeline config"))
 
     return UnmaskResult(outputs=outputs, columns=tuple(reports), warnings=tuple(warnings))
