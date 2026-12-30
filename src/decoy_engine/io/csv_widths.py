@@ -170,9 +170,11 @@ class RecordWidths:
             block = self._count_parsed(block, before)
         else:
             block = self._count_lines(block, ends, before)
-        # A record still open is followed to its end, so the read knows whether the file closed it.
+        # A quoted field that is open, or a line in waiting that has a quote, is still followed, so
+        # the read knows whether the file closed it.
         enough = self._rows is not None and self._records >= self._rows
-        self._done = self._done or (enough and not self._open and not self._wait)
+        pending = self._open or self._wait or any(b'"' in piece for piece in self._tail)
+        self._done = self._done or (enough and not pending)
         return head + block[1:] if head else block
 
     def _is_blank(self, line: str, record: list[str]) -> bool:
