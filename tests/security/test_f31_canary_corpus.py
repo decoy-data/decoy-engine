@@ -402,7 +402,7 @@ _CELLS: list[Any] = [
     (
         "capacity_malformed_csv_row",
         _cell_capacity,
-        "capacity_source_unprofilable",
+        "source_file.unterminated_quote",
         None,
         None,
         [],
