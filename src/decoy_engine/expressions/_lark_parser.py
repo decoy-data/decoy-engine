@@ -94,9 +94,8 @@ def compile_expr(expr_string: str) -> CompiledExpression:
     validated at compile time so a bad escape fails immediately rather
     than crashing per-row at evaluate time.
 
-    Text is written ``"hello"`` or ``'hello'``. Double quotes read backslash
-    escapes. Single quotes hold the text as written, as in ``when:``: no quote,
-    backslash or control character.
+    Text is ``"hello"``, with backslash escapes, or ``'hello'``, taken as written
+    as in ``when:``: no quote, backslash or control character.
 
     Supported built-in forms: ``concat(a, b, ...)`` (two or more arguments),
     ``slice(s, start[, end])`` (Python-native 0-indexed slicing, e.g.
