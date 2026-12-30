@@ -47,7 +47,7 @@ from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRol
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.pandas_compat import arrow_to_frame
 from decoy_engine.io import open_text_parquet, read_text_table
-from decoy_engine.profile._csv_faults import UNPARSED_ROW
+from decoy_engine.profile._csv_decode import UNPARSED_ROW
 from decoy_engine.profile._fixed_width_reader import (
     count_fixed_width_records,
     read_fixed_width_handle,

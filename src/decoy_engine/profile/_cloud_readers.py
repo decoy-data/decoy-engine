@@ -42,7 +42,7 @@ from decoy_engine.profile._cloud_ranges import (
     _line_ends,
     _RangeFileReader,
 )
-from decoy_engine.profile._csv_faults import stream_fault
+from decoy_engine.profile._csv_decode import stream_fault
 from decoy_engine.profile._csv_guard import is_byte_refusal
 from decoy_engine.profile._csv_numbers import text_columns, typed_frame
 from decoy_engine.profile._csv_reader import byte_refusals, header_widths, source_refusal

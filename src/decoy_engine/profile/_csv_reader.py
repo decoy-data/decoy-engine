@@ -68,11 +68,13 @@ from decoy_engine.profile._csv_columns import (
     _with_dates,
     _zero_rows,
 )
-from decoy_engine.profile._csv_decode import csv_compression, csv_is_compressed, refusing
-from decoy_engine.profile._csv_faults import (
+from decoy_engine.profile._csv_decode import (
     ReadFacts,
+    csv_compression,
+    csv_is_compressed,
     empty_refusal,
     open_quote_refusal,
+    refusing,
     typed_fault,
 )
 from decoy_engine.profile._csv_guard import GuardedHandle, passes_through
