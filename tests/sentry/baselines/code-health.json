@@ -276,7 +276,7 @@
   },
   "src/decoy_engine/execution/_unified_slice.py::_execute_admitted::lines": {
    "reason": "over the limit when the code-health ratchet was recorded (2026-12-29); may only shrink",
-   "max": 276
+   "max": 257
   },
   "src/decoy_engine/execution/_unified_slice.py::_execute_admitted::params": {
    "reason": "over the limit when the code-health ratchet was recorded (2026-12-29); may only shrink",
