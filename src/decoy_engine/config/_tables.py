@@ -45,6 +45,7 @@ from pydantic_core import PydanticCustomError, ValidationError
 
 from decoy_engine import reasons
 from decoy_engine._config_text import config_root_position
+from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.config._generate_option_catalog import POOLED_TYPE, closed_key_schema
 from decoy_engine.config._generate_options import option_problems, problem_details
 from decoy_engine.config._generate_unique import (
@@ -449,22 +450,22 @@ class TableConfig(BaseModel):
         if self.generate_columns:
             if self.columns:
                 raise ConfigRuleError(
-                    f"table {self.name!r}: a generate table (generate_columns) must "
+                    f"table {name_repr(self.name)}: a generate table (generate_columns) must "
                     f"not also declare mask columns"
                 )
             if self.row_count is None or self.row_count < 0:
                 raise ConfigRuleError(
-                    f"table {self.name!r}: a generate table requires a non-negative row_count"
+                    f"table {name_repr(self.name)}: a generate table requires a non-negative row_count"
                 )
         else:
             if not self.columns:
                 raise ConfigRuleError(
-                    f"table {self.name!r}: a mask table requires at least one column "
+                    f"table {name_repr(self.name)}: a mask table requires at least one column "
                     f"(or use generate_columns + row_count to generate)"
                 )
             if self.row_count is not None:
                 raise ConfigRuleError(
-                    f"table {self.name!r}: row_count is only valid on a generate table "
+                    f"table {name_repr(self.name)}: row_count is only valid on a generate table "
                     f"(with generate_columns)"
                 )
         # S17 Phase B (2026-05-30): cross-check
@@ -482,8 +483,8 @@ class TableConfig(BaseModel):
                     conflicts = mask_col_names & set(op.columns)
                     if conflicts:
                         raise ConfigRuleError(
-                            f"table {self.name!r}: drop_column transform drops columns "
-                            f"{sorted(conflicts)} that also have mask strategies declared. "
+                            f"table {name_repr(self.name)}: drop_column transform drops columns "
+                            f"{names_text(sorted(conflicts))} that also have mask strategies declared. "
                             f"Either drop the columns OR mask them, not both -- mask "
                             f"strategies run AFTER transforms, so the strategy would land "
                             f"on a missing column and fail mid-run."

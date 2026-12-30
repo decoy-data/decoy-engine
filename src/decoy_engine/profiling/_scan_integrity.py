@@ -40,6 +40,7 @@ import pyarrow as pa
 
 from decoy_engine import fileaccess, reasons
 from decoy_engine._duckdb_read import fetch_scalar
+from decoy_engine._execution_error import name_repr
 from decoy_engine.config import PipelineConfigError, RelationshipConfig, parse_relationship_config
 from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.fileaccess import ScratchDir, scratch_native
@@ -213,11 +214,11 @@ def _declare(
         for end in (config.parent, *config.children):
             if end.table not in sources:
                 raise PipelineConfigError(
-                    f"relationship {position} names table {end.table!r}, which is not in sources"
+                    f"relationship {position} names table {name_repr(end.table)}, which is not in sources"
                 )
             if len(set(end.columns)) != len(end.columns):
                 raise PipelineConfigError(
-                    f"relationship {position} repeats a key column of table {end.table!r}"
+                    f"relationship {position} repeats a key column of table {name_repr(end.table)}"
                 )
         if any(len(c.columns) != len(config.parent.columns) for c in config.children):
             raise PipelineConfigError(f"relationship {position} has key widths that differ")
@@ -287,7 +288,7 @@ def _labels(count: int) -> list[str]:
 
 def _missing(position: int, table: str) -> PipelineConfigError:
     return PipelineConfigError(
-        f"relationship {position} names a key column that table {table!r} does not have"
+        f"relationship {position} names a key column that table {name_repr(table)} does not have"
     )
 
 

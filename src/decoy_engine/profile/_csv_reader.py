@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, cast, overload
 import pandas as pd
 
 from decoy_engine import fileaccess
+from decoy_engine._execution_error import name_text
 from decoy_engine._lexeme import bytes_to_text, declared_of, pandas_lexeme_kwargs, text_with_nulls
 from decoy_engine._safe_text import SafeText
 from decoy_engine.config._csv_dialect import CSV_DIALECT_DEFAULTS, CsvDialect, csv_dialect_problem
@@ -89,10 +90,9 @@ def resolve_csv_dialect(
 ) -> CsvDialect:
     """The `CsvDialect` a validated source descriptor declares.
 
-    The only place in the engine that reads the dialect keys of a descriptor. Without `has_header`
-    (`PipelineConfig` requires it for csv) this raises `ConfigError` before any IO. A
-    `column_names_file` is read here, under the bound file-access policy, and gives the same
-    dialect as the same names written inline.
+    The only place that reads the dialect keys of a descriptor. Without `has_header` (required
+    for csv) this raises `ConfigError` before any IO. A `column_names_file` is read here, under
+    the bound file-access policy, and gives the same dialect as the names written inline.
     """
     has_header = descriptor.get("has_header")
     if not isinstance(has_header, bool):
@@ -191,6 +191,7 @@ def _names_file_refusal(table: str, phrase: str) -> PipelineValidationError:
 
 def source_refusal(code: str, table: str, detail: str) -> PipelineValidationError:
     """The one constructor of this module's refusals: coded, names the table, no value."""
+    table = name_text(table)
     return PipelineValidationError(f"{code}: source {table} {detail}", code=code)
 
 
@@ -308,9 +309,8 @@ def _read_whole(
     kept: list[str] | None = None,
     passes: Callable[[Exception], bool] | None = None,
 ) -> pd.DataFrame:
-    # Headerless, the adapter lets a pandas parser error through a strict policy (its text can
-    # carry a cell) and it is replaced here by the coded refusal. With a header the plain adapter
-    # maps it to a read error, and the ambient policy keeps the library error as before.
+    # Headerless, a strict pandas parser error can carry a cell, so it becomes the coded refusal
+    # here. With a header it maps to a read error and the ambient policy keeps it, as before.
     read = pandas_adapter.read_csv if names is None else pandas_adapter.read_csv_parser_errors
     failed = False
     try:

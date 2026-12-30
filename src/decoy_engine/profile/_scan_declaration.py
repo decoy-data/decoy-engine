@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import Any
 
+from decoy_engine._execution_error import name_repr
 from decoy_engine._lexeme import LEXEME_KEY, with_declared
 from decoy_engine.config import PipelineConfig, PipelineConfigError
 from decoy_engine.fileaccess import FileAccess
@@ -60,7 +61,7 @@ def _scan_shape(config: Mapping[str, Any]) -> tuple[dict[str, Any], list[Mapping
     if not isinstance(sources, Mapping) or not sources:
         raise PipelineConfigError("scan config sources must be a non-empty mapping")
     for name in (n for n, raw in sources.items() if not isinstance(raw, Mapping)):
-        raise PipelineConfigError(f"source for table {name!r} must be a mapping")
+        raise PipelineConfigError(f"source for table {name_repr(name)} must be a mapping")
     relationships = config.get("relationships", [])
     if not isinstance(relationships, list):
         raise PipelineConfigError("scan config relationships must be a list")
@@ -79,7 +80,9 @@ def scan_declaration(config: Mapping[str, Any], tables: Sequence[str] | None) ->
     if not ignored:
         unknown = next((k for k in config if k not in _SCAN_KEYS), None)
         if unknown is not None:
-            raise PipelineConfigError(f"scan config has an unknown top-level key {unknown!r}")
+            raise PipelineConfigError(
+                f"scan config has an unknown top-level key {name_repr(unknown)}"
+            )
     checked = validate_scan_inputs(sources, tables, relationships, full_pipeline=bool(ignored))
     positions = tuple(d.position for d in checked.declared)
     return ScanDeclaration(
