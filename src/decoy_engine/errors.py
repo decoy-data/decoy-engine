@@ -32,6 +32,8 @@ class ConfigRuleError(ConfigError, ValueError):
     literal or a secret in ``message``.
     """
 
+    names_its_place = False  # set where the message already says which table and column
+
     def __init__(self, message: str) -> None:
         self.message = message
         super().__init__(message)

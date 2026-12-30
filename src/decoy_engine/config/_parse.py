@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
-from dataclasses import replace
 from typing import Any
 
 from pydantic import BaseModel
@@ -31,28 +29,9 @@ def parse_pipeline_config(raw: Any) -> PipelineConfig:
     try:
         return PipelineConfig.model_validate(raw)
     except ValidationError as exc:
-        problems = validation_problems(exc)
+        problems = validation_problems(exc, config=raw)
     # Raised outside the handler so the Pydantic error is not implicit context.
-    raise PipelineConfigError.from_problems([_with_column_names(p, raw) for p in problems])
-
-
-_GENERATE_COLUMN = re.compile(r"tables\[(\d+)\]\.generate_columns\[(\d+)\]")
-
-
-def _with_column_names(problem: ConfigProblem, raw: Any) -> ConfigProblem:
-    """`problem` with the table and column names of the generate column it is in. The location
-    holds their positions only; a name the config does not give as text is left out."""
-    found = _GENERATE_COLUMN.match(problem.location)
-    if found is None:
-        return problem
-    try:
-        table = raw["tables"][int(found[1])]
-        names = (table["name"], table["generate_columns"][int(found[2])]["name"])
-    except (KeyError, IndexError, TypeError):
-        return problem
-    if not all(isinstance(name, str) for name in names) or f"column {names[1]!r}" in problem.text:
-        return problem
-    return replace(problem, text=f"{problem.text} At table {names[0]!r}, column {names[1]!r}.")
+    raise PipelineConfigError.from_problems(problems)
 
 
 def _with_own_columns(table: Mapping[str, Any]) -> dict[str, Any]:

@@ -15,7 +15,7 @@ only through its registered reason code, whose fixed summary replaces the raise-
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic_core import ValidationError
@@ -246,10 +246,35 @@ def _problem(err: Mapping[str, Any]) -> ConfigProblem:
     return ConfigProblem(_VALUE_ERROR, location, _GENERIC)
 
 
-def validation_problems(exc: ValidationError) -> tuple[ConfigProblem, ...]:
+def _column_names(err: Mapping[str, Any], config: Any) -> str:
+    """The table and column of an error inside a generate column, read by the positions in its
+    location. Empty elsewhere, and where the config gives no name as text."""
+    error = (err.get("ctx") or {}).get("error")
+    if type(error) is ConfigRuleError and error.names_its_place:
+        return ""
+    match tuple(err["loc"]):
+        case ("tables", int(at), "generate_columns", int(column), *_):
+            pass
+        case _:
+            return ""
+    try:
+        table = config["tables"][at]
+        names = (table["name"], table["generate_columns"][column]["name"])
+    except (KeyError, IndexError, TypeError):
+        return ""
+    if not all(isinstance(name, str) for name in names):
+        return ""
+    return f" At table {names[0]!r}, column {names[1]!r}."
+
+
+def validation_problems(exc: ValidationError, *, config: Any = None) -> tuple[ConfigProblem, ...]:
     """The value-free problems in ``exc``, in Pydantic's order.
 
     ``location`` joins the original ``loc`` segments (``tables[0].name``). Nothing input-derived
     is read: not ``input``, not the rendered ``msg``, not ``ctx`` beyond the allowlisted keys.
+    With ``config``, the raw config that was validated, a problem in a generate column ends
+    with the names of its table and column.
     """
-    return tuple(_problem(e) for e in exc.errors(include_url=False, include_input=False))
+    errors = exc.errors(include_url=False, include_input=False)
+    found = ((_problem(e), _column_names(e, config)) for e in errors)
+    return tuple(replace(p, text=p.text + names) for p, names in found)

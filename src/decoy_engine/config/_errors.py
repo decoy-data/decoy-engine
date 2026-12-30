@@ -40,12 +40,14 @@ class PipelineConfigError(DecoyError, ValueError):
 @contextmanager
 def refusals_placed_at(*where: str | int) -> Iterator[None]:
     """A `ConfigRuleError` raised inside becomes a validation error at `where`: a model
-    validator's own error has no location below the model."""
+    validator's own error has no location below the model. For a rule whose message names the
+    place itself."""
     refused: ConfigRuleError | None = None
     try:
         yield
     except ConfigRuleError as exc:
         refused = exc
+        refused.names_its_place = True
     if refused is not None:
         ctx = {"error": refused}
         error = InitErrorDetails(type="value_error", loc=where, input=None, ctx=ctx)

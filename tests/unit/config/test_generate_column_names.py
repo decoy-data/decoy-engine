@@ -68,3 +68,18 @@ def test_a_reference_to_nothing_says_where_it_stands(table: str, column: str, sa
     assert location == "tables[1].generate_columns[1]"
     assert says in text
     assert "table 't': reference column 'who'" in text
+    assert "At table" not in text  # the rule's own text names both
+
+
+def test_a_key_that_spells_a_location_gets_no_names() -> None:
+    config = _config({"name": "n", "type": "sequence", "start": 1})
+    config["tables[0].generate_columns[0]"] = 1
+    ((_, location, text),) = _problems(config)
+    assert location == "tables[0].generate_columns[0]"
+    assert "At table" not in text
+
+
+def test_a_refused_column_has_its_names_whatever_the_text_says() -> None:
+    found = _problems(_config({"name": "column 'who'", "type": "sequence", "start": 1, "x": 1}))
+    ((_, _, text),) = found
+    assert text.endswith(""" At table 't', column "column 'who'".""")
