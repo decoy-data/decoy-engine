@@ -12,10 +12,9 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.config import PipelineConfig
+from decoy_engine.errors import PipelineValidationError
 from decoy_engine.execution import run_pipeline_isolated
 from tests._child_module import install_child_module
-
-pytestmark = pytest.mark.skipif(not hasattr(__import__("os"), "fork"), reason="needs a child")
 
 PASSWORD = "madeUpPw9q"
 CHILD = """
@@ -33,30 +32,49 @@ _pipeline.run_pipeline = refused
 """
 
 
-def test_a_refusal_in_the_child_keeps_its_reason_and_no_name(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    install_child_module(monkeypatch, tmp_path / "child", "sitecustomize", CHILD, PASSWORD=PASSWORD)
-    config = PipelineConfig.model_validate(
+def _config(source: Path) -> dict:
+    return PipelineConfig.model_validate(
         {
             "version": 2,
             "global_settings": {"seed": 1},
             "sources": {
-                "t": {"type": "file", "format": "csv", "path": "d.csv", "has_header": True}
+                "t": {"type": "file", "format": "csv", "path": str(source), "has_header": True}
             },
             "tables": [{"name": "t", "columns": [{"name": "a", "strategy": "passthrough"}]}],
             "targets": {"t": {"type": "file", "format": "csv", "path": "o.csv"}},
         }
     ).model_dump()
 
-    result = run_pipeline_isolated(
-        config,
+
+def _run(tmp_path: Path, source: Path):
+    return run_pipeline_isolated(
+        _config(source),
         {"t": pa.table({"a": ["x"]})},
         engine_version="0.0.0",
         output_dir=tmp_path / "out",
     )
 
+
+def test_a_refusal_in_the_child_keeps_its_reason_and_no_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_child_module(monkeypatch, tmp_path / "child", "sitecustomize", CHILD, PASSWORD=PASSWORD)
+    source = tmp_path / "d.csv"
+    source.write_bytes(b"a\nx\n")
+
+    result = _run(tmp_path, source)
+
     assert not result.success
     assert result.reason is not None and str(result.reason.code) == "source_file.empty"
     assert not hasattr(result, "table")
     assert PASSWORD not in f"{result.error} {result.reason.to_payload()}"
+
+
+def test_a_source_the_caller_cannot_read_raises_there_with_its_table(tmp_path: Path) -> None:
+    source = tmp_path / "d.csv"
+    source.write_bytes(b"")
+
+    with pytest.raises(PipelineValidationError) as raised:
+        _run(tmp_path, source)
+
+    assert (str(raised.value.code), raised.value.table) == ("source_file.empty", "t")

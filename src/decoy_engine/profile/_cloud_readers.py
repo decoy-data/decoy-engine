@@ -42,7 +42,7 @@ from decoy_engine.profile._cloud_ranges import (
     _line_ends,
     _RangeFileReader,
 )
-from decoy_engine.profile._csv_decode import stream_fault
+from decoy_engine.profile._csv_decode import names_its_table, stream_fault
 from decoy_engine.profile._csv_guard import is_byte_refusal
 from decoy_engine.profile._csv_numbers import text_columns, typed_frame
 from decoy_engine.profile._csv_reader import byte_refusals, header_widths, source_refusal
@@ -427,12 +427,11 @@ class S3ParquetSource:
         return _read_parquet_frame(*_s3_bind(self._descriptor), "S3", self._text)
 
 
+@names_its_table
 class S3CsvSource:
-    """`ProfileSource` for an S3 CSV object.
-
-    The row estimate and schema read one leading window. `sample_frame` reads ranged windows
-    until it holds the rows asked for or the object ends, and refuses past 64 MiB. `to_frame`
-    streams the object to pandas in pinned 1 MiB ranges."""
+    """`ProfileSource` for an S3 CSV object. The row estimate and schema read one leading window.
+    `sample_frame` reads ranged windows until it holds the rows asked for or the object ends, and
+    refuses past 64 MiB. `to_frame` streams the object to pandas in pinned 1 MiB ranges."""
 
     def __init__(self, descriptor: dict[str, Any], table: str | None = None) -> None:
         self._descriptor = descriptor
@@ -531,6 +530,7 @@ class GcsParquetSource:
         return self._read(_read_parquet_frame, self._text)
 
 
+@names_its_table
 class GcsCsvSource:
     """`ProfileSource` for a GCS CSV object, read as `S3CsvSource` reads one."""
 

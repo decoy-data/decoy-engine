@@ -19,14 +19,14 @@ import tarfile
 import zipfile
 import zlib
 from collections.abc import Callable
-from functools import partial
-from typing import TYPE_CHECKING, Any
+from functools import partial, wraps
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import pandas as pd
 from pandas.io.common import get_handle, infer_compression
 
 from decoy_engine import reasons
-from decoy_engine._execution_error import ExecutionError, name_repr
+from decoy_engine._execution_error import ExecutionError, name_repr, name_text
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.validation_result import CODES
 
@@ -64,6 +64,8 @@ def _decode_refusal(table: str) -> ExecutionError:
         message=f"the source of table {name_repr(table)} could not be decoded.",
     )
 
+
+_C = TypeVar("_C")
 
 # What a caller can name of a failed read: its typed refusal, or None.
 Typed = Callable[[Exception], Exception | None]
@@ -169,6 +171,26 @@ def stream_fault(
     facts = ReadFacts(None)
     facts.widths = widths
     return partial(typed_fault, refuse, table, facts)
+
+
+def names_its_table(source_class: type[_C]) -> type[_C]:
+    """For a cloud CSV source: a refusal's `.table` is the source's table, or empty when it has
+    none. The text of such a refusal names the provider, which is no table."""
+
+    def about(read: Callable[..., Any]) -> Callable[..., Any]:
+        @wraps(read)
+        def call(self: Any, *args: Any) -> Any:
+            try:
+                return read(self, *args)
+            except PipelineValidationError as exc:
+                exc.table = None if self._table is None else name_text(self._table)
+                raise
+
+        return call
+
+    for name in ("row_count", "schema", "sample_frame", "to_frame"):
+        setattr(source_class, name, about(getattr(source_class, name)))
+    return source_class
 
 
 def csv_compression(path: str | os.PathLike[str]) -> str | None:
