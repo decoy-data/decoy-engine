@@ -184,18 +184,11 @@ class SlotSet:
         total += 0 if keys is None else sum(b.size for b in keys.buffers() if b is not None)
         return total + int(self.slot_key.nbytes) + header
 
-    def own_rows(self, source: Column, slots: Ints) -> Ints:
-        """`own_value_rows(source, self.take(slots))`. Plain source texts are answered in bulk
-        (`generation/pool/_own_text.py`); every other row goes to that function, so the answer is the same."""
+    def own_text(self, source: Column, slots: Ints) -> tuple[Ints, Ints] | None:
+        """The rows of `own_value_rows(source, self.take(slots))` that plain source text settles in
+        bulk (`_own_text.py`), and the rows left to that function. None: ask it about every row."""
         keys = self.text_keys
-        decided = None if keys is None else own_text_rows(source, keys, self.slot_key[slots])
-        if decided is None:
-            return np.array(own_value_rows(source, self.take(slots)), dtype=bool)
-        own, rest = decided
-        if rest.size:
-            asked = own_value_rows(take_rows(source, rest), self.take(slots[rest]))
-            own[rest] = np.asarray(asked, dtype=bool)
-        return own
+        return None if keys is None else own_text_rows(source, keys, self.slot_key[slots])
 
     def analyze(self, cells: list[object]) -> Analysis:
         return _SlotAnalysis(self, cells)
@@ -496,12 +489,17 @@ def _own_now(
 ) -> Ints:
     """Rows whose delivered value is the source cell, or any spelling in its group, under either
     leak check. Asks about the real columns, whole and in delivery order."""
-    if isinstance(values, SlotSet):
-        own = values.own_rows(source, slots)
+    delivered = values.take(slots)
+    bulk = values.own_text(source, slots) if isinstance(values, SlotSet) else None
+    if bulk is None:
+        own = np.array(own_value_rows(source, delivered), dtype=bool)
     else:
-        own = np.array(own_value_rows(source, values.take(slots)), dtype=bool)
+        own, rest = bulk
+        if rest.size:  # the rows plain text does not settle: the one definition answers them
+            asked = own_value_rows(take_rows(source, rest), take_rows(delivered, rest))
+            own[rest] = np.asarray(asked, dtype=bool)
     if groups is not None:
-        own |= own_value_spellings(groups, values.take(slots))
+        own |= own_value_spellings(groups, delivered)
     return own
 
 

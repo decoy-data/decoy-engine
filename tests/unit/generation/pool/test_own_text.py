@@ -15,7 +15,7 @@ import pyarrow.compute as pc
 import pytest
 
 from decoy_engine.generation.pool import _own_text as own_text
-from decoy_engine.generation.pool._own_value import SlotSet
+from decoy_engine.generation.pool._own_value import SlotSet, _own_now
 from decoy_engine.internal.own_value import fold_text, own_value_rows
 
 PAIRS = 120_000
@@ -125,8 +125,13 @@ def _case(seed: int, rows: int) -> tuple[pa.Array, SlotSet, np.ndarray]:
     return pa.array(source, pa.string()), values, slots
 
 
+def _bulk_rows(source: pa.Array, values: SlotSet, slots: np.ndarray) -> np.ndarray:
+    """`_own_now` without groups: the answer the draw uses."""
+    return _own_now(source, None, values, slots)
+
+
 def _differences(source: pa.Array, values: SlotSet, slots: np.ndarray) -> int:
-    got = values.own_rows(source, slots)
+    got = _bulk_rows(source, values, slots)
     want = np.asarray(own_value_rows(source, values.take(slots)), dtype=bool)
     return int((got != want).sum())
 
@@ -175,7 +180,10 @@ def test_other_sources_take_the_slow_path() -> None:
     chunked = pa.chunked_array([pa.array(["ann"]), pa.array(["bob"])])
     assert own_text.own_text_rows(chunked, keys, slots) is None
     assert own_text.own_text_rows(pd.Series(["ann", "bob"]), keys, slots) is None
-    assert values.own_rows(pd.Series(["ann", "zed"], dtype=object), slots).tolist() == [True, False]
+    assert _bulk_rows(pd.Series(["ann", "zed"], dtype=object), values, slots).tolist() == [
+        True,
+        False,
+    ]
 
 
 def test_number_texts_in_the_pool_have_no_text_key() -> None:
