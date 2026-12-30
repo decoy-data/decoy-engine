@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from decoy_engine import fileaccess
 from decoy_engine._pandas_meta import arrow_columns
-from decoy_engine.config._tables import declared_column_places
+from decoy_engine.config import declared_column_places
 from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.fileaccess import FileAccess
 from decoy_engine.io import check_handed_over

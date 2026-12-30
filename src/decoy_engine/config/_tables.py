@@ -497,21 +497,22 @@ def is_declared_column(entry: Mapping[str, Any]) -> bool:
 
 
 def declared_column_places(config: Mapping[str, Any], table: str) -> dict[str, str]:
-    """Each declared column of `table` with the config path of its first declaration, in order:
+    """Each declared column of `table` with the config path of its first declaration, in order.
+    A path holds list positions, never names, which may hold a dot. The declarations are:
     its `columns` entries, the columns of its `drop_column` transforms, then the child columns of
     every composite relationship whose child is `table`. Scalar FK children are not added; they
     must be `columns` entries."""
     tables = config.get("tables") or []
-    named = (t for t in tables if isinstance(t, Mapping) and t.get("name") == table)
-    entry: Mapping[str, Any] = next(named, {})
+    named = ((i, t) for i, t in enumerate(tables) if isinstance(t, Mapping))
+    at_table, entry = next(((i, t) for i, t in named if t.get("name") == table), (0, {}))
     found = [
-        (c["name"], f"tables.{table}.columns.{c['name']}")
-        for c in entry.get("columns") or []
+        (c["name"], f"tables[{at_table}].columns[{i}]")
+        for i, c in enumerate(entry.get("columns") or [])
         if isinstance(c, Mapping) and is_declared_column(c)
     ]
     for at, op in enumerate(entry.get("transforms") or []):
         if isinstance(op, Mapping) and op.get("op") == "drop_column":
-            where = f"tables.{table}.transforms[{at}].columns"
+            where = f"tables[{at_table}].transforms[{at}].columns"
             found += [(c, f"{where}[{i}]") for i, c in enumerate(op.get("columns") or [])]
     for at, rel in enumerate(config.get("relationships") or []):
         children = (rel.get("children") or []) if isinstance(rel, Mapping) else []

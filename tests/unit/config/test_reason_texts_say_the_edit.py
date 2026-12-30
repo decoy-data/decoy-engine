@@ -44,4 +44,4 @@ def test_a_declared_column_that_the_source_lacks_is_in_the_error_path(tmp_path: 
     with pytest.raises(PipelineValidationError) as refused:
         run_pipeline(config, {"t": pa.table({"a": ["1"]})}, engine_version="test")
     assert refused.value.code == "source_file.declared_column_missing"
-    assert refused.value.path == "tables.t.columns.c"
+    assert refused.value.path == "tables[0].columns[1]"
