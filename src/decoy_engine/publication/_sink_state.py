@@ -255,7 +255,9 @@ class SinkStateMachine:
         raise PublicationRefused(code, receipt)
 
 
-def recover(out: OutputDir, prior: CommitReceipt) -> tuple[Exit, CommitReceipt]:
+def recover(
+    out: OutputDir, prior: CommitReceipt, pipeline_sha256: str | None = None
+) -> tuple[Exit, CommitReceipt]:
     """RECOVERING's I/O: this result bound, then D4 (D2 only: a sink has no vault, rule B0)."""
     found = data = None
     try:
