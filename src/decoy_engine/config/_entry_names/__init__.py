@@ -154,7 +154,8 @@ def names_checked(places: tuple[tuple[str, ...], ...]) -> Any:
         refuse_places(data, places)
         return data
 
-    return model_validator(mode="before")(classmethod(check))
+    method: Any = classmethod(check)  # pydantic's stubs do not type a bound factory
+    return model_validator(mode="before")(method)
 
 
 __all__ = [
