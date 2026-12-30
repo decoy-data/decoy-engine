@@ -14,7 +14,9 @@ from typing import Any
 
 import pytest
 
+from decoy_engine.config import PipelineConfig
 from decoy_engine.errors import PipelineValidationError
+from decoy_engine.execution import run_pipeline
 from decoy_engine.execution.capacity import estimate_job_capacity
 from decoy_engine.profile import read_csv_source
 from decoy_engine.profile._lazy_csv import CsvLazySource
@@ -70,6 +72,16 @@ FAULTS["zip-truncated"] = ("d.csv.zip", _zipped(_GOOD)[:60], DAMAGED)
 FAULTS["zip-utf8"] = ("d.csv.zip", _zipped(b"name,n\nab\xeb,1\n"), NOT_UTF8)
 
 
+try:  # an optional backend of pandas
+    import zstandard
+except ImportError:
+    zstandard = None  # type: ignore[assignment]
+else:
+    _zst = zstandard.ZstdCompressor().compress
+    FAULTS["zst-garbage"] = ("d.csv.zst", CANARY.encode() * 4, DAMAGED)
+    FAULTS["zst-utf8"] = ("d.csv.zst", _zst(b"name,n\nab\xeb,1\n"), NOT_UTF8)
+
+
 def _descriptor(path: Path, **extra: Any) -> dict[str, Any]:
     descriptor = {"type": "file", "format": "csv", "path": str(path), "has_header": True, **extra}
     if not descriptor["has_header"]:
@@ -90,6 +102,29 @@ def _chunks(descriptor: dict[str, Any]) -> None:
     dialect = _lazy(descriptor).dialect
     for _ in read_csv_source(descriptor["path"], dialect, table=TABLE, chunksize=500):
         pass
+
+
+def _run(descriptor: dict[str, Any], **options: Any) -> None:
+    """The run's own read, as a caller hands the engine a lazy source. Tokenizing and a native run
+    read the table the same way."""
+    config = PipelineConfig.model_validate(
+        {
+            "version": 2,
+            "global_settings": {"seed": 1},
+            "sources": {TABLE: descriptor},
+            "tables": [
+                {
+                    "name": TABLE,
+                    "columns": [
+                        {"name": NAMES[0], "strategy": "redact"},
+                        {"name": NAMES[1], "strategy": "passthrough"},
+                    ],
+                }
+            ],
+            "targets": {TABLE: {"type": "file", "format": "csv", "path": "o.csv"}},
+        }
+    ).model_dump()
+    run_pipeline(config, {TABLE: _lazy(descriptor)}, engine_version="0.0.0", **options)
 
 
 def _capacity(descriptor: dict[str, Any]) -> None:
@@ -114,6 +149,9 @@ ROUTES: dict[str, Callable[[dict[str, Any]], None]] = {
     "scan": lambda d: scan_sources({TABLE: d}) and None,
     "scan-full": lambda d: scan_sources({TABLE: d}, sample_rows=None) and None,
     "capacity": _capacity,
+    "run": _run,
+    "run-full": lambda d: _run(d, execution_mode="full_frame"),
+    "run-chunks": lambda d: _run(d, auto_chunk_threshold_rows=1, chunk_size_rows=500),
 }
 
 
@@ -186,7 +224,7 @@ LATE = {
 }
 
 
-@pytest.mark.parametrize("route", ["whole", "chunked", "lazy-batches", "scan-full"])
+@pytest.mark.parametrize("route", ["whole", "chunked", "lazy-batches", "scan-full", "run"])
 @pytest.mark.parametrize("fault", list(LATE))
 def test_a_fault_late_in_a_large_file(tmp_path: Path, fault, route) -> None:
     tail, code = LATE[fault]
