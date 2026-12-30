@@ -12,7 +12,7 @@ What reverses and what does not:
 | strategy             | status         | why |
 |----------------------|----------------|-----|
 | fpe                  | reversed_unverified | keyed NIST SP 800-38G FF1 permutation is a bijection; key = derive(seed, ns, FF1_KEY_LABEL). ALWAYS reported unverified (never plain `reversed`, even under a real secret): FF1 is unauthenticated, so a wrong key yields plausible but wrong plaintext with no signal that it is wrong (Task 5.2 P4) |
-| any one-way + vault: true + vault file | vault_reversed / vault_miss | the mask run recorded the source->masked map into an encrypted vault (decoy_engine.vault); lookup keyed by (namespace, masked) |
+| any one-way + vault: true + vault file | vault_reversed / vault_reversed_unverified / vault_miss | the mask run recorded the source->masked map into an encrypted vault (decoy_engine.vault); lookup keyed by (namespace, masked) |
 | hash                 | irreversible   | HMAC-SHA256 is one-way; recovery needs the column's vault |
 | redact / truncate    | irreversible   | information destroyed |
 | faker / categorical / reference / composite | irreversible | substitution without stored mapping (unless vaulted) |
