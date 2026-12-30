@@ -46,3 +46,19 @@ def test_unknown_edge_id_raises() -> None:
     with pytest.raises(SubsetConfigError) as excinfo:
         resolve_edge_directions((EDGE,), policy)
     assert excinfo.value.code == "subset_unknown_edge"
+
+
+@pytest.mark.parametrize(
+    ("key", "shown"),
+    [
+        ("child.pid -> postgres://u:made-up-pw@h/db", "<name>"),
+        ("child.pid -> parnet.id", "'child.pid -> parnet.id'"),
+    ],
+    ids=["refused", "a typo"],
+)
+def test_an_unknown_edge_key_is_shown_by_the_name_rule(key: str, shown: str) -> None:
+    with pytest.raises(SubsetConfigError) as refused:
+        resolve_edge_directions((EDGE,), FanOutPolicy(edge_directions=((key, "both"),)))
+
+    assert f"unknown edge_id {shown}; " in refused.value.message
+    assert "made-up-pw" not in f"{refused.value} {refused.value.message}"
