@@ -305,12 +305,9 @@ def _independent_index_bytes(pool: ValuePool) -> int:
     ordinals = {id(at): at for at in prepared.key_order.values()}
     ordinal_bytes = sum(sys.getsizeof(at) for at in ordinals.values())
     key_payload = sum(sys.getsizeof(key) for key in prepared.domain.keys)
-    # The keys again as one Arrow text array (offsets, then the UTF-8 bytes), for the bulk check.
-    arrow_keys = 4 * (n + 1) + sum(len(key.encode()) for key in prepared.domain.keys)
     return int(
         column
         + key_payload
-        + arrow_keys
         + shells
         + lists
         + slot_arrays

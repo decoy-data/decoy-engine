@@ -567,11 +567,6 @@ def _charge_by_hand(pool: ValuePool) -> int:
     total += sum(sys.getsizeof(at) for at in ordinals.values())
     total += int(prepared.slot_key.nbytes) + _HEADER
     total += sum(new(obj) for obj in (*prepared.labels, *domain.keys))
-    # The text keys again as one Arrow array for the bulk own-value check: offsets, the UTF-8 of
-    # each text key and, when a key is a number (null there), a validity bit per key.
-    texts = [key.encode() for key in domain.keys if isinstance(key, str)]
-    total += 4 * (len(domain.keys) + 1) + sum(map(len, texts))
-    total += (len(domain.keys) + 7) // 8 if len(texts) < len(domain.keys) else 0
     return int(total)
 
 
