@@ -172,6 +172,8 @@ def _missing_finding(
 
 def _refuse_source_names(config: Mapping[str, Any], inputs: Sequence[DeclarationInput]) -> None:
     """The table keys and column names of `inputs`, once, as their catalogs are prepared."""
+    if not inputs:
+        return
     tables = enumerate(e for e in config.get("tables") or [] if isinstance(e, Mapping))
     places = {entry.get("name"): ("tables", index) for index, entry in tables}
     for item in inputs:
