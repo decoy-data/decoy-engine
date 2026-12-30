@@ -442,13 +442,19 @@ _MALFORMED = {
 def test_malformed_object_leaves_as_value_free_read_error(
     monkeypatch: pytest.MonkeyPatch, provider: str, fmt: str
 ) -> None:
+    from decoy_engine.errors import PipelineValidationError
     from decoy_engine.fileaccess import FileAccessReadError
 
     _serve(monkeypatch, provider, _MALFORMED[fmt])
-    with pytest.raises(FileAccessReadError) as info:
+    # A CSV that never closes a quote has its own reason; what nothing can name is a read error.
+    csv = fmt == "csv"
+    with pytest.raises(PipelineValidationError if csv else FileAccessReadError) as info:
         _source(provider, fmt.split("_")[0]).to_frame()
     _value_free(info.value)
-    assert str(info.value) == f"file could not be read: {provider.upper()}"
+    if csv:
+        assert info.value.code == "source_file.unterminated_quote"
+    else:
+        assert str(info.value) == f"file could not be read: {provider.upper()}"
 
 
 def _marked_cell_parquet() -> bytes:

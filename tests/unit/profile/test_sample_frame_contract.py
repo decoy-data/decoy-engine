@@ -24,6 +24,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import PipelineValidationError
+from decoy_engine.errors import PipelineValidationError
 from decoy_engine.profile._readers import ProfileSource, build_profile_source
 from tests._cloud_fakes import FakeGcsSession, GcsObject, install_gcs
 
@@ -316,8 +317,9 @@ def test_at0c_a_short_ranged_response_is_source_changed(env: Env, kind: str, tam
 @pytest.mark.parametrize("kind", ["s3", "gcs"])
 def test_at0c_malformed_whole_object_raises_parser_error(env: Env, kind: str) -> None:
     source, _ = _stub(env, kind, b'a,b\n1,2\n3,"4\n')
-    with pytest.raises(pd.errors.ParserError):
+    with pytest.raises(PipelineValidationError) as info:
         source.sample_frame(10)
+    assert info.value.code == "source_file.unterminated_quote"
 
 
 # ---------------------------------------------------------------- AT-0d

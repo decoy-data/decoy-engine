@@ -17,6 +17,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine._safe_text._resource import resurface_scrubbed
+from decoy_engine.errors import PipelineValidationError
 from decoy_engine.execution._isolated_common import is_memory_failure
 from decoy_engine.fileaccess import FileAccessReadError
 from decoy_engine.internal.pandas_compat import widened_columns
@@ -215,7 +216,7 @@ def test_csv_decode_error_holds_no_input_bytes(
     source: Any = _source(provider, "csv")
     with caplog.at_level(logging.DEBUG), pytest.raises(Exception) as info:
         source.sample_frame(1) if read == "sample" else source.schema()
-    assert isinstance(info.value, UnicodeDecodeError)
+    assert getattr(info.value, "code", None) == "source_file.not_utf8"
     _assert_free(info.value, caplog)
 
 
@@ -226,7 +227,7 @@ def test_proof_read_sees_a_row_that_does_not_decode(
     """Row 3 holds the bad bytes and rows 1 and 2 decode: the proof read answers True."""
     _serve(monkeypatch, provider, b"a,t\n1,x\n2,y\n3,z\xff\n")
     source: Any = _source(provider, "csv")
-    with pytest.raises(UnicodeDecodeError):  # non-vacuity: reading row 3 does fail to decode
+    with pytest.raises(PipelineValidationError, match="not_utf8"):  # non-vacuity: row 3 is bad
         source.sample_frame(3)
     assert has_row_beyond(source.sample_frame, 2) is True
 
