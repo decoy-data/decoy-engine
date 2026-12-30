@@ -21,6 +21,7 @@ import pytest
 
 from decoy_engine import reasons
 from decoy_engine.errors import PipelineValidationError
+from decoy_engine.execution import ExecutionError
 from decoy_engine.execution import _chunked_input as ci
 from decoy_engine.fileaccess import FileAccess, FileRole, LocalFileAccess, Root, RootedFileAccess
 from decoy_engine.fileaccess._openat2 import openat2_usable
