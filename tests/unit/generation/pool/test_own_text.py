@@ -234,6 +234,13 @@ def test_a_key_set_arrow_cannot_hold_goes_to_the_old_path(monkeypatch: pytest.Mo
         monkeypatch.undo()
 
 
+def test_an_arrow_build_without_regular_expressions_takes_the_slow_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delattr(own_text.pc, "match_substring_regex")
+    assert own_text.own_text_rows(pa.array(["anna", "bert"]), ("anna",), np.array([0, 0])) is None
+
+
 def test_a_wrong_bulk_answer_turns_the_comparison_red(monkeypatch: pytest.MonkeyPatch) -> None:
     source, values, slots = _case(13, 5_000)
     assert _differences(source, values, slots) == 0

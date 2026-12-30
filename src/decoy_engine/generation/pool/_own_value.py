@@ -10,7 +10,8 @@ letter case or spacing. A small
 replacement set (at most `SMALL_DOMAIN_MAX` canonical keys) is first checked against the keys:
 the union is not transitive, so a set where key equality and the checks disagree is refused before
 anything is drawn. A large set excludes pair by pair. Whatever the candidates were, every pick is
-then cleared by one call of `own_value_rows` on the real source and the delivered column.
+then cleared by `own_value_rows` on the real source and the delivered column; plain text is
+answered in bulk by `_own_text`, which gives the same answer.
 
 Two kinds of set exist: `SlotSet`, held in memory (a pool, an element tuple, a composite slot
 array), and `IntRange`, an integer range that is never expanded.

@@ -101,9 +101,10 @@ def own_text_rows(
     of the text drawn for row `i`. Returns `(own, rest)`: `own` is the answer for every row not in
     `rest` (False in `rest`), and `rest` lists the rows to ask `own_value_rows` about. Returns None
     when no row can be settled here: `source` is not a null-free Arrow text array, no row is plain,
-    or Arrow cannot hold the text. The caller then asks about every row."""
+    Arrow cannot hold the text, or this Arrow build has no regular expressions. The caller then asks
+    about every row."""
     text = _arrow_text(source)
-    if text is None:
+    if text is None or not hasattr(pc, "match_substring_regex"):
         return None
     try:
         rows, lowered = plain_rows(text)
