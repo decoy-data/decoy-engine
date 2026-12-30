@@ -302,3 +302,22 @@ def test_an_open_quote_past_the_sample_still_proves_there_are_more_rows(tmp_path
         return read_csv_source(descriptor["path"], dialect, table=TABLE, nrows=rows)
 
     assert has_row_beyond(first, 3) is True
+
+
+def test_a_scan_names_the_table_of_a_refusal_that_did_not_carry_one(tmp_path: Path) -> None:
+    """A refusal raised below the CSV reader's one constructor, among several sources."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    pq.write_table(pa.table({"n": [1]}), tmp_path / "a.parquet")
+    pq.write_table(pa.table({"n": [1]}), tmp_path / "b.parquet")
+    source = {"type": "file", "format": "parquet"}
+    sources = {
+        "other": {**source, "path": str(tmp_path / "a.parquet")},
+        TABLE: {**source, "path": str(tmp_path / "b.parquet"), "read_as_text": ["nope"]},
+    }
+
+    with pytest.raises(PipelineValidationError) as raised:
+        scan_sources(sources)
+
+    assert raised.value.table == TABLE
