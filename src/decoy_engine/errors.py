@@ -59,12 +59,10 @@ class PipelineValidationError(ConfigError):
         message: str,
         path: str | None = None,
         code: str | None = None,
-        *,
-        table: str | None = None,
     ) -> None:
         self.path = path
         self.code = code
-        self.table = table  # the source table a `source_file.*` refusal is about
+        self.table: str | None = None  # the source table a `source_file.*` refusal is about
         super().__init__(message)
 
 

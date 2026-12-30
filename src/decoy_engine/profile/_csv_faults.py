@@ -1,0 +1,61 @@
+"""The typed `source_file.*` reason for a CSV read that failed.
+
+The reason is judged from the read that met the fault (the codec it unpacked, and whether its
+records ended inside quotes), never by reading the file again. A failure the read cannot name
+stays what it is. The text never holds the library's own message, which can quote the file.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+import pandas as pd
+
+from decoy_engine.errors import PipelineValidationError
+from decoy_engine.profile._csv_decode import is_decoder_failure
+from decoy_engine.validation_result import CODES
+
+# `_csv_reader.source_refusal`: the one constructor of a CSV source refusal.
+Refuse = Callable[[str, str, str], PipelineValidationError]
+
+
+class ReadFacts:
+    """What one read found out about its file, from the objects that did the reading."""
+
+    handle: Any = None  # the guarded handle of the read, which knows the codec it unpacked
+    widths: Any = None  # the record check of the read, which knows where the records ended
+
+    @property
+    def codec(self) -> str | None:
+        return getattr(self.handle, "codec", None)
+
+    @property
+    def open_quote(self) -> bool:
+        return bool(getattr(self.widths, "open_at_end", False))
+
+
+def empty_refusal(refuse: Refuse, table: str) -> PipelineValidationError:
+    return refuse(CODES.SOURCE_FILE_EMPTY, table, "holds no data")
+
+
+def open_quote_refusal(refuse: Refuse, table: str) -> PipelineValidationError:
+    detail = "has a quoted field with no closing quote; add the quote"
+    return refuse(CODES.SOURCE_FILE_UNTERMINATED_QUOTE, table, detail)
+
+
+def typed_fault(
+    refuse: Refuse, table: str, facts: ReadFacts, exc: Exception
+) -> PipelineValidationError | None:
+    """The typed refusal for what a read raised, or None when the read cannot say what it was."""
+    if isinstance(exc, UnicodeDecodeError):
+        detail = "is not UTF-8 text; save it as UTF-8"
+        return refuse(CODES.SOURCE_FILE_NOT_UTF8, table, detail)
+    if isinstance(exc, pd.errors.EmptyDataError):
+        return empty_refusal(refuse, table)
+    if isinstance(exc, pd.errors.ParserError) and facts.open_quote:
+        return open_quote_refusal(refuse, table)
+    if facts.codec is not None and is_decoder_failure(exc):
+        detail = "is damaged or cut short; make the file again"
+        return refuse(CODES.SOURCE_FILE_DAMAGED_COMPRESSED, table, detail)
+    return None

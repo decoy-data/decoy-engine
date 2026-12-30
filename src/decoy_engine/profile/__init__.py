@@ -21,9 +21,9 @@ hash-scope decision.
 
 from __future__ import annotations
 
+from decoy_engine.profile._csv_bytes import read_csv_bytes
 from decoy_engine.profile._csv_reader import (
     CsvDialect,
-    read_csv_bytes,
     read_csv_source,
     resolve_csv_dialect,
 )
