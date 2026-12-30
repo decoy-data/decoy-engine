@@ -43,7 +43,6 @@ from decoy_engine.generation.pool._own_runs import (
     runs_of_slots,
 )
 from decoy_engine.generation.pool._own_text import own_text_rows
-from decoy_engine.generation.pool._own_text import text_keys as arrow_text_keys
 from decoy_engine.internal.cell_atoms import is_null
 from decoy_engine.internal.cell_codes import cell_key, has_null, join_keys, row_codes
 from decoy_engine.internal.cell_text import UnreadableCellError
@@ -134,12 +133,6 @@ class SlotSet:
         return all(type(label) is str for label in self.labels)
 
     @cached_property
-    def text_keys(self) -> pa.Array | None:
-        """The distinct keys as Arrow text, for the bulk own-value check. None unless every
-        value is a text."""
-        return arrow_text_keys(self.domain.keys) if self.all_text else None
-
-    @cached_property
     def slot_key(self) -> Ints:
         out = np.full(self.domain.size, -1, dtype=np.int64)
         for i, key in enumerate(self.domain.keys):
@@ -153,7 +146,7 @@ class SlotSet:
         keys, the slot arrays, the key-order dict with its integer ordinals, and the cell objects
         building the set created. Cell objects the caller already owns (`caller_owned`, for example
         the strings of a pool's object array) are left out wherever they reappear as a label or a
-        key. Call `own_value_ready` first: this reads the cached properties, so a lazy build
+        key. Call `own_value_ready` first: this reads the two cached properties, so a lazy build
         would grow the number later."""
         header = sys.getsizeof(np.empty(0, dtype=np.int64))
         column = self.slot_values
@@ -180,15 +173,14 @@ class SlotSet:
             int(found.nbytes) + header for found in self.domain.slots.values()
         )
         total += sys.getsizeof(self.key_order) + sum(count(at) for at in self.key_order.values())
-        keys = self.text_keys
-        total += 0 if keys is None else sum(b.size for b in keys.buffers() if b is not None)
         return total + int(self.slot_key.nbytes) + header
 
     def own_text(self, source: Column, slots: Ints) -> tuple[Ints, Ints] | None:
         """The rows of `own_value_rows(source, self.take(slots))` that plain source text settles in
         bulk (`_own_text.py`), and the rows left to that function. None: ask it about every row."""
-        keys = self.text_keys
-        return None if keys is None else own_text_rows(source, keys, self.slot_key[slots])
+        if not self.all_text:
+            return None
+        return own_text_rows(source, self.domain.keys, self.slot_key[slots])
 
     def analyze(self, cells: list[object]) -> Analysis:
         return _SlotAnalysis(self, cells)
@@ -312,7 +304,7 @@ def own_value_ready(pool: ValuePool) -> None:
         return
     # Force the cached properties now: a build left for the first draw would grow the set after
     # the ledger charged it.
-    _ = (prepared.key_order, prepared.slot_key, prepared.text_keys)
+    _ = (prepared.key_order, prepared.slot_key)
     object.__setattr__(pool, "own_value_set", prepared)
 
 

@@ -22,11 +22,15 @@ For a plain source text and any drawn text, the union of the checks collapses to
   it reads as one, which never equals a text key.
 
 Equal texts have equal keys, so the answer is "the lower-case source equals the key of the drawn
-text". The keys of the drawn side come from `canonical_key` itself (`DomainKeys`), so the fold
-of a pool value is never written a second time. Only the source side is folded here, by
-`utf8_lower`, which equals `str.casefold` on the plain class.
-`tests/unit/generation/pool/test_own_text.py` checks all 128 ASCII characters and a generated set of
-pairs against `own_value_rows` on every run.
+text". The keys of the drawn side are the `canonical_key` values the slot set already holds, so the
+fold of a pool value is never written a second time. Only the source side is folded here, by
+`ascii_lower`, which equals `str.casefold` on the plain class.
+`tests/unit/generation/pool/test_own_text.py` checks all 128 ASCII characters and a generated set
+of pairs against `own_value_rows` on every run.
+
+Nothing stays resident. Each call builds one Arrow array of the keys that the plain rows drew and
+drops it. A key set or source that Arrow cannot hold gives None, and the caller asks
+`own_value_rows` about every row, so the shortcut adds no new failure.
 """
 
 from __future__ import annotations
@@ -37,20 +41,16 @@ from typing import Any
 import numpy as np
 import pyarrow as pa
 
-__all__ = ["own_text_rows", "plain_text_rows", "text_keys"]
+__all__ = ["own_text_rows", "plain_rows"]
 
 pc: Any = importlib.import_module("pyarrow.compute")
 
 _SHAPE = r"^[\x21-\x7e]+( [\x21-\x7e]+)*$"
 _NOT_NUMERIC_CHAR = r"[^0-9+\-._eE]"
 _NUMBER_WORDS = tuple(sign + word for word in ("inf", "infinity", "nan") for sign in ("", "+", "-"))
-
-
-def text_keys(keys: tuple[object, ...]) -> pa.Array:
-    """The text keys of a replacement set as one Arrow array, null where a key is a number.
-
-    The position of a key is its index in `DomainKeys.keys`."""
-    return pa.array([k if type(k) is str else None for k in keys], type=pa.string())
+# What Arrow raises for text it cannot hold in one array: an unpaired surrogate, or more bytes
+# than the offsets of the type allow.
+_NOT_HELD = (pa.ArrowException, UnicodeError, OverflowError)
 
 
 def _arrow_text(column: object) -> pa.Array | None:
@@ -63,30 +63,57 @@ def _arrow_text(column: object) -> pa.Array | None:
     return column
 
 
-def plain_text_rows(text: pa.Array, lowered: pa.Array) -> np.ndarray:
-    """True per row where the text is plain (see the module text). `lowered` is `utf8_lower(text)`."""
-    shaped = pc.match_substring_regex(text, _SHAPE)
-    has_other = pc.match_substring_regex(text, _NOT_NUMERIC_CHAR)
+def plain_rows(text: pa.Array) -> tuple[np.ndarray, pa.Array]:
+    """The positions of the plain texts (see the module text) and those texts in lower case.
+
+    The regular expressions run first and make no copy of the text. Only the rows that pass them
+    are taken and lowered, byte for byte (`ascii_lower` keeps the size), so a valid column near the
+    offset limit cannot overflow here."""
+    candidate = pc.and_(
+        pc.match_substring_regex(text, _SHAPE), pc.match_substring_regex(text, _NOT_NUMERIC_CHAR)
+    )
+    rows = np.flatnonzero(np.asarray(candidate.to_numpy(zero_copy_only=False), dtype=bool))
+    if not rows.size:
+        return rows, text.slice(0, 0)
+    lowered = pc.ascii_lower(text.take(pa.array(rows, pa.int64())))
     word = pc.is_in(lowered, value_set=pa.array(_NUMBER_WORDS, type=text.type))
-    plain = pc.and_(pc.and_(shaped, has_other), pc.invert(word))
-    return np.asarray(plain.to_numpy(zero_copy_only=False), dtype=bool)
+    keep = pc.invert(word)
+    mask = np.asarray(keep.to_numpy(zero_copy_only=False), dtype=bool)
+    return rows[mask], lowered.filter(keep)
+
+
+def _drawn_keys(keys: tuple[object, ...], key_ids: np.ndarray, kind: pa.DataType) -> pa.Array:
+    """The text key of each drawn row as one Arrow array, null where the key is a number. Each
+    distinct key is converted once. Raises what Arrow raises for text it cannot hold."""
+    used, back = np.unique(key_ids, return_inverse=True)
+    texts = [k if type(k) is str else None for k in (keys[i] for i in used.tolist())]
+    return pa.array(texts, type=kind).take(pa.array(back.reshape(-1), pa.int64()))
 
 
 def own_text_rows(
-    source: object, keys: pa.Array, delivered_key: np.ndarray
+    source: object, keys: tuple[object, ...], key_ids: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray] | None:
     """The rows of `own_value_rows` this module can prove, and the rows it cannot.
 
-    `keys` is `text_keys` of the replacement set and `delivered_key[i]` the index in it of the key
-    of the text drawn for row `i`. Returns `(own, rest)`: `own` is the answer for every row not
-    in `rest` (False in `rest`), and `rest` lists the rows to ask `own_value_rows` about. Returns
-    None when `source` is not a null-free Arrow text column; the caller then asks about all rows.
-    """
+    `keys` are the canonical keys of the replacement set and `key_ids[i]` the index in it of the key
+    of the text drawn for row `i`. Returns `(own, rest)`: `own` is the answer for every row not in
+    `rest` (False in `rest`), and `rest` lists the rows to ask `own_value_rows` about. Returns None
+    when no row can be settled here: `source` is not a null-free Arrow text array, no row is plain,
+    or Arrow cannot hold the text. The caller then asks about every row."""
     text = _arrow_text(source)
     if text is None:
         return None
-    lowered = pc.utf8_lower(text)
-    plain = plain_text_rows(text, lowered)
-    found = pc.fill_null(pc.index_in(lowered, value_set=keys), -1)
-    same = np.asarray(found.to_numpy(zero_copy_only=False), dtype=np.int64) == delivered_key
-    return plain & same, np.flatnonzero(~plain)
+    try:
+        rows, lowered = plain_rows(text)
+        if not rows.size:
+            return None
+        drawn = _drawn_keys(keys, key_ids[rows], text.type)
+        same = pc.fill_null(pc.equal(lowered, drawn), False)
+        same = np.asarray(same.to_numpy(zero_copy_only=False), dtype=bool)
+    except _NOT_HELD:
+        return None
+    own = np.zeros(len(text), dtype=bool)
+    own[rows] = same
+    settled = np.zeros(len(text), dtype=bool)
+    settled[rows] = True
+    return own, np.flatnonzero(~settled)

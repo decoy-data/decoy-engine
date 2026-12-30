@@ -193,7 +193,7 @@ def test_a_source_with_no_plain_row_is_not_looked_up(monkeypatch: pytest.MonkeyP
     def boom(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("no key array may be built")
 
-    monkeypatch.setattr(own_text.pa, "array", boom)
+    monkeypatch.setattr(own_text, "_drawn_keys", boom)
     assert values.own_text(pa.array(["12", " x"], pa.string()), slots) is None
 
 
@@ -228,7 +228,7 @@ def test_a_key_set_arrow_cannot_hold_goes_to_the_old_path(monkeypatch: pytest.Mo
         def refuse(*_args: object, _failure: Exception = failure, **_kwargs: object) -> None:
             raise _failure
 
-        monkeypatch.setattr(own_text.pa, "array", refuse)
+        monkeypatch.setattr(own_text, "_drawn_keys", refuse)
         assert values.own_text(source, slots) is None
         assert _bulk_rows(source, values, slots).tolist() == [True, False, True]
         monkeypatch.undo()
