@@ -41,6 +41,8 @@ from typing import Any
 import numpy as np
 import pyarrow as pa
 
+from decoy_engine.internal.row_select import take_rows
+
 __all__ = ["own_text_rows", "plain_rows"]
 
 pc: Any = importlib.import_module("pyarrow.compute")
@@ -75,7 +77,7 @@ def plain_rows(text: pa.Array) -> tuple[np.ndarray, pa.Array]:
     rows = np.flatnonzero(np.asarray(candidate.to_numpy(zero_copy_only=False), dtype=bool))
     if not rows.size:
         return rows, text.slice(0, 0)
-    lowered = pc.ascii_lower(text.take(pa.array(rows, pa.int64())))
+    lowered = pc.ascii_lower(take_rows(text, rows))
     word = pc.is_in(lowered, value_set=pa.array(_NUMBER_WORDS, type=text.type))
     keep = pc.invert(word)
     mask = np.asarray(keep.to_numpy(zero_copy_only=False), dtype=bool)
@@ -87,7 +89,7 @@ def _drawn_keys(keys: tuple[object, ...], key_ids: np.ndarray, kind: pa.DataType
     distinct key is converted once. Raises what Arrow raises for text it cannot hold."""
     used, back = np.unique(key_ids, return_inverse=True)
     texts = [k if type(k) is str else None for k in (keys[i] for i in used.tolist())]
-    return pa.array(texts, type=kind).take(pa.array(back.reshape(-1), pa.int64()))
+    return take_rows(pa.array(texts, type=kind), back.reshape(-1))
 
 
 def own_text_rows(
