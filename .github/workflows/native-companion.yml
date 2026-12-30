@@ -435,8 +435,8 @@ jobs:
 
       # Files outside every other step here with tests that need the companion: the compiled-index
       # sampler parity, the F31 translator canary, windowed date offsets, bucket perturb shape, and
-      # the mask phase and telemetry records of a native run. Without this step those tests skip in
-      # every lane. ci/companion-runs.toml lists the files as cover.
+      # the mask phase and telemetry records of a native run. Without this step no lane runs their
+      # companion cases. ci/companion-runs.toml lists the files as cover.
       - name: Companion-gated generation, security and strategy files (companion-present case)
         run: >
           python scripts/ci/pytest_must_not_skip.py --require-companion

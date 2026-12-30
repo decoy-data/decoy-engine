@@ -29,7 +29,7 @@ or control characters is still checked one row at a time.
 ### Fixed (names in config refusals, NAMES, 2026-12-30)
 
 A config refusal shows a table, column or reference name only when it is a plain name, and
-`<name>` otherwise, for example for a connection string. A plain name is shown as before.
+`<name>` or only its position otherwise. A plain name is shown as before.
 A problem's location stops before a key that is not a plain name, at its parent (`sources`).
 
 ### Fixed (functions in a masked table's filter and derive, F04, 2026-12-30)
@@ -37,7 +37,7 @@ A problem's location stops before a key that is not a plain name, at its parent 
 A `filter` or `derive` of a masked table has no `concat()`, `if()`, `case_when()`, `slice()` or
 `days_between()`. Each is refused before the run, with a text that says what to write: join text with `+`, keep part of a text with the `truncate`
 strategy, change only some rows with a rule's `when:`. None of them ran there before.
-A refused expression of a `derived` column no longer chains the parser's own error.
+A refused expression of a `derived` column gives one error with a fixed text.
 
 ### Fixed (the column type that a scan shows, F14, 2026-12-30)
 
@@ -1249,4 +1249,4 @@ Bounds are parsed once and clipped exactly. A quoted integer bound (`"9223372036
 
 A derived column in generation keeps exact integers: `int64`, or `uint64` past the signed range, with the null rows in place. Integers that fit neither together, or an integer a float cannot hold beside a float, are refused with `generation_value_type_mismatch`.
 
-[Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.28.27...HEAD
+[Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.28.28...HEAD

@@ -169,8 +169,7 @@ def compile_expr(expr_string: str) -> CompiledExpression:
 
 
 def _parsed(expr_string: str) -> lark.Tree[Any]:
-    """The parse tree, or a fixed refusal. It is raised after the handlers, so it chains no
-    parser error: those hold the expression's text, which can hold a value."""
+    """The parse tree, or a fixed refusal, raised after the handlers so that it stands alone."""
     try:
         return _PARSER.parse(expr_string)
     except (
