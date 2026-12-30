@@ -1,5 +1,7 @@
-"""Decoder-failure translation for CSV reads: a damaged compressed or non-UTF-8 source is one
-coded, value-free refusal, never the decoder's own text, which can quote the bytes it choked on.
+"""What a failed CSV read says: one coded, value-free refusal per fault, never the library's own
+text, which can quote the bytes it choked on. A fault is judged from the read that met it (the codec
+it unpacked, and whether its records ended inside quotes), never by reading the file again. What the
+read cannot name stays what it is; a decoder failure it cannot name is the general refusal.
 
 `_read_csv_rows` applies it at the one file-read boundary, so the resident reader, a direct read
 and the lazy backend refuse the same way. `is_decoder_failure` is also handed to the file-access
@@ -16,18 +18,20 @@ import sys
 import tarfile
 import zipfile
 import zlib
-from typing import TYPE_CHECKING, Any, TypeVar
+from collections.abc import Callable
+from functools import partial
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 from pandas.io.common import get_handle, infer_compression
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError, name_repr
+from decoy_engine.errors import PipelineValidationError
+from decoy_engine.validation_result import CODES
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
-
-_T = TypeVar("_T")
+    from collections.abc import Iterator
 
 # What a decoder raises on bad bytes: invalid UTF-8, or a damaged or truncated gzip, bzip2, xz, zip
 # or tar stream. Each one's text can quote the bytes. An `OSError` with no errno is a decoder's
@@ -61,41 +65,110 @@ def _decode_refusal(table: str) -> ExecutionError:
     )
 
 
-def decoded(table: str, call: Callable[[], _T]) -> _T:
-    """`call()`, with a decoder failure at the call replaced by the coded refusal."""
-    try:
-        return call()
-    except Exception as exc:
-        if not is_decoder_failure(exc):
-            raise
-    raise _decode_refusal(table)
+# What a caller can name of a failed read: its typed refusal, or None.
+Typed = Callable[[Exception], Exception | None]
+
+
+def _replacement(table: str, exc: Exception, typed: Typed) -> Exception | None:
+    """What leaves in place of `exc`: its typed refusal, or the general one for a decoder failure
+    the read cannot name. None: `exc` leaves as it is."""
+    refusal = typed(exc)
+    if refusal is None and is_decoder_failure(exc):
+        return _decode_refusal(table)
+    return refusal
 
 
 def refusing(
-    table: str, call: Callable[[], pd.DataFrame | Iterator[pd.DataFrame]]
+    table: str, call: Callable[[], pd.DataFrame | Iterator[pd.DataFrame]], typed: Typed
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:
-    """`call()` (one frame or an iterator of chunks) with a decoder failure at the call or on any
-    chunk step replaced by the coded refusal."""
-    result = decoded(table, call)
-    return result if isinstance(result, pd.DataFrame) else translating(table, result)
+    """`call()` (one frame or an iterator of chunks) with a failure at the call or on any chunk
+    step replaced by the coded refusal. The new error is raised after the handler, unchained."""
+    try:
+        result = call()
+    except Exception as exc:
+        refusal = _replacement(table, exc, typed)
+        if refusal is None:
+            raise
+    else:
+        return result if isinstance(result, pd.DataFrame) else translating(table, result, typed)
+    raise refusal
 
 
-def translating(table: str, chunks: Iterator[pd.DataFrame]) -> Iterator[pd.DataFrame]:
-    """`chunks`, with a decoder failure on any step replaced by the coded refusal. Closes
-    `chunks` on every exit."""
-    failed = False
+def translating(table: str, chunks: Iterator[pd.DataFrame], typed: Typed) -> Iterator[pd.DataFrame]:
+    """`chunks`, with a failure on any step replaced by the coded refusal. Closes `chunks` on
+    every exit."""
+    refusal: Exception | None = None
     try:
         yield from chunks
     except Exception as exc:
-        if not is_decoder_failure(exc):
+        refusal = _replacement(table, exc, typed)
+        if refusal is None:
             raise
-        failed = True
     finally:
         close = getattr(chunks, "close", None)
         if close is not None:
             close()
-    if failed:
-        raise _decode_refusal(table)
+    if refusal is not None:
+        raise refusal
+
+
+# The refusals that say a record did not parse: past a sample, they show that a row exists.
+UNPARSED_ROW = (
+    CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH,
+    CODES.SOURCE_FILE_UNTERMINATED_QUOTE,
+    CODES.SOURCE_FILE_NOT_UTF8,
+)
+
+# `_csv_reader.source_refusal`: the one constructor of a CSV source refusal.
+Refuse = Callable[[str, str, str], PipelineValidationError]
+
+
+class ReadFacts:
+    """What one read knows about its file: the codec it unpacks and where its records ended."""
+
+    widths: Any = None  # the record check of the read, set when the read makes one
+
+    def __init__(self, codec: str | None) -> None:
+        self.codec = codec
+
+    @property
+    def open_quote(self) -> bool:
+        return bool(getattr(self.widths, "open_at_end", False))
+
+
+def empty_refusal(refuse: Refuse, table: str) -> PipelineValidationError:
+    return refuse(CODES.SOURCE_FILE_EMPTY, table, "is empty, with no data rows")
+
+
+def open_quote_refusal(refuse: Refuse, table: str) -> PipelineValidationError:
+    detail = "has a quoted field with no closing quote; add the quote"
+    return refuse(CODES.SOURCE_FILE_UNTERMINATED_QUOTE, table, detail)
+
+
+def typed_fault(
+    refuse: Refuse, table: str, facts: ReadFacts, exc: Exception
+) -> PipelineValidationError | None:
+    """The typed refusal for what a read raised, or None when the read cannot say what it was."""
+    if isinstance(exc, UnicodeDecodeError):
+        detail = "is not UTF-8 text; save it as UTF-8"
+        return refuse(CODES.SOURCE_FILE_NOT_UTF8, table, detail)
+    if isinstance(exc, pd.errors.EmptyDataError):
+        return empty_refusal(refuse, table)
+    if isinstance(exc, pd.errors.ParserError) and facts.open_quote:
+        return open_quote_refusal(refuse, table)
+    if facts.codec is not None and is_decoder_failure(exc):
+        detail = "is damaged or cut short; make the file again"
+        return refuse(CODES.SOURCE_FILE_DAMAGED_COMPRESSED, table, detail)
+    return None
+
+
+def stream_fault(
+    refuse: Refuse, table: str, widths: Any
+) -> Callable[[Exception], PipelineValidationError | None]:
+    """`typed_fault` for a read of a stream that is never unpacked (a cloud object)."""
+    facts = ReadFacts(None)
+    facts.widths = widths
+    return partial(typed_fault, refuse, table, facts)
 
 
 def csv_compression(path: str | os.PathLike[str]) -> str | None:

@@ -23,7 +23,6 @@ from __future__ import annotations
 
 from decoy_engine.profile._csv_reader import (
     CsvDialect,
-    read_csv_bytes,
     read_csv_source,
     resolve_csv_dialect,
 )
@@ -50,6 +49,7 @@ from decoy_engine.profile._readers import (
     build_profile_source,
     has_row_beyond,
 )
+from decoy_engine.profile._readers_csv import read_csv_bytes
 from decoy_engine.profile._serialize import profile_from_json, profile_to_json
 from decoy_engine.profile._source import (
     profile_relationships_from_config,

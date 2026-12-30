@@ -2,8 +2,7 @@
 
 Under a strict (rooted) policy the file-access adapter turns every library failure into
 `FileAccessReadError`. The headerless refusal has to survive that, so the adapter lets the
-recognized pandas parser errors through for the reader to sanitize (and only those, and only on
-the headerless path).
+errors the reader can name through for it to replace (and only those).
 """
 
 from __future__ import annotations
@@ -17,6 +16,8 @@ from typing import Any
 import pandas as pd
 import pytest
 
+from decoy_engine import fileaccess
+from decoy_engine._execution_error import ExecutionError
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess import (
     FileAccessDenied,
@@ -27,6 +28,7 @@ from decoy_engine.fileaccess import (
 )
 from decoy_engine.fileaccess._openat2 import openat2_usable
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
+from decoy_engine.profile import read_csv_bytes
 from decoy_engine.profile._csv_reader import CsvDialect, read_csv_source
 from decoy_engine.validation_result import CODES
 
@@ -58,9 +60,11 @@ def strict(tmp_path: Path) -> Iterator[tuple[Path, RootedFileAccess]]:
         os.close(fd)
 
 
-def _assert_value_free_refusal(err: BaseException) -> None:
+def _assert_value_free_refusal(
+    err: BaseException, code: str = CODES.SOURCE_FILE_UNTERMINATED_QUOTE
+) -> None:
     assert isinstance(err, PipelineValidationError)
-    assert err.code == CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH
+    assert err.code == code
     assert str(err).startswith(f"{err.code}: source events ")
     for leak in ("zz_marker_a", "zz_marker_b", "events_secret.csv", "EOF inside", "tokenizing"):
         assert leak not in str(err) and leak not in repr(err)
@@ -109,7 +113,8 @@ def test_strict_policy_never_carries_the_parser_text(
                 field_key="k",
             )
         )
-    _assert_value_free_refusal(info.value)
+    # No open quote in the file, so the read cannot say more than that it did not fit.
+    _assert_value_free_refusal(info.value, CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH)
 
 
 @pytest.mark.parametrize("chunksize", [None, 2], ids=["whole", "chunked"])
@@ -138,12 +143,12 @@ def test_strict_policy_other_library_failures_stay_read_errors(
 
 
 @pytest.mark.parametrize("chunksize", [None, 2], ids=["whole", "chunked"])
-def test_strict_policy_header_path_parser_error_stays_a_read_error(
+def test_strict_policy_header_path_open_quote_is_the_coded_refusal(
     strict: tuple[Path, RootedFileAccess], chunksize: int | None
 ) -> None:
     root, policy = strict
     (root / "h.csv").write_bytes(b'a,b\n1,"zz_marker_a\n')
-    with pytest.raises(FileAccessReadError) as info:
+    with pytest.raises(PipelineValidationError) as info:
         _consume(
             read_csv_source(
                 "h.csv",
@@ -154,7 +159,7 @@ def test_strict_policy_header_path_parser_error_stays_a_read_error(
                 field_key="k",
             )
         )
-    assert "zz_marker_a" not in str(info.value)
+    _assert_value_free_refusal(info.value)
 
 
 def test_the_plain_adapter_read_still_maps_a_parser_error(
@@ -285,21 +290,78 @@ def test_nrows_one_still_scans_the_first_record(tmp_path: Path) -> None:
         read_csv_source(path, HEADERLESS, table="t", nrows=1)
 
 
-def test_strict_policy_parser_error_on_a_later_chunk_step_is_the_coded_refusal(
+def test_strict_policy_an_open_quote_far_down_is_refused_at_the_call(
     strict: tuple[Path, RootedFileAccess],
 ) -> None:
-    """The width scan passes this file; pandas rejects the third record on its own step."""
+    """The width scan reads the whole file, so no chunk is handed out before the refusal."""
     root, policy = strict
     (root / "events_secret.csv").write_bytes(b'1,2,3\n4,5,6\nzz_marker_a,zz_marker_b,"9\n')
-    chunks = read_csv_source(
-        "events_secret.csv",
-        HEADERLESS,
-        table="events",
-        chunksize=1,
-        file_access=policy,
-        field_key="k",
-    )
-    assert len(next(chunks)) == 1
     with pytest.raises(PipelineValidationError) as info:
-        list(chunks)
+        read_csv_source(
+            "events_secret.csv",
+            HEADERLESS,
+            table="events",
+            chunksize=1,
+            file_access=policy,
+            field_key="k",
+        )
     _assert_value_free_refusal(info.value)
+
+
+FAULTS = {
+    "open-quote": b'a,b\n1,"zz_marker_a\n',
+    "open-quote-header": b'a,"zz_marker_a\n1,2\n',
+    "not-utf8": b"a,b\nzz_marker_a\xeb,2\n",
+    "not-utf8-header": b"zz_marker_a\xeb,b\n1,2\n",
+    "empty": b"",
+    "extra-field": b"a,b\nzz_marker_a,2,zz_marker_b\n",
+    "nul": b"a,b\nzz_marker_a\x00,2\n",
+    "lone-cr": b"a,b\rzz_marker_a,2\r",
+}
+
+
+def _bytes_read(policy: RootedFileAccess, data: bytes, root: Path) -> None:
+    read_csv_bytes(data, table="events", field_key="k")
+
+
+def _text_read(policy: RootedFileAccess, data: bytes, root: Path) -> None:
+    (root / "f.csv").write_bytes(data)
+    read_csv_source(
+        "f.csv", CsvDialect(), table="events", dtype=str, file_access=policy, field_key="k"
+    )
+
+
+@pytest.mark.parametrize("read", [_bytes_read, _text_read], ids=["bytes", "dtype-str"])
+@pytest.mark.parametrize("fault", list(FAULTS))
+def test_a_strict_read_of_text_lets_no_library_error_out(
+    strict: tuple[Path, RootedFileAccess], fault: str, read: Any
+) -> None:
+    root, policy = strict
+
+    with fileaccess.scope(policy), pytest.raises(Exception) as info:
+        read(policy, FAULTS[fault], root)
+
+    assert isinstance(info.value, FileAccessReadError | PipelineValidationError | ExecutionError)
+    link: BaseException | None = info.value
+    while link is not None:
+        assert not isinstance(link, UnicodeError | pd.errors.ParserError | pd.errors.EmptyDataError)
+        assert "zz_marker" not in f"{link!s} {link.args!r}"
+        link = link.__cause__ or link.__context__
+
+
+@pytest.mark.parametrize("read", [_bytes_read, _text_read], ids=["bytes", "dtype-str"])
+def test_a_strict_read_of_text_hides_an_error_nothing_can_name(
+    strict: tuple[Path, RootedFileAccess], monkeypatch: pytest.MonkeyPatch, read: Any
+) -> None:
+    root, policy = strict
+
+    def quoting(*args: Any, **kwargs: Any) -> Any:
+        raise ValueError("could not convert zz_marker_a")
+
+    monkeypatch.setattr(pd, "read_csv", quoting)
+
+    with fileaccess.scope(policy), pytest.raises(FileAccessReadError) as info:
+        read(policy, b"a,b\n1,2\n", root)
+
+    assert "zz_marker" not in f"{info.value!s} {info.value.args!r}"
+    assert info.value.__cause__ is None and info.value.__context__ is None

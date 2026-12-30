@@ -32,12 +32,19 @@ def is_byte_refusal(exc: Exception) -> bool:
     return isinstance(exc, PipelineValidationError) and exc.code in _BYTE_CODES
 
 
-def passes_through(*, headed: bool, refuse_decoder: bool) -> Callable[[Exception], bool] | None:
+def passes_through(
+    *, headed: bool, typed_fault_of: Callable[[Exception], object] | None
+) -> Callable[[Exception], bool] | None:
     """What a strict policy lets through unchanged: the byte refusals of a guarded (headed) read,
-    and decoder failures when the caller turns those into its own coded refusal."""
-    if not refuse_decoder:
+    and, when the caller turns failures into coded refusals (`typed_fault_of` names one), the decoder
+    failures and every error it can name."""
+    if typed_fault_of is None:
         return is_byte_refusal if headed else None
-    return lambda exc: is_decoder_failure(exc) or (headed and is_byte_refusal(exc))
+    return lambda exc: (
+        is_decoder_failure(exc)
+        or typed_fault_of(exc) is not None
+        or (headed and is_byte_refusal(exc))
+    )
 
 
 class GuardedHandle:

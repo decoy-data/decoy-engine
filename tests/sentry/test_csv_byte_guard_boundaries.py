@@ -167,9 +167,14 @@ def _cloud_frame(s: dict[str, str]) -> list[str]:
         out.append(f"{rel}::{func} does not hand StreamHandle a GuardedBytes stream")
     reads = _calls_named(s, rel, func, "read_csv")
     passthrough = [_keyword(r, "decoder_passthrough") for r in reads]
-    if not reads or not all(
-        isinstance(p, ast.Name) and p.id == "is_byte_refusal" for p in passthrough
-    ):
+    # The predicate is a function of this one, and the first thing it lets through is a byte refusal.
+    crosses = {
+        f.name
+        for f in ast.walk(_functions(ast.parse(s[rel]))[func])
+        if isinstance(f, ast.FunctionDef)
+        and any(ast.unparse(n).startswith("return is_byte_refusal(exc) or ") for n in f.body)
+    }
+    if not reads or not all(isinstance(p, ast.Name) and p.id in crosses for p in passthrough):
         out.append(f"{rel}::{func} read_csv does not pass the byte refusals through")
     return out
 
@@ -381,7 +386,7 @@ def test_removing_the_guard_at_the_cloud_call_is_red(tree: dict[str, str]) -> No
 def test_dropping_the_byte_refusal_pass_through_at_the_cloud_call_is_red(
     tree: dict[str, str],
 ) -> None:
-    seeded = swap(tree, CLOUD, "decoder_passthrough=is_byte_refusal, ", "")
+    seeded = swap(tree, CLOUD, "decoder_passthrough=passes, ", "")
     assert problems(seeded) == [
         f"{CLOUD}::_read_csv_frame read_csv does not pass the byte refusals through"
     ]
