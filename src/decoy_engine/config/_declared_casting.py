@@ -75,7 +75,12 @@ def check_column(column: Any) -> str | None:
     if not present:
         return None
     if "logical_type" not in present or "parse_format" not in present:
-        raise PydanticCustomError(_INVALID, "logical_type and parse_format are required together.")
+        missing = "logical_type"
+        if "logical_type" in present:
+            missing = f"parse_format:{present['logical_type']}"
+        raise PydanticCustomError(
+            _INVALID, "logical_type and parse_format are required together.", {"missing": missing}
+        )
     try:
         build_contract({**present, "error_policy": present.get("error_policy", "fail")})
     except DeclaredCastContractError as exc:

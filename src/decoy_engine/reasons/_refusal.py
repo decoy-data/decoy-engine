@@ -129,8 +129,7 @@ _PROBLEM_TEXTS = {
         "without leading zeros, for example 25. To find a word such as n/a in a number column that "
         "is declared on text, compare a second source column with the same values, declared with "
         "logical_type: string and parse_format: {id: string/exact/v1}, and list the word on the "
-        "number column in sentinel_to_null: {id: sentinel/exact/v1, values: [n/a]}. See "
-        "docs/declared-casting.md."
+        "number column in sentinel_to_null: {id: sentinel/exact/v1, values: [n/a]}."
     ),
     TypeProblem.BOOLEAN_WITH_TEXT: SafeText.const(
         "The expression compares a true/false column with quoted text. Write True or False "
@@ -171,8 +170,9 @@ _PROBLEM_TEXTS = {
     TypeProblem.TWO_COLUMNS: SafeText.const(
         "The transform compares a text column with a column of another type. If the values allow "
         "it, declare the text column as that type, for a number with logical_type: integer and "
-        "parse_format: {id: integer/ascii/v1}, and leave the other column as it is. See "
-        "docs/declared-casting.md for other cases."
+        "parse_format: {id: integer/ascii/v1}, and leave the other column as it is. A column "
+        "cannot be declared true/false: compare with a second source column that holds the same "
+        "values stored as text."
     ),
     TypeProblem.NO_VALUE: SafeText.const(
         "The transform compares a column with something that is no text, number, True or False, "

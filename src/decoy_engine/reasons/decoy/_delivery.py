@@ -12,6 +12,7 @@ from decoy_engine.reasons._types import (
 )
 
 __all__ = [
+    "ATOMIC_WRITE_FAILED",
     "DELIVERY_DEPENDENT_DROPPED",
     "DELIVERY_POINTER_MOVED",
     "DELIVERY_ROLLED_BACK",
@@ -55,4 +56,12 @@ DELIVERY_ROLLED_BACK = _d(
     outcome=Outcome.PUBLICATION,
     retry=RetryClass.NEVER,
     since="1.25.0",
+)
+# The CLI's writer refused or could not finish an output; its own message says which file.
+ATOMIC_WRITE_FAILED = _d(
+    "atomic_write_failed",
+    "An output file could not be written.",
+    outcome=Outcome.PUBLICATION,
+    retry=RetryClass.UNKNOWN,
+    since=UNRELEASED,
 )
