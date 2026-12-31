@@ -102,6 +102,11 @@ qualify. Every other vaulted column that holds a value refuses the whole call, b
 `fpe` columns in the same call are not reversed either. Run without the vault to reverse only
 those.
 
+The config that says this can differ from the one that made the file. So with `None` each value
+from the vault is hashed again, under the mask key and the namespace of the `hash` rule, and comes
+back only when the result is the masked cell. A cell that does not match stays masked and counts in
+`left_masked`.
+
 `"proven"` needs all four of these from one `decoy-publication/v2` record
 ([publication](../publication.md)):
 
