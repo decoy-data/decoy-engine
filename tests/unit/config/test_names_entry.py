@@ -78,6 +78,15 @@ REFUSED = [
     # Inside a name the URL ends at white space or a quote, so what follows does not hide it.
     f"source https://u:{PASSWORD}@h then ops@example.org",
     f"the url 'https://u:{PASSWORD}@h' here",
+    # A quote ends the URL only when the same quote opened it.
+    f"source https://u:{PASSWORD}'more@h",
+    f'source https://u:{PASSWORD}"more@h',
+    f"""'x' https://u:{PASSWORD}'more@h""",
+    f"""source "https://u:{PASSWORD}'more@h" here""",
+    # White space only, or `jdbc:`, before the URL: it stands at the start.
+    f"  https://u:{PASSWORD} more@h",
+    f"jdbc:postgresql://u:{PASSWORD} more@h",
+    f"JDBC:postgresql://u:{PASSWORD}'more@h",
 ]
 ACCEPTED = [
     "customer_id",
@@ -120,10 +129,8 @@ ACCEPTED = [
     "SELECT 'https://h.example:443', 'ops@example.org'",
     '{"url":"https://h.example:443","mail":"ops@example.org"}',
     "see `https://h.example:1` or ops@example.org",
-    # Given up: a password with a raw space or quote is no valid URL, inside a longer name.
+    # Given up: a password with a raw space is no valid URL, inside a longer name.
     f"source https://u:{PASSWORD} more@h",
-    f"source https://u:{PASSWORD}'more@h",
-    f'source https://u:{PASSWORD}"more@h',
     f"source https://first last:{PASSWORD}@h",
 ]
 

@@ -211,8 +211,9 @@ _QUOTES = frozenset("'\"`")
 
 def holds_url_password(text: str) -> bool:
     """Whether `text` holds `scheme://user:password@`: the entry rule for names. Not one when
-    nothing at all follows the `@`. A URL that does not start `text` also holds no white space
-    and no quote between `://` and `@`, so that words between a URL and an address are no
+    nothing at all follows the `@`. A URL stands at the start when only white space or `jdbc:`
+    is before it. One further in also holds no white space between `://` and `@`, and one in
+    quotes ends at its closing quote, so that words between a URL and an address are no
     sign-in. Display redaction (`scan_locator`) is separate and wider. Linear: an authority
     stops at the "/" of the next "://"."""
     mark = text.find("://")
@@ -221,18 +222,20 @@ def holds_url_password(text: str) -> bool:
         while first and text[first - 1] in _SCHEME_CHARS:
             first -= 1
         if any(c.isalpha() for c in text[first:mark]):
-            leading = first == 0 and text[0].isalpha()
-            if _signs_in(text, mark + 3, leading=leading):
+            before = text[first - 1] if first else ""
+            leading = text[first].isalpha() and text[:first].strip().lower() in ("", "jdbc:")
+            quote = before if before in _QUOTES else ""
+            if _signs_in(text, mark + 3, leading=leading, quote=quote):
                 return True
         mark = text.find("://", mark + 3)
     return False
 
 
-def _signs_in(text: str, start: int, *, leading: bool) -> bool:
+def _signs_in(text: str, start: int, *, leading: bool, quote: str) -> bool:
     """Whether the authority that begins at `start` gives a user and a password."""
     end = _scan(text, start, "/?#")
     if not leading:
-        stops = (i for i in range(start, end) if text[i].isspace() or text[i] in _QUOTES)
+        stops = (i for i in range(start, end) if text[i].isspace() or text[i] == quote)
         end = next(stops, end)
     at = text.rfind("@", start, end)
     if at < 0 or at + 1 == len(text):  # nothing at all follows the "@": a label, no sign-in
