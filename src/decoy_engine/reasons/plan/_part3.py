@@ -356,7 +356,7 @@ _d = _catalog.plan("PlanCompileError")
 DERIVED_COLUMN_NEEDS_ENTRY = _d(
     "derived_column_needs_entry",
     "A new column made from a changed or removed column has no entry under columns.",
-    since=UNRELEASED,
+    since="1.53.0",
 )
 LOOKUP_COLUMN_MISSING = _d(
     "lookup_column_missing",
