@@ -75,6 +75,10 @@ def test_the_cells_that_match_come_back_beside_the_ones_that_do_not(tmp_path: Pa
     report = _report(result)
     assert (report.restored, report.left_masked) == (1, 1)
     assert report.status == UNVERIFIED
+    assert report.detail.endswith(
+        "from the run of these values; 1 of 2 values have a vault entry that does not hash to "
+        "them; left masked"
+    )
 
 
 @pytest.mark.parametrize(
@@ -91,8 +95,9 @@ def test_the_cells_that_match_come_back_beside_the_ones_that_do_not(tmp_path: Pa
         pa.array(["", " 7", "007", "True"]),
         pa.array([dt.datetime(2024, 1, 31, 10, 0, 1)], pa.timestamp("s", tz="America/New_York")),
         pa.array([dt.time(10, 30), dt.time(0, 0, 0, 5)], pa.time64("us")),
+        pa.array([1_706_695_201_000_000_005], pa.timestamp("ns", tz="UTC")),
     ],
-    ids=["int", "bool", "decimal", "date", "timestamp", "text", "zoned", "time"],
+    ids=["int", "bool", "decimal", "date", "timestamp", "text", "zoned", "time", "nanoseconds"],
 )
 def test_the_values_of_every_hashable_type_still_come_back(
     tmp_path: Path, values: pa.Array

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
@@ -107,7 +108,8 @@ def _readings(source: str) -> Iterator[object]:
             yield number
         return
     try:
-        moment = datetime.fromisoformat(source)
+        datetime.fromisoformat(source)  # ISO forms only: pandas also reads words like "now"
+        moment = pd.Timestamp(source)  # keeps the nanoseconds that `datetime` drops
     except ValueError:
         return
     if moment.tzinfo is not None and str(moment) == source:
