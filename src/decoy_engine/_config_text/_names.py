@@ -1,9 +1,9 @@
 """The one refusal of a name that holds a URL with a password, wherever a name comes in.
 
 A table, column, reference, namespace or layout name is data the engine repeats: in messages,
-logs, plans and records. A name that holds `scheme://user:password@` anywhere (a host is not
-needed) is refused; the refusal gives the position, made of field words and indexes, and never
-the name.
+logs, plans and records. A name that holds `scheme://user:password@` is refused
+(`holds_url_password` says what counts; a host is not needed). The refusal gives the position,
+made of field words and indexes, and never the name.
 """
 
 from __future__ import annotations

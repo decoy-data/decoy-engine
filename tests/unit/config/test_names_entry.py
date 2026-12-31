@@ -75,6 +75,9 @@ REFUSED = [
     f"see https://x.io/a then ftp://u:{PASSWORD}@h",
     f"x://label:{PASSWORD} with a space@h",
     f"https://first last:{PASSWORD}@h",
+    # Inside a name the URL ends at white space or a quote, so what follows does not hide it.
+    f"source https://u:{PASSWORD}@h then ops@example.org",
+    f"the url 'https://u:{PASSWORD}@h' here",
 ]
 ACCEPTED = [
     "customer_id",
@@ -113,6 +116,15 @@ ACCEPTED = [
     "123://u:x@h",
     "note: https://x.io/ratio a:b@c",
     "label x://a:b@",
+    "Docs https://docs.example:8443 (owner ops@example.org)",
+    "SELECT 'https://h.example:443', 'ops@example.org'",
+    '{"url":"https://h.example:443","mail":"ops@example.org"}',
+    "see `https://h.example:1` or ops@example.org",
+    # Given up: a password with a raw space or quote is no valid URL, inside a longer name.
+    f"source https://u:{PASSWORD} more@h",
+    f"source https://u:{PASSWORD}'more@h",
+    f'source https://u:{PASSWORD}"more@h',
+    f"source https://first last:{PASSWORD}@h",
 ]
 
 
