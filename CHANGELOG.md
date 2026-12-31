@@ -22,7 +22,9 @@ trim that drops a corrected section needs a new archive tag first.
 
 A job whose declared columns are all `string`, `integer` or `date`, with `error_policy` `fail` or
 `null` and no `output_format`, now streams its output, so it is no longer limited by memory.
-`execution_mode='stream'` accepts it, for one table or several unlinked ones. The output, its types and
+`execution_mode='stream'` accepts it. Several unlinked tables stream one by one when every table of
+the job can stream; if one cannot, the job stays in memory as before. A `group_key` whose group
+column is empty in every row is written as `string` when streamed, not as an all-null column. The output, its types and
 the counts of a finished run are the same as before. Cells that `null` replaces no longer use memory
 that grows with their number. A bad
 value on a late row still publishes nothing; the partial counts of such a failed run go up to the
