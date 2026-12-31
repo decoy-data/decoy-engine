@@ -1,0 +1,122 @@
+"""Without a statement about the vault, a value comes back only when its hash is the cell.
+
+The config that says `hash` today may not be the config that made the file, and the vault may not
+be the file's own. A full-length hash can be computed again, so nothing is taken on the config's
+word.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import unicodedata
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pyarrow as pa
+import pytest
+
+from tests.unit.unmask._vault_cases import CASES, Run, cells, mask, mask_case, unmask
+
+UNVERIFIED = "vault_reversed_unverified"
+HASHED = CASES["hash"].column
+
+
+def _report(result: Any, column: str = "v", table: str = "t") -> Any:
+    return next(r for r in result.columns if (r.table, r.column) == (table, column))
+
+
+def _now_says_hash(run: Run) -> None:
+    for table in run.config["tables"]:
+        for column in table["columns"]:
+            if column["name"] == "v":
+                column.update(strategy="hash", provider_config={})
+
+
+@pytest.mark.parametrize("vault_origin", [None, "stated"])
+def test_a_config_that_changed_to_hash_gives_no_other_original(
+    tmp_path: Path, vault_origin: str | None
+) -> None:
+    old = mask_case(tmp_path / "old", CASES["redact"], {"v": ["alice", "alice"]})
+    other = mask_case(tmp_path / "other", CASES["redact"], {"v": ["bob"]})
+    _now_says_hash(old)
+
+    result = unmask(old, other.vault, vault_origin=vault_origin)
+
+    report = _report(result)
+    if vault_origin == "stated":  # the caller's word holds, as before
+        assert cells(result.outputs["t"], "v") == ["bob", "bob"]
+        return
+    assert cells(result.outputs["t"], "v") == ["REDACTED", "REDACTED"]
+    assert (report.restored, report.left_masked) == (0, 2)
+    assert report.status == "vault_miss"
+    assert "hash" in report.detail and "bob" not in report.detail
+
+
+def test_the_cells_that_match_come_back_beside_the_ones_that_do_not(tmp_path: Path) -> None:
+    run = mask_case(tmp_path / "run", CASES["hash"], {"v": ["heidi", "ivan"]})
+    other = mask_case(tmp_path / "other", CASES["redact"], {"v": ["bob"]})
+    token = cells(run.masked["t"], "v")[0]
+    mixed = Run(run.config, run.source, {"t": pa.table({"v": [token, "REDACTED"]})}, run.vault)
+    both = tmp_path / "both.bin"
+    from decoy_engine.vault import VaultWriter, load_vault
+    from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+
+    key = THROWAWAY_KEY_PROVIDER.mask_key()
+    writer = VaultWriter(key)
+    for path in (run.vault, other.vault):
+        for (namespace, masked), source in load_vault(path, key)[0].items():
+            writer.add([(namespace, masked, source)])
+    writer.write(str(both))
+
+    result = unmask(mixed, str(both))
+
+    assert cells(result.outputs["t"], "v") == ["heidi", "REDACTED"]
+    report = _report(result)
+    assert (report.restored, report.left_masked) == (1, 1)
+    assert report.status == UNVERIFIED
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pa.array([0, 7, -12, 2**62], pa.int64()),
+        pa.array([True, False]),
+        pa.array([Decimal("1.50"), Decimal("-3.00")], pa.decimal128(10, 2)),
+        pa.array([dt.date(2024, 1, 31), dt.date(1999, 12, 1)], pa.date32()),
+        pa.array(
+            [dt.datetime(2024, 1, 31, 10, 0, 1, 5), dt.datetime(2024, 6, 1)],
+            pa.timestamp("us", tz="UTC"),
+        ),
+        pa.array(["", " 7", "007", "True"]),
+    ],
+    ids=["int", "bool", "decimal", "date", "timestamp", "text"],
+)
+def test_the_values_of_every_hashable_type_still_come_back(
+    tmp_path: Path, values: pa.Array
+) -> None:
+    run = mask(tmp_path, {"t": ({"v": values}, [HASHED])})
+
+    result = unmask(run)
+
+    assert cells(result.outputs["t"], "v") == cells(run.source["t"], "v")
+    assert _report(result).left_masked == 0
+
+
+def test_one_spelling_of_a_text_comes_back_as_it_was_written(tmp_path: Path) -> None:
+    decomposed = unicodedata.normalize("NFD", "café")
+    run = mask_case(tmp_path, CASES["hash"], {"v": [decomposed]})
+
+    assert cells(unmask(run).outputs["t"], "v") == [decomposed]
+
+
+def test_two_spellings_of_one_text_stay_masked(tmp_path: Path) -> None:
+    decomposed = unicodedata.normalize("NFD", "café")
+    composed = unicodedata.normalize("NFC", decomposed)
+    run = mask_case(tmp_path, CASES["hash"], {"v": [decomposed, composed]})
+    token = cells(run.masked["t"], "v")[0]
+
+    result = unmask(run)
+
+    assert cells(result.outputs["t"], "v") == [token, token]
+    assert _report(result).left_masked == 2
