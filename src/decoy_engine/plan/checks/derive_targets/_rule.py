@@ -134,8 +134,8 @@ def _hidden_targets(
     for table in config.get("tables") or ():
         if not isinstance(table, Mapping) or not table.get("transforms"):
             continue
-        name = table.get("name")
-        _require_text_names(name, table["transforms"])
+        _require_text_names(table.get("name"), table["transforms"])
+        name = str(table.get("name"))
         if (only is not None and name != only) or generate_columns_of(table):
             continue
         entries = [
