@@ -20,6 +20,7 @@ from typing import Any
 from decoy_engine import reasons
 from decoy_engine.config._tables import ColumnConfig, generate_columns_of
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.plan._checks_correctness import check_vault_columns
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan.column_access._declarations import column_access, predicate_names
 from decoy_engine.safe_output import SafeText
@@ -58,6 +59,13 @@ _NEEDS_ENTRY = (
     "A new column is made from a column that Decoy changes or removes. Add the new column under "
     "`columns`: give it a rule, or `passthrough` to keep the values as made."
 )
+
+
+def check_entry_columns(config: dict[str, Any], registry: Any) -> None:
+    """The config-only checks of what a column entry promises: a vault entry that can work, and
+    an entry for each derived column that needs one."""
+    check_vault_columns(config)
+    check_derived_targets(config, registry=registry)
 
 
 def check_derived_targets(

@@ -71,7 +71,6 @@ from decoy_engine.plan._checks_bucket_perturb import check_bucket_perturb_config
 from decoy_engine.plan._checks_bucketize import check_bucketize_config
 from decoy_engine.plan._checks_categorical import check_categorical_categories
 from decoy_engine.plan._checks_correctness import (
-    check_vault_columns,
     check_when_string_output_on_numeric_unsupported,
 )
 from decoy_engine.plan._checks_date_shift import (
@@ -88,7 +87,7 @@ from decoy_engine.plan._checks_freetext_advisory import check_freetext_advisory
 from decoy_engine.plan._checks_top_code import check_top_code_config
 from decoy_engine.plan._checks_truncate import check_truncate_config
 from decoy_engine.plan._checks_when import check_when
-from decoy_engine.plan._derived_targets import check_derived_targets
+from decoy_engine.plan._derived_targets import check_entry_columns
 from decoy_engine.plan._generation import (
     build_generation_plan,
     pin_and_check_snapshots,
@@ -222,8 +221,7 @@ def compile_plan(
     check_text_mask_strategies(config)  # E-F0: detector ids and strategy pairs text_mask can run
     check_nested_columns(config)  # NESTED-FREEZE: rule types, then the one JSONPath subset
     # Row 14: vault: true needs a namespace and a one-way strategy.
-    check_vault_columns(config)
-    check_derived_targets(config, registry=registry)
+    check_entry_columns(config, registry)  # vault entries, then columns a transform makes
     # Row 15 (SP-04 / P5.INFRA.1, 2026-06-27): reject unknown or unsupported FPE checksum
     # schemes at compile time. Config-only; both branches + run_config_only_checks.
     check_fpe_checksum_scheme(config)
@@ -538,8 +536,7 @@ def run_config_only_checks(
     check_text_mask_strategies(config)  # E-F0: detector ids and strategy pairs text_mask can run
     check_nested_columns(config)  # NESTED-FREEZE: same refusals as compile_plan
     # Row 14 (vault): vault: true needs a namespace + a one-way strategy.
-    check_vault_columns(config)
-    check_derived_targets(config, registry=registry)
+    check_entry_columns(config, registry)  # vault entries, then columns a transform makes
     # Row 15 (SP-04): reject unknown or structurally unsupported FPE checksum schemes.
     check_fpe_checksum_scheme(config)
     # Rows 16-20 column refs plus GEN-STRICT E2 generate column checks (one wrapper, as above).

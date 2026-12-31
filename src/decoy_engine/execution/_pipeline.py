@@ -283,8 +283,7 @@ def run_pipeline(
     that needs it is refused. `stream_precheck(config)` is the config-only refusal of a declared
     casting job, called before any source is profiled.
     """
-    # `locals()` is the whole argument list: `plan_run` takes the same names, so a parameter added
-    # here and not there is a TypeError, not a silent drop.
+    # `locals()` is every argument: `plan_run` takes the same names, so none is dropped silently.
     with plan_run(**locals(), prepare_sources=prepare_transform_sources) as planned:
         result = with_memory_notice(execute_planned_route(planned, explain_plan))
         result = with_native_notice(result, planned.ctx.plan)

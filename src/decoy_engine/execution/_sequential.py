@@ -238,9 +238,8 @@ def run_sequential(
     is neither loaded nor emitted.
     Loaded tables must already be transformed (a Plan carries no transforms).
 
-    With `sink`, each masked table is emitted then dropped (outputs not
-    accumulated, so `ExecutionResult.outputs` is empty); without `sink`, outputs
-    are collected like `run`.
+    With `sink`, each masked table is emitted then dropped (`ExecutionResult.outputs` is
+    empty); without it, outputs are collected like `run`.
 
     If `sink` satisfies `TransactionalSink` (has write/commit/abort), the run is
     transactional: commit() is called on success; abort() is called on any
@@ -270,7 +269,6 @@ def run_sequential(
 
     `cast_run` (F06): each table is cast as it is loaded and rendered before projection and write;
     the quarantine is sealed last. The caller owns `cast_run.abort()`.
-
     `config` is the raw pipeline config; this route runs no post-scan, so a model post-scan
     config is refused before any table is loaded (`PostScanRouteError`).
     """
