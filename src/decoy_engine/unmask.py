@@ -33,8 +33,9 @@ cannot come back. The report counts the rows whose key is null.
 
 A vault does not say which run made a file, so the caller says what it knows as `vault_origin`:
 `"proven"`, `"stated"` or nothing. With nothing, only a column that a full-length `hash` alone can
-have made is read (`decoy_engine.vault`); any other vaulted column that holds a value refuses the
-whole call with `vault_origin_unproven`. Statuses: `vault_reversed` (origin proven),
+have made is read (`decoy_engine.vault`), and a value comes back only when its hash is the cell, so
+a config that changed since the run gives no other original. Any other vaulted column that holds a
+value refuses the whole call with `vault_origin_unproven`. Statuses: `vault_reversed` (origin proven),
 `vault_reversed_unverified` (stated, or a `hash` column without a statement) and `vault_miss` (no
 value of the column is in the vault). `restored` and `left_masked` count the cells. A vaulted
 column with no vault supplied stays `irreversible` with a pointer in the detail.

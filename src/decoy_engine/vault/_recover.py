@@ -100,8 +100,13 @@ def _readings(source: str) -> Iterator[object]:
         yield source == "True"
     try:
         number = int(source)
+    except ValueError:
+        pass
+    else:
         if str(number) == source:
             yield number
+        return
+    try:
         moment = datetime.fromisoformat(source)
     except ValueError:
         return

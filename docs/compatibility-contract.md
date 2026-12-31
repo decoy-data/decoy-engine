@@ -2423,6 +2423,14 @@ acceptable cost.
       and the read-set rule still match the code, and the public oracle and
       `run_native_or_oracle_chunked` still convert every passthrough column.
 
+**Pre-GA correction (`unmask` hashes before it restores, decided 2026-12-31).** Breaking for a
+caller that passes no `vault_origin`: a value of a full-length `hash` column now comes back only when
+the hash of the vault value, under the column's namespace and the mask key, is the masked cell.
+Otherwise the cell stays masked and counts in `left_masked`, and a column with no restored cell is
+`vault_miss`. Before, the config alone decided, so a config changed to `hash` after the run could
+return a value that was not the cell's original. `"stated"` and `"proven"` are unchanged. No reason
+code, public signature or vault format changes.
+
 **Typed reasons for a CSV source that cannot be read (CSV-FAULT-REASONS, decided 2026-12-30).** A CSV source
 that cannot be read raises `PipelineValidationError` with a `source_file.*` code and the table in `.table` (as the name
 policy shows it; empty for a cloud source that has no table):

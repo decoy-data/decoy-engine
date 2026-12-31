@@ -127,6 +127,7 @@ def test_a_child_key_is_checked_under_its_parents_namespace(tmp_path: Path) -> N
         "parent": {"table": "p", "columns": ["v"]},
         "children": [{"table": "c", "columns": ["v"]}],
         "orphan_policy": "fail",
+        "namespace": "ns",
     }
     run = mask(
         tmp_path,
