@@ -90,7 +90,7 @@ from decoy_engine.execution.pipeline._plan_run import plan_run
 from decoy_engine.execution.pipeline._route_plan import execute_planned_route
 from decoy_engine.execution.pipeline._run_tuning import RunTuning
 from decoy_engine.fileaccess import FileAccess, entry_point
-from decoy_engine.plan._derived_targets import with_derived_notices
+from decoy_engine.plan.checks.derive_targets import with_derived_notices
 from decoy_engine.profile import LazySource
 from decoy_engine.progress import ProgressSink
 

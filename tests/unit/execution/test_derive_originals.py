@@ -22,11 +22,13 @@ from decoy_engine import (
 from decoy_engine.config._tables import ColumnConfig
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from decoy_engine.plan import PlanCompileError
-from decoy_engine.plan._derived_targets import (
+from decoy_engine.plan.checks.derive_targets import (
     NOT_PLAIN_ENTRY_KEYS,
     PLAIN_ENTRY_KEYS,
     check_derived_targets,
 )
+from decoy_engine.providers_v2 import ProviderRegistry
+from decoy_engine.relationships._namespace import NamespaceRegistry
 from tests.unit.execution._transform_testkit import ENGINE_VERSION, single_table_config
 from tests.unit.execution.when import _write_support as ws
 
@@ -84,7 +86,10 @@ _COMPOSITE_KEY = {
 
 UNSAFE: dict[str, dict[str, Any]] = {
     "direct": _config([_derive("copy", "email")], _col("email")),
-    "chain": _config([_derive("b", "email"), _derive("copy", "b"), _drop("b")], _col("email")),
+    # `b` stays and has its entry, so only the chain can make `copy` need one.
+    "chain": _config(
+        [_derive("b", "email"), _derive("copy", "b")], _col("email"), _col("b", "passthrough")
+    ),
     "dropped-source": _config([_derive("full", "first + ' ' + last"), _drop("first", "last")]),
     "when": _config([_derive("copy", "email")], _col("email", when="flag == 1")),
     "passthrough-with-when": _config(
@@ -307,3 +312,89 @@ def test_a_plain_derived_column_does_not_hide_a_look_alike_that_is_not() -> None
     ops = [_derive(FULLWIDTH_M, "email"), _derive("mid", "plain"), _derive("copy", "mid")]
     config = _config(ops, _col("email"), _col(FULLWIDTH_M, "passthrough"))
     assert _refused(config).reference == "copy"
+
+
+def test_the_chain_refusal_is_about_the_second_column() -> None:
+    assert _refused(UNSAFE["chain"]).reference == "copy"
+
+
+def test_a_relationship_child_column_does_not_change_its_neighbours() -> None:
+    def config(copied: str) -> dict[str, Any]:
+        return {
+            "tables": [
+                {"name": "p", "columns": [_col("id", "passthrough")]},
+                {
+                    "name": "c",
+                    "columns": [_col("pid", "from_parent"), _col("city", "passthrough")],
+                    "transforms": [_derive("copy", copied)],
+                },
+            ],
+            "relationships": _REL,
+        }
+
+    check_derived_targets(config("city"))
+    assert _refused(config("pid")).reference == "copy"
+
+
+def test_the_public_helper_uses_the_given_registry() -> None:
+    registry = ProviderRegistry()
+    config = _config(
+        [_derive("copy", "last_name")],
+        _col("first_name", "faker", provider="composite_name_email"),
+        _col("last_name", "passthrough"),
+    )
+    table = pa.table({"first_name": ["a"], "last_name": ["b"]})
+    # Under the default registry the provider writes `last_name`; under an empty one it is scalar.
+    with pytest.raises(PlanCompileError):
+        apply_table_transforms(config, "t", table)
+    assert "copy" in apply_table_transforms(config, "t", table, registry=registry).column_names
+
+
+@pytest.mark.parametrize("place", ["table", "column"])
+def test_a_notice_never_carries_a_credential_in_a_name(place: str) -> None:
+    pasted = f"postgres://user:{SENTINEL}@db.example/prod"
+    table, column = (pasted, "copy") if place == "table" else ("t", pasted)
+    config = _config([_derive(column, "email")], _col("email"), _col(column, "passthrough"))
+    config["tables"][0]["name"] = table
+    with pytest.raises(Exception) as caught:
+        derived_target_notices(config)
+    assert SENTINEL not in str(caught.value) + repr(caught.value)
+
+
+def test_the_direct_sequential_runner_gives_the_notice_once(tmp_path: Path) -> None:
+    table = pa.table({"email": ["a@b.example"]})
+    columns = [_col("email"), _col("copy", "passthrough")]
+    config = single_table_config(
+        tmp_path, table, transforms=[_derive("copy", "email")], columns=columns
+    )
+    plan = ws.plan([("email", ws.seed("redact")), ("copy", ws.seed("passthrough"))])
+    prepared = apply_table_transforms(config, "t", table)
+    result = PandasExecutionAdapter().run_sequential(
+        plan,
+        lambda _name: prepared,
+        config=config,
+        registry=ws.REG,
+        relationship_graph=ws.NO_GRAPH,
+        namespace_registry=NamespaceRegistry(bindings=()),
+    )
+    assert [n.code for n in result.warnings if n.code == NOTICE] == [NOTICE]
+
+
+def test_a_joint_mask_sibling_is_refused_until_it_has_its_own_entry(tmp_path: Path) -> None:
+    ref = ws.reference(tmp_path / "ref.parquet", city=["CITY"], state=["PA"])
+    table = pa.table({"k": ["a"], "city": ["m"], "state": ["original"]})
+    joint = {"columns": ["city", "state"], "reference": ref, "key_by": "k"}
+    columns = [
+        _col("k", "passthrough"),
+        _col("city", "joint_mask", provider_config=joint),
+        _col("state", "passthrough"),
+    ]
+    ops = [_derive("copy", "state")]
+    config = single_table_config(tmp_path, table, transforms=ops, columns=columns)
+    with pytest.raises(PlanCompileError) as caught:
+        run_pipeline(config, {"t": table}, engine_version=ENGINE_VERSION)
+    assert (caught.value.code, caught.value.reference) == (CODE, "copy")
+    config["tables"][0]["columns"].append(_col("copy", "passthrough"))
+    result = run_pipeline(config, {"t": table}, engine_version=ENGINE_VERSION)
+    assert result.outputs["t"].column("copy").to_pylist() == ["original"]
+    assert result.outputs["t"].column("state").to_pylist() == ["PA"]

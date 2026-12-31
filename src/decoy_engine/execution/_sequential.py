@@ -184,8 +184,8 @@ from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.instrumentation.timing import TimingCollector, use_collector
 from decoy_engine.keyprovider import require_mask_key
-from decoy_engine.plan._derived_targets import check_derived_targets
 from decoy_engine.plan.checks._relationship_keys import add_judged_schema
+from decoy_engine.plan.checks.derive_targets import check_derived_targets, with_derived_notices
 from decoy_engine.progress import get_active_channel
 from decoy_engine.quarantine import (
     compute_quarantine,
@@ -667,7 +667,7 @@ def run_sequential(
             report_partial_publication(_failure)
         raise
 
-    return ExecutionResult(
+    result = ExecutionResult(
         outputs=outputs,
         timings=tuple(collector.records),
         boundary_conversion_ms=conversion_ms,
@@ -677,3 +677,4 @@ def run_sequential(
         quarantine_access=quarantine_token,
         publication_receipt=receipt,
     )
+    return with_derived_notices(result, config, registry)

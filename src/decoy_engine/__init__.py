@@ -175,7 +175,7 @@ from decoy_engine.plan import (
     pipeline_config_hash,
     run_config_only_checks,
 )
-from decoy_engine.plan._derived_targets import derived_target_notices
+from decoy_engine.plan.checks.derive_targets import derived_target_notices
 from decoy_engine.profile import LazySource, Profile
 from decoy_engine.profile._csv_reader import CsvDialect, read_csv_source, resolve_csv_dialect
 from decoy_engine.profile._declared_columns import (

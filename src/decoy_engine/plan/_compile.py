@@ -87,7 +87,6 @@ from decoy_engine.plan._checks_freetext_advisory import check_freetext_advisory
 from decoy_engine.plan._checks_top_code import check_top_code_config
 from decoy_engine.plan._checks_truncate import check_truncate_config
 from decoy_engine.plan._checks_when import check_when
-from decoy_engine.plan._derived_targets import check_entry_columns
 from decoy_engine.plan._generation import (
     build_generation_plan,
     pin_and_check_snapshots,
@@ -123,6 +122,7 @@ from decoy_engine.plan.checks._relationship_keys import (
     namespace_type_warnings,
 )
 from decoy_engine.plan.checks._text_mask_strategy import check_text_mask_strategies
+from decoy_engine.plan.checks.derive_targets import check_entry_columns
 from decoy_engine.profile._hash import profile_hash
 from decoy_engine.profile._types import Profile
 

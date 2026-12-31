@@ -52,8 +52,9 @@ from decoy_engine.expressions import copied_column
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.internal.arrow_widening import null_bearing_int_fields
 from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
-from decoy_engine.plan._derived_targets import check_derived_targets
+from decoy_engine.plan.checks.derive_targets import check_derived_targets
 from decoy_engine.profile._readers import LazySource
+from decoy_engine.providers_v2 import ProviderRegistry
 from decoy_engine.safe_output import attach_output_metadata
 
 __all__ = [
@@ -203,10 +204,12 @@ def apply_table_transforms(
     table: pa.Table,
     *,
     file_access: FileAccess | None = None,
+    registry: ProviderRegistry | None = None,
 ) -> pa.Table:
     """Apply `table_name`'s configured transforms to `table` and return the result.
 
-    `config` is the validated pipeline config dump. The table is returned as the
+    `config` is the validated pipeline config dump. `registry` is the provider registry of the job,
+    when it is not the default one; it decides which columns a provider writes. The table is returned as the
     same object when it declares no transforms or is generate-kind. Otherwise the
     ops are validated through `TableConfig`, a schema-only guard rejects duplicate
     physical field names (`duplicate_source_field_names`) and structured config
@@ -222,7 +225,7 @@ def apply_table_transforms(
     ops = _transform_ops(config, table_name)
     if not ops:
         return table
-    check_derived_targets(config, table=table_name)
+    check_derived_targets(config, table=table_name, registry=registry)
     _transforms.check_transform_source_schema(config, table_name, table.schema)
     return _apply_ops(table, ops, _source_columns(config, table_name, table, ops))
 

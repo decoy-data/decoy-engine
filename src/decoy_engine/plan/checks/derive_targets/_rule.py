@@ -18,11 +18,12 @@ from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine.config._entry_names import refuse_config_names
 from decoy_engine.config._tables import ColumnConfig, generate_columns_of
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._checks_correctness import check_vault_columns
 from decoy_engine.plan._errors import PlanCompileError
-from decoy_engine.plan.column_access._declarations import column_access, predicate_names
+from decoy_engine.plan.column_access import handler_written_columns, predicate_names
 from decoy_engine.safe_output import SafeText
 
 __all__ = ["check_derived_targets", "derived_target_notices"]
@@ -88,7 +89,9 @@ def derived_target_notices(
     config: Mapping[str, Any], *, registry: Any = None
 ) -> tuple[QualityWarning, ...]:
     """One warning for each derive target that is kept by `passthrough` although it is made from
-    a column that Decoy changes or removes. It names the table and the new column, no value."""
+    a column that Decoy changes or removes. It names the table and the new column, no value.
+    A name that reads as a credential is refused first, as a compile refuses it."""
+    refuse_config_names(config)
     return tuple(
         QualityWarning(
             reasons.warning.DERIVED_PASSTHROUGH_OF_HIDDEN,
@@ -102,8 +105,12 @@ def derived_target_notices(
 
 
 def with_derived_notices(result: Any, config: Mapping[str, Any], registry: Any) -> Any:
-    """A run's result with its notices about kept derive targets."""
-    notices = derived_target_notices(config, registry=registry)
+    """A run's result with its notices about kept derive targets, each of them once."""
+    notices = tuple(
+        notice
+        for notice in derived_target_notices(config, registry=registry)
+        if notice not in result.warnings
+    )
     if not notices:
         return result
     return dataclasses.replace(result, warnings=(*result.warnings, *notices))
@@ -173,22 +180,18 @@ def _dropped_after(ops: Sequence[Any], position: int) -> set[str]:
 
 
 def _changed_columns(entries: Sequence[Mapping[str, Any]], registry: Any) -> set[str] | None:
-    """The folded names an entry changes: its own, unless it is a bare passthrough, and every
-    column it writes besides. Every entry counts, so a look-alike cannot replace another. None
-    when an entry's writes cannot be named."""
+    """The folded names an entry changes: every column a handler writes, and each entry's own
+    column unless it is a bare passthrough. Every entry counts, so a look-alike cannot replace
+    another. None when an entry's writes cannot be named."""
     if registry is None:
         from decoy_engine.providers_v2 import get_default_registry
 
         registry = get_default_registry()
-    changed: set[str] = set()
-    for entry in entries:
-        access = column_access(entry, registry)
-        if access.writes_unknown:
-            return None
-        changed |= {_nfkc(written) for written in access.writes}
-        if not _is_plain_entry(entry):
-            changed.add(_nfkc(entry["name"]))
-    return changed
+    written = handler_written_columns(entries, registry)
+    if written is None:
+        return None
+    own = (entry["name"] for entry in entries if not _is_plain_entry(entry))
+    return {_nfkc(name) for name in (*written, *own)}
 
 
 def _is_plain_entry(entry: Mapping[str, Any]) -> bool:
