@@ -50,7 +50,17 @@ def test_the_probe_caps_its_child_only_where_it_can(
 
     def child(_config: Any, _sources: Any, **kwargs: Any) -> IsolatedRunResult:
         seen.append(kwargs["mem_cap_bytes"])
-        return IsolatedRunResult(outcome="crashed", isolated=True)
+        return IsolatedRunResult(
+            outcome="crashed",
+            isolated=True,
+            peak_rss_mb=None,
+            outputs=None,
+            quality_metrics={},
+            table_kinds={},
+            returncode=1,
+            signal_number=None,
+            error=None,
+        )
 
     monkeypatch.setattr(sys, "platform", platform)
     probe_peak_bytes(
