@@ -24,8 +24,8 @@ reversible.
 - A vault written under a different seed-protocol version is refused before decryption
   (`vault_protocol_version_mismatch`). A wrong key gives `vault_key_mismatch`.
 - `unmask_pipeline` takes the same config the mask run used. It reports a status per
-  column: `reversed_unverified` for `fpe`, `vault_reversed` or `vault_miss` for vaulted
-  columns, `irreversible` for one-way columns with no vault, `untouched` for unmasked
+  column: `reversed_unverified` for `fpe`, `vault_reversed`, `vault_reversed_unverified` or
+  `vault_miss` for vaulted columns, `irreversible` for one-way columns with no vault, `untouched` for unmasked
   columns, `not_reversed_mixed` for a column that fpe made only in part.
 - An fpe column is reversed only when the config proves how every non-null cell was made. A
   child key reverses with its parent's rule. A mixed column keeps its masked values.

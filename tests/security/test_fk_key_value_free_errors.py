@@ -299,6 +299,7 @@ def test_chunked_read_passthrough_unrepresentable_value_is_value_free() -> None:
 
 # -- a physical name is data: a credential-shaped source key or header never reaches the text ---
 _CRED = "postgres://u:F31PASSWORD@h/db"
+_QUERY_CRED = "https://h/db?password=F31PASSWORD"  # a config accepts this name
 
 
 def _surfaces(exc: BaseException) -> list[str]:
@@ -315,7 +316,7 @@ def test_a_credential_shaped_table_key_never_reaches_a_public_run_refusal(tmp_pa
             "version": 2,
             "global_settings": {"seed": 42},
             "sources": {
-                _CRED: {
+                _QUERY_CRED: {
                     "type": "file",
                     "format": "csv",
                     "path": str(tmp_path / "t.csv"),
@@ -324,24 +325,26 @@ def test_a_credential_shaped_table_key_never_reaches_a_public_run_refusal(tmp_pa
             },
             "tables": [
                 {
-                    "name": _CRED,
+                    "name": _QUERY_CRED,
                     "columns": [
                         {"name": "tod", "strategy": "passthrough"},
                         {"name": "name", "strategy": "hash", "namespace": "n"},
                     ],
                 }
             ],
-            "targets": {_CRED: {"type": "file", "format": "csv", "path": str(tmp_path / "o.csv")}},
+            "targets": {
+                _QUERY_CRED: {"type": "file", "format": "csv", "path": str(tmp_path / "o.csv")}
+            },
         }
     ).model_dump()
     src = pa.table({"tod": pa.array([UNALIGNED_NS], pa.time64("ns")), "name": ["alice"]})
     with pytest.raises(ExecutionError) as caught:
-        run_pipeline(config, sources={_CRED: src}, engine_version="fkvf", key_provider=_KEYS)
+        run_pipeline(config, sources={_QUERY_CRED: src}, engine_version="fkvf", key_provider=_KEYS)
     exc = caught.value
     assert_summary_only(exc, reasons.runtime.FULL_FRAME_VALUE_UNREPRESENTABLE)
     assert exc.column == "tod"
     for text in _surfaces(exc):
-        assert "F31PASSWORD" not in text and "postgres://" not in text
+        assert "F31PASSWORD" not in text and "https://h" not in text
 
 
 def _unrepresentable_chunk(column: str) -> pa.Table:

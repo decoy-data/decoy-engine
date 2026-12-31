@@ -22,7 +22,9 @@ trim that drops a corrected section needs a new archive tag first.
 
 - a table, column, reference, namespace or layout name that begins `scheme://user:password@` with anything after it is now refused (`name_holds_password`); rename the column or table.
 - `unmask_pipeline` with a vault needs `vault_origin="proven"` or `"stated"` for every vaulted column that a full-length `hash` alone did not make, and raises `runtime/vault_origin_unproven` without it
-- a CSV source that cannot be read raises `PipelineValidationError` with a `source_file.*` code; callers that matched `chunked_passthrough_value_unrepresentable`, an `EmptyDataError` or a parser error for these must match the new codes.
+- the status `vault_reversed` is given only with `vault_origin="proven"`; code that matches it must also accept `vault_reversed_unverified`
+- `collect_vault_entries` also yields entries whose original is `None`, for a masked value of a row without an original; code that reads each original as text must skip or keep them apart
+- a CSV source that cannot be read raises `PipelineValidationError` with a `source_file.*` code; callers that matched `chunked_passthrough_value_unrepresentable`, `capacity_source_unprofilable`, a strict-policy `FileAccessReadError`, an `EmptyDataError` or a parser error for these must match the new codes.
 
 ### Changed (a name that holds a password is refused where it comes in, NAMES, 2026-12-30)
 
@@ -42,20 +44,24 @@ system refused the removal, with the run's own error behind it.
 ### Changed (unmask asks where a vault comes from, UNMASK-VAULT-ORIGIN, 2026-12-30)
 
 A vault does not record which run wrote a file, so `unmask_pipeline` now takes what you know as
-`vault_origin`. Pass `"proven"` when one `decoy-publication/v2` record matches the bytes of the
-masked file, of the vault and of the pipeline file and lists the file at the target path of its
-table, or `"stated"` when you only know it; one `VaultWriter` that recorded several runs is `"stated"`.
+`vault_origin`. Pass `"proven"` when the run that wrote one `decoy-publication/v2` record also
+collected the vault, and the record matches the bytes of the masked file, of the vault and of the
+pipeline file and lists the file at the target path of its table. Pass `"stated"` when you only
+know it; a vault filled by hand, or one `VaultWriter` that recorded several runs, is `"stated"`.
 Without either, only columns come back that the config shows a full-length `hash` wrote in every
 cell (no `when:`, passthrough parent key or kept orphans), and any other vaulted column that holds
-a value is refused with `runtime/vault_origin_unproven` before anything is returned. The new status
+a value is refused with `runtime/vault_origin_unproven` before anything is returned. That rule
+assumes that the vault comes from this pipeline: another one that used the same secret and
+namespace on data that already held these tokens can have recorded something else. The new status
 `vault_reversed_unverified` marks values that are not proven, and each column report counts
 `restored` and `left_masked` cells. A new vault drops a masked value that a row without an
 original also received. The vault file format is unchanged.
 
 A caller can pass `pipeline_sha256` to `DeliveryStage.open` or `PublicationRequest`. The
-publication record then carries it as `decoy-publication/v2`, and an existing record with another
-digest is a conflict; without it the record is `v1` as
-before.
+publication record then carries it as `decoy-publication/v2`, and an existing
+record of the same result with another digest is a conflict. A different result keeps its outcome:
+the target is occupied, or the commit is not visible in an uncertain recovery. Without the digest
+the record is `v1` as before.
 
 Text comes back in one Unicode spelling per token: two spellings of one text, or two UTC offsets
 of one instant, share a token.
@@ -75,7 +81,7 @@ A CSV source that cannot be read now gives a typed reason and the table (`Pipeli
 - `config/source_file.damaged_compressed`: a compressed file is damaged or cut short, or an archive holds more than one file.
 - `config/source_file.unterminated_quote`: a quoted field has no closing quote. A headerless file gave `source_file.column_count_mismatch`.
 
-The same reasons come from local reads, the cloud CSV readers, the capacity estimate and a run. `scan_sources` sets `table` on every `PipelineValidationError` it passes on. A NUL byte, a lone carriage return and a row with too many fields keep their codes. A row with too few fields is still accepted.
+The same reasons come from local reads, the cloud CSV readers, the capacity estimate and a run. `scan_sources` sets `table` on every `PipelineValidationError` it passes on. A NUL byte, a lone carriage return and a row with too many fields keep their codes. A row with too few fields is still accepted in a file with a header row.
 
 ### Fixed (names in scan, file and generation errors, NAMES, 2026-12-30)
 
