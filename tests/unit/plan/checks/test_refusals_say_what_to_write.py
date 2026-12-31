@@ -137,7 +137,7 @@ def test_every_suggested_edit_validates() -> None:
     statement."""
     failed, plain = [], 0
     for parsed in _catalog_examples(catalog._PARSE):
-        for rendered in _catalog_examples(catalog._OUTPUT):
+        for rendered in _catalog_examples(catalog._FORMAT):
             column = {"parse_format": parsed, "output_format": rendered}
             column = {k: v for k, v in column.items() if v is not None}
             if not column:
@@ -153,7 +153,7 @@ def test_every_suggested_edit_validates() -> None:
                 failed.append((column, text, exc.problems[0].text))
     assert failed == [], failed[:3]
     # One format alone is always repaired, so the plain statement is left to pairs that disagree.
-    for side, kernels in (("parse_format", catalog._PARSE), ("output_format", catalog._OUTPUT)):
+    for side, kernels in (("parse_format", catalog._PARSE), ("output_format", catalog._FORMAT)):
         for spec in _catalog_examples(kernels)[1:]:
             text = _problem(**{side: spec}).text
             assert "logical_type: " in text, (side, spec, text)
