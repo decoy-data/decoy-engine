@@ -113,11 +113,13 @@ def _hidden_targets(
         name = str(table.get("name"))
         if (only is not None and name != only) or generate_columns_of(table):
             continue
-        entries = {
-            _nfkc(e["name"]): e
+        entries = [
+            e
             for e in table.get("columns") or ()
             if isinstance(e, Mapping) and isinstance(e.get("name"), str)
-        }
+        ]
+        # A new column has its own entry only under its exact name; a look-alike is another name.
+        own = {e["name"]: e for e in entries}
         changed = _changed_columns(entries, registry)
         if changed is not None and keys is not None:
             changed |= keys.get(name, set())
@@ -125,7 +127,7 @@ def _hidden_targets(
             changed = None
         for column, plain in _derived_bindings(table["transforms"], changed).items():
             if not plain:
-                yield name, column, entries.get(_nfkc(column))
+                yield name, column, own.get(column)
 
 
 def _derived_bindings(ops: Sequence[Any], changed: set[str] | None) -> dict[str, bool]:
@@ -140,15 +142,14 @@ def _derived_bindings(ops: Sequence[Any], changed: set[str] | None) -> dict[str,
         elif kind == "derive":
             read = predicate_names(str(op.get("expression")))
             gone = _dropped_after(ops, position)
-            plain_binding = {_nfkc(n): plain for n, plain in derived.items()}
+            # What an expression reads is matched by the folded name, and two bindings that fold to
+            # one name are plain only when both are.
+            unplain = {_nfkc(n) for n, plain in derived.items() if not plain}
             derived[str(op.get("column"))] = read is not None and (
                 not read
                 or (
                     changed is not None
-                    and all(
-                        n not in changed and n not in gone and plain_binding.get(n, True)
-                        for n in read
-                    )
+                    and all(n not in changed and n not in gone and n not in unplain for n in read)
                 )
             )
     return derived
@@ -163,21 +164,22 @@ def _dropped_after(ops: Sequence[Any], position: int) -> set[str]:
     }
 
 
-def _changed_columns(entries: Mapping[str, Mapping[str, Any]], registry: Any) -> set[str] | None:
-    """The columns an entry changes: its own, unless it is a bare passthrough, and every column it
-    writes besides. None when an entry's writes cannot be named."""
+def _changed_columns(entries: Sequence[Mapping[str, Any]], registry: Any) -> set[str] | None:
+    """The folded names an entry changes: its own, unless it is a bare passthrough, and every
+    column it writes besides. Every entry counts, so a look-alike cannot replace another. None
+    when an entry's writes cannot be named."""
     if registry is None:
         from decoy_engine.providers_v2 import get_default_registry
 
         registry = get_default_registry()
     changed: set[str] = set()
-    for name, entry in entries.items():
+    for entry in entries:
         access = column_access(entry, registry)
         if access.writes_unknown:
             return None
         changed |= {_nfkc(written) for written in access.writes}
         if not _is_plain_entry(entry):
-            changed.add(name)
+            changed.add(_nfkc(entry["name"]))
     return changed
 
 
