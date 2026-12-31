@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import signal
+import sys
 from typing import Any
 
 import pytest
@@ -104,6 +105,7 @@ class TestChildStreams:
         def kill(pid: int) -> None:
             os.kill(pid, signal.SIGKILL)
 
+        monkeypatch.setattr(sys, "platform", "linux")  # macOS refuses a cap
         result = _spawn(
             tmp_path, monkeypatch, source, mem_cap_bytes=64 * 1024 * 1024, on_spawn=kill
         )
