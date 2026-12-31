@@ -243,7 +243,8 @@ _ADVICE: dict[str, str] = {}
 
 def register_advice(texts: Mapping[str, str]) -> None:
     """Add engine-owned advice texts by the word that selects each one."""
-    _ADVICE.update(texts)
+    for word, text in texts.items():
+        _ADVICE[word] = text
 
 
 def _problem(err: Mapping[str, Any]) -> ConfigProblem:

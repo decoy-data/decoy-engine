@@ -16,7 +16,7 @@ from pydantic_core import PydanticCustomError
 from decoy_engine import reasons
 from decoy_engine.contracts.declared_casting import (
     CONTRACT_FIELDS,
-    CURRENCY_EXAMPLE,
+    PARSE_EXAMPLES,
     DeclaredCastContractError,
     ExactSentinelSetV1,
     build_contract,
@@ -36,14 +36,6 @@ def _raise(exc: DeclaredCastContractError) -> PydanticCustomError:
 
 
 _PAIR = "logical_type and parse_format go together."
-# One parse format per logical type that validates as written.
-_EXAMPLES: dict[str, dict[str, Any]] = {
-    "string": {"id": "string/exact/v1"},
-    "integer": {"id": "integer/ascii/v1"},
-    "decimal": {"id": "decimal/plain/v1", "precision": 12, "scale": 2},
-    "date": {"id": "date/iso8601/v1"},
-    "currency": CURRENCY_EXAMPLE,
-}
 
 
 def _written(spec: dict[str, Any]) -> str:
@@ -60,11 +52,11 @@ def _advice_texts() -> dict[str, str]:
     texts = {
         f"parse_format:{logical}": f"{_PAIR} Add parse_format, for example "
         f"parse_format: {_written(example)}."
-        for logical, example in _EXAMPLES.items()
+        for logical, example in PARSE_EXAMPLES.items()
     }
-    for logical in _EXAMPLES:
+    for logical in PARSE_EXAMPLES:
         texts[f"logical_type:{logical}"] = f"{_PAIR} Add logical_type: {logical}."
-    for logical, example in _EXAMPLES.items():
+    for logical, example in PARSE_EXAMPLES.items():
         texts[f"pair:{logical}"] = (
             f"{_PAIR} Add both, for example logical_type: {logical} with "
             f"parse_format: {_written(example)}."
@@ -88,9 +80,11 @@ def typed_format(value: Any, direction: str) -> Any:
     except DeclaredCastContractError as exc:
         if exc.code != reasons.plan.DECLARED_CAST_FORMAT_UNKNOWN:
             raise _raise(exc) from None
-        raise PydanticCustomError(
-            exc.code, exc.message or "format id is unknown.", {"advice": f"formats:{direction}"}
-        ) from None
+    raise PydanticCustomError(
+        reasons.plan.DECLARED_CAST_FORMAT_UNKNOWN,
+        "format id is unknown or retired.",
+        {"advice": f"formats:{direction}"},
+    )
 
 
 def typed_sentinel(value: Any) -> Any:
@@ -127,10 +121,10 @@ def _missing_advice(present: dict[str, Any]) -> str:
     if "logical_type" in present:
         return f"parse_format:{present['logical_type']}"
     logical = getattr(present.get("parse_format"), "logical", None)
-    if logical in _EXAMPLES:
+    if logical in PARSE_EXAMPLES:
         return f"logical_type:{logical}"
     written = getattr(present.get("output_format"), "logical", None)
-    return f"pair:{written if written in _EXAMPLES else 'integer'}"
+    return f"pair:{written if written in PARSE_EXAMPLES else 'integer'}"
 
 
 def check_column(column: Any) -> str | None:

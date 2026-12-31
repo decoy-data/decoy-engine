@@ -130,6 +130,16 @@ CURRENCY_EXAMPLE: dict[str, Any] = {
 }
 
 
+# One parse format per logical type that validates as written.
+PARSE_EXAMPLES: dict[str, dict[str, Any]] = {
+    "string": {"id": "string/exact/v1"},
+    "integer": {"id": "integer/ascii/v1"},
+    "decimal": {"id": "decimal/plain/v1", "precision": 12, "scale": 2},
+    "date": {"id": "date/iso8601/v1"},
+    "currency": CURRENCY_EXAMPLE,
+}
+
+
 def format_ids(direction: str) -> tuple[str, ...]:
     """Every format id that `parse_format` ("parse") or `output_format` ("output") takes."""
     table = _LOGICAL_FOR if direction == "parse" else _OUTPUT_LOGICAL
