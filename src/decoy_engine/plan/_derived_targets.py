@@ -22,7 +22,7 @@ from decoy_engine.config._tables import ColumnConfig, generate_columns_of
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan.column_access._declarations import column_access, predicate_names
-from decoy_engine.safe_output import SafeName, SafeText
+from decoy_engine.safe_output import SafeText
 
 __all__ = ["check_derived_targets", "derived_target_notices"]
 
@@ -54,6 +54,12 @@ NOT_PLAIN_ENTRY_KEYS = frozenset(
 )
 
 
+_NEEDS_ENTRY = (
+    "A new column is made from a column that Decoy changes or removes. Add the new column under "
+    "`columns`: give it a rule, or `passthrough` to keep the values as made."
+)
+
+
 def check_derived_targets(
     config: Mapping[str, Any], *, table: str | None = None, registry: Any = None
 ) -> None:
@@ -61,17 +67,12 @@ def check_derived_targets(
     `table` narrows the check to one table, for a caller that transforms only that one."""
     for table_name, column, entry in _hidden_targets(config, table, registry):
         if entry is None:
-            text = SafeText.literal_template(
-                "Column {column} of table {table} is made from a column that Decoy changes or "
-                "removes. Add it under `columns`: give it a rule, or `passthrough` to keep the "
-                "values as made.",
-                names={"column": _slot(column), "table": _slot(table_name)},
-            )
+            # The engine may not put a name into a text; the table and column are on the error.
             raise PlanCompileError(
                 code=reasons.plan.DERIVED_COLUMN_NEEDS_ENTRY,
                 path=f"tables.{table_name}.columns.{column}",
                 reference=column,
-                text=text,
+                text=SafeText.const(_NEEDS_ENTRY),
             )
 
 
@@ -208,7 +209,3 @@ def _relationship_columns(config: Mapping[str, Any]) -> dict[str, set[str]] | No
 
 def _nfkc(name: str) -> str:
     return unicodedata.normalize("NFKC", name)
-
-
-def _slot(value: str) -> object:
-    return SafeName.identifier(value)

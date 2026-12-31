@@ -175,10 +175,10 @@ def test_a_dumped_config_still_counts_as_plain(tmp_path: Path) -> None:
 def test_the_refusal_names_the_table_and_new_column_only() -> None:
     config = _config([_derive("contact_copy", f"email + '{SENTINEL}'")], _col("email"))
     refused = _refused(config)
+    assert (refused.path, refused.reference) == ("tables.t.columns.contact_copy", "contact_copy")
     said = str(refused)
-    assert "contact_copy" in said and "t" in said
-    assert SENTINEL not in said + str(refused.path) + str(refused.reference)
-    assert "email" not in said.replace("contact_copy", "")
+    assert SENTINEL not in said + refused.path + refused.reference
+    assert "email" not in said and "contact_copy" not in said
 
 
 def test_only_the_asked_table_is_judged() -> None:
