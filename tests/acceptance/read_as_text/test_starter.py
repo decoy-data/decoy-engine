@@ -182,6 +182,8 @@ def test_a_column_that_a_condition_names_gets_no_new_line(named_in: str, tmp_pat
         for entry, more in zip(table["columns"], added.get("columns", []), strict=False):
             entry.update(more)
         table.update({k: v for k, v in added.items() if k != "columns"})
+    if named_in == "derive":  # `next` is made from a column that gets hashed, so it needs an entry
+        table["columns"].append({"name": "next", "strategy": "passthrough"})
     reviewed = apply_review(started, [_edit("age", "hash")])
     assert reviewed.config["sources"]["customers"]["read_as_text"] == ["cust_id"]
     slot = ("customers", "age")

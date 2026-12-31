@@ -252,13 +252,14 @@ class TestNameReuse:
         assert out.column_names.count("z") == 1
 
     def test_column_order_follows_final_bindings(self):
-        out = self._run(
-            [
-                {"op": "derive", "column": "a1", "expression": "id + 1"},
-                {"op": "drop_column", "columns": ["id"]},
-                {"op": "derive", "column": "a2", "expression": "a1 + 1"},
-            ]
-        )
+        ops = [
+            {"op": "derive", "column": "a1", "expression": "id + 1"},
+            {"op": "drop_column", "columns": ["id"]},
+            {"op": "derive", "column": "a2", "expression": "a1 + 1"},
+        ]
+        # `id` is dropped, so the columns made from it need an entry of their own.
+        kept = [{"name": name, "strategy": "passthrough"} for name in ("a1", "a2")]
+        out = apply_table_transforms(_cfg(ops, columns=kept), "t", _lineage_table())
         assert out.column_names == ["qn", "grp", "f", "d", "ts", "b", "s", "extra", "a1", "a2"]
 
 
