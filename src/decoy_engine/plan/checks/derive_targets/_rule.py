@@ -19,7 +19,7 @@ from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
-from decoy_engine.config._entry_names import refuse_config_names
+from decoy_engine.config import PipelineConfigError, refuse_config_names
 from decoy_engine.config._tables import ColumnConfig, generate_columns_of
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._checks_correctness import check_vault_columns
@@ -103,16 +103,26 @@ def derived_target_notices(
     )
 
 
-def with_derived_notices(result: Any, config: Mapping[str, Any], registry: Any) -> Any:
-    """A run's result with its notices about kept derive targets, each of them once."""
-    notices = tuple(
-        notice
-        for notice in derived_target_notices(config, registry=registry)
-        if notice not in result.warnings
-    )
-    if not notices:
+def checked_derived_notices(
+    config: Mapping[str, Any], *, registry: Any = None
+) -> tuple[QualityWarning, ...]:
+    """The check, then the notices: everything that can refuse, for a runner to call before it
+    loads or writes anything."""
+    check_derived_targets(config, registry=registry)
+    return derived_target_notices(config, registry=registry)
+
+
+def attach_notices(result: Any, notices: tuple[QualityWarning, ...]) -> Any:
+    """A run's result with `notices`, each of them once."""
+    new = tuple(notice for notice in notices if notice not in result.warnings)
+    if not new:
         return result
-    return dataclasses.replace(result, warnings=(*result.warnings, *notices))
+    return dataclasses.replace(result, warnings=(*result.warnings, *new))
+
+
+def with_derived_notices(result: Any, config: Mapping[str, Any], registry: Any) -> Any:
+    """A run's result with its notices about kept derive targets."""
+    return attach_notices(result, derived_target_notices(config, registry=registry))
 
 
 def _hidden_targets(
@@ -124,7 +134,8 @@ def _hidden_targets(
     for table in config.get("tables") or ():
         if not isinstance(table, Mapping) or not table.get("transforms"):
             continue
-        name = str(table.get("name"))
+        name = table.get("name")
+        _require_text_names(name, table["transforms"])
         if (only is not None and name != only) or generate_columns_of(table):
             continue
         entries = [
@@ -142,6 +153,15 @@ def _hidden_targets(
         for column, plain in _derived_bindings(table["transforms"], changed).items():
             if not plain:
                 yield name, column, own.get(column)
+
+
+def _require_text_names(table: Any, ops: Sequence[Any]) -> None:
+    """A table name and a derived column name go into errors and warnings, so each must be text."""
+    targets = (
+        op.get("column") for op in ops if isinstance(op, Mapping) and op.get("op") == "derive"
+    )
+    if not all(isinstance(name, str) for name in (table, *targets)):
+        raise PipelineConfigError("A table name and a derived column name must each be text.")
 
 
 def _derived_bindings(ops: Sequence[Any], changed: set[str] | None) -> dict[str, bool]:

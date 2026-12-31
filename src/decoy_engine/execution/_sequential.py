@@ -185,7 +185,7 @@ from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.instrumentation.timing import TimingCollector, use_collector
 from decoy_engine.keyprovider import require_mask_key
 from decoy_engine.plan.checks._relationship_keys import add_judged_schema
-from decoy_engine.plan.checks.derive_targets import check_derived_targets, with_derived_notices
+from decoy_engine.plan.checks.derive_targets import attach_notices, checked_derived_notices
 from decoy_engine.progress import get_active_channel
 from decoy_engine.quarantine import (
     compute_quarantine,
@@ -272,7 +272,7 @@ def run_sequential(
     config is refused before any table is loaded (`PostScanRouteError`).
     """
     refuse_unchecked_route(config, "sequential")
-    check_derived_targets(config, registry=registry)
+    notices = checked_derived_notices(config, registry=registry)
     declared_route_guard("sequential", plan=plan, raise_on_decline=True)
     q_cfg: dict[str, Any] = quarantine_config or {}
     q_enabled = bool(q_cfg.get("enabled", False))
@@ -676,4 +676,4 @@ def run_sequential(
         quarantine_access=quarantine_token,
         publication_receipt=receipt,
     )
-    return with_derived_notices(result, config, registry)
+    return attach_notices(result, notices)
