@@ -29,5 +29,4 @@ def _watch(parent: int) -> None:
 def end_with_parent() -> None:
     """Start the watch where no memory cap holds the child."""
     if not cap_supported():
-        watch = run_in_context(_watch)
-        threading.Thread(target=watch, args=(os.getppid(),), daemon=True).start()
+        threading.Thread(target=run_in_context(_watch), args=(os.getppid(),), daemon=True).start()
