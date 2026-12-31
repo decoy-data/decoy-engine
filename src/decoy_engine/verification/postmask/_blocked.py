@@ -63,6 +63,8 @@ _CHECK_ERROR, _KEY_TYPE_MISMATCH, _FINDING_BLOCKED = (
     _P.FINDING_BLOCKED.spec.ref,
 )
 _OUT_OF_MEMORY = _P.CHECK_OUT_OF_MEMORY.spec.ref
+# The key codes that say a key was not counted: under `fail` they stop a report-only run.
+_NOT_COUNTED = frozenset({_CHECK_ERROR, _P.KEY_COLUMN_MISSING.spec.ref, _KEY_TYPE_MISMATCH})
 _ORPHANS = _P.FOREIGN_KEY_ORPHANS_INTRODUCED.spec.ref
 _QUARANTINED = _P.FOREIGN_KEY_ORPHANS_QUARANTINED.spec.ref
 _FALLBACK_SUMMARY = "The post-scan integrity check blocked the run."
@@ -352,7 +354,7 @@ def raise_if_ner_blocked(report: Mapping[str, Any], *, ner_findings: str) -> Non
     then unknown. Any other blocking code rides along in `codes` (and leads by `_ORDER`) but
     alone stays report-only there."""
     verdict = post_scan_verdict(report, ner_findings=ner_findings)
-    unknown = ner_findings == "fail" and _CHECK_ERROR in verdict.codes
+    unknown = ner_findings == "fail" and bool(_NOT_COUNTED & set(verdict.codes))
     enforced = _NER_BLOCKED in verdict.codes or unknown or _OUT_OF_MEMORY in verdict.codes
     error = blocked_error(report, verdict) if enforced else None
     if error is None:
