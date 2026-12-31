@@ -63,5 +63,5 @@ ATOMIC_WRITE_FAILED = _d(
     "An output file could not be written.",
     outcome=Outcome.PUBLICATION,
     retry=RetryClass.UNKNOWN,
-    since=UNRELEASED,
+    since="1.52.0",
 )
