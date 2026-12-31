@@ -25,3 +25,10 @@ def test_delivery_code_is_pinned(
     assert {r.outcome for r in spec.rules} == {outcome}
     assert {r.retry for r in spec.rules} == {retry}
     assert spec.since == "1.25.0"
+
+
+def test_a_failed_output_write_has_a_reason() -> None:
+    spec = get("decoy", "atomic_write_failed")
+    assert spec.kind is Kind.FAILURE
+    assert {r.outcome for r in spec.rules} == {_PUB}
+    assert spec.since == "unreleased"
