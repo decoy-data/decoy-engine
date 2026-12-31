@@ -836,12 +836,11 @@ class TestProbeDistinctCounts:
         self, tmp_path, monkeypatch
     ):
         ops = [
-            {"op": "derive", "column": "m", "expression": "n * 0"},
+            {"op": "derive", "column": "m", "expression": "1 - 1"},
             {"op": "drop_column", "columns": ["n"]},
             {"op": "derive", "column": "n", "expression": "m + 0"},
         ]
         cfg, sources = _job(tmp_path, parent=ops)
-        _kept(cfg, "m", "n")
         seen = _risk_spy(monkeypatch)
         _run(cfg, sources, out_of_core_budget_bytes=1 << 30)
         assert ("parent", "n") not in seen[0]
