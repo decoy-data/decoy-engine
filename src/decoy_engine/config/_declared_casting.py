@@ -8,7 +8,6 @@ errors so ``ValidationError.errors()[i]["type"]`` is the registered reason code.
 from __future__ import annotations
 
 import json
-import re
 from typing import Any
 
 from pydantic_core import PydanticCustomError
@@ -23,10 +22,9 @@ from decoy_engine.contracts.declared_casting import (
     format_ids,
     validate_format_spec,
 )
-from decoy_engine.safe_output import register_advice
+from decoy_engine.safe_output import Advice
 
 _INVALID = reasons.plan.DECLARED_CAST_CONTRACT_INVALID
-_PLAIN = re.compile(r"[A-Za-z0-9_./-]+")
 LOGICAL_TYPES = ("string", "integer", "decimal", "date", "currency")
 ERROR_POLICIES = ("fail", "null", "quarantine")
 
@@ -39,47 +37,10 @@ _PAIR = "logical_type and parse_format go together."
 
 
 def _written(spec: dict[str, Any]) -> str:
-    """`spec` as a YAML mapping on one line. A value that YAML would not read back is quoted."""
-    parts = (
-        f"{key}: {value if isinstance(value, str) and _PLAIN.fullmatch(value) else json.dumps(value)}"
-        for key, value in spec.items()
-    )
+    """`spec` as a YAML mapping on one line. Every value but the format id is quoted, so YAML
+    reads a word such as OFF back as text."""
+    parts = (f"{key}: {value if key == 'id' else json.dumps(value)}" for key, value in spec.items())
     return "{" + ", ".join(parts) + "}"
-
-
-def _advice_texts() -> dict[str, str]:
-    """The fixed text for each refusal that says what to write, by the word the error carries."""
-    texts = {
-        f"parse_format:{logical}": f"{_PAIR} Add parse_format, for example "
-        f"parse_format: {_written(example)}."
-        for logical, example in PARSE_EXAMPLES.items()
-    }
-    for logical in PARSE_EXAMPLES:
-        texts[f"logical_type:{logical}"] = f"{_PAIR} Add logical_type: {logical}."
-    for logical, example in PARSE_EXAMPLES.items():
-        texts[f"pair:{logical}"] = (
-            f"{_PAIR} Add both, for example logical_type: {logical} with "
-            f"parse_format: {_written(example)}."
-        )
-    for logical, example in PARSE_EXAMPLES.items():
-        written = f"logical_type: {logical} with parse_format: {_written(example)}"
-        texts[f"replace:parse_format:{logical}"] = (
-            "parse_format holds a format that a declared column does not take. Replace it: "
-            f"{written}."
-        )
-        texts[f"replace:output_format:{logical}"] = (
-            "output_format holds a format that a declared column does not take. Remove "
-            f"output_format, and give {written}."
-        )
-    for direction in ("parse", "output"):
-        texts[f"formats:{direction}"] = (
-            f"Unknown format id. The ids of {direction}_format are "
-            f"{', '.join(format_ids(direction))}."
-        )
-    return texts
-
-
-register_advice(_advice_texts())
 
 
 def typed_format(value: Any, direction: str) -> Any:
@@ -93,7 +54,12 @@ def typed_format(value: Any, direction: str) -> Any:
     raise PydanticCustomError(
         reasons.plan.DECLARED_CAST_FORMAT_UNKNOWN,
         "format id is unknown or retired.",
-        {"advice": f"formats:{direction}"},
+        {
+            "advice": Advice(
+                f"Unknown format id. The ids of {direction}_format are "
+                f"{', '.join(format_ids(direction))}."
+            )
+        },
     )
 
 
@@ -125,29 +91,53 @@ def closed_choice(value: Any, choices: tuple[str, ...], what: str) -> Any:
     return value
 
 
-def _missing_advice(present: dict[str, Any]) -> dict[str, Any]:
-    """The error context that says what to write: the word of the advice and, for a suggested
-    parse format, the numbers it must share with the output format that is there."""
-    parsed = getattr(present.get("parse_format"), "logical", None)
-    written = present.get("output_format")
-    rendered = getattr(written, "logical", None)
-    logical = present.get("logical_type") or next(
-        (found for found in (parsed, rendered) if found in PARSE_EXAMPLES), "integer"
+def _missing_advice(present: dict[str, Any]) -> Advice:
+    """What to write for a column that lacks `logical_type` or `parse_format`.
+
+    The edit is built from what the column holds and then checked against the column contract:
+    the message shows it only when the contract accepts the edited column."""
+    parsed, rendered = present.get("parse_format"), present.get("output_format")
+    keep_parsed = getattr(parsed, "logical", None) in PARSE_EXAMPLES
+    keep_rendered = getattr(rendered, "logical", None) in PARSE_EXAMPLES
+    given = present.get("logical_type")
+    logical = given or next(
+        (f.logical for f, keep in ((parsed, keep_parsed), (rendered, keep_rendered)) if keep),
+        "integer",
     )
-    if parsed is not None and parsed not in PARSE_EXAMPLES:
-        word = f"replace:parse_format:{logical}"
-    elif rendered is not None and rendered not in PARSE_EXAMPLES:
-        word = f"replace:output_format:{logical}"
-    elif "logical_type" in present:
-        word = f"parse_format:{logical}"
-    elif parsed is not None:
-        word = f"logical_type:{parsed}"
+    edited = {**present, "logical_type": logical, "error_policy": "fail"}
+    if rendered is not None and not keep_rendered:
+        del edited["output_format"]
+    example = None
+    if not keep_parsed:
+        example = dict(PARSE_EXAMPLES[logical])
+        for key in ("precision", "scale", "currency_code"):
+            if key in example and getattr(rendered, key, None) is not None:
+                example[key] = getattr(rendered, key)
+        edited["parse_format"] = example
+    try:
+        build_contract(edited)
+    except DeclaredCastContractError:
+        return Advice(_PAIR)
+
+    steps = [_PAIR]
+    if rendered is not None and not keep_rendered:
+        steps.append(
+            "Remove output_format, which holds a format that a declared column does not take."
+        )
+    named = "" if given else f"logical_type: {logical}"
+    if example is None:
+        steps.append(f"Add {named}.")
     else:
-        word = f"pair:{logical}"
-    shared = ("precision", "scale", "currency_code")
-    return {"advice": word} | {
-        key: getattr(written, key) for key in shared if getattr(written, key, None) is not None
-    }
+        written = f"parse_format: {_written(example)}"
+        together = f"{named} with {written}" if named else written
+        if parsed is not None:
+            steps.append(
+                "parse_format holds a format that a declared column does not take. "
+                f"Replace it: {together}."
+            )
+        else:
+            steps.append(f"Add {'both' if named else 'parse_format'}, for example {together}.")
+    return Advice(" ".join(steps))
 
 
 def check_column(column: Any) -> str | None:
@@ -162,7 +152,7 @@ def check_column(column: Any) -> str | None:
         raise PydanticCustomError(
             _INVALID,
             "logical_type and parse_format are required together.",
-            _missing_advice(present),
+            {"advice": _missing_advice(present)},
         )
     try:
         build_contract({**present, "error_policy": present.get("error_policy", "fail")})

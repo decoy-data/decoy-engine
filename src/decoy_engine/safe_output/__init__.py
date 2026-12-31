@@ -38,13 +38,14 @@ from decoy_engine.safe_output._file_metadata import (
 from decoy_engine.safe_output._log_filter import SafeRecordFilter
 from decoy_engine.safe_output._render import render_failure
 from decoy_engine.safe_output._validation import (
+    Advice,
     ConfigProblem,
-    register_advice,
     validation_problems,
 )
 
 __all__ = [
     "WITHHELD",
+    "Advice",
     "ConfigProblem",
     "EventKind",
     "Flag",
@@ -62,7 +63,6 @@ __all__ = [
     "output_schema",
     "output_table",
     "read_projection",
-    "register_advice",
     "register_mint_callers",
     "render_failure",
     "safe_error_label",
