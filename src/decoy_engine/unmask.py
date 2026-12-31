@@ -486,12 +486,7 @@ def unmask_pipeline(
             raise ExecutionError(
                 code=exc.code, message=reasons.lookup(exc.code)[0].summary
             ) from exc
-        opened = OpenVault(
-            entries,
-            ambiguous,
-            proven=vault_origin == "proven",
-            check_key=mask_key if vault_origin is None else None,
-        )
+        opened = OpenVault.for_origin(entries, ambiguous, vault_origin, mask_key)
     reports: list[UnmaskColumnReport] = []
     outputs: dict[str, pa.Table] = {}
     warnings: list[str] = []

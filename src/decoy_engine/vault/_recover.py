@@ -15,7 +15,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
@@ -53,6 +52,17 @@ class OpenVault:
     ambiguous: int
     proven: bool
     check_key: OpaqueBox | None = None
+
+    @classmethod
+    def for_origin(
+        cls,
+        entries: Mapping[tuple[str, str], str],
+        ambiguous: int,
+        vault_origin: str | None,
+        mask_key: OpaqueBox,
+    ) -> OpenVault:
+        check_key = mask_key if vault_origin is None else None
+        return cls(entries, ambiguous, proven=vault_origin == "proven", check_key=check_key)
 
 
 @dataclass(frozen=True)
@@ -108,8 +118,7 @@ def _readings(source: str) -> Iterator[object]:
             yield number
         return
     try:
-        datetime.fromisoformat(source)  # ISO forms only: pandas also reads words like "now"
-        moment = pd.Timestamp(source)  # keeps the nanoseconds that `datetime` drops
+        moment = datetime.fromisoformat(source)
     except ValueError:
         return
     if moment.tzinfo is not None and str(moment) == source:
@@ -126,11 +135,8 @@ def _not_the_hash(
         hashed = hash_array(
             [reading for _, reading in waiting], seed=key.item(0), namespace=namespace
         )
-        proven.update(
-            token
-            for (token, _), made in zip(waiting, hashed.to_pylist(), strict=True)
-            if token == made
-        )
+        made = zip(waiting, hashed.to_pylist(), strict=True)
+        proven |= {token for (token, _), digest in made if token == digest}
     return {token for token, _ in found} - proven
 
 
