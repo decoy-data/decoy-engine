@@ -1,10 +1,11 @@
 # decoy-engine-native
 
-Compiled Rust companion to [decoy-engine](https://github.com/decoy-data/decoy-engine). It ships the
-`KeyedDerivationKernel`, the security-sensitive native masking kernel (HKDF-SHA256 then
-HMAC-SHA256 over the Arrow C Data Interface, reproducing the engine's shipped `hash` strategy byte
-for byte), and the deterministic-faker index kernel (one pool-index derivation per row, reproducing
-the engine's shipped `derive_index` byte for byte). Everything else the engine does stays pure
+Compiled Rust companion to [decoy-engine](https://github.com/decoy-data/decoy-engine). It ships
+kernels for the heaviest masking steps: the `KeyedDerivationKernel` (HKDF-SHA256 then HMAC-SHA256
+over the Arrow C Data Interface, reproducing the engine's `hash` strategy byte for byte), the
+deterministic index draws (reproducing the engine's `derive_index` byte for byte),
+format-preserving encryption with its checksum schemes, and the matching and splicing of text
+masking and redaction. `src/lib.rs` lists every function it exports. The rest of the engine stays
 Python.
 
 ## Why a separate package

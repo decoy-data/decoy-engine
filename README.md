@@ -59,9 +59,11 @@ The `vault` extra installs nothing. It is kept as an alias so older install line
 ### Native companion
 
 `decoy-engine-native` is a separate, optional Rust package in this repository
-([`decoy-engine-native/`](decoy-engine-native/README.md)). It holds two compiled kernels: keyed
-hashing (HKDF-SHA256 then HMAC-SHA256) and the deterministic index for faker pools. They produce
-the same bytes as the Python code and exist for speed. Without the companion, the engine uses its
+([`decoy-engine-native/`](decoy-engine-native/README.md)). It holds compiled kernels for the
+heaviest masking steps: keyed hashing (HKDF-SHA256 then HMAC-SHA256), the deterministic index
+draws behind faker and the date strategies, format-preserving encryption, and the matching and
+splicing of text masking and redaction. They produce the same bytes as the Python code and exist
+for speed. Without the companion, the engine uses its
 pandas path for those columns. The result is correct and slower. The CLI bundle always includes
 the companion. The engine has no `native` extra yet, because the companion has no package release.
 Build it from a clone with `maturin develop` inside `decoy-engine-native/`. Wheels are built for
