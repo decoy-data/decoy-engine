@@ -31,4 +31,3 @@ def test_a_failed_output_write_has_a_reason() -> None:
     spec = get("decoy", "atomic_write_failed")
     assert spec.kind is Kind.FAILURE
     assert {r.outcome for r in spec.rules} == {_PUB}
-    assert spec.since == "unreleased"

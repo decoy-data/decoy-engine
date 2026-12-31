@@ -9,7 +9,7 @@ import pytest
 
 from decoy_engine import records
 from decoy_engine.records import RecordError, canonical_bytes
-from tests.unit.records._helpers import PRODUCER, T0, evidence_corpus, make, raw_of
+from tests.unit.records._helpers import PRODUCER, T0, evidence_corpus, make, raw_of, seal
 
 LAYOUT = {"columns": [{"name": "id", "start": 0, "width": 8}], "exact_record_width": True}
 
@@ -53,5 +53,45 @@ def test_the_scan_baseline_takes_no_format() -> None:
 def test_a_default_export_keeps_back_a_record_with_a_layout_that_is_not_structural() -> None:
     bad = {"columns": [{"name": "id", "start": 0, "width": 8, "note": "CANARY-7f3a"}]}
     env = make("evidence", _manifest(format="fixed_width", layout=bad), labels={})
-    lines = records.export_lines([raw_of(env)], producer=PRODUCER, exported_at=T0)
+    raw = raw_of(env)
+    lines = list(records.export_lines([raw], producer=PRODUCER, exported_at=T0))
+    header, *items = records.read_export(lines)
+    assert items == [] and header.record_count == 0
+    assert header.withheld_records == (raw["id"],)
     assert "CANARY-7f3a" not in b"".join(lines).decode("utf-8")
+
+
+def test_a_default_export_carries_a_structural_layout() -> None:
+    env = make("evidence", _manifest(format="fixed_width", layout=LAYOUT), labels={})
+    lines = records.export_lines([raw_of(env)], producer=PRODUCER, exported_at=T0)
+    header, item = records.read_export(lines)
+    assert header.record_count == 1 and header.withheld_records == ()
+    assert item.record.raw["payload"]["input_fingerprints"]["claims"]["layout"] == LAYOUT
+
+
+def _with_keys_of_a_later_writer() -> dict[str, Any]:
+    """A stored record whose input entry holds a key this reader does not declare, which is what
+    `format` and `layout` are to a reader from before them."""
+    env = raw_of(make("evidence", _manifest(), labels={}))
+    env["payload"] = deepcopy(env["payload"])
+    env["payload"]["input_fingerprints"]["claims"]["later_key"] = "csv"
+    return seal(env)
+
+
+def test_a_reader_accepts_a_key_it_does_not_declare_and_keeps_it_raw() -> None:
+    decoded = records.decode(canonical_bytes(_with_keys_of_a_later_writer()))
+    assert isinstance(decoded, records.DecodedRecord)
+    assert decoded.raw["payload"]["input_fingerprints"]["claims"]["later_key"] == "csv"
+    assert not hasattr(decoded.payload.input_fingerprints["claims"], "later_key")
+
+
+def test_a_default_export_withholds_a_record_with_a_key_it_does_not_declare() -> None:
+    raw = _with_keys_of_a_later_writer()
+    lines = records.export_lines([raw], producer=PRODUCER, exported_at=T0)
+    header, *items = records.read_export(lines)
+    assert items == [] and header.withheld_records == (raw["id"],)
+
+
+def test_a_writer_refuses_a_key_it_does_not_declare() -> None:
+    with pytest.raises(RecordError):
+        make("evidence", _manifest(later_key="csv"), labels={})
