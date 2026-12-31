@@ -1,4 +1,9 @@
 {
+  "0.28.29": {
+    "A validated or compiled config, source headers, names files,": "the Breaking bullet on a name that begins with a password URL covers it",
+    "An interrupt that arrives while a failed run removes its sta": "a fix: the interrupt is still raised, after the removal has ended",
+    "A vault does not record which run wrote a file, so `unmask_p": "the Breaking bullets on `vault_origin` and on the status `vault_reversed` cover it"
+  },
   "0.28.26": {
     "- Two columns of one group that write one option with differ": "the Breaking bullet on an option of a composite group covers it",
     "- Validation judges an option beside those of the whole grou": "the Breaking bullet on an option of a composite group covers it",

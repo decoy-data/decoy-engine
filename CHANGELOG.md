@@ -60,7 +60,8 @@ original also received. The vault file format is unchanged.
 A caller can pass `pipeline_sha256` to `DeliveryStage.open` or `PublicationRequest`. The
 publication record then carries it as `decoy-publication/v2`, and an existing
 record of the same result with another digest is a conflict. A different result keeps its outcome:
-the target is occupied, or the commit is not visible in an uncertain recovery. Without the digest
+a conflict under the same operation id, an occupied target under another one, or a commit that is
+not visible in an uncertain recovery. Without the digest
 the record is `v1` as before.
 
 Text comes back in one Unicode spelling per token: two spellings of one text, or two UTC offsets
@@ -88,7 +89,7 @@ The same reasons come from local reads, the cloud CSV readers, the capacity esti
 The errors for a source that cannot be read, a denied or unreadable file, a fixed-width cast or
 width fault, a snapshot's joint or high-cardinality refusal and a pool that runs out show a table
 or column name only when it is a plain name, and `<name>` otherwise. A plain name is shown as
-before. A name longer than 128 characters or with a character that does not print is refused too.
+before. A name longer than 128 characters or with a character that does not print is shown as `<name>` too.
 The fixed-width writer's missing, extra and duplicate column lists follow the same rule. A strict file handle's `display` hides such a name the same way, so reader messages that
 print it do too. `ScanSourceError.table` holds the name as shown.
 

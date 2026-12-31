@@ -313,8 +313,9 @@ hex digits, the SHA-256 of the pipeline file of the run, as the caller gave it. 
 `PublicationRequest.pipeline_sha256`), and `v1` otherwise. It reads both. The digest is not part of
 `result_id`. A request with a digest adopts an existing unit, also in the recovery of an uncertain
 commit, only when its record carries the same digest; with another digest and the same result the
-outcome is `operation_conflict` (`decoy.publication_operation_conflict`). A different result is
-occupied, or not visible in an uncertain recovery, as without a digest. The record is not signed: it detects a mistaken vault or pipeline file, not a person
+outcome is `operation_conflict` (`decoy.publication_operation_conflict`). A different result
+is a conflict under the same operation id, occupied under another one, and not visible in an
+uncertain recovery, as without a digest. The record is not signed: it detects a mistaken vault or pipeline file, not a person
 who edits the run folder.
 
 An artifact `path` is relative to the unit root, `/`-separated; no component is empty, `.` or
