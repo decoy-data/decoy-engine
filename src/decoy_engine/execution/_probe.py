@@ -307,9 +307,9 @@ def _run_one_probe(
         result = run_isolated(
             child_config,
             scaled.sources,
-            # No cap where none can be set. The callers already hold the input, and the larger
-            # sample is 10% of the rows, which needs far less than the whole job; `timeout_s`
-            # stops a child that swaps.
+            # No cap where none can be set, so no hard bound: the larger sample is 10% of the
+            # rows with no row ceiling. The callers already hold the input, and `timeout_s`
+            # (`DEFAULT_PROBE_TIMEOUT_S`, 600 s) ends a child that swaps.
             mem_cap_bytes=mem_cap_bytes if cap_supported() else None,
             isolate=True,
             timeout_s=timeout_s,
