@@ -278,3 +278,32 @@ def test_a_run_that_keeps_the_copy_says_so(tmp_path: Path) -> None:
     told = [w for w in result.warnings if w.code == NOTICE]
     assert [(w.column, w.detail["table"]) for w in told] == [("copy", "t")]
     assert result.outputs["t"].column("copy").to_pylist() == ["a@x.org"]
+
+
+# -- look-alike names: exact for "has its own entry", folded for "might read a changed column" ----
+
+FULLWIDTH_C = "\uff43opy"  # NFKC form: `copy`
+FULLWIDTH_E = "\uff45mail"
+FULLWIDTH_M = "\uff4did"
+
+
+def test_an_entry_of_a_look_alike_name_is_not_the_entry_of_the_new_column() -> None:
+    config = _config([_derive("copy", "email")], _col("email"), _col(FULLWIDTH_C))
+    assert _refused(config).reference == "copy"
+    assert (
+        derived_target_notices(
+            _config([_derive("copy", "email")], _col("email"), _col(FULLWIDTH_C, "passthrough"))
+        )
+        == ()
+    )
+
+
+def test_a_look_alike_entry_does_not_hide_a_masked_column() -> None:
+    config = _config([_derive("copy", "email")], _col("email"), _col(FULLWIDTH_E, "passthrough"))
+    assert _refused(config).reference == "copy"
+
+
+def test_a_plain_derived_column_does_not_hide_a_look_alike_that_is_not() -> None:
+    ops = [_derive(FULLWIDTH_M, "email"), _derive("mid", "plain"), _derive("copy", "mid")]
+    config = _config(ops, _col("email"), _col(FULLWIDTH_M, "passthrough"))
+    assert _refused(config).reference == "copy"
