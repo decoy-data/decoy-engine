@@ -16,6 +16,8 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.vault import VaultWriter, load_vault
+from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.unit.unmask._vault_cases import CASES, Run, cells, mask, mask_case, unmask
 
 UNVERIFIED = "vault_reversed_unverified"
@@ -60,18 +62,7 @@ def test_the_cells_that_match_come_back_beside_the_ones_that_do_not(tmp_path: Pa
     mixed = Run(
         run.config, run.source, {"t": pa.table({"v": [token, "REDACTED", "zzz"]})}, run.vault
     )
-    both = tmp_path / "both.bin"
-    from decoy_engine.vault import VaultWriter, load_vault
-    from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
-
-    key = THROWAWAY_KEY_PROVIDER.mask_key()
-    writer = VaultWriter(key)
-    for path in (run.vault, other.vault):
-        for (namespace, masked), source in load_vault(path, key)[0].items():
-            writer.add([(namespace, masked, source)])
-    writer.write(str(both))
-
-    result = unmask(mixed, str(both))
+    result = unmask(mixed, _merged_vault(tmp_path / "both.bin", run, other))
 
     assert cells(result.outputs["t"], "v") == ["heidi", "REDACTED", "zzz"]
     report = _report(result)
@@ -164,3 +155,73 @@ def test_two_spellings_of_one_text_stay_masked(tmp_path: Path) -> None:
 
     assert cells(result.outputs["t"], "v") == [token, token]
     assert _report(result).left_masked == 2
+
+
+def _merged_vault(path: Path, *runs: Run) -> str:
+    key = THROWAWAY_KEY_PROVIDER.mask_key()
+    writer = VaultWriter(key)
+    for run in runs:
+        for (namespace, masked), source in load_vault(run.vault, key)[0].items():
+            writer.add([(namespace, masked, source)])
+    writer.write(str(path))
+    return str(path)
+
+
+# Texts that read as a timestamp which has no UTC form.
+EDGE_TEXTS = ["0001-01-01 00:00:00+01:00", "9999-12-31 23:00:00-01:00"]
+
+
+@pytest.mark.parametrize("text", EDGE_TEXTS)
+def test_a_text_at_the_edge_of_the_calendar_comes_back(tmp_path: Path, text: str) -> None:
+    run = mask_case(tmp_path, CASES["hash"], {"v": [text, "heidi"]})
+
+    assert cells(unmask(run).outputs["t"], "v") == [text, "heidi"]
+
+
+@pytest.mark.parametrize("text", EDGE_TEXTS)
+def test_a_wrong_edge_text_stays_masked_beside_a_good_row(tmp_path: Path, text: str) -> None:
+    run = mask_case(tmp_path / "run", CASES["hash"], {"v": ["heidi"]})
+    other = mask_case(tmp_path / "other", CASES["redact"], {"v": [text]})
+    token = cells(run.masked["t"], "v")[0]
+    mixed = Run(run.config, run.source, {"t": pa.table({"v": [token, "REDACTED"]})}, run.vault)
+
+    result = unmask(mixed, _merged_vault(tmp_path / "both.bin", run, other))
+
+    assert cells(result.outputs["t"], "v") == ["heidi", "REDACTED"]
+    assert (_report(result).restored, _report(result).left_masked) == (1, 1)
+
+
+def test_a_child_that_spells_its_parents_number_shorter_stays_masked(tmp_path: Path) -> None:
+    """1.2 joins 1.20 and takes its token. The vault holds `1.2`, which does not hash to it."""
+    child = {"name": "v", "strategy": "from_parent", "namespace": "own", "vault": True}
+    edge = {
+        "parent": {"table": "p", "columns": ["v"]},
+        "children": [{"table": "c", "columns": ["v"]}],
+        "orphan_policy": "fail",
+        "namespace": "ns",
+    }
+    parents = pa.array([Decimal("1.20"), Decimal("2.20")], pa.decimal128(20, 2))
+    children = pa.array([Decimal("2.2"), Decimal("1.2")], pa.decimal128(20, 1))
+    run = mask(
+        tmp_path,
+        {"p": ({"v": parents}, [HASHED]), "c": ({"v": children}, [child])},
+        relationships=[edge],
+    )
+
+    result = unmask(run)
+
+    assert cells(result.outputs["p"], "v") == ["1.20", "2.20"]
+    assert cells(result.outputs["c"], "v") == cells(run.masked["c"], "v")
+    assert _report(result, table="c").status == "vault_miss"
+    stated = unmask(run, vault_origin="stated")
+    assert cells(stated.outputs["c"], "v") == ["2.2", "1.2"]
+
+
+def test_the_vault_of_another_run_can_give_its_own_spelling(tmp_path: Path) -> None:
+    """The check is a hash match of the normal form, and two spellings share one."""
+    decomposed = unicodedata.normalize("NFD", "café")
+    composed = unicodedata.normalize("NFC", decomposed)
+    run = mask_case(tmp_path / "a", CASES["hash"], {"v": [decomposed]})
+    other = mask_case(tmp_path / "b", CASES["hash"], {"v": [composed]})
+
+    assert cells(unmask(run, other.vault).outputs["t"], "v") == [composed]
