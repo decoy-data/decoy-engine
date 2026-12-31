@@ -170,9 +170,8 @@ def run_pipeline_isolated(
             caller in this codebase).
         sources: same as `run_pipeline`'s `sources`. Staged in a private directory
             as Parquet for exact types or Arrow IPC for the remaining types.
-        mem_cap_bytes: if given, a hard `resource.setrlimit` ceiling (Linux) applied
-            IN THE CHILD before it loads sources or calls `run_pipeline`
-            (see `_isolated_worker`). `None` (default) applies no cap.
+        mem_cap_bytes: if given, a hard ceiling (Linux) set in the child before it loads
+            sources (see `_isolated_worker`). `None` (default) applies no cap.
         rlimit_kind: `"data"` (default, brk + anonymous mmaps) or `"as"`
             (total address space) -- see `_isolated_common.RLIMIT_KINDS`.
         staging_dir: scratch root for the payload + (when `output_dir` is
