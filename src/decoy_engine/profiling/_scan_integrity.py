@@ -41,13 +41,17 @@ import pyarrow as pa
 from decoy_engine import fileaccess, reasons
 from decoy_engine._duckdb_read import fetch_scalar
 from decoy_engine._execution_error import name_repr
+from decoy_engine._safe_text import is_memory_failure
 from decoy_engine.config import PipelineConfigError, RelationshipConfig, parse_relationship_config
 from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.fileaccess import ScratchDir, scratch_native
 from decoy_engine.fileaccess._protected_dir import Win32Scratch
+from decoy_engine.internal.memory_limit import require_megabytes
 from decoy_engine.profiling._key_loading import (
     JOIN_KEY_KIND,
+    KeyCheckMemoryError,
     cast_batch,
+    check_widths,
     duck_types,
     table_type,
     value_type,
@@ -362,44 +366,6 @@ def _before_fetch(conn: Any) -> None:
     lets a test see the spill files while the loaded tables still exist."""
 
 
-def _span(t: pa.DataType) -> tuple[int, int]:
-    bits = t.bit_width
-    if pa.types.is_unsigned_integer(t):
-        return 0, 2**bits - 1
-    return -(2 ** (bits - 1)), 2 ** (bits - 1) - 1
-
-
-_SPANS: Final = {"BIGINT": _span(pa.int64()), "HUGEINT": (-(2**127), 2**127 - 1)}
-
-
-def _check_widths(
-    batch: pa.RecordBatch,
-    keys: KeyBatches,
-    duck: Sequence[str | pa.DataType | None],
-    role: Literal["parent", "child"],
-) -> None:
-    """Refuse a batch whose integer key column does not fit the type its table was created with.
-    DuckDB would raise its own overflow error, whose text can carry the value."""
-    columns = zip(_labels(len(duck)), keys.schema.types, duck, batch.schema.types, strict=False)
-    for label, declared, kind, actual in columns:
-        if kind is None:
-            span = _span(declared) if pa.types.is_integer(declared) else None
-        else:
-            span = _SPANS.get(kind)
-        if span is None:
-            continue
-        actual = value_type(actual)
-        if pa.types.is_null(actual):
-            continue
-        if (
-            pa.types.is_integer(actual)
-            and span[0] <= _span(actual)[0]
-            and _span(actual)[1] <= span[1]
-        ):
-            continue
-        raise PipelineConfigError(f"key {label} of the {role} is wider than its declared type")
-
-
 def _load(
     conn: Any,
     table: Literal["parent", "child"],
@@ -427,7 +393,7 @@ def _load(
     )
     scratch_native(conn.execute, f"CREATE TABLE {table} AS SELECT {picks} FROM incoming")
     for batch in keys.batches():
-        _check_widths(batch, keys, duck, table)
+        check_widths(batch, keys.schema.types, duck, table)
         loaded = cast_batch(batch, duck)
         if loaded is None:
             return False
@@ -458,10 +424,15 @@ def key_facts(
 ) -> KeyFacts:
     """Counts for `parent` and each of `children`, computed in a DuckDB connection that spills
     under `scratch` (caller-owned; a `Path` is adopted as it always was) and is closed on every
-    exit. Exceptions propagate."""
-    return _key_facts(
-        parent, children, scratch, memory_limit, parent.bounded and all(k.bounded for k in children)
-    )
+    exit. Running out of memory anywhere raises `KeyCheckMemoryError`, so no partial count is
+    ever returned; other exceptions propagate."""
+    bounded = parent.bounded and all(k.bounded for k in children)
+    try:
+        return _key_facts(parent, children, scratch, memory_limit, bounded)
+    except Exception as exc:
+        if not is_memory_failure(exc):
+            raise
+    raise KeyCheckMemoryError(require_megabytes(memory_limit), MEMORY_LIMIT)
 
 
 def _key_facts(

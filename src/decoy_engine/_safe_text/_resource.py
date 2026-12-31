@@ -52,6 +52,10 @@ MEMORY_ERROR_MARKERS: tuple[str, ...] = (
 )
 MEMORY_ERROR_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"Unknown error: Wrapping \S+ failed"),
+    # DuckDB's allocator. It can arrive as another class: a failed commit is a
+    # TransactionException, which would otherwise read as a damaged file.
+    re.compile(r"could not allocate block of size"),
+    re.compile(r"failed to allocate data of size"),
 )
 GLIBC_TLS_OOM_MARKER = "cannot allocate memory for thread-local data"
 

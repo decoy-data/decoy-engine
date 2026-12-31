@@ -22,6 +22,8 @@ from typing import Any, NamedTuple, cast, get_args
 from decoy_engine import reasons
 from decoy_engine.detection.types import DetectorSource
 from decoy_engine.errors import DecoyError
+from decoy_engine.profiling import MEMORY_LIMIT
+from decoy_engine.profiling._key_loading import larger_budget_hint
 from decoy_engine.reasons import MAX_NAME_LEN, ReasonRef, reason_ref_payload
 from decoy_engine.verification.postmask import _keys
 from decoy_engine.verification.postmask.finding_reader import VerdictRow, project_for_verdict
@@ -44,6 +46,7 @@ _ORDER: tuple[ReasonRef, ...] = (
     *(
         c.spec.ref
         for c in (
+            _P.CHECK_OUT_OF_MEMORY,
             _P.CHECK_ERROR,
             _P.KEY_COLUMN_MISSING,
             _P.KEY_TYPE_MISMATCH,
@@ -60,6 +63,7 @@ _CHECK_ERROR, _KEY_TYPE_MISMATCH, _FINDING_BLOCKED = (
     _P.KEY_TYPE_MISMATCH.spec.ref,
     _P.FINDING_BLOCKED.spec.ref,
 )
+_OUT_OF_MEMORY = _P.CHECK_OUT_OF_MEMORY.spec.ref
 _ORPHANS = _P.FOREIGN_KEY_ORPHANS_INTRODUCED.spec.ref
 _QUARANTINED = _P.FOREIGN_KEY_ORPHANS_QUARANTINED.spec.ref
 _FALLBACK_SUMMARY = "The post-scan integrity check blocked the run."
@@ -137,7 +141,7 @@ def _reachable_key_shape(
     """Whether `_keys.check_keys` can write this row. The code lists come from `_keys.key_codes`
     itself, run over each count pattern, so there is no second copy of that table."""
     if status == "error":
-        return baseline == "not_run" and refs == (_CHECK_ERROR,)
+        return baseline == "not_run" and refs in {(_CHECK_ERROR,), (_OUT_OF_MEMORY,)}
     if status == "key_column_missing":
         expected = _keys.key_codes(status, kind, baseline, _keys.KeyCounts(), _keys.KeyCounts())
         return baseline == "not_run" and refs == tuple(code.spec.ref for code in expected)
@@ -296,6 +300,15 @@ def block_location(report: Mapping[str, Any]) -> str:
     return ", ".join(spots[:_MAX_SPOTS])
 
 
+def _budget_hint(report: Mapping[str, Any]) -> str:
+    limits = [
+        key["memory_limit_mb"]
+        for key in _rows(report, "keys")
+        if isinstance(key, Mapping) and type(key.get("memory_limit_mb")) is int
+    ]
+    return larger_budget_hint(min(limits), MEMORY_LIMIT) if limits else ""
+
+
 class PostScanBlockedError(DecoyError):
     """A post-scan report blocked the run; the outputs are withheld.
 
@@ -317,6 +330,8 @@ class PostScanBlockedError(DecoyError):
         )
         where = block_location(report) if _FINDING_BLOCKED in self.verdict.codes else ""
         self.message = f"{summary} At {where}." if where else summary
+        if first == _OUT_OF_MEMORY:
+            self.message += _budget_hint(report)
         super().__init__(self.message)
 
     def __reduce__(self) -> tuple[Any, ...]:
@@ -338,7 +353,8 @@ def raise_if_ner_blocked(report: Mapping[str, Any], *, ner_findings: str) -> Non
     then unknown. Any other blocking code rides along in `codes` (and leads by `_ORDER`) but
     alone stays report-only there."""
     verdict = post_scan_verdict(report, ner_findings=ner_findings)
-    unknown = ner_findings == "fail" and _CHECK_ERROR in verdict.codes
+    unchecked = {_CHECK_ERROR, _OUT_OF_MEMORY} & set(verdict.codes)
+    unknown = ner_findings == "fail" and bool(unchecked)
     enforced = _NER_BLOCKED in verdict.codes or unknown
     error = blocked_error(report, verdict) if enforced else None
     if error is None:
