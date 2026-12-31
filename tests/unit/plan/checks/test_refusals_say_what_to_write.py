@@ -12,6 +12,7 @@ from decoy_engine import PipelineConfigError
 from decoy_engine.config import parse_pipeline_config
 from decoy_engine.contracts import declared_casting as declared
 from decoy_engine.contracts.declared_casting import CURRENCY_EXAMPLE
+from decoy_engine.declared_casting import _catalog as catalog
 
 
 def _config(**column: Any) -> dict[str, Any]:
@@ -111,6 +112,65 @@ def test_an_output_format_no_declared_column_takes_is_removed(logical_type: str 
     assert "Remove output_format" in text
     kept = {"logical_type": logical_type} if logical_type else {}
     parse_pipeline_config(_config(**{**kept, **_example(text)}))
+
+
+def _catalog_examples(kernels: dict[str, Any]) -> list[dict[str, Any] | None]:
+    """One valid spec of every format id, as the catalog's golden vectors write it, and none."""
+    return [None, *(entry[-1][0][0] for entry in kernels.values())]
+
+
+def _apply(column: dict[str, Any], text: str) -> dict[str, Any]:
+    """`column` after the edit that `text` asks for."""
+    edited = {k: v for k, v in column.items() if not (k == "output_format" and "Remove " in text)}
+    named = re.search(r"logical_type: (\w+)", text)
+    if named:
+        edited["logical_type"] = named.group(1)
+    written = re.search(r"parse_format: (\{[^}]*\})", text)
+    if written:
+        edited["parse_format"] = yaml.safe_load(written.group(1))
+    return edited
+
+
+def test_every_suggested_edit_validates() -> None:
+    """For every parse format and output format of the registry, with no logical_type: the edit
+    that the message shows is accepted. A column that no edit of this kind repairs gets the plain
+    statement."""
+    failed, plain = [], 0
+    for parsed in _catalog_examples(catalog._PARSE):
+        for rendered in _catalog_examples(catalog._OUTPUT):
+            column = {"parse_format": parsed, "output_format": rendered}
+            column = {k: v for k, v in column.items() if v is not None}
+            if not column:
+                continue
+            text = _problem(**column).text
+            if "logical_type: " not in text and "parse_format: {" not in text:
+                plain += 1
+                assert text == "logical_type and parse_format go together."
+                continue
+            try:
+                parse_pipeline_config(_config(**_apply(column, text)))
+            except PipelineConfigError as exc:
+                failed.append((column, text, exc.problems[0].text))
+    assert failed == [], failed[:3]
+    # One format alone is always repaired, so the plain statement is left to pairs that disagree.
+    for side, kernels in (("parse_format", catalog._PARSE), ("output_format", catalog._OUTPUT)):
+        for spec in _catalog_examples(kernels)[1:]:
+            text = _problem(**{side: spec}).text
+            assert "logical_type: " in text, (side, spec, text)
+
+
+@pytest.mark.parametrize("code", ["OFF", "NO", "EUR"])
+def test_a_currency_code_that_yaml_reads_as_a_word_is_quoted(code: str) -> None:
+    column = {"output_format": {**CURRENCY_EXAMPLE, "currency_code": code}}
+    parse_pipeline_config(_config(**_apply(column, _problem(**column).text)))
+
+
+def test_a_boolean_format_on_both_sides_is_replaced_and_removed() -> None:
+    boolean = {"id": "boolean/text/v1"}
+    column = {"parse_format": boolean, "output_format": boolean}
+    text = _problem(**column).text
+    assert "Remove output_format" in text and "Replace" in text
+    parse_pipeline_config(_config(**_apply(column, text)))
 
 
 def _ids(table: dict[str, set[str]]) -> set[str]:
