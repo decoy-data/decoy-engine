@@ -235,40 +235,15 @@ def _text_for(err_type: str, ctx: dict[str, Any]) -> str:
     return template.format(expected_plural="" if count == 1 else "s", **values)
 
 
-_PAIR = "logical_type and parse_format go together."
+# What to write, where a registry summary does not say it. A validator puts one of these words in
+# its error context; the text is registered by the package that owns the settings, never read
+# from the error.
+_ADVICE: dict[str, str] = {}
 
 
-def _parse_format_advice(example: str) -> str:
-    return f"{_PAIR} Add parse_format, for example parse_format: {example}."
-
-
-# What to write for a declared type that lacks one of its two settings, by the closed word that
-# the validator puts in the error context.
-_DECLARED_MISSING = {
-    "parse_format:string": _parse_format_advice("{id: string/exact/v1}"),
-    "parse_format:integer": _parse_format_advice("{id: integer/ascii/v1}"),
-    "parse_format:decimal": _parse_format_advice("{id: decimal/plain/v1, precision: 12, scale: 2}"),
-    "parse_format:date": _parse_format_advice("{id: date/iso8601/v1}"),
-    "parse_format:currency": f"{_PAIR} Add parse_format with id: currency/explicit/v1 and its "
-    "precision, scale, separators, currency_code, token, token_position and sign_style.",
-    "logical_type": f"{_PAIR} Add logical_type, for example logical_type: integer with "
-    "parse_format: {id: integer/ascii/v1}.",
-}
-_FORMAT_UNKNOWN = (
-    "Unknown format id. The ids of parse_format are string/exact/v1, integer/ascii/v1, "
-    "decimal/plain/v1, decimal/grouped/v1, cobol/overpunch-ascii-trailing/v1, "
-    "cobol/zoned-ebcdic-trailing/v1, cobol/comp-3/v1, date/iso8601/v1, date/strptime/v1 and "
-    "currency/explicit/v1."
-)
-
-
-def _advice(err_type: str, ctx: Mapping[str, Any]) -> str | None:
-    """The fixed text that says what to write, where the registry summary does not."""
-    if err_type == reasons.plan.DECLARED_CAST_FORMAT_UNKNOWN:
-        return _FORMAT_UNKNOWN
-    if err_type == reasons.plan.DECLARED_CAST_CONTRACT_INVALID:
-        return _DECLARED_MISSING.get(str(ctx.get("missing")))
-    return None
+def register_advice(texts: Mapping[str, str]) -> None:
+    """Add engine-owned advice texts by the word that selects each one."""
+    _ADVICE.update(texts)
 
 
 def _problem(err: Mapping[str, Any]) -> ConfigProblem:
@@ -279,7 +254,9 @@ def _problem(err: Mapping[str, Any]) -> ConfigProblem:
         return ConfigProblem(err_type, location, _text_for(err_type, ctx))
     specs = reasons.lookup(err_type)
     if specs:
-        return ConfigProblem(err_type, location, _advice(err_type, ctx) or specs[0].summary)
+        return ConfigProblem(
+            err_type, location, _ADVICE.get(str(ctx.get("advice"))) or specs[0].summary
+        )
     # An unregistered custom type may be author- or data-derived, so it reports as a plain value error.
     return ConfigProblem(_VALUE_ERROR, location, _GENERIC)
 

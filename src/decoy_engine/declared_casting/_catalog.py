@@ -23,6 +23,7 @@ from decoy_engine import reasons
 from decoy_engine.contracts import (
     declared_casting as C,  # noqa: N812 -- short alias for the contract namespace
 )
+from decoy_engine.contracts.declared_casting import CURRENCY_EXAMPLE
 from decoy_engine.declared_casting import _cobol, _date, _numeric
 from decoy_engine.declared_casting._types import CastOutcome, fail, succeed
 
@@ -76,17 +77,6 @@ def _format_boolean(spec: Any, value: Any) -> CastOutcome:
 _INT = {"id": "integer/ascii/v1", "signed": True, "bit_width": 16}
 _DEC = {"id": "decimal/plain/v1", "precision": 5, "scale": 2}
 _GRP = {"id": "decimal/grouped/v1", "precision": 8, "scale": 2, "radix": ".", "group": ","}
-_CUR = {
-    "id": "currency/explicit/v1",
-    "currency_code": "USD",
-    "token": "$",
-    "token_position": "prefix",
-    "sign_style": "leading_minus",
-    "precision": 8,
-    "scale": 2,
-    "radix": ".",
-    "group": ",",
-}
 _OVP = {"id": "cobol/overpunch-ascii-trailing/v1", "precision": 5, "scale": 2}
 _ZON = {"id": "cobol/zoned-ebcdic-trailing/v1", "precision": 3, "scale": 0, "signed": True}
 _C3 = {"id": "cobol/comp-3/v1", "precision": 5, "scale": 0, "signed": True}
@@ -149,7 +139,7 @@ _PARSE: dict[str, tuple[Kernel, str, str, str, tuple[tuple[dict[str, Any], Any, 
         "text",
         "currency/explicit/v1",
         "bounded",
-        ((_CUR, "$1,234.50", Decimal("1234.50")),),
+        ((CURRENCY_EXAMPLE, "$1,234.50", Decimal("1234.50")),),
     ),
     "cobol/overpunch-ascii-trailing/v1": (
         _cobol.parse_overpunch,
@@ -226,7 +216,7 @@ _FORMAT: dict[str, tuple[Kernel, str, str, tuple[tuple[dict[str, Any], Any, Any]
         _numeric.format_currency,
         "currency/explicit/v1",
         "bounded",
-        ((_CUR, Decimal("1234.5"), "$1,234.50"),),
+        ((CURRENCY_EXAMPLE, Decimal("1234.5"), "$1,234.50"),),
     ),
     "cobol/overpunch-ascii-trailing/v1": (
         _cobol.format_overpunch,
