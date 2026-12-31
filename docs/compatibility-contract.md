@@ -2425,10 +2425,13 @@ acceptable cost.
 
 **Pre-GA correction (`unmask` hashes before it restores, decided 2026-12-31).** Breaking for a
 caller that passes no `vault_origin`: a value of a full-length `hash` column now comes back only when
-the hash of the vault value, under the column's namespace and the mask key, is the masked cell.
-Otherwise the cell stays masked and counts in `left_masked`, and a column with no restored cell is
-`vault_miss`. `"stated"` and `"proven"` are unchanged. No reason
-code, public signature or vault format changes.
+the hash of the vault value's normal form, under the hash rule's namespace and the mask key, is the
+masked cell. Otherwise the cell stays masked and counts in `left_masked`. `vault_miss` means at least
+one non-null cell and no accepted recovery, also when every cell has a vault entry; an empty or
+all-null column keeps `vault_reversed_unverified` with both counts zero. The match is of the normal
+form, so a vault of another run can give another spelling of one text. `"stated"` and `"proven"` are
+unchanged. No reason code changes, and the signatures of `unmask_pipeline` and the vault file API and
+the vault format stay as they were.
 
 **Typed reasons for a CSV source that cannot be read (CSV-FAULT-REASONS, decided 2026-12-30).** A CSV source
 that cannot be read raises `PipelineValidationError` with a `source_file.*` code and the table in `.table` (as the name

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
@@ -105,10 +105,14 @@ def _holds_a_value(table: pa.Table | None, column: str) -> bool:
     return valid_cells(table.column(column)) > 0
 
 
-def _readings(source: str) -> Iterator[object]:
-    """The values a vault text can have been written from. A vault holds text, and a hash reads a
-    bool, a whole number and a timestamp by their type; every other type it reads as its text."""
+def _as_text(source: str) -> Iterator[object]:
     yield source
+
+
+def _as_its_type(source: str) -> Iterator[object]:
+    """The other values a vault text can have been written from. A vault holds text, and a hash
+    reads a bool, a whole number and a timestamp by their type. A reading that cannot be
+    converted is left out."""
     if source in ("True", "False"):
         yield source == "True"
     try:
@@ -121,10 +125,12 @@ def _readings(source: str) -> Iterator[object]:
         return
     try:
         moment = datetime.fromisoformat(source)
-    except ValueError:
+        if moment.tzinfo is None or str(moment) != source:
+            return
+        moment.astimezone(timezone.utc)  # the hash reads UTC, which the calendar may not hold
+    except (ValueError, OverflowError):
         return
-    if moment.tzinfo is not None and str(moment) == source:
-        yield moment
+    yield moment
 
 
 def _not_the_hash(
@@ -134,14 +140,18 @@ def _not_the_hash(
     hash_values: Callable[..., pa.Array],
 ) -> set[str]:
     """The tokens of `found` `(token, source)` pairs whose source does not hash to them."""
-    waiting = [(token, reading) for token, source in found for reading in _readings(source)]
     proven: set[str] = set()
-    for namespace in namespaces:
-        hashed = hash_values(
-            [reading for _, reading in waiting], seed=key.item(0), namespace=namespace
-        )
-        made = zip(waiting, hashed.to_pylist(), strict=True)
-        proven |= {token for (token, _), digest in made if token == digest}
+    # The text first: most sources are hashed as their text, and need no other reading.
+    for readings in (_as_text, _as_its_type):
+        waiting = [
+            (t, value) for t, source in found if t not in proven for value in readings(source)
+        ]
+        for namespace in namespaces:
+            hashed = hash_values(
+                [value for _, value in waiting], seed=key.item(0), namespace=namespace
+            )
+            made = zip(waiting, hashed.to_pylist(), strict=True)
+            proven |= {token for (token, _), digest in made if token == digest}
     return {token for token, _ in found} - proven
 
 

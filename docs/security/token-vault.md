@@ -104,8 +104,14 @@ those.
 
 The config that says this can differ from the one that made the file. So with `None` each value
 from the vault is hashed again, under the mask key and the namespace of the `hash` rule, and comes
-back only when the result is the masked cell. A cell that does not match stays masked and counts in
-`left_masked`.
+back only when the hash of its normal form is the masked cell. A cell that does not match stays
+masked and counts in `left_masked`. A column is `vault_miss` when it has at least one non-null cell
+and no value was accepted.
+
+Some values therefore stay masked without a statement although the vault is the file's own: a
+child key that spells its parent's number another way (`1.2` under a parent `1.20`), because the
+vault holds the child's text and the token is the parent's; and a timestamp with digits below a
+microsecond.
 
 `"proven"` needs all four of these from one `decoy-publication/v2` record
 ([publication](../publication.md)):
