@@ -20,6 +20,7 @@ from decoy_engine import apply_table_transforms
 from decoy_engine._pandas_meta._columns import stored_index_fields
 from decoy_engine.config import SOURCE_ORIGIN, final_bindings, parse_ops
 from decoy_engine.errors import DecoyError
+from decoy_engine.execution.chunked._table_ops_prepass import prepass_table_ops
 
 _BIG = 2**60
 _INTEGER = {
@@ -117,6 +118,14 @@ _CASES: dict[str, tuple[list, list | None, Any, str | None]] = {
         _people,
         None,
     ),
+    "limit_only": ([_limit(3)], None, _people, None),
+    "drop_only": ([_drop("first", "a")], None, _people, None),
+    "derived_from_a_masked_column": (
+        [_derive("plain", "first"), _drop("first")],
+        [{"name": "first", "strategy": "redact"}],
+        _people,
+        "derived_column_needs_entry",
+    ),
     "drop_missing": ([_drop("nope")], None, _people, "drop_column_missing"),
     "filter_missing": ([_filter("nope > 1")], None, _people, "filter_expression_error"),
     "filter_dropped": (
@@ -163,8 +172,6 @@ _CASES: dict[str, tuple[list, list | None, Any, str | None]] = {
 
 def _prepass(config: dict, table: pa.Table, batch_rows: int) -> Any:
     """The one seam of part one: batches in, kept positions and derived columns out."""
-    from decoy_engine.execution.chunked._table_ops_prepass import prepass_table_ops
-
     batches = (pa.Table.from_batches([b]) for b in table.to_batches(max_chunksize=batch_rows))
     return prepass_table_ops(config, "t", table.schema, batches)
 
@@ -357,16 +364,51 @@ def test_every_date_value_refused_today_is_refused(name: str, read: bool, at: in
 
 
 @pytest.mark.parametrize("name", _DECLINED)
-def test_an_unlisted_type_that_no_op_reads_keeps_todays_path(name: str) -> None:
+def test_an_unlisted_type_that_no_op_names_keeps_todays_path(name: str) -> None:
     whole = _with_column(_DECLINED[name])
 
-    assert _prepass(_config([_drop("x")]), whole, 1).declined is not None
-    assert _prepass(_config([_filter("k >= 0")]), whole, 1).declined is not None
+    assert _prepass(_config([_filter("k >= 0")]), whole, 1).declined == "unread_column_type"
 
 
-def test_a_dropped_time_column_with_one_late_nanosecond_is_not_admitted() -> None:
+@pytest.mark.parametrize("name", _DECLINED)
+def test_a_dropped_column_is_read_as_it_is(name: str) -> None:
+    config, whole = _config([_drop("x")]), _with_column(_DECLINED[name])
+
+    assert _outcome(lambda: _rebuilt(config, whole, 1)) == _oracle(config, whole)
+
+
+def test_a_dropped_time_column_with_one_late_nanosecond_still_refuses() -> None:
     whole = _with_column(pa.array([0, 0, 1], pa.time64("ns")))
     config = _config([_drop("x")])
 
-    assert _oracle(config, whole)[0] == "refused"
-    assert _prepass(config, whole, 1).declined is not None
+    expected = _oracle(config, whole)
+    assert expected[0] == "refused", expected
+    assert _outcome(lambda: _rebuilt(config, whole, 1)) == expected
+
+
+def test_a_declined_job_reads_nothing() -> None:
+    def batches() -> Any:
+        raise AssertionError("the source was read")
+        yield
+
+    found = prepass_table_ops(
+        _config([{"op": "sort", "by": ["age"]}]), "t", _people().schema, batches()
+    )
+
+    assert (found.declined, found.positions, found.derived) == ("sort", None, None)
+
+
+def test_a_date_a_strategy_reads_is_judged_on_every_batch() -> None:
+    day = 86_400_000
+    whole = pa.table({"k": pa.array(range(3)), "x": _of(pa.date64(), [0, day, day + 1])})
+
+    with pytest.raises(DecoyError) as info:
+        prepass_table_ops(
+            _config([_filter("k >= 0")]),
+            "t",
+            whole.schema,
+            (pa.Table.from_batches([b]) for b in whole.to_batches(max_chunksize=1)),
+            date_read={"x"},
+        )
+
+    assert info.value.code == "source_date_type_unsupported"
