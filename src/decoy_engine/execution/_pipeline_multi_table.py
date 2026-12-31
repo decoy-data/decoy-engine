@@ -89,11 +89,18 @@ class MultiTableSplit:
     dispatched: tuple[str, ...]
     full_frame: tuple[str, ...]
     reasons: Mapping[str, str]
-    # The declared-cast run that every dispatched table shares; None for a job with none.
-    cast_run: Any = None
+    # What the executor hands the dispatched tables: the declared-cast run they share, if any.
+    # A box, so the object that routing decided is the one the executor runs.
+    shared: dict[str, Any] = dataclasses.field(default_factory=dict, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "reasons", MappingProxyType(dict(self.reasons)))
+
+
+def sharing(split: MultiTableSplit, cast_run: Any) -> MultiTableSplit:
+    """`split` itself, with the cast run its dispatched tables use."""
+    split.shared["cast_run"] = cast_run
+    return split
 
 
 def _non_deterministic_nodes(
@@ -412,7 +419,7 @@ def run_multi_table_split(
                 key_provider=key_provider,
                 native_threads=native_threads,
                 dispatcher_enabled=True,
-                cast_run=split.cast_run,
+                cast_run=split.shared.get("cast_run"),
                 sources=siblings,
                 **lane_extra,
             )

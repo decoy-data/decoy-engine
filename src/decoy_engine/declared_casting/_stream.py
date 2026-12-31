@@ -211,7 +211,7 @@ def stage_declared_sources(
 ) -> dict[str, Any]:
     """Cast each declared source once, up front, through the shared staging writer."""
     return stage_typed_sources(
-        run.tables_in_order(),
+        sorted(run.tables()),  # the plan order, in which a whole-table run casts
         sources,
         batch_fn=lambda table, batch, offset: run.cast_batch(table, batch, offset=offset).table,
         empty_fn=lambda table, src: run.cast_batch(table, src.schema.empty_table(), offset=0).table,

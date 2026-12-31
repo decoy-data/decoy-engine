@@ -257,10 +257,6 @@ class DeclaredCastRun:
     def tables(self) -> frozenset[str]:
         return frozenset(self._tables)
 
-    def tables_in_order(self) -> tuple[str, ...]:
-        """The declared tables in the plan's order, which is the order a whole-table run casts."""
-        return tuple(self._tables)
-
     def typed_empty(self, table: str, src: pa.Table) -> pa.Table:
         """No rows of `src` in the types that `cast_batch` gives it; a sink fixes its schema on
         these before it sees a chunk. An undeclared table comes back as it is."""

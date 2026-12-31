@@ -245,7 +245,7 @@ def run_generate_and_mask_steps(
                 mask_quality_metrics,
                 mask_row_errors,
             ) = _multi_table.run_multi_table_split(
-                dataclasses.replace(split, cast_run=cast_run),
+                _multi_table.sharing(split, cast_run),
                 config,
                 resident_sources=merged_sources,
                 input_facts=keep_lazy,
