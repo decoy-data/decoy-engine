@@ -39,6 +39,7 @@ import pytest
 
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import IsolatedRunResult, run_pipeline_isolated
+from tests._hard_cap import needs_hard_cap
 
 _ENGINE_VERSION = "isolated-run-test"
 
@@ -306,6 +307,7 @@ class TestNormalJobCompletes:
 # --------------------------------------------------------------------------
 
 
+@needs_hard_cap
 class TestMemCapOom:
     # The child runs within megabytes of its RLIMIT_DATA cap, so it needs the host to itself.
     @pytest.mark.serial
@@ -823,6 +825,7 @@ class TestPayloadFilePermissions:
 
 
 class TestSignalNameGuard:
+    @pytest.mark.skipif(not hasattr(signal, "SIGRTMIN"), reason="macOS has no real-time signals")
     def test_real_time_signal_number_falls_back_to_numeric_label(self):
         from decoy_engine.execution._isolated_run import _signal_name
 

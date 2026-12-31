@@ -99,6 +99,7 @@ from decoy_engine.execution._isolated_reason import (
     memory_boundary,
 )
 from decoy_engine.execution._pipeline import run_pipeline
+from decoy_engine.execution.isolated import require_cap_support
 from decoy_engine.execution.isolated._environment import child_environment
 from decoy_engine.execution.isolated._functions import refuse_functions_of_the_caller
 from decoy_engine.execution.pipeline import RunTuning
@@ -169,9 +170,8 @@ def run_pipeline_isolated(
             caller in this codebase).
         sources: same as `run_pipeline`'s `sources`. Staged in a private directory
             as Parquet for exact types or Arrow IPC for the remaining types.
-        mem_cap_bytes: if given, a hard `resource.setrlimit` ceiling applied
-            IN THE CHILD before it loads sources or calls `run_pipeline`
-            (see `_isolated_worker`). `None` (default) applies no cap.
+        mem_cap_bytes: if given, a hard ceiling (Linux) set in the child before it loads
+            sources (see `_isolated_worker`). `None` (default) applies no cap.
         rlimit_kind: `"data"` (default, brk + anonymous mmaps) or `"as"`
             (total address space) -- see `_isolated_common.RLIMIT_KINDS`.
         staging_dir: scratch root for the payload + (when `output_dir` is
@@ -228,6 +228,7 @@ def run_pipeline_isolated(
     if request is not None:
         check_request(request)
     already_isolated = isolate and inside_isolated_worker()
+    require_cap_support(mem_cap_bytes)
     _require_ambient_for_paths(
         spawns=isolate and not already_isolated,
         names_paths=staging_dir is not None or output_dir is not None,

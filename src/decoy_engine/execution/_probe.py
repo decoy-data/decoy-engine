@@ -59,6 +59,7 @@ from decoy_engine.execution._probe_scale import (
     downscale_job,
     private_outputs,
 )
+from decoy_engine.execution.isolated import cap_supported
 from decoy_engine.execution.pipeline._native_notice import (
     child_lacks_function,
     child_lacks_key,
@@ -306,7 +307,11 @@ def _run_one_probe(
         result = run_isolated(
             child_config,
             scaled.sources,
-            mem_cap_bytes=mem_cap_bytes,
+            # No cap where none can be set, so no hard bound: the larger sample is 10% of each
+            # table's rows, at least 2,000 (all rows of a smaller table), with no ceiling. The
+            # callers hold the input already, and `timeout_s` (600 s for each child) or the parent
+            # watch ends a child that swaps.
+            mem_cap_bytes=mem_cap_bytes if cap_supported() else None,
             isolate=True,
             timeout_s=timeout_s,
             execution_mode="full_frame",

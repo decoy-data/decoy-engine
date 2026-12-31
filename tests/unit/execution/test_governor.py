@@ -63,6 +63,7 @@ from decoy_engine.execution._governor import (
     run_job_with_governor,
 )
 from decoy_engine.execution._isolated_common import IsolatedRunResult
+from tests._hard_cap import needs_hard_cap
 
 _ENGINE_VERSION = "governor-test"
 _MB = 1024 * 1024
@@ -876,6 +877,7 @@ class TestMonitorStopGuardsNeverStartedThread:
 
 
 @pytest.mark.serial
+@needs_hard_cap
 class TestRealSubprocessIntegration:
     def test_real_governor_kills_real_child_and_reroutes_to_diagnosed_exhaustion(self, tmp_path):
         cfg = _mask_config(tmp_path, n_cols=6)

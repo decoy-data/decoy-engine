@@ -2835,6 +2835,11 @@ they stand beside the key column. To migrate: write the options of the parent gr
 address as incoherent when the part before the `@` was not `first.last`, as with `{last}@{domain}`. A group with its options on the first column only, or with the same options on every column, keeps
 its output and its plan hash, except in the foreign-key case above. `keep` keeps its own rule.
 
+**Pre-GA change (memory cap of the isolated child on macOS, MAC-PROBE, 2026-12-31).** A hard cap needs Linux. On macOS
+`run_pipeline_isolated` with `mem_cap_bytes` refuses with `runtime/isolated_memory_cap_unsupported` before a child starts,
+and the sample probe runs without a cap. On macOS the probe now returns a measured number, so it can admit or refuse a
+job. On Linux nothing changes. No plan hash, artifact shape, output value or config key changes.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering
