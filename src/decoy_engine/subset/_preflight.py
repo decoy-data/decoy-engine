@@ -110,7 +110,6 @@ def run_subset_preflight(
     edges = build_subset_edges(relationships)
     failures: list[PreflightFailure] = []
     warnings: list[str] = []
-
     tables_referenced: set[str] = set()
     for edge in edges:
         tables_referenced.add(edge.parent_table)
