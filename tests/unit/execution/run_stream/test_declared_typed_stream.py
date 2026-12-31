@@ -133,3 +133,16 @@ def test_a_table_that_can_stream_is_not_read_whole_before_the_run(
         vault_writer=None,
     )
     assert got.names == read_whole
+
+
+def test_an_auto_run_with_a_sink_streams_a_declared_table(tmp_path: Path) -> None:
+    """The mode the CLI uses: no execution mode is asked for."""
+    cfg = _config(tmp_path, NUMBERS, DATES, "fail")
+    sink, target = rs.real_sink(tmp_path)
+    result = _run(cfg, sink=sink, chunk_size_rows=CHUNK, auto_chunk_threshold_rows=10)
+
+    assert result.outputs == {}
+    assert result.quality_metrics["auto_chunk"]["output"]["mode"] == "streamed"
+    assert (
+        pq.read_table(target / "t.parquet").to_pydict() == _resident(cfg).outputs["t"].to_pydict()
+    )
