@@ -11,6 +11,7 @@ import yaml
 from decoy_engine import PipelineConfigError
 from decoy_engine.config import parse_pipeline_config
 from decoy_engine.contracts import declared_casting as declared
+from decoy_engine.contracts.declared_casting import CURRENCY_EXAMPLE
 
 
 def _config(**column: Any) -> dict[str, Any]:
@@ -75,6 +76,41 @@ def test_a_column_with_neither_setting_is_given_both() -> None:
     example = _example(text)
     assert set(example) == {"logical_type", "parse_format"}
     parse_pipeline_config(_config(error_policy="fail", **example))
+
+
+@pytest.mark.parametrize(
+    ("logical_type", "written"),
+    [
+        (None, {"id": "decimal/plain/v1", "precision": 5, "scale": 2}),
+        ("decimal", {"id": "decimal/plain/v1", "precision": 5, "scale": 2}),
+        (None, {**CURRENCY_EXAMPLE, "currency_code": "EUR", "precision": 6, "scale": 3}),
+    ],
+)
+def test_the_suggested_parse_format_fits_the_output_format_that_is_there(
+    logical_type: str | None, written: dict[str, Any]
+) -> None:
+    column: dict[str, Any] = {"output_format": written}
+    if logical_type:
+        column["logical_type"] = logical_type
+    example = _example(_problem(**column).text)
+    parse_pipeline_config(_config(**{**column, **example}))
+
+
+def test_a_format_no_declared_column_takes_is_replaced() -> None:
+    text = _problem(parse_format={"id": "boolean/text/v1"}).text
+    assert "Replace" in text and "Add both" not in text
+    parse_pipeline_config(_config(**_example(text)))
+
+
+@pytest.mark.parametrize("logical_type", [None, "integer"])
+def test_an_output_format_no_declared_column_takes_is_removed(logical_type: str | None) -> None:
+    column: dict[str, Any] = {"output_format": {"id": "boolean/text/v1"}}
+    if logical_type:
+        column["logical_type"] = logical_type
+    text = _problem(**column).text
+    assert "Remove output_format" in text
+    kept = {"logical_type": logical_type} if logical_type else {}
+    parse_pipeline_config(_config(**{**kept, **_example(text)}))
 
 
 def _ids(table: dict[str, set[str]]) -> set[str]:
