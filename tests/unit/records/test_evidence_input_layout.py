@@ -66,7 +66,10 @@ def test_a_default_export_carries_a_structural_layout() -> None:
     lines = records.export_lines([raw_of(env)], producer=PRODUCER, exported_at=T0)
     header, item = records.read_export(lines)
     assert header.record_count == 1 and header.withheld_records == ()
-    assert item.record.raw["payload"]["input_fingerprints"]["claims"]["layout"] == LAYOUT
+    layout = item.record.raw["payload"]["input_fingerprints"]["claims"]["layout"]
+    (column,) = layout["columns"]
+    assert (column["name"], column["start"], column["width"]) == ("id", 0, 8)
+    assert layout["exact_record_width"] is True
 
 
 def _with_keys_of_a_later_writer() -> dict[str, Any]:
@@ -82,7 +85,7 @@ def test_a_reader_accepts_a_key_it_does_not_declare_and_keeps_it_raw() -> None:
     decoded = records.decode(canonical_bytes(_with_keys_of_a_later_writer()))
     assert isinstance(decoded, records.DecodedRecord)
     assert decoded.raw["payload"]["input_fingerprints"]["claims"]["later_key"] == "csv"
-    assert not hasattr(decoded.payload.input_fingerprints["claims"], "later_key")
+    assert not hasattr(decoded.view.input_fingerprints["claims"], "later_key")
 
 
 def test_a_default_export_withholds_a_record_with_a_key_it_does_not_declare() -> None:
