@@ -22,11 +22,13 @@ from decoy_engine.config import PipelineConfig
 from decoy_engine.declared_casting import declared_needs_resident, profile_descriptors
 from decoy_engine.declared_casting._boundary import DeclaredCastRun
 from decoy_engine.declared_casting._eligibility import chunk_stability
+from decoy_engine.execution import _pipeline_full_frame as full_frame
 from decoy_engine.execution import run_pipeline, stream_precheck
 from decoy_engine.execution._errors import DeclaredCastValueError
 from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
 from decoy_engine.profile import build_lazy_source
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+from tests.unit.execution import _multi_table_support as mt
 from tests.unit.execution.run_stream import _support as rs
 
 CHUNK = 7
@@ -135,6 +137,33 @@ def test_unlinked_declared_tables_stream_one_by_one(
         assert got.schema.types == whole.outputs[name].schema.types
         assert got.to_pydict() == whole.outputs[name].to_pydict()
     assert result.quality_metrics["declared_casting"] == whole.quality_metrics["declared_casting"]
+
+
+def test_the_executor_runs_the_split_that_routing_decided(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With declared tables too: the cast run goes along in the same object."""
+    data = {
+        "a": (pa.table({"v": [str(i) for i in range(50)]}), INTEGER),
+        "b": (pa.table({"v": [str(i) for i in range(50)]}), INTEGER),
+    }
+    cfg = _config(tmp_path, data)
+    decided: list[Any] = []
+    real = full_frame.run_full_frame_route
+
+    def spy(ctx: Any, decision: Any, **kwargs: Any) -> Any:
+        decided.append(decision.split)
+        return real(ctx, decision, **kwargs)
+
+    monkeypatch.setattr(full_frame, "run_full_frame_route", spy)
+    ran = mt.spy_split(monkeypatch)
+    sink, _target = rs.real_sink(tmp_path)
+    _streamed(cfg, sink, "auto")
+
+    ((split,),) = [decided]
+    ((args, _kwargs),) = ran
+    assert split is not None and args[0] is split
+    assert set(split.shared["cast_run"].tables()) == set(data)
 
 
 @pytest.mark.parametrize("mode", ["auto", "stream"])

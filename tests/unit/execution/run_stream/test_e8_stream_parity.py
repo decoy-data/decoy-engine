@@ -261,7 +261,9 @@ def test_precheck_names_a_formatted_declaration_and_nothing_else(tmp_path: Path)
     assert stream_precheck(declared) == reasons.route.DECLARED_CASTING
     assert stream_precheck(plain) is None
     unformatted = [column("start", logical_type="date", parse_format=ISO_DATE, error_policy="null")]
-    assert stream_precheck(config(unformatted, table=support.TABLE)) is None
+    assert (
+        stream_precheck(config(unformatted, source_path="t.parquet", table=support.TABLE)) is None
+    )
 
 
 def test_precheck_and_the_output_mode_decision_give_the_same_reason(tmp_path: Path) -> None:
