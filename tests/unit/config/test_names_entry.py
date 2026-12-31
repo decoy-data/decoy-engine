@@ -58,12 +58,14 @@ REFUSED = [
     f"sftp://deploy:{PASSWORD}@host/path",
     f"postgres://us@corp.com:{PASSWORD}@host/db",
     f"x://u:{PASSWORD}@h",
+    f"x://label:{PASSWORD}@:80/a",
+    f"postgresql://u:{PASSWORD}@/db",
+    f"postgresql://u:{PASSWORD}@/db?host=/cloudsql/x",
 ]
 ACCEPTED = [
     "customer_id",
     "  https://u:x@h",
     "x://label:unit@",
-    "x://label:unit@:80/a",
     "amount (USD/kg)",
     "Date of birth (DD/MM/YYYY)",
     "owner@example.com",
