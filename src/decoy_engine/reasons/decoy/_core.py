@@ -17,7 +17,6 @@ __all__ = [
     "CONNECTOR_TRANSIENT_FAILURE",
     "FILE_ACCESS_DENIED",
     "FINDINGS_REPORTED",
-    "ISOLATED_MEMORY_CAP_UNSUPPORTED",
     "ISOLATED_READBACK_CAPACITY_EXCEEDED",
     "ISOLATED_RUN_TIMED_OUT",
     "ISOLATED_WORKER_DIED",
@@ -151,12 +150,6 @@ ISOLATED_WORKER_OUT_OF_MEMORY = _d(
     "isolated_worker_out_of_memory",
     "The isolated worker ran out of memory.",
     retry=RetryClass.ENVIRONMENT_REPAIR,
-)
-ISOLATED_MEMORY_CAP_UNSUPPORTED = _d(
-    "isolated_memory_cap_unsupported",
-    "A hard memory cap on the isolated worker needs Linux; run without the cap.",
-    retry=RetryClass.CONFIGURATION_REPAIR,
-    since=UNRELEASED,
 )
 # The driver would run out of memory reading the child's finished output back; refused first.
 ISOLATED_READBACK_CAPACITY_EXCEEDED = _d(

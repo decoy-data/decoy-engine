@@ -20,4 +20,4 @@ def cap_supported() -> bool:
 def require_cap_support(mem_cap_bytes: int | None) -> None:
     """Refuse a requested cap that the child could not set, before one starts."""
     if mem_cap_bytes is not None and not cap_supported():
-        raise ExecutionError(code=reasons.decoy.ISOLATED_MEMORY_CAP_UNSUPPORTED)
+        raise ExecutionError(code=reasons.runtime.ISOLATED_MEMORY_CAP_UNSUPPORTED)

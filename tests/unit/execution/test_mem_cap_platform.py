@@ -87,7 +87,7 @@ def test_macos_refuses_a_cap_before_a_child_starts(
     monkeypatch.setattr(sys, "platform", "darwin")
     with pytest.raises(ExecutionError) as refused:
         run_pipeline_isolated(config, sources, mem_cap_bytes=8 * _GIB, engine_version=__version__)
-    assert refused.value.code == reasons.decoy.ISOLATED_MEMORY_CAP_UNSUPPORTED
+    assert refused.value.code == reasons.runtime.ISOLATED_MEMORY_CAP_UNSUPPORTED
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a memory cap needs the resource module")
