@@ -1,0 +1,145 @@
+{
+  "entries": [
+    {
+      "code": "name_holds_password",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "config",
+      "owner": "PipelineValidationError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.51.0",
+      "summary": "A table, column, namespace or reference name is a URL that holds a password. Rename the column or table.",
+      "symbol": "NAME_HOLDS_PASSWORD"
+    },
+    {
+      "code": "source_file.damaged_compressed",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "config",
+      "owner": "PipelineValidationError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.51.0",
+      "summary": "The compressed source file is damaged or cut short. Make the file again, then run again.",
+      "symbol": "SOURCE_FILE_DAMAGED_COMPRESSED"
+    },
+    {
+      "code": "source_file.empty",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "config",
+      "owner": "PipelineValidationError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.51.0",
+      "summary": "The source file holds no data. Give it a header row and rows, or remove the source.",
+      "symbol": "SOURCE_FILE_EMPTY"
+    },
+    {
+      "code": "source_file.not_utf8",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "config",
+      "owner": "PipelineValidationError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.51.0",
+      "summary": "The source file is not UTF-8 text. Save it as UTF-8, then run again.",
+      "symbol": "SOURCE_FILE_NOT_UTF8"
+    },
+    {
+      "code": "source_file.unterminated_quote",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "config",
+      "owner": "PipelineValidationError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.51.0",
+      "summary": "The source file has a quoted field with no closing quote. Add the quote, then run again.",
+      "symbol": "SOURCE_FILE_UNTERMINATED_QUOTE"
+    },
+    {
+      "code": "vault_origin_unproven",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "runtime",
+      "owner": "ExecutionError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "mask",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "generate",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "finalize",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "unknown",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.51.0",
+      "summary": "Nothing shows that this vault and these values come from the same run.",
+      "symbol": "VAULT_ORIGIN_UNPROVEN"
+    }
+  ],
+  "event_schema_version": 1,
+  "reason_schema_version": 1,
+  "registry_version": "1.51.0"
+}

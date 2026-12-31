@@ -315,6 +315,11 @@ class CODES:
     # width. Only LF and CRLF are reconcilable, so a lone CR fails closed at read.
     # Never raised with a cell value.
     SOURCE_FILE_LONE_CR = reasons.config.SOURCE_FILE_LONE_CR
+    # A CSV source the reader cannot read. Raised by the read that met the fault.
+    SOURCE_FILE_EMPTY = reasons.config.SOURCE_FILE_EMPTY
+    SOURCE_FILE_NOT_UTF8 = reasons.config.SOURCE_FILE_NOT_UTF8
+    SOURCE_FILE_DAMAGED_COMPRESSED = reasons.config.SOURCE_FILE_DAMAGED_COMPRESSED
+    SOURCE_FILE_UNTERMINATED_QUOTE = reasons.config.SOURCE_FILE_UNTERMINATED_QUOTE
 
     # R3.10 generation key policy. Platform-only preflight codes -- the
     # engine doesn't know about admin settings, but the codes live in

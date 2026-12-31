@@ -51,6 +51,7 @@ class PipelineValidationError(ConfigError):
     R2.1: also carries an optional stable ``code`` from
     :mod:`decoy_engine.validation_result.CODES` so UI consumers can
     route the failure without string-matching the message text.
+    ``table`` names the source a `source_file.*` refusal is about.
     """
 
     def __init__(
@@ -61,6 +62,7 @@ class PipelineValidationError(ConfigError):
     ) -> None:
         self.path = path
         self.code = code
+        self.table: str | None = None  # the source table a `source_file.*` refusal is about
         super().__init__(message)
 
 

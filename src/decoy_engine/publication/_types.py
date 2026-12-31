@@ -217,12 +217,15 @@ class PublicationRequest:
     overwrite: Literal["refuse_different"] = "refuse_different"
     vault: VaultBinding | None = None
     lock_timeout_s: float = DEFAULT_LOCK_TIMEOUT_S
+    pipeline_sha256: str | None = None
 
     def __post_init__(self) -> None:
         _require(is_operation_id(self.operation_id), "operation_id")
         _require(is_token(self.unit, UNITS), "unit")
         _require(is_token(self.overwrite, ("refuse_different",)), "overwrite")
         _require(self.vault is None or type(self.vault) is VaultBinding, "vault")
+        digest = self.pipeline_sha256
+        _require(digest is None or is_hex64(digest), "pipeline_sha256")
         timeout = self.lock_timeout_s
         _require(
             type(timeout) in (int, float) and math.isfinite(timeout) and timeout >= 0,

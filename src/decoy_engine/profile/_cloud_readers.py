@@ -42,11 +42,12 @@ from decoy_engine.profile._cloud_ranges import (
     _line_ends,
     _RangeFileReader,
 )
-from decoy_engine.profile._csv_guard import is_byte_refusal
+from decoy_engine.profile._csv_decode import named_read, names_its_table, stream_fault
+from decoy_engine.profile._csv_guard import passes_through
 from decoy_engine.profile._csv_numbers import text_columns, typed_frame
-from decoy_engine.profile._csv_reader import byte_refusals, header_widths
+from decoy_engine.profile._csv_reader import byte_refusals, header_widths, source_refusal
 from decoy_engine.profile._readers import ProfileSource, RowCount, is_row_error
-from decoy_engine.profile._readers_csv import _csv_row_count_from_window
+from decoy_engine.profile._readers_csv import _csv_row_count_from_window, past_blank_lead
 from decoy_engine.profile.arrow import head_table_from_batches, sample_table_frame
 from decoy_engine.reasons import connector as _connector_reasons
 from decoy_engine.sdk import PermanentError
@@ -156,9 +157,12 @@ def _read_csv_frame(
         header_widths(table or provider, ",", None),
     )
     options = {**pandas_lexeme_kwargs(lexemes), **options}
-    with StreamHandle(cast("BinaryIO", guarded), provider) as handle:
-        # The strict handle makes any stream error a read error; the coded byte refusals cross it.
-        return pandas_adapter.read_csv(handle, decoder_passthrough=is_byte_refusal, **options)
+    named = stream_fault(source_refusal, table or provider, guarded.check)
+    passes = passes_through(headed=True, typed_fault_of=named, unnamed_decoder=False)
+    with StreamHandle(cast("BinaryIO", guarded), provider) as handle:  # the coded refusals cross it
+        return named_read(
+            lambda: pandas_adapter.read_csv(handle, decoder_passthrough=passes, **options), named
+        )
 
 
 def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
@@ -166,7 +170,8 @@ def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
 
     Every fetched byte goes through the byte guard before it is trimmed, counted or parsed.
     A window that is a prefix of a larger object is extended while it holds no line end (a
-    header cut mid-name must not read as the header), within the sample byte limit. A trailing
+    header cut mid-name must not read as the header), within the sample byte limit. Blank lines
+    before the header do not use up the window: it then reaches one window past them. A trailing
     CR is decided by the one byte after the window.
     """
     if size <= 0:
@@ -182,12 +187,16 @@ def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
         if len(buffer) >= size:
             vet.end()
             return buffer
-        if b"\n" in buffer:
-            if buffer.endswith(b"\r"):
+        if b"\n" in buffer.removeprefix(b"\xef\xbb\xbf").lstrip():  # past blank lines
+            limit = min(size, _CSV_SAMPLE_MAX_BYTES)
+            window, sample = past_blank_lead(buffer, _CSV_SAMPLE_WINDOW_BYTES, limit)
+            if window:
+                continue
+            if sample == buffer and sample.endswith(b"\r"):  # a cut sample's next byte is vetted
                 # One byte decides the CR. It is vetted only: the window stays as it was, so a
                 # CRLF on the boundary changes neither the rows read nor the budget.
                 vet.feed(_fetch_span(fetch, len(buffer), len(buffer), provider))
-            return buffer
+            return sample
         if len(buffer) >= _CSV_SAMPLE_MAX_BYTES:
             raise SampleWindowExceeded()
         window *= 2
@@ -198,17 +207,14 @@ def _csv_sample_from_window(
 ) -> pd.DataFrame:
     """Parse up to `sample_rows` rows from a leading CSV byte window.
 
-    A prefix of a larger object may end mid-row; the last fragment is dropped before parsing.
-    `low_memory=False` would hold a wide window's whole token table at once. A column that mixes
-    numbers and text comes back as objects of both kinds; `_csv_schema_from_window` settles its type.
-
-    A `UnicodeDecodeError` holds the input bytes, so it leaves as a new one with none.
+    A prefix of a larger object may end mid-row; that fragment is dropped. Mixed columns are settled
+    by `_csv_schema_from_window`. A failure the read can name leaves as its refusal.
     """
-    if len(window) < size:
+    whole = len(window) >= size
+    if not whole:
         # One copy up to the last newline; both callers hand over a prefix that holds one.
         window = window[: window.rfind(b"\n") + 1]
     widths = header_widths(table, ",", sample_rows)
-    whole = len(window) >= size
     window = widths.feed(window)
     if whole:
         window += widths.end()
@@ -219,9 +225,11 @@ def _csv_sample_from_window(
             if options is not typed:
                 typed["dtype"] = text_columns([frame], lexeme_columns or ())
         return frame
-    except UnicodeDecodeError:
-        pass
-    raise UnicodeDecodeError("utf-8", b"", 0, 1, "invalid byte sequence in the CSV window")
+    except Exception as exc:
+        refusal = stream_fault(source_refusal, table, widths, whole=whole)(exc)
+        if refusal is None:
+            raise
+    raise refusal
 
 
 def _csv_schema_from_window(
@@ -255,17 +263,17 @@ def _csv_rows_from_ranges(
     lexeme_columns: Any = None,
     table: str | None = None,
 ) -> pd.DataFrame:
-    """The first `n` data rows of a CSV object, fewer only when the object has fewer.
-
-    Fetches the first window, then ranged windows of doubling size appended to the buffer (a byte is
-    never fetched twice), until the buffer cut at its last newline parses to `n + 1` rows or the
-    buffer is the whole object. One row past `n` proves row `n` complete. A prefix that ends `n`
-    lines or fewer cannot hold `n + 1` rows and is not parsed, so a sample that needs the whole
-    object costs one parse, not one per window. A row error on a prefix may be a quoted field cut
-    open at the last newline, so it fetches again; on the whole object it is raised as `to_frame`
-    would. A record with too many fields is no such cut, so that refusal decides at once. A ranged response shorter than asked raises `source_changed`: the object shrank or the
-    store misbehaved. The bytes fetched stop at `_CSV_SAMPLE_MAX_BYTES`; rows not found by then on a
-    larger object raise `SampleWindowExceeded`.
+    """The first `n` data rows of a CSV object, fewer only when the object has fewer. Fetches the first
+    window, then ranged windows of doubling size appended to the buffer (a byte is never fetched
+    twice), until the buffer cut at its last newline parses to `n + 1` rows or the buffer is the
+    whole object. One row past `n` proves row `n` complete. A prefix that ends `n` lines or fewer
+    cannot hold `n + 1` rows and is not parsed, so a sample that needs the whole object costs one
+    parse, not one per window. A row error on a prefix may be a quoted field cut open at the last
+    newline, so it fetches again; on the whole object it is raised as `to_frame` would. A record
+    with too many fields is no such cut, so that refusal decides at once. A ranged response shorter
+    than asked raises `source_changed`: the object shrank or the store misbehaved. The bytes
+    fetched stop at `_CSV_SAMPLE_MAX_BYTES`; rows not found by then on a larger object raise
+    `SampleWindowExceeded`.
     """
     buffer = b""
     window = _CSV_SAMPLE_WINDOW_BYTES
@@ -293,7 +301,8 @@ def _csv_rows_from_ranges(
                     buffer, size, n + 1, lexeme_columns, table or provider
                 )
             except Exception as exc:
-                if not is_row_error(exc):
+                prefix_of_blanks = isinstance(exc, pd.errors.EmptyDataError) and not whole
+                if not prefix_of_blanks and not is_row_error(exc):
                     raise
                 last = whole or isinstance(exc, PipelineValidationError)
             if frame is None:
@@ -417,12 +426,11 @@ class S3ParquetSource:
         return _read_parquet_frame(*_s3_bind(self._descriptor), "S3", self._text)
 
 
+@names_its_table
 class S3CsvSource:
-    """`ProfileSource` for an S3 CSV object.
-
-    The row estimate and schema read one leading window. `sample_frame` reads ranged windows
-    until it holds the rows asked for or the object ends, and refuses past 64 MiB. `to_frame`
-    streams the object to pandas in pinned 1 MiB ranges."""
+    """`ProfileSource` for an S3 CSV object. The row estimate and schema read one leading window.
+    `sample_frame` reads ranged windows until it holds the rows asked for or the object ends, and
+    refuses past 64 MiB. `to_frame` streams the object to pandas in pinned 1 MiB ranges."""
 
     def __init__(self, descriptor: dict[str, Any], table: str | None = None) -> None:
         self._descriptor = descriptor
@@ -521,6 +529,7 @@ class GcsParquetSource:
         return self._read(_read_parquet_frame, self._text)
 
 
+@names_its_table
 class GcsCsvSource:
     """`ProfileSource` for a GCS CSV object, read as `S3CsvSource` reads one."""
 

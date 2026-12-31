@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 
-from decoy_engine.fileaccess._errors import deny
+from decoy_engine.fileaccess._errors import deny, safe_place
 from decoy_engine.fileaccess._rooted import FdDirHandle, FdHandle
 from decoy_engine.fileaccess._types import FileRequest, FileRole, OutputDir
 
@@ -33,13 +33,13 @@ class PreopenedFileAccess:
         fd = self._files.get((req.role, req.field_key))
         if fd is None or req.access not in ("read", "stat"):
             raise deny(req.field_key)
-        return FdHandle(os.dup(fd), req.field_key)
+        return FdHandle(os.dup(fd), safe_place(req.field_key))
 
     def open_dir(self, req: FileRequest) -> FdDirHandle:
         fd = self._dirs.get((req.role, req.field_key))
         if fd is None:
             raise deny(req.field_key)
-        return FdDirHandle(os.dup(fd), req.field_key)
+        return FdDirHandle(os.dup(fd), safe_place(req.field_key))
 
     def stat(self, req: FileRequest) -> os.stat_result:
         fd = self._files.get((req.role, req.field_key))

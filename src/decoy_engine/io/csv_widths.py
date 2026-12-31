@@ -106,7 +106,7 @@ class RecordWidths:
         self._blanks = _BLANKS.replace(delimiter, "") + "\r"
         self._expected: int | None = None  # the header's width, once it is read
         self._started = False
-        self._ending = False
+        self._ending = False  # the file is at its end
         self._tail: list[bytes] = []  # the pieces of a line without its end yet
         self._open = 0  # the fields so far of a record that ends inside a quoted field
         self._open_line = 0  # the line where that record starts
@@ -132,12 +132,18 @@ class RecordWidths:
         block, self._tail = b"".join(self._tail), [piece[cut:]]
         return self._block(block)
 
+    @property
+    def open_at_end(self) -> bool:
+        """Whether the file ended inside a quoted field (not known for a read of the first rows
+        that had all of them before that field)."""
+        return self._ending and self._open > 0
+
     def end(self) -> bytes:
         """What is left at the end of the file: a last line without a line end."""
+        self._ending = True
         block, self._tail = b"".join(self._tail), []
         if self._done or not block:
             return block
-        self._ending = True
         added = b"" if block.endswith(b"\n") else b"\n"
         return self._block(block + added).removesuffix(added)
 
@@ -164,7 +170,12 @@ class RecordWidths:
             block = self._count_parsed(block, before)
         else:
             block = self._count_lines(block, ends, before)
-        self._done = self._done or (self._rows is not None and self._records >= self._rows)
+        # A quoted field that is open, or a line in waiting that has a quote, is still followed, so
+        # the read knows whether the file closed it.
+        enough = self._rows is not None and self._records >= self._rows
+        self._done = self._done or (
+            enough and not (self._open or self._wait or any(b'"' in p for p in self._tail))
+        )
         return head + block[1:] if head else block
 
     def _is_blank(self, line: str, record: list[str]) -> bool:
@@ -319,6 +330,30 @@ class RecordWidths:
         )
 
 
+def closed_records(
+    lines: Iterable[str], delimiter: str, read: ReadRecords, unclosed: Callable[[], Exception]
+) -> Iterator[tuple[int, list[str]]]:
+    """Each record with the line it ends on, refusing a file that ends inside a quoted field. `csv`
+    says nothing of that, so it is handed one more line, which an open field takes in."""
+    ended = False
+
+    def one_more() -> Iterator[str]:
+        nonlocal ended
+        yield from lines
+        ended = True
+        yield "end\n"
+
+    reader = read(one_more(), delimiter)
+    done = 0  # the lines of the records before this one
+    for record in reader:
+        if ended:
+            if reader.line_num - done > 1:
+                raise unclosed()
+            return
+        done = reader.line_num
+        yield done, record
+
+
 def _closing_quote(block: bytes) -> int:
     """The place after the quote that closes the field `block` starts in, or -1. `block` ends with
     a line end, so a quote always has a byte after it."""
@@ -335,6 +370,7 @@ __all__ = [
     "RecordWidths",
     "Records",
     "WidthRefusal",
+    "closed_records",
     "is_blank_record",
     "takes_c_parser",
 ]

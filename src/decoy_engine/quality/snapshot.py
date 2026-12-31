@@ -41,6 +41,8 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine._config_text import refuse_names
+from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts.distribution_sentinels import SENTINELS_KEY, encode_sentinels
 from decoy_engine.contracts.distribution_snapshot import SCHEMA_VERSION_V2
 from decoy_engine.contracts.snapshot_columns import (
@@ -205,6 +207,7 @@ def compute_distribution_snapshot(
                 "(e.g. a list/set/tuple), not a bare string. Pass ['code'], not 'code'."
             ),
         )
+    refuse_names(df.columns, "frame", "columns")
     high_cardinality_set = frozenset(str(c) for c in high_cardinality_columns)
     declared = declared_days_by_column(preserve_values_by_column, df.columns)
     columns_block: dict[str, dict[str, Any]] = {}
@@ -228,7 +231,6 @@ def compute_distribution_snapshot(
     from decoy_engine.generation.statistical import add_numeric_shape
 
     add_numeric_shape(columns_block, df)
-
     joints_block: list[dict[str, Any]] = []
     if joint_columns:
         for raw_pair in joint_columns:
@@ -345,7 +347,7 @@ def _high_cardinality_categorical_stats(non_null: pd.Series) -> dict[str, Any]:
         raise DistributionSnapshotError(
             code=reasons.quality.HIGH_CARDINALITY_NON_STRING_DTYPE,
             message=(
-                f"high_cardinality column {name!r}: source dtype "
+                f"high_cardinality column {name_repr(name)}: source dtype "
                 f"{canonical_dtype_label(dtype)!r} is not string/object/category. "
                 f"Load it as a string column to preserve leading zeros and other "
                 f"code formatting before fitting."
@@ -374,7 +376,7 @@ def _high_cardinality_categorical_stats(non_null: pd.Series) -> dict[str, Any]:
         raise DistributionSnapshotError(
             code=reasons.quality.HIGH_CARDINALITY_AMBIGUOUS_STRING_COERCION,
             message=(
-                f"high_cardinality column {name!r}: string coercion does not "
+                f"high_cardinality column {name_repr(name)}: string coercion does not "
                 f"preserve the source categories 1:1 ({n_raw} source values, "
                 f"{len(distinct)} string labels, {n_pairs} distinct pairings); some "
                 f"categories merge or split after coercion. Normalize the column "
@@ -385,7 +387,7 @@ def _high_cardinality_categorical_stats(non_null: pd.Series) -> dict[str, Any]:
         raise DistributionSnapshotError(
             code=reasons.quality.HIGH_CARDINALITY_DISTINCT_LIMIT_EXCEEDED,
             message=(
-                f"high_cardinality column {name!r}: {len(distinct)} distinct values "
+                f"high_cardinality column {name_repr(name)}: {len(distinct)} distinct values "
                 f"exceeds the {_HIGH_CARDINALITY_MAX_DISTINCT} safety limit for full "
                 f"vocabulary retention."
             ),
@@ -400,7 +402,7 @@ def _high_cardinality_categorical_stats(non_null: pd.Series) -> dict[str, Any]:
         raise DistributionSnapshotError(
             code=reasons.quality.HIGH_CARDINALITY_INVALID_LABEL_ENCODING,
             message=(
-                f"high_cardinality column {name!r}: a category label could not be "
+                f"high_cardinality column {name_repr(name)}: a category label could not be "
                 f"encoded as UTF-8 (e.g. a lone surrogate). Normalize the column's "
                 f"text encoding before fitting."
             ),
@@ -409,7 +411,7 @@ def _high_cardinality_categorical_stats(non_null: pd.Series) -> dict[str, Any]:
         raise DistributionSnapshotError(
             code=reasons.quality.HIGH_CARDINALITY_LABEL_BYTES_LIMIT_EXCEEDED,
             message=(
-                f"high_cardinality column {name!r}: {label_bytes} combined UTF-8 "
+                f"high_cardinality column {name_repr(name)}: {label_bytes} combined UTF-8 "
                 f"category-label bytes exceeds the "
                 f"{_HIGH_CARDINALITY_MAX_LABEL_BYTES} safety limit for full "
                 f"vocabulary retention."

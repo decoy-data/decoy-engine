@@ -47,6 +47,7 @@ from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRol
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.pandas_compat import arrow_to_frame
 from decoy_engine.io import open_text_parquet, read_text_table
+from decoy_engine.profile._csv_decode import UNPARSED_ROW
 from decoy_engine.profile._fixed_width_reader import (
     count_fixed_width_records,
     read_fixed_width_handle,
@@ -55,7 +56,6 @@ from decoy_engine.profile._lazy_identity import check_batch_rows
 from decoy_engine.profile._policy_bound import _PolicyBound
 from decoy_engine.profile._readers_csv import CsvFileSource, estimate_csv_rows
 from decoy_engine.profile.arrow import head_table_from_batches, sample_table_frame
-from decoy_engine.validation_result import CODES
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -481,15 +481,14 @@ class FixedWidthFileSource(_PolicyBound):
 
 
 # What a proof read may raise because of its data, not because of access or IO: a row
-# that does not parse, or bytes that do not decode. Such a failure still shows that a row
-# exists, so it is an answer to the proof question, never a profile failure.
+# that does not parse, or bytes that do not decode. It still shows that a row exists.
 PROOF_READ_ERRORS: tuple[type[Exception], ...] = (pd.errors.ParserError, UnicodeDecodeError)
 
 
 def is_row_error(exc: Exception) -> bool:
-    """`PROOF_READ_ERRORS`, or the refusal of a CSV record with more fields than the header."""
+    """`PROOF_READ_ERRORS`, or the refusal of a CSV record that does not parse."""
     if isinstance(exc, PipelineValidationError):
-        return exc.code == CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH
+        return exc.code in UNPARSED_ROW
     return isinstance(exc, PROOF_READ_ERRORS)
 
 

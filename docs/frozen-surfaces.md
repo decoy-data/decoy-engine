@@ -62,6 +62,7 @@ pinning test says `accepted-known-limit: <id>`, and the id is listed under
 | `decoy-resume-table/v1` | contract 3.1 | `src/decoy_engine/delivery/resume/_records.py` | `tests/unit/delivery/resume/test_records.py`, `tests/integration/compat_corpus/resume/resume-table-v1.json` |
 | `lock/v1` | contract 3.1 | `src/decoy_engine/support/_runtime_lock.py` | `tests/unit/support/test_runtime_lock.py`, `tests/unit/support/test_probe.py`, `tests/integration/compat_corpus/runtime-lock/lock-v1.json`, `tests/integration/compat_corpus/runtime-lock/lock-v1-probe.json` |
 | `decoy-publication/v1` | contract 3.1 | `src/decoy_engine/publication/_descriptor.py` | `tests/unit/publication/test_descriptor_strict.py`, `tests/sentry/release/test_tag_artifacts.py` |
+| `decoy-publication/v2` | contract 3.1 | `src/decoy_engine/publication/_descriptor.py` | `tests/unit/publication/test_descriptor_pipeline_digest.py`, `tests/unit/publication/test_descriptor_schema_snapshot.py` |
 | `immutable_directory/v1` | contract 3.1 | `src/decoy_engine/publication/_types.py` | `tests/unit/publication/test_descriptor_schema_snapshot.py`, `tests/sentry/release/test_tag_artifacts.py` |
 | `publication/v1` | contract 3.1 | `src/decoy_engine/records/_kinds.py` | `tests/unit/records/test_opaque.py`, `tests/sentry/release/test_tag_artifacts.py`, `accepted-known-limit: S7A-KL-1` |
 | `checkpoint-index/v1` | contract 3.1 | `src/decoy_engine/records/_kinds.py` | `tests/unit/records/test_kinds.py`, `tests/sentry/release/test_tag_artifacts.py`, `accepted-known-limit: S7A-KL-1` |

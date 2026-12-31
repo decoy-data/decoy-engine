@@ -11,7 +11,7 @@ join tokens in `decoy_engine.internal.fk_tokens`.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from itertools import pairwise
 from typing import Any, Final
 
@@ -504,3 +504,44 @@ def pyarrow_error_classes() -> frozenset[type[BaseException]]:
         and issubclass(v, BaseException)
         and v.__module__ == arrow_lib.__name__
     )
+
+
+def decode_run_ends(array: pa.Array, decodable: Callable[[pa.Array], pa.Array]) -> pa.Array:
+    """`run_end_decode`, also where no kernel decodes the value type (PyArrow lacks one for view
+    values): the values are then turned into `decodable(values)`, which a kernel must read."""
+    try:
+        return pc.call_function("run_end_decode", [array])
+    except pa.ArrowNotImplementedError:
+        values = decodable(array.values)
+        rebuilt = pa.RunEndEncodedArray.from_arrays(array.run_ends, values)
+        return pc.call_function("run_end_decode", [rebuilt.slice(array.offset, len(array))])
+
+
+def _validity_only(values: pa.Array) -> pa.Array:
+    """A boolean array that is null exactly where `values` holds no value."""
+    held = pa.scalar(True)
+    return pc.call_function(
+        "if_else", [logical_validity(values), held, pa.scalar(None, pa.bool_())]
+    )
+
+
+def logical_validity(array: pa.Array | pa.ChunkedArray) -> pa.Array | pa.ChunkedArray:
+    """A boolean per cell: False where the cell holds no value. The null count of an encoded
+    array counts its indices or runs, not the values they stand for. No value is converted to
+    Python, so a value that Python cannot hold still counts as one."""
+    if isinstance(array, pa.ChunkedArray):
+        return pa.chunked_array([logical_validity(c) for c in array.chunks], type=pa.bool_())
+    kind = array.type
+    if pa.types.is_dictionary(kind):
+        entries = logical_validity(array.dictionary)
+        return pc.fill_null(entries.take(array.indices), False)
+    if pa.types.is_run_end_encoded(kind):
+        return logical_validity(decode_run_ends(array, _validity_only))
+    if isinstance(array, pa.ExtensionArray):
+        return logical_validity(array.storage)
+    return array.is_valid()
+
+
+def valid_cells(array: pa.Array | pa.ChunkedArray) -> int:
+    """How many cells hold a value (`logical_validity`)."""
+    return int(pc.call_function("sum", [logical_validity(array)]).as_py() or 0)

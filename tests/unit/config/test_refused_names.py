@@ -23,7 +23,8 @@ from decoy_engine.profile._scan_declaration import scan_declaration
 from decoy_engine.safe_output import validation_problems
 
 PASSWORD = "made-up-pw-93"
-URL = f"postgres://admin:{PASSWORD}@db.internal:5432/app"
+# A secret in the query: the display policy refuses it, and the entry check lets it in.
+URL = f"postgres://db.internal:5432/app?password={PASSWORD}"
 
 
 def _generate(table: str, *columns: dict[str, Any]) -> dict[str, Any]:

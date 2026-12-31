@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, cast, overload
 import pandas as pd
 
 from decoy_engine import fileaccess
+from decoy_engine._config_text import refuse_names
 from decoy_engine._execution_error import name_text
 from decoy_engine._lexeme import bytes_to_text, declared_of, pandas_lexeme_kwargs, text_with_nulls
 from decoy_engine._safe_text import SafeText
@@ -50,9 +51,13 @@ from decoy_engine.config._csv_dialect import CSV_DIALECT_DEFAULTS, CsvDialect, c
 from decoy_engine.errors import ConfigError, PipelineValidationError
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
-from decoy_engine.fileaccess.adapters.memory import MemoryHandle
 from decoy_engine.io.csv_bytes import GuardedBytes, Refusal, Watch
-from decoy_engine.io.csv_widths import RecordWidths, is_blank_record, takes_c_parser
+from decoy_engine.io.csv_widths import (
+    RecordWidths,
+    closed_records,
+    is_blank_record,
+    takes_c_parser,
+)
 from decoy_engine.io.number_text import LongExponentWatch
 from decoy_engine.profile._csv_columns import (
     ColumnTypes,
@@ -65,7 +70,16 @@ from decoy_engine.profile._csv_columns import (
     _with_dates,
     _zero_rows,
 )
-from decoy_engine.profile._csv_decode import csv_compression, csv_is_compressed, refusing
+from decoy_engine.profile._csv_decode import (
+    ReadFacts,
+    archive_refusal,
+    csv_compression,
+    csv_is_compressed,
+    empty_refusal,
+    open_quote_refusal,
+    refusing,
+    typed_fault,
+)
 from decoy_engine.profile._csv_guard import GuardedHandle, passes_through
 from decoy_engine.profile._csv_numbers import typed_chunks, typed_frame
 from decoy_engine.validation_result import CODES
@@ -164,6 +178,7 @@ def resolve_column_names_file(path: str, *, delimiter: str, table: str) -> tuple
     if failure is not None:
         raise _names_file_refusal(table, failure)
     names = records[0]
+    refuse_names(names, "source", "column_names_file")
     problem = csv_dialect_problem(False, names, delimiter)
     if problem is not None:
         # `csv_dialect_problem` decides; the position only says where.
@@ -192,7 +207,9 @@ def _names_file_refusal(table: str, phrase: str) -> PipelineValidationError:
 def source_refusal(code: str, table: str, detail: str) -> PipelineValidationError:
     """The one constructor of this module's refusals: coded, names the table, no value."""
     table = name_text(table)
-    return PipelineValidationError(f"{code}: source {table} {detail}", code=code)
+    refusal = PipelineValidationError(f"{code}: source {table} {detail}", code=code)
+    refusal.table = table  # as shown: a name the policy refuses is in no field either
+    return refusal
 
 
 def _record_reader(text: Iterable[str], delimiter: str) -> _csv.Reader:
@@ -227,11 +244,16 @@ def _guarded(
     table: str,
     watch: Watch | None = None,
     widths: Callable[[], RecordWidths] | None = None,
+    facts: ReadFacts | None = None,
 ) -> GuardedHandle:
     """The one byte guard of this module, with the one mapping of its two refusals to codes. For a
     file with a header, `widths` makes the check of the fields of each record."""
     check = None if widths is None else widths()
-    return GuardedHandle(open_handle, compression, *byte_refusals(table), watch, check)
+    if facts is not None:
+        facts.widths = check
+    handle = GuardedHandle(open_handle, compression, *byte_refusals(table), watch, check)
+    handle.on_archive = partial(archive_refusal, source_refusal, table)
+    return handle
 
 
 def _scan_record_widths(
@@ -242,6 +264,7 @@ def _scan_record_widths(
     nrows: int | None,
     compression: str | None = "infer",
     watch: LongExponentWatch | None = None,
+    facts: ReadFacts | None = None,
 ) -> int:
     """Refuse when a consumed record's field count differs from the declared names.
 
@@ -254,9 +277,10 @@ def _scan_record_widths(
     def note(piece: bytes) -> bool:
         return watch is not None and watch.note(piece) and False  # the scan reads to its end
 
-    with _guarded(open_handle, compression, table, note) as guarded:
-        reader = _record_reader(guarded.text("utf-8-sig"), dialect.delimiter)
-        for record in reader:
+    unclosed = partial(open_quote_refusal, source_refusal, table)
+    with _guarded(open_handle, compression, table, note, facts=facts) as guarded:
+        text = guarded.text("utf-8-sig")
+        for line, record in closed_records(text, dialect.delimiter, _record_reader, unclosed):
             if is_blank_record(record):
                 blank += 1
                 continue
@@ -264,18 +288,13 @@ def _scan_record_widths(
                 raise source_refusal(
                     CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH,
                     table,
-                    f"line {reader.line_num} has {len(record)} fields "
-                    f"but column_names declares {expected}",
+                    f"line {line} has {len(record)} fields but column_names declares {expected}",
                 )
             consumed += 1
             if nrows is not None and consumed >= nrows:
                 break
     if consumed == 0:
-        raise source_refusal(
-            CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH,
-            table,
-            f"has no data rows to read against its {expected} declared column_names",
-        )
+        raise empty_refusal(source_refusal, table)
     return blank
 
 
@@ -359,10 +378,16 @@ def _read_csv_rows(
     refuse_decoder: bool = True,
     **options: Any,
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:
-    """`_read_rows` with a decoder failure replaced by the one coded refusal: every CSV read goes
-    through here. `refuse_decoder=False` is the bytes seam, which keeps `FileAccessReadError`."""
-    call = partial(_read_rows, open_handle, dialect, table=table, refuse_decoder=refuse_decoder)
-    return refusing(table, lambda: call(**options)) if refuse_decoder else call(**options)
+    """`_read_rows` with a failed read replaced by its coded refusal: every CSV read goes through
+    here. `refuse_decoder=False` is the bytes seam, which keeps `FileAccessReadError`."""
+    facts = ReadFacts(options["compression"])
+    name_fault = partial(typed_fault, source_refusal, table, facts) if refuse_decoder else None
+    call = partial(
+        _read_rows, open_handle, dialect, table=table, facts=facts, typed_fault_of=name_fault
+    )
+    if name_fault is None:
+        return call(**options)
+    return refusing(table, lambda: call(**options), name_fault)
 
 
 def _read_rows(
@@ -377,7 +402,8 @@ def _read_rows(
     exact_text: bool = False,
     column_types: ColumnTypes | None = None,
     compression: str | None,
-    refuse_decoder: bool = True,
+    facts: ReadFacts,
+    typed_fault_of: Callable[[Exception], object] | None,
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:
     """The shared core: one frame, or an iterator of frames when `chunksize` is set. Converter keys
     are names with a header, else positions, where pandas ignores a name. A headerless read scans
@@ -406,6 +432,7 @@ def _read_rows(
     if names is None:
         widths = partial(header_widths, table, dialect.delimiter, nrows)
         reading = partial(_guarded, open_handle, compression, table, widths=widths)  # type: ignore[assignment]
+        reading = partial(reading, facts=facts)  # type: ignore[call-arg]
         read_opts = pandas_lexeme_kwargs(declared, c_parser=c_parser)
     else:
         if nrows == 0:
@@ -416,12 +443,18 @@ def _read_rows(
                 chunked=chunksize is not None,
             )
         blank = _scan_record_widths(
-            open_handle, dialect, table=table, nrows=nrows, compression=compression, watch=watch
+            open_handle,
+            dialect,
+            table=table,
+            nrows=nrows,
+            compression=compression,
+            watch=watch,
+            facts=facts,
         )
         if nrows is not None and not c_parser:
             nrows += blank  # that parser counts a blank record as a row it was asked for
         read_opts = {"header": None, **_positional_lexemes(declared, names, c_parser)}
-    passes = passes_through(headed=dialect.has_header, refuse_decoder=refuse_decoder)
+    passes = passes_through(headed=dialect.has_header, typed_fault_of=typed_fault_of)
     kwargs: dict[str, Any] = {"sep": dialect.delimiter, "dtype": typed, **read_opts, **use}
     if dialect.has_header:
         kwargs["compression"] = None  # the guarded stream is already decompressed
@@ -557,44 +590,10 @@ def read_csv_source(
     )
 
 
-def read_csv_bytes(
-    raw: bytes,
-    *,
-    table: str,
-    field_key: str = "lookup.file",
-    **options: Any,
-) -> pd.DataFrame:
-    """Parse CSV bytes the caller already holds.
-
-    With no option every cell is exact text. `dtype`, `exact_text` and `column_types` mean what
-    they mean for `read_csv_source`; `columns` and `compression` are not taken here.
-
-    The one bytes seam of the CSV reader (a pinned lookup file is read once through the file
-    policy, then parsed from the plan's bytes with no second open). One fixed dialect: comma
-    delimiter, a header row, UTF-8 (a BOM is stripped). It goes through `_read_csv_rows` over a `MemoryHandle`, so it shares the reader's
-    parse and its strict failure handling: a malformed file raises `FileAccessReadError` naming
-    only `field_key`, never a cell. `table` names the source in any `PipelineValidationError`.
-    """
-    if not options.keys() <= {"dtype", "exact_text", "column_types"}:
-        raise TypeError("read_csv_bytes: takes only dtype, exact_text and column_types")
-    handle = MemoryHandle(raw, field_key)
-    frame = _read_csv_rows(
-        lambda: handle,
-        CsvDialect(),
-        table=table,
-        compression=None,
-        refuse_decoder=False,
-        **(options or {"exact_text": True}),
-    )
-    assert isinstance(frame, pd.DataFrame)  # noqa: S101 - chunksize is None
-    return frame
-
-
 __all__ = [
     "CsvDialect",
     "csv_compression",
     "csv_is_compressed",
-    "read_csv_bytes",
     "read_csv_source",
     "resolve_csv_dialect",
 ]

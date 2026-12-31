@@ -179,6 +179,7 @@ class DeliveryStage:
         *,
         lock_timeout_s: float = DEFAULT_LOCK_TIMEOUT_S,
         names_later: Callable[[str], bool | None] | None = None,
+        pipeline_sha256: str | None = None,
     ) -> DeliveryStage:
         """Check the destination, read the pointer (the state `deliver` compares against), open
         the unit stage and the slots stage beside the run folder, and probe that the target can
@@ -190,8 +191,14 @@ class DeliveryStage:
         `names_later` turns on the later-run rule for runs that overlap. `deliver` calls it under
         the pointer lock with the value the pointer holds then: True when that names a later run
         than this one, False when it does not, None when it is no run id. Without it a pointer that
-        moved since `open` refuses the run."""
-        request = PublicationRequest(operation_id, lock_timeout_s=lock_timeout_s)
+        moved since `open` refuses the run.
+
+        `pipeline_sha256` is the lowercase hex SHA-256 of the pipeline file of the run. The
+        record then carries it (`decoy-publication/v2`), so a later reader can tell whether a
+        pipeline file is still the one of the run."""
+        request = PublicationRequest(
+            operation_id, lock_timeout_s=lock_timeout_s, pipeline_sha256=pipeline_sha256
+        )
         if not is_pointer_value(run_id):
             raise ValueError("invalid run_id")
         if not _names_run_folder(out, pointer, run_id):

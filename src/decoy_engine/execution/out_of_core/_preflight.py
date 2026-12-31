@@ -71,7 +71,7 @@ def run_preflight(
     # DE-02: fail-closed gate FIRST, before any admissibility or source
     # check, so a keyed out-of-core job can never run off job_seed at GA from any entry point.
     mask_key = OpaqueBox(require_mask_key(plan, key_provider))
-    assert_vault_inputs(vault_writer, config, mask_key.open()[0])
+    assert_vault_inputs(vault_writer, config, mask_key.open()[0], relationship_graph)
     work = list(compile_plan_order(plan, registry, relationship_graph).ordered)
     # Schema-only read (a LazySource's schema is cached), so a forced out-of-core
     # job with a non-string faker source refuses here, before any scratch dir or

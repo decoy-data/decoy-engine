@@ -12,18 +12,25 @@ import contextlib
 import io
 import os
 from collections.abc import Callable
-from typing import Any, BinaryIO, TextIO
+from typing import Any, BinaryIO, TextIO, cast
 
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess import FileHandle
 from decoy_engine.io.csv_bytes import GuardedBytes, PieceCheck, Refusal, Watch
-from decoy_engine.profile._csv_decode import csv_compression, decompressed, is_decoder_failure
+from decoy_engine.profile._csv_decode import (
+    FromArchive,
+    csv_compression,
+    decompressed,
+    is_decoder_failure,
+)
 from decoy_engine.validation_result import CODES
 
+_CODECS = ("gzip", "bz2", "zip", "xz", "zstd", "tar")  # what pandas unpacks
 _BYTE_CODES = (
     CODES.SOURCE_FILE_NUL_BYTE,
     CODES.SOURCE_FILE_LONE_CR,
     CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH,
+    CODES.SOURCE_FILE_DAMAGED_COMPRESSED,
 )
 
 
@@ -32,12 +39,23 @@ def is_byte_refusal(exc: Exception) -> bool:
     return isinstance(exc, PipelineValidationError) and exc.code in _BYTE_CODES
 
 
-def passes_through(*, headed: bool, refuse_decoder: bool) -> Callable[[Exception], bool] | None:
-    """What a strict policy lets through unchanged: the byte refusals of a guarded (headed) read,
-    and decoder failures when the caller turns those into its own coded refusal."""
-    if not refuse_decoder:
+def passes_through(
+    *,
+    headed: bool,
+    typed_fault_of: Callable[[Exception], object] | None,
+    unnamed_decoder: bool = True,
+) -> Callable[[Exception], bool] | None:
+    """May this library error cross a strict adapter unchanged? The one answer, local and cloud:
+    the byte refusals of a guarded (headed) read and, when the caller turns failures into coded
+    refusals (`typed_fault_of` names one), every error it can name. `unnamed_decoder` also lets a
+    local decoder failure nothing can name through, for its general refusal."""
+    if typed_fault_of is None:
         return is_byte_refusal if headed else None
-    return lambda exc: is_decoder_failure(exc) or (headed and is_byte_refusal(exc))
+    return lambda exc: (
+        typed_fault_of(exc) is not None
+        or (unnamed_decoder and is_decoder_failure(exc))
+        or (headed and is_byte_refusal(exc))
+    )
 
 
 class GuardedHandle:
@@ -63,6 +81,7 @@ class GuardedHandle:
         self._on_lone_cr = on_lone_cr
         self._watch = watch
         self._check = check
+        self.on_archive: Refusal | None = None  # the refusal of an archive it cannot unpack
         self._stack = contextlib.ExitStack()
         self._inner: FileHandle | None = None
 
@@ -92,8 +111,20 @@ class GuardedHandle:
         codec = (
             csv_compression(handle.display) if self._compression == "infer" else self._compression
         )
-        plain: BinaryIO = self._stack.enter_context(decompressed(raw, codec))
-        return plain
+        if (
+            str(codec).lower() not in _CODECS or self.on_archive is None
+        ):  # an unknown one fails as pandas does
+            return cast("BinaryIO", self._stack.enter_context(decompressed(raw, codec)))
+        try:  # opening reads an archive's own directory, never the text in it
+            plain: BinaryIO = self._stack.enter_context(decompressed(raw, codec))
+        except (MemoryError, ImportError):
+            raise
+        except Exception as exc:
+            if isinstance(exc, OSError) and exc.errno is not None:
+                raise
+        else:
+            return cast("BinaryIO", FromArchive(plain, self.on_archive))
+        raise self.on_archive()
 
     def library_path(self) -> Any:
         """The guarded stream: the parser reads this instead of the file."""

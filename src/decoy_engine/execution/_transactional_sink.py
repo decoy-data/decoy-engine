@@ -519,7 +519,8 @@ class ParquetTransactionalSink:
             return None
         prior = cast(CommitReceipt, self.receipt)  # UNCERTAIN is only reached with one
         try:
-            exit_, receipt = recover(self._out, prior)
+            digest = self._request.pipeline_sha256
+            exit_, receipt = recover(self._out, prior, digest)
         except BaseException:
             self._leave(Exit.FOUND_NOT_DURABLE, prior)
             raise

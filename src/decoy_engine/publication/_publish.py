@@ -60,6 +60,7 @@ from decoy_engine.publication._descriptor import (
     decode_descriptor,
     descriptor_digest,
     encode_descriptor,
+    meets_pipeline,
 )
 from decoy_engine.publication._members import (
     Member,
@@ -178,7 +179,10 @@ def _read_stored(out: OutputDir) -> _Stored:
 def _measure(txn: OutputTxn, members: Sequence[Member], request: PublicationRequest) -> _Measured:
     artifacts = measure_members(txn, members)
     descriptor = build_descriptor(
-        operation_id=request.operation_id, artifacts=artifacts, vault=None
+        operation_id=request.operation_id,
+        artifacts=artifacts,
+        vault=None,
+        pipeline_sha256=request.pipeline_sha256,
     )
     return _Measured(descriptor, encode_descriptor(descriptor))
 
@@ -298,6 +302,13 @@ def _judge(
     bound = stored.descriptor
     if bound is not None:
         if bound.result_id == mine.result_id:
+            if not meets_pipeline(bound, request.pipeline_sha256):
+                return _receipt(
+                    request,
+                    "operation_conflict",
+                    reasons.decoy.PUBLICATION_OPERATION_CONFLICT,
+                    descriptor=mine,
+                )
             return _already(out, request, bound, stored.digest)
         if bound.operation_id == request.operation_id:
             return _receipt(
@@ -402,6 +413,7 @@ def _bind(
             operation_id=request.operation_id,
             artifacts=new.descriptor.artifacts,
             vault=DescriptorVault(vault.sha256, vault.size, vault.entry_count),
+            pipeline_sha256=request.pipeline_sha256,
         )
         new = _Measured(mine, encode_descriptor(mine))
     mine, digest = new.descriptor, descriptor_digest(new.data)

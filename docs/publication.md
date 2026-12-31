@@ -285,7 +285,7 @@ vault's size plus 64 KiB, or a leaf that is not an adoptable file (`ELOOP`, `EIN
 (never `None`, which `adopt_file` uses for an absent leaf), and `publish_unit` refuses with
 `publication_vault_conflict`. No error text carries a path, key or row.
 
-## The `decoy-publication/v1` descriptor
+## The publication descriptor (`decoy-publication/v1` and `v2`)
 
 Package `decoy_engine.publication` (`_descriptor.py`) defines the descriptor a published unit
 carries as `_decoy_publication.json` at its root; `publish_unit` (below) writes it. This section
@@ -306,6 +306,17 @@ filename gives) is refused as `not_canonical` by the writer and the reader.
 | `artifacts` | array sorted by `path`, paths unique; each `{path, role, rows, sha256, size}` |
 | `vault` | `null`, or `{sha256, size, entry_count}` |
 | `engine_version` | the writing engine's version |
+
+`decoy-publication/v2` is `v1` with its own tag and one more field, `pipeline_sha256`: 64 lowercase
+hex digits, the SHA-256 of the pipeline file of the run, as the caller gave it. The engine writes
+`v2` only when the caller passes the digest (`DeliveryStage.open(pipeline_sha256=)` or
+`PublicationRequest.pipeline_sha256`), and `v1` otherwise. It reads both. The digest is not part of
+`result_id`. A request with a digest adopts an existing unit, also in the recovery of an uncertain
+commit, only when its record carries the same digest; with another digest and the same result the
+outcome is `operation_conflict` (`decoy.publication_operation_conflict`). A different result
+is a conflict under the same operation id, occupied under another one, and not visible in an
+uncertain recovery, as without a digest. The record is not signed: it detects a mistaken vault or pipeline file, not a person
+who edits the run folder.
 
 An artifact `path` is relative to the unit root, `/`-separated; no component is empty, `.` or
 `..` or holds NUL, a path has at most 8 components, no two paths are equal, no path is a folder
@@ -328,7 +339,7 @@ never taken as evidence of an equal result; only an equal `result_id` is.
 One field declaration drives the writer and the reader, so the engine cannot write a descriptor
 it would refuse to read. The reader refuses a stored descriptor when any of these holds: over
 1 MiB; not UTF-8 JSON; a duplicate key; a non-finite number; not an object; `schema` missing or
-not exactly `decoy-publication/v1`; a field missing or unknown, at any level; a value of the wrong
+not `decoy-publication/v1` or `decoy-publication/v2`; a field missing or unknown, at any level; a value of the wrong
 JSON type (a `true` is never a count, `"640"` is never a number); a count out of range; a token
 outside its closed set; a digest, `operation_id` or version that does not match its shape in full
 (a trailing newline included); an unsafe path; artifacts out of order or repeated; a `result_id`

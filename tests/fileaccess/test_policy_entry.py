@@ -455,8 +455,11 @@ def test_field_key_is_escaped_and_bounded() -> None:
     exc = FileAccessDenied(key)
     text = str(exc)
     assert "\n" not in text and "\r" not in text and "\x1b" not in text
-    assert "\\n" in text and "\\r" in text and "\\x1b" in text
-    assert len(exc.field_key) <= 256 and exc.field_key.endswith("[truncated]")
+    # The name policy refuses a non-printable name whole, so nothing of it is left to escape.
+    assert exc.field_key == "tables.<name>"
+    name = "n" * 128
+    bounded = FileAccessDenied(f"tables.{name}.columns.{name}.snapshot_file")
+    assert len(bounded.field_key) == 256 and bounded.field_key.endswith("[truncated]")
     assert len(FileAccessDenied("short.key").field_key) == len("short.key")
 
 

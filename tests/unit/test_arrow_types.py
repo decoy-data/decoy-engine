@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pytest
 
-from decoy_engine._arrow_types import is_text, is_text_or_null, narrow_text
+from decoy_engine._arrow_types import (
+    is_text,
+    is_text_or_null,
+    logical_validity,
+    narrow_text,
+    valid_cells,
+)
 
 _TABLE = [
     (pa.string(), True, True),
@@ -92,3 +99,21 @@ def test_arrow_column_bytes_adds_the_string_payload() -> None:
 
     assert arrow_column_bytes(pa.string(), 1000, 10.0) == 14_000
     assert arrow_column_bytes(pa.bool_(), 9, 10.0) == 2
+
+
+def test_a_run_end_array_without_a_decode_kernel_still_counts_its_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Some supported PyArrow versions have no `run_end_decode` kernel for view values."""
+    real = pc.call_function
+
+    def no_text_kernel(name: str, args: list, *rest: object, **kw: object) -> object:
+        if name == "run_end_decode" and args[0].type.value_type == pa.string():
+            raise pa.ArrowNotImplementedError("no kernel")
+        return real(name, args, *rest, **kw)
+
+    monkeypatch.setattr(pc, "call_function", no_text_kernel)
+    array = pa.RunEndEncodedArray.from_arrays([2, 3, 5], pa.array(["x", None, "y"]))
+    assert logical_validity(array).to_pylist() == [True, True, False, True, True]
+    assert logical_validity(array.slice(2, 2)).to_pylist() == [False, True]
+    assert valid_cells(array.slice(1, 3)) == 2

@@ -13,7 +13,7 @@ from typing import Literal
 
 from decoy_engine.fileaccess import _openat2, _osflags
 from decoy_engine.fileaccess._component import validate_component, validate_publication_leaf
-from decoy_engine.fileaccess._errors import deny
+from decoy_engine.fileaccess._errors import deny, safe_place
 from decoy_engine.fileaccess._fdtree import _close
 from decoy_engine.fileaccess._output import (
     _ISSUER,
@@ -44,7 +44,7 @@ class RootedOutputDir:
         self._root_fd = root_fd
         self._parents = parts[:-1]
         self._leaf = self.leaf = parts[-1]
-        self.display = req.field_key
+        self.display = safe_place(req.field_key)
         self.locator = req.locator
         self._field_key = req.field_key
 

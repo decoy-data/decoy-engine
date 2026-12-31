@@ -37,10 +37,10 @@ from pydantic import TypeAdapter
 from pydantic import ValidationError as _PydanticValidationError
 
 from decoy_engine import reason_adapter, reasons
-from decoy_engine._execution_error import lazy_source_changed, name_repr
+from decoy_engine._execution_error import lazy_source_changed, name_repr, name_text
 from decoy_engine._field_names import repeated_names
 from decoy_engine._lexeme import split_declared
-from decoy_engine.config import PipelineConfigError, SourceDescriptor
+from decoy_engine.config import PipelineConfigError, SourceDescriptor, refused_table
 from decoy_engine.config._pre_scan import PreScanConfig
 from decoy_engine.contracts.column_shape import ColumnShape, classify_column, source_format_for
 from decoy_engine.detection import stated_columns
@@ -116,9 +116,9 @@ class ScanSourceError(DecoyError):
     """A table could not be scanned. Carries the table name and the cause's class only."""
 
     def __init__(self, table: str, cause_class: str) -> None:
-        self.table = table
+        self.table = name_text(table)
         self.cause_class = cause_class
-        super().__init__(f"scan of table {table!r} failed: {cause_class}")
+        super().__init__(f"scan of table {name_repr(table)} failed: {cause_class}")
 
 
 # ---------------------------------------------------------------------------
@@ -258,7 +258,7 @@ def validate_scan_inputs(
     `full_pipeline` is for a config that is a whole pipeline: a relationship with a generate
     end (a table not in `sources`) is counted in `unchecked`, not refused, and positions are
     the entries' own. Otherwise every relationship must name sources; `positions` renumbers."""
-    descriptors = {name: _validated(name, raw) for name, raw in sources.items()}
+    descriptors = {refused_table(n): _validated(n, raw) for n, raw in sources.items()}
     selected = list(descriptors) if tables is None else list(tables)
     if repeated_names(selected):
         raise PipelineConfigError("tables selects the same table more than once")
@@ -318,6 +318,8 @@ def _scan_one(
     try:
         return _read_and_profile(name, descriptor, sample_rows, strategy, file_access, model_pass)
     except Exception as exc:
+        if isinstance(exc, PipelineValidationError):
+            exc.table = exc.table or name_text(name)
         if passes_through(exc):
             raise
         cause = safe_error_type(exc).value

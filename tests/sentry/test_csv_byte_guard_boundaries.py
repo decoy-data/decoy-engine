@@ -167,11 +167,43 @@ def _cloud_frame(s: dict[str, str]) -> list[str]:
         out.append(f"{rel}::{func} does not hand StreamHandle a GuardedBytes stream")
     reads = _calls_named(s, rel, func, "read_csv")
     passthrough = [_keyword(r, "decoder_passthrough") for r in reads]
-    if not reads or not all(
-        isinstance(p, ast.Name) and p.id == "is_byte_refusal" for p in passthrough
-    ):
+    # The predicate comes from the one place that decides, asked for nothing but named errors.
+    wanted = "passes_through(headed=True, typed_fault_of=named, unnamed_decoder=False)"
+    asked = {
+        n.targets[0].id
+        for n in ast.walk(_functions(ast.parse(s[rel]))[func])
+        if isinstance(n, ast.Assign)
+        and isinstance(n.targets[0], ast.Name)
+        and ast.unparse(n.value) == wanted
+    }
+    if not reads or not all(isinstance(p, ast.Name) and p.id in asked for p in passthrough):
         out.append(f"{rel}::{func} read_csv does not pass the byte refusals through")
-    return out
+    return out + _admission(s)
+
+
+def _admission(s: dict[str, str]) -> list[str]:
+    """`passes_through` lets an error cross only if it is named or one of the guard's refusals."""
+    rel = "profile/_csv_guard.py"
+    node = _functions(ast.parse(s[rel]))["passes_through"]
+    allowed = {
+        "typed_fault_of(exc) is not None",
+        "unnamed_decoder and is_decoder_failure(exc)",
+        "headed and is_byte_refusal(exc)",
+    }
+    returned = [n.value for n in ast.walk(node) if isinstance(n, ast.Return)]
+    for value in returned:
+        if isinstance(value, ast.Lambda):
+            body = value.body
+            parts = body.values if isinstance(body, ast.BoolOp) else [body]
+            if isinstance(body, ast.BoolOp) and not isinstance(body.op, ast.Or):
+                break
+            if {ast.unparse(p) for p in parts} - allowed:
+                break
+        elif ast.unparse(value) != "is_byte_refusal if headed else None":
+            break
+    else:
+        return []
+    return [f"{rel}::passes_through lets more than the named errors cross"]
 
 
 def _windows(s: dict[str, str]) -> list[str]:
@@ -381,10 +413,16 @@ def test_removing_the_guard_at_the_cloud_call_is_red(tree: dict[str, str]) -> No
 def test_dropping_the_byte_refusal_pass_through_at_the_cloud_call_is_red(
     tree: dict[str, str],
 ) -> None:
-    seeded = swap(tree, CLOUD, "decoder_passthrough=is_byte_refusal, ", "")
+    seeded = swap(tree, CLOUD, "decoder_passthrough=passes, ", "")
     assert problems(seeded) == [
         f"{CLOUD}::_read_csv_frame read_csv does not pass the byte refusals through"
     ]
+
+
+def test_a_pass_through_that_lets_every_error_cross_is_red(tree: dict[str, str]) -> None:
+    guard = "profile/_csv_guard.py"
+    seeded = swap(tree, guard, "(headed and is_byte_refusal(exc))", "is_byte_refusal(exc) or True")
+    assert problems(seeded) == [f"{guard}::passes_through lets more than the named errors cross"]
 
 
 def test_removing_the_guard_at_the_window_estimator_is_red(tree: dict[str, str]) -> None:

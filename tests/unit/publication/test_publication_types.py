@@ -62,6 +62,7 @@ def test_field_lists_are_the_planned_ones() -> None:
         "overwrite",
         "vault",
         "lock_timeout_s",
+        "pipeline_sha256",
     )
     assert names(t.VaultBinding) == ("writer", "out")
     assert set(get_args(t.Outcome)) == {

@@ -14,9 +14,11 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
 from decoy_engine import fileaccess
+from decoy_engine._config_text import refuse_name, refuse_names
 from decoy_engine._execution_error import name_text
 from decoy_engine._pandas_meta import arrow_columns
 from decoy_engine.config import declared_column_places
+from decoy_engine.config._entry_names import refuse_config_names
 from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.fileaccess import FileAccess
 from decoy_engine.io import check_handed_over
@@ -166,6 +168,17 @@ def _missing_finding(
         tuple(lacking),
         places[lacking[0]],
     )
+
+
+def _refuse_source_names(config: Mapping[str, Any], inputs: Sequence[DeclarationInput]) -> None:
+    """The table keys and column names of `inputs`, once, as their catalogs are prepared."""
+    if not inputs:
+        return
+    tables = enumerate(e for e in config.get("tables") or [] if isinstance(e, Mapping))
+    places = {entry.get("name"): ("tables", index) for index, entry in tables}
+    for item in inputs:
+        refuse_name(item.table, "sources")
+        refuse_names(item.columns or (), *places.get(item.table, ()), "source", "columns")
 
 
 def declaration_findings(
@@ -543,6 +556,7 @@ def prepare_declared_sources(
     through `prepare_declared_execution_sources`."""
     scan = None if request._scan is None else inline_names(request._scan, file_access)
     cfg = request._config
+    refuse_config_names(cfg)
     resolved = [
         DeclarationInput(
             name,
@@ -563,6 +577,7 @@ def prepare_declared_sources(
     inputs = (*resolved, *(i for i in named if i.origin != _ADMISSION_ONLY))
     if created_targets is not None:
         inputs = tuple(_with_created(cfg, i, created_targets) for i in inputs)
+    _refuse_source_names(cfg, inputs)
     check_columns_declared(cfg, inputs)
     covered = frozenset(name for name, _ in request._descriptors)
     return PreparedDeclaredSources(_TOKEN, cfg, inputs, created_targets, scan, date_reads, covered)

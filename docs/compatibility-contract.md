@@ -93,6 +93,33 @@ or "nan", so it shared a key with a real string of that spelling. Rows with a re
 
 **Pre-GA additive fields with UNMASK-ORIGIN (2026-12-27).** `UnmaskColumnReport.cause: str = ""` and `UnmaskResult.warnings: tuple[str, ...] = ()` are new, each last and with a default. `UnmaskColumnReport.status` has a new value, `not_reversed_mixed`; `cause` is then one of `when_gate`, `orphan_policy`, `written_by_joint_mask`, `written_by_another_rule` or `several_parent_rules`. A reader of `status` treats a value it does not know as "not reversed". `decoy_engine.config.with_stamped_mask_tables(config) -> dict` is new: a copy of a config whose mask tables hold the defaults validation writes into a dump. `unmask_pipeline` reads its config through it, so it raises `PipelineConfigError` for a table with `columns` that `TableConfig` or the default-name rule refuses. No reason code, schema, config key or vault format changes.
 
+**Pre-GA correction (`unmask` and the vault, UNMASK-VAULT-ORIGIN, 2026-12-30).** Breaking, no shim.
+`unmask_pipeline` takes `vault_origin`, keyword only: `None` (the default), `"stated"` or `"proven"`;
+any other value raises `ValueError`. With `None` and a vault, only a column that a full-length `hash`
+alone can have made comes back, and any other vaulted column that holds a value raises
+`runtime.vault_origin_unproven` with the `(table, column)` names in `.columns`
+([token vault](security/token-vault.md)). Before, every vaulted column came back. A caller passes
+`"proven"` only when one `decoy-publication/v2` record matches all four: the bytes of each masked
+file, the bytes of the vault, the bytes of the pipeline file, and the file listed at the target path
+of the table it is unmasked as. It is also the caller's word that the run which wrote the record
+collected the vault: a vault filled through `VaultWriter.add` is stated. A `v1` record proves nothing, so a vault an older engine wrote can be
+stated, not proven. A caller that only has a statement passes `"stated"`. A vault now drops a masked
+value that any row received without an original (null or absent source), so
+`collect_vault_entries` returns None as the source of such a row and `VaultWriter.add` takes it;
+the vault format is unchanged. `UnmaskColumnReport.status` has a new value, `vault_reversed_unverified`, for
+`None` and `"stated"`; `vault_reversed` now means `"proven"`. `UnmaskColumnReport` has two new fields,
+last and with a default of `None`: `restored` and `left_masked`. The vault formats and their readers
+do not change. The publication record has a new tag, `decoy-publication/v2`: `v1` plus
+`pipeline_sha256`, written only when the caller passes `pipeline_sha256` to `DeliveryStage.open` or
+`PublicationRequest`. A request that carries a digest is never answered by an existing record with
+another digest or by a `v1` record: for the same result the outcome is `operation_conflict` with
+`decoy.publication_operation_conflict`. Another result stays "occupied" in an ordinary publication
+(under another operation id) and "commit not visible" in the recovery of an uncertain commit.
+Without a statement a vault value can come back in another spelling of the same value; it is
+reported as not verified. `v1` records stay readable, and a caller that passes nothing writes the same
+bytes as before. An engine without this change treats a `v2` run folder as occupied and does not
+write into it.
+
 **Pre-GA additive name with VALIDATE-SUBSET-EDGES E1 (2026-11-24).** `decoy_engine.subset.drop_subset_block(config) -> dict` returns the run config with its `subset` block set to `None`, or the input dict itself when it has no block. `split_subset_config` now also refuses a bad `subset.edge_directions` entry (`subset_unknown_edge`, `subset_dangling_not_acknowledged`) before any read; no reason code, schema or config key changes, and a config that passed before passes now.
 
 **Pre-GA additive names with RATCHET-BURNDOWN BD-E4 (2026-12-07).** `decoy_engine.execution.list_mask_strategies() -> list[str]`, `decoy_engine.checksums.list_schemes() -> list[str]` and `decoy_engine.validators.list_validators() -> list[str]` each return the names of their registry, sorted, as a new list per call. `list_schemes` equals `recognized_schemes()`. They return names only, so a caller no longer reads the private registries. `decoy_engine.execution.describe_mask_strategies() -> list[MaskStrategyListing]` returns, per strategy in name order, a frozen record with `name`, `class_name`, `module` and `summary` (the first docstring line of the handler class), read from the same registry; `strategy_catalog()` does not carry those fields. No reason code, schema, config key or exit code changes.
@@ -782,7 +809,7 @@ decoy-job-log/v1         cli-evidence/v1
 scan-set/v1             scan-diff/v1
 decoy-resume-run/v1    decoy-resume-table/v1
 lock/v1
-decoy-publication/v1    immutable_directory/v1    publication/v1    checkpoint-index/v1
+decoy-publication/v1    decoy-publication/v2    immutable_directory/v1    publication/v1    checkpoint-index/v1
 pinned-plan/v1          decoy-safe-output/v1      decoy-quarantine/v1
 decoy-support-bundle/v1 decoy-reasons/v1          decoy-model-pack/v1
 dps-marginal/v3         post-scan-integrity/v2    canary-span-report/v1
@@ -2393,6 +2420,19 @@ acceptable cost.
       in §3.4 (what a carried column returns that the oracle alters or refuses)
       and the read-set rule still match the code, and the public oracle and
       `run_native_or_oracle_chunked` still convert every passthrough column.
+
+**Typed reasons for a CSV source that cannot be read (CSV-FAULT-REASONS, decided 2026-12-30).** A CSV source
+that cannot be read raises `PipelineValidationError` with a `source_file.*` code and the table in `.table` (as the name
+policy shows it; empty for a cloud source that has no table):
+`config/source_file.empty`, `config/source_file.not_utf8`, `config/source_file.damaged_compressed` and
+`config/source_file.unterminated_quote` are new. A decode failure raised `ExecutionError` with
+`runtime/chunked_passthrough_value_unrepresentable`; that code is not retired and keeps its meaning for a carried
+column, and it is still raised for a decoder failure the read cannot name. An empty file raised pandas
+`EmptyDataError`, an unclosed quote a pandas parser error (or `FileAccessReadError` under a strict policy), and a
+headerless file that is empty or ends inside quotes gave `source_file.column_count_mismatch`. A NUL byte, a lone
+carriage return and a row with too many fields keep their codes. A row with too few fields is still accepted, and
+no file that was read before is refused. Pre-GA, this is the dated entry. No config key, plan hash, artifact shape
+or golden baseline changes.
 
 **Truncate reads whole numbers with empty cells (decided 2026-12-27).** A `truncate` column of
 whole numbers may hold empty cells: `truncate(3)` on `[60601, 7, empty]` gives `"606"`, `"7"` and

@@ -38,6 +38,7 @@ __all__ = [
     "KEY_COLUMN_NOT_JOIN_SAFE",
     "LOADER_TABLE_UNDECLARED",
     "NAMESPACE_PLACEHOLDER_UNSET",
+    "NAME_HOLDS_PASSWORD",
     "PIPELINE_NAME_INVALID",
     "POLICY_BLOCK_INVALID",
     "POLICY_COLUMN_PARTIAL",
@@ -321,6 +322,15 @@ DELIVERY_BEST_EFFORT_UNRELEASED = _d(
     "Delivery mode best_effort is planned for 1.x; this release delivers strict only. "
     "Remove the delivery block or write mode: strict.",
     since="1.35.0",
+)
+
+_d = _catalog.config("PipelineValidationError")
+
+NAME_HOLDS_PASSWORD = _d(
+    "name_holds_password",
+    "A table, column, namespace or reference name is a URL that holds a password. Rename the "
+    "column or table.",
+    since="1.51.0",
 )
 
 _d = _catalog.config("ConfigError")

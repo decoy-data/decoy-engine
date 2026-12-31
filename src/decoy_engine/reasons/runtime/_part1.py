@@ -134,6 +134,7 @@ __all__ = [
     "TEXT_SPLICE_OUTPUT_INVALID",
     "TEXT_SPLICE_UNKNOWN_DETECTOR",
     "TEXT_SPLICE_UNSUPPORTED_TYPE",
+    "VAULT_ORIGIN_UNPROVEN",
     "VAULT_REQUIRES_RESIDENT_OUTPUT",
     "WHEN_GATE_ROW_ERROR_UNMAPPABLE",
 ]
@@ -548,6 +549,16 @@ FK_SEQUENTIAL_CAPACITY_EXCEEDED = _d(
     phases=(Phase.MASK, Phase.GENERATE, Phase.FINALIZE, Phase.UNKNOWN, Phase.RESOLVE),
     retry=RetryClass.ENVIRONMENT_REPAIR,
     since="1.45.0",
+)
+
+_d = _catalog.runtime("ExecutionError")
+
+VAULT_ORIGIN_UNPROVEN = _d(
+    "vault_origin_unproven",
+    "Nothing shows that this vault and these values come from the same run.",
+    outcome=Outcome.CONFIGURATION,
+    retry=RetryClass.CONFIGURATION_REPAIR,
+    since="1.51.0",
 )
 
 _d = _catalog.runtime("GenerationError")

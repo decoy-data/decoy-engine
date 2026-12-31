@@ -553,7 +553,11 @@ class TestReversalSurfaceRekey:
 
         recovered = (
             unmask_pipeline(
-                cfg, {"t": masked}, vault_path=str(tmp_path / "vault.bin"), key_provider=_SECRET
+                cfg,
+                {"t": masked},
+                vault_path=str(tmp_path / "vault.bin"),
+                key_provider=_SECRET,
+                vault_origin="proven",
             )
             .outputs["t"]
             .to_pandas()
@@ -984,7 +988,11 @@ class TestVaultIsKeyedSurface:
 
         masked = _pa.concat_tables(chunks)
         recovered = unmask_pipeline(
-            cfg, {"t": masked}, vault_path=str(tmp_path / "vault.bin"), key_provider=_SECRET
+            cfg,
+            {"t": masked},
+            vault_path=str(tmp_path / "vault.bin"),
+            key_provider=_SECRET,
+            vault_origin="proven",
         ).outputs["t"]
         assert recovered.column("email").to_pylist() == df["email"].tolist()
 

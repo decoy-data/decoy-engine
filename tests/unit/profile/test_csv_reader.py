@@ -156,14 +156,13 @@ _MISFITS = {
 _CODE = {
     "four_fields": CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH,
     "two_fields": CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH,
-    "blank_only": CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH,
+    "blank_only": CODES.SOURCE_FILE_EMPTY,
     "nul": CODES.SOURCE_FILE_NUL_BYTE,
     "lone_cr": CODES.SOURCE_FILE_LONE_CR,
-    "unterminated_quote": CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH,
+    "unterminated_quote": CODES.SOURCE_FILE_UNTERMINATED_QUOTE,
 }
-# The unterminated quote passes the width scan; pandas rejects it while reading, so a chunked
-# read raises it on the first step, not at the call.
-_SCAN_CAUGHT = [k for k in _MISFITS if k != "unterminated_quote"]
+# The scan sees every one of these, so a chunked read refuses at the call.
+_SCAN_CAUGHT = list(_MISFITS)
 _HEADERLESS = CsvDialect(False, ("a", "b", "c"), ",")
 
 

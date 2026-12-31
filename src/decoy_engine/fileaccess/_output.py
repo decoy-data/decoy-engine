@@ -231,6 +231,24 @@ def create_output_file_at(dir_fd: int, name: str, mode: int) -> int:
     return _call(os.open, name, _FILE_CREATE, mode, dir_fd=dir_fd)
 
 
+def finish_through_interrupt(step: Callable[[], T]) -> T:
+    """Run `step` to its end although interrupts arrive, then raise the first of them.
+
+    For the removal of staged data: stopped half way it leaves unmasked rows behind, and nothing
+    runs it again. `step` must be safe to run again from its start. The interrupt is raised even
+    when a later run fails: that error is its context, and the caller's error is behind it."""
+    held: BaseException | None = None
+    try:
+        while True:
+            try:
+                return step()
+            except (KeyboardInterrupt, SystemExit) as interrupt:
+                held = held or interrupt
+    finally:
+        if held is not None:
+            raise held  # over whatever the last run raised, which Python makes its context
+
+
 def _dup(held_fd: int) -> int:
     return os.dup(held_fd)
 
@@ -279,12 +297,22 @@ def _discard(state: _State) -> None:
     state.end()
     try:
         if state.kind == "dir":
-            if state.stage_fd >= 0:
-                with contextlib.suppress(OSError):
-                    _rmtree_fd(state.stage_fd, state.parent_fd, _fdtree.STAGE_MARKER)
-            with contextlib.suppress(OSError):
-                os.rmdir(state.stage_name, dir_fd=state.parent_fd)
-            _close(state.stage_fd)  # after the rmdir: the liveness lock outlives the name
+            try:
+                try:
+                    if state.stage_fd >= 0:
+                        with contextlib.suppress(OSError):
+                            finish_through_interrupt(
+                                lambda: _rmtree_fd(
+                                    state.stage_fd, state.parent_fd, _fdtree.STAGE_MARKER
+                                )
+                            )
+                finally:
+                    with contextlib.suppress(OSError):
+                        finish_through_interrupt(
+                            lambda: os.rmdir(state.stage_name, dir_fd=state.parent_fd)
+                        )
+            finally:
+                _close(state.stage_fd)  # after the rmdir: the liveness lock outlives the name
         else:
             with contextlib.suppress(OSError):
                 os.unlink(state.stage_name, dir_fd=state.parent_fd)

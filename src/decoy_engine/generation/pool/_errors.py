@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import NoReturn
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_text
 from decoy_engine.errors import DecoyError
 
 
@@ -106,7 +107,8 @@ def raise_uniqueness_impossible(
     """
     needed = _count("needed", needed)
     available = _count("available", available)
-    where = f"{table}.{column}" if table is not None and column is not None else "unique draw"
+    named = table is not None and column is not None
+    where = f"{name_text(table)}.{name_text(column)}" if named else "unique draw"
     what = f"unique {kind}" if kind is not None else "unique values"
     message = f"{where}: {what} needs {needed:,} distinct value(s) but only {available:,} exist"
     if row is not None:

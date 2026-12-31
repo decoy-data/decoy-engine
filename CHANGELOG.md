@@ -16,6 +16,83 @@ trim that drops a corrected section needs a new archive tag first.
 
 ## [Unreleased]
 
+## [0.28.29] - 2026-12-30
+
+### Breaking for consumers
+
+- a table, column, reference, namespace or layout name that begins `scheme://user:password@` with anything after it is now refused (`name_holds_password`); rename the column or table.
+- `unmask_pipeline` with a vault needs `vault_origin="proven"` or `"stated"` for every vaulted column that a full-length `hash` alone did not make, and raises `runtime/vault_origin_unproven` without it
+- the status `vault_reversed` is given only with `vault_origin="proven"`; code that matches it must also accept `vault_reversed_unverified`
+- `collect_vault_entries` also yields entries whose original is `None`, for a masked value of a row without an original; code that reads each original as text must skip or keep them apart
+- a CSV source that cannot be read raises `PipelineValidationError` with a `source_file.*` code; callers that matched `chunked_passthrough_value_unrepresentable`, `capacity_source_unprofilable`, a strict-policy `FileAccessReadError`, an `EmptyDataError` or a parser error for these must match the new codes.
+
+### Changed (a name that holds a password is refused where it comes in, NAMES, 2026-12-30)
+
+A validated or compiled config, source headers, names files, footers and supplied tables as a run
+or a profile prepares them, profiled frames, scan and subset sources, review decisions and the
+exact and DP fit refuse a name that itself begins `scheme://user:password@`, with
+`config/name_holds_password` and a position, never the name. The config parsers report it as
+`PipelineConfigError`. SQL discovery, policy expansion, unmask and standalone validators do not
+check yet.
+
+### Fixed (interrupted staging removal, SUBSET-STAGE, 2026-12-30)
+
+An interrupt that arrives while a failed run removes its staging folder, in `subset` or any other
+output staged as a folder, waits until the removal has ended. It is then raised even if the file
+system refused the removal, with the run's own error behind it.
+
+### Changed (unmask asks where a vault comes from, UNMASK-VAULT-ORIGIN, 2026-12-30)
+
+A vault does not record which run wrote a file, so `unmask_pipeline` now takes what you know as
+`vault_origin`. Pass `"proven"` when the run that wrote one `decoy-publication/v2` record also
+collected the vault, and the record matches the bytes of the masked file, of the vault and of the
+pipeline file and lists the file at the target path of its table. Pass `"stated"` when you only
+know it; a vault filled by hand, or one `VaultWriter` that recorded several runs, is `"stated"`.
+Without either, only columns come back that the config shows a full-length `hash` wrote in every
+cell (no `when:`, passthrough parent key or kept orphans), and any other vaulted column that holds
+a value is refused with `runtime/vault_origin_unproven` before anything is returned. That rule
+assumes that the vault comes from this pipeline: another one that used the same secret and
+namespace on data that already held these tokens can have recorded something else. The new status
+`vault_reversed_unverified` marks values that are not proven, and each column report counts
+`restored` and `left_masked` cells. A new vault drops a masked value that a row without an
+original also received. The vault file format is unchanged.
+
+A caller can pass `pipeline_sha256` to `DeliveryStage.open` or `PublicationRequest`. The
+publication record then carries it as `decoy-publication/v2`, and an existing
+record of the same result with another digest is a conflict. A different result keeps its outcome:
+a conflict under the same operation id, an occupied target under another one, or a commit that is
+not visible in an uncertain recovery. Without the digest
+the record is `v1` as before.
+
+Text comes back in one Unicode spelling per token: two spellings of one text, or two UTC offsets
+of one instant, share a token.
+
+### Fixed (cloud CSV row count and compressed reads, CSV-REASONS, 2026-12-30)
+
+A cloud CSV that starts with blank lines counts its rows as the same file without them, and is
+counted line by line when the first read reaches its end. A compressed source closes its unpacked
+stream. A `compression` value that pandas does not know is no longer reported as a damaged archive.
+
+### Changed (typed reasons for a CSV source that cannot be read, CSV-FAULT-REASONS, 2026-12-30)
+
+A CSV source that cannot be read now gives a typed reason and the table (`PipelineValidationError.table`, as the name policy shows it; empty for a cloud source that has no table):
+
+- `config/source_file.empty`: the file holds no data. A headerless file with no rows gives this too; it gave `source_file.column_count_mismatch`.
+- `config/source_file.not_utf8`: the file is not UTF-8 text.
+- `config/source_file.damaged_compressed`: a compressed file is damaged or cut short, or an archive holds more than one file.
+- `config/source_file.unterminated_quote`: a quoted field has no closing quote. A headerless file gave `source_file.column_count_mismatch`.
+
+The same reasons come from local reads, the cloud CSV readers, the capacity estimate and a run. `scan_sources` sets `table` on every `PipelineValidationError` it passes on. A NUL byte, a lone carriage return and a row with too many fields keep their codes. A row with too few fields is still accepted in a file with a header row.
+
+### Fixed (names in scan, file and generation errors, NAMES, 2026-12-30)
+
+The errors for a source that cannot be read, a denied or unreadable file, a fixed-width cast or
+width fault, a snapshot's joint or high-cardinality refusal and a pool that runs out show a table
+or column name only when it is a plain name, and `<name>` otherwise. A plain name is shown as
+before. A name longer than 128 characters or with a character that does not print is shown as `<name>` too.
+The fixed-width writer's missing, extra and duplicate column lists follow the same rule. A strict file handle's `display` hides such a name the same way, so reader messages that
+print it do too. `ScanSourceError.table` holds the name as shown.
+
 ## [0.28.28] - 2026-12-30
 
 ### Changed (faster own-value check for text columns, OWN-VALUE-SPEED, 2026-12-30)
@@ -1098,155 +1175,4 @@ Computed `random_choice` and `random_int_range` arguments are parsed once per di
 
 A `code_set` column over an integer source could not be assembled when one cell failed to mask and another succeeded: the kept integer and the new text were one mixed column, so the job stopped with `masked_output_not_convertible` before quarantine could remove the failed row. The pandas routes (full frame, sequential, the gated `when:` write and the chunked oracle) now set a failed cell aside at the one point where its row error is drained. The cell is missing in the frame from then on, so a later node, a validator, the assembler and a public `run` never read it as a masked value; this also closes a copy of a failed cell through a `derived` column or a `derived_aggregate`. With a covering quarantine trigger the row goes to quarantine with its exact original value (including integers above 2**53 and up to the unsigned 64-bit limit) in the failed column, and the main output keeps its other rows in order. Without one, the job raises `RowErrorsFailedError` before anything is published. A REMAP orphan whose parent handler cannot mask its key now reports the failure on the child row and key column it came from. A REMAP key with two failed components reports each one on its own child column. Two new pending reasons, `runtime/orphan_remap_row_error_unmappable` and `runtime/when_gate_row_error_unmappable`, refuse a row error that names a row outside its copy.
 
-## [0.28.19] - 2026-12-21
-
-### Breaking for consumers
-
-- masked output changes once for the rules below. A run that succeeds can deliver different values than 0.28.18. `SEED_PROTOCOL_VERSION` does not change
-  - a composite group (`coherent_with`) now keys on the complete tuple of its source members, so a difference in any member can change the bundle. 0.28.18 keyed a group that wrote `deterministic: true` on its first sorted member only, and drew any other group from the job seed without reading the source. A group with no namespace and no binding now takes a kind scope, so two tables with the same roles link. A whole-group binding now applies in any member order
-  - `code_set` in `mode: gen` keys on the source value and the full mask key, where it used the row position and the first 8 bytes of the key
-  - a `formula` that names `randint`, `choice`, `random` or `gauss` seeds each cell from the mask key, the scope and the source value, where it used the table, the column and the row number
-  - a `nested` child changes on two paths. A `namespaces:` or relationship binding now reaches a child that wrote no namespace and used its strategy default. A single-form child namespace, which 0.28.18 ignored, now takes effect with or without a binding. The `faker` and `categorical` children already keyed on the source value; only their scope moves
-  - over an integer column that holds a null, `code_set` mask keys the integer as `"7"`, not `"7.0"`, and a drawing `formula` evaluates `7`, not `7.0`
-  - a nested `hash` or `code_set` child keeps an integer leaf above 2**53 exact when another leaf in the batch is a float, so its output changes once. No null or namespace change is needed for this
-  - a sliced `list_view` or `large_list_view` source column delivers its real rows. With pyarrow 24, 0.28.18 read those rows as `None`
-- a composite group refuses more configs. `deterministic: false` on a member is refused with `config/faker_requires_value_key`. The group needs the mask secret: a run with none is refused with `keyed_strategy_requires_secret`. Conflicting namespace claims raise `namespace_ambiguity` in two new cases: a namespace written on a member that does not list `coherent_with`, and a binding that names the members in a different order. Remove `deterministic: false`, set the mask secret and make the claims agree
-- a `nested` column that writes a namespace different from its binding is refused with `namespace_ambiguity`, and a single-form child namespace that is blank, null or not a string is refused with `nested_rule_namespace_invalid`; before, the single-form child namespace was ignored. Make the namespaces agree or remove one
-- `CarrierError`, `TransformError`, `DpError` and `DpBudgetError` now subclass `CodedRefusal` and take `(code, /, *, column=None)`. In 0.28.18, `CarrierError`, `DpError` and `DpBudgetError` took `(*, code, message)` and `TransformError` took `(code, message)`. A call that passes `code` by keyword or passes `message` raises `TypeError`. `code` must be a registered `ReasonCode` symbol from `decoy_engine.reasons`. A plain string or an unknown code is stored as `decoy/unregistered_reason`, and the column is then dropped. A column name that fails the run-result name check is stored as `None`. The text is `[code] column 'name': ` followed by the registry summary and a fixed hint. The `[code]` prefix stays, and `TransformError` now has it too. The free text of 0.28.18 is gone, so read `.code` and `.column`. A concrete family cannot be subclassed, and a new subclass of `CodedRefusal` may declare only `HINTS`
-- public DP and transform entries now raise a coded refusal (`quality/dp_input_malformed`, `quality/dp_fit_failed`, `runtime/transform_failed`, `runtime/derive_result_length_mismatch`) where a pandas, numpy or OpenDP error reached the caller. An `except` clause for those foreign types no longer catches the failure. Catch `CodedRefusal` (new, exported from `decoy_engine` and `decoy_engine.reasons`)
-- the text of `ExecutionError` and its subclasses and of `PlanCompileError` (with `NamespaceConfigError` and `DateShiftWindowError`) is now the reason registry summary of the code, with no `[code]` prefix and no table, column, header, type, value or count. `message=` is still accepted and dropped. A code the family does not know is stored as `decoy/unregistered_reason`. Code that parses the message must read `.code` and the checked fields (`column`, `path`, `strategy`, `cleanup_state`, `table`, `chunk_index`, `detail`). The `column` of an `ExecutionError` is `None` when the name fails the run-result name check. A subclass of either family that defines `__str__`, `__repr__`, `__reduce__`, `__reduce_ex__` or `args` raises `TypeError` when the class is defined. `PlanCheckError` for a config reason keeps its `config` namespace where it carried a plain string
-- a strict text key that holds a lone surrogate (for example a nested JSON leaf `"\ud800"` under a value-keyed child) now raises `UnreadableCellError` (`runtime/cell_unreadable`, a `ValueError`) where it raised `UnicodeEncodeError`. The job fails in both versions, but `except UnicodeEncodeError` or `except UnicodeError` no longer catches it. `except ValueError` still does
-- a forced out-of-core run that is not compatible still reports the code of the compatibility check, as 0.28.18 did (for example `out_of_core_no_relationships`). Fifteen of those codes were plain strings and are now registered `runtime` reasons with the same wire spelling, so `.code` still compares equal to the string. The error text is now the registry summary of the code (for example `Out of core no relationships.`), not the message of the check
-- derived integers, a nullable integer, a nested integer list, and a `faker`, `redact` or `joint_mask` integer beside a null now keep their exact type where 0.28.18 gave `float64` or `double` and rounded anything above 2**53: `Int64` or `UInt64` with a null, `int64` or `uint64` without one. A `list<int64>` source with a null leaf is read as Python integers and `None`, not floats. A nested `redact` with `redact_with: 7` on `$.x` writes `{"x": 7}` where it wrote `{"x": 7.0}`. A gated nested integer write that a later node only reads now delivers the proven type, for example `list<int32>` where 0.28.18 delivered `list<int64>`. A `code_set` row whose lookup fails keeps its exact integer until it is quarantined; the codes of successful rows are still text. A reader that expects `double` there, or a pandas frame of `float64`, must accept the integer type. A computed integer `random_int_range` over a column with no source value is `int64` where it was a null-typed column, and a float `categorical` label column takes the Arrow type its label kind names
-- a `when`-gated text `categorical` column is always `string`, whatever the gate matches. A single output text value of 2 GiB or more, kept from the source or picked as a label, is refused with `chunked_schema_mismatch`. 0.28.18 could deliver it in a `large_string` column. A column of many smaller values still delivers as several `string` arrays, and a large source value that the gate replaces with a short label still delivers
-- a `derived` expression changes in these ways. A comparison with an integer above 2**24 is exact. Arithmetic on a `Float32` column runs at 64 bits. `c == 0.1` on a `Float32` column is now false (it was true). A native Python float or a float literal divided or floor-divided by zero gives a signed infinity or NaN; this case failed the run in 0.28.18. Integer-only `1 / 0` and `1 // 0` still fail. Unsigned subtraction goes below zero and does not wrap: `c - 9223372036854775814` with `c = 2**63 + 5` gives `-1`
-- `derived` bounds clip exactly. An integer bound above 2**53 is not rounded, and a `Float32` result is now clipped by its bounds. A float clipped by an integer or decimal bound lands on the nearest float inside the interval. When the interval holds no float, the row fails with a fixed reason. A bound that is not a number, or an integer past the interpreter's digit limit, is refused with `derived_bounds_invalid`
-- an object column whose integers no single Arrow type holds exactly (an integer a float cannot represent beside a float, or integers that fit neither `int64` nor `uint64`) is refused with `runtime/masked_output_not_convertible` (`generation_value_type_mismatch` in a generated derived column). The same refusal now covers a gated nested integer write whose cells fall outside the proven type
-- the `mask.formula` reference provider `MaskFormulaProvider` still takes one `DrawSite`; get it with `provider_for("mask.formula")` from `decoy_engine.execution.native._draw_site_providers`. `row_seed` is now `value_seed`. It, `rng` and `partitioned_draw` take `(mask_key, namespace, canonical_value)` in place of `identity` and `r`. `transforms.formula.row_seeds` is replaced by `value_seeds`, which takes `canonical_sources` in place of `rows`. Pass `faker_key_bytes(value, surrogatepass=True)` of each non-null source, as the engine does. The `"formula/" + identity` namespace is gone
-
-### Changed (breaking, nested; MASK-VALUE-KEYED S6, 2026-12-21)
-
-A `nested` child now takes its scope in this order: its own `namespace` (in the single form or in a rule), then the column's resolved namespace, then the default of its strategy. A binding from a `namespaces:` block or a relationship reaches the children of a nested column that wrote no namespace of its own. A nested column that writes a namespace different from its binding is refused with `namespace_ambiguity`, as `faker` and composite columns are. A single-form child namespace that is blank, null or not a string is refused with `nested_rule_namespace_invalid`, as a rule's was.
-
-Output can move once in two cases: a binding now reaches a nested child that used its strategy default, or a single-form child namespace that was ignored now takes effect. Nothing else in a nested job changes. `SEED_PROTOCOL_VERSION` does not change.
-
-The draw-site catalogue entries for `mask.categorical_deterministic`, `mask.faker`, `mask.code_set` and `mask.formula` now describe the value-keyed draws of S2 to S5, and `mask.formula` is keyed on `source_value`. A new sentry fails when a value-replacing mask draw is keyed on a row. `docs/strategies.md` gains a nested section and drops the position-draw text for faker.
-
-A text key that holds a lone surrogate (for example a nested JSON leaf `"\ud800"`) is now refused with `runtime/cell_unreadable`. The message is fixed and carries no part of the value. Before, the raw encode error reached the caller with the character in its text.
-
-### Changed (breaking, formula; MASK-VALUE-KEYED S5, 2026-12-20)
-
-A `formula` that names `randint`, `choice`, `random` or `gauss` now seeds each cell from the mask key, the scope and the bytes of its source value. It used to seed from the table, the column and the row number. One value gets the same draws, and so the same output, in every row, order, subset, chunk and table that shares the key and scope. A column with few distinct values gives few distinct outputs. The scope is the column's written or bound namespace, else `mask.formula`.
-
-Output moves in two cases:
-
-1. Every drawing formula job changes once, even a column with no nulls, because the seed now uses the value bytes and not the row number.
-2. A drawing formula over an integer column that holds a null now evaluates the integer, where the widened float gave `7.0`. `len(str(value))` of `7` is 1, not 3, and the draw no longer depends on a null elsewhere in the column.
-
-A formula with no draw function keeps its bytes and still reads the widened float. `drawing formula` joins `scalar_reads_live`, so the column stays an exact nullable integer in the frame. The reference provider for `mask.formula` has `value_seed` in place of `row_seed`, and `value_seed`, `rng` and `partitioned_draw` take `(mask_key, namespace, canonical_value)`. `transforms.formula.row_seeds` is replaced by `value_seeds`. A text cell that holds a lone surrogate still delivers. No new error text. `SEED_PROTOCOL_VERSION` does not change.
-
-### Fixed (faker pools keep large integers beside a missing value, EXACT-PRODUCED-INTS E5, 2026-12-20)
-
-`faker` wrote the picked pool values through a Python list beside the source's missing cells, so pandas read an integer pool with a null as `float64` and rounded anything above 2**53. The picks now go through the shared exact-value boundary: a signed pool with a null is `Int64`, an unsigned one past int64 is `UInt64`, and a null-free pool stays `int64` or `uint64`. Text and float pools are unchanged. A numeric faker column with a null in one chunk no longer comes out as `double` next to an `int64` chunk. Float `categorical` labels are now built with the Arrow type the label kind names. A computed integer draw (`random_int_range`) over a column with no source value keeps its declared `int64` type in the output instead of becoming a null-typed column. A pool of mixed sign, such as 7 and 2**63 + 5, gives one `uint64` column in every chunk, so whole-frame and chunked runs agree.
-
-### Fixed (public refusals no longer quote submitted values, F31-AUDIT--V1FIX-ENG, 2026-12-19)
-
-- A failed `filter` or `derive` expression, or a `filter` that does not return booleans, now raises `TransformError` with the reason registry's fixed text and no expression. A literal such as an email or a URL password is never in the message, `args`, `__cause__` or `__context__`.
-- `check_dp_fit_request` and `fit_dp_snapshot` refusals for `carrier`, `kind`, `epsilon`, `delta`, `numeric_bins`, number bounds and the epsilon budget ceiling name the column and the allowed choices. They no longer quote the rejected value.
-- `CarrierError` now builds its message from the reason code, the column name and a fixed phrase. A negative `row_count`, or a validity, values or text length that does not match the declared count, is refused without the submitted number. An unreadable bound and a derive result that Arrow cannot convert no longer chain the underlying error.
-- The four coded public refusals (`CarrierError`, `TransformError`, `DpError`, `DpBudgetError`) now take `(code, /, *, column=None)` and build their whole text from the reason code, an approved column name and fixed guidance. The text keeps the `[code]` prefix. The free-text `message` argument is gone, and `code` must be a registered `ReasonCode` symbol. Public DP and transform entries refuse a foreign failure (a pandas, numpy or OpenDP error) with a coded, chain-free refusal: `quality/dp_input_malformed` and `quality/dp_fit_failed` for DP inputs and fits, `runtime/transform_failed` for transforms, and `runtime/derive_result_length_mismatch` for a derive whose result length differs from the table.
-- `CodedRefusal`, the base class of `CarrierError`, `TransformError`, `DpError` and `DpBudgetError`, is exported from the engine root as `decoy_engine.CodedRefusal` (and from `decoy_engine.reasons`), so a caller can catch every coded public refusal with one class.
-- The `column` field of an `ExecutionError` now passes the same name check as the run result. A name that fails it, such as a credential-shaped source key or file header, is stored as `None`.
-- A public refusal boundary no longer reads the exception its caller was already handling. `ReleaseLedger.charge("x", epsilon=-1)` called inside an `except MemoryError` block raises its fixed `ValueError`, not a `MemoryError`. A memory failure raised inside the operation still comes out as a fresh `MemoryError`.
-- `ExecutionError` and its subclasses and `PlanCompileError` (with `NamespaceConfigError` and `DateShiftWindowError`) now carry the reason registry summary of their code as their whole text, with no `[code]` prefix and no table, column, header, type, value or count. A chunk-join mismatch, a later-chunk schema drift, a work-order cycle, a short pre-mask snapshot and an invalid count knob no longer echo a credential-shaped name or value. Read `.code` (a registered `ReasonCode`) and the checked fields (`column`, `path`, `strategy`, `cleanup_state`, `table`, `chunk_index`, `detail`).
-- `validate_plan` builds `PlanCheckError` for every caught failure in one place: the code resolved by the raising family, the path only when every segment is an approved name, and the message from the checked renderer.
-- A config reason raised by a plan check (`mask.formula_invalid`, `mask.text_mask_detector_unknown`, the generate option codes) now keeps its `config` namespace instead of a plain string.
-- A code those families do not know, such as an unregistered string, is stored as `decoy/unregistered_reason` and the supplied token is dropped.
-- The output-type cast refusal (`runtime/output_type_cast_failed`) and the chunked passthrough refusal (`runtime/chunked_passthrough_value_unrepresentable`) now name the column in `.column`, since the text no longer does.
-- Ten DP snapshot refusals are now registered reasons: `plan/dp_release_id_conflict`, `plan/dp_snapshot_budget_malformed`, `plan/dp_snapshot_carrier_invalid`, `plan/dp_snapshot_column_block_schema_mismatch`, `plan/dp_snapshot_column_schema_mismatch`, `plan/dp_snapshot_kind_not_dp_eligible`, `plan/dp_snapshot_missing_release_id`, `plan/dp_snapshot_not_dp_fit`, `plan/dp_snapshot_provenance_uncertified`, `plan/dp_snapshot_query_count_mismatch`. Their wire codes are unchanged, and the plan check reports them by symbol.
-- Fifteen out-of-core compatibility refusals are now registered reasons: `runtime/out_of_core_child_dispatch_unsupported`, `runtime/out_of_core_composite_fk_chain_unsupported`, `runtime/out_of_core_composite_fk_scalar_child_unsupported`, `runtime/out_of_core_composite_group_uncovered`, `runtime/out_of_core_cross_row_strategy_unsupported`, `runtime/out_of_core_dynamic_output_type_unsupported`, `runtime/out_of_core_fk_arity_mismatch`, `runtime/out_of_core_no_relationships`, `runtime/out_of_core_non_scalar_work_unsupported`, `runtime/out_of_core_parent_namespace_missing`, `runtime/out_of_core_relationship_cycle_unsupported`, `runtime/out_of_core_row_error_strategy_unsupported`, `runtime/out_of_core_self_referential_fk_unsupported`, `runtime/out_of_core_when_predicate_unsupported`, `runtime/out_of_core_whole_column_aggregation_unsupported`. Each keeps its wire spelling. A forced out-of-core run already reported the code of the compatibility check; that code is now a registered `ReasonCode`, and the error text is its registry summary.
-
-### Fixed (a `code_set` column keeps the original integer of a failed row beside a null, EXACT-PRODUCED-INTS E6, 2026-12-20)
-
-A `code_set` row whose lookup fails keeps its original cell until the row is quarantined. When every such cell was an integer and another row was null, pandas made a `float64` column, so an integer above 2**53 was rounded and one at or above 2**63 changed type. The handler now builds the column from the original cells through the shared exact-value entry, so the integer reaches the row error step unchanged. Valid rows keep their code, a null stays null, and an empty chunk is still a string column. The row error carries the row index and the fixed reason, never the cell.
-
-### Fixed (a later read keeps the type of a gated nested write, EXACT-PRODUCED-INTS E3, 2026-12-20)
-
-A gated write of a nested integer column (`formula` with a `when:` over a `list<uint64>` column, for example) proves the whole column. A later node that only read that column dropped the proof, and the job then refused with `masked_output_not_convertible` when the cells held an unsigned value above the signed range beside a null, or delivered a wider type than the one proven (`list<int64>` for `list<int32>`).
-
-A read now keeps the proven Arrow type and drops only the recorded values. The output takes every value from the final frame, so a cell a later node changed is delivered as changed, at the proven width. This holds for a list, large list, fixed-size list and struct built only from these, with an integer at every leaf. A map, a list view, a dictionary and any struct that holds a non-integer field keep their earlier path.
-
-Each cell is checked against the proven type before Arrow builds the column, with no type inference and no float round trip. A float (including `1.0` and `NaN`), a bool, an integer outside the proven width, a wrong fixed-list length and a struct key the type does not name are refused with `masked_output_not_convertible`, naming the column and no value. The refusal carries no cause or context. No rule, draw or row order changes.
-
-### Changed (breaking, code_set; MASK-VALUE-KEYED S4, 2026-12-20)
-
-`code_set` in `mode: gen` now picks its code from the source value and the full mask key, never from the row position. For one corpus and namespace, a value gets the same code in every row, order, subset and table that shares the rule, key and corpus. A column with few distinct values now gives few distinct codes, and code frequencies in the source carry into the output. With `chapter_preserve`, the source text still picks the chapter and the excluded code before the draw. Without it, gen can return the source code itself for the same fixed share of distinct values on every repeat.
-
-Output moves in three cases:
-
-1. Every `code_set` gen job changes once, even a column with no nulls, because the draw now uses the value bytes and the whole key where it used the row number and the first 8 bytes of the key.
-2. `code_set` mask on an integer column that holds a null now keys the integer as `"7"`, where the widened float gave `"7.0"`. The code for `7` no longer depends on a null elsewhere in the column.
-3. A `chapter_preserve` job on such a column that was refused with `code_set_chapter_absent` on `"7.0"` can now deliver.
-
-`code_set` is added to the one test that keeps an integer column exact in the frame (`scalar_reads_live`). Both modes memoize one answer per distinct value, keyed on the text and the value bytes, so an integer 7 and the string `"7"` are two keys. A text cell that holds a lone surrogate still delivers: `faker_key_bytes` takes a `surrogatepass` option, which `code_set` and the drawing `formula` use. The chunked and out-of-core routes keep declining gen. A nested `hash` or `code_set` child now keeps an integer leaf exact when another leaf in the batch is a float, so its output for an integer above 2**53 beside a float changes once. No new error text. `SEED_PROTOCOL_VERSION` does not change.
-
-### Fixed (redact and joint_mask keep large integers beside a missing value, EXACT-PRODUCED-INTS E4, 2026-12-19)
-
-`redact` (a nested child, or the fallback for a column Arrow cannot read) and `joint_mask` wrote their results through a Python list, so pandas read an integer beside a missing value as `float64` and rounded anything above 2**53. Both now build the column from the original values: an integer column with a missing cell is `Int64` (or `UInt64` past the signed range), and a null-free one is `int64` or `uint64`. A nested `redact` with `redact_with: 7` on `$.x` writes `{"x": 7}` where it wrote `{"x": 7.0}`. A `redact_with` integer outside int64 is still refused by the Arrow kernel before this step.
-
-### Changed (breaking, composite groups; MASK-VALUE-KEYED S3, 2026-12-18)
-
-A composite group is value-keyed as a whole. Each member is a `faker` rule that draws by source value from the mask key, and the group keys on its complete source tuple in provider-role order, so a difference in any member can change the bundle. A null member stays null, and a row whose members are all null delivers a null bundle. Masking output of every composite changes once, including one that writes `deterministic: true`. `deterministic: false` on a member is refused with `config/faker_requires_value_key`, and a composite needs the mask secret.
-
-A group with no `namespace` and no binding takes the kind scope `kind/<composite provider>/default/10000/<digest>` in place of `composite/<table>/<members>`, which held the table and column names. Two tables with the same roles link. A `namespaces:`, relationship or profile binding of the whole group, in any column order, outranks that default. Conflicting claims raise `namespace_ambiguity`, now also when a namespace is written on a member that does not list `coherent_with`, or when a binding names the members in a different order.
-
-The masking handler no longer has a `job_seed` branch. `generate_bundle` takes an optional `frames` argument (framed bytes, one per row) beside `source`, and its scalar `source` path keeps its results while now keying floats and timezone-naive timestamps. Reads of a composite in the column-access declaration cover every group member.
-
-#### Changed (exact integers in the frame, MASK-VALUE-KEYED S3, 2026-12-19)
-
-A null-bearing integer column that a deterministic Faker, an ungated hash or a composite group reads now stays an exact nullable integer in the working frame, so a value above 2**53 keys exactly whatever runs before it. The separate copy of the source integers is gone. A `when:`-gated write into such a column follows the GATED-TYPE-LEAK rule: the column ingests exact as a gated-write target, a zero-match gate and an integer or whole-float write deliver `int64` with the untouched values exact, and a bool or a fraction beside the retained integers is refused with `gated_string_output_on_numeric_unsupported`, naming no value. Example: source `[2**53, 2**53+1, 7, null]` with a gate that selects only the 7 and writes 10 delivers `int64 [2**53, 2**53+1, 10, null]`.
-
-A formula, FPE or other non-keyed reader of such a column that no gated write targets and no `derived` expression reads still sees float64 with NaN (`str(value)` gives `"7.0"`) until a whole-column write replaces the column. After a gated write targets it, the reader sees the integers (`"7"`), whether or not the gate matched a row.
-
-### Fixed (a nested integer column keeps large integers beside a null, NESTED-SOURCE-EXACT, 2026-12-19)
-
-A source column such as `list<int64>` that held a null inside one of its lists was read into pandas as `float64` for every cell, so each integer above 2**53 was rounded. The same happened for a list inside a struct, a `large_list`, a `fixed_size_list`, a list of lists and an unsigned list. A gated write over such a column (`formula` with a `when:`) then refused or returned the rounded integer.
-
-The source read now rebuilds only these columns: a list-like or struct column with an integer leaf under a list and a null in that leaf. A cell that holds a null integer becomes an `object` array of Python integers and `None`. A cell with no null keeps the integer array pyarrow gives, and a column with no null leaf is not reread. Nested formula math on a cell that holds a null integer now gives Python integers, so the output type follows the source integer type and not `double`.
-
-A list view (`list_view` or `large_list_view`) column is now read exactly as well. pyarrow 24 read a sliced list view with its real rows as `None`, which lost data in any read of such a column. The source read rebuilds every list view as a list before pyarrow converts it, including a view inside a list, a struct or a map.
-
-### Fixed (when-gated categorical admits large_string text, ENGINE-REPIN--GATED-LARGE-STRING, 2026-12-19)
-
-A whole-frame run no longer refuses a `when`-gated `categorical` rule with string labels over a
-`large_string` source. The shared admission table now takes both text widths, so the whole-frame and
-chunked routes agree. Numeric sources under string labels are still refused with
-`gated_string_output_on_numeric_unsupported`.
-
-The column type of a `when`-gated text categorical no longer depends on how many rows the gate
-matches, the pandas storage of the column or the chunk boundaries: it is always the label type
-(`string`), on the whole-frame and the chunked route. A column that holds more than 2 GiB of text
-is written as several `string` arrays. A single output text value of 2 GiB or more is refused with
-`chunked_schema_mismatch`, whether the gate keeps it from the source or picks it as a label. A large
-source value that the gate replaces with a short label delivers.
-
-### Fixed (a `derived` column keeps large integers beside a missing value, EXACT-PRODUCED-INTS, 2026-12-19)
-
-A `derived` expression that gave an integer on one row and a missing value on another produced a `float64` column, so an integer above 2**53 was rounded and one at or above 2**63 changed type. The handler now builds the column from the original integers: `int64`, or `uint64` past the signed range, and a nullable integer array when a row is missing. The value and the missing rows reach the output exactly, and a later `derived` reader of that column sees the exact integer, including an unsigned one.
-
-The final conversion to Arrow now checks object columns first. Integers that no single Arrow type holds exactly (an integer a float cannot represent beside a float, or integers that fit neither `int64` nor `uint64` together) are refused with `masked_output_not_convertible`, naming the column and no value. FK key arrays use the same integer range rule as the new shared helper; their errors and messages are unchanged.
-
-#### Changed (one numeric model for `derived`, EXACT-PRODUCED-INTS E1, 2026-12-19)
-
-The `derived` evaluator, its comparisons, functions and bounds now see only Python numbers. A NumPy scalar used to round a Python integer to its own width, so one mixed comparison could pick the wrong branch. Four results change, and the first three reach a masked `Float32` column (a pandas-written parquet file with `Float32` reads back as one):
-
-- A comparison with an integer above 2**24 is exact. It was rounded to float32.
-- Arithmetic on a `Float32` column (`c + 1`, `c * 2`) runs at 64 bits, in type and in value. It ran at 32 bits.
-- A comparison with a float literal compares the stored float32 value exactly, so `c == 0.1` is now false. It was true.
-- Division and floor division of floats follow IEEE on every route: a zero divisor gives a signed infinity or NaN. A native float or literal division by zero used to fail the run. Integer-only `1 / 0` and `1 // 0` still fail.
-
-Bounds are parsed once and clipped exactly. A quoted integer bound (`"9223372036854775809"`) stays an exact integer. A float32 result is now clipped by its bounds, which it skipped before. An integer past the interpreter's digit limit, or text that is not a number, is refused as `derived_bounds_invalid` without echoing the value. An inverted interval is compared exactly and refused without the numbers. A float clipped by an integer or decimal bound lands on the nearest float inside the interval, and an interval with no such float fails the row with a fixed reason. A `Float32` column with no missing cell stays `float32` when it is selected unchanged.
-
-A derived column in generation keeps exact integers: `int64`, or `uint64` past the signed range, with the null rows in place. Integers that fit neither together, or an integer a float cannot hold beside a float, are refused with `generation_value_type_mismatch`.
-
-[Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.28.28...HEAD
+[Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.28.29...HEAD
