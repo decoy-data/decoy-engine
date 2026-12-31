@@ -16,6 +16,7 @@ from typing import Any
 
 import pandas as pd
 
+from decoy_engine._config_text import refuse_names
 from decoy_engine.context import ExecutionContext, emit_lineage, emit_step
 from decoy_engine.contracts.calendar_dates import holds_calendar_dates
 from decoy_engine.contracts.column_shape import ColumnShape
@@ -378,6 +379,7 @@ def profile_columns(
     job does. None preserves the pure-function behavior for CLI / test
     callers that don't have a Job bound.
     """
+    refuse_names(df.columns, "frame", "columns", label=source_label)
     logger = ctx.logger if ctx is not None else None
     emit_lineage(logger, "source", source_label, "dataset")
     emit_step(logger, "pre_scan.profile", status="start")

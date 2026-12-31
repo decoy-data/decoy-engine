@@ -28,6 +28,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from decoy_engine import reasons
+from decoy_engine._config_text import refuse_decisions
 from decoy_engine.config import PipelineConfigError
 from decoy_engine.contracts.strategy_requirements import lookup_path, requirement_applies
 from decoy_engine.detection.types import DetectorSource, ModelRef
@@ -242,6 +243,7 @@ def apply_review(
     `file_access` and `base_dir` go to `run_config_only_checks`, which reads the snapshot
     artifacts a config names.
     """
+    refuse_decisions(decisions)
     config = copy.deepcopy(starter.config)
     notes: dict[tuple[str, str], str] = dict(starter.notes)
     reasons: dict[tuple[str, str], ColumnNote] = dict(starter.reasons)

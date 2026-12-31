@@ -21,7 +21,8 @@ from decoy_engine.profiling._snapshot_values import _refuse_raised_cap_on_raw_ki
 from decoy_engine.profiling.scan_set import ScanSourceError, scan_sources
 
 PASSWORD = "made-up-pw-93"
-URL = f"postgres://admin:{PASSWORD}@db.internal:5432/app"
+# A secret in the query: the display policy refuses it, and the entry check lets it in.
+URL = f"postgres://db.internal:5432/app?password={PASSWORD}"
 LONG = "long" * 40  # no forbidden mark, but over the policy's length
 
 

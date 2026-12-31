@@ -73,6 +73,14 @@ targets:
 `strategy: faker` swaps a value for a synthetic one from a named provider;
 `redact` replaces every non-null value with a constant; `passthrough` leaves
 the column untouched. The full catalog is in [strategies](strategies.md).
+
+A table, column, reference, namespace or layout name that itself begins
+`scheme://user:password@` with anything after it is refused with `name_holds_password` and a
+position, never the name.
+Rename the column or table. The check holds for a config that is validated or compiled, for source
+headers, names files, footers and supplied tables as a run or a profile prepares them, for profiled
+frames, scan and subset sources, review decisions, and the exact and DP fit. Other entry points do
+not check yet. Other names keep their own rules.
 A `format: parquet` source is one file. It delivers the columns of that file; a folder name such as
 `dt=2026-01-01` adds none.
 

@@ -326,7 +326,7 @@ def test_a_scan_names_the_table_of_a_refusal_that_did_not_carry_one(tmp_path: Pa
 
 # A source named with a URL that carries a made-up password: the name policy refuses it.
 PASSWORD = "madeUpPw9q"
-URL_NAME = f"postgres://loader:{PASSWORD}@db.invalid:5432/people"
+URL_NAME = f"postgres://db.invalid:5432/people?password={PASSWORD}"
 
 
 @pytest.mark.parametrize("route", ["whole", "chunked", "scan"])

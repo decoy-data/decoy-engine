@@ -185,7 +185,7 @@ def test_snapshot_grant_uses_the_declared_column_name() -> None:
 def test_denied_snapshot_grant_reports_the_display_position() -> None:
     config = stat_config()
     column = config["tables"][0]["generate_columns"][0]
-    column.update(name="https://user:PRIVATEPW@host/x", source_column="amount")
+    column.update(name="https://host/x?password=PRIVATEPW", source_column="amount")
     with pytest.raises(fileaccess.FileAccessDenied) as info:
         _compile(config, file_access=fileaccess.PreopenedFileAccess())
     assert info.value.field_key == "tables.synthetic.generate_columns.<name>.snapshot_file"
@@ -338,7 +338,7 @@ def test_dp_snapshot_refusal_reports_only_the_display_position(
         _numeric_dp_artifact,
     )
 
-    name = "https://user:PRIVATEPW@host/x"
+    name = "https://host/x?password=PRIVATEPW"
     config = stat_config()
     config["targets"] = {"synthetic": {"type": "file", "format": "csv", "path": "out.csv"}}
     config["global_settings"]["dp"] = {"epsilon": 1, "delta": 1e-6}
@@ -433,7 +433,7 @@ def test_dp_generate_contract_reports_the_display_position(
     config = stat_config()
     config["global_settings"]["dp"] = {"epsilon": 1}
     config["tables"][0]["generate_columns"][0].update(
-        settings, name="https://user:PRIVATEPW@host/x"
+        settings, name="https://host/x?password=PRIVATEPW"
     )
     with pytest.raises(PlanCompileError) as info:
         check_dp_generate_contract(config)
@@ -468,7 +468,9 @@ def test_statistical_config_refusal_reports_the_display_position(
     column: dict[str, Any], field: str, code: str, message: str
 ) -> None:
     config = stat_config()
-    config["tables"][0]["generate_columns"] = [{**column, "name": "https://user:PRIVATEPW@host/x"}]
+    config["tables"][0]["generate_columns"] = [
+        {**column, "name": "https://host/x?password=PRIVATEPW"}
+    ]
     with pytest.raises(PlanCompileError) as info:
         run_config_only_checks(config)
     del message  # the detail is not public text: the message is the catalog summary of the code

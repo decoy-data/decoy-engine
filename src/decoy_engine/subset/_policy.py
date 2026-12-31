@@ -18,6 +18,7 @@ from typing import Any
 import polars as pl
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.subset._closure import BudgetCheck, ClosureResult
 from decoy_engine.subset._errors import SubsetBudgetExceededError, SubsetConfigError
 from decoy_engine.subset._types import (
@@ -42,7 +43,7 @@ def resolve_edge_directions(
         if edge_id not in valid_ids:
             raise SubsetConfigError(
                 code=reasons.config.SUBSET_UNKNOWN_EDGE,
-                message=f"edge_directions names unknown edge_id {edge_id!r}; valid edge_ids: "
+                message=f"edge_directions names unknown edge_id {name_repr(edge_id)}; valid edge_ids: "
                 f"{sorted(valid_ids)!r}",
             )
         directions[edge_id] = direction

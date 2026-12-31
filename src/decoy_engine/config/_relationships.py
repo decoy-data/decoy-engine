@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import name_text
+from decoy_engine.config._entry_names import names_checked
 from decoy_engine.config._namespaces import refuse_namespace_placeholder
 
 OrphanPolicyLiteral = Literal["preserve", "remap", "warn", "fail"]
@@ -47,6 +48,13 @@ class RelationshipConfig(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    name_check = names_checked(
+        (
+            ("namespace",),
+            *((end, field) for end in ("parent",) for field in ("table", "columns")),
+            *(("children", "*", field) for field in ("table", "columns")),
+        )
+    )
 
     parent: RelationshipEnd
     children: list[RelationshipEnd] = Field(min_length=1)
