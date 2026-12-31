@@ -1,0 +1,7 @@
+Breaking: a `derived_aggregate` `sum`, `mean`, `min` or `max` over a column it cannot calculate with, text among them, is refused (`plan/derived_aggregate_needs_type`).
+
+### Fixed (aggregates need a column type, AGGREGATE-TYPES, 2026-12-31)
+
+`sum` and `mean` of `derived_aggregate` take numbers, `min` and `max` also dates. Declare the source column `as integer`
+or `as decimal`, for `min` and `max` also `as date`. `count` takes every column. New reason code:
+`plan/derived_aggregate_needs_type`.

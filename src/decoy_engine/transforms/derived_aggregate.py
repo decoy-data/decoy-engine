@@ -50,7 +50,18 @@ from typing import Any
 import pandas as pd
 
 from decoy_engine import reasons
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine._config_text import Problem, config_refusal, config_root_position
+from decoy_engine.contracts.value_kind import (
+    BOOL,
+    DECIMAL,
+    FLOAT,
+    INTEGER,
+    NULL,
+    TEMPORAL,
+    kind_of_values,
+)
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
+from decoy_engine.safe_output import SafeText
 from decoy_engine.transforms.option_lists import refuse_wrong_options
 
 # Type alias for the already-generated column snapshot passed through the
@@ -60,6 +71,36 @@ _GeneratedSnapshot = dict[str, list[Any]]
 # Closed enumeration of allowed aggregate operations.
 # Any op name outside this set raises PlanCompileError at config-parse time.
 AGGREGATE_OPS: frozenset[str] = frozenset({"sum", "mean", "min", "max", "count"})
+
+# What each operation takes, by the kinds of the values it is handed. Over text a sum joins the
+# values and a minimum compares their characters. `count` takes every kind.
+_NUMBERS = frozenset({INTEGER, FLOAT, DECIMAL, BOOL, NULL})
+_KINDS_TAKEN: dict[str, frozenset[str]] = {
+    "sum": _NUMBERS,
+    "mean": _NUMBERS,
+    "min": _NUMBERS | {TEMPORAL},
+    "max": _NUMBERS | {TEMPORAL},
+}
+
+
+def aggregate_takes(op: str, kinds: frozenset[str]) -> bool:
+    """Whether `op` calculates over a column that holds `kinds` (`value_kind.kind_of_values`)."""
+    taken = _KINDS_TAKEN.get(op)
+    return taken is None or kinds <= taken
+
+
+def aggregate_refusal(at: tuple[Any, ...], column: str) -> PlanCompileError:
+    """The refusal of an aggregate over `column`, placed at `at`. It carries no value."""
+    return refusal_error(
+        reasons.plan.DERIVED_AGGREGATE_NEEDS_TYPE,
+        config_refusal(config_root_position(*at), Problem.WRONG_TYPE),
+        text=SafeText.const(
+            "sum and mean need a column of numbers, and min and max also take dates. Declare the "
+            "type of the source column (`logical_type`): `as integer` or `as decimal`, for min and "
+            "max also `as date`."
+        ),
+        reference=column,
+    )
 
 
 @dataclass(frozen=True)
@@ -162,6 +203,8 @@ def apply_derived_aggregate(config: DerivedAggregateConfig, series: pd.Series) -
         The aggregate scalar (float, int, or native dtype).
     """
     op = config.op
+    if op != "count" and not aggregate_takes(op, kind_of_values(series)):
+        raise aggregate_refusal(("provider_config", "column"), config.column)
     if op == "sum":
         return series.sum(skipna=True)
     if op == "mean":

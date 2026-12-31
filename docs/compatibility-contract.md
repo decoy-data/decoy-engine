@@ -2781,6 +2781,15 @@ column beside a column of another type. A decimal column compares with a literal
 each table with a `logical_type` and a `filter`, `derive` or `sort` on the same column, and each condition over a decimal
 column with a fraction.
 
+**Pre-GA refusal added (aggregates by column type, AGGREGATE-TYPES, 2026-12-31).** A `derived_aggregate` refuses with
+`plan/derived_aggregate_needs_type` (`PlanCompileError`, `reference` the source column) when its `op` cannot calculate
+with what the column holds as it is read: `sum` and `mean` take numbers and truth values, `min` and `max` also dates and
+times, and `count` takes every column. The rule holds for mask and generate. `run_config_only_checks` and `compile_plan`
+refuse it where the config fixes the column's type: a source column with no rule of its own and no transform,
+relationship or other rule that writes it, whose type a declaration, a CSV source or a known schema gives. Otherwise
+the run refuses it before the table gives output. Class D of section 4.7. No plan hash, artifact shape or config key
+changes. Re-check: each `derived_aggregate` over a CSV column or a text column.
+
 **Pre-GA refusal added (composite bundles, SYNTHETIC-IDS, 2026-12-28).** `run_config_only_checks`, `compile_plan` and
 each run entry refuse a `composite_custom` bundle that a run cannot draw: an unknown provider, a provider with no pool, a
 composite inside a bundle, more than 4 items, or an item with a missing or wrong `column` or `provider`. They also refuse a
