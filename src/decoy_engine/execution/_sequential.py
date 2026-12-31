@@ -263,9 +263,8 @@ def run_sequential(
     JSONL shares its commit-or-discard fate -- both staged AND published
     (atomic rename) only after `_tsink.commit()` has already succeeded, so
     `_tsink.abort()` is never invoked once that commit is done; never
-    published on any exception, including a commit failure. See the module
-    docstring's "Quarantine sidecar shares the sink's commit-or-discard fate"
-    section.
+    published on any exception, including a commit failure. See "Quarantine
+    sidecar shares the sink's commit-or-discard fate" in the module docstring.
 
     `cast_run` (F06): each table is cast as it is loaded and rendered before projection and write;
     the quarantine is sealed last. The caller owns `cast_run.abort()`.
