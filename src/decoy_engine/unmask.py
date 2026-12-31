@@ -52,8 +52,10 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from decoy_engine import fileaccess, reasons
+from decoy_engine._arrow_types import logical_validity
 from decoy_engine._execution_error import name_repr
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.config import generate_columns_of, with_stamped_mask_tables
@@ -305,7 +307,10 @@ def _settle_column(
 ) -> tuple[pa.Table, UnmaskColumnReport, str, FpeRule | None]:
     """Decide one column. Returns the table (vault values restored), the column's report, a warning
     or "", and the fpe rule the caller reverses the column with, which can be another column's."""
-    nulls = table.column(col_cfg["name"]).null_count if origin.null_loses_key else 0
+    nulls = 0
+    if origin.null_loses_key:
+        valid = logical_validity(table.column(col_cfg["name"]))
+        nulls = table.num_rows - pc.sum(valid, min_count=0).as_py()
     table, report, warning, rule = _decide_column(table, table_name, col_cfg, origin, vault)
     if nulls:
         report, warning = _with_lost_keys(report, warning, nulls, table.num_rows)
@@ -417,7 +422,8 @@ def unmask_pipeline(
     `"stated"` (a person says they belong together, or one `VaultWriter` recorded each table's
     run); or `"proven"`: one run's `decoy-publication/v2` record matches the bytes of each file,
     of the vault and of the pipeline file, and lists the file at its table's own target path.
-    Proof needs all four. A `v1` record proves nothing.
+    Proof needs all four, and is the caller's word that the run which wrote the record also
+    collected the vault: a vault filled through `VaultWriter.add` is `"stated"`, as is `v1`.
 
     Raises:
         ExecutionError: ``code='fpe_requires_namespace'`` when an fpe

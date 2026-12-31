@@ -57,7 +57,10 @@ _STRING_OUTPUT = (pa.string(), pa.large_string())
 
 
 def assert_vault_inputs(
-    vault_writer: Any, config: Mapping[str, Any] | None, mask_key: bytes
+    vault_writer: Any,
+    config: Mapping[str, Any] | None,
+    mask_key: bytes,
+    graph: RelationshipGraph | None = None,
 ) -> None:
     """Fail closed on a vault request the route cannot honour.
 
@@ -74,6 +77,8 @@ def assert_vault_inputs(
                 message="a vault_writer on the out-of-core route needs the job config.",
             )
         assert_vault_writer_keyed(vault_writer, mask_key)
+        if graph is not None and vaulted_child_keys(config, graph):
+            raise ExecutionError(code=reasons.runtime.VAULT_WRITER_UNSUPPORTED)
     except BaseException:
         del mask_key
         raise
@@ -107,17 +112,25 @@ def _incoming_child_keys(graph: RelationshipGraph) -> set[tuple[str, str]]:
     return {(e.child_table, c) for e in graph.edges for c in e.child_columns}
 
 
+def vaulted_child_keys(
+    config: Mapping[str, Any], graph: RelationshipGraph
+) -> list[tuple[str, str]]:
+    """The vaulted columns that are the child side of an edge. The join writes them after the
+    mask step, so a pair taken at that step holds the raw key: this route cannot vault them."""
+    children = _incoming_child_keys(graph)
+    return [(t, c) for t, c, _namespace in iter_vault_columns(dict(config)) if (t, c) in children]
+
+
 def _column_admitted(
     plan: Plan,
     table: str,
     column: str,
     source: pa.Table | LazySource | None,
-    child_keys: set[tuple[str, str]],
 ) -> bool:
     from decoy_engine.execution.out_of_core._compat import _column_seed
     from decoy_engine.execution.out_of_core._mask import masked_output_type
 
-    if (table, column) in child_keys or source is None:
+    if source is None:
         return False
     seed = _column_seed(plan, table, column)
     if seed is None or seed.strategy not in VAULT_OOC_STRATEGIES:
@@ -148,10 +161,9 @@ def vault_ooc_safe(
     Parent-key columns are admitted (vaulting a parent key to recover IDs is the common
     case); only columns that are the child side of some edge decline.
     """
-    if vault_writer is None:
+    if vault_writer is None or vaulted_child_keys(config, graph):
         return False
-    child_keys = _incoming_child_keys(graph)
     return all(
-        _column_admitted(plan, table, column, caller_sources.get(table), child_keys)
+        _column_admitted(plan, table, column, caller_sources.get(table))
         for table, column, _namespace in iter_vault_columns(dict(config))
     )

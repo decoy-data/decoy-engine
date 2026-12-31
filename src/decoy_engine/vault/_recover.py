@@ -13,8 +13,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from decoy_engine import reasons
+from decoy_engine._arrow_types import logical_validity
 from decoy_engine._execution_error import ExecutionError, name_text
 from decoy_engine.internal.vault_entries import iter_vault_columns
 
@@ -81,8 +83,7 @@ def refuse_unproven(
 def _holds_a_value(table: pa.Table | None, column: str) -> bool:
     if table is None or column not in table.schema.names:
         return False
-    # Cell by cell: the null count of a dictionary or other encoded array counts its indices.
-    return any(cell.as_py() is not None for cell in table.column(column))
+    return pc.sum(logical_validity(table.column(column)), min_count=0).as_py() > 0
 
 
 def recover_column(table: pa.Table, column: str, namespace: str, vault: OpenVault) -> Recovery:
@@ -103,17 +104,21 @@ def recover_column(table: pa.Table, column: str, namespace: str, vault: OpenVaul
             recovered.append(source)
             hits += 1
     misses = total - hits
+    dropped = (
+        f"vault dropped {vault.ambiguous} ambiguous key(s) at write time "
+        "(conflicting sources for one masked value)"
+        if vault.ambiguous > 0
+        else ""
+    )
     if hits == 0 and total > 0:
-        detail = "no masked value of this column is in the vault; wrong vault for this output?"
+        why = dropped or "wrong vault for this output?"
+        detail = f"no masked value of this column is in the vault; {why}"
         return Recovery(table, "vault_miss", detail, 0, misses)
     parts = [] if vault.proven else [_NOT_VERIFIED]
     if misses > 0:
         parts.append(f"{misses} of {total} values not in the vault; left masked")
-    if vault.ambiguous > 0:
-        parts.append(
-            f"vault dropped {vault.ambiguous} ambiguous key(s) at write time "
-            "(conflicting sources for one masked value)"
-        )
+    if dropped:
+        parts.append(dropped)
     if hits:
         idx = table.schema.get_field_index(column)
         table = table.set_column(idx, column, pa.array(recovered, type=pa.string()))

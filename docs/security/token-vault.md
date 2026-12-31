@@ -110,6 +110,10 @@ those.
 3. the bytes of the pipeline file match the record's `pipeline_sha256`,
 4. the record lists that file at the target path of the table it is unmasked as.
 
+`"proven"` is also the caller's word that the run which wrote the record collected the vault. The
+record cannot show how a vault was filled: a vault that a caller filled by hand through
+`VaultWriter.add` is `"stated"`, also when its digest is in a record.
+
 Three of four are not proof. Two tables can hold identical masked bytes, so a file unmasked as the
 wrong table passes the first three. A `v1` record names no pipeline and proves nothing. A vault that
 an older engine wrote can be stated, never proven: only a `v2` record leads to `"proven"`, and every

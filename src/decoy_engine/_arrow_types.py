@@ -504,3 +504,20 @@ def pyarrow_error_classes() -> frozenset[type[BaseException]]:
         and issubclass(v, BaseException)
         and v.__module__ == arrow_lib.__name__
     )
+
+
+def logical_validity(array: pa.Array | pa.ChunkedArray) -> pa.Array | pa.ChunkedArray:
+    """A boolean per cell: False where the cell holds no value. The null count of an encoded
+    array counts its indices or runs, not the values they stand for. No value is converted to
+    Python, so a value that Python cannot hold still counts as one."""
+    if isinstance(array, pa.ChunkedArray):
+        return pa.chunked_array([logical_validity(c) for c in array.chunks], type=pa.bool_())
+    kind = array.type
+    if pa.types.is_dictionary(kind):
+        entries = logical_validity(array.dictionary)
+        return pc.fill_null(entries.take(array.indices), False)
+    if pa.types.is_run_end_encoded(kind):
+        return logical_validity(pc.run_end_decode(array))
+    if isinstance(array, pa.ExtensionArray):
+        return logical_validity(array.storage)
+    return array.is_valid()

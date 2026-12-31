@@ -101,7 +101,8 @@ alone can have made comes back, and any other vaulted column that holds a value 
 ([token vault](security/token-vault.md)). Before, every vaulted column came back. A caller passes
 `"proven"` only when one `decoy-publication/v2` record matches all four: the bytes of each masked
 file, the bytes of the vault, the bytes of the pipeline file, and the file listed at the target path
-of the table it is unmasked as. A `v1` record proves nothing, so a vault an older engine wrote can be
+of the table it is unmasked as. It is also the caller's word that the run which wrote the record
+collected the vault: a vault filled through `VaultWriter.add` is stated. A `v1` record proves nothing, so a vault an older engine wrote can be
 stated, not proven. A caller that only has a statement passes `"stated"`. A vault now drops a masked
 value that any row received without an original (null or absent source), so
 `collect_vault_entries` returns None as the source of such a row and `VaultWriter.add` takes it;

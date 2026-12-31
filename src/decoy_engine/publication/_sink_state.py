@@ -182,6 +182,8 @@ EXITS: Final[Mapping[tuple[SinkState, Exit], Landing]] = MappingProxyType(
         (_S.RECOVERING, Exit.NOT_VISIBLE): Landing(
             _S.REFUSED, reasons.decoy.PUBLICATION_COMMIT_NOT_VISIBLE
         ),
+        # The caller's code is kept, so every later call reports the conflict.
+        (_S.RECOVERING, Exit.OPERATION_CONFLICT): Landing(_S.REFUSED),
     }
 )
 
@@ -275,7 +277,7 @@ def recover(
     if not meets_pipeline(found, pipeline_sha256):
         code = str(reasons.decoy.PUBLICATION_OPERATION_CONFLICT)
         conflict = replace(prior, outcome="operation_conflict", reason_code=code, visible=False)
-        return Exit.NOT_VISIBLE, conflict
+        return Exit.OPERATION_CONFLICT, conflict
     try:
         out.sync_chain()
     except OSError as exc:
