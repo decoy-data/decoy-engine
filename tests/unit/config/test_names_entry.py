@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from decoy_engine import reasons
 from decoy_engine._config_text import refuse_names
 from decoy_engine._safe_text import SafeText
-from decoy_engine._safe_text._locator import own_url_holds_password
+from decoy_engine._safe_text._locator import holds_url_password
 from decoy_engine.config import PipelineConfig, parse_pipeline_config
 from decoy_engine.config._entry_names import (
     EACH,
@@ -51,7 +51,7 @@ from decoy_engine.validation.starter_review import apply_review
 PASSWORD = "made-up-pw-93"
 NAME = f"postgres://admin:{PASSWORD}@db.internal:5432/app"
 
-# The rule: the name itself begins `scheme://user:password@`. Nothing inside it, and no other form.
+# The rule: the name holds `scheme://user:password@`, at its start or inside it.
 REFUSED = [
     NAME,
     f"https://:{PASSWORD}@host",
@@ -61,10 +61,41 @@ REFUSED = [
     f"x://label:{PASSWORD}@:80/a",
     f"postgresql://u:{PASSWORD}@/db",
     f"postgresql://u:{PASSWORD}@/db?host=/cloudsql/x",
+    # Inside a name.
+    f"source {NAME}",
+    f"  {NAME}",
+    f"jdbc:{NAME}",
+    f"see s3://key:{PASSWORD}@bucket/a",
+    f"({NAME})",
+    f"total_1{NAME}",
+    f"https://h/x?next={NAME}",
+    f"https://h/x#{NAME}",
+    f"https://h/{NAME}",
+    f"https://ho st/a https://u:{PASSWORD}@h",
+    f"see https://x.io/a then ftp://u:{PASSWORD}@h",
+    f"x://label:{PASSWORD} with a space@h",
+    f"https://first last:{PASSWORD}@h",
+    # Inside a name the URL ends at white space or a quote, so what follows does not hide it.
+    f"source https://u:{PASSWORD}@h then ops@example.org",
+    f"the url 'https://u:{PASSWORD}@h' here",
+    f"'jdbc:postgresql://u:{PASSWORD}@h'",
+    # A quote ends the URL only when the same quote opened it.
+    f"source https://u:{PASSWORD}'more@h",
+    f'source https://u:{PASSWORD}"more@h',
+    f"""'x' https://u:{PASSWORD}'more@h""",
+    f"""source "https://u:{PASSWORD}'more@h" here""",
+    # White space only, or `jdbc:`, before the URL: it stands at the start.
+    f"  https://u:{PASSWORD} more@h",
+    f"jdbc:postgresql://u:{PASSWORD} more@h",
+    f"JDBC:postgresql://u:{PASSWORD}'more@h",
+    f"JDBC:postgresql://u:{PASSWORD} more@h",
+    # An "@" at the very end does not hide the one before it.
+    f"https://u:{PASSWORD}@host@",
+    f"source https://u:{PASSWORD}@host@",
+    f"jdbc:postgresql://u:{PASSWORD}@host:5432@",
 ]
 ACCEPTED = [
     "customer_id",
-    "  https://u:x@h",
     "x://label:unit@",
     "amount (USD/kg)",
     "Date of birth (DD/MM/YYYY)",
@@ -81,8 +112,6 @@ ACCEPTED = [
     "http://example.com/path",
     "https://example.com/?id=5",
     "see https://x.io/a#frag",
-    "see s3://key:x@bucket/a",
-    "jdbc:postgresql://admin:x@db/app",
     "https://host:8080/a@b",
     "https://b\u00fccher.example:443/contact/a@b",
     "localhost:8080/a@b",
@@ -90,24 +119,38 @@ ACCEPTED = [
     "sftp://deploy@host/path",
     "abfss://container@account.dfs.core.windows.net/x",
     "https://h/x?user=a&password=b",
-    "https://h/x?next=postgres://u:x@db/a",
-    "https://h/x#postgres://u:x@db",
-    "https://h/postgres://u:x@db",
-    "https://ho st/a https://u:x@h",
     "postgres://admin:x/y@db/app",
     "postgres://admin:@db/app",
+    "see https://host/path",
+    "homepage https://host:8080/x",
+    "https://a.example or mail jane@example.com",
+    "see https://a.example, at 10:30 by bob@x",
+    "see https://user@host",
+    "ratio 3:2://x",
+    "://u:x@h",
+    "123://u:x@h",
+    "note: https://x.io/ratio a:b@c",
+    "label x://a:b@",
+    "Docs https://docs.example:8443 (owner ops@example.org)",
+    "SELECT 'https://h.example:443', 'ops@example.org'",
+    '{"url":"https://h.example:443","mail":"ops@example.org"}',
+    "see `https://h.example:1` or ops@example.org",
+    '{"url":"jdbc:postgresql://db:5432","mail":"ops@example.org"}',
+    # Given up: a password with a raw space is no valid URL, inside a longer name.
+    f"source https://u:{PASSWORD} more@h",
+    f"source https://first last:{PASSWORD}@h",
 ]
 
 
 @pytest.mark.parametrize("name", REFUSED)
-def test_a_name_that_begins_with_a_password_url(name: str) -> None:
-    assert own_url_holds_password(name)
+def test_a_name_that_holds_a_password_url(name: str) -> None:
+    assert holds_url_password(name)
     _refused(lambda: refuse_names([name], "columns"))
 
 
 @pytest.mark.parametrize("name", ACCEPTED)
 def test_a_legal_name_is_accepted(name: str) -> None:
-    assert not own_url_holds_password(name)
+    assert not holds_url_password(name)
     refuse_names([name], "columns")
 
 
@@ -582,3 +625,15 @@ def test_an_unknown_seed_table_is_reported_before_any_schema_is_read(tmp_path: P
     )
 
     assert [f.code for f in report.failures] == [reasons.subset.SUBSET_UNKNOWN_TABLE]
+
+
+@pytest.mark.serial
+@pytest.mark.parametrize(
+    "name",
+    ["a://" * 100_000, "a" * 400_000 + "://x", "x://u:p w@" * 40_000, "://" * 100_000],
+    ids=["many_marks", "long_scheme", "many_urls", "bare_marks"],
+)
+def test_a_long_name_is_judged_in_linear_time(name: str) -> None:
+    start = time.perf_counter()
+    holds_url_password(name)
+    assert time.perf_counter() - start < 2.0

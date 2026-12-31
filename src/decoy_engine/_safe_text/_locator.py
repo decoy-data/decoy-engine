@@ -206,15 +206,47 @@ class _Walk:
         return shown
 
 
-def own_url_holds_password(text: str) -> bool:
-    """Whether `text` begins `scheme://user:password@` at its first character, with anything after
-    the `@`: the entry rule for names. Display redaction (`scan_locator`) is separate and wider."""
-    scheme, separator, _ = text.partition("://")
-    if not (separator and scheme[:1].isalpha() and set(scheme) <= _SCHEME_CHARS):
-        return False
-    start = len(scheme) + len(separator)
-    at = text.rfind("@", start, _scan(text, start, "/?#"))
-    if at < 0 or at + 1 == len(text):  # nothing at all follows the "@": a label, no sign-in
+_QUOTES = frozenset("'\"`")
+
+
+def holds_url_password(text: str) -> bool:
+    """Whether `text` holds `scheme://user:password@`: the entry rule for names. Not one when
+    the only `@` ends the text. A URL stands at the start when only white space or `jdbc:` is
+    before it. One further in ends at white space or at the quote that opened it (before the
+    scheme or its `jdbc:`), so that words between a URL and an address are no sign-in. Display
+    redaction (`scan_locator`) is separate and wider. Linear: an authority stops at the "/" of
+    the next "://"."""
+    # The two places where a scheme stands at the start: after white space, and after `jdbc:`.
+    indent = len(text) - len(text.lstrip())
+    jdbc = text[indent : indent + 5].lower() == "jdbc:"
+    starts = (indent, indent + 5) if jdbc else (indent,)
+    mark = text.find("://")
+    while mark >= 0:
+        first = mark
+        while first and text[first - 1] in _SCHEME_CHARS:
+            first -= 1
+        if any(c.isalpha() for c in text[first:mark]):
+            prefixed = text[max(first - 5, 0) : first].lower() == "jdbc:"
+            opener = first - 5 if prefixed else first
+            before = text[opener - 1] if opener else ""
+            leading = text[first].isalpha() and first in starts
+            quote = before if before in _QUOTES else ""
+            if _signs_in(text, mark + 3, leading=leading, quote=quote):
+                return True
+        mark = text.find("://", mark + 3)
+    return False
+
+
+def _signs_in(text: str, start: int, *, leading: bool, quote: str) -> bool:
+    """Whether the authority that begins at `start` gives a user and a password."""
+    end = _scan(text, start, "/?#")
+    if not leading:
+        stops = (i for i in range(start, end) if text[i].isspace() or text[i] == quote)
+        end = next(stops, end)
+    at = text.rfind("@", start, end)
+    if at + 1 == len(text):  # nothing at all follows this "@": the one before it counts
+        at = text.rfind("@", start, at)
+    if at < 0:
         return False
     return bool(text[start:at].partition(":")[2])
 

@@ -1,4 +1,7 @@
 {
+  "0.28.31": {
+    "A name such as `source https://user:pw@host/x` is refused at": "the Breaking bullet on a name that holds a password URL covers it"
+  },
   "0.28.30": {
     "An input fingerprint of an evidence record can carry `format": "a new optional pair of keys; only a reader from before this change withholds or refuses a record that uses them, and no existing record changes",
     "`decoy/atomic_write_failed` is a registered reason. The engi": "a new registered reason that the engine does not raise"
@@ -82,9 +85,5 @@
     "The test registries write a dated decision as `decided DATE`": "the refusal is a repository test's, on the wording of the test registries; no public call changes",
     "The pinned release public key in `.github/release-keys/` is ": "the refusal is the native release script's, a maintainer step; no public call changes",
     "The repository no longer tracks editor and assistant instruc": "the refusal is .gitignore's, on files added to the source tree; no public call changes"
-  },
-  "0.28.21": {
-    "A CSV object read from S3 or GCS and a CSV read through the ": "the Breaking bullets on a CSV object read from S3 or GCS and on iter_csv_chunks cover the NUL and lone CR refusals",
-    "A CSV source with `has_header: true` now refuses a NUL byte ": "the Breaking bullet on a local CSV read with a header covers the NUL and lone CR refusals"
   }
 }

@@ -74,9 +74,11 @@ targets:
 `redact` replaces every non-null value with a constant; `passthrough` leaves
 the column untouched. The full catalog is in [strategies](strategies.md).
 
-A table, column, reference, namespace or layout name that itself begins
-`scheme://user:password@` with anything after it is refused with `name_holds_password` and a
-position, never the name.
+A table, column, reference, namespace or layout name that holds `scheme://user:password@`,
+at its start or inside it, is refused with `name_holds_password` and a position, never the name.
+Not refused: a name that ends at its only `@`. Inside a name the URL ends at white space or at the
+quote that opened it. A URL with only white space or `jdbc:` before it counts as at the start. A
+URL without a password, an e-mail address, `user@host`, times and ratios are allowed.
 Rename the column or table. The check holds for a config that is validated or compiled, for source
 headers, names files, footers and supplied tables as a run or a profile prepares them, for profiled
 frames, scan and subset sources, review decisions, and the exact and DP fit. Other entry points do

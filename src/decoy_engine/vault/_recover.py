@@ -196,7 +196,7 @@ def recover_column(
     dropped = (
         f"vault dropped {vault.ambiguous} ambiguous key(s) at write time "
         "(more than one source for one masked value, or none)"
-        if vault.ambiguous > 0
+        if vault.ambiguous > 0 and misses > 0
         else ""
     )
     mismatch = (

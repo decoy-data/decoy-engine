@@ -328,7 +328,7 @@ _d = _catalog.config("PipelineValidationError")
 
 NAME_HOLDS_PASSWORD = _d(
     "name_holds_password",
-    "A table, column, namespace or reference name is a URL that holds a password. Rename the "
+    "A table, column, namespace or reference name holds a URL with a password. Rename the "
     "column or table.",
     since="1.51.0",
 )

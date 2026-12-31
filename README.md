@@ -5,7 +5,8 @@ synthetic data for test environments. It validates a pipeline config, compiles i
 plan, and runs the plan on tabular data (CSV, Parquet, Arrow, pandas, Polars). The output is
 deterministic: the same input, seed and keys give the same result.
 
-The engine is source-available under the Functional Source License (FSL-1.1-ALv2): use it for anything, including production, except building a competing product, and each release becomes Apache-2.0 two years after it ships. The engine has no network or auth surface of its own. It is a
+The engine is source-available under the Functional Source License (FSL-1.1-ALv2): use it for anything, including production, except building a competing product, and each release becomes Apache-2.0 two years after it ships. The engine opens a network
+connection only when a configuration or a caller asks for a connector or a secret provider. It is a
 library that you call from your own code.
 
 Most people use Decoy through the [`decoy` CLI](https://github.com/decoy-data/decoy), which drives
@@ -14,7 +15,7 @@ or work on the engine itself.
 
 ## Status
 
-The engine is at version 0.28.30. Each CLI release pins one exact engine version
+The engine is at version 0.28.31. Each CLI release pins one exact engine version
 (`decoy-engine==X.Y.Z`). The first CLI release is 0.1.0. The surfaces listed in
 [docs/frozen-surfaces.md](docs/frozen-surfaces.md) freeze when the CLI reaches 1.0, under the rules
 in [docs/compatibility-contract.md](docs/compatibility-contract.md). Until then a release can change
@@ -59,9 +60,11 @@ The `vault` extra installs nothing. It is kept as an alias so older install line
 ### Native companion
 
 `decoy-engine-native` is a separate, optional Rust package in this repository
-([`decoy-engine-native/`](decoy-engine-native/README.md)). It holds two compiled kernels: keyed
-hashing (HKDF-SHA256 then HMAC-SHA256) and the deterministic index for faker pools. They produce
-the same bytes as the Python code and exist for speed. Without the companion, the engine uses its
+([`decoy-engine-native/`](decoy-engine-native/README.md)). It holds compiled kernels for the
+heaviest masking steps: keyed hashing (HKDF-SHA256 then HMAC-SHA256), the deterministic index
+draws behind faker and the date strategies, format-preserving encryption, and the matching and
+splicing of text masking and redaction. They produce the same bytes as the Python code and exist
+for speed. Without the companion, the engine uses its
 pandas path for those columns. The result is correct and slower. The CLI bundle always includes
 the companion. The engine has no `native` extra yet, because the companion has no package release.
 Build it from a clone with `maturin develop` inside `decoy-engine-native/`. Wheels are built for
@@ -104,7 +107,7 @@ config = PipelineConfig.model_validate(config_dict).model_dump()
 sources = {"people": pacsv.read_csv("people.csv")}
 
 # 3. Run the pipeline: profile, compile, wire relationships, execute.
-result = run_pipeline(config, sources, engine_version="0.28.30")
+result = run_pipeline(config, sources, engine_version="0.28.31")
 
 # result.outputs["people"] is the masked pyarrow.Table.
 masked = result.outputs["people"]
