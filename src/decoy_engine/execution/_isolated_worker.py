@@ -38,6 +38,7 @@ from decoy_engine.execution._isolated_common import (
     peak_rss_mb,
 )
 from decoy_engine.execution._pipeline import run_pipeline
+from decoy_engine.execution.isolated import end_with_parent
 from decoy_engine.execution.pipeline import RunTuning
 from decoy_engine.fileaccess import FileRequest, FileRole, capture, write_private
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
@@ -216,6 +217,7 @@ def main(argv: list[str]) -> int:
     # writes payload.json at work_root's top level) -- result_path is
     # derived from it rather than passed separately, so worker and driver
     # can never disagree about where the envelope lands.
+    end_with_parent()
     payload_path = Path(argv[1])
     result_path = payload_path.parent / RESULT_FILENAME
     try:

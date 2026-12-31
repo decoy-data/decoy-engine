@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import dataclasses
 import signal
-import sys
 from typing import Any
 
 import pytest
@@ -26,6 +25,7 @@ from decoy_engine.execution._isolated_common import (
     exception_error_text,
 )
 from decoy_engine.execution._isolated_reason import Attempt
+from decoy_engine.execution.isolated import _memory_cap
 from tests.unit.execution.test_governor_orchestration_kills import (
     _BUDGET,
     _CFG,
@@ -105,7 +105,7 @@ class TestChildStreams:
         def kill(pid: int) -> None:
             os.kill(pid, signal.SIGKILL)
 
-        monkeypatch.setattr(sys, "platform", "linux")  # macOS refuses a cap
+        monkeypatch.setattr(_memory_cap, "host_is_darwin", lambda: False)
         result = _spawn(
             tmp_path, monkeypatch, source, mem_cap_bytes=64 * 1024 * 1024, on_spawn=kill
         )

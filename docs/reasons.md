@@ -122,7 +122,7 @@ TRANSFORM-TYPES adds two pending identities (`since` unreleased), `plan.expressi
 
 An older consumer that reads a record whose identity it does not know (same registry major) degrades to `decoy.unknown_reason_from_future`, keeping the original identity in an uninterpreted context field. An unsupported major becomes `decoy.unsupported_schema_version`. Neither is ever read as success or as retry advice.
 
-MAC-PROBE adds one pending identity (`since` unreleased), `decoy.isolated_memory_cap_unsupported`: `run_pipeline_isolated` got `mem_cap_bytes` on macOS, where no hard cap can be set, and refuses before a child starts.
+MAC-PROBE adds one pending identity (`since` unreleased), `runtime.isolated_memory_cap_unsupported`: `run_pipeline_isolated` got `mem_cap_bytes` on macOS, where no hard cap can be set, and refuses before a child starts.
 
 `scripts/dev/registry_renumber.py --check --main origin/main` holds the merge gate: a branch keeps main's registry version and adds no minor fixture and no numeric identity. A branch that still claims a numeric minor from the old per-PR process merges main and runs `--to-unreleased`, which rewrites its new identities and their carriers to the pending form, resets the version anchors and deletes its fixture; a branch that edits an existing identity is reapplied by hand from current main (see `CONTRIBUTING.md`). `tests/sentry/test_reason_minor_fixtures.py` requires one fixture per minor above 1.5 and a fragment naming every pending identity, and `scripts/release/reason_manifest_policy.py` is the one place these rules live.
 

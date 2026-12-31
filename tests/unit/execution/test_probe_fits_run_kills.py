@@ -19,7 +19,6 @@ None estimate, so mutating that branch's message is unobservable.
 
 from __future__ import annotations
 
-import sys
 from typing import Any
 
 import pyarrow as pa
@@ -34,6 +33,7 @@ from decoy_engine.execution._probe import (
     probe_peak_bytes,
     uniqueness_saturation_risk,
 )
+from decoy_engine.execution.isolated import _memory_cap
 
 _MIB = 1024 * 1024
 _GB = 1024 * _MIB
@@ -178,7 +178,7 @@ class TestRunOneProbeKills:
     def test_mem_cap_bytes_is_forwarded_verbatim(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """mut_25 (hardcoded None) and mut_31 (kwarg dropped): the caller's
         `mem_cap_bytes` reaches run_isolated as itself and is present."""
-        monkeypatch.setattr(sys, "platform", "linux")  # macOS sends no cap
+        monkeypatch.setattr(_memory_cap, "host_is_darwin", lambda: False)
         fake = _QueueRunIsolated([_fake_result(peak_rss_mb=100.0), _fake_result(peak_rss_mb=110.0)])
         _probe(fake, mem_cap_bytes=123_456_789)
         assert fake.calls[0]["mem_cap_bytes"] == 123_456_789
