@@ -2838,6 +2838,16 @@ its output and its plan hash, except in the foreign-key case above. `keep` keeps
 and the sample probe runs without a cap. On macOS the probe now returns a measured number, so it can admit or refuse a
 job. On Linux nothing changes. No plan hash, artifact shape, output value or config key changes.
 
+**Pre-GA change (one memory notice, and two refusals lifted, MEM-NOTICE, 2026-12-31).** A job that holds its data and
+may need more memory than there is sends `route/memory_may_not_fit` before it reads a whole table, and records
+`quality_metrics["memory_notice"]` and `RoutePlan.memory` (`need_bytes`, `limit_bytes`, `limit_is_container`). The
+warning `fk_sequential_fit_unverified` is no longer sent. A linked job with a key cycle, or with `fidelity_report` or
+`post_validation`, is no longer refused because an estimate does not fit; it runs and sends the notice. Proven bytes over
+the limit, a measured probe peak far over it, a token vault and a job that cannot be priced still refuse. A caller that
+runs the engine for a person (the command line) must show the notice before it takes this version: print the event,
+show `RoutePlan.memory` in a plan, and drop any text for `fk_sequential_fit_unverified`. No plan hash, artifact shape,
+output value or config key changes.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering
