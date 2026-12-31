@@ -87,6 +87,10 @@ REFUSED = [
     f"  https://u:{PASSWORD} more@h",
     f"jdbc:postgresql://u:{PASSWORD} more@h",
     f"JDBC:postgresql://u:{PASSWORD}'more@h",
+    # An "@" at the very end does not hide the one before it.
+    f"https://u:{PASSWORD}@host@",
+    f"source https://u:{PASSWORD}@host@",
+    f"jdbc:postgresql://u:{PASSWORD}@host:5432@",
 ]
 ACCEPTED = [
     "customer_id",

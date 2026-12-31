@@ -76,7 +76,7 @@ the column untouched. The full catalog is in [strategies](strategies.md).
 
 A table, column, reference, namespace or layout name that holds `scheme://user:password@`,
 at its start or inside it, is refused with `name_holds_password` and a position, never the name.
-Not refused: a name that ends at the `@`. Inside a name, also not a URL with white space between
+Not refused: a name that ends at its only `@`. Inside a name, also not a URL with white space between
 `://` and `@`, or a URL in quotes whose closing quote comes before the `@`. A URL with only white
 space or `jdbc:` before it counts as at the start. A URL without a password, an e-mail address,
 `user@host`, times and ratios are allowed.
