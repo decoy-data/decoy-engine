@@ -105,7 +105,7 @@ def recover_column(table: pa.Table, column: str, namespace: str, vault: OpenVaul
     misses = total - hits
     dropped = (
         f"vault dropped {vault.ambiguous} ambiguous key(s) at write time "
-        "(conflicting sources for one masked value)"
+        "(more than one source for one masked value, or none)"
         if vault.ambiguous > 0
         else ""
     )

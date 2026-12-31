@@ -112,8 +112,11 @@ last and with a default of `None`: `restored` and `left_masked`. The vault forma
 do not change. The publication record has a new tag, `decoy-publication/v2`: `v1` plus
 `pipeline_sha256`, written only when the caller passes `pipeline_sha256` to `DeliveryStage.open` or
 `PublicationRequest`. A request that carries a digest is never answered by an existing record with
-another digest or by a `v1` record: the outcome is `operation_conflict` with
-`decoy.publication_operation_conflict`. `v1` records stay readable, and a caller that passes nothing writes the same
+another digest or by a `v1` record: for the same result the outcome is `operation_conflict` with
+`decoy.publication_operation_conflict`. Another result stays "occupied" in an ordinary publication
+(under another operation id) and "commit not visible" in the recovery of an uncertain commit.
+Without a statement a vault value can come back in another spelling of the same value; it is
+reported as not verified. `v1` records stay readable, and a caller that passes nothing writes the same
 bytes as before. An engine without this change treats a `v2` run folder as occupied and does not
 write into it.
 

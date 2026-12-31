@@ -129,6 +129,8 @@ value of a column gives `vault_miss` and leaves it masked.
 
 Limits:
 
+- Without a statement a value can come back in another spelling of the same value (a timestamp
+  and the ISO text of it share a `hash` token); it is reported as not verified.
 - Text comes back in one Unicode spelling per token. Two spellings of one text (composed and
   decomposed accents) share a token, and so do two UTC offsets of one instant. A column that holds
   both spellings in one run leaves them masked. A vault of another run of the same pipeline can
