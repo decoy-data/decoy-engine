@@ -27,6 +27,7 @@ import errno
 import functools
 import os
 import signal
+import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -223,6 +224,10 @@ def apply_mem_cap(cap_bytes: int, rlimit_kind: str) -> None:
     """
     if resource is None:
         raise OSError(errno.ENOSYS, "a memory cap needs the resource module")
+    # macOS refuses every finite RLIMIT_DATA and RLIMIT_AS with `ValueError`, so a child that
+    # sets one stops before it starts. It runs without a cap there.
+    if sys.platform == "darwin":
+        return
     resource.setrlimit(RLIMIT_KINDS[rlimit_kind], (cap_bytes, cap_bytes))
 
 
