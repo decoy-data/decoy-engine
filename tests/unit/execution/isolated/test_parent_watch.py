@@ -7,33 +7,23 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
 from decoy_engine.execution.isolated import _parent_watch
 from decoy_engine.fileaccess import host_is_darwin
 
-# A generate job that runs for minutes, started through the real driver and worker.
+# The real worker, started as the driver starts it, on a payload that never arrives: a pipe with
+# no writer holds it at the read, after the watch has started.
 _PARENT = """
-from decoy_engine.config import PipelineConfig
-from decoy_engine.execution._isolated_run import run_pipeline_isolated
-from decoy_engine.release import __version__
+import subprocess, sys, time
 
-columns = [{"name": "n", "type": "faker", "faker_type": "name"}]
-config = PipelineConfig.model_validate(
-    {
-        "version": 2,
-        "global_settings": {"seed": 1},
-        "sources": {},
-        "tables": [{"name": "t", "row_count": 30_000_000, "generate_columns": columns}],
-        "targets": {"t": {"type": "file", "format": "parquet", "path": "unused.parquet"}},
-    }
-).model_dump()
-run_pipeline_isolated(
-    config,
-    engine_version=__version__,
-    on_spawn=lambda pid: print(pid, flush=True),
+child = subprocess.Popen(
+    [sys.executable, "-m", "decoy_engine.execution._isolated_worker", sys.argv[1]]
 )
+print(child.pid, flush=True)
+time.sleep(600)
 """
 
 
@@ -48,16 +38,20 @@ def _alive(pid: int) -> bool:
 @pytest.mark.skipif(not host_is_darwin(), reason="a child is watched only where it has no cap")
 @pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGKILL], ids=["term", "kill"])
 @pytest.mark.parametrize("wait", [0.0, 6.0], ids=["while_importing", "while_working"])
-def test_the_child_ends_when_only_the_parent_is_killed(sig: int, wait: float) -> None:
+def test_the_child_ends_when_only_the_parent_is_killed(
+    tmp_path: Path, sig: int, wait: float
+) -> None:
+    payload = tmp_path / "payload.json"
+    os.mkfifo(payload)
     parent = subprocess.Popen(  # noqa: S603 -- this interpreter and a fixed script
-        [sys.executable, "-c", _PARENT], stdout=subprocess.PIPE, text=True
+        [sys.executable, "-c", _PARENT, str(payload)], stdout=subprocess.PIPE, text=True
     )
     child = 0
     try:
         assert parent.stdout is not None
         child = int(parent.stdout.readline())
         time.sleep(wait)
-        assert _alive(child), "the job ended by itself; make it longer"
+        assert _alive(child), "the worker ended before its parent did"
         parent.send_signal(sig)
         parent.wait(timeout=10)
         deadline = time.monotonic() + 20
