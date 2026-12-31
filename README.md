@@ -5,7 +5,8 @@ synthetic data for test environments. It validates a pipeline config, compiles i
 plan, and runs the plan on tabular data (CSV, Parquet, Arrow, pandas, Polars). The output is
 deterministic: the same input, seed and keys give the same result.
 
-The engine is source-available under the Functional Source License (FSL-1.1-ALv2): use it for anything, including production, except building a competing product, and each release becomes Apache-2.0 two years after it ships. The engine has no network or auth surface of its own. It is a
+The engine is source-available under the Functional Source License (FSL-1.1-ALv2): use it for anything, including production, except building a competing product, and each release becomes Apache-2.0 two years after it ships. The engine opens a network
+connection only when a configuration or a caller asks for a connector or a secret provider. It is a
 library that you call from your own code.
 
 Most people use Decoy through the [`decoy` CLI](https://github.com/decoy-data/decoy), which drives
