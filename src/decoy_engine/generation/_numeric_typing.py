@@ -388,6 +388,31 @@ def numeric_plan(
     return {k: base[k] for k in candidates}
 
 
+def aggregate_input(
+    col: Mapping[str, Any],
+    generated: dict[str, list[Any]],
+    types: Mapping[Key, pa.DataType],
+    table: str,
+) -> dict[str, list[Any]]:
+    """What a `derived_aggregate` column reads: the values of a source column whose generator
+    declares a number result, as numbers. `types` is `reader_types`. The source column itself
+    stays as it is, and any other text stays text, which the aggregate then judges."""
+    if col.get("type") != "derived_aggregate":
+        return generated
+    source = str(col.get("column"))
+    dtype = types.get((table, source))
+    if dtype is None or source not in generated:
+        return generated
+    if pa.types.is_integer(dtype):
+        cast: Any = int
+    elif pa.types.is_floating(dtype):
+        cast = float
+    else:
+        return generated
+    values = [cast(v) if isinstance(v, str) else v for v in generated[source]]
+    return {**generated, source: values}
+
+
 def restore_declared(
     col: Mapping[str, Any], values: list[Any], dtype: pa.DataType | None
 ) -> list[Any]:

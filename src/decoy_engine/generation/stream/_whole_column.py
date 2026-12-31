@@ -57,6 +57,7 @@ def table_column_values(
     `columns`, which is right when the loop runs the whole table. A caller that runs only some
     columns passes the full list.
     """
+    from decoy_engine.generation._numeric_typing import aggregate_input
     from decoy_engine.generation._referenced_formula import fill_referenced_formula_columns
     from decoy_engine.generation.synthesize import _generate_column
 
@@ -82,7 +83,7 @@ def table_column_values(
                 derive_key,
                 pools,
                 instance_default_locale,
-                generated,
+                aggregate_input(col, generated, types, name),
                 table_name=name,
                 statistical_specs=statistical_specs,
                 provider_snapshot=provider_snapshot,

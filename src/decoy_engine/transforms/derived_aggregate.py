@@ -50,7 +50,7 @@ from typing import Any
 import pandas as pd
 
 from decoy_engine import reasons
-from decoy_engine._config_text import Problem, config_refusal, config_root_position
+from decoy_engine._config_text import Problem, Refusal, config_refusal, config_root_position
 from decoy_engine.contracts.value_kind import (
     BOOL,
     DECIMAL,
@@ -89,11 +89,11 @@ def aggregate_takes(op: str, kinds: frozenset[str]) -> bool:
     return taken is None or kinds <= taken
 
 
-def aggregate_refusal(at: tuple[Any, ...], column: str) -> PlanCompileError:
-    """The refusal of an aggregate over `column`, placed at `at`. It carries no value."""
+def aggregate_refusal(refusal: Refusal, column: str) -> PlanCompileError:
+    """The refusal of an aggregate over `column`, at the place `refusal` names. No value."""
     return refusal_error(
         reasons.plan.DERIVED_AGGREGATE_NEEDS_TYPE,
-        config_refusal(config_root_position(*at), Problem.WRONG_TYPE),
+        refusal,
         text=SafeText.const(
             "sum and mean need a column of numbers, and min and max also take dates. Declare the "
             "type of the source column (`logical_type`): `as integer` or `as decimal`, for min and "
@@ -204,7 +204,8 @@ def apply_derived_aggregate(config: DerivedAggregateConfig, series: pd.Series) -
     """
     op = config.op
     if op != "count" and not aggregate_takes(op, kind_of_values(series)):
-        raise aggregate_refusal(("provider_config", "column"), config.column)
+        at = config_root_position("provider_config", "column")
+        raise aggregate_refusal(config_refusal(at, Problem.WRONG_TYPE), config.column)
     if op == "sum":
         return series.sum(skipna=True)
     if op == "mean":

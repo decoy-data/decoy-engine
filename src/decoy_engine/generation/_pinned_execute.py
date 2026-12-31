@@ -26,7 +26,11 @@ import pyarrow as pa
 from decoy_engine import fileaccess, reasons
 from decoy_engine.fileaccess import FileAccess
 from decoy_engine.generation._admission import admitted_types
-from decoy_engine.generation._numeric_typing import provider_text_columns
+from decoy_engine.generation._numeric_typing import (
+    aggregate_input,
+    provider_text_columns,
+    reader_types,
+)
 from decoy_engine.generation._pinned_compile import refuse_live_tokens, reject_unpinnable
 from decoy_engine.generation._pinned_plan import (
     PinnedModeError,
@@ -237,7 +241,7 @@ def _run(
             for n, cols in configs.items()
         ]
     }
-    text_columns = provider_text_columns(config)
+    text_columns, types = provider_text_columns(config), reader_types(config)
     # The saved numeric decision, not a second run: this config has no relationships, so a
     # recomputed plan could call a sequence numeric that compile kept as text. Empty is final.
     declared = admitted_types(config, numeric=numeric, statistical_specs=specs)
@@ -254,7 +258,7 @@ def _run(
                 None,
                 pools,
                 None,
-                data,
+                aggregate_input(col, data, types, name),
                 table_name=name,
                 statistical_specs=specs,
                 reference_date=plan.reference_date,

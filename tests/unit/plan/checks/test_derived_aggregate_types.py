@@ -265,3 +265,67 @@ def test_a_derived_text_column_is_refused_too(tmp_path: Path) -> None:
     with pytest.raises(PlanCompileError) as caught:
         run_pipeline(config, {"t": _text(["a", "b"])}, engine_version=ENGINE_VERSION)
     assert caught.value.code == CODE
+
+
+def _over(tmp_path: Path, op: str, source: dict[str, Any], rows: int = 11) -> pa.Table:
+    config = validated(
+        {
+            "version": 2,
+            "global_settings": {"seed": 11},
+            "targets": {
+                "t": {"type": "file", "format": "parquet", "path": str(tmp_path / "out.parquet")}
+            },
+            "tables": [
+                {
+                    "name": "t",
+                    "row_count": rows,
+                    "generate_columns": [
+                        {"name": "v", **source},
+                        {"name": "total", "type": "derived_aggregate", "op": op, "column": "v"},
+                    ],
+                }
+            ],
+        }
+    )
+    return run_pipeline(config, {}, engine_version=ENGINE_VERSION).outputs["t"]
+
+
+@pytest.mark.parametrize("op, expected", [("sum", 66), ("min", 1), ("max", 11), ("mean", 6.0)])
+def test_a_sequence_is_calculated_as_numbers_and_stays_as_it_is(
+    tmp_path: Path, op: str, expected: float
+) -> None:
+    out = _over(tmp_path, op, {"type": "sequence", "start": 1})
+    assert out.column("total").to_pylist()[0] == expected
+    assert out.column("v").to_pylist() == [str(i) for i in range(1, 12)]
+
+
+@pytest.mark.parametrize(
+    "faker_type, number", [("pyint", int), ("random_digit", int), ("pyfloat", float)]
+)
+def test_a_number_provider_is_calculated_as_numbers(
+    tmp_path: Path, faker_type: str, number: type
+) -> None:
+    out = _over(tmp_path, "sum", {"type": "faker", "faker_type": faker_type})
+    values = [number(v) for v in out.column("v").to_pylist()]
+    assert out.column("total").to_pylist()[0] == pytest.approx(sum(values))
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        {"type": "categorical", "categories": [1, "x"]},
+        {"type": "categorical", "categories": ["9", "10"]},
+        {"type": "sequence", "start": 1, "prefix": "A"},
+        {"type": "faker", "faker_type": "word"},
+    ],
+    ids=["mixed-list", "number-texts", "prefixed-sequence", "words"],
+)
+def test_generated_text_is_refused(tmp_path: Path, source: dict[str, Any]) -> None:
+    with pytest.raises(PlanCompileError) as caught:
+        _over(tmp_path, "max", source)
+    assert caught.value.code == CODE
+
+
+def test_count_takes_generated_text(tmp_path: Path) -> None:
+    out = _over(tmp_path, "count", {"type": "faker", "faker_type": "word"}, rows=3)
+    assert out.column("total").to_pylist() == [3] * 3

@@ -238,8 +238,10 @@ def _check_aggregates(table: _SourceTable) -> None:
             continue
         kind = _KIND_OF_FAMILY.get(table.family(source, cast=True) or "")
         if kind and not aggregate_takes(op, frozenset({kind})):
-            at = ("tables", Name(table.name), "columns", Name(name), "provider_config", "column")
-            raise aggregate_refusal(at, source)
+            at = config_root_position(
+                "tables", Name(table.name), "columns", Name(name), "provider_config", "column"
+            )
+            raise aggregate_refusal(config_refusal(at, Problem.WRONG_TYPE), source)
 
 
 def _check_transforms(table: _SourceTable, columns: list[str]) -> None:
