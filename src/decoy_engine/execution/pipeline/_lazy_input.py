@@ -24,7 +24,12 @@ import pyarrow as pa
 
 from decoy_engine.config import classify_table_kinds
 from decoy_engine.execution._pipeline_sources import materialize_source
-from decoy_engine.execution.pipeline._memory_notice import consider, price_bytes
+from decoy_engine.execution.pipeline._memory_notice import (
+    consider,
+    over_budget,
+    price_bytes,
+    require_floor,
+)
 from decoy_engine.execution.pipeline._resident_fit import check_pre_read
 from decoy_engine.execution.pipeline._routing_facts import RoutingFacts, build_routing_facts
 from decoy_engine.execution.pipeline._sequential_fit import check_before_whole_read
@@ -73,9 +78,12 @@ def read_resident_fallback(
     # Before the whole read: the one memory notice, from the facts already in hand.
     sequential = selection.admission is not None and selection.admission.sequential_only
     kinds = classify_table_kinds(config)
-    consider(
-        price_bytes(facts.profile, kinds, sources, "sequential" if sequential else "full_frame")
-    )
+    need = price_bytes(facts.profile, kinds, sources, "sequential" if sequential else "full_frame")
+    admission = selection.admission
+    relaxable = admission is not None and admission.cyclic and admission.eligible
+    if relaxable:
+        require_floor(sources)
+    consider(need, always=relaxable and over_budget(need, budget_bytes=out_of_core_budget_bytes))
     resident = {n: materialize_source(v) if n in selection.names else v for n, v in sources.items()}
     if rebuild is None:
         return replace(facts, caller_sources=resident)

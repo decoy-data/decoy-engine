@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from functools import wraps
 from typing import TYPE_CHECKING, Any, Final, TypeVar
 
+import pyarrow as pa
+
 from decoy_engine import reasons
 from decoy_engine.progress import get_active_channel
 from decoy_engine.reasons import Phase, ReasonContext, ReasonRecord
@@ -54,6 +56,8 @@ class MemoryAssessment:
 class _Run:
     assessment: MemoryAssessment | None = None
     sent: bool = False
+    relaxed: bool = False  # routing admitted a job it used to refuse
+    probe_bytes: int | None = None  # the routing probe's measured peak
 
 
 _run: ContextVar[_Run | None] = ContextVar("decoy_memory_notice", default=None)
@@ -79,6 +83,80 @@ def sent_assessment() -> MemoryAssessment | None:
     """The assessment the notice carried, or `None` when no notice went out."""
     held = _run.get()
     return None if held is None or not held.sent else held.assessment
+
+
+def note_probe(estimated_bytes: int | None) -> None:
+    """Keep the routing probe's measured peak: only that figure may refuse against the limit."""
+    held = _run.get()
+    if held is not None and estimated_bytes is not None:
+        held.probe_bytes = estimated_bytes
+
+
+def admits_with_notice(
+    fits: bool | None, *, vault_writer: object, cyclic: bool, eligible: bool
+) -> bool:
+    """True when the routing may hold a job it cannot show to fit, and owes the notice for it.
+
+    Only an automatic, priced, pure-mask key cycle: a vault keeps its own refusal, and a probe
+    whose measured peak is over the limit by its whole error band still refuses.
+    """
+    from decoy_engine.execution._mem_estimate import K_CALIBRATION_ERROR_BAND
+
+    if fits is None or vault_writer is not None or not (cyclic and eligible):
+        return False
+    held = _run.get()
+    if held is None:  # a plan-only call: the same answer as the run, with nothing to record
+        return True
+    limit = memory_limit()
+    if held.probe_bytes is not None and limit is not None:
+        if held.probe_bytes > limit[0] * (1 + K_CALIBRATION_ERROR_BAND):
+            return False
+    held.relaxed = True
+    return True
+
+
+def relaxed() -> bool:
+    held = _run.get()
+    return held is not None and held.relaxed
+
+
+def over_budget(need: int | None, budget_bytes: int | None) -> bool:
+    """Whether the routing budget cannot show this price to fit."""
+    from decoy_engine.execution._mem_estimate import K_CALIBRATION_ERROR_BAND
+    from decoy_engine.execution.out_of_core import resolve_budget
+
+    budget = resolve_budget(budget_bytes).budget_bytes
+    return need is not None and need * (1 + K_CALIBRATION_ERROR_BAND) >= budget
+
+
+def require_floor(sources: Mapping[str, object]) -> None:
+    """Refuse an admitted cycle whose proven bytes are over the limit, before they are read."""
+    from decoy_engine.execution._errors import PricedCapacity, fk_capacity_refusal
+    from decoy_engine.execution.out_of_core import resolve_budget
+    from decoy_engine.execution.pipeline._resident_bytes import (
+        caller_table_spec,
+        lazy_spec,
+        lower_bound_bytes,
+    )
+    from decoy_engine.execution.pipeline._sequential_fit import known_footer
+
+    specs = []
+    for source in sources.values():
+        if isinstance(source, pa.Table):
+            specs.append(caller_table_spec(source))
+        elif (footer := known_footer(source)) is not None:
+            specs.append(lazy_spec(*footer))
+    limit = memory_limit()
+    if not specs or limit is None:
+        return
+    bound = lower_bound_bytes(specs)
+    if bound > limit[0]:
+        budget = resolve_budget(None).budget_bytes
+        raise fk_capacity_refusal(
+            PricedCapacity(bound, bound, budget, limit[0], "full_frame"),
+            sequential_reason=reasons.route.CROSS_TABLE_CYCLE,
+            ooc_code=None,
+        )
 
 
 def price_bytes(
@@ -187,9 +265,11 @@ def consider_route(ctx: PipelineRunContext, decision: RouteDecision) -> RouteDec
     from decoy_engine.execution._transforms_admission import routing_profile
 
     path = holding_path(ctx, decision)
+    if relaxed():
+        require_floor(ctx.caller_sources)
     if path is not None:
         profile = routing_profile(ctx.profile, ctx.caller_sources, ctx.prepared.prepared)
-        consider(price_bytes(profile, ctx.table_kinds, ctx.caller_sources, path))
+        consider(price_bytes(profile, ctx.table_kinds, ctx.caller_sources, path), always=relaxed())
     return decision
 
 

@@ -11,9 +11,9 @@ import pytest
 
 from decoy_engine import reasons
 from decoy_engine.config import PipelineConfig
-from decoy_engine.execution import explain_pipeline, out_of_core, run_pipeline
+from decoy_engine.execution import ExecutionError, explain_pipeline, out_of_core, run_pipeline
 from decoy_engine.execution.out_of_core import _budget
-from decoy_engine.execution.pipeline import _lazy_input
+from decoy_engine.execution.pipeline import _lazy_input, _memory_notice
 from decoy_engine.profile import build_lazy_source
 from decoy_engine.release import __version__
 
@@ -225,3 +225,110 @@ def _no_byte_routing() -> Any:
     from decoy_engine.execution import RunTuning
 
     return RunTuning(byte_estimate_routing=False)
+
+
+# -- an admission that used to be a refusal -----------------------------------------------------
+
+_BUDGET = 64 * 1024 * 1024  # the routing budget no estimate fits
+_REFUSED = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
+
+
+def _no_probe() -> Any:
+    from decoy_engine.execution import RunTuning
+
+    return RunTuning(probe_routing=False)
+
+
+def _relaxed(config: dict[str, Any], sources: Any, **kwargs: Any) -> tuple[Any, Events]:
+    return _run(config, sources, out_of_core_budget_bytes=_BUDGET, tuning=_no_probe(), **kwargs)
+
+
+def test_a_linked_key_cycle_that_cannot_be_priced_to_fit_runs_with_the_notice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config, sources = _linked(tmp_path, cycle=True)
+    _ceiling(monkeypatch, 64 * GIB)  # far above the price: the notice is owed anyway
+    result, events = _relaxed(config, sources)
+    assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"
+    assert len(events.notices()) == 1
+    assert result.quality_metrics["memory_notice"]["limit_bytes"] == 64 * GIB
+    assert result.outputs["c"].num_rows == ROWS
+
+
+def test_a_floor_above_the_limit_refuses_the_cycle_before_the_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config, _ = _linked(tmp_path, cycle=True)
+    _ceiling(monkeypatch, 100_000)
+    sources = {n: build_lazy_source(n, config["sources"][n]) for n in ("p", "c")}
+    reads: list[str] = []
+    real = _lazy_input.materialize_source
+    monkeypatch.setattr(
+        _lazy_input, "materialize_source", lambda v: reads.append("read") or real(v)
+    )
+    with pytest.raises(ExecutionError) as refused:
+        run_pipeline(
+            config,
+            sources,
+            engine_version=__version__,
+            progress=Events(),
+            out_of_core_budget_bytes=_BUDGET,
+            tuning=_fallback_without_probe(),
+        )
+    assert refused.value.code == _REFUSED
+    assert reads == []
+
+
+def test_a_cycle_the_caller_already_holds_runs_with_the_notice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A caller table's buffers are not proven bytes, so they refuse nothing.
+    config, sources = _linked(tmp_path, cycle=True)
+    _ceiling(monkeypatch, 100_000)
+    result, events = _relaxed(config, sources)
+    assert result.outputs["c"].num_rows == ROWS
+    assert len(events.notices()) == 1
+
+
+def _fallback_without_probe() -> Any:
+    from decoy_engine.execution import RunTuning
+
+    return RunTuning(resident_fallback=True, probe_routing=False)
+
+
+def test_a_vault_keeps_the_refusal_of_a_cycle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from decoy_engine.vault import vault_writer_for_config
+
+    config, sources = _linked(tmp_path, cycle=True)
+    config["tables"][0]["columns"][0]["vault"] = True
+    _ceiling(monkeypatch, 64 * GIB)
+    with pytest.raises(ExecutionError) as refused:
+        _relaxed(config, sources, vault_writer=vault_writer_for_config(config))
+    assert refused.value.code == _REFUSED
+
+
+def test_the_plan_says_the_cycle_runs(tmp_path: Path) -> None:
+    config, sources = _linked(tmp_path, cycle=True)
+    planned = explain_pipeline(
+        config,
+        sources,
+        engine_version=__version__,
+        out_of_core_budget_bytes=_BUDGET,
+        tuning=_no_probe(),
+    )
+    assert planned.route == "full_frame"
+
+
+@pytest.mark.parametrize(("peak", "admitted"), [(GIB, True), (100 * GIB, False)])
+def test_a_measured_peak_far_over_the_limit_still_refuses(
+    monkeypatch: pytest.MonkeyPatch, peak: int, admitted: bool
+) -> None:
+    _ceiling(monkeypatch, 8 * GIB)
+    with _memory_notice.notice_scope():
+        _memory_notice.note_probe(peak)
+        answer = _memory_notice.admits_with_notice(
+            False, vault_writer=None, cyclic=True, eligible=True
+        )
+    assert answer is admitted

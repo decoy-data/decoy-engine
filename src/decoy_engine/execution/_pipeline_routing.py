@@ -48,6 +48,7 @@ from decoy_engine.execution._planner import (
     OUT_OF_CORE_THRESHOLD_ROWS_DEFAULT,
 )
 from decoy_engine.execution._transforms_gate import post_scan_resident_for
+from decoy_engine.execution.pipeline._memory_notice import admits_with_notice
 from decoy_engine.reasons import ReasonCode
 
 if TYPE_CHECKING:
@@ -487,9 +488,11 @@ def decide_execution_route(
         byte_estimate_full_frame_reason = (
             reasons.route.CROSS_TABLE_CYCLE if (eligible and cyclic) else route_reason
         )
-        if use_probe_routing and probe_deferred:
-            # A plan-only call skipped the measurement that could still admit full-frame here
-            # (`explain_pipeline`): plan what is known and let the caller see `probe_required`.
+        # A plan-only call skipped the probe (`probe_required`); a priced key cycle runs and
+        # owes the memory notice.
+        if (use_probe_routing and probe_deferred) or admits_with_notice(
+            full_frame_fits_estimate, vault_writer=vault_writer, cyclic=cyclic, eligible=eligible
+        ):
             return "full_frame", byte_estimate_full_frame_reason
         raise fk_capacity_refusal(
             _byte_estimate_capacity(full_frame_fit),
