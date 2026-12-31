@@ -475,8 +475,7 @@ def test_at_9_a_loader_job_with_no_resident_input_gets_a_floor_of_zero_and_a_not
         source_loader_schemas={n: t.schema for n, t in data.items()},
     )
     assert set(result.outputs) == set(data)
-    # A loader job has no source to price, so it has no notice.
-    assert len(run.notices()) <= 1
+    assert len(run.notices()) == 1
 
 
 def test_at_9_a_loader_job_prices_only_a_prepared_pandas_copy(

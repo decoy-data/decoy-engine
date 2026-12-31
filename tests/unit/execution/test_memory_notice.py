@@ -329,6 +329,54 @@ def test_a_measured_peak_far_over_the_limit_still_refuses(
     with _memory_notice.notice_scope():
         _memory_notice.note_probe(peak)
         answer = _memory_notice.admits_with_notice(
-            False, vault_writer=None, cyclic=True, eligible=True
+            False, reasons.route.CROSS_TABLE_CYCLE, vault_writer=None
         )
     assert answer is admitted
+
+
+# -- a linked job whose output is checked -------------------------------------------------------
+
+_CHECKS = [{"fidelity_report": True}, {"post_validation": True}]
+_CHECK_IDS = ["fidelity", "output_check"]
+
+
+@pytest.mark.parametrize("check", _CHECKS, ids=_CHECK_IDS)
+@pytest.mark.parametrize("lazy", [False, True], ids=["resident", "lazy"])
+def test_a_checked_linked_job_runs_with_the_notice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: dict[str, bool], lazy: bool
+) -> None:
+    config, sources = _linked(tmp_path, cycle=False)
+    _ceiling(monkeypatch, 64 * GIB)
+    tuning = _no_probe()
+    if lazy:
+        sources = {n: build_lazy_source(n, config["sources"][n]) for n in ("p", "c")}
+        tuning = _fallback_without_probe()
+    result, events = _run(config, sources, out_of_core_budget_bytes=_BUDGET, tuning=tuning, **check)
+    assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"
+    assert result.outputs["c"].num_rows == ROWS
+    assert len(events.notices()) == 1
+
+
+@pytest.mark.parametrize("check", _CHECKS, ids=_CHECK_IDS)
+def test_a_checked_linked_job_over_the_limit_refuses_before_the_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: dict[str, bool]
+) -> None:
+    config, _ = _linked(tmp_path, cycle=False)
+    _ceiling(monkeypatch, 100_000)
+    sources = {n: build_lazy_source(n, config["sources"][n]) for n in ("p", "c")}
+    reads: list[str] = []
+    real = _lazy_input.materialize_source
+    monkeypatch.setattr(
+        _lazy_input, "materialize_source", lambda v: reads.append("read") or real(v)
+    )
+    with pytest.raises(ExecutionError) as refused:
+        run_pipeline(
+            config,
+            sources,
+            engine_version=__version__,
+            out_of_core_budget_bytes=_BUDGET,
+            tuning=_fallback_without_probe(),
+            **check,
+        )
+    assert refused.value.code == _REFUSED
+    assert reads == []

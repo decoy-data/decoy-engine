@@ -26,6 +26,7 @@ from decoy_engine.config import classify_table_kinds
 from decoy_engine.execution._pipeline_sources import materialize_source
 from decoy_engine.execution.pipeline._memory_notice import (
     consider,
+    holds_linked_tables,
     over_budget,
     price_bytes,
     require_floor,
@@ -79,8 +80,11 @@ def read_resident_fallback(
     sequential = selection.admission is not None and selection.admission.sequential_only
     kinds = classify_table_kinds(config)
     need = price_bytes(facts.profile, kinds, sources, "sequential" if sequential else "full_frame")
-    admission = selection.admission
-    relaxable = admission is not None and admission.cyclic and admission.eligible
+    relaxable = holds_linked_tables(
+        selection.admission,
+        fidelity_report=run_values["fidelity_report"],
+        post_validation=run_values["post_validation"],
+    )
     if relaxable:
         require_floor(sources)
     consider(need, always=relaxable and over_budget(need, budget_bytes=out_of_core_budget_bytes))

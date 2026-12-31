@@ -26,7 +26,6 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline import run_pipeline
 from tests._declared_schema import declare_rest
 from tests._routing_overrides import override_routing
@@ -172,41 +171,30 @@ def test_forced_out_of_core_matches_full_frame_oracle(tmp_path: Path) -> None:
 
 
 @override_routing(probe=False)
-def test_ineligible_byte_over_budget_fk_job_rejected_before_read_not_executed(
+def test_ineligible_byte_over_budget_fk_job_runs_with_the_memory_notice(
     tmp_path: Path,
 ) -> None:
-    """The irreducible reject class, now BYTE-based (TB-5 contract migration):
-    an FK job that no bounded route can take, whose computed bytes exceed the
-    budget, must be rejected BEFORE read -- never executed to a silent
-    full-frame OOM. `fidelity_report=True` disqualifies the sequential route
-    (it needs every masked output resident at once) and is likewise not carried
-    by the streaming out-of-core route, so no bounded route applies; when the
-    byte estimate also does not confirm full_frame fits the budget, that is a
-    reject, not a run. The out-of-core compat gate still ADMITS the FK
-    structure (hash edges) -- proving the reject does not depend on the gate
-    declining, only on no bounded route being able to run the job."""
+    """A linked job no bounded route can take, whose priced bytes exceed the budget, is not refused
+    on the estimate and does not run silently. `fidelity_report=True` bars the sequential route and
+    out-of-core, so it holds its tables and owes the memory notice."""
     config = _supported_fk_config(tmp_path, orphans=False)
     sources = _sources(config)
 
-    # Tight budget: the byte estimate exceeds it, and no bounded route applies
-    # (fidelity_report bars sequential; out_of_core can't carry it) -> reject.
-    with pytest.raises(ExecutionError) as exc:
-        run_pipeline(
+    def run(budget: int) -> Any:
+        return run_pipeline(
             config,
             sources,
             engine_version="0.1.0",
             fidelity_report=True,
-            out_of_core_budget_bytes=_TIGHT_BUDGET,
+            out_of_core_budget_bytes=budget,
         )
-    assert exc.value.code == "fk_full_frame_oom_risk_rejected"
 
-    # Under a generous budget the SAME job runs full-frame (no regression):
-    # proves the reject is a byte-size gate, not a hard ban on the recipe.
-    ran = run_pipeline(
-        config,
-        sources,
-        engine_version="0.1.0",
-        fidelity_report=True,
-        out_of_core_budget_bytes=4 * 1024 * 1024 * 1024,
-    )
+    tight = run(_TIGHT_BUDGET)
+    assert tight.quality_metrics["execution"]["execution_mode"] == "full_frame"
+    assert "memory_notice" in tight.quality_metrics
+
+    # Under a generous budget the same job runs the same way, with nothing to say.
+    ran = run(4 * 1024 * 1024 * 1024)
     assert ran.quality_metrics["execution"]["execution_mode"] == "full_frame"
+    assert "memory_notice" not in ran.quality_metrics
+    assert _pydict(tight.outputs) == _pydict(ran.outputs)

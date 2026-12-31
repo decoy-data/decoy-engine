@@ -485,18 +485,15 @@ def decide_execution_route(
         # TB-5 contract migration (§B3) kept the code and deprecated the
         # row-count basis, not the reject itself, so this remains the one
         # irreducible reject class byte-based routing cannot absorb.
-        byte_estimate_full_frame_reason = (
-            reasons.route.CROSS_TABLE_CYCLE if (eligible and cyclic) else route_reason
-        )
-        # A plan-only call skipped the probe (`probe_required`); a priced key cycle runs and
-        # owes the memory notice.
+        reason = reasons.route.CROSS_TABLE_CYCLE if (eligible and cyclic) else route_reason
+        # A plan-only call skipped the probe (`probe_required`); `admits_*` owes the notice.
         if (use_probe_routing and probe_deferred) or admits_with_notice(
-            full_frame_fits_estimate, vault_writer=vault_writer, cyclic=cyclic, eligible=eligible
+            full_frame_fits_estimate, reason, vault_writer=vault_writer
         ):
-            return "full_frame", byte_estimate_full_frame_reason
+            return "full_frame", reason
         raise fk_capacity_refusal(
             _byte_estimate_capacity(full_frame_fit),
-            sequential_reason=byte_estimate_full_frame_reason,
+            sequential_reason=reason,
             ooc_code=out_of_core_reject_code,
         )
     if out_of_core_ready:

@@ -27,6 +27,7 @@ from decoy_engine.reasons import Phase, ReasonContext, ReasonRecord
 
 if TYPE_CHECKING:
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision
+    from decoy_engine.execution._pipeline_routing import BoundedAdmission
     from decoy_engine.profile import Profile
 
 T = TypeVar("T")
@@ -92,17 +93,33 @@ def note_probe(estimated_bytes: int | None) -> None:
         held.probe_bytes = estimated_bytes
 
 
-def admits_with_notice(
-    fits: bool | None, *, vault_writer: object, cyclic: bool, eligible: bool
+# The linked jobs no bounded route can run: a key cycle, and a job whose output is checked as a whole.
+_HELD_WHOLE: Final = (
+    reasons.route.CROSS_TABLE_CYCLE,
+    reasons.route.FIDELITY_REPORT_REQUESTED,
+    reasons.route.POST_VALIDATION_REQUESTED,
+)
+
+
+def holds_linked_tables(
+    admission: BoundedAdmission | None, *, fidelity_report: bool, post_validation: bool
 ) -> bool:
+    """True when a linked job must hold its tables, so the routing may admit it with a notice."""
+    if admission is None:
+        return False
+    return (admission.cyclic and admission.eligible) or fidelity_report or post_validation
+
+
+def admits_with_notice(fits: bool | None, reason: str, *, vault_writer: object) -> bool:
     """True when the routing may hold a job it cannot show to fit, and owes the notice for it.
 
-    Only an automatic, priced, pure-mask key cycle: a vault keeps its own refusal, and a probe
-    whose measured peak is over the limit by its whole error band still refuses.
+    Only an automatic, priced, pure-mask linked job that has to hold its tables. A vault keeps
+    its own refusal, and a probe whose measured peak is over the limit by its whole error band
+    still refuses.
     """
     from decoy_engine.execution._mem_estimate import K_CALIBRATION_ERROR_BAND
 
-    if fits is None or vault_writer is not None or not (cyclic and eligible):
+    if fits is None or vault_writer is not None or reason not in _HELD_WHOLE:
         return False
     held = _run.get()
     if held is None:  # a plan-only call: the same answer as the run, with nothing to record
