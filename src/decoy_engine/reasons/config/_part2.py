@@ -330,7 +330,7 @@ NAME_HOLDS_PASSWORD = _d(
     "name_holds_password",
     "A table, column, namespace or reference name is a URL that holds a password. Rename the "
     "column or table.",
-    since=UNRELEASED,
+    since="1.51.0",
 )
 
 _d = _catalog.config("ConfigError")

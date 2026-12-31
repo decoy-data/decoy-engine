@@ -558,7 +558,7 @@ VAULT_ORIGIN_UNPROVEN = _d(
     "Nothing shows that this vault and these values come from the same run.",
     outcome=Outcome.CONFIGURATION,
     retry=RetryClass.CONFIGURATION_REPAIR,
-    since=UNRELEASED,
+    since="1.51.0",
 )
 
 _d = _catalog.runtime("GenerationError")
