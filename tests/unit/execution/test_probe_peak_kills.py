@@ -22,6 +22,7 @@ Each test asserts the EXACT field a mutation moves:
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 import pyarrow as pa
@@ -210,10 +211,11 @@ class TestShortCircuitVerdictIsFalse:
 
 
 class TestMemCapForwarding:
-    def test_mem_cap_bytes_is_forwarded_to_each_run(self) -> None:
+    def test_mem_cap_bytes_is_forwarded_to_each_run(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """mut 48: the loop's `mem_cap_bytes=mem_cap_bytes` -> `None`. The
         caller's cap must reach every isolated run; the mutant drops it."""
         cap = 7 * _GB
+        monkeypatch.setattr(sys, "platform", "linux")  # macOS sends no cap
         fake = _QueueRunIsolated([_fake_result(peak_rss_mb=100.0), _fake_result(peak_rss_mb=110.0)])
         probe_peak_bytes(
             *_resident_job(100_000),
