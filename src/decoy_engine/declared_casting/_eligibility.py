@@ -94,7 +94,9 @@ def has_contracts(plan: Any) -> bool:
 
 # The types whose cast gives one Arrow type on every chunk. A decimal or a currency rebuilds its
 # precision per chunk (`chunk_stability`), so it stays resident.
-_STREAMS = frozenset({"string", "integer", "date"})
+_ONE_TYPE = frozenset({"string", "integer", "date"})
+# The `error_policy` values that keep every row: the default, `fail` and `null`.
+_KEEPS_ROWS = frozenset({None, "fail", "null"})
 
 
 def declared_needs_resident(config: Mapping[str, Any]) -> bool:
@@ -104,15 +106,15 @@ def declared_needs_resident(config: Mapping[str, Any]) -> bool:
     late row publishes nothing, and `error_policy: null` counts the same in any split. What still
     needs the whole output: quarantine, which removes rows and seals them; an ``output_format``,
     which renders after masking; and a type that is not one Arrow type on every chunk. Reads the
-    config alone."""
+    config alone, and admits only the values it names."""
     for table in config.get("tables") or ():
         columns = table.get("columns") if isinstance(table, Mapping) else None
         for column in columns or ():
             if not isinstance(column, Mapping) or column.get("logical_type") is None:
                 continue
             if (
-                column["logical_type"] not in _STREAMS
-                or column.get("error_policy") == "quarantine"
+                column["logical_type"] not in _ONE_TYPE
+                or column.get("error_policy") not in _KEEPS_ROWS
                 or column.get("output_format") is not None
             ):
                 return True
@@ -424,7 +426,7 @@ def chunk_stability(config: Mapping[str, Any], table: str) -> tuple[frozenset[st
                 continue
             model = C.build_contract(fields)
             rendered = model.output_format is not None
-            if rendered or model.logical_type in ("integer", "date", "string"):
+            if rendered or model.logical_type in _ONE_TYPE:
                 stable.add(col["name"])
             else:
                 unstable.add(col["name"])

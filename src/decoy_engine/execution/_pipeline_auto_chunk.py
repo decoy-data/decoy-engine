@@ -35,7 +35,7 @@ from decoy_engine._arrow_types import (
 )
 from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts.column_shape import NO_SOURCES
-from decoy_engine.declared_casting._eligibility import declared_needs_resident
+from decoy_engine.declared_casting import declared_needs_resident
 from decoy_engine.execution import _chunked_input
 from decoy_engine.execution import _chunked_output_sink as _output_sink
 from decoy_engine.execution._adapter import ExecutionResult
@@ -388,7 +388,8 @@ def _run_streamed(
             first = preresolved.substitute(first, 0, preresolved.schema_for(first.schema))
             stream = preresolved.wrap(stream)
         # The columns B1's schema rule pins resolve from chunk 0; only the rest hold the stream.
-        rule = build_schema_rule(config, table=table, first=first, registry=registry)
+        typed = first if cast_run is None else cast_run.typed_empty(table, first)
+        rule = build_schema_rule(config, table=table, first=typed, registry=registry)
         chunks = _core.mask_chunked(
             config,
             stream,
@@ -413,7 +414,7 @@ def _run_streamed(
             widen_text_columns(paired(render(chunks)), wide_columns, arrived),
             fixed_columns=rule.string_columns | frozenset(rule.passthrough_types),
             align_row_groups=align_row_groups,
-            empty_schema=first.schema if first.num_rows == 0 else None,
+            empty_schema=typed.schema if first.num_rows == 0 else None,
         )
         if collected is not None:
             # No later chunk can promote a narrow column: the collector gets the narrowed type.

@@ -34,7 +34,7 @@ import pyarrow as pa
 
 from decoy_engine import fileaccess, reasons
 from decoy_engine._execution_error import name_repr
-from decoy_engine.declared_casting._eligibility import declared_needs_resident
+from decoy_engine.declared_casting import declared_needs_resident
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._chunked_aggregate import fold_warnings
 from decoy_engine.execution._errors import ExecutionError

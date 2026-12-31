@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import dataclasses
 import secrets
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -256,6 +256,17 @@ class DeclaredCastRun:
     def tables(self) -> frozenset[str]:
         return frozenset(self._tables)
 
+    def tables_in_order(self) -> tuple[str, ...]:
+        """The declared tables in the plan's order, which is the order a whole-table run casts."""
+        return tuple(self._tables)
+
+    def typed_empty(self, table: str, src: pa.Table) -> pa.Table:
+        """No rows of `src` in the types that `cast_batch` gives it; a sink fixes its schema on
+        these before it sees a chunk. An undeclared table comes back as it is."""
+        if table not in self._tables:
+            return src
+        return self.cast_batch(table, src.slice(0, 0), record=False).table
+
     def declared_columns(self, table: str) -> tuple[str, ...]:
         """The columns of `table` this run casts (a re-read must carry them all)."""
         return tuple(c.name for c in self._tables[table])
@@ -286,6 +297,7 @@ class DeclaredCastRun:
             src = pa.Table.from_batches([src])
         cols = self._tables[table]
         ledger = self._ledger if record else K.CastIssueLedger()
+        ledger.new_batch()
         positions = list(range(offset, offset + src.num_rows))
         replaced = {col.name: self._cast_column(table, col, src, positions, ledger) for col in cols}
         names = src.column_names
@@ -333,6 +345,7 @@ class DeclaredCastRun:
         if not any(c.fmt is not None for c in cols):
             return out, None
         ledger = self._ledger if record else K.CastIssueLedger()
+        ledger.new_batch()
         positions = batch.positions
         replaced: dict[str, pa.Array] = {}
         for col in cols:
@@ -362,12 +375,14 @@ class DeclaredCastRun:
         batch.positions = [positions[i] for i in keep]
         return formatted.take(pa.array(keep, pa.int64())), keep
 
-    def pre_mask(self, sources: Mapping[str, Any]) -> dict[str, Any]:
+    def pre_mask(
+        self, sources: Mapping[str, Any], *, by_chunk: Collection[str] = ()
+    ) -> dict[str, Any]:
         from decoy_engine.execution._pipeline_sources import materialize_source
 
         out = dict(sources)
         for table in self._tables:
-            if table in sources:
+            if table in sources and table not in by_chunk:
                 self._whole[table] = self.cast_batch(table, materialize_source(sources[table]))
                 out[table] = self._whole[table].table
         return out

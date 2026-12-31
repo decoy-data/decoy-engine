@@ -22,6 +22,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.declared_casting import declared_needs_resident
 from decoy_engine.execution import (
     _chunked_input,
     _pipeline_auto_chunk,
@@ -182,7 +183,14 @@ def run_generate_and_mask_steps(
         merged_sources.update(resident_sources)
         merged_sources.update(generate_outputs)
 
-        if cast_run is not None and multi_table_dispatch_enabled and not route_chunked:
+        if split is not None:
+            split = dataclasses.replace(split, cast_run=cast_run)
+        elif (
+            cast_run is not None
+            and declared_needs_resident(config)
+            and multi_table_dispatch_enabled
+            and not route_chunked
+        ):
             _multi_table.note_declared_split_exclusion(
                 config,
                 plan=plan,

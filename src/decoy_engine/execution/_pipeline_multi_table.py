@@ -89,6 +89,8 @@ class MultiTableSplit:
     dispatched: tuple[str, ...]
     full_frame: tuple[str, ...]
     reasons: Mapping[str, str]
+    # The declared-cast run that every dispatched table shares; None for a job with none.
+    cast_run: Any = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "reasons", MappingProxyType(dict(self.reasons)))
@@ -171,8 +173,9 @@ def note_declared_split_exclusion(
     dispatcher_enabled: bool,
     vault_writer_present: bool,
 ) -> None:
-    """Record why a split that was on offer did not run: a declared job keeps one route for the
-    whole job (`declared_casting_full_frame`). Silent for a job the split never applied to."""
+    """Record why a split that was on offer did not run: a job with a declared column that needs a
+    resident output keeps one route (`declared_casting_full_frame`). Silent for a job the split
+    never applied to."""
     from decoy_engine import reasons
     from decoy_engine.declared_casting._refusals import note
 
@@ -411,6 +414,7 @@ def run_multi_table_split(
                 key_provider=key_provider,
                 native_threads=native_threads,
                 dispatcher_enabled=True,
+                cast_run=split.cast_run,
                 sources=siblings,
                 **lane_extra,
             )
