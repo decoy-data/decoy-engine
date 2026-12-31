@@ -64,7 +64,7 @@ FOREIGN_KEY_ORPHANS_QUARANTINED = _d(
 )
 CHECK_OUT_OF_MEMORY = _d(
     "check_out_of_memory",
-    "A Post-scan key check ran out of memory, so no output was published.",
+    "A check of the keys ran out of memory.",
     retry=_repair,
     since=UNRELEASED,
 )

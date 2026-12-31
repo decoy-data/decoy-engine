@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import decimal
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -13,8 +14,14 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.config import parse_relationship_config
 from decoy_engine.profiling import KeyBatches, KeyFacts, _scan_integrity, key_facts
-from decoy_engine.verification.postmask import from_table, key_batches
+from decoy_engine.verification.postmask import (
+    check_keys,
+    from_table,
+    key_batches,
+    keys_report,
+)
 
 PART_ROWS = "ORPHAN_ROWS_PER_PART"
 ONE_QUERY = 1_000_000_000
@@ -166,6 +173,13 @@ CASES: list[tuple[str, list[Row], list[pa.DataType], list[Row], list[pa.DataType
         _text(*[v for i in range(60) for v in (f"P{i % 30}", "gone", f"new{i % 7}")]),
         [S],
     ),
+    (
+        "decimals",
+        [(decimal.Decimal(i) / 100,) for i in range(30)],
+        [pa.decimal128(12, 2)],
+        [(decimal.Decimal(i % 37) / 100,) for i in range(90)] + [(None,)],
+        [pa.decimal128(12, 2)],
+    ),
     ("empty-child", _text("a", "b", "c"), [S], [], [S]),
     ("empty-parent", [], [S], _text("a", "a", "b", None), [S]),
     ("both-empty", [], [S], [], [S]),
@@ -244,3 +258,37 @@ def test_the_part_size_decides_how_often_the_orphans_are_counted(
 
     assert len(seen) == statements  # rows and distinct keys, once per part
     assert _flat(facts)[5:] == (15, 5)
+
+
+def test_a_child_of_several_parents_counts_the_same_in_parts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = {"a": [f"A{i}" for i in range(12)], "b": [f"B{i}" for i in range(12)]}
+    child = [*ids["a"], *ids["b"], "gone", "gone", "A1", None] * 3
+    frames = {
+        "a": from_table("a", pa.table({"id": pa.array(ids["a"], S)})),
+        "b": from_table("b", pa.table({"id": pa.array(ids["b"], S)})),
+        "c": from_table("c", pa.table({"pid": pa.array(child, S)})),
+    }
+    rels = [
+        parse_relationship_config(
+            {
+                "parent": {"table": p, "columns": ["id"]},
+                "children": [{"table": "c", "columns": ["pid"]}],
+                "orphan_policy": "warn",
+            },
+            prefix="relationship is invalid",
+        )
+        for p in ("a", "b")
+    ]
+    results = []
+    for part_rows in (ONE_QUERY, 3):
+        monkeypatch.setattr(_scan_integrity, PART_ROWS, part_rows)
+        keys = check_keys(
+            rels, frames, frames, scratch=tmp_path / str(part_rows), memory_limit="128MB"
+        )
+        results.append(keys_report(keys))
+
+    assert results[0] == results[1]
+    foreign = next(k for k in results[0] if k["table"] == "c")
+    assert foreign["output"]["orphan_rows"] == 6 and foreign["output"]["orphan_distinct_keys"] == 1

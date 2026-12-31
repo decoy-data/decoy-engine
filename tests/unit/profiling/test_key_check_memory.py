@@ -8,13 +8,15 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine._safe_text import is_memory_failure
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.execution.out_of_core import _duckdb
-from decoy_engine.profiling import _scan_integrity, key_facts
-from decoy_engine.profiling._key_loading import KeyCheckMemoryError
+from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
+from decoy_engine.profiling import KeyCheckMemoryError, _scan_integrity, key_facts, scan_sources
 from decoy_engine.reason_adapter import reason_from_exception
 from decoy_engine.verification.postmask import (
     SCHEMA_VERSION,
@@ -24,6 +26,8 @@ from decoy_engine.verification.postmask import (
     key_batches,
     keys_report,
     post_scan_verdict,
+    raise_if_ner_blocked,
+    run_post_mask,
 )
 from tests.unit.execution import _subset_run_support as subset_sup
 from tests.unit.execution.post_scan.test_wiring import _blocked, _config, _run
@@ -145,7 +149,9 @@ def _keys(values: list[str]) -> Any:
 @pytest.mark.parametrize(
     "error",
     [
-        duckdb.TransactionException("Failed to commit: could not allocate block of size 256.0 KiB"),
+        duckdb.TransactionException(
+            "TransactionContext Error: Failed to commit: could not allocate block of size 256.0 KiB"
+        ),
         duckdb.OutOfMemoryException("failed to allocate data of size 1.0 MiB"),
         MemoryError(),
     ],
@@ -251,3 +257,155 @@ def test_another_failure_on_the_source_side_stays_a_warning(
 
     assert not post_scan_verdict(report).blocking
     assert any(k.get("baseline") == "error" for k in report["keys"])
+
+
+# ----- names and words that are not the allocator --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        duckdb.IOException('No files found: "could not allocate block of size 1 KiB.parquet"'),
+        duckdb.TransactionException(
+            "TransactionContext Error: conflict on 'failed to allocate data of size 1 KiB'"
+        ),
+    ],
+    ids=["a-file-name", "a-quoted-value"],
+)
+def test_the_allocator_words_inside_a_name_stay_a_read_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    _break_connection(monkeypatch, "INSERT INTO child", error)
+    with pytest.raises(Exception) as caught:
+        key_facts(_keys(["a"]), [_keys(["a"])], scratch=tmp_path / "s", memory_limit="128MB")
+
+    assert type(caught.value).__name__ == "FileAccessReadError"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        FileNotFoundError("failed to allocate data of size.parquet"),
+        duckdb.TransactionException(
+            "TransactionContext Error: Failed to commit: could not allocate block of size 1.0 KiB"
+        ),
+    ],
+    ids=["file-name", "failed-commit"],
+)
+def test_the_shared_memory_test_reads_no_new_words(error: Exception) -> None:
+    assert not is_memory_failure(error)
+
+
+def test_a_limit_the_check_cannot_read_still_blocks_without_a_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _out_of_memory_on(monkeypatch, _child_load, at=2)  # the source side
+    report = _report(tmp_path, "1GB")
+
+    assert len(seen) >= 2
+    verdict = post_scan_verdict(report)
+    assert verdict.blocking and verdict.codes[0].code == "check_out_of_memory"
+    assert HINT not in PostScanBlockedError(report, verdict).message
+
+
+def test_a_pre_scan_is_told_about_memory_and_nothing_about_publishing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = {}
+    for name, column in (("p", "id"), ("c", "pid")):
+        path = tmp_path / f"{name}.csv"
+        path.write_text(f"{column}\na\nb\n")
+        paths[name] = {"type": "file", "format": "csv", "path": str(path), "has_header": True}
+    _break_connection(monkeypatch, "INSERT INTO child", MemoryError())
+    rel = _relationship().model_dump()
+
+    with pytest.raises(KeyCheckMemoryError) as caught:
+        scan_sources(paths, relationships=[rel])
+
+    message = str(caught.value)
+    assert "ran out of memory" in message
+    assert "Post-scan" not in message and "published" not in message
+
+
+# ----- the frame path ------------------------------------------------------------------------------
+
+
+def _frames() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    parent = pd.DataFrame({"id": ["a", "b"]})
+    child = pd.DataFrame({"pid": ["a", "b", "a"]})
+    frames = {"p": parent, "c": child}
+    config = {
+        "tables": [{"name": "p", "columns": []}, {"name": "c", "columns": []}],
+        "relationships": [_relationship().model_dump()],
+    }
+    return config, dict(frames), dict(frames)
+
+
+ONE_SIDE = [
+    pytest.param(_distinct_parent, 2, id="only-the-source-parent"),
+    pytest.param(_orphan_query, 1, id="only-the-child"),
+]
+
+
+@pytest.mark.parametrize("ner", ["warn", "fail"])
+@pytest.mark.parametrize(("wanted", "at"), ONE_SIDE)
+def test_the_frame_report_keeps_the_key_that_ran_out_and_blocks(
+    monkeypatch: pytest.MonkeyPatch, wanted: Callable[[str], bool], at: int, ner: str
+) -> None:
+    seen = _out_of_memory_on(monkeypatch, wanted, at)
+    config, source, output = _frames()
+
+    report = run_post_mask(source, output, config=config)
+
+    assert len(seen) >= at
+    assert {k["table"] for k in report["keys"]} == {"p", "c"}
+    assert post_scan_verdict(report, ner_findings=ner).codes[0].code == "check_out_of_memory"
+    with pytest.raises(PostScanBlockedError):
+        raise_if_ner_blocked(report, ner_findings=ner)
+
+
+@pytest.mark.parametrize(("wanted", "at"), ONE_SIDE)
+def test_a_deferred_gate_blocks_and_holds_back_what_waits_for_it(
+    monkeypatch: pytest.MonkeyPatch, wanted: Callable[[str], bool], at: int
+) -> None:
+    seen = _out_of_memory_on(monkeypatch, wanted, at)
+    config, source, output = _frames()
+    config["post_scan"] = {"integrity": True}
+    gate = PostScanGate(config, deferred=True)
+    tables = {n: pa.Table.from_pandas(f, preserve_index=False) for n, f in output.items()}
+
+    with pytest.raises(PostScanBlockedError) as caught:
+        gate.run_resident(tables, tables, {"p": "mask", "c": "mask"})
+
+    assert gate.suite_runs and len(seen) >= at
+    assert caught.value.reason == MEMORY
+
+
+# ----- the later statements ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("call", ["second-orphan-statement", "fetch-after-a-finished-part"])
+def test_a_failure_after_a_finished_statement_leaves_no_partial_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, call: str
+) -> None:
+    monkeypatch.setattr(_scan_integrity, "ORPHAN_ROWS_PER_PART", 1)
+    fetched: list[int] = []
+    if call == "second-orphan-statement":
+        _out_of_memory_on(monkeypatch, _orphan_query, at=2)
+    else:
+        real = _scan_integrity.fetch_scalar
+        orphan_counts = _out_of_memory_on(monkeypatch, _orphan_query, at=10_000)
+
+        def fetch(cursor: Any) -> Any:
+            if len(orphan_counts) >= 3:  # one whole part is in
+                fetched.append(1)
+                raise MemoryError
+            return real(cursor)
+
+        monkeypatch.setattr(_scan_integrity, "fetch_scalar", fetch)
+    report = _report(tmp_path, "128MB")
+
+    assert call == "second-orphan-statement" or fetched
+    child = next(k for k in report["keys"] if k["table"] == "c")
+    assert child["codes"] == [{"namespace": "post_scan", "code": "check_out_of_memory"}]
+    assert child["source"] is None and not any(child["output"].values())

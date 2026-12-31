@@ -26,7 +26,7 @@ from decoy_engine._arrow_types import is_text
 from decoy_engine.config import PipelineConfigError
 from decoy_engine.errors import DecoyError
 from decoy_engine.internal.fk_tokens import NULL_FK_KEY, fk_join_key, fk_key_value
-from decoy_engine.internal.memory_limit import require_megabytes
+from decoy_engine.internal.memory_limit import parse_megabytes
 
 JOIN_KEY_KIND: Final = "join_token"
 _UNITS: Final = ("s", "ms", "us", "ns")
@@ -171,10 +171,11 @@ def _span(t: pa.DataType) -> tuple[int, int]:
 _SPANS: Final = {"BIGINT": _span(pa.int64()), "HUGEINT": (-(2**127), 2**127 - 1)}
 
 
-def larger_budget_hint(limit_mb: int, ceiling: str) -> str:
+def larger_budget_hint(limit_mb: int | None, ceiling: str) -> str:
     """The way out of an out-of-memory check, only where it is one: the check never gets more
-    than `ceiling`."""
-    if limit_mb >= require_megabytes(ceiling):
+    than `ceiling`. Nothing is offered for a limit that was not read."""
+    top = parse_megabytes(ceiling)
+    if limit_mb is None or top is None or limit_mb >= top:
         return ""
     return " A larger memory budget (--max-memory) can help."
 
@@ -182,7 +183,7 @@ def larger_budget_hint(limit_mb: int, ceiling: str) -> str:
 class KeyCheckMemoryError(DecoyError):
     """The key check ran out of memory, so it counted nothing."""
 
-    def __init__(self, limit_mb: int, ceiling: str) -> None:
+    def __init__(self, limit_mb: int | None, ceiling: str) -> None:
         self.limit_mb, self._ceiling = limit_mb, ceiling
         summary = reasons.get("post_scan", "check_out_of_memory").summary
         super().__init__(summary + larger_budget_hint(limit_mb, ceiling))

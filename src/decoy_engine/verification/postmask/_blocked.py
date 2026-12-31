@@ -22,8 +22,7 @@ from typing import Any, NamedTuple, cast, get_args
 from decoy_engine import reasons
 from decoy_engine.detection.types import DetectorSource
 from decoy_engine.errors import DecoyError
-from decoy_engine.profiling import MEMORY_LIMIT
-from decoy_engine.profiling._key_loading import larger_budget_hint
+from decoy_engine.profiling import MEMORY_LIMIT, larger_budget_hint
 from decoy_engine.reasons import MAX_NAME_LEN, ReasonRef, reason_ref_payload
 from decoy_engine.verification.postmask import _keys
 from decoy_engine.verification.postmask.finding_reader import VerdictRow, project_for_verdict
@@ -331,7 +330,7 @@ class PostScanBlockedError(DecoyError):
         where = block_location(report) if _FINDING_BLOCKED in self.verdict.codes else ""
         self.message = f"{summary} At {where}." if where else summary
         if first == _OUT_OF_MEMORY:
-            self.message += _budget_hint(report)
+            self.message += " No output was published." + _budget_hint(report)
         super().__init__(self.message)
 
     def __reduce__(self) -> tuple[Any, ...]:
@@ -348,14 +347,13 @@ def blocked_error(
 
 def raise_if_ner_blocked(report: Mapping[str, Any], *, ner_findings: str) -> None:
     """The NER enforcement (SCAN-ML Q1) of a report-only check (a deferred gate): raise
-    `PostScanBlockedError`, with an empty exception chain, when the NER predicate blocks, or under
-    `fail` when a check could not run (`check_error`): the NER findings it would have judged are
+    `PostScanBlockedError`, with an empty exception chain, when a key check ran out of memory
+    (under any mode), when the NER predicate blocks, or under `fail` when a check could not run (`check_error`): the NER findings it would have judged are
     then unknown. Any other blocking code rides along in `codes` (and leads by `_ORDER`) but
     alone stays report-only there."""
     verdict = post_scan_verdict(report, ner_findings=ner_findings)
-    unchecked = {_CHECK_ERROR, _OUT_OF_MEMORY} & set(verdict.codes)
-    unknown = ner_findings == "fail" and bool(unchecked)
-    enforced = _NER_BLOCKED in verdict.codes or unknown
+    unknown = ner_findings == "fail" and _CHECK_ERROR in verdict.codes
+    enforced = _NER_BLOCKED in verdict.codes or unknown or _OUT_OF_MEMORY in verdict.codes
     error = blocked_error(report, verdict) if enforced else None
     if error is None:
         return

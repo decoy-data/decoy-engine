@@ -52,12 +52,25 @@ MEMORY_ERROR_MARKERS: tuple[str, ...] = (
 )
 MEMORY_ERROR_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"Unknown error: Wrapping \S+ failed"),
-    # DuckDB's allocator. It can arrive as another class: a failed commit is a
-    # TransactionException, which would otherwise read as a damaged file.
-    re.compile(r"could not allocate block of size"),
-    re.compile(r"failed to allocate data of size"),
 )
 GLIBC_TLS_OOM_MARKER = "cannot allocate memory for thread-local data"
+
+
+# A commit that could not allocate: DuckDB raises it as a transaction error, not as its
+# out-of-memory class. Read only for a caller that holds the DuckDB call (`failed_commit`),
+# and anchored at the start, so no quoted name or value can carry it.
+_DUCKDB_FAILED_ALLOCATION: re.Pattern[str] = re.compile(
+    r"TransactionContext Error: Failed to commit: "
+    r"(?:could not allocate block|failed to allocate data) of size [0-9.]+ [KMGT]?i?B"
+)
+
+
+def _is_transaction_error(exc: BaseException) -> bool:
+    return any(
+        cls.__name__ == "TransactionException"
+        and cls.__module__.partition(".")[0] in ("duckdb", "_duckdb")
+        for cls in type(exc).__mro__
+    )
 
 
 def _memory_text(message: str, *, conversion: bool = False) -> bool:
@@ -105,7 +118,11 @@ def typed_memory_member(
 
 
 def is_memory_failure(
-    exc: BaseException, *, conversion: bool = False, inherited_id: int | None = None
+    exc: BaseException,
+    *,
+    conversion: bool = False,
+    inherited_id: int | None = None,
+    failed_commit: bool = False,
 ) -> bool:
     """True iff `exc` is one of the documented under-cap failure shapes.
 
@@ -120,6 +137,8 @@ def is_memory_failure(
     if typed_memory_member(exc, inherited_id=inherited_id) is not None:
         return True
     message = str(exc)
+    if failed_commit and _is_transaction_error(exc) and _DUCKDB_FAILED_ALLOCATION.match(message):
+        return True
     return _memory_text(message, conversion=conversion)
 
 

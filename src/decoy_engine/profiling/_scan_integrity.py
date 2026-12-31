@@ -46,7 +46,7 @@ from decoy_engine.config import PipelineConfigError, RelationshipConfig, parse_r
 from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.fileaccess import ScratchDir, scratch_native
 from decoy_engine.fileaccess._protected_dir import Win32Scratch
-from decoy_engine.internal.memory_limit import require_megabytes
+from decoy_engine.internal.memory_limit import parse_megabytes
 from decoy_engine.profiling._key_loading import (
     JOIN_KEY_KIND,
     KeyCheckMemoryError,
@@ -406,6 +406,25 @@ def _load(
     return True
 
 
+class _NamingAllocation:
+    """The key check's connection: a statement that fails to allocate raises `MemoryError`,
+    over fixed text, before the scratch adapter reads it as a damaged file."""
+
+    def __init__(self, conn: Any) -> None:
+        self._conn = conn
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._conn, name)
+
+    def execute(self, sql: str) -> Any:
+        try:
+            return self._conn.execute(sql)
+        except Exception as exc:
+            if not is_memory_failure(exc, failed_commit=True):
+                raise
+        raise MemoryError(fileaccess.MEMORY_TEXT)
+
+
 def _count(conn: Any, sql: str, *, probe: bool = False) -> int:
     cursor = scratch_native(conn.execute, sql)
     if probe:
@@ -435,7 +454,7 @@ def key_facts(
     except Exception as exc:
         if not is_memory_failure(exc):
             raise
-    raise KeyCheckMemoryError(require_megabytes(memory_limit), MEMORY_LIMIT)
+    raise KeyCheckMemoryError(parse_megabytes(memory_limit), MEMORY_LIMIT)
 
 
 def _key_facts(
@@ -454,21 +473,22 @@ def _key_facts(
     on = " AND ".join(f"p.{label} = c.{label}" for label in labels)
     duck = duck_types([parent.schema, *(k.schema for k in children)])
     conn = connect_duckdb(temp_dir=scratch, memory_limit=memory_limit)
+    naming = _NamingAllocation(conn)  # for every statement that loads or counts
     mismatch = KeyFacts("key_type_mismatch", 0, 0, 0, (), bounded)
     try:
-        if not _load(conn, "parent", parent, duck):
+        if not _load(naming, "parent", parent, duck):
             return mismatch
         complete = _complete("p", width)
-        parent_rows = _count(conn, "SELECT count(*) FROM parent")
-        complete_rows = _count(conn, f"SELECT count(*) FROM parent p WHERE {complete}")
+        parent_rows = _count(naming, "SELECT count(*) FROM parent")
+        complete_rows = _count(naming, f"SELECT count(*) FROM parent p WHERE {complete}")
         distinct = _count(
-            conn, f"SELECT count(*) FROM (SELECT DISTINCT {cols} FROM parent p WHERE {complete})"
+            naming, f"SELECT count(*) FROM (SELECT DISTINCT {cols} FROM parent p WHERE {complete})"
         )
         counted = []
         for keys in children:
-            if not _load(conn, "child", keys, duck):
+            if not _load(naming, "child", keys, duck):
                 return mismatch
-            counted.append(_child_facts(conn, width, on))
+            counted.append(_child_facts(naming, width, on))
             scratch_native(conn.execute, "DROP TABLE child")
     finally:
         scratch_native(conn.close)

@@ -17,9 +17,8 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.config import RelationshipConfig
-from decoy_engine.internal.memory_limit import require_megabytes
-from decoy_engine.profiling import KeyBatches, key_facts, passes_through
-from decoy_engine.profiling._key_loading import KeyCheckMemoryError
+from decoy_engine.internal.memory_limit import parse_megabytes
+from decoy_engine.profiling import KeyBatches, KeyCheckMemoryError, key_facts, passes_through
 from decoy_engine.reasons import ReasonCode, reason_ref_payload
 from decoy_engine.safe_output import safe_error_type
 from decoy_engine.verification.postmask._stream_input import (
@@ -188,7 +187,7 @@ class _Run:
             source=None,
             output=KeyCounts(),
             baseline="not_run",
-            memory_limit_mb=require_megabytes(self._limit),
+            memory_limit_mb=parse_megabytes(self._limit),
         )
 
     def _check(self, end: _End, parents: tuple[_End, ...]) -> KeyResult:
