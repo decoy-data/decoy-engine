@@ -600,6 +600,7 @@ def test_an_unknown_seed_table_is_reported_before_any_schema_is_read(tmp_path: P
     assert [f.code for f in report.failures] == [reasons.subset.SUBSET_UNKNOWN_TABLE]
 
 
+@pytest.mark.serial
 @pytest.mark.parametrize(
     "name",
     ["a://" * 100_000, "a" * 400_000 + "://x", "x://u:p w@" * 40_000, "://" * 100_000],
