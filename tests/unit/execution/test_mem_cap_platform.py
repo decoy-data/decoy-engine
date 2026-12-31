@@ -18,6 +18,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._isolated_common import IsolatedRunResult
 from decoy_engine.execution._isolated_run import run_pipeline_isolated
 from decoy_engine.execution._probe import probe_peak_bytes
+from decoy_engine.execution.isolated import _memory_cap
 from decoy_engine.release import __version__
 
 _GIB = 1 << 30
@@ -62,7 +63,7 @@ def test_the_probe_caps_its_child_only_where_it_can(
             error=None,
         )
 
-    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(_memory_cap, "host_is_darwin", lambda: platform == "darwin")
     probe_peak_bytes(
         config,
         sources,
@@ -84,7 +85,7 @@ def test_macos_refuses_a_cap_before_a_child_starts(
         raise AssertionError("a child was started")
 
     monkeypatch.setattr(subprocess, "Popen", no_child)
-    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(_memory_cap, "host_is_darwin", lambda: True)
     with pytest.raises(ExecutionError) as refused:
         run_pipeline_isolated(config, sources, mem_cap_bytes=8 * _GIB, engine_version=__version__)
     assert refused.value.code == reasons.runtime.ISOLATED_MEMORY_CAP_UNSUPPORTED

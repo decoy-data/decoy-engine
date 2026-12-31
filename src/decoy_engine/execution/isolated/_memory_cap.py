@@ -7,14 +7,13 @@ there; the probe, which only measures, runs its sample without one.
 
 from __future__ import annotations
 
-import sys
-
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
+from decoy_engine.fileaccess import host_is_darwin
 
 
 def cap_supported() -> bool:
-    return sys.platform != "darwin"
+    return not host_is_darwin()
 
 
 def require_cap_support(mem_cap_bytes: int | None) -> None:
