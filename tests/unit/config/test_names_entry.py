@@ -43,7 +43,7 @@ from decoy_engine.profiling.profiler import profile_columns
 from decoy_engine.profiling.scan_set import scan_sources
 from decoy_engine.quality.dp import fit_dp_snapshot
 from decoy_engine.quality.snapshot import compute_distribution_snapshot
-from decoy_engine.subset import SeedSpec, run_subset_preflight
+from decoy_engine.subset import SeedSpec, SubsetSource, run_subset_preflight
 from decoy_engine.subset._inputs import as_input
 from decoy_engine.validation.finding_review import finding_edits
 from decoy_engine.validation.starter_review import apply_review
@@ -62,6 +62,8 @@ REFUSED = [
 ACCEPTED = [
     "customer_id",
     "  https://u:x@h",
+    "x://label:unit@",
+    "x://label:unit@:80/a",
     "amount (USD/kg)",
     "Date of birth (DD/MM/YYYY)",
     "owner@example.com",
@@ -282,7 +284,7 @@ WAYS: dict[str, Callable[[Path], object]] = {
     "standalone subset, a payload column": lambda tmp: run_subset_preflight(
         sources={"t": pa.table({"id": [1], NAME: [2]})},
         relationships=(),
-        seeds=(SeedSpec(table="t", mode="count", count=1),),
+        seeds=(SeedSpec(table="t", mode="head", count=1),),
     ),
     "review decision": lambda _: apply_review(None, [_Decision("t", NAME)]),  # type: ignore[arg-type,list-item]
     "finding decision": lambda _: finding_edits({}, {}, [_Decision(NAME, "id")]),  # type: ignore[list-item]
@@ -517,7 +519,7 @@ def _subset(**more: Any) -> Any:
     given: dict[str, Any] = {
         "sources": {"a": pa.table({"id": [1]})},
         "relationships": (),
-        "seeds": (SeedSpec(table="a", mode="count", count=1),),
+        "seeds": (SeedSpec(table="a", mode="head", count=1),),
     }
     return run_subset_preflight(**{**given, **more})
 
@@ -530,15 +532,30 @@ _EDGE = PlanRelationship(
 )
 
 
+_NAMED_EDGE = PlanRelationship(
+    parent=PlanRelationshipEnd(table="a", columns=("id",)),
+    children=(PlanRelationshipEnd(table="a", columns=("id",)),),
+    orphan_policy="preserve",
+    namespace=NAME,
+)
+
+
 @pytest.mark.parametrize(
     "more",
     [
         {"sources": {"a": pa.table({"id": [1]}), "b": pa.table({NAME: [1]})}},
-        {"seeds": (SeedSpec(table=NAME, mode="count", count=1),)},
+        {"seeds": (SeedSpec(table=NAME, mode="head", count=1),)},
         {"seeds": (SeedSpec(table="a", mode="keys", key_columns=(NAME,), keys=((1,),)),)},
         {"relationships": (_EDGE,)},
+        {"relationships": (_NAMED_EDGE,)},
     ],
-    ids=["a table no relation reaches", "a missing seed table", "a seed key", "a relationship"],
+    ids=[
+        "a table no relation reaches",
+        "a missing seed table",
+        "a seed key",
+        "a relationship",
+        "a relationship's namespace",
+    ],
 )
 def test_every_name_standalone_subset_takes_in(more: dict[str, Any]) -> None:
     _refused(lambda: _subset(**more))
@@ -553,3 +570,13 @@ def test_the_dp_fit_still_says_that_a_schema_is_no_dictionary() -> None:
 def test_the_guard_reports_a_place_that_is_taken_out() -> None:
     without = tuple(p for p in NAME_PLACES if p[-1] != "read_as_text")
     assert ("FileSource", "read_as_text (texts)", "sources.*.read_as_text") in _unplaced(without)
+
+
+def test_an_unknown_seed_table_is_reported_before_any_schema_is_read(tmp_path: Path) -> None:
+    missing = SubsetSource(path=str(tmp_path / "gone.parquet"), format="parquet")
+    report = _subset(
+        sources={"a": pa.table({"id": [1]}), "b": missing},
+        seeds=(SeedSpec(table="nope", mode="head", count=1),),
+    )
+
+    assert [f.code for f in report.failures] == [reasons.subset.SUBSET_UNKNOWN_TABLE]

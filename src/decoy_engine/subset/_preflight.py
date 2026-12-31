@@ -64,16 +64,21 @@ def _refuse_subset_names(
     relationships: tuple[PlanRelationship, ...],
     seeds: tuple[SeedSpec, ...],
 ) -> None:
-    """Every name a standalone subset takes in, before an edge id, a lookup or a message holds
-    one: relationships, seeds, table keys, and each Parquet schema, which the run writes out even
-    for a table no relation reaches."""
+    """Every name a standalone subset is handed, before an edge id, a lookup or a message holds
+    one: relationships with their namespaces, seeds and table keys."""
     ends = [end for relation in relationships for end in (relation.parent, *relation.children)]
     refuse_names([end.table for end in ends], "relationships", "tables")
     refuse_names([column for end in ends for column in end.columns], "relationships", "columns")
     refuse_names([seed.table for seed in seeds], "seeds", "tables")
     keys = [c for seed in seeds for c in (*seed.key_columns, *(p.column for p in seed.predicates))]
     refuse_names(keys, "seeds", "columns")
+    refuse_names([r.namespace for r in relationships], "relationships", "namespaces")
     refuse_names(sources, "subset_sources")
+
+
+def _refuse_schema_names(sources: Mapping[str, Any]) -> None:
+    """The names of each Parquet schema supplied, which the run writes out even for a table no
+    relation reaches. Read after the table and format gates, which report without a schema."""
     for name, value in sorted(sources.items()):
         source = value.source if isinstance(value, ParquetPathInput) else value
         if not isinstance(source, SubsetSource) or source.format == "parquet":
@@ -116,7 +121,6 @@ def run_subset_preflight(
         tables_referenced.add(edge.child_table)
     for seed in seeds:
         tables_referenced.add(seed.table)
-
     # 5.0: Parquet-only gate + unknown-table gate.
     unknown_table = False
     for table in sorted(tables_referenced):
@@ -152,6 +156,7 @@ def run_subset_preflight(
             passed=False, failures=tuple(failures), warnings=tuple(warnings), edges=()
         )
 
+    _refuse_schema_names(sources)
     inputs = {table: as_input(table, sources[table]) for table in tables_referenced}
     schemas: dict[str, pl.Schema] = {t: inp.polars_schema for t, inp in inputs.items()}
     # 5.1: dangling column / duplicate column / reserved column, per edge end.

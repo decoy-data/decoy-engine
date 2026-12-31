@@ -85,7 +85,7 @@ class OptionSpec:
     both fall back to the same table. ``ref_phase`` is ``inline`` (read while the column is
     drawn, so a same-table input must be generated earlier) or ``post_fill`` (read after the
     source table is complete). The plan check refuses a missing or unready input: read early, a
-    column is a null, an empty aggregate or one group. ``same_batch``: read from an earlier batch.
+    column is a null, an empty aggregate or one group. ``same_batch``: reads an earlier column, same batch.
     """
 
     check: Check | None = None
