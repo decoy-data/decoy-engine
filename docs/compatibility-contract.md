@@ -2781,6 +2781,16 @@ column beside a column of another type. A decimal column compares with a literal
 each table with a `logical_type` and a `filter`, `derive` or `sort` on the same column, and each condition over a decimal
 column with a fraction.
 
+**Pre-GA refusal added (columns made by a transform, DERIVE-ENTRY, 2026-12-31).** A `derive` target that reaches
+the output needs its own entry under `columns` when its expression reads, directly or through other derives, a column that
+is not plainly unchanged: one with a rule, with any key of a `passthrough` entry besides the declared-type keys, dropped
+later, named by a relationship, or written by another entry. Without the entry `run_config_only_checks`, `compile_plan`,
+`run_pipeline`, `apply_table_transforms` and `run_sequential` refuse with `plan/derived_column_needs_entry`
+(`PlanCompileError`, `path` `tables.<table>.columns.<column>`, `reference` the column). Class D of section 4.7. An entry
+`passthrough` keeps the values as made; `run_pipeline` then returns the warning `derived_passthrough_of_hidden`, and the
+new public function `derived_target_notices(config)` returns the same warnings without running. No plan hash, artifact
+shape or config key changes. Re-check: each pipeline with a `derive` transform.
+
 **Pre-GA refusal added (composite bundles, SYNTHETIC-IDS, 2026-12-28).** `run_config_only_checks`, `compile_plan` and
 each run entry refuse a `composite_custom` bundle that a run cannot draw: an unknown provider, a provider with no pool, a
 composite inside a bundle, more than 4 items, or an item with a missing or wrong `column` or `provider`. They also refuse a
