@@ -327,6 +327,8 @@ SURFACE_DECLARATIONS: dict[str, Declaration] = {
         f"scalar:{name}": _creates(_generic)
         for name in ("grouped_series", "windowed_date", "group_key")
     },
+    # The relationship step fills a `from_parent` column; it writes no other column.
+    "scalar:from_parent": _generic,
     "scalar:derived": _creates(_derived),
     "scalar:derived_aggregate": _creates(_derived_aggregate),
     "scalar:date_shift": _date_shift,

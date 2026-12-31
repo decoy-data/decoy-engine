@@ -64,6 +64,8 @@ class SortOp(BaseModel):
     ``ascending`` is per-column; if a single bool is provided it
     applies to all ``by`` entries. Default is True for all columns.
     Sort is stable -- equal-key rows retain their input order.
+
+    `sort` runs before masking, so the row order follows the original values.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -104,6 +106,9 @@ class DeriveOp(BaseModel):
     ``expression`` evaluates through pandas ``DataFrame.eval`` against
     the existing columns. Example: ``revenue / users`` produces a
     per-row ARPU column.
+
+    A new column needs its own entry under `columns` when it is made from a column that Decoy
+    changes or removes. Give it a rule, or `passthrough` to keep the values as made.
     """
 
     model_config = ConfigDict(extra="forbid")

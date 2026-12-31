@@ -67,13 +67,18 @@ def _keys(prefix: str) -> set[str]:
 # ---------------------------------------------------------------------------
 
 
+# A column of this strategy is filled by the relationship step, so it is declared and has no handler.
+_WITHOUT_HANDLER = {"from_parent"}
+
+
 def _scalar_gap(handler_keys: set[str], declared: set[str]) -> set[str]:
-    return handler_keys ^ declared
+    return (handler_keys | _WITHOUT_HANDLER) ^ declared
 
 
 def test_g1_every_scalar_handler_has_a_declaration_and_no_more() -> None:
     assert _scalar_gap(set(SCALAR_HANDLERS), _keys("scalar")) == set()
     assert len(SCALAR_HANDLERS) == 25
+    assert not _WITHOUT_HANDLER & set(SCALAR_HANDLERS)
 
 
 def test_g1_check_fails_for_a_stub_strategy_without_a_declaration() -> None:
