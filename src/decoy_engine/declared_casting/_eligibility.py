@@ -92,20 +92,26 @@ def has_contracts(plan: Any) -> bool:
     return bool(_columns(plan))
 
 
+# The types whose cast gives one Arrow type on every chunk. A decimal or a currency rebuilds its
+# precision per chunk (`chunk_stability`), so it stays resident.
+_STREAMS = frozenset({"string", "integer", "date"})
+
+
 def declared_needs_resident(config: Mapping[str, Any]) -> bool:
     """Whether some declared column keeps the run's output resident.
 
-    A row may be published only when no later step can refuse it or take it back. A text column
-    cannot: its cast never fails by value, so it sets no row aside and counts the same in any
-    split. Any other type can fail on a late row, quarantine removes rows, and an
-    ``output_format`` renders after masking. Reads the config alone."""
+    A sink stages every chunk and commits once, at the end of the run, so a value that fails on a
+    late row publishes nothing, and `error_policy: null` counts the same in any split. What still
+    needs the whole output: quarantine, which removes rows and seals them; an ``output_format``,
+    which renders after masking; and a type that is not one Arrow type on every chunk. Reads the
+    config alone."""
     for table in config.get("tables") or ():
         columns = table.get("columns") if isinstance(table, Mapping) else None
         for column in columns or ():
             if not isinstance(column, Mapping) or column.get("logical_type") is None:
                 continue
             if (
-                column["logical_type"] != "string"
+                column["logical_type"] not in _STREAMS
                 or column.get("error_policy") == "quarantine"
                 or column.get("output_format") is not None
             ):

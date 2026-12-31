@@ -101,7 +101,7 @@ def test_a_late_bad_value_publishes_nothing_and_counts_no_more_than_the_whole_ru
 
     assert not list(target.glob("*.parquet"))
     assert streamed.value.code == whole.value.code
-    got, all_of_it = streamed.value.counts, whole.value.counts
+    got, all_of_it = streamed.value.declared_casting_counts, whole.value.declared_casting_counts
     assert got["completeness"] == all_of_it["completeness"] == "partial_before_abort"
     assert got["total_failures"] == all_of_it["total_failures"] == 1
     assert got["total_substitutions"] <= all_of_it["total_substitutions"]
