@@ -206,17 +206,32 @@ class _Walk:
         return shown
 
 
-def own_url_holds_password(text: str) -> bool:
-    """Whether `text` begins `scheme://user:password@` at its first character, with anything after
-    the `@`: the entry rule for names. Display redaction (`scan_locator`) is separate and wider."""
-    scheme, separator, _ = text.partition("://")
-    if not (separator and scheme[:1].isalpha() and set(scheme) <= _SCHEME_CHARS):
-        return False
-    start = len(scheme) + len(separator)
+def holds_url_password(text: str) -> bool:
+    """Whether `text` holds `scheme://user:password@` anywhere: the entry rule for names. After a
+    URL at the start of `text`, anything may follow the `@` but not nothing. A URL further in
+    takes no space in its user name, so that words between a URL and an address are no sign-in.
+    Display redaction (`scan_locator`) is separate and wider. Linear: an authority stops at the
+    "/" of the next "://"."""
+    mark = text.find("://")
+    while mark >= 0:
+        first = mark
+        while first and text[first - 1] in _SCHEME_CHARS:
+            first -= 1
+        if any(c.isalpha() for c in text[first:mark]):
+            leading = first == 0 and text[0].isalpha()
+            if _signs_in(text, mark + 3, leading=leading):
+                return True
+        mark = text.find("://", mark + 3)
+    return False
+
+
+def _signs_in(text: str, start: int, *, leading: bool) -> bool:
+    """Whether the authority that begins at `start` gives a user and a password."""
     at = text.rfind("@", start, _scan(text, start, "/?#"))
     if at < 0 or at + 1 == len(text):  # nothing at all follows the "@": a label, no sign-in
         return False
-    return bool(text[start:at].partition(":")[2])
+    user, _, password = text[start:at].partition(":")
+    return bool(password) and (leading or not any(c.isspace() for c in user))
 
 
 def _has_scp_userinfo(text: str) -> bool:

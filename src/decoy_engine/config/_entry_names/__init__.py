@@ -1,8 +1,8 @@
 """Where a config holds names, and the check of each.
 
 `NAME_PLACES` lists the places; the option keys that hold a name come from the catalogs
-(`name_options`). A name that itself begins `scheme://user:password@`, with anything
-after it, is refused (`_config_text.refuse_name`); every other form passes.
+(`name_options`). A name that holds `scheme://user:password@` is refused
+(`_config_text.refuse_name`); every other form passes.
 """
 
 from __future__ import annotations
