@@ -9,5 +9,5 @@ example, and an unknown format id lists the known ids. The refusal of a repeated
 `fpe` charset says that the value is not a known name and lists the names. The advice for a type
 mismatch names no engine file, and says that no column can be declared true/false.
 
-`atomic_write_failed` is a registered reason in the `decoy` namespace. The engine does not raise
+`decoy.atomic_write_failed` is a registered reason. The engine does not raise
 it.

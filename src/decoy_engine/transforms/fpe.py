@@ -92,8 +92,10 @@ def check_charset_unique(charset_spec: str, charset: str) -> None:
     execution-time backstop.
     """
     if len(set(charset)) != len(charset):
+        # The fixed text, never the configured charset.
         raise FpeUnencryptableError(
-            FPE_CHARSET_DUPLICATE_TEXT, code=reasons.runtime.FPE__UNENCRYPTABLE_LENGTH
+            FPE_CHARSET_DUPLICATE_TEXT,
+            code=reasons.runtime.FPE__UNENCRYPTABLE_LENGTH,
         )
 
 
