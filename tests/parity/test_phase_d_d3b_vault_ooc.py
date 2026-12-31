@@ -1016,3 +1016,18 @@ def test_direct_callers_of_the_runner_get_the_same_vault_guards() -> None:
     with pytest.raises(Exception) as unkeyed:
         assert_vault_inputs(vault_writer(b"\x02" * 32), {"tables": []}, key)
     assert getattr(unkeyed.value, "code", None) == "vault_key_mismatch"
+
+
+def test_the_runner_refuses_a_vaulted_child_key_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The join writes a child key after the mask step, so a pair taken there is wrong. The
+    router keeps such a job off this route; the runner holds the same rule for its own callers."""
+    from decoy_engine.execution.out_of_core import _vault_collect
+
+    cfg, tables = standard(tmp_path)
+    cfg["tables"][1]["columns"][1] = _h("parent_id", "ns", vault=True)
+    monkeypatch.setattr(_vault_collect, "vault_ooc_safe", lambda *_a, **_kw: True)
+    with pytest.raises(ExecutionError) as refused:
+        run(cfg, tables, execution_mode="out_of_core")
+    assert refused.value.code == "vault_writer_unsupported"

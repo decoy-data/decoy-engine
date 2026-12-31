@@ -341,6 +341,42 @@ def test_an_encoded_column_of_nulls_holds_no_value(tmp_path: Path, column: pa.Ar
     assert (report.restored, report.left_masked) == (0, 0)
 
 
+def test_a_date_outside_the_python_range_reaches_the_refusal(tmp_path: Path) -> None:
+    run = mask_case(tmp_path, CASES["redact"], {"v": ["heidi"]})
+    run.masked["t"] = pa.table({"v": pa.array([2**31 - 1], pa.date32())})
+    _refused(lambda: unmask(run))
+
+
+def _encoded(values: list[str | None]) -> pa.Array:
+    """A dictionary array whose null cells are valid indices of a null entry."""
+    entries = list(dict.fromkeys(values))
+    return pa.DictionaryArray.from_arrays(
+        pa.array([entries.index(v) for v in values], pa.int8()), pa.array(entries, pa.string())
+    )
+
+
+def test_a_composite_key_lost_in_an_encoded_column_is_counted(tmp_path: Path) -> None:
+    names = ("x", "y")
+    columns = [{"name": n, "strategy": "hash", "namespace": "ns", "vault": True} for n in names]
+    edge = {
+        "parent": {"table": "p", "columns": ["a", "b"]},
+        "children": [{"table": "c", "columns": list(names)}],
+        "orphan_policy": "fail",
+        "namespace": "ns",
+    }
+    run = mask_case(tmp_path, CASES["hash"], {"v": ["heidi"]})
+    config = {
+        "global_settings": {"seed": 7},
+        "tables": [{"name": "p", "columns": []}, {"name": "c", "columns": columns}],
+        "relationships": [edge],
+    }
+    lost = Run(config, {}, {"c": pa.table({n: _encoded([None, None]) for n in names})}, run.vault)
+    result = unmask(lost)
+    for report in (r for r in result.columns if r.table == "c"):
+        assert report.status == "irreversible"
+        assert report.detail.startswith("2 row(s) have a null key")
+
+
 def test_an_empty_text_is_a_value(tmp_path: Path) -> None:
     run = mask_case(tmp_path, CASES["redact"], {"v": ["heidi"]})
     run.masked["t"] = pa.table({"v": [""]})
@@ -396,6 +432,8 @@ def test_a_conflict_between_two_jobs_stays_masked(tmp_path: Path) -> None:
     assert result.outputs["t"] == a.masked["t"]
     report = _report(result, "v")
     assert (report.status, report.restored, report.left_masked) == ("vault_miss", 0, 1)
+    assert "dropped 1 ambiguous key" in report.detail
+    assert "wrong vault" not in report.detail
 
 
 def _hash_only(*columns: dict[str, Any]) -> bool:
