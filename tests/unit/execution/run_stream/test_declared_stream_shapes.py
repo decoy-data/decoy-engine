@@ -23,6 +23,7 @@ from decoy_engine.declared_casting import declared_needs_resident, profile_descr
 from decoy_engine.declared_casting._boundary import DeclaredCastRun
 from decoy_engine.declared_casting._eligibility import chunk_stability
 from decoy_engine.execution import run_pipeline, stream_precheck
+from decoy_engine.execution._errors import DeclaredCastValueError
 from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
 from decoy_engine.profile import build_lazy_source
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
@@ -118,8 +119,9 @@ def test_unlinked_declared_tables_stream_one_by_one(
 
     pre_mask = DeclaredCastRun.pre_mask
 
-    def no_whole_table(self: Any, sources: Any, **kwargs: Any) -> Any:
-        out = pre_mask(self, sources, **kwargs)
+    def no_whole_table(self: Any, sources: Any, split: Any = None) -> Any:
+        out = pre_mask(self, sources, split)
+        assert split is not None and set(split.dispatched) == set(data)
         assert not self._whole, "a streamed table was cast as a whole"
         return out
 
@@ -133,6 +135,31 @@ def test_unlinked_declared_tables_stream_one_by_one(
         assert got.schema.types == whole.outputs[name].schema.types
         assert got.to_pydict() == whole.outputs[name].to_pydict()
     assert result.quality_metrics["declared_casting"] == whole.quality_metrics["declared_casting"]
+
+
+@pytest.mark.parametrize("mode", ["auto", "stream"])
+def test_a_late_bad_value_in_the_second_table_publishes_neither(mode: str, tmp_path: Path) -> None:
+    data = {
+        "a": (pa.table({"v": [str(i) for i in range(50)]}), INTEGER),
+        "b": (pa.table({"v": [str(i) for i in range(50)] + ["x"]}), INTEGER),
+    }
+    cfg = _config(tmp_path, data)
+    sink, target = rs.real_sink(tmp_path)
+
+    with pytest.raises(DeclaredCastValueError):
+        _streamed(cfg, sink, mode)
+
+    assert sink.batches["a"], "the first table was not staged"
+    assert ("commit",) not in sink.calls and ("abort",) in sink.calls
+    assert not list(target.glob("*.parquet"))
+
+
+@pytest.mark.parametrize(
+    "declared", [{"error_policy": []}, {"logical_type": []}], ids=["policy", "type"]
+)
+def test_a_value_that_cannot_be_hashed_gets_the_refusal(declared: dict[str, Any]) -> None:
+    column = {"name": "v", "logical_type": "integer", **declared}
+    assert stream_precheck({"tables": [{"name": "t", "columns": [column]}]}) is not None
 
 
 _SEEDED = textwrap.dedent(
