@@ -60,6 +60,9 @@ from decoy_engine.profiling._key_loading import (
 # Small enough that the keys of a large table never sit in memory together.
 MEMORY_LIMIT: Final = "512MB"
 KEY_BATCH_ROWS: Final = 100_000
+# Child rows one orphan count takes on. A larger child is counted in parts, so the join's state
+# stays inside the DuckDB cap; 4M rows per part was measured to fit a 512 MB cap.
+ORPHAN_ROWS_PER_PART: Final = 4_000_000
 
 Status = Literal["checked", "key_type_mismatch", "skipped_cloud"]
 
@@ -522,13 +525,28 @@ def _check(
 
 
 def _child_facts(conn: Any, width: int, on: str) -> ChildKeyFacts:
+    """Orphan rows and distinct orphan keys are counted part by part and added up. The hash of the
+    whole key picks the part, so every copy of a key, on both sides, is in one part; the match is
+    still the full key. One very frequent key, or a parent too large for the cap, stays in one
+    part however many there are, and ends in the memory refusal."""
     complete = _complete("c", width)
     rows = _count(conn, "SELECT count(*) FROM child")
     complete_rows = _count(conn, f"SELECT count(*) FROM child c WHERE {complete}")
-    orphans = f"FROM child c WHERE {complete} AND NOT EXISTS (SELECT 1 FROM parent p WHERE {on})"
-    orphan_rows = _count(conn, f"SELECT count(*) {orphans}", probe=True)
-    keys = ", ".join(f"c.{label}" for label in _labels(width))
-    orphan_keys = _count(conn, f"SELECT count(*) FROM (SELECT DISTINCT {keys} {orphans})")
+    labels = _labels(width)
+    keys = ", ".join(f"c.{label}" for label in labels)
+    parts = max(1, -(-rows // ORPHAN_ROWS_PER_PART))
+    orphan_rows = orphan_keys = 0
+    for part in range(parts):
+        child, parent = "child", "parent"
+        if parts > 1:
+            mine = f"WHERE hash({', '.join(labels)}) % {parts} = {part}"
+            child = f"(SELECT * FROM child {mine})"
+            parent = f"(SELECT * FROM parent {mine})"
+        orphans = (
+            f"FROM {child} c WHERE {complete} AND NOT EXISTS (SELECT 1 FROM {parent} p WHERE {on})"
+        )
+        orphan_rows += _count(conn, f"SELECT count(*) {orphans}", probe=True)
+        orphan_keys += _count(conn, f"SELECT count(*) FROM (SELECT DISTINCT {keys} {orphans})")
     return ChildKeyFacts(rows, rows - complete_rows, orphan_rows, orphan_keys)
 
 
