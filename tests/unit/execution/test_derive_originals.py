@@ -18,6 +18,7 @@ from decoy_engine import (
     run_config_only_checks,
     run_pipeline,
 )
+from decoy_engine.config import PipelineConfigError
 from decoy_engine.config._tables import ColumnConfig
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from decoy_engine.plan import PlanCompileError
@@ -398,3 +399,58 @@ def test_a_joint_mask_sibling_is_refused_until_it_has_its_own_entry(tmp_path: Pa
     result = run_pipeline(config, {"t": table}, engine_version=ENGINE_VERSION)
     assert result.outputs["t"].column("copy").to_pylist() == ["original"]
     assert result.outputs["t"].column("state").to_pylist() == ["PA"]
+
+
+class _CountingSink:
+    """A transactional sink that counts what reaches it."""
+
+    def __init__(self) -> None:
+        self.writes = self.commits = 0
+
+    def write(self, table: str, data: pa.Table) -> None:
+        self.writes += 1
+
+    def commit(self) -> None:
+        self.commits += 1
+
+    def abort(self) -> None:
+        pass
+
+
+def test_the_sequential_runner_refuses_a_password_name_before_any_work() -> None:
+    config = _config([_derive("copy", "email")], _col("email"), _col("copy", "passthrough"))
+    config["sources"] = {"t": {"read_as_text": [f"postgres://user:{SENTINEL}@db.example/prod"]}}
+    plan = ws.plan([("email", ws.seed("redact")), ("copy", ws.seed("passthrough"))])
+    loads: list[str] = []
+    sink = _CountingSink()
+
+    def load(name: str) -> pa.Table:
+        loads.append(name)
+        return pa.table({"email": ["a@b.example"], "copy": ["a@b.example"]})
+
+    with pytest.raises(Exception) as caught:
+        PandasExecutionAdapter().run_sequential(
+            plan,
+            load,
+            config=config,
+            registry=ws.REG,
+            relationship_graph=ws.NO_GRAPH,
+            namespace_registry=NamespaceRegistry(bindings=()),
+            sink=sink,
+        )
+    assert SENTINEL not in str(caught.value) + repr(caught.value)
+    assert (loads, sink.writes, sink.commits) == ([], 0, 0)
+
+
+@pytest.mark.parametrize("place", ["table", "column"])
+def test_a_name_that_is_not_text_is_refused_without_its_value(place: str) -> None:
+    config = _config([_derive("copy", "email")], _col("email"), _col("copy", "passthrough"))
+    pasted = {"password": SENTINEL}
+    if place == "table":
+        config["tables"][0]["name"] = pasted
+    else:
+        config["tables"][0]["transforms"][0]["column"] = pasted
+    for call in (derived_target_notices, check_derived_targets):
+        with pytest.raises(PipelineConfigError) as caught:
+            call(config)
+        assert SENTINEL not in str(caught.value) + repr(caught.value)
