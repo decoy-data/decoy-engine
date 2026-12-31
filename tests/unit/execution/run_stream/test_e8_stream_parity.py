@@ -234,21 +234,34 @@ def test_a_data_dependent_source_gate_still_refuses_a_stream(
 # -- C9: one value-free precheck, called before profiling --------------------------------------
 
 
+def _needs_resident_column() -> dict[str, Any]:
+    """A declared column that keeps a run resident: its `output_format` renders after masking."""
+    return column(
+        "start",
+        logical_type="date",
+        parse_format=ISO_DATE,
+        output_format=ISO_DATE,
+        error_policy="null",
+    )
+
+
 def _declared_job(tmp_path: Path) -> tuple[dict[str, Any], LazySource]:
     path = tmp_path / "t.parquet"
     pq.write_table(pa.table({"start": pa.array(["2020-01-02"] * 10)}), path)
-    cols = [column("start", logical_type="date", parse_format=ISO_DATE, error_policy="null")]
+    cols = [_needs_resident_column()]
     cfg = validate(config(cols, source_path=str(path), table=support.TABLE))
     cfg["sources"][support.TABLE]["format"] = "parquet"
     return cfg, LazySource(path)
 
 
-def test_precheck_names_declared_casting_and_nothing_else(tmp_path: Path) -> None:
+def test_precheck_names_a_formatted_declaration_and_nothing_else(tmp_path: Path) -> None:
     declared, _ = _declared_job(tmp_path)
     (tmp_path / "plain").mkdir()
     plain, _lazy = rs.single_table_job(tmp_path / "plain", rs.two_column_table(3))
     assert stream_precheck(declared) == reasons.route.DECLARED_CASTING
     assert stream_precheck(plain) is None
+    unformatted = [column("start", logical_type="date", parse_format=ISO_DATE, error_policy="null")]
+    assert stream_precheck(config(unformatted, table=support.TABLE)) is None
 
 
 def test_precheck_and_the_output_mode_decision_give_the_same_reason(tmp_path: Path) -> None:
@@ -264,7 +277,7 @@ def test_precheck_and_the_output_mode_decision_give_the_same_reason(tmp_path: Pa
     assert (mode, why) == ("resident", stream_precheck(declared))
 
 
-def test_declared_casting_is_refused_before_the_source_is_profiled_or_read(
+def test_a_formatted_declaration_is_refused_before_the_source_is_profiled_or_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import decoy_engine.profile as profile
