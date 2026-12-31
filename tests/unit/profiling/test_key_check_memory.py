@@ -13,6 +13,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine._safe_text import is_memory_failure
+from decoy_engine.config import parse_relationship_config
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.execution.out_of_core import _duckdb
 from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
@@ -203,8 +204,6 @@ def _report(tmp_path: Path, limit: str, *, generated_parent: bool = False) -> di
 
 
 def _relationship() -> Any:
-    from decoy_engine.config import parse_relationship_config
-
     return parse_relationship_config(
         {
             "parent": {"table": "p", "columns": ["id"]},
@@ -409,3 +408,54 @@ def test_a_failure_after_a_finished_statement_leaves_no_partial_count(
     child = next(k for k in report["keys"] if k["table"] == "c")
     assert child["codes"] == [{"namespace": "post_scan", "code": "check_out_of_memory"}]
     assert child["source"] is None and not any(child["output"].values())
+
+
+# ----- what stops a report-only run under ner_findings: fail ---------------------------------------
+
+
+def _deferred_run(
+    source: dict[str, pa.Table], output: dict[str, pa.Table], rels: list[Any]
+) -> str | None:
+    config = {
+        "tables": [{"name": n, "columns": []} for n in source],
+        "relationships": [r.model_dump() for r in rels],
+        "post_scan": {"integrity": True, "ner_findings": "fail"},
+    }
+    gate = PostScanGate(config, deferred=True)
+    try:
+        gate.run_resident(output, source, {n: "mask" for n in source})
+    except PostScanBlockedError as exc:
+        return exc.reason
+    return None
+
+
+_PARENT = pa.table({"id": ["a", "b"]})
+_CHILD = pa.table({"pid": ["a", "b", "a"], "other": ["x", "y", "z"]})
+_NO_KEY = pa.table({"other": ["x", "y", "z"]})
+
+
+@pytest.mark.parametrize(
+    ("p", "c"),
+    [(_PARENT, _NO_KEY), (pa.table({"other": ["x", "y"]}), _CHILD)],
+    ids=["child-column", "parent-column"],
+)
+def test_a_missing_key_column_still_stops_the_run(p: pa.Table, c: pa.Table) -> None:
+    source = {"p": _PARENT, "c": _CHILD}
+    reason = _deferred_run(source, {"p": p, "c": c}, [_relationship()])
+
+    assert reason == "post_scan.key_column_missing"
+
+
+def test_an_uncounted_child_beside_another_block_still_stops_the_run() -> None:
+    other = parse_relationship_config(
+        {
+            "parent": {"table": "q", "columns": ["id"]},
+            "children": [{"table": "d", "columns": ["qid"]}],
+            "orphan_policy": "warn",
+        },
+        prefix="relationship 1 is invalid",
+    )
+    source = {"p": _PARENT, "c": _CHILD, "q": _PARENT, "d": pa.table({"qid": ["a", "b"]})}
+    output = {**source, "p": pa.table({"id": ["a", "a"]}), "d": pa.table({"other": ["x", "y"]})}
+
+    assert _deferred_run(source, output, [_relationship(), other]) is not None
