@@ -97,13 +97,10 @@ def _missing_advice(present: dict[str, Any]) -> Advice:
     The edit is built from what the column holds and then checked against the column contract:
     the message shows it only when the contract accepts the edited column."""
     parsed, rendered = present.get("parse_format"), present.get("output_format")
-    keep_parsed = getattr(parsed, "logical", None) in PARSE_EXAMPLES
-    keep_rendered = getattr(rendered, "logical", None) in PARSE_EXAMPLES
+    taken = [getattr(f, "logical", None) for f in (parsed, rendered)]
+    keep_parsed, keep_rendered = (logical in PARSE_EXAMPLES for logical in taken)
     given = present.get("logical_type")
-    logical = given or next(
-        (f.logical for f, keep in ((parsed, keep_parsed), (rendered, keep_rendered)) if keep),
-        "integer",
-    )
+    logical = given or next((found for found in taken if found in PARSE_EXAMPLES), "integer")
     edited = {**present, "logical_type": logical, "error_policy": "fail"}
     if rendered is not None and not keep_rendered:
         del edited["output_format"]
