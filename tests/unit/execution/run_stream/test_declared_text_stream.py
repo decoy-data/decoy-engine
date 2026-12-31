@@ -105,11 +105,12 @@ def test_text_declarations_stream_the_same_values_and_counts(
 @pytest.mark.parametrize(
     "extra",
     [
-        {"logical_type": "integer", "parse_format": {"id": "integer/ascii/v1"}},
-        {"logical_type": "date", "parse_format": {"id": "date/iso_ymd/v1"}},
+        {"logical_type": "decimal", "parse_format": {"id": "decimal/plain/v1"}},
+        {"logical_type": "integer", "error_policy": "quarantine"},
         {"error_policy": "quarantine"},
+        {"output_format": {"id": "string/exact/v1"}},
     ],
-    ids=["integer", "date", "quarantine"],
+    ids=["decimal", "integer-quarantine", "quarantine", "output-format"],
 )
 def test_other_declarations_still_keep_the_output_resident(extra: dict[str, Any]) -> None:
     declared = {**TEXT, **extra}
@@ -120,7 +121,7 @@ def test_other_declarations_still_keep_the_output_resident(extra: dict[str, Any]
 def test_one_other_type_keeps_the_whole_job_resident() -> None:
     columns = [
         {"name": "v", "strategy": "passthrough", **TEXT},
-        {"name": "n", "strategy": "passthrough", "logical_type": "integer"},
+        {"name": "n", "strategy": "passthrough", "logical_type": "decimal"},
     ]
     assert stream_precheck({"tables": [{"name": "t", "columns": columns}]}) is not None
 
