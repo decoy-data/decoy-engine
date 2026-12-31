@@ -35,6 +35,7 @@ def _alive(pid: int) -> bool:
     return True
 
 
+@pytest.mark.serial  # waits on real processes
 @pytest.mark.skipif(not host_is_darwin(), reason="a child is watched only where it has no cap")
 @pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGKILL], ids=["term", "kill"])
 @pytest.mark.parametrize("wait", [0.0, 6.0], ids=["while_importing", "while_working"])

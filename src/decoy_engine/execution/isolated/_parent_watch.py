@@ -14,6 +14,7 @@ import threading
 import time
 
 from decoy_engine.execution.isolated._memory_cap import cap_supported
+from decoy_engine.fileaccess import run_in_context
 
 _POLL_SECONDS = 0.2
 
@@ -28,4 +29,5 @@ def _watch(parent: int) -> None:
 def end_with_parent() -> None:
     """Start the watch where no memory cap holds the child."""
     if not cap_supported():
-        threading.Thread(target=_watch, args=(os.getppid(),), daemon=True).start()
+        watch = run_in_context(_watch)
+        threading.Thread(target=watch, args=(os.getppid(),), daemon=True).start()

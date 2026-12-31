@@ -92,6 +92,7 @@ def test_macos_refuses_a_cap_before_a_child_starts(
     assert refused.value.code == reasons.runtime.ISOLATED_MEMORY_CAP_UNSUPPORTED
 
 
+@pytest.mark.serial  # two real children measure their peaks
 @pytest.mark.skipif(sys.platform == "win32", reason="a memory cap needs the resource module")
 def test_a_capped_probe_returns_a_measured_peak(tmp_path: Path) -> None:
     """Not faked: a cap that stops the child before it starts gives no number."""
