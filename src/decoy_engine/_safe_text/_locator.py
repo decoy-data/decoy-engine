@@ -210,12 +210,12 @@ _QUOTES = frozenset("'\"`")
 
 
 def holds_url_password(text: str) -> bool:
-    """Whether `text` holds `scheme://user:password@`: the entry rule for names. Not one when the only
-    `@` ends the text. A URL stands at the start when only white space or `jdbc:`
-    is before it. One further in also holds no white space between `://` and `@`, and one in
-    quotes ends at its closing quote, so that words between a URL and an address are no
-    sign-in. Display redaction (`scan_locator`) is separate and wider. Linear: an authority
-    stops at the "/" of the next "://"."""
+    """Whether `text` holds `scheme://user:password@`: the entry rule for names. Not one when
+    the only `@` ends the text. A URL stands at the start when only white space or `jdbc:` is
+    before it. One further in ends at white space or at the quote that opened it (before the
+    scheme or its `jdbc:`), so that words between a URL and an address are no sign-in. Display
+    redaction (`scan_locator`) is separate and wider. Linear: an authority stops at the "/" of
+    the next "://"."""
     # The two places where a scheme stands at the start: after white space, and after `jdbc:`.
     indent = len(text) - len(text.lstrip())
     jdbc = text[indent : indent + 5].lower() == "jdbc:"
@@ -226,7 +226,9 @@ def holds_url_password(text: str) -> bool:
         while first and text[first - 1] in _SCHEME_CHARS:
             first -= 1
         if any(c.isalpha() for c in text[first:mark]):
-            before = text[first - 1] if first else ""
+            prefixed = text[max(first - 5, 0) : first].lower() == "jdbc:"
+            opener = first - 5 if prefixed else first
+            before = text[opener - 1] if opener else ""
             leading = text[first].isalpha() and first in starts
             quote = before if before in _QUOTES else ""
             if _signs_in(text, mark + 3, leading=leading, quote=quote):

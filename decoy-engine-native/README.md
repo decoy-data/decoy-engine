@@ -3,9 +3,10 @@
 Compiled Rust companion to [decoy-engine](https://github.com/decoy-data/decoy-engine). It ships
 kernels for the heaviest masking steps: the `KeyedDerivationKernel` (HKDF-SHA256 then HMAC-SHA256
 over the Arrow C Data Interface, reproducing the engine's `hash` strategy byte for byte), the
-deterministic index draws (reproducing the engine's `derive_index` byte for byte),
-format-preserving encryption with its checksum schemes, and the matching and splicing of text
-masking and redaction. `src/lib.rs` lists every function it exports. The rest of the engine stays
+deterministic index draws (`derive_index_batch` reproduces `derive_index`,
+`derive_position_index_batch` reproduces `_positional_prf`), format-preserving encryption with its
+checksum schemes, and the matching and splicing of text masking and redaction. `src/lib.rs`
+registers the modules; the functions are listed in their modules. The rest of the engine stays
 Python.
 
 ## Why a separate package
