@@ -125,10 +125,7 @@ def _run_full_frame(
     if cast_run is not None and not decision.route_chunked:
         # F06 pre-mask boundary: the one place a declared lexeme becomes a typed value. A chunked
         # job casts each chunk inside its lane instead, so the full table is never typed twice.
-        split = decision.split
-        resident_sources = cast_run.pre_mask(
-            resident_sources, by_chunk=split.dispatched if split else ()
-        )
+        resident_sources = cast_run.pre_mask(resident_sources, decision.split)
     caller_sources = {k: v for k, v in resident_sources.items() if k in ctx.caller_sources}
 
     pool_cache = PoolCache()
@@ -205,9 +202,6 @@ def _run_full_frame(
             )
         elif cast_run is not None:
             outs, srcs, kept = cast_run.post_mask(step.mask_outputs, step.sources)
-            if decision.split is not None:  # the split's tables were cast in their lanes
-                lanes = {n: outs[n] for n in decision.split.dispatched if n in outs}
-                srcs = cast_run.align_sources(srcs, lanes)
             step = dataclasses.replace(
                 step,
                 mask_outputs=outs,

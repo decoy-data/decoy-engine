@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import dataclasses
 import secrets
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -246,6 +246,7 @@ class DeclaredCastRun:
         )
         self._ledger = K.CastIssueLedger()
         self._whole: dict[str, CastBatch] = {}
+        self._by_chunk: tuple[str, ...] = ()  # cast and rendered chunk by chunk, in a lane
         self._session: P.QuarantineSession | None = None
         self._receipt: P.QuarantineReceipt | None = None
         self._last_cleanup = NOT_NEEDED
@@ -375,14 +376,14 @@ class DeclaredCastRun:
         batch.positions = [positions[i] for i in keep]
         return formatted.take(pa.array(keep, pa.int64())), keep
 
-    def pre_mask(
-        self, sources: Mapping[str, Any], *, by_chunk: Collection[str] = ()
-    ) -> dict[str, Any]:
+    def pre_mask(self, sources: Mapping[str, Any], split: Any = None) -> dict[str, Any]:
+        """Cast each declared source whole, except the tables that `split` casts in their lanes."""
         from decoy_engine.execution._pipeline_sources import materialize_source
 
         out = dict(sources)
+        self._by_chunk = split.dispatched if split is not None else ()
         for table in self._tables:
-            if table in sources and table not in by_chunk:
+            if table in sources and table not in self._by_chunk:
                 self._whole[table] = self.cast_batch(table, materialize_source(sources[table]))
                 out[table] = self._whole[table].table
         return out
@@ -410,7 +411,8 @@ class DeclaredCastRun:
                     kept[table] = keep
                     if isinstance(sources.get(table), pa.Table):
                         new_src[table] = sources[table].take(pa.array(keep, pa.int64()))
-        return new_out, new_src, kept
+        lanes = {n: new_out[n] for n in self._by_chunk if n in new_out}
+        return new_out, self.align_sources(new_src, lanes), kept
 
     def rendered_schema(self, table: str, schema: pa.Schema) -> pa.Schema:
         """``schema`` with every formatted column typed as its rendered form (text or bytes)."""
