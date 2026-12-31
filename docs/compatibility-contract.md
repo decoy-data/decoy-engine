@@ -2788,7 +2788,7 @@ later, named by a relationship, or written by another entry. Without the entry `
 `run_pipeline`, `apply_table_transforms` and `run_sequential` refuse with `plan/derived_column_needs_entry`
 (`PlanCompileError`, `path` `tables.<table>.columns.<column>`, `reference` the column). Class D of section 4.7. An entry
 `passthrough` keeps the values as made; `run_pipeline` then returns the warning `derived_passthrough_of_hidden`, and the
-new public function `derived_target_notices(config)` returns the same warnings without running; it refuses a name that
+new public function `decoy_engine.verification.derived_target_notices(config)` returns the same warnings without running; it refuses a name that
 reads as a credential. `PandasExecutionAdapter.run_sequential` returns the warnings too. `apply_table_transforms` gains
 the optional keyword `registry`, the provider registry of the job. No plan hash, artifact
 shape or config key changes. Re-check: each pipeline with a `derive` transform.

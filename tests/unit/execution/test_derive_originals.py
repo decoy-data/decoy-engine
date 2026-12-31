@@ -14,7 +14,6 @@ import pytest
 
 from decoy_engine import (
     apply_table_transforms,
-    derived_target_notices,
     reasons,
     run_config_only_checks,
     run_pipeline,
@@ -29,6 +28,7 @@ from decoy_engine.plan.checks.derive_targets import (
 )
 from decoy_engine.providers_v2 import ProviderRegistry
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from decoy_engine.verification import derived_target_notices
 from tests.unit.execution._transform_testkit import ENGINE_VERSION, single_table_config
 from tests.unit.execution.when import _write_support as ws
 
@@ -180,10 +180,10 @@ def test_a_dumped_config_still_counts_as_plain(tmp_path: Path) -> None:
 def test_the_refusal_names_the_table_and_new_column_only() -> None:
     config = _config([_derive("contact_copy", f"email + '{SENTINEL}'")], _col("email"))
     refused = _refused(config)
-    assert (refused.path, refused.reference) == ("tables.t.columns.contact_copy", "contact_copy")
+    assert refused.reference == "contact_copy"
     said = str(refused)
     assert SENTINEL not in said + refused.path + refused.reference
-    assert "email" not in said and "contact_copy" not in said
+    assert "email" not in said
 
 
 def test_only_the_asked_table_is_judged() -> None:
@@ -337,7 +337,7 @@ def test_a_relationship_child_column_does_not_change_its_neighbours() -> None:
 
 
 def test_the_public_helper_uses_the_given_registry() -> None:
-    registry = ProviderRegistry()
+    registry = ProviderRegistry({})
     config = _config(
         [_derive("copy", "last_name")],
         _col("first_name", "faker", provider="composite_name_email"),

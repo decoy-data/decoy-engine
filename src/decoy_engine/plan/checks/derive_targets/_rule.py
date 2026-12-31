@@ -18,11 +18,12 @@ from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine.config._entry_names import refuse_config_names
 from decoy_engine.config._tables import ColumnConfig, generate_columns_of
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._checks_correctness import check_vault_columns
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan.column_access import handler_written_columns, predicate_names
 from decoy_engine.safe_output import SafeText
 
@@ -56,12 +57,6 @@ NOT_PLAIN_ENTRY_KEYS = frozenset(
 )
 
 
-_NEEDS_ENTRY = (
-    "A new column is made from a column that Decoy changes or removes. Add the new column under "
-    "`columns`: give it a rule, or `passthrough` to keep the values as made."
-)
-
-
 def check_entry_columns(config: dict[str, Any], registry: Any) -> None:
     """The config-only checks of what a column entry promises: a vault entry that can work, and
     an entry for each derived column that needs one."""
@@ -76,12 +71,16 @@ def check_derived_targets(
     `table` narrows the check to one table, for a caller that transforms only that one."""
     for table_name, column, entry in _hidden_targets(config, table, registry):
         if entry is None:
-            # The engine may not put a name into a text; the table and column are on the error.
-            raise PlanCompileError(
-                code=reasons.plan.DERIVED_COLUMN_NEEDS_ENTRY,
-                path=f"tables.{table_name}.columns.{column}",
+            at = config_root_position("tables", Name(table_name), "columns", Name(column))
+            raise refusal_error(
+                reasons.plan.DERIVED_COLUMN_NEEDS_ENTRY,
+                config_refusal(at, Problem.NOT_ALLOWED),
+                text=SafeText.const(
+                    "A new column is made from a column that Decoy changes or removes. Add the new "
+                    "column under `columns`: give it a rule, or `passthrough` to keep the values "
+                    "as made."
+                ),
                 reference=column,
-                text=SafeText.const(_NEEDS_ENTRY),
             )
 
 
@@ -216,7 +215,9 @@ def _relationship_columns(config: Mapping[str, Any]) -> dict[str, set[str]] | No
             columns = end.get("columns") if isinstance(end, Mapping) else None
             if not isinstance(columns, (list, tuple)):
                 return None
-            named.setdefault(str(end.get("table")), set()).update(_nfkc(str(c)) for c in columns)
+            folded = {_nfkc(str(c)) for c in columns}
+            table = str(end.get("table"))
+            named[table] = named.get(table, set()) | folded
     return named
 
 
