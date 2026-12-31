@@ -14,6 +14,7 @@ from decoy_engine.config import PipelineConfig
 from decoy_engine.declared_casting import profile_descriptors
 from decoy_engine.execution import run_pipeline, stream_precheck
 from decoy_engine.execution._errors import DeclaredCastValueError
+from decoy_engine.execution.pipeline._lazy_input import resident_fallback_tables
 from decoy_engine.profile import build_lazy_source
 from tests.unit.execution.run_stream import _support as rs
 
@@ -105,3 +106,30 @@ def test_a_late_bad_value_publishes_nothing_and_counts_no_more_than_the_whole_ru
     assert got["completeness"] == all_of_it["completeness"] == "partial_before_abort"
     assert got["total_failures"] == all_of_it["total_failures"] == 1
     assert got["total_substitutions"] <= all_of_it["total_substitutions"]
+
+
+@pytest.mark.parametrize(
+    ("declared", "read_whole"), [(INTEGER, frozenset()), ({"logical_type": "decimal"}, {"t"})]
+)
+def test_a_table_that_can_stream_is_not_read_whole_before_the_run(
+    declared: dict[str, Any], read_whole: set[str], tmp_path: Path
+) -> None:
+    """The auto mode with a resident fallback keeps such a table lazy."""
+    cfg = _config(tmp_path, NUMBERS, DATES, "fail")
+    column = cfg["tables"][0]["columns"][1]
+    column.update(declared)
+    if declared["logical_type"] == "decimal":
+        column["parse_format"] = {"id": "decimal/plain/v1", "precision": 20, "scale": 0}
+        cfg = PipelineConfig.model_validate(cfg).model_dump()
+    sources = {n: build_lazy_source(n, d) for n, d in profile_descriptors(cfg).items()}
+    got = resident_fallback_tables(
+        cfg,
+        sources,
+        engine_version=rs.ENGINE_VERSION,
+        base_dir=None,
+        instance_default_locale=None,
+        fidelity_report=False,
+        post_validation=False,
+        vault_writer=None,
+    )
+    assert got.names == read_whole
