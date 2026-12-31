@@ -1,6 +1,6 @@
 {
   "format_version": 2,
-  "registry_version": "1.52.0",
+  "registry_version": "1.52.1",
   "baseline_ceiling": "1.52.0",
   "identities": [
     {
@@ -1308,7 +1308,7 @@
         "replaced_by": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
         "rules": "62222d935dc175380a3a7465bb50fd4667b3e59a03f7082bbd40897fc3fb5731",
         "since": "8cb094a590eed58124ce8863c29d34364e93da5e36c3bf4cb7c2be336fbc298e",
-        "summary": "4cb056ac82cf97df0f90d03854f96c07ebc574bf070f15e7a096c2cdcb233569",
+        "summary": "019d655a523a6cd9f7a52259d5cf130b1b24655aed4777ee9210ae5877fa0fb9",
         "symbol": "79853c46f0cdb62a3a332f73c81e3602f7495e8dc31c2be7cbd3586b63781e8f"
       }
     },
