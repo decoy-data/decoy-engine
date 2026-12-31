@@ -13,10 +13,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
-import pyarrow.compute as pc
 
 from decoy_engine import reasons
-from decoy_engine._arrow_types import logical_validity
+from decoy_engine._arrow_types import valid_cells
 from decoy_engine._execution_error import ExecutionError, name_text
 from decoy_engine.internal.vault_entries import iter_vault_columns
 
@@ -83,7 +82,7 @@ def refuse_unproven(
 def _holds_a_value(table: pa.Table | None, column: str) -> bool:
     if table is None or column not in table.schema.names:
         return False
-    return pc.sum(logical_validity(table.column(column)), min_count=0).as_py() > 0
+    return valid_cells(table.column(column)) > 0
 
 
 def recover_column(table: pa.Table, column: str, namespace: str, vault: OpenVault) -> Recovery:

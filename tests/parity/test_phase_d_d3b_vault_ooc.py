@@ -1029,5 +1029,5 @@ def test_the_runner_refuses_a_vaulted_child_key_itself(
     cfg["tables"][1]["columns"][1] = _h("parent_id", "ns", vault=True)
     monkeypatch.setattr(_vault_collect, "vault_ooc_safe", lambda *_a, **_kw: True)
     with pytest.raises(ExecutionError) as refused:
-        run(cfg, tables, execution_mode="out_of_core")
+        run(cfg, tables)
     assert refused.value.code == "vault_writer_unsupported"

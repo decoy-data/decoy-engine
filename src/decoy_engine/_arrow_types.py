@@ -517,7 +517,12 @@ def logical_validity(array: pa.Array | pa.ChunkedArray) -> pa.Array | pa.Chunked
         entries = logical_validity(array.dictionary)
         return pc.fill_null(entries.take(array.indices), False)
     if pa.types.is_run_end_encoded(kind):
-        return logical_validity(pc.run_end_decode(array))
+        return logical_validity(pc.call_function("run_end_decode", [array]))
     if isinstance(array, pa.ExtensionArray):
         return logical_validity(array.storage)
     return array.is_valid()
+
+
+def valid_cells(array: pa.Array | pa.ChunkedArray) -> int:
+    """How many cells hold a value (`logical_validity`)."""
+    return int(pc.call_function("sum", [logical_validity(array)]).as_py() or 0)

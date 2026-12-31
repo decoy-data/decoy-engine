@@ -52,10 +52,9 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
-import pyarrow.compute as pc
 
 from decoy_engine import fileaccess, reasons
-from decoy_engine._arrow_types import logical_validity
+from decoy_engine._arrow_types import valid_cells
 from decoy_engine._execution_error import name_repr
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.config import generate_columns_of, with_stamped_mask_tables
@@ -309,8 +308,7 @@ def _settle_column(
     or "", and the fpe rule the caller reverses the column with, which can be another column's."""
     nulls = 0
     if origin.null_loses_key:
-        valid = logical_validity(table.column(col_cfg["name"]))
-        nulls = table.num_rows - pc.sum(valid, min_count=0).as_py()
+        nulls = table.num_rows - valid_cells(table.column(col_cfg["name"]))
     table, report, warning, rule = _decide_column(table, table_name, col_cfg, origin, vault)
     if nulls:
         report, warning = _with_lost_keys(report, warning, nulls, table.num_rows)

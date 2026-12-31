@@ -15,6 +15,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine import unmask_pipeline
+from decoy_engine._arrow_types import valid_cells
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
 from decoy_engine.plan import PlanCompileError
@@ -472,3 +473,19 @@ def test_which_hash_is_full_length(options: dict[str, Any], full: bool) -> None:
 )
 def test_a_column_that_another_rule_writes_is_not_hash_only(other: dict[str, Any]) -> None:
     assert not _hash_only(CASES["hash"].column, other)
+
+
+@pytest.mark.parametrize(
+    ("column", "held"),
+    [
+        (_encoded([None, "x", None]), 1),
+        (pa.chunked_array([_encoded(["x"]), _encoded([None])]), 1),
+        (pa.RunEndEncodedArray.from_arrays([2, 3], pa.array([None, "x"])), 1),
+        (pa.chunked_array([], type=pa.string()), 0),
+        (pa.array([None, None]), 0),
+        (pa.array([2**31 - 1, None], pa.date32()), 1),
+    ],
+    ids=["dictionary", "chunked", "run_end", "no_chunks", "null_type", "far_date"],
+)
+def test_how_many_cells_hold_a_value(column: Any, held: int) -> None:
+    assert valid_cells(column) == held
