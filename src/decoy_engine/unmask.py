@@ -65,6 +65,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._strategies._fpe import FF1_KEY_LABEL
 from decoy_engine.execution.keys import strategy_key
 from decoy_engine.fileaccess import FileAccess, FileHandle
+from decoy_engine.kernel import hash_array
 from decoy_engine.plan._seed import _normalize_job_seed
 from decoy_engine.plan.column_access import (
     ORPHAN_POLICY,
@@ -486,7 +487,7 @@ def unmask_pipeline(
             raise ExecutionError(
                 code=exc.code, message=reasons.lookup(exc.code)[0].summary
             ) from exc
-        opened = OpenVault.for_origin(entries, ambiguous, vault_origin, mask_key)
+        opened = OpenVault.for_origin(entries, ambiguous, vault_origin, mask_key, hash_array)
     reports: list[UnmaskColumnReport] = []
     outputs: dict[str, pa.Table] = {}
     warnings: list[str] = []

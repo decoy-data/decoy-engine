@@ -57,7 +57,9 @@ def test_the_cells_that_match_come_back_beside_the_ones_that_do_not(tmp_path: Pa
     run = mask_case(tmp_path / "run", CASES["hash"], {"v": ["heidi", "ivan"]})
     other = mask_case(tmp_path / "other", CASES["redact"], {"v": ["bob"]})
     token = cells(run.masked["t"], "v")[0]
-    mixed = Run(run.config, run.source, {"t": pa.table({"v": [token, "REDACTED"]})}, run.vault)
+    mixed = Run(
+        run.config, run.source, {"t": pa.table({"v": [token, "REDACTED", "zzz"]})}, run.vault
+    )
     both = tmp_path / "both.bin"
     from decoy_engine.vault import VaultWriter, load_vault
     from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
@@ -71,13 +73,13 @@ def test_the_cells_that_match_come_back_beside_the_ones_that_do_not(tmp_path: Pa
 
     result = unmask(mixed, str(both))
 
-    assert cells(result.outputs["t"], "v") == ["heidi", "REDACTED"]
+    assert cells(result.outputs["t"], "v") == ["heidi", "REDACTED", "zzz"]
     report = _report(result)
-    assert (report.restored, report.left_masked) == (1, 1)
+    assert (report.restored, report.left_masked) == (1, 2)
     assert report.status == UNVERIFIED
     assert report.detail.endswith(
-        "from the run of these values; 1 of 2 values have a vault entry that does not hash to "
-        "them; left masked"
+        "from the run of these values; 1 of 3 values have a vault entry that does not hash to "
+        "them; left masked; 1 of 3 values not in the vault; left masked"
     )
 
 

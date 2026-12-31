@@ -10,7 +10,7 @@ comes back only when the result is the cell.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -22,7 +22,6 @@ from decoy_engine._arrow_types import valid_cells
 from decoy_engine._execution_error import ExecutionError, name_text
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.internal.vault_entries import iter_vault_columns
-from decoy_engine.kernel import hash_array
 
 if TYPE_CHECKING:
     from decoy_engine.plan.column_access import ValueOrigins
@@ -46,11 +45,13 @@ class VaultOriginError(ExecutionError):
 @dataclass(frozen=True)
 class OpenVault:
     """The entries of one loaded vault, and what the caller says about its origin. `check_key` is
-    the key of the mask run's `hash`, held only when the caller says nothing."""
+    the key of the mask run's `hash`, held only when the caller says nothing. `hash_values` is
+    that run's hash kernel, handed in because the vault does not import the kernels."""
 
     entries: Mapping[tuple[str, str], str]
     ambiguous: int
     proven: bool
+    hash_values: Callable[..., pa.Array]
     check_key: OpaqueBox | None = None
 
     @classmethod
@@ -60,9 +61,10 @@ class OpenVault:
         ambiguous: int,
         vault_origin: str | None,
         mask_key: OpaqueBox,
+        hash_values: Callable[..., pa.Array],
     ) -> OpenVault:
         check_key = mask_key if vault_origin is None else None
-        return cls(entries, ambiguous, proven=vault_origin == "proven", check_key=check_key)
+        return cls(entries, ambiguous, vault_origin == "proven", hash_values, check_key)
 
 
 @dataclass(frozen=True)
@@ -126,13 +128,16 @@ def _readings(source: str) -> Iterator[object]:
 
 
 def _not_the_hash(
-    found: Collection[tuple[str, str]], namespaces: Collection[str], key: OpaqueBox
+    found: Collection[tuple[str, str]],
+    namespaces: Collection[str],
+    key: OpaqueBox,
+    hash_values: Callable[..., pa.Array],
 ) -> set[str]:
     """The tokens of `found` `(token, source)` pairs whose source does not hash to them."""
     waiting = [(token, reading) for token, source in found for reading in _readings(source)]
     proven: set[str] = set()
     for namespace in namespaces:
-        hashed = hash_array(
+        hashed = hash_values(
             [reading for _, reading in waiting], seed=key.item(0), namespace=namespace
         )
         made = zip(waiting, hashed.to_pylist(), strict=True)
@@ -158,7 +163,7 @@ def recover_column(
             for v in values
             if v is not None and (source := vault.entries.get((namespace, str(v)))) is not None
         }
-        refused = _not_the_hash(found, hash_namespaces, vault.check_key)
+        refused = _not_the_hash(found, hash_namespaces, vault.check_key, vault.hash_values)
     recovered: list[Any] = []
     hits = 0
     total = 0
