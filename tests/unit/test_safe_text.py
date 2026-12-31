@@ -536,7 +536,11 @@ def test_ea_5_only_safe_output_may_install_the_extractor() -> None:
 
 def test_ea_5_the_reader_uses_the_producers_identities_and_keys() -> None:
     """One definition: the reader's reasons and ordered keys are the producers' constants."""
-    from decoy_engine._capacity.codes import MEMORY_FIT_COUNT_KEYS, SEQUENTIAL_FIT_REFUSED
+    from decoy_engine._capacity.codes import (
+        MEMORY_FIT_COUNT_KEYS,
+        MEMORY_NOTICE,
+        SEQUENTIAL_FIT_REFUSED,
+    )
     from decoy_engine.execution._errors import sequential_fit_counts
     from decoy_engine.execution.pipeline._resident_fit import SEQUENTIAL_CODES
     from decoy_engine.safe_output import _memory_fit
@@ -546,6 +550,7 @@ def test_ea_5_the_reader_uses_the_producers_identities_and_keys() -> None:
     assert {code for _ns, code in _memory_fit._REASONS} == {
         str(SEQUENTIAL_CODES.refused),
         str(SEQUENTIAL_CODES.unknown),
+        str(MEMORY_NOTICE),
     }
 
 

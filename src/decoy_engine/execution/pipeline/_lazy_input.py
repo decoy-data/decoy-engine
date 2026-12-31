@@ -22,7 +22,9 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
+from decoy_engine.config import classify_table_kinds
 from decoy_engine.execution._pipeline_sources import materialize_source
+from decoy_engine.execution.pipeline._memory_notice import consider, price_bytes
 from decoy_engine.execution.pipeline._resident_fit import check_pre_read
 from decoy_engine.execution.pipeline._routing_facts import RoutingFacts, build_routing_facts
 from decoy_engine.execution.pipeline._sequential_fit import check_before_whole_read
@@ -68,6 +70,12 @@ def read_resident_fallback(
     check_before_whole_read(
         sources, selection.names, selection.admission, budget_bytes=out_of_core_budget_bytes
     )
+    # Before the whole read: the one memory notice, from the facts already in hand.
+    sequential = selection.admission is not None and selection.admission.sequential_only
+    kinds = classify_table_kinds(config)
+    consider(
+        price_bytes(facts.profile, kinds, sources, "sequential" if sequential else "full_frame")
+    )
     resident = {n: materialize_source(v) if n in selection.names else v for n, v in sources.items()}
     if rebuild is None:
         return replace(facts, caller_sources=resident)
@@ -95,7 +103,7 @@ def resident_fallback_tables(
     routing facts come from the one function the run context calls, over every caller source, so
     the job profiled and compiled here is the job the run executes.
     """
-    from decoy_engine.config import classify_table_kinds, post_scan_gate_applies
+    from decoy_engine.config import post_scan_gate_applies
     from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
     from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
 

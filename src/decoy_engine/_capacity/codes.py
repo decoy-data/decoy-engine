@@ -33,6 +33,10 @@ SEQUENTIAL_FIT_REFUSED: Final = reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED
 SEQUENTIAL_FIT_UNVERIFIED: Final = reasons.route.FK_SEQUENTIAL_FIT_UNVERIFIED
 MEMORY_FIT_COUNT_KEYS: Final = ("lower_bound_bytes", "budget_bytes", "host_limit_bytes")
 
+# The run's memory notice and its three counts, in display order.
+MEMORY_NOTICE: Final = reasons.route.MEMORY_MAY_NOT_FIT
+MEMORY_NOTICE_COUNT_KEYS: Final = ("need_bytes", "limit_bytes", "limit_is_container")
+
 # Every other registered code whose name says memory, budget, capacity or OOM, with the reason it
 # is not a capacity verdict. A test walks the registry so a new such code must land in one set.
 _ROUTING = (
@@ -53,6 +57,7 @@ _VALIDATOR_RUN = (
 CAPACITY_EXCLUSIONS: Final[Mapping[str, str]] = types.MappingProxyType(
     {
         reasons.warning.MEMORY_NOT_MEASURED: "a notice beside a run; it refuses nothing",
+        reasons.route.MEMORY_MAY_NOT_FIT: "a notice beside a run; it refuses nothing",
         reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED: _ROUTING,
         reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED: _ROUTING,
         reasons.runtime.OUT_OF_CORE_BUDGET_INVALID: _SETTING,
