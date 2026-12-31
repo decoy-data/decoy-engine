@@ -14,6 +14,7 @@ __all__ = [
     "CONFIG_CONTAINER_INVALID",
     "CONFIG_VALUE_NOT_JSON",
     "DEDUPE_UNSUPPORTED_TYPE",
+    "DERIVED_COLUMN_NEEDS_ENTRY",
     "FPE_KEEP_BIN_INVALID",
     "FPE_KEEP_BIN_NON_FPE_STRATEGY",
     "FPE_KEEP_BIN_REQUIRES_LUHN",
@@ -352,6 +353,11 @@ RELATIONSHIP_PARENT_NOT_UNIQUE = _d(
 
 _d = _catalog.plan("PlanCompileError")
 
+DERIVED_COLUMN_NEEDS_ENTRY = _d(
+    "derived_column_needs_entry",
+    "A new column made from a changed or removed column has no entry under columns.",
+    since=UNRELEASED,
+)
 LOOKUP_COLUMN_MISSING = _d(
     "lookup_column_missing",
     "Lookup file does not have the value or weight column the generate column names.",

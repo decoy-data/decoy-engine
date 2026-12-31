@@ -90,6 +90,7 @@ from decoy_engine.execution.pipeline._plan_run import plan_run
 from decoy_engine.execution.pipeline._route_plan import execute_planned_route
 from decoy_engine.execution.pipeline._run_tuning import RunTuning
 from decoy_engine.fileaccess import FileAccess, entry_point
+from decoy_engine.plan._derived_targets import with_derived_notices
 from decoy_engine.profile import LazySource
 from decoy_engine.progress import ProgressSink
 
@@ -286,4 +287,5 @@ def run_pipeline(
     # here and not there is a TypeError, not a silent drop.
     with plan_run(**locals(), prepare_sources=prepare_transform_sources) as planned:
         result = with_memory_notice(execute_planned_route(planned, explain_plan))
-        return planned.stage.stamp(with_native_notice(result, planned.ctx.plan))
+        result = with_native_notice(result, planned.ctx.plan)
+        return planned.stage.stamp(with_derived_notices(result, config, registry))

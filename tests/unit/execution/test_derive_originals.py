@@ -204,8 +204,8 @@ def test_each_passthrough_of_a_hidden_column_is_told_once() -> None:
 
 def test_every_column_key_of_the_model_is_sorted() -> None:
     """A new key of a column entry is judged before it can ship: does it leave the value alone?"""
-    assert PLAIN_ENTRY_KEYS & NOT_PLAIN_ENTRY_KEYS == set()
-    assert PLAIN_ENTRY_KEYS | NOT_PLAIN_ENTRY_KEYS == set(ColumnConfig.model_fields)
+    assert set() == PLAIN_ENTRY_KEYS & NOT_PLAIN_ENTRY_KEYS
+    assert set(ColumnConfig.model_fields) == PLAIN_ENTRY_KEYS | NOT_PLAIN_ENTRY_KEYS
 
 
 # -- the four doors: each has its own test, so switching one call off turns that test red -------

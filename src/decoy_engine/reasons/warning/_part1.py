@@ -10,6 +10,7 @@ __all__ = [
     "CARDINALITY_MATCH_DEVIATION",
     "CARDINALITY_NOT_CHECKED",
     "DATE_SHIFT_GROUP_VALUE_EMPTY",
+    "DERIVED_PASSTHROUGH_OF_HIDDEN",
     "DRIFT_NOT_CHECKED",
     "FIT_JOINT_CELLS_TRUNCATED",
     "FORMAT_RULE_VIOLATION",
@@ -70,6 +71,11 @@ LOCALITY_SMALL_CANDIDATE_SET = _d(
     "locality_small_candidate_set",
     "Rows of an address group that keeps its state drew from fewer than twenty candidate rows.",
     since="1.47.0",
+)
+DERIVED_PASSTHROUGH_OF_HIDDEN = _d(
+    "derived_passthrough_of_hidden",
+    "A column is kept by passthrough and is made from a column that Decoy changes or removes.",
+    since=UNRELEASED,
 )
 MEMORY_NOT_MEASURED = _d("memory_not_measured", "Memory was not measured.", since="1.49.0")
 CARDINALITY_COLLISIONS = _d("cardinality_collisions", "Cardinality collisions.", since="1.30.0")
