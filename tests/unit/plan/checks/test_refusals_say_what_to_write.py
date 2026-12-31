@@ -159,7 +159,7 @@ def test_every_suggested_edit_validates() -> None:
             assert "logical_type: " in text, (side, spec, text)
 
 
-@pytest.mark.parametrize("code", ["OFF", "NO", "EUR"])
+@pytest.mark.parametrize("code", ["OFF", "YES", "EUR"])
 def test_a_currency_code_that_yaml_reads_as_a_word_is_quoted(code: str) -> None:
     column = {"output_format": {**CURRENCY_EXAMPLE, "currency_code": code}}
     parse_pipeline_config(_config(**_apply(column, _problem(**column).text)))
