@@ -99,9 +99,9 @@ from decoy_engine.execution._isolated_reason import (
     memory_boundary,
 )
 from decoy_engine.execution._pipeline import run_pipeline
+from decoy_engine.execution.isolated import require_cap_support
 from decoy_engine.execution.isolated._environment import child_environment
 from decoy_engine.execution.isolated._functions import refuse_functions_of_the_caller
-from decoy_engine.execution.isolated._memory_cap import require_cap_support
 from decoy_engine.execution.pipeline import RunTuning
 from decoy_engine.fileaccess import FileAccess, FileRequest, FileRole, entry_point
 from decoy_engine.profile import DeclarationRequest
@@ -228,7 +228,7 @@ def run_pipeline_isolated(
     if request is not None:
         check_request(request)
     already_isolated = isolate and inside_isolated_worker()
-    require_cap_support(mem_cap_bytes if isolate and not already_isolated else None)
+    require_cap_support(mem_cap_bytes)
     _require_ambient_for_paths(
         spawns=isolate and not already_isolated,
         names_paths=staging_dir is not None or output_dir is not None,
