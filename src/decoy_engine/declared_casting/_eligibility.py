@@ -92,6 +92,27 @@ def has_contracts(plan: Any) -> bool:
     return bool(_columns(plan))
 
 
+def declared_needs_resident(config: Mapping[str, Any]) -> bool:
+    """Whether some declared column keeps the run's output resident.
+
+    A row may be published only when no later step can refuse it or take it back. A text column
+    cannot: its cast never fails by value, so it sets no row aside and counts the same in any
+    split. Any other type can fail on a late row, quarantine removes rows, and an
+    ``output_format`` renders after masking. Reads the config alone."""
+    for table in config.get("tables") or ():
+        columns = table.get("columns") if isinstance(table, Mapping) else None
+        for column in columns or ():
+            if not isinstance(column, Mapping) or column.get("logical_type") is None:
+                continue
+            if (
+                column["logical_type"] != "string"
+                or column.get("error_policy") == "quarantine"
+                or column.get("output_format") is not None
+            ):
+                return True
+    return False
+
+
 def contract_model(column: Any) -> C.DeclaredColumnContractV1:
     from decoy_engine.plan._types import unfreeze_json
 
