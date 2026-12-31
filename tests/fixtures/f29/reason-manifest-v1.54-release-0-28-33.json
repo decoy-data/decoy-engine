@@ -1,0 +1,27 @@
+{
+  "entries": [
+    {
+      "code": "isolated_memory_cap_unsupported",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "runtime",
+      "owner": "ExecutionError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "resolve",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.54.0",
+      "summary": "A hard memory cap on the isolated worker needs Linux; run without the cap.",
+      "symbol": "ISOLATED_MEMORY_CAP_UNSUPPORTED"
+    }
+  ],
+  "event_schema_version": 1,
+  "reason_schema_version": 1,
+  "registry_version": "1.54.0"
+}
