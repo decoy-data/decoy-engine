@@ -74,6 +74,7 @@ REFUSED = [
     f"https://ho st/a https://u:{PASSWORD}@h",
     f"see https://x.io/a then ftp://u:{PASSWORD}@h",
     f"x://label:{PASSWORD} with a space@h",
+    f"https://first last:{PASSWORD}@h",
 ]
 ACCEPTED = [
     "customer_id",
