@@ -75,5 +75,8 @@
     "A relationship that reads a masked member of a composite chi": "the Breaking bullet on relationship child keys covers it",
     "The full-frame and sequential routes refuse a job where two ": "the Breaking bullet on relationship child keys names the route refusals",
     "`decoy validate` and `decoy run` refuse a `text_redact` colu": "the Breaking bullet on `text_redact`, `text_mask` and `nested` options covers it"
+  },
+  "0.28.33": {
+    "A hard memory cap on the isolated worker needs Linux. On mac": "the Breaking bullet on `run_pipeline_isolated` with `mem_cap_bytes` covers it"
   }
 }
