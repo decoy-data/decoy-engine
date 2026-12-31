@@ -75,7 +75,8 @@ targets:
 the column untouched. The full catalog is in [strategies](strategies.md).
 
 A table, column, reference, namespace or layout name that itself begins
-`scheme://user:password@` is refused with `name_holds_password` and a position, never the name.
+`scheme://user:password@` with anything after it is refused with `name_holds_password` and a
+position, never the name.
 Rename the column or table. The check holds for a config that is validated or compiled, for source
 headers, names files, footers and supplied tables as a run or a profile prepares them, for profiled
 frames, scan and subset sources, review decisions, and the exact and DP fit. Other entry points do

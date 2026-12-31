@@ -95,7 +95,9 @@ def run_subset_preflight(
     file_access: FileAccess | None = None,
 ) -> FkPreflightReport:
     """Run every SS1 fail-closed check. Never raises on a check failure, but a name that is a URL
-    with a password raises `PipelineValidationError` before any check (`name_holds_password`).
+    with a password raises `PipelineValidationError` (`name_holds_password`). The names of
+    relationships, seeds and tables come first; the columns of a schema come after the table and
+    format checks have passed.
 
     Raises `SubsetConfigError`-family exceptions only on malformed inputs to
     this function itself (there are none today; relationship-construction

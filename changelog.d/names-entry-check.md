@@ -1,4 +1,4 @@
-Breaking: a table, column, reference, namespace or layout name that begins `scheme://user:password@` is now refused (`name_holds_password`); rename the column or table.
+Breaking: a table, column, reference, namespace or layout name that begins `scheme://user:password@` with anything after it is now refused (`name_holds_password`); rename the column or table.
 ### Changed (a name that holds a password is refused where it comes in, NAMES, 2026-12-30)
 
 A validated or compiled config, source headers, names files, footers and supplied tables as a run
