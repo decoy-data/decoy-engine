@@ -350,7 +350,8 @@ def blocked_error(
 def raise_if_ner_blocked(report: Mapping[str, Any], *, ner_findings: str) -> None:
     """The NER enforcement (SCAN-ML Q1) of a report-only check (a deferred gate): raise
     `PostScanBlockedError`, with an empty exception chain, when a key check ran out of memory
-    (under any mode), when the NER predicate blocks, or under `fail` when a check could not run (`check_error`): the NER findings it would have judged are
+    (under any mode), when the NER predicate blocks, or under `fail` when a key was not counted or
+    a check could not run (`_NOT_COUNTED`): the NER findings it would have judged are
     then unknown. Any other blocking code rides along in `codes` (and leads by `_ORDER`) but
     alone stays report-only there."""
     verdict = post_scan_verdict(report, ner_findings=ner_findings)
