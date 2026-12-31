@@ -94,9 +94,10 @@ def has_contracts(plan: Any) -> bool:
 
 # The types whose cast gives one Arrow type on every chunk. A decimal or a currency rebuilds its
 # precision per chunk (`chunk_stability`), so it stays resident.
-_ONE_TYPE = frozenset({"string", "integer", "date"})
+# Tuples, not sets: the config is raw here and a value need not be hashable.
+_ONE_TYPE = ("string", "integer", "date")
 # The `error_policy` values that keep every row: the default, `fail` and `null`.
-_KEEPS_ROWS = frozenset({None, "fail", "null"})
+_KEEPS_ROWS = (None, "fail", "null")
 
 
 def declared_needs_resident(config: Mapping[str, Any]) -> bool:
