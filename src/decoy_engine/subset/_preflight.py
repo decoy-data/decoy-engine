@@ -28,6 +28,7 @@ failure; keep checking OTHER edges so the report is complete):
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Any
 
 import polars as pl
 import pyarrow as pa
@@ -58,6 +59,28 @@ def _key_dtypes_compatible(pdt: pl.DataType, cdt: pl.DataType) -> bool:
     return pdt.is_integer() and cdt.is_integer()
 
 
+def _refuse_subset_names(
+    sources: Mapping[str, Any],
+    relationships: tuple[PlanRelationship, ...],
+    seeds: tuple[SeedSpec, ...],
+) -> None:
+    """Every name a standalone subset takes in, before an edge id, a lookup or a message holds
+    one: relationships, seeds, table keys, and each Parquet schema, which the run writes out even
+    for a table no relation reaches."""
+    ends = [end for relation in relationships for end in (relation.parent, *relation.children)]
+    refuse_names([end.table for end in ends], "relationships", "tables")
+    refuse_names([column for end in ends for column in end.columns], "relationships", "columns")
+    refuse_names([seed.table for seed in seeds], "seeds", "tables")
+    keys = [c for seed in seeds for c in (*seed.key_columns, *(p.column for p in seed.predicates))]
+    refuse_names(keys, "seeds", "columns")
+    refuse_names(sources, "subset_sources")
+    for name, value in sorted(sources.items()):
+        source = value.source if isinstance(value, ParquetPathInput) else value
+        if not isinstance(source, SubsetSource) or source.format == "parquet":
+            columns = as_input(name, value).polars_schema.names()
+            refuse_names(columns, "subset_sources", "columns")
+
+
 @entry_point
 def run_subset_preflight(
     *,
@@ -66,7 +89,8 @@ def run_subset_preflight(
     seeds: tuple[SeedSpec, ...] = (),
     file_access: FileAccess | None = None,
 ) -> FkPreflightReport:
-    """Run every SS1 fail-closed check. Never raises on a check failure.
+    """Run every SS1 fail-closed check. Never raises on a check failure, but a name that is a URL
+    with a password raises `PipelineValidationError` before any check (`name_holds_password`).
 
     Raises `SubsetConfigError`-family exceptions only on malformed inputs to
     this function itself (there are none today; relationship-construction
@@ -82,6 +106,7 @@ def run_subset_preflight(
     table gets a raw polars error instead of the clean
     `subset_requires_parquet` guidance.
     """
+    _refuse_subset_names(sources, relationships, seeds)
     edges = build_subset_edges(relationships)
     failures: list[PreflightFailure] = []
     warnings: list[str] = []
@@ -130,7 +155,6 @@ def run_subset_preflight(
 
     inputs = {table: as_input(table, sources[table]) for table in tables_referenced}
     schemas: dict[str, pl.Schema] = {t: inp.polars_schema for t, inp in inputs.items()}
-    refuse_names([c for t in sorted(schemas) for c in schemas[t].names()], "subset_sources")
     # 5.1: dangling column / duplicate column / reserved column, per edge end.
     schema_ok_edges: list[SubsetEdge] = []
     for edge in edges:

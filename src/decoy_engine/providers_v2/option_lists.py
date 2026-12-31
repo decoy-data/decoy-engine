@@ -110,6 +110,7 @@ PROVIDER_OPTION_KEYS: Mapping[str, OptionRow] = option_table(
         OptionSpec(
             SafeText.const("bundle"),
             _LIST,
+            holds_options=True,
             required=True,
             owner="decoy_engine.generation.composite._custom:composite_custom",
         ),
@@ -244,5 +245,5 @@ BUNDLE_ITEM_KEYS = option_row(
     SafeText.const("A composite_custom bundle item"),
     OptionSpec(SafeText.const("column"), holds_names=True),
     SafeText.const("provider"),
-    SafeText.const("config"),
+    OptionSpec(SafeText.const("config"), holds_options=True),
 )

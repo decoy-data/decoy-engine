@@ -285,6 +285,7 @@ _NESTED = option_row(
     OptionSpec(
         SafeText.const("strategy_config"),
         _MAPPING,
+        holds_options=True,
         null=NullMeans.NOT_SET,
         excludes=("rules",),
         owner=_NESTED_RULE,
@@ -301,6 +302,7 @@ _NESTED = option_row(
     OptionSpec(
         SafeText.const("rules"),
         _LIST,
+        holds_options=True,
         excludes=_ONE_CHILD,
         owner=_NESTED_RULE,
         checked=Checked.OWNER,

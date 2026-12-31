@@ -131,6 +131,7 @@ class OptionSpec:
     checked: Checked = Checked.PART
     names_column: bool = False
     holds_names: bool = False  # text or a list that names something other than one column
+    holds_options: bool = False  # a mapping, or a list of mappings, of further options
     any_text_when: Sibling | None = None
     false_means_missing: bool = False
     excludes: tuple[str, ...] = ()
@@ -203,6 +204,15 @@ class OptionRow:
 _NAME_OPTIONS: set[str] = set()
 
 
+# Every option of a row whose value holds further options, the only values the name walk enters.
+_NESTED_OPTIONS: set[str] = set()
+
+
+def nested_options() -> frozenset[str]:
+    """The option keys whose values are option structures; any other value is a literal."""
+    return frozenset(_NESTED_OPTIONS)
+
+
 def register_name_options(keys: Iterable[str]) -> None:
     """Record option keys whose values are names, for a catalog that builds no `OptionRow`."""
     for key in keys:
@@ -226,6 +236,8 @@ def option_row(name: object, *options: object) -> OptionRow:
     )
     by_name = {str(spec.name): spec for spec in specs}
     register_name_options(k for k, s in by_name.items() if s.names_column or s.holds_names)
+    for key in (k for k, s in by_name.items() if s.holds_options):
+        _NESTED_OPTIONS.add(key)
     for spec in specs:
         if any(sibling not in by_name for sibling in spec.siblings):
             raise ValueError("the description of an option names an option that its row lacks")

@@ -207,13 +207,12 @@ class _Walk:
 
 
 def own_url_holds_password(text: str) -> bool:
-    """Whether `text` itself begins `scheme://user:password@`, the entry rule for names. Display
-    redaction (`scan_locator`) is separate and wider: nothing nested or unparsable counts here."""
-    text = text.lstrip(_C0_AND_SPACE)
-    found = _SCHEME.match(text)
-    if found is None or not text.startswith("//", found.end()):
+    """Whether `text` begins `scheme://user:password@` at its first character, the entry rule for
+    names. Display redaction (`scan_locator`) is separate and wider."""
+    scheme, separator, _ = text.partition("://")
+    if not (separator and scheme[:1].isalpha() and set(scheme) <= _SCHEME_CHARS):
         return False
-    start = found.end() + 2
+    start = len(scheme) + len(separator)
     at = text.rfind("@", start, _scan(text, start, "/?#"))
     return at >= 0 and bool(text[start:at].partition(":")[2])
 

@@ -13,7 +13,7 @@ from typing import Any
 from pydantic import BaseModel, model_validator
 
 from decoy_engine._config_text import refuse_name
-from decoy_engine.contracts.option_row import name_options
+from decoy_engine.contracts.option_row import name_options, nested_options
 
 KEYS = "<keys>"  # the names are the keys of the mapping reached
 EACH = "*"  # every item of a list, or every value of a mapping
@@ -85,20 +85,20 @@ Segments = tuple[str | int, ...]
 def _named_options(
     node: Any, at: Segments, keys: frozenset[str], seen: set[int]
 ) -> Iterator[tuple[Segments, object]]:
-    """`(position, value)` for each value under one of `keys`, however deep. A key the config
-    wrote is not shown: a position holds engine keys and indexes only."""
+    """`(position, value)` for each value under one of `keys`, through the declared option
+    structures (`nested_options`) only: any other value is a literal. A key the config wrote is
+    not shown: a position holds engine keys and indexes only."""
     if id(node) in seen:
         return
     seen.add(id(node))
     if isinstance(node, BaseModel):
         node = dict(node)
     if isinstance(node, Mapping):
-        for index, (key, value) in enumerate(node.items()):
-            known = isinstance(key, str) and key in keys
-            here = (*at, key) if known else (*at, index)
-            if known:
-                yield from _walk(value, (), here, keys)
-            yield from _named_options(value, here, keys, seen)
+        for key, value in node.items():
+            if isinstance(key, str) and key in keys:
+                yield from _walk(value, (), (*at, key), keys)
+            elif isinstance(key, str) and key in nested_options():
+                yield from _named_options(value, (*at, key), keys, seen)
     elif isinstance(node, (list, tuple)):
         for index, item in enumerate(node):
             yield from _named_options(item, (*at, index), keys, seen)

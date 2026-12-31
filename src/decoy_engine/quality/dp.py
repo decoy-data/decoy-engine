@@ -68,7 +68,6 @@ import uuid
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from decoy_engine import reasons
-from decoy_engine._config_text import refuse_names
 from decoy_engine.quality.carriers import (
     CarrierTable,
     dp_input_boundary,
@@ -366,7 +365,6 @@ def fit_dp_snapshot(
         DpBudgetError: `dp_epsilon_unsupported` (over the ceiling) or
             `dp_budget_infeasible` (the request cannot fund the schedule).
     """
-    refuse_names(column_schema, "column_schema")  # the released document copies its keys
     return _fit_dp_snapshot_with_backend(
         source,
         column_schema,

@@ -8,7 +8,7 @@ import time
 import typing
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import pandas as pd
 import pyarrow as pa
@@ -35,6 +35,7 @@ from decoy_engine.config._parse import parse_relationship_config
 from decoy_engine.contracts import option_row as option_row_module
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.plan import run_config_only_checks
+from decoy_engine.plan._types import PlanRelationship, PlanRelationshipEnd
 from decoy_engine.profile import profile_source
 from decoy_engine.profile._declared_columns import DeclarationRequest, prepare_declared_sources
 from decoy_engine.profile._walk import walk_dataframe
@@ -56,10 +57,11 @@ REFUSED = [
     f"https://:{PASSWORD}@host",
     f"sftp://deploy:{PASSWORD}@host/path",
     f"postgres://us@corp.com:{PASSWORD}@host/db",
-    f"  postgres://admin:{PASSWORD}@db/app",
+    f"x://u:{PASSWORD}@h",
 ]
 ACCEPTED = [
     "customer_id",
+    "  https://u:x@h",
     "amount (USD/kg)",
     "Date of birth (DD/MM/YYYY)",
     "owner@example.com",
@@ -345,24 +347,32 @@ def _holds_texts(annotation: Any) -> bool:
     stack = [annotation]
     while stack:
         kind = stack.pop()
-        args = typing.get_args(kind)
+        if typing.get_origin(kind) is Annotated:
+            kind = typing.get_args(kind)[0]
+        args = tuple(
+            typing.get_args(a)[0] if typing.get_origin(a) is Annotated else a
+            for a in typing.get_args(kind)
+        )
         if typing.get_origin(kind) in (list, set, frozenset, tuple, dict) and str in args:
             return True
         stack.extend(args)
     return False
 
 
-def test_every_name_field_of_a_config_model_has_a_place() -> None:
-    missing = sorted(
+def _unplaced(places: tuple[tuple[str, ...], ...]) -> list[tuple[str, str, str]]:
+    return sorted(
         {
             (model, field, ".".join(path))
             for model, field, path in _leaves(PipelineConfig, (), frozenset({PipelineConfig}))
             if _NAME_WORD.search(field) or field.endswith("(texts)")
             if (model, field) not in _NOT_A_NAME
-            if not any(place[: len(path)] == path for place in NAME_PLACES)
+            if not any(place[: len(path)] == path for place in places)
         }
     )
-    assert missing == []
+
+
+def test_every_name_field_of_a_config_model_has_a_place() -> None:
+    assert _unplaced(NAME_PLACES) == []
 
 
 @pytest.mark.serial
@@ -470,3 +480,76 @@ def test_a_label_of_a_frame_is_refused_before_it_is_logged(
             )
         )
     assert PASSWORD not in caplog.text
+
+
+def _column(column: dict[str, Any], kind: str = "columns") -> dict[str, Any]:
+    return {"tables": [{kind: [{"name": "c", **column}]}]}
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        _column({"type": "provider", "provider": "p", "group": NAME}, "generate_columns"),
+        _column({"provider_config": {"bundle": [{"column": NAME}]}}),
+        _column({"provider_config": {"bundle": [{"config": {"namespace": NAME}}]}}),
+    ],
+    ids=["a provider's group", "a bundle item", "a bundle item's config"],
+)
+def test_a_name_in_a_declared_option_structure(config: dict[str, Any]) -> None:
+    _refused(lambda: refuse_config_names(config))
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        {"provider_config": {"faker_kwargs": {"elements": [{"namespace": NAME}]}}},
+        {"provider_config": {"mapping": {"column": NAME}}},
+        {"faker_kwargs": {"elements": [{"column": NAME}]}},
+    ],
+    ids=["elements", "a literal mapping", "generate literal"],
+)
+def test_a_literal_value_is_not_walked_as_options(column: dict[str, Any]) -> None:
+    kind = "columns" if "provider_config" in column else "generate_columns"
+    refuse_config_names(_column(column, kind))
+
+
+def _subset(**more: Any) -> Any:
+    given: dict[str, Any] = {
+        "sources": {"a": pa.table({"id": [1]})},
+        "relationships": (),
+        "seeds": (SeedSpec(table="a", mode="count", count=1),),
+    }
+    return run_subset_preflight(**{**given, **more})
+
+
+_EDGE = PlanRelationship(
+    parent=PlanRelationshipEnd(table="a", columns=("id",)),
+    children=(PlanRelationshipEnd(table="a", columns=(NAME,)),),
+    orphan_policy="preserve",
+    namespace=None,
+)
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"sources": {"a": pa.table({"id": [1]}), "b": pa.table({NAME: [1]})}},
+        {"seeds": (SeedSpec(table=NAME, mode="count", count=1),)},
+        {"seeds": (SeedSpec(table="a", mode="keys", key_columns=(NAME,), keys=((1,),)),)},
+        {"relationships": (_EDGE,)},
+    ],
+    ids=["a table no relation reaches", "a missing seed table", "a seed key", "a relationship"],
+)
+def test_every_name_standalone_subset_takes_in(more: dict[str, Any]) -> None:
+    _refused(lambda: _subset(**more))
+
+
+def test_the_dp_fit_still_says_that_a_schema_is_no_dictionary() -> None:
+    with pytest.raises(Exception) as raised:
+        fit_dp_snapshot(FRAME, None, epsilon=1.0, delta=1e-6)  # type: ignore[arg-type]
+    assert raised.value.code == reasons.quality.DP_SCHEMA_TYPE
+
+
+def test_the_guard_reports_a_place_that_is_taken_out() -> None:
+    without = tuple(p for p in NAME_PLACES if p[-1] != "read_as_text")
+    assert ("FileSource", "read_as_text (texts)", "sources.*.read_as_text") in _unplaced(without)
