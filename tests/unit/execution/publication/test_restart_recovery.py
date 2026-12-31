@@ -13,13 +13,20 @@ import errno
 import shutil
 import signal
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from decoy_engine.fileaccess import CommitUncertain
-from decoy_engine.publication import PublicationRefused, PublicationRequest, SinkState
+from decoy_engine.publication import (
+    PublicationRefused,
+    PublicationRequest,
+    SinkState,
+    decode_descriptor,
+    encode_descriptor,
+)
 from decoy_engine.reasons import PublicationState
 from tests.fileaccess.publication._chain_support import Recorder, anchor_at, key
 from tests.unit.execution.publication._sink_support import (
@@ -57,11 +64,13 @@ def _fail_after_rename(rec_box: list[Recorder], target: tuple[int, int]) -> Any:
     return fail
 
 
-def _uncertain_sink(make: Any, base: Path, patch: pytest.MonkeyPatch) -> Any:
+def _uncertain_sink(
+    make: Any, base: Path, patch: pytest.MonkeyPatch, digest: str | None = None
+) -> Any:
     """A sink whose commit bound the unit and then failed the parent fsync (the commit point)."""
     box: list[Recorder] = []
     box.append(Recorder(patch, fail=_fail_after_rename(box, key(base))))
-    sink = make(PublicationRequest("op-1"))
+    sink = make(PublicationRequest("op-1", pipeline_sha256=digest))
     sink.write("customers", table("A"))
     with pytest.raises(CommitUncertain):
         sink.commit()
@@ -247,3 +256,24 @@ def test_restart_same_operation_different_result(policy: str, tmp_path: Path) ->
         assert fresh.state is S.ABORTED
     assert snapshot(leaf) == before
     assert stages(base) == []
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+def test_restart_recovery_a_record_of_another_pipeline_stays_a_conflict(
+    policy: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reason of the first `reconcile()` is the one every later call reports."""
+    base = tmp_path / "root"
+    base.mkdir()
+    if policy == "ambient":
+        anchor_at(monkeypatch, base)
+    record = base / "out" / DESCRIPTOR
+    with sink_factory(policy, base) as make:
+        with monkeypatch.context() as patch:
+            sink = _uncertain_sink(make, base, patch, "a" * 64)
+        other = replace(decode_descriptor(record.read_bytes()), pipeline_sha256="b" * 64)
+        record.chmod(0o600)
+        record.write_bytes(encode_descriptor(other))
+        for call in (sink.reconcile, sink.reconcile, sink.commit):
+            assert _refused(call).code == "publication_operation_conflict"
+        assert sink.state is S.REFUSED

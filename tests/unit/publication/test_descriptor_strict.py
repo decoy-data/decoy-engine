@@ -108,7 +108,7 @@ def _forged_result_id() -> bytes:
 CELLS: dict[str, tuple[Callable[[], bytes], str]] = {
     # version
     "schema_missing": (_drop("schema"), "schema_missing"),
-    "schema_next": (_with(schema="decoy-publication/v2"), "schema_unknown"),
+    "schema_next": (_with(schema="decoy-publication/v3"), "schema_unknown"),
     "schema_newline": (_with(schema="decoy-publication/v1\n"), "schema_unknown"),
     "schema_not_str": (_with(schema=1), "schema_unknown"),
     # fields

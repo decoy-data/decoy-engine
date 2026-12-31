@@ -13,6 +13,8 @@ mixed: a cell does not say which of the two made it, and `cause` names why.
 `masked_rows` answers the other question a caller asks of the same walk: whether a cell can still
 hold its source value. `unmask` reverses by `of`; the check before a run reads `masked_rows`.
 The check after a run reads `of` and `row_rule`, which names what decides the rows left as they were.
+`of` also says whether a full-length `hash` alone made the column, the one case where `unmask` reads
+a vault without being told that the vault belongs to the file.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from copy import copy
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal
 
+from decoy_engine.contracts.output_width import hash_width
 from decoy_engine.plan.column_access._declarations import (
     column_access,
     has_when,
@@ -45,6 +48,11 @@ MIXED_CAUSES: Final = (
 )
 
 Column = tuple[str, str]
+# What can have written a cell. `ValueOrigin.hash_only` holds only when the first is all there is.
+_FULL_HASH: Final = "full_hash"
+_OTHER_RULE: Final = "other_rule"
+_NO_RULE: Final = "no_rule"
+_UNKNOWN: Final = "unknown"
 # In how many rows a rule replaces the source value.
 MaskedRows = Literal["all", "some", "none"]
 # `relationships.normalize_orphan_policy_lookup` keys: parent table and columns, child table and
@@ -71,13 +79,15 @@ class ValueOrigin:
     the column. `null_loses_key` says a null may stand for a key of which only one part was null:
     masking writes a null to every column of such a key. `may_hold_parent_value` marks a foreign
     key the config does not list: the out-of-core join can have written a masked parent value into
-    it."""
+    it. `hash_only` says a full-length `hash` wrote the column and nothing else can have written
+    or left a cell of it."""
 
     fpe: FpeRule | None
     cause: str | None
     kept: bool
     null_loses_key: bool
     may_hold_parent_value: bool
+    hash_only: bool
 
 
 @dataclass(frozen=True)
@@ -96,12 +106,14 @@ class RowRule:
 class _Makers:
     """The rules that can have made a column's cells. `raw` is a cell no rule changed, and
     `source` says a cell may still hold its source value: unlike `raw`, it is false for a column
-    that another rule overwrites in every row."""
+    that another rule overwrites in every row. `writers` names everything that can have written
+    or left a cell."""
 
     fpe: list[FpeRule] = field(default_factory=list)
     one_way: bool = False
     raw: bool = False
     source: bool = False
+    writers: set[str] = field(default_factory=set)
     causes: set[str] = field(default_factory=set)
 
     def add(self, other: _Makers) -> None:
@@ -109,6 +121,7 @@ class _Makers:
         self.one_way |= other.one_way
         self.raw |= other.raw
         self.source |= other.source
+        self.writers |= other.writers
         self.causes |= other.causes
 
     def covers(self, other: _Makers) -> bool:
@@ -180,6 +193,7 @@ class ValueOrigins:
             # Only the key that writes this column counts, not a composite key further up.
             null_loses_key=any(composite for _, _, composite in self._steps((table, column))),
             may_hold_parent_value=self._below_a_masked_key((table, column)),
+            hash_only=makers.writers == {_FULL_HASH},
         )
 
     def row_rule(self, table: str, column: str) -> RowRule | None:
@@ -267,14 +281,19 @@ class ValueOrigins:
         for parent, policy, _ in parents:
             above = _Makers()
             # A key that leads back to itself is not settled yet: nothing proves its first value.
-            above.add(self._settled.get(parent) or _Makers(one_way=True, source=True))
+            above.add(
+                self._settled.get(parent) or _Makers(one_way=True, source=True, writers={_UNKNOWN})
+            )
             if policy in ("preserve", "warn"):
                 above.raw = above.source = True
+                above.writers.add(_NO_RULE)
                 above.causes.add(ORPHAN_POLICY)
             elif policy == "remap":
                 # The run masks an orphan with the rule the parent column declares, ungated.
                 minted = self._declared(self._entries.get(parent))
                 above.source |= minted.source
+                # `covers` does not tell one one-way rule from another, so this is carried alone.
+                above.writers |= minted.writers
                 if not above.covers(minted):
                     above.causes.add(ORPHAN_POLICY)
                     above.add(minted)
@@ -283,6 +302,7 @@ class ValueOrigins:
             found.add(self._declared(entry))
             if entry is not None and has_when(entry):
                 found.raw = found.source = True
+                found.writers.add(_NO_RULE)
                 found.causes.add(WHEN_GATE)
         self._add_other_writers(column, found)
         if not parents and self._overwritten(column):
@@ -304,12 +324,14 @@ class ValueOrigins:
         """What the column's own rule makes, on the rows it runs on."""
         strategy = None if entry is None else entry.get("strategy")
         if entry is None or strategy in (None, "passthrough"):
-            return _Makers(raw=True, source=True)
+            return _Makers(raw=True, source=True, writers={_NO_RULE})
         if self._asks is not None and not removes_kind(entry, self._asks[0], self._registry):
-            return _Makers(raw=True, source=True)
-        if strategy != "fpe" or provider_is_composite(entry.get("provider"), self._registry):
-            return _Makers(one_way=True)
+            return _Makers(raw=True, source=True, writers={_NO_RULE})
         cfg = entry.get("provider_config") or {}
+        composite = provider_is_composite(entry.get("provider"), self._registry)
+        if strategy != "fpe" or composite:
+            full = strategy == "hash" and not composite and hash_width(cfg) == hash_width({})
+            return _Makers(one_way=True, writers={_FULL_HASH if full else _OTHER_RULE})
         name = str(entry.get("name"))
         group = cfg.get("fpe_join_group") or None
         rule = FpeRule(
@@ -318,7 +340,7 @@ class ValueOrigins:
             settings=resolve_fpe_settings(cfg),
             column=name,
         )
-        return _Makers(fpe=[rule])
+        return _Makers(fpe=[rule], writers={_OTHER_RULE})
 
     def _never_runs(self, column: Column, entry: Mapping[str, Any]) -> bool:
         """A child key column's own strategy does not run, so it writes nothing beside the key. A
@@ -341,5 +363,6 @@ class ValueOrigins:
             access = column_access(entry, self._registry)
             if column[1] in access.writes or access.writes_unknown:
                 found.one_way = True
+                found.writers.add(_OTHER_RULE)
                 joint = entry.get("strategy") == "joint_mask"
                 found.causes.add(WRITTEN_BY_JOINT_MASK if joint else WRITTEN_BY_ANOTHER_RULE)

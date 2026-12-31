@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine._config_text import refuse_names
 from decoy_engine.quality.carriers import (
     CarrierError,
     _validate_bound,
@@ -75,6 +76,7 @@ def parse_column_schema(
     schedule needs to know a column's mechanism domain and bin edges."""
     if not isinstance(column_schema, dict):
         raise CarrierError(reasons.quality.DP_SCHEMA_TYPE)
+    refuse_names(column_schema, "column_schema")  # the released document copies its keys
     numeric_bounds: dict[str, tuple[float, float]] = {}
     categorical_carriers: dict[str, str] = {}
     for name, spec in column_schema.items():

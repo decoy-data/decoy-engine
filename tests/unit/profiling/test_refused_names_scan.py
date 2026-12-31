@@ -13,7 +13,8 @@ from decoy_engine.profiling._starter_targets import allocate_targets, check_rela
 from decoy_engine.profiling.scan_set import scan_sources
 
 PASSWORD = "made-up-pw-93"
-URL = f"postgres://admin:{PASSWORD}@db.internal:5432/app"
+# A secret in the query: the display policy refuses it, and the entry check lets it in.
+URL = f"postgres://db.internal:5432/app?password={PASSWORD}"
 
 
 def _source(tmp_path: Path) -> dict[str, Any]:

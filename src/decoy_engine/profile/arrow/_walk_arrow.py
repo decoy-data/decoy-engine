@@ -13,7 +13,10 @@ from typing import Any
 
 import pyarrow as pa
 
-from decoy_engine._arrow_types import is_text
+from decoy_engine._arrow_types import (
+    decode_run_ends,
+    is_text,
+)
 from decoy_engine.internal.pandas_compat import (
     arrow_dtype_label,
     arrow_missing_mask,
@@ -105,13 +108,8 @@ def _normalize(arr: pa.Array) -> pa.Array:
     if isinstance(t, pa.BaseExtensionType):
         return _normalize(arr.storage)
     if pa.types.is_run_end_encoded(t):
-        try:
-            return _normalize(pc.run_end_decode(arr))
-        except pa.ArrowNotImplementedError:
-            # No decode kernel for view values: normalize the values, then decode.
-            values = _normalize(arr.values)
-            rebuilt = pa.RunEndEncodedArray.from_arrays(arr.run_ends, values)
-            return pc.run_end_decode(rebuilt.slice(arr.offset, len(arr)))
+        # With no decode kernel for view values, the normalized values are decoded.
+        return _normalize(decode_run_ends(arr, _normalize))
     # The view predicates arrive in PyArrow 16. The declared floor is 14, where no value can
     # have a view type, so a missing predicate means "not a view".
     if hasattr(pa.types, "is_string_view") and pa.types.is_string_view(t):

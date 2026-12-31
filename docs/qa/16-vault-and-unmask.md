@@ -24,8 +24,8 @@ reversible.
 - A vault written under a different seed-protocol version is refused before decryption
   (`vault_protocol_version_mismatch`). A wrong key gives `vault_key_mismatch`.
 - `unmask_pipeline` takes the same config the mask run used. It reports a status per
-  column: `reversed_unverified` for `fpe`, `vault_reversed` or `vault_miss` for vaulted
-  columns, `irreversible` for one-way columns with no vault, `untouched` for unmasked
+  column: `reversed_unverified` for `fpe`, `vault_reversed`, `vault_reversed_unverified` or
+  `vault_miss` for vaulted columns, `irreversible` for one-way columns with no vault, `untouched` for unmasked
   columns, `not_reversed_mixed` for a column that fpe made only in part.
 - An fpe column is reversed only when the config proves how every non-null cell was made. A
   child key reverses with its parent's rule. A mixed column keeps its masked values.
@@ -41,19 +41,19 @@ reversible.
 |---|---|---|
 | VAULT-01 | Mask with `fpe` on an SSN column, then `unmask_pipeline` with the same config and secret. | Every value round-trips exactly. The column reports `reversed_unverified`. |
 | VAULT-02 | Unmask VAULT-01's output with a different secret. | Values do not match the source, and the column still reports `reversed_unverified`: FF1 is unauthenticated, so a wrong key gives plausible wrong values with no error. |
-| VAULT-03 | `hash` column with `vault: true` and a vault path, then unmask with the vault. | Every value recovered. Status `vault_reversed`, zero misses. |
+| VAULT-03 | `hash` column with `vault: true` and a vault path, then unmask with the vault and no `vault_origin`. | Every value recovered. Status `vault_reversed_unverified`, `left_masked` 0. With `vault_origin="proven"` the status is `vault_reversed`. |
 | VAULT-04 | Same column with `vault: true` but no vault path; and a vault path with no `vault: true` column. | No vault file is written in either case. |
 | VAULT-05 | `vault: true` with no namespace; on `fpe`; on `passthrough`. | `plan.vault_requires_namespace`; `plan.vault_strategy_reversible`; `plan.vault_strategy_unmasked`, all at compile. |
-| VAULT-06 | Unmask with a vault written by a run that used a different secret or namespace. | `vault_miss` with zero hits. No wrong values are written as if recovered. Lookup is by (namespace, masked value) with no run identity, so a vault from a run with the same config, secret and namespace can hit. |
+| VAULT-06 | Two runs of one pipeline with different data. Unmask the second output with the first vault and no `vault_origin`, for each strategy that accepts `vault: true`. | Full-length `hash`: only values the two runs share come back. Every other strategy: `runtime.vault_origin_unproven` with the column names, and nothing is returned. |
 | VAULT-07 | Open a vault with a different mask secret. | `runtime.vault_key_mismatch`. |
 | VAULT-08 | Truncate the vault file; corrupt its magic bytes. | `runtime.vault_unreadable` for both. |
-| VAULT-09 | `faker` column with `allow_collisions: true` and `vault: true` where two sources share a masked value. | Those entries are dropped. `ambiguous_dropped` is non-zero in the header and in the unmask report. No value is recovered wrongly. |
+| VAULT-09 | `faker` column with `allow_collisions: true` and `vault: true` where two sources share a masked value; unmask with `vault_origin="proven"`. | Those entries are dropped. `ambiguous_dropped` is non-zero in the header and in the unmask report, and `left_masked` counts the cells. No value is recovered wrongly. |
 | VAULT-10 | Search the vault file's bytes for a known source value. | Absent. Only the JSON header is readable, and it holds no values. |
 | VAULT-11 | `fpe` with `validate_luhn: true` on a column where one source value fails Luhn, then unmask. | Luhn-valid sources round-trip exactly. The invalid one returns with its body exact and last digit normalised, and the report carries the caveat. |
 | VAULT-12 | Unmask a table with an `fpe` column behind a `when:` and a second plain `fpe` column. | The gated column keeps its masked values: `not_reversed_mixed`, cause `when_gate`. The second column round-trips. |
 | VAULT-13 | Unmask an `fpe` child key under each `orphan_policy`. | `fail` and `remap` round-trip. `preserve` and `warn` give `not_reversed_mixed`, cause `orphan_policy`, and the values stay masked. |
 | VAULT-14 | Unmask a two-column `fpe` child key where one row had one null part. | The full keys round-trip. Both columns report one row with a null key as not recoverable. |
-| VAULT-15 | Mask a `faker`, a `categorical` and a drawing `formula` column with `vault: true` and no `namespace`, then unmask with the config as written and the vault. | Every value recovered, `vault_reversed`. |
+| VAULT-15 | Mask a `faker`, a `categorical` and a drawing `formula` column with `vault: true` and no `namespace`, then unmask with the config as written, the vault and `vault_origin="proven"`. | Every value recovered, `vault_reversed`. |
 
 ## Open points
 

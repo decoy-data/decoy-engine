@@ -66,6 +66,7 @@ from pydantic import (
 )
 
 from decoy_engine._execution_error import name_repr
+from decoy_engine.config._entry_names import names_checked
 from decoy_engine.errors import ConfigRuleError
 
 
@@ -104,6 +105,7 @@ class FixedWidthLayout(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
+    name_check = names_checked((("columns", "*", "name"),))
 
     columns: list[FixedWidthColumn] = Field(..., min_length=1)
     # F06: when true a record must be EXACTLY `record_width` long. The default keeps the

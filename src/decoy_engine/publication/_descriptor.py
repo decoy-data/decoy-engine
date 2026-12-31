@@ -70,6 +70,7 @@ __all__ = [
     "REFUSAL_PREFIX",
     "RESULT_DOMAIN",
     "SCHEMA",
+    "SCHEMA_V2",
     "VAULT_FIELDS",
     "Artifact",
     "Check",
@@ -84,6 +85,8 @@ __all__ = [
 ]
 
 SCHEMA: Final = "decoy-publication/v1"
+# v1 plus the digest of the pipeline file of the run. Written only when the caller gives one.
+SCHEMA_V2: Final = "decoy-publication/v2"
 MAX_DESCRIPTOR_BYTES: Final = 1 << 20
 RESULT_DOMAIN: Final = b"decoy-publication-result/v1\x00"
 REFUSAL_PREFIX: Final = "descriptor_refused:"
@@ -144,7 +147,8 @@ class DescriptorVault:
 
 @dataclass(frozen=True)
 class Descriptor:
-    """The typed descriptor; the same model is written and read."""
+    """The typed descriptor; the same model is written and read. ``pipeline_sha256`` is set on
+    a v2 record and None on a v1 record."""
 
     schema: str
     unit: Unit
@@ -153,6 +157,7 @@ class Descriptor:
     artifacts: tuple[Artifact, ...]
     vault: DescriptorVault | None
     engine_version: str
+    pipeline_sha256: str | None = None
 
 
 def _load(spec: Spec, raw: Any) -> Any:
@@ -197,7 +202,18 @@ DESCRIPTOR_FIELDS: Final[tuple[tuple[str, Spec], ...]] = (
     ("vault", NullableSpec(ObjectSpec(DescriptorVault, VAULT_FIELDS))),
     ("engine_version", ShapedSpec(_VERSION_PATTERN, lambda v: _VERSION.fullmatch(v) is not None)),
 )
+DESCRIPTOR_V2_FIELDS: Final[tuple[tuple[str, Spec], ...]] = (
+    ("schema", ExactSpec(SCHEMA_V2)),
+    *DESCRIPTOR_FIELDS[1:],
+    ("pipeline_sha256", _HEX),
+)
 _DOCUMENT = ObjectSpec(Descriptor, DESCRIPTOR_FIELDS)
+_DOCUMENT_V2 = ObjectSpec(Descriptor, DESCRIPTOR_V2_FIELDS)
+
+
+def _document_for(schema: object) -> ObjectSpec:
+    """The declaration of one tag. Every tag but v2 is judged as v1, which refuses the others."""
+    return _DOCUMENT_V2 if schema == SCHEMA_V2 else _DOCUMENT
 
 
 def describe_declaration() -> tuple[tuple[str, str], ...]:
@@ -234,7 +250,7 @@ def descriptor_digest(data: bytes) -> str:
 
 def _check_document(raw: Any) -> Descriptor:
     """The declaration plus the document rules; the writer and the reader both end here."""
-    descriptor: Descriptor = _load(_DOCUMENT, raw)
+    descriptor: Descriptor = _load(_document_for(raw["schema"]), raw)
     paths = [a.path for a in descriptor.artifacts]
     if any(a > b for a, b in pairwise(paths)):
         _refuse("artifacts_order")
@@ -255,6 +271,7 @@ def build_descriptor(
     vault: DescriptorVault | None,
     unit: Unit = UNIT_IMMUTABLE_DIRECTORY,
     engine_version: str = __version__,
+    pipeline_sha256: str | None = None,
 ) -> Descriptor:
     """A checked descriptor for measured ``artifacts``, sorted, with its ``result_id``."""
     listed = list(artifacts)
@@ -262,20 +279,31 @@ def build_descriptor(
         _load(_ARTIFACT, _dump(_ARTIFACT, artifact))
     ordered = _ordered(listed)
     descriptor = Descriptor(
-        schema=SCHEMA,
+        schema=SCHEMA if pipeline_sha256 is None else SCHEMA_V2,
         unit=unit,
         operation_id=operation_id,
         result_id=compute_result_id(ordered),
         artifacts=ordered,
         vault=vault,
         engine_version=engine_version,
+        pipeline_sha256=pipeline_sha256,
     )
-    return _check_document(_dump(_DOCUMENT, descriptor))
+    return _check_document(_dump(_document_for(descriptor.schema), descriptor))
+
+
+def meets_pipeline(bound: Descriptor, required: str | None) -> bool:
+    """Whether a stored record answers a request: one that names a pipeline digest is answered
+    only by a record that carries the same digest, so never by a v1 record."""
+    return required is None or bound.pipeline_sha256 == required
 
 
 def encode_descriptor(descriptor: Descriptor) -> bytes:
     """The canonical bytes of ``descriptor``, refused on the same rules the reader applies."""
-    document = _dump(_DOCUMENT, descriptor)
+    # The field list of a tag would drop or miss the digest without a word.
+    if type(descriptor) is Descriptor:
+        if (descriptor.schema == SCHEMA_V2) != (descriptor.pipeline_sha256 is not None):
+            _refuse("missing_field" if descriptor.pipeline_sha256 is None else "unknown_field")
+    document = _dump(_document_for(getattr(descriptor, "schema", None)), descriptor)
     _check_document(document)
     data = _canonical_or_refuse(document)
     if len(data) > MAX_DESCRIPTOR_BYTES:
@@ -302,8 +330,9 @@ def decode_descriptor(data: bytes) -> Descriptor:
         _refuse("not_object")
     if "schema" not in raw:
         _refuse("schema_missing")
-    _load(_SCHEMA_TAG, raw["schema"])
+    document = _document_for(raw["schema"])
+    _load(document.fields[0][1], raw["schema"])
     descriptor = _check_document(raw)
-    if _canonical_or_refuse(_dump(_DOCUMENT, descriptor)) != data:
+    if _canonical_or_refuse(_dump(document, descriptor)) != data:
         _refuse("not_canonical")
     return descriptor

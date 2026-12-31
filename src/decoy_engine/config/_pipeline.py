@@ -51,6 +51,7 @@ from decoy_engine.config._delivery import (
     best_effort_text,
     is_unreleased_delivery_mode,
 )
+from decoy_engine.config._entry_names import NAME_PLACES, names_checked
 from decoy_engine.config._errors import refusals_placed_at
 from decoy_engine.config._generate_options import problem_details
 from decoy_engine.config._generate_relational import (
@@ -122,6 +123,7 @@ class PipelineConfig(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    name_check = names_checked(NAME_PLACES)
 
     version: Literal[2]
     # Optional pipeline name (PROJECT-LAYOUT). Strict: a non-string is refused, never coerced.

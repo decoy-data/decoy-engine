@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import BaseModel
 from pydantic_core import ValidationError
 
+from decoy_engine import reasons
 from decoy_engine.config._delivery import DeliveryConfig
 from decoy_engine.config._errors import PipelineConfigError
 from decoy_engine.config._pipeline import PipelineConfig
@@ -15,7 +16,16 @@ from decoy_engine.config._pre_scan import PreScanConfig, hash_input_of
 from decoy_engine.config._relationships import RelationshipConfig
 from decoy_engine.config._tables import TableConfig
 from decoy_engine.contracts.value_keyed import stamp_value_keyed_faker
+from decoy_engine.errors import PipelineValidationError
 from decoy_engine.safe_output import ConfigProblem, validation_problems
+
+
+def _name_problems(exc: PipelineValidationError) -> tuple[ConfigProblem, ...]:
+    """A refused name, as the parsers report a problem; any other refusal goes on as it is."""
+    code = reasons.config.NAME_HOLDS_PASSWORD
+    if exc.code != code:
+        raise exc
+    return (ConfigProblem(code, exc.path or "", reasons.lookup(code)[0].summary),)
 
 
 def parse_pipeline_config(raw: Any) -> PipelineConfig:
@@ -30,6 +40,8 @@ def parse_pipeline_config(raw: Any) -> PipelineConfig:
         return PipelineConfig.model_validate(raw)
     except ValidationError as exc:
         problems = validation_problems(exc, config=raw)
+    except PipelineValidationError as exc:
+        problems = _name_problems(exc)
     # Raised outside the handler so the Pydantic error is not implicit context.
     raise PipelineConfigError.from_problems(problems)
 
@@ -95,6 +107,8 @@ def parse_relationship_config(raw: Any, *, prefix: str) -> RelationshipConfig:
         return RelationshipConfig.model_validate(raw)
     except ValidationError as exc:
         problems = validation_problems(exc)
+    except PipelineValidationError as exc:
+        problems = _name_problems(exc)
     raise PipelineConfigError.from_problems(problems, prefix=prefix)
 
 

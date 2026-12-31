@@ -39,6 +39,7 @@ from decoy_engine.config._generate_type_checks import (
     weights_list,
 )
 from decoy_engine.config._generate_unique import unique_flag
+from decoy_engine.contracts.option_row import register_name_options
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.expressions import parse_formula
 
@@ -83,9 +84,8 @@ class OptionSpec:
     ``column_in_named_table`` a column of the table that key names; without the companion key
     both fall back to the same table. ``ref_phase`` is ``inline`` (read while the column is
     drawn, so a same-table input must be generated earlier) or ``post_fill`` (read after the
-    source table is complete). The plan check refuses an input that is missing or not ready: a
-    column read before it exists is a null, an empty aggregate or a single group.
-    ``same_batch`` marks the one option a streamed row reads from an earlier column's batch.
+    source table is complete). The plan check refuses a missing or unready input: read early, a
+    column is a null, an empty aggregate or one group. ``same_batch``: reads an earlier column, same batch.
     """
 
     check: Check | None = None
@@ -93,6 +93,7 @@ class OptionSpec:
     ref_context_key: str | None = None
     ref_phase: str = "inline"
     same_batch: bool = False
+    named: bool = False  # a name that is no column of a table
 
 
 @dataclass(frozen=True)
@@ -406,7 +407,7 @@ _BASE_OPTIONS: Mapping[str, TypeOptions] = {
     # A registry provider by name. `field` and `group` bind one slot of a composite provider to a
     # row; the plan check decides which providers take them.
     "provider": TypeOptions(
-        {"provider": _S, "locale": _S, "field": _S, "group": _S},
+        {"provider": _S, "locale": _S, "field": _S, "group": OptionSpec(_str, named=True)},
         required=("provider",),
     ),
     "distribution": TypeOptions(
@@ -430,6 +431,9 @@ GENERATE_OPTIONS: Mapping[str, TypeOptions] = {
     else opts
     for name, opts in _BASE_OPTIONS.items()
 }
+
+_SPECS = [item for options in GENERATE_OPTIONS.values() for item in options.keys.items()]
+register_name_options(k for k, s in _SPECS if s.named or s.ref_kind not in (None, "expression"))
 
 # Optional keys whose readers treat None as "not given" (`col.get(k)`, `col.get(k) or default`, or
 # an explicit None test). A None on any other key reaches `int(None)`, `str(None)` or a literal

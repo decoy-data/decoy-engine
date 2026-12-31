@@ -808,7 +808,7 @@
   },
   "src/decoy_engine/unmask.py::unmask_pipeline::lines": {
    "reason": "over the limit when the code-health ratchet was recorded (2026-12-29); may only shrink",
-   "max": 160
+   "max": 141
   },
   "src/decoy_engine/validation/post/_checks/_leakage.py::run_leakage::lines": {
    "reason": "over the limit when the code-health ratchet was recorded (2026-12-29); may only shrink",

@@ -264,7 +264,7 @@ def test_coded_refusal_is_exported_by_reasons_and_is_the_base_of_the_four_famili
 
 
 _UNALIGNED_NS = 45_296_123_456_789  # 12:34:56.123456789 as time64[ns]: pandas cannot represent it
-_HEADER = "postgres://u:F31PASSWORD@h/db"
+_HEADER = "postgres://h/db?password=F31PASSWORD"  # hidden by display, let in by the entry check
 
 
 def _physical_name_texts(exc: BaseException) -> list[str]:

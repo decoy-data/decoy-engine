@@ -11,7 +11,7 @@ judges the options with `Checked.ROW` from their description (`plan/checks/_opti
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import Enum
@@ -130,6 +130,8 @@ class OptionSpec:
     owner: str | None = None
     checked: Checked = Checked.PART
     names_column: bool = False
+    holds_names: bool = False  # text or a list that names something other than one column
+    holds_options: bool = False  # a mapping, or a list of mappings, of further options
     any_text_when: Sibling | None = None
     false_means_missing: bool = False
     excludes: tuple[str, ...] = ()
@@ -198,6 +200,30 @@ class OptionRow:
         return {key: value for key, value in options.items() if key in self.keys}
 
 
+# Every option of a row whose value is a name: filled as the catalogs build their rows.
+_NAME_OPTIONS: set[str] = set()
+
+
+# Every option of a row whose value holds further options, the only values the name walk enters.
+_NESTED_OPTIONS: set[str] = set()
+
+
+def nested_options() -> frozenset[str]:
+    """The option keys whose values are option structures; any other value is a literal."""
+    return frozenset(_NESTED_OPTIONS)
+
+
+def register_name_options(keys: Iterable[str]) -> None:
+    """Record option keys whose values are names, for a catalog that builds no `OptionRow`."""
+    for key in keys:
+        _NAME_OPTIONS.add(key)
+
+
+def name_options() -> frozenset[str]:
+    """The option keys, across all rows built, whose values are names."""
+    return frozenset(_NAME_OPTIONS)
+
+
 def option_row(name: object, *options: object) -> OptionRow:
     """A row of `SafeText.const` values. An option is an `OptionSpec`, or its bare name.
 
@@ -209,6 +235,9 @@ def option_row(name: object, *options: object) -> OptionRow:
         option if isinstance(option, OptionSpec) else OptionSpec(option) for option in options
     )
     by_name = {str(spec.name): spec for spec in specs}
+    register_name_options(k for k, s in by_name.items() if s.names_column or s.holds_names)
+    for key in (k for k, s in by_name.items() if s.holds_options):
+        _NESTED_OPTIONS.add(key)
     for spec in specs:
         if any(sibling not in by_name for sibling in spec.siblings):
             raise ValueError("the description of an option names an option that its row lacks")

@@ -42,6 +42,6 @@ def test_an_ordinary_name_gives_the_same_text(label: str) -> None:
 
 @pytest.mark.parametrize("label", _EXPECTED)
 def test_a_refused_name_is_in_no_rule_message(label: str) -> None:
-    message = rule_messages("postgres://admin:made-up-pw-93@db.internal/app")[label]
+    message = rule_messages("postgres://db.internal/app?password=made-up-pw-93")[label]
     assert message != "accepted"
     assert "made-up-pw-93" not in message

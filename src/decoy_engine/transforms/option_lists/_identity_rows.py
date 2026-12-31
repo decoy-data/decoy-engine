@@ -162,6 +162,7 @@ _FPE = option_row(
     OptionSpec(
         SafeText.const("fpe_join_group"),
         _TEXT,
+        holds_names=True,
         null=NullMeans.NOT_SET,
         valid=SafeText.const("text that two or more fpe columns share"),
         owner="decoy_engine.plan._checks_fpe_join:check_fpe_join_groups",
@@ -284,6 +285,7 @@ _NESTED = option_row(
     OptionSpec(
         SafeText.const("strategy_config"),
         _MAPPING,
+        holds_options=True,
         null=NullMeans.NOT_SET,
         excludes=("rules",),
         owner=_NESTED_RULE,
@@ -293,12 +295,14 @@ _NESTED = option_row(
         SafeText.const("namespace"),
         _TEXT,
         excludes=("rules",),
+        holds_names=True,
         owner=_NESTED_RULE,
         checked=Checked.OWNER,
     ),
     OptionSpec(
         SafeText.const("rules"),
         _LIST,
+        holds_options=True,
         excludes=_ONE_CHILD,
         owner=_NESTED_RULE,
         checked=Checked.OWNER,
@@ -317,6 +321,7 @@ _JOINT_MASK = option_row(
         SafeText.const("columns"),
         _LIST,
         required=True,
+        holds_names=True,
         valid=SafeText.const("a list of the columns that one row of the reference fills"),
         owner="decoy_engine.transforms.joint_mask:joint_mask_columns_problem",
         is_missing=joint_mask_columns_missing,

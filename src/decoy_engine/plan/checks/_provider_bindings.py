@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from decoy_engine.config._entry_names import refuse_config_names
 from decoy_engine.plan.checks._composite_keep import check_composite_groups, check_composite_keep
 from decoy_engine.plan.checks._containers import check_config_containers
 from decoy_engine.plan.column_access import (
@@ -33,6 +34,7 @@ def config_bindings(config: Mapping[str, Any], registry: Any) -> ProviderBinding
     binding is left in the result for the caller to render (`checked` or `runnable`)."""
     # The container rule comes first: every later check reads lists of mappings.
     check_config_containers(config)
+    refuse_config_names(config)
     if registry is None:
         from decoy_engine.providers_v2 import get_default_registry
 

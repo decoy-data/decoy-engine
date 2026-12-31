@@ -90,6 +90,7 @@ EXPECTED_EXITS: dict[tuple[SinkState, Exit], tuple[SinkState, str | None]] = {
     (S.RECOVERING, Exit.FOUND): (S.SEALED, None),
     (S.RECOVERING, Exit.FOUND_NOT_DURABLE): (S.UNCERTAIN, None),
     (S.RECOVERING, Exit.NOT_VISIBLE): (S.REFUSED, "publication_commit_not_visible"),
+    (S.RECOVERING, Exit.OPERATION_CONFLICT): (S.REFUSED, "publication_operation_conflict"),
 }
 
 # The code an exit's caller hands over (a refusal receipt's code); the table may override it.

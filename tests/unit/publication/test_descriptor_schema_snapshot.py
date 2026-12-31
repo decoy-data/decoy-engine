@@ -55,8 +55,16 @@ def test_descriptor_schema_snapshot() -> None:
     assert codec.RESULT_DOMAIN == b"decoy-publication-result/v1\x00"
     assert codec.describe_declaration() == DECLARATION
     # The typed model and the declaration name the same fields in the same order.
-    assert tuple(f.name for f in dataclasses.fields(codec.Descriptor)) == tuple(
-        name for name, _ in DECLARATION
+    assert tuple(f.name for f in dataclasses.fields(codec.Descriptor)) == (
+        *(name for name, _ in DECLARATION),
+        "pipeline_sha256",  # None on v1
+    )
+    # v2 is v1 with its own tag and the digest of the pipeline file.
+    assert codec.SCHEMA_V2 == "decoy-publication/v2"
+    assert tuple((n, s.describe()) for n, s in codec.DESCRIPTOR_V2_FIELDS) == (
+        ("schema", "exact:decoy-publication/v2"),
+        *DECLARATION[1:],
+        ("pipeline_sha256", "fullmatch:[0-9a-f]{64}"),
     )
     assert tuple(f.name for f in dataclasses.fields(codec.Artifact)) == (
         "path",
