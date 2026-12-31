@@ -61,6 +61,16 @@ def _advice_texts() -> dict[str, str]:
             f"{_PAIR} Add both, for example logical_type: {logical} with "
             f"parse_format: {_written(example)}."
         )
+    for logical, example in PARSE_EXAMPLES.items():
+        written = f"logical_type: {logical} with parse_format: {_written(example)}"
+        texts[f"replace:parse_format:{logical}"] = (
+            "parse_format holds a format that a declared column does not take. Replace it: "
+            f"{written}."
+        )
+        texts[f"replace:output_format:{logical}"] = (
+            "output_format holds a format that a declared column does not take. Remove "
+            f"output_format, and give {written}."
+        )
     for direction in ("parse", "output"):
         texts[f"formats:{direction}"] = (
             f"Unknown format id. The ids of {direction}_format are "
@@ -115,16 +125,29 @@ def closed_choice(value: Any, choices: tuple[str, ...], what: str) -> Any:
     return value
 
 
-def _missing_advice(present: dict[str, Any]) -> str:
-    """Which of the two settings to add. A format that was validated names its own type; one
-    that no column can declare (`boolean`) leaves the choice to the pair."""
-    if "logical_type" in present:
-        return f"parse_format:{present['logical_type']}"
-    logical = getattr(present.get("parse_format"), "logical", None)
-    if logical in PARSE_EXAMPLES:
-        return f"logical_type:{logical}"
-    written = getattr(present.get("output_format"), "logical", None)
-    return f"pair:{written if written in PARSE_EXAMPLES else 'integer'}"
+def _missing_advice(present: dict[str, Any]) -> dict[str, Any]:
+    """The error context that says what to write: the word of the advice and, for a suggested
+    parse format, the numbers it must share with the output format that is there."""
+    parsed = getattr(present.get("parse_format"), "logical", None)
+    written = present.get("output_format")
+    rendered = getattr(written, "logical", None)
+    logical = present.get("logical_type") or next(
+        (found for found in (parsed, rendered) if found in PARSE_EXAMPLES), "integer"
+    )
+    if parsed is not None and parsed not in PARSE_EXAMPLES:
+        word = f"replace:parse_format:{logical}"
+    elif rendered is not None and rendered not in PARSE_EXAMPLES:
+        word = f"replace:output_format:{logical}"
+    elif "logical_type" in present:
+        word = f"parse_format:{logical}"
+    elif parsed is not None:
+        word = f"logical_type:{parsed}"
+    else:
+        word = f"pair:{logical}"
+    shared = ("precision", "scale", "currency_code")
+    return {"advice": word} | {
+        key: getattr(written, key) for key in shared if getattr(written, key, None) is not None
+    }
 
 
 def check_column(column: Any) -> str | None:
@@ -139,7 +162,7 @@ def check_column(column: Any) -> str | None:
         raise PydanticCustomError(
             _INVALID,
             "logical_type and parse_format are required together.",
-            {"advice": _missing_advice(present)},
+            _missing_advice(present),
         )
     try:
         build_contract({**present, "error_policy": present.get("error_policy", "fail")})

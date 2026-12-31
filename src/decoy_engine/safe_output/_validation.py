@@ -14,6 +14,7 @@ only through its registered reason code, whose fixed summary replaces the raise-
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
@@ -247,6 +248,26 @@ def register_advice(texts: Mapping[str, str]) -> None:
         _ADVICE[word] = text
 
 
+# The settings of a suggested format that must equal those of the column's output format, and
+# the only values the context may put into an advice text.
+_SHARED_SETTINGS = (
+    ("precision", re.compile(r"\d{1,3}")),
+    ("scale", re.compile(r"\d{1,3}")),
+    ("currency_code", re.compile(r"[A-Z]{3}")),
+)
+
+
+def _advice(ctx: Mapping[str, Any]) -> str | None:
+    text = _ADVICE.get(str(ctx.get("advice")))
+    if text is None:
+        return None
+    for key, shape in _SHARED_SETTINGS:
+        value = ctx.get(key)
+        if type(value) in (int, str) and shape.fullmatch(str(value)):
+            text = re.sub(rf"\b{key}: \w+", f"{key}: {value}", text)
+    return text
+
+
 def _problem(err: Mapping[str, Any]) -> ConfigProblem:
     err_type = str(err["type"])
     ctx = err.get("ctx") or {}
@@ -255,9 +276,7 @@ def _problem(err: Mapping[str, Any]) -> ConfigProblem:
         return ConfigProblem(err_type, location, _text_for(err_type, ctx))
     specs = reasons.lookup(err_type)
     if specs:
-        return ConfigProblem(
-            err_type, location, _ADVICE.get(str(ctx.get("advice"))) or specs[0].summary
-        )
+        return ConfigProblem(err_type, location, _advice(ctx) or specs[0].summary)
     # An unregistered custom type may be author- or data-derived, so it reports as a plain value error.
     return ConfigProblem(_VALUE_ERROR, location, _GENERIC)
 
