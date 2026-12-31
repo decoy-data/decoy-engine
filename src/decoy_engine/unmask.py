@@ -337,7 +337,7 @@ def _decide_column(
     if vaulted and vault is not None and namespace:
         # The vault holds the pairs a run recorded, so it needs no proof of the rule here.
         # Whether it may be read at all is settled for the whole call (`refuse_unproven`).
-        got = recover_column(table, col, str(namespace), vault)
+        got = recover_column(table, col, str(namespace), vault, origin.hash_namespaces)
         report = replace(
             reported(got.status, got.detail), restored=got.restored, left_masked=got.left_masked
         )
@@ -485,7 +485,12 @@ def unmask_pipeline(
             raise ExecutionError(
                 code=exc.code, message=reasons.lookup(exc.code)[0].summary
             ) from exc
-        opened = OpenVault(entries, ambiguous, proven=vault_origin == "proven")
+        opened = OpenVault(
+            entries,
+            ambiguous,
+            proven=vault_origin == "proven",
+            check_key=mask_key if vault_origin is None else None,
+        )
     reports: list[UnmaskColumnReport] = []
     outputs: dict[str, pa.Table] = {}
     warnings: list[str] = []

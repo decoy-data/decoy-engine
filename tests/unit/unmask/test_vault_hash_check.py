@@ -89,8 +89,10 @@ def test_the_cells_that_match_come_back_beside_the_ones_that_do_not(tmp_path: Pa
             pa.timestamp("us", tz="UTC"),
         ),
         pa.array(["", " 7", "007", "True"]),
+        pa.array([dt.datetime(2024, 1, 31, 10, 0, 1)], pa.timestamp("s", tz="America/New_York")),
+        pa.array([dt.time(10, 30), dt.time(0, 0, 0, 5)], pa.time64("us")),
     ],
-    ids=["int", "bool", "decimal", "date", "timestamp", "text"],
+    ids=["int", "bool", "decimal", "date", "timestamp", "text", "zoned", "time"],
 )
 def test_the_values_of_every_hashable_type_still_come_back(
     tmp_path: Path, values: pa.Array
@@ -101,6 +103,41 @@ def test_the_values_of_every_hashable_type_still_come_back(
 
     assert cells(result.outputs["t"], "v") == cells(run.source["t"], "v")
     assert _report(result).left_masked == 0
+
+
+def test_a_gate_removed_from_the_config_changes_no_raw_cell(tmp_path: Path) -> None:
+    gated = {**HASHED, "when": "keep == 'n'"}
+    columns = [gated, {"name": "keep", "strategy": "passthrough"}]
+    run = mask(tmp_path / "run", {"t": ({"v": ["heidi", "ivan"], "keep": ["n", "y"]}, columns)})
+    other = mask_case(tmp_path / "other", CASES["redact"], {"v": ["bob"]})
+    del run.config["tables"][0]["columns"][0]["when"]
+    token, raw = cells(run.masked["t"], "v")
+
+    own = unmask(run)
+    assert cells(own.outputs["t"], "v") == ["heidi", raw]
+    assert (_report(own).restored, _report(own).left_masked) == (1, 1)
+
+    holds_redacted = Run(run.config, run.source, {"t": pa.table({"v": ["REDACTED"]})}, run.vault)
+    assert cells(unmask(holds_redacted, other.vault).outputs["t"], "v") == ["REDACTED"]
+
+
+def test_a_child_key_is_checked_under_its_parents_namespace(tmp_path: Path) -> None:
+    child = {"name": "v", "strategy": "from_parent", "namespace": "own", "vault": True}
+    edge = {
+        "parent": {"table": "p", "columns": ["v"]},
+        "children": [{"table": "c", "columns": ["v"]}],
+        "orphan_policy": "fail",
+    }
+    run = mask(
+        tmp_path,
+        {"p": ({"v": ["heidi", "ivan"]}, [HASHED]), "c": ({"v": ["ivan", "heidi"]}, [child])},
+        relationships=[edge],
+    )
+
+    result = unmask(run)
+
+    assert cells(result.outputs["c"], "v") == ["ivan", "heidi"]
+    assert _report(result, table="c").left_masked == 0
 
 
 def test_one_spelling_of_a_text_comes_back_as_it_was_written(tmp_path: Path) -> None:
