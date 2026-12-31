@@ -19,6 +19,7 @@ import pytest
 from decoy_engine import apply_table_transforms
 from decoy_engine._pandas_meta._columns import stored_index_fields
 from decoy_engine.config import SOURCE_ORIGIN, final_bindings, parse_ops
+from decoy_engine.errors import DecoyError
 
 _BIG = 2**60
 _INTEGER = {
@@ -198,7 +199,7 @@ def _stored(column: pa.ChunkedArray) -> pa.ChunkedArray:
 def _outcome(build: Any) -> tuple[Any, ...]:
     try:
         table = build()
-    except Exception as exc:  # the refusal is the value under test
+    except DecoyError as exc:  # the refusal is the value under test; anything else is a fault
         counts = getattr(exc, "counts", None)
         return ("refused", type(exc).__name__, str(getattr(exc, "code", "")), str(exc), str(counts))
     columns = [(f.name, str(f.type), f.metadata) for f in table.schema]
