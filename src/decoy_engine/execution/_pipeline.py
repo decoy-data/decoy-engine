@@ -90,6 +90,7 @@ from decoy_engine.execution.pipeline._plan_run import plan_run
 from decoy_engine.execution.pipeline._route_plan import execute_planned_route
 from decoy_engine.execution.pipeline._run_tuning import RunTuning
 from decoy_engine.fileaccess import FileAccess, entry_point
+from decoy_engine.plan.checks.derive_targets import with_derived_notices
 from decoy_engine.profile import LazySource
 from decoy_engine.progress import ProgressSink
 
@@ -282,8 +283,8 @@ def run_pipeline(
     that needs it is refused. `stream_precheck(config)` is the config-only refusal of a declared
     casting job, called before any source is profiled.
     """
-    # `locals()` is the whole argument list: `plan_run` takes the same names, so a parameter added
-    # here and not there is a TypeError, not a silent drop.
+    # `locals()` is every argument: `plan_run` takes the same names, so none is dropped silently.
     with plan_run(**locals(), prepare_sources=prepare_transform_sources) as planned:
         result = with_memory_notice(execute_planned_route(planned, explain_plan))
-        return planned.stage.stamp(with_native_notice(result, planned.ctx.plan))
+        result = with_native_notice(result, planned.ctx.plan)
+        return planned.stage.stamp(with_derived_notices(result, config, registry))

@@ -18,22 +18,16 @@ trim that drops a corrected section needs a new archive tag first.
 
 ## [0.28.32] - 2026-12-31
 
-### Changed (declared text, whole-number and date columns stream, STRING-STREAMS, 2026-12-31)
+### Breaking for consumers
 
-A job whose declared columns are all `string`, `integer` or `date`, with `error_policy` `fail` or
-`null` and no `output_format`, now streams its output, so it is no longer limited by memory.
-`execution_mode='stream'` accepts it. Several unlinked tables stream one by one when every table of
-the job can stream; if one cannot, the job stays in memory as before. In an `auto` run that splits
-such a job, the memory estimate can leave out an input that is then read whole.
+- A column made by a `derive` transform from a column that the run changes or removes needs its own entry under `columns` (`plan/derived_column_needs_entry`).
 
-The output, its types and the counts of a finished run are the same as before, with one exception: a
-`group_key` whose group column is empty in every row is written as `string` when streamed, where the
-whole-table route writes an Arrow `null` column.
+### Added (entry for a new column, DERIVE-ENTRY, 2026-12-31)
 
-Cells that `null` replaces no longer use memory that grows with their number. A bad value on a late
-row still publishes nothing; the partial counts of such a failed run go up to the block that failed,
-and with bad values in several columns or tables either may be named. A run given a sink writes these
-tables through it, and the result no longer holds them.
+A `derive` target needs its own entry under `columns` when it is made from a column that Decoy changes or removes. Give
+it a rule, or `passthrough` to keep the values as made; a kept one gives the warning `derived_passthrough_of_hidden`.
+`decoy_engine.verification.derived_target_notices(config)` returns those warnings without running the job.
+New reason codes: `plan/derived_column_needs_entry`, `warning/derived_passthrough_of_hidden`.
 
 ## [0.28.31] - 2026-12-31
 
@@ -1039,4 +1033,4 @@ proposes do not change. The strongest match sets the score when several detector
 detector with an id of its own still adds nothing for its match; a column with any match can still get
 up to 0.15 for unique values.
 
-[Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.28.32...HEAD
+[Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.28.31...HEAD

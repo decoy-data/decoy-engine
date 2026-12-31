@@ -185,6 +185,7 @@ from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.instrumentation.timing import TimingCollector, use_collector
 from decoy_engine.keyprovider import require_mask_key
 from decoy_engine.plan.checks._relationship_keys import add_judged_schema
+from decoy_engine.plan.checks.derive_targets import attach_notices, checked_derived_notices
 from decoy_engine.progress import get_active_channel
 from decoy_engine.quarantine import (
     compute_quarantine,
@@ -237,9 +238,8 @@ def run_sequential(
     is neither loaded nor emitted.
     Loaded tables must already be transformed (a Plan carries no transforms).
 
-    With `sink`, each masked table is emitted then dropped (outputs not
-    accumulated, so `ExecutionResult.outputs` is empty); without `sink`, outputs
-    are collected like `run`.
+    With `sink`, each masked table is emitted then dropped (`ExecutionResult.outputs` is
+    empty); without it, outputs are collected like `run`.
 
     If `sink` satisfies `TransactionalSink` (has write/commit/abort), the run is
     transactional: commit() is called on success; abort() is called on any
@@ -263,17 +263,16 @@ def run_sequential(
     JSONL shares its commit-or-discard fate -- both staged AND published
     (atomic rename) only after `_tsink.commit()` has already succeeded, so
     `_tsink.abort()` is never invoked once that commit is done; never
-    published on any exception, including a commit failure. See the module
-    docstring's "Quarantine sidecar shares the sink's commit-or-discard fate"
-    section.
+    published on any exception, including a commit failure. See "Quarantine
+    sidecar shares the sink's commit-or-discard fate" in the module docstring.
 
     `cast_run` (F06): each table is cast as it is loaded and rendered before projection and write;
     the quarantine is sealed last. The caller owns `cast_run.abort()`.
-
     `config` is the raw pipeline config; this route runs no post-scan, so a model post-scan
     config is refused before any table is loaded (`PostScanRouteError`).
     """
     refuse_unchecked_route(config, "sequential")
+    notices = checked_derived_notices(config, registry=registry)
     declared_route_guard("sequential", plan=plan, raise_on_decline=True)
     q_cfg: dict[str, Any] = quarantine_config or {}
     q_enabled = bool(q_cfg.get("enabled", False))
@@ -667,7 +666,7 @@ def run_sequential(
             report_partial_publication(_failure)
         raise
 
-    return ExecutionResult(
+    result = ExecutionResult(
         outputs=outputs,
         timings=tuple(collector.records),
         boundary_conversion_ms=conversion_ms,
@@ -677,3 +676,4 @@ def run_sequential(
         quarantine_access=quarantine_token,
         publication_receipt=receipt,
     )
+    return attach_notices(result, notices)

@@ -1,0 +1,59 @@
+{
+  "entries": [
+    {
+      "code": "derived_column_needs_entry",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.53.0",
+      "summary": "A new column made from a changed or removed column has no entry under columns.",
+      "symbol": "DERIVED_COLUMN_NEEDS_ENTRY"
+    },
+    {
+      "code": "derived_passthrough_of_hidden",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "warning",
+      "namespace": "warning",
+      "owner": "QualityWarning",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "findings",
+          "phase": "mask",
+          "retry": "never",
+          "severity": "warning"
+        },
+        {
+          "outcome": "findings",
+          "phase": "generate",
+          "retry": "never",
+          "severity": "warning"
+        },
+        {
+          "outcome": "findings",
+          "phase": "finalize",
+          "retry": "never",
+          "severity": "warning"
+        }
+      ],
+      "since": "1.53.0",
+      "summary": "A column is kept by passthrough and is made from a column that Decoy changes or removes.",
+      "symbol": "DERIVED_PASSTHROUGH_OF_HIDDEN"
+    }
+  ],
+  "event_schema_version": 1,
+  "reason_schema_version": 1,
+  "registry_version": "1.53.0"
+}
