@@ -101,6 +101,7 @@ from decoy_engine.execution._isolated_reason import (
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution.isolated._environment import child_environment
 from decoy_engine.execution.isolated._functions import refuse_functions_of_the_caller
+from decoy_engine.execution.isolated._memory_cap import require_cap_support
 from decoy_engine.execution.pipeline import RunTuning
 from decoy_engine.fileaccess import FileAccess, FileRequest, FileRole, entry_point
 from decoy_engine.profile import DeclarationRequest
@@ -169,7 +170,7 @@ def run_pipeline_isolated(
             caller in this codebase).
         sources: same as `run_pipeline`'s `sources`. Staged in a private directory
             as Parquet for exact types or Arrow IPC for the remaining types.
-        mem_cap_bytes: if given, a hard `resource.setrlimit` ceiling applied
+        mem_cap_bytes: if given, a hard `resource.setrlimit` ceiling (Linux) applied
             IN THE CHILD before it loads sources or calls `run_pipeline`
             (see `_isolated_worker`). `None` (default) applies no cap.
         rlimit_kind: `"data"` (default, brk + anonymous mmaps) or `"as"`
@@ -228,6 +229,7 @@ def run_pipeline_isolated(
     if request is not None:
         check_request(request)
     already_isolated = isolate and inside_isolated_worker()
+    require_cap_support(mem_cap_bytes if isolate and not already_isolated else None)
     _require_ambient_for_paths(
         spawns=isolate and not already_isolated,
         names_paths=staging_dir is not None or output_dir is not None,

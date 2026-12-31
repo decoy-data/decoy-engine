@@ -1,5 +1,7 @@
+Breaking: `run_pipeline_isolated` with `mem_cap_bytes` on macOS refuses before a child starts.
+
 ### Fixed (memory probe on macOS)
 
-On macOS the isolated child now runs without a memory cap, because the system refuses every finite
-limit. The sample probe returns a measured number there, so it can admit or refuse a job as it
-already does on Linux.
+A hard memory cap on the isolated worker needs Linux. On macOS the sample probe runs without one and
+returns a measured number, so it can admit or refuse a job. `run_pipeline_isolated` with
+`mem_cap_bytes` refuses there with `decoy/isolated_memory_cap_unsupported`.
