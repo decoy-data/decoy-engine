@@ -74,9 +74,8 @@ def resolve_fpe_charset(charset_spec: str) -> str:
 # The refusal text for a charset `check_charset_unique` rejects. Fixed, so a re-raise never copies
 # the check's message (which quotes the configured charset).
 FPE_CHARSET_DUPLICATE_TEXT = (
-    "the fpe charset is not a known name (digits, alpha, ALPHA, alphanum, ALPHANUM), so it is "
-    "read as a list of characters, and that list contains duplicate symbols. Use a known name, "
-    "or list each character once."
+    "the fpe charset contains duplicate symbols; FF1 requires an ordered, duplicate-free "
+    "alphabet. Remove the repeated character(s) from the charset."
 )
 
 
@@ -92,9 +91,10 @@ def check_charset_unique(charset_spec: str, charset: str) -> None:
     execution-time backstop.
     """
     if len(set(charset)) != len(charset):
-        # The fixed text, never the configured charset.
         raise FpeUnencryptableError(
-            FPE_CHARSET_DUPLICATE_TEXT,
+            "fpe charset contains duplicate "
+            "symbols; FF1 requires an ordered, duplicate-free alphabet. Remove "
+            "the repeated character(s) from the charset.",
             code=reasons.runtime.FPE__UNENCRYPTABLE_LENGTH,
         )
 

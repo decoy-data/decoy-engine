@@ -1,4 +1,4 @@
-"""A refused declared type or fpe charset says what to write, and the example works."""
+"""A refused declared type says what to write, and the example works."""
 
 from __future__ import annotations
 
@@ -6,9 +6,8 @@ from typing import Any
 
 import pytest
 
-from decoy_engine import PipelineConfigError, run_config_only_checks
+from decoy_engine import PipelineConfigError
 from decoy_engine.config import parse_pipeline_config
-from decoy_engine.transforms.fpe import _CHARSETS, FPE_CHARSET_DUPLICATE_TEXT
 
 PARSE_FORMATS = {
     "string": "{id: string/exact/v1}",
@@ -68,18 +67,3 @@ def test_an_unknown_format_lists_the_known_ones() -> None:
     assert problem.code == "declared_cast_format_unknown"
     assert "integer/ascii/v1" in problem.text and "string/exact/v1" in problem.text
     assert "CANARY" not in problem.text
-
-
-def test_an_unknown_charset_name_is_told_and_the_known_ones_are_listed() -> None:
-    config = _config()
-    config["tables"][0]["columns"][0] = {
-        "name": "c",
-        "strategy": "fpe",
-        "namespace": "n",
-        "provider_config": {"charset": "alphanumeric"},
-    }
-    with pytest.raises(Exception) as caught:
-        run_config_only_checks(config)
-    text = str(caught.value)
-    assert "not a known name" in text
-    assert all(name in FPE_CHARSET_DUPLICATE_TEXT for name in _CHARSETS)

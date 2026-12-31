@@ -46,7 +46,6 @@ from typing import Any
 from decoy_engine import reasons
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine._error_base import raise_bare
-from decoy_engine._safe_text import SafeText
 from decoy_engine.plan._checks_fpe_join import check_column_keep_bin
 from decoy_engine.plan._errors import refusal_error
 from decoy_engine.transforms.fpe import FPE_CHARSET_DUPLICATE_TEXT, FPE_CHARSET_NON_ASCII_TEXT
@@ -110,9 +109,9 @@ def check_fpe_charset_config(config: dict[str, Any]) -> None:
                 duplicate_refusal = config_refusal(
                     at_charset, Problem.NOT_ALLOWED, hint=FPE_CHARSET_DUPLICATE_TEXT
                 )
-                text = SafeText.const(FPE_CHARSET_DUPLICATE_TEXT)
-                code = reasons.plan.FPE_CHARSET_DUPLICATE_SYMBOLS
-                raise_bare(refusal_error(code, duplicate_refusal, text=text))
+                raise_bare(
+                    refusal_error(reasons.plan.FPE_CHARSET_DUPLICATE_SYMBOLS, duplicate_refusal)
+                )
             if problem == reasons.plan.FPE_CHARSET_NON_ASCII:
                 ascii_refusal = config_refusal(
                     at_charset, Problem.NOT_ALLOWED, hint=FPE_CHARSET_NON_ASCII_TEXT
