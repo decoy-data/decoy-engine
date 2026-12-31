@@ -23,14 +23,16 @@ DIGESTS: dict[str, dict[str, str]] = {
     "held_categorical_condition_on_middle": {
         "t": ("37e1fef267a20efe3d39bac71e7992b4468bf712fae0a5c05c950d51f2324048"),
     },
+    # The three `held_derived_aggregate_*` digests, 2026-12-31 (AGGREGATE-TYPES): `h` is the sum 465
+    # of the counter (int64), where it was the digits of the rows joined as text.
     "held_derived_aggregate_first": {
-        "t": ("a764c2cdddf36bb393173f6486ae1892161cd985ff79bb2d04f6ce469f71a1fb"),
+        "t": ("c2c8f7d6fe5867d1be23ca2d12ac8fd5bb0a1a22f8e92d0d46e5cb2b5ff5650f"),
     },
     "held_derived_aggregate_last": {
-        "t": ("72f65de2870335f7bab488ceb6568071d58bd8810ccaf2366874b89c4984aeed"),
+        "t": ("27f45f3987e835f39519d8b61850f5707c2a4cb6573852d30e3b1dc2a72b57df"),
     },
     "held_derived_aggregate_middle": {
-        "t": ("f56e09dbdf634123ed1fea004fa01b47ea4a7b46741cde19b57f5970530c5824"),
+        "t": ("a16814fef44ee1338513170c2d765bfe3dc2018073be88d8288c8c16aa7399ba"),
     },
     "held_derived_first": {
         "t": ("9c9b15be620b831badb4b1fa5ddbc3dacbb13beb0c3a62c068441d4359e2c4b8"),

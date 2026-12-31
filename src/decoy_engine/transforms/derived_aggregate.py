@@ -97,7 +97,8 @@ def aggregate_refusal(refusal: Refusal, column: str) -> PlanCompileError:
         text=SafeText.const(
             "sum and mean need a column of numbers, and min and max also take dates. Declare the "
             "type of the source column (`logical_type`): `as integer` or `as decimal`, for min and "
-            "max also `as date`."
+            "max also `as date`. A generated column has to come from a number generator, such "
+            "as `sequence` or `pyint`."
         ),
         reference=column,
     )

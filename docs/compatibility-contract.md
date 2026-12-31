@@ -2790,6 +2790,13 @@ relationship or other rule that writes it, whose type a declaration, a CSV sourc
 the run refuses it before the table gives output. Class D of section 4.7. No plan hash, artifact shape or config key
 changes. Re-check: each `derived_aggregate` over a CSV column or a text column.
 
+The same entry changes output. A generate `derived_aggregate` reads the values of a source column whose generator
+declares a number result (`sequence` without prefix, suffix or padding, a number `faker_type`) as numbers; the source
+column keeps its bytes. A `sum` over the counter 1, 2, 3, 4 is 10, where the column held the text `1234`, and its type
+is a number type; `mean`, `min` and `max` compare and calculate numbers. Digests that move, and only these:
+`same_table_date_and_scalar_aggregate` (resident and pinned) and `held_derived_aggregate_first`, `_middle` and `_last`.
+Text from any other generator is refused; `count` takes it.
+
 **Pre-GA refusal added (composite bundles, SYNTHETIC-IDS, 2026-12-28).** `run_config_only_checks`, `compile_plan` and
 each run entry refuse a `composite_custom` bundle that a run cannot draw: an unknown provider, a provider with no pool, a
 composite inside a bundle, more than 4 items, or an item with a missing or wrong `column` or `provider`. They also refuse a

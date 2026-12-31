@@ -5,3 +5,6 @@ Breaking: a `derived_aggregate` `sum`, `mean`, `min` or `max` over a column it c
 `sum` and `mean` of `derived_aggregate` take numbers, `min` and `max` also dates. Declare the source column `as integer`
 or `as decimal`, for `min` and `max` also `as date`. `count` takes every column. New reason code:
 `plan/derived_aggregate_needs_type`.
+
+A generate aggregate over a number generator calculates with numbers: the `sum` of 1, 2, 3, 4 is 10, where it was the
+text `1234`. Its column has a number type. The source column does not change.

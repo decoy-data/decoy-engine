@@ -313,12 +313,11 @@ def test_a_number_provider_is_calculated_as_numbers(
 @pytest.mark.parametrize(
     "source",
     [
-        {"type": "categorical", "categories": [1, "x"]},
         {"type": "categorical", "categories": ["9", "10"]},
         {"type": "sequence", "start": 1, "prefix": "A"},
         {"type": "faker", "faker_type": "word"},
     ],
-    ids=["mixed-list", "number-texts", "prefixed-sequence", "words"],
+    ids=["number-texts", "prefixed-sequence", "words"],
 )
 def test_generated_text_is_refused(tmp_path: Path, source: dict[str, Any]) -> None:
     with pytest.raises(PlanCompileError) as caught:
@@ -329,3 +328,8 @@ def test_generated_text_is_refused(tmp_path: Path, source: dict[str, Any]) -> No
 def test_count_takes_generated_text(tmp_path: Path) -> None:
     out = _over(tmp_path, "count", {"type": "faker", "faker_type": "word"}, rows=3)
     assert out.column("total").to_pylist() == [3] * 3
+
+
+def test_a_mixed_list_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(PlanCompileError):
+        _over(tmp_path, "max", {"type": "categorical", "categories": [1, "x"]})
