@@ -22,9 +22,11 @@ trim that drops a corrected section needs a new archive tag first.
 
 A job whose declared columns are all `string`, `integer` or `date`, with `error_policy` `fail` or
 `null` and no `output_format`, now streams its output, so it is no longer limited by memory.
-`execution_mode='stream'` accepts it. The output and the counts are the same as before. A bad
+`execution_mode='stream'` accepts it, for one table or several unlinked ones. The output, its types and
+the counts of a finished run are the same as before. Cells that `null` replaces no longer use memory
+that grows with their number. A bad
 value on a late row still publishes nothing; the partial counts of such a failed run go up to the
-block that failed. A run given a sink writes these tables through it, and the result no longer
+block that failed, and with bad values in several columns or tables either may be named. A run given a sink writes these tables through it, and the result no longer
 holds them.
 
 ## [0.28.31] - 2026-12-31
