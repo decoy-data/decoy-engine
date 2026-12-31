@@ -235,6 +235,20 @@ def _text_for(err_type: str, ctx: dict[str, Any]) -> str:
     return template.format(expected_plural="" if count == 1 else "s", **values)
 
 
+@dataclass(frozen=True)
+class Advice:
+    """What to write, where a registry summary does not say it. A validator builds it from fixed
+    text and the settings of a format, never from a data value, and puts it in its error
+    context. Only this type is shown from there."""
+
+    text: str
+
+
+def _advice_text(ctx: Mapping[str, Any]) -> str | None:
+    advice = ctx.get("advice")
+    return advice.text if type(advice) is Advice else None
+
+
 def _problem(err: Mapping[str, Any]) -> ConfigProblem:
     err_type = str(err["type"])
     ctx = err.get("ctx") or {}
@@ -243,7 +257,7 @@ def _problem(err: Mapping[str, Any]) -> ConfigProblem:
         return ConfigProblem(err_type, location, _text_for(err_type, ctx))
     specs = reasons.lookup(err_type)
     if specs:
-        return ConfigProblem(err_type, location, specs[0].summary)
+        return ConfigProblem(err_type, location, _advice_text(ctx) or specs[0].summary)
     # An unregistered custom type may be author- or data-derived, so it reports as a plain value error.
     return ConfigProblem(_VALUE_ERROR, location, _GENERIC)
 

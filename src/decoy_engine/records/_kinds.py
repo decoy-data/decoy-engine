@@ -79,14 +79,18 @@ def _evidence_scrub(payload: dict[str, Any]) -> bool:
     payload["warnings"] = [
         {**w, "detail": {}} for w in payload.get("warnings", []) if isinstance(w, dict)
     ]
-    for output in payload.get("output_fingerprints", {}).values():
-        layout = output.get("layout")
+    files = [
+        *payload.get("input_fingerprints", {}).values(),
+        *payload.get("output_fingerprints", {}).values(),
+    ]
+    for entry in files:
+        layout = entry.get("layout")
         if layout is None:
             continue
         projected = _strict_dump(_LAYOUT, layout)
         if projected is None:
             return False
-        output["layout"] = projected
+        entry["layout"] = projected
     return True
 
 

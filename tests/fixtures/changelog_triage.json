@@ -1,4 +1,8 @@
 {
+  "0.28.30": {
+    "An input fingerprint of an evidence record can carry `format": "a new optional pair of keys; only a reader from before this change withholds or refuses a record that uses them, and no existing record changes",
+    "`decoy/atomic_write_failed` is a registered reason. The engi": "a new registered reason that the engine does not raise"
+  },
   "0.28.29": {
     "A validated or compiled config, source headers, names files,": "the Breaking bullet on a name that begins with a password URL covers it",
     "An interrupt that arrives while a failed run removes its sta": "a fix: the interrupt is still raised, after the removal has ended",
@@ -82,20 +86,5 @@
   "0.28.21": {
     "A CSV object read from S3 or GCS and a CSV read through the ": "the Breaking bullets on a CSV object read from S3 or GCS and on iter_csv_chunks cover the NUL and lone CR refusals",
     "A CSV source with `has_header: true` now refuses a NUL byte ": "the Breaking bullet on a local CSV read with a header covers the NUL and lone CR refusals"
-  },
-  "0.28.20": {
-    "A `composite_custom` slot with fewer than two values, or two": "the Breaking bullet on the own-value refusals covers it: the same own_value_no_alternative and own_value_forced_swap refusals, now raised for a composite_custom slot",
-    "The six rollout switches are set only through `tuning=RunTun": "the Breaking bullet on the six removed run_pipeline keywords covers the TypeError",
-    "The pool byte budgets now count each masking pool's own-valu": "the Breaking bullet on the masking pool byte budgets covers pool_exceeds_cache_budget and out_of_core_faker_pool_budget_exceeded",
-    "`composite_city_state_zip` and `composite_address` take `pro": "the Breaking bullet on keep covers it, including a stray free-form keep that 0.28.19 ignored and composite_keep_invalid can now refuse",
-    "In framed masking with `composite_address` and `composite_ci": "the Breaking bullet on generate_bundle with frames covers the member_sources refusal, and the Breaking bullet on masked output changing once covers the address change",
-    "#### Changed (a composite column its group does not write is": "the Breaking bullet on a composite column its group does not write covers runtime/composite_output_column_missing",
-    "A column whose provider is a composite under the registry of": "the Breaking bullet on a composite column its group does not write covers it",
-    "A field with no declaration is refused with the new reason c": "the Breaking bullet on parent_window_respected covers runtime/validator_date_binding_undeclared",
-    "`RunTuning.from_json` builds a `RunTuning` from a decoded JS": "a new constructor; its refusals apply only to the new call, and the Breaking bullet on the six removed run_pipeline keywords covers the isolated worker",
-    "`run_pipeline_isolated` could not pass a `RunTuning` to its ": "a relaxation: tuning= now works through run_pipeline_isolated; the refusal of a dict, an unknown field and a non-boolean value applies only to the new tuning path, and the Breaking bullet on the six removed run_pipeline keywords covers it",
-    "The shipped table `us_zip5_city_state` now holds 40,977 rows": "the Breaking bullet on the shipped reference table covers joint_mask_column_not_in_reference",
-    "A masking `faker` pool now keeps an index of its values (its": "the Breaking bullet on the masking pool byte budgets covers it",
-    "A `code_set` column over an integer source could not be asse": "the Breaking bullet on a cell a handler could not mask covers RowErrorsFailedError, quarantine and the two new row-error refusals; the masked_output_not_convertible stop it describes is removed, not added"
   }
 }

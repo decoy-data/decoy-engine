@@ -116,6 +116,36 @@ def validate_sentinel_spec(spec: Any, *, binary: bool) -> ExactSentinelSetV1:
 
 # -- the per-column contract -------------------------------------------------------------------
 
+# One currency format that validates: the catalog's golden vector and the refusal example.
+CURRENCY_EXAMPLE: dict[str, Any] = {
+    "id": "currency/explicit/v1",
+    "currency_code": "USD",
+    "token": "$",
+    "token_position": "prefix",
+    "sign_style": "leading_minus",
+    "precision": 8,
+    "scale": 2,
+    "radix": ".",
+    "group": ",",
+}
+
+
+# One parse format per logical type that validates as written.
+PARSE_EXAMPLES: dict[str, dict[str, Any]] = {
+    "string": {"id": "string/exact/v1"},
+    "integer": {"id": "integer/ascii/v1"},
+    "decimal": {"id": "decimal/plain/v1", "precision": 12, "scale": 2},
+    "date": {"id": "date/iso8601/v1"},
+    "currency": CURRENCY_EXAMPLE,
+}
+
+
+def format_ids(direction: str) -> tuple[str, ...]:
+    """Every format id that `parse_format` ("parse") or `output_format` ("output") takes."""
+    table = _LOGICAL_FOR if direction == "parse" else _OUTPUT_LOGICAL
+    return tuple(sorted(set().union(*table.values())))
+
+
 _LOGICAL_FOR = {
     "string": {"string/exact/v1"},
     "integer": {"integer/ascii/v1"},

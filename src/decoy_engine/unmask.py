@@ -33,10 +33,11 @@ cannot come back. The report counts the rows whose key is null.
 
 A vault does not say which run made a file, so the caller says what it knows as `vault_origin`:
 `"proven"`, `"stated"` or nothing. With nothing, only a column that a full-length `hash` alone can
-have made is read (`decoy_engine.vault`); any other vaulted column that holds a value refuses the
-whole call with `vault_origin_unproven`. Statuses: `vault_reversed` (origin proven),
-`vault_reversed_unverified` (stated, or a `hash` column without a statement) and `vault_miss` (no
-value of the column is in the vault). `restored` and `left_masked` count the cells. A vaulted
+have made is read (`decoy_engine.vault`), and a value comes back only when the hash of its normal
+form is the cell. Two spellings of one text have one normal form. Any other vaulted column that
+holds a value refuses the whole call with `vault_origin_unproven`. Statuses: `vault_reversed` (origin proven),
+`vault_reversed_unverified` (stated, or a `hash` column without a statement) and `vault_miss` (the
+column has at least one non-null cell and no value was accepted for any). `restored` and `left_masked` count the cells. A vaulted
 column with no vault supplied stays `irreversible` with a pointer in the detail.
 
 Luhn caveat: fpe columns with `validate_luhn: true` recompute the check
@@ -64,6 +65,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._strategies._fpe import FF1_KEY_LABEL
 from decoy_engine.execution.keys import strategy_key
 from decoy_engine.fileaccess import FileAccess, FileHandle
+from decoy_engine.kernel import hash_array
 from decoy_engine.plan._seed import _normalize_job_seed
 from decoy_engine.plan.column_access import (
     ORPHAN_POLICY,
@@ -337,7 +339,7 @@ def _decide_column(
     if vaulted and vault is not None and namespace:
         # The vault holds the pairs a run recorded, so it needs no proof of the rule here.
         # Whether it may be read at all is settled for the whole call (`refuse_unproven`).
-        got = recover_column(table, col, str(namespace), vault)
+        got = recover_column(table, col, str(namespace), vault, origin.hash_namespaces)
         report = replace(
             reported(got.status, got.detail), restored=got.restored, left_masked=got.left_masked
         )
@@ -485,7 +487,7 @@ def unmask_pipeline(
             raise ExecutionError(
                 code=exc.code, message=reasons.lookup(exc.code)[0].summary
             ) from exc
-        opened = OpenVault(entries, ambiguous, proven=vault_origin == "proven")
+        opened = OpenVault.for_origin(entries, ambiguous, vault_origin, mask_key, hash_array)
     reports: list[UnmaskColumnReport] = []
     outputs: dict[str, pa.Table] = {}
     warnings: list[str] = []

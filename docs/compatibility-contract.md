@@ -876,6 +876,8 @@ The `evidence` payload (`cli-evidence/v1`) is written under that tag from PRE-FR
 
 The payload also accepts two additive optional keys, `path_base` (exactly `"project"`) and `project_manifest` (path text or `null`), both present or both absent (a reader refuses a half pair, a null `path_base` and any base other than `"project"`), as a run inside a `decoy.yaml` project writes them. Absent keys stay absent, and `project_manifest` is a path field in a default export.
 
+An entry of `input_fingerprints` also accepts the optional `format` and `layout` that an entry of `output_fingerprints` has. Absent stays absent, so the `manifest_hash` of a manifest without them is unchanged, and a default export checks an input `layout` as it checks an output one. A reader from before this change accepts the record: it keeps the keys in the raw payload and leaves them out of the typed view, and it reads an export the same way. Its default export withholds the whole record, and its writer refuses the keys, so the CLI writes them only after it pins the engine that declares them.
+
 It also accepts the optional `scan_baseline` member (SCAN-CHECKS B-1): the `FileFingerprint` shape (`path`, `fingerprint`, `fingerprint_method`, `size_bytes`) of the baseline file the pipeline points at, hashed at run start. The fingerprint is `null` when the file could not be read. Absent stays absent, so the `manifest_hash` of a run with no baseline is unchanged, and `scan_baseline/path` is a path field in a default export. A reader from before this change refuses the key, so the CLI writes it only after it pins the engine that reads it. The sample is `evidence-cli-local-1-baseline.json`.
 
 It also accepts the optional `compiled_pipeline_fingerprint` (LANG-SIDECAR FP-E1): 64 lowercase hex digits with no `sha256:` tag, the SHA-256 of the YAML a `.decoy` pipeline compiles to. Absent stays absent, so the `manifest_hash` of a YAML run or an older manifest is unchanged. Any other form is refused. A reader from before this change refuses the key, so the CLI writes it only after it pins the engine that reads it. The sample is `evidence-cli-local-1-compiled.json`.
@@ -2420,6 +2422,16 @@ acceptable cost.
       in §3.4 (what a carried column returns that the oracle alters or refuses)
       and the read-set rule still match the code, and the public oracle and
       `run_native_or_oracle_chunked` still convert every passthrough column.
+
+**Pre-GA correction (`unmask` hashes before it restores, decided 2026-12-31).** Breaking for a
+caller that passes no `vault_origin`: a value of a full-length `hash` column now comes back only when
+the hash of the vault value's normal form, under the hash rule's namespace and the mask key, is the
+masked cell. Otherwise the cell stays masked and counts in `left_masked`. `vault_miss` means at least
+one non-null cell and no accepted recovery, also when every cell has a vault entry; an empty or
+all-null column keeps `vault_reversed_unverified` with both counts zero. The match is of the normal
+form, so a vault of another run can give another spelling of one text. `"stated"` and `"proven"` are
+unchanged. No reason code changes, and the signatures of `unmask_pipeline` and the vault file API and
+the vault format stay as they were.
 
 **Typed reasons for a CSV source that cannot be read (CSV-FAULT-REASONS, decided 2026-12-30).** A CSV source
 that cannot be read raises `PipelineValidationError` with a `source_file.*` code and the table in `.table` (as the name

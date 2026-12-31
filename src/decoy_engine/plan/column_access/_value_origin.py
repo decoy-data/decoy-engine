@@ -80,7 +80,8 @@ class ValueOrigin:
     masking writes a null to every column of such a key. `may_hold_parent_value` marks a foreign
     key the config does not list: the out-of-core join can have written a masked parent value into
     it. `hash_only` says a full-length `hash` wrote the column and nothing else can have written
-    or left a cell of it."""
+    or left a cell of it, and `hash_namespaces` are then the namespaces it hashed under: the
+    column's own, or for a child key those of the keys above it."""
 
     fpe: FpeRule | None
     cause: str | None
@@ -88,6 +89,7 @@ class ValueOrigin:
     null_loses_key: bool
     may_hold_parent_value: bool
     hash_only: bool
+    hash_namespaces: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -114,6 +116,7 @@ class _Makers:
     raw: bool = False
     source: bool = False
     writers: set[str] = field(default_factory=set)
+    hashed: set[str] = field(default_factory=set)
     causes: set[str] = field(default_factory=set)
 
     def add(self, other: _Makers) -> None:
@@ -122,6 +125,7 @@ class _Makers:
         self.raw |= other.raw
         self.source |= other.source
         self.writers |= other.writers
+        self.hashed |= other.hashed
         self.causes |= other.causes
 
     def covers(self, other: _Makers) -> bool:
@@ -194,6 +198,7 @@ class ValueOrigins:
             null_loses_key=any(composite for _, _, composite in self._steps((table, column))),
             may_hold_parent_value=self._below_a_masked_key((table, column)),
             hash_only=makers.writers == {_FULL_HASH},
+            hash_namespaces=tuple(sorted(makers.hashed)),
         )
 
     def row_rule(self, table: str, column: str) -> RowRule | None:
@@ -294,6 +299,7 @@ class ValueOrigins:
                 above.source |= minted.source
                 # `covers` does not tell one one-way rule from another, so this is carried alone.
                 above.writers |= minted.writers
+                above.hashed |= minted.hashed
                 if not above.covers(minted):
                     above.causes.add(ORPHAN_POLICY)
                     above.add(minted)
@@ -331,7 +337,12 @@ class ValueOrigins:
         composite = provider_is_composite(entry.get("provider"), self._registry)
         if strategy != "fpe" or composite:
             full = strategy == "hash" and not composite and hash_width(cfg) == hash_width({})
-            return _Makers(one_way=True, writers={_FULL_HASH if full else _OTHER_RULE})
+            namespace = entry.get("namespace")
+            return _Makers(
+                one_way=True,
+                writers={_FULL_HASH if full else _OTHER_RULE},
+                hashed={str(namespace)} if full and namespace else set(),
+            )
         name = str(entry.get("name"))
         group = cfg.get("fpe_join_group") or None
         rule = FpeRule(

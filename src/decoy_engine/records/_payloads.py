@@ -78,6 +78,10 @@ class OutputFingerprint(FileFingerprint):
     layout: dict[str, Any] | None = Field(default=None)
 
 
+class InputFingerprint(OutputFingerprint):
+    """An input says its format and layout as an output does. Additive to cli-local-1 too."""
+
+
 class EvidenceWarning(_Model):
     code: Name
     provider: Name | None
@@ -134,7 +138,7 @@ class EvidencePayload(_Model, _BindingRules):
     engine_version: Name
     pipeline_path: RelPath
     pipeline_fingerprint: Sha256
-    input_fingerprints: dict[Name, FileFingerprint]
+    input_fingerprints: dict[Name, InputFingerprint]
     output_fingerprints: dict[Name, OutputFingerprint]
     row_counts: dict[Name, Count]
     key_label: Name | None
