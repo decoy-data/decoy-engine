@@ -149,9 +149,10 @@ def test_regex_integrity_takes_the_bounded_route_with_a_staged_sink(
 def test_a_failing_column_finding_on_a_staged_commit_publishes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
-    monkeypatch.setattr(
-        _post_scan, "run_post_mask_tables", _failing_suite("child", "pid"), raising=False
-    )
+    # Sequential judges each table as it writes it, so its staged report is put together by
+    # `run_post_mask`; out of core reads the staged files in batches.
+    entry = "run_post_mask" if route == "sequential" else "run_post_mask_tables"
+    monkeypatch.setattr(_post_scan, entry, _failing_suite("child", "pid"), raising=False)
     out = tmp_path / "published"
     exc = _blocked(
         lambda: _run(_config(tmp_path, integrity=True), route, sink=ParquetTransactionalSink(out))
@@ -167,7 +168,7 @@ def test_a_staged_run_is_held_back_when_the_column_suite_cannot_run(
     def boom(*args: Any, **kwargs: Any) -> Any:
         raise RuntimeError("CANARY-7f3a")
 
-    monkeypatch.setattr(_post_scan, "run_post_mask_tables", boom, raising=False)
+    monkeypatch.setattr(_post_scan, "run_post_mask", boom, raising=False)
     out = tmp_path / "published"
     with pytest.raises(PostScanBlockedError) as caught:
         _run(_config(tmp_path, integrity=True), "sequential", sink=ParquetTransactionalSink(out))

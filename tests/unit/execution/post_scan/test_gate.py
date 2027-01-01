@@ -237,7 +237,7 @@ def test_a_lazy_table_that_declares_transforms_defers(monkeypatch: pytest.Monkey
     from decoy_engine.profile import LazySource
 
     lazy = LazySource.__new__(LazySource)
-    monkeypatch.setattr(_post_scan, "transform_bearing_mask_tables", lambda config: {"t"})
+    monkeypatch.setattr(_bind, "transform_bearing_mask_tables", lambda config: {"t"})
     held = SimpleNamespace(source_loader=None, config={}, caller_sources={"t": lazy})
     resident = SimpleNamespace(source_loader=None, config={}, caller_sources={"t": pa.table({})})
     assert _bind._deferred(held) is True

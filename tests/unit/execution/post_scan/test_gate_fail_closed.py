@@ -205,7 +205,7 @@ def test_at14b_a_residual_comparison_error_holds_a_deferred_publication_under_fa
     result = SimpleNamespace(outputs={"t": output}, quality_metrics={}, warnings=())
     with _bound(gate):
         _bind.publish_after_gate(lambda: published.append("t"))
-        held = len(gate._held)
+        held = len(gate.held)
         outcome = _outcome(lambda: _bind.settle(gate, ctx, result))  # type: ignore[arg-type]
     assert ner_calls and fired == ["contact"]
     report = gate.report
