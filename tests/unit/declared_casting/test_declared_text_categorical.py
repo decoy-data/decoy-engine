@@ -11,6 +11,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import route_summary
 from decoy_engine._arrow_types import holds_text
 from decoy_engine.profile import build_lazy_source
 from tests.acceptance._f06_support import INT64, column, config, run
@@ -31,6 +32,8 @@ _CASES = {
     ),
 }
 _REPEAT = 25
+# Cells that will not parse and so are emptied; a value missing in the source is not counted.
+_EMPTIED = {"string": 0, "integer": 25, "date": 25}
 
 
 def _job(tmp_path: Path, logical: str, strategy: str, encoded: bool) -> tuple[Any, dict[str, Any]]:
@@ -57,33 +60,23 @@ def _job(tmp_path: Path, logical: str, strategy: str, encoded: bool) -> tuple[An
     raw["targets"]["t"] = {"type": "file", "format": "parquet", "path": str(folder / "o.parquet")}
     read = pq.read_table(path)
     assert pa.types.is_dictionary(read.schema.field("value").type) is encoded
+    if encoded:  # two batches come back, and each has its own dictionary
+        chunks = read.column("value").chunks
+        assert len(chunks) == 2 and not chunks[0].dictionary.equals(chunks[1].dictionary)
     return raw, {"t": read}
 
 
 def _outcome(result: Any) -> tuple[Any, ...]:
     out = result.outputs["t"]
-    emptied = sorted(
-        (w.code, tuple(sorted(w.detail.items())))
-        for w in result.warnings
-        if w.code == "cells_emptied"
-    )
-    execution = result.quality_metrics["execution"]
-    ran = {
-        key: result.quality_metrics.get(key)
-        for key in ("chunked_route", "full_frame_backends", "unified_slice_activation")
-    }
-    backends = sorted(
-        str(c.get("executed_backend"))
-        for block in ran.values()
-        if isinstance(block, dict)
-        for c in (block.get("columns") or block.get("nodes", {}).values())
-    )
+    counts = result.quality_metrics["declared_casting"]["by_table"].get("t", {})
+    emptied = counts.get("by_column", {}).get("value", {}).get("parse_null", 0)
+    summary = route_summary(result.quality_metrics)
     return (
-        out.schema.field("value").type,
+        out.schema,
         out.column("value").to_pylist(),
         emptied,
-        execution["execution_mode"],
-        backends,
+        summary.route,
+        summary.executed_backends,
     )
 
 
@@ -93,8 +86,12 @@ def _both(tmp_path: Path, logical: str, strategy: str, source: str, lane: str) -
         raw, sources = _job(tmp_path, logical, strategy, encoded)
         if source == "lazy":
             sources = {"t": build_lazy_source("t", raw["sources"]["t"])}
-        kwargs: dict[str, Any] = {"auto_chunk_threshold_rows": 10} if lane == "chunked" else {}
-        found.append(_outcome(run(raw, sources, **kwargs)))
+        chunked = {"auto_chunk_threshold_rows": 10, "chunk_size_rows": 100}
+        kwargs: dict[str, Any] = chunked if lane == "chunked" else {}
+        outcome = _outcome(run(raw, sources, **kwargs))
+        assert outcome[2] == _EMPTIED[logical]
+        assert outcome[3] == ("auto_chunk" if lane == "chunked" else "full_frame")
+        found.append(outcome)
     return found
 
 
