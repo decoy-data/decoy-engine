@@ -29,6 +29,7 @@ from decoy_engine.detection.types import ModelRef
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
 from decoy_engine.execution.pipeline.post_scan._kept import KeptState
+from decoy_engine.execution.pipeline.post_scan._sources import GateSources
 from decoy_engine.plan.column_access import ValueOrigins
 from decoy_engine.profile import LazySource
 from decoy_engine.profiling.model_pack import DetectorSet
@@ -37,7 +38,6 @@ from decoy_engine.verification.postmask import (
     KeptRows,
     PostScanBlockedError,
     _model_findings,
-    from_table,
     run_post_mask,
 )
 
@@ -437,11 +437,9 @@ def test_a_child_of_two_parents_with_different_answers_is_judged_in_full(
     config["relationships"].insert(
         0, {**config["relationships"][0], "parent": {"table": "q", "columns": ["id"]}}
     )
-    assert KeptState(config).rows(list(sources), sources, _opener, False).keys() == set()
-
-
-def _opener(name: str, table: pa.Table, raw: bool) -> Any:
-    return from_table(name, table)
+    assert (
+        KeptState(config).rows(list(sources), sources, GateSources(sources, {}, {})).keys() == set()
+    )
 
 
 @pytest.mark.parametrize(
@@ -465,7 +463,7 @@ def test_a_composite_child_is_kept_whole_only_without_null_parts(
     }
     child = pa.table({"a": [EMAILS[0], EMAILS[1]], "b": [SSNS[0], second_part]})
     sources = {"p": pa.table({"a": EMAILS, "b": SSNS}), "c": child}
-    kept = KeptState(config).rows(["p", "c"], sources, _opener, False)
+    kept = KeptState(config).rows(["p", "c"], sources, GateSources(sources, {}, {}))
     assert (("c", "a") in kept) is whole
 
 
@@ -641,7 +639,7 @@ def test_one_survivor_the_rule_may_return_stays_on_the_threshold(
 
 def test_no_row_array_is_held_for_a_column(tmp_path: Path) -> None:
     config, sources = _family(tmp_path, GATED_HASH, FROM_PARENT)
-    kept = KeptState(config).rows(list(sources), sources, _opener, False)
+    kept = KeptState(config).rows(list(sources), sources, GateSources(sources, {}, {}))
     child = kept[("c", "pid")]
     assert (child.parent, child.masks) == ("p.id", None)
     for entry in kept.values():

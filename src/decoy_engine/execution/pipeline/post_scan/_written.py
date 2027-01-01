@@ -24,7 +24,7 @@ from decoy_engine.execution.out_of_core import (
     check_temp_disk_budget,
     resolve_temp_disk_budget,
 )
-from decoy_engine.verification.postmask import from_lazy
+from decoy_engine.execution.pipeline.post_scan._sources import written_batches
 
 if TYPE_CHECKING:
     from decoy_engine.profile import LazySource
@@ -128,7 +128,7 @@ class WrittenKeys:
             raise failed
 
     def views(self) -> dict[str, TableBatches]:
-        return {table: from_lazy(table, s.source()) for table, s in self._done.items()}
+        return {table: written_batches(table, s.source()) for table, s in self._done.items()}
 
     def _stager(self, table: str, schema: pa.Schema) -> MaskedKeyStager:
         if (stager := self._open.get(table)) is None:

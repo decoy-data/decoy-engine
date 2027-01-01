@@ -14,6 +14,7 @@ from decoy_engine.declared_casting._boundary import (
     DeclaredCastRun,
     arrow_type,
     arrow_type_for_spec,
+    open_cast_run,
 )
 from decoy_engine.declared_casting._catalog import (
     FormatDescriptor,
@@ -98,6 +99,7 @@ __all__ = [
     "lexeme_columns_by_table",
     "match_sentinel",
     "max_rendered_width",
+    "open_cast_run",
     "output_width",
     "parse_value",
     "preflight_declared_casting",
