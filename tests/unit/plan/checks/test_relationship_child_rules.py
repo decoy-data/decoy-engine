@@ -519,7 +519,8 @@ def test_an_option_a_strategy_cannot_use_keeps_its_own_code(site: Any) -> None:
 def test_every_mask_strategy_is_in_one_list() -> None:
     scalar = {n.removeprefix("scalar:") for n in SURFACE_DECLARATIONS if n.startswith("scalar:")}
     assert not MASKS_EVERY_VALUE & MAY_KEEP_A_VALUE
-    assert scalar - {"passthrough"} == MASKS_EVERY_VALUE | MAY_KEEP_A_VALUE
+    # `from_parent` is no rule of its own, as `passthrough` is none.
+    assert scalar - {"passthrough", "from_parent"} == MASKS_EVERY_VALUE | MAY_KEEP_A_VALUE
 
 
 def _shipped() -> list[Any]:

@@ -115,7 +115,8 @@ def resident_fallback_tables(
     routing facts come from the one function the run context calls, over every caller source, so
     the job profiled and compiled here is the job the run executes.
     """
-    from decoy_engine.config import post_scan_gate_applies
+    from decoy_engine.config import classify_table_kinds, post_scan_gate_applies
+    from decoy_engine.declared_casting import declared_needs_resident
     from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
     from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
 
@@ -130,7 +131,7 @@ def resident_fallback_tables(
     kinds = classify_table_kinds(config)
     keep = {name for name in candidates if kinds.get(name) == "mask"}
     declared = compile_declared_casting_contract(config)
-    if declared is not None:
+    if declared is not None and declared_needs_resident(config):
         keep -= {column.table for column in declared.columns}
     if post_scan_gate_applies(config):
         # A lazy transform-bearing table defers the gate to report-only.

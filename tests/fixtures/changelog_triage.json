@@ -76,14 +76,7 @@
     "The full-frame and sequential routes refuse a job where two ": "the Breaking bullet on relationship child keys names the route refusals",
     "`decoy validate` and `decoy run` refuse a `text_redact` colu": "the Breaking bullet on `text_redact`, `text_mask` and `nested` options covers it"
   },
-  "0.28.23": {
-    "The `route` block of a `decoy-run-result/v1` document now sa": "the Breaking bullets on `RouteView` and on the new `route` keys cover it",
-    "Without `names_later` the pointer rule is as before: a point": "the refusals are the ones 0.28.22 already gave; `names_later` is new and optional"
-  },
-  "0.28.22": {
-    "A failure while one of these streams is read now keeps its t": "the Breaking bullet on key stream failures covers it",
-    "The test registries write a dated decision as `decided DATE`": "the refusal is a repository test's, on the wording of the test registries; no public call changes",
-    "The pinned release public key in `.github/release-keys/` is ": "the refusal is the native release script's, a maintainer step; no public call changes",
-    "The repository no longer tracks editor and assistant instruc": "the refusal is .gitignore's, on files added to the source tree; no public call changes"
+  "0.28.33": {
+    "A hard memory cap on the isolated worker needs Linux. On mac": "the Breaking bullet on `run_pipeline_isolated` with `mem_cap_bytes` covers it"
   }
 }

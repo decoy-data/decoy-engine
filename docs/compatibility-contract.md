@@ -122,6 +122,8 @@ write into it.
 
 **Pre-GA additive name with VALIDATE-SUBSET-EDGES E1 (2026-11-24).** `decoy_engine.subset.drop_subset_block(config) -> dict` returns the run config with its `subset` block set to `None`, or the input dict itself when it has no block. `split_subset_config` now also refuses a bad `subset.edge_directions` entry (`subset_unknown_edge`, `subset_dangling_not_acknowledged`) before any read; no reason code, schema or config key changes, and a config that passed before passes now.
 
+**Pre-GA change with STRING-STREAMS (2026-12-31).** A config whose declared columns are all `string`, `integer` or `date`, with `error_policy` other than `quarantine` and no `output_format`, now streams into a transactional sink and is admitted by `execution_mode="stream"`, which refused it with `declared_casting`. Output values, types and the counts of a finished run do not change, with one exception: a `group_key` over a group column that is null in every row is written as `string` when streamed, where the whole-table route writes an Arrow `null` column (the difference recorded for chunked routes). Unlinked tables stream one by one when every table of the job can stream. In an `auto` run that splits such a job, the memory estimate can leave out an input that is then read whole. The column that an aborted run names can differ when several columns hold bad values. A run that used to return the tables in `ExecutionResult.outputs` with a sink given now writes them through the sink and returns them empty, as other streamed runs do. The partial counts of an aborted streamed run go up to the block that failed. No reason code, schema or config key changes.
+
 **Pre-GA additive names with RATCHET-BURNDOWN BD-E4 (2026-12-07).** `decoy_engine.execution.list_mask_strategies() -> list[str]`, `decoy_engine.checksums.list_schemes() -> list[str]` and `decoy_engine.validators.list_validators() -> list[str]` each return the names of their registry, sorted, as a new list per call. `list_schemes` equals `recognized_schemes()`. They return names only, so a caller no longer reads the private registries. `decoy_engine.execution.describe_mask_strategies() -> list[MaskStrategyListing]` returns, per strategy in name order, a frozen record with `name`, `class_name`, `module` and `summary` (the first docstring line of the handler class), read from the same registry; `strategy_catalog()` does not carry those fields. No reason code, schema, config key or exit code changes.
 
 **Pre-GA additive name with GEN-CATALOG GC3-E (2026-11-17).** `decoy_engine.code_set_catalog() -> dict[str, str]` returns each shipped code set name with its one-line description, in name order, read from the engine registry. It returns a new dict per call and reads no corpus file. No reason code, schema, config key or exit code changes.
@@ -2780,6 +2782,18 @@ column beside a column of another type. A decimal column compares with a literal
 `when:` too (class D: `price == 1.10` selected nothing). No plan hash, artifact shape or config key changes. Re-check:
 each table with a `logical_type` and a `filter`, `derive` or `sort` on the same column, and each condition over a decimal
 column with a fraction.
+
+**Pre-GA refusal added (columns made by a transform, DERIVE-ENTRY, 2026-12-31).** A `derive` target that reaches
+the output needs its own entry under `columns` when its expression reads, directly or through other derives, a column that
+is not plainly unchanged: one with a rule, with any key of a `passthrough` entry besides the declared-type keys, dropped
+later, named by a relationship, or written by another entry. Without the entry `run_config_only_checks`, `compile_plan`,
+`run_pipeline`, `apply_table_transforms` and `run_sequential` refuse with `plan/derived_column_needs_entry`
+(`PlanCompileError`, `path` `tables.<table>.columns.<column>`, `reference` the column). Class D of section 4.7. An entry
+`passthrough` keeps the values as made; `run_pipeline` then returns the warning `derived_passthrough_of_hidden`, and the
+new public function `decoy_engine.verification.derived_target_notices(config)` returns the same warnings without running; it refuses a name that
+reads as a credential. `PandasExecutionAdapter.run_sequential` returns the warnings too. `apply_table_transforms` gains
+the optional keyword `registry`, the provider registry of the job. No plan hash, artifact
+shape or config key changes. Re-check: each pipeline with a `derive` transform.
 
 **Pre-GA refusal added (composite bundles, SYNTHETIC-IDS, 2026-12-28).** `run_config_only_checks`, `compile_plan` and
 each run entry refuse a `composite_custom` bundle that a run cannot draw: an unknown provider, a provider with no pool, a

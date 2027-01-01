@@ -120,6 +120,11 @@ def _job(tmp_path: Path, **ops: Any) -> tuple[dict[str, Any], dict[str, pa.Table
     return cfg, {"parent": parent, "child": child}
 
 
+def _kept(cfg: dict[str, Any], *columns: str) -> None:
+    """A new column made from a dropped one needs its own entry; `passthrough` keeps it."""
+    cfg["tables"][0]["columns"] += [{"name": c, "strategy": "passthrough"} for c in columns]
+
+
 def _reference_tables(sources: dict[str, pa.Table], cfg: dict[str, Any]) -> dict[str, pa.Table]:
     out = {}
     for name, tbl in sources.items():
@@ -238,6 +243,7 @@ class TestResidentJobsArePriced:
                 {"op": "drop_column", "columns": ["n"]},
             ],
         )
+        _kept(cfg, "wide")
         _run(cfg, sources, out_of_core_budget_bytes=1 << 30)
         parent_spec = next(s for specs in fits_specs for s in specs if s.name == "parent")
         names = [c.name for c in parent_spec.columns]
@@ -843,7 +849,7 @@ class TestProbeDistinctCounts:
         self, tmp_path, monkeypatch
     ):
         ops = [
-            {"op": "derive", "column": "m", "expression": "n * 0"},
+            {"op": "derive", "column": "m", "expression": "1 - 1"},
             {"op": "drop_column", "columns": ["n"]},
             {"op": "derive", "column": "n", "expression": "m + 0"},
         ]
@@ -861,6 +867,7 @@ class TestProbeDistinctCounts:
                 {"op": "drop_column", "columns": ["n"]},
             ],
         )
+        _kept(cfg, "d")
         seen = _risk_spy(monkeypatch)
         _run(cfg, sources, out_of_core_budget_bytes=1 << 30)
         assert all(col != "n" for _, col in seen[0])

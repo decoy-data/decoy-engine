@@ -78,11 +78,22 @@ def _footer_bytes(lazy: LazySource, *, pandas: bool) -> int:
     return lower_bound_bytes([lazy_spec(facts.num_rows, facts.schema, charge_pandas=pandas)])
 
 
+def _needs_resident_column() -> dict[str, Any]:
+    """A declared column that keeps a run resident: its `output_format` renders after masking."""
+    return column(
+        "start",
+        logical_type="date",
+        parse_format=ISO_DATE,
+        output_format=ISO_DATE,
+        error_policy="null",
+    )
+
+
 def _declared_job(tmp_path: Path, rows: int = ROWS) -> tuple[dict[str, Any], LazySource]:
-    """A lazy Parquet table the run must read whole (a declared-cast column)."""
+    """A lazy Parquet table the run must read whole (a formatted declared column)."""
     path = tmp_path / "t.parquet"
     pq.write_table(pa.table({"start": pa.array(["2020-01-02"] * rows)}), path)
-    cols = [column("start", logical_type="date", parse_format=ISO_DATE, error_policy="null")]
+    cols = [_needs_resident_column()]
     cfg = validate(config(cols, source_path=str(path), table="t"))
     cfg["sources"]["t"]["format"] = "parquet"
     return cfg, LazySource(path)

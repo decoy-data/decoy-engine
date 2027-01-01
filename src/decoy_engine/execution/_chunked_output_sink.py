@@ -34,7 +34,7 @@ import pyarrow as pa
 
 from decoy_engine import fileaccess, reasons
 from decoy_engine._execution_error import name_repr
-from decoy_engine._lexeme import lexeme_columns_by_table
+from decoy_engine.declared_casting import declared_needs_resident
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._chunked_aggregate import fold_warnings
 from decoy_engine.execution._errors import ExecutionError
@@ -85,9 +85,9 @@ def stream_precheck(config: dict[str, Any]) -> str | None:
     """The reason the config alone keeps a run's output resident, or `None`. Reads no data, so a
     caller can refuse a `stream` run before it profiles or reads a source.
 
-    Declared casting renders its rows after the whole run is known to have passed (F06), so it
-    cannot stream."""
-    if lexeme_columns_by_table(config):
+    A declared column that can fail on a late row keeps it resident (F06,
+    `declared_needs_resident`); text columns cannot."""
+    if declared_needs_resident(config):
         return reasons.route.DECLARED_CASTING
     return None
 

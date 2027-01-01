@@ -16,5 +16,5 @@ ISOLATED_MEMORY_CAP_UNSUPPORTED = _d(
     phases=(Phase.RESOLVE,),
     outcome=Outcome.CONFIGURATION,
     retry=RetryClass.CONFIGURATION_REPAIR,
-    since=UNRELEASED,
+    since="1.54.0",
 )

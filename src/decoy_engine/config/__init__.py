@@ -37,6 +37,7 @@ from __future__ import annotations
 
 from decoy_engine._config_text import refused_table
 from decoy_engine.config._delivery import DeliveryConfig, refuse_unreleased_delivery
+from decoy_engine.config._entry_names import refuse_config_names
 from decoy_engine.config._errors import PipelineConfigError
 from decoy_engine.config._fixed_width import FixedWidthColumn, FixedWidthLayout
 from decoy_engine.config._generate_option_catalog import (
@@ -261,6 +262,7 @@ __all__ = [
     "pre_scan_hash_input",
     "pre_scan_requested",
     "reference_root",
+    "refuse_config_names",
     "refuse_fixed_width_output_types",
     "refuse_namespace_placeholder",
     "refuse_unlisted_generate_families",
