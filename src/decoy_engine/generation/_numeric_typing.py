@@ -417,20 +417,29 @@ def aggregate_input(
 def _as_declared(
     values: list[Any], dtype: pa.DataType | None, column: Mapping[str, Any], table: str
 ) -> list[Any]:
-    """A source column's values by its declared result: the generator's number type first, then
-    the column's `output_type`, whose own cast refuses a value it cannot take."""
+    """A source column's values by its declared result: what its `output_type` cast writes, which
+    refuses a value it cannot take, else the generator's number type."""
+    out = output_type_of(column)
+    if out is not None:
+        typed = cast_output_values(values, out, table=table, column=str(column.get("name")))
+        return _declared_dates(values, typed) if out.kind == "date" else typed
     if dtype is not None and (pa.types.is_integer(dtype) or pa.types.is_floating(dtype)):
         cast: Any = int if pa.types.is_integer(dtype) else float
         return [cast(v) if isinstance(v, str) else v for v in values]
-    out = output_type_of(column)
-    if out is not None and out.kind in ("int", "decimal"):
-        return cast_output_values(values, out, table=table, column=str(column.get("name")))
-    if column.get("type") == "windowed_date" or (out is not None and out.kind == "date"):
-        # Imported here: the aggregate module imports the plan package, which imports this one.
-        from decoy_engine.transforms.derived_aggregate import DeclaredDates
-
-        return DeclaredDates(values)
+    if column.get("type") == "windowed_date":
+        return _declared_dates(values, values)
     return values
+
+
+def _declared_dates(values: list[Any], typed: list[Any]) -> list[Any]:
+    """`typed` dates in the form the aggregate gives them: text where the generator made text."""
+    # Imported here: the aggregate module imports the plan package, which imports this one.
+    from decoy_engine.transforms.derived_aggregate import DeclaredDates
+
+    return DeclaredDates(
+        date.isoformat() if isinstance(value, str) and hasattr(date, "isoformat") else date
+        for value, date in zip(values, typed, strict=True)
+    )
 
 
 def restore_declared(

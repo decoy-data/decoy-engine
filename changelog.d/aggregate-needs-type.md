@@ -12,5 +12,6 @@ text `1234`. Its column has a number type. The source column does not change.
 On a generated column, `output_type: int` or `decimal(n)` makes an aggregate calculate with the numbers, also over text.
 `min` and `max` take generated dates (`windowed_date`, or `output_type: date`), `sum` and `mean` refuse them.
 
+A generate aggregate reads a column with an `output_type` as the job writes it.
 A `sum` of whole numbers is exact; one past the 64-bit range is refused (`plan/derived_aggregate_total_out_of_range`).
 Blank cells are left out of every aggregate, also in a date column or a dictionary column.
