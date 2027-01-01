@@ -5,6 +5,6 @@ does: one `orphan_fk` warning per relationship, with the count in `orphan_rows`.
 that the rows keep their original key values (`preserve`) or got new ones from the parent
 column's rule (`remap`). The job is not blocked and its output does not change.
 
-A fixed-width line that cannot be read now has the reason code `runtime.fixed_width_parse_error`. The
+A fixed-width line that cannot be read now has the reason code `runtime/fixed_width_parse_error`. The
 error names the table, and carries `line`, `column`, `expected_length` and `found_length` where
 they apply. The message says what to fix and does not hold the line's content.
