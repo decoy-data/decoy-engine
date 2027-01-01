@@ -232,12 +232,12 @@ TOP_CODE_GENERALIZED = _d("top_code_generalized", "Top code generalized.")
 UNDECLARED_OUTPUT_COLUMNS = _d("undeclared_output_columns", "Undeclared output columns.")
 UNMASKED_CHECK_INCOMPLETE = _d(
     "unmasked_check_incomplete",
-    "The check of passed-through columns did not finish.",
+    "The check of unmasked columns did not finish.",
     since=UNRELEASED,
 )
 UNMASKED_VALUE_FOUND = _d(
     "unmasked_value_found",
-    "A column passed through holds email addresses or IBANs.",
+    "A column that goes out unmasked holds email addresses or IBANs.",
     since=UNRELEASED,
 )
 VALUE_REUSE_FIXED_POINT = _d("value_reuse_fixed_point", "Value reuse fixed point.")

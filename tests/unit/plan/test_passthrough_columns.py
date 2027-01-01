@@ -92,12 +92,12 @@ def test_a_column_another_rule_writes_does_not() -> None:
     assert "zip" not in _left(config, "city", "zip")
 
 
-def test_a_column_a_derive_makes_does_not() -> None:
-    config = _config(
-        [{"name": "a", "strategy": "passthrough"}],
-        transforms=[{"op": "derive", "column": "made", "expression": "a"}],
-    )
-    assert _left(config, "a", "made") == {"a"}
+def test_a_column_a_derive_makes_goes_out_unmasked_unless_it_has_a_rule() -> None:
+    derive = [{"op": "derive", "column": "made", "expression": "a"}]
+    columns = [{"name": "a", "strategy": "passthrough"}]
+    assert _left(_config(columns, transforms=derive), "a", "made") == {"a", "made"}
+    ruled = [*columns, {"name": "made", **HASH}]
+    assert _left(_config(ruled, transforms=derive), "a", "made") == {"a"}
 
 
 def test_a_generated_table_has_none() -> None:
