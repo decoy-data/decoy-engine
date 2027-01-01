@@ -152,6 +152,22 @@ def test_open_batches_pre_buffers_only_when_asked(
     assert spy.iter_calls[1]["use_threads"] is False
 
 
+def _record_lane_readers(patched: pytest.MonkeyPatch, lane: Any, spy: Any) -> list[Any]:
+    """The streaming readers opened while the chunked lane ran, filled in as it runs."""
+    in_lane: list[Any] = []
+    real = lane._run_streamed
+
+    def run_lane(*args: Any, **kwargs: Any) -> Any:
+        before = len(spy.streamed)
+        try:
+            return real(*args, **kwargs)
+        finally:
+            in_lane.extend(spy.streamed[before:])
+
+    patched.setattr(lane, "_run_streamed", run_lane)
+    return in_lane
+
+
 def test_the_lane_reads_with_the_frozen_reader_options(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -163,17 +179,7 @@ def test_the_lane_reads_with_the_frozen_reader_options(
     for threads in (1, 4):
         with monkeypatch.context() as patched:
             spy = b6b.ParquetFileSpy(patched)
-            in_lane: list[Any] = []
-            real = lane._run_streamed
-
-            def run_lane(*args: Any, **kwargs: Any) -> Any:
-                before = len(spy.streamed)
-                try:
-                    return real(*args, **kwargs)
-                finally:
-                    in_lane.extend(spy.streamed[before:])
-
-            patched.setattr(lane, "_run_streamed", run_lane)
+            in_lane = _record_lane_readers(patched, lane, spy)
             b6b.run(cfg, {b6b.TABLE: b6b.lazy(path)}, b6b.CountingSink(), native_threads=threads)
         assert len(in_lane) == 1, spy.opened
         reader = spy.opened[spy.instances.index(in_lane[0])]
