@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, cast, overload
 
 import pandas as pd
 
-from decoy_engine import fileaccess, reasons
+from decoy_engine import fileaccess
 from decoy_engine._config_text import refuse_names
 from decoy_engine._execution_error import name_text
 from decoy_engine._lexeme import bytes_to_text, declared_of, pandas_lexeme_kwargs, text_with_nulls
@@ -53,7 +53,6 @@ from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRol
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
 from decoy_engine.io.csv_bytes import GuardedBytes, Refusal, Watch
 from decoy_engine.io.csv_widths import (
-    TWO_MARKS,
     RecordWidths,
     closed_records,
     is_blank_record,
@@ -79,6 +78,7 @@ from decoy_engine.profile._csv_decode import (
     csv_is_compressed,
     empty_refusal,
     open_quote_refusal,
+    width_refusal,
     refusing,
     typed_fault,
 )
@@ -235,12 +235,7 @@ def byte_refusals(table: str) -> tuple[Refusal, Refusal]:
 
 def header_widths(table: str, delimiter: str, rows: int | None) -> RecordWidths:
     """A fresh width check for one read (of `rows` records at most) of a CSV with a header."""
-
-    def refuse(detail: str) -> PipelineValidationError:
-        if detail == TWO_MARKS:
-            return source_refusal(reasons.runtime.CSV_MALFORMED, table, detail)
-        return source_refusal(CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH, table, detail)
-
+    refuse = partial(width_refusal, source_refusal, table)
     return RecordWidths(delimiter, refuse, _record_reader, rows)
 
 
@@ -285,8 +280,7 @@ def _scan_record_widths(
 
     unclosed = partial(open_quote_refusal, source_refusal, table)
     with _guarded(open_handle, compression, table, note, facts=facts) as guarded:
-        marked = partial(source_refusal, reasons.runtime.CSV_MALFORMED, table, TWO_MARKS)
-        text = one_mark(guarded.text("utf-8-sig"), marked)
+        text = one_mark(guarded.text("utf-8-sig"), partial(width_refusal, source_refusal, table))
         for line, record in closed_records(text, dialect.delimiter, _record_reader, unclosed):
             if is_blank_record(record):
                 blank += 1

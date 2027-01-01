@@ -363,11 +363,11 @@ def _unmarked(block: bytes, refuse: Callable[[str], Exception]) -> bytes:
     return rest
 
 
-def one_mark(lines: Iterable[str], refuse: Callable[[], Exception]) -> Iterator[str]:
+def one_mark(lines: Iterable[str], refuse: Callable[[str], Exception]) -> Iterator[str]:
     """`lines` of a text decoded as `utf-8-sig`, refusing a file that began with a second mark."""
     for at, line in enumerate(lines):
         if not at and line.startswith("\ufeff"):
-            raise refuse()
+            raise refuse(TWO_MARKS)
         yield line
 
 
