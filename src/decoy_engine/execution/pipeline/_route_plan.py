@@ -19,6 +19,7 @@ from decoy_engine.execution._operator_registry import NOT_OBSERVED
 from decoy_engine.execution.pipeline._memory_notice import (
     assessment,
     sent_assessment,
+    sink_open,
 )
 from decoy_engine.run_result import ROUTE_AUTO_CHUNK, ROUTE_NAMES, route_name
 from decoy_engine.run_result._route_names import LANE_CHUNKED
@@ -96,6 +97,9 @@ class RoutePlan:
     memory: Mapping[str, int] | None = None
     # Whether the run owes the memory notice. Provisional when `probe_required` is set.
     memory_notice_due: bool = False
+    # The answer above may differ for the run: no `sink` was given and one could make the route
+    # stream, or a measurement still to be run could lift the notice.
+    memory_notice_provisional: bool = False
 
 
 def planned_lane(decision: RouteDecision) -> str | None:
@@ -141,6 +145,7 @@ def initial_route_plan(ctx: PipelineRunContext, decision: RouteDecision) -> Rout
         transitions=(),
         memory=None if (held := assessment()) is None else held.counts(),
         memory_notice_due=sent_assessment() is not None,
+        memory_notice_provisional=sink_open(),
     )
 
 

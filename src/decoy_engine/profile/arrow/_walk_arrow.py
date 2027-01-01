@@ -47,8 +47,7 @@ def arrow_column_profile(
     pandas dtype the column converts to; `distinct_count` counts the non-missing
     values after decoding dictionaries, widening an integer column that holds a
     missing value to float64 as pandas does, and folding `-0.0` into `0.0`; the
-    string lengths are set only where pandas would call the column a string
-    column. The chunked walk passes no PK, FK or PII inputs, so those fields are
+    string lengths are those of the text cells that have a value. The chunked walk passes no PK, FK or PII inputs, so those fields are
     their defaults."""
     from decoy_engine.profile import observed_shape
     from decoy_engine.profile.arrow._parent import ColumnProfile
@@ -75,7 +74,7 @@ def arrow_column_profile(
         except pa.ArrowNotImplementedError:
             distinct = None
     avg_length = max_length = None
-    if _is_pandas_string(arr, null_count) and len(valid):
+    if _holds_text(arr) and len(valid):
         lengths = pc.utf8_length(values).cast(pa.int64())
         avg_length = float(pc.sum(lengths).as_py()) / len(valid)
         max_length = int(pc.max(lengths).as_py())
@@ -124,11 +123,10 @@ def _normalize(arr: pa.Array) -> pa.Array:
     return arr
 
 
-def _is_pandas_string(arr: pa.Array, null_count: int) -> bool:
-    """pandas' `is_string_dtype` for the converted column: text with no missing value
-    (a missing value makes a plain column object-typed with None), or a dictionary
-    of text with a non-empty dictionary."""
+def _holds_text(arr: pa.Array) -> bool:
+    """Text, or a dictionary of text with a non-empty dictionary. A missing value does not
+    change that: the lengths are those of the cells that have a value."""
     t = arr.type
     if pa.types.is_dictionary(t):
         return is_text(t.value_type) and len(arr.dictionary) > 0
-    return is_text(t) and null_count == 0
+    return is_text(t)
