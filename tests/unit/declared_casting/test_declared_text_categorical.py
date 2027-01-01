@@ -13,7 +13,6 @@ import pytest
 from decoy_engine._arrow_types import holds_text
 from tests.native._declared_casting_support import CASES, both
 
-
 # A typed date cannot be hashed, so that pair is not a case.
 _PAIRS = [
     (logical, strategy)
