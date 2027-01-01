@@ -155,6 +155,12 @@ class OutputPublish:
         return self.sink if self.is_open else None
 
     def start_streaming(self) -> None:
+        """This run writes to the sink as it goes, so nothing will keep its written keys: a sink
+        that asks for that check is refused before the first write."""
+        from decoy_engine.execution.pipeline.post_scan import WrittenKeys, active_gate
+
+        if (gate := active_gate()) is not None and gate.required:
+            WrittenKeys.refuse_if_asked(self.sink)
         self.is_open = True
 
     def staged_components(self) -> list[str]:

@@ -18,6 +18,7 @@ import pytest
 
 from decoy_engine import fileaccess, run_pipeline
 from decoy_engine.errors import PipelineValidationError
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
 from decoy_engine.fileaccess import RootedFileAccess
 from decoy_engine.profile import LazySource
@@ -83,7 +84,10 @@ def _lazy(cfg: dict[str, Any]) -> dict[str, Any]:
 
 
 def _loaded(
-    cfg: dict[str, Any], loads: list[str] | None = None, mode: str = "sequential"
+    cfg: dict[str, Any],
+    loads: list[str] | None = None,
+    mode: str = "sequential",
+    sink: Any = None,
 ) -> tuple[Any, list[str]]:
     """A run whose tables come only through a `source_loader`."""
     routes = _Routes()
@@ -97,6 +101,7 @@ def _loaded(
         cfg,
         {},
         engine_version=ENGINE_VERSION,
+        sink=sink,
         execution_mode=mode,
         source_loader=loader,
         source_loader_schemas=file_schemas(cfg),
@@ -174,6 +179,58 @@ def test_at30_a_route_the_tee_cannot_wrap_stays_report_only(tmp_path: Path) -> N
         "namespace": "post_scan",
         "code": "gate_deferred_route",
     }
+
+
+class _Asking:
+    """A transactional sink that asks for its written keys to be checked."""
+
+    gate_checks_written_keys = True
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def write(self, table: str, data: pa.Table) -> None:
+        self.calls.append("write")
+
+    def write_batches(self, table: str, batches: Any, *, schema: pa.Schema) -> None:
+        self.calls.append("write_batches")
+
+    def commit(self) -> None:
+        self.calls.append("commit")
+
+    def abort(self) -> None:
+        self.calls.append("abort")
+
+
+def test_at30_an_asking_sink_a_resident_run_never_writes_to_is_not_refused(
+    tmp_path: Path,
+) -> None:
+    cfg, _, _ = _job(tmp_path)
+    plain, _ = _loaded(cfg, mode="full_frame")
+    sink = _Asking()
+
+    result, routes = _loaded(cfg, mode="full_frame", sink=sink)
+
+    assert routes == ["full_frame"] and sink.calls == []
+    assert {n: t.to_pydict() for n, t in result.outputs.items()} == {
+        n: t.to_pydict() for n, t in plain.outputs.items()
+    }
+    assert result.quality_metrics["post_scan_gate_deferred"]["code"] == "gate_deferred_route"
+
+
+def test_at30_an_asking_callable_is_not_handed_an_unchecked_table(tmp_path: Path) -> None:
+    cfg, _, _ = _job(tmp_path)
+    received: list[str] = []
+
+    def sink(table: str, data: pa.Table) -> None:
+        received.append(table)
+
+    sink.gate_checks_written_keys = True  # type: ignore[attr-defined]
+
+    with pytest.raises(ExecutionError) as caught:
+        _loaded(cfg, mode="full_frame", sink=sink)
+
+    assert caught.value.code == "post_scan_integrity_sink_unreadable" and received == []
 
 
 def test_at30_a_loader_table_without_the_key_columns_never_reaches_a_route(

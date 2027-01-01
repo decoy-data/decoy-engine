@@ -42,6 +42,12 @@ important cultural event at GA is recognizing that the frozen surface is now
 frozen, and that the team's reflex of "just delete it and refresh the fixtures"
 is, for that surface, now a breaking change to a customer.
 
+**Additive (written keys checked for a sink that asks, 2027-01-01).** A sink with
+`gate_checks_written_keys = True` receives a linked pure masking job as it is written and has its
+declared keys checked before the commit; other sinks behave as before. `decoy_engine.config` gains
+`written_keys_admitted`. Through such a sink a column that is empty in every row is `string` in
+Parquet output where a resident run gives `null`, as the chunked lane already does.
+
 **Pre-GA corrections already taken (F13, 2026-10-30).** The keyed `job_seed` fallback is removed in
 every release phase: keyed work with no admitted secret fails with `keyed_strategy_requires_secret`, and
 `SeedKeyProvider` is import-compatible but never a secret. `KeyProvider` (the two-member protocol) is

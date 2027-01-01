@@ -109,6 +109,7 @@ from decoy_engine.config._post_scan import (
     post_scan_resident_reason,
     post_scan_sink_kind,
     post_scan_sink_refusal,
+    written_keys_admitted,
 )
 from decoy_engine.config._pre_scan import (
     PreScanConfig,
@@ -274,4 +275,5 @@ __all__ = [
     "typed_source_columns",
     "value_key",
     "with_stamped_mask_tables",
+    "written_keys_admitted",
 ]
