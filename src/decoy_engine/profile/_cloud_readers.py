@@ -44,7 +44,7 @@ from decoy_engine.profile._cloud_ranges import (
 )
 from decoy_engine.profile._csv_decode import named_read, names_its_table, stream_fault
 from decoy_engine.profile._csv_guard import passes_through
-from decoy_engine.profile._csv_numbers import text_columns, typed_frame
+from decoy_engine.profile._csv_numbers import typed_frame
 from decoy_engine.profile._csv_reader import byte_refusals, header_widths, source_refusal
 from decoy_engine.profile._readers import ProfileSource, RowCount, is_row_error
 from decoy_engine.profile._readers_csv import _csv_row_count_from_window, past_blank_lead
@@ -218,13 +218,17 @@ def _csv_sample_from_window(
     window = widths.feed(window)
     if whole:
         window += widths.end()
-    frame, typed = pd.DataFrame(), pandas_lexeme_kwargs(lexeme_columns)
+    typed = pandas_lexeme_kwargs(lexeme_columns)
+
+    def read(_watch: object, **retry: Any) -> Any:
+        return pd.read_csv(
+            io.BytesIO(window), nrows=sample_rows, index_col=False, **{**typed, **retry}
+        )
+
+    watch = LongExponentWatch()
+    watch.note(window)
     try:
-        for options in [{"dtype": str}, typed] if LongExponentWatch().note(window) else [typed]:
-            frame = pd.read_csv(io.BytesIO(window), nrows=sample_rows, index_col=False, **options)
-            if options is not typed:
-                typed["dtype"] = text_columns([frame], lexeme_columns or ())
-        return frame
+        return typed_frame(read, watch, lexeme_columns or (), text_rows=None)
     except Exception as exc:
         refusal = stream_fault(source_refusal, table, widths, whole=whole)(exc)
         if refusal is None:
