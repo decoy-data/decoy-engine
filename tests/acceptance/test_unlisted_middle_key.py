@@ -78,7 +78,7 @@ def test_the_leaf_key_is_never_published_as_it_was(tmp_path: Path, mode: str) ->
         validated = PipelineConfig.model_validate(config).model_dump()
         result = run_pipeline(validated, sources, engine_version="health-test", execution_mode=mode)
     except Exception as refusal:  # a refusal is a safe answer; the text is not the point here
-        pytest.skip(f"{mode} refuses the shape: {type(refusal).__name__}")
+        pytest.skip(f"{mode} refuses the shape: {getattr(refusal, 'code', type(refusal).__name__)}")
     masked = set(result.outputs["a"]["id"].to_pylist())
     leaf = result.outputs["c"]["bid"].to_pylist()
     assert masked.isdisjoint(IDS)
