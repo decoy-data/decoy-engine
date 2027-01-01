@@ -98,7 +98,7 @@ class RoutePlan:
     # Whether the run owes the memory notice. Provisional when `probe_required` is set.
     memory_notice_due: bool = False
     # The answer above may differ for the run: no `sink` was given and one could make the route
-    # stream, or the probe is still to be run.
+    # stream, or a measurement still to be run could lift the notice.
     memory_notice_provisional: bool = False
 
 

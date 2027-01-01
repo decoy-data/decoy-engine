@@ -26,7 +26,11 @@ from decoy_engine.execution._planner import (
 )
 from decoy_engine.execution._substrate import require_optional_nonempty_str
 from decoy_engine.execution._transforms_prepare import prepare_transform_sources
-from decoy_engine.execution.pipeline._memory_notice import consider_route, one_record_per_run
+from decoy_engine.execution.pipeline._memory_notice import (
+    consider_route,
+    one_record_per_run,
+    probe_can_change_due,
+)
 from decoy_engine.execution.pipeline._native_notice import memory_scope
 from decoy_engine.execution.pipeline._route_plan import RoutePlan, initial_route_plan
 from decoy_engine.execution.pipeline._run_tuning import RunTuning, tuning_keywords
@@ -252,5 +256,6 @@ def explain_pipeline(
         return replace(
             planned.plan,
             probe_required=bool(needed),
-            memory_notice_provisional=planned.plan.memory_notice_provisional or bool(needed),
+            memory_notice_provisional=planned.plan.memory_notice_provisional
+            or (bool(needed) and probe_can_change_due()),
         )

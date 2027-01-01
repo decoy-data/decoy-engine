@@ -126,11 +126,13 @@ def test_a_plan_that_holds_its_tables_either_way_is_not_provisional(
 ) -> None:
     config, sources = _job(tmp_path)  # a shuffle holds its table
     _ceiling(monkeypatch, 1 << 20)
-    # The probe is off: a pending measurement would make any plan provisional.
+    # The routing probe is off. The resident-fit measurement still pends, and cannot lift a notice
+    # already over its threshold.
     planned = explain_pipeline(
         config, sources, engine_version=__version__, tuning=RunTuning(probe_routing=False)
     )
     assert (planned.memory_notice_due, planned.memory_notice_provisional) == (True, False)
+    assert len(_run(config, sources)[1].notices()) == 1  # the run agrees
 
 
 # -- the disk estimate is advice: a longer or shorter text changes no route -----------------------
@@ -150,3 +152,64 @@ def test_a_linked_job_with_empty_text_cells_keeps_the_disk_route(
 
     assert result.quality_metrics["execution"]["execution_mode"] == "out_of_core"
     assert result.outputs["c"].column("note").null_count == ROWS // 5
+
+
+_HELD_WITH_ANY_SINK = {
+    "fidelity": {"fidelity_report": True},
+    "output_check": {"post_validation": True},
+}
+
+
+@pytest.mark.parametrize("check", list(_HELD_WITH_ANY_SINK))
+def test_a_job_whose_check_keeps_the_output_resident_is_not_provisional(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: str
+) -> None:
+    config, sources = _job(tmp_path, shuffle=False)  # chunked without the check
+    _ceiling(monkeypatch, 1 << 20)
+    planned = explain_pipeline(
+        config,
+        sources,
+        engine_version=__version__,
+        auto_chunk_threshold_rows=1_000,
+        tuning=RunTuning(probe_routing=False),
+        **_HELD_WITH_ANY_SINK[check],
+    )
+    assert (planned.memory_notice_due, planned.memory_notice_provisional) == (True, False)
+    _, events = _run(config, sources, auto_chunk_threshold_rows=1_000, **_HELD_WITH_ANY_SINK[check])
+    assert len(events.notices()) == 1
+
+
+def test_a_split_with_a_full_frame_table_is_not_provisional(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config, sources = _job(tmp_path, shuffle=False)
+    (tmp_path / "second").mkdir()
+    other, more = _job(tmp_path / "second")
+    config["sources"]["u"] = other["sources"]["t"]
+    config["targets"]["u"] = {**other["targets"]["t"], "path": str(tmp_path / "u.out.parquet")}
+    config["tables"].append({**other["tables"][0], "name": "u"})  # a shuffle: held whole
+    _ceiling(monkeypatch, 1 << 20)
+    planned = explain_pipeline(
+        config,
+        {**sources, "u": more["t"]},
+        engine_version=__version__,
+        auto_chunk_threshold_rows=1_000,
+        tuning=RunTuning(probe_routing=False),
+    )
+    assert (planned.memory_notice_due, planned.memory_notice_provisional) == (True, False)
+
+
+def test_a_linked_job_on_the_disk_route_is_provisional_without_a_sink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config, sources = _linked(tmp_path, cycle=False)
+    _ceiling(monkeypatch, 1 << 20)
+    planned = explain_pipeline(
+        config,
+        sources,
+        engine_version=__version__,
+        out_of_core_budget_bytes=64 << 20,
+        tuning=RunTuning(probe_routing=False),
+    )
+    assert planned.route == "out_of_core"
+    assert (planned.memory_notice_due, planned.memory_notice_provisional) == (True, True)
