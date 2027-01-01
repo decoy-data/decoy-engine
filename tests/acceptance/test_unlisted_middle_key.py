@@ -38,8 +38,8 @@ def _config(
 ) -> tuple[dict[str, Any], dict[str, pa.Table]]:
     tables = {
         "a": pa.table({"id": _text(IDS)}),
-        "b": pa.table({"aid": _text(IDS + ["ob"]), "note": _text(["n"] * 5)}),
-        "c": pa.table({"bid": _text(IDS + ["ob", "oc"]), "note": _text(["n"] * 6)}),
+        "b": pa.table({"aid": _text([*IDS, "ob"]), "note": _text(["n"] * 5)}),
+        "c": pa.table({"bid": _text([*IDS, "ob", "oc"]), "note": _text(["n"] * 6)}),
     }
     files = {name: _files(tmp_path, name, data) for name, data in tables.items()}
     from_parent = {"strategy": "from_parent"}
