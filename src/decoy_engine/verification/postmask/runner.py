@@ -47,6 +47,7 @@ from decoy_engine.verification.postmask._column_facts import (
 from decoy_engine.verification.postmask._contracts import (
     OutputContract,
     compare_column,
+    contracted,
     form_checked,
     output_contracts,
 )
@@ -60,13 +61,12 @@ from decoy_engine.verification.postmask._kept import (
     Kept,
     KeptRows,
     Subset,
+    batch_subset,
     judge_left_rows,
     must_change_columns,
-    rows_of,
 )
 from decoy_engine.verification.postmask._keys import KeyResult, with_memory_marker
 from decoy_engine.verification.postmask._stream_input import CellView, TableBatches, from_table
-from decoy_engine.verification.postmask._typed_sources import entry_tables
 from decoy_engine.verification.postmask.distribution import (
     DistributionInput,
     check_distribution,
@@ -106,7 +106,7 @@ def run_post_mask(
     writes: Mapping[str, TableWrites] | None = None,
     _scratch: Path | None = None,
     _kept: Mapping[Column, KeptRows] | None = None,
-    _source_as_written: bool = False,
+    _typed_sources: bool = False,
 ) -> dict[str, Any]:
     """Run all three post-mask check categories + assemble the report.
 
@@ -149,6 +149,8 @@ def run_post_mask(
             DataFrames or config is not a dict. Programming errors;
             the platform hook converts these into a single error-row
             report so the FE has something to show.
+
+    A column's `output_format` is not read back here: source and output are compared as given.
     """
     if not isinstance(source_frames, dict) or not isinstance(output_frames, dict):
         raise TypeError(
@@ -169,7 +171,7 @@ def run_post_mask(
                 key_scratch = fileaccess.stage_child(stage, "keys")
         counted: list[KeyResult] = []
         declared = declared_sentinels(config)
-        contracts = output_contracts(config, as_written=_source_as_written)
+        contracts = output_contracts(config) if _typed_sources else {}
         report = _assemble(
             config,
             lambda: _frame_tables(source_frames, output_frames, declared, contracts),
@@ -199,17 +201,20 @@ def run_post_mask_tables(
     distribution: DistributionInput | None = None,
     writes: Mapping[str, TableWrites] | None = None,
     _kept: Mapping[Column, KeptRows] | None = None,
-    source_is_raw: bool = True,
+    _typed_sources: bool = False,
 ) -> dict[str, Any]:
     """`run_post_mask` over tables the run holds as batches. The caller counted the declared keys
     (`check_keys`) and owns `scratch`; the column suite reads the tables in bounded batches. Regex
-    detectors only: a model ask keeps its run resident (`post_scan_resident_reason`)."""
+    detectors only: a model ask keeps its run resident (`post_scan_resident_reason`).
+
+    A column's `output_format` is not read back here: source and output are compared as given.
+    """
     if _megabytes(memory_limit) > _megabytes(MEMORY_LIMIT):
         raise ValueError("run_post_mask_tables: memory_limit is above the post-scan cap")
-    sources, outputs, refused = entry_tables(source_tables, output_tables, config, source_is_raw)
+    outputs = contracted(output_tables, config) if _typed_sources else dict(output_tables)
     report = _assemble(
         dict(config),
-        lambda: (sources, outputs, refused),
+        lambda: (dict(source_tables), outputs, {}),
         lambda: fk_findings(config, {}, {}, keys),
         scratch=scratch,
         memory_limit=memory_limit,
@@ -217,25 +222,9 @@ def run_post_mask_tables(
         distribution=distribution,
         writes=writes,
         kept=_kept or {},
-        subset=_batch_subset(sources, outputs),
+        subset=batch_subset(source_tables, outputs),
     )
     return with_memory_marker(report, keys)
-
-
-def _batch_subset(
-    sources: Mapping[str, TableBatches], outputs: Mapping[str, TableBatches]
-) -> Subset:
-    def subset(
-        table: str, column: str, source_rows: Any, output_rows: Any
-    ) -> tuple[TableBatches | None, TableBatches]:
-        source = sources.get(table)
-        if source_rows is None or source is None or column not in source.schema.names:
-            source = None
-        else:
-            source = rows_of(source, column, source_rows)
-        return source, rows_of(outputs[table], column, output_rows)
-
-    return subset
 
 
 def _frame_subset(

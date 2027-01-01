@@ -59,9 +59,7 @@ from decoy_engine.declared_casting._quarantine_protocol import (
     QuarantineRun,
     QuarantineSession,
 )
-from decoy_engine.declared_casting._source_typing import type_source_column
 from decoy_engine.declared_casting._stream import stage_typed_sources
-from decoy_engine.declared_casting._texts import keep_source_texts, source_texts
 from decoy_engine.declared_casting._types import CastOutcome
 
 __all__ = [
@@ -100,7 +98,6 @@ __all__ = [
     "evaluate_declared_casting",
     "format_value",
     "generated_value_spec",
-    "keep_source_texts",
     "lexeme_columns_by_table",
     "match_sentinel",
     "max_rendered_width",
@@ -110,9 +107,7 @@ __all__ = [
     "preflight_declared_casting",
     "profile_descriptors",
     "round_to_scale",
-    "source_texts",
     "stage_typed_sources",
-    "type_source_column",
     "validate_format_spec",
     "validate_sentinel_spec",
 ]

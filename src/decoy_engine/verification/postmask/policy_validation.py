@@ -24,7 +24,6 @@ per the rules above.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from types import MappingProxyType
 from typing import Any
 
 import pandas as pd
@@ -35,19 +34,8 @@ from decoy_engine.verification.postmask._column_facts import (
     cells_distinct_or_error,
     compare_or_failure,
 )
-from decoy_engine.verification.postmask._contracts import (
-    OutputContract,
-    compare_column,
-    form_error,
-    output_contracts,
-)
-from decoy_engine.verification.postmask._date_sentinels import (
-    DeclaredSentinels,
-    declared_sentinels,
-)
 from decoy_engine.verification.postmask._kept import Kept, with_left_rows
 from decoy_engine.verification.postmask._stream_input import TableBatches
-from decoy_engine.verification.postmask._typed_sources import Refused, typed_frames
 from decoy_engine.verification.postmask.types import PolicyValidationFinding
 
 # Strategies that are EXPLICITLY allowed to produce identical output.
@@ -58,8 +46,6 @@ def check_policy_validation(
     source_frames: dict[str, pd.DataFrame],
     output_frames: dict[str, pd.DataFrame],
     config: dict[str, Any],
-    *,
-    source_is_raw: bool = True,
 ) -> list[PolicyValidationFinding]:
     """Verify every configured mask actually transformed its column.
 
@@ -67,18 +53,13 @@ def check_policy_validation(
         source_frames: ``{table_name: pre-mask DataFrame}``.
         output_frames: ``{table_name: post-mask DataFrame}``.
         config: the validated pipeline config dict.
-        source_is_raw: the source holds what was read, so declared columns are cast here.
-            False for a source a run already typed.
 
     Returns:
         List of PolicyValidationFinding (one per configured column).
+
+    A column's `output_format` is not read back here: source and output are compared as given.
     """
     findings: list[PolicyValidationFinding] = []
-    contracts = output_contracts(config)
-    declared = declared_sentinels(config)
-    refused: Refused = {}
-    if source_is_raw:
-        source_frames, refused = typed_frames(source_frames, config)
 
     for table_cfg in config.get("tables") or []:
         table_name = table_cfg.get("name")
@@ -100,9 +81,6 @@ def check_policy_validation(
                     strategy=strategy,
                     src_df=src_df,
                     out_df=out_df,
-                    contracts=contracts,
-                    declared=declared,
-                    refused=refused.get((table_name, col_name)),
                 )
             )
 
@@ -116,9 +94,6 @@ def _check_one_column(
     strategy: str,
     src_df: pd.DataFrame,
     out_df: pd.DataFrame,
-    contracts: Mapping[str, Mapping[str, OutputContract]] = MappingProxyType({}),
-    declared: Mapping[tuple[str, str], DeclaredSentinels] = MappingProxyType({}),
-    refused: str | None = None,
 ) -> PolicyValidationFinding:
     """Compare source vs output for one column."""
     in_source = column in [str(c) for c in src_df.columns]
@@ -132,10 +107,6 @@ def _check_one_column(
     src_distinct, src_error = cells_distinct_or_error(src_col)
     out_distinct, out_error = cells_distinct_or_error(out_col)
 
-    # The published form is checked whether or not the rows can be paired.
-    if form := refused or form_error(contracts, table, column, out_col):
-        return _compare_failed(table, column, strategy, form, src_distinct, out_distinct)
-
     # M13 fix (2026-06-01): row-count mismatch is its own
     # finding -- the comparison below assumes aligned indexes, and a
     # row that was dropped during masking becomes invisible to the
@@ -147,23 +118,14 @@ def _check_one_column(
 
     # M11 fix (2026-06-01): a comparison or count that fails is an `error` finding, never
     # a clean "output differs as expected". The class name only: its text can carry a cell.
-    identity = compare_column(
-        contracts.get(table, {}).get(column),
-        compare_or_failure,
-        src_col,
-        out_col,
-        declared.get((table, column)),
-    )
+    identity = compare_or_failure(src_col, out_col)
     if isinstance(identity, IdentityFailure):
         error: str | None = identity.error
     else:
         error = src_error or out_error
     if error is not None or isinstance(identity, IdentityFailure):
         return _compare_failed(table, column, strategy, str(error), src_distinct, out_distinct)
-    declared_only = identity.excluded is not None and identity.comparable == 0
-    return _decide(
-        table, column, strategy, src_distinct, out_distinct, identity.all_same, declared_only
-    )
+    return _decide(table, column, strategy, src_distinct, out_distinct, identity.all_same)
 
 
 def _first(frame: pd.DataFrame, column: str) -> pd.Series:

@@ -41,7 +41,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from types import MappingProxyType
 from typing import Any
 
 import pandas as pd
@@ -64,18 +63,7 @@ from decoy_engine.verification.postmask._column_facts import (
     compare_or_failure,
     standalone_writes,
 )
-from decoy_engine.verification.postmask._contracts import (
-    OutputContract,
-    compare_column,
-    form_error,
-    output_contracts,
-)
-from decoy_engine.verification.postmask._date_sentinels import (
-    DeclaredSentinels,
-    declared_sentinels,
-)
 from decoy_engine.verification.postmask._kept import Kept, left_findings, with_parent_note
-from decoy_engine.verification.postmask._typed_sources import Refused, typed_frames
 from decoy_engine.verification.postmask.types import ResidualPIIFinding, Severity
 
 # The destroying strategies that replace a whole cell. Not text_redact: it replaces matched spans,
@@ -105,7 +93,6 @@ def check_residual_pii(
     config: dict[str, Any],
     *,
     source_frames: dict[str, pd.DataFrame] | None = None,
-    source_is_raw: bool = True,
 ) -> list[ResidualPIIFinding]:
     """Scan masked output for surviving PII patterns.
 
@@ -114,6 +101,8 @@ def check_residual_pii(
     the module docstring); without it a leak on a PII-like producer is invisible. Severity comes
     from the configured strategy, then the source comparison. The writer query is the one a run
     with this config compiles (`standalone_writes`).
+
+    A column's `output_format` is not read back here: source and output are compared as given.
     """
     schemas = {name: [str(c) for c in df.columns] for name, df in output_frames.items()}
     try:
@@ -128,23 +117,10 @@ def check_residual_pii(
     # the batch check does.
     facts: dict[str, dict[str, ColumnFacts]] = {}
     failed: dict[str, str] = {}
-    contracts = output_contracts(config)
-    declared = declared_sentinels(config)
-    refused: Refused = {}
-    if source_is_raw and source_frames is not None:
-        source_frames, refused = typed_frames(source_frames, config)
     for table_name, df in output_frames.items():
         try:
             facts[table_name] = {
-                c: _frame_column_facts(
-                    table_name,
-                    df,
-                    c,
-                    source_frames,
-                    contracts,
-                    declared,
-                    refused.get((table_name, c)),
-                )
+                c: _frame_column_facts(table_name, df, c, source_frames)
                 for c in dict.fromkeys(str(c) for c in df.columns)
             }
         except Exception as exc:
@@ -159,9 +135,6 @@ def _frame_column_facts(
     df: pd.DataFrame,
     col_name: str,
     source_frames: dict[str, pd.DataFrame] | None,
-    contracts: Mapping[str, Mapping[str, OutputContract]] = MappingProxyType({}),
-    declared: Mapping[tuple[str, str], DeclaredSentinels] = MappingProxyType({}),
-    refused_source: str | None = None,
 ) -> ColumnFacts:
     """The facts one column of a resident frame yields, so the frame check and the batch check
     share `residual_pii_findings` as the only place a finding is built. Read by first position;
@@ -169,32 +142,19 @@ def _frame_column_facts(
     series = df.iloc[:, [str(c) for c in df.columns].index(col_name)]
     comparable = identical = distinct = 0
     out_view = cell_view(series)
-    identity_error = (
-        refused_source or out_view.refused or form_error(contracts, table_name, col_name, series)
-    )
+    identity_error = out_view.refused
     distinct_error: str | None = None
-    excluded: int | None = None
     pair = _aligned_source(source_frames, table_name, col_name, series)
-    if pair is not None and refused_source is None:
+    if pair is not None:
         src_view = cell_view(pair[0])
         refused = src_view.refused or out_view.refused
         # Each failure is the column's own and is recorded by class name only, as the batch
         # check does: the message of a comparison error can carry a cell value.
-        facts = (
-            IdentityFailure(refused)
-            if refused
-            else compare_column(
-                contracts.get(table_name, {}).get(col_name),
-                compare_or_failure,
-                *pair,
-                declared.get((table_name, col_name)),
-            )
-        )
+        facts = IdentityFailure(refused) if refused else compare_or_failure(*pair)
         if isinstance(facts, IdentityFailure):
             identity_error = facts.error
         else:
             comparable, identical = facts.comparable, facts.identical
-            excluded = facts.excluded
         if comparable:
             # A failed count leaves the identity counts standing, as on the batch path.
             distinct, distinct_error = src_view.distinct, src_view.distinct_error
@@ -213,7 +173,6 @@ def _frame_column_facts(
         identity_error=identity_error,
         distinct_error=distinct_error,
         source_distinct_failed=distinct_error is not None,
-        declared_sentinel_rows=excluded,
     )
 
 

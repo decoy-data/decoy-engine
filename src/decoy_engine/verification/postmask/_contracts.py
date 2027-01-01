@@ -39,19 +39,13 @@ Compare = Callable[[Column, Column], IdentityFacts | IdentityFailure]
 @dataclass(frozen=True)
 class OutputContract:
     """`decode` gives the value of one non-null published cell, or raises `ValueError` when the
-    cell is not what the formatter writes. `as_written` is set by the one caller whose source is
-    the input as it stands: the published cells are then compared with it unread. Sources reach
-    a contract already typed (`_typed_sources`)."""
+    cell is not what the formatter writes. It compares against a source the run typed."""
 
     decode: Callable[[object], object]
-    as_written: bool = False
 
     def sides(self, src: Column, out: Column) -> tuple[Column, Column]:
-        """`src` and `out` as the values to compare. The published form is checked either way."""
-        values = self._published(out)
-        if self.as_written:
-            return src, out
-        return src, _values(values)
+        """`src` and `out` as the values to compare. The published form is checked."""
+        return src, _values(self._published(out))
 
     def form_error(self, cells: Column) -> str | None:
         """The failure code when a published cell is not what the formatter writes."""
@@ -114,9 +108,7 @@ def _values(cells: list[object]) -> pa.Array:
     raise UnreadableCellError
 
 
-def output_contracts(
-    config: Mapping[str, Any], *, as_written: bool = False
-) -> dict[str, dict[str, OutputContract]]:
+def output_contracts(config: Mapping[str, Any]) -> dict[str, dict[str, OutputContract]]:
     """`{table: {column: contract}}` for the columns of `config` that declare an output format."""
     found: dict[str, dict[str, OutputContract]] = {}
     for table in config.get("tables") or ():
@@ -127,14 +119,10 @@ def output_contracts(
             spec = column.get("output_format") if isinstance(column, Mapping) else None
             if not spec or not isinstance(column.get("name"), str):
                 continue
-            found.setdefault(name, {})[column["name"]] = _contract(column, spec, as_written)
+            found.setdefault(name, {})[column["name"]] = OutputContract(
+                decode=compile_inverse(spec)
+            )
     return found
-
-
-def _contract(column: Mapping[str, Any], spec: Any, as_written: bool) -> OutputContract:
-    # A declared string is read back on every route: its source is already the value.
-    text = column.get("logical_type") == "string"
-    return OutputContract(decode=compile_inverse(spec), as_written=as_written and not text)
 
 
 def form_checked(
@@ -169,14 +157,3 @@ def _attached(table: TableBatches, contracts: Mapping[str, OutputContract]) -> T
     if not contracts:
         return table
     return replace(table, contracts=contracts, identity=None)
-
-
-def form_error(
-    contracts: Mapping[str, Mapping[str, OutputContract]],
-    table: str,
-    column: str,
-    cells: Column,
-) -> str | None:
-    """`OutputContract.form_error` for a frame column, None where it has no contract."""
-    contract = contracts.get(table, {}).get(column)
-    return None if contract is None else contract.form_error(cells)
