@@ -19,6 +19,8 @@ from decoy_engine.execution.native._real_type_admission import faker_provider_de
 from decoy_engine.execution.native._requirements import faker_pool_precondition_met
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 from decoy_engine.execution.out_of_core._categorical_native import categorical_source_rejection
+from decoy_engine.execution.out_of_core._mask_group_b import GROUP_B_STRATEGIES
+from decoy_engine.execution.out_of_core._mask_group_c import GROUP_C_STRATEGIES
 from decoy_engine.execution.out_of_core._null_int_guard import code_set_source_rejection
 from decoy_engine.transforms.zip_codes import reads_own_cell_only
 
@@ -46,7 +48,6 @@ _INITIAL_SUPPORTED_STRATEGIES = frozenset({"hash", "redact", "truncate", "passth
 # for masked (payload) columns only; the PARENT-KEY surface (`_check_edge`)
 # stays `_INITIAL_SUPPORTED_STRATEGIES` because none of these are ported for the
 # join/remap key path, so an FK edge keyed on one is a fail-closed MISS.
-_GROUP_B_SUPPORTED_STRATEGIES = frozenset({"fpe", "text_redact", "categorical"})
 # SC4 Group (c): `text_mask` ports unconditionally (per-value HMAC span mask, no
 # cross-row state). `code_set` and `bucket_perturb` are admitted only for the
 # config shapes the out-of-core kernel reproduces byte-for-byte -- code_set in
@@ -54,9 +55,8 @@ _GROUP_B_SUPPORTED_STRATEGIES = frozenset({"fpe", "text_redact", "categorical"})
 # (`_group_c_conditional_rejection` below; see `_mask_group_c.py`). Admitted for
 # masked (payload) columns only; the PARENT-KEY surface (`_check_edge`) stays
 # `_INITIAL_SUPPORTED_STRATEGIES`, so a Group (c) FK key is a fail-closed MISS.
-_GROUP_C_ALWAYS_SUPPORTED = frozenset({"text_mask"})
-_GROUP_C_CONDITIONAL = frozenset({"code_set", "bucket_perturb", "geo_generalize"})
-_GROUP_C_SUPPORTED_STRATEGIES = _GROUP_C_ALWAYS_SUPPORTED | _GROUP_C_CONDITIONAL
+# The Group C strategies with a config shape the kernel cannot reproduce.
+_GROUP_C_CONDITIONAL = GROUP_C_STRATEGIES - {"text_mask"}
 # B4: `faker` is admitted only for the deterministic-REUSE variant, with an allowlisted string
 # provider, that the run-scoped pool context (B3) selects natively through the compiled index kernel
 # (`_faker_conditional_rejection` below; see `_faker_native.py`). Payload only; the
@@ -65,10 +65,7 @@ _GROUP_C_SUPPORTED_STRATEGIES = _GROUP_C_ALWAYS_SUPPORTED | _GROUP_C_CONDITIONAL
 # (preflight + mask planner), since the source type is not known at routing.
 _FAKER_CONDITIONAL = frozenset({"faker"})
 _SUPPORTED_WORK_STRATEGIES = (
-    _INITIAL_SUPPORTED_STRATEGIES
-    | _GROUP_B_SUPPORTED_STRATEGIES
-    | _GROUP_C_SUPPORTED_STRATEGIES
-    | _FAKER_CONDITIONAL
+    _INITIAL_SUPPORTED_STRATEGIES | GROUP_B_STRATEGIES | GROUP_C_STRATEGIES | _FAKER_CONDITIONAL
 )
 # SC3 deferred Group (b): investigated and NOT ported, each for a concrete
 # reason that would otherwise cause a route-dependent divergence. A MISS here
