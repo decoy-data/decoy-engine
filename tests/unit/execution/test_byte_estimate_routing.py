@@ -762,7 +762,7 @@ class TestEndToEndWiring:
     def test_width_change_flips_route_at_a_fixed_budget_and_row_count(self, tmp_path: Path) -> None:
         """§9 acceptance: routing keys off computed BYTES, not row count. Same
         row count and same budget; a WIDER schema (more bytes per row) flips the
-        route from full_frame to the reject-before-read. This is the width-change
+        price from one that fits to one that sends the memory notice. This is the width-change
         proof the redesign's §9 asks for, exercised end-to-end through the default
         byte-estimate path.
 
@@ -838,23 +838,21 @@ class TestEndToEndWiring:
             }
             sources = {n: pq.read_table(s["path"]) for n, s in config["sources"].items()}
             declare_rest(config, sources)
-            try:
-                result = run_pipeline(
-                    config,
-                    sources,
-                    engine_version="0.1.0",
-                    out_of_core_budget_bytes=budget,
-                    fidelity_report=True,
-                )
-            except ExecutionError as exc:
-                return exc.code
-            return str(result.quality_metrics["execution"]["execution_mode"])
+            result = run_pipeline(
+                config,
+                sources,
+                engine_version="0.1.0",
+                out_of_core_budget_bytes=budget,
+                fidelity_report=True,
+            )
+            assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"
+            return "notice" if "memory_notice" in result.quality_metrics else "fits"
 
-        # Narrow schema fits the 512 MB budget -> full_frame.
-        assert _run(0) == "full_frame"
+        # Narrow schema fits the 512 MB budget -> nothing to say.
+        assert _run(0) == "fits"
         # Same rows, same budget, WIDER schema (many extra string cols) -> more
-        # bytes -> no longer fits, and no bounded route applies -> rejected.
-        assert _run(20) == "fk_full_frame_oom_risk_rejected"
+        # bytes -> no longer fits, and no bounded route applies -> the memory notice.
+        assert _run(20) == "notice"
 
 
 def test_routing_overrides_turn_byte_estimate_routing_off(

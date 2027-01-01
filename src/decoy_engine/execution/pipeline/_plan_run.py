@@ -26,6 +26,7 @@ from decoy_engine.execution._planner import (
 )
 from decoy_engine.execution._substrate import require_optional_nonempty_str
 from decoy_engine.execution._transforms_prepare import prepare_transform_sources
+from decoy_engine.execution.pipeline._memory_notice import consider_route, one_record_per_run
 from decoy_engine.execution.pipeline._native_notice import memory_scope
 from decoy_engine.execution.pipeline._route_plan import RoutePlan, initial_route_plan
 from decoy_engine.execution.pipeline._run_tuning import RunTuning, tuning_keywords
@@ -65,6 +66,7 @@ class PlannedRun:
 
 
 @contextmanager
+@one_record_per_run
 def plan_run(
     config: dict[str, Any],
     sources: Mapping[str, pa.Table | LazySource] | None,
@@ -179,7 +181,7 @@ def plan_run(
         )
         ctx = _dispatch.with_post_scan_detectors(ctx, detectors)
         with collect_refusals() as refusals, memory_scope(key_provider):
-            decision = _ctx.decide_route(ctx)
+            decision = consider_route(ctx, _ctx.decide_route(ctx))
             yield PlannedRun(
                 ctx, decision, initial_route_plan(ctx, decision), refusals, stage, channel
             )
@@ -247,4 +249,8 @@ def explain_pipeline(
     arguments = dict(locals())  # taken first: it is the whole parameter list, nothing else
     needed: list[str] = []  # this call's own recorder; a run never sees it
     with plan_run(**arguments, deferred_probes=needed) as planned:
-        return replace(planned.plan, probe_required=bool(needed))
+        return replace(
+            planned.plan,
+            probe_required=bool(needed),
+            memory_notice_provisional=planned.plan.memory_notice_provisional or bool(needed),
+        )

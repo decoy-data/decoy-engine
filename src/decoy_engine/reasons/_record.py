@@ -45,6 +45,9 @@ COUNT_KEYS = frozenset(
         "lower_bound_bytes",
         "budget_bytes",
         "host_limit_bytes",
+        "need_bytes",
+        "limit_bytes",
+        "limit_is_container",
     }
 )
 

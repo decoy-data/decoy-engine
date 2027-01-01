@@ -1,4 +1,4 @@
-"""Read the three byte figures of a memory verdict from a reason record (MEMLIMIT-REFUSE M5e).
+"""Read the three figures of a memory verdict or notice from a reason record.
 
 The leaf `SafeCount.memory_fit_counts` mints the slots for a listed caller; this module is the one
 place that knows which records qualify. The reason identities and the ordered count keys come from
@@ -10,40 +10,46 @@ from __future__ import annotations
 
 from decoy_engine._capacity.codes import (
     MEMORY_FIT_COUNT_KEYS,
+    MEMORY_NOTICE,
+    MEMORY_NOTICE_COUNT_KEYS,
     SEQUENTIAL_FIT_REFUSED,
     SEQUENTIAL_FIT_UNVERIFIED,
 )
 from decoy_engine._safe_text import install_memory_fit_extractor
 from decoy_engine.reasons import ReasonRecord
 
-_REASONS = frozenset(
-    {
-        (SEQUENTIAL_FIT_REFUSED.namespace, str(SEQUENTIAL_FIT_REFUSED)),
-        (SEQUENTIAL_FIT_UNVERIFIED.namespace, str(SEQUENTIAL_FIT_UNVERIFIED)),
-    }
-)
+_KEYS = {
+    (code.namespace, str(code)): keys
+    for code, keys in (
+        (SEQUENTIAL_FIT_REFUSED, MEMORY_FIT_COUNT_KEYS),
+        (SEQUENTIAL_FIT_UNVERIFIED, MEMORY_FIT_COUNT_KEYS),
+        (MEMORY_NOTICE, MEMORY_NOTICE_COUNT_KEYS),
+    )
+}
+
+_REASONS = frozenset(_KEYS)
 
 
 def memory_fit_values(record: object) -> tuple[int, int, int] | None:
-    """The lower bound, budget and host limit of a qualifying record, else `None`.
+    """The three figures of a qualifying record, in its registered order, else `None`.
 
     Each figure must be an exact `int` (not a `bool` or a subclass) that is not negative. There is
     no upper bound: the producer accepts any non-negative integer.
     """
     if type(record) is not ReasonRecord:
         return None
-    if (record.namespace, record.code) not in _REASONS:
+    keys = _KEYS.get((record.namespace, record.code))
+    if keys is None:
         return None
     found = dict(record.context.counts)
-    values = [found.get(key) for key in MEMORY_FIT_COUNT_KEYS]
-    lower_bound, budget, host_limit = values
+    first, second, third = (found.get(key) for key in keys)
     if (
-        type(lower_bound) is int
-        and type(budget) is int
-        and type(host_limit) is int
-        and min(lower_bound, budget, host_limit) >= 0
+        type(first) is int
+        and type(second) is int
+        and type(third) is int
+        and min(first, second, third) >= 0
     ):
-        return lower_bound, budget, host_limit
+        return first, second, third
     return None
 
 
