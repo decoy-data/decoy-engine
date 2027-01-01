@@ -61,6 +61,6 @@
   },
   "0.28.34": {
     "On a generated column, `output_type: int` or `decimal(n)` ma": "the Breaking bullet on `derived_aggregate` over a column it cannot calculate with covers it",
-    "A `sum` of whole numbers is exact; one past the 64-bit range": "the Breaking bullet names the out-of-range `sum`"
+    "A generate aggregate reads a column with an `output_type` as": "the Breaking bullet names the out-of-range `sum`"
   }
 }
