@@ -83,6 +83,11 @@ _KINDS_TAKEN: dict[str, frozenset[str]] = {
 }
 
 
+class DeclaredDates(list[Any]):
+    """The values of a generated column whose declared result is a date. They may be text; `min`
+    and `max` take them as they are, and `sum` and `mean` refuse them."""
+
+
 def aggregate_takes(op: str, kinds: frozenset[str]) -> bool:
     """Whether `op` calculates over a column that holds `kinds` (`value_kind.kind_of_values`)."""
     taken = _KINDS_TAKEN.get(op)
@@ -98,7 +103,7 @@ def aggregate_refusal(refusal: Refusal, column: str) -> PlanCompileError:
             "sum and mean need a column of numbers, and min and max also take dates. Declare the "
             "type of the source column (`logical_type`): `as integer` or `as decimal`, for min and "
             "max also `as date`. A generated column has to come from a number generator, such "
-            "as `sequence` or `pyint`."
+            "as `sequence` or `pyint`, or declare `output_type: int` or `decimal(n)`."
         ),
         reference=column,
     )
@@ -182,11 +187,13 @@ def generate_derived_aggregate_column(
     )
     source_values = generated.get(config.column, [])
     series = pd.Series(source_values, dtype=object)
-    scalar = apply_derived_aggregate(config, series)
+    scalar = apply_derived_aggregate(config, series, dates=isinstance(source_values, DeclaredDates))
     return [scalar] * n
 
 
-def apply_derived_aggregate(config: DerivedAggregateConfig, series: pd.Series) -> Any:
+def apply_derived_aggregate(
+    config: DerivedAggregateConfig, series: pd.Series, *, dates: bool = False
+) -> Any:
     """Compute the aggregate scalar from *series* per config.op.
 
     Pattern: SQL aggregate functions (ISO/IEC 9075-1) via pandas Series
@@ -199,12 +206,14 @@ def apply_derived_aggregate(config: DerivedAggregateConfig, series: pd.Series) -
     Args:
         config: Parsed DerivedAggregateConfig with the op and source column.
         series: The source column as a pandas Series.
+        dates: The column is declared to hold dates, whatever form its values have.
 
     Returns:
         The aggregate scalar (float, int, or native dtype).
     """
     op = config.op
-    if op != "count" and not aggregate_takes(op, kind_of_values(series)):
+    kinds = frozenset({TEMPORAL}) if dates else None
+    if op != "count" and not aggregate_takes(op, kinds or kind_of_values(series)):
         at = config_root_position("provider_config", "column")
         raise aggregate_refusal(config_refusal(at, Problem.WRONG_TYPE), config.column)
     if op == "sum":

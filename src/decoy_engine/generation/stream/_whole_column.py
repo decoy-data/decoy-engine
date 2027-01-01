@@ -83,7 +83,7 @@ def table_column_values(
                 derive_key,
                 pools,
                 instance_default_locale,
-                aggregate_input(col, generated, types, name),
+                aggregate_input(col, generated, types, name, siblings or columns),
                 table_name=name,
                 statistical_specs=statistical_specs,
                 provider_snapshot=provider_snapshot,

@@ -2807,7 +2807,10 @@ declares a number result (`sequence` without prefix, suffix or padding, a number
 column keeps its bytes. A `sum` over the counter 1, 2, 3, 4 is 10, where the column held the text `1234`, and its type
 is a number type; `mean`, `min` and `max` compare and calculate numbers. Digests that move, and only these:
 `same_table_date_and_scalar_aggregate` (resident and pinned) and `held_derived_aggregate_first`, `_middle` and `_last`.
-Text from any other generator is refused; `count` takes it.
+A declared `output_type` of `int` or `decimal(n)` makes the aggregate calculate with the numbers, whatever generator
+made the text, and a value that does not convert raises `output_type_cast_failed`. `min` and `max` take the dates of a
+`windowed_date` column or of one with `output_type: date`, as the text they are; `sum` and `mean` refuse them. Text
+with no declared type is refused; `count` takes it.
 
 **Pre-GA refusal added (composite bundles, SYNTHETIC-IDS, 2026-12-28).** `run_config_only_checks`, `compile_plan` and
 each run entry refuse a `composite_custom` bundle that a run cannot draw: an unknown provider, a provider with no pool, a

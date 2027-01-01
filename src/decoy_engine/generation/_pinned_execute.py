@@ -258,7 +258,7 @@ def _run(
                 None,
                 pools,
                 None,
-                aggregate_input(col, data, types, name),
+                aggregate_input(col, data, types, name, configs[name]),
                 table_name=name,
                 statistical_specs=specs,
                 reference_date=plan.reference_date,

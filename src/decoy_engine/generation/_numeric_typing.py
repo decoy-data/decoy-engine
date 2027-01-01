@@ -35,7 +35,7 @@ Anything else stays text exactly as before. Rendered text is unchanged for numer
 from __future__ import annotations
 
 import inspect
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -43,10 +43,11 @@ import pyarrow as pa
 
 from decoy_engine.config import generate_columns_of, generated_arrow_type, reference_root
 from decoy_engine.generation._numeric_derived import derived_uses_as_numbers
-from decoy_engine.generation.kinds import output_arrow_type
+from decoy_engine.generation.kinds import cast_output_values, output_arrow_type, output_type_of
 from decoy_engine.generation.pool import INT64_MAX, INT64_MIN
 from decoy_engine.internal.exact_values import table_to_pandas_exact
 from decoy_engine.providers_v2 import FAKER_DRAW_CONTRACTS
+from decoy_engine.transforms.derived_aggregate import DeclaredDates
 
 # Stock Faker providers with a bounded integer result; kwarg names and defaults per provider.
 # Anything not listed here stays text, because its range cannot be proven from the config.
@@ -393,10 +394,11 @@ def aggregate_input(
     generated: dict[str, list[Any]],
     types: Mapping[Key, pa.DataType],
     table: str,
+    columns: Sequence[Mapping[str, Any]],
 ) -> dict[str, list[Any]]:
-    """What a `derived_aggregate` column reads: the values of a source column whose generator
-    declares a number result, as numbers. `types` is `reader_types`. The source column itself
-    stays as it is, and any other text stays text, which the aggregate then judges."""
+    """What a `derived_aggregate` column reads: its source column as the declared result type reads
+    it. `types` is `reader_types`, `columns` the table's column configs. The source column itself
+    stays as it is, and text with no declared type stays text, which the aggregate then judges."""
     if col.get("type") != "derived_aggregate":
         return generated
     # The resolved reads say which column this is; a per-parent aggregate reads another table.
@@ -405,15 +407,28 @@ def aggregate_input(
         source = key[1]
         if key[0] != table or source not in generated:
             continue
-        dtype = types.get(key)
-        if dtype is None or not (pa.types.is_integer(dtype) or pa.types.is_floating(dtype)):
-            continue
         if not any(option == "column" for _table, _col, option, _id in reads):
             continue
-        cast: Any = int if pa.types.is_integer(dtype) else float
-        values = [cast(v) if isinstance(v, str) else v for v in generated[source]]
+        declared = next((c for c in columns if c.get("name") == source), {})
+        values = _as_declared(generated[source], types.get(key), declared, table)
         return {**generated, source: values}
     return generated
+
+
+def _as_declared(
+    values: list[Any], dtype: pa.DataType | None, column: Mapping[str, Any], table: str
+) -> list[Any]:
+    """A source column's values by its declared result: the generator's number type first, then
+    the column's `output_type`, whose own cast refuses a value it cannot take."""
+    if dtype is not None and (pa.types.is_integer(dtype) or pa.types.is_floating(dtype)):
+        cast: Any = int if pa.types.is_integer(dtype) else float
+        return [cast(v) if isinstance(v, str) else v for v in values]
+    out = output_type_of(column)
+    if out is not None and out.kind in ("int", "decimal"):
+        return cast_output_values(values, out, table=table, column=str(column.get("name")))
+    if column.get("type") == "windowed_date" or (out is not None and out.kind == "date"):
+        return DeclaredDates(values)
+    return values
 
 
 def restore_declared(
