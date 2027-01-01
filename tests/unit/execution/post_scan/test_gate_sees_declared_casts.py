@@ -4,7 +4,9 @@ All values are made up."""
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pyarrow as pa
@@ -12,16 +14,17 @@ import pytest
 
 from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
-from decoy_engine.declared_casting import profile_descriptors
-from decoy_engine.execution import run_pipeline
+from decoy_engine.declared_casting import DeclaredCastRun, profile_descriptors
+from decoy_engine.execution import _pipeline_auto_chunk, run_pipeline
 from decoy_engine.execution._strategies._bucketize import BucketizeStrategyHandler
 from decoy_engine.execution._strategies._date_shift import DateShiftStrategyHandler
 from decoy_engine.execution._strategies._hash import HashStrategyHandler
 from decoy_engine.execution._strategies._top_code import TopCodeStrategyHandler
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
-from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
 from decoy_engine.profile import build_lazy_source
 from decoy_engine.verification.postmask import PostScanBlockedError
+from tests.acceptance._f06_support import PROTECTED_QUARANTINE
+from tests.acceptance.test_f06_route_parity import _runtime as quarantine_runtime
 
 ROWS = 40
 # `collected` is the chunked run a caller with no sink gets: the automatic chunked lane, its
@@ -65,6 +68,7 @@ def _config(
     masks: dict[str, dict[str, Any]] = MASKS,
     policy: str = "fail",
     distribution: bool = False,
+    protected: bool = False,
 ) -> dict[str, Any]:
     path = folder / "t.csv"
     rows = [",".join(row) for row in zip(*texts.values(), strict=True)]
@@ -84,6 +88,8 @@ def _config(
         "tables": [{"name": "t", "columns": columns}],
         "targets": {"t": {"type": "file", "format": "parquet", "path": "/dev/null"}},
     }
+    if protected:
+        raw["protected_quarantine"] = PROTECTED_QUARANTINE
     return PipelineConfig.model_validate(raw).model_dump()
 
 
@@ -124,48 +130,91 @@ def _unchanged(monkeypatch: pytest.MonkeyPatch, column: str) -> None:
         monkeypatch.setattr(handler, "run", run)
 
 
-def _blocked_columns(
+def _lane_spy(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The tables a chunk lane cast chunk by chunk."""
+    lanes: list[str] = []
+    real = _pipeline_auto_chunk._declared_wrap
+
+    def spy(cast_run: Any, table: str, chunks: Any) -> Any:
+        lanes.append(table)
+        return real(cast_run, table, chunks)
+
+    monkeypatch.setattr(_pipeline_auto_chunk, "_declared_wrap", spy)
+    return lanes
+
+
+def _normalized(report: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in report.items() if k != "generated_at"}
+
+
+def _blocked_report(
     config: dict[str, Any], way: str, folder: Path, texts: dict[str, list[str]]
-) -> set[str]:
+) -> dict[str, Any]:
     with pytest.raises(PostScanBlockedError) as blocked:
         _run(config, way, folder, texts)
     assert not list((folder / "out").glob("*.parquet"))
-    report = blocked.value.report
+    return _normalized(blocked.value.report)
+
+
+def _failed(report: dict[str, Any]) -> set[str]:
     return {f["column"] for f in report["policy_validation"] if f["severity"] == "fail"}
 
 
-@pytest.mark.parametrize("way", WAYS)
+def _reports_by_way(
+    config: dict[str, Any],
+    ways: tuple[str, ...],
+    folder: Path,
+    texts: dict[str, list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[dict[str, Any]]:
+    """One blocked report per way, each way checked to have taken its own lane."""
+    lanes = _lane_spy(monkeypatch)
+    reports = []
+    for way in ways:
+        lanes.clear()
+        reports.append(_blocked_report(config, way, folder / way, texts))
+        assert bool(lanes) is (way in ("chunked", "collected")), way
+    return reports
+
+
 @pytest.mark.parametrize("column", ["n", "d"])
 def test_an_unchanged_typed_value_blocks_however_the_source_spells_it(
-    column: str, way: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    column: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     texts = _texts()
     config = _config(tmp_path, texts)
     _unchanged(monkeypatch, column)
 
-    assert _blocked_columns(config, way, tmp_path / way, texts) == {column}
+    reports = _reports_by_way(config, WAYS, tmp_path, texts, monkeypatch)
+
+    assert _failed(reports[0]) == {column}
+    assert all(report == reports[0] for report in reports[1:])
 
 
 @pytest.mark.parametrize(
-    "mask",
+    ("mask", "ways"),
     [
-        {"strategy": "top_code", "provider_config": {"cap": 1000, "over_label": "over"}},
-        {"strategy": "bucketize", "provider_config": {"width": 10}},
+        ({"strategy": "top_code", "provider_config": {"cap": 1000, "over_label": "over"}}, WAYS),
+        # `bucketize` has no lane that streams into a sink.
+        ({"strategy": "bucketize", "provider_config": {"width": 10}}, WAYS[1:]),
     ],
     ids=["top_code", "bucketize"],
 )
 def test_the_other_integer_masks_are_checked_the_same_way(
-    mask: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    mask: dict[str, Any],
+    ways: tuple[str, ...],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     texts = _texts()
     masks = {**MASKS, "n": {**mask, **INTEGER}}
     config = _config(tmp_path, texts, masks=masks)
     _unchanged(monkeypatch, "n")
-    outcomes = {}
-    for way in WAYS:
-        outcomes[way] = _blocked_columns(config, way, tmp_path / way, texts)
 
-    assert outcomes == {way: {"n"} for way in WAYS}
+    reports = [_blocked_report(config, way, tmp_path / way, texts) for way in ways]
+
+    assert _failed(reports[0]) == {"n"}
+    assert all(report == reports[0] for report in reports[1:])
 
 
 @pytest.mark.parametrize("distribution", [False, True], ids=["plain", "distribution"])
@@ -188,31 +237,179 @@ def test_a_clean_job_has_one_report_on_every_way_through(
     assert not reports[0]["verdict"]["blocking"]
 
 
-def test_a_generate_and_mask_job_checks_its_masked_table_by_type(
+def test_the_mixed_route_checks_its_masked_table_by_type(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A job with a generated table beside the masked one takes another way to the same gate."""
     texts = _texts()
     config = _config(tmp_path, texts)
     config["tables"].append(
-        {"name": "g", "row_count": 5, "generate_columns": [{"name": "k", "type": "sequence"}]}
+        {
+            "name": "g",
+            "row_count": 5,
+            "generate_columns": [{"name": "k", "type": "sequence", "start": 1}],
+        }
     )
     config["targets"]["g"] = {"type": "file", "format": "parquet", "path": "/dev/null.g"}
     config = PipelineConfig.model_validate(config).model_dump()
-    attached: list[Any] = []
-    real = PostScanGate.attach_cast_run
-
-    def spy(self: PostScanGate, cast_run: Any) -> None:
-        attached.append(cast_run)
-        real(self, cast_run)
-
-    monkeypatch.setattr(PostScanGate, "attach_cast_run", spy)
     _unchanged(monkeypatch, "n")
+    alone = tmp_path / "alone"
+    alone.mkdir()
+    want = _blocked_report(_config(alone, texts), "resident-file", alone / "run", texts)
     sources = {"t": build_lazy_source("t", profile_descriptors(config)["t"])}
+    routes: list[str] = []
+    progress = SimpleNamespace(
+        on_event=lambda event: routes.append(event.route) if event.kind == "route" else None
+    )
 
     with pytest.raises(PostScanBlockedError) as blocked:
-        run_pipeline(config, sources, engine_version="cast-gate")
+        run_pipeline(
+            config,
+            sources,
+            engine_version="cast-gate",
+            auto_chunk_threshold_rows=10,
+            progress=progress,
+        )
 
-    report = blocked.value.report
-    assert {f["column"] for f in report["policy_validation"] if f["severity"] == "fail"} == {"n"}
-    assert attached
+    assert routes == ["mixed"]
+    assert _normalized(blocked.value.report) == want
+
+
+def _one_dropped_row(tmp_path: Path, way: str, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """A job where quarantine takes one row and the mask of another column does not fire."""
+    texts = {"n": [f"{i:06d}" for i in range(ROWS)], "s": [f"name{i}" for i in range(ROWS)]}
+    texts["n"][3] = "x"
+    masks = {"n": MASKS["n"], "s": MASKS["s"]}
+    folder = tmp_path / way
+    folder.mkdir()
+    config = _config(folder, texts, masks=masks, policy="quarantine", protected=True)
+    _unchanged(monkeypatch, "s")
+    sources = {"t": build_lazy_source("t", profile_descriptors(config)["t"])}
+    knobs: dict[str, Any] = {"execution_mode": "full_frame", "auto_chunk": False}
+    knobs["tuning"] = RunTuning(unified_slice=False)
+    with pytest.raises(PostScanBlockedError) as blocked:
+        run_pipeline(
+            config,
+            sources,
+            engine_version="cast-gate",
+            quarantine_runtime=quarantine_runtime(folder / "q"),
+            **knobs,
+        )
+    return _normalized(blocked.value.report)
+
+
+def test_a_quarantined_row_does_not_stop_the_comparison_of_the_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report = _one_dropped_row(tmp_path, "resident", monkeypatch)
+    assert _failed(report) == {"s"}
+
+
+def _linked_config(folder: Path) -> dict[str, Any]:
+    ids = [f"{i:06d}" for i in range(ROWS)]
+    child = {"pid": list(ids), "d": list(ids), "s": [f"name{i}" for i in range(ROWS)]}
+    child["d"][3] = "x"
+    for name, texts in (("p", {"id": ids}), ("c", child)):
+        rows = [",".join(row) for row in zip(*texts.values(), strict=True)]
+        (folder / f"{name}.csv").write_text("\n".join([",".join(texts), *rows]) + "\n")
+    key = {"strategy": "hash", "namespace": "k", "error_policy": "fail", **INTEGER}
+    raw = {
+        "version": 2,
+        "global_settings": {"seed": 7},
+        "post_scan": {"integrity": True},
+        "protected_quarantine": PROTECTED_QUARANTINE,
+        "sources": {
+            n: {"type": "file", "format": "csv", "has_header": True, "path": f"{folder}/{n}.csv"}
+            for n in ("p", "c")
+        },
+        "tables": [
+            {"name": "p", "columns": [{"name": "id", **key}]},
+            {
+                "name": "c",
+                "columns": [
+                    {"name": "pid", **key},
+                    {
+                        "name": "d",
+                        "strategy": "hash",
+                        "namespace": "d",
+                        "error_policy": "quarantine",
+                        **INTEGER,
+                    },
+                    {"name": "s", "strategy": "hash", "namespace": "s"},
+                ],
+            },
+        ],
+        "relationships": [
+            {
+                "parent": {"table": "p", "columns": ["id"]},
+                "children": [{"table": "c", "columns": ["pid"]}],
+                "orphan_policy": "preserve",
+                "namespace": "k",
+            }
+        ],
+        "targets": {
+            n: {"type": "file", "format": "parquet", "path": f"/dev/null.{n}"} for n in ("p", "c")
+        },
+    }
+    return PipelineConfig.model_validate(raw).model_dump()
+
+
+def test_a_staged_sequential_child_with_a_quarantined_row_blocks_as_the_resident_run_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _unchanged(monkeypatch, "s")
+    reports = {}
+    for way in ("full_frame", "sequential"):
+        folder = tmp_path / way
+        folder.mkdir()
+        config = _linked_config(folder)
+        sources = {n: build_lazy_source(n, d) for n, d in profile_descriptors(config).items()}
+        knobs: dict[str, Any] = {
+            "execution_mode": way,
+            "auto_chunk": False,
+            "tuning": RunTuning(unified_slice=False),
+        }
+        if way == "sequential":
+            knobs["sink"] = ParquetTransactionalSink(folder / "out")
+        with pytest.raises(PostScanBlockedError) as blocked:
+            run_pipeline(
+                config,
+                sources,
+                engine_version="cast-gate",
+                quarantine_runtime=quarantine_runtime(folder / "q"),
+                **knobs,
+            )
+        assert not list((folder / "out").glob("*.parquet"))
+        reports[way] = _normalized(blocked.value.report)
+
+    assert _failed(reports["sequential"]) == {"s"}
+    assert reports["sequential"] == reports["full_frame"]
+
+
+@pytest.mark.parametrize("error", [ValueError, pa.ArrowInvalid], ids=["value", "arrow"])
+@pytest.mark.parametrize("way", ["collected", "chunked"])
+def test_a_typed_reread_that_fails_blocks_without_the_text_of_its_error(
+    way: str,
+    error: type[Exception],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    planted = "PLANTED-9d41c7"
+    texts = _texts()
+    config = _config(tmp_path, texts)
+    calls: list[str] = []
+
+    def fail(self: Any, table: str, src: Any, *, offset: int = 0) -> Any:
+        calls.append(table)
+        raise error(f"cannot read {planted}")
+
+    monkeypatch.setattr(DeclaredCastRun, "reread", fail)
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(PostScanBlockedError) as blocked:
+        _run(config, way, tmp_path / way, texts)
+
+    assert calls
+    exc = blocked.value
+    assert exc.__cause__ is None and exc.__context__ is None
+    assert planted not in str(exc) + repr(exc) + repr(exc.report) + caplog.text
+    assert not list((tmp_path / way / "out").glob("*.parquet"))

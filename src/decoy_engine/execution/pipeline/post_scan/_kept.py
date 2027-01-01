@@ -16,7 +16,7 @@ transforms, there or up the chain, is not decided either.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -32,13 +32,13 @@ from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.verification.postmask import KeptRows
 
 if TYPE_CHECKING:
+    from decoy_engine.execution.pipeline.post_scan._sources import GateSources
     from decoy_engine.verification.postmask import TableBatches
 
 __all__ = ["KeptState"]
 
 Column = tuple[str, str]
 # The gate's way to open one of its sources (`raw`: before a declared cast).
-Opener = Callable[[str, Any], "TableBatches"]
 
 
 class KeptState:
@@ -54,7 +54,7 @@ class KeptState:
         self._removed[table] = self._removed.get(table, set()) | set(removed)
 
     def rows(
-        self, tables: Collection[str], sources: Mapping[str, Any], opener: Opener
+        self, tables: Collection[str], sources: Mapping[str, Any], reads: GateSources
     ) -> dict[Column, KeptRows]:
         """The left rows of every configured column of `tables` that has them, read from
         `sources` through the gate's own opener, so the rows are the ones the gate compares."""
@@ -79,7 +79,7 @@ class KeptState:
                     rule = origins.row_rule(name, column)
                     if rule is None:
                         continue
-                    source = opener(name, sources[name])
+                    source = reads.batches(name, sources[name])
                     if rule.when is not None:
                         left = partial(_left_by_condition, source, column, rule.when)
                     elif any(t in transformed or t not in sources for t, _ in rule.above):
@@ -87,7 +87,12 @@ class KeptState:
                     elif rule.gated_above is not None:
                         kept[(name, column)] = KeptRows(parent=".".join(rule.gated_above))
                         continue
-                    elif _kept_whole(origins, rule, (name, column), sources[name]):
+                    elif _kept_whole(
+                        origins,
+                        rule,
+                        (name, column),
+                        partial(reads.null_free, name, sources[name]),
+                    ):
                         left = partial(np.ones, source.num_rows, dtype=bool)
                     else:
                         continue
@@ -116,7 +121,9 @@ def _left_by_condition(source: TableBatches, column: str, expression: str) -> np
     return ~_selected(source, column, expression)
 
 
-def _kept_whole(origins: ValueOrigins, rule: RowRule, target: Column, source: Any) -> bool:
+def _kept_whole(
+    origins: ValueOrigins, rule: RowRule, target: Column, null_free: Callable[[Sequence[str]], bool]
+) -> bool:
     """Whether no rule up the chain changes a row. A key of several columns is written as null
     wherever one part is null, so it also needs a source that is known to hold none."""
     origin = origins.of(*target)
@@ -124,9 +131,7 @@ def _kept_whole(origins: ValueOrigins, rule: RowRule, target: Column, source: An
         return False
     if not origin.null_loses_key:
         return True
-    return isinstance(source, pa.Table) and not any(
-        source.column(name).null_count for name in rule.key_columns
-    )
+    return null_free(rule.key_columns)
 
 
 def _selected(source: TableBatches, column: str, expression: str) -> np.ndarray:

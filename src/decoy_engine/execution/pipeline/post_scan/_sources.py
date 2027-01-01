@@ -9,7 +9,8 @@ conditional columns all read through here.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 import pyarrow as pa
@@ -62,12 +63,26 @@ class GateSources:
             return base
         cast = self.cast_run
         typed = cast.typed_empty(name, base.schema.empty_table()).schema
-        return with_cast(
+        view = with_cast(
             base,
             needs=cast.declared_columns(name),
             schema=typed,
             drops_rows=name in cast.quarantine_tables(),
             cast=lambda table, offset: cast.reread(name, table, offset=offset),
+        )
+        # The footer counts the rows as read; the checks compare the rows the run kept.
+        return replace(view, num_rows=base.num_rows - cast.removed_rows(name))
+
+    def null_free(self, name: str, held: pa.Table | LazySource, columns: Sequence[str]) -> bool:
+        """Whether `columns` of the typed source are known to hold no null. A lazy source that
+        no cast types is not read for this, and counts as unknown."""
+        if isinstance(held, LazySource) and not self._casts(name, held):
+            return False
+        view = self.batches(name, held)
+        return not any(
+            batch.column(i).null_count
+            for batch in view.read(columns, _BATCH_ROWS)
+            for i in range(batch.num_columns)
         )
 
     @staticmethod

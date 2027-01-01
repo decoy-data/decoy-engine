@@ -43,6 +43,24 @@ def test_the_gate_reads_a_source_in_one_module() -> None:
     assert readers == {"_sources.py"}
 
 
+def _asks_a_column_for_nulls(source: str) -> bool:
+    return any(
+        isinstance(node, ast.Attribute) and node.attr == "null_count"
+        for node in ast.walk(ast.parse(source))
+    )
+
+
+def test_the_gate_asks_for_nulls_in_one_module() -> None:
+    readers = {
+        path.name
+        for path in GATE.glob("*.py")
+        if _asks_a_column_for_nulls(path.read_text(encoding="utf-8"))
+    }
+
+    assert readers == {"_sources.py"}
+    assert _asks_a_column_for_nulls("sources[name].column(c).null_count")
+
+
 def test_the_search_follows_an_alias() -> None:
     factory = "from decoy_engine.declared_casting import open_cast_run as start\n"
     assert _scopes(factory + "def a():\n    start(p, r)\n", OPENERS) == ["a"]

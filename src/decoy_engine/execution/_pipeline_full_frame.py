@@ -63,7 +63,7 @@ def _render_and_seal(
     )
     result = dataclasses.replace(result, outputs=outputs)
     if (gate := active_gate()) is not None:
-        gate.run_resident(result.outputs, sources, table_kinds)
+        gate.run_resident(result.outputs, aligned, table_kinds)
     token = judge_then_seal(cast_run, result.quality_metrics, outputs=result.outputs)
     return result if cast_run is None else dataclasses.replace(result, quarantine_access=token)
 

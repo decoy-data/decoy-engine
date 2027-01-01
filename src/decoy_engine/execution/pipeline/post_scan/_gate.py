@@ -178,11 +178,13 @@ class PostScanGate:
             return  # the route wrote to a sink as it went; the commit reads the staged files
         suite = None
         if post_scan_integrity_requested(self._config):
-            masked = suite_tables(outputs, sources, table_kinds)
-            sources = self._source_side.resident(sources, masked)
 
             def suite(keys: tuple[KeyResult, ...]) -> dict[str, Any]:
-                return self._column_suite(outputs, sources, table_kinds, keys)
+                # The typed read runs here, under `_decide`'s handler: a failure's text can
+                # hold a cell, so only its class leaves the gate.
+                masked = suite_tables(outputs, sources, table_kinds)
+                typed = self._source_side.resident(sources, masked)
+                return self._column_suite(outputs, typed, table_kinds, keys)
 
         views = {name: from_table(name, table) for name, table in outputs.items()}
         self._decide(views, sources, suite)
@@ -291,7 +293,7 @@ class PostScanGate:
                 config=dict(self._config),
                 detectors=self._detectors,
                 writes=self._writes,
-                _kept=self._kept.rows(masked, sources, self._source_side.batches),
+                _kept=self._kept.rows(masked, sources, self._source_side),
             )
         except Exception as exc:
             if passes_through(exc):
@@ -378,7 +380,7 @@ class PostScanGate:
                 memory_limit=self.memory_limit,
                 distribution=self._distribution_input(masked, self._sources),
                 writes=self._writes,
-                _kept=self._kept.rows(masked, self._sources, self._source_side.batches),
+                _kept=self._kept.rows(masked, self._sources, self._source_side),
             )
 
         return suite
@@ -422,7 +424,7 @@ class PostScanGate:
             distribution=self._distribution_input(masked, sources),
             writes=self._writes,
             _scratch=self._child("columns"),
-            _kept=self._kept.rows(masked, sources, self._source_side.batches),
+            _kept=self._kept.rows(masked, sources, self._source_side),
         )
 
     def _distribution_input(

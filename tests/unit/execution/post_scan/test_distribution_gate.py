@@ -488,6 +488,9 @@ class _DroppingCast:
     def typed_empty(self, name: str, table: Any) -> Any:
         return table
 
+    def removed_rows(self, name: str) -> int:
+        return len(self._drop)
+
     def reread(self, name: str, table: Any, *, offset: int = 0) -> Any:
         return self.cast_batch(name, table, offset=offset, record=False).table
 
