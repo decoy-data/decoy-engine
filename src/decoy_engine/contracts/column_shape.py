@@ -17,7 +17,7 @@ from typing import Any
 
 import pyarrow as pa
 
-from decoy_engine._arrow_types import is_text, type_kind
+from decoy_engine._arrow_types import holds_text, type_kind
 
 __all__ = [
     "EXACT_FLOAT_DECIMAL_DIGITS",
@@ -207,10 +207,7 @@ def classify_column(*, source_format: str | None, arrow_type: pa.DataType | None
     if arrow_type is None:
         return ColumnShape.UNKNOWN
     t = arrow_type
-    # A dictionary-encoded string holds text; the encoding is not a different shape.
-    if pa.types.is_dictionary(t) and is_text(t.value_type):
-        return ColumnShape.TEXT
-    if is_text(t):
+    if holds_text(t):
         return ColumnShape.TEXT
     if pa.types.is_date(t):
         return ColumnShape.DATE

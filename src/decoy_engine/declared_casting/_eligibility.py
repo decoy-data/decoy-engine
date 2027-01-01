@@ -17,7 +17,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine._arrow_types import is_text
+from decoy_engine._arrow_types import holds_text
 from decoy_engine.contracts import (
     declared_casting as C,  # noqa: N812 -- short alias for the contract namespace
 )
@@ -282,9 +282,7 @@ def input_type_fits(binary: bool, dtype: pa.DataType) -> bool:
             or pa.types.is_large_binary(dtype)
             or pa.types.is_fixed_size_binary(dtype)
         )
-    if pa.types.is_dictionary(dtype):
-        dtype = dtype.value_type
-    return is_text(dtype)
+    return holds_text(dtype)
 
 
 @dataclass(frozen=True)
