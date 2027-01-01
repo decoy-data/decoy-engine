@@ -392,6 +392,15 @@ def holding_path(ctx: PipelineRunContext, decision: RouteDecision, sink: object)
     return "full_frame"
 
 
+def probe_can_change_due() -> bool:
+    """Whether a pending measurement could change whether the notice is due. It never changes a
+    price, so only a notice owed by an admission alone, under the threshold, can go."""
+    held = _run.get()
+    if held is None or not held.sent or held.assessment is None:
+        return False
+    return held.assessment.need_bytes * NOTICE_FACTOR <= held.assessment.limit_bytes
+
+
 def sink_open() -> bool:
     """Whether the answer depends on a sink the call did not name."""
     held = _run.get()

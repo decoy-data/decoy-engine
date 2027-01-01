@@ -2855,8 +2855,8 @@ job. On Linux nothing changes. No plan hash, artifact shape, output value or con
 **Pre-GA change (one memory notice, and two refusals lifted, MEM-NOTICE, 2026-12-31).** A job that holds its data and
 may need more memory than there is sends `route/memory_may_not_fit`, and records `quality_metrics["memory_notice"]`
 and `RoutePlan.memory` (`need_bytes`, `limit_bytes`, `limit_is_container`). `RoutePlan.memory_notice_due` says whether
-the run sends it, and `RoutePlan.memory_notice_provisional` says the run may differ (a pending probe, or no `sink`
-given). A text column with empty cells now has `avg_length` and `max_length` in the profile. The warning `fk_sequential_fit_unverified` is no longer
+the run sends it, and `RoutePlan.memory_notice_provisional` says the run may differ (no `sink` given where one could make
+the route stream, or a pending measurement that could lift the notice). A text column with empty cells now has `avg_length` and `max_length` in the profile. The warning `fk_sequential_fit_unverified` is no longer
 sent. A linked job that the byte estimate judges, with a key cycle or with `fidelity_report` or `post_validation`, is
 no longer refused because the estimate does not fit; it runs and sends the notice. It is still refused when its proven
 bytes are over the memory limit (`runtime/fk_input_exceeds_memory`; the routing budget never refuses it), when a measured probe peak is far over the limit, with a token vault,
