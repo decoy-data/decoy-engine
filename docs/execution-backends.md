@@ -431,6 +431,13 @@ Two independent routing layers compose in `_pipeline_routing.py`, in a fixed dec
    prevention posture: a too-big job that no bounded route can take is
    diverted to a clean typed error, not left to the OOM-killer.
 
+   When byte-estimate routing is on (the default) and the engine can read every table itself
+   (no `source_loader`), an estimate that does not confirm a fit refuses no linked job. It is held
+   whole and sends the `route/memory_may_not_fit` notice. It is refused only when one input table
+   alone is over the memory limit (`runtime/fk_input_exceeds_memory`). The resident fallback keeps
+   its own floor over the tables it reads together. The output check runs on every such job. With a
+   `source_loader` or `byte_estimate_routing=False` the earlier refusals apply.
+
    A generate+mask job whose static shape `_mixed_static` admits takes a fourth route under
    `auto`, `mixed`: generation stays resident and the mask tables run on the chunked lane
    (`_pipeline_mixed_route`). Every job it declines keeps the outcomes above unchanged.

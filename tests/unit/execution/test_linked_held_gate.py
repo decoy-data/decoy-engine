@@ -9,8 +9,10 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import ExecutionError
 from decoy_engine.execution.pipeline.post_scan import _gate
 from decoy_engine.profile import build_lazy_source
@@ -30,6 +32,7 @@ _CLASSES: dict[str, dict[str, Any]] = {
     "vault": {"cycle": True, "vault": True},
     "vault_out_of_core": {"vault": True},
     "cycle": {"cycle": True},
+    "cycle_lazy_unpriceable": {"cycle": True, "lazy": True},
     "cycle_lazy_filter": {"cycle": True, "lazy": True, "filter": True},
     "checked_lazy_filter": {"lazy": True, "filter": True, "run": {"fidelity_report": True}},
     "validated_lazy_filter": {"lazy": True, "filter": True, "run": {"post_validation": True}},
@@ -161,3 +164,45 @@ def test_a_loader_job_that_ran_before_the_rule_is_checked_as_it_was(
     # filter it takes the sequential route, which reads the tables back and checks them.
     assert ("post_scan_gate_deferred" in result.quality_metrics) is not filtered
     assert not events.notices()
+
+
+@pytest.mark.parametrize("fault", ["broken_link", "unchanged"])
+def test_a_planted_fault_blocks_a_held_self_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    ids = [f"C{i:08d}" for i in range(2048)]
+    table = pa.table({"id": ids, "pid": ids[1:] + ids[:1]})
+    pq.write_table(table, tmp_path / "c.parquet")
+    end = {"table": "c", "columns": ["id"]}
+    link = {"table": "c", "columns": ["pid"]}
+    config = PipelineConfig.model_validate(
+        {
+            "version": 2,
+            "global_settings": {"seed": 1, "mask_secret_ref": "env:NOTICE_SECRET"},
+            "sources": {
+                "c": {"type": "file", "format": "parquet", "path": str(tmp_path / "c.parquet")}
+            },
+            "tables": [
+                {
+                    "name": "c",
+                    "columns": [
+                        {"name": n, "strategy": "hash", "namespace": "n", "vault": n == "id"}
+                        for n in ("id", "pid")
+                    ],
+                }
+            ],
+            "targets": {
+                "c": {"type": "file", "format": "parquet", "path": str(tmp_path / "oc.parquet")}
+            },
+            "relationships": [
+                {"parent": end, "children": [link], "orphan_policy": "preserve", "namespace": "n"}
+            ],
+        }
+    ).model_dump()
+    if fault == "unchanged":
+        config["post_scan"] = {"enabled": True, "integrity": True}
+    _ceiling(monkeypatch, 64 * GIB)
+    planted = _plant(monkeypatch, fault, table)
+    with pytest.raises(PostScanBlockedError):
+        _relaxed(config, {"c": table}, vault_writer=vault_writer_for_config(config))
+    assert planted == [fault]
