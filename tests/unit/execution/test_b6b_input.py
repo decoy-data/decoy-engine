@@ -155,17 +155,30 @@ def test_open_batches_pre_buffers_only_when_asked(
 def test_the_lane_reads_with_the_frozen_reader_options(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from decoy_engine.execution import _pipeline_auto_chunk as lane
+
     mod = b6b.chunked_input()
     assert mod.INPUT_BUFFER_BYTES == 8 * MIB
     cfg, path = b6b.stream_job(tmp_path, 3_000, 1_000)
     for threads in (1, 4):
-        spy = b6b.ParquetFileSpy(monkeypatch)
-        b6b.run(cfg, {b6b.TABLE: b6b.lazy(path)}, b6b.CountingSink(), native_threads=threads)
-        # the lane is the one reader that sets a read buffer; other batch reads set none
-        reading = [o for _, o in spy.readers() if "buffer_size" in o]
-        assert len(reading) == 1, spy.opened
-        assert reading[0]["pre_buffer"] is False
-        assert reading[0]["buffer_size"] == mod.INPUT_BUFFER_BYTES
+        with monkeypatch.context() as patched:
+            spy = b6b.ParquetFileSpy(patched)
+            in_lane: list[Any] = []
+            real = lane._run_streamed
+
+            def run_lane(*args: Any, **kwargs: Any) -> Any:
+                before = len(spy.streamed)
+                try:
+                    return real(*args, **kwargs)
+                finally:
+                    in_lane.extend(spy.streamed[before:])
+
+            patched.setattr(lane, "_run_streamed", run_lane)
+            b6b.run(cfg, {b6b.TABLE: b6b.lazy(path)}, b6b.CountingSink(), native_threads=threads)
+        assert len(in_lane) == 1, spy.opened
+        reader = spy.opened[spy.instances.index(in_lane[0])]
+        assert reader["pre_buffer"] is False
+        assert reader["buffer_size"] == mod.INPUT_BUFFER_BYTES
         assert [c["use_threads"] for c in spy.iter_calls if "use_threads" in c] == [threads > 1]
 
 
