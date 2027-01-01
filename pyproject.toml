@@ -57,7 +57,7 @@ dependencies = [
     # cross-process gold-suite re-run. Re-widen only alongside a golden
     # re-capture + a reviewed pandas-3 compatibility pass.
     # The floors of pandas, polars, pyarrow and pydantic are the locked versions, the ones the full
-    # check runs with. tests/unit/test_dependency_floor.py keeps floor and lock equal.
+    # check runs with. tests/sentry/dependencies/test_dependency_floors.py keeps them equal.
     "pandas>=2.3.3,<3",
     "pyyaml>=6.0",
     # Pinned exactly: Faker's name/data pools are not semver-stable, so the
