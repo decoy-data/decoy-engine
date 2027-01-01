@@ -53,6 +53,10 @@ class KeptState:
     def note_removed(self, table: str, removed: Collection[int]) -> None:
         self._removed[table] = self._removed.get(table, set()) | set(removed)
 
+    def removed(self) -> Mapping[str, set[int]]:
+        """The rows the run removed from each output table after masking."""
+        return self._removed
+
     def rows(
         self, tables: Collection[str], sources: Mapping[str, Any], reads: GateSources
     ) -> dict[Column, KeptRows]:

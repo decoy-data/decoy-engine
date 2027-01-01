@@ -379,3 +379,19 @@ def left_model_findings(
         )
         for finding in findings
     ]
+
+
+def batch_subset(
+    sources: Mapping[str, TableBatches], outputs: Mapping[str, TableBatches]
+) -> Subset:
+    def subset(
+        table: str, column: str, source_rows: Any, output_rows: Any
+    ) -> tuple[TableBatches | None, TableBatches]:
+        source = sources.get(table)
+        if source_rows is None or source is None or column not in source.schema.names:
+            source = None
+        else:
+            source = rows_of(source, column, source_rows)
+        return source, rows_of(outputs[table], column, output_rows)
+
+    return subset

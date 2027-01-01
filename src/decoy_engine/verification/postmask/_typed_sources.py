@@ -25,7 +25,9 @@ def _casts(config: Mapping[str, Any]) -> dict[str, dict[str, dict[str, Any]]]:
     found: dict[str, dict[str, dict[str, Any]]] = {}
     for table in config.get("tables") or ():
         name = table.get("name") if isinstance(table, Mapping) else None
-        for column in (table.get("columns") or ()) if isinstance(name, str) else ():
+        if not isinstance(name, str):
+            continue
+        for column in table.get("columns") or ():
             if not column.get("logical_type") or not column.get("parse_format"):
                 continue
             policy = column.get("error_policy")
