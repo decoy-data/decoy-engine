@@ -122,6 +122,8 @@ write into it.
 
 **Pre-GA additive name with VALIDATE-SUBSET-EDGES E1 (2026-11-24).** `decoy_engine.subset.drop_subset_block(config) -> dict` returns the run config with its `subset` block set to `None`, or the input dict itself when it has no block. `split_subset_config` now also refuses a bad `subset.edge_directions` entry (`subset_unknown_edge`, `subset_dangling_not_acknowledged`) before any read; no reason code, schema or config key changes, and a config that passed before passes now.
 
+**Pre-GA change with STRING-STREAMS (2026-12-31).** A config whose declared columns are all `string`, `integer` or `date`, with `error_policy` other than `quarantine` and no `output_format`, now streams into a transactional sink and is admitted by `execution_mode="stream"`, which refused it with `declared_casting`. Output values, types and the counts of a finished run do not change, with one exception: a `group_key` over a group column that is null in every row is written as `string` when streamed, where the whole-table route writes an Arrow `null` column (the difference recorded for chunked routes). Unlinked tables stream one by one when every table of the job can stream. In an `auto` run that splits such a job, the memory estimate can leave out an input that is then read whole. The column that an aborted run names can differ when several columns hold bad values. A run that used to return the tables in `ExecutionResult.outputs` with a sink given now writes them through the sink and returns them empty, as other streamed runs do. The partial counts of an aborted streamed run go up to the block that failed. No reason code, schema or config key changes.
+
 **Pre-GA additive names with RATCHET-BURNDOWN BD-E4 (2026-12-07).** `decoy_engine.execution.list_mask_strategies() -> list[str]`, `decoy_engine.checksums.list_schemes() -> list[str]` and `decoy_engine.validators.list_validators() -> list[str]` each return the names of their registry, sorted, as a new list per call. `list_schemes` equals `recognized_schemes()`. They return names only, so a caller no longer reads the private registries. `decoy_engine.execution.describe_mask_strategies() -> list[MaskStrategyListing]` returns, per strategy in name order, a frozen record with `name`, `class_name`, `module` and `summary` (the first docstring line of the handler class), read from the same registry; `strategy_catalog()` does not carry those fields. No reason code, schema, config key or exit code changes.
 
 **Pre-GA additive name with GEN-CATALOG GC3-E (2026-11-17).** `decoy_engine.code_set_catalog() -> dict[str, str]` returns each shipped code set name with its one-line description, in name order, read from the engine registry. It returns a new dict per call and reads no corpus file. No reason code, schema, config key or exit code changes.
@@ -2868,6 +2870,11 @@ they stand beside the key column. To migrate: write the options of the parent gr
 `composite_coherence` of `post_validation` reads the `email_format` of the group; before, it reported a right
 address as incoherent when the part before the `@` was not `first.last`, as with `{last}@{domain}`. A group with its options on the first column only, or with the same options on every column, keeps
 its output and its plan hash, except in the foreign-key case above. `keep` keeps its own rule.
+
+**Pre-GA change (memory cap of the isolated child on macOS, MAC-PROBE, 2026-12-31).** A hard cap needs Linux. On macOS
+`run_pipeline_isolated` with `mem_cap_bytes` refuses with `runtime/isolated_memory_cap_unsupported` before a child starts,
+and the sample probe runs without a cap. On macOS the probe now returns a measured number, so it can admit or refuse a
+job. On Linux nothing changes. No plan hash, artifact shape, output value or config key changes.
 
 ## Pre-GA corpus action item
 

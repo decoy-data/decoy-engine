@@ -33,6 +33,7 @@ from decoy_engine.execution._probe import (
     ProbeResult,
     probe_peak_bytes,
 )
+from decoy_engine.execution.isolated import _memory_cap
 
 _MIB = 1024 * 1024
 _GB = 1024 * _MIB
@@ -210,10 +211,11 @@ class TestShortCircuitVerdictIsFalse:
 
 
 class TestMemCapForwarding:
-    def test_mem_cap_bytes_is_forwarded_to_each_run(self) -> None:
+    def test_mem_cap_bytes_is_forwarded_to_each_run(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """mut 48: the loop's `mem_cap_bytes=mem_cap_bytes` -> `None`. The
         caller's cap must reach every isolated run; the mutant drops it."""
         cap = 7 * _GB
+        monkeypatch.setattr(_memory_cap, "host_is_darwin", lambda: False)
         fake = _QueueRunIsolated([_fake_result(peak_rss_mb=100.0), _fake_result(peak_rss_mb=110.0)])
         probe_peak_bytes(
             *_resident_job(100_000),

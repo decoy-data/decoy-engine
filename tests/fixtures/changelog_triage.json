@@ -76,8 +76,7 @@
     "The full-frame and sequential routes refuse a job where two ": "the Breaking bullet on relationship child keys names the route refusals",
     "`decoy validate` and `decoy run` refuse a `text_redact` colu": "the Breaking bullet on `text_redact`, `text_mask` and `nested` options covers it"
   },
-  "0.28.23": {
-    "The `route` block of a `decoy-run-result/v1` document now sa": "the Breaking bullets on `RouteView` and on the new `route` keys cover it",
-    "Without `names_later` the pointer rule is as before: a point": "the refusals are the ones 0.28.22 already gave; `names_later` is new and optional"
+  "0.28.33": {
+    "A hard memory cap on the isolated worker needs Linux. On mac": "the Breaking bullet on `run_pipeline_isolated` with `mem_cap_bytes` covers it"
   }
 }

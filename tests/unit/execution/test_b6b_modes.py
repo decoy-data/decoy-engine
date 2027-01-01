@@ -16,6 +16,7 @@ import pytest
 
 from decoy_engine.execution import _isolated_worker, run_pipeline_isolated
 from decoy_engine.profile._readers import LazySource
+from tests._hard_cap import needs_hard_cap
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution import _b6b_support as b6b
 from tests.unit.execution import _transform_testkit as tk
@@ -494,6 +495,7 @@ def test_a_small_worker_job_equals_the_eager_run_including_unified_slice_evidenc
     ).read_bytes()
 
 
+@needs_hard_cap
 def test_a_single_table_job_completes_under_a_low_memory_cap(tmp_path: Path) -> None:
     cfg = _worker_job(tmp_path, _ROWS, cols=8)
     result = run_pipeline_isolated(
