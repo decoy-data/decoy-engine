@@ -83,3 +83,37 @@ def test_a_read_of_a_bare_path_names_no_table(tmp_path: Path) -> None:
     error = _refusal(lambda p: read_fixed_width(p, LAYOUT), _file(tmp_path, BAD["short"][0]))
     assert error.table is None and error.line == 2
     assert "table " not in str(error)
+
+
+def test_the_sample_is_read_with_sample_rows_by_keyword(tmp_path: Path) -> None:
+    frame = _profile(_file(tmp_path, "")).sample_frame(sample_rows=1)
+    assert list(frame["word"]) == ["abcdefgh"]
+
+
+def test_the_builder_table_is_named_without_a_config_position(tmp_path: Path) -> None:
+    path = _file(tmp_path, BAD["short"][0])
+    source = build_profile_source(_descriptor(path), table="people")
+    assert _refusal(lambda _: source.to_frame(), path).table == "people"
+
+
+def test_an_integer_beyond_64_bits_names_its_column(tmp_path: Path) -> None:
+    path = tmp_path / "big.txt"
+    path.write_text("9" * 20 + "\n", encoding="utf-8")
+    layout = {"columns": [{"name": "id", "start": 0, "width": 20, "type": "int"}]}
+    source = FixedWidthLazySource.from_descriptor(
+        {"type": "file", "format": "fixed_width", "path": str(path), "layout": layout},
+        table="people",
+    )
+    error = _refusal(lambda _: source.to_table(), path)
+    assert (error.table, error.column) == ("people", "id")
+    assert "9999" not in str(error)
+
+
+def test_a_file_name_does_not_choose_the_kind_of_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path("[overlong] input.txt").write_text(BAD["short"][0], encoding="utf-8")
+    error = _refusal(lambda p: read_fixed_width(p, LAYOUT), Path("[overlong] input.txt"))
+    assert error.code == reasons.runtime.FIXED_WIDTH_PARSE_ERROR
+    assert (error.found_length, error.expected_length) == (10, 12)

@@ -27,7 +27,7 @@ ORPHANS = ["x-orphan-1", "x-orphan-2", "x-orphan-3"]
 NOTE = {
     "warn": None,
     "preserve": "these rows keep their original key values",
-    "remap": "these rows got new key values from the parent column's rule",
+    "remap": "the parent column's rule was applied to these orphan keys",
 }
 ROUTES = ["auto", "full_frame", "sequential", "out_of_core"]
 

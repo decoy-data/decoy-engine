@@ -72,7 +72,7 @@ def _signatures(oracle: Any, run: o.OocRun, table: str) -> tuple[str, str]:
 
 _NOTES = {
     P: "these rows keep their original key values",
-    R: "these rows got new key values from the parent column's rule",
+    R: "the parent column's rule was applied to these orphan keys",
 }
 
 
