@@ -55,6 +55,23 @@ keys are kept fails the run and publishes nothing.
 Limits: a job with a declared column type does not qualify. On Windows a sequential linked run cannot
 write the key files.
 
+### Changed (table transforms in chunks, TABLE-OPS-CHUNKED, 2027-01-01)
+
+An `auto` run of one table with `filter`, `derive`, `drop_column`, `limit` or `dedupe` on named
+columns can run in chunks when the same job without transforms would: a lazy source and a
+transactional sink. The columns the transforms name are still read whole. The output then goes to
+the sink and is not in `result.outputs`, as for other jobs that stream. In a filter job over 4
+million rows and 15 columns the peak was about 1.4 GiB in chunks and 8.5 GiB with the whole table.
+
+A column that no transform names is treated as in the job without transforms, and only in the rows
+that are kept. A filter that keeps no row runs as a whole table, as does every job that is not
+admitted, such as one with quarantine or with a Parquet file whose pandas footer is more than a
+plain record of its columns (a stored index, for example). `quality_metrics["table_ops"]` says which.
+
+The memory notice of a run in chunks is priced from what the transforms and one chunk hold, not from
+the peak of the process. `explain_pipeline` says that such a job is decided from the data
+(`probe_required`) and marks its notice as provisional.
+
 ## [0.28.35] - 2027-01-01
 
 ### Fixed (typed columns in the output check, TYPED-CHECK, 2027-01-01)
