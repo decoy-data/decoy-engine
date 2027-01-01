@@ -34,7 +34,9 @@ from pydantic_core import PydanticCustomError
 from decoy_engine import reasons
 from decoy_engine.config._pre_scan import canonical_detectors, checked_ner_model, inactive
 from decoy_engine.config._tables import classify_table_kinds
+from decoy_engine.contracts.declared_casting import declared_needs_resident
 from decoy_engine.contracts.output_width import redact_with_is_string
+from decoy_engine.contracts.relationship_ends import relationship_ends
 from decoy_engine.detection.ner import DEFAULT_NER_MODEL, is_default_ner_model
 from decoy_engine.detection.types import DetectorSource
 from decoy_engine.reasons import ReasonCode
@@ -307,8 +309,8 @@ def written_keys_admitted(
 
     False keeps the job on the resident path: a job that is not pure masking, a feature that
     reads whole tables (`post_validation` and `fidelity_report` are the run's own arguments), a
-    key type not shown to compare the same way once written, a replacement that would give a
-    column a type of its own, or a `large_string` column a resident run would narrow.
+    key type not shown to compare the same way once written, a declared type on a key column or
+    one that needs the whole output, or a `large_string` column a resident run would narrow.
 
     The caller still has to bring a sink with `write`, `write_batches`, `commit` and `abort`
     (a run with a sink that asks and lacks one is refused before anything is written), and to
@@ -324,12 +326,22 @@ def written_keys_admitted(
         return False
     if any(kind != "mask" for kind in classify_table_kinds(dict(config)).values()):
         return False
+    # A declared type that one table cannot stream (quarantine, an output format, a type that is
+    # not one Arrow type on every chunk) keeps a linked job whole too.
+    if declared_needs_resident(config):
+        return False
+    keys = set(relationship_ends(links))
     columns: dict[tuple[str, str], Mapping[str, Any]] = {}
     for table in tables:
         if table.get("transforms"):
             return False
         for column in table.get("columns") or ():
-            if column.get("vault") or column.get("logical_type") or _own_type(column):
+            # A declared key is cast before the join, which the disk route does not do.
+            if (
+                column.get("vault")
+                or _own_type(column)
+                or (column.get("logical_type") and (table["name"], column["name"]) in keys)
+            ):
                 return False
             columns[(table["name"], column["name"])] = column
     if any(
@@ -340,18 +352,20 @@ def written_keys_admitted(
     ):
         return False
     return all(
-        _key_compares(columns.get((end["table"], name)), sources.get(end["table"]), name)
-        for link in links
-        for end in (link["parent"], *link["children"])
-        for name in end["columns"]
+        _key_compares(columns.get((table, name)), sources.get(table), name) for table, name in keys
     )
 
 
 def _own_type(column: Mapping[str, Any]) -> bool:
-    """A `redact` replacement that is not text fixes the column's type before any row is read."""
+    """A `redact` replacement that is neither text nor a number: what type it gives a column is
+    not shown to be the resident one."""
     if column.get("strategy") != "redact":
         return False
-    return not redact_with_is_string(column.get("provider_config") or {})
+    config = column.get("provider_config") or {}
+    value = config.get("redact_with")
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return False
+    return not redact_with_is_string(config)
 
 
 def _key_compares(column: Mapping[str, Any] | None, source: Any, name: str) -> bool:

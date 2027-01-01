@@ -48,6 +48,11 @@ linked pure masking job as it is written and has its declared keys checked befor
 `written_keys_admitted`. Through such a sink a column that is empty in every row is `string` in
 Parquet output where a resident run gives `null`, as the chunked lane already does.
 
+**Additive (declared types through a checking sink, LINKED-TYPED, 2027-01-01).** `written_keys_admitted` admits a
+declared type on a column that is not a key, where one table could stream it, and a `redact` with a number. A column
+empty in every row and redacted with a number has the number's type (`int64` or `float64`) in Parquet through such a
+sink, `null` on a resident run.
+
 **Pre-GA corrections already taken (F13, 2026-10-30).** The keyed `job_seed` fallback is removed in
 every release phase: keyed work with no admitted secret fails with `keyed_strategy_requires_secret`, and
 `SeedKeyProvider` is import-compatible but never a secret. `KeyProvider` (the two-member protocol) is

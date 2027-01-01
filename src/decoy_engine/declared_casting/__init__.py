@@ -9,6 +9,7 @@ a leaf of the dependency graph.
 from __future__ import annotations
 
 from decoy_engine._lexeme import lexeme_columns_by_table, profile_descriptors
+from decoy_engine.contracts.declared_casting import declared_needs_resident
 from decoy_engine.declared_casting._boundary import (
     CastBatch,
     DeclaredCastRun,
@@ -37,7 +38,6 @@ from decoy_engine.declared_casting._eligibility import (
     ROUTES,
     CastRouteDecision,
     RuntimeCapabilities,
-    declared_needs_resident,
     declared_route_guard,
     evaluate_declared_casting,
     preflight_declared_casting,
