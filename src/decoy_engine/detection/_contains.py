@@ -95,9 +95,8 @@ def _iban_cells(text: pa.Array) -> pa.Array:
     candidates = np.flatnonzero(starts.to_numpy(zero_copy_only=False))
     # Ordinary text has many starts ("day 12"), and few that name a country.
     if len(candidates):
-        compact = pc.replace_substring_regex(
-            text.take(pa.array(candidates, type=pa.int64())), SPACES_RE2, ""
-        )  # type: ignore[attr-defined, unused-ignore]
+        named_at = text.take(pa.array(candidates, type=pa.int64()))
+        compact = pc.replace_substring_regex(named_at, SPACES_RE2, "")  # type: ignore[attr-defined, unused-ignore]
         named = pc.match_substring_regex(compact, compact_re2())  # type: ignore[attr-defined, unused-ignore]
         candidates = candidates[named.to_numpy(zero_copy_only=False)]
     for first in range(0, len(candidates), _SLICE):
