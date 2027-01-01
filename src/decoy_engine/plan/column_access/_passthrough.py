@@ -34,5 +34,5 @@ def passthrough_columns(
         for column in columns
         if column not in derived
         and not origins.is_child_key(table, column)
-        and origins.masked_rows(table, column) == "none"
+        and origins.of(table, column).kept  # no rule changed a cell
     )
