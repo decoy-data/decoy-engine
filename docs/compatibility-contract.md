@@ -42,6 +42,12 @@ important cultural event at GA is recognizing that the frozen surface is now
 frozen, and that the team's reflex of "just delete it and refresh the fixtures"
 is, for that surface, now a breaking change to a customer.
 
+**Additive (written keys checked for a sink that asks, 2027-01-01).** A sink with
+`gate_checks_written_keys = True`, with `write`, `write_batches`, `commit` and `abort`, receives a
+linked pure masking job as it is written and has its declared keys checked before the commit; other sinks behave as before. `decoy_engine.config` gains
+`written_keys_admitted`. Through such a sink a column that is empty in every row is `string` in
+Parquet output where a resident run gives `null`, as the chunked lane already does.
+
 **Pre-GA corrections already taken (F13, 2026-10-30).** The keyed `job_seed` fallback is removed in
 every release phase: keyed work with no admitted secret fails with `keyed_strategy_requires_secret`, and
 `SeedKeyProvider` is import-compatible but never a secret. `KeyProvider` (the two-member protocol) is
@@ -2877,6 +2883,19 @@ its output and its plan hash, except in the foreign-key case above. `keep` keeps
 `run_pipeline_isolated` with `mem_cap_bytes` refuses with `runtime/isolated_memory_cap_unsupported` before a child starts,
 and the sample probe runs without a cap. On macOS the probe now returns a measured number, so it can admit or refuse a
 job. On Linux nothing changes. No plan hash, artifact shape, output value or config key changes.
+
+**Pre-GA change (one memory notice, and two refusals lifted, MEM-NOTICE, 2026-12-31).** A job that holds its data and
+may need more memory than there is sends `route/memory_may_not_fit`, and records `quality_metrics["memory_notice"]`
+and `RoutePlan.memory` (`need_bytes`, `limit_bytes`, `limit_is_container`). `RoutePlan.memory_notice_due` says whether
+the run sends it, and `RoutePlan.memory_notice_provisional` says the run may differ (no `sink` given where one could make
+the route stream, or a pending measurement that could lift the notice). A text column with empty cells now has `avg_length` and `max_length` in the profile. The warning `fk_sequential_fit_unverified` is no longer
+sent. A linked job that the byte estimate judges, with a key cycle or with `fidelity_report` or `post_validation`, is
+no longer refused because the estimate does not fit; it runs and sends the notice. It is still refused when its proven
+bytes are over the memory limit (`runtime/fk_input_exceeds_memory`; the routing budget never refuses it), when a measured probe peak is far over the limit, with a token vault,
+or with no price or no known memory limit. A caller that runs the engine for a person (the command line) must show the
+notice before it takes this version: print the event, show `RoutePlan.memory` when `memory_notice_due` is set, and drop
+any text for `fk_sequential_fit_unverified`. Known limits: `explain_pipeline` reads what it read before, which with the resident fallback includes the whole table. The notice can come after the pandas copy a resident transform makes. A mixed generate-and-mask job and a sequential job without a sink are not priced for the output they keep. The price counts characters where text takes more than one byte for each, and it may read a Parquet footer a second time. No plan hash, artifact shape,
+output value or config key changes.
 
 ## Pre-GA corpus action item
 

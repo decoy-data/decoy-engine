@@ -380,7 +380,7 @@ def run_fk_out_of_core(
         return ExecutionResult(
             outputs=outputs, warnings=tuple(warnings), quality_metrics=quality_metrics, **seal
         )
-    except Exception as failure:
+    except BaseException as failure:  # an interrupt must not leave the sink's staged files
         if sink is not None and not committed:
             observed_abort(sink, failure)
         raise

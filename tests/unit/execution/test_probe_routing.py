@@ -31,7 +31,6 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution._pipeline_routing import decide_execution_route
 from decoy_engine.execution._pipeline_routing_signals import resolve_probe_recovery
@@ -690,8 +689,8 @@ def test_routing_overrides_turn_the_probe_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, routing_overrides: Any
 ) -> None:
     """AT-3: the override reaches the route. A fidelity report leaves no bounded route, so the
-    probe's recovered fit admits full-frame by default; with the probe off the same job is
-    rejected before the read."""
+    probe's recovered fit admits full-frame by default; with the probe off the same job has only
+    its estimate, and runs with the memory notice."""
 
     def _fake_probe(*args: Any, **kwargs: Any) -> ProbeResult:
         return ProbeResult(
@@ -719,7 +718,16 @@ def test_routing_overrides_turn_the_probe_off(
         "probe_recovered_full_frame",
     )
 
+    assert "memory_notice" not in default.quality_metrics
+
     routing_overrides(probe=False)
-    with pytest.raises(ExecutionError) as raised:
-        run_pipeline(config, sources, engine_version="0.1.0", **kwargs)
-    assert raised.value.code == "fk_full_frame_oom_risk_rejected"
+    notices: list[Any] = []
+
+    class Sink:
+        def on_event(self, event: Any) -> None:
+            if getattr(event, "code", None) == "memory_may_not_fit":
+                notices.append(event)
+
+    off = run_pipeline(config, sources, engine_version="0.1.0", progress=Sink(), **kwargs)
+    assert off.quality_metrics["execution"]["route_reason"] == "fidelity_report_requested"
+    assert len(notices) == 1

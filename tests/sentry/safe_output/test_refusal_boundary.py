@@ -57,6 +57,8 @@ BOUNDARY: frozenset[tuple[str, str]] = frozenset(
         ("decoy_engine.execution._transforms_table", "to_transform_frame"),
         ("decoy_engine.execution._transforms_table", "apply_resident_table"),
         ("decoy_engine.execution._transforms_table", "apply_table_transforms"),
+        ("decoy_engine.execution._transforms_table", "prepare_table_ops"),
+        ("decoy_engine.execution._transforms_table", "run_table_ops"),
         ("decoy_engine.execution._transforms_table", "transform_resolved_source"),
     }
 )

@@ -37,7 +37,7 @@ from decoy_engine.config import (
 )
 from decoy_engine.execution._chunked_input import SourceFacts, capture_source_facts
 from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
-from decoy_engine.execution.out_of_core import MaskedKeyStager, resolve_ooc_memory_limit
+from decoy_engine.execution.out_of_core import resolve_ooc_memory_limit
 from decoy_engine.execution.pipeline._stream import relationships_within
 from decoy_engine.execution.pipeline.post_scan._distribution import (
     DistributionState,
@@ -47,6 +47,7 @@ from decoy_engine.execution.pipeline.post_scan._distribution import (
 from decoy_engine.execution.pipeline.post_scan._kept import KeptState
 from decoy_engine.execution.pipeline.post_scan._sources import GateSources
 from decoy_engine.execution.pipeline.post_scan._suite import openers_of, suite_frames, suite_tables
+from decoy_engine.execution.pipeline.post_scan._written import WrittenKeys, staged_copy
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.internal.memory_limit import require_megabytes
 from decoy_engine.profile import LazySource
@@ -145,6 +146,7 @@ class PostScanGate:
         self._stage: StageScratch | None = None  # the stage's one arena, opened on first use
         self._scratch_root: Path | None = None  # the tee's child of it
         self._children = 0
+        self._written: WrittenKeys | None = None
         self._distribution = DistributionState.for_run(config)
         self._kept = KeptState(config, registry)
 
@@ -241,19 +243,10 @@ class PostScanGate:
         cast = self._source_side.cast_run
         if cast is not None and name in cast.tables():
             columns = (*columns, *cast.declared_columns(name))
-        kept = table.select([c for c in dict.fromkeys(columns) if c in table.column_names])
         if self._scratch_root is None:
             self._scratch_root = self._child("tee")
         path = self._scratch_root / f"t{len(self._teed):04d}.parquet"
-        # The out-of-core key stager is the engine's one narrow-column scratch writer: 0600 files
-        # under the engine-issued scratch root, read back through its own scratch reader.
-        stager = MaskedKeyStager(path, columns=tuple(kept.column_names), fixed_schema=kept.schema)
-        try:
-            for batch in kept.to_batches():
-                stager.add(batch, batch)
-        finally:
-            stager.close()
-        self._teed[name] = stager.source()
+        self._teed[name] = staged_copy(path, table, columns)
 
     def _child(self, name: str) -> Path:
         """A private directory for one producer, under the stage's arena. The arena is opened on
@@ -329,14 +322,23 @@ class PostScanGate:
             self._streamed,
         )
 
+    def watch_writes(self) -> WrittenKeys:
+        """The observer that keeps the key columns the run writes, judged at commit."""
+        self._written = WrittenKeys(key_columns(self._relationships()), self._child("written"))
+        self._scratch.callback(self._written.close)  # runs before the directory is removed
+        return self._written
+
     def before_commit(self, sink: Any) -> None:
-        """A required gate that has not run when a sink commits reads the sink's staged files
-        back and judges them before anything is published. A sink it cannot read (a foreign
-        class, never trusted) is deferred: the run delivers through it and the result says the
-        output went unchecked. With no sink (the post-condition after the route) a gate that never
-        ran is a wiring fault and refuses."""
+        """A required gate that has not run judges the kept written keys, or reads the sink's
+        staged files back, before anything is published. A sink that asks for the check and has
+        no kept keys is refused. Any other sink it cannot read (a foreign class, never trusted)
+        is deferred. With no sink (the post-condition after the route) it refuses."""
         if self.ran or not self.required:
             return
+        if self._written is not None:
+            self._decide(self._written.views(), self._sources, None)
+            return
+        WrittenKeys.refuse_if_asked(sink)
         if sink is not None and not post_scan_output_readable(post_scan_sink_kind(sink)):
             # Flagged even when the route already deferred the gate, so the warning is not lost.
             self.output_unreadable = True

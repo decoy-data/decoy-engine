@@ -48,6 +48,7 @@ from decoy_engine.execution._planner import (
     OUT_OF_CORE_THRESHOLD_ROWS_DEFAULT,
 )
 from decoy_engine.execution._transforms_gate import post_scan_resident_for
+from decoy_engine.execution.pipeline._memory_notice import admits_with_notice
 from decoy_engine.reasons import ReasonCode
 
 if TYPE_CHECKING:
@@ -484,16 +485,15 @@ def decide_execution_route(
         # TB-5 contract migration (§B3) kept the code and deprecated the
         # row-count basis, not the reject itself, so this remains the one
         # irreducible reject class byte-based routing cannot absorb.
-        byte_estimate_full_frame_reason = (
-            reasons.route.CROSS_TABLE_CYCLE if (eligible and cyclic) else route_reason
-        )
-        if use_probe_routing and probe_deferred:
-            # A plan-only call skipped the measurement that could still admit full-frame here
-            # (`explain_pipeline`): plan what is known and let the caller see `probe_required`.
-            return "full_frame", byte_estimate_full_frame_reason
+        reason = reasons.route.CROSS_TABLE_CYCLE if (eligible and cyclic) else route_reason
+        # A plan-only call skipped the probe (`probe_required`); `admits_*` owes the notice.
+        if admits_with_notice(
+            full_frame_fits_estimate, full_frame_fit, reason, vault_writer=vault_writer
+        ) or (use_probe_routing and probe_deferred):
+            return "full_frame", reason
         raise fk_capacity_refusal(
             _byte_estimate_capacity(full_frame_fit),
-            sequential_reason=byte_estimate_full_frame_reason,
+            sequential_reason=reason,
             ooc_code=out_of_core_reject_code,
         )
     if out_of_core_ready:

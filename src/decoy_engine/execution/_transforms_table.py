@@ -61,6 +61,8 @@ __all__ = [
     "apply_resident_table",
     "apply_table_transforms",
     "null_bearing_int_columns",
+    "prepare_table_ops",
+    "run_table_ops",
     "to_transform_frame",
     "transform_resolved_source",
 ]
@@ -142,7 +144,11 @@ def _apply_ops(
     table: pa.Table,
     ops: Sequence[TransformOp],
     source: _transforms.SourceColumns = _transforms.NO_SOURCE,
+    *,
+    positions: list[pa.Array] | None = None,
 ) -> pa.Table:
+    """The result of the ops. `positions`, if given, receives the row of `table` that each result
+    row came from."""
     copies = _copied_types(source.types, ops)
     frame = to_transform_frame(table)
     start_columns = list(frame.columns)
@@ -178,6 +184,8 @@ def _apply_ops(
     # Only a column read straight from the source table is the source field; a derived one is new.
     carried = [name for name, origin in bindings if origin == SOURCE_ORIGIN]
     schema = attach_output_metadata(pa.schema(fields), fresh.metadata, carried=carried)
+    if positions is not None:
+        positions.append(ordinals)
     return pa.Table.from_arrays(arrays, schema=schema)
 
 
@@ -222,12 +230,42 @@ def apply_table_transforms(
     count as missing in a predicate; dedupe treats them as equal). Raises
     `TransformError` for an invalid op or expression.
     """
-    ops = _transform_ops(config, table_name)
+    ops = prepare_table_ops(config, table_name, table.schema, registry=registry)
     if not ops:
         return table
-    check_derived_targets(config, table=table_name, registry=registry)
-    _transforms.check_transform_source_schema(config, table_name, table.schema)
-    return _apply_ops(table, ops, _source_columns(config, table_name, table, ops))
+    return run_table_ops(config, table_name, table, ops)
+
+
+@_transforms.transform_boundary("prepare_table_ops")
+def prepare_table_ops(
+    config: Mapping[str, Any],
+    table_name: str,
+    schema: pa.Schema,
+    *,
+    registry: ProviderRegistry | None = None,
+) -> list[TransformOp]:
+    """The ops of `table_name`, after every refusal that needs no value: the derived-column rule
+    and the source schema. Both entries that run transforms on a caller's data start here."""
+    ops = _transform_ops(config, table_name)
+    if ops:
+        check_derived_targets(config, table=table_name, registry=registry)
+        _transforms.check_transform_source_schema(config, table_name, schema)
+    return ops
+
+
+@_transforms.transform_boundary("run_table_ops")
+def run_table_ops(
+    config: Mapping[str, Any],
+    table_name: str,
+    table: pa.Table,
+    ops: Sequence[TransformOp],
+    *,
+    positions: list[pa.Array] | None = None,
+) -> pa.Table:
+    """Run prepared `ops` on `table`. `positions`, if given, receives the row of `table` that
+    each result row came from."""
+    source = _source_columns(config, table_name, table, ops)
+    return _apply_ops(table, ops, source, positions=positions)
 
 
 @_transforms.transform_boundary("transform_resolved_source")

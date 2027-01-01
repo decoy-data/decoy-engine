@@ -35,6 +35,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._row_errors import FailedCells
 from decoy_engine.execution._substrate import run_resident
 from decoy_engine.execution._transforms_gate import transform_output_kwargs
+from decoy_engine.execution.chunked._table_ops_source import run_chunk_executor
 from decoy_engine.generation.stream._route_report import GENERATION_ROUTE_KEY
 from decoy_engine.plan.checks._relationship_keys import (
     edge_schemas,
@@ -271,9 +272,8 @@ def run_generate_and_mask_steps(
             # tables, so merged_sources holds only that table's frame; the
             # planner's runtime gates already rejected anything else.
             mask_table_name = next(name for name, kind in table_kinds.items() if kind == "mask")
-            # A lazy input (streamed output, or E5a's no-sink collector) calls the lane directly;
-            # only streamed output passes the sink. The resident delegate
-            # `_route_exec.run_mask_chunked` stays as it was.
+            # A lazy input (streamed output, or E5a's no-sink collector) calls the lane directly; only
+            # streamed output passes the sink. `_route_exec.run_mask_chunked` stays as it was.
             lazy_input = modes.get(mask_table_name, ("resident", ""))[0] == "lazy"
             lane = (
                 _pipeline_auto_chunk.run_auto_chunk
@@ -281,7 +281,8 @@ def run_generate_and_mask_steps(
                 else _route_exec.run_mask_chunked
             )
             mask_outputs, mask_timings, mask_conversion_ms, mask_warnings, mask_quality_metrics = (
-                lane(
+                run_chunk_executor(
+                    lane,
                     config,
                     merged_sources[mask_table_name],
                     table=mask_table_name,

@@ -24,7 +24,13 @@ from decoy_engine.execution import _pipeline_sources, run_pipeline
 from decoy_engine.execution import out_of_core as ooc
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._transforms_table import null_bearing_int_columns
-from decoy_engine.execution.pipeline import _lazy_input, lazy_spec, lower_bound_bytes, resident_spec
+from decoy_engine.execution.pipeline import (
+    _lazy_input,
+    _memory_notice,
+    lazy_spec,
+    lower_bound_bytes,
+    resident_spec,
+)
 from decoy_engine.execution.pipeline import _resident_bytes as rb
 from decoy_engine.execution.pipeline import _resident_fit as rf
 from decoy_engine.profile._readers import LazySource
@@ -232,6 +238,11 @@ def _fk_job(tmp_path: Path, **transforms: Any) -> tuple[dict[str, Any], dict[str
     return tk.fk_config(tmp_path, parent, child, **transforms), {"parent": parent, "child": child}
 
 
+def _notice_reads_its_own_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The memory notice and its proven floor read the limit too; these tests count the checks."""
+    monkeypatch.setattr(_memory_notice, "memory_limit", lambda: (1 << 40, False))
+
+
 def test_at_c11b_a_foreign_key_job_is_not_priced_before_its_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reads: list[str]
 ) -> None:
@@ -239,6 +250,7 @@ def test_at_c11b_a_foreign_key_job_is_not_priced_before_its_read(
     fk_lazy = {n: LazySource(Path(s["path"])) for n, s in fk_cfg["sources"].items()}
     detected: list[str] = []
     monkeypatch.setattr(rf, "kill_ceiling", lambda: detected.append("asked") or 1)
+    _notice_reads_its_own_limit(monkeypatch)
     # Fidelity rules the bounded route out, so the pre-pass reads both tables whole.
     run_pipeline(
         fk_cfg, fk_lazy, tuning=RunTuning(resident_fallback=True), fidelity_report=True, **KW
@@ -530,6 +542,7 @@ def test_at_c20_a_forced_mode_or_a_foreign_key_job_is_not_priced(
     cfg, table = _transform_job(tmp_path)
     asked: list[str] = []
     monkeypatch.setattr(rf, "kill_ceiling", lambda: asked.append("asked") or 1)
+    _notice_reads_its_own_limit(monkeypatch)
     run_pipeline(cfg, {"t": table}, execution_mode="full_frame", **KW)
     # A linked `auto` job routes to `sequential`, which asks the ceiling once for its own check
     # (M3). The no-FK pre-transform and resident-fit checks never price it.

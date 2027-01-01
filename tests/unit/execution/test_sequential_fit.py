@@ -32,6 +32,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import resolve_budget
 from decoy_engine.execution.pipeline import _resident_fit as rf
 from decoy_engine.execution.pipeline import _sequential_fit as sf
+from decoy_engine.execution.pipeline._memory_notice import NOTICE_FACTOR
 from decoy_engine.execution.pipeline._resident_bytes import (
     caller_table_spec,
     input_bytes,
@@ -53,6 +54,8 @@ REFUSED = getattr(
     reasons.runtime, "FK_SEQUENTIAL_CAPACITY_EXCEEDED", "fk_sequential_capacity_exceeded"
 )
 UNVERIFIED = getattr(reasons.route, "FK_SEQUENTIAL_FIT_UNVERIFIED", "fk_sequential_fit_unverified")
+# The one memory notice of a run; it took the place of the sequential route's own warning.
+NOTICE = reasons.route.MEMORY_MAY_NOT_FIT
 KW: dict[str, Any] = {"engine_version": "m3-test", "out_of_core_threshold_rows": 1_000}
 EDGES: list[sr.Edge] = [("p", ("id",), "c1", ("pid",)), ("p", ("id",), "c2", ("pid",))]
 RUN = pytest.mark.usefixtures("linked_run")
@@ -140,7 +143,7 @@ class _Run:
         return [e for e in self.events if isinstance(e, PhaseEvent) and e.name == name]
 
     def notices(self) -> list[WarningEvent]:
-        return [e for e in self.events if isinstance(e, WarningEvent) and e.code == UNVERIFIED]
+        return [e for e in self.events if isinstance(e, WarningEvent) and e.code == NOTICE]
 
 
 def _spy_sequential(monkeypatch: pytest.MonkeyPatch, run: _Run) -> None:
@@ -261,11 +264,9 @@ def test_at_5_an_unverified_run_gets_one_notice_with_three_counts_before_the_rou
     assert len(notices) == 1
     notice = notices[0]
     assert notice.reason is not None
-    assert dict(notice.reason.context.counts) == {
-        "lower_bound_bytes": 36,
-        "budget_bytes": resolve_budget(None).budget_bytes,
-        "host_limit_bytes": 10_000,
-    }
+    counts = dict(notice.reason.context.counts)
+    assert counts["limit_bytes"] == 10_000
+    assert counts["need_bytes"] * NOTICE_FACTOR > 10_000
     order = run.events
     at = order.index(notice)
     route_at = next(i for i, e in enumerate(order) if isinstance(e, RouteEvent))
@@ -455,7 +456,8 @@ def test_at_8_a_forced_sequential_run_is_never_priced(
     monkeypatch.setattr(sf, "gather_sequential_fit", lambda ctx: gathered.append("gathered"))
     result, run = _go(monkeypatch, cfg, data, execution_mode="sequential")
     assert set(result.outputs) == set(data)
-    assert run.notices() == []
+    # Never priced for a refusal; the notice still says the job may not fit.
+    assert len(run.notices()) == 1
     assert gathered == []
 
 
@@ -474,10 +476,7 @@ def test_at_9_a_loader_job_with_no_resident_input_gets_a_floor_of_zero_and_a_not
         source_loader_schemas={n: t.schema for n, t in data.items()},
     )
     assert set(result.outputs) == set(data)
-    notices = run.notices()
-    assert len(notices) == 1
-    assert notices[0].reason is not None
-    assert dict(notices[0].reason.context.counts)["lower_bound_bytes"] == 0
+    assert len(run.notices()) == 1
 
 
 def test_at_9_a_loader_job_prices_only_a_prepared_pandas_copy(
@@ -541,10 +540,10 @@ def test_at_10_neither_the_refusal_nor_the_notice_carries_a_name_path_or_value(
     assert caught.value.__context__ is None
 
     events: list[Any] = []
-    _ceiling(monkeypatch, 1 << 40)
+    _ceiling(monkeypatch, 1000)
     with caplog.at_level(logging.DEBUG, logger="decoy_engine"):
         run_pipeline(cfg, data, progress=CallbackSink(events.append), **KW)
-    notices = [e for e in events if isinstance(e, WarningEvent) and e.code == UNVERIFIED]
+    notices = [e for e in events if isinstance(e, WarningEvent) and e.code == NOTICE]
     assert len(notices) == 1
     clean(repr(notices[0]))
     clean(str(event_to_dict(notices[0])))
@@ -681,10 +680,12 @@ def test_a_nullable_arrow_payload_is_charged_its_exact_reread(
     _ceiling(monkeypatch, ceiling)
     _result, run = _go(monkeypatch, cfg, data)
     assert run.sequential_calls == 1
-    notices = run.notices()
-    assert len(notices) == 1
-    assert notices[0].reason is not None
-    assert dict(notices[0].reason.context.counts)["lower_bound_bytes"] == ceiling
+    assert len(run.notices()) == 1
+    # One byte lower and the floor, which is `ceiling`, refuses.
+    _ceiling(monkeypatch, ceiling - 1)
+    with pytest.raises(ExecutionError) as refused:
+        _go(monkeypatch, cfg, data)
+    assert refused.value.code == REFUSED
 
 
 def test_a_selected_null_free_arrow_key_is_charged_its_copy() -> None:

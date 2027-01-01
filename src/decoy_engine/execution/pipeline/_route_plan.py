@@ -16,6 +16,11 @@ from typing import TYPE_CHECKING, Any, Final
 from decoy_engine import reasons
 from decoy_engine._run_threads import run_native_threads
 from decoy_engine.execution._operator_registry import NOT_OBSERVED
+from decoy_engine.execution.pipeline._memory_notice import (
+    assessment,
+    sent_assessment,
+    sink_open,
+)
 from decoy_engine.run_result import ROUTE_AUTO_CHUNK, ROUTE_NAMES, route_name
 from decoy_engine.run_result._route_names import LANE_CHUNKED
 
@@ -87,6 +92,14 @@ class RoutePlan:
     # admission is that measurement shows provisional `full_frame` with the reason that explains
     # the bounded routes, never `probe_recovered_full_frame`.
     probe_required: bool = False
+    # What a job that holds its data may need, when it could be priced: `need_bytes`,
+    # `limit_bytes` and `limit_is_container`.
+    memory: Mapping[str, int] | None = None
+    # Whether the run owes the memory notice. Provisional when `probe_required` is set.
+    memory_notice_due: bool = False
+    # The answer above may differ for the run: no `sink` was given and one could make the route
+    # stream, or a measurement still to be run could lift the notice.
+    memory_notice_provisional: bool = False
 
 
 def planned_lane(decision: RouteDecision) -> str | None:
@@ -130,6 +143,9 @@ def initial_route_plan(ctx: PipelineRunContext, decision: RouteDecision) -> Rout
         chunk_class_reason=None if chunk is None else chunk.reason,
         rejections={} if chunk is None else dict(chunk.rejections),
         transitions=(),
+        memory=None if (held := assessment()) is None else held.counts(),
+        memory_notice_due=sent_assessment() is not None,
+        memory_notice_provisional=sink_open(),
     )
 
 
@@ -282,6 +298,10 @@ def execute_planned_route(planned: PlannedRun, explain_plan: bool) -> ExecutionR
     dispatch.emit_route(planned.progress, planned.decision)
     with run_native_threads(planned.ctx.native_threads):
         result = dispatch.execute_route(planned.ctx, planned.decision, planned.refusals)
+    if (sent := sent_assessment()) is not None:
+        result.quality_metrics["memory_notice"] = sent.counts()
     done = completed_route_plan(planned.plan, result.quality_metrics)
     stamp_route_plan(result.quality_metrics, done, explain_plan=explain_plan)
+    if planned.table_ops is not None:
+        result.quality_metrics["table_ops"] = planned.table_ops
     return result
