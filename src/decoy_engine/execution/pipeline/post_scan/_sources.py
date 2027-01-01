@@ -38,6 +38,13 @@ class GateSources:
         self._teed = teed
         self._facts = facts
         self.cast_run: Any = None
+        # Set for a sequential run that hands its outputs back. That route transforms, limits and
+        # loads its tables itself, so the caller's input is not what it masked: typing the input
+        # again can parse a row the route never read, and typed values differ from a column's
+        # rendered text. Until the route hands over its own read, such a run is compared with
+        # the input as it stands: the frame checks read it untyped, the batch checks cast it
+        # without the route's quarantine.
+        self.input_as_read = False
 
     def _casts(self, name: str, held: pa.Table | LazySource) -> bool:
         """Whether `held` still has to be typed by the run's declared casting."""
@@ -68,14 +75,24 @@ class GateSources:
             needs=cast.declared_columns(name),
             schema=typed,
             drops_rows=name in cast.quarantine_tables(),
-            cast=lambda table, offset: cast.reread(name, table, offset=offset),
+            cast=lambda table, offset: (
+                cast.cast_batch(name, table, offset=offset, record=False).table
+                if self.input_as_read
+                else cast.reread(name, table, offset=offset)
+            ),
         )
+        if self.input_as_read:
+            return view
         # The footer counts the rows as read; the checks compare the rows the run kept.
         return replace(view, num_rows=base.num_rows - cast.removed_rows(name))
 
     def null_free(self, name: str, held: pa.Table | LazySource, columns: Sequence[str]) -> bool:
         """Whether `columns` of the typed source are known to hold no null. A lazy source that
         no cast types is not read for this, and counts as unknown."""
+        if self.input_as_read:
+            return isinstance(held, pa.Table) and not any(
+                held.column(c).null_count for c in columns
+            )
         if isinstance(held, LazySource) and not self._casts(name, held):
             return False
         view = self.batches(name, held)
@@ -94,6 +111,8 @@ class GateSources:
         """`sources` with each of `tables` that still needs typing read once and typed, so the
         checks of a resident run share one read."""
         typed = dict(sources)
+        if self.input_as_read:
+            return typed
         for name in tables:
             if name in sources and self._casts(name, sources[name]):
                 view = self.batches(name, sources[name])

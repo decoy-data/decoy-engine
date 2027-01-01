@@ -545,6 +545,9 @@ def settle(gate: PostScanGate, ctx: PipelineRunContext, result: ExecutionResult)
     """After a route returns: run the gate over the outputs when no route did, refuse a required
     gate that still has not run, publish what waited on the verdict, and stamp the report."""
     if not gate.ran:
+        # Only a run that hands outputs back gets here; see `GateSources.input_as_read`.
+        execution = result.quality_metrics.get("execution", {})
+        gate._source_side.input_as_read = execution.get("execution_mode") == "sequential"
         gate.run_resident(result.outputs, ctx.caller_sources, ctx.table_kinds)
     if gate.required and not gate.ran:
         gate.before_commit(None)
