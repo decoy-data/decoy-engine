@@ -287,7 +287,7 @@ def _check_relationships(
                 # The child takes the parent's written text, so its own format would not apply to it.
                 at = config_root_position("tables", Name(right[0]), "columns", Name(right[1]))
                 raise refusal_error(
-                    _P.DECLARED_TYPE_STRATEGY_INCOMPATIBLE,
+                    reasons.plan.DECLARED_TYPE_STRATEGY_INCOMPATIBLE,
                     config_refusal(at, Problem.MISMATCH),
                     text=_KEY_WRITTEN_TWO_WAYS,
                     reference=f"{left[0]}.{left[1]}",
