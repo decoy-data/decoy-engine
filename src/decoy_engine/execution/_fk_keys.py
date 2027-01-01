@@ -375,16 +375,19 @@ class LosslessInts:
         return self._selected(self.value_keyed.get(table, frozenset()), source) - protected
 
 
-def derived_expression_refs(expression: Any) -> frozenset[str]:
-    """The columns a `derived` expression reads, or none when it does not compile (the strategy
+def value_read_refs(strategy: Any, options: Mapping[str, Any]) -> frozenset[str]:
+    """The columns a strategy calculates with by value: what a `derived` expression reads and the
+    source of a `derived_aggregate`. None for an expression that does not compile (the strategy
     refuses it later with its own error)."""
     from decoy_engine.errors import ValidationError
     from decoy_engine.expressions import column_refs, compile_expr
 
-    if not expression:
+    if strategy == "derived_aggregate":
+        return frozenset({str(options["column"])}) if options.get("column") else frozenset()
+    if strategy != "derived" or not options.get("expression"):
         return frozenset()
     try:
-        return column_refs(compile_expr(str(expression)))
+        return column_refs(compile_expr(str(options["expression"])))
     except (ValidationError, ValueError):
         return frozenset()
 
@@ -432,9 +435,9 @@ def lossless_int_columns(
     keyed: dict[str, set[str]] = {}
     for node in nodes:
         seed = node.plan_slice
-        if isinstance(seed, ColumnSeed) and seed.strategy == "derived":
-            # An integer a `derived` expression reads must reach it exact: float64 rounds past 2**53.
-            refs = derived_expression_refs(dict(seed.provider_config).get("expression"))
+        if isinstance(seed, ColumnSeed):
+            # An integer calculated with must arrive exact: float64 rounds past 2**53.
+            refs = value_read_refs(seed.strategy, dict(seed.provider_config))
             exact[node.table] = exact.get(node.table, set()) | refs
         if isinstance(seed, ColumnSeed) and isinstance(seed.when, str):
             read = when_read.setdefault(node.table, set())
@@ -476,8 +479,7 @@ def lossless_int_columns_from_config(
         if entry.get("strategy") == "group_key" and group_by is not None:
             exact.add(group_by)
     for entry in entries:
-        if entry.get("strategy") == "derived":
-            exact |= derived_expression_refs((entry.get("provider_config") or {}).get("expression"))
+        exact |= value_read_refs(entry.get("strategy"), entry.get("provider_config") or {})
     when_read = set(when_columns_of(e.get("when") for e in entries))
     for entry in entries:
         if isinstance(entry.get("when"), str) and "name" in entry:

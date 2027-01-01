@@ -91,8 +91,10 @@ __all__ = [
     "DATE_SHIFT_WINDOW_INVALID",
     "DERIVED_AGGREGATE_COLUMN_MISSING",
     "DERIVED_AGGREGATE_MISSING_COLUMN_REF",
+    "DERIVED_AGGREGATE_NEEDS_TYPE",
     "DERIVED_AGGREGATE_OP_INVALID",
     "DERIVED_AGGREGATE_OP_MISSING",
+    "DERIVED_AGGREGATE_TOTAL_OUT_OF_RANGE",
     "DERIVED_BOUNDS_INVALID",
     "DETERMINISTIC_REQUIRES_SOURCE_AND_SEED",
     "EMPTY_DOMAIN_POOL",
@@ -387,6 +389,16 @@ DERIVED_AGGREGATE_COLUMN_MISSING = _d(
 )
 DERIVED_AGGREGATE_MISSING_COLUMN_REF = _d(
     "derived_aggregate_missing_column_ref", "Derived aggregate missing column ref."
+)
+DERIVED_AGGREGATE_NEEDS_TYPE = _d(
+    "derived_aggregate_needs_type",
+    "A sum, mean, min or max is taken over a column it cannot calculate with.",
+    since=UNRELEASED,
+)
+DERIVED_AGGREGATE_TOTAL_OUT_OF_RANGE = _d(
+    "derived_aggregate_total_out_of_range",
+    "A sum is past the range of a 64-bit integer.",
+    since=UNRELEASED,
 )
 DERIVED_AGGREGATE_OP_INVALID = _d("derived_aggregate_op_invalid", "Derived aggregate op invalid.")
 DERIVED_AGGREGATE_OP_MISSING = _d("derived_aggregate_op_missing", "Derived aggregate op missing.")
