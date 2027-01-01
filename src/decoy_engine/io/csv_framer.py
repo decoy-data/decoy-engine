@@ -41,6 +41,7 @@ from collections.abc import Iterator
 from typing import BinaryIO
 
 from decoy_engine.errors import DecoyError
+from decoy_engine.io.csv_widths import two_marks
 
 DEFAULT_BLOCK_SIZE = 1024 * 1024
 _BOM = b"\xef\xbb\xbf"
@@ -185,6 +186,8 @@ def split_record_fields(record: bytes) -> list[str] | None:
     honoured, same dialect as the framer), or None for invalid UTF-8 or an
     unterminated quote. Used for the header only; the ``csv`` module's field
     size limit (131072 characters) would reject a legal wide header."""
+    if two_marks(record):
+        return None
     try:
         text = record.decode("utf-8-sig")
     except UnicodeDecodeError:

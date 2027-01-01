@@ -3,6 +3,9 @@
 A floor is the first release an advisory names as fixed; the lock is pinned independently, so
 the contract is two inequalities (floor >= fixed release, locked version >= floor), the
 `uv lock --check` idea written as a test. A routine lock upgrade never moves the floor.
+
+The libraries the engine computes with have a second rule: the floor is the locked version, so
+no release is admitted that the full check has not run with. An upgrade of one moves its floor.
 """
 
 from __future__ import annotations
@@ -48,3 +51,8 @@ def test_simpleeval_floor_is_advisory_fixed_and_lock_satisfies_it(check: str) ->
         assert _floor("simpleeval") >= SIMPLEEVAL_FIXED
     else:
         assert _locked("simpleeval") >= _floor("simpleeval")
+
+
+@pytest.mark.parametrize("name", ["pandas", "polars", "pyarrow", "pydantic"])
+def test_the_floor_of_a_computing_library_is_the_locked_version(name: str) -> None:
+    assert _floor(name) == _locked(name)

@@ -60,6 +60,11 @@ def as_items(data: dict[str, list[dict[str, object]]]) -> list[res.Collected]:
     return [res.Collected(**i) for i in data["items"]]  # type: ignore[arg-type]
 
 
+# The first test to ask for `suite` pays for its setup, whose child has 900 s of its own: the mark
+# stays above that, so the child's limit is the one that ends a slow collection.
+_SUITE_TIMEOUT = pytest.mark.timeout(1200)
+
+
 @pytest.fixture(scope="session")
 def suite(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[dict[str, object]]]:
     expr = res.parse_marker_expr((ROOT / "scripts" / "dev" / "gates.sh").read_text())
@@ -95,6 +100,7 @@ def allowlist() -> set[str]:
     return set(json.loads(BASELINE.read_text())["entries"])
 
 
+@_SUITE_TIMEOUT
 def test_every_host_resource_test_is_serial_or_allowlisted(
     suite: dict[str, list[dict[str, object]]],
 ) -> None:
@@ -112,6 +118,7 @@ def test_every_host_resource_test_is_serial_or_allowlisted(
     assert stale == [], "allowlist rows no longer needed (drop them):\n" + "\n".join(stale)
 
 
+@_SUITE_TIMEOUT
 def test_the_required_serial_registry_is_marked(suite: dict[str, list[dict[str, object]]]) -> None:
     failures, unverified = res.unmarked_registry_entries(
         registry_ids(REGISTRY.read_text()), as_items(suite), unverifiable(suite)

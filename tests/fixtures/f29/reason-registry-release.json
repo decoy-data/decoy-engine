@@ -1,7 +1,7 @@
 {
   "format_version": 2,
-  "registry_version": "1.56.0",
-  "baseline_ceiling": "1.56.0",
+  "registry_version": "1.57.0",
+  "baseline_ceiling": "1.57.0",
   "identities": [
     {
       "namespace": "config",
@@ -21731,6 +21731,23 @@
     },
     {
       "namespace": "runtime",
+      "code": "fixed_width_parse_error",
+      "fields": {
+        "code": "a96c106d64dd7c29936a4d9db4b011d60d75828df31ce9f9146752048dbb0260",
+        "context": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "deprecated_in": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "kind": "3045b5c998d76c75f480b2e91388b6adef07205004129c0b8dffee745b4aa77e",
+        "namespace": "2d52cd9073053426a522ce4fb85745902ca2f9482e61774b7c1fa6c44a68931d",
+        "owner": "b64666a7fd36953417036a926f69978236f04951a93f1b6d8f5b493f32e06a92",
+        "replaced_by": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "rules": "d63b7aab658e73d371179f8d5b07360ac8e1b6029e141d221883823d67832f54",
+        "since": "032bfab5e4f0560c671ef0879a78b4c7e9fb6b4a57697d262d9f7abe55d1f8ae",
+        "summary": "c6a7e007a4275f8c3b0fb34033bad24a3442dac4d99f2f4f3f46df01d8d47d72",
+        "symbol": "856b5685e5c3d845ecf234a128b9001f4ff2823d714c1ef96bb535865d55f79b"
+      }
+    },
+    {
+      "namespace": "runtime",
       "code": "fixed_width_record_overlong",
       "fields": {
         "code": "424662d08e6cb8e6978f28293314298d9a53910a652e868f73c6cacf639625e6",
@@ -29216,6 +29233,7 @@
     "1.53.0": 2,
     "1.54.0": 1,
     "1.55.0": 3,
-    "1.56.0": 2
+    "1.56.0": 2,
+    "1.57.0": 1
   }
 }

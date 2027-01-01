@@ -111,7 +111,7 @@ class TestSingleColumnOrphanPolicy:
         res = _run(_single_fk_plan(), _single_fk_sources(), _single_fk_graph(OrphanPolicy.PRESERVE))
         child = res.outputs["orders"].column("customer_id").to_pylist()
         assert child[3] == "c9"  # orphan kept unmasked
-        assert res.warnings == ()
+        assert [(w.code, w.detail["orphan_rows"]) for w in res.warnings] == [("orphan_fk", 1)]
 
     def test_remap(self) -> None:
         res = _run(_single_fk_plan(), _single_fk_sources(), _single_fk_graph(OrphanPolicy.REMAP))

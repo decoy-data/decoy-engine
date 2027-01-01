@@ -238,7 +238,7 @@ def test_cross_batch_orphan_policies_match_pandas(tmp_path, monkeypatch, policy)
         assert orphan_warnings[0].code == "orphan_fk"
         assert orphan_warnings[0].detail["orphan_rows"] == 3
     else:
-        assert orphan_warnings == []
+        assert [(w.code, w.detail["orphan_rows"]) for w in orphan_warnings] == [("orphan_fk", 3)]
 
 
 _H = "a3f9c2e8b1d47765"
@@ -401,7 +401,7 @@ def test_non_fk_child_columns_keep_source_arrow_types(tmp_path, monkeypatch) -> 
         temp_dir=tmp_path / "join",
     )
 
-    assert warnings == ()
+    assert [(w.code, w.detail["orphan_rows"]) for w in warnings] == [("orphan_fk", 2)]
     assert pa.types.is_dictionary(out.column("category").type)
     assert out.column("note").type == pa.large_string()
     assert out.column("category").to_pylist() == dict_col.to_pylist()
@@ -491,7 +491,7 @@ def test_masked_null_parent_key_is_not_treated_as_orphan(tmp_path) -> None:
     # Matched rows resolve to the masked (null) parent value, NOT the raw
     # child key; the true orphan keeps its source key under PRESERVE.
     assert out.column("customer_id").to_pylist() == [None, "orphan1", None]
-    assert warnings == ()
+    assert [(w.code, w.detail["orphan_rows"]) for w in warnings] == [("orphan_fk", 1)]
 
 
 def test_masked_null_parent_key_fail_policy_does_not_false_positive(tmp_path) -> None:

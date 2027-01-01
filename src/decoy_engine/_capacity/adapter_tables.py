@@ -32,6 +32,7 @@ _CODED: tuple[tuple[str, str, str], ...] = (
     ("decoy_engine.io.bounded_reader", "SourceDateTypeUnsupportedError", "runtime"),
     ("decoy_engine.contracts.calendar_range", "FittedRangeError", "plan"),
     ("decoy_engine.errors", "FixedWidthRecordOverlongError", "runtime"),
+    ("decoy_engine.errors", "FixedWidthParseError", "runtime"),
     ("decoy_engine.plan.validate._consolidator", "PlanCheckError", "plan"),
     ("decoy_engine.generation.statistical._spec", "StatisticalSpecError", "plan"),
     ("decoy_engine.generation.composite._errors", "CompositeError", "plan"),

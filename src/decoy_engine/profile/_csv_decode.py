@@ -28,6 +28,7 @@ from pandas.io.common import get_handle, infer_compression
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError, name_repr, name_text
 from decoy_engine.errors import PipelineValidationError
+from decoy_engine.io.csv_widths import TWO_MARKS
 from decoy_engine.validation_result import CODES
 
 if TYPE_CHECKING:
@@ -152,6 +153,14 @@ def archive_refusal(refuse: Refuse, table: str) -> PipelineValidationError:
 def open_quote_refusal(refuse: Refuse, table: str) -> PipelineValidationError:
     detail = "has a quoted field with no closing quote; add the quote"
     return refuse(CODES.SOURCE_FILE_UNTERMINATED_QUOTE, table, detail)
+
+
+def width_refusal(refuse: Refuse, table: str, detail: str) -> PipelineValidationError:
+    """The refusal for what the width check of a headed or headerless read found."""
+    code = CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH
+    if detail == TWO_MARKS:
+        code = reasons.runtime.CSV_MALFORMED
+    return refuse(code, table, detail)
 
 
 def typed_fault(

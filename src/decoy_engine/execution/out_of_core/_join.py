@@ -172,7 +172,7 @@ def mask_child_fk(
             scratch_native(conn.close)
 
     warnings: tuple[QualityWarning, ...] = ()
-    if orphan_count and edge.orphan_policy is OrphanPolicy.WARN:
+    if orphan_count:
         warnings = (orphan_fk_warning(edge, orphan_count),)
 
     result = child

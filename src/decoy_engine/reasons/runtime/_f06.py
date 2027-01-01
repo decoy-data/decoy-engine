@@ -20,6 +20,7 @@ __all__ = [
     "DECLARED_INTEGER_OVERFLOW",
     "DECLARED_OUTPUT_WIDTH_OVERFLOW",
     "DERIVE_RESULT_LENGTH_MISMATCH",
+    "FIXED_WIDTH_PARSE_ERROR",
     "FIXED_WIDTH_RECORD_OVERLONG",
     "PROTECTED_QUARANTINE_ACCESS_DENIED",
     "PROTECTED_QUARANTINE_CLEANUP_FAILED",
@@ -94,6 +95,15 @@ DECLARED_OUTPUT_WIDTH_OVERFLOW = _d(
     "declared_output_width_overflow",
     "A rendered value exceeds the declared output width.",
     **_VALUE,
+)
+FIXED_WIDTH_PARSE_ERROR = _d(
+    "fixed_width_parse_error",
+    "A fixed-width line does not match its layout: it is too short, holds a value that cannot be "
+    "read as the column's type, or is not UTF-8. Check the line, and the layout's start, width and "
+    "type values.",
+    retry=RetryClass.NEVER,
+    phases=(Phase.RESOLVE, Phase.UNKNOWN),
+    since="1.57.0",
 )
 FIXED_WIDTH_RECORD_OVERLONG = _d(
     "fixed_width_record_overlong",

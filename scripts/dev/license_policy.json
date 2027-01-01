@@ -37,12 +37,7 @@
       "reason": "Optional (ner extra, pulled by spaCy) only, used unmodified, pip-installed. MPL-2.0 copyleft is file-level and binds only changes to tqdm's own files; none are made, and vendored or modified copies are forbidden."
     }
   },
-  "overrides": {
-    "google-crc32c==1.8.0": {
-      "license": "Apache-2.0",
-      "evidence": "The wheel's METADATA has no License, License-Expression or license classifier; its License-File (google_crc32c-1.8.0.dist-info/licenses/LICENSE) is the Apache License, Version 2.0 text."
-    }
-  },
+  "overrides": {},
   "bundled_data": [
     {
       "path": "src/decoy_engine/reference_tables/data/us_zip5_city_state.parquet",
