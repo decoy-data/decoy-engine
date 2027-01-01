@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 import pyarrow as pa
 
@@ -54,6 +54,7 @@ __all__ = [
     "key_codes",
     "key_columns",
     "keys_report",
+    "with_memory_marker",
 ]
 
 
@@ -108,8 +109,6 @@ class KeyResult:
             out["error_class"] = self.error_class
         if self.baseline_error_class is not None:
             out["baseline_error_class"] = self.baseline_error_class
-        if self.memory_limit_mb is not None:
-            out["memory_limit_mb"] = self.memory_limit_mb
         return out
 
 
@@ -127,6 +126,24 @@ def key_columns(rels: Sequence[RelationshipConfig]) -> dict[str, tuple[str, ...]
 
 def keys_report(results: Sequence[KeyResult]) -> list[dict[str, Any]]:
     return [r.as_dict() for r in results]
+
+
+# A report's note that some key could not be counted for want of memory. The verdict reads it
+# before anything else; nothing else does.
+MEMORY_MARKER: Final = "key_check_memory"
+
+
+def with_memory_marker(report: dict[str, Any], results: Sequence[KeyResult]) -> dict[str, Any]:
+    """`report`, marked when any counted key ran out of memory: the code and, when the check's
+    cap was read, that cap. A report without such a failure is returned unchanged."""
+    failed = [r for r in results if reasons.post_scan.CHECK_OUT_OF_MEMORY in r.codes]
+    if failed:
+        marker: dict[str, Any] = {"code": str(reasons.post_scan.CHECK_OUT_OF_MEMORY)}
+        limits = [r.memory_limit_mb for r in failed if r.memory_limit_mb is not None]
+        if limits:
+            marker["memory_limit_mb"] = min(limits)
+        report[MEMORY_MARKER] = marker
+    return report
 
 
 def check_keys(

@@ -3,6 +3,7 @@ output side and on the source side. All values are made up."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ from decoy_engine.verification.postmask import (
     post_scan_verdict,
     raise_if_ner_blocked,
     run_post_mask,
+    with_memory_marker,
 )
 from tests.unit.execution import _subset_run_support as subset_sup
 from tests.unit.execution.post_scan.test_wiring import _blocked, _config, _run
@@ -200,7 +202,9 @@ def _report(tmp_path: Path, limit: str, *, generated_parent: bool = False) -> di
     source = {"c": output["c"]} if generated_parent else dict(output)
     rel = _relationship()
     results = check_keys([rel], source, output, scratch=tmp_path / "k", memory_limit=limit)
-    return {"schema_version": SCHEMA_VERSION, "keys": keys_report(results)}
+    return with_memory_marker(
+        {"schema_version": SCHEMA_VERSION, "keys": keys_report(results)}, results
+    )
 
 
 def _relationship() -> Any:
@@ -348,7 +352,7 @@ ONE_SIDE = [
 
 @pytest.mark.parametrize("ner", ["warn", "fail"])
 @pytest.mark.parametrize(("wanted", "at"), ONE_SIDE)
-def test_the_frame_report_keeps_the_key_that_ran_out_and_blocks(
+def test_the_frame_report_is_marked_by_a_key_that_ran_out_and_blocks(
     monkeypatch: pytest.MonkeyPatch, wanted: Callable[[str], bool], at: int, ner: str
 ) -> None:
     seen = _out_of_memory_on(monkeypatch, wanted, at)
@@ -357,7 +361,8 @@ def test_the_frame_report_keeps_the_key_that_ran_out_and_blocks(
     report = run_post_mask(source, output, config=config)
 
     assert len(seen) >= at
-    assert {k["table"] for k in report["keys"]} == {"p", "c"}
+    assert report["key_check_memory"]["code"] == "check_out_of_memory"
+    assert "keys" not in report
     assert post_scan_verdict(report, ner_findings=ner).codes[0].code == "check_out_of_memory"
     with pytest.raises(PostScanBlockedError):
         raise_if_ner_blocked(report, ner_findings=ner)
@@ -410,7 +415,7 @@ def test_a_failure_after_a_finished_statement_leaves_no_partial_count(
     assert child["source"] is None and not any(child["output"].values())
 
 
-# ----- what stops a report-only run under ner_findings: fail ---------------------------------------
+# ----- what stops a report-only run, and what the frame report holds ------------------------------
 
 
 def _deferred_run(
@@ -434,28 +439,99 @@ _CHILD = pa.table({"pid": ["a", "b", "a"], "other": ["x", "y", "z"]})
 _NO_KEY = pa.table({"other": ["x", "y", "z"]})
 
 
+# main's answers, taken from main at 541bc76ad: nothing but memory changed what stops a run.
 @pytest.mark.parametrize(
-    ("p", "c"),
-    [(_PARENT, _NO_KEY), (pa.table({"other": ["x", "y"]}), _CHILD)],
-    ids=["child-column", "parent-column"],
+    ("p", "c", "parents", "reason"),
+    [
+        (_PARENT, _NO_KEY, ("p",), "post_scan.check_error"),
+        (pa.table({"other": ["x", "y"]}), _CHILD, ("p",), "post_scan.check_error"),
+        (_PARENT, pa.table({"pid": [["a"], ["b"], ["a"]]}), ("p",), None),
+        # `g` is generated (no frames here), and the run doubled a key in the masked parent.
+        (pa.table({"id": ["a", "a"]}), _CHILD, ("p", "g"), "post_scan.check_error"),
+    ],
+    ids=["child-column", "parent-column", "list-typed-child", "masked-and-generated-parent"],
 )
-def test_a_missing_key_column_still_stops_the_run(p: pa.Table, c: pa.Table) -> None:
-    source = {"p": _PARENT, "c": _CHILD}
-    reason = _deferred_run(source, {"p": p, "c": c}, [_relationship()])
+def test_a_report_only_run_stops_where_it_did(
+    p: pa.Table, c: pa.Table, parents: tuple[str, ...], reason: str | None
+) -> None:
+    first = _relationship()
+    rels = [
+        first.model_copy(update={"parent": first.parent.model_copy(update={"table": name})})
+        for name in parents
+    ]
 
-    assert reason == "post_scan.key_column_missing"
+    assert _deferred_run({"p": _PARENT, "c": _CHILD}, {"p": p, "c": c}, rels) == reason
 
 
-def test_an_uncounted_child_beside_another_block_still_stops_the_run() -> None:
-    other = parse_relationship_config(
-        {
-            "parent": {"table": "q", "columns": ["id"]},
-            "children": [{"table": "d", "columns": ["qid"]}],
-            "orphan_policy": "warn",
-        },
-        prefix="relationship 1 is invalid",
-    )
-    source = {"p": _PARENT, "c": _CHILD, "q": _PARENT, "d": pa.table({"qid": ["a", "b"]})}
-    output = {**source, "p": pa.table({"id": ["a", "a"]}), "d": pa.table({"other": ["x", "y"]})}
+def _row(
+    severity: str, message: str, orphans: int, source: int | None, total: int
+) -> dict[str, Any]:
+    return {
+        "child_column": "pid",
+        "child_columns": ["pid"],
+        "child_table": "c",
+        "message": message,
+        "namespace": None,
+        "orphan_count": orphans,
+        "orphan_rate": orphans / total if total else 0.0,
+        "parent_column": "id",
+        "parent_columns": ["id"],
+        "parent_table": "p",
+        "severity": severity,
+        "source_orphan_count": source,
+        "total_child_rows": total,
+    }
 
-    assert _deferred_run(source, output, [_relationship(), other]) is not None
+
+def _main_report(counts: tuple[int, int, int], row: dict[str, Any]) -> dict[str, Any]:
+    passed, failed, errored = counts
+    return {
+        "config_sha256": None,
+        "detectors": [{"model": None, "source": "regex"}],
+        "error_count": errored,
+        "fail_count": failed,
+        "fk_preservation": [row],
+        "pass_count": passed,
+        "pass_failed_with": None,
+        "policy_validation": [],
+        "residual_pii": [],
+        "schema_version": "post-scan-integrity/v3",
+        "tables_checked": ["p", "c"],
+        "warning_count": 0,
+    }
+
+
+FRAME_REPORTS = [
+    pytest.param(
+        {},
+        _main_report((1, 0, 0), _row("info", "all child keys resolve.", 0, 0, 3)),
+        id="clean",
+    ),
+    pytest.param(
+        {"p": pd.DataFrame({"id": ["a", "a"]})},
+        _main_report(
+            (0, 1, 0), _row("fail", "1 orphan row(s); the run introduced orphans.", 1, 0, 3)
+        ),
+        id="faults",
+    ),
+    pytest.param(
+        {"c": pd.DataFrame({"other": [1, 2, 3]})},
+        _main_report(
+            (0, 0, 1),
+            _row("error", "the key could not be checked (key_column_missing).", 0, None, 0),
+        ),
+        id="missing-column",
+    ),
+]
+
+
+@pytest.mark.parametrize(("changed", "expected"), FRAME_REPORTS)
+def test_the_frame_report_without_a_memory_failure_is_unchanged(
+    changed: dict[str, Any], expected: dict[str, Any]
+) -> None:
+    config, source, output = _frames()
+
+    report = run_post_mask(source, {**output, **changed}, config=config)
+
+    report.pop("generated_at")
+    assert json.loads(json.dumps(report)) == expected  # as main serialises it

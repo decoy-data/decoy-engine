@@ -920,12 +920,6 @@ from `decoy_engine`. Corpus samples and the parity pairs are in `tests/integrati
 
 A bound baseline (F15 E2) is the scan file whose bytes `scan_baseline.sha256` pins. `decoy_engine.profiling.bind_baseline` hashes the bytes, checks the digest, and only then parses them with the engine's strict JSON parser, which now also refuses a number that overflows to infinity (`1e999`). `BaselineBindingError` carries `pre_scan.baseline_digest_mismatch` or `pre_scan.baseline_unreadable` (both since UNRELEASED) with fixed text. `evaluate_drift` returns a `DriftVerdict` (`passed`, `warned` with `pre_scan.drift_detected`, or with `pre_scan.baseline_unbound` when the baseline has no digest and nothing drifted, or `failed` with `pre_scan.drift_blocked`) holding table and column names and drift kinds only. The new names are exported from `decoy_engine.profiling`, not from `decoy_engine`.
 
-**Additive (key check out of memory, 2026-12-31).** A `run_post_mask` report that counted declared
-keys itself now carries them in `keys`, as the report `run_pipeline` stamps already did; a reader that
-ignores unknown sections needs no change. A blocked verdict for such a report can now name the key
-code (`key_column_missing`, `primary_key_duplicates_introduced`, `check_out_of_memory`) instead of
-only the foreign-key finding's.
-
 `post-scan-integrity/v3` is the report `run_post_mask` returns (v2 until SCAN-ML M4). Recorded pre-GA semantic change
 (POSTSCAN-STREAM PS-4, 2026-11-12): each `fk_preservation[]` finding now derives from the declared
 keys' facts (`verification/postmask/_keys.py`) and no longer from an orphan rate. `fail` means the run

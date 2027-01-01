@@ -63,8 +63,6 @@ _CHECK_ERROR, _KEY_TYPE_MISMATCH, _FINDING_BLOCKED = (
     _P.FINDING_BLOCKED.spec.ref,
 )
 _OUT_OF_MEMORY = _P.CHECK_OUT_OF_MEMORY.spec.ref
-# The key codes that say a key was not counted: under `fail` they stop a report-only run.
-_NOT_COUNTED = frozenset({_CHECK_ERROR, _P.KEY_COLUMN_MISSING.spec.ref, _KEY_TYPE_MISMATCH})
 _ORPHANS = _P.FOREIGN_KEY_ORPHANS_INTRODUCED.spec.ref
 _QUARANTINED = _P.FOREIGN_KEY_ORPHANS_QUARANTINED.spec.ref
 _FALLBACK_SUMMARY = "The post-scan integrity check blocked the run."
@@ -238,6 +236,8 @@ def post_scan_verdict(report: Mapping[str, Any], *, ner_findings: str = "warn") 
         for ref, blocks in _key_refs(key):
             (blocked if blocks else warned).add(ref)
     keyed = bool(blocked)
+    if _keys.MEMORY_MARKER in report:
+        blocked.add(_OUT_OF_MEMORY)
     version = report.get("schema_version")
     if not isinstance(version, str) or version not in READABLE_SCHEMA_VERSIONS:
         blocked.add(_CHECK_ERROR)
@@ -302,12 +302,9 @@ def block_location(report: Mapping[str, Any]) -> str:
 
 
 def _budget_hint(report: Mapping[str, Any]) -> str:
-    limits = [
-        key["memory_limit_mb"]
-        for key in _rows(report, "keys")
-        if isinstance(key, Mapping) and type(key.get("memory_limit_mb")) is int
-    ]
-    return larger_budget_hint(min(limits), MEMORY_LIMIT) if limits else ""
+    marker = report.get(_keys.MEMORY_MARKER)
+    limit = marker.get("memory_limit_mb") if isinstance(marker, Mapping) else None
+    return larger_budget_hint(limit, MEMORY_LIMIT) if type(limit) is int else ""
 
 
 class PostScanBlockedError(DecoyError):
@@ -350,12 +347,12 @@ def blocked_error(
 def raise_if_ner_blocked(report: Mapping[str, Any], *, ner_findings: str) -> None:
     """The NER enforcement (SCAN-ML Q1) of a report-only check (a deferred gate): raise
     `PostScanBlockedError`, with an empty exception chain, when a key check ran out of memory
-    (under any mode), when the NER predicate blocks, or under `fail` when a key was not counted or
-    a check could not run (`_NOT_COUNTED`): the NER findings it would have judged are
+    (under any mode), when the NER predicate blocks, or under `fail` when a check could not run
+    (`check_error`): the NER findings it would have judged are
     then unknown. Any other blocking code rides along in `codes` (and leads by `_ORDER`) but
     alone stays report-only there."""
     verdict = post_scan_verdict(report, ner_findings=ner_findings)
-    unknown = ner_findings == "fail" and bool(_NOT_COUNTED & set(verdict.codes))
+    unknown = ner_findings == "fail" and _CHECK_ERROR in verdict.codes
     enforced = _NER_BLOCKED in verdict.codes or unknown or _OUT_OF_MEMORY in verdict.codes
     error = blocked_error(report, verdict) if enforced else None
     if error is None:

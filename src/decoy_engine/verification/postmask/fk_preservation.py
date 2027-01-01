@@ -46,8 +46,8 @@ def fk_findings(
     present = None
     if keys is None:
         keys, present = _frame_keys(rels, source_frames, output_frames, _scratch), output_frames
-        if _counted is not None:  # every key of a present table, primaries too, for the report
-            _counted.extend(k for k in keys if {k.table, *k.parent} <= present.keys())
+        if _counted is not None:  # every key counted, primaries too
+            _counted.extend(keys)
     by_end = {(k.table, k.columns): k for k in keys if k.kind == "foreign"}
     return [
         _finding(rel, child, by_end.get((child.table, tuple(child.columns))))

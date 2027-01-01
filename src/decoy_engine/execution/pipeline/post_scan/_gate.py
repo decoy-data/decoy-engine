@@ -68,6 +68,7 @@ from decoy_engine.verification.postmask import (
     run_post_mask,
     run_post_mask_tables,
     with_cast,
+    with_memory_marker,
 )
 
 if TYPE_CHECKING:
@@ -212,6 +213,7 @@ class PostScanGate:
                     raise
                 failed = failed or safe_error_type(exc).value
         report["keys"] = keys_report(keys)
+        with_memory_marker(report, keys)
         if failed:
             report["pass_failed_with"] = failed
         verdict = post_scan_verdict(report, ner_findings=post_scan_ner_findings(self._config))
