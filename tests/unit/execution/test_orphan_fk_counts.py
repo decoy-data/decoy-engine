@@ -95,10 +95,13 @@ def test_a_job_without_orphans_says_nothing(tmp_path: Path, policy: str, mode: s
     assert _orphan_warnings(result) == []
 
 
-@pytest.mark.parametrize("mode", ["sequential", "out_of_core"])
+# A reorder threshold of 1 sends the out-of-core route through its streaming driver.
+@pytest.mark.parametrize(
+    "mode,reorder_from", [("sequential", None), ("out_of_core", None), ("out_of_core", 1)]
+)
 @pytest.mark.parametrize("policy", sorted(NOTE))
 def test_the_orphan_rows_are_counted_when_the_sources_are_read_in_parts(
-    tmp_path: Path, policy: str, mode: str
+    tmp_path: Path, policy: str, mode: str, reorder_from: int | None
 ) -> None:
     config = _ooc_eligible_config(tmp_path, "parquet", tables=_tables(ORPHANS))
     config["relationships"][0]["orphan_policy"] = policy
@@ -109,5 +112,6 @@ def test_the_orphan_rows_are_counted_when_the_sources_are_read_in_parts(
         engine_version=V,
         execution_mode=mode,
         sink=ParquetTransactionalSink(tmp_path / "sunk"),
+        out_of_core_reorder_threshold_rows=reorder_from,
     )
     _assert_reported(result, policy, len(ORPHANS))
