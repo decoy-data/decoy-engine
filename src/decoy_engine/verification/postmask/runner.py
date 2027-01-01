@@ -39,6 +39,7 @@ from decoy_engine.verification.postmask import _model_findings
 from decoy_engine.verification.postmask._blocked import severity_counts
 from decoy_engine.verification.postmask._column_facts import (
     cell_view,
+    column_facts,
     compare_or_failure,
     standalone_writes,
 )
@@ -189,7 +190,7 @@ def run_post_mask(
             ),
             scratch=scratch,
             memory_limit=MEMORY_LIMIT,
-            tables_checked=tuple(str(name) for name in output_frames),
+            tables_checked=tuple(dict.fromkeys(str(name) for name in (*output_frames, *_judged))),
             models=(output_frames, detectors) if detectors is not None else None,
             distribution=distribution,
             writes=writes,
@@ -232,6 +233,7 @@ def judge_frames(
         scratch=scratch,
         memory_limit=MEMORY_LIMIT,
         distribution=distribution,
+        column_facts=column_facts,
     )
     found = {} if result.facts is None else {name: result.facts}
     rows = distribution_rows(
@@ -269,38 +271,6 @@ def _output_masks(kept: Mapping[Column, KeptRows]) -> dict[Column, KeptRows]:
             if passes_through(exc):
                 raise
     return made
-
-
-def run_post_mask_judged(
-    config: Mapping[str, Any],
-    judged: Mapping[str, TableResult],
-    *,
-    keys: Sequence[KeyResult],
-    scratch: Path,
-    distribution: DistributionInput | None = None,
-    detectors: DetectorSet | None = None,
-    writes: Mapping[str, TableWrites] | None = None,
-    frames: Mapping[str, pd.DataFrame] | None = None,
-) -> dict[str, Any]:
-    """The report of tables the route judged one by one while their sources were alive: no
-    source is read here. `distribution` is a plan for no table, which only says the run asked for
-    the check. `frames` are the outputs, read by the model passes only."""
-    report = _assemble(
-        dict(config),
-        lambda: ({}, {}, {}),
-        lambda: fk_findings(config, {}, {}, keys),
-        scratch=scratch,
-        memory_limit=MEMORY_LIMIT,
-        tables_checked=tuple(judged),
-        models=(dict(frames or {}), detectors) if detectors is not None else None,
-        distribution=distribution,
-        writes=writes,
-        kept={},
-        subset=batch_subset({}, {}),
-        judged=judged,
-    )
-    problem = next((r.problem for r in judged.values() if r.problem), None)
-    return with_memory_marker(blocked(report, problem), keys)
 
 
 def run_post_mask_tables(
@@ -522,6 +492,7 @@ def _assemble(
         scratch=scratch,
         memory_limit=memory_limit,
         distribution=distribution,
+        column_facts=column_facts,
     )
     failed = {**failed, **suite_failed}
     # A table judged earlier that ended as a failure has no output to walk below; it still counts.

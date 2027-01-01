@@ -6,7 +6,7 @@ the table's schema, never a cell, so the report is put together later with no so
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -14,7 +14,8 @@ from typing import Any, NamedTuple
 import pyarrow as pa
 
 from decoy_engine.profiling import passes_through
-from decoy_engine.verification.postmask._column_facts import ColumnFacts, column_facts
+from decoy_engine.verification.postmask._column_facts import ColumnFacts
+from decoy_engine.verification.postmask._column_facts import column_facts as _column_facts
 from decoy_engine.verification.postmask._contracts import form_checked
 from decoy_engine.verification.postmask._date_sentinels import declared_sentinels
 from decoy_engine.verification.postmask._kept import (
@@ -121,6 +122,7 @@ def table_facts(
     scratch: Path,
     memory_limit: str,
     distribution: DistributionInput | None = None,
+    column_facts: Callable[..., dict[str, ColumnFacts]] = _column_facts,
 ) -> TableFacts:
     """Facts for every output column of `table` against `source`, or the class name of the error
     that kept them from being computed. Output null counts and moments are tallied only for the
@@ -166,6 +168,7 @@ def suite_facts(
     scratch: Path,
     memory_limit: str,
     distribution: DistributionInput | None = None,
+    column_facts: Callable[..., dict[str, ColumnFacts]] = _column_facts,
 ) -> tuple[dict[str, dict[str, ColumnFacts]], dict[str, str], dict[Column, Kept]]:
     """`table_facts` of each output table, a table already judged keeping its result."""
     facts: dict[str, dict[str, ColumnFacts]] = {}
@@ -182,6 +185,7 @@ def suite_facts(
             scratch=scratch,
             memory_limit=memory_limit,
             distribution=distribution,
+            column_facts=column_facts,
         )
         if result.facts is not None:
             facts[name] = dict(result.facts)

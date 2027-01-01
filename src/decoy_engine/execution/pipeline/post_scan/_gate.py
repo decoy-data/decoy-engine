@@ -79,7 +79,6 @@ from decoy_engine.verification.postmask import (
     with_memory_marker,
 )
 from decoy_engine.verification.postmask._table_facts import NOT_JUDGED, TableResult
-from decoy_engine.verification.postmask.runner import run_post_mask_judged
 
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import ExecutionResult
@@ -198,7 +197,8 @@ class PostScanGate:
         if self.deferred:
             self._report_only(outputs, sources, table_kinds)
             return
-        if not all(name in outputs for name in table_kinds):
+        written_as_it_went = not all(name in outputs for name in table_kinds)
+        if written_as_it_went and not (self._judging and self._collected):
             return  # the route wrote to a sink as it went; the commit reads the staged files
         suite = None
         if post_scan_integrity_requested(self._config):
@@ -376,16 +376,18 @@ class PostScanGate:
         if self._detectors is not None:
             names = [n for n, r in walked.items() if r.failed is None]
             frames = suite_frames(outputs, outputs, names, lambda held: held)[1]
-        return run_post_mask_judged(
-            self._config,
-            walked,
-            keys=keys,
-            scratch=self._child("columns"),
-            distribution=self._distribution_input([], {}),
+        report = run_post_mask(
+            {},
+            frames or {},
+            config=dict(self._config),
             detectors=self._detectors,
+            keys=keys,
+            distribution=self._distribution_input([], {}),
             writes=self._writes,
-            frames=frames,
+            _scratch=self._child("columns"),
+            _judged=walked,
         )
+        return report
 
     def attach_cast_run(self, cast_run: Any) -> None:
         """The run's declared casting: it types a re-read and keeps the checks' source text."""

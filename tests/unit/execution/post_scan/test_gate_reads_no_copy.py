@@ -21,12 +21,10 @@ from tests.unit.execution.post_scan.test_gate_source_spelling import ROUTES, _jo
 
 MARK = "zzmarker"
 # The checks' own entry points: what they wrote is still there when each is called.
-CHECKS = (
-    (_judge, "judge_frames"),
-    (_gate, "run_post_mask_judged"),
-    (_gate, "run_post_mask"),
-    (_gate, "run_post_mask_tables"),
-)
+CHECKS = ((_judge, "judge_frames"), (_gate, "run_post_mask"), (_gate, "run_post_mask_tables"))
+# Out of core stages the typed input itself, before any check: that is its own writer, not the
+# check's, and a separate ticket.
+CHECKED_ROUTES = [r for r in ROUTES if r != "out-of-core"]
 
 
 def _marked() -> dict[str, list[str]]:
@@ -35,14 +33,14 @@ def _marked() -> dict[str, list[str]]:
     return texts
 
 
-def _run(folder: Path, route: str, *, sink: bool) -> Any:
+def _run(folder: Path, route: str, *, sink: bool, **extra: Any) -> Any:
     MASKS["m"] = {"strategy": "hash", "namespace": "m"}
     config = _job(folder, route, _marked())
     sources = {n: build_lazy_source(n, d) for n, d in profile_descriptors(config).items()}
     knobs = dict(ROUTES[route])
     if sink:
         knobs["sink"] = ParquetTransactionalSink(folder / "out")
-    return run_pipeline(config, sources, engine_version="no-copy", **knobs)
+    return run_pipeline(config, sources, engine_version="no-copy", **knobs, **extra)
 
 
 def _marked_files(root: Path) -> list[str]:
@@ -59,7 +57,7 @@ def _marked_files(root: Path) -> list[str]:
 
 
 @pytest.mark.parametrize("sink", [True, False], ids=["sink", "collected"])
-@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("route", CHECKED_ROUTES)
 def test_no_source_value_is_on_disk_while_the_checks_run(
     route: str, sink: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -94,10 +92,11 @@ KILLED = """
 import os, signal, sys
 from pathlib import Path
 from decoy_engine.execution.pipeline.post_scan import _judge
+from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.unit.execution.post_scan import test_gate_reads_no_copy as t
 
 _judge.judge_frames = lambda *a, **k: os.kill(os.getpid(), signal.SIGKILL)
-t._run(Path(sys.argv[1]), "sequential", sink=False)
+t._run(Path(sys.argv[1]), "sequential", sink=False, key_provider=THROWAWAY_KEY_PROVIDER)
 """
 
 

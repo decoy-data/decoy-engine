@@ -275,7 +275,12 @@ def test_the_unified_slice_return_runs_the_gate_between_render_and_seal(
     order: list[str] = []
     outputs = {"t": pa.table({"c": ["a"]})}
     gate = _post_scan.PostScanGate({"post_scan": {"integrity": True}})
-    monkeypatch.setattr(gate, "run_resident", lambda *a, **k: order.append("gate"), raising=False)
+
+    def ran(*a: Any, **k: Any) -> None:
+        order.append("gate")
+        gate.ran = True  # the seal point asks for the verdict once: it finds it taken
+
+    monkeypatch.setattr(gate, "run_resident", ran, raising=False)
     result = ExecutionResult(outputs=outputs, warnings=())
     token = _post_scan._ACTIVE.set(gate)
     try:

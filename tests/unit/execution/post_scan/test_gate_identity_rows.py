@@ -17,7 +17,7 @@ from decoy_engine.declared_casting import profile_descriptors
 from decoy_engine.declared_casting._texts import SourceTexts
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._strategies._hash import HashStrategyHandler
-from decoy_engine.execution.pipeline.post_scan import _gate
+from decoy_engine.execution.pipeline.post_scan import _gate, _judge
 from decoy_engine.profile import build_lazy_source
 from decoy_engine.verification.postmask import (
     KeptRows,
@@ -146,12 +146,19 @@ def test_the_checks_get_the_source_text_of_the_surviving_rows(
 ) -> None:
     seen: list[dict[str, pa.Table]] = []
     real = _gate.run_post_mask
+    real_judged = _judge.judge_frames
 
     def spy(*args: Any, **kwargs: Any) -> Any:
-        seen.append(kwargs["_typed"].texts)
+        if "_typed" in kwargs:
+            seen.append(kwargs["_typed"].texts)
         return real(*args, **kwargs)
 
+    def spy_judged(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs["typed"].texts)  # a table judged as it was masked
+        return real_judged(*args, **kwargs)
+
     monkeypatch.setattr(_gate, "run_post_mask", spy)
+    monkeypatch.setattr(_judge, "judge_frames", spy_judged)
 
     _run(tmp_path, way)
 

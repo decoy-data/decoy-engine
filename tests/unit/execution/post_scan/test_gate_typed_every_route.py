@@ -12,7 +12,7 @@ from decoy_engine.declared_casting import profile_descriptors
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._strategies._hash import HashStrategyHandler
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
-from decoy_engine.execution.pipeline.post_scan import _gate
+from decoy_engine.execution.pipeline.post_scan import _gate, _judge
 from decoy_engine.profile import build_lazy_source
 from decoy_engine.verification.postmask import PostScanBlockedError
 from tests.unit.execution.post_scan.test_gate_sees_declared_casts import _failed, _texts
@@ -37,17 +37,21 @@ def test_the_gate_hands_the_checks_typed_sources(
         pytest.skip("a stream run needs a sink")
     seen: list[Any] = []
 
-    def spy_on(name: str) -> None:
-        real = getattr(_gate, name)
+    def spy_on(module: Any, name: str, keyword: str) -> None:
+        real = getattr(module, name)
 
         def spy(*args: Any, **kwargs: Any) -> Any:
-            seen.append(kwargs.get("_typed"))
+            if "_judged" not in kwargs:  # the report of judged tables holds no source
+                seen.append(kwargs.get(keyword))
             return real(*args, **kwargs)
 
-        monkeypatch.setattr(_gate, name, spy)
+        monkeypatch.setattr(module, name, spy)
 
-    spy_on("run_post_mask")
-    spy_on("run_post_mask_tables")
+    # A run that judged its tables one by one hands the typed source to `judge_frames`; the report
+    # it puts together after reads none.
+    spy_on(_judge, "judge_frames", "typed")
+    spy_on(_gate, "run_post_mask", "_typed")
+    spy_on(_gate, "run_post_mask_tables", "_typed")
 
     _run(tmp_path, route, _texts(), sink=sink)
 
