@@ -15,8 +15,8 @@ from typing import Any, Literal
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from decoy_engine._arrow_types import TextWidthState, is_text
 from decoy_engine._pandas_meta._columns import stored_index_fields
-from decoy_engine._pandas_meta._effective import effective_meta
 from decoy_engine.config import (
     DERIVED_ORIGIN,
     DedupeOp,
@@ -32,6 +32,7 @@ from decoy_engine.execution._transforms_table import (
     prepare_table_ops,
     run_table_ops,
 )
+from decoy_engine.execution.native._faker_deterministic_admission import metadata_shape_admits
 from decoy_engine.expressions import columns_read
 from decoy_engine.io.source_dates import check_source_dates
 from decoy_engine.providers_v2 import ProviderRegistry
@@ -43,7 +44,8 @@ Declined = Literal[
     "sort",
     "dedupe_all_columns",
     "expression_columns_unknown",
-    "unread_column_footer",
+    "source_footer",
+    "column_type",
     "no_columns_left",
 ]
 
@@ -61,14 +63,16 @@ class TableOpsPrepass:
     declined: Declined | None = None
 
 
-def _footer_allows_leaving_out(schema: pa.Schema) -> bool:
-    """Whether leaving a column out keeps how the named ones are read. pandas reads the whole
-    footer: an entry it cannot use decides whether any is read, and a stored index takes a column
-    out of the data."""
+def _footer_converts(schema: pa.Schema) -> bool:
+    """Whether a pandas footer asks for anything but the file's own types. pandas reads the whole
+    footer, and this route reads only some columns and writes none of it, so the lane takes a
+    footer only by the rule the native faker route admits one with."""
     if b"pandas" not in (schema.metadata or {}):
-        return True
-    meta = effective_meta(schema)
-    return meta.blob is not None and not meta.index_names
+        return False
+    first = schema.field(0)
+    return not metadata_shape_admits(
+        schema, column=first.name, ordinal=0, target_types=frozenset({first.type})
+    )
 
 
 def _named_columns(ops: Collection[TransformOp]) -> set[str] | Declined:
@@ -123,11 +127,11 @@ def prepass_table_ops(
     if not bindings:
         return TableOpsPrepass(declined="no_columns_left")
 
+    if _footer_converts(schema):
+        return TableOpsPrepass(declined="source_footer")
     # A column no op names is not converted here: the lane treats it as it does in the same job
     # without transforms.
     kept = [f.name for f in schema if f.name in named]
-    if len(kept) < len(schema) and not _footer_allows_leaving_out(schema):
-        return TableOpsPrepass(declined="unread_column_footer")
 
     carried = [name for name, origin in bindings if origin != DERIVED_ORIGIN]
     valid: dict[str, list[pa.Array]] = {name: [] for name in carried}
@@ -161,6 +165,11 @@ def prepass_table_ops(
         name: len(positions[0]) - _true_at(masks, positions[0]) for name, masks in valid.items()
     }
     nulls |= {name: derived.column(name).null_count for name in derived.column_names}
+    # The whole-table assembler writes text at `TextWidthState`'s width; the lane keeps the
+    # source's. A job with a column the two would type differently keeps the assembler.
+    width = TextWidthState().arrow_type
+    if any(is_text(f.type) and f.type != width for f in fields):
+        return TableOpsPrepass(declined="column_type")
     return TableOpsPrepass(positions[0], derived, pa.schema(fields), nulls, rows)
 
 

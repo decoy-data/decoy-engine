@@ -243,9 +243,14 @@ def explain_pipeline(
     the reason that explains the bounded routes (for example `fidelity_report_requested` or
     `cross_table_cycle`), not `probe_recovered_full_frame`: that reason needs a real measured fit.
     A plan never authorizes a run. Each run decides for itself, measuring wherever it may. Routes
-    decided without a measurement match the run exactly.
+    decided without a measurement match the run exactly. A job with table transforms that may
+    stream is one more such case: `probe_required` is true and `rejections["table_ops"]` says why.
     """
     arguments = dict(locals())  # taken first: it is the whole parameter list, nothing else
     needed: list[str] = []  # this call's own recorder; a run never sees it
     with plan_run(**arguments, deferred_probes=needed) as planned:
-        return replace(planned.plan, probe_required=bool(needed))
+        found = planned.plan
+        if (planned.table_ops or {}).get("reason") == "plan_only":
+            why = {"table_ops": "decided after the transforms read their columns"}
+            found = replace(found, rejections={**found.rejections, **why})
+        return replace(found, probe_required=bool(needed))

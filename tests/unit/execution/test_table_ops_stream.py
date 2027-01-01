@@ -10,9 +10,11 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.errors import DecoyError
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution import _b6a_support as b6a
@@ -114,7 +116,7 @@ def test_a_job_with_transforms_streams_and_matches_the_whole_table(
     assert got.quality_metrics["execution"]["outputs_streamed"] is True
     expected = want.outputs[TABLE]
     assert not got.outputs, "the run held its output"
-    assert published.column_names == expected.column_names
+    assert _fields(published) == _fields(expected)
     assert published.to_pylist() == expected.to_pylist()
     assert got.warnings == want.warnings
 
@@ -156,7 +158,7 @@ def test_masks_on_derived_columns_and_a_derived_group_by(tmp_path: Path, policy:
         (
             [{"op": "filter", "expression": "age >= 18"}],
             {"fidelity_report": True},
-            "resident_consumer",
+            str(reasons.route.FIDELITY_REPORT),
         ),
     ],
     ids=["zero_rows", "sort", "below_threshold", "fidelity"],
@@ -271,11 +273,12 @@ def _unknown_zone() -> pa.Table:
 def _accepted(cfg: dict, path: str, tmp_path: Path, name: str) -> tuple[str, Any]:
     sink, target = b6a.real_sink(tmp_path, name)
     try:
-        _run(cfg, b6b.lazy(path), sink)
+        result = _run(cfg, b6b.lazy(path), sink)
     except Exception as exc:  # whatever the job without the filter does, refusals included
         assert not list(target.rglob("*.parquet"))
         return f"{type(exc).__name__} {getattr(exc, 'code', '')}", None
-    return "ran", _read(target)
+    # A whole-table run hands its tables back; a streamed run has written them to the sink.
+    return "ran", result.outputs[TABLE] if result.outputs else _read(target)
 
 
 @pytest.mark.parametrize("make", [_twice_described, _bad_text, _unknown_zone])
@@ -354,3 +357,124 @@ def test_a_derived_column_is_warned_about_and_recorded_as_before(
     assert got.warnings == want.warnings
     assert bool(got.warnings) is acknowledged
     assert mt.timing_keys(got) == mt.timing_keys(want)
+
+
+def _today(monkeypatch: pytest.MonkeyPatch) -> None:
+    from decoy_engine.execution.chunked import _table_ops_route
+
+    monkeypatch.setattr(_table_ops_route, "_blocked", lambda ctx, table: "off")
+
+
+def _fields(table: pa.Table) -> list[tuple[str, str]]:
+    return [(f.name, str(f.type)) for f in table.schema]
+
+
+def _columns(*names: str) -> list[dict]:
+    return [support.pass_col(name) for name in names]
+
+
+def test_a_bad_date_in_a_row_the_limit_drops_still_refuses(tmp_path: Path) -> None:
+    ticks = [0] * (ROWS - 1) + [2**62]  # past year 9999, and past the profile's sample
+    table = _source().append_column("seen", pa.array(ticks, pa.timestamp("us")))
+    path = b6b.write(table, tmp_path / "in.parquet")
+    cfg = _config(path, [{"op": "limit", "n": 10}], _columns("k", "age", "seen"))
+    sink, target = b6a.real_sink(tmp_path, "out")
+
+    with pytest.raises(DecoyError) as info:
+        _run(cfg, b6b.lazy(path), sink)
+
+    assert info.value.code == "source_date_unrepresentable"
+    assert not list(target.rglob("*.parquet"))
+
+
+def test_a_column_the_assembler_would_retype_keeps_todays_path(tmp_path: Path) -> None:
+    wide = pa.array([f"w{i}" for i in range(ROWS)], pa.large_string())
+    table = _source().select(["k", "age"]).append_column("wide", wide)
+    path = b6b.write(table, tmp_path / "in.parquet")
+    cfg = _config(
+        path,
+        [{"op": "derive", "column": "copy", "expression": "wide"}],
+        _columns("k", "age", "wide"),
+    )
+
+    got, published, want = _both(tmp_path, cfg, table)
+
+    assert got.quality_metrics["table_ops"] == {"lane": "full_frame", "reason": "column_type"}
+    assert _fields(published) == _fields(want.outputs[TABLE])
+
+
+@pytest.mark.parametrize("narrow", [1, 128], ids=["values_fit", "a_value_does_not"])
+def test_a_footer_that_converts_a_masked_column_keeps_todays_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, narrow: int
+) -> None:
+    values = pa.array([1] * (ROWS - 1) + [narrow])
+    table = _source().select(["k", "age"]).append_column("x", values)
+    entries = [
+        _entry("k", "unicode", "object"),
+        _entry("age", "int64", "int64"),
+        _entry("x", "int8", "Int8"),
+    ]
+    blob = {"columns": entries, "index_columns": [], "column_indexes": []}
+    table = table.replace_schema_metadata({b"pandas": json.dumps(blob).encode()})
+    path = b6b.write(table, tmp_path / "in.parquet")
+    columns = [*_columns("k", "age"), support.faker_col("x")]
+    cfg = _config(path, [{"op": "limit", "n": ROWS}], columns)
+    sink, _ = b6a.real_sink(tmp_path, "note")
+
+    got = _accepted(cfg, path, tmp_path, "out")[0]
+    if got == "ran":
+        note = _run(cfg, b6b.lazy(path), sink).quality_metrics["table_ops"]
+        assert note == {"lane": "full_frame", "reason": "source_footer"}
+    _today(monkeypatch)
+
+    assert got == _accepted(cfg, path, tmp_path, "today")[0]
+
+
+def test_a_plan_says_that_the_lane_depends_on_the_data(tmp_path: Path) -> None:
+    from decoy_engine.execution import explain_pipeline
+
+    cfg, _ = _job(tmp_path, _TRANSFORMS["filter"])
+    sink, _ = b6a.real_sink(tmp_path, "out")
+    kwargs = {"auto_chunk_threshold_rows": THRESHOLD, "chunk_size_rows": 700}
+    source = {TABLE: b6b.lazy(cfg_path(cfg))}
+
+    plan = explain_pipeline(cfg, source, sink=sink, engine_version=support.ENGINE_VERSION, **kwargs)
+    ran = _run(cfg, b6b.lazy(cfg_path(cfg)), sink)
+
+    assert ran.quality_metrics["table_ops"] == {"lane": "stream"}
+    assert plan.probe_required is True
+    assert plan.rejections["table_ops"] == "decided after the transforms read their columns"
+
+
+def test_a_csv_source_streams(tmp_path: Path) -> None:
+    from decoy_engine.profile import build_lazy_source
+
+    table = _source().select(["k", "first", "last"])
+    path = tmp_path / "in.csv"
+    pacsv.write_csv(table, path)
+    cfg = _config(
+        str(tmp_path / "unused.parquet"),
+        [{"op": "filter", "expression": "k >= 'K001000'"}, {"op": "limit", "n": 2_000}],
+        [support.hash_col("k", "ids"), *_columns("first", "last")],
+    )
+    cfg["sources"][TABLE] = {"type": "file", "format": "csv", "path": str(path), "has_header": True}
+    sink, target = b6a.real_sink(tmp_path, "out")
+
+    got = _run(cfg, build_lazy_source(TABLE, cfg["sources"][TABLE]), sink)
+    want = _run(cfg, build_lazy_source(TABLE, cfg["sources"][TABLE]).to_table(), None)
+
+    assert got.quality_metrics["table_ops"] == {"lane": "stream"}
+    assert _read(target).to_pylist() == want.outputs[TABLE].to_pylist()
+
+
+def test_kept_rows_on_both_sides_of_row_group_boundaries(tmp_path: Path) -> None:
+    table = _source()
+    path = b6b.write(table, tmp_path / "in.parquet", row_group_size=600)
+    assert pq.ParquetFile(path).num_row_groups > 5
+    cfg = _config(path, [{"op": "filter", "expression": "age >= 45"}])
+
+    got, published, want = _both(tmp_path, cfg, table)
+
+    assert got.quality_metrics["table_ops"] == {"lane": "stream"}
+    assert published.to_pylist() == want.outputs[TABLE].to_pylist()
+    assert _fields(published) == _fields(want.outputs[TABLE])
