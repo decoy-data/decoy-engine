@@ -70,6 +70,19 @@ def _signatures(oracle: Any, run: o.OocRun, table: str) -> tuple[str, str]:
     return sc.schema_signature(oracle.outputs[table]), sc.schema_signature(run.outputs[table])
 
 
+_NOTES = {
+    P: "these rows keep their original key values",
+    R: "these rows got new key values from the parent column's rule",
+}
+
+
+def _warning_for(policy: OrphanPolicy) -> tuple[Any, ...]:
+    """The orphan warning of `policy`: `preserve` and `remap` add a note to `warn`'s."""
+    code, provider, column, detail = COMPOSITE_WARNING
+    note = {} if policy is W else {"note": _NOTES[policy]}
+    return code, provider, column, {**detail, **note}
+
+
 def _gate_codes(shape: s.Shape) -> list[str]:
     work = order_work(build_work_list(shape.plan, s.REGISTRY), shape.graph)
     return [
@@ -85,7 +98,7 @@ def test_o1_matched_orphan_and_partial_null_tuples_agree_on_every_dimension_but_
     policy: OrphanPolicy,
 ) -> None:
     oracle, run = _agree(s.composite_shape(policy))
-    expected = [COMPOSITE_WARNING] if policy is W else []
+    expected = [_warning_for(policy)]
     assert o.warning_keys(run.warnings) == expected
     assert o.warning_keys(oracle.warnings) == expected
     # The partial-null tuple (row 3) is null on every component on both routes, never a

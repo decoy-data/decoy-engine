@@ -49,6 +49,19 @@ MULTI_PARENT_WARNING = (
 )
 
 
+_NOTES = {
+    P: "these rows keep their original key values",
+    R: "these rows got new key values from the parent column's rule",
+}
+
+
+def _warning_for(policy: OrphanPolicy) -> tuple[Any, ...]:
+    """The orphan warning of `policy`: `preserve` and `remap` add a note to `warn`'s."""
+    code, provider, column, detail = MULTI_PARENT_WARNING
+    note = {} if policy is W else {"note": _NOTES[policy]}
+    return code, provider, column, {**detail, **note}
+
+
 def _gate_codes(shape: s.Shape) -> list[str]:
     work = order_work(build_work_list(shape.plan, s.REGISTRY), shape.graph)
     return [
@@ -88,7 +101,7 @@ def test_m1_m3_first_declared_parent_wins_and_the_oracle_agrees(policy: OrphanPo
         assert ref[3] not in ("nowhere", None) and len(ref[3]) == 64
     else:
         assert ref[3] == "nowhere"
-    expected = [MULTI_PARENT_WARNING] if policy is W else []
+    expected = [_warning_for(policy)]
     assert m.warning_keys(run.warnings) == expected
 
 

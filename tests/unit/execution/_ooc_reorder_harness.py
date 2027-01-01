@@ -107,7 +107,7 @@ def ordered_join_output(
                 result.schema.get_field_index(child_col), child_col, fk_arrays[idx]
             )
         warnings: tuple[QualityWarning, ...] = ()
-        if joiner.orphan_total and fx.edge.orphan_policy is OrphanPolicy.WARN:
+        if joiner.orphan_total:
             warnings = (orphan_fk_warning(fx.edge, joiner.orphan_total),)
         return result, warnings
 
