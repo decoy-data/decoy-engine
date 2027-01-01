@@ -934,3 +934,31 @@ def test_a_run_that_keeps_its_output_is_judged_in_memory(kind: Any, tmp_path: Pa
     assert sorted(result.outputs) == ["notes", "patients", "visits"]
     assert result.quality_metrics["post_scan_integrity"]["keys"]
     assert "post_scan_gate_deferred" not in result.quality_metrics
+
+
+@pytest.mark.parametrize("take", [0, 1], ids=["ignored", "stopped-after-one"])
+def test_an_unfinished_stream_of_a_table_outside_every_link_blocks(
+    take: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _config(tmp_path, "hash-keys")
+    config["relationships"] = config["relationships"][:1]  # patients to visits; notes is loose
+    _in_pieces(monkeypatch, 100)
+    sink = Partial(take)
+
+    with pytest.raises(ExecutionError) as caught:
+        _run(config, sink=sink)
+
+    assert caught.value.code == UNREADABLE
+    assert sink.aborted and not sink.committed
+
+
+def test_a_finished_stream_of_a_table_outside_every_link_commits(tmp_path: Path) -> None:
+    config = _config(tmp_path, "hash-keys")
+    config["relationships"] = config["relationships"][:1]
+    sink = WrittenSink()
+
+    result = _run(config, sink=sink)
+
+    assert sink.committed and sorted(sink.tables) == ["notes", "patients", "visits"]
+    keys = result.quality_metrics["post_scan_integrity"]["keys"]
+    assert {k["table"] for k in keys} == {"patients", "visits"}

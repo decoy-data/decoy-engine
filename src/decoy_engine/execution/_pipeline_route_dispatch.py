@@ -120,22 +120,25 @@ def _checks_written_keys(
 
     The sequential and out_of_core routes write to a sink whenever there is one, so a run they
     cannot check or take back is refused here, before anything is written. The other routes
-    decide their output mode later (`OutputPublish.start_streaming`), and
-    `PostScanGate.before_commit` refuses any commit that got past both."""
+    decide their output mode later (`OutputPublish.start_streaming`) or hand their outputs back,
+    and `PostScanGate.before_commit` refuses any commit that got past both. A plain callable
+    is handed those outputs, so it is refused when the gate could only report on them."""
     if getattr(ctx.sink, "gate_checks_written_keys", False) is not True or not gate.required:
         return False
-    if not gate.deferred:
-        if not ctx.has_mask_table or decision.route not in ("sequential", "out_of_core"):
-            return False
-        if all(
-            callable(getattr(ctx.sink, n, None)) for n in ("write", "commit", "abort")
-        ) and written_keys_admitted(
-            ctx.config,
-            ctx.caller_sources,
-            post_validation=ctx.post_validation,
-            fidelity_report=ctx.fidelity_report,
+    if ctx.has_mask_table and decision.route in ("sequential", "out_of_core"):
+        if (
+            not gate.deferred
+            and all(callable(getattr(ctx.sink, n, None)) for n in ("write", "commit", "abort"))
+            and written_keys_admitted(
+                ctx.config,
+                ctx.caller_sources,
+                post_validation=ctx.post_validation,
+                fidelity_report=ctx.fidelity_report,
+            )
         ):
             return True
+    elif not (gate.deferred and _plain_callable_sink(ctx.sink)):
+        return False
     WrittenKeys.refuse_if_asked(ctx.sink)
     return False
 

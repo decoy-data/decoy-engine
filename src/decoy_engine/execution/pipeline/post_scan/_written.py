@@ -5,7 +5,8 @@ The run's sink is observed (`validators._sink.observe_sink`) and each table's de
 columns are copied, as they are written, into a narrow scratch file through the engine's one
 key stager. A table counts only once the sink has taken every batch and its write and the
 file's footer have succeeded, so a table that is missing here blocks at the gate and is never
-taken as checked."""
+taken as checked. A table with no declared key has nothing to keep, and fails the run at once if
+the sink did not take every batch."""
 
 from __future__ import annotations
 
@@ -95,8 +96,15 @@ class WrittenKeys:
 
     def observe_written_end(self, table: str, schema: pa.Schema) -> None:
         """The write of `table` succeeded: close its file, then count it. A sink that returned
-        without reading the whole stream leaves the table unchecked."""
-        if table in self._wanted and table in self._exhausted:
+        without reading the whole stream leaves a key table unchecked, and any other table short."""
+        if table not in self._wanted:
+            if table not in self._exhausted:
+                raise ExecutionError(
+                    code=reasons.runtime.POST_SCAN_INTEGRITY_SINK_UNREADABLE,
+                    message="The sink returned before it had read a whole table, so the run is "
+                    "refused.",
+                )
+        elif table in self._exhausted:
             stager = self._stager(table, schema)
             stager.close()
             if self._disk_limit is not None:
