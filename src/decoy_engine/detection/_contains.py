@@ -81,22 +81,22 @@ def count_holding_rows(values: pa.Array | pa.ChunkedArray) -> dict[str, int]:
         if not (pa.types.is_string(chunk.type) or pa.types.is_large_string(chunk.type)):
             continue
         # Arrow's engine takes linear time, and the e-mail pattern needs nothing it lacks.
-        email = pc.match_substring_regex(chunk, _EMAIL_AT_RE.pattern)
+        email = pc.match_substring_regex(chunk, _EMAIL_AT_RE.pattern)  # type: ignore[attr-defined, unused-ignore]
         for kind, holds in (("email", email), ("iban", _iban_cells(chunk))):
             per_row = holds if indices is None else holds.take(indices)
-            rows[kind] += pc.sum(per_row).as_py() or 0
+            rows[kind] += pc.sum(per_row).as_py() or 0  # type: ignore[attr-defined, unused-ignore]
     return {kind: count for kind, count in rows.items() if count}
 
 
 def _iban_cells(text: pa.Array) -> pa.Array:
     """Which cells of `text` hold an IBAN. Only the cells with an IBAN start are read in Python."""
     found = np.zeros(len(text), dtype=bool)
-    starts = pc.fill_null(pc.match_substring_regex(text, HEAD_RE2), False)
+    starts = pc.fill_null(pc.match_substring_regex(text, HEAD_RE2), False)  # type: ignore[attr-defined, unused-ignore]
     candidates = np.flatnonzero(starts.to_numpy(zero_copy_only=False))
     # Ordinary text has many starts ("day 12"), and few that name a country.
     if len(candidates):
-        compact = pc.replace_substring_regex(text.take(pa.array(candidates)), SPACES_RE2, "")
-        named = pc.match_substring_regex(compact, compact_re2())
+        compact = pc.replace_substring_regex(text.take(pa.array(candidates)), SPACES_RE2, "")  # type: ignore[attr-defined, unused-ignore]
+        named = pc.match_substring_regex(compact, compact_re2())  # type: ignore[attr-defined, unused-ignore]
         candidates = candidates[named.to_numpy(zero_copy_only=False)]
     for first in range(0, len(candidates), _SLICE):
         at = candidates[first : first + _SLICE]
