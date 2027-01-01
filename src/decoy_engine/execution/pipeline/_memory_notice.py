@@ -160,14 +160,16 @@ def admits_with_notice(
 
 
 def admits_unconfirmed(fit: FullFrameFit | None, reason: str, *, readable: bool) -> bool:
-    """`readable`, after recording the notice a linked job owes when no estimate confirms a fit
-    and every table is one the engine can read itself."""
+    """Whether a linked job no estimate confirms a fit for is held whole: every table is one the
+    engine can read itself, and a limit is known, so the notice can be made. Records it."""
+    if not readable or (memory_limit() if fit is None else fit.host_limit_bytes) is None:
+        return False
     held = _run.get()
-    if readable and held is not None:  # None: a physical plan, which has nothing to record
+    if held is not None:  # None: a physical plan, which has nothing to record
         held.relaxed = (reason, None if fit is None else fit.budget_bytes)
         held.routed_bytes = None if fit is None else fit.estimate_bytes
         held.alone = True
-    return readable
+    return True
 
 
 def never_below_routed(need: int | None) -> int | None:

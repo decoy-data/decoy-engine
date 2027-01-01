@@ -27,7 +27,6 @@ from decoy_engine.execution.pipeline import _resident_fit
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.vault import vault_writer_for_config
 from tests._routing_overrides import override_routing
-from tests.unit.execution._outside_memory_rule import refuse_as_outside_the_rule
 from tests.unit.execution._transform_testkit import cleared, fk_config
 
 _REJECT = "fk_full_frame_oom_risk_rejected"
@@ -93,11 +92,6 @@ def estimates(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     return seen
 
 
-@pytest.fixture(autouse=True)
-def _outside_the_rule(monkeypatch: pytest.MonkeyPatch) -> None:
-    refuse_as_outside_the_rule(monkeypatch)
-
-
 @pytest.fixture
 def capacity_cases(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     """The case handed to the real refusal factory on every refusal, in call order."""
@@ -139,16 +133,26 @@ def _run_kwargs(allowance: int, cfg: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _loaded(sources: dict[str, Any]) -> dict[str, Any]:
+    """A `source_loader` beside the same tables: a job the memory rule leaves to its refusal."""
+    return {
+        "source_loader": sources.__getitem__,
+        "source_loader_schemas": {name: table.schema for name, table in sources.items()},
+    }
+
+
 def _measure(cfg: dict[str, Any], sources: dict[str, Any], estimates: list[int]) -> int:
     """The estimate `fits` compares for this job, read from a run that fits."""
     estimates.clear()
-    run_pipeline(cfg, sources, engine_version=_VERSION, **_run_kwargs(1 << 33, cfg))
+    kwargs = _run_kwargs(1 << 33, cfg) | _loaded(sources)
+    run_pipeline(cfg, sources, engine_version=_VERSION, **kwargs)
     return estimates[0]  # routing prices first; the memory notice may price again
 
 
 def _refused(cfg: dict[str, Any], sources: dict[str, Any], allowance: int) -> ExecutionError:
+    kwargs = _run_kwargs(allowance, cfg) | _loaded(sources)
     with pytest.raises(ExecutionError) as exc:
-        run_pipeline(cfg, sources, engine_version=_VERSION, **_run_kwargs(allowance, cfg))
+        run_pipeline(cfg, sources, engine_version=_VERSION, **kwargs)
     assert exc.value.code == _REJECT
     assert str(exc.value) == exc.value.message == _SUMMARY
     return exc.value
@@ -206,9 +210,8 @@ class TestPricedRefusal:
     ) -> None:
         cfg, sources = _job(tmp_path)
         estimate = _measure(cfg, sources, estimates)
-        result = run_pipeline(
-            cfg, sources, engine_version=_VERSION, **_run_kwargs(_banded(estimate) + 1, cfg)
-        )
+        kwargs = _run_kwargs(_banded(estimate) + 1, cfg) | _loaded(sources)
+        result = run_pipeline(cfg, sources, engine_version=_VERSION, **kwargs)
         assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"
 
     def test_a_prepared_table_names_the_prepared_estimate(
@@ -239,13 +242,15 @@ class TestUnpricedRefusal:
         cfg, sources = _job(tmp_path)
         allowance = _between(_measure(cfg, sources, estimates))
         host_limit(None)
-        _refused(cfg, sources, allowance)
+        with pytest.raises(ExecutionError) as exc:
+            run_pipeline(cfg, sources, engine_version=_VERSION, **_run_kwargs(allowance, cfg))
+        assert exc.value.code == _REJECT and str(exc.value) == _SUMMARY
         assert capacity_cases == [
             UnpricedCapacity(reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, "byte_estimate")
         ]
 
-    @pytest.mark.parametrize("missing", ["host_limit", "price"])
-    def test_no_price_or_no_known_limit_refuses_without_a_vault(
+    @pytest.mark.parametrize("missing", ["priced", "unpriced"])
+    def test_no_known_limit_refuses_without_a_vault(
         self,
         tmp_path: Path,
         estimates: list[int],
@@ -254,9 +259,8 @@ class TestUnpricedRefusal:
     ) -> None:
         cfg, sources = _job(tmp_path)
         allowance = _between(_measure(cfg, sources, estimates))
-        if missing == "host_limit":
-            host_limit(None)
-        else:
+        host_limit(None)
+        if missing == "unpriced":
             sources = {n: LazySource(path=Path(cfg["sources"][n]["path"])) for n in sources}
         kwargs = _run_kwargs(allowance, cfg)
         del kwargs["vault_writer"]
@@ -264,18 +268,11 @@ class TestUnpricedRefusal:
             run_pipeline(cfg, sources, engine_version=_VERSION, **kwargs)
         assert exc.value.code == _REJECT
 
-    def test_an_unpriceable_lazy_table_keeps_the_unpriced_text(
-        self, tmp_path: Path, host_limit: Callable[[int | None], None]
-    ) -> None:
-        cfg, sources = _job(tmp_path)
-        lazy = {n: LazySource(path=Path(cfg["sources"][n]["path"])) for n in sources}
-        _refused(cfg, lazy, 1 << 30)
-
 
 class TestOneRefusalOnBothPaths:
     @staticmethod
     def _capture(cfg: dict[str, Any], sources: dict[str, Any], allowance: int) -> Any:
-        kwargs = _run_kwargs(allowance, cfg)
+        kwargs = _run_kwargs(allowance, cfg) | _loaded(sources)
         # The captured plan inputs still take the probe switch under its own route-input name.
         probe_routing = kwargs.pop("tuning").probe_routing
         return capture_physical_plan_inputs(

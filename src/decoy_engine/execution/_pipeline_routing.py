@@ -449,10 +449,8 @@ def decide_execution_route(
         return "mixed", reasons.route.MIXED_GENERATE_MASK_CHUNKED
 
     if lazy_transform_bearing and has_relationships and has_mask_table:
-        # A transform-bearing mask table that is not resident cannot be priced or
-        # probed before it is read, so full-frame is never admitted for it under
-        # `auto`, whatever the byte-estimate flag says (generate+mask included).
-        # Out-of-core declines transforms.
+        # A transform-bearing mask table that is not resident cannot be priced or probed before
+        # it is read, so only `lazy_transform_route` decides it. Out-of-core declines transforms.
         return lazy_transform_route(eligible, route_reason, cyclic, readable=readable)
 
     # "auto"
