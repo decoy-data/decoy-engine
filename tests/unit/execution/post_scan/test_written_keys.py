@@ -521,3 +521,98 @@ def test_an_orphan_outside_the_subset_does_not_excuse_one_in_it(
 
     assert caught.value.reason == "post_scan.foreign_key_orphans_introduced"
     assert not sink.committed
+
+
+def _same_as_resident(config: dict[str, Any]) -> None:
+    assert written_keys_admitted(config, _lazy(config))
+    whole = _run(config)
+    sink = WrittenSink()
+    streamed = _run(config, sink=sink)
+
+    assert streamed.outputs == {} and sink.committed
+    for name, table in whole.outputs.items():
+        assert sink.tables[name].schema.remove_metadata() == table.schema.remove_metadata(), name
+        assert sink.tables[name].to_pydict() == table.to_pydict(), name
+    report, before = (r.quality_metrics["post_scan_integrity"] for r in (streamed, whole))
+    assert report["keys"] == before["keys"] and report["verdict"] == before["verdict"]
+
+
+def _joined(
+    tmp_path: Path, tables: dict[str, pa.Table], keys: dict[str, list[str]], links: list[Any]
+) -> dict[str, Any]:
+    sources, columns = {}, []
+    for name, table in tables.items():
+        path = tmp_path / f"{name}.parquet"
+        pq.write_table(table, path)
+        sources[name] = {"type": "file", "format": "parquet", "path": str(path)}
+        cols = [
+            _hash(c, f"ns{keys[name].index(c)}") if c in keys[name] else _col(c)
+            for c in table.column_names
+        ]
+        columns.append({"name": name, "columns": cols})
+    raw = {
+        "version": 2,
+        "global_settings": {"seed": 7, "mask_secret_ref": f"env:{SECRET_VAR}"},
+        "sources": sources,
+        "tables": columns,
+        "relationships": links,
+        "targets": {
+            n: {"type": "file", "format": "parquet", "path": f"{tmp_path}/o-{n}.parquet"}
+            for n in tables
+        },
+    }
+    return PipelineConfig.model_validate(raw).model_dump()
+
+
+@pytest.mark.parametrize("width", [pa.int32(), pa.int64()], ids=str)
+@pytest.mark.parametrize("policy", ["fail", "remap"])
+def test_whole_number_keys_under_hash_match_the_resident_run(
+    width: pa.DataType, policy: str, tmp_path: Path
+) -> None:
+    tables = {
+        "p": pa.table({"id": pa.array(range(1, 41), width)}),
+        "c": pa.table(
+            {
+                "id": pa.array([None if i % 9 == 0 else i % 40 + 1 for i in range(300)], width),
+                "n": list(range(300)),
+            }
+        ),
+    }
+    link = {**_link("p", "id", "c", "id", "ns0"), "orphan_policy": policy}
+
+    _same_as_resident(_joined(tmp_path, tables, {"p": ["id"], "c": ["id"]}, [link]))
+
+
+def test_composite_keys_match_the_resident_run(tmp_path: Path) -> None:
+    tables = {
+        "p": pa.table({"a": [f"a{i % 10}" for i in range(40)], "b": [f"b{i}" for i in range(40)]}),
+        "c": pa.table(
+            {
+                "a": [f"a{i % 10}" for i in range(200)],
+                "b": [None if i % 11 == 0 else f"b{i % 40}" for i in range(200)],
+            }
+        ),
+    }
+    link = {
+        "parent": {"table": "p", "columns": ["a", "b"]},
+        "children": [{"table": "c", "columns": ["a", "b"]}],
+        "orphan_policy": "preserve",
+        "namespace": "pair",
+    }
+
+    _same_as_resident(_joined(tmp_path, tables, {"p": ["a", "b"], "c": ["a", "b"]}, [link]))
+
+
+def test_a_child_of_two_parents_matches_the_resident_run(tmp_path: Path) -> None:
+    ids = {"p": [f"p{i:06d}" for i in range(30)], "q": [f"q{i:06d}" for i in range(30)]}
+    tables = {
+        "p": pa.table({"id": ids["p"]}),
+        "q": pa.table({"id": ids["q"]}),
+        "c": pa.table({"id": [*ids["p"], *ids["q"], *ids["p"]]}),
+    }
+    links = [
+        {**_link(parent, "id", "c", "id", "ns0"), "orphan_policy": "preserve"}
+        for parent in ("p", "q")
+    ]
+
+    _same_as_resident(_joined(tmp_path, tables, {"p": ["id"], "q": ["id"], "c": ["id"]}, links))
