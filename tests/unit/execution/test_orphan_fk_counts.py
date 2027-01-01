@@ -15,7 +15,7 @@ import pytest
 
 from decoy_engine import run_pipeline
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
-from decoy_engine.profile._readers import build_lazy_source
+from decoy_engine.profile._lazy_build import build_lazy_source
 from tests.unit.execution import _subset_run_support as subset_sup
 from tests.unit.execution.test_lazy_path_route_admission import (
     _ooc_eligible_config,
