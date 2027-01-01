@@ -327,7 +327,12 @@ class PostScanGate:
         walked = self._tables.walk(outputs)
         frames = None
         if self._detectors is not None:
-            names = [n for n, r in walked.items() if r.failed is None]
+            # The model passes read resident outputs; a staged output is never one of them.
+            names = [
+                n
+                for n, r in walked.items()
+                if r.failed is None and isinstance(outputs[n], pa.Table)
+            ]
             frames = suite_frames(outputs, outputs, names, lambda held: held)[1]
         return run_post_mask(
             {},
