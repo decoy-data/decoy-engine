@@ -14,9 +14,13 @@ from pathlib import Path
 
 import pytest
 
+from decoy_engine.fileaccess.adapters.arrow import PARQUET_IN_BATCHES
+from tests.sentry._call_resolution import local_names
+
 SRC = Path(__file__).resolve().parents[3] / "src"
 OPENER = ("decoy_engine/fileaccess/adapters/arrow.py", "BATCHED_PARQUET_FILE")
 FOOTER = ("metadata", "schema_arrow")
+_DATASETS = ("dataset", "ParquetDataset")
 
 
 def _annotations(tree: ast.Module) -> set[int]:
@@ -35,6 +39,7 @@ def unbounded_reads(source: str, rel: str) -> list[int]:
     """Lines of `source` (the file `rel` under `src/`) that can pre-buffer a batch read."""
     tree = ast.parse(source)
     skipped = _annotations(tree)
+    datasets = _dataset_names(tree)
     for node in ast.walk(tree):
         if rel == OPENER[0] and isinstance(node, ast.Assign):
             if any(getattr(target, "id", None) == OPENER[1] for target in node.targets):
@@ -52,15 +57,44 @@ def unbounded_reads(source: str, rel: str) -> list[int]:
             isinstance(node, ast.ImportFrom) and any(a.name == "ParquetFile" for a in node.names)
         ):
             lines.append(node.lineno)
-        elif isinstance(node, ast.Call) and _called(node) in ("dataset", "ParquetDataset"):
-            formats = [k.value for k in node.keywords if k.arg == "format"]
-            if not formats or getattr(formats[0], "id", None) != "PARQUET_IN_BATCHES":
-                lines.append(node.lineno)
+        elif isinstance(node, ast.Call):
+            # the dataset function may be the callee or one handed on, as to `guarded`
+            if any(_is_dataset(target, datasets) for target in (node.func, *node.args)):
+                formats = [k.value for k in node.keywords if k.arg == "format"]
+                if not formats or getattr(formats[0], "id", None) != "PARQUET_IN_BATCHES":
+                    lines.append(node.lineno)
     return sorted(lines)
 
 
-def _called(node: ast.Call) -> str | None:
-    return getattr(node.func, "attr", getattr(node.func, "id", None))
+def _dataset_names(tree: ast.Module) -> tuple[set[str], set[str]]:
+    """The bare names a dataset reader goes by in `tree`, and those of `pyarrow.dataset`."""
+    bare: set[str] = set()
+    modules: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules |= {a.asname for a in node.names if a.name == "pyarrow.dataset" and a.asname}
+        elif isinstance(node, ast.ImportFrom) and (node.module or "").startswith("pyarrow"):
+            for alias in node.names:
+                bound = alias.asname or alias.name
+                if node.module == "pyarrow" and alias.name == "dataset":
+                    modules.add(bound)
+                elif alias.name in _DATASETS:
+                    bare |= local_names(tree, alias.name) - {alias.name} | {bound}
+    return bare, modules
+
+
+def _is_dataset(node: ast.expr, names: tuple[set[str], set[str]]) -> bool:
+    bare, modules = names
+    if isinstance(node, ast.Name):
+        return node.id in bare
+    if not isinstance(node, ast.Attribute) or node.attr not in _DATASETS:
+        return False
+    if node.attr == "ParquetDataset":
+        return True
+    base = node.value
+    return (isinstance(base, ast.Name) and base.id in modules) or (
+        isinstance(base, ast.Attribute) and base.attr == "dataset"
+    )
 
 
 def test_src_opens_parquet_for_batches_in_one_place() -> None:
@@ -79,7 +113,11 @@ def test_src_opens_parquet_for_batches_in_one_place() -> None:
         "f = pyarrow.parquet.ParquetFile(path, pre_buffer=True)\n",
         "guarded(a, b, pq.ParquetFile, path)\n",
         "from pyarrow.parquet import ParquetFile\n",
-        "d = ds.dataset(path, format='parquet')\n",
+        "import pyarrow.dataset as ds\nd = ds.dataset(path, format='parquet')\n",
+        "import pyarrow.dataset as ds\nd = guarded(a, b, ds.dataset, path, format='parquet')\n",
+        "from pyarrow.dataset import dataset as open_ds\nd = open_ds(path)\n",
+        "from pyarrow.dataset import dataset\nagain = dataset\nd = guarded(a, again, path)\n",
+        "from pyarrow import dataset as pads\nd = pads.dataset(path)\n",
         "d = pq.ParquetDataset(path)\n",
     ],
 )
@@ -93,6 +131,11 @@ def test_the_scan_allows_the_opener_annotations_and_footer_or_whole_reads() -> N
         "rows = pq.ParquetFile(reader).metadata.num_rows\n"
         "def use(f: pq.ParquetFile) -> pq.ParquetFile:\n    return f\n"
         "t = pq.read_table(path)\n"
-        "d = ds.dataset(path, format=PARQUET_IN_BATCHES)\n"
+        "import pyarrow.dataset as ds\nd = ds.dataset(path, format=PARQUET_IN_BATCHES)\n"
+        "dataset = read()\ncon.register(name, dataset)\n"
     )
     assert unbounded_reads(source, OPENER[0]) == []
+
+
+def test_the_dataset_format_does_not_pre_buffer() -> None:
+    assert PARQUET_IN_BATCHES.default_fragment_scan_options.pre_buffer is False

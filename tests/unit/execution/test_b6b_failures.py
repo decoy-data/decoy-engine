@@ -99,11 +99,7 @@ class Probes:
         monkeypatch.setattr(_native_core, "mask_chunked", counted)
 
     def readers(self) -> list[Any]:
-        return [
-            pf
-            for pf, o in zip(self.files.instances, self.files.opened, strict=True)
-            if o.get("pre_buffer") is False
-        ]
+        return [pf for pf, _ in self.files.readers()]
 
     def assert_closed(self, path: Path) -> None:
         assert self.closes, "the close spy saw no call"
