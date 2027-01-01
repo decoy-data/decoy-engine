@@ -92,7 +92,8 @@ def test_at16_the_gate_speaks_before_the_sink_commit(
     real_commit = ParquetTransactionalSink.commit
 
     def gate(self: PostScanGate, sink: Any) -> None:
-        order.append("gate")
+        if not self.ran:  # the seal point asks first; the commit finds the verdict taken
+            order.append("gate")
         real_gate(self, sink)
 
     def commit(self: ParquetTransactionalSink) -> None:

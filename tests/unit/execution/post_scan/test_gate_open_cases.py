@@ -15,6 +15,7 @@ from decoy_engine.execution._strategies._hash import HashStrategyHandler
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.execution.pipeline.post_scan import PostScanGate
 from decoy_engine.verification.postmask import PostScanBlockedError
+from tests.native import _declared_casting_support as support
 from tests.unit.declared_casting import test_date_shift_output_format as dates
 from tests.unit.execution._transform_testkit import fk_config, fk_tables, single_table_config
 from tests.unit.execution.post_scan.test_gate_sees_declared_casts import _failed
@@ -101,20 +102,26 @@ def test_a_table_whose_rows_a_transform_changes_publishes(op: str, tmp_path: Pat
 def _date_routes(folder: Path, route: str) -> Any:
     one = {"full_frame": {}, "collected": {"auto_chunk_threshold_rows": 10}}
     if route in one:
-        return dates._one_table(folder, False, **one[route])
+        return support.one_table(folder, False, **one[route])
     return dates._linked(folder, False, **dates._LINKED[route])
 
 
 def _checked(monkeypatch: pytest.MonkeyPatch, write: dict[str, Any]) -> None:
-    real_config, real_column = dates.config, dates._date_column
-    monkeypatch.setattr(
-        dates, "config", lambda *a, **k: {**real_config(*a, **k), "post_scan": dict(CHECKED)}
-    )
-    monkeypatch.setattr(dates, "_date_column", lambda **k: real_column(write, **k))
+    # The jobs are built in two modules; both get the output check and the date column written.
+    for module in (dates, support):
+        real_config, real_column = module.config, module.date_column
+        monkeypatch.setattr(
+            module,
+            "config",
+            lambda *a, _real=real_config, **k: {**_real(*a, **k), "post_scan": dict(CHECKED)},
+        )
+        monkeypatch.setattr(
+            module, "date_column", lambda *, _real=real_column, **k: _real(write, **k)
+        )
 
 
 DATE_ROUTES = ("full_frame", "collected", "sequential", "small_budget")
-WRITES = {"another-format": dates._WRITE, "as-parsed": {**dates._WRITE, "format": "%d/%m/%Y"}}
+WRITES = {"another-format": support.WRITE, "as-parsed": {**support.WRITE, "format": "%d/%m/%Y"}}
 
 
 @pytest.mark.parametrize("write", WRITES)

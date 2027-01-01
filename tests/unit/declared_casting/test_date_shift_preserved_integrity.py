@@ -31,5 +31,5 @@ def test_preserved_dates_publish_with_the_output_check_on(
     result: Any = dates._linked(tmp_path, True, execution_mode=lane)
     dates._check(result, "c", True)
     assert result.quality_metrics["date_preserve"] == [
-        {"table": "c", "column": "seen", "preserved_rows": dates._REPEATS}
+        {"table": "c", "column": "seen", "preserved_rows": dates.REPEATS}
     ]
