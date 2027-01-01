@@ -3,10 +3,10 @@
 # Usage: scripts/dev/licenses_write.sh
 # Exports the runtime + runtime-extras pins from uv.lock (hashed), installs them with
 # --no-deps --require-hashes --only-binary into throwaway --target directories for every
-# locked Python (3.12) on Linux and Windows (Windows-only pins such as tzdata
-# and colorama), then runs licenses.py --write over those directories. Nothing is
-# imported from them; only dist-info metadata is read. Needs uv and network (or a warm
-# uv cache).
+# locked Python (3.12) on Linux and Windows (Windows-only pins such as tzdata and colorama; an
+# Emscripten-only pin is fetched on its own), then runs licenses.py --write over those
+# directories. Nothing is imported from them; only dist-info metadata is read. Needs uv and
+# network (or a warm uv cache).
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -34,5 +34,22 @@ for py in 3.12; do
     SITES+=(--site "$dir")
   done
 done
+# A pin marked for Emscripten only is skipped on both platforms above. Its wheel is pure Python, so
+# fetch it without the marker: only its metadata is read.
+"$PY" - "$TMP/req.txt" >"$TMP/emscripten.txt" <<'PYEOF'
+import re, sys
+
+text = open(sys.argv[1], encoding="utf-8").read()
+for block in re.findall(r"^\S.*(?:\n[ \t].*)*", text, re.MULTILINE):
+    first, sep, rest = block.partition("\n")
+    pin, marked, marker = first.partition(" ; ")
+    if marked and "sys_platform == 'emscripten'" in marker:
+        print(pin + (" \\" if first.endswith("\\") else "") + sep + rest)
+PYEOF
+if [ -s "$TMP/emscripten.txt" ]; then
+  uv pip install --no-config -q --target "$TMP/site-emscripten" --no-deps --require-hashes \
+    --only-binary :all: -r "$TMP/emscripten.txt"
+  SITES+=(--site "$TMP/site-emscripten")
+fi
 "$PY" scripts/dev/licenses.py --write ${SITES[@]+"${SITES[@]}"}
 "$PY" scripts/dev/licenses.py --check
