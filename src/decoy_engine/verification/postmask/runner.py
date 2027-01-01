@@ -39,6 +39,7 @@ from decoy_engine.verification.postmask import _model_findings
 from decoy_engine.verification.postmask._blocked import severity_counts
 from decoy_engine.verification.postmask._column_facts import (
     cell_view,
+    column_facts,  # noqa: F401 - the name `table_facts` reads here, and tests patch here
     compare_or_failure,
     standalone_writes,
 )
