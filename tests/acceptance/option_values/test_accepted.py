@@ -111,3 +111,14 @@ def test_a_customer_table_and_a_customer_code_set_are_not_opened_by_validation(
     codes = {"code_set": "ICD:10", "corpus_source": "customer:/no/such/codes.parquet"}
     for strategy, options in (("joint_mask", joint), ("code_set", codes)):
         run_config_only_checks(job(tmp_path, column_of(strategy, options)))
+
+
+@pytest.mark.parametrize("flag", [{}, {"declared_integer_output": None}], ids=["absent", "null"])
+def test_a_null_engine_setting_on_a_declared_integer_column_runs(
+    tmp_path: Path, flag: dict[str, None]
+) -> None:
+    declared = {"logical_type": "integer", "parse_format": {"id": "integer/ascii/v1"}}
+    column = column_of("bucketize", {"width": 10, **flag}, **declared)
+    config = job(tmp_path, column)
+    run_config_only_checks(config)
+    assert run(config).outputs["b"]["amount"].to_pylist() == [10, 20, 40]
