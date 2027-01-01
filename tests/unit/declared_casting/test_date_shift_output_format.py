@@ -8,12 +8,14 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tests.acceptance._f06_support import column, config, run, text_table, write_csv
+from tests.native._chunked_entry_support import NEEDS_COMPANION
 from tests.unit.execution._r3_scenarios import without_companion
 
 _READ = {"id": "date/strptime/v1", "format": "%d/%m/%Y"}
@@ -136,3 +138,99 @@ def test_without_an_output_format_the_text_output_is_unchanged(tmp_path: Path) -
     result = run(raw, {"t": text_table(id=ids, seen=cells)})
     got = result.outputs["t"].column("seen").to_pylist()
     assert got == ["2026-02-01", "2026-04-04", None, None] * _REPEATS
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("lane", list(_ONE_TABLE))
+def test_the_native_way_runs_where_the_add_on_is_installed(tmp_path: Path, lane: str) -> None:
+    metrics = _one_table(tmp_path, False, **_ONE_TABLE[lane]).quality_metrics
+    if lane == "chunked":
+        ran = metrics["chunked_route"]["columns"]
+    else:
+        ran = metrics["unified_slice_activation"]["nodes"].values()
+    seen = next(c for c in ran if c["strategy"] == "date_shift")
+    assert seen["executed_backend"] == "rust_companion"
+
+
+_PEOPLE = 20
+_VISITS = 5
+
+
+@pytest.mark.parametrize("companion", ["installed", "absent"])
+@pytest.mark.parametrize("lane", list(_LINKED))
+def test_each_person_is_shifted_the_same_on_both_tables(
+    tmp_path: Path, lane: str, companion: str
+) -> None:
+    people = [f"P{i:05d}" for i in range(_PEOPLE)]
+    born = [f"{1 + i:02d}/03/2026" for i in range(_PEOPLE)]
+    visitors = people * _VISITS
+    seen = [f"{1 + (i + v) % 28:02d}/06/2026" for v in range(_VISITS) for i in range(_PEOPLE)]
+    window = {"min_days": -30, "max_days": 30, "group_by": "who"}
+
+    def date(name: str) -> dict[str, Any]:
+        spec = _date_column()
+        return {**spec, "name": name, "provider_config": window}
+
+    parent = write_csv(
+        tmp_path / "p.csv", ["who", "born"], [list(r) for r in zip(people, born, strict=True)]
+    )
+    child = write_csv(
+        tmp_path / "c.csv", ["who", "seen"], [list(r) for r in zip(visitors, seen, strict=True)]
+    )
+    raw = config(
+        [column("who", "hash", namespace="ids"), date("born")], source_path=parent, table="p"
+    )
+    raw["sources"]["c"] = {"type": "file", "format": "csv", "has_header": True, "path": child}
+    raw["targets"]["c"] = {"type": "file", "format": "csv", "path": child + ".out"}
+    raw["tables"].append(
+        {"name": "c", "columns": [column("who", "hash", namespace="ids"), date("seen")]}
+    )
+    raw["relationships"] = [
+        {
+            "parent": {"table": "p", "columns": ["who"]},
+            "children": [{"table": "c", "columns": ["who"]}],
+            "orphan_policy": "preserve",
+            "namespace": "ids",
+        }
+    ]
+    sources = {"p": text_table(who=people, born=born), "c": text_table(who=visitors, seen=seen)}
+    with _companion(companion):
+        result = run(raw, sources, **_LINKED[lane])
+
+    shifts: dict[str, set[int]] = {p: set() for p in people}
+    for table, ids, before, name in (("p", people, born, "born"), ("c", visitors, seen, "seen")):
+        after = result.outputs[table].column(name).to_pylist()
+        for who, old, new in zip(ids, before, after, strict=True):
+            days = datetime.strptime(new, "%m/%d/%Y") - datetime.strptime(old, "%d/%m/%Y")
+            shifts[who].add(days.days)
+    assert all(len(found) == 1 for found in shifts.values())
+    assert len(set().union(*shifts.values())) > 1  # the window varies from person to person
+
+
+@pytest.mark.parametrize("lane", ["full_frame", "sequential"])
+def test_a_date_as_a_linked_key_with_one_formatted_end_is_still_refused(
+    tmp_path: Path, lane: str
+) -> None:
+    # Not supported: the child copies the parent's written text, which its format cannot render.
+    days = ["02/01/2026", "05/03/2026"]
+    path = write_csv(tmp_path / "p.csv", ["day"], [[d] for d in days])
+    child = write_csv(tmp_path / "c.csv", ["day"], [[d] for d in days])
+
+    def key(output: dict[str, Any] | None) -> dict[str, Any]:
+        spec = {**_date_column(output), "name": "day", "error_policy": "fail"}
+        return {**spec, "namespace": "dates"}
+
+    raw = config([key(None)], source_path=path, table="p")
+    raw["sources"]["c"] = {"type": "file", "format": "csv", "has_header": True, "path": child}
+    raw["targets"]["c"] = {"type": "file", "format": "csv", "path": child + ".out"}
+    raw["tables"].append({"name": "c", "columns": [key(_WRITE)]})
+    raw["relationships"] = [
+        {
+            "parent": {"table": "p", "columns": ["day"]},
+            "children": [{"table": "c", "columns": ["day"]}],
+            "orphan_policy": "preserve",
+            "namespace": "dates",
+        }
+    ]
+    with pytest.raises(Exception, match="not a valid date under the declared format"):
+        run(raw, {"p": text_table(day=days), "c": text_table(day=days)}, execution_mode=lane)
