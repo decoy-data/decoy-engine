@@ -4,7 +4,7 @@
 Two tables are canonically equal when they agree on:
 
 - schema: field names, field order, Arrow types, nullability, per-field metadata and
-  schema-level metadata;
+  schema-level metadata (all but the pyarrow version that the pandas metadata records);
 - row count and row order;
 - every cell value, with null and NaN kept DISTINCT and Python types tagged (an int 1 is not
   a float 1.0 even when the Arrow types were coerced to match).
@@ -21,6 +21,7 @@ in `_f0_expected.py`, captured once from the pre-F1 code.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 from typing import Any
 
@@ -56,8 +57,19 @@ def _field_signature(field: pa.Field) -> str:
     return f"{field.name}|{field.type}|{int(field.nullable)}|{meta_sig}"
 
 
+def _without_writer_version(meta: dict[bytes, bytes]) -> dict[bytes, bytes]:
+    """`meta` without the pyarrow version the pandas metadata records (`creator.version`). It
+    names the library that built the table, so it moves with an upgrade that changes no output."""
+    raw = meta.get(b"pandas")
+    if raw is None:
+        return meta
+    described = json.loads(raw)
+    described.get("creator", {}).pop("version", None)
+    return {**meta, b"pandas": json.dumps(described, sort_keys=True).encode()}
+
+
 def schema_signature(schema: pa.Schema) -> str:
-    meta = schema.metadata or {}
+    meta = _without_writer_version(schema.metadata or {})
     meta_sig = ",".join(f"{k.hex()}={v.hex()}" for k, v in sorted(meta.items()))
     return "\n".join([*(_field_signature(f) for f in schema), f"#schema-meta:{meta_sig}"])
 

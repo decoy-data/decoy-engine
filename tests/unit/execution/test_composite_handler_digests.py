@@ -5,7 +5,9 @@ guarded that move. MASK-VALUE-KEYED S3 (decided 2026-12-11, section 14 of the pl
 composite on the framed tuple of its whole source row from `mask_key`, so each digest moved once and
 the non-keyed `job_seed` handler path is gone. The fixture holds a null in the first sorted member
 of one row: that member stays null and the rest of the tuple still draws its bundle. A digest that
-moves again is a masking output change, not a test to update.
+moves again is a masking output change, not a test to update. The one exception was recorded on
+2027-01-01: the digest no longer covers the pyarrow version in the pandas metadata, with every value
+and type unchanged.
 """
 
 from __future__ import annotations
