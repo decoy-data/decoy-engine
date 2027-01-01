@@ -15,53 +15,21 @@ from typing import Any
 import pytest
 
 from tests.acceptance._f06_support import column, config, run, text_table, write_csv
-from tests.native._chunked_entry_support import NEEDS_COMPANION
+from tests.native._declared_casting_support import (
+    ONE_TABLE,
+    PRESERVED,
+    REPEATS,
+    SHIFTED,
+    WRITE,
+    date_column,
+    one_table,
+    rows,
+)
 from tests.unit.execution._r3_scenarios import without_companion
-
-_READ = {"id": "date/strptime/v1", "format": "%d/%m/%Y"}
-_WRITE = {"id": "date/strftime/v1", "format": "%m/%d/%Y"}
-# 2 January, a second date, a missing value and a cell that does not parse.
-_CELLS = ["02/01/2026", "05/03/2026", "", "bad"]
-_SHIFTED = ["02/01/2026", "04/04/2026", None, None]  # both dates moved 30 days
-_PRESERVED = ["02/01/2026", "03/05/2026", None, None]  # 5 March is listed to be kept
-_REPEATS = 50
-
-
-def _date_column(
-    output: dict[str, Any] | None = _WRITE, *, preserve: bool = False
-) -> dict[str, Any]:
-    fields: dict[str, Any] = {
-        "logical_type": "date",
-        "parse_format": _READ,
-        "error_policy": "null",
-        "sentinel_to_null": {"id": "sentinel/exact/v1", "values": [""]},
-        "provider_config": {"min_days": 30, "max_days": 30},
-        "namespace": "seen",
-    }
-    if output is not None:
-        fields["output_format"] = output
-    if preserve:  # a typed date only: a text one would need the `date_format` a declaration bars
-        fields["provider_config"]["preserve_values"] = ["2026-03-05"]
-    return column("seen", "date_shift", **fields)
-
-
-def _rows() -> tuple[list[str], list[str]]:
-    ids = [f"P{i:05d}" for i in range(len(_CELLS) * _REPEATS)]
-    return ids, _CELLS * _REPEATS
-
-
-def _one_table(tmp_path: Path, preserve: bool, **kwargs: Any) -> Any:
-    ids, cells = _rows()
-    path = write_csv(
-        tmp_path / "t.csv", ["id", "seen"], [list(r) for r in zip(ids, cells, strict=True)]
-    )
-    columns = [column("id"), _date_column(preserve=preserve)]
-    raw = config(columns, source_path=path, table="t")
-    return run(raw, {"t": text_table(id=ids, seen=cells)}, **kwargs)
 
 
 def _linked(tmp_path: Path, preserve: bool, **kwargs: Any) -> Any:
-    ids, cells = _rows()
+    ids, cells = rows()
     parent = write_csv(tmp_path / "p.csv", ["id"], [[i] for i in ids])
     child = write_csv(
         tmp_path / "c.csv", ["pid", "seen"], [list(r) for r in zip(ids, cells, strict=True)]
@@ -76,7 +44,7 @@ def _linked(tmp_path: Path, preserve: bool, **kwargs: Any) -> Any:
     raw["tables"].append(
         {
             "name": "c",
-            "columns": [column("pid", "hash", namespace="ids"), _date_column(preserve=preserve)],
+            "columns": [column("pid", "hash", namespace="ids"), date_column(preserve=preserve)],
         }
     )
     raw["relationships"] = [
@@ -90,7 +58,6 @@ def _linked(tmp_path: Path, preserve: bool, **kwargs: Any) -> Any:
     return run(raw, {"p": text_table(id=ids), "c": text_table(pid=ids, seen=cells)}, **kwargs)
 
 
-_ONE_TABLE = {"full_frame": {}, "chunked": {"auto_chunk_threshold_rows": 10}}
 _LINKED = {
     "auto": {},
     "full_frame": {"execution_mode": "full_frame"},
@@ -100,8 +67,8 @@ _LINKED = {
 
 
 def _check(result: Any, table: str, preserve: bool) -> None:
-    expected = _PRESERVED if preserve else _SHIFTED
-    assert result.outputs[table].column("seen").to_pylist() == expected * _REPEATS
+    expected = PRESERVED if preserve else SHIFTED
+    assert result.outputs[table].column("seen").to_pylist() == expected * REPEATS
 
 
 @contextmanager
@@ -115,10 +82,10 @@ def _companion(state: str) -> Iterator[None]:
 
 @pytest.mark.parametrize("preserve", [False, True], ids=["shifted", "preserved"])
 @pytest.mark.parametrize("companion", ["installed", "absent"])
-@pytest.mark.parametrize("lane", list(_ONE_TABLE))
+@pytest.mark.parametrize("lane", list(ONE_TABLE))
 def test_one_table(tmp_path: Path, lane: str, companion: str, preserve: bool) -> None:
     with _companion(companion):
-        _check(_one_table(tmp_path, preserve, **_ONE_TABLE[lane]), "t", preserve)
+        _check(one_table(tmp_path, preserve, **ONE_TABLE[lane]), "t", preserve)
 
 
 @pytest.mark.parametrize("preserve", [False, True], ids=["shifted", "preserved"])
@@ -130,26 +97,14 @@ def test_linked_tables(tmp_path: Path, lane: str, companion: str, preserve: bool
 
 
 def test_without_an_output_format_the_text_output_is_unchanged(tmp_path: Path) -> None:
-    ids, cells = _rows()
+    ids, cells = rows()
     path = write_csv(
         tmp_path / "t.csv", ["id", "seen"], [list(r) for r in zip(ids, cells, strict=True)]
     )
-    raw = config([column("id"), _date_column(None)], source_path=path, table="t")
+    raw = config([column("id"), date_column(None)], source_path=path, table="t")
     result = run(raw, {"t": text_table(id=ids, seen=cells)})
     got = result.outputs["t"].column("seen").to_pylist()
-    assert got == ["2026-02-01", "2026-04-04", None, None] * _REPEATS
-
-
-@NEEDS_COMPANION
-@pytest.mark.parametrize("lane", list(_ONE_TABLE))
-def test_the_native_way_runs_where_the_add_on_is_installed(tmp_path: Path, lane: str) -> None:
-    metrics = _one_table(tmp_path, False, **_ONE_TABLE[lane]).quality_metrics
-    if lane == "chunked":
-        ran = metrics["chunked_route"]["columns"]
-    else:
-        ran = metrics["unified_slice_activation"]["nodes"].values()
-    seen = next(c for c in ran if c["strategy"] == "date_shift")
-    assert seen["executed_backend"] == "rust_companion"
+    assert got == ["2026-02-01", "2026-04-04", None, None] * REPEATS
 
 
 _PEOPLE = 20
@@ -168,7 +123,7 @@ def test_each_person_is_shifted_the_same_on_both_tables(
     window = {"min_days": -30, "max_days": 30, "group_by": "who"}
 
     def date(name: str) -> dict[str, Any]:
-        spec = _date_column()
+        spec = date_column()
         return {**spec, "name": name, "provider_config": window}
 
     parent = write_csv(
@@ -217,13 +172,13 @@ def test_a_date_as_a_linked_key_with_one_formatted_end_is_still_refused(
     child = write_csv(tmp_path / "c.csv", ["day"], [[d] for d in days])
 
     def key(output: dict[str, Any] | None) -> dict[str, Any]:
-        spec = {**_date_column(output), "name": "day", "error_policy": "fail"}
+        spec = {**date_column(output), "name": "day", "error_policy": "fail"}
         return {**spec, "namespace": "dates"}
 
     raw = config([key(None)], source_path=path, table="p")
     raw["sources"]["c"] = {"type": "file", "format": "csv", "has_header": True, "path": child}
     raw["targets"]["c"] = {"type": "file", "format": "csv", "path": child + ".out"}
-    raw["tables"].append({"name": "c", "columns": [key(_WRITE)]})
+    raw["tables"].append({"name": "c", "columns": [key(WRITE)]})
     raw["relationships"] = [
         {
             "parent": {"table": "p", "columns": ["day"]},
