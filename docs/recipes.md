@@ -227,7 +227,7 @@ domain_for("email")  # Domain.CONTACT
 
 The same `domain` appears on each `FieldStats` and `DetectorMatch` in the profile.
 
-## (e) Repair a CSV with records wider than its header
+## (e) Repair a CSV whose records do not match its header
 
 Decoy reads each value under the header name at its position. Extra fields at the end of a record that
 are all empty are dropped, so `1,Ann,` and `1,Ann,,,` under `id,name` are read as `1,Ann`. Empty means
