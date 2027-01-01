@@ -6,5 +6,5 @@ cell of some hundred thousand characters could stall a run. The hits do not chan
 
 `decoy_engine.detection` has three new functions: `contains_email(text)`, `contains_iban(text)` and
 `count_holding_rows(array)`, which counts the rows of a text column that hold each kind.
-The warning codes `warning/unmasked_value_found` and `warning/unmasked_check_incomplete` are registered; no release gives
-either warning yet.
+The warning codes `warning/unmasked_email_found`, `warning/unmasked_iban_found` and
+`warning/unmasked_check_incomplete` are registered; no release gives these warnings yet.

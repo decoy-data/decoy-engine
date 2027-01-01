@@ -56,7 +56,8 @@ __all__ = [
     "TOP_CODE_GENERALIZED",
     "UNDECLARED_OUTPUT_COLUMNS",
     "UNMASKED_CHECK_INCOMPLETE",
-    "UNMASKED_VALUE_FOUND",
+    "UNMASKED_EMAIL_FOUND",
+    "UNMASKED_IBAN_FOUND",
     "VALIDATOR_SKIP_MISSING_COLUMN",
     "VALIDATOR_SKIP_MISSING_TABLE",
     "VALUE_REUSE_FIXED_POINT",
@@ -235,9 +236,14 @@ UNMASKED_CHECK_INCOMPLETE = _d(
     "The check of unmasked columns did not finish.",
     since=UNRELEASED,
 )
-UNMASKED_VALUE_FOUND = _d(
-    "unmasked_value_found",
-    "A column that goes out unmasked holds email addresses or IBANs.",
+UNMASKED_EMAIL_FOUND = _d(
+    "unmasked_email_found",
+    "A column that goes out unmasked holds email addresses.",
+    since=UNRELEASED,
+)
+UNMASKED_IBAN_FOUND = _d(
+    "unmasked_iban_found",
+    "A column that goes out unmasked holds IBANs.",
     since=UNRELEASED,
 )
 VALUE_REUSE_FIXED_POINT = _d("value_reuse_fixed_point", "Value reuse fixed point.")
