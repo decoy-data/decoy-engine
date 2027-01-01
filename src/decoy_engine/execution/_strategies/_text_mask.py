@@ -31,6 +31,8 @@ Config keys accepted via ``plan.provider_config``:
 
 from __future__ import annotations
 
+import re
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
@@ -69,6 +71,10 @@ _SUB_FLOOR_NOTE = (
 )
 
 
+# One `name=count` pair of `by_detector`; a custom detector id may hold a comma or an equals sign.
+_DETECTOR_COUNT = re.compile(r"(.+?)=(\d+)(?:, |$)")
+
+
 def text_mask_sub_floor_warning(
     notices: Mapping[str, int], *, policy: str | None, column: str
 ) -> QualityWarning:
@@ -87,6 +93,18 @@ def text_mask_sub_floor_warning(
             "total": sum(notices.values()),
             "note": _SUB_FLOOR_NOTE,
         },
+    )
+
+
+def add_sub_floor_warnings(first: QualityWarning, second: QualityWarning) -> QualityWarning:
+    """The warning of the spans that `first` and `second` count for one column, as one run over
+    both sets of rows reports it. The counts are read back from the text built above."""
+    counts: Counter[str] = Counter()
+    for warning in (first, second):
+        for name, count in _DETECTOR_COUNT.findall(str(warning.detail["by_detector"])):
+            counts[name] += int(count)
+    return text_mask_sub_floor_warning(
+        counts, policy=str(first.detail["policy"]), column=str(first.column)
     )
 
 

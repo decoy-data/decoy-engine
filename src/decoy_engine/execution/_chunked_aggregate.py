@@ -9,6 +9,7 @@ import dataclasses
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine.execution._strategies._text_mask import add_sub_floor_warnings
 
 __all__ = [
     "CHUNK_SUMMED_WARNING_CODES",
@@ -36,16 +37,19 @@ def fold_warnings(seen: list[Any], result: Any) -> None:
     """Add one chunk's warnings of one table to `seen`, which keeps first-emission order.
 
     An equal warning is kept once (equality, because a detail is unhashable); a counting one
-    (`CHUNK_SUMMED_WARNING_CODES`) adds its counts to the column's first."""
+    adds its counts to the column's first. The `text_mask` span warning counts too: two chunks
+    with the same spans give equal warnings that still stand for different rows."""
     for warning in result.warnings:
-        if warning.code in CHUNK_SUMMED_WARNING_CODES:
+        spans = warning.code == reasons.warning.TEXT_MASK_SUB_FLOOR_SPAN_HANDLED
+        if spans or warning.code in CHUNK_SUMMED_WARNING_CODES:
             same = [
                 i
                 for i, w in enumerate(seen)
                 if (w.code, w.column) == (warning.code, warning.column)
             ]
             if same:
-                seen[same[0]] = _added(seen[same[0]], warning)
+                merge = add_sub_floor_warnings if spans else _added
+                seen[same[0]] = merge(seen[same[0]], warning)
                 continue
         if warning not in seen:
             seen.append(warning)
