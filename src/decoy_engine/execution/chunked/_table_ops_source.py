@@ -136,7 +136,7 @@ class TableOpsSource(PinnedSource):
         for batch in self.raw.iter_batches(batch_rows):
             upto = int(np.searchsorted(positions, offset + batch.num_rows))
             if upto > done:
-                local = pa.array(positions[done:upto] - offset)
+                local = pa.array(positions[done:upto] - offset, pa.int64())
                 columns = [
                     derived.column(name).slice(done, upto - done).combine_chunks()
                     if name in derived.column_names
