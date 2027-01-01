@@ -520,7 +520,7 @@ def test_run_fk_out_of_core_orphan_policies_match_pandas(tmp_path, policy: Orpha
         assert out.warnings[0].code == "orphan_fk"
         assert out.warnings[0].detail["orphan_rows"] == 1
     else:
-        assert out.warnings == ()
+        assert [(w.code, w.detail["orphan_rows"]) for w in out.warnings] == [("orphan_fk", 1)]
 
 
 def test_run_fk_out_of_core_chain_matches_pandas(tmp_path) -> None:

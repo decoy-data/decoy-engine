@@ -85,7 +85,8 @@ def _resident_parquet(descriptor: dict[str, Any], field_key: str, table: str) ->
 
 def _resident_fixed_width(descriptor: dict[str, Any], field_key: str, table: str) -> ProfileSource:
     path = descriptor_path(descriptor, field_key)
-    return FixedWidthFileSource(Path(path), _layout(descriptor, field_key), field_key=field_key)
+    layout = _layout(descriptor, field_key)
+    return FixedWidthFileSource(Path(path), layout, field_key=field_key, table=table)
 
 
 def _lazy_csv(

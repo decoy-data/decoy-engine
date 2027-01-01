@@ -131,3 +131,26 @@ def test_fingerprints_diff_names_the_moved_column() -> None:
     diffs = fingerprints_diff(table_fingerprint(_base()), table_fingerprint(other))
     assert any("column 's' values differ" in d for d in diffs)
     assert not any("column 'i'" in d for d in diffs)
+
+
+def _described(blob: bytes) -> pa.Table:
+    return _base().replace_schema_metadata({b"pandas": blob})
+
+
+_BLOB = b'{"creator": {"library": "pyarrow", "version": "1.0"}, "pandas_version": "2.3.3"}'
+
+
+def test_the_writer_version_alone_does_not_move_the_digest() -> None:
+    other = _BLOB.replace(b'"1.0"', b'"99.1.2"')
+    assert not _differs(_described(_BLOB), _described(other))
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [(b'"2.3.3"', b'"2.3.4"'), (b'"pyarrow"', b'"other"'), (b'}, "pandas', b'},  "pandas')],
+    ids=["sibling-key", "writer-name", "one-more-space"],
+)
+def test_any_other_byte_of_the_pandas_metadata_moves_the_digest(old: bytes, new: bytes) -> None:
+    changed = _BLOB.replace(old, new)
+    assert changed != _BLOB
+    assert _differs(_described(_BLOB), _described(changed))

@@ -132,6 +132,10 @@ def test_sequential_covered_quarantines_exactly_the_failed_child_rows(tmp_path: 
         ("cid", 4),
     ]
     assert published["orders"].column("pid").to_pylist() == ["s0", "s2", "s3", "s5"]
+    (orphans,) = [w for w in result.warnings if w.code == "orphan_fk"]
+    # Three orphans, two of them set aside: the note says the rule ran, not that each got a key.
+    assert orphans.detail["orphan_rows"] == 3
+    assert orphans.detail["note"] == "the parent column's rule was applied to these orphan keys"
     entries = [json.loads(line) for line in qpath.read_text().splitlines()]
     assert [e["pid"] for e in entries if e["_source_table"] == "orders"] == ["s1", "s4"]
     assert all(e["cid"] is None for e in entries if e["_source_table"] == "orders")

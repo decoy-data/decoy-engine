@@ -18,7 +18,7 @@ tables passed to `run_pipeline`, lazy sources, and the transactional sink.
 - A declared column that the source does not have is refused before any masking.
 - Reader errors name the table, line and counts. They never quote a cell.
 - Empty extra fields at the end of a CSV record are dropped. A record with an extra field that holds
-  something is refused. A record with fewer fields is read with empty last columns.
+  something is refused. A record with fewer fields is refused too; only a blank line is skipped.
 - Fixed-width sources need a `layout`. A layout is forbidden on CSV and Parquet.
 - A transactional sink publishes every output file at once or none of them. A
   pre-existing non-empty target makes the commit fail closed.

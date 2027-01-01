@@ -441,17 +441,14 @@ class ParquetFileSource(_PolicyBound):
 
 @dataclass(frozen=True)
 class FixedWidthFileSource(_PolicyBound):
-    """`ProfileSource` for a local fixed-width file.
-
-    Row count is exact and costs one framing pass of the shared record parser (no casts; blank
-    lines skipped, a missing final newline fine). The bounded sample reads only
-    the first `sample_rows` records.
-    """
+    """Local fixed-width `ProfileSource`: an exact row count from one framing pass (no casts), and
+    a bounded sample of the first `sample_rows` records."""
 
     path: Path
     layout: Any
     access: FileAccess | None = field(default=None, compare=False, repr=False)
     field_key: str = field(default="source.path", compare=False)
+    table: str | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if self.access is None:
@@ -459,20 +456,23 @@ class FixedWidthFileSource(_PolicyBound):
 
     def row_count(self) -> RowCount:
         with self._handle() as handle:
-            return RowCount(count_fixed_width_records(handle, self.layout), exact=True)
+            count = count_fixed_width_records(handle, self.layout, table=self.table)
+        return RowCount(count, exact=True)
+
+    def _read(self, records: int | None = None) -> pd.DataFrame:
+        with self._handle() as handle:
+            return read_fixed_width_handle(
+                handle, self.layout, max_records=records, table=self.table
+            )
 
     def schema(self) -> pa.Schema:
-        with self._handle() as handle:
-            one_row = read_fixed_width_handle(handle, self.layout, max_records=1)
-        return pa.Table.from_pandas(one_row, preserve_index=False).schema
+        return pa.Table.from_pandas(self._read(1), preserve_index=False).schema
 
     def sample_frame(self, sample_rows: int) -> pd.DataFrame:
-        with self._handle() as handle:
-            return read_fixed_width_handle(handle, self.layout, max_records=sample_rows)
+        return self._read(sample_rows)
 
     def to_frame(self) -> pd.DataFrame:
-        with self._handle() as handle:
-            return read_fixed_width_handle(handle, self.layout)
+        return self._read()
 
 
 # ---------------------------------------------------------------------

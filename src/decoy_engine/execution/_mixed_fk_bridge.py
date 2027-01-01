@@ -150,8 +150,7 @@ def _resolve_arrow(
             raise orphan_fk_violation_error(edge, int(orphan_count))
         if policy is OrphanPolicy.REMAP:
             _reject_remap(edge)([])
-        if policy is OrphanPolicy.WARN:
-            warnings = (orphan_fk_warning(edge, int(orphan_count)),)
+        warnings = (orphan_fk_warning(edge, int(orphan_count)),)
     taken = pc.take(parent_c, indices)
     resolved = pc.if_else(orphan_mask, child_c, taken)  # type: ignore[attr-defined, unused-ignore]
     if pa.types.is_string(common) or pa.types.is_large_string(common):

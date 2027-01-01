@@ -14,6 +14,7 @@ import os
 from collections.abc import Callable
 from typing import Any, BinaryIO, TextIO, cast
 
+from decoy_engine import reasons
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess import FileHandle
 from decoy_engine.io.csv_bytes import GuardedBytes, PieceCheck, Refusal, Watch
@@ -31,6 +32,7 @@ _BYTE_CODES = (
     CODES.SOURCE_FILE_LONE_CR,
     CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH,
     CODES.SOURCE_FILE_DAMAGED_COMPRESSED,
+    reasons.runtime.CSV_MALFORMED,
 )
 
 

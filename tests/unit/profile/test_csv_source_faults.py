@@ -255,8 +255,8 @@ def test_a_quote_or_a_wide_character_at_a_block_border_is_read(tmp_path: Path, a
 
 
 @pytest.mark.parametrize("has_header", [True, False])
-def test_a_short_row_of_a_headed_file_stays_accepted(tmp_path: Path, has_header) -> None:
-    (tmp_path / "d.csv").write_bytes(b"name,n\nabc\ndef,2\n")
+def test_an_empty_last_cell_of_a_headed_file_stays_accepted(tmp_path: Path, has_header) -> None:
+    (tmp_path / "d.csv").write_bytes(b"name,n\nabc,\ndef,2\n")
 
     for route in ("whole", "chunked", "lazy-batches", "scan", "capacity"):
         ROUTES[route](_descriptor(tmp_path / "d.csv"))

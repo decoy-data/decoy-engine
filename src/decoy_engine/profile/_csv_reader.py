@@ -4,7 +4,7 @@
 `_read_csv_rows`, so there is one copy of the headerless width scan in the engine.
 
 With a header, `io.csv_widths` counts the fields of each record in the stream pandas reads and
-refuses a record with more fields than the header. A shorter one passes: its last columns are empty.
+refuses a record with more or fewer fields than the header (a blank one is no record).
 pandas cannot fail closed on a headerless file whose rows disagree with `column_names` either: it
 pads a short row, and drops or shifts a long one. So a headerless read first checks the field count
 of each consumed record with the stdlib `csv` parser, then reads by position and assigns the names.
@@ -53,10 +53,12 @@ from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRol
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
 from decoy_engine.io.csv_bytes import GuardedBytes, Refusal, Watch
 from decoy_engine.io.csv_widths import (
+    RawStart,
     RecordWidths,
     closed_records,
     is_blank_record,
     takes_c_parser,
+    two_marks,
 )
 from decoy_engine.io.number_text import LongExponentWatch
 from decoy_engine.profile._csv_columns import (
@@ -79,6 +81,7 @@ from decoy_engine.profile._csv_decode import (
     open_quote_refusal,
     refusing,
     typed_fault,
+    width_refusal,
 )
 from decoy_engine.profile._csv_guard import GuardedHandle, passes_through
 from decoy_engine.profile._csv_numbers import typed_chunks, typed_frame
@@ -157,6 +160,7 @@ def resolve_column_names_file(path: str, *, delimiter: str, table: str) -> tuple
         failure = "not found" if isinstance(exc, FileNotFoundError) else "not readable"
     if failure is None and len(data) > _HEADER_FILE_MAX_BYTES:
         failure = "too large"  # the file grew after the `fstat` check
+    failure = "two byte order marks" if two_marks(data) else failure
     if failure is not None:
         raise _names_file_refusal(table, failure)
     records: list[list[str]] = []
@@ -231,10 +235,7 @@ def byte_refusals(table: str) -> tuple[Refusal, Refusal]:
 
 def header_widths(table: str, delimiter: str, rows: int | None) -> RecordWidths:
     """A fresh width check for one read (of `rows` records at most) of a CSV with a header."""
-
-    def refuse(detail: str) -> PipelineValidationError:
-        return source_refusal(CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH, table, detail)
-
+    refuse = partial(width_refusal, source_refusal, table)
     return RecordWidths(delimiter, refuse, _record_reader, rows)
 
 
@@ -246,9 +247,8 @@ def _guarded(
     widths: Callable[[], RecordWidths] | None = None,
     facts: ReadFacts | None = None,
 ) -> GuardedHandle:
-    """The one byte guard of this module, with the one mapping of its two refusals to codes. For a
-    file with a header, `widths` makes the check of the fields of each record."""
-    check = None if widths is None else widths()
+    """The one byte guard here, with the check of a headed file (`widths`) or of its first bytes."""
+    check = widths() if widths else RawStart(partial(width_refusal, source_refusal, table))
     if facts is not None:
         facts.widths = check
     handle = GuardedHandle(open_handle, compression, *byte_refusals(table), watch, check)

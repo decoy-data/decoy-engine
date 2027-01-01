@@ -42,6 +42,7 @@ First cut (thin vertical slice):
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Any
 
 import pyarrow as pa
 import pytest
@@ -283,6 +284,25 @@ class TestByteParityWithRemapOrphans:
         # REMAP orphan gets a non-null, non-source value.
         assert chunked_child[3] is not None
         assert chunked_child[3] != "c9"
+
+    def test_the_chunked_entry_says_it_cannot_count_orphans(self) -> None:
+        """It masks the child without the parent's keys, so no warning is not a count of zero."""
+        config = _fk_config()
+        seen: list[Any] = []
+        list(
+            run_mask_pipeline_chunked(
+                config,
+                _chunks(["c1", "orphan_x"], "customer_id", 2),
+                table="orders",
+                source_schema=declared_schema(config, "orders"),
+                engine_version=_ENGINE,
+                chunk_result_sink=seen,
+            )
+        )
+        assert [w.code for r in seen for w in r.warnings if w.code == "orphan_fk"] == []
+        assert "cannot count orphan rows" in " ".join(
+            str(run_mask_pipeline_chunked.__doc__).split()
+        )
 
     def test_chunk_boundary_does_not_affect_output(self) -> None:
         """Varying the chunk boundary must not change the masked output."""

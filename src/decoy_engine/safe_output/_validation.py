@@ -47,7 +47,6 @@ _FIXED: dict[str, str] = {
     "iterable_type": "Input should be iterable",
     "iteration_error": "Error iterating over object.",
     "string_type": "Input should be a valid string",
-    "string_sub_type": "Input should be a string, not an instance of a subclass of str",
     "string_unicode": "Input should be a valid string, unable to parse raw data as unicode",
     "string_not_ascii": "String should contain only ASCII characters",
     "mapping_type": "Input should be a valid mapping",
@@ -106,6 +105,14 @@ _FIXED: dict[str, str] = {
     "complex_type": "Input should be a valid python complex object, a number, or a valid "
     "complex string",
     "complex_str_parsing": "Input should be a valid complex string",
+    "recursion_depth_exceeded": "Recursion error - maximum validation depth exceeded",
+    "frozen_dict_type": "Input should be a valid frozendict",
+    "ordered_dict_type": "Input should be a valid OrderedDict",
+    "counter_type": "Input should be a valid Counter",
+    "deque_type": "Input should be a valid deque",
+    "ellipsis_error": "Input should be the 'Ellipsis' literal",
+    "fraction_type": "Fraction input should be an integer, float, string or Fraction object",
+    "fraction_parsing": "Input is not a valid fraction",
 }
 
 # Error types whose template names schema-derived limits or expected sets. Each row lists the
@@ -118,6 +125,10 @@ _FORMATTED: dict[str, tuple[str, tuple[str, ...]]] = {
     ),
     "dataclass_type": (
         "Input should be a dictionary or an instance of {class_name}",
+        ("class_name",),
+    ),
+    "named_tuple_type": (
+        "Input should be a tuple, list, dictionary or an instance of {class_name}",
         ("class_name",),
     ),
     "dataclass_exact_type": ("Input should be an instance of {class_name}", ("class_name",)),

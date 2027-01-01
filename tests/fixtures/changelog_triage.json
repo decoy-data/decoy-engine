@@ -1,4 +1,11 @@
 {
+  "0.28.37": {
+    "A CSV with a header is refused when a record has fewer field": "the Breaking bullet on a CSV record with fewer fields than the header covers it",
+    "A categorical (dictionary) Parquet column of strings with a ": "a fix: the run it names as refused now works; no run that worked before fails",
+    "A declared date column with `date_shift` and an `output_form": "a fix: the clean cell it names as refused is now written; no run that worked before fails",
+    "- A linked date key where only one side has an `output_forma": "a known limit, as on 0.28.36: the same jobs were refused there, or emptied the child key",
+    "- A sequential run with the integrity check can refuse a job": "a known limit, as on 0.28.36: the sequential run was refused there too"
+  },
   "0.28.31": {
     "A name such as `source https://user:pw@host/x` is refused at": "the Breaking bullet on a name that holds a password URL covers it"
   },

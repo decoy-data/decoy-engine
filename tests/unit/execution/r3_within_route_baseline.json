@@ -6577,6 +6577,7 @@
    "timings": "tuple"
   },
   "warnings": [
+   "QualityWarning(code='orphan_fk', provider='ns', column='parent_id', detail={'parent_table': 'parent', 'parent_columns': 'id', 'child_table': 'child', 'child_columns': 'parent_id', 'orphan_rows': 4, 'note': \"the parent column's rule was applied to these orphan keys\"})",
    "QualityWarning(code='out_of_core_caller_managed_residency', provider='out_of_core_route', column=None, detail={'resident_source': True, 'no_sink': True, 'message': \"out-of-core residency bound not guaranteed for this call: a resident pa.Table source; no sink (the whole output is held resident). Engine-controlled peak residency is bounded with respect to table row cardinality only when every source is a LazySource and the sink consumes write_batches incrementally without retaining the stream (e.g. ParquetTransactionalSink). To run bounded, pass a LazySource per table plus such a sink; or force execution_mode='full_frame' to run resident at your own memory risk.\"})"
   ]
  },
@@ -8012,7 +8013,9 @@
    "timing_count_positive": true,
    "timings": "tuple"
   },
-  "warnings": []
+  "warnings": [
+   "QualityWarning(code='orphan_fk', provider='ns', column='parent_id', detail={'parent_table': 'parent', 'parent_columns': 'id', 'child_table': 'child', 'child_columns': 'parent_id', 'orphan_rows': 4, 'note': \"the parent column's rule was applied to these orphan keys\"})"
+  ]
  },
  "seq_fk_orphans_warn": {
   "execution": {
