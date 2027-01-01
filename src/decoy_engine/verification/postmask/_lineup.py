@@ -36,6 +36,7 @@ class TypedRun:
 
 _ROWS = "post_scan_rows_do_not_line_up"
 _TEXT = "post_scan_source_text_is_missing"
+_SENTINELS = "post_scan_source_text_not_compared_with_sentinels"
 
 
 def _stayed(rows: int, removed: Collection[int], published: int) -> np.ndarray | None:
@@ -51,8 +52,8 @@ def blocked(report: dict[str, Any], problem: str | None) -> dict[str, Any]:
     return report
 
 
-def _is_text(cells: Any) -> bool:
-    return isinstance(next((c for c in cells if not is_null_cell(c)), None), str)
+def _holds_text(cells: Any) -> bool:
+    return any(isinstance(c, str) for c in cells if not is_null_cell(c))
 
 
 def _either(typed: Any, written: np.ndarray, out: Any, stayed: np.ndarray) -> Any:
@@ -77,34 +78,36 @@ def as_written(
     Sources nobody typed come back as given."""
     if typed is None:
         return sources, sources, None
-    removed, texts, expected = typed.removed, typed.texts, typed.spelled
     whole, lined = dict(sources), dict(sources)
-    problem: str | None = None
-    for name, out in outputs.items():
-        frame = sources.get(name)
-        if frame is None:
-            continue
-        stayed = _stayed(len(frame), removed.get(name, ()), len(out))
+    problems: list[str] = []
+    for name in [n for n in outputs if n in sources]:
+        frame, out = sources[name], outputs[name]
+        stayed = _stayed(len(frame), typed.removed.get(name, ()), len(out))
         if stayed is None:
-            problem = _ROWS
-            continue
-        for column in expected.get(name, ()):
-            # A column with declared sentinel dates is compared by its typed value alone.
-            if (name, column) in declared or column not in frame.columns or column not in out:
-                continue
-            if not _is_text(out[column]):
-                continue
-            held = texts.get(name)
-            if held is None or column not in held.column_names or held.num_rows != len(frame):
-                problem = _TEXT
-                continue
-            written = held.column(column).to_numpy(zero_copy_only=False)
-            merged = _either(frame[column], written, out[column], stayed)
-            if merged is not frame[column]:
-                frame = frame.assign(**{column: merged})
-        whole[name] = frame
-        lined[name] = frame if stayed.all() else frame[stayed]
-    return whole, lined, problem
+            problems.append(_ROWS)
+        else:
+            for column in typed.spelled.get(name, ()):
+                sentinels = (name, column) in declared
+                frame, why = _written_back(frame, out, column, stayed, typed.texts.get(name))
+                # A declared contract admits no preserved dates, so no run reaches this.
+                problems += [why] if why else [_SENTINELS] if sentinels else []
+            whole[name] = frame
+            lined[name] = frame if stayed.all() else frame[stayed]
+    return whole, lined, problems[0] if problems else None
+
+
+def _written_back(
+    frame: Any, out: Any, column: str, stayed: np.ndarray, held: pa.Table | None
+) -> tuple[Any, str | None]:
+    """`frame` with `column` as it is compared, and why its text could not be. A column absent
+    from either side is named by the policy check."""
+    if column not in frame.columns or column not in out.columns or not _holds_text(out[column]):
+        return frame, None
+    if held is None or column not in held.column_names or held.num_rows != len(frame):
+        return frame, _TEXT
+    written = held.column(column).to_numpy(zero_copy_only=False)
+    merged = _either(frame[column], written, out[column], stayed)
+    return (frame if merged is frame[column] else frame.assign(**{column: merged})), None
 
 
 def _without_removed(table: TableBatches, stayed: np.ndarray, published: int) -> TableBatches:
@@ -131,10 +134,8 @@ def batch_baseline(
     comparison of each column that `sources` reads as a pair, and what could not be made."""
     lined, compared = dict(sources), dict(outputs)
     problem: str | None = None
-    for name, out in outputs.items():
-        source = sources.get(name)
-        if source is None:
-            continue
+    for name in [n for n in outputs if n in sources]:
+        source, out = sources[name], outputs[name]
         stayed = _stayed(source.num_rows, removed.get(name, ()), out.num_rows)
         if stayed is None:
             problem = _ROWS

@@ -12,6 +12,8 @@ from typing import Any
 
 import pyarrow as pa
 
+from decoy_engine._arrow_types import holds_text_or_view
+
 
 class SourceTexts:
     """`columns` maps each table to the columns whose text to keep. `chunks` keeps the text of a
@@ -50,6 +52,9 @@ class SourceTexts:
         self._parts, self._rows = {}, {}
         return found
 
+    def __bool__(self) -> bool:
+        return bool(self._parts)
+
     def __repr__(self) -> str:
         return f"SourceTexts(columns={sum(len(c) for c in self._columns.values())})"
 
@@ -78,7 +83,9 @@ def keep_source_texts(run: Any, kept: Collection[tuple[str, str]], *, chunks: bo
 def source_texts(run: Any) -> dict[str, pa.Table]:
     """The text `run` kept, without the rows quarantine removed after the cast."""
     texts = getattr(run, "_texts", None)
-    return {} if texts is None else texts.take(run._ledger.is_quarantined)
+    if not texts:
+        return {}
+    return texts.take(run._ledger.is_quarantined)
 
 
 def beside_text(
@@ -96,7 +103,9 @@ def beside_text(
         if name not in typed.column_names or name not in raw.column_names:
             continue
         written = raw.column(name).combine_chunks().filter(stayed)
-        if not (pa.types.is_string(written.type) or pa.types.is_large_string(written.type)):
+        if holds_text_or_view(written.type):
+            written = written.cast(pa.string())
+        else:
             written = pa.nulls(len(written), pa.string())
         pair = pa.StructArray.from_arrays(
             [typed.column(name).combine_chunks(), written], names=["typed", "text"]

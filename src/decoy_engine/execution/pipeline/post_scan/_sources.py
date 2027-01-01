@@ -15,6 +15,7 @@ from typing import Any
 
 import pyarrow as pa
 
+from decoy_engine._arrow_types import holds_text_or_view
 from decoy_engine.declared_casting import beside_text, source_texts, text_columns
 from decoy_engine.execution._chunked_input import SourceFacts, check_opened
 from decoy_engine.execution._pipeline_sources import materialize_source
@@ -148,7 +149,7 @@ class GateSources:
                 c
                 for c in found.get(name, ())
                 if c in staged[name].schema.names
-                and pa.types.is_string(staged[name].schema.field(c).type)
+                and holds_text_or_view(staged[name].schema.field(c).type)
             ]
             for name in tables
         }
