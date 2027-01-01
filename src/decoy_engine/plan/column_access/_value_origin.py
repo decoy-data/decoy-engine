@@ -136,6 +136,12 @@ class _Makers:
         )
 
 
+def copies_into(listed: bool, composite: bool) -> bool:
+    """Whether the run copies a parent key into a child key column. A single-column key with no
+    entry has no step of its own, so the config proves no write to it."""
+    return listed or composite
+
+
 class ValueOrigins:
     """The value origins of every column of `config`."""
 
@@ -274,10 +280,9 @@ class ValueOrigins:
         return self._settled[column]
 
     def _steps(self, column: Column) -> list[tuple[Column, str, bool]]:
-        """The parent keys the run copies into `column`. A single-column key with no entry has no
-        step of its own, so the config proves no write to it."""
+        """The parent keys the run copies into `column` (`copies_into`)."""
         listed = column in self._entries
-        return [step for step in self._parents.get(column, ()) if listed or step[2]]
+        return [step for step in self._parents.get(column, ()) if copies_into(listed, step[2])]
 
     def _settle(self, column: Column) -> _Makers:
         entry = self._entries.get(column)

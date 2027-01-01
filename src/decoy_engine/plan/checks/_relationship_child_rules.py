@@ -44,6 +44,7 @@ from decoy_engine.contracts.group_options import effective_entries
 from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan.checks._same_rule import Namespaces, same_options, same_rule
 from decoy_engine.plan.column_access import MASKS_EVERY_VALUE, MAY_KEEP_A_VALUE, has_when
+from decoy_engine.plan.column_access._value_origin import copies_into
 
 __all__ = [
     "MASKS_EVERY_VALUE",
@@ -169,12 +170,13 @@ class _Keys:
         """The rules at the top of the chain, each with the pair that reads it; `None` for a
         generated or unlisted column.
 
-        An unlisted column in the middle of a chain is written only as a member of a composite
-        key. A single-column key has no step of its own then, so its values are the source's."""
+        An unlisted column in the middle of a chain is written only where `copies_into` says so;
+        otherwise its values are the source's."""
         for pair in above:
             entry = self.entries.get(pair.parent)
             written = any(
-                entry is not None or p.composite for p in self.by_child.get(pair.parent, ())
+                copies_into(entry is not None, p.composite)
+                for p in self.by_child.get(pair.parent, ())
             )
             if not written:
                 yield pair, entry
