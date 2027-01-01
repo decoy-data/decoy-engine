@@ -378,13 +378,16 @@ class DeclaredCastRun:
         batch.positions = [positions[i] for i in keep]
         return formatted.take(pa.array(keep, pa.int64())), keep
 
-    def pre_mask(self, sources: Mapping[str, Any], split: Any = None) -> dict[str, Any]:
-        """Cast each declared source whole, except the tables that `split` casts in their lanes."""
+    def pre_mask(
+        self, sources: Mapping[str, Any], split: Any = None, *, keep_text: bool = True
+    ) -> dict[str, Any]:
+        """Cast each declared source whole, except the tables that `split` casts in their lanes.
+        `keep_text` False leaves the source text of a run that reads it again in batches."""
         from decoy_engine.execution._pipeline_sources import materialize_source
 
         out = dict(sources)
         self._by_chunk = split.dispatched if split is not None else ()
-        if self._texts is not None:
+        if keep_text and self._texts is not None:
             self._texts.whole = True
         for table in self._tables:
             if table in sources and table not in self._by_chunk:
@@ -450,9 +453,11 @@ class DeclaredCastRun:
                 out[table] = self.reread(table, src)
         return out
 
-    def load_table(self, table: str, src: Any) -> Any:
+    def load_table(self, table: str, src: Any, *, keep_text: bool = True) -> Any:
         """``src`` cast as one whole-table batch when ``table`` is declared, else unchanged."""
-        return self.pre_mask({table: src})[table] if table in self._tables else src
+        if table not in self._tables:
+            return src
+        return self.pre_mask({table: src}, keep_text=keep_text)[table]
 
     def render_table(
         self, table: str, out: pa.Table, records: Any = ()

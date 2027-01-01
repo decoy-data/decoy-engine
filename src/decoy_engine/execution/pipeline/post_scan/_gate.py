@@ -104,6 +104,9 @@ __all__ = [
 # `pass_failed_with` when the commit is reached and a required gate never ran.
 _NOT_RUN: Final = "PostScanGateNotRun"
 
+# `pass_failed_with` when a mask table was output and nothing it could be compared with was held.
+_NO_SOURCE: Final = "post_scan_table_without_a_source"
+
 
 # Below this cap DuckDB's hash join fails to pin a block even at 100k keys.
 _FLOOR_MB: Final = 128
@@ -127,7 +130,9 @@ class PostScanGate:
         collected: bool = False,
         registry: Any = None,
         table_kinds: Mapping[str, str] | None = None,
+        loader: bool = False,
     ) -> None:
+        self._loader = loader  # the route reads its tables through a loader, not `sources`
         self._table_kinds = table_kinds or {}
         self._integrity = post_scan_integrity_requested(config)
         self._streamed = streamed  # a narrowed `stream` run checks only its own tables' keys
@@ -207,7 +212,10 @@ class PostScanGate:
                 # hold a cell, so only its class leaves the gate.
                 masked = suite_tables(outputs, sources, table_kinds)
                 typed = self._source_side.resident(sources, masked)
-                return self._column_suite(outputs, typed, table_kinds, keys)
+                report = self._column_suite(outputs, typed, table_kinds, keys)
+                if self._lacks_source(outputs, masked):
+                    report["pass_failed_with"] = report.get("pass_failed_with") or _NO_SOURCE
+                return report
 
         views = {name: from_table(name, table) for name, table in outputs.items()}
         self._decide(views, sources, suite)
@@ -288,6 +296,13 @@ class PostScanGate:
     def close(self) -> None:
         """Remove the stage's scratch: the tee's files and every producer's directory."""
         self._scratch.close()
+
+    def _lacks_source(self, outputs: Collection[str], masked: Collection[str]) -> bool:
+        """Whether a mask table the run output has no source to be compared with. A run that
+        reads its tables through a loader holds none by design: its route judges them itself."""
+        if self._loader:
+            return False
+        return any(n not in masked for n in outputs if self._table_kinds.get(n, "mask") == "mask")
 
     def judges_tables(self) -> bool:
         """A route that judges each table while it holds its source (`judge_collected`) says so
@@ -392,7 +407,7 @@ class PostScanGate:
         reported by class name with a blocking verdict, never as a clean pass."""
         wanted = post_scan_integrity_requested(self._config)
         masked = suite_tables(outputs, sources, table_kinds) if wanted else []
-        if not masked:
+        if not masked and not (wanted and self._lacks_source(outputs, masked)):
             self.ran = True
             return
         try:
@@ -410,6 +425,8 @@ class PostScanGate:
                 raise
             failed = safe_error_type(exc).value
             report = {"schema_version": SCHEMA_VERSION, "pass_failed_with": failed}
+        if self._lacks_source(outputs, masked):
+            report["pass_failed_with"] = report.get("pass_failed_with") or _NO_SOURCE
         ner_findings = post_scan_ner_findings(self._config)
         verdict = post_scan_verdict(report, ner_findings=ner_findings)
         report["verdict"] = verdict.as_dict()
@@ -491,7 +508,7 @@ class PostScanGate:
 
         def suite(keys: tuple[KeyResult, ...]) -> dict[str, Any]:
             spelled = self._source_side.staged_spelled(unmasked(self._config), staged, masked)
-            return run_post_mask_tables(
+            report = run_post_mask_tables(
                 {
                     n: self._source_side.batches(n, self._sources[n], spelled=spelled[n])
                     for n in masked
@@ -506,6 +523,9 @@ class PostScanGate:
                 writes=self._writes,
                 _kept=self._kept.rows(masked, self._sources, self._source_side),
             )
+            if self._lacks_source(staged, masked):
+                report["pass_failed_with"] = report.get("pass_failed_with") or _NO_SOURCE
+            return report
 
         return suite
 
@@ -618,6 +638,7 @@ def bind_gate(ctx: PipelineRunContext, route: str | None = None) -> Iterator[Pos
         collected=ctx.sink is None,
         registry=ctx.registry,
         table_kinds=ctx.table_kinds,
+        loader=ctx.source_loader is not None,
     )
     token = _ACTIVE.set(gate)
     try:

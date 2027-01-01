@@ -39,10 +39,14 @@ _TEXT = "post_scan_source_text_is_missing"
 _SENTINELS = "post_scan_source_text_not_compared_with_sentinels"
 
 
-def _stayed(rows: int, removed: Collection[int], published: int) -> np.ndarray | None:
+def _stayed(rows: int, removed: Collection[int], published: int) -> tuple[bool, np.ndarray | None]:
+    """Whether `rows` less the `removed` ones count what was `published`, and which rows stayed:
+    None when no row was removed, so a table that lost nothing costs no array per row."""
+    if not removed:
+        return rows == published, None
     keep = np.ones(rows, dtype=bool)
     keep[list(removed)] = False
-    return keep if int(keep.sum()) == published else None
+    return int(keep.sum()) == published, keep
 
 
 def blocked(report: dict[str, Any], problem: str | None) -> dict[str, Any]:
@@ -56,9 +60,9 @@ def _holds_text(cells: Any) -> bool:
     return any(isinstance(c, str) for c in cells if not is_null_cell(c))
 
 
-def _either(typed: Any, written: np.ndarray, out: Any, stayed: np.ndarray) -> Any:
+def _either(typed: Any, written: np.ndarray, out: Any, stayed: np.ndarray | None) -> Any:
     """`typed`, holding the written text in the rows whose output cell is that text."""
-    rows = np.flatnonzero(stayed)
+    rows = np.arange(len(typed)) if stayed is None else np.flatnonzero(stayed)
     same = repeats(out, written[rows])
     if not same.any():
         return typed
@@ -82,8 +86,8 @@ def as_written(
     problems: list[str] = []
     for name in [n for n in outputs if n in sources]:
         frame, out = sources[name], outputs[name]
-        stayed = _stayed(len(frame), typed.removed.get(name, ()), len(out))
-        if stayed is None:
+        agree, stayed = _stayed(len(frame), typed.removed.get(name, ()), len(out))
+        if not agree:
             problems.append(_ROWS)
         else:
             for column in typed.spelled.get(name, ()):
@@ -92,12 +96,12 @@ def as_written(
                 # A declared contract admits no preserved dates, so no run reaches this.
                 problems += [why] if why else [_SENTINELS] if sentinels else []
             whole[name] = frame
-            lined[name] = frame if stayed.all() else frame[stayed]
+            lined[name] = frame if stayed is None else frame[stayed]
     return whole, lined, problems[0] if problems else None
 
 
 def _written_back(
-    frame: Any, out: Any, column: str, stayed: np.ndarray, held: pa.Table | None
+    frame: Any, out: Any, column: str, stayed: np.ndarray | None, held: pa.Table | None
 ) -> tuple[Any, str | None]:
     """`frame` with `column` as it is compared, and why its text could not be. A column absent
     from either side is named by the policy check."""
@@ -110,9 +114,11 @@ def _written_back(
     return (frame if merged is frame[column] else frame.assign(**{column: merged})), None
 
 
-def _without_removed(table: TableBatches, stayed: np.ndarray, published: int) -> TableBatches:
+def _without_removed(
+    table: TableBatches, stayed: np.ndarray | None, published: int
+) -> TableBatches:
     """`table` without the removed rows."""
-    if stayed.all():
+    if stayed is None or stayed.all():
         return table
 
     def read(columns: Sequence[str], batch_rows: int) -> Iterator[pa.RecordBatch]:
@@ -136,8 +142,8 @@ def batch_baseline(
     problem: str | None = None
     for name in [n for n in outputs if n in sources]:
         source, out = sources[name], outputs[name]
-        stayed = _stayed(source.num_rows, removed.get(name, ()), out.num_rows)
-        if stayed is None:
+        agree, stayed = _stayed(source.num_rows, removed.get(name, ()), out.num_rows)
+        if not agree:
             problem = _ROWS
         else:
             lined[name] = _without_removed(source, stayed, out.num_rows)

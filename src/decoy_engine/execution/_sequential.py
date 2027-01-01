@@ -394,7 +394,8 @@ def run_sequential(
                 _pg_started = _pg.phase_start("mask", table=table)
                 src = source_loader(table)
                 if cast_run is not None:
-                    src = cast_run.load_table(table, src)
+                    # A run that stages its output reads the source text again in batches.
+                    src = cast_run.load_table(table, src, keep_text=sink is None)
                 add_judged_schema(ctx.source_schemas, table, src, graph.edges, config)
                 _pg_rows_in = src.num_rows
                 # The same guard list as run(), table-local (FK children exempt via graph).
