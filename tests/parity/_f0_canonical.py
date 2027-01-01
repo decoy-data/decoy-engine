@@ -21,8 +21,8 @@ in `_f0_expected.py`, captured once from the pre-F1 code.
 from __future__ import annotations
 
 import hashlib
-import json
 import math
+import re
 from typing import Any
 
 import pyarrow as pa
@@ -57,15 +57,17 @@ def _field_signature(field: pa.Field) -> str:
     return f"{field.name}|{field.type}|{int(field.nullable)}|{meta_sig}"
 
 
+_WRITER_VERSION = re.compile(rb'("creator":\s*\{[^{}]*?"version":\s*")[^"]*(")')
+
+
 def _without_writer_version(meta: dict[bytes, bytes]) -> dict[bytes, bytes]:
-    """`meta` without the pyarrow version the pandas metadata records (`creator.version`). It
-    names the library that built the table, so it moves with an upgrade that changes no output."""
+    """`meta` with the pyarrow version emptied in the pandas metadata (`creator.version`), every
+    other byte as it was. It names the library that built the table, so it moves with an upgrade
+    that changes no output."""
     raw = meta.get(b"pandas")
     if raw is None:
         return meta
-    described = json.loads(raw)
-    described.get("creator", {}).pop("version", None)
-    return {**meta, b"pandas": json.dumps(described, sort_keys=True).encode()}
+    return {**meta, b"pandas": _WRITER_VERSION.sub(rb"\1\2", raw, count=1)}
 
 
 def schema_signature(schema: pa.Schema) -> str:
