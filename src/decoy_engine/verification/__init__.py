@@ -22,6 +22,7 @@ from decoy_engine.verification.postmask import (
     Severity,
     run_post_mask,
 )
+from decoy_engine.verification.passthrough import passthrough_columns
 from decoy_engine.verification.prerun import check_unmasked_columns
 
 __all__ = [
@@ -33,5 +34,6 @@ __all__ = [
     "Severity",
     "check_unmasked_columns",
     "derived_target_notices",
+    "passthrough_columns",
     "run_post_mask",
 ]

@@ -1,4 +1,4 @@
-"""Which of the columns a run writes it left as it read them."""
+"""Which of the columns a run writes it left as it read them, as `ValueOrigins` says."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from decoy_engine.config import classify_table_kinds
-from decoy_engine.plan.column_access._value_origin import ValueOrigins
+from decoy_engine.plan.column_access import ValueOrigins
 from decoy_engine.providers_v2 import get_default_registry
 
 

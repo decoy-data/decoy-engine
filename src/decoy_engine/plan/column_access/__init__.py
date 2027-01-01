@@ -44,7 +44,6 @@ from decoy_engine.plan.column_access._declarations import (
     scalar_creating_reads,
     touched_columns,
 )
-from decoy_engine.plan.column_access._passthrough import passthrough_columns
 from decoy_engine.plan.column_access._retention import (
     MASKS_EVERY_VALUE,
     MAY_KEEP_A_VALUE,
@@ -123,7 +122,6 @@ __all__ = [
     "has_when",
     "may_write",
     "must_change",
-    "passthrough_columns",
     "plan_bindings",
     "plan_date_reads",
     "predicate_names",

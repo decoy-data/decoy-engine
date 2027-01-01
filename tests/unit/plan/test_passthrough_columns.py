@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from decoy_engine.plan.column_access import passthrough_columns
+from decoy_engine.verification import passthrough_columns
 
 HASH = {"strategy": "hash", "namespace": "n"}
 
