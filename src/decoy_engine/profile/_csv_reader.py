@@ -53,11 +53,12 @@ from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRol
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
 from decoy_engine.io.csv_bytes import GuardedBytes, Refusal, Watch
 from decoy_engine.io.csv_widths import (
+    RawStart,
     RecordWidths,
     closed_records,
     is_blank_record,
-    one_mark,
     takes_c_parser,
+    two_marks,
 )
 from decoy_engine.io.number_text import LongExponentWatch
 from decoy_engine.profile._csv_columns import (
@@ -159,6 +160,7 @@ def resolve_column_names_file(path: str, *, delimiter: str, table: str) -> tuple
         failure = "not found" if isinstance(exc, FileNotFoundError) else "not readable"
     if failure is None and len(data) > _HEADER_FILE_MAX_BYTES:
         failure = "too large"  # the file grew after the `fstat` check
+    failure = "two byte order marks" if two_marks(data) else failure
     if failure is not None:
         raise _names_file_refusal(table, failure)
     records: list[list[str]] = []
@@ -171,8 +173,6 @@ def resolve_column_names_file(path: str, *, delimiter: str, table: str) -> tuple
         text = io.TextIOWrapper(cast("BinaryIO", guard), encoding="utf-8-sig", newline="")
         reader = _record_reader(text, delimiter)
         records = [record for record in reader if not is_blank_record(record)]
-        if records and records[0][0].startswith("\ufeff"):
-            failure = "two byte order marks"
     except UnicodeDecodeError:
         failure = "not UTF-8 text"
     if failure is None and not records:
@@ -247,9 +247,8 @@ def _guarded(
     widths: Callable[[], RecordWidths] | None = None,
     facts: ReadFacts | None = None,
 ) -> GuardedHandle:
-    """The one byte guard of this module, with the one mapping of its two refusals to codes. For a
-    file with a header, `widths` makes the check of the fields of each record."""
-    check = None if widths is None else widths()
+    """The one byte guard here, with the check of a headed file (`widths`) or of its first bytes."""
+    check = widths() if widths else RawStart(partial(width_refusal, source_refusal, table))
     if facts is not None:
         facts.widths = check
     handle = GuardedHandle(open_handle, compression, *byte_refusals(table), watch, check)
@@ -280,7 +279,7 @@ def _scan_record_widths(
 
     unclosed = partial(open_quote_refusal, source_refusal, table)
     with _guarded(open_handle, compression, table, note, facts=facts) as guarded:
-        text = one_mark(guarded.text("utf-8-sig"), partial(width_refusal, source_refusal, table))
+        text = guarded.text("utf-8-sig")
         for line, record in closed_records(text, dialect.delimiter, _record_reader, unclosed):
             if is_blank_record(record):
                 blank += 1

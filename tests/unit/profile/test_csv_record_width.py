@@ -26,7 +26,7 @@ from decoy_engine.io.bounded_reader import BoundedReadError, ChunkBudget, iter_c
 from decoy_engine.io.csv_widths import RecordWidths
 from decoy_engine.profile import _cloud_readers as cloud
 from decoy_engine.profile import has_row_beyond, read_csv_bytes
-from decoy_engine.profile._csv_reader import _record_reader
+from decoy_engine.profile._csv_reader import _record_reader, resolve_column_names_file
 from decoy_engine.profile._lazy_csv import CsvLazySource
 from decoy_engine.profile._readers import CsvFileSource, build_profile_source
 
@@ -803,3 +803,55 @@ def test_the_chunk_reader_refuses_two_marks(tmp_path: Path) -> None:
     budget = ChunkBudget(chunk_budget_bytes=1 << 20, max_chunk_rows=100, max_row_bytes=1 << 16)
     with pytest.raises(BoundedReadError, match="csv_malformed"):
         list(iter_csv_chunks(str(path), budget, table="people"))
+
+
+BOM = b"\xef\xbb\xbf"
+MARKED_NAME = '"\ufeffname"'  # a literal U+FEFF inside quotes is part of the cell
+
+
+def _names_file(path: Path) -> tuple[str, ...]:
+    return resolve_column_names_file(str(path), delimiter=",", table="people")
+
+
+def test_the_names_file_refuses_two_marks_and_takes_one(tmp_path: Path) -> None:
+    path = tmp_path / "names.csv"
+    path.write_bytes(BOM + b"name,city\n")
+    assert _names_file(path) == ("name", "city")
+    path.write_bytes(TWO_MARKS + b"name,city\n")
+    with pytest.raises(PipelineValidationError, match="two byte order marks"):
+        _names_file(path)
+
+
+@pytest.mark.parametrize("mark", [b"", BOM], ids=["no mark", "one mark"])
+def test_a_quoted_name_with_a_literal_mark_is_accepted_by_each_reader(
+    tmp_path: Path, mark: bytes
+) -> None:
+    path = tmp_path / "t.csv"
+    path.write_bytes(mark + f"{MARKED_NAME},city\nAda,Cork\n".encode())
+    headed = read_csv_source(str(path), HEADER, table="people", dtype=str)
+    assert headed.shape == (1, 2)
+    assert headed.columns[1] == "city"
+
+    assert _names_file_of(tmp_path, mark) == ("\ufeffname", "city")
+
+    plain = CsvDialect(False, ("name", "city"), ",", ())
+    assert read_csv_source(str(path), plain, table="people", dtype=str).shape == (2, 2)
+
+    budget = ChunkBudget(chunk_budget_bytes=1 << 20, max_chunk_rows=100, max_row_bytes=1 << 16)
+    assert sum(t.num_rows for t in iter_csv_chunks(str(path), budget, table="people")) == 1
+
+
+def _names_file_of(tmp_path: Path, mark: bytes) -> tuple[str, ...]:
+    path = tmp_path / "names.csv"
+    path.write_bytes(mark + f"{MARKED_NAME},city\n".encode())
+    return _names_file(path)
+
+
+@pytest.mark.parametrize("has_header", [True, False], ids=["headed", "headerless"])
+def test_one_mark_changes_nothing(tmp_path: Path, has_header: bool) -> None:
+    path = tmp_path / "t.csv"
+    path.write_bytes(BOM + b"name,city\nAda,Cork\n")
+    dialect = CsvDialect(has_header, None if has_header else ("name", "city"), ",", ())
+    frame = read_csv_source(str(path), dialect, table="people", dtype=str)
+    assert frame.columns.tolist() == ["name", "city"]
+    assert frame.iloc[-1].tolist() == ["Ada", "Cork"]

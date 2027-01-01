@@ -77,6 +77,35 @@ def is_blank_record(record: Sequence[str]) -> bool:
 
 _BOM = b"\xef\xbb\xbf"
 TWO_MARKS = "starts with two byte order marks; save it again as UTF-8"
+
+
+def two_marks(head: bytes) -> bool:
+    """Whether a file whose first bytes are `head` starts with two byte order marks. Every CSV
+    reader asks this of the raw bytes and refuses: a parser takes off one mark and another part of
+    the read can take off the second."""
+    return head.startswith(_BOM * 2)
+
+
+class RawStart:
+    """The check of the first bytes alone, for a guarded read that counts no fields."""
+
+    def __init__(self, refuse: Callable[[str], Exception]) -> None:
+        self._refuse = refuse
+        self._head: bytes | None = b""  # None once the start has passed
+
+    def feed(self, piece: bytes) -> bytes:
+        if self._head is None:
+            return piece
+        self._head += piece
+        return self.end() if len(self._head) >= 2 * len(_BOM) else b""
+
+    def end(self) -> bytes:
+        head, self._head = self._head or b"", None
+        if two_marks(head):
+            raise self._refuse(TWO_MARKS)
+        return head
+
+
 _BLANKS = " \t"
 
 
@@ -154,8 +183,11 @@ class RecordWidths:
         """Count the records of whole lines and drop their empty extra fields."""
         if not self._started:
             self._started = True
+            if two_marks(block):
+                raise self._refuse(TWO_MARKS)
             if block.startswith(_BOM):
-                return self._block(_unmarked(block, self._refuse))
+                # Neither parser gets the mark: the Python one takes a quote after it as text.
+                return self._block(block[len(_BOM) :])
         before, head = 0, b""  # fields of the open record in earlier blocks; bytes to pass on as is
         if self._open:
             after = _closing_quote(block)
@@ -351,24 +383,6 @@ class RecordWidths:
             f"record {record} (line {at}) has {count} {fields} but the header has "
             f"{self._expected}{repair}"
         )
-
-
-def _unmarked(block: bytes, refuse: Callable[[str], Exception]) -> bytes:
-    """`block` without its byte order mark, which neither parser of pandas gets: the Python one
-    takes a quote after it as text. A second mark is refused, because pandas would take that off
-    too and read another header than the one counted here."""
-    rest = block[len(_BOM) :]
-    if rest.startswith(_BOM):
-        raise refuse(TWO_MARKS)
-    return rest
-
-
-def one_mark(lines: Iterable[str], refuse: Callable[[str], Exception]) -> Iterator[str]:
-    """`lines` of a text decoded as `utf-8-sig`, refusing a file that began with a second mark."""
-    for at, line in enumerate(lines):
-        if not at and line.startswith("\ufeff"):
-            raise refuse(TWO_MARKS)
-        yield line
 
 
 def closed_records(
