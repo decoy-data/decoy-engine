@@ -104,12 +104,9 @@ def with_judged(
     sources: dict[str, TableBatches],
     outputs: dict[str, TableBatches],
     kept: Mapping[Column, KeptRows],
-) -> tuple[
-    dict[str, TableBatches], dict[str, TableBatches], dict[Column, KeptRows], dict[str, str]
-]:
-    """`sources`, `outputs` and `kept` with what the results hold (the schemas of both sides, the
-    rows each conditional column leaves on the output side), and the reason of each table that
-    was not judged."""
+) -> tuple[dict[str, TableBatches], dict[str, TableBatches], dict[Column, KeptRows]]:
+    """`sources`, `outputs` and `kept` with what the results hold: the schemas of both sides and
+    the rows each conditional column leaves on the output side."""
     sources |= {n: r.source for n, r in judged.items() if r.source is not None}
     outputs |= {n: r.output for n, r in judged.items() if r.output is not None}
     masks = {column: rows for r in judged.values() for column, rows in r.masks.items()}

@@ -133,7 +133,7 @@ class KeptState:
             if passes_through(exc):
                 raise
             return {}
-        name = table.get("name")
+        name = str(table.get("name"))
         kept: dict[Column, KeptRows] = {}
         for entry in table.get("columns") or ():
             column = entry.get("name")

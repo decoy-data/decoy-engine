@@ -14,7 +14,7 @@ def drop_covered_rows(
     table: str,
     out: pa.Table,
     records: tuple[Any, ...],
-    quarantine: dict[str, Any] | None,
+    quarantine: dict[str, Any],
     failed_cells: Any,
     entries: list[Any],
     counts_by_trigger: dict[str, int],
