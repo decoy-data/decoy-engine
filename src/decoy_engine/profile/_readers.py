@@ -306,7 +306,7 @@ class LazySource:
         which it can change; a caller that must trust the two agree needs this. The schema
         is real even for a zero-row file, whose iterator yields none.
 
-        `pre_buffer=None` leaves pre-buffering off (`batched_parquet`), whatever the installed
+        `pre_buffer=None` leaves pre-buffering off (`BATCHED_PARQUET_FILE`), whatever the installed
         PyArrow would choose; pass it to pin the behavior.
         `buffer_size` and `use_threads` default to pyarrow's own defaults. `columns` narrows the
         batches; the schema and facts stay the whole file's."""

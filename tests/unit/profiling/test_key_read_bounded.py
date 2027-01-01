@@ -20,6 +20,8 @@ from decoy_engine.profile import LazySource
 from decoy_engine.profiling import key_facts
 from decoy_engine.verification.postmask._stream_input import from_lazy, from_staged, key_batches
 
+pytestmark = pytest.mark.serial  # measures the process's Arrow memory
+
 GROUP = 50_000
 SMALL, LARGE = 200_000, 1_600_000  # about 13 MB and 100 MB of keys
 SLACK = 15_000_000

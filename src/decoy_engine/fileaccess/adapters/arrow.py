@@ -87,13 +87,10 @@ PARQUET_IN_BATCHES = pads.ParquetFileFormat(
 )
 
 
-def batched_parquet(source: Any, **options: Any) -> pq.ParquetFile:
-    """The one place the engine opens a `ParquetFile`, which it may then read in batches.
-
-    PyArrow 25 turned pre-buffering on by default. It reads the asked columns of every row group
-    before the first batch, so the memory follows the file. Off unless the caller asks."""
-    options.setdefault("pre_buffer", False)
-    return pq.ParquetFile(source, **options)
+# The one way the engine opens a `ParquetFile`, which it may then read in batches. PyArrow 25
+# turned pre-buffering on by default: it reads the asked columns of every row group before the
+# first batch, so the memory follows the file. A caller may still ask for it.
+BATCHED_PARQUET_FILE = functools.partial(pq.ParquetFile, pre_buffer=False)
 
 
 def _footer_repeats_a_name(handle: FileHandle) -> bool:
@@ -172,7 +169,7 @@ def read_staged_table(handle: FileHandle) -> pa.Table:
 
 def parquet_file(handle: FileHandle, **kwargs: Any) -> pq.ParquetFile:
     return guarded(
-        handle.display, _strict(handle), batched_parquet, handle.library_path(), **kwargs
+        handle.display, _strict(handle), BATCHED_PARQUET_FILE, handle.library_path(), **kwargs
     )
 
 
@@ -233,7 +230,7 @@ def staged_parquet(fd: int) -> Iterator[pq.ParquetFile]:
     """A staged output file, opened from a descriptor the stage issued; closes it on exit."""
     fh = os.fdopen(fd, "rb")
     try:
-        yield guarded("output", True, batched_parquet, fh)
+        yield guarded("output", True, BATCHED_PARQUET_FILE, fh)
     finally:
         fh.close()
 

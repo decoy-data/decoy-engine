@@ -1,9 +1,10 @@
 """A Parquet file read in batches does not pre-buffer.
 
 PyArrow 25 turned `pre_buffer` on by default: a batch read then holds the asked columns of every
-row group before the first batch. So `src/` opens a `ParquetFile` only in `batched_parquet`,
-which turns it off, and hands a Parquet dataset only `PARQUET_IN_BATCHES`. Whole reads
-(`read_table`) and footer reads (`read_metadata`) may stay as they are.
+row group before the first batch. So `src/` opens a `ParquetFile` for reading only through
+`BATCHED_PARQUET_FILE`, which turns it off, and hands a Parquet dataset only
+`PARQUET_IN_BATCHES`. Whole reads (`read_table`) and footer reads (`read_metadata`, or
+`ParquetFile(...).metadata` used on the spot) may stay as they are.
 """
 
 from __future__ import annotations
@@ -14,7 +15,8 @@ from pathlib import Path
 import pytest
 
 SRC = Path(__file__).resolve().parents[3] / "src"
-OPENER = ("decoy_engine/fileaccess/adapters/arrow.py", "batched_parquet")
+OPENER = ("decoy_engine/fileaccess/adapters/arrow.py", "BATCHED_PARQUET_FILE")
+FOOTER = ("metadata", "schema_arrow")
 
 
 def _annotations(tree: ast.Module) -> set[int]:
@@ -33,10 +35,14 @@ def unbounded_reads(source: str, rel: str) -> list[int]:
     """Lines of `source` (the file `rel` under `src/`) that can pre-buffer a batch read."""
     tree = ast.parse(source)
     skipped = _annotations(tree)
-    if rel == OPENER[0]:
-        for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef) and node.name == OPENER[1]:
+    for node in ast.walk(tree):
+        if rel == OPENER[0] and isinstance(node, ast.Assign):
+            if any(getattr(target, "id", None) == OPENER[1] for target in node.targets):
                 skipped |= {id(inner) for inner in ast.walk(node)}
+        # `ParquetFile(x).metadata` keeps nothing it could read in batches.
+        if isinstance(node, ast.Attribute) and node.attr in FOOTER:
+            if isinstance(node.value, ast.Call):
+                skipped.add(id(node.value.func))
     lines = []
     for node in ast.walk(tree):
         if id(node) in skipped:
@@ -81,9 +87,10 @@ def test_the_scan_sees_each_shape(source: str) -> None:
     assert unbounded_reads(source, "decoy_engine/x.py")
 
 
-def test_the_scan_allows_the_opener_annotations_and_whole_reads() -> None:
+def test_the_scan_allows_the_opener_annotations_and_footer_or_whole_reads() -> None:
     source = (
-        "def batched_parquet(source):\n    return pq.ParquetFile(source, pre_buffer=False)\n"
+        "BATCHED_PARQUET_FILE = functools.partial(pq.ParquetFile, pre_buffer=False)\n"
+        "rows = pq.ParquetFile(reader).metadata.num_rows\n"
         "def use(f: pq.ParquetFile) -> pq.ParquetFile:\n    return f\n"
         "t = pq.read_table(path)\n"
         "d = ds.dataset(path, format=PARQUET_IN_BATCHES)\n"
