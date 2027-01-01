@@ -66,4 +66,4 @@ def judge_one(
         if passes_through(exc):
             raise
         failed = safe_error_type(exc).value
-        return TableResult(failed=failed, problem=failed)
+        return TableResult.failure(failed)

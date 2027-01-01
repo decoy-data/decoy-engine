@@ -78,7 +78,7 @@ from decoy_engine.verification.postmask import (
     run_post_mask_tables,
     with_memory_marker,
 )
-from decoy_engine.verification.postmask._table_facts import TableResult
+from decoy_engine.verification.postmask._table_facts import NOT_JUDGED, TableResult
 from decoy_engine.verification.postmask.runner import run_post_mask_judged
 
 if TYPE_CHECKING:
@@ -104,8 +104,6 @@ __all__ = [
 # `pass_failed_with` when the commit is reached and a required gate never ran.
 _NOT_RUN: Final = "PostScanGateNotRun"
 
-# `pass_failed_with` when a mask table has no judged result or no output.
-_NOT_JUDGED: Final = "post_scan_table_not_judged"
 
 
 # Below this cap DuckDB's hash join fails to pin a block even at 100k keys.
@@ -340,13 +338,20 @@ class PostScanGate:
         together from the results. A mask table of the executed plan with no result, or no
         output, fails the report by name."""
         expected = [n for n, kind in table_kinds.items() if kind == "mask"]
+        # The report walks the tables the plan executed: each has a result or fails by name.
+        walked = {
+            n: r
+            if (r := self._judged.get(n)) is not None and n in outputs
+            else TableResult.failure(NOT_JUDGED)
+            for n in expected
+        }
         frames = None
         if self._detectors is not None:
-            names = [n for n in expected if n in outputs]
+            names = [n for n, r in walked.items() if r.failed is None]
             frames = suite_frames(outputs, outputs, names, lambda held: held)[1]
-        report = run_post_mask_judged(
+        return run_post_mask_judged(
             self._config,
-            self._judged,
+            walked,
             keys=keys,
             scratch=self._child("columns"),
             distribution=self._distribution_input([], {}),
@@ -354,9 +359,6 @@ class PostScanGate:
             writes=self._writes,
             frames=frames,
         )
-        if any(n not in self._judged or n not in outputs for n in expected):
-            report["pass_failed_with"] = report.get("pass_failed_with") or _NOT_JUDGED
-        return report
 
     def attach_cast_run(self, cast_run: Any) -> None:
         """The run's declared casting: it types a re-read and keeps the checks' source text."""

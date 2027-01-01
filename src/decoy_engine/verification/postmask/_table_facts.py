@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pyarrow as pa
 
@@ -35,11 +35,18 @@ from decoy_engine.verification.postmask.residual_pii import configured_columns
 
 Column = tuple[str, str]
 
+# `pass_failed_with` for a mask table that ended with neither facts nor a reason of its own.
+NOT_JUDGED = "post_scan_table_not_judged"
+
 
 @dataclass(frozen=True)
 class TableResult:
-    """One judged table. `source` answers for its schema and row count and cannot be read.
-    `problem` is why the table's baseline could not be made, which fails the report."""
+    """One judged table, made by `complete` or by `failure` and by nothing else, so a half-filled
+    result cannot exist: it holds the facts of every output column and the schemas of both sides
+    (`source` and `output` cannot be read), or it holds the reason the table was not judged.
+    `problem` is why the table's baseline could not be made, which fails the report. `masks` are
+    the rows each conditional column leaves, as booleans over the output (no cell), for the model
+    passes the report runs last."""
 
     facts: Mapping[str, ColumnFacts] | None = None
     left: Mapping[Column, Kept] = field(default_factory=dict)
@@ -47,10 +54,49 @@ class TableResult:
     source: TableBatches | None = None
     distribution: tuple[DistributionFinding, ...] = ()
     problem: str | None = None
-    # The output's schema and row count, and the rows each conditional column leaves as masks over
-    # the output (booleans, no cell), for the model passes the report runs last.
     output: TableBatches | None = None
     masks: Mapping[Column, KeptRows] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        whole = self.facts is not None and self.output is not None and self.failed is None
+        failure = self.facts is None and self.failed is not None and self.problem is not None
+        if whole == failure:
+            raise ValueError("a table result is either complete or a named failure")
+
+    @classmethod
+    def complete(
+        cls,
+        facts: Mapping[str, ColumnFacts],
+        *,
+        output: TableBatches,
+        source: TableBatches | None,
+        left: Mapping[Column, Kept],
+        distribution: tuple[DistributionFinding, ...] = (),
+        masks: Mapping[Column, KeptRows] | None = None,
+        problem: str | None = None,
+    ) -> TableResult:
+        return cls(
+            facts=facts,
+            left=left,
+            source=source,
+            distribution=distribution,
+            problem=problem,
+            output=output,
+            masks=masks or {},
+        )
+
+    @classmethod
+    def failure(cls, reason: str) -> TableResult:
+        """The table was not judged, for `reason` (a class name or a named problem)."""
+        return cls(failed=reason, problem=reason)
+
+
+class TableFacts(NamedTuple):
+    """What `table_facts` found for one table: the facts, or the class name of the error."""
+
+    facts: Mapping[str, ColumnFacts] | None
+    left: Mapping[Column, Kept]
+    failed: str | None
 
 
 def _gone(columns: Sequence[str], batch_rows: int) -> Iterator[pa.RecordBatch]:
@@ -75,7 +121,7 @@ def table_facts(
     scratch: Path,
     memory_limit: str,
     distribution: DistributionInput | None = None,
-) -> TableResult:
+) -> TableFacts:
     """Facts for every output column of `table` against `source`, or the class name of the error
     that kept them from being computed. Output null counts and moments are tallied only for the
     columns a distribution check reads. A column with rows left on purpose is then judged over
@@ -106,7 +152,7 @@ def table_facts(
         scratch=scratch,
         memory_limit=memory_limit,
     )
-    return TableResult(judged.get(name), left, failed)
+    return TableFacts(judged.get(name), left, failed)
 
 
 def suite_facts(

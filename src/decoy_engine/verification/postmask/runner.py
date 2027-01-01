@@ -73,6 +73,7 @@ from decoy_engine.verification.postmask._stream_input import (
     limit_megabytes,
 )
 from decoy_engine.verification.postmask._table_facts import (
+    NOT_JUDGED,
     TableResult,
     distribution_rows,
     suite_facts,
@@ -220,7 +221,7 @@ def judge_frames(
     sources, published, failed = _frame_tables(dict(lined), outputs, declared, contracts)
     table = published.get(name)
     if table is None:
-        return TableResult(failed=failed.get(name), problem=problem)
+        return TableResult.failure(failed.get(name) or problem or NOT_JUDGED)
     result = table_facts(
         name,
         sources.get(name),
@@ -242,13 +243,16 @@ def judge_frames(
         scratch=scratch,
         memory_limit=MEMORY_LIMIT,
     )
-    return replace(
-        result,
+    if result.facts is None or result.failed is not None:
+        return TableResult.failure(result.failed or NOT_JUDGED)
+    return TableResult.complete(
+        result.facts,
+        output=without_rows_to_read(table) or table,
         source=without_rows_to_read(sources.get(name)),
-        output=without_rows_to_read(table),
+        left=result.left,
         distribution=rows or (),
-        problem=problem,
         masks=_output_masks(kept) if models else {},
+        problem=problem,
     )
 
 
@@ -520,6 +524,8 @@ def _assemble(
         distribution=distribution,
     )
     failed = {**failed, **suite_failed}
+    # A table judged earlier that ended as a failure has no output to walk below; it still counts.
+    failed |= {n: r.failed for n, r in judged.items() if r.failed is not None}
 
     try:
         if writes is None:
