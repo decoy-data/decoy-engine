@@ -405,9 +405,7 @@ def _assemble(
     # One facts pass feeds both column checks. A table or column that fails is isolated: its
     # error is recorded by class name and the other tables and columns are still checked.
     source_tables, output_tables, failed = get_tables()
-    source_tables, output_tables, kept, judged_failed = with_judged(
-        judged, source_tables, output_tables, kept
-    )
+    source_tables, output_tables, kept = with_judged(judged, source_tables, output_tables, kept)
     facts, suite_failed, left = suite_facts(
         source_tables,
         output_tables,
@@ -419,7 +417,7 @@ def _assemble(
         memory_limit=memory_limit,
         distribution=distribution,
     )
-    failed = {**failed, **suite_failed, **judged_failed}
+    failed = {**failed, **suite_failed}
 
     try:
         if writes is None:

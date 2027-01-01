@@ -113,7 +113,7 @@ def with_judged(
     sources |= {n: r.source for n, r in judged.items() if r.source is not None}
     outputs |= {n: r.output for n, r in judged.items() if r.output is not None}
     masks = {column: rows for r in judged.values() for column, rows in r.masks.items()}
-    return sources, outputs, {**kept, **masks}, {n: r.failed for n, r in judged.items() if r.failed}
+    return sources, outputs, {**kept, **masks}
 
 
 def _gone(columns: Sequence[str], batch_rows: int) -> Iterator[pa.RecordBatch]:
@@ -208,6 +208,8 @@ def suite_facts(
         if result.failed is not None:
             failed[name] = result.failed
         left.update(result.left)
+    # A table judged earlier that ended as a failure has no output to walk above; it still counts.
+    failed |= {n: r.failed for n, r in judged.items() if r.failed is not None}
     return facts, failed, left
 
 
