@@ -23,6 +23,7 @@ from decoy_engine.verification.postmask import (
     _lineup,
     run_post_mask,
 )
+from tests.unit.execution._r3_scenarios import without_companion
 from tests.unit.execution.post_scan.test_gate_sees_declared_casts import _config, _failed, _texts
 from tests.unit.execution.post_scan.test_gate_source_spelling import ROUTES
 
@@ -30,7 +31,10 @@ from tests.unit.execution.post_scan.test_gate_source_spelling import ROUTES
 def _run(config: dict[str, Any], folder: Path) -> Any:
     sources = {"t": build_lazy_source("t", profile_descriptors(config)["t"])}
     sink = ParquetTransactionalSink(folder / "out")
-    return run_pipeline(config, sources, engine_version="baseline", sink=sink, **ROUTES["chunked"])
+    with without_companion():  # the checked mask is a stubbed Python handler
+        return run_pipeline(
+            config, sources, engine_version="baseline", sink=sink, **ROUTES["chunked"]
+        )
 
 
 @pytest.mark.parametrize(

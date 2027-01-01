@@ -11,6 +11,7 @@ import pytest
 
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.verification.postmask import PostScanBlockedError
+from tests.unit.execution._r3_scenarios import without_companion
 from tests.unit.execution.post_scan.test_gate_sees_declared_casts import _config, _run, _texts
 from tests.unit.execution.post_scan.test_gate_source_spelling import _repadded
 
@@ -20,7 +21,8 @@ def _go(folder: Path, sink: bool) -> Any:
     extra: dict[str, Any] = {"fidelity_report": True}
     if sink:
         extra["sink"] = ParquetTransactionalSink(folder / "out")
-    return _run(_config(folder, texts), "collected", folder, texts, **extra)
+    with without_companion():  # the written-back spelling is a stubbed Python handler
+        return _run(_config(folder, texts), "collected", folder, texts, **extra)
 
 
 @pytest.mark.parametrize("sink", [True, False], ids=["sink", "collected"])

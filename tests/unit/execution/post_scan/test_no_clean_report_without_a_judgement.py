@@ -19,6 +19,7 @@ from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.execution.out_of_core import _mask
 from decoy_engine.profile import build_lazy_source
 from tests._declared_schema import file_schemas
+from tests.unit.execution._r3_scenarios import without_companion
 from tests.unit.execution.post_scan.test_gate_sees_declared_casts import _texts, _unchanged
 from tests.unit.execution.post_scan.test_gate_source_spelling import ROUTES, _job
 from tests.unit.execution.post_scan.test_loader_tee import _Routes
@@ -106,7 +107,8 @@ def _go(key: tuple[str, str, bool], folder: Path, monkeypatch: pytest.MonkeyPatc
         knobs["source_loader"] = lambda name: _table(config, schemas, name)
         knobs["source_loader_schemas"] = schemas
     try:
-        result = run_pipeline(config, _inputs(config, kind), engine_version="judged", **knobs)
+        with without_companion():  # the leak is a stubbed Python handler
+            result = run_pipeline(config, _inputs(config, kind), engine_version="judged", **knobs)
     except Exception as exc:
         return exc, fired, routes.seen
     return result, fired, routes.seen

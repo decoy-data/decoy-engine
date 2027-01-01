@@ -19,6 +19,7 @@ from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.execution.out_of_core import _mask
 from decoy_engine.profile import build_lazy_source
 from decoy_engine.verification.postmask import PostScanBlockedError
+from tests.unit.execution._r3_scenarios import without_companion
 from tests.unit.execution.post_scan.test_gate_sees_declared_casts import (
     MASKS,
     _config,
@@ -82,7 +83,9 @@ def _run(folder: Path, route: str, *, sink: bool = True) -> Any:
     knobs = dict(ROUTES[route])
     if sink:
         knobs["sink"] = ParquetTransactionalSink(folder / "out")
-    return run_pipeline(config, sources, engine_version="spelling", **knobs)
+    # The leak is a stubbed Python handler; the compiled lane would not call it.
+    with without_companion():
+        return run_pipeline(config, sources, engine_version="spelling", **knobs)
 
 
 def _repadded(monkeypatch: pytest.MonkeyPatch) -> None:

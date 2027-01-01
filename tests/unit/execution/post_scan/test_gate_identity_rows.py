@@ -27,6 +27,7 @@ from decoy_engine.verification.postmask import (
 )
 from tests.acceptance._f06_support import PROTECTED_QUARANTINE
 from tests.acceptance.test_f06_route_parity import _runtime
+from tests.unit.execution._r3_scenarios import without_companion
 
 ROWS = 30
 WAYS = {
@@ -99,13 +100,14 @@ def _job(folder: Path, way: str) -> dict[str, Any]:
 def _run(folder: Path, way: str) -> Any:
     config = _job(folder, way)
     sources = {n: build_lazy_source(n, d) for n, d in profile_descriptors(config).items()}
-    return run_pipeline(
-        config,
-        sources,
-        engine_version="identity-rows",
-        quarantine_runtime=_runtime(folder / "protected"),
-        **WAYS[way],
-    )
+    with without_companion():  # the unchanged mask is a stubbed Python handler
+        return run_pipeline(
+            config,
+            sources,
+            engine_version="identity-rows",
+            quarantine_runtime=_runtime(folder / "protected"),
+            **WAYS[way],
+        )
 
 
 def _unhashed(monkeypatch: pytest.MonkeyPatch) -> None:
