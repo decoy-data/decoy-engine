@@ -12,6 +12,7 @@ validation). Post-scan phase: the entrypoint is `run_post_mask`, returning a
 pipeline leaves unmasked (`verification.prerun`).
 """
 
+from decoy_engine.plan.checks.derive_targets import derived_target_notices
 from decoy_engine.verification.postmask import (
     SCHEMA_VERSION,
     FKPreservationFinding,
@@ -31,5 +32,6 @@ __all__ = [
     "ResidualPIIFinding",
     "Severity",
     "check_unmasked_columns",
+    "derived_target_notices",
     "run_post_mask",
 ]
