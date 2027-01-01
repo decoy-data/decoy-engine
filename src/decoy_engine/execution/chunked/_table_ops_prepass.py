@@ -27,7 +27,7 @@ from decoy_engine.config import (
 )
 from decoy_engine.execution import _transforms
 from decoy_engine.execution._transforms_table import (
-    _apply_ops_with_positions,
+    _apply_ops,
     _source_columns,
     _transform_ops,
     to_transform_frame,
@@ -80,14 +80,14 @@ def _named_columns(ops: Collection[TransformOp]) -> set[str] | Declined:
         if isinstance(op, DedupeOp):
             if op.columns is None:
                 return "dedupe_all_columns"
-            named.update(op.columns)
+            named |= set(op.columns)
         elif isinstance(op, DropColumnOp):
-            named.update(op.columns)
+            named |= set(op.columns)
         elif isinstance(op, (FilterOp, DeriveOp)):
             read = columns_read(op.expression)
             if read is None:
                 return "expression_columns_unknown"
-            named.update(read)
+            named |= read
             if isinstance(op, DeriveOp):
                 named.add(op.column)
     return named
@@ -141,9 +141,10 @@ def prepass_table_ops(
     narrow = pa.concat_tables(pieces) if kept else pa.table({"_": pa.nulls(rows)}).select([])
 
     source = _source_columns(config, table_name, narrow, ops)
-    result, positions = _apply_ops_with_positions(narrow, ops, source)
+    positions: list[pa.Array] = []
+    result = _apply_ops(narrow, ops, source, positions=positions)
     bindings = final_bindings(
         [n for n in narrow.column_names if n not in stored_index_fields(narrow.schema)], ops
     )
     derived = result.select([n for n, origin in bindings if origin == DERIVED_ORIGIN])
-    return TableOpsPrepass(positions=positions, derived=derived)
+    return TableOpsPrepass(positions=positions[0], derived=derived)

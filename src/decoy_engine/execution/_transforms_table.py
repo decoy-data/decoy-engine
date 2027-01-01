@@ -138,12 +138,15 @@ def _source_columns(
     return _transforms.SourceColumns(types, _families(types), {n: view(n) for n in typed})
 
 
-def _apply_ops_with_positions(
+def _apply_ops(
     table: pa.Table,
     ops: Sequence[TransformOp],
     source: _transforms.SourceColumns = _transforms.NO_SOURCE,
-) -> tuple[pa.Table, pa.Array]:
-    """The result of the ops, and the row of `table` that each result row came from."""
+    *,
+    positions: list[pa.Array] | None = None,
+) -> pa.Table:
+    """The result of the ops. `positions`, if given, receives the row of `table` that each result
+    row came from."""
     copies = _copied_types(source.types, ops)
     frame = to_transform_frame(table)
     start_columns = list(frame.columns)
@@ -179,15 +182,9 @@ def _apply_ops_with_positions(
     # Only a column read straight from the source table is the source field; a derived one is new.
     carried = [name for name, origin in bindings if origin == SOURCE_ORIGIN]
     schema = attach_output_metadata(pa.schema(fields), fresh.metadata, carried=carried)
-    return pa.Table.from_arrays(arrays, schema=schema), ordinals
-
-
-def _apply_ops(
-    table: pa.Table,
-    ops: Sequence[TransformOp],
-    source: _transforms.SourceColumns = _transforms.NO_SOURCE,
-) -> pa.Table:
-    return _apply_ops_with_positions(table, ops, source)[0]
+    if positions is not None:
+        positions.append(ordinals)
+    return pa.Table.from_arrays(arrays, schema=schema)
 
 
 def _transform_ops(config: Mapping[str, Any], table_name: str) -> list[TransformOp]:
