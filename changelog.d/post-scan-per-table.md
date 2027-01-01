@@ -7,3 +7,4 @@ sealed quarantine file. A mask table with no result or no source to compare with
 reason instead of a clean report. A date column with an `output_format`, or a number such as `007`,
 that a mask wrote back as the source spelled it is blocked on the full-frame, mixed and sequential
 routes, in memory and with a sink.
+A mask table supplied by a `source_loader` is judged on the sequential route with a sink too.
