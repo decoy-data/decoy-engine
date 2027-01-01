@@ -16,13 +16,17 @@ timestamp and a time at microseconds, which would merge keys one nanosecond apar
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Final
+from typing import Any, Final, Literal
 
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from decoy_engine import reasons
 from decoy_engine._arrow_types import is_text
+from decoy_engine.config import PipelineConfigError
+from decoy_engine.errors import DecoyError
 from decoy_engine.internal.fk_tokens import NULL_FK_KEY, fk_join_key, fk_key_value
+from decoy_engine.internal.memory_limit import parse_megabytes
 
 JOIN_KEY_KIND: Final = "join_token"
 _UNITS: Final = ("s", "ms", "us", "ns")
@@ -155,3 +159,63 @@ def cast_batch(
             array = pc.if_else(nan, pa.scalar(None, array.type), array)  # type: ignore[attr-defined, unused-ignore]
         arrays.append(array)
     return pa.RecordBatch.from_arrays(arrays, names=batch.schema.names)
+
+
+def _span(t: pa.DataType) -> tuple[int, int]:
+    bits = t.bit_width
+    if pa.types.is_unsigned_integer(t):
+        return 0, 2**bits - 1
+    return -(2 ** (bits - 1)), 2 ** (bits - 1) - 1
+
+
+_SPANS: Final = {"BIGINT": _span(pa.int64()), "HUGEINT": (-(2**127), 2**127 - 1)}
+
+
+def larger_budget_hint(limit_mb: int | None, ceiling: str) -> str:
+    """The way out of an out-of-memory check, only where it is one: the check never gets more
+    than `ceiling`. Nothing is offered for a limit that was not read."""
+    top = parse_megabytes(ceiling)
+    if limit_mb is None or top is None or limit_mb >= top:
+        return ""
+    return " A larger memory budget (--max-memory) can help."
+
+
+class KeyCheckMemoryError(DecoyError):
+    """The key check ran out of memory, so it counted nothing."""
+
+    def __init__(self, limit_mb: int | None, ceiling: str) -> None:
+        self.limit_mb, self._ceiling = limit_mb, ceiling
+        summary = reasons.get("post_scan", "check_out_of_memory").summary
+        super().__init__(summary + larger_budget_hint(limit_mb, ceiling))
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (type(self), (self.limit_mb, self._ceiling))
+
+
+def check_widths(
+    batch: pa.RecordBatch,
+    declared_types: Sequence[pa.DataType],
+    duck: Sequence[str | pa.DataType | None],
+    role: Literal["parent", "child"],
+) -> None:
+    """Refuse a batch whose integer key column does not fit the type its table was created with.
+    DuckDB would raise its own overflow error, whose text can carry the value."""
+    labels = [f"k{n}" for n in range(len(duck))]
+    columns = zip(labels, declared_types, duck, batch.schema.types, strict=False)
+    for label, declared, kind, actual in columns:
+        if kind is None:
+            span = _span(declared) if pa.types.is_integer(declared) else None
+        else:
+            span = _SPANS.get(kind)
+        if span is None:
+            continue
+        actual = value_type(actual)
+        if pa.types.is_null(actual):
+            continue
+        if (
+            pa.types.is_integer(actual)
+            and span[0] <= _span(actual)[0]
+            and _span(actual)[1] <= span[1]
+        ):
+            continue
+        raise PipelineConfigError(f"key {label} of the {role} is wider than its declared type")

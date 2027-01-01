@@ -68,6 +68,7 @@ from decoy_engine.verification.postmask import (
     run_post_mask,
     run_post_mask_tables,
     with_cast,
+    with_memory_marker,
 )
 
 if TYPE_CHECKING:
@@ -149,13 +150,9 @@ class PostScanGate:
         self._kept = KeptState(config, registry)
 
     @property
-    def enforces_ner(self) -> bool:
-        """A deferred gate whose report-only check still blocks on NER (`ner_findings: fail`)."""
-        return (
-            self.deferred
-            and post_scan_integrity_requested(self._config)
-            and post_scan_ner_findings(self._config) == "fail"
-        )
+    def suite_runs(self) -> bool:
+        """A deferred gate that still checks, report-only, and so can still block."""
+        return self.deferred and post_scan_integrity_requested(self._config)
 
     @property
     def memory_limit(self) -> str:
@@ -216,6 +213,7 @@ class PostScanGate:
                     raise
                 failed = failed or safe_error_type(exc).value
         report["keys"] = keys_report(keys)
+        with_memory_marker(report, keys)
         if failed:
             report["pass_failed_with"] = failed
         verdict = post_scan_verdict(report, ner_findings=post_scan_ner_findings(self._config))
@@ -562,8 +560,8 @@ def publish_after_gate(write: Callable[[], None]) -> None:
     """Run `write`, a publish that carries row values, once nothing can block the run: now when
     no gate will judge it, else in `settle` after the verdict passes. A blocked run drops it."""
     gate = active_gate()
-    # A deferred gate judges nothing, except the NER block its report-only check still enforces.
-    if gate is None or not gate.required or gate.ran or (gate.deferred and not gate.enforces_ner):
+    # A deferred gate judges nothing unless its report-only check runs: that one can still block.
+    if gate is None or not gate.required or gate.ran or (gate.deferred and not gate.suite_runs):
         write()
     else:
         gate._held.append(write)

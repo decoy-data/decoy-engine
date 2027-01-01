@@ -50,6 +50,9 @@ _VALIDATOR_RUN = (
     "a validator's own run-time state ceiling, raised by the validation run; "
     "no capacity check produces it"
 )
+_KEY_CHECK_RUN = (
+    "the key check's own memory cap, reached by the post-scan run; no capacity check produces it"
+)
 CAPACITY_EXCLUSIONS: Final[Mapping[str, str]] = types.MappingProxyType(
     {
         reasons.warning.MEMORY_NOT_MEASURED: "a notice beside a run; it refuses nothing",
@@ -79,5 +82,6 @@ CAPACITY_EXCLUSIONS: Final[Mapping[str, str]] = types.MappingProxyType(
         reasons.verification.CANARY_RESOURCE_LIMIT: _NOT_MEMORY,
         reasons.physical.RESOURCE_LIMIT_BREACH: _SHADOW,
         reasons.runtime.VALIDATOR_KEY_STATE_OVER_BUDGET: _VALIDATOR_RUN,
+        reasons.post_scan.CHECK_OUT_OF_MEMORY: _KEY_CHECK_RUN,
     }
 )

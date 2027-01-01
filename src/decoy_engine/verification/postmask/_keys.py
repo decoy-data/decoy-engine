@@ -11,13 +11,14 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.config import RelationshipConfig
-from decoy_engine.profiling import KeyBatches, key_facts, passes_through
+from decoy_engine.internal.memory_limit import parse_megabytes
+from decoy_engine.profiling import KeyBatches, KeyCheckMemoryError, key_facts, passes_through
 from decoy_engine.reasons import ReasonCode, reason_ref_payload
 from decoy_engine.safe_output import safe_error_type
 from decoy_engine.verification.postmask._stream_input import (
@@ -53,6 +54,7 @@ __all__ = [
     "key_codes",
     "key_columns",
     "keys_report",
+    "with_memory_marker",
 ]
 
 
@@ -88,6 +90,7 @@ class KeyResult:
     baseline: Baseline
     error_class: str | None = None
     baseline_error_class: str | None = None
+    memory_limit_mb: int | None = None  # set when the check ran out of memory under this cap
 
     def as_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -123,6 +126,26 @@ def key_columns(rels: Sequence[RelationshipConfig]) -> dict[str, tuple[str, ...]
 
 def keys_report(results: Sequence[KeyResult]) -> list[dict[str, Any]]:
     return [r.as_dict() for r in results]
+
+
+# A report's note that some key could not be counted for want of memory. The verdict reads it
+# before anything else; nothing else does.
+MEMORY_MARKER: Final = "key_check_memory"
+
+
+def with_memory_marker(report: dict[str, Any], results: Sequence[KeyResult]) -> dict[str, Any]:
+    """`report`, marked when any counted key ran out of memory: the code and, when the check's
+    cap was read, that cap. A report without such a failure is returned unchanged."""
+    failed = [r for r in results if reasons.post_scan.CHECK_OUT_OF_MEMORY in r.codes]
+    if failed:
+        marker: dict[str, Any] = dict(
+            reason_ref_payload(reasons.post_scan.CHECK_OUT_OF_MEMORY.spec.ref)
+        )
+        limits = [r.memory_limit_mb for r in failed if r.memory_limit_mb is not None]
+        if limits:
+            marker["memory_limit_mb"] = min(limits)
+        report[MEMORY_MARKER] = marker
+    return report
 
 
 def check_keys(
@@ -167,6 +190,26 @@ class _Run:
         self._quarantined = quarantined
 
     def check(self, end: _End, parents: tuple[_End, ...]) -> KeyResult:
+        """One declared key. Running out of memory on either side is its own blocking result."""
+        try:
+            return self._check(end, parents)
+        except (KeyCheckMemoryError, MemoryError):
+            pass
+        return KeyResult(
+            table=end[0],
+            columns=end[1],
+            kind="foreign" if parents else "primary",
+            parent=tuple(dict.fromkeys(t for t, _ in parents)),
+            status="error",
+            bounded=True,
+            codes=(reasons.post_scan.CHECK_OUT_OF_MEMORY,),
+            source=None,
+            output=KeyCounts(),
+            baseline="not_run",
+            memory_limit_mb=parse_megabytes(self._limit),
+        )
+
+    def _check(self, end: _End, parents: tuple[_End, ...]) -> KeyResult:
         kind: Kind = "foreign" if parents else "primary"
         names = tuple(dict.fromkeys(t for t, _ in parents))
         table, columns = end
@@ -214,6 +257,8 @@ class _Run:
         if got == "no_source":
             try:
                 inherited = self._inherited(end, parents)
+            except MemoryError:
+                raise  # `check` turns it into the memory result; here it would only warn
             except Exception as exc:
                 if passes_through(exc):
                     raise
@@ -232,6 +277,8 @@ class _Run:
             return "key_column_missing", None, None
         try:
             status, _, counts = self._measure("source", end, parents)
+        except MemoryError:
+            raise  # as above
         except Exception as exc:
             if passes_through(exc):
                 raise

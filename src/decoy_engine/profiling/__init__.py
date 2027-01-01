@@ -18,6 +18,7 @@ Pre-scan phase: the profiling entrypoint is `profile_columns`, returning a
 `ColumnProfile`. Depends on `decoy_engine.detection`.
 """
 
+from decoy_engine.profiling._key_loading import KeyCheckMemoryError, larger_budget_hint
 from decoy_engine.profiling._model_pass import ModelHit
 from decoy_engine.profiling._profile_document import profile_document, redact_profile_dict
 from decoy_engine.profiling._scan_core import ScanSetCore, ScanSetCoreRead
@@ -155,6 +156,7 @@ __all__ = [
     "FieldPresence",
     "FieldStats",
     "KeyBatches",
+    "KeyCheckMemoryError",
     "KeyFacts",
     "ModelHit",
     "NoteKind",
@@ -196,6 +198,7 @@ __all__ = [
     "is_value_sensitive",
     "key_facts",
     "known_detector_ids",
+    "larger_budget_hint",
     "leading_zero_mask",
     "long_exponent_mask",
     "note_legend",
