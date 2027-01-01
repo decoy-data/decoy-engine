@@ -17,6 +17,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._arrow_types import is_text
 from decoy_engine.contracts import (
     declared_casting as C,  # noqa: N812 -- short alias for the contract namespace
 )
@@ -267,17 +268,23 @@ def _input_type_mismatch(columns: Any, models: Any, source_facts: Mapping[str, A
         dtype = types.get((col.table, col.column))
         if dtype is None:
             continue
-        if model.binary_input:
-            ok = (
-                pa.types.is_binary(dtype)
-                or pa.types.is_large_binary(dtype)
-                or pa.types.is_fixed_size_binary(dtype)
-            )
-        else:
-            ok = pa.types.is_string(dtype) or pa.types.is_large_string(dtype)
-        if not ok:
+        if not input_type_fits(model.binary_input, dtype):
             return True
     return False
+
+
+def input_type_fits(binary: bool, dtype: pa.DataType) -> bool:
+    """Whether a declared contract can parse a column of `dtype`: the one check admission and the
+    cast share. A categorical column of strings is text; its cells read back as the strings."""
+    if binary:
+        return (
+            pa.types.is_binary(dtype)
+            or pa.types.is_large_binary(dtype)
+            or pa.types.is_fixed_size_binary(dtype)
+        )
+    if pa.types.is_dictionary(dtype):
+        dtype = dtype.value_type
+    return is_text(dtype)
 
 
 @dataclass(frozen=True)
