@@ -109,7 +109,8 @@ def _lengths(block: pa.Array) -> np.ndarray:
     """The byte length of each cell. Arrow has no length kernel for views, so they are read from
     the view buffer: 16 bytes a cell, the length in the first four."""
     if is_text(block.type):
-        return pc.fill_null(pc.binary_length(block), 0).to_numpy(zero_copy_only=False)  # type: ignore[no-any-return]
+        lengths = pc.binary_length(block)  # type: ignore[attr-defined, unused-ignore]
+        return pc.fill_null(lengths, 0).to_numpy(zero_copy_only=False)  # type: ignore[no-any-return, unused-ignore]
     views = np.frombuffer(block.buffers()[1], dtype=np.int32)
     return views[block.offset * 4 : (block.offset + len(block)) * 4 : 4]
 
