@@ -121,9 +121,10 @@ def test_open_batches_returns_an_owner_with_footer_facts_and_an_idempotent_close
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     src = _small(tmp_path)
+    footer = pq.read_schema(src.path)  # before the spy: it opens a ParquetFile of its own
     spy = b6b.ParquetFileSpy(monkeypatch)
     opened = src.open_batches(40)
-    assert opened.schema.equals(pq.read_schema(src.path), check_metadata=True)
+    assert opened.schema.equals(footer, check_metadata=True)
     assert opened.num_rows == 100
     assert (opened.row_groups, opened.max_row_group_rows) == (4, 30)
     assert sum(b.num_rows for b in opened.batches) == 100
@@ -133,7 +134,7 @@ def test_open_batches_returns_an_owner_with_footer_facts_and_an_idempotent_close
     assert len(spy.closed) == 1
 
 
-def test_open_batches_without_pre_buffer_passes_no_pre_buffer_keyword(
+def test_open_batches_pre_buffers_only_when_asked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     src = _small(tmp_path)
@@ -141,7 +142,7 @@ def test_open_batches_without_pre_buffer_passes_no_pre_buffer_keyword(
     opened = src.open_batches(40)
     list(opened.batches)
     opened.close()
-    assert "pre_buffer" not in spy.opened[0], spy.opened[0]
+    assert spy.opened[0]["pre_buffer"] is False, spy.opened[0]
     assert "buffer_size" not in spy.opened[0] or spy.opened[0]["buffer_size"] == 0
     explicit = src.open_batches(40, pre_buffer=True, buffer_size=MIB, use_threads=False)
     list(explicit.batches)
@@ -160,8 +161,10 @@ def test_the_lane_reads_with_the_frozen_reader_options(
     for threads in (1, 4):
         spy = b6b.ParquetFileSpy(monkeypatch)
         b6b.run(cfg, {b6b.TABLE: b6b.lazy(path)}, b6b.CountingSink(), native_threads=threads)
-        reading = [o for o in spy.opened if o.get("pre_buffer") is False]
+        # the lane is the one reader that sets a read buffer; other batch reads set none
+        reading = [o for _, o in spy.readers() if "buffer_size" in o]
         assert len(reading) == 1, spy.opened
+        assert reading[0]["pre_buffer"] is False
         assert reading[0]["buffer_size"] == mod.INPUT_BUFFER_BYTES
         assert [c["use_threads"] for c in spy.iter_calls if "use_threads" in c] == [threads > 1]
 
