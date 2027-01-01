@@ -524,3 +524,16 @@ def test_a_checked_job_without_a_sink_carries_no_note(tmp_path: Path) -> None:
     got = _run(cfg, b6b.lazy(cfg_path(cfg)))
 
     assert "table_ops" not in got.quality_metrics
+
+
+def test_a_filter_job_with_quarantine_keeps_todays_route(tmp_path: Path) -> None:
+    cfg, table = _job(tmp_path, _TRANSFORMS["filter"])
+    cfg["quarantine"] = {"enabled": True}
+
+    got, published, want = _both(tmp_path, cfg, table)
+
+    assert got.quality_metrics["table_ops"] == {
+        "lane": "full_frame",
+        "reason": str(reasons.route.QUARANTINE_ENABLED),
+    }
+    assert published.to_pylist() == want.outputs[TABLE].to_pylist()

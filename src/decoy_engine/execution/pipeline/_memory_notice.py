@@ -65,6 +65,7 @@ class _Run:
     relaxed: tuple[str, int] | None = None
     routed_bytes: int | None = None  # the price routing judged an admitted job by
     sink_open: bool = False  # no sink given, and with one this route might hold nothing
+    early: bool = False  # sent on a price taken before the route was known
 
 
 _run: ContextVar[_Run | None] = ContextVar("decoy_memory_notice", default=None)
@@ -319,21 +320,27 @@ def memory_limit() -> tuple[int, bool] | None:
     return limit, _budget.detect_cgroup_memory_limit_bytes() is not None
 
 
-def consider(need: int | None, *, always: bool = False) -> None:
+def consider(need: int | None, *, always: bool = False, early: bool = False) -> None:
     """Record what a holding job may need, and send the run's notice when it may not fit.
 
     Each known price replaces the assessment until the notice is out, so the notice shows the
-    price that led to it. `always` is an admission that the routing used to refuse.
+    price that led to it. `always` is an admission that the routing used to refuse. `early` is a
+    price taken before the route was known: if it sends the notice, the next price, which is the
+    route's, replaces it in the record. The user gets one line either way.
     """
     held = _run.get()
-    if held is None or held.sent:
+    if held is None:
+        return
+    if held.sent:
+        if held.early and need is not None and held.assessment is not None:
+            held.early, held.assessment = False, replace(held.assessment, need_bytes=need)
         return
     if need is not None and (limit := memory_limit()) is not None:
         held.assessment = MemoryAssessment(need, *limit)
     found = held.assessment
     if found is None or not (always or found.need_bytes * NOTICE_FACTOR > found.limit_bytes):
         return
-    held.sent = True
+    held.sent, held.early = True, early
     code = reasons.route.MEMORY_MAY_NOT_FIT
     get_active_channel().warning(
         code,
@@ -345,7 +352,7 @@ def consider(need: int | None, *, always: bool = False) -> None:
     )
 
 
-class _AnySink:
+class AnySink:
     """Stands for the sink a caller has not named, to ask the output-mode decision about one."""
 
     def write(self, table: str, data: pa.Table) -> None:
@@ -407,29 +414,27 @@ def sink_open() -> bool:
     return held is not None and held.sink_open
 
 
-def _depends_on_sink(ctx: PipelineRunContext, decision: RouteDecision) -> bool:
+def _depends_on_sink(ctx: PipelineRunContext, decision: RouteDecision, sink_lane: bool) -> bool:
     """Whether a run that names a sink could hold nothing where this one holds its data. A token
-    vault takes no sink, so its answer never depends on one."""
-    from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
-
+    vault takes no sink, so its answer never depends on one. `sink_lane` is a lane outside the
+    route decision that a sink would open."""
     if ctx.sink is not None or ctx.vault_writer is not None:
         return False
-    # One table with transforms may stream into a sink; only the run can tell from the data.
-    if len(ctx.table_kinds) == 1 and transform_bearing_mask_tables(ctx.config):
-        return holding_path(ctx, decision, None) is not None
     return holding_path(ctx, decision, None) is not None and (
-        holding_path(ctx, decision, _AnySink()) is None
+        sink_lane or holding_path(ctx, decision, AnySink()) is None
     )
 
 
-def consider_route(ctx: PipelineRunContext, decision: RouteDecision) -> RouteDecision:
+def consider_route(
+    ctx: PipelineRunContext, decision: RouteDecision, *, sink_lane: bool = False
+) -> RouteDecision:
     """`decision`, after the assessment of the route it names."""
     from decoy_engine.execution._transforms_admission import routing_profile
 
     path = holding_path(ctx, decision, ctx.sink)
     held = _run.get()
     if held is not None:
-        held.sink_open = _depends_on_sink(ctx, decision)
+        held.sink_open = _depends_on_sink(ctx, decision, sink_lane)
     if relaxed():
         require_floor(ctx.caller_sources)
     if path is not None:

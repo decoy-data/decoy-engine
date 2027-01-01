@@ -26,7 +26,10 @@ from decoy_engine.execution._planner import (
 )
 from decoy_engine.execution._substrate import require_optional_nonempty_str
 from decoy_engine.execution._transforms_prepare import prepare_transform_sources
-from decoy_engine.execution.chunked._table_ops_route import decide_with_table_ops
+from decoy_engine.execution.chunked._table_ops_route import (
+    decide_with_table_ops,
+    sink_would_open_the_lane,
+)
 from decoy_engine.execution.pipeline._memory_notice import (
     consider_route,
     one_record_per_run,
@@ -188,7 +191,7 @@ def plan_run(
         ctx = _dispatch.with_post_scan_detectors(ctx, detectors)
         with collect_refusals() as refusals, memory_scope(key_provider):
             ctx, decision, ops = decide_with_table_ops(ctx, _ctx.decide_route)
-            decision = consider_route(ctx, decision)
+            decision = consider_route(ctx, decision, sink_lane=sink_would_open_the_lane(ctx))
             route = initial_route_plan(ctx, decision)
             yield PlannedRun(ctx, decision, route, refusals, stage, channel, ops)
 
@@ -266,6 +269,6 @@ def explain_pipeline(
             found,
             probe_required=bool(needed),
             memory_notice_provisional=found.memory_notice_provisional
-            or (lane_open and found.memory_notice_due)
+            or lane_open  # the run prices the lane it takes, which may be more or less
             or (bool(needed) and probe_can_change_due()),
         )

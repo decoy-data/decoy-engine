@@ -32,7 +32,7 @@ from decoy_engine.execution.chunked._table_ops_source import (
     TableOpsSource,
     file_identity,
 )
-from decoy_engine.execution.pipeline._memory_notice import consider, price_bytes
+from decoy_engine.execution.pipeline._memory_notice import AnySink, consider, price_bytes
 from decoy_engine.io.source_dates import bind_date_read
 from decoy_engine.plan.column_access import plan_date_reads
 from decoy_engine.profile._readers import LazySource
@@ -40,7 +40,7 @@ from decoy_engine.profile._readers import LazySource
 if TYPE_CHECKING:
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision
 
-__all__ = ["decide_with_table_ops"]
+__all__ = ["decide_with_table_ops", "sink_would_open_the_lane"]
 
 _Decide = Callable[["PipelineRunContext"], "RouteDecision"]
 
@@ -89,6 +89,14 @@ def _blocked(ctx: PipelineRunContext, table: str) -> str | None:
     if source.num_rows < ctx.auto_chunk_threshold_rows:
         return "below_threshold"
     return None
+
+
+def sink_would_open_the_lane(ctx: PipelineRunContext) -> bool:
+    """Whether this job, handed a streaming sink it does not have, would be a lane candidate."""
+    bearing = transform_bearing_mask_tables(ctx.config)
+    if ctx.sink is not None or len(bearing) != 1:
+        return False
+    return _blocked(replace(ctx, sink=AnySink()), next(iter(bearing))) is None
 
 
 def _price(ctx: PipelineRunContext, table: str, columns: Collection[str], rows: int) -> int | None:
@@ -154,7 +162,7 @@ def decide_with_table_ops(
     prepass_need = None
     if not isinstance(named, str):
         prepass_need = _price(ctx, table, named, raw.num_rows)
-        consider(prepass_need)
+        consider(prepass_need, early=True)
     # The dates the job without transforms judges row by row, before the ops can drop a row.
     date_read = bind_date_read(raw.schema, plan_date_reads(ctx.plan, table, ctx.registry))
     made = prepass_table_ops(
