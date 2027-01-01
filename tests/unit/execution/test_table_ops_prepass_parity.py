@@ -121,7 +121,7 @@ _CASES: dict[str, tuple[list, list | None, Any, str | None]] = {
     "limit_only": ([_limit(3)], None, _people, None),
     "drop_only": ([_drop("first", "a")], None, _people, None),
     "derived_from_a_masked_column": (
-        [_derive("plain", "first"), _drop("first")],
+        [_derive("plain", "first")],
         [{"name": "first", "strategy": "redact"}],
         _people,
         "derived_column_needs_entry",
