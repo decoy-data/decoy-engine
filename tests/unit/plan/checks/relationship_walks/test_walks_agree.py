@@ -84,7 +84,7 @@ def _shapes(policy: str, top: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 # A `from_parent` key that is the parent of a `remap` edge cannot mint an orphan: the run refuses it
-# (`tests/acceptance/test_unlisted_middle_key.py`), so the two walks are not asked about it. A key
+# (`tests/acceptance/unlisted_middle_key/test_refusals.py`), so the two walks are not asked about it. A key
 # column with no entry is refused by the run as an undeclared column, for the same reason.
 _FROM_PARENT_PARENTS = ("chain", "composite then single")
 _CASES = [

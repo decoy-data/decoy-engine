@@ -4,7 +4,7 @@
   route refuses the job before it writes anything.
 - A `remap` edge below a `from_parent` key cannot mint an orphan: the run refuses it.
 
-So the disagreement (`tests/unit/plan/checks/test_relationship_walks_agree.py` leaves these shapes
+So the disagreement (`tests/unit/plan/checks/relationship_walks/test_walks_agree.py` leaves these shapes
 out) never publishes a key as it was. Made-up data.
 """
 
