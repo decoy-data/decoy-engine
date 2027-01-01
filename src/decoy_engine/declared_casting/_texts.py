@@ -12,8 +12,6 @@ from typing import Any
 
 import pyarrow as pa
 
-from decoy_engine._arrow_types import holds_text_or_view
-
 
 class SourceTexts:
     """`columns` maps each table to the columns whose text to keep. `chunks` keeps the text of a
@@ -88,27 +86,6 @@ def source_texts(run: Any) -> dict[str, pa.Table]:
     return texts.take(run._ledger.is_quarantined)
 
 
-def beside_text(
-    run: Any, table: str, typed: pa.Table, raw: pa.Table, offset: int, columns: Sequence[str]
-) -> pa.Table:
-    """`typed`, one batch of the cast table, with each of `columns` as a (typed, text) pair.
-    `raw` is the batch as read and `offset` the absolute row of its first row."""
-    if not columns:
-        return typed
-    stayed = pa.array(
-        [not run._ledger.is_quarantined(table, offset + i) for i in range(raw.num_rows)],
-        pa.bool_(),
-    )
-    for name in columns:
-        if name not in typed.column_names or name not in raw.column_names:
-            continue
-        written = raw.column(name).combine_chunks().filter(stayed)
-        if holds_text_or_view(written.type):
-            written = written.cast(pa.string())
-        else:
-            written = pa.nulls(len(written), pa.string())
-        pair = pa.StructArray.from_arrays(
-            [typed.column(name).combine_chunks(), written], names=["typed", "text"]
-        )
-        typed = typed.set_column(typed.column_names.index(name), name, pair)
-    return typed
+def stayed_rows(run: Any, table: str, offset: int, rows: int) -> list[bool]:
+    """Which of `rows` rows of `table` from absolute row `offset` the cast did not remove."""
+    return [not run._ledger.is_quarantined(table, offset + i) for i in range(rows)]

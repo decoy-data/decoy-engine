@@ -11,12 +11,13 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
 
 from decoy_engine._arrow_types import holds_text_or_view
-from decoy_engine.declared_casting import beside_text, source_texts, text_columns
+from decoy_engine.declared_casting import source_texts, stayed_rows, text_columns
 from decoy_engine.execution._chunked_input import SourceFacts, check_opened
 from decoy_engine.execution._pipeline_sources import materialize_source
 from decoy_engine.profile import LazySource
@@ -58,14 +59,25 @@ class GateSources:
         # rendered text. Until the route hands over its own read, such a run is compared with
         # the input as it stands: the frame checks read it untyped, the batch checks cast it
         # without the route's quarantine.
-        self.input_as_read = False
+        # Tables as a route masked them, already typed: a route that filters or loads its
+        # sources hands each over, and the gate reads no source again.
+        self.typed_copies: dict[str, LazySource] = {}
 
     def _casts(self, name: str, held: pa.Table | LazySource) -> bool:
         """Whether `held` still has to be typed by the run's declared casting."""
         cast = self.cast_run
-        if cast is None or name not in cast.tables():
+        if cast is None or name not in cast.tables() or self.typed_copies.get(name) is held:
             return False
         return isinstance(held, LazySource) or held is self._inputs.get(name)
+
+    def keep_typed(self, table: str, src: pa.Table, kept: list[int] | None, root: Path) -> None:
+        """Hold `table`, as its route masked it, in scratch under `root`. `kept` names the rows
+        the render did not remove."""
+        from decoy_engine.execution.pipeline.post_scan._written import staged_copy
+
+        rows = src if kept is None else src.take(pa.array(kept, pa.int64()))
+        path = root / "rows.parquet"
+        self.typed_copies[table] = staged_copy(path, rows, tuple(rows.column_names))
 
     def batches(
         self, name: str, held: pa.Table | LazySource, spelled: Sequence[str] = ()
@@ -75,7 +87,8 @@ class GateSources:
             base = from_table(name, held)
         else:
             # A teed file is the engine's own copy of the route's read, not the caller's input.
-            expected = None if self._teed.get(name) is held else self._facts.get(name)
+            own = self._teed.get(name) is held or self.typed_copies.get(name) is held
+            expected = None if own else self._facts.get(name)
             if expected is None:
                 base = from_lazy(name, held)
             else:
@@ -96,31 +109,21 @@ class GateSources:
             needs=cast.declared_columns(name),
             schema=typed,
             drops_rows=name in cast.quarantine_tables(),
-            cast=lambda table, offset: (
-                cast.cast_batch(name, table, offset=offset, record=False).table
-                if self.input_as_read
-                else beside_text(
-                    cast,
-                    name,
-                    cast.reread(name, table, offset=offset),
-                    table,
-                    offset,
-                    spelled,
-                )
+            cast=lambda table, offset: _beside_text(
+                cast,
+                name,
+                cast.reread(name, table, offset=offset),
+                table,
+                offset,
+                spelled,
             ),
         )
-        if self.input_as_read:
-            return view
         # The footer counts the rows as read; the checks compare the rows the run kept.
         return replace(view, num_rows=base.num_rows - cast.removed_rows(name))
 
     def null_free(self, name: str, held: pa.Table | LazySource, columns: Sequence[str]) -> bool:
         """Whether `columns` of the typed source are known to hold no null. A lazy source that
         no cast types is not read for this, and counts as unknown."""
-        if self.input_as_read:
-            return isinstance(held, pa.Table) and not any(
-                held.column(c).null_count for c in columns
-            )
         if isinstance(held, LazySource) and not self._casts(name, held):
             return False
         view = self.batches(name, held)
@@ -137,7 +140,7 @@ class GateSources:
 
     def spelled(self, kept: Collection[tuple[str, str]]) -> dict[str, tuple[str, ...]]:
         """The typed columns an unchanged cell of which can be published as its source text."""
-        if self.cast_run is None or self.input_as_read:
+        if self.cast_run is None:
             return {}
         return text_columns(self.cast_run, kept)
 
@@ -163,12 +166,8 @@ class GateSources:
     def baseline(
         self, removed: Mapping[str, Collection[int]], kept: Collection[tuple[str, str]]
     ) -> dict[str, Any]:
-        """What the frame checks need beside the source itself: the rows `removed` from the
-        output after masking, and the source text of the typed columns. A run compared with its
-        input as it stands gets neither, since neither counts in the input's rows, and its
-        published cells are compared with that input as they were written."""
-        if self.input_as_read:
-            return {}
+        """What the frame checks need beside the typed source: the rows `removed` from the
+        output after masking, and the source text of the typed columns."""
         texts = {} if self.cast_run is None else source_texts(self.cast_run)
         return {"_typed": TypedRun(removed, texts, self.spelled(kept))}
 
@@ -176,11 +175,32 @@ class GateSources:
         """`sources` with each of `tables` that still needs typing read once and typed, so the
         checks of a resident run share one read."""
         typed = dict(sources)
-        if self.input_as_read:
-            return typed
         for name in tables:
             if name in sources and self._casts(name, sources[name]):
                 view = self.batches(name, sources[name])
                 read = view.read(view.schema.names, _BATCH_ROWS)
                 typed[name] = pa.Table.from_batches(list(read), schema=view.schema)
         return typed
+
+
+def _beside_text(
+    run: Any, table: str, typed: pa.Table, raw: pa.Table, offset: int, columns: Sequence[str]
+) -> pa.Table:
+    """`typed`, one batch of the cast table, with each of `columns` as a (typed, text) pair.
+    `raw` is the batch as read and `offset` the absolute row of its first row."""
+    if not columns:
+        return typed
+    stayed = pa.array(stayed_rows(run, table, offset, raw.num_rows), pa.bool_())
+    for name in columns:
+        if name not in typed.column_names or name not in raw.column_names:
+            continue
+        written = raw.column(name).combine_chunks().filter(stayed)
+        if holds_text_or_view(written.type):
+            written = written.cast(pa.string())
+        else:
+            written = pa.nulls(len(written), pa.string())
+        pair = pa.StructArray.from_arrays(
+            [typed.column(name).combine_chunks(), written], names=["typed", "text"]
+        )
+        typed = typed.set_column(typed.column_names.index(name), name, pair)
+    return typed

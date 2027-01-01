@@ -181,7 +181,7 @@ def run_post_mask(
         compared, lined, problem = as_written(source_frames, output_frames, _typed, declared)
         report = _assemble(
             config,
-            lambda: _frame_tables(lined, output_frames, declared, contracts),
+            lambda: _frame_tables(dict(lined), output_frames, declared, contracts),
             lambda: fk_findings(
                 config, source_frames, output_frames, keys, _scratch=key_scratch, _counted=counted
             ),

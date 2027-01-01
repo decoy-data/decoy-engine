@@ -269,6 +269,12 @@ class PostScanGate:
         """Remove the stage's scratch: the tee's files and every producer's directory."""
         self._scratch.close()
 
+    def note_source(self, table: str, src: pa.Table, kept: list[int] | None) -> None:
+        """Keep, in scratch, `table` as a collected run masked it (`kept`: the rows the render
+        did not remove), as the baseline of that table's checks."""
+        if self._collected and not self.deferred and post_scan_integrity_requested(self._config):
+            self._source_side.keep_typed(table, src, kept, self._child("source"))
+
     def attach_cast_run(self, cast_run: Any) -> None:
         """The run's declared casting: it types a re-read and keeps the checks' source text."""
         self._source_side.cast_run = cast_run
@@ -566,10 +572,8 @@ def settle(gate: PostScanGate, ctx: PipelineRunContext, result: ExecutionResult)
     """After a route returns: run the gate over the outputs when no route did, refuse a required
     gate that still has not run, publish what waited on the verdict, and stamp the report."""
     if not gate.ran:
-        # Only a run that hands outputs back gets here; see `GateSources.input_as_read`.
-        execution = result.quality_metrics.get("execution", {})
-        gate._source_side.input_as_read = execution.get("execution_mode") == "sequential"
-        gate.run_resident(result.outputs, ctx.caller_sources, ctx.table_kinds)
+        sources = {**ctx.caller_sources, **gate._source_side.typed_copies}
+        gate.run_resident(result.outputs, sources, ctx.table_kinds)
     if gate.required and not gate.ran:
         gate.before_commit(None)
     held, gate._held = gate._held, []

@@ -61,9 +61,9 @@ from decoy_engine.declared_casting._quarantine_protocol import (
 )
 from decoy_engine.declared_casting._stream import stage_typed_sources
 from decoy_engine.declared_casting._texts import (
-    beside_text,
     keep_source_texts,
     source_texts,
+    stayed_rows,
     text_columns,
 )
 from decoy_engine.declared_casting._types import CastOutcome
@@ -93,7 +93,6 @@ __all__ = [
     "RuntimeCapabilities",
     "arrow_type",
     "arrow_type_for_spec",
-    "beside_text",
     "capability_manifest",
     "compile_formatter",
     "compile_inverse",
@@ -117,6 +116,7 @@ __all__ = [
     "round_to_scale",
     "source_texts",
     "stage_typed_sources",
+    "stayed_rows",
     "text_columns",
     "validate_format_spec",
     "validate_sentinel_spec",

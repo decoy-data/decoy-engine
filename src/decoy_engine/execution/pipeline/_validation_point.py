@@ -47,6 +47,10 @@ def judge_table(
 
     ``kept`` is the format quarantine's surviving row indices, applied to ``typed`` so the pair
     stays aligned. No-op without a bound session."""
+    from decoy_engine.execution.pipeline.post_scan import active_gate
+
+    if (gate := active_gate()) is not None:
+        gate.note_source(table, typed, kept)  # the baseline of a collected run's checks
     session = active_validation_session()
     if session is not None:
         session.observe(table, rendered, _kept(typed, kept))
