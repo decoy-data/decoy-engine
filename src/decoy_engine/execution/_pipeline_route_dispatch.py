@@ -25,12 +25,15 @@ from decoy_engine.execution import _pipeline_route_exec as _route_exec
 from decoy_engine.execution import _pipeline_sources as _psrc
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._transforms_admission import stamp_out_of_core_declined
+from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
 from decoy_engine.execution.out_of_core._duckdb import bind_duckdb_run, current_duckdb_run
+from decoy_engine.execution.pipeline._memory_notice import relaxed
 from decoy_engine.execution.pipeline._route_plan import planned_lane
 from decoy_engine.execution.pipeline.post_scan import (
     WrittenKeys,
     open_gated_cast_run,
     tee_reader,
+    unreadable_inputs,
 )
 from decoy_engine.execution.sequential._whole_table_sink import is_whole_table_sink
 from decoy_engine.validators import (
@@ -147,6 +150,31 @@ def _checks_written_keys(
     return False
 
 
+def _read_before_gate(ctx: PipelineRunContext, decision: RouteDecision) -> PipelineRunContext:
+    """`ctx` with its tables read, for a held job the memory rule let run whose inputs the
+    post-scan gate could not read back: a lazy table that declares transforms.
+
+    The gate must be bound over what the run reads, or it defers and judges nothing. The tables
+    are loaded and transformed once, here, which the full-frame route would do anyway."""
+    if decision.route != "full_frame" or not relaxed():
+        return ctx
+    # A loader job is admitted only as it was before this rule, and keeps its report-only check.
+    if ctx.source_loader is not None or not unreadable_inputs(ctx):
+        return ctx
+    bearing = transform_bearing_mask_tables(ctx.config)
+    tables = _psrc.resolve_resident_sources(
+        ctx.caller_sources,
+        source_loader=None,
+        required_tables=[name for name, kind in ctx.table_kinds.items() if kind == "mask"],
+        config=ctx.config,
+        prepared=ctx.prepared.prepared,
+    )
+    prepared = replace(
+        ctx.prepared, sources=tables, prepared=ctx.prepared.prepared | bearing, lazy=frozenset()
+    )
+    return replace(ctx, caller_sources=tables, prepared=prepared)
+
+
 def execute_route(
     ctx: PipelineRunContext, decision: RouteDecision, refusals: dict[Any, Any]
 ) -> ExecutionResult:
@@ -156,6 +184,7 @@ def execute_route(
     from decoy_engine.execution import _pipeline_full_frame
     from decoy_engine.execution.pipeline.post_scan import bind_gate, settle
 
+    ctx = _read_before_gate(ctx, decision)
     # One recorder for the whole run, the post-scan gate's connections included, so the resources
     # block lists every connection the run opened.
     with (

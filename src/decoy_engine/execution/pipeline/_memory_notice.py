@@ -62,7 +62,8 @@ class _Run:
     assessment: MemoryAssessment | None = None
     sent: bool = False
     # The refusal reason and budget of a job routing used to refuse, once it is admitted.
-    relaxed: tuple[str, int] | None = None
+    relaxed: tuple[str, int | None] | None = None
+    alone: bool = False  # admitted unconfirmed: only one table over the limit by itself refuses
     routed_bytes: int | None = None  # the price routing judged an admitted job by
     sink_open: bool = False  # no sink given, and with one this route might hold nothing
     early: bool = False  # sent on a price taken before the route was known
@@ -126,17 +127,10 @@ _HELD_WHOLE: Final = (
 )
 
 
-def held_reason(
-    admission: BoundedAdmission | None, *, fidelity_report: bool, post_validation: bool
-) -> str | None:
-    """Why a linked job must hold its tables, in the router's order, or `None` when it need not."""
-    if admission is None:
-        return None
-    if fidelity_report:
-        return reasons.route.FIDELITY_REPORT_REQUESTED
-    if post_validation:
-        return reasons.route.POST_VALIDATION_REQUESTED
-    return reasons.route.CROSS_TABLE_CYCLE if admission.cyclic and admission.eligible else None
+def held_reason(admission: BoundedAdmission | None) -> str | None:
+    """The router's reason to hold this job, when it is one that can refuse before the read."""
+    reason = None if admission is None else admission.held_reason
+    return reason if reason in _HELD_WHOLE else None
 
 
 def admits_with_notice(
@@ -163,6 +157,17 @@ def admits_with_notice(
         held.relaxed = (reason, fit.budget_bytes)
         held.routed_bytes = fit.estimate_bytes
     return True
+
+
+def admits_unconfirmed(fit: FullFrameFit | None, reason: str, *, readable: bool) -> bool:
+    """`readable`, after recording the notice a linked job owes when no estimate confirms a fit
+    and every table is one the engine can read itself."""
+    held = _run.get()
+    if readable and held is not None:  # None: a physical plan, which has nothing to record
+        held.relaxed = (reason, None if fit is None else fit.budget_bytes)
+        held.routed_bytes = None if fit is None else fit.estimate_bytes
+        held.alone = True
+    return readable
 
 
 def never_below_routed(need: int | None) -> int | None:
@@ -196,13 +201,15 @@ def proven_floor(sources: Mapping[str, object]) -> int | None:
     return lower_bound_bytes(specs) if specs else None
 
 
-def refuse_over_floor(bound: int | None, *, reason: str, budget_bytes: int) -> None:
+def refuse_over_floor(bound: int | None, *, reason: str, budget_bytes: int | None) -> None:
     """Refuse a job whose proven bytes are over the limit, before they are read."""
     from decoy_engine.execution._errors import PricedCapacity, fk_capacity_refusal
+    from decoy_engine.execution.out_of_core import resolve_budget
 
     limit = memory_limit()
     if bound is None or limit is None or bound <= limit[0]:
         return
+    budget_bytes = resolve_budget(budget_bytes).budget_bytes
     raise fk_capacity_refusal(
         PricedCapacity(bound, bound, budget_bytes, limit[0], "floor"),
         sequential_reason=reason,
@@ -215,7 +222,11 @@ def require_floor(sources: Mapping[str, object]) -> None:
     held = _run.get()
     if held is not None and held.relaxed is not None:
         reason, budget = held.relaxed
-        refuse_over_floor(proven_floor(sources), reason=reason, budget_bytes=budget)
+        if held.alone:  # the largest input by itself: a sum depends on the order of the reads
+            bound = max((proven_floor({n: s}) or 0 for n, s in sources.items()), default=None)
+        else:
+            bound = proven_floor(sources)
+        refuse_over_floor(bound, reason=reason, budget_bytes=budget)
 
 
 def consider_fallback(

@@ -550,7 +550,7 @@ def resolve_execution_route(
     rejects); the runtime `check_temp_disk_budget` is the enforcer. See
     `out_of_core._spill_estimate`'s module docstring.
     """
-    from decoy_engine.execution._pipeline_routing import decide_execution_route
+    from decoy_engine.execution._pipeline_routing import SourceReach, decide_execution_route
     from decoy_engine.execution._pipeline_routing_fk_dtype import fk_out_of_core_dtype_hazard
     from decoy_engine.execution.out_of_core._vault_collect import vault_ooc_safe
 
@@ -610,7 +610,10 @@ def resolve_execution_route(
         and fk_out_of_core_dtype_hazard(
             plan, graph, caller_sources=caller_sources, source_loader_schemas=source_loader_schemas
         ),
-        vault_ooc_safe=ooc_ok and vault_ooc_safe(config, plan, graph, caller_sources, vault_writer),
+        reach=SourceReach(
+            ooc_ok and vault_ooc_safe(config, plan, graph, caller_sources, vault_writer),
+            source_loader_schemas is not None,
+        ),
         mixed_admitted=mixed_admitted,
     )
     if route == "out_of_core":

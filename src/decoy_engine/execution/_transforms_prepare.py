@@ -60,14 +60,12 @@ def prepare_transform_sources(
     resolved_substrate: str,
     sink: object | None = None,
 ) -> PreparedSources:
-    """`run_pipeline`'s one call before routing: refuse what routing would refuse from
-    the profile, graph and source residency alone (so a rejected run never transforms
-    anything), then prepare the resident transform-bearing tables."""
+    """`run_pipeline`'s one call before routing: refuse an explicit `sequential` request that
+    cannot run, then prepare the resident transform-bearing tables."""
     from decoy_engine.execution._transforms_admission import check_rejections_before_preparation
 
     check_rejections_before_preparation(
         config,
-        caller_sources,
         profile,
         graph,
         execution_mode=execution_mode,
