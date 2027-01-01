@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import re
 import string
+import subprocess
+import sys
+import textwrap
 import time
 
 import pyarrow as pa
@@ -141,13 +144,21 @@ def _per_cell(cells: list[str | None]) -> dict[str, int]:
 
 def _arrays(cells: list[str | None]) -> dict[str, pa.Array | pa.ChunkedArray]:
     text = pa.array(cells, type=pa.string())
-    return {
+    arrays: dict[str, pa.Array | pa.ChunkedArray] = {
         "string": text,
         "large_string": pa.array(cells, type=pa.large_string()),
         "dictionary": text.dictionary_encode(),
         "chunked": pa.chunked_array([text[: len(cells) // 2], text[len(cells) // 2 :]]),
         "sliced": pa.array(["a@b.cc", *cells], type=pa.string())[1:],
     }
+    if hasattr(pa, "string_view"):  # pyarrow 16 and later
+        view = text.cast(pa.string_view())
+        arrays["view"] = view
+        arrays["view-sliced"] = pa.concat_arrays([view[:0], view])[0:]
+        arrays["dictionary-of-views"] = pa.DictionaryArray.from_arrays(
+            pa.array(range(len(cells)), type=pa.int32()), view
+        )
+    return arrays
 
 
 _CELL = st.one_of(
@@ -198,3 +209,44 @@ def test_the_narrow_arrow_condition_knows_every_country_of_both_readings() -> No
     assert len(countries) > 60
     texts = pa.array([f"{c.lower()}00{'A' * 11}" for c in countries])
     assert pc.all(pc.match_substring_regex(texts, compact_re2())).as_py()
+
+
+# A child process reports the most the Arrow pool held while it counted. The cells are built from
+# numpy buffers, which the pool does not count, so the number is what the count itself took.
+_PEAK = textwrap.dedent(
+    """
+    import sys
+    import numpy as np
+    import pyarrow as pa
+    from decoy_engine.detection import count_holding_rows
+
+    rows, width = int(sys.argv[1]), int(sys.argv[2])
+    cell = (b"day 12 " * width)[:width]
+    offsets = (np.arange(rows + 1, dtype=np.int64) * width)
+    data = np.frombuffer(cell * rows, dtype=np.uint8)
+    values = pa.Array.from_buffers(
+        pa.large_string(), rows, [None, pa.py_buffer(offsets), pa.py_buffer(data)]
+    )
+    pool = pa.default_memory_pool()
+    before = pool.max_memory()
+    found = count_holding_rows(values)
+    print(pool.max_memory() - before, found)
+    """
+)
+
+
+@pytest.mark.serial
+@pytest.mark.parametrize(
+    ("rows", "width"),
+    [(2_000_000, 7), (40, 1_000_000)],
+    ids=["many-short-cells", "few-long-cells"],
+)
+def test_the_memory_of_a_count_does_not_grow_with_the_chunk(rows: int, width: int) -> None:
+    # Every cell has an IBAN start, so no cell is dropped before the slower steps.
+    out = subprocess.run(  # noqa: S603 - our own interpreter and our own script
+        [sys.executable, "-c", _PEAK, str(rows), str(width)],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert int(out.split()[0]) < 12 * 2**20, out

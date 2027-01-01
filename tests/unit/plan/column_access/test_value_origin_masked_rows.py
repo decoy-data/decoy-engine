@@ -113,3 +113,17 @@ def test_keys_that_lead_back_to_each_other_count_as_kept_in_some_rows() -> None:
     }
     origins = ValueOrigins.from_config(config, get_default_registry())
     assert [origins.masked_rows(t, "id") for t in ("a", "b")] == ["some", "some"]
+
+
+def test_a_composite_provider_replaces_its_head_whatever_the_strategy_says() -> None:
+    """The run lets the provider decide first, so `passthrough` on its head keeps nothing."""
+    head = {
+        "name": "email",
+        "strategy": "passthrough",
+        "provider": "composite_name_email",
+        "provider_config": {"field": "email"},
+    }
+    config = {"tables": [{"name": "t", "columns": [head]}]}
+    origins = ValueOrigins.from_config(config, get_default_registry())
+    assert origins.masked_rows("t", "email") == "all"
+    assert not origins.of("t", "email").kept
