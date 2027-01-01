@@ -1,8 +1,8 @@
 """Whether a text holds an e-mail address or an IBAN, and where the e-mail addresses are.
 
 `_EMAIL_RE.finditer` starts a match at every character, so a long run with no match costs the
-square of its length. A match holds exactly one `@`, so it is enough to try the pattern once at
-each `@`, on the run of address characters around it. The hits are those of `finditer`.
+square of its length. `_EMAIL_AT_RE` finds the same matches from one character before the sign;
+the rest of the local part is then taken to the left. The hits are those of `_EMAIL_RE.finditer`.
 """
 
 from __future__ import annotations
@@ -11,28 +11,18 @@ import re
 from collections.abc import Iterator
 
 from decoy_engine.detection._iban_spans import IbanSpans, _at_country_length, _capital_runs
-from decoy_engine.detection._patterns import _EMAIL_RE
-
-# The two character classes of `_EMAIL_RE`, before and after the `@`.
-_LOCAL = re.compile(r"[A-Za-z0-9._%+-]")
-_DOMAIN_RUN = re.compile(r"[A-Za-z0-9.-]*")
+from decoy_engine.detection._patterns import _EMAIL_AT_RE, _EMAIL_LOCAL_RE, _EMAIL_RE
 
 
 def _email_matches(text: str) -> Iterator[re.Match[str]]:
     """What `_EMAIL_RE.finditer(text)` yields, in time linear in the length of `text`."""
     taken = 0  # where the last match ended: the next one starts no earlier
-    at = text.find("@")
-    while at >= 0:
-        start = at
-        while start > taken and _LOCAL.match(text, start - 1):
+    for core in _EMAIL_AT_RE.finditer(text):
+        start = core.start()
+        while start > taken and _EMAIL_LOCAL_RE.match(text, start - 1):
             start -= 1
-        if start < at:
-            run_end = _DOMAIN_RUN.match(text, at + 1).end()  # type: ignore[union-attr]
-            found = _EMAIL_RE.match(text, start, run_end)
-            if found:
-                taken = found.end()
-                yield found
-        at = text.find("@", at + 1)
+        taken = core.end()
+        yield _EMAIL_RE.match(text, start, taken)  # type: ignore[misc]
 
 
 class EmailSpans:
@@ -53,7 +43,7 @@ SpanSource = re.Pattern[str] | EmailSpans | IbanSpans
 
 def contains_email(text: str) -> bool:
     """True when the `email` detector has a hit in `text`."""
-    return next(_email_matches(text), None) is not None
+    return _EMAIL_AT_RE.search(text) is not None
 
 
 def contains_iban(text: str) -> bool:
