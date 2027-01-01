@@ -23,6 +23,7 @@ from decoy_engine.execution.pipeline import _memory_notice, _resident_fit
 from decoy_engine.execution.pipeline.post_scan import _gate
 from decoy_engine.profile import build_lazy_source
 from decoy_engine.release import __version__
+from tests.unit.execution._outside_memory_rule import refuse_as_outside_the_rule
 from tests.unit.execution._transform_testkit import fk_config, fk_tables
 from tests.unit.execution.test_memory_notice import (  # noqa: F401 -- `_secret` is a fixture
     GIB,
@@ -110,12 +111,13 @@ def _measure_over(monkeypatch: pytest.MonkeyPatch, peak: int) -> None:
 
 
 @pytest.mark.parametrize("entry", ["run", "physical_plan"])
-def test_a_measured_peak_over_the_limit_refuses_both_entries(
+def test_a_measured_peak_over_the_limit_refuses_both_entries_outside_the_rule(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str
 ) -> None:
     config, sources = _linked(tmp_path, cycle=False)
     _ceiling(monkeypatch, 2 * GIB)
     _measure_over(monkeypatch, 10 * GIB)
+    refuse_as_outside_the_rule(monkeypatch)
     kwargs: dict[str, Any] = {"fidelity_report": True, "out_of_core_budget_bytes": _BUDGET}
     with pytest.raises(ExecutionError) as refused:
         if entry == "run":

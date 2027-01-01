@@ -8,7 +8,7 @@ import pytest
 
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._pipeline_routing import decide_execution_route
+from decoy_engine.execution._pipeline_routing import SourceReach, decide_execution_route
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 
 _FULL_FRAME_REJECT_DEFAULT = 7_500_000
@@ -54,6 +54,7 @@ def test_compatible_pure_mask_recipe_blocked_by_resident_post_scan_is_not_called
             full_frame_reject_rows=_FULL_FRAME_REJECT_DEFAULT,
             use_byte_estimate_routing=True,
             full_frame_fits_estimate=False,
+            reach=SourceReach(loader=True),
         )
     # The refusal text is the code's summary: the route reasons are no longer in it. The code
     # (not the `_estimated` form, not an impure-recipe code) is what pins the outcome.

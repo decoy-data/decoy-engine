@@ -674,28 +674,20 @@ def test_declined_jobs_stay_full_frame_and_keep_the_oracle_vault(case: str, tmp_
     assert_same_vault(writer, oracle_writer, tmp_path)
 
 
-def test_a_too_big_vault_job_rejects_and_a_fitting_one_runs_out_of_core(
-    tmp_path: Path,
-) -> None:
+def test_a_too_big_vault_job_is_held_whole_and_not_sent_out_of_core(tmp_path: Path) -> None:
     # The vault accumulates O(distinct triples) in Python memory, OUTSIDE the OOC spill budget, so a
-    # vault job that does not fit full-frame cannot be bounded on OOC: it rejects, whether the vaulted
-    # column is admission-safe or not. A FITTING safe-vault job takes OOC.
+    # vault job that does not fit full-frame cannot be bounded on OOC: it is held whole, whether the
+    # vaulted column is admission-safe or not. A FITTING safe-vault job takes OOC.
     budget = 64 * 1024 * 1024  # 64 MB floor; 200k rows is over it, so full-frame does not fit.
     big = 200_000
-    # (a) a too-big DECLINED (unsafe, numeric-redact) vault job rejects.
     declined = _declined_cases(tmp_path, rows=big)["numeric-redact"]
-    with pytest.raises(ExecutionError) as exc:
-        run(*declined, out_of_core_budget_bytes=budget)
-    assert exc.value.code == "fk_full_frame_oom_risk_rejected"
-    # (b) a too-big SAFE vault job ALSO rejects (the vault cannot be bounded on OOC) -- previously
-    # this was wrongly admitted to OOC. (A FITTING safe vault job routing OOC is covered by the
-    # many `standard()`-based tests above.)
+    result, _writer = run(*declined, out_of_core_budget_bytes=budget)
+    assert mode(result)[0] == "full_frame"
     big_safe_dir = tmp_path / "toobig_safe"
     big_safe_dir.mkdir()
     big_safe = _declined_job(big_safe_dir, [_redact("v", "vn", "XXX", vault=True)], rows=big)
-    with pytest.raises(ExecutionError) as exc2:
-        run(*big_safe, out_of_core_budget_bytes=budget)
-    assert exc2.value.code == "fk_full_frame_oom_risk_rejected"
+    result, _writer = run(*big_safe, out_of_core_budget_bytes=budget)
+    assert mode(result)[0] == "full_frame"
 
 
 def test_the_rollback_flag_runs_an_admitted_job_full_frame(tmp_path: Path) -> None:

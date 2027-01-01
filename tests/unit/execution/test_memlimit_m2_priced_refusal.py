@@ -27,6 +27,7 @@ from decoy_engine.execution.pipeline import _resident_fit
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.vault import vault_writer_for_config
 from tests._routing_overrides import override_routing
+from tests.unit.execution._outside_memory_rule import refuse_as_outside_the_rule
 from tests.unit.execution._transform_testkit import cleared, fk_config
 
 _REJECT = "fk_full_frame_oom_risk_rejected"
@@ -90,6 +91,11 @@ def estimates(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
     monkeypatch.setattr(_mem_estimate, "estimate_peak_bytes", spy)
     return seen
+
+
+@pytest.fixture(autouse=True)
+def _outside_the_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    refuse_as_outside_the_rule(monkeypatch)
 
 
 @pytest.fixture

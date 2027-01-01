@@ -158,7 +158,7 @@ def test_a_job_no_estimate_confirms_is_refused_only_for_one_input_over_the_limit
     assert (_memory_notice.proven_floor(sources) or 0) > each
     _small_machine(monkeypatch, each - 1 if over == "one_input" else each)
     try:
-        result, _events = _run(config, sources, tuning=_NO_PROBE, out_of_core_budget_bytes=1)
+        result, _events = _run(config, sources, tuning=_NO_PROBE, out_of_core_budget_bytes=_SMALL)
     except ExecutionError as exc:
         assert (over, exc.code) == ("one_input", reasons.runtime.FK_INPUT_EXCEEDS_MEMORY)
     else:
