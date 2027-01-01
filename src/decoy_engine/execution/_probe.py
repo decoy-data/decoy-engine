@@ -60,6 +60,7 @@ from decoy_engine.execution._probe_scale import (
     private_outputs,
 )
 from decoy_engine.execution.isolated import cap_supported
+from decoy_engine.execution.pipeline._memory_notice import note_probe
 from decoy_engine.execution.pipeline._native_notice import (
     child_lacks_function,
     child_lacks_key,
@@ -567,4 +568,5 @@ def probe_fits(result: ProbeResult, budget_bytes: int, *, error_band: float = 0.
             "ProbeResult.conclusive is True but estimated_peak_bytes is None; "
             "ProbeResult.__post_init__ should have rejected this construction."
         )
+    note_probe(estimated_bytes)
     return estimated_bytes * (1 + error_band) < budget_bytes

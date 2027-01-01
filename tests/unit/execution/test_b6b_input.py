@@ -121,9 +121,10 @@ def test_open_batches_returns_an_owner_with_footer_facts_and_an_idempotent_close
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     src = _small(tmp_path)
+    footer = pq.read_schema(src.path)  # before the spy: it opens a ParquetFile of its own
     spy = b6b.ParquetFileSpy(monkeypatch)
     opened = src.open_batches(40)
-    assert opened.schema.equals(pq.read_schema(src.path), check_metadata=True)
+    assert opened.schema.equals(footer, check_metadata=True)
     assert opened.num_rows == 100
     assert (opened.row_groups, opened.max_row_group_rows) == (4, 30)
     assert sum(b.num_rows for b in opened.batches) == 100
@@ -133,7 +134,7 @@ def test_open_batches_returns_an_owner_with_footer_facts_and_an_idempotent_close
     assert len(spy.closed) == 1
 
 
-def test_open_batches_without_pre_buffer_passes_no_pre_buffer_keyword(
+def test_open_batches_pre_buffers_only_when_asked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     src = _small(tmp_path)
@@ -141,7 +142,7 @@ def test_open_batches_without_pre_buffer_passes_no_pre_buffer_keyword(
     opened = src.open_batches(40)
     list(opened.batches)
     opened.close()
-    assert "pre_buffer" not in spy.opened[0], spy.opened[0]
+    assert spy.opened[0]["pre_buffer"] is False, spy.opened[0]
     assert "buffer_size" not in spy.opened[0] or spy.opened[0]["buffer_size"] == 0
     explicit = src.open_batches(40, pre_buffer=True, buffer_size=MIB, use_threads=False)
     list(explicit.batches)
@@ -151,18 +152,39 @@ def test_open_batches_without_pre_buffer_passes_no_pre_buffer_keyword(
     assert spy.iter_calls[1]["use_threads"] is False
 
 
+def _record_lane_readers(patched: pytest.MonkeyPatch, lane: Any, spy: Any) -> list[Any]:
+    """The streaming readers opened while the chunked lane ran, filled in as it runs."""
+    in_lane: list[Any] = []
+    real = lane._run_streamed
+
+    def run_lane(*args: Any, **kwargs: Any) -> Any:
+        before = len(spy.streamed)
+        try:
+            return real(*args, **kwargs)
+        finally:
+            in_lane.extend(spy.streamed[before:])
+
+    patched.setattr(lane, "_run_streamed", run_lane)
+    return in_lane
+
+
 def test_the_lane_reads_with_the_frozen_reader_options(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from decoy_engine.execution import _pipeline_auto_chunk as lane
+
     mod = b6b.chunked_input()
     assert mod.INPUT_BUFFER_BYTES == 8 * MIB
     cfg, path = b6b.stream_job(tmp_path, 3_000, 1_000)
     for threads in (1, 4):
-        spy = b6b.ParquetFileSpy(monkeypatch)
-        b6b.run(cfg, {b6b.TABLE: b6b.lazy(path)}, b6b.CountingSink(), native_threads=threads)
-        reading = [o for o in spy.opened if o.get("pre_buffer") is False]
-        assert len(reading) == 1, spy.opened
-        assert reading[0]["buffer_size"] == mod.INPUT_BUFFER_BYTES
+        with monkeypatch.context() as patched:
+            spy = b6b.ParquetFileSpy(patched)
+            in_lane = _record_lane_readers(patched, lane, spy)
+            b6b.run(cfg, {b6b.TABLE: b6b.lazy(path)}, b6b.CountingSink(), native_threads=threads)
+        assert len(in_lane) == 1, spy.opened
+        reader = spy.opened[spy.instances.index(in_lane[0])]
+        assert reader["pre_buffer"] is False
+        assert reader["buffer_size"] == mod.INPUT_BUFFER_BYTES
         assert [c["use_threads"] for c in spy.iter_calls if "use_threads" in c] == [threads > 1]
 
 

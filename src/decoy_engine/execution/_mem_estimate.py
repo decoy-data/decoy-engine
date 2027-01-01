@@ -527,6 +527,7 @@ class FullFrameFit:
     banded_bytes: int
     budget_bytes: int
     host_limit_bytes: int | None = None
+    probe_peak_bytes: int | None = None  # what the routing probe measured, when it ran
 
 
 def fit_verdict(

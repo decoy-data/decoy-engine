@@ -382,6 +382,7 @@ def admission_signals(
     so every other transform-bearing shape skips both and spawns no probe.
     """
     from decoy_engine.execution._pipeline_routing_signals import resolve_probe_recovery
+    from decoy_engine.execution.pipeline._memory_notice import measured_peak, with_peak
 
     bearing = transform_bearing_mask_tables(config)
     lazy = bool(bearing - prepared_tables)
@@ -394,19 +395,20 @@ def admission_signals(
             out_of_core_budget_bytes,
         )
         fits = None if verdict is None else verdict.fits
-        probe = resolve_probe_recovery(
-            use_probe_routing,
-            use_byte_estimate_routing,
-            profile,
-            caller_sources,
-            table_kinds,
-            out_of_core_budget_bytes,
-            fits,
-            config=config,
-            engine_version=engine_version,
-            deferred_probes=deferred_probes,
-        )
-        return fits, probe, False, verdict
+        with measured_peak() as peak:
+            probe = resolve_probe_recovery(
+                use_probe_routing,
+                use_byte_estimate_routing,
+                profile,
+                caller_sources,
+                table_kinds,
+                out_of_core_budget_bytes,
+                fits,
+                config=config,
+                engine_version=engine_version,
+                deferred_probes=deferred_probes,
+            )
+        return fits, probe, False, with_peak(verdict, peak)
     if (
         lazy
         or execution_mode != "auto"
@@ -421,19 +423,20 @@ def admission_signals(
         _prepared_verdict(profile, caller_sources, table_kinds, prepared_tables, budget)
     )
     fits = None if verdict is None else verdict.fits
-    probe = None
+    probe, peak = None, []
     if use_probe_routing and fits is not True:
-        probe = _prepared_probe(
-            config,
-            profile,
-            caller_sources,
-            table_kinds,
-            prepared_tables,
-            out_of_core_budget_bytes,
-            engine_version,
-            deferred_probes=deferred_probes,
-        )
-    return fits, probe, False, verdict
+        with measured_peak() as peak:
+            probe = _prepared_probe(
+                config,
+                profile,
+                caller_sources,
+                table_kinds,
+                prepared_tables,
+                out_of_core_budget_bytes,
+                engine_version,
+                deferred_probes=deferred_probes,
+            )
+    return fits, probe, False, with_peak(verdict, peak)
 
 
 def out_of_core_declined(

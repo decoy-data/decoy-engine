@@ -162,31 +162,44 @@ class ReadSpies:
 
 class ParquetFileSpy:
     """Records every `pq.ParquetFile` construction (kwargs) and `iter_batches` call (kwargs),
-    and whether `close()` was called on it. Subclasses the real class so behavior is unchanged."""
+    and whether `close()` was called on it. Patches the class's own methods, so it also sees
+    an open made through a reference taken before the test, and behavior is unchanged."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.opened: list[dict[str, Any]] = []
         self.iter_calls: list[dict[str, Any]] = []
         self.instances: list[Any] = []
+        self.streamed: list[Any] = []
         self.closed: list[Any] = []
         spy = self
-        real = pq.ParquetFile
+        real_init = pq.ParquetFile.__init__
+        real_iter, real_close = pq.ParquetFile.iter_batches, pq.ParquetFile.close
 
-        class Spy(real):  # type: ignore[valid-type, misc]
-            def __init__(self, source: Any, *args: Any, **kwargs: Any) -> None:
-                spy.opened.append({"source": source, "args": args, **kwargs})
-                spy.instances.append(self)
-                super().__init__(source, *args, **kwargs)
+        def init(pf: Any, source: Any, *args: Any, **kwargs: Any) -> None:
+            spy.opened.append({"source": source, "args": args, **kwargs})
+            spy.instances.append(pf)
+            real_init(pf, source, *args, **kwargs)
 
-            def iter_batches(self, *args: Any, **kwargs: Any) -> Any:
-                spy.iter_calls.append({"args": args, **kwargs})
-                return super().iter_batches(*args, **kwargs)
+        def iter_batches(pf: Any, *args: Any, **kwargs: Any) -> Any:
+            spy.iter_calls.append({"args": args, **kwargs})
+            spy.streamed.append(pf)
+            return real_iter(pf, *args, **kwargs)
 
-            def close(self) -> None:
-                spy.closed.append(self)
-                super().close()
+        def close(pf: Any, *args: Any, **kwargs: Any) -> None:
+            spy.closed.append(pf)
+            real_close(pf, *args, **kwargs)
 
-        monkeypatch.setattr(pq, "ParquetFile", Spy)
+        monkeypatch.setattr(pq.ParquetFile, "__init__", init)
+        monkeypatch.setattr(pq.ParquetFile, "iter_batches", iter_batches)
+        monkeypatch.setattr(pq.ParquetFile, "close", close)
+
+    def readers(self) -> list[tuple[Any, dict[str, Any]]]:
+        """Each file that was read in batches, with the keywords it was opened with."""
+        return [
+            (pf, o)
+            for pf, o in zip(self.instances, self.opened, strict=True)
+            if any(pf is read for read in self.streamed)
+        ]
 
 
 def open_fds_on(path: str | Path) -> list[str]:

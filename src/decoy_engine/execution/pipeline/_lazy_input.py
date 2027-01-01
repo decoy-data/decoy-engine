@@ -22,7 +22,13 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
+from decoy_engine.config import classify_table_kinds
 from decoy_engine.execution._pipeline_sources import materialize_source
+from decoy_engine.execution.pipeline._memory_notice import (
+    consider_fallback,
+    held_reason,
+    price_bytes,
+)
 from decoy_engine.execution.pipeline._resident_fit import check_pre_read
 from decoy_engine.execution.pipeline._routing_facts import RoutingFacts, build_routing_facts
 from decoy_engine.execution.pipeline._sequential_fit import check_before_whole_read
@@ -50,6 +56,7 @@ def read_resident_fallback(
     rebuild: Callable[[Mapping[str, pa.Table | LazySource], SubsetStageScope | None], RoutingFacts]
     | None,
     out_of_core_budget_bytes: int | None = None,
+    use_byte_estimate_routing: bool = True,
     **run_values: Any,
 ) -> RoutingFacts:
     """`facts` with each lazy table the run cannot keep lazy read whole.
@@ -59,6 +66,8 @@ def read_resident_fallback(
     because the selection already staged them. Without a subset, `rebuild` makes the facts again
     over the resident tables, as a run handed those tables would.
     """
+    from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
+
     sources = facts.caller_sources
     selection = resident_fallback_tables(config, sources, facts=facts, **run_values)
     if not selection.names:
@@ -67,6 +76,25 @@ def read_resident_fallback(
     check_pre_read(config, sources, selection.names, graph=facts.graph)
     check_before_whole_read(
         sources, selection.names, selection.admission, budget_bytes=out_of_core_budget_bytes
+    )
+    # Before the whole read: the one memory notice, from the facts already in hand.
+    sequential = selection.admission is not None and selection.admission.sequential_only
+    kinds = classify_table_kinds(config)
+    need = price_bytes(facts.profile, kinds, sources, "sequential" if sequential else "full_frame")
+    # Only a job the router judges by its byte estimate can be refused or admitted on it.
+    reason = None
+    if use_byte_estimate_routing and "generate" not in kinds.values():
+        reason = held_reason(
+            selection.admission,
+            fidelity_report=run_values["fidelity_report"],
+            post_validation=run_values["post_validation"],
+        )
+    consider_fallback(
+        need,
+        sources,
+        reason=reason,
+        budget_bytes=out_of_core_budget_bytes,
+        input_shrinks=bool(transform_bearing_mask_tables(config)),
     )
     resident = {n: materialize_source(v) if n in selection.names else v for n, v in sources.items()}
     if rebuild is None:
