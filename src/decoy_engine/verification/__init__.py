@@ -13,6 +13,7 @@ pipeline leaves unmasked (`verification.prerun`).
 """
 
 from decoy_engine.plan.checks.derive_targets import derived_target_notices
+from decoy_engine.verification.passthrough import passthrough_columns
 from decoy_engine.verification.postmask import (
     SCHEMA_VERSION,
     FKPreservationFinding,
@@ -22,7 +23,6 @@ from decoy_engine.verification.postmask import (
     Severity,
     run_post_mask,
 )
-from decoy_engine.verification.passthrough import passthrough_columns
 from decoy_engine.verification.prerun import check_unmasked_columns
 
 __all__ = [
