@@ -138,7 +138,9 @@ def with_memory_marker(report: dict[str, Any], results: Sequence[KeyResult]) -> 
     cap was read, that cap. A report without such a failure is returned unchanged."""
     failed = [r for r in results if reasons.post_scan.CHECK_OUT_OF_MEMORY in r.codes]
     if failed:
-        marker: dict[str, Any] = {"code": str(reasons.post_scan.CHECK_OUT_OF_MEMORY)}
+        marker: dict[str, Any] = dict(
+            reason_ref_payload(reasons.post_scan.CHECK_OUT_OF_MEMORY.spec.ref)
+        )
         limits = [r.memory_limit_mb for r in failed if r.memory_limit_mb is not None]
         if limits:
             marker["memory_limit_mb"] = min(limits)
