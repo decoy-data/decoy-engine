@@ -1,4 +1,4 @@
-### Fixed (post-scan output check judges each table once, 2027-01-01)
+### Fixed (post-scan output check judges each table once, GATE-PER-TABLE, 2027-01-01)
 
 With `post_scan.integrity` on, the check now judges each table while the run still holds what it
 masked: the same rows, the same removals and the same typed values. A collected run no longer
