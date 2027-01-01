@@ -66,6 +66,8 @@ def read_resident_fallback(
     because the selection already staged them. Without a subset, `rebuild` makes the facts again
     over the resident tables, as a run handed those tables would.
     """
+    from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
+
     sources = facts.caller_sources
     selection = resident_fallback_tables(config, sources, facts=facts, **run_values)
     if not selection.names:
@@ -87,7 +89,13 @@ def read_resident_fallback(
             fidelity_report=run_values["fidelity_report"],
             post_validation=run_values["post_validation"],
         )
-    consider_fallback(need, sources, reason=reason, budget_bytes=out_of_core_budget_bytes)
+    consider_fallback(
+        need,
+        sources,
+        reason=reason,
+        budget_bytes=out_of_core_budget_bytes,
+        input_shrinks=bool(transform_bearing_mask_tables(config)),
+    )
     resident = {n: materialize_source(v) if n in selection.names else v for n, v in sources.items()}
     if rebuild is None:
         return replace(facts, caller_sources=resident)

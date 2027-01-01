@@ -8,13 +8,21 @@ from typing import Any
 import pytest
 
 from decoy_engine import RunTuning, reasons, run_pipeline
-from decoy_engine.execution import ExecutionError, _pipeline_routing, explain_pipeline
+from decoy_engine.execution import (
+    ExecutionError,
+    _mem_estimate,
+    _pipeline_routing,
+    explain_pipeline,
+)
 from decoy_engine.execution._probe import ProbePoint, ProbeResult
+from decoy_engine.execution.out_of_core import _budget
 from decoy_engine.execution.physical._compiler import compile_physical_plan
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
-from decoy_engine.execution.pipeline import _memory_notice
+from decoy_engine.execution.pipeline import _memory_notice, _resident_fit
+from decoy_engine.execution.pipeline.post_scan import _gate
 from decoy_engine.profile import build_lazy_source
 from decoy_engine.release import __version__
+from tests.unit.execution._transform_testkit import fk_config, fk_tables
 from tests.unit.execution.test_memory_notice import (  # noqa: F401 -- `_secret` is a fixture
     GIB,
     ROWS,
@@ -223,3 +231,33 @@ def test_proven_bytes_over_the_limit_refuse(
     with pytest.raises(ExecutionError) as refused:
         run_pipeline(config, sources, engine_version=__version__, **kwargs)
     assert refused.value.code == _OVER
+
+
+def test_a_transform_that_shrinks_the_input_leaves_the_decision_to_routing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The raw parent is over the limit; the one row the limit keeps is what routing judges.
+    parent, child = fk_tables(8192)
+    config = fk_config(
+        tmp_path, parent, child.slice(0, 1), parent_transforms=[{"op": "limit", "n": 1}]
+    )
+    sources = {n: build_lazy_source(n, d) for n, d in config["sources"].items()}
+    monkeypatch.setitem(_mem_estimate._K_INTERCEPT_BYTES, "full_frame", 0)
+    # Only the kill ceiling and the routing budget are small: the run itself needs its memory.
+    monkeypatch.setattr(_budget, "_MIN_BUDGET_BYTES", 1)
+    monkeypatch.setattr(_resident_fit, "kill_ceiling", lambda: 96 * 1024)
+    # The key check after the run sizes its own scan from the budget; that is not under test.
+    real = _gate.resolve_ooc_memory_limit
+    monkeypatch.setattr(_gate, "resolve_ooc_memory_limit", lambda _budget_bytes: real(1 << 30))
+    events = Events()
+    result = run_pipeline(
+        config,
+        sources,
+        engine_version=__version__,
+        progress=events,
+        fidelity_report=True,
+        out_of_core_budget_bytes=80 * 1024,
+        tuning=RunTuning(resident_fallback=True, probe_routing=False),
+    )
+    assert result.outputs["parent"].num_rows == 1
+    assert len(events.notices()) == 1

@@ -219,13 +219,15 @@ def consider_fallback(
     *,
     reason: str | None,
     budget_bytes: int | None,
+    input_shrinks: bool,
 ) -> None:
     """The floor and the notice before the resident fallback reads its tables whole.
 
     The router has not run yet, so this refuses only what the router is certain to refuse: a
     linked job that must hold its tables (`reason`) and whose estimate cannot fit. Every estimate
     of those tables is at least their proven bytes. Proven bytes over the limit are therefore over
-    any budget within the limit, and over a larger budget that the banded bytes reach.
+    any budget within the limit, and over a larger budget that the banded bytes reach. A transform
+    can shrink what routing judges (`input_shrinks`), so then the raw bytes refuse nothing here.
     """
     from decoy_engine.execution._mem_estimate import K_CALIBRATION_ERROR_BAND
     from decoy_engine.execution.out_of_core import resolve_budget
@@ -236,7 +238,7 @@ def consider_fallback(
     budget = resolve_budget(budget_bytes).budget_bytes
     banded = 1 + K_CALIBRATION_ERROR_BAND
     bound, limit = proven_floor(sources), memory_limit()
-    if bound is not None and limit is not None:
+    if not input_shrinks and bound is not None and limit is not None:
         if budget <= limit[0] or bound * banded >= budget:
             refuse_over_floor(bound, reason=reason, budget_bytes=budget)
     consider(need, always=need is not None and need * banded >= budget)
