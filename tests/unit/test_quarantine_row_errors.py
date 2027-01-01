@@ -260,3 +260,28 @@ class TestFailedCellOverlay:
         assert fc.overlay("t", 0, pa.schema([("code", pa.string())])) == {}
         assert fc.overlay("t", 9, pa.schema([("gone", pa.int64())])) == {}
         assert fc.overlay("zz", 0, pa.schema([("gone", pa.int64())])) == {}
+
+
+def test_the_summary_counts_the_rows_removed_from_each_table(tmp_path: Path) -> None:
+    outputs = {name: pa.table({"age": ["1", "bad", "3", "bad"]}) for name in ("a", "b")}
+
+    def error(table: str, row: int, trigger: str) -> RowErrorRecord:
+        return RowErrorRecord(table=table, column="age", row_index=row, trigger=trigger, reason="r")
+
+    row_errors = (
+        error("a", 1, "format_error"),
+        error("a", 1, "mask_error"),
+        error("b", 1, "format_error"),
+        error("b", 3, "format_error"),
+        error("gone", 0, "format_error"),
+    )
+    config = {
+        "enabled": True,
+        "output_path": str(tmp_path / "q.jsonl"),
+        "triggers": ["format_error", "mask_error"],
+    }
+
+    _, summary = apply_quarantine(outputs, _empty_report(), config, row_errors=row_errors)
+
+    assert summary.rows_by_table == {"a": 1, "b": 2}
+    assert summary.total_quarantined == 3
