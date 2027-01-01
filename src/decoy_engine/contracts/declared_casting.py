@@ -298,10 +298,10 @@ def declared_provider_config_items(
     the provider config. The plan compiler and every config-side gate read this one projection,
     so a route that has only the config sees what the compiled plan sees."""
     raw = column_entry.get("provider_config", {})
-    items = list(raw.items()) if isinstance(raw, dict) else []
+    items = dict(raw) if isinstance(raw, dict) else {}
     if strategy == "bucketize" and column_entry.get("logical_type") == "integer":
-        items.append(("declared_integer_output", True))
-    return tuple(sorted(items))
+        items["declared_integer_output"] = True
+    return tuple(sorted(items.items()))
 
 
 # The types whose cast gives one Arrow type on every chunk. A decimal or a currency rebuilds its

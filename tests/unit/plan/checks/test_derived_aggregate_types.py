@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pandas as pd
@@ -16,7 +17,9 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine import ExecutionError, reasons, run_config_only_checks, run_pipeline
+from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.plan import PlanCompileError
+from decoy_engine.plan.checks._literal_types import check_literal_types
 from decoy_engine.transforms.derived_aggregate import (
     DerivedAggregateConfig,
     apply_derived_aggregate,
@@ -511,3 +514,25 @@ def test_an_aggregate_changes_no_other_column(tmp_path: Path) -> None:
     table = pa.table({"n": pa.array([7, None], pa.int64()), "z": ["x", "x"], "zz": [0, 0]})
     out = sup.run(plan, table, namespaces=_composite_ns(("n", "z"))).outputs["t"]
     assert out.column("n")[0].as_py() == 3
+
+
+class _RebindsToComposite:
+    """A caller registry under which `bundle` writes every column it is coherent with."""
+
+    def has(self, name: str) -> bool:
+        return name == "bundle"
+
+    def get_capabilities(self, name: str) -> Any:
+        return SimpleNamespace(backend_type="composite")
+
+
+def test_the_check_asks_the_run_s_registry_what_a_rule_writes(tmp_path: Path) -> None:
+    config = _csv_config(tmp_path, "sum", ["1", "2"])
+    config["tables"][0]["columns"].append(
+        {"name": "w", "strategy": "faker", "provider": "bundle", "coherent_with": ["v"]}
+    )
+    with pytest.raises(PlanCompileError) as refused:
+        check_literal_types(config, sources=NO_SOURCES)
+    assert refused.value.code == CODE
+    # Under the caller's registry `v` is written by that rule, so its type is not the source's.
+    check_literal_types(config, sources=NO_SOURCES, registry=_RebindsToComposite())

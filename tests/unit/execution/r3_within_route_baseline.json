@@ -3515,6 +3515,9 @@
     },
     "enabled": true,
     "output_path": "<TMP>/quarantine.jsonl",
+    "rows_by_table": {
+     "t": 1
+    },
     "total_quarantined": 1
    },
    "route_plan": {

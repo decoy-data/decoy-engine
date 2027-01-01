@@ -323,3 +323,10 @@ def test_the_key_rule_has_one_definition() -> None:
         assert module.key_claim_allowed is _basis.key_claim_allowed  # type: ignore[attr-defined]
     assert _basis.key_claim_allowed(True, True) and _basis.key_claim_allowed(False, False)
     assert not _basis.key_claim_allowed(False, True)
+
+
+@pytest.mark.parametrize("strategy", ["head", "random"])
+def test_a_direct_head_profile_reads_the_first_rows(strategy: str) -> None:
+    frame = pd.DataFrame({"n": range(100)})
+    [field] = profile_columns(frame, "t", sample_strategy=strategy, sample_row_cap=2).fields
+    assert ((field.min_value, field.max_value) == ("0", "1")) is (strategy == "head")
