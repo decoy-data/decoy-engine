@@ -249,6 +249,8 @@ Look at that line next to the header, find the cause and repair a copy of the fi
 | A value holds the delimiter and is not in quotes. | Export the file again with quotes around such values. |
 | The first field of each record has no name in the header. | Put the missing name in front of the header, and add the column to the config: `sed '1s/^/row_name,/' people.csv > fixed.csv` |
 | A column at the end has no name in the header. | Add its name to the header, and add the column to the config. |
+| A cell is missing in the middle of the record. | Put the cell back, or its delimiter, where it belongs. |
+| The record leaves out empty cells at its end. | Write their delimiters: `2,bob@example.test,` for an empty last cell. |
 | Some records are damaged. | Correct or remove them. |
 
 After the repair, run `decoy scan fixed.csv` and compare the kinds it finds with the column names.
@@ -257,7 +259,8 @@ R `write.table` writes row names without a name in the header: write the header 
 (`col.names = NA`), or turn them off (`row.names = FALSE`), because with an empty last column such a file
 looks like one with a delimiter at the end of each record.
 
-A record with fewer fields than the header is read; its last columns are empty. When the header ends
+A record with fewer fields than the header is refused too: a cell missing in the middle would move
+every later value under the name before it. A blank line is no record. When the header ends
 with a delimiter, the last column has the name `Unnamed: N`, with N its position counted from 0. A file
 without a header (`has_header: false`) must have the declared number of fields in every record, so an
 empty extra field is refused there.

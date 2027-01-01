@@ -1,4 +1,4 @@
-"""The width check of every pandas CSV read: no record has more fields than the header.
+"""The width check of every pandas CSV read: each record has as many fields as the header.
 
 pandas gives such a file no error to rely on. When the first record is wider than the header it
 takes the first fields as row labels, so every value stands under the wrong name. It does not look
@@ -11,8 +11,9 @@ A read of the first rows only is checked for those rows: a sample is not refused
 Rule: a value stands under the name at its position. Extra fields at the end of a record that are
 all empty (nothing between the delimiters, or `""`) are cut out of the stream, as a spreadsheet or an
 export with a delimiter at the end writes them, so pandas sees the header's width. A record with an
-extra field that holds anything, a blank included, is refused. A shorter record passes: pandas leaves
-its last columns empty and moves no value.
+extra field that holds anything, a blank included, is refused. So is a record with fewer fields than
+the header: pandas would leave its last columns empty, but a cell missing in the middle looks the
+same and moves every later value under the name before it. A blank record is no record.
 
 The records are those of pandas and of the stdlib `csv` parser: a quote opens a field only at its
 start, and a quoted field can hold delimiters and line ends. Vector parsers (simdcsv, DuckDB) look
@@ -199,10 +200,18 @@ class RecordWidths:
         """Count when each line is one record. `ends` is one less than the fields of each."""
         ends[0] += before
         limit = self._expected or 0
-        if max(ends) >= limit:
+        # A line with fewer delimiters than this is short, unless it is blank.
+        least = limit - 1
+        if max(ends) >= limit or min(ends) < least:
             lines = block.split(b"\n")
             for at, count in enumerate(ends):
-                if count < limit:
+                if count == least:
+                    continue
+                if count < least:
+                    if count or not self._is_blank(lines[at].decode("latin-1"), []):
+                        record = self._records + self._filled(block, ends[: at + 1])
+                        self._stop(record, at, count + 1)
+                        break
                     continue
                 kept = self._without_empty(lines[at], count + 1 - limit)
                 if kept is None:
@@ -256,7 +265,7 @@ class RecordWidths:
             widths = list(map(len, self._read(lines, self._delimiter)))
             empty = widths.count(0)
             quick = widths[-1] == 0 and 1 not in widths and (self._c_parser or empty == 1)
-            if quick and max(widths) <= self._expected:
+            if quick and set(widths) <= {0, self._expected}:
                 self._records += len(widths) - empty
                 self._lines += len(lines) - 1
                 return block
@@ -271,7 +280,7 @@ class RecordWidths:
         return b"".join(line + b"\n" for line in kept if line is not None)
 
     def _walk(self, lines: list[str], before: int) -> tuple[dict[int, bytes | None], int]:
-        """`_count_parsed` record by record: the header, an open field, a blank or a wide record.
+        """`_count_parsed` record by record: the header, an open field, a blank, short or wide record.
         Returns the lines that change (None: the line goes), and how many lines are done with."""
         self._wait = 0
         cuts: dict[int, bytes | None] = {}
@@ -304,6 +313,9 @@ class RecordWidths:
                 break
             # A record that began in an earlier block has a quote, so the C parser keeps it.
             blank = not self._open_line and self._is_blank(lines[start], record)
+            if not blank and self._expected is not None and width < self._expected:
+                self._stop(self._records + 1, start, width)
+                break  # past the rows that are asked for
             if blank and not self._c_parser:
                 for at in range(start, reader.line_num):
                     cuts[at] = None
@@ -323,10 +335,20 @@ class RecordWidths:
         # Records count from 1 after the header, as rows do.
         # An open quoted field ends in a later piece, and more fields can follow it.
         count = found if complete else f"at least {found}"
+        fields = "field" if count == 1 else "fields"
+        if found < (self._expected or 0):
+            repair = (
+                "; a cell may be missing in the middle of the row. A row that leaves out empty "
+                "cells at its end needs its delimiters"
+            )
+        else:
+            repair = (
+                ", and the extra fields are not all empty; put quotes around a value that holds "
+                "the delimiter, remove the extra fields, or name every field in the header"
+            )
         raise self._refuse(
-            f"record {record} (line {at}) has {count} fields but the header has {self._expected}, "
-            "and the extra fields are not all empty; put quotes around a value that holds the "
-            "delimiter, remove the extra fields, or name every field in the header"
+            f"record {record} (line {at}) has {count} {fields} but the header has "
+            f"{self._expected}{repair}"
         )
 
 

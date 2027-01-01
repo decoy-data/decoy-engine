@@ -4,7 +4,7 @@
 `_read_csv_rows`, so there is one copy of the headerless width scan in the engine.
 
 With a header, `io.csv_widths` counts the fields of each record in the stream pandas reads and
-refuses a record with more fields than the header. A shorter one passes: its last columns are empty.
+refuses a record with more or fewer fields than the header (a blank one is no record).
 pandas cannot fail closed on a headerless file whose rows disagree with `column_names` either: it
 pads a short row, and drops or shifts a long one. So a headerless read first checks the field count
 of each consumed record with the stdlib `csv` parser, then reads by position and assigns the names.
