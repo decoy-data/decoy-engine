@@ -20,8 +20,9 @@ trim that drops a corrected section needs a new archive tag first.
 
 ### Breaking for consumers
 
-- the engine needs `pandas` 2.3.3, `polars` 1.44.2, `pyarrow` 26.0.1 and `pydantic` 2.14.4 or later; upgrade an older one.
+- the engine needs `pandas` 2.3.3 or later (below 3), `polars` 1.44.2 or later (below 2), `pyarrow` 26.0.1 or later and `pydantic` 2.14.4 or later; upgrade an older one.
 - a CSV record with fewer fields than the header is refused (`source_file.column_count_mismatch`).
+- a CSV file that starts with two byte order marks is refused.
 
 ### Changed (library versions, LOCK-PARITY, 2027-01-01)
 
@@ -47,6 +48,9 @@ Before, the run refused it with `declared_cast_input_type_incompatible`.
 A declared date column with `date_shift` and an `output_format` now stays a date up to the output,
 where the format writes it once. Before, a clean cell was refused as `declared_date_invalid` on
 every route. A column without `output_format` writes the same text as before.
+
+What does not work yet: a linked date key where only one side has an `output_format` is refused, and
+a sequential run with the integrity check can refuse a job whose dates are preserved.
 
 ### Changed (orphan counts and fixed-width errors, ORPHAN-COUNT, 2027-01-01)
 
