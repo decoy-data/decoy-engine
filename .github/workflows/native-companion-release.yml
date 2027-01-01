@@ -116,7 +116,7 @@ jobs:
       # smoke-tested, hashed and signed only after it crosses into sign-publish.
       - name: Set up QEMU (aarch64 smoke)
         if: matrix.target == 'aarch64'
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
       - name: Build companion wheel (manylinux_2_28, ${{ matrix.target }})
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
