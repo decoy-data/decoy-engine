@@ -66,7 +66,7 @@ CHECK_OUT_OF_MEMORY = _d(
     "check_out_of_memory",
     "A check of the keys ran out of memory.",
     retry=_repair,
-    since=UNRELEASED,
+    since="1.55.0",
 )
 KEY_COLUMN_MISSING = _d(
     "key_column_missing",

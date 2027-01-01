@@ -393,12 +393,12 @@ DERIVED_AGGREGATE_MISSING_COLUMN_REF = _d(
 DERIVED_AGGREGATE_NEEDS_TYPE = _d(
     "derived_aggregate_needs_type",
     "A sum, mean, min or max is taken over a column it cannot calculate with.",
-    since=UNRELEASED,
+    since="1.55.0",
 )
 DERIVED_AGGREGATE_TOTAL_OUT_OF_RANGE = _d(
     "derived_aggregate_total_out_of_range",
     "A sum is past the range of a 64-bit integer.",
-    since=UNRELEASED,
+    since="1.55.0",
 )
 DERIVED_AGGREGATE_OP_INVALID = _d("derived_aggregate_op_invalid", "Derived aggregate op invalid.")
 DERIVED_AGGREGATE_OP_MISSING = _d("derived_aggregate_op_missing", "Derived aggregate op missing.")
