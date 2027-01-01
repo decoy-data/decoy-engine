@@ -32,6 +32,12 @@ from decoy_engine.verification.postmask import (
 _BATCH_ROWS = 65_536
 
 
+def written_batches(name: str, copy: LazySource) -> TableBatches:
+    """The engine's own copy of the key columns a run wrote, in batches. It is the output side of
+    a check: it holds masked values, so no declared cast applies to it."""
+    return from_lazy(name, copy)
+
+
 class GateSources:
     """`inputs` are the run's sources as the caller gave them; `teed` the gate's own copies of the
     route's reads; `facts` the footer facts of each lazy input before any read."""

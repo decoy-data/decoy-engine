@@ -33,13 +33,6 @@ from decoy_engine.plan._types import ColumnSeed
 _FRAME_DTYPES = {pa.int64(): pd.Int64Dtype(), pa.bool_(): pd.BooleanDtype()}
 
 
-def redact_with_is_string(cfg: dict[str, Any]) -> bool:
-    """Whether `run` writes a string: the one rule the native requirements, the chunked schema
-    rule and the chunked source-type gate share. The native kernels take strings only. On the
-    pandas routes a literal `redact_keeps_type` admits has a fixed type."""
-    return isinstance(redact_with_of(cfg), str)
-
-
 def redact_output_type(redact_with: Any) -> pa.DataType:
     """The Arrow type `redact_array` gives the literal. `from_pandas` matches its own inference,
     which reads degenerate scalars (None, NaN) as nulls rather than typed values."""

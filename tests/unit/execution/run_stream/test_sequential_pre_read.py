@@ -28,6 +28,7 @@ from decoy_engine.execution import _pipeline_sources, run_pipeline
 from decoy_engine.execution._errors import ExecutionError, sequential_fit_counts
 from decoy_engine.execution.pipeline import _lazy_input, _routing_facts
 from decoy_engine.execution.pipeline import _resident_fit as rf
+from decoy_engine.execution.pipeline._memory_notice import NOTICE_FACTOR
 from decoy_engine.profile import _lazy_csv, _lazy_identity
 from decoy_engine.profile._lazy_csv import CsvLazySource
 from decoy_engine.profile._readers import LazySource
@@ -44,6 +45,8 @@ REFUSED = getattr(
     reasons.runtime, "FK_SEQUENTIAL_CAPACITY_EXCEEDED", "fk_sequential_capacity_exceeded"
 )
 UNVERIFIED = getattr(reasons.route, "FK_SEQUENTIAL_FIT_UNVERIFIED", "fk_sequential_fit_unverified")
+# The one memory notice of a run; it took the place of the sequential route's own warning.
+NOTICE = reasons.route.MEMORY_MAY_NOT_FIT
 KW: dict[str, Any] = {
     "engine_version": "m4-test",
     "out_of_core_threshold_rows": 1_000,
@@ -173,7 +176,7 @@ class _Out:
         return [e for e in self.events if isinstance(e, PhaseEvent) and e.name == name]
 
     def notices(self) -> list[WarningEvent]:
-        return [e for e in self.events if isinstance(e, WarningEvent) and e.code == UNVERIFIED]
+        return [e for e in self.events if isinstance(e, WarningEvent) and e.code == NOTICE]
 
     def warnings(self) -> list[WarningEvent]:
         return [e for e in self.events if isinstance(e, WarningEvent)]
@@ -248,13 +251,13 @@ def _assert_refused(out: _Out, cfg: dict[str, Any], *, bound: int, kill: int) ->
     assert not any(Path(t["path"]).exists() for t in cfg["targets"].values())
 
 
-def _assert_one_notice(out: _Out, *, floor: int, kill: int) -> None:
+def _assert_one_notice(out: _Out, *, kill: int) -> None:
     assert out.error is None
     notices = out.notices()
     assert len(notices) == 1
     counts = dict(notices[0].reason.context.counts)
-    assert counts["lower_bound_bytes"] == floor
-    assert counts["host_limit_bytes"] == kill
+    assert counts["limit_bytes"] == kill
+    assert counts["need_bytes"] * NOTICE_FACTOR > kill
 
 
 # ---- AT-1 to AT-3: the lazy Parquet chain -----------------------------------------------------
@@ -276,18 +279,18 @@ def test_at_2_a_floor_equal_to_the_ceiling_reads_and_runs_with_one_notice(
     cfg, sources = _job(tmp_path)
     out = _go(monkeypatch, cfg, sources, kill=FULL_FLOOR, budget=BUDGET)
     assert len(out.reads) == 3
-    _assert_one_notice(out, floor=0, kill=FULL_FLOOR)
+    _assert_one_notice(out, kill=FULL_FLOOR)
 
 
 def test_at_3_a_large_ceiling_runs_and_m4_adds_no_notice(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Characterization: M3's one unverified notice, and nothing from the pre-read check.
+    # A job that fits gets no warning at all.
     cfg, sources = _job(tmp_path)
     out = _go(monkeypatch, cfg, sources, kill=10**15)
     assert len(out.reads) == 3
-    _assert_one_notice(out, floor=0, kill=10**15)
-    assert len(out.warnings()) == 1
+    assert out.error is None
+    assert out.warnings() == []
 
 
 # ---- AT-4: a resident caller table adds nothing before the read ------------------------------
@@ -309,7 +312,7 @@ def test_at_4_a_resident_table_is_not_priced_as_proven_input(
     # accounts would refuse here.
     equal = _go(monkeypatch, cfg, mixed(), kill=PARQUET_FLOOR, budget=BUDGET)
     assert len(equal.reads) == 2
-    _assert_one_notice(equal, floor=0, kill=PARQUET_FLOOR)
+    _assert_one_notice(equal, kill=PARQUET_FLOOR)
 
 
 def test_at_4b_a_resident_table_alone_cannot_refuse_two_uncounted_csvs(
@@ -322,7 +325,7 @@ def test_at_4b_a_resident_table_alone_cannot_refuse_two_uncounted_csvs(
     out = _go(monkeypatch, cfg, {**sr.lazy_sources(cfg), "accounts": accounts}, kill=1)
     assert len(out.reads) == 2
     assert out.count_passes == 0
-    _assert_one_notice(out, floor=0, kill=1)
+    _assert_one_notice(out, kill=1)
 
 
 # ---- AT-5: CSV tables are priced only from facts already cached ------------------------------
@@ -336,7 +339,7 @@ def test_at_5_an_uncounted_csv_chain_adds_nothing_before_the_read(
     out = _go(monkeypatch, cfg, sources, kill=1)
     assert out.count_passes == 0
     assert len(out.reads) == 3
-    _assert_one_notice(out, floor=0, kill=1)
+    _assert_one_notice(out, kill=1)
 
 
 def test_at_5b_a_counted_csv_chain_refuses_from_its_cached_facts(
