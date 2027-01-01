@@ -20,14 +20,13 @@ from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
 from decoy_engine.config import post_scan_sink_kind, post_scan_sink_refusal
-from decoy_engine.declared_casting._boundary import open_cast_run
 from decoy_engine.execution import _pipeline_route_exec as _route_exec
 from decoy_engine.execution import _pipeline_sources as _psrc
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._transforms_admission import stamp_out_of_core_declined
 from decoy_engine.execution.out_of_core._duckdb import bind_duckdb_run, current_duckdb_run
 from decoy_engine.execution.pipeline._route_plan import planned_lane
-from decoy_engine.execution.pipeline.post_scan import attach_cast_run, tee_reader
+from decoy_engine.execution.pipeline.post_scan import open_gated_cast_run, tee_reader
 from decoy_engine.execution.sequential._whole_table_sink import is_whole_table_sink
 from decoy_engine.validators import (
     ValidationSession,
@@ -182,8 +181,7 @@ def execute_sequential_route(ctx: PipelineRunContext, decision: RouteDecision) -
         prepared=ctx.prepared.prepared,
         tee=tee_reader(),
     )
-    cast_run = open_cast_run(ctx.plan, ctx.quarantine_runtime)
-    attach_cast_run(cast_run)
+    cast_run = open_gated_cast_run(ctx.plan, ctx.quarantine_runtime)
     try:
         sequential_result = _sequential_route(ctx, decision, loader, cast_run)
     except BaseException as failure:
@@ -223,8 +221,7 @@ def _sequential_route(
 def execute_out_of_core_route(ctx: PipelineRunContext, decision: RouteDecision) -> ExecutionResult:
     """Run the out-of-core route. `caller_sources` feeds the runner directly (TB-1: a
     `LazySource` streams natively there, no materialization)."""
-    cast_run = open_cast_run(ctx.plan, ctx.quarantine_runtime)
-    attach_cast_run(cast_run)
+    cast_run = open_gated_cast_run(ctx.plan, ctx.quarantine_runtime)
     try:
         return _out_of_core_route(ctx, decision, cast_run)
     except BaseException as failure:

@@ -28,7 +28,7 @@ from decoy_engine.execution._row_errors import FailedCells
 from decoy_engine.execution._stitch import stitch_generate_mask_outputs
 from decoy_engine.execution._transforms_admission import stamp_out_of_core_declined
 from decoy_engine.execution.pipeline._validation_point import judge_then_seal
-from decoy_engine.execution.pipeline.post_scan import active_gate
+from decoy_engine.execution.pipeline.post_scan import active_gate, open_gated_cast_run
 from decoy_engine.generation.pool import PoolCache
 
 if TYPE_CHECKING:
@@ -82,11 +82,10 @@ def run_full_frame_route(
 
     A job with declared columns applies the F06 boundary here (pre-mask cast, post-mask format);
     any failure aborts the protected-quarantine session so no partial artifact survives."""
-    from decoy_engine.declared_casting._boundary import open_cast_run
     from decoy_engine.declared_casting._eligibility import declared_route_guard
 
     declared_route_guard("full_frame", plan=ctx.plan, raise_on_decline=False)
-    cast_run = open_cast_run(ctx.plan, ctx.quarantine_runtime)
+    cast_run = open_gated_cast_run(ctx.plan, ctx.quarantine_runtime)
     try:
         return _run_full_frame(
             ctx,

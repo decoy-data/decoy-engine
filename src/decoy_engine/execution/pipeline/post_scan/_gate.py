@@ -83,9 +83,9 @@ if TYPE_CHECKING:
 __all__ = [
     "PostScanGate",
     "active_gate",
-    "attach_cast_run",
     "bind_gate",
     "note_quarantined",
+    "open_gated_cast_run",
     "publish_after_gate",
     "settle",
     "tee_reader",
@@ -537,11 +537,15 @@ def tee_reader() -> Callable[[str, pa.Table], None] | None:
     return None if gate is None else gate.tee_reader()
 
 
-def attach_cast_run(cast_run: Any) -> None:
-    """Tell the run's gate about the declared casting a route opened. Outside `bind_gate`, or
-    with no cast run, there is nothing to attach."""
+def open_gated_cast_run(plan: Any, runtime: Any) -> Any:
+    """Open a route's declared casting and hand it to the run's gate, which re-reads raw
+    sources and must type them as the route did. The one way a route opens a cast run."""
+    from decoy_engine.declared_casting._boundary import open_cast_run
+
+    cast_run = open_cast_run(plan, runtime)
     if cast_run is not None and (gate := active_gate()) is not None:
         gate.attach_cast_run(cast_run)
+    return cast_run
 
 
 def note_quarantined(

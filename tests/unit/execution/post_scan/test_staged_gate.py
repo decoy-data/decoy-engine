@@ -498,7 +498,8 @@ def test_at29_a_cast_key_column_has_the_same_baseline_on_a_streamed_route(
     monkeypatch.setattr(PostScanGate, "attach_cast_run", spy)
     cfg, data = _cast_job(tmp_path)
     resident = run(cfg, data, execution_mode="full_frame")
-    assert attached == []  # the resident route casts its sources itself
+    assert len(attached) == 1  # the resident route hands its cast run to the gate too
+    attached.clear()
     streamed = run(
         cfg,
         data,
