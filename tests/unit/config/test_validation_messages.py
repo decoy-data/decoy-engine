@@ -20,8 +20,14 @@ INPUT_DERIVED = frozenset(
 )
 
 
-def test_policy_table_equals_the_library_catalog() -> None:
-    assert set(typing.get_args(core_schema.ErrorType)) == v.POLICY_TYPES
+# Rows for types the locked library no longer has and an older admitted one still raises.
+KEPT_FOR_OLDER_LIBRARIES = {"string_sub_type": "pydantic 2.14 dropped it; the floor is 2.12"}
+
+
+def test_policy_table_covers_the_library_catalog() -> None:
+    catalog = set(typing.get_args(core_schema.ErrorType))
+    assert sorted(catalog - v.POLICY_TYPES) == []
+    assert v.POLICY_TYPES - catalog <= set(KEPT_FOR_OLDER_LIBRARIES)
 
 
 def test_each_row_formats_only_schema_derived_keys_the_library_provides() -> None:
