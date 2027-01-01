@@ -28,6 +28,7 @@ from tests.unit.execution.test_probe_routing import _fk_pure_mask_config, _fk_so
 
 _BUDGET = 64 * 1024 * 1024
 _REFUSED = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
+_OVER = reasons.runtime.FK_INPUT_EXCEEDS_MEMORY
 _TINY = 200_000  # a limit below the bytes the two footers prove
 _WITHIN = 150_000  # a budget inside that limit, as the default budget is
 
@@ -74,15 +75,14 @@ def test_a_proven_floor_refusal_names_its_own_reason_budget_and_figures(
             out_of_core_budget_bytes=_WITHIN,
             tuning=RunTuning(resident_fallback=True, probe_routing=False),
         )
-    assert refused.value.code == _REFUSED
+    assert refused.value.code == _OVER
     [(case, why)] = cases
     assert (case.route, case.budget_bytes, why) == (
         "floor",
         _WITHIN,
         reasons.route.FIDELITY_REPORT_REQUESTED,
     )
-    assert "The input alone holds at least" in refused.value.message
-    assert "estimate" not in refused.value.message
+    assert refused.value.message == reasons.get("runtime", _OVER).summary
 
 
 def _measure_over(monkeypatch: pytest.MonkeyPatch, peak: int) -> None:
@@ -222,5 +222,4 @@ def test_proven_bytes_over_the_limit_refuse(
     config, sources, kwargs = _held_job(tmp_path, monkeypatch, job, entry, _LIMIT + 1)
     with pytest.raises(ExecutionError) as refused:
         run_pipeline(config, sources, engine_version=__version__, **kwargs)
-    assert refused.value.code == _REFUSED
-    assert "The input alone holds at least" in refused.value.message
+    assert refused.value.code == _OVER

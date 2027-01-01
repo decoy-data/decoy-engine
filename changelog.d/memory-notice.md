@@ -8,7 +8,7 @@ returns them in `RoutePlan.memory` with `RoutePlan.memory_notice_due`. It replac
 
 A linked job with a key cycle, or with `fidelity_report` or `post_validation` on, that the byte
 estimate cannot show to fit now runs and sends the notice. It was refused. It is still refused when
-the input alone is over the memory limit, when a measured peak is far over it, with a token vault, or
+the input alone is over the memory limit (`runtime/fk_input_exceeds_memory`), when a measured peak is far over it, with a token vault, or
 when there is no price or no known limit. Other routing rules are unchanged, so a vault job that fits
 still takes its bounded route.
 

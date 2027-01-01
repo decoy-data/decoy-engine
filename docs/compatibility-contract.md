@@ -2858,7 +2858,7 @@ and `RoutePlan.memory` (`need_bytes`, `limit_bytes`, `limit_is_container`). `Rou
 the run sends it, provisionally when `probe_required` is set. The warning `fk_sequential_fit_unverified` is no longer
 sent. A linked job that the byte estimate judges, with a key cycle or with `fidelity_report` or `post_validation`, is
 no longer refused because the estimate does not fit; it runs and sends the notice. It is still refused when its proven
-bytes are over the limit (a refusal that says so), when a measured probe peak is far over the limit, with a token vault,
+bytes are over the memory limit (`runtime/fk_input_exceeds_memory`; the routing budget never refuses it), when a measured probe peak is far over the limit, with a token vault,
 or with no price or no known memory limit. A caller that runs the engine for a person (the command line) must show the
 notice before it takes this version: print the event, show `RoutePlan.memory` when `memory_notice_due` is set, and drop
 any text for `fk_sequential_fit_unverified`. Known limits: `explain_pipeline` reads what it read before, which with the resident fallback includes the whole table. The notice can come after the pandas copy a resident transform makes. A mixed generate-and-mask job and a sequential job without a sink are not priced for the output they keep. The price counts characters where text takes more than one byte for each, and it may read a Parquet footer a second time. No plan hash, artifact shape,

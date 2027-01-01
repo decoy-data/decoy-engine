@@ -340,17 +340,9 @@ def fk_capacity_refusal(
             return refusal
         code = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
         detail = (
-            (
-                f"The input alone holds at least {case.estimate_bytes} bytes and the host limit is "
-                f"{case.host_limit_bytes} bytes. No bounded route applies ({reason}). Run on a "
-                "machine with more memory, or reduce the job size."
-            )
-            if case.route == "floor"
-            else (
-                f"The estimate is {case.estimate_bytes} bytes. With its 30% error band that is "
-                f"{case.banded_bytes} bytes, which is not under the budget of {case.budget_bytes} "
-                f"bytes. The host limit is {case.host_limit_bytes} bytes. {bounded} {_BOUNDED_REMEDY}"
-            )
+            f"The estimate is {case.estimate_bytes} bytes. With its 30% error band that is "
+            f"{case.banded_bytes} bytes, which is not under the budget of {case.budget_bytes} "
+            f"bytes. The host limit is {case.host_limit_bytes} bytes. {bounded} {_BOUNDED_REMEDY}"
         )
     else:
         raise TypeError("an unknown capacity case")

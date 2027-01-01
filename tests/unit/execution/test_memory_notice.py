@@ -18,6 +18,7 @@ from decoy_engine.execution.pipeline import _lazy_input, _memory_notice
 from decoy_engine.execution.pipeline._memory_notice import NOTICE_FACTOR
 from decoy_engine.profile import build_lazy_source
 from decoy_engine.release import __version__
+from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 
 ROWS = 20_000
 NOTICE = "memory_may_not_fit"
@@ -116,11 +117,10 @@ def test_explain_carries_the_assessment(tmp_path: Path, monkeypatch: pytest.Monk
 def test_the_notice_comes_before_the_first_whole_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str
 ) -> None:
-    # A declared type keeps the table from streaming its input, so the fallback reads it whole.
+    # A token vault keeps no table lazy, so the fallback reads it whole.
+    from decoy_engine.vault import vault_writer_for_config
+
     config, _ = _job(tmp_path, shuffle=False)
-    config["tables"][0]["columns"][0].update(
-        logical_type="string", parse_format={"id": "string/exact/v1"}
-    )
     _ceiling(monkeypatch, 16 * 1024 * 1024)
     lazy = {"t": build_lazy_source("t", config["sources"]["t"])}
     order: list[str] = []
@@ -141,6 +141,8 @@ def test_the_notice_comes_before_the_first_whole_read(
         engine_version=__version__,
         progress=Order(),
         tuning=_resident_fallback(),
+        vault_writer=vault_writer_for_config(config, key_provider=THROWAWAY_KEY_PROVIDER),
+        key_provider=THROWAWAY_KEY_PROVIDER,
     )
     assert order[:2] == ["notice", "read"]
     assert order.count("notice") == 1
@@ -284,7 +286,7 @@ def test_a_floor_above_the_limit_refuses_the_cycle_before_the_read(
             out_of_core_budget_bytes=150_000,
             tuning=_fallback_without_probe(),
         )
-    assert refused.value.code == _REFUSED
+    assert refused.value.code == reasons.runtime.FK_INPUT_EXCEEDS_MEMORY
     assert reads == []
 
 
@@ -384,5 +386,5 @@ def test_a_checked_linked_job_over_the_limit_refuses_before_the_read(
             tuning=_fallback_without_probe(),
             **check,
         )
-    assert refused.value.code == _REFUSED
+    assert refused.value.code == reasons.runtime.FK_INPUT_EXCEEDS_MEMORY
     assert reads == []
