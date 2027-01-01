@@ -15,6 +15,7 @@ from typing import Any
 
 import pyarrow as pa
 
+from decoy_engine.declared_casting import source_texts
 from decoy_engine.execution._chunked_input import SourceFacts, check_opened
 from decoy_engine.execution._pipeline_sources import materialize_source
 from decoy_engine.profile import LazySource
@@ -106,6 +107,16 @@ class GateSources:
     def table(held: pa.Table | LazySource) -> pa.Table:
         """`held` as one table, for the frame checks. `resident` has typed what needed it."""
         return materialize_source(held)
+
+    def baseline(self, removed: Mapping[str, Collection[int]]) -> dict[str, Any]:
+        """What the frame checks need beside the source itself: the rows `removed` from the
+        output after masking, and the source text of the typed columns. A run compared with its
+        input as it stands gets neither, since neither counts in the input's rows, and its
+        published cells are compared with that input as they were written."""
+        if self.input_as_read:
+            return {"_typed_sources": False}
+        texts = {} if self.cast_run is None else source_texts(self.cast_run)
+        return {"_typed_sources": True, "_removed": removed, "_texts": texts}
 
     def resident(self, sources: Mapping[str, Any], tables: Collection[str]) -> dict[str, Any]:
         """`sources` with each of `tables` that still needs typing read once and typed, so the

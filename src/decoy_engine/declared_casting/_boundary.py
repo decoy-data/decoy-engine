@@ -44,6 +44,7 @@ from decoy_engine.declared_casting._cleanup import (
     report_cleanup_failure,
 )
 from decoy_engine.declared_casting._eligibility import contract_model
+from decoy_engine.declared_casting._texts import SourceTexts
 
 _R = reasons.runtime
 
@@ -251,6 +252,7 @@ class DeclaredCastRun:
         self._receipt: P.QuarantineReceipt | None = None
         self._last_cleanup = NOT_NEEDED
         self._written: set[tuple[str, int]] = set()
+        self._texts: SourceTexts | None = None
 
     # -- public entry points -------------------------------------------------------------------
 
@@ -301,6 +303,8 @@ class DeclaredCastRun:
         typed = pa.table({n: replaced.get(n, src.column(n)) for n in names})
         raw = src if any(c.policy == "quarantine" for c in cols) else None
         dropped = [i for i, p in enumerate(positions) if ledger.is_quarantined(table, p)]
+        if record and self._texts is not None:
+            self._texts.keep(table, src, offset, dropped)
         if not dropped:
             return CastBatch(typed, positions, offset, raw, typed)
         if record:

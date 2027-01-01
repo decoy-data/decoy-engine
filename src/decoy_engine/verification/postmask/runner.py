@@ -18,10 +18,11 @@ hook catches that + writes a JobPostScanIntegrityReport with
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import asdict, replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -32,7 +33,6 @@ from decoy_engine.detection import whole_columns
 from decoy_engine.detection.types import DetectorRun
 from decoy_engine.internal.cell_identity import IdentityFacts, IdentityFailure
 from decoy_engine.internal.cell_text import detector_text, numpy_bytes_as_objects
-from decoy_engine.internal.memory_limit import parse_megabytes
 from decoy_engine.plan.column_access import TableWrites
 from decoy_engine.profiling import MEMORY_LIMIT, passes_through
 from decoy_engine.verification.postmask import _model_findings
@@ -66,7 +66,13 @@ from decoy_engine.verification.postmask._kept import (
     must_change_columns,
 )
 from decoy_engine.verification.postmask._keys import KeyResult, with_memory_marker
-from decoy_engine.verification.postmask._stream_input import CellView, TableBatches, from_table
+from decoy_engine.verification.postmask._lineup import kept_rows, kept_text, with_text
+from decoy_engine.verification.postmask._stream_input import (
+    CellView,
+    TableBatches,
+    from_table,
+    limit_megabytes,
+)
 from decoy_engine.verification.postmask.distribution import (
     DistributionInput,
     check_distribution,
@@ -107,6 +113,8 @@ def run_post_mask(
     _scratch: Path | None = None,
     _kept: Mapping[Column, KeptRows] | None = None,
     _typed_sources: bool = False,
+    _removed: Mapping[str, Collection[int]] = MappingProxyType({}),
+    _texts: Mapping[str, pa.Table] = MappingProxyType({}),
 ) -> dict[str, Any]:
     """Run all three post-mask check categories + assemble the report.
 
@@ -174,7 +182,15 @@ def run_post_mask(
         contracts = output_contracts(config) if _typed_sources else {}
         report = _assemble(
             config,
-            lambda: _frame_tables(source_frames, output_frames, declared, contracts),
+            # Identity reads the source lined up with the output. The kept-row, key and
+            # distribution checks apply the removals themselves.
+            lambda: _frame_tables(
+                kept_rows(source_frames, _removed, output_frames),
+                output_frames,
+                declared,
+                contracts,
+                (_texts, _removed),
+            ),
             lambda: fk_findings(
                 config, source_frames, output_frames, keys, _scratch=key_scratch, _counted=counted
             ),
@@ -209,7 +225,7 @@ def run_post_mask_tables(
 
     A column's `output_format` is not read back here: source and output are compared as given.
     """
-    if _megabytes(memory_limit) > _megabytes(MEMORY_LIMIT):
+    if limit_megabytes(memory_limit) > limit_megabytes(MEMORY_LIMIT):
         raise ValueError("run_post_mask_tables: memory_limit is above the post-scan cap")
     outputs = contracted(output_tables, config) if _typed_sources else dict(output_tables)
     report = _assemble(
@@ -251,15 +267,6 @@ def _frame_subset(
         return source_side.get(table), replace(output_side[table], whole_columns=answers)
 
     return subset
-
-
-def _megabytes(limit: str) -> int:
-    limit_mb = parse_megabytes(limit)
-    if limit_mb is None:
-        raise ValueError("run_post_mask_tables: memory_limit must look like '512MB'")
-    if limit_mb == 0:
-        raise ValueError("run_post_mask_tables: memory_limit must be above zero")
-    return limit_mb
 
 
 def _native(series: pd.Series) -> pa.Array | None:
@@ -311,11 +318,13 @@ def _frame_identity(
     out_view: CellView,
     declared: DeclaredSentinels | None,
     contract: OutputContract | None,
+    text: pa.Array | None = None,
 ) -> IdentityFacts | IdentityFailure:
     refused = src_view.refused or out_view.refused
     if refused:
         return IdentityFailure(refused)
-    return compare_column(contract, compare_or_failure, src, out, declared)
+    facts = compare_column(contract, compare_or_failure, src, out, declared)
+    return facts if contract or declared else with_text(facts, text, out)
 
 
 def _frame_tables(
@@ -323,6 +332,7 @@ def _frame_tables(
     output_frames: dict[str, pd.DataFrame],
     declared: Mapping[tuple[str, str], DeclaredSentinels] | None = None,
     contracts: Mapping[str, Mapping[str, OutputContract]] | None = None,
+    text: tuple[Mapping[str, pa.Table], Mapping[str, Collection[int]]] = ({}, {}),
 ) -> tuple[dict[str, TableBatches], dict[str, TableBatches], dict[str, str]]:
     """Both sides as tables. Each column's identity and distinct counts are read from the frame
     cells first, so no Arrow conversion decides them. A name whose frame cannot be converted at
@@ -350,6 +360,7 @@ def _frame_tables(
                         out_views[c],
                         (declared or {}).get((name, c)),
                         (contracts or {}).get(name, {}).get(c),
+                        kept_text(*text, name, c, len(series)),
                     )
                     for c, series in out_cols.items()
                     if c in src_cols

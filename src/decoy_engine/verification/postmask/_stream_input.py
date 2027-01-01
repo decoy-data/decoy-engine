@@ -17,6 +17,7 @@ import pyarrow as pa
 from decoy_engine.detection import batches_are_whole, stated_columns
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.cell_identity import IdentityFacts, IdentityFailure
+from decoy_engine.internal.memory_limit import parse_megabytes
 from decoy_engine.profiling import KEY_BATCH_ROWS, KeyBatches
 from decoy_engine.verification.postmask._contracts import Compare, OutputContract, compare_column
 
@@ -212,3 +213,12 @@ def key_batches(table: TableBatches, columns: Sequence[str]) -> KeyBatches:
             yield pa.RecordBatch.from_arrays(arrays, schema=typed)
 
     return KeyBatches(typed, batches, table.bounded)
+
+
+def limit_megabytes(limit: str) -> int:
+    limit_mb = parse_megabytes(limit)
+    if limit_mb is None:
+        raise ValueError("run_post_mask_tables: memory_limit must look like '512MB'")
+    if limit_mb == 0:
+        raise ValueError("run_post_mask_tables: memory_limit must be above zero")
+    return limit_mb
