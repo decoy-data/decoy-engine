@@ -40,6 +40,23 @@ def check_batch_rows(batch_rows: object) -> int:
     return int(batch_rows)
 
 
+def file_identity(source: Any) -> _Identity:
+    """Device, inode, size and mtime of the file `source` reads."""
+    with source._handle() as handle:
+        st = handle.stat()
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+def refuse_if_changed(source: Any, identity: _Identity, table: str) -> None:
+    """Refuse a file that is no longer the one `identity` was taken from."""
+    if file_identity(source) != identity:
+        raise lazy_source_changed(table, "the file changed after its first read")
+
+
+def refuse_other_row_count(table: str) -> None:
+    raise lazy_source_changed(table, "the row count changed between reads")
+
+
 class LazyFileIdentity:
     """Mixin for a `LazySource` backed by one local file with no footer to read facts from.
 
@@ -58,9 +75,7 @@ class LazyFileIdentity:
         raise NotImplementedError
 
     def _identity(self) -> _Identity:
-        with self._handle() as handle:
-            st = handle.stat()
-        return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+        return file_identity(self)
 
     def footer_facts(self) -> FooterFacts:
         """Routing calls this several times, so the snapshot is reused while a single stat says

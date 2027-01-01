@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
+from decoy_engine import reasons
 from decoy_engine.config import ColumnConfig, post_scan_gate_applies
 from decoy_engine.execution._chunked_output_sink import decide_output_mode
 from decoy_engine.execution._transforms_gate import (
@@ -29,9 +30,11 @@ from decoy_engine.execution.chunked._table_ops_prepass import (
 from decoy_engine.execution.chunked._table_ops_source import (
     PinnedSource,
     TableOpsSource,
-    identity_of,
+    file_identity,
 )
 from decoy_engine.execution.pipeline._memory_notice import consider, price_bytes
+from decoy_engine.io.source_dates import bind_date_read
+from decoy_engine.plan.column_access import plan_date_reads
 from decoy_engine.profile._readers import LazySource
 
 if TYPE_CHECKING:
@@ -40,6 +43,18 @@ if TYPE_CHECKING:
 __all__ = ["decide_with_table_ops"]
 
 _Decide = Callable[["PipelineRunContext"], "RouteDecision"]
+
+# The job is no candidate for the lane at all, so its record says nothing about it.
+_NOT_A_CANDIDATE = frozenset(
+    {
+        "execution_mode",
+        "chunking_off",
+        "not_one_table",
+        "source_not_lazy",
+        str(reasons.route.NO_SINK),
+        str(reasons.route.SINK_NOT_STREAMING),
+    }
+)
 
 
 def _whole_table(reason: str) -> dict[str, str]:
@@ -57,22 +72,20 @@ def _blocked(ctx: PipelineRunContext, table: str) -> str | None:
         return "not_one_table"
     if not isinstance(source, LazySource) or ctx.source_loader is not None:
         return "source_not_lazy"
-    if (
-        (ctx.config.get("quarantine") or {}).get("enabled")
-        or ctx.fidelity_report
-        or ctx.post_validation
-        or ctx.vault_writer is not None
-        or ctx.token_vault_writer is not None
-        # The suite compares output rows with source rows, which the ops move.
-        or post_scan_gate_applies(ctx.config)
-    ):
+    # The suite compares output rows with source rows, which the ops move.
+    if post_scan_gate_applies(ctx.config):
         return "resident_consumer"
-    if _output_mode(ctx, ctx.config) != "streamed":
-        return "sink_not_streaming"
+    mode, why = decide_output_mode(
+        sink=ctx.sink,
+        dispatcher_enabled=ctx.chunked_dispatcher_enabled,
+        config=dict(ctx.config),
+        fidelity_report=ctx.fidelity_report,
+        post_validation=ctx.post_validation,
+    )
+    if mode != "streamed":
+        return str(why)
     if source.num_rows < ctx.auto_chunk_threshold_rows:
         return "below_threshold"
-    if ctx.deferred_probes is not None:
-        return "plan_only"  # a plan reads footers, not data
     return None
 
 
@@ -93,16 +106,6 @@ def _lane_need(ctx: PipelineRunContext, table: str, made: TableOpsPrepass) -> in
     assert isinstance(source, LazySource)  # noqa: S101
     chunk = _price(ctx, table, source.schema.names, min(made.source_rows or 0, ctx.chunk_size_rows))
     return None if chunk is None else made.positions.nbytes + made.derived.nbytes + chunk
-
-
-def _output_mode(ctx: PipelineRunContext, config: Mapping[str, Any]) -> str:
-    return decide_output_mode(
-        sink=ctx.sink,
-        dispatcher_enabled=ctx.chunked_dispatcher_enabled,
-        config=dict(config),
-        fidelity_report=ctx.fidelity_report,
-        post_validation=ctx.post_validation,
-    )[0]
 
 
 def _executor_config(
@@ -135,23 +138,29 @@ def decide_with_table_ops(
         return ctx, decide_route(ctx), None
     table = next(iter(bearing))
     if (reason := _blocked(ctx, table)) is not None:
-        return ctx, decide_route(ctx), _whole_table(reason)
+        note = None if reason in _NOT_A_CANDIDATE else _whole_table(reason)
+        return ctx, decide_route(ctx), note
+    if ctx.deferred_probes is not None:
+        # A plan reads footers, not data: say that the run decides this from the data.
+        ctx.deferred_probes.append("table_ops")
+        return ctx, decide_route(ctx), _whole_table("plan_only")
     raw = ctx.caller_sources[table]
     assert isinstance(raw, LazySource)  # noqa: S101 - `_blocked` checked it
-    identity = identity_of(raw)
+    identity = file_identity(raw)
     # The notice goes out before the memory is used: the prepass holds the columns the ops name.
     named = named_columns(prepare_table_ops(ctx.config, table, raw.schema, registry=ctx.registry))
     prepass_need = None
     if not isinstance(named, str):
         prepass_need = _price(ctx, table, named, raw.num_rows)
         consider(prepass_need)
-    # The route judged the raw source's dates before this (`check_ingest_dates`).
+    # The dates the job without transforms judges row by row, before the ops can drop a row.
+    date_read = bind_date_read(raw.schema, plan_date_reads(ctx.plan, table, ctx.registry))
     made = prepass_table_ops(
         ctx.config,
         table,
         raw.schema,
         (pa.Table.from_batches([batch]) for batch in raw.iter_batches(ctx.chunk_size_rows)),
-        date_read=None,
+        date_read=date_read,
         registry=ctx.registry,
     )
     if made.declined is None and len(made.positions or []):
@@ -162,11 +171,10 @@ def decide_with_table_ops(
         # can run. The size threshold was judged on the source rows; the kept may be fewer.
         decision = decide_route(replace(lane, config=executor_config, auto_chunk_threshold_rows=1))
         if decision.route == "full_frame" and decision.route_chunked:
-            if _output_mode(lane, lane.config) == "streamed":
-                # A streamed route is not priced by the router: this is what it holds.
-                needs = [n for n in (prepass_need, _lane_need(ctx, table, made)) if n is not None]
-                consider(max(needs, default=None))
-                return lane, decision, {"lane": "stream"}
+            # A streamed route is not priced by the router: this is what it holds.
+            needs = [n for n in (prepass_need, _lane_need(ctx, table, made)) if n is not None]
+            consider(max(needs, default=None))
+            return lane, decision, {"lane": "stream"}
         reason = "lane_declined"
     else:
         reason = made.declined or "no_rows_left"

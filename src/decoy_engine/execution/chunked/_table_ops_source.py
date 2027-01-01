@@ -7,7 +7,7 @@ own for table transforms.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -15,21 +15,19 @@ from typing import Any
 import numpy as np
 import pyarrow as pa
 
-from decoy_engine.execution._chunked_input import lazy_source_changed
 from decoy_engine.execution.chunked._table_ops_prepass import TableOpsPrepass
 from decoy_engine.profile._lazy_fixed_width import OpenedFixedWidthBatches
+from decoy_engine.profile._lazy_identity import (
+    check_batch_rows,
+    file_identity,
+    refuse_if_changed,
+    refuse_other_row_count,
+)
 from decoy_engine.profile._readers import FooterFacts, LazySource
 
-__all__ = ["PinnedSource", "TableOpsSource", "identity_of", "run_chunk_executor"]
+__all__ = ["PinnedSource", "TableOpsSource", "file_identity", "run_chunk_executor"]
 
 _Identity = tuple[int, int, int, int]
-
-
-def identity_of(source: LazySource) -> _Identity:
-    """What tells one revision of the file from another."""
-    with source._handle() as handle:
-        st = handle.stat()
-    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
 
 
 @dataclass(frozen=True)
@@ -45,8 +43,7 @@ class PinnedSource(LazySource):
         return cls(Path(raw.path), raw.access, raw.field_key, raw=raw, identity=identity)
 
     def verify(self) -> None:
-        if identity_of(self.raw) != self.identity:
-            raise lazy_source_changed(self._table_name(), "the file changed after its first read")
+        refuse_if_changed(self.raw, self.identity, self._table_name())
 
     @property
     def schema(self) -> pa.Schema:
@@ -65,7 +62,7 @@ class PinnedSource(LazySource):
     def iter_batches(
         self, batch_rows: int, *, columns: list[str] | None = None
     ) -> Iterator[pa.RecordBatch]:
-        yield from self.raw.iter_batches(batch_rows, columns=columns)
+        yield from self.raw.iter_batches(check_batch_rows(batch_rows), columns=columns)
         self.verify()
 
     def to_table(self, columns: list[str] | None = None) -> pa.Table:
@@ -131,7 +128,7 @@ class TableOpsSource(PinnedSource):
             max_row_group_rows=0,
         )
 
-    def _rows(self, batch_rows: int, schema: pa.Schema) -> Iterator[pa.RecordBatch]:
+    def _rows(self, batch_rows: int, schema: pa.Schema) -> Generator[pa.RecordBatch, None, None]:
         """The kept rows, reading the raw source to its end."""
         positions, derived = self._positions, self.prepass.derived
         assert derived is not None  # noqa: S101 - built from an accepted prepass only
@@ -139,7 +136,7 @@ class TableOpsSource(PinnedSource):
         for batch in self.raw.iter_batches(batch_rows):
             upto = int(np.searchsorted(positions, offset + batch.num_rows))
             if upto > done:
-                local = pa.array(positions[done:upto] - offset)
+                local = pa.array(positions[done:upto] - offset, pa.int64())
                 columns = [
                     derived.column(name).slice(done, upto - done).combine_chunks()
                     if name in derived.column_names
@@ -149,7 +146,7 @@ class TableOpsSource(PinnedSource):
                 yield pa.RecordBatch.from_arrays(columns, schema=schema)
             offset, done = offset + batch.num_rows, upto
         if offset != self.prepass.source_rows:
-            raise lazy_source_changed(self._table_name(), "the row count changed between reads")
+            refuse_other_row_count(self._table_name())
         self.verify()
 
     def _projection(self, columns: Sequence[str] | None) -> pa.Schema:
@@ -160,7 +157,7 @@ class TableOpsSource(PinnedSource):
     def iter_batches(
         self, batch_rows: int, *, columns: list[str] | None = None
     ) -> Iterator[pa.RecordBatch]:
-        return self._rows(batch_rows, self._projection(columns))
+        return self._rows(check_batch_rows(batch_rows), self._projection(columns))
 
     def open_batches(
         self,
@@ -173,9 +170,8 @@ class TableOpsSource(PinnedSource):
     ) -> OpenedFixedWidthBatches:
         del pre_buffer, buffer_size, use_threads  # the raw source is read as it reads itself
         self.verify()
-        return OpenedFixedWidthBatches(
-            self.footer_facts(), self._rows(batch_rows, self._projection(columns))
-        )
+        rows = self._rows(check_batch_rows(batch_rows), self._projection(columns))
+        return OpenedFixedWidthBatches(self.footer_facts(), rows)
 
     def to_table(self, columns: list[str] | None = None) -> pa.Table:
         schema = self._projection(columns)

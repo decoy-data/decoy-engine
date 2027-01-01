@@ -2,6 +2,6 @@
 
 An `auto` run of one table with `filter`, `derive`, `drop_column`, `limit` or `dedupe` on named
 columns now streams when the same job without transforms would. A column that no transform names
-is treated as in that job without transforms. A file written by pandas with a stored index keeps
-the whole table in memory when a column could be left out, and so does every job that is not
-admitted; `quality_metrics["table_ops"]` says which.
+is treated as in that job without transforms. A Parquet file whose pandas footer is more than a
+plain record of its columns (a stored index, for example) keeps the whole table in memory, and so
+does every job that is not admitted; `quality_metrics["table_ops"]` says which.

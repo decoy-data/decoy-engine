@@ -129,12 +129,6 @@ _CASES: dict[str, tuple[list, list | None, Any, str | None]] = {
         _people,
         "derived_column_needs_entry",
     ),
-    "derive_under_the_stored_index_name": (
-        [_derive("first", "age")],
-        None,
-        _indexed,
-        None,
-    ),
     "drop_of_the_stored_index": (
         [_drop("first")],
         None,
@@ -425,7 +419,7 @@ def test_an_unusable_footer_over_a_stored_index_keeps_todays_path() -> None:
 
     # Read whole, the footer is dropped and `k` is a data column.
     assert _oracle(config, whole)[0] == "rows"
-    assert _prepass(config, whole, 1).declined == "unread_column_footer"
+    assert _prepass(config, whole, 1).declined == "source_footer"
 
 
 def test_a_footer_that_says_what_the_columns_are_stays_on_the_lane() -> None:

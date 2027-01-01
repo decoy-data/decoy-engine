@@ -180,3 +180,12 @@ def test_the_base_class_is_held_to_the_batch_size_rule() -> None:
         "2: LazySource.iter_batches skips check_batch_rows"
     ]
     assert violations(base) == []
+
+
+def test_the_table_ops_wrapper_uses_the_shared_identity_too() -> None:
+    wrapper = SRC / "execution" / "chunked" / "_table_ops_source.py"
+    text = wrapper.read_text(encoding="utf-8")
+    # It wraps another lazy source rather than reading a file, so it is no backend of its own.
+    found = [v for v in violations(text) if "subclasses LazySource without the helper" not in v]
+    assert found == []
+    assert ".stat()" not in text
