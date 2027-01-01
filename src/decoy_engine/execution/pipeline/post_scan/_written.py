@@ -10,7 +10,7 @@ the sink did not take every batch."""
 
 from __future__ import annotations
 
-import contextlib
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -73,11 +73,7 @@ class WrittenKeys:
         sets it only on a run where it asks for the check, and leaves it off where it means to
         stream linked tables unchecked."""
         if getattr(sink, "gate_checks_written_keys", False) is True:
-            raise ExecutionError(
-                code=reasons.runtime.POST_SCAN_INTEGRITY_SINK_UNREADABLE,
-                message="The sink asks for its written keys to be checked, and this run cannot "
-                "check them before publishing, so it is refused.",
-            )
+            raise ExecutionError(code=reasons.runtime.POST_SCAN_INTEGRITY_SINK_UNREADABLE)
 
     def observe_written(self, table: str, data: pa.Table) -> None:
         if table in self._wanted:
@@ -99,11 +95,8 @@ class WrittenKeys:
         without reading the whole stream leaves a key table unchecked, and any other table short."""
         if table not in self._wanted:
             if table not in self._exhausted:
-                raise ExecutionError(
-                    code=reasons.runtime.POST_SCAN_INTEGRITY_SINK_UNREADABLE,
-                    message="The sink returned before it had read a whole table, so the run is "
-                    "refused.",
-                )
+                # the sink returned before it had read the whole table
+                raise ExecutionError(code=reasons.runtime.POST_SCAN_INTEGRITY_SINK_UNREADABLE)
         elif table in self._exhausted:
             stager = self._stager(table, schema)
             stager.close()
@@ -122,11 +115,17 @@ class WrittenKeys:
         stager.add(keys, keys)
 
     def close(self) -> None:
-        """Close the files still open after a failed run. Never replaces the run's own error."""
+        """Close the files still open after a failed run. Every one is tried, and the run's own
+        error stays the one raised: a close error surfaces only when nothing else is in flight."""
+        failed: Exception | None = None
         for stager in self._open.values():
-            with contextlib.suppress(Exception):
+            try:
                 stager.close()
+            except Exception as exc:
+                failed = exc
         self._open.clear()
+        if failed is not None and sys.exc_info()[1] is None:
+            raise failed
 
     def views(self) -> dict[str, TableBatches]:
         return {table: from_lazy(table, s.source()) for table, s in self._done.items()}

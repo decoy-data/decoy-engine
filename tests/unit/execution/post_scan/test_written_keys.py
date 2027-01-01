@@ -822,7 +822,7 @@ def test_a_close_that_fails_does_not_replace_the_runs_error(
         raise OSError(errno.ENOSPC, "No space left on device")
 
     def broken(*_: Any, **__: Any) -> None:
-        raise RuntimeError("close failed")
+        raise OSError(errno.EIO, "close failed")
 
     monkeypatch.setattr(_stage.MaskedKeyStager, "add", full)
     monkeypatch.setattr(_stage.MaskedKeyStager, "close", broken)
@@ -962,3 +962,42 @@ def test_a_finished_stream_of_a_table_outside_every_link_commits(tmp_path: Path)
     assert sink.committed and sorted(sink.tables) == ["notes", "patients", "visits"]
     keys = result.quality_metrics["post_scan_integrity"]["keys"]
     assert {k["table"] for k in keys} == {"patients", "visits"}
+
+
+def test_one_writer_failing_to_close_does_not_keep_the_others_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed: list[Path] = []
+
+    class Breaks(_stage.MaskedKeyStager):
+        def close(self) -> None:
+            super().close()
+            closed.append(self._written_path)
+            if len(closed) == 1:
+                raise RuntimeError("close failed")  # not one of the errors a close is known for
+
+    made = _written.key_stager
+
+    def key_stager(path: Path, table: Any, columns: tuple[str, ...]) -> Any:
+        stager = made(path, table, columns)
+        stager.__class__ = Breaks
+        stager._written_path = path
+        return stager
+
+    monkeypatch.setattr(_written, "key_stager", key_stager)
+
+    class StopsAtNotes(WrittenSink):
+        def write_batches(
+            self, table: str, batches: Iterable[pa.RecordBatch], *, schema: pa.Schema
+        ) -> None:
+            if table == "notes":
+                raise OSError("stopped")
+            next(iter(batches))  # the other two stay open: their streams never end
+
+    sink = StopsAtNotes()
+
+    with pytest.raises(OSError, match="stopped"):
+        _run(_config(tmp_path, "hash-keys"), sink=sink)
+
+    assert len(closed) == 2 and sink.aborted and not sink.committed
+    assert not any(path.parent.exists() for path in closed)
