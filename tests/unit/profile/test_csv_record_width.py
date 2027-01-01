@@ -783,7 +783,7 @@ def test_a_file_with_two_marks_is_refused(tmp_path: Path, delimiter: str, has_he
     dialect = CsvDialect(has_header, names or None, delimiter, ())
     with pytest.raises(PipelineValidationError, match="two byte order marks") as info:
         read_csv_source(str(path), dialect, table="people", dtype=str)
-    assert info.value.code == "runtime/csv_malformed"
+    assert info.value.code == "csv_malformed"
     assert "Ada" not in str(info.value)
 
 
