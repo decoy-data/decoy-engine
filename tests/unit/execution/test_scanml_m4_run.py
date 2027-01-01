@@ -334,11 +334,12 @@ def test_a_deferred_ner_block_leaves_no_quarantine_file(
 
 
 @pytest.mark.parametrize("ner_findings", ["fail", "warn"])
-def test_only_a_deferred_ner_fail_holds_the_quarantine_write(
+def test_a_deferred_integrity_check_holds_the_quarantine_write(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ner_findings: str
 ) -> None:
-    """The hold is for the NER block alone: under `warn` a deferred check never blocks, so the
-    file is written before the check runs, as on any other deferred run."""
+    """A deferred gate's report-only check can still block (the NER findings under `fail`, a key
+    check that runs out of memory under any mode), so the file is written after it has passed,
+    under `warn` too."""
     from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
 
     run, qpath = _quarantine_loader_run(
@@ -354,7 +355,7 @@ def test_only_a_deferred_ner_fail_holds_the_quarantine_write(
 
     monkeypatch.setattr(_post_scan, "run_post_mask", spy)
     run()
-    assert seen == [ner_findings == "warn"], "the write precedes a check that cannot block"
+    assert seen == [False], "the write waits for a check that can still block"
     assert qpath.exists()
 
 

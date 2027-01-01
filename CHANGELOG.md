@@ -43,7 +43,8 @@ Blank cells are left out of every aggregate, also in a date column or a dictiona
 A key check that runs out of memory blocks the run under its own reason,
 `post_scan/check_out_of_memory`, in every post-scan mode, and publishes nothing. So does a failure to
 get memory while counting the inputs. The message names memory, and names a larger memory budget
-(`--max-memory`) only when the check had less than it can use.
+(`--max-memory`) only when the check had less than it can use. With post-scan integrity on, the file
+of set-aside rows is written after the check has passed, under `warn` too.
 
 Orphans are counted in parts, by a hash of the key, so large linked jobs stay inside the check's
 memory limit. Counts do not change.
