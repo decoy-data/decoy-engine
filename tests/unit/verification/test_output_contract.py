@@ -468,3 +468,25 @@ def test_a_batch_report_over_typed_values_compares_as_given(tmp_path: Path) -> N
     )
 
     assert _failed(report) == []
+
+
+@pytest.mark.parametrize("typed_first", [True, False])
+def test_a_callers_struct_with_a_pairs_field_names_is_counted_whole(
+    typed_first: bool, tmp_path: Path
+) -> None:
+    """Two different structs that share `typed` are two values, not one."""
+    names = ["typed", "text"] if typed_first else ["text", "typed"]
+    rows = [{"typed": 1, "text": "a"}, {"typed": 1, "text": "b"}]
+    data = pa.table(
+        {"d": pa.array(rows, pa.struct([(n, pa.array([rows[0][n]]).type) for n in names]))}
+    )
+    config = {"tables": [{"name": "t", "columns": [{"name": "d", "strategy": "hash"}]}]}
+    sides = [{"t": from_table("t", data)}, {"t": from_table("t", data)}]
+
+    report = run_post_mask_tables(
+        *sides, config=config, keys=(), scratch=tmp_path, memory_limit="256MB"
+    )
+
+    (finding,) = report["policy_validation"]
+    assert (finding["source_distinct"], finding["output_distinct"]) == (2, 2)
+    assert finding["severity"] == "fail"

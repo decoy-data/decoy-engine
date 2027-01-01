@@ -63,6 +63,9 @@ class TableBatches:
     # column -> whether the whole column holds whole decimals, filled on first use. A subset of
     # rows is handed the answers of the column it was taken from.
     whole_columns: dict[str, bool] = field(default_factory=dict)
+    # The columns the engine itself reads as (typed, text) pairs (a source table only). Never
+    # told from a column's shape: a caller's struct can carry any field names.
+    paired: frozenset[str] = frozenset()
     # Column -> how its published cells are read back for identity (an output table only).
     contracts: Mapping[str, OutputContract] = field(default_factory=dict)
 

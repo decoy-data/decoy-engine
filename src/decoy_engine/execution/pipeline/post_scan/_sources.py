@@ -119,7 +119,8 @@ class GateSources:
             ),
         )
         # The footer counts the rows as read; the checks compare the rows the run kept.
-        return replace(view, num_rows=base.num_rows - cast.removed_rows(name))
+        paired = frozenset(c for c in spelled if c in view.schema.names)
+        return replace(view, num_rows=base.num_rows - cast.removed_rows(name), paired=paired)
 
     def null_free(self, name: str, held: pa.Table | LazySource, columns: Sequence[str]) -> bool:
         """Whether `columns` of the typed source are known to hold no null. A lazy source that

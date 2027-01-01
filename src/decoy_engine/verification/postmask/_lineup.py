@@ -150,10 +150,9 @@ def batch_baseline(
 def typed_side(table: TableBatches, column: str) -> TableBatches:
     """`column` of `table` by its typed value: a count of source values never counts the text
     a pair carries beside them."""
-    at = table.schema.names.index(column)
-    kind = table.schema.types[at]
-    if not (pa.types.is_struct(kind) and [f.name for f in kind] == ["typed", "text"]):
+    if column not in table.paired:
         return table
+    kind = table.schema.field(column).type
 
     def read(columns: Sequence[str], batch_rows: int) -> Iterator[pa.RecordBatch]:
         for batch in table.read([column], batch_rows):

@@ -119,6 +119,7 @@ def rows_of(table: TableBatches, column: str, mask: np.ndarray) -> TableBatches:
         table.bounded,
         whole_columns=answers,
         contracts=table.contracts,
+        paired=table.paired,
     )
 
 
