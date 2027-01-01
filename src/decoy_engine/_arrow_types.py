@@ -161,6 +161,11 @@ def is_text(t: pa.DataType) -> bool:
     return pa.types.is_string(t) or pa.types.is_large_string(t)
 
 
+def holds_text(t: pa.DataType) -> bool:
+    """Text, plain or dictionary-encoded: the encoding is not a different kind of cell."""
+    return is_text(t.value_type if pa.types.is_dictionary(t) else t)
+
+
 def is_text_or_view(t: pa.DataType) -> bool:
     """`is_text`, or `string_view`, which pyarrow has from version 16."""
     view = getattr(pa.types, "is_string_view", None)
