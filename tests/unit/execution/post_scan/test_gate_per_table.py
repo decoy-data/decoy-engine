@@ -25,8 +25,7 @@ KINDS = {"t": "mask"}
 
 def _gate() -> PostScanGate:
     gate = PostScanGate(CONFIG, collected=True, table_kinds=KINDS)
-    gate.judges_tables()
-    assert gate._judging
+    assert gate.judges_tables()
     return gate
 
 
@@ -108,7 +107,7 @@ def test_every_kind_of_incomplete_result_blocks_beside_a_healthy_table(
         _healthy(gate, "u")
         expected = NOT_JUDGED
     elif kind == "named_failure":
-        gate._judged["u"] = TableResult.failure("SomeError")
+        gate._tables.results["u"] = TableResult.failure("SomeError")
         outputs["u"] = pa.table({"s": ["x", "y"]})
         expected = "SomeError"
     elif kind == "count_mismatch":
