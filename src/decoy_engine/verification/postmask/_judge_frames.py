@@ -56,7 +56,6 @@ def judge_frames(
         scratch=scratch,
         memory_limit=MEMORY_LIMIT,
         distribution=distribution,
-        column_facts=runner.column_facts,
     )
     found = {} if result.facts is None else {name: result.facts}
     rows = distribution_rows(

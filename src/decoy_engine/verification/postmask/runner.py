@@ -39,7 +39,6 @@ from decoy_engine.verification.postmask import _model_findings
 from decoy_engine.verification.postmask._blocked import severity_counts
 from decoy_engine.verification.postmask._column_facts import (
     cell_view,
-    column_facts,
     compare_or_failure,
     standalone_writes,
 )
@@ -76,8 +75,8 @@ from decoy_engine.verification.postmask._stream_input import (
 from decoy_engine.verification.postmask._table_facts import (
     TableResult,
     distribution_rows,
-    judged_parts,
     suite_facts,
+    with_judged,
 )
 from decoy_engine.verification.postmask.distribution import (
     DistributionInput,
@@ -406,10 +405,9 @@ def _assemble(
     # One facts pass feeds both column checks. A table or column that fails is isolated: its
     # error is recorded by class name and the other tables and columns are still checked.
     source_tables, output_tables, failed = get_tables()
-    judged_src, judged_out, judged_masks, judged_failed = judged_parts(judged)
-    source_tables |= judged_src
-    output_tables |= judged_out
-    kept = {**kept, **judged_masks}
+    source_tables, output_tables, kept, judged_failed = with_judged(
+        judged, source_tables, output_tables, kept
+    )
     facts, suite_failed, left = suite_facts(
         source_tables,
         output_tables,
@@ -420,7 +418,6 @@ def _assemble(
         scratch=scratch,
         memory_limit=memory_limit,
         distribution=distribution,
-        column_facts=column_facts,
     )
     failed = {**failed, **suite_failed, **judged_failed}
 
@@ -486,8 +483,8 @@ def _assemble(
         judged,
         scratch=scratch,
         memory_limit=memory_limit,
+        shape=warn_only,
     )
-    rows = None if rows is None else warn_only(rows)
 
     # Tally severity counters for the FE summary line.
     pass_count, warning_count, fail_count, error_count = severity_counts(

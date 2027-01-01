@@ -15,7 +15,6 @@ import pyarrow as pa
 
 from decoy_engine.profiling import passes_through
 from decoy_engine.verification.postmask._column_facts import ColumnFacts
-from decoy_engine.verification.postmask._column_facts import column_facts as _column_facts
 from decoy_engine.verification.postmask._contracts import form_checked
 from decoy_engine.verification.postmask._date_sentinels import declared_sentinels
 from decoy_engine.verification.postmask._kept import (
@@ -100,17 +99,21 @@ class TableFacts(NamedTuple):
     failed: str | None
 
 
-def judged_parts(
+def with_judged(
     judged: Mapping[str, TableResult],
+    sources: dict[str, TableBatches],
+    outputs: dict[str, TableBatches],
+    kept: Mapping[Column, KeptRows],
 ) -> tuple[
     dict[str, TableBatches], dict[str, TableBatches], dict[Column, KeptRows], dict[str, str]
 ]:
-    """What the results hold for the report: the schemas of both sides, the rows each conditional
-    column leaves (output side), and the class name or reason of each table that was not judged."""
-    sources = {n: r.source for n, r in judged.items() if r.source is not None}
-    outputs = {n: r.output for n, r in judged.items() if r.output is not None}
+    """`sources`, `outputs` and `kept` with what the results hold (the schemas of both sides, the
+    rows each conditional column leaves on the output side), and the reason of each table that
+    was not judged."""
+    sources |= {n: r.source for n, r in judged.items() if r.source is not None}
+    outputs |= {n: r.output for n, r in judged.items() if r.output is not None}
     masks = {column: rows for r in judged.values() for column, rows in r.masks.items()}
-    return sources, outputs, masks, {n: r.failed for n, r in judged.items() if r.failed}
+    return sources, outputs, {**kept, **masks}, {n: r.failed for n, r in judged.items() if r.failed}
 
 
 def _gone(columns: Sequence[str], batch_rows: int) -> Iterator[pa.RecordBatch]:
@@ -135,12 +138,14 @@ def table_facts(
     scratch: Path,
     memory_limit: str,
     distribution: DistributionInput | None = None,
-    column_facts: Callable[..., dict[str, ColumnFacts]] = _column_facts,
 ) -> TableFacts:
     """Facts for every output column of `table` against `source`, or the class name of the error
     that kept them from being computed. Output null counts and moments are tallied only for the
     columns a distribution check reads. A column with rows left on purpose is then judged over
     its other rows (`_kept`), and returned."""
+    # The runner's own name, so a caller that fails one check patches it there.
+    from decoy_engine.verification.postmask.runner import column_facts
+
     declared = declared_sentinels(config)
     found: dict[str, dict[str, ColumnFacts]] = {}
     failed: str | None = None
@@ -181,7 +186,6 @@ def suite_facts(
     scratch: Path,
     memory_limit: str,
     distribution: DistributionInput | None = None,
-    column_facts: Callable[..., dict[str, ColumnFacts]] = _column_facts,
 ) -> tuple[dict[str, dict[str, ColumnFacts]], dict[str, str], dict[Column, Kept]]:
     """`table_facts` of each output table, a table already judged keeping its result."""
     facts: dict[str, dict[str, ColumnFacts]] = {}
@@ -198,7 +202,6 @@ def suite_facts(
             scratch=scratch,
             memory_limit=memory_limit,
             distribution=distribution,
-            column_facts=column_facts,
         )
         if result.facts is not None:
             facts[name] = dict(result.facts)
@@ -217,18 +220,22 @@ def distribution_rows(
     *,
     scratch: Path,
     memory_limit: str,
+    shape: Callable[[Any], Any] = lambda rows: rows,
 ) -> tuple[DistributionFinding, ...] | None:
     """The distribution rows of the run: those of judged tables as they were made, the rest
-    checked now. None where the run asked for no check."""
+    checked now, all passed through `shape`. None where the run asked for no check."""
     made = tuple(row for result in judged.values() for row in result.distribution)
-    if plan is None:
-        return made or None
     rest: Collection[str] = [name for name in outputs if name not in judged]
-    return made + check_distribution(
-        plan,
-        {name: outputs[name] for name in rest},
-        facts,
-        failed,
-        scratch=scratch,
-        memory_limit=memory_limit,
-    )
+    found = None
+    if plan is not None:
+        checked = check_distribution(
+            plan,
+            {name: outputs[name] for name in rest},
+            facts,
+            failed,
+            scratch=scratch,
+            memory_limit=memory_limit,
+        )
+        found = made + tuple(checked)
+    rows = found if plan is not None else (made or None)
+    return None if rows is None else shape(rows)
