@@ -102,8 +102,8 @@ def _cell(field: str | None) -> str | None:
 
 def _hidden_cell(field: str | None) -> bytes | None:
     """``_cell`` for the Python parser of pandas, which looks for its words after the converter ran:
-    it finds none in bytes. ``bytes_to_text`` gives the text back. That parser hands over None
-    for the missing end of a short row."""
+    it finds none in bytes. ``bytes_to_text`` gives the text back. ``field`` is None when that
+    parser has no text for the cell."""
     return field.encode("utf-8", "surrogatepass") if field else None
 
 
