@@ -363,7 +363,10 @@ def test_a_delimiter_at_the_end_of_the_header_too_is_one_unnamed_column(tmp_path
     assert frame.columns.tolist() == ["id", "ssn", "Unnamed: 2"]
     assert frame["Unnamed: 2"].isna().all()
     path.write_text(f"id,ssn,\nr0,{SSN}\n")
-    with pytest.raises(PipelineValidationError, match="has 2 fields but the header has 3"):
+    with pytest.raises(
+        PipelineValidationError,
+        match="has 2 fields but the header has 3.*The header's last name is empty",
+    ):
         _text(path)
 
 

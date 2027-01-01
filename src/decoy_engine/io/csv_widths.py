@@ -106,6 +106,7 @@ class RecordWidths:
         self._read = read
         self._blanks = _BLANKS.replace(delimiter, "") + "\r"
         self._expected: int | None = None  # the header's width, once it is read
+        self._end_note = ""
         self._started = False
         self._ending = False  # the file is at its end
         self._tail: list[bytes] = []  # the pieces of a line without its end yet
@@ -200,7 +201,6 @@ class RecordWidths:
         """Count when each line is one record. `ends` is one less than the fields of each."""
         ends[0] += before
         limit = self._expected or 0
-        # A line with fewer delimiters than this is short, unless it is blank.
         least = limit - 1
         if max(ends) >= limit or min(ends) < least:
             lines = block.split(b"\n")
@@ -321,6 +321,7 @@ class RecordWidths:
                     cuts[at] = None
             if self._expected is None:
                 self._expected = None if blank else width
+                self._end_note = "" if blank or record[-1] else ". The header's last name is empty"
             elif not blank:
                 self._records += 1
             before, start, self._open_line = 0, reader.line_num, 0
@@ -339,7 +340,7 @@ class RecordWidths:
         if found < (self._expected or 0):
             repair = (
                 "; a cell may be missing in the middle of the row. A row that leaves out empty "
-                "cells at its end needs its delimiters"
+                f"cells at its end needs its delimiters{self._end_note}"
             )
         else:
             repair = (
