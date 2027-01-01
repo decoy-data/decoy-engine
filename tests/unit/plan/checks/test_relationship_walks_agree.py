@@ -55,17 +55,6 @@ def _shapes(policy: str, top: dict[str, Any]) -> dict[str, dict[str, Any]]:
                 _rel("b", ["aid"], "c", ["bid"], policy),
             ],
         },
-        "unlisted middle": {
-            "tables": [
-                a,
-                {"name": "b", "columns": [_col("other", _KEEP)]},
-                {"name": "c", "columns": [_col("bid", _CHILD)]},
-            ],
-            "relationships": [
-                _rel("a", ["id"], "b", ["aid"], policy),
-                _rel("b", ["aid"], "c", ["bid"], policy),
-            ],
-        },
         "composite key": {
             "tables": [
                 a,
@@ -94,11 +83,16 @@ def _shapes(policy: str, top: dict[str, Any]) -> dict[str, dict[str, Any]]:
     }
 
 
+# A `from_parent` key that is the parent of a `remap` edge cannot mint an orphan: the run refuses it
+# (`tests/acceptance/test_unlisted_middle_key.py`), so the two walks are not asked about it. A key
+# column with no entry is refused by the run as an undeclared column, for the same reason.
+_FROM_PARENT_PARENTS = ("chain", "composite then single")
 _CASES = [
     (name, policy, rule_name)
     for name in _shapes("fail", _FPE)
     for policy in ("preserve", "warn", "remap", "fail")
     for rule_name in ("fpe", "hash", "keep")
+    if not (policy == "remap" and name in _FROM_PARENT_PARENTS)
 ]
 
 
