@@ -215,12 +215,13 @@ def _csv_sample_from_window(
     window = widths.feed(window)
     if whole:
         window += widths.end()
-    typed = {"nrows": sample_rows, "index_col": False, **pandas_lexeme_kwargs(lexeme_columns)}
-    watch = LongExponentWatch()
-    watch.note(window)
+    typed = pandas_lexeme_kwargs(lexeme_columns)
+    (watch := LongExponentWatch()).note(window)
     try:
         return typed_frame(
-            lambda _w, **r: pd.read_csv(io.BytesIO(window), **typed | r),
+            lambda _w, **r: pd.read_csv(
+                io.BytesIO(window), nrows=sample_rows, index_col=False, **typed | r
+            ),
             watch,
             lexeme_columns or (),
             text_rows=None,
