@@ -69,9 +69,18 @@ _SUB_FLOOR_NOTE = (
 )
 
 
-def by_detector_text(counts: Mapping[str, int]) -> str:
-    """`name=count` pairs joined with ", " in name order."""
-    return ", ".join(f"{name}={count}" for name, count in sorted(counts.items()))
+# A detail holds scalars only, so each detector's count is its own key under this prefix.
+_SPANS_OF = "spans."
+
+
+def by_detector_text(detail: Mapping[str, Any]) -> str:
+    """The `spans.` counts of `detail` as `name=count` pairs joined with ", " in name order."""
+    counts = (
+        (key.removeprefix(_SPANS_OF), value)
+        for key, value in detail.items()
+        if key.startswith(_SPANS_OF)
+    )
+    return ", ".join(f"{name}={count}" for name, count in sorted(counts))
 
 
 def text_mask_sub_floor_warning(
@@ -80,16 +89,17 @@ def text_mask_sub_floor_warning(
     """The one aggregate `text_mask_sub_floor_span_handled` warning for `notices`.
 
     Every route builds it here: `TextMaskHandler.run`, the native unified and chunked routes and
-    the out-of-core runners, so the warnings cannot drift. `counts` holds the handled spans of
-    each detector, which the chunk fold adds up; `by_detector` is their text."""
+    the out-of-core runners, so the warnings cannot drift. `spans.<detector>` holds the handled
+    spans of each detector, which the chunk fold adds up; `by_detector` is their text."""
+    spans: dict[str, int] = {f"{_SPANS_OF}{name}": count for name, count in notices.items()}
     return QualityWarning(
         code=reasons.warning.TEXT_MASK_SUB_FLOOR_SPAN_HANDLED,
         provider="text_mask",
         column=column,
         detail={
             "policy": policy or SUB_FLOOR_SPAN_DEFAULT,
-            "counts": dict(notices),
-            "by_detector": by_detector_text(notices),
+            **spans,
+            "by_detector": by_detector_text(spans),
             "total": sum(notices.values()),
             "note": _SUB_FLOOR_NOTE,
         },

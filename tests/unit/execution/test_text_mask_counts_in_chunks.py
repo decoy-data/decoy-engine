@@ -59,5 +59,5 @@ def test_the_sub_floor_count_does_not_depend_on_the_chunk_size(
     whole = _warnings(tmp_path, 2)
     assert [d["total"] for d in whole] == [2]
     # The counts are data; `by_detector` is the text made from them.
-    assert [(d["counts"], d["by_detector"]) for d in whole] == [({"us_zip": 2}, "us_zip=2")]
+    assert [(d["spans.us_zip"], d["by_detector"]) for d in whole] == [(2, "us_zip=2")]
     assert _warnings(tmp_path, 1) == whole

@@ -6,7 +6,6 @@ Split out of `_chunked.py` (module-size budget); `_chunked` re-exports both name
 from __future__ import annotations
 
 import dataclasses
-from collections import Counter
 from typing import Any
 
 from decoy_engine import reasons
@@ -20,7 +19,7 @@ __all__ = [
 ]
 
 # Warnings that count rows or spans and whose counts add up over the chunks: every integer of the
-# detail is such a number, also inside a mapping. The merged warning is the full-frame one.
+# detail is such a number. The merged warning is the full-frame one.
 CHUNK_SUMMED_WARNING_CODES: frozenset[str] = frozenset(
     {reasons.warning.GEO_GENERALIZE_CASCADE, reasons.warning.GEO_GENERALIZE_ZIP_UNREADABLE}
 )
@@ -33,14 +32,9 @@ def _added(old: Any, new: Any) -> Any:
     """`old` with the counts of `new` added; `old` and `new` name the same column."""
     detail = dict(old.detail)
     for key, value in new.detail.items():
-        if type(value) is int:
-            detail[key] = detail.get(key, 0) + value
-        elif isinstance(value, dict):
-            detail[key] = dict(Counter(detail.get(key)) + Counter(value))
-        else:
-            detail[key] = value
+        detail[key] = detail.get(key, 0) + value if type(value) is int else value
     if "by_detector" in detail:
-        detail["by_detector"] = by_detector_text(detail["counts"])
+        detail["by_detector"] = by_detector_text(detail)
     return dataclasses.replace(old, detail=detail)
 
 
