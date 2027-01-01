@@ -751,3 +751,20 @@ def test_headerless_and_arrow_readers_refuse_empty_extra_fields(tmp_path: Path) 
     budget = ChunkBudget(chunk_budget_bytes=1 << 20, max_chunk_rows=100, max_row_bytes=1 << 16)
     with pytest.raises(BoundedReadError, match="csv_malformed"):
         list(iter_csv_chunks(str(path), budget, table="people"))
+
+
+@pytest.mark.parametrize("delimiter", [",", "§"], ids=["C", "Python"])
+def test_a_mark_before_a_quoted_header_name_is_not_part_of_the_field(
+    tmp_path: Path, delimiter: str
+) -> None:
+    path = tmp_path / "t.csv"
+    text = f'"given{delimiter}name"{delimiter}city\nAda{delimiter}Cork\n'
+    path.write_bytes(b"\xef\xbb\xbf" + text.encode())
+    frame = read_csv_source(
+        str(path),
+        CsvDialect(True, None, delimiter, ()),
+        table="people",
+        dtype=str,
+    )
+    assert frame.columns.tolist() == [f"given{delimiter}name", "city"]
+    assert frame.values.tolist() == [["Ada", "Cork"]]

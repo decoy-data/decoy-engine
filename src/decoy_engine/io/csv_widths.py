@@ -153,9 +153,9 @@ class RecordWidths:
         """Count the records of whole lines and drop their empty extra fields."""
         if not self._started:
             self._started = True
-            if self._c_parser and block.startswith(_BOM):
-                # The Python parser splits the fields with the mark in the text.
-                return _BOM + self._block(block[len(_BOM) :])
+            if block.startswith(_BOM):
+                # Neither parser gets the mark: the Python one takes a quote after it as text.
+                return self._block(block[len(_BOM) :])
         before, head = 0, b""  # fields of the open record in earlier blocks; bytes to pass on as is
         if self._open:
             after = _closing_quote(block)
