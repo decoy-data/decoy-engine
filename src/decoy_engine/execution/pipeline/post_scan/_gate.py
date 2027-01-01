@@ -326,8 +326,8 @@ class PostScanGate:
 
     def watch_writes(self) -> WrittenKeys:
         """The observer that keeps the key columns the run writes, judged at commit."""
-        wanted = key_columns(self._relationships())
-        self._written = WrittenKeys(wanted, lambda: self._child("written"))
+        self._written = WrittenKeys(key_columns(self._relationships()), self._child("written"))
+        self._scratch.callback(self._written.close)  # runs before the directory is removed
         return self._written
 
     def before_commit(self, sink: Any) -> None:

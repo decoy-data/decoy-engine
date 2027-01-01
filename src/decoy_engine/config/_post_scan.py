@@ -34,6 +34,7 @@ from pydantic_core import PydanticCustomError
 from decoy_engine import reasons
 from decoy_engine.config._pre_scan import canonical_detectors, checked_ner_model, inactive
 from decoy_engine.config._tables import classify_table_kinds
+from decoy_engine.contracts.output_width import redact_with_is_string
 from decoy_engine.detection.ner import DEFAULT_NER_MODEL, is_default_ner_model
 from decoy_engine.detection.types import DetectorSource
 from decoy_engine.reasons import ReasonCode
@@ -294,16 +295,29 @@ def post_scan_resident_reason(config: Mapping[str, Any]) -> ReasonCode | None:
 _KEYS_FROM_TEXT = frozenset({"fpe", "faker", "passthrough"})
 
 
-def written_keys_admitted(config: Mapping[str, Any], sources: Mapping[str, Any]) -> bool:
+def written_keys_admitted(
+    config: Mapping[str, Any],
+    sources: Mapping[str, Any],
+    *,
+    post_validation: bool = False,
+    fidelity_report: bool = False,
+) -> bool:
     """Whether a linked job may write to a sink that asks for its written keys to be checked
     (`gate_checks_written_keys`). Reads the config and each source's schema, and no row.
 
     False keeps the job on the resident path: a job that is not pure masking, a feature that
-    reads whole tables, a key type not shown to compare the same way once written, or a
-    replacement that would give a column a type of its own."""
+    reads whole tables (`post_validation` and `fidelity_report` are the run's own arguments), a
+    key type not shown to compare the same way once written, a replacement that would give a
+    column a type of its own, or a `large_string` column a resident run would narrow.
+
+    The caller still has to bring a sink with `write`, `commit` and `abort`, and to keep the
+    job whole for anything it does to the outputs itself after the run."""
     tables = [t for t in config.get("tables") or () if isinstance(t, Mapping)]
     links = config.get("relationships") or ()
     if not links or post_scan_integrity_requested(config):
+        return False
+    settings = config.get("global_settings") or {}
+    if post_validation or fidelity_report or settings.get("post_validation"):
         return False
     if (config.get("quarantine") or {}).get("enabled"):
         return False
@@ -317,6 +331,13 @@ def written_keys_admitted(config: Mapping[str, Any], sources: Mapping[str, Any])
             if column.get("vault") or column.get("logical_type") or _own_type(column):
                 return False
             columns[(table["name"], column["name"])] = column
+    if any(
+        pa.types.is_large_string(field.type)
+        and (columns.get((name, field.name)) or {}).get("strategy") != "hash"
+        for name, source in sources.items()
+        for field in getattr(source, "schema", ())
+    ):
+        return False
     return all(
         _key_compares(columns.get((end["table"], name)), sources.get(end["table"]), name)
         for link in links
@@ -329,7 +350,7 @@ def _own_type(column: Mapping[str, Any]) -> bool:
     """A `redact` replacement that is not text fixes the column's type before any row is read."""
     if column.get("strategy") != "redact":
         return False
-    return not isinstance((column.get("provider_config") or {}).get("redact_with", ""), str)
+    return not redact_with_is_string(column.get("provider_config") or {})
 
 
 def _key_compares(column: Mapping[str, Any] | None, source: Any, name: str) -> bool:

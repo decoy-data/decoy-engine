@@ -616,3 +616,249 @@ def test_a_child_of_two_parents_matches_the_resident_run(tmp_path: Path) -> None
     ]
 
     _same_as_resident(_joined(tmp_path, tables, {"p": ["id"], "q": ["id"], "c": ["id"]}, links))
+
+
+# ----- a sink that asks gets a check or a refusal -------------------------------------------------
+
+UNREADABLE = "post_scan_integrity_sink_unreadable"
+
+
+def test_a_job_that_cannot_be_checked_is_refused_before_any_write(tmp_path: Path) -> None:
+    sink = WrittenSink()
+    config, sources = _pair(tmp_path, pa.array([True, False]), pa.array([True]))
+
+    with pytest.raises(ExecutionError) as caught:
+        run_pipeline(config, sources, engine_version="t", sink=sink)
+
+    assert caught.value.code == UNREADABLE
+    assert sink.tables == {} and not sink.committed
+
+
+@pytest.mark.parametrize("shape", ["hash-keys", "fpe-keys"], ids=["out_of_core", "sequential"])
+def test_a_callable_that_asks_is_refused_before_it_receives_anything(
+    shape: str, tmp_path: Path
+) -> None:
+    received: list[str] = []
+
+    def sink(table: str, data: pa.Table) -> None:
+        received.append(table)
+
+    sink.gate_checks_written_keys = True  # type: ignore[attr-defined]
+
+    with pytest.raises(ExecutionError) as caught:
+        _run(_config(tmp_path, shape), sink=sink)
+
+    assert caught.value.code == UNREADABLE and received == []
+
+
+# ----- a table counts only when the sink took all of it --------------------------------------------
+
+
+def _in_pieces(monkeypatch: pytest.MonkeyPatch, rows: int, last: Any = None) -> None:
+    """Hand the sink each stream in `rows`-row batches, each with buffers of its own. `last`
+    may change the final batch of a table."""
+    streamed = _observers._ObservedStreamingSink.write_batches
+
+    def pieces(name: str, batches: Iterable[pa.RecordBatch]) -> Any:
+        held = None
+        for batch in batches:
+            for start in range(0, batch.num_rows, rows):
+                if held is not None:
+                    yield held
+                stop = min(start + rows, batch.num_rows)
+                held = batch.take(pa.array(range(start, stop)))
+        if held is not None:
+            yield held if last is None else last(name, held)
+
+    monkeypatch.setattr(
+        _observers._ObservedStreamingSink,
+        "write_batches",
+        lambda s, n, b, *, schema: streamed(s, n, pieces(n, b), schema=schema),
+    )
+
+
+class Partial(WrittenSink):
+    """Reads `take` batches of the `notes` stream and reports success."""
+
+    def __init__(self, take: int) -> None:
+        super().__init__()
+        self.take = take
+
+    def write_batches(
+        self, table: str, batches: Iterable[pa.RecordBatch], *, schema: pa.Schema
+    ) -> None:
+        if table != "notes":
+            return super().write_batches(table, batches, schema=schema)
+        stream = iter(batches)
+        for _ in range(self.take):
+            next(stream)
+
+
+@pytest.mark.parametrize("take", [0, 1], ids=["ignored", "stopped-after-one"])
+def test_a_stream_the_sink_did_not_finish_blocks(
+    take: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _in_pieces(monkeypatch, 100)
+    sink = Partial(take)
+
+    with pytest.raises(PostScanBlockedError):
+        _run(_config(tmp_path, "hash-keys"), sink=sink)
+
+    assert sink.aborted and not sink.committed
+
+
+def test_an_empty_stream_read_to_its_end_counts(tmp_path: Path) -> None:
+    config = _config(tmp_path, "hash-keys")
+    pq.write_table(_tables()["notes"].slice(0, 0), tmp_path / "notes.parquet")
+    sink = WrittenSink()
+
+    result = _run(config, sink=sink)
+
+    assert sink.committed and result.quality_metrics["execution"]["execution_mode"] == "out_of_core"
+    keys = result.quality_metrics["post_scan_integrity"]["keys"]
+    assert {k["table"] for k in keys} == {"patients", "visits", "notes"}
+
+
+def test_a_fault_in_the_last_batch_blocks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def stray(name: str, batch: pa.RecordBatch) -> pa.RecordBatch:
+        if name != "notes":
+            return batch
+        i = batch.schema.get_field_index("patient")
+        values = [*batch.column(i).to_pylist()[:-1], "NOT-A-PARENT"]
+        return batch.set_column(i, batch.schema.field(i), pa.array(values, batch.column(i).type))
+
+    _in_pieces(monkeypatch, 100, stray)
+    sink = WrittenSink()
+
+    with pytest.raises(PostScanBlockedError) as caught:
+        _run(_config(tmp_path, "hash-keys"), sink=sink)
+
+    assert caught.value.reason == "post_scan.foreign_key_orphans_introduced"
+    assert sink.aborted and not sink.committed
+
+
+def test_keeping_the_keys_does_not_hold_the_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = 200_000
+    ids = pa.array([f"k{i:08d}" for i in range(1000)])
+    config, _ = _pair(tmp_path, ids, pa.array([f"k{i % 1000:08d}" for i in range(rows)]))
+    for table in config["tables"]:
+        table["columns"][0].update(strategy="hash", namespace="k")
+
+    class Discarding(WrittenSink):
+        held: list[int] = []
+
+        def write_batches(
+            self, table: str, batches: Iterable[pa.RecordBatch], *, schema: pa.Schema
+        ) -> None:
+            for _ in batches:
+                if table == "c":
+                    self.held.append(pa.total_allocated_bytes())
+
+    _in_pieces(monkeypatch, 5000)
+    sink = Discarding()
+
+    result = run_pipeline(config, _lazy(config), engine_version="t", sink=sink)
+
+    assert result.quality_metrics["execution"]["execution_mode"] == "out_of_core"
+    assert sink.committed and len(sink.held) >= rows // 5000
+    # the child's kept keys alone are over 12 MB
+    assert max(sink.held) - sink.held[0] < 6_000_000
+
+
+# ----- a run that stops part-way ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("shape", ["hash-keys", "fpe-keys"], ids=["out_of_core", "sequential"])
+@pytest.mark.parametrize("error", [KeyboardInterrupt, OSError])
+def test_a_stopped_run_aborts_the_sink_and_closes_the_key_files(
+    shape: str, error: type[BaseException], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[Any] = []
+    closed: list[Any] = []
+    real_init, real_close = _stage.MaskedKeyStager.__init__, _stage.MaskedKeyStager.close
+
+    def init(self: Any, *args: Any, **kwargs: Any) -> None:
+        real_init(self, *args, **kwargs)
+        opened.append(self)
+
+    def close(self: Any) -> None:
+        closed.append(self)
+        real_close(self)
+
+    monkeypatch.setattr(_written.MaskedKeyStager, "__init__", init)
+    monkeypatch.setattr(_written.MaskedKeyStager, "close", close)
+
+    class Stops(WrittenSink):
+        def write(self, table: str, data: pa.Table) -> None:
+            if table == "visits":
+                raise error("stopped")
+            super().write(table, data)
+
+        def write_batches(
+            self, table: str, batches: Iterable[pa.RecordBatch], *, schema: pa.Schema
+        ) -> None:
+            if table == "visits":
+                next(iter(batches))
+                raise error("stopped")
+            super().write_batches(table, batches, schema=schema)
+
+    sink = Stops()
+
+    with pytest.raises(error, match="stopped"):
+        _run(_config(tmp_path, shape), sink=sink)
+
+    assert sink.aborted and not sink.committed
+    assert set(map(id, opened)) <= set(map(id, closed))
+
+
+def test_a_close_that_fails_does_not_replace_the_runs_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*_: Any, **__: Any) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    def broken(*_: Any, **__: Any) -> None:
+        raise RuntimeError("close failed")
+
+    monkeypatch.setattr(_stage.MaskedKeyStager, "add", full)
+    monkeypatch.setattr(_stage.MaskedKeyStager, "close", broken)
+
+    with pytest.raises(OSError, match="No space"):
+        _run(_config(tmp_path, "fpe-keys"), sink=WrittenSink())
+
+
+# ----- one admission answer -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("ask", ["post_validation", "fidelity_report"])
+def test_a_run_that_reads_whole_outputs_is_not_admitted(ask: str, tmp_path: Path) -> None:
+    config, sources = _pair(tmp_path, pa.array(["a"]), pa.array(["a"]))
+
+    assert written_keys_admitted(config, sources)
+    assert not written_keys_admitted(config, sources, **{ask: True})
+
+
+def test_post_validation_in_the_config_is_not_admitted(tmp_path: Path) -> None:
+    config, sources = _pair(tmp_path, pa.array(["a"]), pa.array(["a"]))
+    config = {**config, "global_settings": {"seed": 1, "post_validation": True}}
+
+    assert not written_keys_admitted(config, sources)
+
+
+def test_a_wide_text_column_the_resident_run_narrows_is_not_admitted(tmp_path: Path) -> None:
+    wide = pa.array(["a"], pa.large_string())
+    config, sources = _pair(tmp_path, pa.array(["a"]), pa.array(["a"]))
+    pq.write_table(pa.table({"pid": ["a"], "note": wide}), tmp_path / "c.parquet")
+
+    assert not written_keys_admitted(config, _lazy(config))
+    assert not written_keys_admitted(*_pair(tmp_path, wide, pa.array(["a"])))
+
+
+def test_wide_text_keys_under_hash_match_the_resident_run(tmp_path: Path) -> None:
+    ids = pa.array([f"p{i:06d}" for i in range(30)], pa.large_string())
+    tables = {"p": pa.table({"id": ids}), "c": pa.table({"id": ids})}
+    link = _link("p", "id", "c", "id", "ns0")
+
+    _same_as_resident(_joined(tmp_path, tables, {"p": ["id"], "c": ["id"]}, [link]))

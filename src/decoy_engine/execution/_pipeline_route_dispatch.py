@@ -116,14 +116,31 @@ def deliver_resident_outputs(sink: object, result: ExecutionResult) -> None:
 def _checks_written_keys(
     ctx: PipelineRunContext, decision: RouteDecision, gate: PostScanGate
 ) -> bool:
-    """The sink asks for the written keys to be checked, and this job and route allow it."""
-    return (
-        gate.required
-        and not gate.deferred
-        and getattr(ctx.sink, "gate_checks_written_keys", False) is True
-        and ctx.has_mask_table
-        and decision.route in ("sequential", "out_of_core")
-        and written_keys_admitted(ctx.config, ctx.caller_sources)
+    """Whether to keep the keys this run writes, for a sink that asks for them to be checked.
+
+    Asking is a requirement. A run that would write to such a sink without being able to check
+    it, or without being able to take the write back, is refused here, before anything is
+    written. A route that hands its outputs back resident is judged as it is."""
+    if getattr(ctx.sink, "gate_checks_written_keys", False) is not True or not gate.required:
+        return False
+    if not gate.deferred:
+        if not ctx.has_mask_table or decision.route == "full_frame":
+            return False
+        if (
+            decision.route in ("sequential", "out_of_core")
+            and all(callable(getattr(ctx.sink, n, None)) for n in ("write", "commit", "abort"))
+            and written_keys_admitted(
+                ctx.config,
+                ctx.caller_sources,
+                post_validation=ctx.post_validation,
+                fidelity_report=ctx.fidelity_report,
+            )
+        ):
+            return True
+    raise ExecutionError(
+        code=reasons.runtime.POST_SCAN_INTEGRITY_SINK_UNREADABLE,
+        message="The sink asks for its written keys to be checked, and this run cannot check "
+        "them before publishing, so it is refused.",
     )
 
 

@@ -84,6 +84,8 @@ class _ObservedStreamingSink(_ObservedSink):
         for batch in batches:
             self._session.observe_published(table, batch)
             yield batch
+        if (done := getattr(self._session, "observe_written_exhausted", None)) is not None:
+            done(table)
 
 
 def observe_sink(sink: Any, session: ValidationSession | None) -> Any:
