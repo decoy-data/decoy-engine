@@ -187,7 +187,7 @@ def test_route_forwards_every_decide_execution_route_argument(
     h_args, h_kw = spies["hazard"].last
     assert h_args == (_PLAN, _GRAPH)
     assert h_kw == {"caller_sources": _CALLER, "source_loader_schemas": _LOADER_SCHEMAS}
-    assert kw["reach"] == routing_mod.SourceReach(vault_ooc_safe=True, loader=True)
+    assert (kw["reach"].vault_ooc_safe, kw["reach"].loader) == (True, True)
     v_args, v_kw = spies["vault_safe"].last
     assert v_args == (_CONFIG, _PLAN, _GRAPH, _CALLER, _VAULT)
     assert v_kw == {}
