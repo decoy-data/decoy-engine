@@ -31,8 +31,6 @@ Config keys accepted via ``plan.provider_config``:
 
 from __future__ import annotations
 
-import re
-from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
@@ -71,8 +69,9 @@ _SUB_FLOOR_NOTE = (
 )
 
 
-# One `name=count` pair of `by_detector`; a custom detector id may hold a comma or an equals sign.
-_DETECTOR_COUNT = re.compile(r"(.+?)=(\d+)(?:, |\Z)")
+def by_detector_text(counts: Mapping[str, int]) -> str:
+    """`name=count` pairs joined with ", " in name order."""
+    return ", ".join(f"{name}={count}" for name, count in sorted(counts.items()))
 
 
 def text_mask_sub_floor_warning(
@@ -81,30 +80,19 @@ def text_mask_sub_floor_warning(
     """The one aggregate `text_mask_sub_floor_span_handled` warning for `notices`.
 
     Every route builds it here: `TextMaskHandler.run`, the native unified and chunked routes and
-    the out-of-core runners, so the warnings cannot drift. `by_detector` is `name=count` pairs
-    joined with ", " in name order, because `detail` holds scalars only."""
+    the out-of-core runners, so the warnings cannot drift. `counts` holds the handled spans of
+    each detector, which the chunk fold adds up; `by_detector` is their text."""
     return QualityWarning(
         code=reasons.warning.TEXT_MASK_SUB_FLOOR_SPAN_HANDLED,
         provider="text_mask",
         column=column,
         detail={
             "policy": policy or SUB_FLOOR_SPAN_DEFAULT,
-            "by_detector": ", ".join(f"{name}={count}" for name, count in sorted(notices.items())),
+            "counts": dict(notices),
+            "by_detector": by_detector_text(notices),
             "total": sum(notices.values()),
             "note": _SUB_FLOOR_NOTE,
         },
-    )
-
-
-def add_sub_floor_warnings(first: QualityWarning, second: QualityWarning) -> QualityWarning:
-    """The warning of the spans that `first` and `second` count for one column, as one run over
-    both sets of rows reports it. The counts are read back from the text built above."""
-    counts: Counter[str] = Counter()
-    for warning in (first, second):
-        for name, count in _DETECTOR_COUNT.findall(str(warning.detail["by_detector"])):
-            counts[name] += int(count)
-    return text_mask_sub_floor_warning(
-        counts, policy=str(first.detail["policy"]), column=str(first.column)
     )
 
 
