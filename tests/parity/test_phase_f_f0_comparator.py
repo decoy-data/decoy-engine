@@ -147,7 +147,7 @@ def test_the_writer_version_alone_does_not_move_the_digest() -> None:
 
 @pytest.mark.parametrize(
     ("old", "new"),
-    [(b'"2.3.3"', b'"2.3.4"'), (b'"pyarrow"', b'"other"'), (b'", "pandas', b'",  "pandas')],
+    [(b'"2.3.3"', b'"2.3.4"'), (b'"pyarrow"', b'"other"'), (b'}, "pandas', b'},  "pandas')],
     ids=["sibling-key", "writer-name", "one-more-space"],
 )
 def test_any_other_byte_of_the_pandas_metadata_moves_the_digest(old: bytes, new: bytes) -> None:
