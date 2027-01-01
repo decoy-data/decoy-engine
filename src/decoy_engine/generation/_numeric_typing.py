@@ -47,7 +47,6 @@ from decoy_engine.generation.kinds import cast_output_values, output_arrow_type,
 from decoy_engine.generation.pool import INT64_MAX, INT64_MIN
 from decoy_engine.internal.exact_values import table_to_pandas_exact
 from decoy_engine.providers_v2 import FAKER_DRAW_CONTRACTS
-from decoy_engine.transforms.derived_aggregate import DeclaredDates
 
 # Stock Faker providers with a bounded integer result; kwarg names and defaults per provider.
 # Anything not listed here stays text, because its range cannot be proven from the config.
@@ -427,6 +426,9 @@ def _as_declared(
     if out is not None and out.kind in ("int", "decimal"):
         return cast_output_values(values, out, table=table, column=str(column.get("name")))
     if column.get("type") == "windowed_date" or (out is not None and out.kind == "date"):
+        # Imported here: the aggregate module imports the plan package, which imports this one.
+        from decoy_engine.transforms.derived_aggregate import DeclaredDates
+
         return DeclaredDates(values)
     return values
 
