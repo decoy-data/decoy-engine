@@ -423,13 +423,8 @@ def _raise_failure(failure: RecordFailure | str, table: str | None = None) -> No
     error.line, error.column = known.line, known.column
     error.expected_length, error.found_length = known.expected_length, known.found_length
     if table is not None:
-        _name_table(error, table)
+        error.table = name_text(table)
     raise error
-
-
-def _name_table(error: FixedWidthParseError, table: str) -> None:
-    error.table = name_text(table)
-    error.args = (f"table {error.table}: {error.args[0]}",)
 
 
 def names_source_table(source: type[_S]) -> type[_S]:
@@ -444,7 +439,7 @@ def names_source_table(source: type[_S]) -> type[_S]:
             except FixedWidthParseError as error:
                 key = self.field_key
                 if error.table is None and key.startswith("sources."):
-                    _name_table(error, key.removeprefix("sources.").removesuffix(".path"))
+                    error.table = name_text(key.removeprefix("sources.").removesuffix(".path"))
                 raise
 
         return call

@@ -560,7 +560,6 @@ UNCLASSIFIED: dict[str, str] = {
     "SecretClosedError": "an internal invariant breach (a closed secret buffer was used); not a user-facing failure",
     "ConnectorError": "the connector base; Transient/Permanent subclasses carry the meaning",
     "FKPreservationError": "base of EmptyParentPool/UnknownFKColumn, which are classified",
-    "FixedWidthParseError": "data-derived layout errors; no stable code and a position-only text",
     "FixedWidthWriteError": "data-derived layout errors; no stable code",
     "CsvRecordTooLarge": "input-shape error raised inside the CSV framer; no stable code yet",
     "CsvUnterminatedQuote": "input-shape error raised inside the CSV framer; no stable code yet",

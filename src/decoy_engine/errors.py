@@ -486,6 +486,10 @@ class FixedWidthParseError(DecoyError):
     expected_length: int | None = None
     found_length: int | None = None
 
+    def __str__(self) -> str:
+        message = super().__str__()
+        return message if self.table is None else f"table {self.table}: {message}"
+
 
 class FixedWidthRecordOverlongError(FixedWidthParseError):
     """A record is longer than an ``exact_record_width`` layout allows.
