@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
-from decoy_engine.detection._iban_spans import _at_country_length, _capital_runs
+from decoy_engine.detection._iban_spans import IbanSpans, _at_country_length, _capital_runs
 from decoy_engine.detection._patterns import _EMAIL_RE
 
 # The two character classes of `_EMAIL_RE`, before and after the `@`.
@@ -47,6 +47,9 @@ class EmailSpans:
 
 EMAIL_SPANS = EmailSpans()
 
+# What a span detector searches with: a compiled pattern, or an object with its `finditer`.
+SpanSource = re.Pattern[str] | EmailSpans | IbanSpans
+
 
 def contains_email(text: str) -> bool:
     """True when the `email` detector has a hit in `text`."""
@@ -61,4 +64,4 @@ def contains_iban(text: str) -> bool:
     )
 
 
-__all__ = ["EMAIL_SPANS", "EmailSpans", "contains_email", "contains_iban"]
+__all__ = ["EMAIL_SPANS", "EmailSpans", "SpanSource", "contains_email", "contains_iban"]

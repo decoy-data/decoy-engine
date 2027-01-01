@@ -22,8 +22,8 @@ from collections.abc import Callable
 
 import pandas as pd
 
-from decoy_engine.detection._contains import EMAIL_SPANS, EmailSpans
-from decoy_engine.detection._iban_spans import IBAN_SPANS, IbanSpans
+from decoy_engine.detection._contains import EMAIL_SPANS, SpanSource
+from decoy_engine.detection._iban_spans import IBAN_SPANS
 from decoy_engine.detection._identifier_class import (
     IdentifierClass,
     built_in_detector,
@@ -836,9 +836,7 @@ _STREET_ADDRESS_RE = re.compile(
 # pass them via the `custom` kwarg with a tighter pattern.
 # `street_address` is the exception that proves the rule: the house-number
 # + USPS-suffix anchor makes it unambiguous without a column-name signal.
-_SPAN_DETECTORS: dict[
-    str, tuple[re.Pattern[str] | EmailSpans | IbanSpans, Callable[[str], bool] | None]
-] = {
+_SPAN_DETECTORS: dict[str, tuple[SpanSource, Callable[[str], bool] | None]] = {
     "email": (EMAIL_SPANS, None),  # the hits of `_EMAIL_RE`, in linear time
     "ssn": (_SSN_RE, None),
     "us_phone": (_US_PHONE_RE, None),

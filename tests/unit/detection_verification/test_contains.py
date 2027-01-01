@@ -85,6 +85,7 @@ def test_text_without_either_has_neither() -> None:
 _LONG = 1_000_000
 
 
+@pytest.mark.serial  # it reads the clock
 @pytest.mark.parametrize(
     "text",
     [
