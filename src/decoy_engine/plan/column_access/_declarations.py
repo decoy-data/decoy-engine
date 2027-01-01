@@ -36,8 +36,7 @@ from decoy_engine.errors import ValidationError
 from decoy_engine.expressions import (
     EVALUATOR_NAMES,
     columns_read,
-    parse_when,
-    when_column_refs,
+    when_columns,
 )
 from decoy_engine.generation.composite import COMPOSITES, kept_roles
 from decoy_engine.plan.column_access._anchors import source_anchor_sibling
@@ -177,16 +176,12 @@ def _nested(entry: Mapping[str, Any]) -> ColumnAccess:
 def _when(entry: Mapping[str, Any]) -> ColumnAccess:
     """`run_with_when_gate` evaluates the predicate over the whole frame.
 
-    The reads come from `when_column_refs`, the one producer the evaluator, the native
-    admission and the chunk carry share, so a quoted or `source.` name is read exactly as
-    written. A predicate outside the closed grammar reads every column (`_READS_UNKNOWN`).
+    The reads come from `when_columns`, the one parse the starter shares, so a quoted or
+    `source.` name is read exactly as written. A predicate outside the closed grammar reads every column (`_READS_UNKNOWN`).
     `predicate_names` is the separate scanner for derived and transform expressions.
     """
-    try:
-        refs = when_column_refs(parse_when(str(entry.get("when"))))
-    except ValidationError:
-        return _READS_UNKNOWN
-    return ColumnAccess(reads=frozenset(read.column for read in refs))
+    named = when_columns(entry.get("when"))
+    return _READS_UNKNOWN if named is None else ColumnAccess(reads=frozenset(named))
 
 
 def _union(a: ColumnAccess, b: ColumnAccess) -> ColumnAccess:

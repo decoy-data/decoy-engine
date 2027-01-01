@@ -436,6 +436,18 @@ def when_column_refs(ast: WhenExpr) -> tuple[WhenRead, ...]:
     return tuple(sorted({WhenRead(leaf.ref, leaf.phase) for leaf in when_leaves(ast)}))
 
 
+def when_columns(when: object) -> dict[str, tuple[Scalar, ...]] | None:
+    """The columns the predicate `when` reads, each with the literals it is compared with; `None`
+    when the text is outside the closed grammar.
+
+    The one parse of a `when:` for the planner's reads and the starter's text decision, so a quoted
+    or `source.` name is read the same way in both."""
+    try:
+        return when_literals_by_ref(parse_when(str(when)))
+    except ValidationError:
+        return None
+
+
 def when_literals_by_ref(ast: WhenExpr) -> dict[str, tuple[Scalar, ...]]:
     """The literals each referenced column is compared with, in source order per column."""
     found: dict[str, tuple[Scalar, ...]] = {}
@@ -506,6 +518,7 @@ __all__ = [
     "validate_envelope_when",
     "validate_plan_when",
     "when_column_refs",
+    "when_columns",
     "when_leaves",
     "when_literals_by_ref",
     "when_refusal_codes",

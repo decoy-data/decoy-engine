@@ -253,7 +253,7 @@ def apply_quarantine(
     """
     output_path: str = quarantine_config.get("output_path") or ""
 
-    filtered_outputs, quarantine_entries, counts_by_trigger, total = compute_quarantine(
+    filtered_outputs, quarantine_entries, counts_by_trigger, _total = compute_quarantine(
         outputs, report, quarantine_config, row_errors=row_errors, failed_cells=failed_cells
     )
 
@@ -273,14 +273,21 @@ def apply_quarantine(
     if quarantine_entries and output_path:
         (publish or _now)(lambda: _write_jsonl(output_path, quarantine_entries))
 
-    summary = QuarantineSummary(
+    return filtered_outputs, _summary(output_path, counts_by_trigger, quarantine_entries)
+
+
+def _summary(
+    output_path: str, counts_by_trigger: dict[str, int], entries: list[dict[str, Any]]
+) -> QuarantineSummary:
+    """The summary of one run, for both routes. `entries` holds one row per removed
+    (table, row_index), so its length is the total and its tables give the count of each."""
+    return QuarantineSummary(
         enabled=True,
         output_path=output_path,
         counts_by_trigger=counts_by_trigger,
-        total_quarantined=total,
-        rows_by_table=dict(Counter(e["_source_table"] for e in quarantine_entries)),
+        total_quarantined=len(entries),
+        rows_by_table=dict(Counter(e["_source_table"] for e in entries)),
     )
-    return filtered_outputs, summary
 
 
 def quarantine_row_mask(
@@ -606,15 +613,7 @@ def finalize_committed_quarantine(
             _write_jsonl(output_path, entries)
 
     (publish or _now)(write)
-    return quarantine_manifest(
-        QuarantineSummary(
-            enabled=True,
-            output_path=output_path,
-            counts_by_trigger=counts_by_trigger,
-            total_quarantined=len(entries),
-            rows_by_table=dict(Counter(e["_source_table"] for e in entries)),
-        )
-    )
+    return quarantine_manifest(_summary(output_path, counts_by_trigger, entries))
 
 
 def discard_staged_jsonl(staged_path: OutputTxn | None) -> None:
