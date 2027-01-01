@@ -2812,6 +2812,10 @@ made the text, and a value that does not convert raises `output_type_cast_failed
 `windowed_date` column or of one with `output_type: date`, as the text they are; `sum` and `mean` refuse them. Text
 with no declared type is refused; `count` takes it.
 
+A mask aggregate reads the integers of its source column exactly, also with blank cells, and leaves blanks out of a date
+or dictionary column too. A `sum` of whole numbers is exact; a total outside the signed 64-bit range (unsigned for an
+unsigned source) is refused with `plan/derived_aggregate_total_out_of_range`, where it wrapped to another number.
+
 **Pre-GA refusal added (composite bundles, SYNTHETIC-IDS, 2026-12-28).** `run_config_only_checks`, `compile_plan` and
 each run entry refuse a `composite_custom` bundle that a run cannot draw: an unknown provider, a provider with no pool, a
 composite inside a bundle, more than 4 items, or an item with a missing or wrong `column` or `provider`. They also refuse a

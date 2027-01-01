@@ -58,6 +58,7 @@ from decoy_engine.contracts.value_kind import (
     INTEGER,
     NULL,
     TEMPORAL,
+    decoded,
     kind_of_values,
 )
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
@@ -101,9 +102,10 @@ def aggregate_refusal(refusal: Refusal, column: str) -> PlanCompileError:
         refusal,
         text=SafeText.const(
             "sum and mean need a column of numbers, and min and max also take dates. Declare the "
-            "type of the source column (`logical_type`): `as integer` or `as decimal`, for min and "
-            "max also `as date`. A generated column has to come from a number generator, such "
-            "as `sequence` or `pyint`, or declare `output_type: int` or `decimal(n)`."
+            "type of the source column: `logical_type: integer` with `parse_format: {id: "
+            "integer/ascii/v1}` (in .decoy `as integer`), or `as decimal`, for min and max also "
+            "`as date`. A generated column has to come from a number generator, such as "
+            "`sequence` or `pyint`, or declare `output_type: int` or `decimal(n)`."
         ),
         reference=column,
     )
@@ -212,17 +214,41 @@ def apply_derived_aggregate(
         The aggregate scalar (float, int, or native dtype).
     """
     op = config.op
-    kinds = frozenset({TEMPORAL}) if dates else None
-    if op != "count" and not aggregate_takes(op, kinds or kind_of_values(series)):
+    kinds_of_column = frozenset({TEMPORAL}) if dates else kind_of_values(series)
+    if op != "count" and not aggregate_takes(op, kinds_of_column):
         at = config_root_position("provider_config", "column")
         raise aggregate_refusal(config_refusal(at, Problem.WRONG_TYPE), config.column)
+    if op == "count":  # non-null values, as SQL COUNT(col)
+        return int(series.count())
+    # The values that are there, decoded. A column with none gives what pandas gives for it.
+    values = decoded(series)
+    present = values.dropna()
+    if len(present):
+        values = present
+        if op == "sum" and kinds_of_column <= {INTEGER, BOOL}:
+            return _exact_total(values, config.column)
     if op == "sum":
-        return series.sum(skipna=True)
+        return values.sum(skipna=True)
     if op == "mean":
-        return series.mean(skipna=True)
-    if op == "min":
-        return series.min(skipna=True)
-    if op == "max":
-        return series.max(skipna=True)
-    # op == "count": count non-null values (equivalent to SQL COUNT(col))
-    return int(series.count())
+        return values.mean(skipna=True)
+    return values.min(skipna=True) if op == "min" else values.max(skipna=True)
+
+
+def _exact_total(values: pd.Series, column: str) -> int:
+    """The sum of whole numbers, exact. A total no 64-bit integer holds is refused: an unsigned
+    source may fill the unsigned range, any other the signed one."""
+    total = sum(int(value) for value in values.tolist())
+    unsigned = getattr(values.dtype, "kind", "O") == "u"
+    low, high = (0, 2**64 - 1) if unsigned else (-(2**63), 2**63 - 1)
+    if low <= total <= high:
+        return total
+    at = config_root_position("provider_config", "column")
+    raise refusal_error(
+        reasons.plan.DERIVED_AGGREGATE_TOTAL_OUT_OF_RANGE,
+        config_refusal(at, Problem.TOO_LARGE),
+        text=SafeText.const(
+            "The sum of the column is past the range of a 64-bit integer. Declare the source "
+            "column as a decimal, or sum fewer rows."
+        ),
+        reference=column,
+    )
