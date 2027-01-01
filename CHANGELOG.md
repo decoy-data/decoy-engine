@@ -46,8 +46,9 @@ get memory while counting the inputs. The message names memory, and names a larg
 (`--max-memory`) only when the check had less than it can use. With post-scan integrity on, the file
 of set-aside rows is written after the check has passed, under `warn` too.
 
-Orphans are counted in parts, by a hash of the key, so large linked jobs stay inside the check's
-memory limit. Counts do not change.
+Orphans are counted in parts, by a hash of the key, so the check needs less memory on a large linked
+job. Counts do not change. One key that makes up most of a large child table, or a parent too large
+for the check's limit, can still end in the memory reason.
 
 ## [0.28.33] - 2026-12-31
 
