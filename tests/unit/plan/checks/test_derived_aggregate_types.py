@@ -14,7 +14,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine import reasons, run_config_only_checks, run_pipeline
+from decoy_engine import ExecutionError, reasons, run_config_only_checks, run_pipeline
 from decoy_engine.plan import PlanCompileError
 from decoy_engine.transforms.derived_aggregate import (
     DerivedAggregateConfig,
@@ -333,3 +333,90 @@ def test_count_takes_generated_text(tmp_path: Path) -> None:
 def test_a_mixed_list_is_refused(tmp_path: Path) -> None:
     with pytest.raises(PlanCompileError):
         _over(tmp_path, "max", {"type": "categorical", "categories": [1, "x"]})
+
+
+# -- dates and declared output types of generated columns ------------------------------------------
+
+_WINDOWED = [
+    {"name": "start", "type": "categorical", "categories": ["2024-01-15", "2024-03-02"]},
+    {"name": "v", "type": "windowed_date", "anchor": "start", "max_days": 30},
+]
+_DATE_SOURCES = {
+    "windowed": _WINDOWED,
+    "declared-category": [
+        {
+            "name": "v",
+            "type": "categorical",
+            "categories": ["2024-02-01", "2024-01-05"],
+            "output_type": "date",
+        }
+    ],
+    "declared-constant": [
+        {"name": "v", "type": "constant", "value": "2024-01-05", "output_type": "date"}
+    ],
+}
+
+
+def _generate(tmp_path: Path, op: str, sources: list[dict[str, Any]]) -> pa.Table:
+    total = {"name": "total", "type": "derived_aggregate", "op": op, "column": "v"}
+    config = validated(
+        {
+            "version": 2,
+            "global_settings": {"seed": 11},
+            "targets": {
+                "t": {"type": "file", "format": "parquet", "path": str(tmp_path / "out.parquet")}
+            },
+            "tables": [{"name": "t", "row_count": 12, "generate_columns": [*sources, total]}],
+        }
+    )
+    return run_pipeline(config, {}, engine_version=ENGINE_VERSION).outputs["t"]
+
+
+@pytest.mark.parametrize("source", list(_DATE_SOURCES))
+@pytest.mark.parametrize("op, pick", [("min", min), ("max", max)])
+def test_min_and_max_of_generated_dates_stay_the_text_they_were(
+    tmp_path: Path, source: str, op: str, pick: Any
+) -> None:
+    out = _generate(tmp_path, op, _DATE_SOURCES[source])
+    values = [str(v) for v in out.column("v").to_pylist()]
+    assert out.column("total").to_pylist() == [pick(values)] * 12
+    assert out.schema.field("total").type == pa.string()
+
+
+@pytest.mark.parametrize("source", list(_DATE_SOURCES))
+@pytest.mark.parametrize("op", ["sum", "mean"])
+def test_generated_dates_take_no_sum(tmp_path: Path, source: str, op: str) -> None:
+    with pytest.raises(PlanCompileError) as caught:
+        _generate(tmp_path, op, _DATE_SOURCES[source])
+    assert caught.value.code == CODE
+
+
+def _numbers_as_text(output_type: str, categories: list[str]) -> list[dict[str, Any]]:
+    column = {"name": "v", "type": "categorical", "categories": categories}
+    return [{**column, "output_type": output_type}]
+
+
+@pytest.mark.parametrize(
+    "output_type, categories",
+    [("int", ["9", "10"]), ("decimal(2)", ["9.50", "10.25"])],
+)
+@pytest.mark.parametrize("op, pick", [("sum", sum), ("min", min), ("max", max)])
+def test_a_declared_number_output_type_is_calculated_with(
+    tmp_path: Path, output_type: str, categories: list[str], op: str, pick: Any
+) -> None:
+    out = _generate(tmp_path, op, _numbers_as_text(output_type, categories))
+    assert out.column("total").to_pylist()[0] == pick(out.column("v").to_pylist())
+
+
+def test_a_faker_column_with_a_declared_output_type_is_summed(tmp_path: Path) -> None:
+    source = [{"name": "v", "type": "faker", "faker_type": "numerify", "output_type": "int"}]
+    out = _generate(tmp_path, "sum", source)
+    assert out.column("total").to_pylist()[0] == sum(out.column("v").to_pylist())
+
+
+def test_a_value_the_output_type_cannot_take_is_its_own_refusal(tmp_path: Path) -> None:
+    source = [{"name": "v", "type": "constant", "value": SENTINEL, "output_type": "int"}]
+    with pytest.raises(ExecutionError) as caught:
+        _generate(tmp_path, "sum", source)
+    assert caught.value.code == reasons.runtime.OUTPUT_TYPE_CAST_FAILED
+    assert SENTINEL not in str(caught.value) + repr(caught.value)
