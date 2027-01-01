@@ -278,7 +278,7 @@ def apply_quarantine(
         output_path=output_path,
         counts_by_trigger=counts_by_trigger,
         total_quarantined=total,
-        rows_by_table=_rows_by_table(quarantine_entries),
+        rows_by_table=dict(Counter(e["_source_table"] for e in quarantine_entries)),
     )
     return filtered_outputs, summary
 
@@ -307,11 +307,6 @@ def quarantine_row_mask(
         if outputs.get(item.table) is not None:
             rows_to_remove[item.table].add(item.row_index)
     return dict(rows_to_remove)
-
-
-def _rows_by_table(entries: list[dict[str, Any]]) -> dict[str, int]:
-    """One entry is one removed row, so the entries of a table are its removed rows."""
-    return dict(Counter(entry["_source_table"] for entry in entries))
 
 
 def _quarantine_dir(path: str) -> OutputDir:
@@ -617,7 +612,7 @@ def finalize_committed_quarantine(
             output_path=output_path,
             counts_by_trigger=counts_by_trigger,
             total_quarantined=len(entries),
-            rows_by_table=_rows_by_table(entries),
+            rows_by_table=dict(Counter(e["_source_table"] for e in entries)),
         )
     )
 
@@ -644,12 +639,5 @@ def _json_default(obj: Any) -> Any:
 
 
 def quarantine_manifest(summary: QuarantineSummary) -> dict[str, Any]:
-    """Serialise a QuarantineSummary to a plain dict for the evidence manifest.
-
-    Args:
-        summary: Frozen QuarantineSummary from ``apply_quarantine``.
-
-    Returns:
-        Plain dict suitable for storing in ``quality_metrics["quarantine"]``.
-    """
+    """A QuarantineSummary as the plain dict that ``quality_metrics["quarantine"]`` holds."""
     return dataclasses.asdict(summary)
