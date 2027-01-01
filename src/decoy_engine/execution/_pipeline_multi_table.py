@@ -89,9 +89,18 @@ class MultiTableSplit:
     dispatched: tuple[str, ...]
     full_frame: tuple[str, ...]
     reasons: Mapping[str, str]
+    # What the executor hands the dispatched tables: the declared-cast run they share, if any.
+    # A box, so the object that routing decided is the one the executor runs.
+    shared: dict[str, Any] = dataclasses.field(default_factory=dict, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "reasons", MappingProxyType(dict(self.reasons)))
+
+
+def sharing(split: MultiTableSplit, cast_run: Any) -> MultiTableSplit:
+    """`split` itself, with the cast run its dispatched tables use."""
+    split.shared["cast_run"] = cast_run
+    return split
 
 
 def _non_deterministic_nodes(
@@ -171,12 +180,14 @@ def note_declared_split_exclusion(
     dispatcher_enabled: bool,
     vault_writer_present: bool,
 ) -> None:
-    """Record why a split that was on offer did not run: a declared job keeps one route for the
-    whole job (`declared_casting_full_frame`). Silent for a job the split never applied to."""
+    """Record why a split that was on offer did not run: a job with a declared column that needs a
+    resident output keeps one route (`declared_casting_full_frame`). Silent for a job the split
+    never applied to."""
     from decoy_engine import reasons
+    from decoy_engine.declared_casting import declared_needs_resident
     from decoy_engine.declared_casting._refusals import note
 
-    if _job_gates_hold(
+    if declared_needs_resident(config) and _job_gates_hold(
         config,
         plan=plan,
         graph=graph,
@@ -346,17 +357,17 @@ def run_multi_table_split(
 ]:
     """Run the dispatched tables one at a time in config order, then the group once.
 
-    The first unit that raises ends the call and no later unit starts. A dispatched
-    table is masked by `run_auto_chunk`, looked up through its module so a spy sees every
-    call; its output is kept as `run_auto_chunk` returned it, and the chunk list stays
-    local to that call. Returns `(outputs, timings, boundary_conversion_ms, warnings,
-    quality_metrics, row_errors)`.
+    The first unit that raises ends the call and no later unit starts. A dispatched table is
+    masked by `run_auto_chunk`, looked up through its module so a spy sees every call; its
+    output is kept as `run_auto_chunk` returned it, and the chunk list stays local to that
+    call. Returns `(outputs, timings, boundary_conversion_ms, warnings, quality_metrics,
+    row_errors)`.
 
-    With a `sink` (B6a; the caller verified every output is dispatched) each dispatched
-    table streams into it and the returned outputs are `{}`; `output_reason` names why a
-    run without a sink stays resident, recorded per dispatched table. A dispatched `LazySource`
-    (B6b; only with a sink) is read as batches and compared with its routing snapshot in
-    `input_facts`; `input_reasons` names why a table that was lazy is resident, per table."""
+    With a `sink` (B6a; the caller verified every output is dispatched) each dispatched table
+    streams into it and the returned outputs are `{}`; `output_reason` names why a run without a
+    sink stays resident, per table. A dispatched `LazySource` (B6b; only with a sink) is read as
+    batches and compared with its routing snapshot in `input_facts`; `input_reasons` names why a
+    table that was lazy is resident, per table."""
     if sink is not None and (
         split.full_frame or any(name not in split.dispatched for name in resident_sources)
     ):
@@ -366,11 +377,8 @@ def run_multi_table_split(
             code=reason_codes.runtime.SPLIT_SINK_NEEDS_ALL_DISPATCHED,
             message="a streamed multi-table split needs every output table dispatched.",
         )
-    _LOG.info(
-        "multi-table split dispatched=%s full_frame=%s",
-        ", ".join(split.dispatched),
-        ", ".join(split.full_frame) or "none",
-    )
+    names = ", ".join(split.dispatched), ", ".join(split.full_frame) or "none"
+    _LOG.info("multi-table split dispatched=%s full_frame=%s", *names)
     dispatched_out: dict[str, pa.Table] = {}
     dispatched_names: list[str] = []
     timings: list[Any] = []
@@ -411,6 +419,7 @@ def run_multi_table_split(
                 key_provider=key_provider,
                 native_threads=native_threads,
                 dispatcher_enabled=True,
+                cast_run=split.shared.get("cast_run"),
                 sources=siblings,
                 **lane_extra,
             )

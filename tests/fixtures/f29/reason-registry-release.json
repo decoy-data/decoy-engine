@@ -1,7 +1,7 @@
 {
   "format_version": 2,
-  "registry_version": "1.53.0",
-  "baseline_ceiling": "1.53.0",
+  "registry_version": "1.54.0",
+  "baseline_ceiling": "1.54.0",
   "identities": [
     {
       "namespace": "config",
@@ -22462,6 +22462,23 @@
     },
     {
       "namespace": "runtime",
+      "code": "isolated_memory_cap_unsupported",
+      "fields": {
+        "code": "fe07253df369cea775fa8bab5ce292b53b39b6c4b4b0187fe588ae9306e9d53d",
+        "context": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "deprecated_in": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "kind": "3045b5c998d76c75f480b2e91388b6adef07205004129c0b8dffee745b4aa77e",
+        "namespace": "2d52cd9073053426a522ce4fb85745902ca2f9482e61774b7c1fa6c44a68931d",
+        "owner": "015788677a00c5d4e08f8bf6783b5694a2f8f137c636d73f369164f9c920d210",
+        "replaced_by": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "rules": "df0d06f428c05e2d7813a2bb7df044d0ffe3d0ad121c12d18a6491b6c96e7262",
+        "since": "1105edb936ebad4b6384d437d45cf04c211c8e8f0efbaf453c1b0fe2ff3f629f",
+        "summary": "bf2a1ca1d99d5b135540f8422fe699508411256485f09ce0a5e9a2047aabdbf3",
+        "symbol": "86e7867617ad69ce76e8513ad0d5b0488d04e6c0b192840ed4639551f45c53e7"
+      }
+    },
+    {
+      "namespace": "runtime",
       "code": "joint_mask_key_by_snapshot_misaligned",
       "fields": {
         "code": "4a241ce4bc2c1c2480a808b314c0707fa45e38fac015ed2e7b5e9ba57f713f69",
@@ -29111,6 +29128,7 @@
     "1.50.0": 1,
     "1.51.0": 6,
     "1.52.0": 1,
-    "1.53.0": 2
+    "1.53.0": 2,
+    "1.54.0": 1
   }
 }

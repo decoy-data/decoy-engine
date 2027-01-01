@@ -16,6 +16,33 @@ trim that drops a corrected section needs a new archive tag first.
 
 ## [Unreleased]
 
+## [0.28.33] - 2026-12-31
+
+### Breaking for consumers
+
+- `run_pipeline_isolated` with `mem_cap_bytes` on macOS refuses before a child starts.
+- A run with a sink that writes declared columns in chunks returns those tables empty in `ExecutionResult.outputs`; read them from the sink.
+- A `group_key` whose group column is empty in every row has the Arrow type `string` when written in chunks, and `null` when written as a whole table.
+
+### Changed (declared text, whole-number and date columns write in chunks, STRING-STREAMS, 2026-12-31)
+
+A job whose declared columns are all `string`, `integer` or `date`, with `error_policy` `fail` or
+`null` and no `output_format`, is eligible to write its output in chunks, and does so when the sink
+and the other routing conditions allow it. `execution_mode='stream'` accepts such a job. A job of
+several unlinked tables writes them one by one when every table of the job is eligible; otherwise it
+holds its tables in memory. In an `auto` run that splits such a job, the memory estimate can leave
+out an input that is then read whole.
+
+The values and counts of a finished run match a whole-table run. A bad value on a late row publishes
+nothing. The partial counts of a run that stops on a bad value go up to that block, and with bad
+values in several columns or tables either may be named.
+
+### Fixed (memory probe on macOS, MAC-PROBE, 2026-12-31)
+
+A hard memory cap on the isolated worker needs Linux. On macOS the sample probe runs without one and
+returns a measured number, so it can admit or refuse a job. `run_pipeline_isolated` with
+`mem_cap_bytes` refuses there with `runtime/isolated_memory_cap_unsupported`.
+
 ## [0.28.32] - 2026-12-31
 
 ### Breaking for consumers
@@ -988,49 +1015,4 @@ Reasons: new `plan/relationship_child_rule_mismatch`, `plan/relationship_key_ord
 
 `decoy validate` and `decoy run` refuse a `text_redact` column or nested child whose options hold a key the strategy does not read or a value the option does not accept, with `config/mask.text_redact_option_invalid`. The accepted values are: `token` a string; `label_token` `true` or `false`; `detectors` null or a list (in Python also a tuple) of built-in span detector ids; `ner` null, `true`, `false`, or a non-empty mapping with only `model` and `entities`. Types are exact, so `"false"`, `1`, a number for `token` and a string for `detectors` are refused. `text_mask` refuses a key it does not read and an `ner` option outside the same rule, or an `unmatched_span_policy` or `sub_floor_span` outside its choices, with `config/mask.text_mask_option_invalid`. A `nested` column refuses a key its reader does not read (`plan/nested_key_unknown`): a key other than `target`, `strategy`, `strategy_config`, `namespace` or `pool_size` on the single form, and any key but `pool_size` beside `rules`. A handler reached with such a config raises `runtime/text_option_invalid`. The route reasons `text_redact_token_not_string` and `text_redact_detectors_malformed` stay registered and are no longer produced.
 
-## [0.28.23] - 2026-12-26
-
-### Breaking for consumers
-
-- a hand-written `RouteView` passed to `build_run_result` as `route` must add `compiled_kernel_ran`, `executed_backends` and `backend_mix`; a `route_summary(...)` result already has them
-- the `route` block of a new `decoy-run-result/v1` document can hold three more keys: `compiled_kernel_ran`, `executed_backends` and `backend_mix`. A reader that refuses unknown keys refuses such a document; that includes `RunResult` of 0.28.22 and older and a saved copy of its JSON schema. Read documents with `RunResultRead`, which ignores keys it does not know, or allow the new keys
-- a scan now counts more detector matches, so `pii_score` can rise and `pii_candidate` can become true. This covers every direct identifier it recognizes (card number, address, IBAN and the others listed under QA-SCAN-SCORE-1), URLs and medical record numbers at a lower weight, and a column with several matches, where the strongest match now counts and not the first one. A drift check against a baseline from an older engine can report `pii_bucket_increased` or `new_high_pii_field`, and `scan_baseline` with `on_drift: fail` then stops the run. Review the column, scan again and save a new baseline; if `scan_baseline.sha256` is set, change it to the SHA-256 of the new file in the same edit, or the run stops with `pre_scan.baseline_digest_mismatch`. `pre_scan` with `on_findings: fail` can refuse a run that passed before, when the pipeline leaves such a column unmasked: give the column a masking rule
-- `DeliveryReceipt` has a third field, `superseded`, which is false unless the stage was opened with `names_later`. Code that unpacks `dataclasses.astuple(receipt)` into two names, or that accepts only the keys `state` and `cause` from `dataclasses.asdict(receipt)`, must allow it; reading the fields by name needs no change
-
-### Added (Backend evidence in the run result, SYNTHEA-PRODSIM P0, 2026-12-26)
-
-The `route` block of a `decoy-run-result/v1` document now says what ran. `compiled_kernel_ran` is `true` when the run recorded a compiled kernel call. `executed_backends` lists the backends that the slice, chunked and full-frame lanes recorded. `backend_mix` is `compiled`, `arrow`, `mixed`, `python`, `not_observed` or `null`. `build_run_result` copies all three from the route summary the caller passes. The fields hold fixed words only, and the write model refuses any other word.
-
-The fields are optional under `/v1`. A run without a route summary has none of them, and a stored record from an older engine still reads and keeps its form. An empty `executed_backends` list and a `null` `backend_mix` are values of their own and stay in the document.
-
-### Added (overlapping runs of one pipeline can all deliver, QA-RUN-PAR-1, 2026-12-26)
-
-`DeliveryStage.open` takes an optional `names_later`, a function that says whether a pointer value
-names a later run than this one: `True`, `False`, or `None` for a value that is no run id. With it, runs that overlap all deliver to their own run folder and
-the pointer ends on the latest of them. A run that finds a later run there binds its folder, leaves
-the pointer alone and returns a `DeliveryReceipt` with the new field `superseded` set to true.
-
-Without `names_later` the pointer rule is as before: a pointer that moved since `open` refuses the run with
-`delivery_pointer_moved`. An unreadable pointer, and a pointer that moved to something that is not a
-run id, stay refused in both cases. The rule and its outcomes are in `docs/publication.md`, "Runs that
-overlap".
-
-### Fixed (a scan flags every direct identifier it recognizes, QA-SCAN-SCORE-1, 2026-12-26)
-
-The scan recognized card numbers, street addresses, IBANs and other identifiers, but its PII score
-counted only email, SSN, phone and name matches, plus ZIP codes and dates at a lower weight. A
-column of valid card numbers scored at most 0.15 and was not a PII candidate, and the `pre_scan` check
-before a run gave no finding when the pipeline left it unmasked.
-
-Each built-in detector now states what a match identifies, and the score reads that:
-
-- A person, account or device on its own: email, SSN, phone, fax, first, last and full name, address, card number, card security code, IBAN, NPI, health plan id, license number, vehicle id, device id, biometric id and IPv4 address. Every match makes the column a PII candidate.
-- A person only together with other columns: ZIP code, date, medical record number and URL. A column where every value matches is a candidate; below that, it depends on the match rate and on how unique the values are. The medical record number is here because its column names include plain account and customer ids.
-
-The scan still reports an ICD-10 match, and the match does not set the flag, as before: a diagnosis
-code names no one, and plain keys such as `C001` have the same form. What the detectors match, the confidence they report and the rules `decoy init`
-proposes do not change. The strongest match sets the score when several detectors match. A custom
-detector with an id of its own still adds nothing for its match; a column with any match can still get
-up to 0.15 for unique values.
-
-[Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.28.31...HEAD
+[Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.28.33...HEAD

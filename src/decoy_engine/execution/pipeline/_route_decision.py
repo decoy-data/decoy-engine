@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from decoy_engine.declared_casting import declared_needs_resident
 from decoy_engine.execution import _pipeline_multi_table as _multi_table
 
 if TYPE_CHECKING:
@@ -36,9 +37,10 @@ def decide_split(
         source_facts=keep_lazy,
         auto_chunk_threshold_rows=ctx.auto_chunk_threshold_rows,
         dispatcher_enabled=ctx.chunked_dispatcher_enabled,
-        # F06: a declared job keeps one route for the whole job, so every table's companion rows
-        # stay aligned with its rendered output.
-        split_enabled=ctx.multi_table_dispatch_enabled and ctx.plan.declared_casting is None,
+        # F06: a declared column that needs a resident output keeps the job on one route, so every
+        # table's companion rows stay aligned with its rendered output.
+        split_enabled=ctx.multi_table_dispatch_enabled
+        and not (ctx.plan.declared_casting and declared_needs_resident(ctx.config)),
         # Either writer keeps the job whole: the group call threads no token vault.
         vault_writer_present=ctx.vault_writer is not None or ctx.token_vault_writer is not None,
         post_validation=ctx.post_validation,

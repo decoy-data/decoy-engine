@@ -21,6 +21,7 @@ from decoy_engine.reasons import Phase, ReasonContext, ReasonRecord, approve_nam
 SCHEMA_VERSION = 1
 COMPLETE, PARTIAL, UNAVAILABLE = "complete", "partial_before_abort", "unavailable"
 _TRACK_LIMIT = 1_000_000  # duplicate detection is an invariant check; beyond this it only counts
+# Its keys live for one batch: a later batch holds other rows, and the totals are all that stays.
 _STAGES = ("parse", "format")
 _DISPOSITIONS = ("fail", "null", "quarantine")
 _SUBSTITUTING = {"parse_null", "output_null"}
@@ -55,6 +56,9 @@ class CastIssueLedger:
         self._rows: dict[tuple[str, int], list[ReasonRecord]] = {}
         self._seen: set[tuple[str, str, int, str]] = set()
         self._truncated = False
+
+    def new_batch(self) -> None:
+        self._seen.clear()
 
     def add(self, issue: CastIssue) -> None:
         if issue.stage not in _STAGES or issue.disposition not in _DISPOSITIONS:
