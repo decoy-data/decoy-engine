@@ -15,6 +15,7 @@ import pytest
 
 from decoy_engine import run_pipeline
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
+from decoy_engine.profile._readers import build_lazy_source
 from tests.unit.execution import _subset_run_support as subset_sup
 from tests.unit.execution.test_lazy_path_route_admission import (
     _ooc_eligible_config,
@@ -92,3 +93,21 @@ def test_the_orphan_rows_are_counted_when_the_job_streams_to_a_sink(
 def test_a_job_without_orphans_says_nothing(tmp_path: Path, policy: str, mode: str) -> None:
     result, _ = _run(tmp_path, policy, mode, [])
     assert _orphan_warnings(result) == []
+
+
+@pytest.mark.parametrize("mode", ["sequential", "out_of_core"])
+@pytest.mark.parametrize("policy", sorted(NOTE))
+def test_the_orphan_rows_are_counted_when_the_sources_are_read_in_parts(
+    tmp_path: Path, policy: str, mode: str
+) -> None:
+    config = _ooc_eligible_config(tmp_path, "parquet", tables=_tables(ORPHANS))
+    config["relationships"][0]["orphan_policy"] = policy
+    lazy = {name: build_lazy_source(name, config["sources"][name]) for name in ("parent", "child")}
+    result = run_pipeline(
+        config,
+        sources=lazy,
+        engine_version=V,
+        execution_mode=mode,
+        sink=ParquetTransactionalSink(tmp_path / "sunk"),
+    )
+    _assert_reported(result, policy, len(ORPHANS))
