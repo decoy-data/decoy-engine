@@ -78,9 +78,9 @@ from decoy_engine.profile._csv_decode import (
     csv_is_compressed,
     empty_refusal,
     open_quote_refusal,
-    width_refusal,
     refusing,
     typed_fault,
+    width_refusal,
 )
 from decoy_engine.profile._csv_guard import GuardedHandle, passes_through
 from decoy_engine.profile._csv_numbers import typed_chunks, typed_frame
