@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import errno
+import sys
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -19,10 +20,11 @@ from decoy_engine import run_pipeline
 from decoy_engine.config import PipelineConfig, written_keys_admitted
 from decoy_engine.declared_casting import profile_descriptors
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution.out_of_core import _runner, _stage
+from decoy_engine.execution.out_of_core import _route_policy, _runner, _stage
 from decoy_engine.execution.pipeline.post_scan import _written
 from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
 from decoy_engine.profile import build_lazy_source
+from decoy_engine.profiling import _scan_integrity
 from decoy_engine.validators import _sink as _observers
 from decoy_engine.verification.postmask import PostScanBlockedError
 
@@ -462,3 +464,60 @@ def test_a_generated_table_keeps_the_job_out(tmp_path: Path) -> None:
         "generate_columns": [{"name": "x", "type": "sequence"}],
     }
     assert not written_keys_admitted({**config, "tables": [*config["tables"], generated]}, sources)
+
+
+@pytest.mark.parametrize("keys", [1_999_999, 2_000_000])
+def test_the_held_threshold_keeps_the_join_at_the_reorder_boundary(
+    keys: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_route_policy, "_parent_key_count", lambda relation: keys)
+    edge = object()
+
+    decision = _route_policy.decide_route(
+        (edge,),
+        {edge: None},
+        sink=WrittenSink(),
+        budget_bytes=1 << 34,
+        temp_disk_budget_bytes=1 << 40,
+        threshold_rows=sys.maxsize,
+    )
+
+    assert not decision.use_reorder
+
+
+def test_a_failure_while_the_check_spills_publishes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*_: Any, **__: Any) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(_scan_integrity, "_child_facts", full)
+    sink = WrittenSink()
+
+    with pytest.raises(PostScanBlockedError):
+        _run(_config(tmp_path, "hash-keys"), sink=sink)
+
+    assert sink.aborted and not sink.committed
+
+
+def test_an_orphan_outside_the_subset_does_not_excuse_one_in_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _config(tmp_path, "hash-keys")
+    visits = _tables()["visits"]
+    stray = visits.set_column(
+        1, "patient", pa.array(["pat9999999", *visits["patient"].to_pylist()[1:]])
+    )
+    pq.write_table(stray, tmp_path / "visits.parquet")
+    config["relationships"][0]["orphan_policy"] = "preserve"  # the source's own orphan is legal
+    config["subset"] = {
+        "seeds": [{"table": "patients", "mode": "sample", "key_columns": ["id"], "fraction": 0.5}]
+    }
+    _tamper(monkeypatch, "visits", "patient", "orphan")
+    sink = WrittenSink()
+
+    with pytest.raises(PostScanBlockedError) as caught:
+        _run(config, sink=sink)
+
+    assert caught.value.reason == "post_scan.foreign_key_orphans_introduced"
+    assert not sink.committed
