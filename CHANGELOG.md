@@ -49,8 +49,12 @@ A declared date column with `date_shift` and an `output_format` now stays a date
 where the format writes it once. Before, a clean cell was refused as `declared_date_invalid` on
 every route. A column without `output_format` writes the same text as before.
 
-What does not work yet: a linked date key where only one side has an `output_format` is refused, and
-a sequential run with the integrity check can refuse a job whose dates are preserved.
+What does not work yet:
+
+- A linked date key where only one side has an `output_format`. With the format on the child only,
+  the job is refused, or with `error_policy: null` the child key is emptied and counted in
+  `quality_metrics["declared_casting"]`. With the format on the parent only, the job is refused.
+- A sequential run with the integrity check can refuse a job whose dates are preserved.
 
 ### Changed (orphan counts and fixed-width errors, ORPHAN-COUNT, 2027-01-01)
 

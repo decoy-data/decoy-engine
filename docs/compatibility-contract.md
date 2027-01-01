@@ -2888,7 +2888,7 @@ job. On Linux nothing changes. No plan hash, artifact shape, output value or con
 
 **Pre-GA correction (short CSV records are refused, CSV-SHORT, 2027-01-01).** Breaking, no shim and no
 setting: a record of a headed CSV that is not blank and has fewer fields than the header is refused
-with `source_file.column_count_mismatch` by every CSV read. Before, it was read with empty last
+by every CSV read. Before, it was read with empty last
 columns. A headerless file was already refused. The bounded Arrow reader (`iter_csv_chunks`) answers a
 short record with `csv_malformed`, the other readers with `source_file.column_count_mismatch`, whose
 message names the record, the line and both counts. A read of the first rows checks those rows only. No config key, plan hash, artifact shape,
