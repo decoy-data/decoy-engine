@@ -33,6 +33,7 @@ def fk_findings(
     keys: Sequence[KeyResult] | None = None,
     *,
     _scratch: Path | None = None,
+    _counted: list[KeyResult] | None = None,
 ) -> list[FKPreservationFinding]:
     """One finding per declared edge. Without `keys` the facts are counted here, over the edges
     whose tables are all in `output_frames`: a table the caller left out has nothing to check.
@@ -45,6 +46,8 @@ def fk_findings(
     present = None
     if keys is None:
         keys, present = _frame_keys(rels, source_frames, output_frames, _scratch), output_frames
+        if _counted is not None:  # every key counted, primaries too
+            _counted.extend(keys)
     by_end = {(k.table, k.columns): k for k in keys if k.kind == "foreign"}
     return [
         _finding(rel, child, by_end.get((child.table, tuple(child.columns))))

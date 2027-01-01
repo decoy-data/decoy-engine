@@ -49,7 +49,7 @@ MEMORY_MAY_NOT_FIT = _d(
     "memory_may_not_fit",
     "The job holds its data and may need more memory than there is; it runs.",
     severity=Severity.WARNING,
-    since=UNRELEASED,
+    since="1.56.0",
 )
 
 # The typed identity of an explicit `execution_mode` the job is not eligible for. The governor

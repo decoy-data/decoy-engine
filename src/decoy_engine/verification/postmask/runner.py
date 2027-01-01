@@ -59,7 +59,7 @@ from decoy_engine.verification.postmask._kept import (
     must_change_columns,
     rows_of,
 )
-from decoy_engine.verification.postmask._keys import KeyResult
+from decoy_engine.verification.postmask._keys import KeyResult, with_memory_marker
 from decoy_engine.verification.postmask._stream_input import CellView, TableBatches, from_table
 from decoy_engine.verification.postmask.distribution import (
     DistributionInput,
@@ -160,10 +160,13 @@ def run_post_mask(
             scratch = fileaccess.stage_child(stage, "columns")
             if keys is None:
                 key_scratch = fileaccess.stage_child(stage, "keys")
-        return _assemble(
+        counted: list[KeyResult] = []
+        report = _assemble(
             config,
             lambda: _frame_tables(source_frames, output_frames, declared_sentinels(config)),
-            lambda: fk_findings(config, source_frames, output_frames, keys, _scratch=key_scratch),
+            lambda: fk_findings(
+                config, source_frames, output_frames, keys, _scratch=key_scratch, _counted=counted
+            ),
             scratch=scratch,
             memory_limit=MEMORY_LIMIT,
             tables_checked=tuple(str(name) for name in output_frames),
@@ -173,6 +176,7 @@ def run_post_mask(
             kept=_kept or {},
             subset=_frame_subset(source_frames, output_frames, declared_sentinels(config)),
         )
+        return with_memory_marker(report, counted if keys is None else keys)
 
 
 def run_post_mask_tables(
@@ -192,7 +196,7 @@ def run_post_mask_tables(
     detectors only: a model ask keeps its run resident (`post_scan_resident_reason`)."""
     if _megabytes(memory_limit) > _megabytes(MEMORY_LIMIT):
         raise ValueError("run_post_mask_tables: memory_limit is above the post-scan cap")
-    return _assemble(
+    report = _assemble(
         dict(config),
         lambda: (dict(source_tables), dict(output_tables), {}),
         lambda: fk_findings(config, {}, {}, keys),
@@ -204,6 +208,7 @@ def run_post_mask_tables(
         kept=_kept or {},
         subset=_batch_subset(source_tables, output_tables),
     )
+    return with_memory_marker(report, keys)
 
 
 def _batch_subset(

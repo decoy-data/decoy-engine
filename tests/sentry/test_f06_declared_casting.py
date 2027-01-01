@@ -164,7 +164,7 @@ def test_seeded_route_without_the_evaluator_fails_the_inventory() -> None:
 def test_runtime_adapters_call_the_shared_boundary_not_a_private_parser() -> None:
     for rel, fn in sorted(RUNTIME_ADAPTERS):
         node = _functions(_read(rel))[fn]
-        assert _calls_name(node, {"DeclaredCastRun", "open_cast_run"}), (rel, fn)
+        assert _calls_name(node, {"DeclaredCastRun", "open_gated_cast_run"}), (rel, fn)
         assert _calls_name(node, {"abort"}), (rel, fn, "must abort the quarantine on failure")
 
 

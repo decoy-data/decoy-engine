@@ -1,0 +1,67 @@
+{
+  "entries": [
+    {
+      "code": "derived_aggregate_needs_type",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.55.0",
+      "summary": "A sum, mean, min or max is taken over a column it cannot calculate with.",
+      "symbol": "DERIVED_AGGREGATE_NEEDS_TYPE"
+    },
+    {
+      "code": "derived_aggregate_total_out_of_range",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.55.0",
+      "summary": "A sum is past the range of a 64-bit integer.",
+      "symbol": "DERIVED_AGGREGATE_TOTAL_OUT_OF_RANGE"
+    },
+    {
+      "code": "check_out_of_memory",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "post_scan",
+      "owner": "decoy_engine.verification.postmask._keys",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "verification",
+          "phase": "verify",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.55.0",
+      "summary": "A check of the keys ran out of memory.",
+      "symbol": "CHECK_OUT_OF_MEMORY"
+    }
+  ],
+  "event_schema_version": 1,
+  "reason_schema_version": 1,
+  "registry_version": "1.55.0"
+}

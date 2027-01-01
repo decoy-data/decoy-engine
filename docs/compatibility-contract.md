@@ -42,6 +42,12 @@ important cultural event at GA is recognizing that the frozen surface is now
 frozen, and that the team's reflex of "just delete it and refresh the fixtures"
 is, for that surface, now a breaking change to a customer.
 
+**Additive (written keys checked for a sink that asks, 2027-01-01).** A sink with
+`gate_checks_written_keys = True`, with `write`, `write_batches`, `commit` and `abort`, receives a
+linked pure masking job as it is written and has its declared keys checked before the commit; other sinks behave as before. `decoy_engine.config` gains
+`written_keys_admitted`. Through such a sink a column that is empty in every row is `string` in
+Parquet output where a resident run gives `null`, as the chunked lane already does.
+
 **Pre-GA corrections already taken (F13, 2026-10-30).** The keyed `job_seed` fallback is removed in
 every release phase: keyed work with no admitted secret fails with `keyed_strategy_requires_secret`, and
 `SeedKeyProvider` is import-compatible but never a secret. `KeyProvider` (the two-member protocol) is
@@ -2794,6 +2800,30 @@ new public function `decoy_engine.verification.derived_target_notices(config)` r
 reads as a credential. `PandasExecutionAdapter.run_sequential` returns the warnings too. `apply_table_transforms` gains
 the optional keyword `registry`, the provider registry of the job. No plan hash, artifact
 shape or config key changes. Re-check: each pipeline with a `derive` transform.
+
+**Pre-GA refusal added (aggregates by column type, AGGREGATE-TYPES, 2026-12-31).** A `derived_aggregate` refuses with
+`plan/derived_aggregate_needs_type` (`PlanCompileError`, `reference` the source column) when its `op` cannot calculate
+with what the column holds as it is read: `sum` and `mean` take numbers and truth values, `min` and `max` also dates and
+times, and `count` takes every column. The rule holds for mask and generate. `run_config_only_checks` and `compile_plan`
+refuse it where the config fixes the column's type: a source column with no rule of its own and no transform,
+relationship or other rule that writes it, whose type a declaration, a CSV source or a known schema gives. Otherwise
+the run refuses it before the table gives output. Class D of section 4.7. No plan hash, artifact shape or config key
+changes. Re-check: each `derived_aggregate` over a CSV column or a text column.
+
+The same entry changes output. A generate `derived_aggregate` reads the values of a source column whose generator
+declares a number result (`sequence` without prefix, suffix or padding, a number `faker_type`) as numbers; the source
+column keeps its bytes. A `sum` over the counter 1, 2, 3, 4 is 10, where the column held the text `1234`, and its type
+is a number type; `mean`, `min` and `max` compare and calculate numbers. Digests that move, and only these:
+`same_table_date_and_scalar_aggregate` (resident and pinned) and `held_derived_aggregate_first`, `_middle` and `_last`.
+A declared `output_type` of `int` or `decimal(n)` makes the aggregate calculate with the numbers, whatever generator
+made the text, and a value that does not convert raises `output_type_cast_failed`. `min` and `max` take the dates of a
+`windowed_date` column or of one with `output_type: date`, as the text they are; `sum` and `mean` refuse them. Text
+with no declared type is refused; `count` takes it.
+
+A mask aggregate leaves blank cells out, in a date or dictionary column too. A `sum` of whole numbers is exact; a total
+outside the signed 64-bit range (unsigned for an unsigned source) is refused with
+`plan/derived_aggregate_total_out_of_range`, where it wrapped to another number. A source column with a declared
+`output_type` is read as the job writes it.
 
 **Pre-GA refusal added (composite bundles, SYNTHETIC-IDS, 2026-12-28).** `run_config_only_checks`, `compile_plan` and
 each run entry refuse a `composite_custom` bundle that a run cannot draw: an unknown provider, a provider with no pool, a

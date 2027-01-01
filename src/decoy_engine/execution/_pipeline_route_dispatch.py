@@ -13,21 +13,25 @@ context (`with_post_scan_detectors`) to the gate `execute_route` binds.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import asdict, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from decoy_engine import reasons
-from decoy_engine.config import post_scan_sink_kind, post_scan_sink_refusal
-from decoy_engine.declared_casting._boundary import open_cast_run
+from decoy_engine.config import post_scan_sink_kind, post_scan_sink_refusal, written_keys_admitted
 from decoy_engine.execution import _pipeline_route_exec as _route_exec
 from decoy_engine.execution import _pipeline_sources as _psrc
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._transforms_admission import stamp_out_of_core_declined
 from decoy_engine.execution.out_of_core._duckdb import bind_duckdb_run, current_duckdb_run
 from decoy_engine.execution.pipeline._route_plan import planned_lane
-from decoy_engine.execution.pipeline.post_scan import attach_cast_run, tee_reader
+from decoy_engine.execution.pipeline.post_scan import (
+    WrittenKeys,
+    open_gated_cast_run,
+    tee_reader,
+)
 from decoy_engine.execution.sequential._whole_table_sink import is_whole_table_sink
 from decoy_engine.validators import (
     ValidationSession,
@@ -38,6 +42,7 @@ from decoy_engine.validators import (
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import ExecutionResult
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision
+    from decoy_engine.execution.pipeline.post_scan import PostScanGate
     from decoy_engine.progress import ProgressChannel
 
 __all__ = [
@@ -111,6 +116,37 @@ def deliver_resident_outputs(sink: object, result: ExecutionResult) -> None:
         adapter.write(name, table)
 
 
+def _checks_written_keys(
+    ctx: PipelineRunContext, decision: RouteDecision, gate: PostScanGate
+) -> bool:
+    """Whether to keep the keys this run writes, for a sink that asks for them to be checked.
+
+    The sequential and out_of_core routes write to a sink whenever there is one, so a run they
+    cannot check or take back is refused here, before anything is written. The other routes
+    decide their output mode later (`OutputPublish.start_streaming`) or hand their outputs back,
+    and `PostScanGate.before_commit` refuses any commit that got past both. A plain callable
+    is handed those outputs, so it is refused when the gate could only report on them."""
+    if getattr(ctx.sink, "gate_checks_written_keys", False) is not True or not gate.required:
+        return False
+    if ctx.has_mask_table and decision.route in ("sequential", "out_of_core"):
+        if (
+            not gate.deferred
+            and is_whole_table_sink(ctx.sink)
+            and callable(getattr(ctx.sink, "write_batches", None))
+            and written_keys_admitted(
+                ctx.config,
+                ctx.caller_sources,
+                post_validation=ctx.post_validation,
+                fidelity_report=ctx.fidelity_report,
+            )
+        ):
+            return True
+    elif not (gate.deferred and _plain_callable_sink(ctx.sink)):
+        return False
+    WrittenKeys.refuse_if_asked(ctx.sink)
+    return False
+
+
 def execute_route(
     ctx: PipelineRunContext, decision: RouteDecision, refusals: dict[Any, Any]
 ) -> ExecutionResult:
@@ -136,6 +172,12 @@ def execute_route(
             if observed is not ctx.sink:
                 ctx.publish.sink = observed
                 ctx = replace(ctx, sink=observed)
+        if _checks_written_keys(ctx, decision, gate):
+            # Observed last, so the keys kept are the ones the sink received. Reorder stays off:
+            # the join the resident run uses is the one shown to give the same bytes.
+            observed = observe_sink(ctx.sink, cast("Any", gate.watch_writes()))
+            ctx.publish.sink = observed
+            ctx = replace(ctx, sink=observed, out_of_core_reorder_threshold_rows=sys.maxsize)
         # Before any sink write or route read: a callable sink delivers on `write`. The run
         # context and the gate's snapshot have already read source metadata.
         refusal = post_scan_sink_refusal(
@@ -182,8 +224,7 @@ def execute_sequential_route(ctx: PipelineRunContext, decision: RouteDecision) -
         prepared=ctx.prepared.prepared,
         tee=tee_reader(),
     )
-    cast_run = open_cast_run(ctx.plan, ctx.quarantine_runtime)
-    attach_cast_run(cast_run)
+    cast_run = open_gated_cast_run(ctx.plan, ctx.quarantine_runtime)
     try:
         sequential_result = _sequential_route(ctx, decision, loader, cast_run)
     except BaseException as failure:
@@ -223,8 +264,7 @@ def _sequential_route(
 def execute_out_of_core_route(ctx: PipelineRunContext, decision: RouteDecision) -> ExecutionResult:
     """Run the out-of-core route. `caller_sources` feeds the runner directly (TB-1: a
     `LazySource` streams natively there, no materialization)."""
-    cast_run = open_cast_run(ctx.plan, ctx.quarantine_runtime)
-    attach_cast_run(cast_run)
+    cast_run = open_gated_cast_run(ctx.plan, ctx.quarantine_runtime)
     try:
         return _out_of_core_route(ctx, decision, cast_run)
     except BaseException as failure:

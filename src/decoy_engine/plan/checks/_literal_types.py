@@ -8,7 +8,7 @@ same rules to the values.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -33,6 +33,7 @@ from decoy_engine.contracts.value_kind import (
     DATE,
     NUMBER,
     STRING,
+    TEMPORAL,
     TIMESTAMP,
     TIMESTAMP_TZ,
     compared_family_of_type,
@@ -46,13 +47,19 @@ from decoy_engine.expressions._expression_types import (
 from decoy_engine.plan._checks_when import check_when_types
 from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan.checks._column_shapes import source_arrow_type, source_column_shape
-from decoy_engine.plan.column_access import creates_own_target
+from decoy_engine.plan.column_access import creates_own_target, handler_written_columns
 from decoy_engine.profile import declared_columns
 from decoy_engine.profile._fixed_width_reader import declared_layout_schema
+from decoy_engine.providers_v2 import get_default_registry
+from decoy_engine.transforms.derived_aggregate import aggregate_refusal, aggregate_takes
 
 if TYPE_CHECKING:
     from decoy_engine.contracts.column_shape import SourceFacts
     from decoy_engine.profile._types import Profile
+
+_AGGREGATE = "derived_aggregate"
+# The families whose values no sum takes, as the kind an aggregate would read.
+_KIND_OF_FAMILY = {STRING: STRING, DATE: TEMPORAL, TIMESTAMP: TEMPORAL, TIMESTAMP_TZ: TEMPORAL}
 
 _FAMILY_OF_SHAPE: dict[ColumnShape, str] = {
     ColumnShape.TEXT: STRING,
@@ -162,17 +169,20 @@ def known_tables(
 def check_literal_types(
     config: Mapping[str, Any], *, profile: Profile | None = None, sources: SourceFacts
 ) -> None:
-    """Refuse an expression of a transform, then a `when:`, that meets two types."""
+    """Refuse an expression of a transform, then a `when:`, that meets two types, then an
+    aggregate over a column whose type the config fixes and it cannot take."""
     for table in known_tables(config, profile, sources):
         gated = any(
             isinstance(e.get("when"), str) and e["when"].strip() for e in table.entries.values()
         )
-        if not table.ops and not gated:
+        aggregated = any(e.get("strategy") == _AGGREGATE for e in table.entries.values())
+        if not (table.ops or gated or aggregated):
             continue
         columns = table.columns()
         _check_transforms(table, columns)
         held = {c: table.family(c, cast=True) for c in table.untouched(columns)}
         check_when_types(table.name, table.entries.values(), held.get)
+        _check_aggregates(table)
 
 
 def _unlisted(table: _SourceTable) -> set[str]:
@@ -186,6 +196,52 @@ def _unlisted(table: _SourceTable) -> set[str]:
             parsed = parse_expression(op.expression)
             read |= set() if parsed is None else set(parsed.names())
     return {n for n in read - table.entries.keys() - EVALUATOR_NAMES if n != "ilevel_0"}
+
+
+def _fixed_columns(table: _SourceTable) -> Callable[[str], bool]:
+    """Whether a column reaches the rules of its table as its source and declared type give it:
+    no transform makes it, no rule of its own or of another column writes it, and no relationship
+    names it."""
+    made = {op.column for op in table.ops if isinstance(op, DeriveOp)}
+    written = handler_written_columns(table.entries.values(), get_default_registry())
+    related = {
+        str(column)
+        for relationship in table.config.get("relationships") or ()
+        for end in (relationship.get("parent"), *(relationship.get("children") or ()))
+        if end and end.get("table") == table.name
+        for column in end.get("columns") or ()
+    }
+
+    def fixed(column: str) -> bool:
+        entry = table.entries.get(column)
+        ruled = entry is not None and entry.get("strategy") != "passthrough"
+        if written is None or ruled:
+            return False
+        return column not in made | written | related
+
+    return fixed
+
+
+def _check_aggregates(table: _SourceTable) -> None:
+    """Refuse before the run what the run would refuse for certain. Any other column is judged
+    when the aggregate reads it."""
+    fixed: Callable[[str], bool] | None = None
+    for name, entry in table.entries.items():
+        options = entry.get("provider_config")
+        if entry.get("strategy") != _AGGREGATE or not isinstance(options, Mapping):
+            continue
+        source, op = options.get("column"), options.get("op")
+        if not isinstance(source, str) or not isinstance(op, str):
+            continue
+        fixed = fixed or _fixed_columns(table)
+        if not fixed(source):
+            continue
+        kind = _KIND_OF_FAMILY.get(table.family(source, cast=True) or "")
+        if kind and not aggregate_takes(op, frozenset({kind})):
+            at = config_root_position(
+                "tables", Name(table.name), "columns", Name(name), "provider_config", "column"
+            )
+            raise aggregate_refusal(config_refusal(at, Problem.WRONG_TYPE), source)
 
 
 def _check_transforms(table: _SourceTable, columns: list[str]) -> None:

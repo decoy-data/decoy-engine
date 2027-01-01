@@ -16,6 +16,87 @@ trim that drops a corrected section needs a new archive tag first.
 
 ## [Unreleased]
 
+## [0.28.36] - 2027-01-01
+
+### Fixed (text lengths with empty cells, MEM-NOTICE, 2026-12-31)
+
+A text column with empty cells now has an average and longest length in the profile, measured over
+the cells that have a value. The free-text advisory can therefore warn on a long text column with
+empty cells, and stops warning on a short code column whose name only suggested free text.
+
+A job that holds its data sends the memory notice even when a text width is unknown. A plan made
+without a `sink` says its answer is provisional when a sink could change it
+(`RoutePlan.memory_notice_provisional`).
+
+### Added (memory notice, MEM-NOTICE, 2026-12-31)
+
+A job that holds its data and may need more memory than there is sends one notice,
+`route/memory_may_not_fit`. The notice carries the estimated need, the limit and whether the limit is
+a container's. `quality_metrics["memory_notice"]` holds the same figures, and `explain_pipeline`
+returns them in `RoutePlan.memory` with `RoutePlan.memory_notice_due`. It replaces the
+`fk_sequential_fit_unverified` warning of the sequential route.
+
+A linked job with a key cycle, or with `fidelity_report` or `post_validation` on, that the byte
+estimate cannot show to fit runs and sends the notice. It is refused when the input alone is over the
+memory limit (`runtime/fk_input_exceeds_memory`), when a measured peak is far over it, with a token
+vault, or when there is no price or no known limit. A vault job that fits takes its bounded route.
+
+Known limits: `explain_pipeline` with the resident fallback reads the whole table. The notice can come after the pandas copy a resident transform makes. A mixed generate-and-mask job and a sequential job without a sink are not priced for the output they keep. The price counts characters where text takes more than one byte for each, and it may read a Parquet footer a second time.
+
+### Added (linked jobs stream to a sink that asks, LINKED-WRITTEN-KEYS, 2027-01-01)
+
+A sink that sets `gate_checks_written_keys = True` and has `write`, `write_batches`, `commit` and
+`abort` can receive a linked, pure masking job as it is written: the engine keeps only the declared
+key columns and checks them before the commit, with the same verdict and report as a resident run.
+`written_keys_admitted` says whether a job qualifies. Through such a sink a column that is empty in
+every row is `string` in Parquet output where a resident run gives `null`. A full disk while the
+keys are kept fails the run and publishes nothing.
+
+Limits: a job with a declared column type does not qualify. On Windows a sequential linked run cannot
+write the key files.
+
+## [0.28.35] - 2027-01-01
+
+### Fixed (typed columns in the output check, TYPED-CHECK, 2027-01-01)
+
+With post-scan integrity on, a typed column in a run that masks in chunks, or that also generates
+tables, is compared by its declared type, as in a run that holds the whole table. A run that writes
+to a sink and quarantines rows compares the rows it kept.
+
+## [0.28.34] - 2026-12-31
+
+### Breaking for consumers
+
+- a `derived_aggregate` `sum`, `mean`, `min` or `max` over a column it cannot calculate with, text among them, is refused (`plan/derived_aggregate_needs_type`), as is a whole-number `sum` past the 64-bit range (`plan/derived_aggregate_total_out_of_range`).
+
+### Fixed (aggregates need a column type, AGGREGATE-TYPES, 2026-12-31)
+
+`sum` and `mean` of `derived_aggregate` take numbers, `min` and `max` also dates. Declare the source column `as integer`
+or `as decimal`, for `min` and `max` also `as date`. `count` takes every column. New reason code:
+`plan/derived_aggregate_needs_type`.
+
+A generate aggregate over a number generator calculates with numbers: the `sum` of 1, 2, 3, 4 is 10, and its
+column has a number type. The source column does not change.
+
+On a generated column, `output_type: int` or `decimal(n)` makes an aggregate calculate with the numbers, also over text.
+`min` and `max` take generated dates (`windowed_date`, or `output_type: date`), `sum` and `mean` refuse them.
+
+A generate aggregate reads a column with an `output_type` as the job writes it.
+A `sum` is exact over the whole numbers it reads; one past the 64-bit range is refused (`plan/derived_aggregate_total_out_of_range`).
+Blank cells are left out of every aggregate, also in a date column or a dictionary column.
+
+### Fixed (key check out of memory, KEY-CHECK-MEMORY, 2026-12-31)
+
+A key check that runs out of memory blocks the run under its own reason,
+`post_scan/check_out_of_memory`, in every post-scan mode, and publishes nothing. So does a failure to
+get memory while counting the inputs. The message names memory, and names a larger memory budget
+(`--max-memory`) only when the check had less than it can use. With post-scan integrity on, the file
+of set-aside rows is written after the check has passed, under `warn` too.
+
+Orphans are counted in parts, by a hash of the key, so the check needs less memory on a large linked
+job. Counts do not change. One key that makes up most of a large child table, or a parent too large
+for the check's limit, can still end in the memory reason.
+
 ## [0.28.33] - 2026-12-31
 
 ### Breaking for consumers
@@ -290,729 +371,4 @@ a column of the same name.
 
 - The check that pooled Faker values stay the same takes about half the time. Its worker process bypasses the initializers of four packages (`decoy_engine`, `.config`, `.generation` and `.generators`). Two helpers of `decoy_engine.generation.pool` now import their config functions when they are called. `import decoy_engine` loads what it loaded before, and no output changes.
 
-## [0.28.26] - 2026-12-29
-
-### Breaking for consumers
-
-- an option on a later column of a composite group (`coherent_with`) now counts, so such a config can get new masked values once. Two different values for one option of a group are refused (`plan/composite_wiring_inconsistent`), and so is a foreign key between two groups with different options (`plan/relationship_child_rule_differs`): write one value, the same in both groups. A `keep` list stays on every masked member of an address group
-- a word such as `NA`, `n/a` or `null` in a CSV column with a `logical_type` is text, no longer an empty cell; to keep it empty, list it in `sentinel_to_null`
-- `run_pipeline_isolated` refuses a job that draws from a registered Faker function (`plan/isolated_function_not_carried`): call `run_pipeline`, pass `isolate=False`, or remove the function; the refusal also covers a function for an optional pool of `composite_person` that the job does not ask for, and a generated `faker` column of a type that only its own locale has
-- a `monotone_walk`, masked or generated, gives new values for a group whose value text or group changes: a whole float below 2^53 (such as `101.0`, now written `101`), an integer that was read as a float (a float column, an unsigned column beside a numeric `order_by`, a signed column beside a float or unsigned `order_by`, or a generated integer column with an empty cell), and rows with no group value. A float such as `1.5` keeps its walk. A `group_key` over a float `group_by` writes a whole value below 2^53 as an integer (`101.0` is written `101`), so its key changes: mask tables that share these keys again together
-
-### Fixed (every option of a composite group counts, GROUP-OPTIONS, 2026-12-29)
-
-- An option of a composite group counts on whichever column of the group it stands. Before, only the
-  options of the first column counted, and the others were ignored without a message. For example,
-  `domain_pool: [corp.test]` on the `email` column of a `composite_name_email` group had no effect when
-  `first_name` came first. Now the addresses end in `corp.test`.
-- Such a config gets new masked values once. To keep the old values, remove the option that had no
-  effect. A default value on a later column changes the plan hash and not the masked values.
-- Two columns of one group that write one option with different values are refused, and the error names
-  both columns. Write the option on one column, or the same value on both. A `keep` list is the exception: it stays on every masked member of an address group. A bundle of
-  `composite_custom` is one option.
-- Validation judges an option beside those of the whole group: an `email_format` that takes a character
-  which a domain on another column does not have is refused before the run.
-- A foreign key between two groups accepts equal options on different columns. Different options are
-  refused also when they stand beside the key column.
-- A group whose first column is part of a composite foreign key gets a new plan hash when that column
-  has options that the next one lacks. Before, only the plan seed of `first_name` held its
-  `domain_pool: [corp.test]`. After, the seed of `last_name` holds it too. A run of such a job is refused as before.
-- The `composite_coherence` check of `post_validation` knows the `email_format` of the group. Before, it
-  reported a right address as incoherent when the part before the `@` was not `first.last`, as with
-  `{last}@{domain}`.
-
-### Changed (words for no value in declared columns, DECLARED-WORDS, 2026-12-29)
-
-pandas reads 18 words as empty cells, among them `NA`, `N/A`, `n/a`, `null`, `NULL`, `None` and `nan`. A column with a declared `logical_type` no longer does. An empty field stays an empty cell, and a column without a `logical_type` does not change.
-
-- In a number, date or currency column the word follows `error_policy`: `fail` (the default) stops the run, `null` empties the cell and counts it, `quarantine` stores the row.
-- In a `string` column the word is kept or masked like any other text. The country code `NA` no longer disappears.
-
-To get empty cells as before, list the words of your file:
-
-```yaml
-- name: age
-  strategy: passthrough
-  logical_type: integer
-  parse_format: {id: integer/ascii/v1}
-  sentinel_to_null: {id: sentinel/exact/v1, values: ["NA", "n/a"]}
-```
-
-The summaries of `runtime/declared_integer_invalid`, `runtime/declared_decimal_invalid`, `runtime/declared_date_invalid` and `runtime/declared_currency_invalid` say so, and `DeclaredCastValueError.column` names the column.
-
-An empty field of a declared column is now null for every reader, also `iter_csv_chunks(lexeme_columns=...)` and the profile, which gave the text `""`. With `exact_text=True`, `read_csv_source` gives an empty cell for an empty field of a declared column and the text `""` for one of another column. `CsvDialect` has a new optional field, `lexeme_columns`. `resolve_csv_dialect` and `build_lazy_source` fill it from a descriptor of `declared_casting.profile_descriptors(config)`, and `run_pipeline` fills it for a lazy CSV source.
-
-### Changed (text_mask and a 5-digit ZIP, ZIP-DEFAULT, 2026-12-29)
-
-- A `text_mask` column with no `sub_floor_span` now means `redact`. A run that met a 5-digit ZIP, or
-  another value too short to encrypt or with a wrong check digit, stopped with
-  `fpe_unencryptable_domain`; it now finishes, writes the token for that value and counts it in the
-  `text_mask_sub_floor_span_handled` warning. Output of runs that finished before does not change,
-  except as the next line says.
-  `sub_floor_span: synthetic` and `per_detector_strategy` work as before for spans whose digits are
-  all ASCII.
-- A `text_mask` span that holds a digit which is not ASCII is now redacted and counted in the same
-  warning, when its strategy is `fpe`, `faker` or `date_shift`.
-
-### Fixed (an isolated run does not replace a registered function, ISOLATED-FUNCTIONS, 2026-12-29)
-
-- `run_pipeline_isolated` refuses a job that draws from a function registered with
-  `register_faker_provider_v2` or `register_faker_provider`, or from a word list of
-  `load_custom_providers`. The child process does not have it. The error `plan/isolated_function_not_carried` names the column and the
-  registered name.
-- A job can also be refused although it would not draw from the function: when the function is for an
-  optional pool of `composite_person` that the job does not ask for, or when a generated `faker` column
-  has a type that only its own locale has.
-- The memory probe does not measure such a job, and the notice of the run gives the reason.
-
-### Security (an isolated run hands over the credentials that its job needs, CHILD-ENVIRONMENT, 2026-12-29)
-
-- The child process of `run_pipeline_isolated` and of the memory probe gets a fixed list of environment
-  variables: those of Python, the system libraries, the temporary folder, the locale and the engine.
-- It gets a credential in four cases only: the variable that `mask_secret_ref: env:NAME` names, the
-  variable that `credentials_ref: env:NAME` of a source names, `DECOY_PACK_SIGNING_KEY` when the
-  post-scan uses the `classifier` detector, and the sign-in variables of a cloud source. An S3 source
-  adds `AWS_*` and `BOTO_CONFIG`. A Google Cloud Storage source adds the variables that the Google
-  client reads, `NETRC` among them. Both add the proxy and certificate settings, and a proxy address can hold a password.
-- The type of a target adds nothing. The child still reads the whole job configuration.
-
-### Fixed (no library warning from a snapshot with text, FIT-TEXT-WARNING, 2026-12-29)
-
-`distribution_snapshot_document` with `detection_text` gives no pandas warning for a number column with an
-empty cell. The result is the same.
-
-### Changed (starter configs read whole-number keys as text, READ-AS-TEXT, 2026-12-29)
-
-- `starter_config` adds each integer column of a Parquet file that it hashes to `read_as_text` of the source. The same ID then gets the same masked value in a Parquet file and in a CSV file. In two separate runs this needs the same namespace, the same `hash` settings, the same mask secret and the same spelling of the ID. A starter uses the column name as the namespace, so give name variants such as `cust_id` and `custId` one namespace.
-- A key that is text in one file and an integer in a Parquet file is now one shared key, with one namespace.
-- The keys of a declared relationship are decided together. If one of them must stay a number, such as a decimal, none gets the line, and the note says why.
-- A review decides again from its final strategies. It changes only the lines that the starter wrote. A line that you wrote yourself stays as it is.
-- A review adds no line for a column that a `when`, a transform or a subset names. The note says that the condition needs quotes first.
-- A review keeps a shared key only while its columns have the same `hash` settings.
-- The note on the column says why the line is there and that a condition on it needs quotes. A decimal column gets no line and needs none: `hash` reads its digits, so without decimal places it already has the token of the same ID stored as text.
-- A new starter gives such a column other masked values than an older starter. A config that you already have does not change. If you pass the table to `run_pipeline` yourself, pass the column as text.
-- `decoy_engine.plan.namespace_type_splits` names each number column and text column of two tables that share a namespace. It is the typed form of the plan warning `plan/namespace_key_types_differ`.
-
-### Fixed (whole numbers as group values, GROUP-NUMBERS, 2026-12-29)
-
-- `grouped_series` takes each group value from its own column, so two integer ids above 2^53 are two
-  groups for every `order_by` type, also in a generated table with an empty cell.
-- A `monotone_walk` takes the same text of a group value as `group_key` does, so 101.0 walks like
-  101. Rows with no group value, NaN included, are one group with a walk of its own.
-- Walk values change once: a `monotone_walk`, masked or generated, gives new values for a group whose value text or group changes: a whole float below 2^53 (such as `101.0`, now written `101`), an integer that was read as a float (a float column, an unsigned column beside a numeric `order_by`, a signed column beside a float or unsigned `order_by`, or a generated integer column with an empty cell), and rows with no group value. A float such as `1.5` keeps its walk.
-- `group_key` writes a whole float below 2^53 as an integer: `101.0`, `101` and the text `101` get one
-  key. Other floats keep their key.
-
-## [0.28.25] - 2026-12-29
-
-### Breaking for consumers
-
-- A relationship whose two key columns can never hold an equal key, such as a number in a Parquet file and text in a CSV file, is refused with `plan/relationship_key_types_differ` by `run_config_only_checks`, `compile_plan` and `run_pipeline`. Edit: add `read_as_text: [cust_id]` to the Parquet source of the child, or give a generated `sequence` `output_type: int`.
-- A `derive` or `filter` over whole numbers calculates in 64 bits and gives `int64` (`uint64` when the result is above the `int64` range), whatever the size of the source column. A result that fits neither type, a `//` or `%` by zero and a whole number to a negative power are refused with `derive_expression_error` or `filter_expression_error`. Edit: write `v ** -1.0` for a fraction, and expect an `int64` column.
-- A `filter`, `derive` or `sort` transform reads a column by its declared `logical_type`, no longer as text. Edit, for a config that declares a type and transforms the same column: remove the quotes in `code == '007'`, or leave `logical_type` out to compare the text; declare `n/a` in `sentinel_to_null` instead of `age != 'n/a'`; join a text copy of the column instead of `'x' + code`; declare both columns with one type or compare a text copy. `sort` puts 9 before 10, so a `limit` after it can keep other rows.
-- A `filter` or `derive` that compares a column with a literal of another type is refused with `plan/expression_literal_type_mismatch` (or the `runtime/` code when only the values show the type) by `run_config_only_checks`, `compile_plan` and `run_pipeline`. Edit: quote the number for a text column (`age == '7'`), remove the quotes for a number column, and write a day or a time of the column's own kind for a date or timestamp column.
-- A `when:` that compares a text column with a number, or a number column with quoted text, is refused with `plan/when_literal_type_mismatch` by `run_config_only_checks`, `compile_plan` and `run_pipeline`. Edit: put the number in quotes for a CSV column (`code == '7'`), declare the column with `logical_type` to compare it by size, or remove the quotes for a number column.
-- A `when:` that compares a text column with `True`, a boolean column with quoted text, a date or timestamp column with a text that is no day or time of its kind, or a time or binary column with any literal is refused by `run_config_only_checks`, `compile_plan` and `run_pipeline`. Edit: put quotes around `True` for a text column, none for a true/false column, write `YYYY-MM-DD` for a date, and give an offset for a timestamp with a time zone and none for one without.
-- A value that a mask strategy cannot use, or that would write wrong data, is refused at plan compile (`plan/strategy_option_value_invalid`, or the option's own reason) for the options of `geo_generalize`, `fpe`, `truncate`, `hash`, `text_mask`, `code_set`, `bucket_perturb`, `bucketize`, `categorical`, `joint_mask`, `date_shift`, `derived_aggregate`, `windowed_date`, `grouped_series`, `group_key`, `derived` and the built-in providers. Edit: write numbers and booleans without quotes, give lists as lists, and correct the value that the error names.
-- `read_csv_source`, `scan_sources` and `run_pipeline` refuse a CSV file with a header when a record has an extra field that holds something (`source_file.column_count_mismatch`). Edit: quote a value that holds the delimiter, name every field in the header, or remove the extra fields. Extra empty fields at the end of a record are dropped.
-- A Parquet source delivers only the columns of its file; a `key=value` folder such as `dt=2026-01-01` adds none. Edit: if you need the folder's value as a column, write it into the file.
-- A `faker` or composite value now differs from its row's source in more than letter case or spacing, so the output of the rows concerned changes. Edit: none in the config; mask related tables again together with this release if you join them with older output.
-- `run_config_only_checks`, `compile_plan` and `run_pipeline` refuse a foreign key child column of a masked parent key that is `passthrough`, has a `when` of its own or does not repeat the parent's rule as written (`plan/relationship_child_rule_differs`). Edit: write `from_parent`, or the rule of the parent key, with no `when`.
-- `text_redact` and `text_mask` match an IBAN at its registry country's length, whatever stands around it, so stored output can change for affected cells. Edit: none in the config; mask the data again with this release if you compare it with older output.
-- A `PreScanFinding` has six fields, not four. Edit: read `table`, `column`, `sources` and `partial` by name, not by position.
-- A comparison on a column with empty cells counts an empty cell as a `when:` does, so `!=`, `not in` and `not (...)` keep the row. A `filter` can select rows that it skipped before, and a `derive` gives `True` or `False` where it gave an empty cell. Edit: to keep the old selection in a `filter` or `derive`, test for a value first: `age == age and age != 7`. A negated `when:` keeps such a row too; to leave the empty cells out, write two comparisons: `when: age < 7 or age > 7`.
-- A list in a `filter` or `derive` takes text, numbers, `True` and `False` only. `None` and a column name inside the list are refused (`plan/expression_literal_type_mismatch`). Edit: write `x == y or x == z` for `x in [y, z]`, and leave `None` out.
-- With the `mimesis` extra, a `person_email` column that sets `domain` or `safe` draws its addresses with Faker. Edit: remove those two options to keep the old provider and its output.
-- A `random_choice` pool, a pooled `faker` provider or a composite member whose entries are one value in different letter case or spacing has fewer than two distinct values, and a run can refuse it with `own_value_no_alternative`. Edit: give three choices that differ in more than letter case and spacing, or two if neither occurs in the source.
-
-### Fixed (composite bundles are judged before a run, SYNTHETIC-IDS, 2026-12-28)
-
-- `decoy validate` refuses a `composite_custom` bundle that a run cannot draw: an unknown provider, a
-  provider with no pool of values (such as `synthetic_mrn`, `synthetic_ndc` or `uuid`), a composite
-  inside a bundle, more than 4 items, or an item without a `column` or `provider`.
-- `decoy validate` refuses a `nested` column in the single form whose child is `faker` and that names no
-  `provider`, and a `faker` child whose provider is a composite.
-- The notes of a scan for SSN, MRN, NPI, IBAN and NDC columns name an `fpe` rule that validation
-  accepts.
-
-### Added (options of the CSV reader, CSV-READER-MODES, 2026-12-28)
-
-`read_csv_source` takes two new options and a new form of `columns`:
-
-- `exact_text=True` keeps every cell as the text it is, `NA` and an empty field too.
-- `column_types={"zip": str, "day": date}` declares the types of some columns when the others are guessed
-  (`dtype=None`, whole reads): text, or dates. A date column with a cell that is no date stays text.
-  A name the file lacks is refused.
-- `columns=n` parses the first n columns.
-
-`read_csv_bytes` takes `dtype`, `exact_text` and `column_types` with the same result. A read without them gives the result it
-gave before.
-
-### Changed (memory that was not measured, MEMPROBE-124, 2026-12-28)
-
-- A run over 20,000 rows or more that wanted to measure its memory and never could now carries one
-  `warning/memory_not_measured` entry and a log line. Either the mask key was passed only as a
-  `key_provider` object (name `global_settings.mask_secret_ref` to be measured), or the measuring
-  process gave no number. A smaller job gets the log line only.
-- No measuring process is started for a keyed job whose only key is a `key_provider` object. It could
-  not have used that key.
-
-### Fixed (a nested child writes a drawn date, SYNTHETIC-IDS, 2026-12-29)
-
-A `nested` column whose child is `faker` with provider `person_dob` runs. JSON has no date type, so the
-date is text in the form that a CSV holds: `2001-02-03`.
-
-### Fixed (files written by a memory measurement, PROBE-PATHS-137, 2026-12-29)
-
-- The memory measurement before a large job writes only into a folder of its own, which is removed
-  when it ends. It never writes to the quarantine file or to any other output path of your config, and a
-  quarantine file, output directory or staging directory passed to the measurement is not used.
-
-### Changed (key types of a relationship, KEY-TYPES, 2026-12-28)
-
-- The case you meet most: a generated `sequence` is text, and a Parquet child holds the ID as an integer. Add `read_as_text: [cust_id]` to the source of the child. To keep integers in both files, give the sequence `output_type: int` instead.
-- A relationship whose two key columns can never hold an equal key is refused with `plan/relationship_key_types_differ`. An example is a customer ID that is a number in a Parquet file and text in a CSV file. Each column of a composite key is checked.
-- `decoy validate` refuses it when it can see both types, also for a generated key whose type the config fixes. If only the data shows the type, as for a key that a transform derives, the run refuses before it masks the child table.
-- `PandasExecutionAdapter.run`, `run_sequential` and the out-of-core runner check the tables they are given, whoever compiled the plan. A run with a `subset:` gives the same refusal as validation.
-- The error names the column and the change that makes the keys match, for example `read_as_text` for a Parquet source.
-- A column of unknown type or with only empty cells is not refused. Integers, decimals, floats and booleans still match each other.
-- The compiled plan warns with `plan/namespace_key_types_differ` when a number column and a text column share a `namespace` and no relationship.
-
-### Changed (whole numbers in table transforms, TRANSFORM-INTEGERS, 2026-12-28)
-
-- A `derive` or `filter` expression calculates whole numbers in 64 bits, for every integer type of the source, with or without an empty cell.
-- A result above the `int64` range is `uint64`. A result that fits neither type is refused with `derive_expression_error` or `filter_expression_error`.
-- A column of whole numbers to a negative power (`v ** -1`) is refused. Use `v ** -1.0` for the fraction.
-- `//` and `%` by zero are refused with the same codes. `//` rounds down, and `%` gives the remainder that belongs to it.
-- What an operand holds decides, not how it is written: `v.fillna(0) + 1` and `v + True` follow the same rules.
-- A comparison of a calculated whole number with a literal (`v + 1 == 9007199254740993`) is exact, as for a column.
-- A dictionary-encoded whole-number column and a yes/no column may have empty cells in a calculation, a comparison or a copy.
-- A number may stand before `//` (`7 // v`).
-- A `derive` that only copies a column keeps its type.
-
-### Changed (declared types in transforms, DECLARED-VIEW, 2026-12-28)
-
-With `logical_type: integer` on a CSV column, `age >= 18`, `age * 2` and `sort` by `age` work on the number. With `logical_type: date`, `day >= '2024-01-31'` works. The table keeps its text until the declared cast, so `dedupe` does not change. The cast counts and stores the rows that are left after the transforms, as before; a `filter`, or a `sort` with a `limit`, can now leave other rows. A column with no declared type does not change.
-
-What to edit in a config that declares a type and transforms the same column:
-
-- `code == '007'` on a declared number is refused. Remove the quotes, or leave `logical_type` out to compare the text.
-- `age != 'n/a'` is refused. Declare `n/a` in `sentinel_to_null` and filter with `age == age`. This removes each row without a value, not only those with `n/a`. To keep the empty ones, filter on a text copy of the column.
-- `'x' + code` is refused. Join a text copy of the column. A text copy is a second column of the source without a `logical_type`.
-- A comparison of the column with a text column is refused. Declare both with the same type, or compare a text copy.
-- A cell that is a sentinel is empty for the transform: `status == 'NA'` no longer finds it.
-- `sort` puts 9 before 10, so a `limit` after it can keep other rows.
-- A cell that does not parse stops the run at the first transform that reads it when `error_policy` is `fail`. A text filter could remove the row before.
-
-### Fixed (exact decimals and days in a condition, EXACT-DECIMALS, 2026-12-28)
-
-- A decimal column compares with the number as it is written, in a `when:` and in a transform: `price == 1.10` finds 1.10. It found nothing. An integer column compares exactly with a number that has a fraction, in a transform as in a `when:`. A number whose exponent is written with ten digits or more is refused.
-- A `filter` compares a `date` column with a quoted day.
-- A `derive` that names one column copies it, also text and dates. It stopped the run.
-- A text column beside a column of another type is refused in a transform. Every row had the same answer.
-
-### Changed (values that would write wrong data are refused, OPTION-VALUES, 2026-12-28)
-
-`decoy validate`, `compile_plan` and `run_pipeline` check the values of these options, on a column and
-on a `nested` child:
-
-- `fpe`: `charset`, `checksum` and `fpe_join_group`. A `nested` child counts as a member of its join group.
-- `truncate`: `length`. `hash`: `truncate`. `text_mask`: `token`.
-- `code_set`: `corpus_source`, which is `shipped` or `customer:` and a path.
-- `bucketize`: `format`, in any letter case, and `declared_integer_output`, which the engine sets.
-- `date_shift`: `group_by`. `derived_aggregate`: `column`. `windowed_date`: `anchor`.
-- `grouped_series`: `group_by`, `order_by`, `start`, `step` and `max_step`.
-- `group_key`: `group_by`, `length` and `prefix`.
-- `derived`: `expression` and `bounds`. A bound is a number or the text of a number, not a boolean,
-  and `bounds` has no name but `min` and `max`.
-  This also holds for a generated `derived` column.
-
-The options of the built-in providers are checked too, on a `faker` column, a composite group and an
-item of a `composite_custom` bundle. The tables "Option values" in `docs/strategies.md` give the valid
-values, the defaults and what a null means. The output of an accepted config does not change.
-
-### Fixed (person_email honours its options with Mimesis, OPTION-VALUES, 2026-12-28)
-
-With the `mimesis` extra, `person_email` now uses `domain` and `safe`: a column that sets one of them
-draws its addresses with Faker. A column without them keeps its output.
-
-### Fixed (rows kept on purpose pass the post-scan, POST-SCAN-KEPT, 2026-12-28)
-
-- With `post_scan.integrity`, a run is no longer withheld for the rows outside a rule's `when:` condition, or for a child key whose whole key chain keeps every row (each parent `passthrough`, no `when:`, no replaced orphan).
-- Such a column gets a `warning` with the number of kept rows, where its rows can be compared. A detector hit in those rows is a `warning` with the number of matches, and does not block.
-- In a `when:` column of `hash`, `redact` or `tokenize`, one selected row that still holds a detected source value fails. So does one in a `text_redact` column where a listed detector matches.
-- Every other child key is checked in full, as before. A run can still be withheld where a parent has a `when:` or orphans are kept under a replaced key; the finding names a parent with a `when:`.
-
-### Added (read a whole-number column of a Parquet file as text, READ-AS-TEXT, 2026-12-28)
-
-A Parquet source takes `read_as_text: [cust_id]`. Decoy then reads the column as the text of its
-digits, so an ID that is a number in a Parquet file masks and joins like the same ID in a CSV file.
-It works for a local file, S3 and Google Cloud Storage, on every route, and in a profile, a scan and
-a subset. Large IDs keep every digit.
-
-The column must be stored as an integer or as a decimal with scale 0. Another type is refused with
-`config/source_file.read_as_text_unsupported` before a row is read. The column is text for every
-rule and in the output, so a `when:` condition, a `filter` and a `derive` need quotes: `cust_id == '7'`.
-Validation says so before a run, with the schema of the file and without it. With a `logical_type`
-the column has that type. A table that you pass to `run_pipeline`
-yourself must hold the column as text already.
-
-`LazySource`, `SubsetSource` and `iter_parquet_chunks` take the same `read_as_text`. A config without
-the setting keeps its output and its hashes.
-
-### Changed (extra fields of a CSV record, CSV-RECORD-WIDTH, 2026-12-28)
-
-A value of a CSV file is always read under the header name at its position.
-
-- Extra fields at the end of a record that are all empty are dropped, one or more of them, in any record:
-  `1,Ann,` and `1,Ann,,,` under `id,name` are read as `1,Ann`. Empty means nothing between the delimiters, or
-  `""`. A blank is a value.
-- An extra field that holds something has no name, so scan, init, fit and run stop with
-  `source_file.column_count_mismatch`. The text gives the table, the record, its line and both numbers of
-  fields ("at least N" when a quoted field is still open), and no cell. A head sample is checked for the
-  rows it returns; a random sample checks the whole table.
-- A record with fewer fields is read as before, with empty last columns.
-- The rules are the same for local, compressed and cloud files, whole or in chunks. A lookup file with an
-  extra field that holds something is refused with `lookup_file_unreadable`. A file without a header must
-  have the declared number of fields in every record, as before.
-- A run with a transactional sink, as `decoy run` uses, publishes nothing. A plain callable `sink` keeps the
-  tables it was given before the refusal, because it publishes table by table.
-- `docs/recipes.md` shows how to find the cause and repair such a file.
-
-### Fixed (functions in a listed `derive`, DERIVE-NAMES, 2026-12-28)
-
-- A `derive` column listed under `columns` runs when its expression calls a function or uses a word operator: `abs(age)`, `age in [7, 9]`, `age > 3 and ok`. Validation accepted it, and the run stopped with `source_file.declared_column_missing`.
-- A column may carry the name of a function, such as `abs`: `abs(abs)` calls the function on the column.
-- An error about two types names the column, not the function.
-
-### Changed (types in a derive, DERIVE-TYPES, 2026-12-28)
-
-- A `derive` follows the type rule of a `filter`. A comparison of a text column with a number (`age == 7` on a CSV), or of a number column with quoted text, is refused with `plan/expression_literal_type_mismatch`, or with the `runtime/` code when only the values show the type. The new column had the same answer in every row. Quote the number (`age == '7'`), or remove the quotes for a number column.
-- `None` or a column in a list, a text that is no day beside a `date` column, and a text that names no fixed moment beside a timestamp column are refused too.
-- A calculation is judged by the type of its result, in a `filter` too: `first_name + 'x' == 7` is refused.
-- Validation judges a CSV column that the config does not list, and the run judges a column with no value by the type that the source gives it.
-
-### Changed (types in table transforms, TRANSFORM-TYPES, 2026-12-28)
-
-- A `filter` that compares a text column with a number (`age >= 18` on a CSV), or a number column with quoted text, is refused with `plan/expression_literal_type_mismatch`. The error names the place, the column and the edit.
-- A type that only the values show is refused with `runtime/expression_literal_type_mismatch`, before the table gives output.
-- A `filter` or `derive` that calculates with a text column (`age * 2` on a CSV) is refused by validation. It stopped the run before.
-- `derive` joins text columns: `first_name + ' ' + last_name`. A missing part gives a missing result.
-- A `filter` compares a timestamp column as a `when:` does: exact in every unit, with one answer for a blank row. A text that names no fixed moment and a number are refused, and so is a time with an offset on a column with no time zone, or one with no offset on a column with one.
-- A blank cell in a `filter` counts as in a `when:`: `!=`, `not in` and `not (...)` keep the row, in every storage form and also in a calculation or a comparison of two columns. In a column of a nullable type, such as an integer column with blanks, the row was dropped. A comparison in a `derive` gives True or False for such a row; it gave an empty cell.
-- A list in a `filter` takes text, numbers, `True` and `False` only. `None`, and a column inside the list, are refused.
-- A column that holds a dictionary compares by its values, not by the order of the dictionary.
-
-### Changed (dates and other types in a `when:`, WHEN-DATES, 2026-12-28)
-
-- A `when:` on a `date` column takes a quoted day: `day >= '2024-01-31'`, `day in ['2024-01-30', '2024-01-31']`. It selects the rows of those days on every route.
-- A day or time past the year 2262 compares exactly on date and timestamp columns, also in a list.
-- Every other pair of types is refused. When the schema is known, that is before any output. In a stream of chunks, a type that first shows in a later chunk is refused at that chunk; the chunks before it are already delivered. The error says what to write: quotes around `True` for a text column, no quotes for a true/false column, `YYYY-MM-DD` for a date, an offset for a timestamp with a time zone and none for one without.
-- A blank cell counts the same in every storage form of a column: `!=`, `not in` and `not (...)` select it. In a Parquet file written by pandas with nullable types (`string`, `boolean`, `Float64`), `not (...)` left the blank rows out.
-- `now`, `today`, a time with no day (`10:00`) and a time with a zone name that is not known (`05:15 EST`) are refused on a timestamp column. Write the day, and the offset as numbers.
-- An empty text (`seen == ''`) on a timestamp column is refused. It selected the blank rows.
-
-### Changed (column names are read the same in every spelling, HINT-NAME-FORMS, 2026-12-28)
-
-The scan now finds columns by name in camel case, with a hyphen, a dot or a space, as it does in
-snake case: `PatientId`, `patientID`, `patient-id`, `patient.id` and `Patient Id` read as
-`patient_id`, `FirstName` as `first_name` and `IPAddress` as `ip_address`. This holds for the
-built-in detectors, the name hints you add to a scan and the hints of a custom detector. Each step
-uses the hints it knows: the post-scan runs the built-in detectors with their own hints, not the
-hints or custom detectors you gave to a scan. A name that matched before still matches.
-
-A broad word hints in the same way: `ProductName` gets the same hint as `product_name`, and
-`ProductPhotoID` the same as `product_photo_id`. A scan of tables with such names can report more
-columns, and `starter_config` can choose another strategy for them.
-
-### Fixed (a folder name adds no column, NO-FOLDER-COLUMNS, 2026-12-27)
-
-A Parquet source delivers the columns of its file; a folder name adds none. The rule holds for
-every read of a source: run, profile and scan, on every route. A column of the file that has the
-folder's key name keeps its own values. If you need the folder's value as a column, write it into
-the file.
-
-### Changed (a masked value differs in more than letter case, OWN-VALUE-FOLD, 2026-12-27)
-
-A `faker` or composite value differs from its row's source in more than letter case and outer or
-repeated spaces: `RIVERA` and `Rivera` are one value. This holds for pooled `faker` providers,
-`random_choice`, nested `faker` children and composite members. A first keyed pick that is the
-source under this comparison takes the second keyed pick. In `reuse` mode every other row keeps its
-value. In `unique` and `match_source_cardinality` another value can move with a changed pick. With
-`keep: [state]`, a state in a spelling that only this comparison knows (for example with a dotless i)
-now counts as that state, so its row draws from that state instead of the whole country. A
-two-value set over one of its values, in any letter case, is refused (`own_value_forced_swap`).
-Each pool's own-value index counts toward the pool byte budgets, and it is now larger: per slot of a
-10,000-value pool, `lorem_text` goes from 417 to 604 bytes and `person_email` from 290 to 351, and
-pools with few distinct values (first and last names, states) grow by under 5 bytes. A run close to
-a pool budget can be refused (`pool_exceeds_cache_budget`,
-`out_of_core_faker_pool_budget_exceeded`): lower `pool_size`, or mask fewer pooled columns in one
-out-of-core run.
-
-### Fixed (the scratch folder list needs no lock, SCRATCH-LOCK, 2026-12-28)
-
-- The list of scratch folders needs no lock, so removing a dropped scratch folder never waits on one. The progress channel, `RunResultCollector` and `SpanRecorder` take no such lock when a dropped stream reports its last rows. Their numbers do not change.
-- `SpanRecorder` takes a time that is too large for nanoseconds as zero. The progress channel no longer counts a failed sink for it.
-- `ProgressSink` now says what it promises: each event has its own number, and events arrive in that order when no two are emitted at the same time. Events of two threads can overlap and arrive out of order, as before. So can an event that garbage collection emits while its thread emits another.
-- A progress sink of your own can also be called from garbage collection. If it needs a lock, use `queue.SimpleQueue` or `threading.RLock`, not `threading.Lock` or `queue.Queue`.
-
-### Changed (a child key declares the rule of its parent key, CHILD-KEY-RULE, 2026-12-28)
-
-A foreign key child column holds the masked values of its parent key, so a config must not give the two different rules. `decoy validate` and `decoy run` refuse such a config with the new reason `plan/relationship_child_rule_differs`. The error names the child column and says why: a key and its child must hold the same masked values. A run refuses it at plan compile, before a table is masked.
-
-- To fix it, write `strategy: from_parent` on the child, or give it the rule of the parent key. Neither takes a `when`. Do not delete the column from the table: a file column that is not listed is refused.
-- `passthrough` under a masked parent key is refused. It stays valid under a parent key that is not masked.
-- A rule of its own is accepted on a child when it is the parent's rule as written, after the column model filled its defaults: the same strategy, provider, options and other settings, with the same types, and the same namespace. `deterministic: false` equals leaving it out. A default inside `provider_config` that only one of the two writes is a difference. A child without a namespace has its parent's.
-- In a chain, a child's rule has to match the rule at the top and, under `orphan_policy: remap`, the rule that masks the orphans. A child of two parents has to match both. When those rules differ, only `from_parent` fits.
-- A key in the middle of a chain may keep a rule of its own when the relationship below it uses `orphan_policy: remap`, because that rule masks the orphans of the table below. It takes no `when`: keep the rule and remove the `when`.
-- A `.decoy` link already uses `from_parent`.
-
-The output of a config that is accepted does not change.
-
-### Changed (an account or chart column of words is not a record number, MRN-DIGIT, 2026-12-28)
-
-When the only hint in a column name is `account`, `acct` or `chart`, the `mrn` detector counts a
-value only if it holds a digit. `account_status` with `active` and `lapsed`, `account_type` and
-`chart_type` are no longer reported as medical record numbers: the check before a run does not name
-them, and `starter_config` gives them `redact` with a note to review, not `hash`. In such a column,
-values without a digit count against the 40% match rate.
-
-A name that says identifier keeps the old rule, so codes made of letters alone are still found:
-`mrn`, `patient_id`, `customer_id`, `employee_id`, `account_id`, `account_number`, `chart_number`
-and the like, and each name hint you add for `mrn`. In a name that holds `account`, `acct` or
-`chart` as a word, `-`, `.` and camel case count as `_`: `account-id` reads as `account_id`.
-
-### Fixed (a number with a huge exponent counts as text, NUMBER-EXPONENT, 2026-12-27)
-
-A CSV cell or a text cell with an exponent of ten or more significant digits counts as text that is no
-number, as `1e400` does. An id of the same shape is text too.
-
-- A CSV column with such a cell is read as text, all its cells. The other columns keep their types and
-  values.
-- `bucketize` reports the cell as a `format_error`, or reads it as 0 when the exponent is negative.
-  `top_code` does the same in a pandas `string` column. In an object column it compares the exact
-  number, so one above the cap gets `over_label`.
-- New in `decoy_engine.profiling`: `long_exponent_mask`, for a program that calls `pandas.read_csv`
-  itself.
-
-### Changed (wrong option values are refused before a run, OPTION-VALUES, 2026-12-28)
-
-`decoy validate`, `compile_plan` and `run_pipeline` check the values of these options, on a column and
-on a `nested` child:
-
-- `geo_generalize`: `type`, `cascade`, and `k_threshold`, a whole number of 2 or more. `suppress` is
-  the last level of a `cascade` and is in it once.
-- `fpe`: `validate_luhn` and `preserve_separators`. Without a `checksum`, `validate_luhn: true` needs a
-  charset of digits only.
-- `truncate`: `from_end`.
-- `code_set`: `code_set`, `chapter_preserve` and `mode`.
-- `bucket_perturb`: `bucket`.
-- `categorical`: `weights`, one number for each category. The message names the rule that the list breaks.
-- `joint_mask`: `columns` that are given, `reference`, and `key_by`, which in mode `mask` names a column
-  that the table declares.
-- `faker`: `locale`, one that the provider has.
-
-The message names the strategy, the option and the valid values, and the path names the table and the
-column. The value that was written is not repeated. A value without a reason code of its own gets
-`plan/strategy_option_value_invalid`. A number or boolean in quotes is text and is
-refused. A required option is also reported when the column has no `provider_config`, and a null
-`provider_config` is an empty one. The output of an
-accepted config does not change. `docs/strategies.md` has a table of the valid values.
-
-### Changed (a `when:` compares values of one type, WHEN-TYPES, 2026-12-28)
-
-- A `when:` that compares a text column with a number (`code == 7`), or a number column with quoted text (`age == '18'`), is refused by validation and by the run with `plan/when_literal_type_mismatch`, before any output. This holds for every comparison, `in`, `not in`, and each part of `and`, `or` and `not`.
-- What to change: a CSV column is text, so put the number in quotes (`code == '7'`). To compare a CSV column by size, declare it as a number with `logical_type`. For a number column, remove the quotes.
-- The error is a `PlanCompileError` with `path` (the place of the condition) and `reference` (the compared column, empty when its name is not safe to print). Its text never shows the condition or a value.
-- `run_config_only_checks` takes an optional `sources`, the schemas a caller has read, and then checks the types of Parquet columns too.
-- Text order (`code > 'M'`), quoted dates on a timestamp column, booleans, and the tests for a value (`code >= ''`, `age < 0 or age >= 0`) work as before.
-
-### Fixed (IBAN spans in free text, IBAN-SPANS, 2026-12-27)
-
-- The `iban` span detector matches a number of a registry country at that country's length, in either case, with at most 30 whitespace characters between two characters, whatever stands before or after it. A run of capitals, digits and whitespace that passes mod 97 for a country in the engine's own list also matches, at any IBAN length: the first four characters written together, then 11 to 34 such characters, 15 to 34 letters and digits in all. A number outside both is not matched. Spans that overlap are one span, and two numbers that only touch are two.
-- A compiled companion built for an older detector catalog is not used for text detection; the Python path runs.
-
-### Added (a check for unmasked sensitive columns before a run, PRE-RUN-CHECK, 2026-12-27)
-
-`check_unmasked_columns` reads a config and a scan of its sources and names each sensitive column
-that the run leaves as it is: table, column, what it looks like, the rule's strategy and whether
-only some rows are masked. It holds no value from the data. A column passes only when the config shows that every detected
-kind goes in every row. A rule that can leave a value readable, `bucketize`, `top_code` and
-`shuffle` among them, is named, and so is a `derive` copy of a flagged column.
-
-A `post_scan.dismissed` entry confirms a column for good, and no longer needs
-`post_scan.integrity: true`. For a partial finding or a column with a rule, the entry names
-`strategy: passthrough`.
-
-### Changed (the licensor is named, LICENSOR-NAME, 2026-12-27)
-
-- `LICENSE`, `NOTICE` and `TRADEMARKS.md` now name Cameron Keeperman as the licensor in place of a placeholder company name. The license terms do not change.
-- The `LICENSE` in the source of `decoy-engine-native` changes too. Companion wheels that are already published keep the text they shipped with.
-
-### Changed (native companion version 0.2.1, NATIVE-0-2-1, 2026-12-28)
-
-- The native companion `decoy-engine-native` is now version 0.2.1. Its `LICENSE` names the licensor, and its `text_redact` kernel finds IBAN spans by the rule of the IBAN entry of this release (detector catalog version 4). No other kernel changes.
-- The ABI stays `decoy-native-abi-5`, so this engine works with companion 0.2.0 and with 0.2.1. With 0.2.0 installed, the engine sees a different detector catalog and runs text detection in Python until you install 0.2.1. The result is the same and it is slower. Nothing else changes.
-
-### Changed (a date warning never prints a cell, DATE-PARSE-WARNINGS, 2026-12-27)
-
-A scan, a starter config, a fit, a post-scan and a run read dates through one function that drops the
-warnings of the date library, because their text holds the cell. Results do not change.
-
-### Added (a fit can detect on the text of the file, FIT-DETECTION-TEXT, 2026-12-27)
-
-`distribution_snapshot_document` takes the optional `detection_text`: the same table with every cell as
-text. The statistics read only `df`. A column is withheld when a detector knows its text or its typed
-form; a number written with two or more decimals is an amount, and its text decides. The two frames hold the same columns and
-rows, or the call raises a `ValueError`. See `docs/distribution-integrity/snapshot-and-fidelity.md`.
-
-### Changed (detectors read whole numbers as digits, NUMBER-COLUMN-DETECTION, 2026-12-27)
-
-The detectors read a whole number in a float column as its plain digits, without `.0`. A text cell
-written as `123456789.0`, `1.23456789E+08` or `1.23456789E8` reads as its written digits; `1234567890.00` stays an
-amount. The rule holds in a scan, a fit and the post-scan. `decoy fit` withholds a sensitive number
-column also when a cell is empty.
-
-Whole amounts in a float column can look like ZIP codes or phone numbers, as whole-number columns can.
-A kind is reported when enough of the non-empty cells match it.
-
-A floating-point Parquet column gets `redact` from `starter_config` when the usual strategy of its kind
-cannot read decimals. The note says so: `found ssn, stored as decimal numbers` (note kind `stored_decimal`).
-
-### Changed (a CSV scan reads numbers as the file writes them, SCAN-READS-TEXT, 2026-12-27)
-
-`scan_sources` gives the detectors the text of the columns that hold numbers in a local CSV file, so
-leading zeros and written decimals count. A float column whose non-empty cells are all written as whole
-signed 64-bit numbers has the type `integer` and an exact count of different values in the scanned rows.
-
-An integer column of a Parquet file is scanned as whole numbers, exactly, also when it holds a null.
-
-The scan stops with `runtime/lazy_source_changed` when the rows it reads the second time do not match
-the first. `profile_columns` takes the optional `text`, the columns as the source writes them.
-
-### Changed (`decoy init` reads ZIP codes as ZIP codes, INIT-STARTERS, 2026-12-27)
-
-- A ZIP column is now written as `geo_generalize(type: zip, cascade: [zip3, suppress])` instead of `truncate(length: 3)`. It keeps three digits or writes an empty cell.
-- A cell comes out empty when it is not a 5 or 9 digit ZIP code, such as a number that lost its leading zero, or when its 3-digit area is withheld: 20,000 people or fewer in the 2000 or 2020 Census, or not known. The note beside the column says that a cell can come out empty, and the run counts the cells it could not read. Store ZIP codes as text with all their digits to keep them.
-
-### Changed (a ZIP column runs in chunks, ZIP-CHUNKS, 2026-12-27)
-
-- A `geo_generalize` column that keeps 3 digits or nothing no longer needs the whole file in memory. This holds for `type: zip` with no step but `zip3` before `suppress` and a `k_threshold` of 20,000 or less. Such a job runs on the chunked route, on the out-of-core route for tables with a foreign key, and beside generated tables.
-- The output and the numbers in the warnings are the same as in a run with the whole file. A run gives at most one warning of each kind per column. A ZIP column of a table without rows is text.
-- Every other cascade or `k_threshold` keeps its present route.
-
-## [0.28.24] - 2026-12-27
-
-### Breaking for consumers
-
-- masked values change once. To join old and new data, mask both with one release: keep the source, and mask it again with 0.28.24, parents and children together. Check the old config with `decoy validate` first, because this release refuses more options (see below). Every keyed strategy except `hash` now has a key root of its own: `faker` (not a position draw, `deterministic: false`), `categorical`, `shuffle`, `date_shift`, `bucket_perturb`, `windowed_date`, `formula`, `fpe`, `text_mask`, `tokenize`, `code_set`, `joint_mask`, `grouped_series`, `group_key` and multi-column groups. `date_shift`, `bucket_perturb` and the date spans of `text_mask` also no longer draw the source's own day, and a ZIP column of `geo_generalize` holds more empty cells (see below). `hash` tokens do not change. The promise that a release keeps masked values starts with 1.0; until then the changelog names each change
-- reverse an `fpe` column with the release that masked it. On a file masked with 0.28.23, `unmask_pipeline` of 0.28.24 can return wrong values with the status `reversed_unverified` and no error. Unmask such files before you upgrade, or keep 0.28.23 with the config and the mask secret. 0.28.23 reverses a column by the rule the column itself declares, so its answer is right only when that rule made every value: not behind a `when:`, and for a foreign key child only when the child declares `fpe` with the parent key's namespace and options and has the parent column's name or its `fpe_join_group`. For any other child, take the values from the source: the masked files do not prove which parent a row had. A column with `vault: true` still comes back from the vault file that 0.28.23 wrote, with the same config and secret; a value that the vault does not hold, or holds for two sources, stays masked
-- a `categorical` column needs a mask secret on every entry point; a run without one is refused with `keyed_strategy_requires_secret`
-- the namespace `vault` and a namespace that holds `/computed:` are refused (`plan/namespace_reserved`, `computed_draw_namespace_reserved` or `runtime/namespace_reserved`): choose another namespace
-- a `provider_config` or `strategy_config` key that the column's mask strategy does not read is refused at plan compile (`plan/strategy_option_unknown`): remove the key or correct its spelling. A `pool_size` that is not an integer is refused too (`plan/pool_size_not_integer`)
-- `run_config_only_checks`, `compile_plan`, `run_pipeline` and `run_mask_chunked` refuse an unknown key or a wrong value in the options of `text_redact`, an unknown key or a wrong `ner`, `unmatched_span_policy` or `sub_floor_span` in those of `text_mask`, and an unknown key in a `nested` `provider_config`
-- `run_config_only_checks`, `compile_plan`, `run_pipeline` and `run_mask_chunked` require `date_shift`, `text_mask` and `windowed_date` day bounds to be exact integers of at most 36,500 days; `jitter_days` starts at 1. `date_shift` and `text_mask` refuse the window `min_days: 0, max_days: 0`, and `text_mask` swaps a pair written high first
-- `run_config_only_checks`, `compile_plan`, `run_pipeline` and `run_mask_chunked` require a `date_shift` `date_format` to write a full date and a `bucket_perturb` `date_format` to be fine enough for its bucket, for every column type. Both refuse a week form that the parser refuses, such as `%Y-W%W`
-- `run_config_only_checks`, `compile_plan` and `run_pipeline` require a `joint_mask` column to list itself in `provider_config.columns` and every listed column to be declared in the table, and refuse a `joint_mask` group on a foreign key child when nothing else masks a listed column, and `joint_mask` as a nested child
-- `run_config_only_checks`, `compile_plan` and `run_pipeline` refuse a relationship child key column that names a masking strategy when its parent key can stay unmasked, a masked member of a composite child key that the same table, or a table that leads back to it, reads as a parent key, and a `remap` or `fail` relationship that an unmasked orphan can pass. The full-frame and sequential routes refuse more jobs with composite child keys (`plan/relationship_key_order_unsupported`)
-- `run_config_only_checks`, `compile_plan`, `run_pipeline`, `run_mask_chunked`, `run_mask_pipeline_chunked` and `estimate_job_capacity` refuse a config whose `tables`, `columns`, `generate_columns`, `transforms`, `relationships`, `children` or key `columns` is not a list
-- a `geo_generalize` column with `type: zip` writes an empty cell for a value that is not a ZIP code of 5 or 9 digits, and no longer writes 112 more 3-digit prefixes: their rows take the next step of the cascade. The detail counts of `geo_generalize_cascade` change: they leave out cells that are blank or not a ZIP code, and rows at the first step of the configured cascade. The reference table `us_zip3_population` is version 2.0: it has a row for each prefix with a census count, not only for the restricted ones, and the new columns `population` and `small_2000`. Code that read its rows as the restricted list must change
-- `unmask_pipeline` leaves a column masked when `fpe` made only some of its values, and reports it with the new status `not_reversed_mixed`. A foreign key child is settled by its parent key's rule, and a column that lost composite keys is `irreversible` where it was `untouched`. Read a status you do not know as not reversed, and read the `detail` and `UnmaskResult.warnings` too: a column with the status `reversed_unverified` can have rows whose key was lost. A table with `columns` that table validation refuses now raises `PipelineConfigError`
-- a post-scan report holds more warnings. A detector match on a `passthrough` column is by default a `warning` where it was `info`, so `warning_count` rises and `pass_count` falls. With `post_scan.distribution`, a column whose non-null values were 90% distinct or more adds a `distinct_ratio` warning when a cutting strategy such as `truncate` lost more distinct values than there are quarantined rows. A tool that stops on any warning can stop now. The message of a finding about a kept column says what to do next
-- `date_shift` with `group_by`: rows with the same empty or blank text as group value no longer share one shift. Each date in such a row shifts on its own, as with a null, and the new warning `warning/date_shift_group_value_empty` counts the rows. Put a real group value in rows that must move together
-- two error types change. `run_mask_chunked` raises `ExecutionError` with `gated_string_output_on_numeric_unsupported` for a `truncate` rule with `when:` on a number column; it raised `PlanCompileError` with `when_string_output_on_numeric_unsupported`. A text cell with a lone surrogate under `faker` is refused with `cell_unreadable` also when the native companion is installed
-- the starter config of `decoy init` picks other rules for some columns, and its results hold new words: the note kinds `values_only`, `name_key` and `schema_fit`, the `decided_by` word `name_key` and the `inferred_key` value `name`. A note can have one more part. Code that lists these words must add them. A config you already have does not change
-- the disguises `hipaa` and `gdpr` have version 2026-12-27, and `hipaa` is named "HIPAA identifiers". A tool that compares a recorded version or name sees the change. A config made from the new `hipaa` starts its ZIP cascade at `zip3`
-
-### Changed (`decoy init` hashes a column named like a key, INIT-STARTERS, 2026-12-27)
-
-- A column whose name ends in the word `id`, `key`, `uuid` or `guid` is now written as `hash` instead of `redact` when no detector matched the column. This applies when source and target are CSV or Parquet and the column is stored as text or a whole number. A column that the optional model links to a kind without its own rule, or to a card security code, stays `redact`. Two files that you scan one at a time now give the same token for the same key, so their rows still join when both use the same mask secret, the same namespace and the same stored type.
-- The note says `key by its name, hash keeps equal values equal`. A hashed column shows which rows share a value, so check the line and change it to `redact` if the column is not a key.
-
-### Added (`decoy init` says which columns no longer fit, INIT-STARTERS, 2026-12-27)
-
-- The note beside a column now says when the masked output may not fit the old column type, length or unique rule. Examples are "number becomes text, 64 characters" for a hashed number and "length can change, values can repeat" for a made-up email address. `init --json` gives the same facts as full sentences, and the legend at the top of the file explains the words.
-- The new note kind is `schema_fit`. The note itself changes no rule.
-- The legend line for a number that looks like a key now says what a join needs: `hash`, one namespace and the same stored type.
-
-### Changed (truncate reads whole numbers with empty cells, TRUNCATE-EMPTY-NUMBERS, 2026-12-27)
-
-A `truncate` rule runs on a column of whole numbers with empty cells, in pipelines and in the
-`gdpr` and `pci` disguises. `truncate(3)` on `60601, 7, empty` gives `606, 7, empty`: each empty
-cell stays empty and every other cell is read as the whole number. `categorical` refuses such a
-column with `null_bearing_int_unsupported`. A `truncate` rule with `when:` on a number column is
-refused, in chunked runs from the source schema, before the first chunk. For this case
-`run_mask_chunked` now raises `ExecutionError` with `gated_string_output_on_numeric_unsupported`
-instead of `PlanCompileError` with `when_string_output_on_numeric_unsupported`.
-
-`truncate` cuts the text it gets, so the ZIP code `2134` stored as a number gives `213`. Use
-`geo_generalize` for US ZIP codes.
-
-### Changed (the ZIP text of the `gdpr` disguise, GDPR-ZIP-TEXT, 2026-12-27)
-
-- The `gdpr` disguise has version 2026-12-27. The text of its ZIP rule says what the rule does: it keeps the first 3 digits, so a row shows an area and not an address, and small areas stay visible.
-- The rules are the same. A tool that compares the version of the disguise with a recorded one sees the new date.
-
-### Fixed (the release tool can certify the CLI bundle for DP fits, DP-BUNDLE-ROW, 2026-12-26)
-
-`scripts/release/stamp_release.py` refused to add the first certified row for the Python 3.12.16
-release bundle. It also computed that row without the native companion and the NER model, which the
-bundle installs beside its lock, so the row could not match a real bundle. It now adds the first row
-and covers both packages. The new required option `--cli-inputs` names the CLI's
-`release_inputs.toml`, which pins them. This entry adds no certified row, and the check that refuses
-an uncertified install is unchanged.
-
-### Fixed (unmask reports lost and possibly masked keys, UNMASK-DETAILS, 2026-12-27)
-
-`unmask_pipeline` counts the rows of a composite key that are null on every column it reports, also when nothing else masks the key or a vault settled the column. A column that lost such values is `irreversible` where it was `untouched`, and so is one that lost every row. A column that came back for its other rows keeps its status, with the number of lost rows in the detail. `UnmaskResult.warnings` names each of them.
-
-A single-column foreign key that the config does not list is still left as it is. When a rule masked its parent key in another table, the report now says that the column may still hold the parent's masked value.
-
-`with_stamped_mask_tables` copies a table before it validates it, so a `ColumnConfig` you pass in is not changed.
-
-A text cell that cannot be encoded (a lone surrogate) under `faker` is refused with `cell_unreadable` with the native companion installed, as it is without it.
-
-### Changed (post-scan warns about kept columns, POSTSCAN-KEPT, 2026-12-27)
-
-With `post_scan.integrity: true`, a `passthrough` column that still matches a detector is now by default a
-`warning` in the report, not `info`. The message says how to confirm the choice with a
-`post_scan.dismissed` entry, which turns the finding back into `info`. When another
-rule also writes the column, the message of a regex finding asks you to check the output. A finding
-raised because too many values equal their source keeps its own severity and cannot be dismissed. A warning does not block a
-run, and `post_scan.ner_findings: fail` does not fail a `passthrough` column. Exit codes and the
-report tag do not change.
-
-### Changed (a masked date is never the real date, DATE-NEVER-REAL, 2026-12-27)
-
-`date_shift` never shifts by 0 days. A window that holds 0 uses its other days only, each with the
-same chance: `-30` to `30` gives 60 possible shifts, `0` to `1` always gives `+1`. The rule holds for
-`jitter_days`, `group_by`, `nested` children, date columns, zoned timestamps and the date spans of
-`text_mask`, on every route. Three cells can still hold the source date: a date listed in
-`preserve_values`, a row outside the `when:` of the column, and a date of a zone that skipped a whole
-calendar day (`Pacific/Apia` skipped 2011-12-30), when the shift lands on that day.
-
-`bucket_perturb` never draws the source's own day; `preserve_values` and rows outside the `when:` keep
-theirs. The result stays in the same week, month or
-quarter, and every other day of it has the same chance. With a format that does not write the full
-date, such as `%Y-%m` in a `quarter` bucket, the text can still be the same.
-
-To compare or join old and new masked dates, mask the source again with this build. The rules for day
-bounds and date formats in this release can refuse an old config; correct it first.
-
-`date_shift` `group_by` is now described in `docs/strategies.md`. A `group_by` that names no column of
-the table is refused with a text that says what to do (`plan/date_shift_missing_group_by_ref`). A run
-with rows that have no group value (null, empty or blank text) reports their number in the new warning
-`warning/date_shift_group_value_empty`: a date in such a row shifts on its own. Before, rows
-with the same blank text shared one shift.
-
-### Changed (one key root per masking strategy, KEY-LABEL-SEPARATION, 2026-12-26)
-
-Each of `faker`, `categorical`, `shuffle`, `date_shift`, `formula`, `fpe`, `text_mask`, `tokenize`,
-`code_set`, `joint_mask`, `bucket_perturb`, `grouped_series`, `windowed_date`, `group_key` and a
-multi-column group derives from its own root, HKDF-SHA256 of the mask key with the label
-`mask-strategy/<name>/v1`, also inside `nested`. `hash` tokens, vault files and vault-backed reversal
-are unchanged. `categorical` with `deterministic: false` changes once too; a `faker` position draw is
-unchanged. To join old and new rows, mask the source again with this build, parents and children
-together. Reverse an `fpe` column with the build that masked it.
-
-An existing mask secret stays in use. A `categorical` column needs a mask secret on every entry point
-(`keyed_strategy_requires_secret`), so a caller that ran it without one must supply one.
-
-The namespace `vault` and a namespace that holds `/computed:` are reserved for the engine on every
-path a config writes a namespace: `plan/namespace_reserved` or
-`computed_draw_namespace_reserved` at compile, `runtime/namespace_reserved` at run. The support
-probe digest changes with `fpe` and `faker`.
-
-### Changed (the `hipaa` disguise, HIPAA-IDENTIFIERS, 2026-12-27)
-
-- The `hipaa` disguise is now named "HIPAA identifiers" and has version 2026-12-27. Its texts say what the rules cover: 17 of the 18 identifier categories of 45 CFR 164.514(b)(2), A to Q, for the columns a scan recognises. It is not a Safe Harbor certification. Dates are shifted, not reduced to the year, and ages over 89 are not grouped. Review your data for additional identifiers listed in 45 CFR 164.514(b)(2).
-- The ZIP rule starts at three digits: `cascade: [zip3, state, suppress]`. A config made from this version writes no full ZIP.
-- The other rules, the triggers and the expected fields are the same. An existing `hipaa` config keeps the cascade it holds. To write no full ZIP, remove `zip5` from it. Such a config also gets the new ZIP behaviour of `geo_generalize` in this release, because that is a change of the engine. A tool that compares the version of the disguise with a recorded one sees the new date.
-
-### Changed (ZIP cells and small areas in `geo_generalize`, GEO-ZIP-FORMS, 2026-12-27)
-
-- A cell is read as a ZIP code only when it has 5 digits, 9 digits, or 5 and 4 digits with a hyphen or a space between them. Blanks around it are ignored, and a number is read as the whole number it holds. Any other cell that is not blank takes the last step of the cascade, `suppress`, and comes out empty. Examples are `2134`, `12` and `K1A 0B1`.
-- The run says how many such cells a column has, in the new warning `warning/geo_generalize_zip_unreadable`. A ZIP that lost its leading zeros is one cause. It is not padded, because the value alone does not say which ZIP it was. Store ZIP codes as text, or pad them to 5 digits before the run.
-- The population behind the 3-digit step now comes from the 2020 Census (Demographic and Housing Characteristics File, all ZCTAs with the same first three digits). Six prefixes with 20,000 people or fewer are new: 202, 204, 205, 369, 753 and 772. The 17 prefixes of the earlier list, from the 2000 Census, are still withheld. The `zip5` step counts rows only: it can keep a full ZIP that `k_threshold` rows share.
-- A 3-digit prefix without a census count is withheld too. These are prefixes not in use, military mail, and the island areas 008 and 969.
-- The warning `geo_generalize_cascade` counts only rows below the first step of the configured cascade. With `[zip3, state, suppress]`, a run in which every row keeps 3 digits gives no warning. A cell that is not a ZIP code counts in `geo_generalize_zip_unreadable` only, and a blank cell in neither.
-- A `type: lat_lng` cell that holds `nan` or `inf` is not a coordinate: it comes out empty and counts in `rows_suppressed`, unless `suppress` is the first step of the cascade.
-- A warning of a strategy inside `nested` now names the column that holds the JSON text, for every strategy.
-
-### Changed (what `decoy init` now writes, INIT-STARTERS, 2026-12-27)
-
-- A column that is recognised only by its values, with no hint in its name, is now written as `hash` when the usual starter for that kind cuts, merges or blanks values. An example is an order number that looks like a ZIP code. The same value gets the same token in one namespace, so a join holds, and the review note says why and how to change it. A column whose name hints its type keeps the suggestion it had. A column stored as a float or as a timestamp with no zone keeps it too, because `hash` cannot read those types.
-- A card security code (CVV) that the scan detects is written as `redact`, with or without a hint in the column name. A column used as a join key still gets `hash`.
-- A diagnosis code (ICD-10) column is now written as `hash`. When the column name says diagnosis, the note names `code_set` as the choice for output that still looks like a code.
-- The ZIP note now gives the whole Safe Harbor rule: 3 digits only where the area has more than 20,000 people, else 000. `truncate` does not write 000.
-- A run with `post_scan.distribution` now warns when a column whose non-null values are 90% distinct or more loses distinct values under a cutting strategy such as `truncate`, more than quarantined rows can explain. `redact` is not reported.
-
-### Fixed (unmask returns the source value or says it did not, UNMASK-ORIGIN, 2026-12-27)
-
-`unmask_pipeline` reverses a column only when the config proves how every non-null value in it was made. A foreign key child holds its parent key's values, so it is now reversed with the parent's name, namespace and settings. This covers chains, self-references, composite keys, `remap` orphans and a child declared `from_parent`, `passthrough` or a one-way strategy.
-
-A column that fpe made only in part keeps its masked values: a column behind a `when:`, a child key under `orphan_policy: preserve` or `warn`, a chain where orphans got another rule, a child of parents with different rules, and a column that a `joint_mask` group also writes. Its status is `not_reversed_mixed`, the new `UnmaskColumnReport.cause` holds a fixed word, and the detail says what to do. The other columns of the table are still reversed, and a short value in a skipped row no longer stops the call.
-
-A child of a parent key that a one-way strategy masked is `irreversible`, and an `fpe` child of an unmasked parent key is `untouched`; neither is decrypted. An unlisted column that is a member of a composite key follows its parent key. A composite key with one null part is masked to nulls in every part, so the report counts the rows whose key is null as not recoverable. `UnmaskResult.warnings` is new and holds one line per column with the status `not_reversed_mixed` or with lost keys; being irreversible alone adds no line.
-
-`unmask_pipeline` fills in the same default namespaces the mask run used. A `faker`, `categorical` or drawing `formula` column with `vault: true` and no `namespace` was stored in the vault under its default name and could not be looked up; it now reverses, from an existing vault too. A table with `columns` that table validation refuses is now refused with `PipelineConfigError` before the vault is read. A numeric masked value that the vault does not hold no longer stops the call. The caller's config is not changed.
-
-### Changed (unknown strategy options are refused, CLOSED-OPTIONS, 2026-12-26)
-
-Each mask strategy and each `nested` child takes only the options it reads. A `faker` column also
-takes the options of its provider. A composite provider does not take `pool_size` or `locale`,
-because its draws use a fixed pool size and locale. The rule also covers the
-items of a `composite_custom` bundle and the `bounds` of a `derived` column. `decoy validate`,
-`compile_plan` and `run_pipeline` refuse any other key with
-`plan/strategy_option_unknown` before any value is masked. The message lists the
-options the strategy takes and suggests the closest one. A composite member takes the options of its
-composite only. A `pool_size` that is not an integer is refused with `plan/pool_size_not_integer`.
-
-The options of a provider that you registered or rebound yourself are not checked; `run_config_only_checks` takes an optional `registry` to know them. Unknown keys of `text_redact`, `text_mask` and `nested`
-have their own codes (TEXT-REDACT-OPTIONS). `docs/strategies.md` lists the options.
-
-### Changed (date formats write what the strategy moves, DATE-FORMAT-RULES, 2026-12-26)
-
-The `date_format` of a `date_shift` column (and of a `date_shift` nested child) writes a full date: a year (`%Y`, `%y`, or `%G` with `%V` and a weekday) and a day of that year (`%j`, a month with `%d`, or a week number with a weekday), or `%x` or `%c`. `%Y-%m`, `%Y`, `%m-%d` and `%d` are refused.
-
-The `date_format` of a `bucket_perturb` column is fine enough for its bucket. A `week` or `month` bucket needs a format that writes a day (`%d`, `%j`, a weekday, `%x`, `%c`), so `%Y-%m` is refused with both. A `quarter` bucket needs a format that writes a month or a day, so `%Y-%m` is accepted with it. A format that writes only a year (`%Y`) is refused with every bucket.
-
-Both strategies refuse a week form the parser refuses: `%U` or `%W` without a year and one of `%a`, `%A`, `%w` (`%Y-W%W`, `%Y %U %u`), and, in a format without `%U` or `%W`, `%G` or `%V` outside the form `%G` with `%V` and a weekday (`%G-%m-%d`, `%G-W%V`, `%Y-W%V-%u`).
-
-The rules hold for every column type. Reasons (existing): `plan/date_shift_date_format_unsupported` and `plan/bucket_perturb_date_format_unsupported` at plan compile; `runtime/date_shift_requires_date_format` and `runtime/bucket_perturb_invalid_config` from a handler reached without compile; `route/date_shift_requires_date_format` and `route/bucket_perturb_date_format_unsupported` at native admission.
-
-### Changed (config containers are lists of mappings, OPTION-VALUE-RULES-C, 2026-12-25)
-
-A config passed as a mapping holds lists (`list` or a subclass) for `tables`, a table's `columns`, `generate_columns` and `transforms`, `relationships`, a relationship's `children` and each key `columns`; table, column and relationship entries are mappings (`dict` or a subclass). A tuple, a set, an iterator, a string or a mapping in a list position is refused before the config is read; null means that the list is absent. `estimate_job` does not raise: for such a config it returns an estimate with route `unknown` that is not priceable. A config loaded from YAML or JSON, or dumped from `PipelineConfig`, already has this form.
-
-Reason: new `plan/config_container_invalid`.
-
-### Changed (day bounds are exact integers within 36,500 days, OPTION-VALUE-RULES-A, 2026-12-25)
-
-`min_days`, `max_days` and `jitter_days` of `date_shift`, `min_days` and `max_days` of `text_mask`, and `min_days` and `max_days` of `windowed_date` accept an integer only. A boolean, a float (`1.0` included), a string and a null bound are refused at plan compile. A null `jitter_days` means that it is not set. A bound is at most 36,500 days from zero. `date_shift` and `text_mask` refuse the window `min_days: 0, max_days: 0`, and `jitter_days` is an integer from 1 to 36,500. `text_mask` reads its two bounds as `date_shift` does: a reversed pair is swapped. That is change class C (compatibility contract 4.7) for a `text_mask` config written high first. A `windowed_date` column that names itself as `anchor` refuses the window (0, 0).
-
-Reasons: `plan/date_shift_window_invalid` (existing) for `date_shift` and `text_mask`; `plan/windowed_date_window_out_of_range` (existing) for a `windowed_date` bound past the limit; new `plan/windowed_date_days_not_int`, `plan/windowed_date_self_anchor_window_zero` and the route member `route/date_shift_window_zero`.
-
-### Changed (joint_mask column list rule, OPTION-VALUE-RULES-B, 2026-12-25)
-
-`provider_config.columns` of a `joint_mask` column is a list of distinct, non-empty column names that holds the declaring column, and every name is a declared column of the same table. A `joint_mask` column that is a foreign key child takes its values from the parent and does not write the other listed columns, so each of them needs a strategy of its own (with no `when`) or another group. `joint_mask` is refused as a `nested` child strategy. All of this is checked at plan compile; the handler checks the list and the nested child again.
-
-Reasons: new `plan/joint_mask_columns_invalid` and `plan/joint_mask_unsupported_in_nested`.
-
-### Changed (relationship child keys are checked against the parent key, FK-CHILD-STRATEGY, 2026-12-26)
-
-A relationship child key column takes the value of its parent key column, and its own strategy does not run. A config where the child names a masking strategy and the parent key is `passthrough`, generated, unlisted or behind a `when` is now refused at plan compile. So is one where the parent key uses a strategy that can return a source value (`truncate` or `shuffle`, for example) and the child does not repeat it. Mask the parent key, or write `from_parent` on the child.
-
-A `remap` or `fail` relationship below a `preserve` or `warn` one is refused when the child is declared masked, because the orphan kept above stays unmasked below. `remap` under a `shuffle` parent key is refused when the child is declared masked. Relationships that share a masked column of a composite child key need policies that agree: `preserve` with `warn`, or `fail` with `remap`.
-
-A relationship that reads a masked member of a composite child key, in the same table or in tables that reference each other, is refused: the run could read the member before it was masked. A tenant id on both sides of a self-reference is an example. Leave that column unmasked.
-
-The full-frame and sequential routes refuse a job where two composite child keys of one table share a masked column, before a table is masked. The out-of-core route runs these jobs. With `auto`, the job runs when `auto` picks out-of-core and is refused when it picks another route. The two routes also refuse a job where another rule, such as a `joint_mask` group or a composite provider, writes a masked column of a composite child key. The full-frame route also refuses, with the same code, a job whose order reads a masked member of a composite child key before that key is written.
-
-Reasons: new `plan/relationship_child_rule_mismatch`, `plan/relationship_key_order_unsupported` and `plan/relationship_orphan_policy_unmasked`.
-
-### Changed (text_redact and text_mask option values are validated at compile, TEXT-REDACT-OPTIONS, 2026-12-24)
-
-`decoy validate` and `decoy run` refuse a `text_redact` column or nested child whose options hold a key the strategy does not read or a value the option does not accept, with `config/mask.text_redact_option_invalid`. The accepted values are: `token` a string; `label_token` `true` or `false`; `detectors` null or a list (in Python also a tuple) of built-in span detector ids; `ner` null, `true`, `false`, or a non-empty mapping with only `model` and `entities`. Types are exact, so `"false"`, `1`, a number for `token` and a string for `detectors` are refused. `text_mask` refuses a key it does not read and an `ner` option outside the same rule, or an `unmatched_span_policy` or `sub_floor_span` outside its choices, with `config/mask.text_mask_option_invalid`. A `nested` column refuses a key its reader does not read (`plan/nested_key_unknown`): a key other than `target`, `strategy`, `strategy_config`, `namespace` or `pool_size` on the single form, and any key but `pool_size` beside `rules`. A handler reached with such a config raises `runtime/text_option_invalid`. The route reasons `text_redact_token_not_string` and `text_redact_detectors_malformed` stay registered and are no longer produced.
-
-[Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.28.33...HEAD
+[Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.28.35...HEAD

@@ -13,7 +13,6 @@ import pyarrow as pa
 
 from decoy_engine._execution_error import post_scan_not_inspectable
 from decoy_engine.config import post_scan_output_readable, post_scan_sink_kind
-from decoy_engine.execution._pipeline_sources import materialize_source
 from decoy_engine.internal.pandas_compat import arrow_to_frame_pair, exact_int_types_mapper
 
 if TYPE_CHECKING:
@@ -44,7 +43,10 @@ def suite_tables(
 
 
 def suite_frames(
-    sources: Mapping[str, Any], outputs: Mapping[str, pa.Table], tables: Iterable[str]
+    sources: Mapping[str, Any],
+    outputs: Mapping[str, pa.Table],
+    tables: Iterable[str],
+    read: Callable[[Any], pa.Table],
 ) -> tuple[dict[str, pd.DataFrame], dict[str, pd.DataFrame]]:
     """The source and output frames of the suite tables. A column pandas cannot hold fails the
     gate with `post_scan_column_not_inspectable`: the check never passes a column it did not read."""
@@ -55,7 +57,7 @@ def suite_frames(
         # column the batch gate reads by name, so the frame checks must read it the same way. The batch
         # reader's integer mapper keeps a null-bearing integer column exact beyond 2**53.
         src[name], out[name] = arrow_to_frame_pair(
-            materialize_source(sources[name]),
+            read(sources[name]),
             outputs[name],
             on_unrepresentable=post_scan_not_inspectable(name),
             widen=True,

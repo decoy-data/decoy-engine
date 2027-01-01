@@ -23,9 +23,9 @@ import pyarrow as pa
 
 from decoy_engine._arrow_types import is_admitted_native_hash_type
 from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.contracts.output_width import redact_with_is_string
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._operator_registry import NATIVE_OPERATORS, OPERATORS
-from decoy_engine.execution._strategies._redact import redact_with_is_string
 from decoy_engine.execution.native._capabilities import (
     StrategyCapabilities,
     capabilities_for,

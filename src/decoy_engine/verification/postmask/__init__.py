@@ -56,6 +56,7 @@ from decoy_engine.verification.postmask._keys import (
     check_keys,
     key_columns,
     keys_report,
+    with_memory_marker,
 )
 from decoy_engine.verification.postmask._stream_input import (
     TableBatches,
@@ -114,4 +115,5 @@ __all__ = [
     "run_post_mask_tables",
     "severity_counts",
     "with_cast",
+    "with_memory_marker",
 ]

@@ -21,6 +21,7 @@ from decoy_engine.execution.pipeline.post_scan._gate import (
 )
 from decoy_engine.quarantine import finalize_committed_quarantine
 from decoy_engine.verification.postmask import PostScanBlockedError
+from tests.unit.profiling.test_key_check_memory import MEMORY, _orphan_query, _out_of_memory_on
 
 REL = {
     "parent": {"table": "p", "columns": ["id"]},
@@ -100,6 +101,23 @@ def test_a_gate_that_will_not_judge_the_run_publishes_at_once(tmp_path: Path, ga
     written: list[int] = []
     publish_after_gate(lambda: written.append(1))
     assert written == [1]
+
+
+def test_a_deferred_warn_run_whose_key_check_runs_out_of_memory_writes_no_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _out_of_memory_on(monkeypatch, _orphan_query, at=1)
+    config = {"relationships": [REL], "post_scan": {"integrity": True, "ner_findings": "warn"}}
+    gate = PostScanGate(config, deferred=True)
+    token = _post_scan._ACTIVE.set(gate)
+    try:
+        qpath = _quarantine_a_child_row(tmp_path)
+        with pytest.raises(PostScanBlockedError) as caught:
+            _settle(gate, dict(SOURCE))
+    finally:
+        _post_scan._ACTIVE.reset(token)
+    assert seen and caught.value.reason == MEMORY
+    assert not qpath.exists()
 
 
 def test_outside_a_run_the_write_happens_at_once() -> None:

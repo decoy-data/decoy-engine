@@ -41,13 +41,17 @@ import pyarrow as pa
 from decoy_engine import fileaccess, reasons
 from decoy_engine._duckdb_read import fetch_scalar
 from decoy_engine._execution_error import name_repr
+from decoy_engine._safe_text import is_memory_failure
 from decoy_engine.config import PipelineConfigError, RelationshipConfig, parse_relationship_config
 from decoy_engine.contracts.read_as_text import read_as_text_columns
 from decoy_engine.fileaccess import ScratchDir, scratch_native
 from decoy_engine.fileaccess._protected_dir import Win32Scratch
+from decoy_engine.internal.memory_limit import parse_megabytes
 from decoy_engine.profiling._key_loading import (
     JOIN_KEY_KIND,
+    KeyCheckMemoryError,
     cast_batch,
+    check_widths,
     duck_types,
     table_type,
     value_type,
@@ -56,6 +60,9 @@ from decoy_engine.profiling._key_loading import (
 # Small enough that the keys of a large table never sit in memory together.
 MEMORY_LIMIT: Final = "512MB"
 KEY_BATCH_ROWS: Final = 100_000
+# Child rows one orphan count takes on. A larger child is counted in parts, so the join's state
+# stays inside the DuckDB cap; 4M rows per part was measured to fit a 512 MB cap.
+ORPHAN_ROWS_PER_PART: Final = 4_000_000
 
 Status = Literal["checked", "key_type_mismatch", "skipped_cloud"]
 
@@ -362,44 +369,6 @@ def _before_fetch(conn: Any) -> None:
     lets a test see the spill files while the loaded tables still exist."""
 
 
-def _span(t: pa.DataType) -> tuple[int, int]:
-    bits = t.bit_width
-    if pa.types.is_unsigned_integer(t):
-        return 0, 2**bits - 1
-    return -(2 ** (bits - 1)), 2 ** (bits - 1) - 1
-
-
-_SPANS: Final = {"BIGINT": _span(pa.int64()), "HUGEINT": (-(2**127), 2**127 - 1)}
-
-
-def _check_widths(
-    batch: pa.RecordBatch,
-    keys: KeyBatches,
-    duck: Sequence[str | pa.DataType | None],
-    role: Literal["parent", "child"],
-) -> None:
-    """Refuse a batch whose integer key column does not fit the type its table was created with.
-    DuckDB would raise its own overflow error, whose text can carry the value."""
-    columns = zip(_labels(len(duck)), keys.schema.types, duck, batch.schema.types, strict=False)
-    for label, declared, kind, actual in columns:
-        if kind is None:
-            span = _span(declared) if pa.types.is_integer(declared) else None
-        else:
-            span = _SPANS.get(kind)
-        if span is None:
-            continue
-        actual = value_type(actual)
-        if pa.types.is_null(actual):
-            continue
-        if (
-            pa.types.is_integer(actual)
-            and span[0] <= _span(actual)[0]
-            and _span(actual)[1] <= span[1]
-        ):
-            continue
-        raise PipelineConfigError(f"key {label} of the {role} is wider than its declared type")
-
-
 def _load(
     conn: Any,
     table: Literal["parent", "child"],
@@ -427,7 +396,7 @@ def _load(
     )
     scratch_native(conn.execute, f"CREATE TABLE {table} AS SELECT {picks} FROM incoming")
     for batch in keys.batches():
-        _check_widths(batch, keys, duck, table)
+        check_widths(batch, keys.schema.types, duck, table)
         loaded = cast_batch(batch, duck)
         if loaded is None:
             return False
@@ -435,6 +404,25 @@ def _load(
         scratch_native(conn.execute, f"INSERT INTO {table} SELECT * FROM incoming")
     scratch_native(conn.unregister, "incoming")
     return True
+
+
+class _NamingAllocation:
+    """The key check's connection: a statement that fails to allocate raises `MemoryError`,
+    over fixed text, before the scratch adapter reads it as a damaged file."""
+
+    def __init__(self, conn: Any) -> None:
+        self._conn = conn
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._conn, name)
+
+    def execute(self, sql: str) -> Any:
+        try:
+            return self._conn.execute(sql)
+        except Exception as exc:
+            if not is_memory_failure(exc, failed_commit=True):
+                raise
+        raise MemoryError(fileaccess.MEMORY_TEXT)
 
 
 def _count(conn: Any, sql: str, *, probe: bool = False) -> int:
@@ -458,10 +446,15 @@ def key_facts(
 ) -> KeyFacts:
     """Counts for `parent` and each of `children`, computed in a DuckDB connection that spills
     under `scratch` (caller-owned; a `Path` is adopted as it always was) and is closed on every
-    exit. Exceptions propagate."""
-    return _key_facts(
-        parent, children, scratch, memory_limit, parent.bounded and all(k.bounded for k in children)
-    )
+    exit. Running out of memory anywhere raises `KeyCheckMemoryError`, so no partial count is
+    ever returned; other exceptions propagate."""
+    bounded = parent.bounded and all(k.bounded for k in children)
+    try:
+        return _key_facts(parent, children, scratch, memory_limit, bounded)
+    except Exception as exc:
+        if not is_memory_failure(exc):
+            raise
+    raise KeyCheckMemoryError(parse_megabytes(memory_limit), MEMORY_LIMIT)
 
 
 def _key_facts(
@@ -480,21 +473,22 @@ def _key_facts(
     on = " AND ".join(f"p.{label} = c.{label}" for label in labels)
     duck = duck_types([parent.schema, *(k.schema for k in children)])
     conn = connect_duckdb(temp_dir=scratch, memory_limit=memory_limit)
+    naming = _NamingAllocation(conn)  # for every statement that loads or counts
     mismatch = KeyFacts("key_type_mismatch", 0, 0, 0, (), bounded)
     try:
-        if not _load(conn, "parent", parent, duck):
+        if not _load(naming, "parent", parent, duck):
             return mismatch
         complete = _complete("p", width)
-        parent_rows = _count(conn, "SELECT count(*) FROM parent")
-        complete_rows = _count(conn, f"SELECT count(*) FROM parent p WHERE {complete}")
+        parent_rows = _count(naming, "SELECT count(*) FROM parent")
+        complete_rows = _count(naming, f"SELECT count(*) FROM parent p WHERE {complete}")
         distinct = _count(
-            conn, f"SELECT count(*) FROM (SELECT DISTINCT {cols} FROM parent p WHERE {complete})"
+            naming, f"SELECT count(*) FROM (SELECT DISTINCT {cols} FROM parent p WHERE {complete})"
         )
         counted = []
         for keys in children:
-            if not _load(conn, "child", keys, duck):
+            if not _load(naming, "child", keys, duck):
                 return mismatch
-            counted.append(_child_facts(conn, width, on))
+            counted.append(_child_facts(naming, width, on))
             scratch_native(conn.execute, "DROP TABLE child")
     finally:
         scratch_native(conn.close)
@@ -551,13 +545,28 @@ def _check(
 
 
 def _child_facts(conn: Any, width: int, on: str) -> ChildKeyFacts:
+    """Orphan rows and distinct orphan keys are counted part by part and added up. The hash of the
+    whole key picks the part, so every copy of a key, on both sides, is in one part; the match is
+    still the full key. One very frequent key, or a parent too large for the cap, stays in one
+    part however many there are, and ends in the memory refusal."""
     complete = _complete("c", width)
     rows = _count(conn, "SELECT count(*) FROM child")
     complete_rows = _count(conn, f"SELECT count(*) FROM child c WHERE {complete}")
-    orphans = f"FROM child c WHERE {complete} AND NOT EXISTS (SELECT 1 FROM parent p WHERE {on})"
-    orphan_rows = _count(conn, f"SELECT count(*) {orphans}", probe=True)
-    keys = ", ".join(f"c.{label}" for label in _labels(width))
-    orphan_keys = _count(conn, f"SELECT count(*) FROM (SELECT DISTINCT {keys} {orphans})")
+    labels = _labels(width)
+    keys = ", ".join(f"c.{label}" for label in labels)
+    parts = max(1, -(-rows // ORPHAN_ROWS_PER_PART))
+    orphan_rows = orphan_keys = 0
+    for part in range(parts):
+        child, parent = "child", "parent"
+        if parts > 1:
+            mine = f"WHERE hash({', '.join(labels)}) % {parts} = {part}"
+            child = f"(SELECT * FROM child {mine})"
+            parent = f"(SELECT * FROM parent {mine})"
+        orphans = (
+            f"FROM {child} c WHERE {complete} AND NOT EXISTS (SELECT 1 FROM {parent} p WHERE {on})"
+        )
+        orphan_rows += _count(conn, f"SELECT count(*) {orphans}", probe=True)
+        orphan_keys += _count(conn, f"SELECT count(*) FROM (SELECT DISTINCT {keys} {orphans})")
     return ChildKeyFacts(rows, rows - complete_rows, orphan_rows, orphan_keys)
 
 
