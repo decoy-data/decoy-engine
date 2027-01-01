@@ -4,6 +4,7 @@ All values are made up."""
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,12 +22,17 @@ from decoy_engine.execution._strategies._date_shift import DateShiftStrategyHand
 from decoy_engine.execution._strategies._hash import HashStrategyHandler
 from decoy_engine.execution._strategies._top_code import TopCodeStrategyHandler
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
+from decoy_engine.execution.native import _operator_step
 from decoy_engine.profile import build_lazy_source
 from decoy_engine.verification.postmask import PostScanBlockedError
 from tests.acceptance._f06_support import PROTECTED_QUARANTINE
 from tests.acceptance.test_f06_route_parity import _runtime as quarantine_runtime
 
 ROWS = 40
+_NEEDS_COMPANION = pytest.mark.skipif(
+    importlib.util.find_spec("decoy_engine_native") is None,
+    reason="decoy-engine-native companion not installed; the companion-present CI job covers this",
+)
 # `collected` is the chunked run a caller with no sink gets: the automatic chunked lane, its
 # output gathered before it is handed back.
 WAYS = ("chunked", "collected", "resident-file", "resident-table")
@@ -93,7 +99,14 @@ def _config(
     return PipelineConfig.model_validate(raw).model_dump()
 
 
-def _run(config: dict[str, Any], way: str, folder: Path, texts: dict[str, list[str]]) -> Any:
+def _python_handlers() -> dict[str, Any]:
+    """The run knobs that turn the compiled lane off, so a stubbed Python handler is what masks."""
+    return {"tuning": RunTuning(unified_slice=False)}
+
+
+def _run(
+    config: dict[str, Any], way: str, folder: Path, texts: dict[str, list[str]], **extra: Any
+) -> Any:
     folder.mkdir(exist_ok=True)
     if way == "resident-table":
         sources: Any = {"t": pa.table(texts)}
@@ -113,7 +126,7 @@ def _run(config: dict[str, Any], way: str, folder: Path, texts: dict[str, list[s
             "auto_chunk": False,
             "tuning": RunTuning(unified_slice=False),
         }
-    result = run_pipeline(config, sources, engine_version="cast-gate", **knobs)
+    result = run_pipeline(config, sources, engine_version="cast-gate", **{**knobs, **extra})
     if way == "collected":
         assert result.quality_metrics["auto_chunk"]["output"]["mode"] == "resident"
         assert result.quality_metrics["auto_chunk"]["mode"] != "full_frame"
@@ -148,10 +161,10 @@ def _normalized(report: dict[str, Any]) -> dict[str, Any]:
 
 
 def _blocked_report(
-    config: dict[str, Any], way: str, folder: Path, texts: dict[str, list[str]]
+    config: dict[str, Any], way: str, folder: Path, texts: dict[str, list[str]], **extra: Any
 ) -> dict[str, Any]:
     with pytest.raises(PostScanBlockedError) as blocked:
-        _run(config, way, folder, texts)
+        _run(config, way, folder, texts, **extra)
     assert not list((folder / "out").glob("*.parquet"))
     return _normalized(blocked.value.report)
 
@@ -166,13 +179,14 @@ def _reports_by_way(
     folder: Path,
     texts: dict[str, list[str]],
     monkeypatch: pytest.MonkeyPatch,
+    **extra: Any,
 ) -> list[dict[str, Any]]:
     """One blocked report per way, each way checked to have taken its own lane."""
     lanes = _lane_spy(monkeypatch)
     reports = []
     for way in ways:
         lanes.clear()
-        reports.append(_blocked_report(config, way, folder / way, texts))
+        reports.append(_blocked_report(config, way, folder / way, texts, **extra))
         assert bool(lanes) is (way in ("chunked", "collected")), way
     return reports
 
@@ -185,7 +199,7 @@ def test_an_unchanged_typed_value_blocks_however_the_source_spells_it(
     config = _config(tmp_path, texts)
     _unchanged(monkeypatch, column)
 
-    reports = _reports_by_way(config, WAYS, tmp_path, texts, monkeypatch)
+    reports = _reports_by_way(config, WAYS, tmp_path, texts, monkeypatch, **_python_handlers())
 
     assert _failed(reports[0]) == {column}
     assert all(report == reports[0] for report in reports[1:])
@@ -237,11 +251,12 @@ def test_a_clean_job_has_one_report_on_every_way_through(
     assert not reports[0]["verdict"]["blocking"]
 
 
-def test_the_mixed_route_checks_its_masked_table_by_type(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    texts = _texts()
-    config = _config(tmp_path, texts)
+def _mixed_report(
+    folder: Path, texts: dict[str, list[str]], **extra: Any
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The blocked report of a run that also generates a table, and of the resident run of the
+    masked table alone."""
+    config = _config(folder, texts)
     config["tables"].append(
         {
             "name": "g",
@@ -251,16 +266,11 @@ def test_the_mixed_route_checks_its_masked_table_by_type(
     )
     config["targets"]["g"] = {"type": "file", "format": "parquet", "path": "/dev/null.g"}
     config = PipelineConfig.model_validate(config).model_dump()
-    _unchanged(monkeypatch, "n")
-    alone = tmp_path / "alone"
-    alone.mkdir()
-    want = _blocked_report(_config(alone, texts), "resident-file", alone / "run", texts)
     sources = {"t": build_lazy_source("t", profile_descriptors(config)["t"])}
     routes: list[str] = []
     progress = SimpleNamespace(
         on_event=lambda event: routes.append(event.route) if event.kind == "route" else None
     )
-
     with pytest.raises(PostScanBlockedError) as blocked:
         run_pipeline(
             config,
@@ -268,10 +278,65 @@ def test_the_mixed_route_checks_its_masked_table_by_type(
             engine_version="cast-gate",
             auto_chunk_threshold_rows=10,
             progress=progress,
+            **extra,
         )
-
     assert routes == ["mixed"]
-    assert _normalized(blocked.value.report) == want
+    return _normalized(blocked.value.report), _resident_report(folder / "alone", texts)
+
+
+def _resident_report(folder: Path, texts: dict[str, list[str]]) -> dict[str, Any]:
+    folder.mkdir()
+    return _blocked_report(
+        _config(folder, texts), "resident-file", folder / "run", texts, **_python_handlers()
+    )
+
+
+def test_the_mixed_route_checks_its_masked_table_by_type(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _unchanged(monkeypatch, "n")
+
+    got, want = _mixed_report(tmp_path, _texts(), **_python_handlers())
+
+    assert got == want
+
+
+def _unchanged_in_the_kernel(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The compiled hash of column `n` does not fire: it hands the column back as it got it."""
+    taken: list[str] = []
+    real = _operator_step.native_keyed_hash
+
+    def kernel(array: Any, **kwargs: Any) -> Any:
+        if kwargs["namespace"] != MASKS["n"]["namespace"]:
+            return real(array, **kwargs)
+        taken.append("n")
+        return array
+
+    monkeypatch.setattr(_operator_step, "native_keyed_hash", kernel)
+    return taken
+
+
+@_NEEDS_COMPANION
+def test_a_typed_value_the_compiled_lane_leaves_unchanged_blocks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same report as the resident run, which the Python handler masks."""
+    texts = _texts()
+    _unchanged(monkeypatch, "n")
+    want = _resident_report(tmp_path / "resident", texts)
+    taken = _unchanged_in_the_kernel(monkeypatch)
+    config = _config(tmp_path, texts)
+
+    for way in ("chunked", "collected"):
+        taken.clear()
+        assert _reports_by_way(config, (way,), tmp_path, texts, monkeypatch) == [want], way
+        assert taken, way
+
+    mixed = tmp_path / "mixed"
+    mixed.mkdir()
+    taken.clear()
+    assert _mixed_report(mixed, texts)[0] == want
+    assert taken
 
 
 def _one_dropped_row(tmp_path: Path, way: str, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
