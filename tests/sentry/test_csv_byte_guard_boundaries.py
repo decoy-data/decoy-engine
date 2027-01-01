@@ -25,6 +25,7 @@ nothing) are listed with a reason in `ESTIMATES`.
 from __future__ import annotations
 
 import ast
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -487,6 +488,18 @@ def test_a_headed_local_read_that_skips_the_guard_is_red(tree: dict[str, str]) -
     ]
 
 
+def _check_made_by_the_guard(text: str) -> str:
+    """The source of what `_guarded` assigns to `check`, however that line is written."""
+    (value,) = [
+        n.value
+        for n in ast.walk(_functions(ast.parse(text))["_guarded"])
+        if isinstance(n, ast.Assign) and [ast.unparse(t) for t in n.targets] == ["check"]
+    ]
+    segment = ast.get_source_segment(text, value)
+    assert segment
+    return segment
+
+
 @pytest.mark.parametrize(
     ("rel", "old", "new", "problem"),
     [
@@ -499,7 +512,7 @@ def test_a_headed_local_read_that_skips_the_guard_is_red(tree: dict[str, str]) -
         (CLOUD, "    window = widths.feed(window)\n", "", "the cloud window does not count fields"),
         (
             "profile/_csv_reader.py",
-            "None if widths is None else widths()",
+            _check_made_by_the_guard,  # whatever `_guarded` assigns to `check`
             "None",
             "the local guard does not count fields",
         ),
@@ -536,8 +549,10 @@ def test_a_headed_local_read_that_skips_the_guard_is_red(tree: dict[str, str]) -
     ],
 )
 def test_a_read_without_the_width_check_is_red(
-    tree: dict[str, str], rel: str, old: str, new: str, problem: str
+    tree: dict[str, str], rel: str, old: str | Callable[[str], str], new: str, problem: str
 ) -> None:
+    if callable(old):
+        old = old(tree[rel])
     assert problems(swap(tree, rel, old, new)) == [problem]
 
 
