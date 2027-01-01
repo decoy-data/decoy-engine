@@ -12,7 +12,7 @@ Spark's broadcast size hint), where a size estimate informs and only a proven bo
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -345,8 +345,27 @@ def consider(need: int | None, *, always: bool = False) -> None:
     )
 
 
-def holding_path(ctx: PipelineRunContext, decision: RouteDecision) -> str | None:
-    """The size model's path for a route that holds its data, `None` for one that streams.
+class _AnySink:
+    """Stands for the sink a caller has not named, to ask the output-mode decision about one."""
+
+    def write(self, table: str, data: pa.Table) -> None:
+        raise NotImplementedError
+
+    def write_batches(
+        self, table: str, batches: Iterable[pa.RecordBatch], *, schema: pa.Schema
+    ) -> None:
+        raise NotImplementedError
+
+    def commit(self) -> object:
+        raise NotImplementedError
+
+    def abort(self) -> None:
+        raise NotImplementedError
+
+
+def holding_path(ctx: PipelineRunContext, decision: RouteDecision, sink: object) -> str | None:
+    """The size model's path for a route that holds its data with `sink`, `None` for one that
+    streams.
 
     Decided from the run's own route and output mode, not from the route name alone.
     """
@@ -357,10 +376,10 @@ def holding_path(ctx: PipelineRunContext, decision: RouteDecision) -> str | None
     if decision.route == "sequential":
         return "sequential"
     if decision.route == "out_of_core":
-        return "full_frame" if ctx.sink is None else None
+        return "full_frame" if sink is None else None
     if decision.route_chunked or decision.split is not None:
         mode, _why = output_sink.decide_output_mode(
-            sink=ctx.sink,
+            sink=sink,
             dispatcher_enabled=ctx.chunked_dispatcher_enabled,
             config=ctx.config,
             fidelity_report=ctx.fidelity_report,
@@ -380,15 +399,20 @@ def sink_open() -> bool:
 
 
 def _depends_on_sink(ctx: PipelineRunContext, decision: RouteDecision) -> bool:
-    split = decision.split is not None and bool(decision.split.dispatched)
-    return ctx.sink is None and (decision.route == "out_of_core" or decision.route_chunked or split)
+    """Whether a run that names a sink could hold nothing where this one holds its data. A token
+    vault takes no sink, so its answer never depends on one."""
+    if ctx.sink is not None or ctx.vault_writer is not None:
+        return False
+    return holding_path(ctx, decision, None) is not None and (
+        holding_path(ctx, decision, _AnySink()) is None
+    )
 
 
 def consider_route(ctx: PipelineRunContext, decision: RouteDecision) -> RouteDecision:
     """`decision`, after the assessment of the route it names."""
     from decoy_engine.execution._transforms_admission import routing_profile
 
-    path = holding_path(ctx, decision)
+    path = holding_path(ctx, decision, ctx.sink)
     held = _run.get()
     if held is not None:
         held.sink_open = _depends_on_sink(ctx, decision)
