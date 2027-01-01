@@ -105,7 +105,6 @@ __all__ = [
 _NOT_RUN: Final = "PostScanGateNotRun"
 
 
-
 # Below this cap DuckDB's hash join fails to pin a block even at 100k keys.
 _FLOOR_MB: Final = 128
 
@@ -290,10 +289,25 @@ class PostScanGate:
         """Remove the stage's scratch: the tee's files and every producer's directory."""
         self._scratch.close()
 
-    def judges_tables(self) -> None:
-        """A collected route that judges each table as it masks it (`judge_collected`) says so
-        before its first table: from then on every mask table needs a result."""
-        self._judging = self._collected and not self.deferred and self._integrity
+    def judges_tables(self) -> bool:
+        """A route that judges each table while it holds its source (`judge_collected`) says so
+        before its first table: from then on every mask table needs a result. Whether it does."""
+        self._judging = not self.deferred and self._integrity
+        return self._judging
+
+    def judge_resident(
+        self,
+        outputs: Mapping[str, pa.Table],
+        sources: Mapping[str, Any],
+        removed: Mapping[str, Collection[int]],
+    ) -> None:
+        """`judge_collected` for each mask table of a route that holds every source and output
+        resident: `sources` are the tables as masked, `removed` the output rows the run took out
+        after masking. A table with no resident source gets no result, and blocks by name."""
+        for name, kind in self._table_kinds.items():
+            src, out = sources.get(name), outputs.get(name)
+            if kind == "mask" and isinstance(src, pa.Table) and out is not None:
+                self.judge_collected(name, src, out, None, sorted(removed.get(name, ())))
 
     def judge_collected(
         self,

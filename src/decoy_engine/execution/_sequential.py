@@ -383,7 +383,7 @@ def run_sequential(
     # is a sidecar-publish failure, not a run failure to undo.
     _committed = False
     receipt = None  # the reference sink's `CommitReceipt` (F22); None for any other sink
-    if (bound := active_gate()) is not None:
+    if sink is None and (bound := active_gate()) is not None:
         bound.judges_tables()  # a collected run: each table is judged as it is masked
 
     try:

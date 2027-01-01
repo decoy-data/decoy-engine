@@ -288,6 +288,10 @@ def _run_full_frame(
         # Before the cast run seals and before the commit: a block commits nothing. An executor
         # called outside `execute_route` has no bound gate.
         if (gate := active_gate()) is not None:
+            if not decision.route_chunked and decision.split is None:
+                # The tables as masked and the rows taken out after: judged here, each once.
+                gate.judges_tables()
+                gate.judge_resident(outputs, step.sources, quarantine_removed)
             gate.run_resident(outputs, step.sources, ctx.table_kinds)
         # Seal only once nothing failure-capable remains but the publish itself; a failure from
         # here on still discards the sealed artifact through cast_run.abort().
