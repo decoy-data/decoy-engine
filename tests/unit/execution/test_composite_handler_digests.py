@@ -5,7 +5,9 @@ guarded that move. MASK-VALUE-KEYED S3 (decided 2026-12-11, section 14 of the pl
 composite on the framed tuple of its whole source row from `mask_key`, so each digest moved once and
 the non-keyed `job_seed` handler path is gone. The fixture holds a null in the first sorted member
 of one row: that member stays null and the rest of the tuple still draws its bundle. A digest that
-moves again is a masking output change, not a test to update.
+moves again is a masking output change, not a test to update. The one exception was recorded on
+2027-01-01: the digest no longer covers the pyarrow version in the pandas metadata, with every value
+and type unchanged.
 """
 
 from __future__ import annotations
@@ -47,12 +49,12 @@ CASES: dict[str, tuple[tuple[str, ...], tuple[tuple[str, Any], ...]]] = {
 # Recorded on the S3 handler: provider -> table digest. The address, city_state_zip and provider
 # digests were re-recorded by GEO-KEEP G0 (2026-12-21), when the locality table grew to GeoNames.
 EXPECTED: dict[str, str] = {
-    "composite_name_email": "9640098bf24769d8f89ce9170b5967c2026e743a029033eb3bf061ffa7577667",
-    "composite_city_state_zip": "d763268832299d82270b1115ede1f0521bfac8a295dab591cafa978714ac7d93",
-    "composite_person": "c565c6cf0f7144c101a0f01ba3c46ac9e22ef33051c9c7db98294e684fa8792f",
-    "composite_address": "209fc03cbda520fafb4cad7a9d5fc3d2f3d8c067b38e57b1412fdc7e5177d295",
-    "composite_provider": "d4866166467e1d43c144ae79945c6a227d670b6de5ebdda9824bdd6d6232635b",
-    "composite_custom": "39bf23624555dd2051ddc49183a7cc1f6e77fe78441ddc64a8553bd6bf844c7e",
+    "composite_name_email": "893f554455bae2f61416941b5cdedd956fd0c72327ecb39329dd438ce66dce65",
+    "composite_city_state_zip": "924116a92b861ddb5c89c71046808e2c7a3477bf45214d9c9d272fc0fb87d928",
+    "composite_person": "fc36698cbb2c6569258c17bfef9882df5cf445f90d5b10b5606bc311042c2633",
+    "composite_address": "f6ceb34366d219d8605ff987655b79ac2d3c74f76bd3fefebaaf6f987ebef3f9",
+    "composite_provider": "64994d8100e1b532bf72ab26c4edf4da732c67e54a389da3736ff717a204cd3f",
+    "composite_custom": "19fec39ff42be8b847fcd72352e4d3b321bfb5437659ff18f7db831685c3dde9",
 }
 
 

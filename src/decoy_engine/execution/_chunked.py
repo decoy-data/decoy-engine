@@ -433,12 +433,11 @@ def run_mask_pipeline_chunked(
     A vault job runs through `run_pipeline` without a sink, whose auto-chunk
     lane still bounds masking memory and returns resident output.
 
-    `chunk_result_sink` (optional list) receives each chunk's full
-    `ExecutionResult` as it is produced, so callers that need the
-    non-output surface (per-chunk warnings, timings, boundary conversion
-    figures) can aggregate it without this iterator changing its yielded
-    type. The auto-chunk route in `run_pipeline` uses it to keep
-    warnings and timings from being dropped on routed jobs.
+    `chunk_result_sink` (optional list) receives each chunk's full `ExecutionResult` as it is
+    produced (warnings, timings, boundary conversion figures), without changing the yielded type.
+
+    This route masks a child without its parent's keys, so it cannot count orphan rows. No
+    `orphan_fk` warning here does not mean there are none.
 
     `base_row_offset` is the durable global row number the position-keyed
     `windowed_date` strategy consumes (Phase 4 slice 1); inert for every

@@ -271,7 +271,7 @@ def test_warn_composite_orphan_warning_is_byte_identical_on_ff_seq_native_and_se
     assert kernel.calls, "the stand-in kernel was never called, so SEQ native proved nothing"
 
 
-def test_warn_keeps_the_orphan_tuple_unmasked_and_preserve_emits_no_warning(
+def test_warn_and_preserve_keep_the_orphan_tuple_unmasked_and_both_count_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     warned = _seq_python(s.composite_shape(WARN), monkeypatch)
@@ -284,8 +284,10 @@ def test_warn_keeps_the_orphan_tuple_unmasked_and_preserve_emits_no_warning(
         "q",
         "w",
     )
-    assert preserved.warnings == ()
-    assert [w.code for w in warned.warnings] == ["orphan_fk"]
+    for run, note in ((warned, None), (preserved, "these rows keep their original key values")):
+        (warning,) = run.warnings
+        assert (warning.code, warning.detail["orphan_rows"]) == ("orphan_fk", 1)
+        assert warning.detail.get("note") == note
 
 
 # C5: wide-int and mixed component typing. FF and SEQ are named explicitly in each case.

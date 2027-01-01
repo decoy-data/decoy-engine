@@ -160,7 +160,7 @@ def test_unclassifiable_metadata_fails_closed():
 
 
 def test_override_applies_only_when_metadata_states_nothing():
-    ovr = POLICY["overrides"]["google-crc32c==1.8.0"]
+    ovr = {"license": "Apache-2.0", "evidence": "the text of the packaged LICENSE file"}
     assert L.classify({"License": None, "Classifier": []}, ovr) == "Apache-2.0"
     with pytest.raises(L.UnclassifiedLicenseError):
         L.classify({"License": "custom terms", "Classifier": []}, ovr)

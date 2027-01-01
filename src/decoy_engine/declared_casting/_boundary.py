@@ -43,7 +43,7 @@ from decoy_engine.declared_casting._cleanup import (
     CleanupOutcome,
     report_cleanup_failure,
 )
-from decoy_engine.declared_casting._eligibility import contract_model
+from decoy_engine.declared_casting._eligibility import contract_model, input_type_fits
 
 _R = reasons.runtime
 
@@ -169,16 +169,19 @@ def declared_integer_columns(plan: Any) -> dict[str, set[str]]:
 
 
 def declared_date_shift_columns(plan: Any) -> frozenset[tuple[str, str]]:
-    """(table, column) of each date_shift column that declares a date parse format.
+    """(table, column) of each date_shift column whose declared text output is its parse format.
 
     These are the columns that may run `date_shift` with no `date_format`: the declared contract
-    parses the cells first and the handler sees dates. They keep their legacy text output.
+    parses the cells first and the handler sees dates, and writes text in the parsed form. A column
+    with an `output_format` is left out: it stays a typed date up to the output boundary, where
+    that format renders it once.
     """
     block = getattr(plan, "declared_casting", None)
     return frozenset(
         (c.table, c.column)
         for c in getattr(block, "columns", None) or ()
         if c.strategy == "date_shift"
+        and contract_model(c).output_format is None
         and date_shift_owns_declared_format(
             nested=False,
             logical_type=contract_model(c).logical_type,
@@ -199,8 +202,8 @@ def plan_column_shapes(plan: Any) -> dict[tuple[str, str], ColumnShape]:
 def plan_native_date_shapes(plan: Any) -> dict[tuple[str, str], ColumnShape]:
     """(table, column) -> the shape of each column a date strategy reads as a native date.
 
-    The one view every route reads. An F06-declared date_shift column is left out, because it keeps
-    its legacy text output, so a caller that read `plan_column_shapes` directly would type it.
+    The one view every route reads. An F06-declared date_shift column without an `output_format`
+    is left out, because it writes text, so a caller that read `plan_column_shapes` would type it.
     """
     return native_date_shapes(plan_column_shapes(plan), declared_date_shift_columns(plan))
 
@@ -536,15 +539,8 @@ class DeclaredCastRun:
 
     @staticmethod
     def _check_physical(col: _Col, dtype: pa.DataType) -> None:
-        if col.binary:
-            ok = (
-                pa.types.is_binary(dtype)
-                or pa.types.is_large_binary(dtype)
-                or pa.types.is_fixed_size_binary(dtype)
-            )
-        else:
-            ok = pa.types.is_string(dtype) or pa.types.is_large_string(dtype)
-        if not ok and not pa.types.is_null(dtype):  # `null`: every cell is empty, nothing to parse
+        # `null`: every cell is empty, nothing to parse.
+        if not input_type_fits(col.binary, dtype) and not pa.types.is_null(dtype):
             from decoy_engine.execution._errors import DeclaredCastRouteError
 
             raise DeclaredCastRouteError(
