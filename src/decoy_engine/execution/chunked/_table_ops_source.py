@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import numpy as np
 import pyarrow as pa
@@ -28,6 +28,7 @@ from decoy_engine.profile._readers import FooterFacts, LazySource
 __all__ = ["PinnedSource", "TableOpsSource", "file_identity", "run_chunk_executor"]
 
 _Identity = tuple[int, int, int, int]
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True)
@@ -45,30 +46,37 @@ class PinnedSource(LazySource):
     def verify(self) -> None:
         refuse_if_changed(self.raw, self.identity, self._table_name())
 
+    def _checked(self, read: Callable[[], _T]) -> _T:
+        """`read()` of the pinned file, checked first so that a replaced file is reported as
+        changed rather than as whatever its decoder says, and again afterwards."""
+        self.verify()
+        found = read()
+        self.verify()
+        return found
+
     @property
     def schema(self) -> pa.Schema:
-        return self.raw.schema
+        return self._checked(lambda: self.raw.schema)
 
     @property
     def num_rows(self) -> int:
-        return self.raw.num_rows
+        return self._checked(lambda: self.raw.num_rows)
 
     def column_null_counts(self) -> dict[str, int | None]:
-        return self.raw.column_null_counts()
+        return self._checked(self.raw.column_null_counts)
 
     def footer_facts(self) -> FooterFacts:
-        return self.raw.footer_facts()
+        return self._checked(self.raw.footer_facts)
 
     def iter_batches(
         self, batch_rows: int, *, columns: list[str] | None = None
     ) -> Iterator[pa.RecordBatch]:
+        self.verify()
         yield from self.raw.iter_batches(check_batch_rows(batch_rows), columns=columns)
         self.verify()
 
     def to_table(self, columns: list[str] | None = None) -> pa.Table:
-        table = self.raw.to_table(columns)
-        self.verify()
-        return table
+        return self._checked(lambda: self.raw.to_table(columns))
 
 
 @dataclass(frozen=True)
@@ -133,6 +141,7 @@ class TableOpsSource(PinnedSource):
         positions, derived = self._positions, self.prepass.derived
         assert derived is not None  # noqa: S101 - built from an accepted prepass only
         offset = done = 0
+        self.verify()  # before the decoder reads a file that may have been replaced
         for batch in self.raw.iter_batches(batch_rows):
             upto = int(np.searchsorted(positions, offset + batch.num_rows))
             if upto > done:

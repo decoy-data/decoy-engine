@@ -177,3 +177,28 @@ def test_when_a_plan_calls_its_notice_provisional(
 
     assert plan.memory_notice_due is (limit == 1)
     assert plan.memory_notice_provisional is provisional
+
+
+@pytest.mark.parametrize("sink_given", [True, False])
+@pytest.mark.parametrize(
+    "op", [{"op": "sort", "by": ["age"]}, {"op": "dedupe"}], ids=["sort", "dedupe_all"]
+)
+def test_a_plan_offers_no_lane_the_config_alone_rules_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sink_given: bool, op: dict
+) -> None:
+    _small_machine(monkeypatch, 1)
+    cfg = _job(tmp_path, [op])
+    sink, _ = b6a.real_sink(tmp_path, "out")
+
+    plan = explain_pipeline(
+        cfg,
+        {jobs.TABLE: b6b.lazy(jobs.cfg_path(cfg))},
+        sink=sink if sink_given else None,
+        engine_version=support.ENGINE_VERSION,
+        auto_chunk_threshold_rows=jobs.THRESHOLD,
+        chunk_size_rows=CHUNK,
+    )
+
+    assert plan.probe_required is False
+    assert "table_ops" not in plan.rejections
+    assert plan.memory_notice_provisional is False

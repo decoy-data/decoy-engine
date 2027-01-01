@@ -23,6 +23,7 @@ from decoy_engine.execution._transforms_gate import (
 )
 from decoy_engine.execution._transforms_table import prepare_table_ops
 from decoy_engine.execution.chunked._table_ops_prepass import (
+    Declined,
     TableOpsPrepass,
     named_columns,
     prepass_table_ops,
@@ -96,7 +97,17 @@ def sink_would_open_the_lane(ctx: PipelineRunContext) -> bool:
     bearing = transform_bearing_mask_tables(ctx.config)
     if ctx.sink is not None or len(bearing) != 1:
         return False
-    return _blocked(replace(ctx, sink=AnySink()), next(iter(bearing))) is None
+    table = next(iter(bearing))
+    return _blocked(replace(ctx, sink=AnySink()), table) is None and isinstance(
+        _named_by_ops(ctx, table), set
+    )
+
+
+def _named_by_ops(ctx: PipelineRunContext, table: str) -> set[str] | Declined:
+    """The columns the ops name, or why their config alone rules the lane out."""
+    source = ctx.caller_sources[table]
+    assert isinstance(source, LazySource)  # noqa: S101 - `_blocked` checked it
+    return named_columns(prepare_table_ops(ctx.config, table, source.schema, registry=ctx.registry))
 
 
 def _price(ctx: PipelineRunContext, table: str, columns: Collection[str], rows: int) -> int | None:
@@ -150,7 +161,10 @@ def decide_with_table_ops(
     if (reason := _blocked(ctx, table)) is not None:
         note = None if reason in _NOT_A_CANDIDATE else _whole_table(reason)
         return ctx, decide_route(ctx), note
+    named = _named_by_ops(ctx, table)
     if ctx.deferred_probes is not None:
+        if isinstance(named, str):  # the config alone rules the lane out
+            return ctx, decide_route(ctx), _whole_table(named)
         # A plan reads footers, not data: say that the run decides this from the data.
         ctx.deferred_probes.append("table_ops")
         return ctx, decide_route(ctx), _whole_table("plan_only")
@@ -158,7 +172,6 @@ def decide_with_table_ops(
     assert isinstance(raw, LazySource)  # noqa: S101 - `_blocked` checked it
     identity = file_identity(raw)
     # The notice goes out before the memory is used: the prepass holds the columns the ops name.
-    named = named_columns(prepare_table_ops(ctx.config, table, raw.schema, registry=ctx.registry))
     prepass_need = None
     if not isinstance(named, str):
         prepass_need = _price(ctx, table, named, raw.num_rows)

@@ -201,14 +201,19 @@ def test_a_refusal_in_the_prepass_publishes_nothing(tmp_path: Path) -> None:
     assert not list(target.rglob("*.parquet"))
 
 
-def _replace_after(monkeypatch: pytest.MonkeyPatch, path: str, owner: Any, name: str) -> None:
-    """Replace the source with a same-shaped file once `owner.name` has returned."""
+def _replace_after(
+    monkeypatch: pytest.MonkeyPatch, path: str, owner: Any, name: str, *, cut: bool = False
+) -> None:
+    """Replace the source once `owner.name` has returned: by a same-shaped file, or by one cut
+    short, which no decoder can read."""
     real = getattr(owner, name)
 
     def then_replace(*args: Any, **kwargs: Any) -> Any:
         result = real(*args, **kwargs)
         other = path + ".next"
         pq.write_table(_source().slice(0, ROWS), other)
+        if cut:
+            os.truncate(other, os.path.getsize(other) // 2)
         os.replace(other, path)
         return result
 
@@ -220,13 +225,14 @@ def _replace_after(monkeypatch: pytest.MonkeyPatch, path: str, owner: Any, name:
     [[{"op": "filter", "expression": "age >= 18"}], [{"op": "filter", "expression": "age > 1000"}]],
     ids=["stream", "fallback"],
 )
+@pytest.mark.parametrize("cut", [False, True], ids=["same_shape", "truncated"])
 def test_a_file_replaced_after_the_first_read_publishes_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, transforms: list
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, transforms: list, cut: bool
 ) -> None:
     from decoy_engine.execution.chunked import _table_ops_route
 
     cfg, _ = _job(tmp_path, transforms)
-    _replace_after(monkeypatch, cfg_path(cfg), _table_ops_route, "prepass_table_ops")
+    _replace_after(monkeypatch, cfg_path(cfg), _table_ops_route, "prepass_table_ops", cut=cut)
     sink, target = b6a.real_sink(tmp_path, "out")
 
     with pytest.raises(DecoyError) as info:
