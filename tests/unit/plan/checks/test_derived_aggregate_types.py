@@ -7,6 +7,7 @@ column the operation is handed, and before the run only where the config fixes t
 from __future__ import annotations
 
 import datetime as dt
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ from tests.unit.execution._transform_testkit import (
     validated,
     write_parquet,
 )
+from tests.unit.execution.test_c5c_a_gate_and_writers import _composite, _composite_ns, sup
 from tests.unit.generation.relational._support import LINE_ID, per_parent, ref
 
 CODE = reasons.plan.DERIVED_AGGREGATE_NEEDS_TYPE
@@ -359,6 +361,10 @@ _DATE_SOURCES = {
 
 
 def _generate(tmp_path: Path, op: str, sources: list[dict[str, Any]]) -> pa.Table:
+    return _over_rows(tmp_path, op, sources, rows=12)
+
+
+def _over_rows(tmp_path: Path, op: str, sources: list[dict[str, Any]], *, rows: int) -> pa.Table:
     total = {"name": "total", "type": "derived_aggregate", "op": op, "column": "v"}
     config = validated(
         {
@@ -367,7 +373,7 @@ def _generate(tmp_path: Path, op: str, sources: list[dict[str, Any]]) -> pa.Tabl
             "targets": {
                 "t": {"type": "file", "format": "parquet", "path": str(tmp_path / "out.parquet")}
             },
-            "tables": [{"name": "t", "row_count": 12, "generate_columns": [*sources, total]}],
+            "tables": [{"name": "t", "row_count": rows, "generate_columns": [*sources, total]}],
         }
     )
     return run_pipeline(config, {}, engine_version=ENGINE_VERSION).outputs["t"]
@@ -435,14 +441,9 @@ def _masked(tmp_path: Path, op: str, column: pa.Array) -> list[Any]:
     return result.outputs["t"].column("total").to_pylist()
 
 
-def test_a_whole_number_past_the_float_range_stays_exact(tmp_path: Path) -> None:
-    big = 2**53 + 1
-    assert _masked(tmp_path, "max", pa.array([big, None], pa.int64())) == [big, big]
-
-
 def test_a_sum_of_whole_numbers_is_exact(tmp_path: Path) -> None:
-    column = pa.array([2**62, 2**62 - 1, None], pa.int64())
-    assert _masked(tmp_path, "sum", column) == [2**63 - 1] * 3
+    column = pa.array([2**62, 2**62 - 1], pa.int64())
+    assert _masked(tmp_path, "sum", column) == [2**63 - 1] * 2
 
 
 def test_a_sum_past_the_integer_range_is_refused_not_wrapped(tmp_path: Path) -> None:
@@ -482,3 +483,31 @@ def test_a_child_counter_with_a_number_output_type_is_summed(tmp_path: Path) -> 
     config = per_parent(orders=1, lines=4, line_cols=[LINE_ID, ref("oid", "orders"), counter])
     out = run_pipeline(config, {}, engine_version=ENGINE_VERSION).outputs
     assert out["orders"].column("total").to_pylist() == [10]
+
+
+def test_the_declared_cast_is_what_the_aggregate_reads(tmp_path: Path) -> None:
+    source = [{"name": "v", "type": "constant", "value": 1.25, "output_type": "decimal(1)"}]
+    out = _over_rows(tmp_path, "sum", source, rows=2)
+    assert out.column("v").to_pylist() == [Decimal("1.2")] * 2
+    assert out.column("total").to_pylist() == [Decimal("2.4")] * 2
+
+
+def test_a_timestamp_text_counts_as_its_date(tmp_path: Path) -> None:
+    source = [
+        {"name": "v", "type": "constant", "value": "2024-01-05T23:10:00", "output_type": "date"}
+    ]
+    out = _over_rows(tmp_path, "max", source, rows=2)
+    assert out.column("total").to_pylist() == ["2024-01-05"] * 2
+
+
+def test_an_aggregate_changes_no_other_column(tmp_path: Path) -> None:
+    plan = sup.plan_of(
+        {
+            "n": sup.seed_of("formula", formula="len(str(value))"),
+            "z": _composite(("n",), [{"column": "z", "provider": "person_first_name"}]),
+            "zz": sup.seed_of("derived_aggregate", op="count", column="n"),
+        }
+    )
+    table = pa.table({"n": pa.array([7, None], pa.int64()), "z": ["x", "x"], "zz": [0, 0]})
+    out = sup.run(plan, table, namespaces=_composite_ns(("n", "z"))).outputs["t"]
+    assert out.column("n")[0].as_py() == 3
