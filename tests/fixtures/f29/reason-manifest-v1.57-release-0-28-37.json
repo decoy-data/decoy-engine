@@ -1,0 +1,33 @@
+{
+  "entries": [
+    {
+      "code": "fixed_width_parse_error",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "runtime",
+      "owner": "decoy_engine.declared_casting",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "execution",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "unknown",
+          "retry": "never",
+          "severity": "error"
+        }
+      ],
+      "since": "1.57.0",
+      "summary": "A fixed-width line does not match its layout: it is too short, holds a value that cannot be read as the column's type, or is not UTF-8. Check the line, and the layout's start, width and type values.",
+      "symbol": "FIXED_WIDTH_PARSE_ERROR"
+    }
+  ],
+  "event_schema_version": 1,
+  "reason_schema_version": 1,
+  "registry_version": "1.57.0"
+}

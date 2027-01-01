@@ -103,7 +103,7 @@ FIXED_WIDTH_PARSE_ERROR = _d(
     "type values.",
     retry=RetryClass.NEVER,
     phases=(Phase.RESOLVE, Phase.UNKNOWN),
-    since=UNRELEASED,
+    since="1.57.0",
 )
 FIXED_WIDTH_RECORD_OVERLONG = _d(
     "fixed_width_record_overlong",

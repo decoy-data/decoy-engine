@@ -16,6 +16,52 @@ trim that drops a corrected section needs a new archive tag first.
 
 ## [Unreleased]
 
+## [0.28.37] - 2027-01-01
+
+### Breaking for consumers
+
+- the engine needs `pandas` 2.3.3, `polars` 1.44.2, `pyarrow` 26.0.1 and `pydantic` 2.14.4 or later; upgrade an older one.
+- a CSV record with fewer fields than the header is refused (`source_file.column_count_mismatch`).
+
+### Changed (library versions, LOCK-PARITY, 2027-01-01)
+
+The engine needs pandas 2.3.3, polars 1.44.2, pyarrow 26.0.1 and pydantic 2.14.4 or later, the
+versions it is tested with and the command line installs.
+A config error of a type that pydantic 2.14 added now says what is wrong, not only that the value
+is not valid.
+
+### Changed (CSV rows with too few fields, CSV-SHORT, 2027-01-01)
+
+A CSV with a header is refused when a record has fewer fields than the header. The message gives the
+record, the line and both counts. Blank lines are skipped. To repair a file, put a missing cell back
+where it belongs, and write the delimiters of empty cells at the end of a record
+(`2,bob@example.test,`).
+
+### Fixed (declared text on a categorical column, CAT-TEXT, 2026-12-31)
+
+A categorical (dictionary) Parquet column of strings with a declared text type is read as text.
+Before, the run refused it with `declared_cast_input_type_incompatible`.
+
+### Fixed (date_shift on a declared date with an output format, DATE-TYPED, 2026-12-31)
+
+A declared date column with `date_shift` and an `output_format` now stays a date up to the output,
+where the format writes it once. Before, a clean cell was refused as `declared_date_invalid` on
+every route. A column without `output_format` writes the same text as before.
+
+### Changed (orphan counts and fixed-width errors, ORPHAN-COUNT, 2027-01-01)
+
+A job with `orphan_policy: preserve` or `remap` that finds orphan rows now says so, as `warn`
+does: one `orphan_fk` warning per relationship, with the count in `orphan_rows`. Its `note` says
+that the rows keep their original key values (`preserve`) or that the parent column's rule was
+applied to their keys (`remap`; a key the rule cannot mask is handled as a row error). The job is
+not blocked and its output does not change. One entry point cannot count:
+`run_mask_pipeline_chunked` masks a child without its parent's keys, so no warning from it does not
+mean that there are no orphan rows.
+
+A fixed-width line that cannot be read now has the reason code `runtime/fixed_width_parse_error`. The
+error names the table, and carries `line`, `column`, `expected_length` and `found_length` where
+they apply. The message says what to fix and does not hold the line's content.
+
 ## [0.28.36] - 2027-01-01
 
 ### Fixed (text lengths with empty cells, MEM-NOTICE, 2026-12-31)
@@ -352,65 +398,5 @@ column that names a table or column the config does not have is refused at
 A `derived` column's expression reads text in single quotes, such as
 `concat(tier, '-', customer_id)`, as `when:` and `where` do. Single quotes hold the text as
 written, with no quote and no backslash in it. Write such a text in double quotes.
-
-## [0.28.27] - 2026-12-29
-
-### Breaking for consumers
-
-- a run with `pre_scan.on_findings: fail` can now stop on a decimal column of whole numbers that it passed before.
-
-### Fixed (masking phase reported on every lane, MASK-PHASE, 2026-12-29)
-
-Progress events, telemetry spans and the run record now report the `mask` phase for jobs that the
-compiled native package runs, which had no `mask` entry before. In a run that masks a chunked table
-beside others, the entry for the tables masked together was missing; it is now there.
-
-### Changed (detectors read whole decimals, INIT-STARTERS, 2026-12-29)
-
-A decimal column whose values are all whole numbers, such as an ID that a database exports as `321549876.00`, is now
-judged like the whole-number column it is. Scan, `init` and the checks before and after a run can name it as an SSN,
-phone number, card number or another kind. A column with any fraction is judged as before.
-
-A column of whole amounts can be named too, in the same way the same column of integers is. A card number in a decimal
-column gets `redact` from `init`, because `fpe` cannot read decimals. If only a model finds it and the column name gives
-no hint, a column of different values gets `hash`.
-
-To let a run pass, give the column a masking strategy, or confirm that it stays as it is. `decoy validate` prints the
-entry for each finding. In YAML:
-
-```
-post_scan:
-  dismissed:
-    - {table: orders, column: amount, detector_id: us_zip, source: regex, strategy: passthrough}
-```
-
-`strategy: passthrough` is for a column that has a rule, also for the rows that a `when` leaves as they are. For a
-column with no rule, leave `strategy` out. `detector_id` is the kind the check names.
-
-### Fixed (init keeps a decimal key, INIT-STARTERS, 2026-12-29)
-
-`decoy init` wrote `redact` for a key that a Parquet file stores as a decimal, so every key became one value. It now
-writes `hash` where it does for an integer key: the column is named like a key, or every value is a whole number and the
-values look unique. For a decimal with places, the second rule needs `init` to read the whole file. The masked keys stay
-different and join between Parquet files that store them with the same number of decimal places. The note beside the
-column says how a CSV file can join it.
-
-A column that holds a kind that must be removed, such as a card security code, gets `redact` also when another table has
-a column of the same name.
-
-### Fixed (disguise summaries, DISGUISE-SUMMARIES, 2026-12-29)
-
-- The summaries of the `ccpa`, `default`, `ferpa`, `gdpr`, `pc` and `sox` disguises say what their rules cover. `ccpa` replaces email addresses, US phone numbers and IPv4 addresses and hashes none of them. `ferpa` has no rule for grades. `gdpr` shortens ZIP codes and shifts dates. `sox` has no rule for pay amounts. The phone rules match US numbers. These six disguises are version `2026-12-29`. Their rules and your masked output are unchanged.
-
-### Added (the kind of a type mismatch, TYPE-PROBLEM-KIND, 2026-12-29)
-
-- `PlanCompileError` and `TransformError` have a new attribute, `problem`. For `when_literal_type_mismatch` and `expression_literal_type_mismatch` it is a string from the closed list `decoy_engine.reasons.TypeProblem`, for example `"text_with_number"`. For any other refusal it is `None`.
-- `decoy_engine.reasons.type_problem_text(problem)` gives the fixed text of a kind: what is wrong and what to write. It holds no name and no value of yours. The text for quoted text beside a number column also says how to find a word such as `n/a`, the one for a timestamp says when to add an offset, and the one for `None` says how to find the rows without a value.
-- A type mismatch that shows only when the transform runs now says what to write, as the check before the run does.
-- `TypeProblem` and `type_problem_text` are experimental: they may change in a minor release.
-
-### Changed (faster determinism check, DETERMINISM-SPEED, 2026-12-29)
-
-- The check that pooled Faker values stay the same takes about half the time. Its worker process bypasses the initializers of four packages (`decoy_engine`, `.config`, `.generation` and `.generators`). Two helpers of `decoy_engine.generation.pool` now import their config functions when they are called. `import decoy_engine` loads what it loaded before, and no output changes.
 
 [Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.28.35...HEAD
