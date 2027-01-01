@@ -2,7 +2,8 @@
 
 Extra fields that are all empty are dropped, as a spreadsheet or an export with a delimiter at the
 end writes them. An extra field that holds something has no name: every reader refuses the record,
-with the table, the record, the line and both counts, and with no cell.
+with the table, the record, the line and both counts, and with no cell. A record with fewer fields
+than the header is refused the same way: a cell missing in the middle moves the later ones.
 """
 
 from __future__ import annotations
@@ -128,6 +129,113 @@ def test_a_wide_record_is_refused_by_every_reader(
         assert secret not in str(error)
 
 
+def _three(count: int, short: Callable[[int], bool], line: str = "") -> str:
+    """Rows under `id,ssn,city`; a short one lost its first cell unless `line` says otherwise."""
+    lines = (
+        f"{line or f'{SSN},c{i}'}\n" if short(i) else f"r{i},{SSN},c{i}\n" for i in range(count)
+    )
+    return "id,ssn,city\n" + "".join(lines)
+
+
+SHORT = {
+    "a lost cell in every record": _three(9, lambda i: True),
+    "the first record": _three(9, lambda i: i == 0),
+    "the third record": _three(9, lambda i: i == 2),
+    "the last record": _three(9, lambda i: i == 8),
+    "the last record without a line end": _three(9, lambda i: i == 8)[:-1],
+    "one field": _three(9, lambda i: i == 4, SSN),
+    "one quoted field": _three(9, lambda i: i == 4, f'"{SSN}"'),
+    "a quoted line end in a short record": _three(9, lambda i: i == 4, f'"{SSN}\n,",c4'),
+    "only a delimiter": _three(9, lambda i: i == 4, ","),
+    "crlf": _three(9, lambda i: i == 4).replace("\n", "\r\n"),
+    "after a byte order mark": "\ufeff" + _three(9, lambda i: i == 4),
+}
+
+
+@pytest.mark.parametrize("read", READERS.values(), ids=READERS)
+@pytest.mark.parametrize("text", SHORT.values(), ids=SHORT)
+def test_a_short_record_is_refused_by_every_reader(
+    tmp_path: Path, text: str, read: Callable[[Path], Any]
+) -> None:
+    path = tmp_path / "t.csv"
+    path.write_text(text, encoding="utf-8", newline="")
+    with pytest.raises(PipelineValidationError) as info:
+        read(path)
+    error = info.value
+    assert error.code == CODE
+    assert error.__cause__ is None
+    assert error.__context__ is None
+    for secret in (SSN, "r0", str(tmp_path), "t.csv"):
+        assert secret not in str(error)
+
+
+def test_the_short_refusal_says_where_and_how_to_repair(tmp_path: Path) -> None:
+    path = tmp_path / "t.csv"
+    path.write_text(f'\nid,ssn,city\n"r\n0",{SSN},a\n\n  \nr1,{SSN},b\nr2,c\n')
+    with pytest.raises(PipelineValidationError) as info:
+        _text(path)
+    assert str(info.value) == (
+        f"{CODE}: source people record 3 (line 8) has 2 fields but the header has 3; a cell may "
+        "be missing in the middle of the row. A row that leaves out empty cells at its end needs "
+        "its delimiters"
+    )
+
+
+@pytest.mark.parametrize("where", [0, 1, 65_536, 131_072, 299_999])
+@pytest.mark.parametrize("quote", ["", '"'])
+def test_a_short_record_is_found_at_the_edges_of_a_block(
+    tmp_path: Path, where: int, quote: str
+) -> None:
+    path = tmp_path / "t.csv"
+    rows = (
+        f"{quote}r{i}{quote},{SSN}\n" if i == where else f"{quote}r{i}{quote},{SSN},c\n"
+        for i in range(300_000)
+    )
+    path.write_text("id,ssn,city\n" + "".join(rows))
+    reads: list[Callable[[], Any]] = [
+        lambda: _text(path),
+        lambda: list(_text(path, chunksize=65_536)),
+        lambda: _lazy(path).footer_facts(),
+    ]
+    for read in reads:
+        with pytest.raises(
+            PipelineValidationError, match=rf"record {where + 1} \(line {where + 2}\)"
+        ):
+            read()
+
+
+def test_a_read_of_the_first_rows_ignores_a_later_short_record(tmp_path: Path) -> None:
+    path = tmp_path / "t.csv"
+    path.write_text(_three(9, lambda i: i == 5))
+    assert len(_text(path, nrows=5)) == 5
+    with pytest.raises(PipelineValidationError, match=r"record 6 \(line 7\)"):
+        _text(path, nrows=6)
+
+
+@pytest.mark.parametrize("size", [1, 2, 7, 4096])
+@pytest.mark.parametrize("delimiter", [",", "\t", "\u00a7"], ids=["comma", "tab", "python"])
+def test_a_short_record_is_refused_whatever_the_split_and_delimiter(
+    delimiter: str, size: int
+) -> None:
+    data = "a,b,c\n1,2,3\n4,5\n".replace(",", delimiter).encode()
+    widths = RecordWidths(delimiter, ValueError, _record_reader)
+    with pytest.raises(ValueError, match=r"record 2 \(line 3\) has 2 fields"):
+        for at in range(0, len(data), size):
+            widths.feed(data[at : at + size])
+        widths.end()
+
+
+@pytest.mark.parametrize("line_end", ["\n", "\r\n"])
+def test_empty_cells_with_their_delimiters_and_blank_lines_are_read(
+    tmp_path: Path, line_end: str
+) -> None:
+    path = tmp_path / "t.csv"
+    path.write_text(
+        line_end.join(["id,ssn,city", "r0,,", "", "  ", "r1,x,", ""]), encoding="utf-8", newline=""
+    )
+    assert _text(path)["id"].tolist() == ["r0", "r1"]
+
+
 @pytest.mark.parametrize("name", ["r0", '"r0"', '"r,0"'])
 def test_a_blank_line_is_a_line_but_no_record(tmp_path: Path, name: str) -> None:
     path = tmp_path / "t.csv"
@@ -220,7 +328,7 @@ VALID = {
     "crlf": (_rows(2).replace("\n", "\r\n"), [("r0", SSN), ("r1", SSN)]),
     "byte order mark": ("\ufeff" + _rows(1), [("r0", SSN)]),
     "quoted name after the mark": (f'\ufeff"id",ssn\nr0,{SSN}\n', [("r0", SSN)]),
-    "a short record": (f"id,ssn\nr0\nr1,{SSN}\n", [("r0", None), ("r1", SSN)]),
+    "an empty last cell": (f"id,ssn\nr0,\nr1,{SSN}\n", [("r0", None), ("r1", SSN)]),
     "an empty line": (f"id,ssn\nr0,{SSN}\n\nr1,{SSN}\n", [("r0", SSN), ("r1", SSN)]),
     "empty lines at the end": (_rows(1) + "\n\n", [("r0", SSN)]),
     "quoted delimiters": (f'id,ssn\n"a,b,c",{SSN}\n', [("a,b,c", SSN)]),
@@ -288,6 +396,7 @@ def test_the_count_and_the_cut_agree_with_the_csv_parser_for_any_split() -> None
         body = "h,i\n" + "".join(rng.choice(alphabet) for _ in range(rng.randint(1, 40)))
         records = _records(body)
         wide = [r for r in records if any(r[2:])]
+        short = [r for r in records if len(r) == 1 and r[0].strip(" \t\r")]
         for size in (1, 2, 3, 7, len(body.encode())):
             try:
                 out = _fed(body.encode(), size).decode()
@@ -295,13 +404,18 @@ def test_the_count_and_the_cut_agree_with_the_csv_parser_for_any_split() -> None
                 text = str(exc).split(" has ")[1].removeprefix("at least ")
                 found = int(text.split()[0])
                 refused += 1
-                if not wide and _records(body + "\nend")[-1] != ["end"]:
+                if not (wide or short) and _records(body + "\nend")[-1] != ["end"]:
                     continue  # a quote that never closes: pandas refuses the file too
-                assert wide, (body, size)
-                assert 2 < found <= len(wide[0]), (body, size)
-                assert "at least" in str(exc) or found == len(wide[0]), (body, size)
+                assert wide or short, (body, size)
+                if found > 2:
+                    assert wide and found <= len(wide[0]), (body, size)
+                    assert "at least" in str(exc) or found == len(wide[0]), (body, size)
+                else:
+                    assert short and found == 1, (body, size)
             else:
                 assert not wide, (body, size)
+                if _records(body + "\nend")[-1] == ["end"]:
+                    assert not short, (body, size)
                 assert _records(out) == [r[:2] for r in records], (body, size)
                 cut += out != body
                 assert out == body or any(len(r) > 2 for r in records), (body, size)

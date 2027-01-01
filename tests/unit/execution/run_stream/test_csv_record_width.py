@@ -1,4 +1,4 @@
-"""A CSV record with more fields than the header stops every command before any output.
+"""A CSV record with more or fewer fields than the header stops every command before any output.
 
 The rule `ssn: redact` must cover the field under `ssn` and `id: passthrough` only the field under
 `id`. Each case runs a public entry point on a file on disk and then looks for files left behind.
@@ -50,11 +50,19 @@ def _write(path: Path, rows: int, wide: Callable[[int], bool], extra: str = ",x"
     path.write_text("id,ssn\n" + "".join(lines))
 
 
+def _lost(path: Path, rows: int, at: int) -> None:
+    lines = (f"{SSN}\n" if i == at else f"r{i},{SSN}\n" for i in range(rows))
+    path.write_text("id,ssn\n" + "".join(lines))
+
+
 FILES: dict[str, Callable[[Path], None]] = {
     "every record": lambda p: _write(p, 2_000, lambda i: True),
     "the first record": lambda p: _write(p, 2_000, lambda i: i == 0),
     "the start of a block": lambda p: _write(p, ROWS, lambda i: i == 65_536),
     "the last record": lambda p: _write(p, ROWS, lambda i: i == ROWS - 1),
+    # the row lost its first cell, so its ssn stands under `id`, which is published
+    "a lost cell in the first record": lambda p: _lost(p, 2_000, 0),
+    "a lost cell in the last record": lambda p: _lost(p, ROWS, ROWS - 1),
 }
 
 
@@ -303,7 +311,7 @@ SAMPLES: dict[str, Callable[[Path], Any]] = {
     "init of a sample": lambda r: starter_config(scan_sources(_source(r), sample_rows=50)),
     "profile": lambda r: profile_source(_flat(r), sample_rows=50, seed=1),
 }
-EARLY = ("every record", "the first record")
+EARLY = ("every record", "the first record", "a lost cell in the first record")
 
 
 @pytest.mark.parametrize(
