@@ -35,6 +35,7 @@ from decoy_engine._arrow_types import (
 )
 from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.declared_casting import declared_needs_resident
 from decoy_engine.execution import _chunked_input
 from decoy_engine.execution import _chunked_output_sink as _output_sink
 from decoy_engine.execution._adapter import ExecutionResult
@@ -361,7 +362,7 @@ def _run_streamed(
     chunk_results: _output_sink.OutputEvidenceAccumulator,
     expected: _chunked_input.SourceFacts | None,
     preresolved: PreResolvedColumn | None = None,
-    cast_run: Any = None,  # accepted for the shared call shape; run_auto_chunk refuses it earlier
+    cast_run: Any = None,
     align_row_groups: bool = False,
     collected: dict[str, pa.Table] | None = None,
     sources: SourceFacts,
@@ -380,13 +381,15 @@ def _run_streamed(
         native_threads=native_threads,
     )
     try:
-        stream, paired = pair_chunks(table, inputs.chunks)
+        chunks_in, render = _declared_wrap(cast_run, table, inputs.chunks)
+        stream, paired = pair_chunks(table, chunks_in)
         first = inputs.first
         if preresolved is not None:
             first = preresolved.substitute(first, 0, preresolved.schema_for(first.schema))
             stream = preresolved.wrap(stream)
         # The columns B1's schema rule pins resolve from chunk 0; only the rest hold the stream.
-        rule = build_schema_rule(config, table=table, first=first, registry=registry)
+        typed = first if cast_run is None else cast_run.typed_empty(table, first)
+        rule = build_schema_rule(config, table=table, first=typed, registry=registry)
         chunks = _core.mask_chunked(
             config,
             stream,
@@ -408,10 +411,10 @@ def _run_streamed(
             table,
             # A run that requires streaming writes base's width. Any other sink run sees the
             # source `large_string` field on each chunk, as a writer fixes its schema first.
-            widen_text_columns(paired(chunks), wide_columns, arrived),
+            widen_text_columns(paired(render(chunks)), wide_columns, arrived),
             fixed_columns=rule.string_columns | frozenset(rule.passthrough_types),
             align_row_groups=align_row_groups,
-            empty_schema=first.schema if first.num_rows == 0 else None,
+            empty_schema=typed.schema if first.num_rows == 0 else None,
         )
         if collected is not None:
             # No later chunk can promote a narrow column: the collector gets the narrowed type.
@@ -477,8 +480,8 @@ def run_auto_chunk(
 
     `cast_run` (F06): the run's declared-casting boundary. Each chunk is cast (typed, quarantined
     rows removed, absolute row offsets kept) before the masker sees it and rendered after, on
-    both resident lanes. A streaming run is refused for a declared table: its output mode is
-    decided resident for declared jobs, so reaching it is a wiring bug.
+    every lane. A streaming run is refused for a column that needs a resident output
+    (`declared_needs_resident`): its output mode is decided resident, so reaching it is a bug.
     """
     from decoy_engine.execution._chunked import aggregate_chunk_timings, aggregate_chunk_warnings
     from decoy_engine.execution._chunked_code_set import aggregate_chunk_code_set_corpora
@@ -490,11 +493,7 @@ def run_auto_chunk(
     collected: dict[str, pa.Table] | None = (
         {} if sink is None and isinstance(source, LazySource) else None
     )
-    if (
-        (sink is not None or collected is not None)
-        and cast_run is not None
-        and table in cast_run.tables()
-    ):
+    if (sink is not None or collected is not None) and declared_needs_resident(config):
         raise DeclaredCastRouteError(
             code=reasons.route.DECLARED_CAST_ROUTE_UNSUPPORTED,
             message="a declared table cannot stream its output through the chunked lane.",

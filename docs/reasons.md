@@ -18,7 +18,7 @@ Namespaces: `config`, `plan`, `runtime`, `provider`, `quality`, `connector`, `su
 
 ### Versioning
 
-`registry_version` (`1.53.0`), `reason_schema_version` (`1`) and `event_schema_version` (`1`) are independent.
+`registry_version` (`1.54.0`), `reason_schema_version` (`1`) and `event_schema_version` (`1`) are independent.
 
 Codes are append-only: a code never disappears or changes meaning. A retired code stays as a tombstone. It names its replacement when one exists; a code with no successor retires without a link, and any link it does name must point at a live code.
 
@@ -121,6 +121,8 @@ WHEN-TYPES adds one pending identity (`since` unreleased), `plan.when_literal_ty
 TRANSFORM-TYPES adds two pending identities (`since` unreleased), `plan.expression_literal_type_mismatch` and `runtime.expression_literal_type_mismatch`: a `filter` or `derive` transform compares a column with a literal of another type, or calculates with a text column. The compile raises the first as `PlanCompileError` with the place in `path` and the column in `reference`; the transform raises the second as `TransformError` with `column` for a type only the values show. No expression, literal or value is shown. An error with one of these three codes carries the kind of the mismatch in `problem`, a string from the closed list `decoy_engine.reasons.TypeProblem`, and `decoy_engine.reasons.type_problem_text(problem)` gives its fixed text: what is wrong and what to write. A consumer that does not show the text of an exception shows that one.
 
 An older consumer that reads a record whose identity it does not know (same registry major) degrades to `decoy.unknown_reason_from_future`, keeping the original identity in an uninterpreted context field. An unsupported major becomes `decoy.unsupported_schema_version`. Neither is ever read as success or as retry advice.
+
+MAC-PROBE adds one identity (`since` 1.54.0), `runtime.isolated_memory_cap_unsupported`: `run_pipeline_isolated` got `mem_cap_bytes` on macOS, where no hard cap can be set, and refuses before a child starts.
 
 `scripts/dev/registry_renumber.py --check --main origin/main` holds the merge gate: a branch keeps main's registry version and adds no minor fixture and no numeric identity. A branch that still claims a numeric minor from the old per-PR process merges main and runs `--to-unreleased`, which rewrites its new identities and their carriers to the pending form, resets the version anchors and deletes its fixture; a branch that edits an existing identity is reapplied by hand from current main (see `CONTRIBUTING.md`). `tests/sentry/test_reason_minor_fixtures.py` requires one fixture per minor above 1.5 and a fragment naming every pending identity, and `scripts/release/reason_manifest_policy.py` is the one place these rules live.
 

@@ -24,11 +24,13 @@ import pytest
 
 from decoy_engine import RunTuning, reasons
 from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.declared_casting import DeclaredCastRun
 from decoy_engine.execution import _pipeline_auto_chunk as ac
 from decoy_engine.execution import _transactional_sink
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
 from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
+from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.verification.postmask import PostScanBlockedError
@@ -108,13 +110,24 @@ def test_a_vault_names_no_table(tmp_path: Path) -> None:
     assert _names(cfg, candidates, tmp_path, vault_active=True) == frozenset()
 
 
-def test_a_declared_casting_table_is_never_named(tmp_path: Path) -> None:
-    # M-E5e: the auto-chunk streamed arm refuses a declared table when any sink is present.
+def _needs_resident_column() -> dict[str, Any]:
+    """A declared column that keeps a run resident: its `output_format` renders after masking."""
+    return column(
+        "start",
+        logical_type="date",
+        parse_format=ISO_DATE,
+        output_format=ISO_DATE,
+        error_policy="null",
+    )
+
+
+def test_a_table_with_a_formatted_column_is_never_named(tmp_path: Path) -> None:
+    # M-E5e: the auto-chunk streamed arm refuses such a table when any sink is present.
     path = tmp_path / "t.parquet"
     pq.write_table(
         pa.table({"start": pa.array(["2020-01-02"] * 5), "n": pa.array(["a"] * 5)}), path
     )
-    cols = [column("start", logical_type="date", parse_format=ISO_DATE, error_policy="null")]
+    cols = [_needs_resident_column()]
     cfg = validate(config(cols, source_path=str(path), table="t"))
     cfg["sources"]["t"]["format"] = "parquet"
     assert _names(cfg, {"t": LazySource(path)}, tmp_path) == frozenset()
@@ -340,7 +353,7 @@ def _run(cfg: dict[str, Any], sources: Mapping[str, Any], **kw: Any) -> Any:
 def _declared_cast_job(tmp_path: Path) -> tuple[dict[str, Any], LazySource, Path]:
     path = tmp_path / "t.parquet"
     pq.write_table(pa.table({"start": pa.array(["2020-01-02"] * 5)}), path)
-    cols = [column("start", logical_type="date", parse_format=ISO_DATE, error_policy="null")]
+    cols = [_needs_resident_column()]
     cfg = validate(config(cols, source_path=str(path), table="t"))
     cfg["sources"]["t"]["format"] = "parquet"
     return cfg, LazySource(path), path
@@ -634,16 +647,24 @@ def test_an_external_sink_never_gets_the_collector(
     assert metrics["auto_chunk"]["output"]["mode"] == "streamed"
 
 
-def test_a_declared_table_is_still_refused_with_the_collector(tmp_path: Path) -> None:
+def test_a_formatted_column_is_refused_with_the_collector(tmp_path: Path) -> None:
     from decoy_engine.execution._errors import DeclaredCastRouteError
 
-    class _Cast:
-        def tables(self) -> frozenset[str]:
-            return frozenset({"t"})
-
-    cfg, _table, lazy = _flat_job(tmp_path)
+    cfg, lazy, _path = _declared_cast_job(tmp_path)
+    cast_run = DeclaredCastRun(compile_declared_casting_contract(cfg))
     with pytest.raises(DeclaredCastRouteError):
-        _lane_call(cfg, lazy, cast_run=_Cast())
+        _lane_call(cfg, lazy, cast_run=cast_run)
+
+
+def test_an_unformatted_declared_column_is_collected(tmp_path: Path) -> None:
+    path = tmp_path / "t.parquet"
+    pq.write_table(pa.table({"start": pa.array(["2020-01-02"] * 5)}), path)
+    cols = [column("start", logical_type="date", parse_format=ISO_DATE, error_policy="null")]
+    cfg = validate(config(cols, source_path=str(path), table="t"))
+    cfg["sources"]["t"]["format"] = "parquet"
+    cast_run = DeclaredCastRun(compile_declared_casting_contract(cfg))
+    outputs, *_rest = _lane_call(cfg, LazySource(path), cast_run=cast_run)
+    assert outputs["t"].schema.field("start").type == pa.date32()
 
 
 def _gate_over(
@@ -798,8 +819,8 @@ def test_the_dispatcher_kill_switch_does_not_leave_the_streamed_collector_lane(
     assert got.quality_metrics["auto_chunk"]["lane_reason"] == lane_reason
 
 
-def test_a_declared_table_with_no_sink_still_runs_resident(tmp_path: Path) -> None:
-    # The collector refuses a declared table, so E5a keeps that table's input resident.
+def test_a_formatted_table_with_no_sink_still_runs_resident(tmp_path: Path) -> None:
+    # The collector refuses a formatted table, so E5a keeps that table's input resident.
     path = tmp_path / "t.parquet"
     pq.write_table(
         pa.table(
@@ -811,7 +832,7 @@ def test_a_declared_table_with_no_sink_still_runs_resident(tmp_path: Path) -> No
         path,
     )
     cols = [
-        column("start", logical_type="date", parse_format=ISO_DATE, error_policy="null"),
+        _needs_resident_column(),
         column("n"),
     ]
     cfg = validate(config(cols, source_path=str(path), table="t"))
@@ -1354,7 +1375,7 @@ def test_an_uncounted_csv_without_relationships_still_refuses_before_a_whole_rea
 
     path = tmp_path / "t.csv"
     path.write_text("start\n" + "2020-01-02\n" * 50, encoding="utf-8")
-    cols = [column("start", logical_type="date", parse_format=ISO_DATE, error_policy="null")]
+    cols = [_needs_resident_column()]
     cfg = validate(config(cols, source_path=str(path), table="t"))
     cfg["sources"]["t"].update(format="csv", has_header=True)
     lazy = CsvLazySource.from_descriptor(cfg["sources"]["t"], table="t")
