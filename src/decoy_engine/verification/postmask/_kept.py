@@ -218,6 +218,7 @@ def _survivor(
     if source is None or source.num_rows != output.num_rows:
         return None
     hits: dict[str, int] = {}
+    cells = 0  # the covered cells that hold a value: the rate is out of these
     pairs = paired_batches(
         source.read([column], KEY_BATCH_ROWS),
         output.read([column], KEY_BATCH_ROWS),
@@ -226,9 +227,10 @@ def _survivor(
     for before, after in pairs:
         if before is None:
             continue
+        cells += len(after) - after.column(0).null_count
         typed, published = output.sides(column, before.column(0), after.column(0))
-        cells = zip(read_cells(typed), read_cells(published), strict=True)
-        same = np.array([cells_same(x, y) for x, y in cells], dtype=bool)
+        pairs_of_cells = zip(read_cells(typed), read_cells(published), strict=True)
+        same = np.array([cells_same(x, y) for x, y in pairs_of_cells], dtype=bool)
         if not same.any():
             continue
         series = arrow_to_series(
@@ -246,7 +248,7 @@ def _survivor(
     if not hits:
         return None
     detector = max(sorted(hits), key=lambda name: hits[name])
-    return DetectorRate(detector, 1.0, "high", hits[detector])
+    return DetectorRate(detector, hits[detector] / max(cells, 1), "high", hits[detector])
 
 
 def with_left_rows(
