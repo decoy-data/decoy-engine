@@ -432,7 +432,7 @@ wheels = [
 
 [[package]]
 name = "decoy-engine"
-version = "0.28.36"
+version = "0.28.37"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
