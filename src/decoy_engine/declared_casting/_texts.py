@@ -50,6 +50,16 @@ class SourceTexts:
         self._parts, self._rows = {}, {}
         return found
 
+    def take_table(self, table: str, removed: Callable[[str, int], bool]) -> pa.Table | None:
+        """`take` for one table, letting go of that table's text only."""
+        parts = self._parts.pop(table, None)
+        rows = self._rows.pop(table, [])
+        if parts is None:
+            return None
+        found = pa.concat_tables(parts)
+        stayed = [i for i, row in enumerate(rows) if not removed(table, row)]
+        return found if len(stayed) == found.num_rows else found.take(pa.array(stayed, pa.int64()))
+
     def __bool__(self) -> bool:
         return bool(self._parts)
 
@@ -78,12 +88,16 @@ def keep_source_texts(run: Any, kept: Collection[tuple[str, str]], *, chunks: bo
     run._texts = SourceTexts(text_columns(run, kept), chunks=chunks)
 
 
-def source_texts(run: Any) -> dict[str, pa.Table]:
-    """The text `run` kept, without the rows quarantine removed after the cast."""
+def source_texts(run: Any, table: str | None = None) -> dict[str, pa.Table]:
+    """The text `run` kept, without the rows quarantine removed after the cast. With `table`,
+    only that table's, and the check that takes it is the last to read it."""
     texts = getattr(run, "_texts", None)
     if not texts:
         return {}
-    return texts.take(run._ledger.is_quarantined)
+    if table is None:
+        return texts.take(run._ledger.is_quarantined)
+    found = texts.take_table(table, run._ledger.is_quarantined)
+    return {} if found is None else {table: found}
 
 
 def stayed_rows(run: Any, table: str, offset: int, rows: int) -> list[bool]:

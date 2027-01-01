@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
-from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
@@ -20,6 +19,7 @@ from decoy_engine._arrow_types import holds_text_or_view
 from decoy_engine.declared_casting import source_texts, stayed_rows, text_columns
 from decoy_engine.execution._chunked_input import SourceFacts, check_opened
 from decoy_engine.execution._pipeline_sources import materialize_source
+from decoy_engine.execution.pipeline.post_scan._kept import batches_null_free
 from decoy_engine.profile import LazySource
 from decoy_engine.verification.postmask import (
     TableBatches,
@@ -53,31 +53,13 @@ class GateSources:
         self._teed = teed
         self._facts = facts
         self.cast_run: Any = None
-        # Set for a sequential run that hands its outputs back. That route transforms, limits and
-        # loads its tables itself, so the caller's input is not what it masked: typing the input
-        # again can parse a row the route never read, and typed values differ from a column's
-        # rendered text. Until the route hands over its own read, such a run is compared with
-        # the input as it stands: the frame checks read it untyped, the batch checks cast it
-        # without the route's quarantine.
-        # Tables as a route masked them, already typed: a route that filters or loads its
-        # sources hands each over, and the gate reads no source again.
-        self.typed_copies: dict[str, LazySource] = {}
 
     def _casts(self, name: str, held: pa.Table | LazySource) -> bool:
         """Whether `held` still has to be typed by the run's declared casting."""
         cast = self.cast_run
-        if cast is None or name not in cast.tables() or self.typed_copies.get(name) is held:
+        if cast is None or name not in cast.tables():
             return False
         return isinstance(held, LazySource) or held is self._inputs.get(name)
-
-    def keep_typed(self, table: str, src: pa.Table, kept: list[int] | None, root: Path) -> None:
-        """Hold `table`, as its route masked it, in scratch under `root`. `kept` names the rows
-        the render did not remove."""
-        from decoy_engine.execution.pipeline.post_scan._written import staged_copy
-
-        rows = src if kept is None else src.take(pa.array(kept, pa.int64()))
-        path = root / "rows.parquet"
-        self.typed_copies[table] = staged_copy(path, rows, tuple(rows.column_names))
 
     def batches(
         self, name: str, held: pa.Table | LazySource, spelled: Sequence[str] = ()
@@ -87,7 +69,7 @@ class GateSources:
             base = from_table(name, held)
         else:
             # A teed file is the engine's own copy of the route's read, not the caller's input.
-            own = self._teed.get(name) is held or self.typed_copies.get(name) is held
+            own = self._teed.get(name) is held
             expected = None if own else self._facts.get(name)
             if expected is None:
                 base = from_lazy(name, held)
@@ -127,12 +109,7 @@ class GateSources:
         no cast types is not read for this, and counts as unknown."""
         if isinstance(held, LazySource) and not self._casts(name, held):
             return False
-        view = self.batches(name, held)
-        return not any(
-            batch.column(i).null_count
-            for batch in view.read(columns, _BATCH_ROWS)
-            for i in range(batch.num_columns)
-        )
+        return batches_null_free(self.batches(name, held), columns)
 
     @staticmethod
     def table(held: pa.Table | LazySource) -> pa.Table:

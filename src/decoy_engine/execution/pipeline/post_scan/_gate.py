@@ -16,7 +16,7 @@ result.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
@@ -45,6 +45,7 @@ from decoy_engine.execution.pipeline.post_scan._distribution import (
     refuse_transformed_integrity,
     refuse_unchecked_distribution,
 )
+from decoy_engine.execution.pipeline.post_scan._judge import judge_one
 from decoy_engine.execution.pipeline.post_scan._kept import KeptState
 from decoy_engine.execution.pipeline.post_scan._sources import GateSources
 from decoy_engine.execution.pipeline.post_scan._suite import (
@@ -77,6 +78,8 @@ from decoy_engine.verification.postmask import (
     run_post_mask_tables,
     with_memory_marker,
 )
+from decoy_engine.verification.postmask._table_facts import TableResult
+from decoy_engine.verification.postmask.runner import run_post_mask_judged
 
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import ExecutionResult
@@ -100,6 +103,9 @@ __all__ = [
 
 # `pass_failed_with` when the commit is reached and a required gate never ran.
 _NOT_RUN: Final = "PostScanGateNotRun"
+
+# `pass_failed_with` when a mask table has no judged result or no output.
+_NOT_JUDGED: Final = "post_scan_table_not_judged"
 
 
 # Below this cap DuckDB's hash join fails to pin a block even at 100k keys.
@@ -126,6 +132,7 @@ class PostScanGate:
         table_kinds: Mapping[str, str] | None = None,
     ) -> None:
         self._table_kinds = table_kinds or {}
+        self._integrity = post_scan_integrity_requested(config)
         self._streamed = streamed  # a narrowed `stream` run checks only its own tables' keys
         self._collected = collected
         self.required = post_scan_gate_applies(config)
@@ -160,6 +167,10 @@ class PostScanGate:
         self._written: WrittenKeys | None = None
         self._distribution = DistributionState.for_run(config)
         self._kept = KeptState(config, registry)
+        # The tables a moved route judged while it held their sources, by name; `_judging` says a
+        # route did, so a mask table without a result is a blocking reason, not a skipped table.
+        self._judged: dict[str, TableResult] = {}
+        self._judging = False
 
     @property
     def suite_runs(self) -> bool:
@@ -193,6 +204,8 @@ class PostScanGate:
         if post_scan_integrity_requested(self._config):
 
             def suite(keys: tuple[KeyResult, ...]) -> dict[str, Any]:
+                if self._judging:
+                    return self._suite_from_results(outputs, table_kinds, keys)
                 # The typed read runs here, under `_decide`'s handler: a failure's text can
                 # hold a cell, so only its class leaves the gate.
                 masked = suite_tables(outputs, sources, table_kinds)
@@ -208,8 +221,7 @@ class PostScanGate:
         and for a route whose outputs are staged: its commit judges them, and the route aborts
         its cast run when that raises."""
         if not self.ran and outputs:
-            sources = {**self._sources, **self._source_side.typed_copies}
-            self.run_resident(outputs, sources, self._table_kinds)
+            self.run_resident(outputs, self._sources, self._table_kinds)
 
     def _decide(
         self,
@@ -280,11 +292,71 @@ class PostScanGate:
         """Remove the stage's scratch: the tee's files and every producer's directory."""
         self._scratch.close()
 
-    def note_source(self, table: str, src: pa.Table, kept: list[int] | None) -> None:
-        """Keep, in scratch, `table` as a collected run masked it (`kept`: the rows the render
-        did not remove), as the baseline of that table's checks."""
-        if self._collected and not self.deferred and post_scan_integrity_requested(self._config):
-            self._source_side.keep_typed(table, src, kept, self._child("source"))
+    def judges_tables(self) -> None:
+        """A collected route that judges each table as it masks it (`judge_collected`) says so
+        before its first table: from then on every mask table needs a result."""
+        self._judging = self._collected and not self.deferred and self._integrity
+
+    def judge_collected(
+        self,
+        table: str,
+        src: pa.Table,
+        out: pa.Table,
+        kept: Sequence[int] | None,
+        removed: Sequence[int],
+    ) -> None:
+        """Judge `table` now, while the route holds `src`: the table as it masked it (`kept`: its
+        rows the render did not drop) and `out` (less the `removed` rows of it). The route drops
+        `src` after this call; the gate keeps counts and rates only."""
+        if not self._judging:
+            return
+        self._judged[table] = judge_one(
+            table,
+            src,
+            out,
+            kept=kept,
+            removed=removed,
+            config=self._config,
+            rows=self._kept,
+            cast_run=self._source_side.cast_run,
+            known=[n for n, kind in self._table_kinds.items() if kind == "mask"],
+            distribution=lambda name, view: self._distribution_of(name, view),
+            scratch=self._child("columns"),
+            models=self._detectors is not None,
+        )
+
+    def _distribution_of(self, name: str, view: TableBatches) -> DistributionInput | None:
+        if self._distribution is None:
+            return None
+        return self._distribution.build(self._config, [name], lambda _n: view)
+
+    def _suite_from_results(
+        self,
+        outputs: Mapping[str, pa.Table],
+        table_kinds: Mapping[str, str],
+        keys: tuple[KeyResult, ...],
+    ) -> dict[str, Any]:
+        """The column suite of a run whose tables were judged one by one: the report is put
+        together from the results. A mask table of the executed plan with no result, or no
+        output, fails the report by name."""
+        expected = [n for n, kind in table_kinds.items() if kind == "mask"]
+        frames = None
+        if self._detectors is not None:
+            names = [n for n in expected if n in outputs]
+            frames = suite_frames(outputs, outputs, names, lambda held: held)[1]
+        report = run_post_mask_judged(
+            self._config,
+            self._judged,
+            keys=keys,
+            scratch=self._child("columns"),
+            distribution=self._distribution_input([], {}),
+            detectors=self._detectors,
+            writes=self._writes,
+            frames=frames,
+        )
+        if any(n not in self._judged or n not in outputs for n in expected):
+            report["pass_failed_with"] = report.get("pass_failed_with") or _NOT_JUDGED
+        return report
 
     def attach_cast_run(self, cast_run: Any) -> None:
         """The run's declared casting: it types a re-read and keeps the checks' source text."""
@@ -584,8 +656,7 @@ def settle(gate: PostScanGate, ctx: PipelineRunContext, result: ExecutionResult)
     """After a route returns: run the gate over the outputs when no route did, refuse a required
     gate that still has not run, publish what waited on the verdict, and stamp the report."""
     if not gate.ran:
-        sources = {**ctx.caller_sources, **gate._source_side.typed_copies}
-        gate.run_resident(result.outputs, sources, ctx.table_kinds)
+        gate.run_resident(result.outputs, ctx.caller_sources, ctx.table_kinds)
     if gate.required and not gate.ran:
         gate.before_commit(None)
     held, gate._held = gate._held, []

@@ -62,52 +62,112 @@ class KeptState:
     ) -> dict[Column, KeptRows]:
         """The left rows of every configured column of `tables` that has them, read from
         `sources` through the gate's own opener, so the rows are the ones the gate compares."""
-        try:
-            origins = ValueOrigins.from_config(
-                self._config, self._registry or get_default_registry()
-            )
-            # A transform can change what a condition reads and which rows there are.
-            transformed = set(transform_bearing_mask_tables(self._config))
-        except Exception as exc:
-            if passes_through(exc):
-                raise
+        transformed = self._transformed()
+        if transformed is None:
             return {}
         kept: dict[Column, KeptRows] = {}
         for table in self._config.get("tables") or ():
             name = table.get("name")
             if name not in tables or name not in sources or name in transformed:
                 continue
-            for entry in table.get("columns") or ():
-                column = entry.get("name")
-                try:
-                    rule = origins.row_rule(name, column)
-                    if rule is None:
-                        continue
-                    source = reads.batches(name, sources[name])
-                    if rule.when is not None:
-                        left = partial(_left_by_condition, source, column, rule.when)
-                    elif any(t in transformed or t not in sources for t, _ in rule.above):
-                        continue
-                    elif rule.gated_above is not None:
-                        kept[(name, column)] = KeptRows(parent=".".join(rule.gated_above))
-                        continue
-                    elif _kept_whole(
-                        origins,
-                        rule,
-                        (name, column),
-                        partial(reads.null_free, name, sources[name]),
-                    ):
-                        left = partial(np.ones, source.num_rows, dtype=bool)
-                    else:
-                        continue
-                    removed = sorted(self._removed.get(name, ()))
-                    kept[(name, column)] = KeptRows(partial(_both_sides, left, removed))
-                except Exception as exc:
-                    # No class of failure here may pass a row unchecked, so the column is
-                    # simply judged in full.
-                    if passes_through(exc):
-                        raise
+            kept.update(
+                self._table_rows(
+                    table,
+                    reads.batches(name, sources[name]),
+                    partial(reads.null_free, name, sources[name]),
+                    set(sources),
+                    transformed,
+                    sorted(self._removed.get(name, ())),
+                )
+            )
         return kept
+
+    def rows_of_table(
+        self,
+        name: str,
+        source: TableBatches,
+        removed: Sequence[int],
+        known: Collection[str],
+    ) -> dict[Column, KeptRows]:
+        """`rows` for one table a route hands over with the source it masked (typed, after its own
+        transforms) and the positions of it the run removed. That source is the one row selection,
+        so the table's own transforms exclude nothing; a table up a chain still does."""
+        transformed = self._transformed()
+        if transformed is None:
+            return {}
+        table = next((t for t in self._config.get("tables") or () if t.get("name") == name), None)
+        if table is None:
+            return {}
+        return self._table_rows(
+            table,
+            source,
+            partial(batches_null_free, source),
+            set(known),
+            transformed - {name},
+            list(removed),
+        )
+
+    def _transformed(self) -> set[str] | None:
+        try:
+            # A transform can change what a condition reads and which rows there are.
+            return set(transform_bearing_mask_tables(self._config))
+        except Exception as exc:
+            if passes_through(exc):
+                raise
+            return None
+
+    def _table_rows(
+        self,
+        table: Mapping[str, Any],
+        source: TableBatches,
+        null_free: Callable[[Sequence[str]], bool],
+        known: Collection[str],
+        transformed: Collection[str],
+        removed: list[int],
+    ) -> dict[Column, KeptRows]:
+        try:
+            origins = ValueOrigins.from_config(
+                self._config, self._registry or get_default_registry()
+            )
+        except Exception as exc:
+            if passes_through(exc):
+                raise
+            return {}
+        name = table.get("name")
+        kept: dict[Column, KeptRows] = {}
+        for entry in table.get("columns") or ():
+            column = entry.get("name")
+            try:
+                rule = origins.row_rule(name, column)
+                if rule is None:
+                    continue
+                if rule.when is not None:
+                    left = partial(_left_by_condition, source, column, rule.when)
+                elif any(t in transformed or t not in known for t, _ in rule.above):
+                    continue
+                elif rule.gated_above is not None:
+                    kept[(name, column)] = KeptRows(parent=".".join(rule.gated_above))
+                    continue
+                elif _kept_whole(origins, rule, (name, column), null_free):
+                    left = partial(np.ones, source.num_rows, dtype=bool)
+                else:
+                    continue
+                kept[(name, column)] = KeptRows(partial(_both_sides, left, removed))
+            except Exception as exc:
+                # No class of failure here may pass a row unchecked, so the column is
+                # simply judged in full.
+                if passes_through(exc):
+                    raise
+        return kept
+
+
+def batches_null_free(source: TableBatches, columns: Sequence[str]) -> bool:
+    """Whether `columns` of `source` hold no null."""
+    return not any(
+        batch.column(i).null_count
+        for batch in source.read(columns, KEY_BATCH_ROWS)
+        for i in range(batch.num_columns)
+    )
 
 
 def _both_sides(
