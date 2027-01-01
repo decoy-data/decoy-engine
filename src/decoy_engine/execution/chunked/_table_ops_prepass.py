@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 import pyarrow as pa
-import pyarrow.compute as pc
 
 from decoy_engine._arrow_types import TextWidthState, is_text
 from decoy_engine._pandas_meta._columns import stored_index_fields
@@ -175,4 +174,4 @@ def prepass_table_ops(
 
 def _true_at(masks: list[pa.Array], positions: pa.Array) -> int:
     held = pa.chunked_array(masks, pa.bool_()).take(positions)
-    return int(pc.sum(held).as_py() or 0)
+    return len(held.filter(held))

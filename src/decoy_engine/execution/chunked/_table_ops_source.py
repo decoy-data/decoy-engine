@@ -7,7 +7,7 @@ own for table transforms.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -128,7 +128,7 @@ class TableOpsSource(PinnedSource):
             max_row_group_rows=0,
         )
 
-    def _rows(self, batch_rows: int, schema: pa.Schema) -> Iterator[pa.RecordBatch]:
+    def _rows(self, batch_rows: int, schema: pa.Schema) -> Generator[pa.RecordBatch, None, None]:
         """The kept rows, reading the raw source to its end."""
         positions, derived = self._positions, self.prepass.derived
         assert derived is not None  # noqa: S101 - built from an accepted prepass only

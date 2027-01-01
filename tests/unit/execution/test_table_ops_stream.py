@@ -478,3 +478,25 @@ def test_kept_rows_on_both_sides_of_row_group_boundaries(tmp_path: Path) -> None
     assert got.quality_metrics["table_ops"] == {"lane": "stream"}
     assert published.to_pylist() == want.outputs[TABLE].to_pylist()
     assert _fields(published) == _fields(want.outputs[TABLE])
+
+
+def test_the_ops_run_once_on_the_streamed_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from decoy_engine.execution import _transforms_table
+
+    cfg, _ = _job(tmp_path, _TRANSFORMS["filter"])
+    real = _transforms_table._apply_ops
+    calls: list[int] = []
+
+    def counted(table: pa.Table, *args: Any, **kwargs: Any) -> pa.Table:
+        calls.append(table.num_rows)
+        return real(table, *args, **kwargs)
+
+    monkeypatch.setattr(_transforms_table, "_apply_ops", counted)
+    sink, _ = b6a.real_sink(tmp_path, "out")
+
+    got = _run(cfg, b6b.lazy(cfg_path(cfg)), sink)
+
+    assert got.quality_metrics["table_ops"] == {"lane": "stream"}
+    assert calls == [ROWS]

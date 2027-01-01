@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
+from decoy_engine import reasons
 from decoy_engine.config import ColumnConfig, post_scan_gate_applies
 from decoy_engine.execution._chunked_output_sink import decide_output_mode
 from decoy_engine.execution._transforms_gate import (
@@ -36,6 +37,18 @@ if TYPE_CHECKING:
 __all__ = ["decide_with_table_ops"]
 
 _Decide = Callable[["PipelineRunContext"], "RouteDecision"]
+
+# The job is no candidate for the lane at all, so its record says nothing about it.
+_NOT_A_CANDIDATE = frozenset(
+    {
+        "execution_mode",
+        "chunking_off",
+        "not_one_table",
+        "source_not_lazy",
+        str(reasons.route.NO_SINK),
+        str(reasons.route.SINK_NOT_STREAMING),
+    }
+)
 
 
 def _whole_table(reason: str) -> dict[str, str]:
@@ -100,7 +113,8 @@ def decide_with_table_ops(
         return ctx, decide_route(ctx), None
     table = next(iter(bearing))
     if (reason := _blocked(ctx, table)) is not None:
-        return ctx, decide_route(ctx), _whole_table(reason)
+        note = None if reason in _NOT_A_CANDIDATE else _whole_table(reason)
+        return ctx, decide_route(ctx), note
     if ctx.deferred_probes is not None:
         # A plan reads footers, not data: say that the run decides this from the data.
         ctx.deferred_probes.append("table_ops")
