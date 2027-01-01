@@ -436,8 +436,7 @@ class DeclaredCastRun:
         return batch.table.take(pa.array(keep, pa.int64()))
 
     def release_table(self, table: str) -> None:
-        """Let go of the whole-table cast batch of `table`, which holds its raw rows when a
-        quarantine policy needs them: the route is done with the table."""
+        """Let go of the whole-table cast batch of `table` (it can hold the raw rows)."""
         self._whole.pop(table, None)
 
     def removed_rows(self, table: str) -> int:
