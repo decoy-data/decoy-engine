@@ -87,7 +87,7 @@ def test_a_sequential_sidecar_waits_for_the_verdict(tmp_path: Path, gate: Any) -
         is_genuine_transactional_sink=False,
         written_tables=(),
         output_path=str(qpath),
-        entries=[{"table": "c", "row_index": 0}],
+        entries=[{"_source_table": "c", "row_index": 0}],
         counts_by_trigger={"format_error": 1},
         publish=publish_after_gate,
     )
