@@ -12,7 +12,14 @@ import re
 # ── value patterns ────────────────────────────────────────────────────────────────────────────
 
 # Email - RFC 5321ish but not strict; works for the 99% of fields users feed in.
-_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+# One character of the part before the "@", and what follows it. Both e-mail patterns are made of
+# these two. `_EMAIL_AT_RE` asks for a single character before the "@", so a search starts only
+# there and its time grows with the length of the text, where `_EMAIL_RE`'s grows with its square.
+_EMAIL_LOCAL = r"[A-Za-z0-9._%+-]"
+_EMAIL_DOMAIN = r"[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+_EMAIL_RE = re.compile(rf"{_EMAIL_LOCAL}+@{_EMAIL_DOMAIN}")
+_EMAIL_AT_RE = re.compile(rf"{_EMAIL_LOCAL}@{_EMAIL_DOMAIN}")
+_EMAIL_LOCAL_RE = re.compile(_EMAIL_LOCAL)
 
 # SSN - ###-##-#### or 9 consecutive digits. Reject 000-/666-/9##- per SSA rules.
 _SSN_RE = re.compile(r"(?!000|666|9\d{2})\d{3}-?(?!00)\d{2}-?(?!0000)\d{4}")

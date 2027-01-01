@@ -80,6 +80,13 @@ class IbanSpans:
     pattern = _HEAD.pattern
     flags = _HEAD.flags
 
+    def found_in(self, text: str) -> bool:
+        """Whether `finditer` would yield a match. It stops at the first candidate."""
+        return (
+            next(_at_country_length(text), None) is not None
+            or next(_capital_runs(text), None) is not None
+        )
+
     def finditer(self, text: str) -> Iterator[re.Match[str]]:
         exact = list(_at_country_length(text))
         # A run that only restates characters of exact matches adds nothing and would join two.

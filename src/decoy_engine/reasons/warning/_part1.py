@@ -55,6 +55,8 @@ __all__ = [
     "TEXT_MASK_SUB_FLOOR_SPAN_HANDLED",
     "TOP_CODE_GENERALIZED",
     "UNDECLARED_OUTPUT_COLUMNS",
+    "UNMASKED_CHECK_INCOMPLETE",
+    "UNMASKED_VALUE_FOUND",
     "VALIDATOR_SKIP_MISSING_COLUMN",
     "VALIDATOR_SKIP_MISSING_TABLE",
     "VALUE_REUSE_FIXED_POINT",
@@ -228,6 +230,16 @@ TEXT_MASK_SUB_FLOOR_SPAN_HANDLED = _d(
 )
 TOP_CODE_GENERALIZED = _d("top_code_generalized", "Top code generalized.")
 UNDECLARED_OUTPUT_COLUMNS = _d("undeclared_output_columns", "Undeclared output columns.")
+UNMASKED_CHECK_INCOMPLETE = _d(
+    "unmasked_check_incomplete",
+    "The check of passed-through columns did not finish.",
+    since=UNRELEASED,
+)
+UNMASKED_VALUE_FOUND = _d(
+    "unmasked_value_found",
+    "A column passed through holds email addresses or IBANs.",
+    since=UNRELEASED,
+)
 VALUE_REUSE_FIXED_POINT = _d("value_reuse_fixed_point", "Value reuse fixed point.")
 
 # Events the CLI builds around the local record library; they are registered here because an
