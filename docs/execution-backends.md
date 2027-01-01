@@ -654,8 +654,9 @@ route does not depend on the memory the host has, so each route needs its own gu
 or `dedupe` on named columns streams when the same job without them would. The ops read only the
 columns they name, once and whole; the rows they keep and the columns they derive are then added
 to a second read of the source. A column no op names is treated as in the job without transforms.
-A file written by pandas with a stored index keeps the whole table in memory when a column could
-be left out.
+A Parquet file whose pandas footer is more than a plain record of its columns (a stored index,
+for example) keeps the whole table in memory. A job with a column the two routes would type
+differently (`large_string`) does too.
 
 A job on the full-frame route is priced before it runs. The check is one verdict with three
 outcomes: `FIT`, `INSUFFICIENT` and `UNKNOWN`. It reads the memory ceiling `H` that the host or
