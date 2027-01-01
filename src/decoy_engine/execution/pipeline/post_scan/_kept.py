@@ -38,7 +38,7 @@ __all__ = ["KeptState"]
 
 Column = tuple[str, str]
 # The gate's way to open one of its sources (`raw`: before a declared cast).
-Opener = Callable[[str, Any, bool], "TableBatches"]
+Opener = Callable[[str, Any], "TableBatches"]
 
 
 class KeptState:
@@ -54,7 +54,7 @@ class KeptState:
         self._removed[table] = self._removed.get(table, set()) | set(removed)
 
     def rows(
-        self, tables: Collection[str], sources: Mapping[str, Any], opener: Opener, raw: bool
+        self, tables: Collection[str], sources: Mapping[str, Any], opener: Opener
     ) -> dict[Column, KeptRows]:
         """The left rows of every configured column of `tables` that has them, read from
         `sources` through the gate's own opener, so the rows are the ones the gate compares."""
@@ -79,7 +79,7 @@ class KeptState:
                     rule = origins.row_rule(name, column)
                     if rule is None:
                         continue
-                    source = opener(name, sources[name], raw)
+                    source = opener(name, sources[name])
                     if rule.when is not None:
                         left = partial(_left_by_condition, source, column, rule.when)
                     elif any(t in transformed or t not in sources for t, _ in rule.above):

@@ -1,0 +1,87 @@
+"""The source side of the post-scan gate: one answer per table to what its output is compared with.
+
+That is the table typed as the route typed it, rows aligned, cast exactly once. Rawness is a fact
+of the table: the run's own input object, a lazy source and the gate's teed copy hold the values as
+read, so a declared one is cast here; any other table is one the route built, already typed, and is
+never cast again. Columns, distribution, keys, the report-only suite and the row masks of
+conditional columns all read through here.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping
+from typing import Any
+
+import pyarrow as pa
+
+from decoy_engine.execution._chunked_input import SourceFacts, check_opened
+from decoy_engine.execution._pipeline_sources import materialize_source
+from decoy_engine.profile import LazySource
+from decoy_engine.verification.postmask import TableBatches, from_lazy, from_table, with_cast
+
+# Rows per batch when a lazy source is typed into a resident table.
+_BATCH_ROWS = 65_536
+
+
+class GateSources:
+    """`inputs` are the run's sources as the caller gave them; `teed` the gate's own copies of the
+    route's reads; `facts` the footer facts of each lazy input before any read."""
+
+    def __init__(
+        self,
+        inputs: Mapping[str, Any],
+        teed: Mapping[str, LazySource],
+        facts: Mapping[str, SourceFacts],
+    ) -> None:
+        self._inputs = inputs
+        self._teed = teed
+        self._facts = facts
+        self.cast_run: Any = None
+
+    def _casts(self, name: str, held: pa.Table | LazySource) -> bool:
+        """Whether `held` still has to be typed by the run's declared casting."""
+        cast = self.cast_run
+        if cast is None or name not in cast.tables():
+            return False
+        return isinstance(held, LazySource) or held is self._inputs.get(name)
+
+    def batches(self, name: str, held: pa.Table | LazySource) -> TableBatches:
+        """The source of `name`, typed, in batches."""
+        if not isinstance(held, LazySource):
+            base = from_table(name, held)
+        else:
+            # A teed file is the engine's own copy of the route's read, not the caller's input.
+            expected = None if self._teed.get(name) is held else self._facts.get(name)
+            if expected is None:
+                base = from_lazy(name, held)
+            else:
+                base = from_lazy(
+                    name, held, on_open=lambda opened: check_opened(opened, expected, table=name)
+                )
+        if not self._casts(name, held):
+            return base
+        cast = self.cast_run
+        typed = cast.typed_empty(name, base.schema.empty_table()).schema
+        return with_cast(
+            base,
+            needs=cast.declared_columns(name),
+            schema=typed,
+            drops_rows=name in cast.quarantine_tables(),
+            cast=lambda table, offset: cast.reread(name, table, offset=offset),
+        )
+
+    @staticmethod
+    def table(held: pa.Table | LazySource) -> pa.Table:
+        """`held` as one table, for the frame checks. `resident` has typed what needed it."""
+        return materialize_source(held)
+
+    def resident(self, sources: Mapping[str, Any], tables: Collection[str]) -> dict[str, Any]:
+        """`sources` with each of `tables` that still needs typing read once and typed, so the
+        checks of a resident run share one read."""
+        typed = dict(sources)
+        for name in tables:
+            if name in sources and self._casts(name, sources[name]):
+                view = self.batches(name, sources[name])
+                read = view.read(view.schema.names, _BATCH_ROWS)
+                typed[name] = pa.Table.from_batches(list(read), schema=view.schema)
+        return typed
