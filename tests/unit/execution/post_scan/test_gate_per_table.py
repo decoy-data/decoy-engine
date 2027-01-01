@@ -228,3 +228,14 @@ def test_a_deferred_gate_is_not_clean_it_says_so() -> None:
     gate = PostScanGate(CONFIG, table_kinds=KINDS, sources={}, deferred=True)
     gate.run_resident({"t": pa.table({"s": ["x", "y", "z"]})}, {}, KINDS)
     assert gate.deferred and gate.ran
+
+
+def test_a_second_verdict_call_raises_the_stored_block_again() -> None:
+    gate = _gate()
+    outputs = {"t": pa.table({"s": ["x", "y", "z"]})}
+    with pytest.raises(PostScanBlockedError):
+        gate.run_resident(outputs, {}, KINDS)  # no result for `t`
+    with pytest.raises(PostScanBlockedError):
+        gate.verdict_before_seal(outputs)
+    with pytest.raises(PostScanBlockedError):
+        gate.before_commit(None)

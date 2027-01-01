@@ -435,6 +435,11 @@ class DeclaredCastRun:
         keep = [i for i, p in enumerate(batch.positions) if not gone(table, p)]
         return batch.table.take(pa.array(keep, pa.int64()))
 
+    def release_table(self, table: str) -> None:
+        """Let go of the whole-table cast batch of `table`, which holds its raw rows when a
+        quarantine policy needs them: the route is done with the table."""
+        self._whole.pop(table, None)
+
     def removed_rows(self, table: str) -> int:
         """How many rows of `table` quarantine removed, at parse or at format."""
         return sum(name == table for name, _row in self._ledger.quarantined_rows())

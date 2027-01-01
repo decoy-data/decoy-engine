@@ -72,6 +72,22 @@ def _deferred(ctx: PipelineRunContext, route: str | None = None) -> bool:
     return (ctx.source_loader is not None or lazy_transformed) and not teed
 
 
+def _collects(ctx: PipelineRunContext) -> bool:
+    """Whether the run holds its output: no sink, or a sink that its own consumers (fidelity,
+    quarantine, validation) keep from streaming. Decided by the rule that decides the route's
+    output mode, so the source spellings are kept exactly when the judge will ask for them."""
+    from decoy_engine.execution._chunked_output_sink import decide_output_mode
+
+    mode, _why = decide_output_mode(
+        sink=ctx.sink,
+        dispatcher_enabled=ctx.chunked_dispatcher_enabled,
+        config=ctx.config,
+        fidelity_report=ctx.fidelity_report,
+        post_validation=ctx.post_validation,
+    )
+    return mode != "streamed"
+
+
 @contextmanager
 def bind_gate(ctx: PipelineRunContext, route: str | None = None) -> Iterator[PostScanGate]:
     """Bind one gate for the run. Its lazy-input snapshot is taken here, before any route reads."""
@@ -91,7 +107,7 @@ def bind_gate(ctx: PipelineRunContext, route: str | None = None) -> Iterator[Pos
         detectors=ctx.post_scan_detectors,
         writes=ctx.writes,
         streamed=ctx.stream_tables,
-        collected=ctx.sink is None,
+        collected=_collects(ctx),
         registry=ctx.registry,
         table_kinds=ctx.table_kinds,
     )

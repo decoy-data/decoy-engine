@@ -161,7 +161,7 @@ def judge_then_seal(
         staged = getattr(sink, "staged_tables", None)
         session.close(published=staged() if callable(staged) else ())
     if (gate := active_gate()) is not None:
-        gate.verdict_before_seal(outputs or {})
+        gate.verdict_before_seal(outputs or {}, sink)
     if cast_run is None:
         return None
     metrics["declared_casting"], token = cast_run.finish()

@@ -58,6 +58,7 @@ from decoy_engine.safe_output import safe_error_type
 from decoy_engine.verification.postmask import (
     SCHEMA_VERSION,
     KeyResult,
+    PostScanBlockedError,
     PostScanVerdict,
     TypedRun,
     blocked_error,
@@ -126,6 +127,7 @@ class PostScanGate:
         # A commit to a sink the gate cannot read back: delivered unchecked, deferred, said so.
         self.output_unreadable = False
         self.ran = False
+        self._blocked: PostScanBlockedError | None = None  # the verdict, when it blocked
         self.report: dict[str, Any] | None = None
         self.verdict: PostScanVerdict | None = None
         self._config = config
@@ -182,7 +184,7 @@ class PostScanGate:
     ) -> None:
         """Check resident outputs against their sources (resident or lazy, re-read in batches);
         raise if the verdict blocks."""
-        if self.ran or not self.required:
+        if self._settled() or not self.required:
             return
         if self.deferred:
             self._report_only(outputs, sources, table_kinds)
@@ -208,13 +210,23 @@ class PostScanGate:
         views = {name: from_table(name, table) for name, table in outputs.items()}
         self._decide(views, sources, suite)
 
-    def verdict_before_seal(self, outputs: Mapping[str, pa.Table]) -> None:
-        """The verdict on resident `outputs`, taken before the run seals its quarantine file, so
-        a block leaves nothing sealed. A no-op once the gate ran (a second call reads nothing),
-        and for a route whose outputs are staged: its commit judges them, and the route aborts
-        its cast run when that raises."""
-        if not self.ran and outputs:
+    def _settled(self) -> bool:
+        """Whether a verdict was taken. A second call gets the same answer: a block raises again,
+        a pass is a no-op."""
+        if self._blocked is not None:
+            raise self._blocked
+        return self.ran
+
+    def verdict_before_seal(self, outputs: Mapping[str, pa.Table], sink: Any = None) -> None:
+        """The verdict, taken before the run seals its quarantine file, so a block leaves nothing
+        sealed: on resident `outputs`, or else on the tables the route staged in `sink`, which it
+        has written by now. The commit reuses it."""
+        if self._settled():
+            return
+        if outputs:
             self.run_resident(outputs, self._sources, self._table_kinds)
+        elif sink is not None:
+            self.before_commit(sink)
 
     def _decide(
         self,
@@ -245,9 +257,9 @@ class PostScanGate:
         verdict = post_scan_verdict(report, ner_findings=post_scan_ner_findings(self._config))
         report["verdict"] = verdict.as_dict()
         self.report, self.verdict, self.ran = report, verdict, True
-        error = blocked_error(report, verdict)
-        if error is not None:
-            raise error
+        self._blocked = blocked_error(report, verdict)
+        if self._blocked is not None:
+            raise self._blocked
 
     def tee_reader(self) -> Callable[[str, pa.Table], None] | None:
         """The callback the route's loader resolution tells each read it takes from a loader or
@@ -424,7 +436,7 @@ class PostScanGate:
         staged files back, before anything is published. A sink that asks for the check and has
         no kept keys is refused. Any other sink it cannot read (a foreign class, never trusted)
         is deferred. With no sink (the post-condition after the route) it refuses."""
-        if self.ran or not self.required:
+        if self._settled() or not self.required:
             return
         if self._written is not None:
             self._decide(self._written.views(), self._sources, None)

@@ -40,6 +40,5 @@ def test_a_blocked_run_leaves_no_sealed_quarantine_and_aborts_the_cast_run(
         _run(tmp_path, route, sink=sink)
 
     assert "abort" in calls
-    if not sink:  # a collected verdict comes first; a sink's comes at its commit, then the abort
-        assert "finish" not in calls
+    assert "finish" not in calls  # the verdict comes first on every route, sink or not
     assert not list((tmp_path / "out").glob("*.parquet"))

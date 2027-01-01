@@ -112,6 +112,7 @@ class JudgedTables:
         """`judge_one` for `table`, when a route is judging; the result is kept by name."""
         if not self.active:
             return
+        cast_run = self._cast_run()
         self.results[table] = judge_one(
             table,
             src,
@@ -120,12 +121,14 @@ class JudgedTables:
             removed=removed,
             config=self._config,
             rows=self._rows,
-            cast_run=self._cast_run(),
+            cast_run=cast_run,
             known=[n for n, kind in self._kinds.items() if kind == "mask"],
             distribution=self._distribution_of,
             scratch=self._scratch(),
             models=self._detectors is not None,
         )
+        if cast_run is not None:
+            cast_run.release_table(table)  # the judged table's raw rows are not needed again
 
     def judge_resident(
         self,
