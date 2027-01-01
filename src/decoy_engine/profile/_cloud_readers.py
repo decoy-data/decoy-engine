@@ -205,9 +205,8 @@ def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
 def _csv_sample_from_window(
     window: bytes, size: int, sample_rows: int, lexeme_columns: Any = None, table: str = "source"
 ) -> pd.DataFrame:
-    """Parse up to `sample_rows` rows from a leading CSV byte window. A prefix of a larger
-    object may end mid-row, and that fragment is dropped. Mixed columns are settled by
-    `_csv_schema_from_window`. A failure the read can name leaves as its refusal."""
+    """Parse up to `sample_rows` rows of a leading CSV byte window (a cut last row is dropped). Mixed
+    columns are settled by `_csv_schema_from_window`; a failure the read can name is its refusal."""
     whole = len(window) >= size
     if not whole:
         # One copy up to the last newline; both callers hand over a prefix that holds one.
@@ -216,16 +215,16 @@ def _csv_sample_from_window(
     window = widths.feed(window)
     if whole:
         window += widths.end()
-    typed = pandas_lexeme_kwargs(lexeme_columns)
-
-    def read(_watch: object, **retry: Any) -> Any:
-        options = {**typed, **retry}
-        return pd.read_csv(io.BytesIO(window), nrows=sample_rows, index_col=False, **options)
-
+    typed = {"nrows": sample_rows, "index_col": False, **pandas_lexeme_kwargs(lexeme_columns)}
     watch = LongExponentWatch()
     watch.note(window)
     try:
-        return typed_frame(read, watch, lexeme_columns or (), text_rows=None)
+        return typed_frame(
+            lambda _w, **r: pd.read_csv(io.BytesIO(window), **typed | r),
+            watch,
+            lexeme_columns or (),
+            text_rows=None,
+        )
     except Exception as exc:
         refusal = stream_fault(source_refusal, table, widths, whole=whole)(exc)
         if refusal is None:

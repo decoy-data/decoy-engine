@@ -43,8 +43,12 @@ from decoy_engine._safe_text import SafeText
 from decoy_engine.contracts.group_options import effective_entries
 from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan.checks._same_rule import Namespaces, same_options, same_rule
-from decoy_engine.plan.column_access import MASKS_EVERY_VALUE, MAY_KEEP_A_VALUE, has_when
-from decoy_engine.plan.column_access._value_origin import copies_into
+from decoy_engine.plan.column_access import (
+    MASKS_EVERY_VALUE,
+    MAY_KEEP_A_VALUE,
+    copies_into,
+    has_when,
+)
 
 __all__ = [
     "MASKS_EVERY_VALUE",
