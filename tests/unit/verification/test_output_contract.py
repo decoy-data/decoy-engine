@@ -478,3 +478,66 @@ def test_the_isolated_child_reads_the_output_back(tmp_path: Path) -> None:
     assert result.outcome == "blocked", (result.error, result.reason)
     assert _failed(result.quality_metrics["post_scan_integrity"]) == ["d"]
     assert not (tmp_path / "committed").exists()
+
+
+def test_preserved_dates_held_as_text_do_not_fail_the_standalone_checks() -> None:
+    typed, output, config = _preserved()
+    source = {"t": typed["t"].apply(lambda col: col.map(lambda d: d.strftime("%m/%d/%Y")))}
+    config["tables"][0]["columns"][0]["parse_format"] = MDY
+
+    (policy,) = check_policy_validation(source, output, config)
+    residual = check_residual_pii(output, config, source_frames=source)
+
+    assert policy.severity == "info"
+    assert [r.severity for r in residual if r.severity in ("fail", "error")] == []
+
+
+def test_dictionary_text_is_typed_before_it_is_compared(tmp_path: Path) -> None:
+    dates = [dt.date(2020, 1, 1 + i) for i in range(ROWS)]
+    text = pa.array([d.strftime("%m/%d/%Y") for d in dates]).dictionary_encode()
+    source = from_table("t", pa.table({"d": text}))
+    output = from_table("t", pa.table({"d": [d.strftime("%d.%m.%Y") for d in dates]}))
+
+    report = run_post_mask_tables(
+        {"t": source},
+        {"t": output},
+        config=_frame_config(OTHER, parse_format=MDY),
+        keys=(),
+        scratch=tmp_path,
+        memory_limit="256MB",
+    )
+
+    assert _failed(report) == ["d"]
+
+
+def test_a_declared_word_of_a_binary_column_is_read_by_the_casting(tmp_path: Path) -> None:
+    """The word is declared as hex and is also a valid packed number; the source holds its
+    bytes, and the run reads them as no value."""
+    packed = {"id": "cobol/comp-3/v1", "precision": 5, "scale": 0, "signed": True}
+    words = {"id": "sentinel/exact/v1", "values": ["00000c"]}
+    cells = [bytes.fromhex("00000c"), bytes.fromhex("12345c"), bytes.fromhex("00007c")]
+    source = from_table("t", pa.table({"d": pa.array(cells, pa.binary())}))
+    output = from_table("t", pa.table({"d": pa.array([None, "12345", "7"])}))
+    plain = {"id": "decimal/plain/v1", "precision": 5, "scale": 0}
+    config = _frame_config(plain, "decimal", parse_format=packed, sentinel_to_null=words)
+
+    report = run_post_mask_tables(
+        {"t": source},
+        {"t": output},
+        config=config,
+        keys=(),
+        scratch=tmp_path,
+        memory_limit="256MB",
+    )
+
+    assert _failed(report) == ["d"]
+
+
+def test_a_padded_string_left_unchanged_is_found_where_the_source_is_compared_as_written() -> None:
+    source, output = _frames(["AB", "CD"], ["  AB", "  CD"])
+    padded = {"id": "string/exact/v1", "width": 4, "width_unit": "code_points", "align": "right"}
+    config = _frame_config(padded, "string", parse_format={"id": "string/exact/v1"})
+
+    report = run_post_mask(source, output, config=config, _source_as_written=True)
+
+    assert _failed(report) == ["d"]

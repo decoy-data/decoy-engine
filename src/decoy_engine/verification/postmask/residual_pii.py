@@ -66,13 +66,12 @@ from decoy_engine.verification.postmask._column_facts import (
 )
 from decoy_engine.verification.postmask._contracts import (
     OutputContract,
-    comparer,
+    compare_column,
     form_error,
     output_contracts,
 )
 from decoy_engine.verification.postmask._date_sentinels import (
     DeclaredSentinels,
-    compare_without_sentinels,
     declared_sentinels,
 )
 from decoy_engine.verification.postmask._kept import Kept, left_findings, with_parent_note
@@ -168,8 +167,9 @@ def _frame_column_facts(
         facts = (
             IdentityFailure(refused)
             if refused
-            else compare_without_sentinels(
-                comparer(contracts, table_name, col_name, compare_or_failure),
+            else compare_column(
+                contracts.get(table_name, {}).get(col_name),
+                compare_or_failure,
                 *pair,
                 declared.get((table_name, col_name)),
             )

@@ -18,11 +18,12 @@ from decoy_engine.detection import batches_are_whole, stated_columns
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.cell_identity import IdentityFacts, IdentityFailure
 from decoy_engine.profiling import KEY_BATCH_ROWS, KeyBatches
-from decoy_engine.verification.postmask._contracts import Compare, OutputContract
+from decoy_engine.verification.postmask._contracts import Compare, OutputContract, compare_column
 
 if TYPE_CHECKING:
     # Imported for typing only: decoy_engine.profile imports the profiling package.
     from decoy_engine.profile import LazySource
+    from decoy_engine.verification.postmask._date_sentinels import DeclaredSentinels
 
 
 @dataclass(frozen=True)
@@ -64,10 +65,16 @@ class TableBatches:
     # Column -> how its published cells are read back for identity (an output table only).
     contracts: Mapping[str, OutputContract] = field(default_factory=dict)
 
-    def comparer(self, column: str, compare: Compare) -> Compare:
-        """`compare` for `column`, reading this output back where it was rendered."""
-        contract = self.contracts.get(column)
-        return compare if contract is None else contract.comparing(compare)
+    def compare(
+        self,
+        column: str,
+        compare: Compare,
+        source: pa.Array,
+        out: pa.Array,
+        declared: DeclaredSentinels | None,
+    ) -> IdentityFacts | IdentityFailure:
+        """The identity of `column` of this output against `source` (`compare_column`)."""
+        return compare_column(self.contracts.get(column), compare, source, out, declared)
 
     def sides(self, column: str, source: pa.Array, out: pa.Array) -> tuple[Any, Any]:
         """`source` and `out` as the values to compare cell by cell."""

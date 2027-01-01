@@ -46,6 +46,7 @@ from decoy_engine.verification.postmask._column_facts import (
 )
 from decoy_engine.verification.postmask._contracts import (
     OutputContract,
+    compare_column,
     contracted,
     form_checked,
     output_contracts,
@@ -53,7 +54,6 @@ from decoy_engine.verification.postmask._contracts import (
 from decoy_engine.verification.postmask._date_sentinels import (
     DeclaredSentinels,
     annotate_findings,
-    compare_without_sentinels,
     declared_sentinels,
 )
 from decoy_engine.verification.postmask._kept import (
@@ -324,8 +324,7 @@ def _frame_identity(
     refused = src_view.refused or out_view.refused
     if refused:
         return IdentityFailure(refused)
-    compare = compare_or_failure if contract is None else contract.comparing(compare_or_failure)
-    return compare_without_sentinels(compare, src, out, declared)
+    return compare_column(contract, compare_or_failure, src, out, declared)
 
 
 def _frame_tables(

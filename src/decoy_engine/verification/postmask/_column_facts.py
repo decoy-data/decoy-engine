@@ -57,7 +57,6 @@ from decoy_engine.profiling import KEY_BATCH_ROWS, column_distinct, passes_throu
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.verification.postmask._date_sentinels import (
     DeclaredSentinels,
-    compare_without_sentinels,
 )
 from decoy_engine.verification.postmask._stream_input import CellView, TableBatches, key_batches
 
@@ -492,8 +491,9 @@ def column_facts(
                 # not take the other columns down with it.
                 _add_identity(
                     tallies[c],
-                    compare_without_sentinels(
-                        output.comparer(c, compare_or_failure),
+                    output.compare(
+                        c,
+                        compare_or_failure,
                         _column(src_batch, c),
                         _column(out_batch, c),
                         (sentinels or {}).get(c),

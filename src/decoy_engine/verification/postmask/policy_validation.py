@@ -37,13 +37,12 @@ from decoy_engine.verification.postmask._column_facts import (
 )
 from decoy_engine.verification.postmask._contracts import (
     OutputContract,
-    comparer,
+    compare_column,
     form_error,
     output_contracts,
 )
 from decoy_engine.verification.postmask._date_sentinels import (
     DeclaredSentinels,
-    compare_without_sentinels,
     declared_sentinels,
 )
 from decoy_engine.verification.postmask._kept import Kept, with_left_rows
@@ -138,8 +137,9 @@ def _check_one_column(
 
     # M11 fix (2026-06-01): a comparison or count that fails is an `error` finding, never
     # a clean "output differs as expected". The class name only: its text can carry a cell.
-    identity = compare_without_sentinels(
-        comparer(contracts, table, column, compare_or_failure),
+    identity = compare_column(
+        contracts.get(table, {}).get(column),
+        compare_or_failure,
         src_col,
         out_col,
         declared.get((table, column)),
