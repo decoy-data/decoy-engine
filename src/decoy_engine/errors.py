@@ -474,7 +474,17 @@ class FixedWidthParseError(DecoyError):
     caught `ValueError`, `TypeError` or `UnicodeDecodeError` -- whose own text or `.object`
     embeds the raw value -- is never attached as `__cause__` or `__context__`, even if someone
     later inspects the raised exception.
+
+    `table`, `line`, `column`, `expected_length` and `found_length` are position facts a caller can
+    show. Each is None when it does not apply or is not known.
     """
+
+    code: str = reasons.runtime.FIXED_WIDTH_PARSE_ERROR
+    table: str | None = None
+    line: int | None = None
+    column: str | None = None
+    expected_length: int | None = None
+    found_length: int | None = None
 
 
 class FixedWidthRecordOverlongError(FixedWidthParseError):

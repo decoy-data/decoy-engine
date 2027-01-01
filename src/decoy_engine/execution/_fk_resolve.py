@@ -73,12 +73,20 @@ def orphan_fk_violation_error(edge: RelationshipEdge, orphan_count: int) -> Exec
     )
 
 
+# What the run did with the orphan keys, for the policies whose name alone does not say it.
+_ORPHAN_NOTES = {
+    OrphanPolicy.PRESERVE: "these rows keep their original key values",
+    OrphanPolicy.REMAP: "these rows got new key values from the parent column's rule",
+}
+
+
 def orphan_fk_warning(edge: RelationshipEdge, orphan_count: int) -> QualityWarning:
-    """The WARN-policy warning, built in one place for every route.
+    """The orphan count of one relationship, built in one place for every route and policy.
 
     `detail` holds scalars only (composite column lists are comma-joined, as `column`
     is), so the evidence record accepts it.
     """
+    policy = edge.orphan_policy
     return QualityWarning(
         code=reasons.warning.ORPHAN_FK,
         provider=edge.namespace,
@@ -89,6 +97,7 @@ def orphan_fk_warning(edge: RelationshipEdge, orphan_count: int) -> QualityWarni
             "child_table": edge.child_table,
             "child_columns": ",".join(edge.child_columns),
             "orphan_rows": orphan_count,
+            **({"note": _ORPHAN_NOTES[policy]} if policy in _ORPHAN_NOTES else {}),
         },
     )
 
@@ -204,15 +213,12 @@ def resolve_fk_keys(
             )
             for error in remap_errors:
                 masked[error.row_index] = None
-        return masked, [], cascade
+        return masked, [orphan_fk_warning(edge, len(orphan_positions))], cascade
 
     # PRESERVE and WARN both keep the source key unmasked.
     for pos, key in zip(orphan_positions, orphan_keys, strict=True):
         masked[pos] = key
-    warnings: list[QualityWarning] = []
-    if policy is OrphanPolicy.WARN:
-        warnings.append(orphan_fk_warning(edge, len(orphan_positions)))
-    return masked, warnings, cascade
+    return masked, [orphan_fk_warning(edge, len(orphan_positions))], cascade
 
 
 def gather_errored_parent_keys(

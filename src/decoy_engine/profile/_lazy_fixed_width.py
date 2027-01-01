@@ -73,9 +73,9 @@ def _to_batch(
 
 def _next_batch(
     parser: Iterator[dict[str, Any] | RecordFailure], schema: pa.Schema, batch_rows: int, first: int
-) -> tuple[pa.RecordBatch | None, str | None]:
+) -> tuple[pa.RecordBatch | None, str | RecordFailure | None]:
     """Up to `batch_rows` records as one batch: `(batch, None)`, `(None, None)` at the end of
-    the file, or `(None, message)`. The parse failure and its clearing live in the one shared
+    the file, or `(None, failure)`. The parse failure and its clearing live in the one shared
     collector; this adds only the Arrow conversion."""
     rows, failure = _collect_records(parser, batch_rows)
     if failure is not None or not rows:
@@ -132,7 +132,7 @@ class FixedWidthLazySource(LazyFileIdentity, LazySource):
     def _measure(self) -> FooterFacts:
         """One framing pass: no casts, one record in memory at a time."""
         with self._handle() as handle:
-            count = count_fixed_width_records(handle, self.layout)
+            count = count_fixed_width_records(handle, self.layout, table=self.table)
         return FooterFacts(
             num_rows=count,
             schema=self.schema,
@@ -166,7 +166,7 @@ class FixedWidthLazySource(LazyFileIdentity, LazySource):
     def _stream(
         self, schema: pa.Schema, batch_rows: int, verify: Callable[[], None] | None
     ) -> Generator[pa.RecordBatch, None, None]:
-        failure: str | None = None
+        failure: str | RecordFailure | None = None
         done = 1  # record ordinal of the next batch's first record
         with self._handle() as handle:
             parser = iter_fixed_width_records(handle, self.layout)
@@ -180,7 +180,7 @@ class FixedWidthLazySource(LazyFileIdentity, LazySource):
             finally:
                 parser.close()
         if failure is not None:
-            _raise_failure(failure)  # `batch` is None here: no record is reachable
+            _raise_failure(failure, self.table)  # `batch` is None here: no record is reachable
         if verify is not None:
             verify()
 

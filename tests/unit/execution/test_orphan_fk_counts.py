@@ -51,9 +51,7 @@ def _run(
     config = _ooc_eligible_config(tmp_path, "parquet", tables=tables)
     config["relationships"][0]["orphan_policy"] = policy
     sources = dict(zip(("parent", "child"), tables, strict=True))
-    result = run_pipeline(
-        config, sources=sources, engine_version=V, execution_mode=mode, **kwargs
-    )
+    result = run_pipeline(config, sources=sources, engine_version=V, execution_mode=mode, **kwargs)
     return result, sources
 
 

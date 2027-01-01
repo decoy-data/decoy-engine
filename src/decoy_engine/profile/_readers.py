@@ -50,6 +50,7 @@ from decoy_engine.io import open_text_parquet, read_text_table
 from decoy_engine.profile._csv_decode import UNPARSED_ROW
 from decoy_engine.profile._fixed_width_reader import (
     count_fixed_width_records,
+    names_source_table,
     read_fixed_width_handle,
 )
 from decoy_engine.profile._lazy_identity import check_batch_rows
@@ -439,13 +440,13 @@ class ParquetFileSource(_PolicyBound):
         )
 
 
+@names_source_table
 @dataclass(frozen=True)
 class FixedWidthFileSource(_PolicyBound):
     """`ProfileSource` for a local fixed-width file.
 
-    Row count is exact and costs one framing pass of the shared record parser (no casts; blank
-    lines skipped, a missing final newline fine). The bounded sample reads only
-    the first `sample_rows` records.
+    Row count is exact: one framing pass of the shared parser (no casts; blank lines skipped, a
+    missing final newline fine). The bounded sample reads only the first `sample_rows` records.
     """
 
     path: Path
