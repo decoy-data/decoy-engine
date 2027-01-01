@@ -43,8 +43,8 @@ frozen, and that the team's reflex of "just delete it and refresh the fixtures"
 is, for that surface, now a breaking change to a customer.
 
 **Additive (written keys checked for a sink that asks, 2027-01-01).** A sink with
-`gate_checks_written_keys = True` receives a linked pure masking job as it is written and has its
-declared keys checked before the commit; other sinks behave as before. `decoy_engine.config` gains
+`gate_checks_written_keys = True`, with `write`, `write_batches`, `commit` and `abort`, receives a
+linked pure masking job as it is written and has its declared keys checked before the commit; other sinks behave as before. `decoy_engine.config` gains
 `written_keys_admitted`. Through such a sink a column that is empty in every row is `string` in
 Parquet output where a resident run gives `null`, as the chunked lane already does.
 

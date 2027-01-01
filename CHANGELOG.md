@@ -37,20 +37,23 @@ returns them in `RoutePlan.memory` with `RoutePlan.memory_notice_due`. It replac
 `fk_sequential_fit_unverified` warning of the sequential route.
 
 A linked job with a key cycle, or with `fidelity_report` or `post_validation` on, that the byte
-estimate cannot show to fit now runs and sends the notice. It was refused. It is still refused when
-the input alone is over the memory limit (`runtime/fk_input_exceeds_memory`), when a measured peak is far over it, with a token vault, or
-when there is no price or no known limit. Other routing rules are unchanged, so a vault job that fits
-still takes its bounded route.
+estimate cannot show to fit runs and sends the notice. It is refused when the input alone is over the
+memory limit (`runtime/fk_input_exceeds_memory`), when a measured peak is far over it, with a token
+vault, or when there is no price or no known limit. A vault job that fits takes its bounded route.
 
-Known limits: `explain_pipeline` reads what it read before, which with the resident fallback includes the whole table. The notice can come after the pandas copy a resident transform makes. A mixed generate-and-mask job and a sequential job without a sink are not priced for the output they keep. The price counts characters where text takes more than one byte for each, and it may read a Parquet footer a second time.
+Known limits: `explain_pipeline` with the resident fallback reads the whole table. The notice can come after the pandas copy a resident transform makes. A mixed generate-and-mask job and a sequential job without a sink are not priced for the output they keep. The price counts characters where text takes more than one byte for each, and it may read a Parquet footer a second time.
 
 ### Added (linked jobs stream to a sink that asks, LINKED-WRITTEN-KEYS, 2027-01-01)
 
-A sink that sets `gate_checks_written_keys = True` can receive a linked, pure masking job as it is
-written: the engine keeps only the declared key columns and checks them before the commit, with the
-same verdict and report as a resident run. `written_keys_admitted` says whether a job qualifies. In
-Parquet output a column that is empty in every row is now `string` where it was `null`. A full disk
-while the keys are kept fails the run and publishes nothing.
+A sink that sets `gate_checks_written_keys = True` and has `write`, `write_batches`, `commit` and
+`abort` can receive a linked, pure masking job as it is written: the engine keeps only the declared
+key columns and checks them before the commit, with the same verdict and report as a resident run.
+`written_keys_admitted` says whether a job qualifies. Through such a sink a column that is empty in
+every row is `string` in Parquet output where a resident run gives `null`. A full disk while the
+keys are kept fails the run and publishes nothing.
+
+Limits: a job with a declared column type does not qualify. On Windows a sequential linked run cannot
+write the key files.
 
 ## [0.28.35] - 2027-01-01
 

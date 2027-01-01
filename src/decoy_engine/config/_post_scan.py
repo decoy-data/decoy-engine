@@ -310,8 +310,9 @@ def written_keys_admitted(
     key type not shown to compare the same way once written, a replacement that would give a
     column a type of its own, or a `large_string` column a resident run would narrow.
 
-    The caller still has to bring a sink with `write`, `commit` and `abort`, and to keep the
-    job whole for anything it does to the outputs itself after the run."""
+    The caller still has to bring a sink with `write`, `write_batches`, `commit` and `abort`
+    (a run with a sink that asks and lacks one is refused before anything is written), and to
+    keep the job whole for anything it does to the outputs itself after the run."""
     tables = [t for t in config.get("tables") or () if isinstance(t, Mapping)]
     links = config.get("relationships") or ()
     if not links or post_scan_integrity_requested(config):

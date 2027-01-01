@@ -131,7 +131,8 @@ def _checks_written_keys(
     if ctx.has_mask_table and decision.route in ("sequential", "out_of_core"):
         if (
             not gate.deferred
-            and all(callable(getattr(ctx.sink, n, None)) for n in ("write", "commit", "abort"))
+            and is_whole_table_sink(ctx.sink)
+            and callable(getattr(ctx.sink, "write_batches", None))
             and written_keys_admitted(
                 ctx.config,
                 ctx.caller_sources,
