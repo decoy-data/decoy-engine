@@ -172,6 +172,10 @@ class ValueOrigins:
         lookup = normalize_orphan_policy_lookup(dict(config))
         return cls(config, {key: policy.value for key, policy in lookup.items()}, registry)
 
+    def is_child_key(self, table: str, column: str) -> bool:
+        """Whether a relationship makes `column` a foreign key."""
+        return (table, column) in self._parents
+
     def masked_rows(self, table: str, column: str, kind: Kind | None = None) -> MaskedRows:
         """In which rows the run takes the column's values of `kind` out (`None`: of every kind).
         What nothing proves replaced counts as kept."""
