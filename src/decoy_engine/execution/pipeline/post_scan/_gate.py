@@ -123,7 +123,9 @@ class PostScanGate:
         streamed: frozenset[str] | None = None,
         collected: bool = False,
         registry: Any = None,
+        table_kinds: Mapping[str, str] | None = None,
     ) -> None:
+        self._table_kinds = table_kinds or {}
         self._streamed = streamed  # a narrowed `stream` run checks only its own tables' keys
         self._collected = collected
         self.required = post_scan_gate_applies(config)
@@ -199,6 +201,15 @@ class PostScanGate:
 
         views = {name: from_table(name, table) for name, table in outputs.items()}
         self._decide(views, sources, suite)
+
+    def verdict_before_seal(self, outputs: Mapping[str, pa.Table]) -> None:
+        """The verdict on resident `outputs`, taken before the run seals its quarantine file, so
+        a block leaves nothing sealed. A no-op once the gate ran (a second call reads nothing),
+        and for a route whose outputs are staged: its commit judges them, and the route aborts
+        its cast run when that raises."""
+        if not self.ran and outputs:
+            sources = {**self._sources, **self._source_side.typed_copies}
+            self.run_resident(outputs, sources, self._table_kinds)
 
     def _decide(
         self,
@@ -518,6 +529,7 @@ def bind_gate(ctx: PipelineRunContext, route: str | None = None) -> Iterator[Pos
         streamed=ctx.stream_tables,
         collected=ctx.sink is None,
         registry=ctx.registry,
+        table_kinds=ctx.table_kinds,
     )
     token = _ACTIVE.set(gate)
     try:
