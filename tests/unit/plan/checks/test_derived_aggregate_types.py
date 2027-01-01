@@ -26,6 +26,7 @@ from tests.unit.execution._transform_testkit import (
     validated,
     write_parquet,
 )
+from tests.unit.generation.relational._support import LINE_ID, per_parent, ref
 
 CODE = reasons.plan.DERIVED_AGGREGATE_NEEDS_TYPE
 SENTINEL = "Sentinel7f3a"
@@ -420,3 +421,64 @@ def test_a_value_the_output_type_cannot_take_is_its_own_refusal(tmp_path: Path) 
         _generate(tmp_path, "sum", source)
     assert caught.value.code == reasons.runtime.OUTPUT_TYPE_CAST_FAILED
     assert SENTINEL not in str(caught.value) + repr(caught.value)
+
+
+# -- exact numbers and present values on the mask side ---------------------------------------------
+
+
+def _masked(tmp_path: Path, op: str, column: pa.Array) -> list[Any]:
+    total = pa.array([0] * len(column), pa.int64())
+    table = pa.table({"v": column, "total": total})
+    columns = [{"name": "v", "strategy": "passthrough"}, _aggregate(op)]
+    config = single_table_config(tmp_path, table, columns=columns)
+    result = run_pipeline(config, {"t": table}, engine_version=ENGINE_VERSION)
+    return result.outputs["t"].column("total").to_pylist()
+
+
+def test_a_whole_number_past_the_float_range_stays_exact(tmp_path: Path) -> None:
+    big = 2**53 + 1
+    assert _masked(tmp_path, "max", pa.array([big, None], pa.int64())) == [big, big]
+
+
+def test_a_sum_of_whole_numbers_is_exact(tmp_path: Path) -> None:
+    column = pa.array([2**62, 2**62 - 1, None], pa.int64())
+    assert _masked(tmp_path, "sum", column) == [2**63 - 1] * 3
+
+
+def test_a_sum_past_the_integer_range_is_refused_not_wrapped(tmp_path: Path) -> None:
+    with pytest.raises(PlanCompileError) as caught:
+        _masked(tmp_path, "sum", pa.array([2**62, 2**62], pa.int64()))
+    assert caught.value.code == reasons.plan.DERIVED_AGGREGATE_TOTAL_OUT_OF_RANGE
+    assert str(2**62) not in str(caught.value) + repr(caught.value)
+
+
+@pytest.mark.parametrize("op, pick", [("min", min), ("max", max)])
+def test_a_date_column_with_a_blank(tmp_path: Path, op: str, pick: Any) -> None:
+    days = [dt.date(2024, 2, 1), None, dt.date(2024, 1, 5)]
+    want = pick(d for d in days if d is not None)
+    assert _masked(tmp_path, op, pa.array(days, pa.date32())) == [want] * 3
+
+
+@pytest.mark.parametrize("op, expected", [("sum", 7), ("min", 1), ("max", 3)])
+def test_a_dictionary_of_numbers_is_calculated_with(tmp_path: Path, op: str, expected: int) -> None:
+    column = pa.array([3, 1, 3, None], pa.int64()).dictionary_encode()
+    assert _masked(tmp_path, op, column) == [expected] * 4
+
+
+@pytest.mark.parametrize("op, expected", [("sum", 0), ("min", None), ("count", 0)])
+def test_an_all_blank_column_gives_what_it_gave(
+    tmp_path: Path, op: str, expected: int | None
+) -> None:
+    assert _masked(tmp_path, op, pa.array([None, None], pa.int64())) == [expected] * 2
+
+
+def test_a_text_constant_with_a_number_output_type_is_summed(tmp_path: Path) -> None:
+    source = [{"name": "v", "type": "constant", "value": "10", "output_type": "int"}]
+    assert _generate(tmp_path, "sum", source).column("total").to_pylist() == [120] * 12
+
+
+def test_a_child_counter_with_a_number_output_type_is_summed(tmp_path: Path) -> None:
+    counter = {"name": "amount", "type": "sequence", "start": 1, "output_type": "int"}
+    config = per_parent(orders=1, lines=4, line_cols=[LINE_ID, ref("oid", "orders"), counter])
+    out = run_pipeline(config, {}, engine_version=ENGINE_VERSION).outputs
+    assert out["orders"].column("total").to_pylist() == [10]
