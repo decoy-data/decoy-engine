@@ -121,9 +121,10 @@ def test_open_batches_returns_an_owner_with_footer_facts_and_an_idempotent_close
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     src = _small(tmp_path)
+    footer = pq.read_schema(src.path)  # before the spy: it opens a ParquetFile of its own
     spy = b6b.ParquetFileSpy(monkeypatch)
     opened = src.open_batches(40)
-    assert opened.schema.equals(pq.read_schema(src.path), check_metadata=True)
+    assert opened.schema.equals(footer, check_metadata=True)
     assert opened.num_rows == 100
     assert (opened.row_groups, opened.max_row_group_rows) == (4, 30)
     assert sum(b.num_rows for b in opened.batches) == 100

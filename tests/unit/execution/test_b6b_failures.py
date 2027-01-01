@@ -71,7 +71,8 @@ class Job:
 
 
 class Probes:
-    """The close spy, the ParquetFile spy and a chunk counter, installed together."""
+    """The close spy, the ParquetFile spy, the files the batch owners took and a chunk counter,
+    installed together."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from decoy_engine.execution.native.chunked import _core as _native_core
@@ -79,6 +80,15 @@ class Probes:
 
         self.files = b6b.ParquetFileSpy(monkeypatch)
         self.closes: list[Any] = []
+        # the file of each batch owner: a refused source is closed before any batch is read
+        self.acquired: list[Any] = []
+        real_init = OpenedLazyBatches.__init__
+
+        def init(owner: Any, parquet_file: Any, *args: Any, **kwargs: Any) -> None:
+            self.acquired.append(parquet_file)
+            real_init(owner, parquet_file, *args, **kwargs)
+
+        monkeypatch.setattr(OpenedLazyBatches, "__init__", init)
         real_close = OpenedLazyBatches.close
         monkeypatch.setattr(
             OpenedLazyBatches,
@@ -98,13 +108,9 @@ class Probes:
 
         monkeypatch.setattr(_native_core, "mask_chunked", counted)
 
-    def readers(self) -> list[Any]:
-        return [pf for pf, _ in self.files.readers()]
-
     def assert_closed(self, path: Path) -> None:
         assert self.closes, "the close spy saw no call"
-        readers = self.readers()
-        assert readers and all(pf in self.files.closed for pf in readers)
+        assert self.acquired and all(pf in self.files.closed for pf in self.acquired)
         assert b6b.open_fds_on(path) == []
 
 

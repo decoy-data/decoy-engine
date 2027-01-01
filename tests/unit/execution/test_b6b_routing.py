@@ -280,6 +280,7 @@ def test_footer_facts_opens_the_file_exactly_once(
     )
     path = b6b.write(table, tmp_path / "t.parquet", row_group_size=3)
     src = b6b.lazy(path)
+    footer = pq.read_schema(path)  # before the spy: it opens a ParquetFile of its own
     opened = b6b.ParquetFileSpy(monkeypatch)
     log: list[Any] = []
     b6b.spy_on(monkeypatch, pq, "read_metadata", log)
@@ -295,7 +296,7 @@ def test_footer_facts_opens_the_file_exactly_once(
     assert len(opened.opened) == 1
     assert log == []
     assert facts.num_rows == 4
-    assert facts.schema.equals(pq.read_schema(path), check_metadata=True)
+    assert facts.schema.equals(footer, check_metadata=True)
     assert dict(facts.null_counts) == {"i": 1, "s": 0}
     assert (facts.row_groups, facts.max_row_group_rows) == (2, 3)
     assert all(pf in opened.closed for pf in opened.instances)
