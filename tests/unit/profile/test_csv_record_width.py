@@ -768,3 +768,38 @@ def test_a_mark_before_a_quoted_header_name_is_not_part_of_the_field(
     )
     assert frame.columns.tolist() == [f"given{delimiter}name", "city"]
     assert frame.values.tolist() == [["Ada", "Cork"]]
+
+
+TWO_MARKS = b"\xef\xbb\xbf\xef\xbb\xbf"
+
+
+@pytest.mark.parametrize("delimiter", [",", "§"], ids=["C", "Python"])
+@pytest.mark.parametrize("has_header", [True, False], ids=["headed", "headerless"])
+def test_a_file_with_two_marks_is_refused(tmp_path: Path, delimiter: str, has_header: bool) -> None:
+    path = tmp_path / "t.csv"
+    text = f'"given{delimiter}name"{delimiter}city\nAda{delimiter}Cork\n'
+    path.write_bytes(TWO_MARKS + text.encode())
+    names = () if has_header else ("name", "city")
+    dialect = CsvDialect(has_header, names or None, delimiter, ())
+    with pytest.raises(PipelineValidationError, match="two byte order marks") as info:
+        read_csv_source(str(path), dialect, table="people", dtype=str)
+    assert info.value.code == "runtime/csv_malformed"
+    assert "Ada" not in str(info.value)
+
+
+@pytest.mark.parametrize("size", [1, 2, 4, 5, 64])
+def test_two_marks_are_refused_however_the_pieces_fall(size: int) -> None:
+    with pytest.raises(ValueError, match="two byte order marks"):
+        _fed(TWO_MARKS + b"a,b\n1,2\n", size)
+
+
+def test_one_mark_split_over_pieces_is_taken_off() -> None:
+    assert _fed(b"\xef\xbb\xbfa,b\n1,2\n", 1) == b"a,b\n1,2\n"
+
+
+def test_the_chunk_reader_refuses_two_marks(tmp_path: Path) -> None:
+    path = tmp_path / "t.csv"
+    path.write_bytes(TWO_MARKS + b"a,b\n1,2\n")
+    budget = ChunkBudget(chunk_budget_bytes=1 << 20, max_chunk_rows=100, max_row_bytes=1 << 16)
+    with pytest.raises(BoundedReadError, match="csv_malformed"):
+        list(iter_csv_chunks(str(path), budget, table="people"))
