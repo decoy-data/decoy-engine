@@ -272,9 +272,8 @@ def run_generate_and_mask_steps(
             # tables, so merged_sources holds only that table's frame; the
             # planner's runtime gates already rejected anything else.
             mask_table_name = next(name for name, kind in table_kinds.items() if kind == "mask")
-            # A lazy input (streamed output, or E5a's no-sink collector) calls the lane directly;
-            # only streamed output passes the sink. The resident delegate
-            # `_route_exec.run_mask_chunked` stays as it was.
+            # A lazy input (streamed output, or E5a's no-sink collector) calls the lane directly; only
+            # streamed output passes the sink. `_route_exec.run_mask_chunked` stays as it was.
             lazy_input = modes.get(mask_table_name, ("resident", ""))[0] == "lazy"
             lane = (
                 _pipeline_auto_chunk.run_auto_chunk
