@@ -22,8 +22,8 @@ from decoy_engine.detection._iban_spans import (
     _country_rule,
     compact_re2,
 )
-from decoy_engine.detection._validators import _IBAN_COUNTRIES
 from decoy_engine.detection._patterns import _EMAIL_RE
+from decoy_engine.detection._validators import _IBAN_COUNTRIES
 from decoy_engine.detection.detectors import iter_spans
 
 # The characters the e-mail pattern tells apart, and some it does not know.
@@ -123,7 +123,8 @@ def test_an_address_does_not_take_characters_of_the_one_before_it() -> None:
 
 def test_an_iban_of_the_wrong_length_for_its_country_is_still_found() -> None:
     # 24 characters with a German head: the registry says 22, the checksum still holds.
-    bban = "0" * 20
+    # The last two characters are not zeros, so the first 22 do not check out on their own.
+    bban = "0" * 18 + "37"
     check = 98 - int(bban + "131400") % 97
     text = f"DE{check:02d}{bban}"
     assert list(IBAN_SPANS.finditer(text))
