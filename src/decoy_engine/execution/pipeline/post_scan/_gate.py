@@ -35,6 +35,7 @@ from decoy_engine.config import (
     post_scan_output_readable,
     post_scan_sink_kind,
 )
+from decoy_engine.declared_casting import keep_source_texts
 from decoy_engine.execution._chunked_input import SourceFacts, capture_source_facts
 from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
 from decoy_engine.execution.out_of_core import MaskedKeyStager, resolve_ooc_memory_limit
@@ -46,7 +47,12 @@ from decoy_engine.execution.pipeline.post_scan._distribution import (
 )
 from decoy_engine.execution.pipeline.post_scan._kept import KeptState
 from decoy_engine.execution.pipeline.post_scan._sources import GateSources
-from decoy_engine.execution.pipeline.post_scan._suite import openers_of, suite_frames, suite_tables
+from decoy_engine.execution.pipeline.post_scan._suite import (
+    openers_of,
+    suite_frames,
+    suite_tables,
+    unmasked,
+)
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.internal.memory_limit import require_megabytes
 from decoy_engine.profile import LazySource
@@ -57,6 +63,7 @@ from decoy_engine.verification.postmask import (
     SCHEMA_VERSION,
     KeyResult,
     PostScanVerdict,
+    TypedRun,
     blocked_error,
     check_keys,
     from_staged,
@@ -117,7 +124,7 @@ class PostScanGate:
         registry: Any = None,
     ) -> None:
         self._streamed = streamed  # a narrowed `stream` run checks only its own tables' keys
-        self._collected = collected  # no sink: the outputs come back to the caller
+        self._collected = collected
         self.required = post_scan_gate_applies(config)
         # Post-scan models loaded strictly at run start; they read resident outputs only.
         self._detectors = detectors
@@ -149,11 +156,6 @@ class PostScanGate:
         self._children = 0
         self._distribution = DistributionState.for_run(config)
         self._kept = KeptState(config, registry)
-
-    @property
-    def compares_held_outputs(self) -> bool:
-        """The column checks run on outputs the run holds, not on a sink's staged files."""
-        return self._collected and post_scan_integrity_requested(self._config)
 
     @property
     def suite_runs(self) -> bool:
@@ -275,8 +277,10 @@ class PostScanGate:
         self._scratch.close()
 
     def attach_cast_run(self, cast_run: Any) -> None:
-        """The run's declared casting, so a read of a raw input types it as the route did."""
+        """The run's declared casting: it types a re-read and keeps the checks' source text."""
         self._source_side.cast_run = cast_run
+        if post_scan_integrity_requested(self._config):
+            keep_source_texts(cast_run, unmasked(self._config), chunks=self._collected)
 
     def _report_only(
         self,
@@ -301,7 +305,7 @@ class PostScanGate:
                 detectors=self._detectors,
                 writes=self._writes,
                 _kept=self._kept.rows(masked, sources, self._source_side),
-                **self._source_side.baseline(self._kept.removed()),
+                **self._source_side.baseline(self._kept.removed(), unmasked(self._config)),
             )
         except Exception as exc:
             if passes_through(exc):
@@ -379,10 +383,14 @@ class PostScanGate:
         masked = suite_tables(staged, self._sources)
 
         def suite(keys: tuple[KeyResult, ...]) -> dict[str, Any]:
+            spelled = self._source_side.staged_spelled(unmasked(self._config), staged, masked)
             return run_post_mask_tables(
-                {n: self._source_side.batches(n, self._sources[n]) for n in masked},
+                {
+                    n: self._source_side.batches(n, self._sources[n], spelled=spelled[n])
+                    for n in masked
+                },
                 {n: staged[n] for n in masked},
-                _typed_sources=True,  # read through `_source_side`
+                _typed=TypedRun(removed=self._kept.removed(), spelled=spelled),
                 config=self._config,
                 keys=keys,
                 scratch=self._child("columns"),
@@ -434,7 +442,7 @@ class PostScanGate:
             writes=self._writes,
             _scratch=self._child("columns"),
             _kept=self._kept.rows(masked, sources, self._source_side),
-            **self._source_side.baseline(self._kept.removed()),
+            **self._source_side.baseline(self._kept.removed(), unmasked(self._config)),
         )
 
     def _distribution_input(
@@ -521,13 +529,11 @@ def tee_reader() -> Callable[[str, pa.Table], None] | None:
 def open_gated_cast_run(plan: Any, runtime: Any) -> Any:
     """Open a route's declared casting and hand it to the run's gate, which re-reads raw
     sources and must type them as the route did. The one way a route opens a cast run."""
-    from decoy_engine.declared_casting import keep_source_texts, open_cast_run
+    from decoy_engine.declared_casting import open_cast_run
 
     cast_run = open_cast_run(plan, runtime)
     if cast_run is not None and (gate := active_gate()) is not None:
         gate.attach_cast_run(cast_run)
-        if gate.compares_held_outputs:
-            keep_source_texts(cast_run)
     return cast_run
 
 

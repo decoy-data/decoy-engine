@@ -14,14 +14,17 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import postmask_not_inspectable
 from decoy_engine.declared_casting import compile_inverse
 from decoy_engine.internal.cell_identity import (
     Column,
     IdentityFacts,
     IdentityFailure,
     read_cells,
+    repeats,
 )
 from decoy_engine.internal.cell_text import UnreadableCellError
+from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
 from decoy_engine.internal.pandas_missing import is_null_cell
 from decoy_engine.profiling import KEY_BATCH_ROWS
 from decoy_engine.verification.postmask._date_sentinels import (
@@ -157,3 +160,29 @@ def _attached(table: TableBatches, contracts: Mapping[str, OutputContract]) -> T
     if not contracts:
         return table
     return replace(table, contracts=contracts, identity=None)
+
+
+@dataclass(frozen=True)
+class TypedOrText(OutputContract):
+    """How a source column read as (typed, text) pairs is compared with its output column: a row
+    that repeats its text is unchanged, however the typed value reads."""
+
+    decode: Callable[[object], object] = lambda cell: cell
+
+    def sides(self, src: Any, out: Any) -> tuple[Any, Any]:
+        written = src.field("text").to_numpy(zero_copy_only=False)
+        series = arrow_to_series(
+            src.field("typed"),
+            on_unrepresentable=postmask_not_inspectable,
+            widen=True,
+            types_mapper=exact_int_types_mapper,
+            name="source",
+        )
+        same = repeats(read_cells(out), written)
+        if same.any():
+            series = series.astype(object)
+            series[same] = written[same]
+        return series, out
+
+    def form_error(self, cells: Any) -> str | None:
+        return None

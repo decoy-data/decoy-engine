@@ -65,3 +65,13 @@ def suite_frames(
             types_mapper=exact_int_types_mapper,
         )
     return src, out
+
+
+def unmasked(config: Mapping[str, Any]) -> frozenset[tuple[str, str]]:
+    """The configured columns that are published as they are."""
+    return frozenset(
+        (str(table.get("name")), str(column.get("name")))
+        for table in config.get("tables") or ()
+        for column in table.get("columns") or ()
+        if column.get("strategy") == "passthrough"
+    )

@@ -24,6 +24,7 @@ from decoy_engine.internal.cell_identity import IdentityFacts
 from decoy_engine.profile import build_lazy_source
 from decoy_engine.verification.postmask import (
     PostScanBlockedError,
+    TypedRun,
     run_post_mask,
     run_post_mask_tables,
 )
@@ -181,7 +182,7 @@ def _frames(source: list[Any], output: list[str]) -> tuple[dict[str, Any], dict[
 
 def _policy(source: Any, output: Any, config: dict[str, Any]) -> dict[str, Any]:
     """The one policy finding of a report over sources a run typed."""
-    report = run_post_mask(source, output, config=config, _typed_sources=True)
+    report = run_post_mask(source, output, config=config, _typed=TypedRun())
     (finding,) = report["policy_validation"]
     return finding
 
@@ -314,7 +315,7 @@ def test_a_conditional_column_is_judged_on_its_selected_rows(
     }
     config = _frame_config(OTHER, when="k == 'yes'", provider_config={})
 
-    report = run_post_mask(source, output, config=config, _typed_sources=True)
+    report = run_post_mask(source, output, config=config, _typed=TypedRun())
 
     assert _failed(report) == ["d"]
 
@@ -333,7 +334,7 @@ def test_the_report_checks_the_form_of_a_column_without_a_source() -> None:
     source = {"t": pd.DataFrame({"other": [1, 2]})}
 
     report = run_post_mask(
-        source, output, config=_frame_config(ZEROS, "integer"), _typed_sources=True
+        source, output, config=_frame_config(ZEROS, "integer"), _typed=TypedRun()
     )
 
     assert [r["severity"] for r in report["residual_pii"]] == ["error"]
@@ -350,7 +351,7 @@ def test_identity_cached_before_the_contract_is_not_used(tmp_path: Path) -> None
         {"t": stale},
         config=_frame_config(OTHER),
         keys=(),
-        _typed_sources=True,
+        _typed=TypedRun(),
         scratch=tmp_path,
         memory_limit="256MB",
     )
@@ -378,7 +379,7 @@ def test_the_selected_rows_are_judged_apart_from_the_whole_column(
     kept = {("t", "d"): KeptRows.of(~selected, ~selected)}
 
     report = run_post_mask(
-        source, output, config=_frame_config(OTHER), _kept=kept, _typed_sources=True
+        source, output, config=_frame_config(OTHER), _kept=kept, _typed=TypedRun()
     )
 
     assert (_failed(report) == []) is mutated

@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pytest
@@ -13,11 +14,17 @@ import pytest
 from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.declared_casting import profile_descriptors
+from decoy_engine.declared_casting._texts import SourceTexts
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._strategies._hash import HashStrategyHandler
 from decoy_engine.execution.pipeline.post_scan import _gate
 from decoy_engine.profile import build_lazy_source
-from decoy_engine.verification.postmask import PostScanBlockedError, run_post_mask
+from decoy_engine.verification.postmask import (
+    KeptRows,
+    PostScanBlockedError,
+    TypedRun,
+    run_post_mask,
+)
 from tests.acceptance._f06_support import PROTECTED_QUARANTINE
 from tests.acceptance.test_f06_route_parity import _runtime
 
@@ -60,7 +67,7 @@ def _job(folder: Path, way: str) -> dict[str, Any]:
         "bit_width": 64,
     }
     columns = [
-        {"name": "q", "strategy": "passthrough", **declared},
+        {"name": "q", "strategy": "hash", "namespace": "q", **declared},
         {"name": "w", "strategy": "passthrough", **declared, "output_format": padded},
         {
             "name": "d",
@@ -111,7 +118,7 @@ def test_a_good_job_publishes_exactly_the_rows_that_survive(way: str, tmp_path: 
 
     out = result.outputs["t"]
     stayed = [i for i in range(ROWS) if i not in _removed(way)]
-    assert out.column("q").to_pylist() == stayed
+    assert out.num_rows == len(stayed)
     report = result.quality_metrics["post_scan_integrity"]
     assert not report["verdict"]["blocking"]
     severities = {f["column"]: f["severity"] for f in report["policy_validation"]}
@@ -130,7 +137,7 @@ def test_a_mask_that_does_not_fire_is_found_after_three_removals(
     failed = [
         f["column"] for f in blocked.value.report["policy_validation"] if f["severity"] == "fail"
     ]
-    assert failed == ["s"]
+    assert failed == ["q", "s"]
 
 
 @pytest.mark.parametrize("way", WAYS)
@@ -141,7 +148,7 @@ def test_the_checks_get_the_source_text_of_the_surviving_rows(
     real = _gate.run_post_mask
 
     def spy(*args: Any, **kwargs: Any) -> Any:
-        seen.append(kwargs["_texts"])
+        seen.append(kwargs["_typed"].texts)
         return real(*args, **kwargs)
 
     monkeypatch.setattr(_gate, "run_post_mask", spy)
@@ -156,12 +163,89 @@ def test_the_checks_get_the_source_text_of_the_surviving_rows(
     ]
 
 
-def test_text_output_that_is_the_source_text_counts_as_unchanged() -> None:
+def _report(
+    typed: list[Any],
+    text: list[str],
+    out: list[str],
+    *,
+    removed: tuple[int, ...] = (),
+    when: str | None = None,
+) -> dict[str, Any]:
+    """The report over one typed integer column and its hashed output."""
+    source = {"t": pd.DataFrame({"n": pd.Series(typed, dtype="int64")})}
+    output = {"t": pd.DataFrame({"n": pd.Series(out, dtype=object)})}
+    column = {"name": "n", "strategy": "hash", **({"when": when} if when else {})}
+    return run_post_mask(
+        source,
+        output,
+        config={"tables": [{"name": "t", "columns": [column]}]},
+        _typed=TypedRun(
+            texts={"t": pa.table({"n": pa.array(text, pa.string())})},
+            spelled={"t": ["n"]},
+            removed={"t": set(removed)} if removed else {},
+        ),
+    )
+
+
+def _severities(report: dict[str, Any]) -> list[str]:
+    return [f["severity"] for f in report["policy_validation"]]
+
+
+def test_each_cell_is_unchanged_as_its_typed_value_or_its_text() -> None:
+    report = _report([7, 8], ["0007", "0008"], ["7", "0008"])
+
+    assert _severities(report) == ["fail"]
+
+
+def test_the_rows_a_condition_selects_read_the_text_too() -> None:
+    kept = {("t", "n"): KeptRows.of(np.array([False, False, True]), np.array([False, False, True]))}
     source = {"t": pd.DataFrame({"n": pd.Series([7, 8, 9], dtype="int64")})}
-    output = {"t": pd.DataFrame({"n": pd.Series(["0007", "0008", "0009"], dtype=object)})}
-    text = {"t": pa.table({"n": ["0007", "0008", "0009"]})}
-    config = {"tables": [{"name": "t", "columns": [{"name": "n", "strategy": "hash"}]}]}
+    output = {"t": pd.DataFrame({"n": pd.Series(["7", "0008", "9"], dtype=object)})}
 
-    report = run_post_mask(source, output, config=config, _texts=text)
+    report = run_post_mask(
+        source,
+        output,
+        config={"tables": [{"name": "t", "columns": [{"name": "n", "strategy": "hash"}]}]},
+        _kept=kept,
+        _typed=TypedRun(
+            texts={"t": pa.table({"n": ["0007", "0008", "0009"]})}, spelled={"t": ["n"]}
+        ),
+    )
 
-    assert [f["severity"] for f in report["policy_validation"]] == ["fail"]
+    assert _severities(report) == ["fail"]
+
+
+@pytest.mark.parametrize("published", [2, 4])
+def test_rows_the_removals_do_not_explain_block(published: int) -> None:
+    text = ["0001", "0002", "0003", "0004"]
+
+    report = _report([1, 2, 3, 4], text, ["x"] * published, removed=(1,))
+
+    assert report["pass_failed_with"] == "post_scan_rows_do_not_line_up"
+
+
+def test_removing_every_row_leaves_nothing_to_compare() -> None:
+    report = _report([1, 2], ["0001", "0002"], [], removed=(0, 1))
+
+    assert report.get("pass_failed_with") is None
+
+
+def test_missing_source_text_is_never_clean() -> None:
+    source = {"t": pd.DataFrame({"n": pd.Series([7], dtype="int64")})}
+    output = {"t": pd.DataFrame({"n": pd.Series(["0007"], dtype=object)})}
+
+    report = run_post_mask(
+        source,
+        output,
+        config={"tables": [{"name": "t", "columns": [{"name": "n", "strategy": "hash"}]}]},
+        _typed=TypedRun(spelled={"t": ["n"]}),
+    )
+
+    assert report["pass_failed_with"] == "post_scan_source_text_is_missing"
+
+
+def test_the_text_holder_shows_no_values() -> None:
+    texts = SourceTexts({"t": ["n"]}, chunks=True)
+    texts.keep("t", pa.table({"n": ["0007"]}), 0, ())
+
+    assert "0007" not in repr(texts)

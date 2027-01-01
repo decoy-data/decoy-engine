@@ -1,68 +1,162 @@
-"""The source of the frame checks, lined up with the output: without the rows the run removed
-after masking, and with the text a typed column was written as."""
+"""The one baseline of the column checks over sources a run typed: which source rows survive into
+the output, and what an unchanged cell can look like.
+
+Rows are validated here: a source less the rows the run recorded as removed must count what the
+output counts, or the report blocks. A cell left as it was can be published
+as its typed value or as the text it was written as, so where the output holds that text the
+source side holds it too, and every comparison reads the one column."""
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
 import pyarrow as pa
 
-from decoy_engine.internal.cell_identity import IdentityFacts, IdentityFailure
+from decoy_engine.internal.cell_identity import repeats
 from decoy_engine.internal.pandas_missing import is_null_cell
-from decoy_engine.verification.postmask._column_facts import compare_or_failure
+from decoy_engine.verification.postmask._contracts import TypedOrText
+from decoy_engine.verification.postmask._stream_input import TableBatches
+
+Columns = Mapping[str, Collection[str]]
 
 
-def _stayed(rows: int, removed: Collection[int]) -> np.ndarray:
+@dataclass(frozen=True)
+class TypedRun:
+    """What a run that typed its sources tells the column checks: the rows it removed from each
+    output after masking, the source text it kept, and the typed columns whose text an unchanged
+    cell can be published as."""
+
+    removed: Mapping[str, Collection[int]] = field(default_factory=dict)
+    texts: Mapping[str, pa.Table] = field(default_factory=dict, repr=False)
+    spelled: Columns = field(default_factory=dict)
+
+
+_ROWS = "post_scan_rows_do_not_line_up"
+_TEXT = "post_scan_source_text_is_missing"
+
+
+def _stayed(rows: int, removed: Collection[int], published: int) -> np.ndarray | None:
     keep = np.ones(rows, dtype=bool)
     keep[list(removed)] = False
-    return keep
+    return keep if int(keep.sum()) == published else None
 
 
-def kept_rows(
-    frames: Mapping[str, Any], removed: Mapping[str, Collection[int]], outputs: Mapping[str, Any]
-) -> dict[str, Any]:
-    """`frames` without the removed rows, so each source row stands beside its output row. A
-    table whose count the removals do not explain is left as it is: it is then reported as one
-    that cannot be paired."""
-    lined_up = dict(frames)
-    for name, rows in removed.items():
-        frame = frames.get(name)
-        if frame is not None and rows and name in outputs:
-            if len(frame) - len(rows) == len(outputs[name]):
-                lined_up[name] = frame[_stayed(len(frame), rows)]
-    return lined_up
+def blocked(report: dict[str, Any], problem: str | None) -> dict[str, Any]:
+    """`report`, failed as a whole where the baseline could not be made: never a clean result."""
+    if problem is not None:
+        report["pass_failed_with"] = report.get("pass_failed_with") or problem
+    return report
 
 
-def kept_text(
-    texts: Mapping[str, pa.Table],
+def _is_text(cells: Any) -> bool:
+    return isinstance(next((c for c in cells if not is_null_cell(c)), None), str)
+
+
+def _either(typed: Any, written: np.ndarray, out: Any, stayed: np.ndarray) -> Any:
+    """`typed`, holding the written text in the rows whose output cell is that text."""
+    rows = np.flatnonzero(stayed)
+    same = repeats(out, written[rows])
+    if not same.any():
+        return typed
+    merged = typed.astype(object)
+    merged.iloc[rows[same]] = written[rows[same]]
+    return merged
+
+
+def as_written(
+    sources: Mapping[str, Any],
+    outputs: Mapping[str, Any],
+    typed: TypedRun | None,
+    declared: Collection[tuple[str, str]],
+) -> tuple[Mapping[str, Any], Mapping[str, Any], str | None]:
+    """The sources with the written text where the output repeats it, over all their rows, the
+    same without the removed rows (each beside its output row), and what could not be made.
+    Sources nobody typed come back as given."""
+    if typed is None:
+        return sources, sources, None
+    removed, texts, expected = typed.removed, typed.texts, typed.spelled
+    whole, lined = dict(sources), dict(sources)
+    problem: str | None = None
+    for name, out in outputs.items():
+        frame = sources.get(name)
+        if frame is None:
+            continue
+        stayed = _stayed(len(frame), removed.get(name, ()), len(out))
+        if stayed is None:
+            problem = _ROWS
+            continue
+        for column in expected.get(name, ()):
+            # A column with declared sentinel dates is compared by its typed value alone.
+            if (name, column) in declared or column not in frame.columns or column not in out:
+                continue
+            if not _is_text(out[column]):
+                continue
+            held = texts.get(name)
+            if held is None or column not in held.column_names or held.num_rows != len(frame):
+                problem = _TEXT
+                continue
+            written = held.column(column).to_numpy(zero_copy_only=False)
+            merged = _either(frame[column], written, out[column], stayed)
+            if merged is not frame[column]:
+                frame = frame.assign(**{column: merged})
+        whole[name] = frame
+        lined[name] = frame if stayed.all() else frame[stayed]
+    return whole, lined, problem
+
+
+def _without_removed(table: TableBatches, stayed: np.ndarray, published: int) -> TableBatches:
+    """`table` without the removed rows."""
+    if stayed.all():
+        return table
+
+    def read(columns: Sequence[str], batch_rows: int) -> Iterator[pa.RecordBatch]:
+        offset = 0
+        for batch in table.read(columns, batch_rows):
+            yield batch.filter(pa.array(stayed[offset : offset + batch.num_rows], pa.bool_()))
+            offset += batch.num_rows
+
+    return replace(table, num_rows=published, read=read, resident=None)
+
+
+def batch_baseline(
+    sources: Mapping[str, TableBatches],
+    outputs: Mapping[str, TableBatches],
     removed: Mapping[str, Collection[int]],
-    table: str,
-    column: str,
-    rows: int,
-) -> pa.Array | None:
-    """The source text of `column` for the `rows` that stayed, or None where none was kept."""
-    held = texts.get(table)
-    if held is None or column not in held.column_names:
-        return None
-    gone = removed.get(table)
-    if gone and held.num_rows - len(gone) == rows:
-        held = held.filter(pa.array(_stayed(held.num_rows, gone)))
-    return held.column(column).combine_chunks() if held.num_rows == rows else None
+    paired: Columns,
+) -> tuple[dict[str, TableBatches], dict[str, TableBatches], str | None]:
+    """For sources read in batches: the sources without the removed rows, the outputs with the
+    comparison of each column that `sources` reads as a pair, and what could not be made."""
+    lined, compared = dict(sources), dict(outputs)
+    problem: str | None = None
+    for name, out in outputs.items():
+        source = sources.get(name)
+        if source is None:
+            continue
+        stayed = _stayed(source.num_rows, removed.get(name, ()), out.num_rows)
+        if stayed is None:
+            problem = _ROWS
+        else:
+            lined[name] = _without_removed(source, stayed, out.num_rows)
+        pairs = {c: TypedOrText() for c in paired.get(name, ())}
+        if pairs:
+            compared[name] = replace(out, contracts={**out.contracts, **pairs}, identity=None)
+    return lined, compared, problem
 
 
-def with_text(
-    facts: IdentityFacts | IdentityFailure, text: pa.Array | None, out: Any
-) -> IdentityFacts | IdentityFailure:
-    """`facts`, or the comparison with the source text where that finds more of the column
-    unchanged: a mask that does not fire can also leave it as it was written."""
-    first = (
-        next((cell for cell in out if not is_null_cell(cell)), None) if text is not None else None
-    )
-    if not isinstance(first, str) or isinstance(facts, IdentityFailure):
-        return facts
-    as_text = compare_or_failure(text, out)
-    if isinstance(as_text, IdentityFailure):
-        return facts
-    return max(facts, as_text, key=lambda found: (found.all_same, found.identical))
+def typed_side(table: TableBatches, column: str) -> TableBatches:
+    """`column` of `table` by its typed value: a count of source values never counts the text
+    a pair carries beside them."""
+    at = table.schema.names.index(column)
+    kind = table.schema.types[at]
+    if not (pa.types.is_struct(kind) and [f.name for f in kind] == ["typed", "text"]):
+        return table
+
+    def read(columns: Sequence[str], batch_rows: int) -> Iterator[pa.RecordBatch]:
+        for batch in table.read([column], batch_rows):
+            yield pa.RecordBatch.from_arrays([batch.column(0).field("typed")], names=[column])
+
+    schema = pa.schema([pa.field(column, kind.field("typed").type)])
+    return replace(table, schema=schema, read=read, resident=None)

@@ -18,11 +18,10 @@ hook catches that + writes a JobPostScanIntegrityReport with
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import asdict, replace
 from pathlib import Path
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -66,7 +65,12 @@ from decoy_engine.verification.postmask._kept import (
     must_change_columns,
 )
 from decoy_engine.verification.postmask._keys import KeyResult, with_memory_marker
-from decoy_engine.verification.postmask._lineup import kept_rows, kept_text, with_text
+from decoy_engine.verification.postmask._lineup import (
+    TypedRun,
+    as_written,
+    batch_baseline,
+    blocked,
+)
 from decoy_engine.verification.postmask._stream_input import (
     CellView,
     TableBatches,
@@ -112,9 +116,7 @@ def run_post_mask(
     writes: Mapping[str, TableWrites] | None = None,
     _scratch: Path | None = None,
     _kept: Mapping[Column, KeptRows] | None = None,
-    _typed_sources: bool = False,
-    _removed: Mapping[str, Collection[int]] = MappingProxyType({}),
-    _texts: Mapping[str, pa.Table] = MappingProxyType({}),
+    _typed: TypedRun | None = None,
 ) -> dict[str, Any]:
     """Run all three post-mask check categories + assemble the report.
 
@@ -148,15 +150,10 @@ def run_post_mask(
             caller that knows them passes it; without it every row is judged.
 
     Returns:
-        A post-scan-integrity/v3 report dict. JSON-serializable (every
-        field is a primitive or list of dataclass-asdict'd findings).
-        Caller persists this to JobPostScanIntegrityReport.report_json.
-
+        A post-scan-integrity/v3 report dict, JSON-serializable, for the caller to persist.
     Raises:
-        TypeError: if the frame dicts are not actually dicts of
-            DataFrames or config is not a dict. Programming errors;
-            the platform hook converts these into a single error-row
-            report so the FE has something to show.
+        TypeError: the frame dicts are not dicts of DataFrames or config is not a dict. The
+            platform hook turns these into a single error-row report.
 
     A column's `output_format` is not read back here: source and output are compared as given.
     """
@@ -179,18 +176,12 @@ def run_post_mask(
                 key_scratch = fileaccess.stage_child(stage, "keys")
         counted: list[KeyResult] = []
         declared = declared_sentinels(config)
-        contracts = output_contracts(config) if _typed_sources else {}
+        contracts = output_contracts(config) if _typed else {}
+        # Keys and distribution read the sources as given, before the removals.
+        compared, lined, problem = as_written(source_frames, output_frames, _typed, declared)
         report = _assemble(
             config,
-            # Identity reads the source lined up with the output. The kept-row, key and
-            # distribution checks apply the removals themselves.
-            lambda: _frame_tables(
-                kept_rows(source_frames, _removed, output_frames),
-                output_frames,
-                declared,
-                contracts,
-                (_texts, _removed),
-            ),
+            lambda: _frame_tables(lined, output_frames, declared, contracts),
             lambda: fk_findings(
                 config, source_frames, output_frames, keys, _scratch=key_scratch, _counted=counted
             ),
@@ -201,9 +192,9 @@ def run_post_mask(
             distribution=distribution,
             writes=writes,
             kept=_kept or {},
-            subset=_frame_subset(source_frames, output_frames, declared, contracts),
+            subset=_frame_subset(compared, output_frames, declared, contracts),
         )
-        return with_memory_marker(report, counted if keys is None else keys)
+        return with_memory_marker(blocked(report, problem), counted if keys is None else keys)
 
 
 def run_post_mask_tables(
@@ -217,7 +208,7 @@ def run_post_mask_tables(
     distribution: DistributionInput | None = None,
     writes: Mapping[str, TableWrites] | None = None,
     _kept: Mapping[Column, KeptRows] | None = None,
-    _typed_sources: bool = False,
+    _typed: TypedRun | None = None,
 ) -> dict[str, Any]:
     """`run_post_mask` over tables the run holds as batches. The caller counted the declared keys
     (`check_keys`) and owns `scratch`; the column suite reads the tables in bounded batches. Regex
@@ -227,10 +218,14 @@ def run_post_mask_tables(
     """
     if limit_megabytes(memory_limit) > limit_megabytes(MEMORY_LIMIT):
         raise ValueError("run_post_mask_tables: memory_limit is above the post-scan cap")
-    outputs = contracted(output_tables, config) if _typed_sources else dict(output_tables)
+    sources, outputs = dict(source_tables), dict(output_tables)
+    lined, problem = sources, None
+    if _typed:
+        outputs = contracted(output_tables, config)
+        lined, outputs, problem = batch_baseline(sources, outputs, _typed.removed, _typed.spelled)
     report = _assemble(
         dict(config),
-        lambda: (dict(source_tables), outputs, {}),
+        lambda: (lined, outputs, {}),
         lambda: fk_findings(config, {}, {}, keys),
         scratch=scratch,
         memory_limit=memory_limit,
@@ -238,9 +233,9 @@ def run_post_mask_tables(
         distribution=distribution,
         writes=writes,
         kept=_kept or {},
-        subset=batch_subset(source_tables, outputs),
+        subset=batch_subset(sources, outputs),
     )
-    return with_memory_marker(report, keys)
+    return with_memory_marker(blocked(report, problem), keys)
 
 
 def _frame_subset(
@@ -249,8 +244,7 @@ def _frame_subset(
     declared: Mapping[tuple[str, str], DeclaredSentinels],
     contracts: Mapping[str, Mapping[str, OutputContract]],
 ) -> Subset:
-    """The subset of resident frames, built as the whole frames are, so a column's cells are
-    compared the same way."""
+    """The subset of resident frames, built and compared as the whole frames are."""
 
     def subset(
         table: str, column: str, source_rows: Any, output_rows: Any
@@ -318,13 +312,11 @@ def _frame_identity(
     out_view: CellView,
     declared: DeclaredSentinels | None,
     contract: OutputContract | None,
-    text: pa.Array | None = None,
 ) -> IdentityFacts | IdentityFailure:
     refused = src_view.refused or out_view.refused
     if refused:
         return IdentityFailure(refused)
-    facts = compare_column(contract, compare_or_failure, src, out, declared)
-    return facts if contract or declared else with_text(facts, text, out)
+    return compare_column(contract, compare_or_failure, src, out, declared)
 
 
 def _frame_tables(
@@ -332,7 +324,6 @@ def _frame_tables(
     output_frames: dict[str, pd.DataFrame],
     declared: Mapping[tuple[str, str], DeclaredSentinels] | None = None,
     contracts: Mapping[str, Mapping[str, OutputContract]] | None = None,
-    text: tuple[Mapping[str, pa.Table], Mapping[str, Collection[int]]] = ({}, {}),
 ) -> tuple[dict[str, TableBatches], dict[str, TableBatches], dict[str, str]]:
     """Both sides as tables. Each column's identity and distinct counts are read from the frame
     cells first, so no Arrow conversion decides them. A name whose frame cannot be converted at
@@ -360,7 +351,6 @@ def _frame_tables(
                         out_views[c],
                         (declared or {}).get((name, c)),
                         (contracts or {}).get(name, {}).get(c),
-                        kept_text(*text, name, c, len(series)),
                     )
                     for c, series in out_cols.items()
                     if c in src_cols

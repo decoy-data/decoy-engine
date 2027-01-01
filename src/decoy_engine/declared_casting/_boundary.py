@@ -255,7 +255,6 @@ class DeclaredCastRun:
         self._texts: SourceTexts | None = None
 
     # -- public entry points -------------------------------------------------------------------
-
     def tables(self) -> frozenset[str]:
         return frozenset(self._tables)
 
@@ -382,6 +381,8 @@ class DeclaredCastRun:
 
         out = dict(sources)
         self._by_chunk = split.dispatched if split is not None else ()
+        if self._texts is not None:
+            self._texts.whole = True
         for table in self._tables:
             if table in sources and table not in self._by_chunk:
                 self._whole[table] = self.cast_batch(table, materialize_source(sources[table]))
@@ -390,8 +391,7 @@ class DeclaredCastRun:
 
     def full_sources(self, sources: Mapping[str, Any]) -> dict[str, Any]:
         """``sources`` with each whole-table cast batch swapped for its rows from before any
-        quarantine drop (typed, parse and format drops both kept): the one view a membership scan
-        reads, so a dropped row's value still counts as source."""
+        quarantine drop: a membership scan reads it, so a dropped value still counts as source."""
         out = dict(sources)
         for table, batch in self._whole.items():
             if table in out and batch.full is not None:
