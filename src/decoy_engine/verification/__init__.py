@@ -13,6 +13,7 @@ pipeline leaves unmasked (`verification.prerun`).
 """
 
 from decoy_engine.plan.checks.derive_targets import derived_target_notices
+from decoy_engine.verification.passthrough import passthrough_columns
 from decoy_engine.verification.postmask import (
     SCHEMA_VERSION,
     FKPreservationFinding,
@@ -33,5 +34,6 @@ __all__ = [
     "Severity",
     "check_unmasked_columns",
     "derived_target_notices",
+    "passthrough_columns",
     "run_post_mask",
 ]
