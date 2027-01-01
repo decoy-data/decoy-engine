@@ -43,7 +43,6 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import NO_SOURCES
-from decoy_engine.declared_casting._boundary import open_cast_run
 from decoy_engine.declared_casting._eligibility import declared_route_guard
 from decoy_engine.execution import (
     _chunked_input,
@@ -61,7 +60,7 @@ from decoy_engine.execution._stitch import stitch_generate_mask_outputs
 from decoy_engine.execution._transforms_admission import stamp_out_of_core_declined
 from decoy_engine.execution.pipeline import store_resident_fit
 from decoy_engine.execution.pipeline._validation_point import judge_then_seal
-from decoy_engine.execution.pipeline.post_scan import attach_cast_run
+from decoy_engine.execution.pipeline.post_scan import open_gated_cast_run
 from decoy_engine.generation.stream._route_report import GENERATION_ROUTE_KEY
 from decoy_engine.plan.checks._relationship_keys import (
     edge_schemas,
@@ -190,8 +189,7 @@ def run_mixed_route(ctx: PipelineRunContext, decision: RouteDecision) -> Executi
         return _fall_back(
             ctx, decision, generate_outputs, generate_warnings, generation_route, declined
         )
-    cast_run = open_cast_run(ctx.plan, ctx.quarantine_runtime)
-    attach_cast_run(cast_run)
+    cast_run = open_gated_cast_run(ctx.plan, ctx.quarantine_runtime)
     try:
         return _run_admitted(
             ctx, decision, static, generate_outputs, generate_warnings, generation_route, cast_run

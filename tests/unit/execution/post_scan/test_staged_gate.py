@@ -23,7 +23,7 @@ from decoy_engine.execution import _transactional_sink
 from decoy_engine.execution._chunked_output_sink import OutputPublish
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
-from decoy_engine.execution.pipeline.post_scan import _suite as _post_scan_suite
+from decoy_engine.execution.pipeline.post_scan import _sources as _post_scan_sources
 from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
 from decoy_engine.fileaccess import STAGE_MARKER
 from decoy_engine.internal.memory_limit import require_megabytes
@@ -213,9 +213,9 @@ def _forbid_whole_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(pq, "read_table", trap("read_table", pq.read_table))
     monkeypatch.setattr(pq.ParquetFile, "read", trap("ParquetFile.read", pq.ParquetFile.read))
     monkeypatch.setattr(
-        _post_scan_suite,
+        _post_scan_sources,
         "materialize_source",
-        trap("materialize_source", _post_scan_suite.materialize_source),
+        trap("materialize_source", _post_scan_sources.materialize_source),
     )
     real = PostScanGate.before_commit
 
@@ -498,7 +498,8 @@ def test_at29_a_cast_key_column_has_the_same_baseline_on_a_streamed_route(
     monkeypatch.setattr(PostScanGate, "attach_cast_run", spy)
     cfg, data = _cast_job(tmp_path)
     resident = run(cfg, data, execution_mode="full_frame")
-    assert attached == []  # the resident route casts its sources itself
+    assert len(attached) == 1  # the resident route hands its cast run to the gate too
+    attached.clear()
     streamed = run(
         cfg,
         data,
