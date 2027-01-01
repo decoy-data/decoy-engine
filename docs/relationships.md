@@ -358,6 +358,12 @@ never deferred: with such a sink, or with a transform-bearing table on a staged 
 refused (`runtime.post_scan_integrity_sink_unreadable`,
 `runtime.post_scan_integrity_transforms_unsupported`) before anything is published.
 
+A sink that sets `gate_checks_written_keys = True` is checked all the same for a pure masking job on
+the sequential or out_of_core route whose keys are written as text
+(`decoy_engine.config.written_keys_admitted` says whether a job qualifies). The engine keeps a copy
+of the declared key columns as they are written and judges it before the commit, so nothing is
+published on a block. A disk that fills while the keys are kept fails the run and publishes nothing.
+
 ## Row errors and referential integrity
 
 A row-level masking error (for example an uncoercible `date_shift` cell) on a
