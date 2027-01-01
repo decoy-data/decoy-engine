@@ -36,7 +36,7 @@ from decoy_engine.expressions import columns_read
 from decoy_engine.io.source_dates import check_source_dates
 from decoy_engine.providers_v2 import ProviderRegistry
 
-__all__ = ["Declined", "TableOpsPrepass", "prepass_table_ops"]
+__all__ = ["Declined", "TableOpsPrepass", "named_columns", "prepass_table_ops"]
 
 Declined = Literal[
     "no_transforms",
@@ -71,7 +71,7 @@ def _footer_allows_leaving_out(schema: pa.Schema) -> bool:
     return meta.blob is not None and not meta.index_names
 
 
-def _named_columns(ops: Collection[TransformOp]) -> set[str] | Declined:
+def named_columns(ops: Collection[TransformOp]) -> set[str] | Declined:
     """Every column name an op reads or writes, or why the ops need the whole table."""
     named: set[str] = set()
     for op in ops:
@@ -114,7 +114,7 @@ def prepass_table_ops(
     ops = prepare_table_ops(config, table_name, schema, registry=registry)
     if not ops:
         return TableOpsPrepass(declined="no_transforms")
-    named = _named_columns(ops)
+    named = named_columns(ops)
     if isinstance(named, str):
         return TableOpsPrepass(declined=named)
     index = stored_index_fields(schema)

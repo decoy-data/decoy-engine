@@ -8,7 +8,7 @@ if that router says so. Every other outcome is the whole-table route, unchanged.
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -20,12 +20,18 @@ from decoy_engine.execution._transforms_gate import (
     find_table_config,
     transform_bearing_mask_tables,
 )
-from decoy_engine.execution.chunked._table_ops_prepass import TableOpsPrepass, prepass_table_ops
+from decoy_engine.execution._transforms_table import prepare_table_ops
+from decoy_engine.execution.chunked._table_ops_prepass import (
+    TableOpsPrepass,
+    named_columns,
+    prepass_table_ops,
+)
 from decoy_engine.execution.chunked._table_ops_source import (
     PinnedSource,
     TableOpsSource,
     identity_of,
 )
+from decoy_engine.execution.pipeline._memory_notice import consider, price_bytes
 from decoy_engine.profile._readers import LazySource
 
 if TYPE_CHECKING:
@@ -68,6 +74,25 @@ def _blocked(ctx: PipelineRunContext, table: str) -> str | None:
     if ctx.deferred_probes is not None:
         return "plan_only"  # a plan reads footers, not data
     return None
+
+
+def _price(ctx: PipelineRunContext, table: str, columns: Collection[str], rows: int) -> int | None:
+    """The size model's peak for `rows` rows of `columns` of the source held whole."""
+    found = next(t for t in ctx.profile.tables if t.name == table)
+    part = replace(
+        found, columns=tuple(c for c in found.columns if c.name in columns), row_count=rows
+    )
+    held = replace(ctx.profile, tables=(part,))
+    return price_bytes(held, ctx.table_kinds, ctx.caller_sources, "full_frame")
+
+
+def _lane_need(ctx: PipelineRunContext, table: str, made: TableOpsPrepass) -> int | None:
+    """What the run holds on the lane after the prepass: its result and one chunk."""
+    assert made.positions is not None and made.derived is not None  # noqa: PT018, S101
+    source = ctx.caller_sources[table]
+    assert isinstance(source, LazySource)  # noqa: S101
+    chunk = _price(ctx, table, source.schema.names, min(made.source_rows or 0, ctx.chunk_size_rows))
+    return None if chunk is None else made.positions.nbytes + made.derived.nbytes + chunk
 
 
 def _output_mode(ctx: PipelineRunContext, config: Mapping[str, Any]) -> str:
@@ -114,6 +139,12 @@ def decide_with_table_ops(
     raw = ctx.caller_sources[table]
     assert isinstance(raw, LazySource)  # noqa: S101 - `_blocked` checked it
     identity = identity_of(raw)
+    # The notice goes out before the memory is used: the prepass holds the columns the ops name.
+    named = named_columns(prepare_table_ops(ctx.config, table, raw.schema, registry=ctx.registry))
+    prepass_need = None
+    if not isinstance(named, str):
+        prepass_need = _price(ctx, table, named, raw.num_rows)
+        consider(prepass_need)
     # The route judged the raw source's dates before this (`check_ingest_dates`).
     made = prepass_table_ops(
         ctx.config,
@@ -132,6 +163,9 @@ def decide_with_table_ops(
         decision = decide_route(replace(lane, config=executor_config, auto_chunk_threshold_rows=1))
         if decision.route == "full_frame" and decision.route_chunked:
             if _output_mode(lane, lane.config) == "streamed":
+                # A streamed route is not priced by the router: this is what it holds.
+                needs = [n for n in (prepass_need, _lane_need(ctx, table, made)) if n is not None]
+                consider(max(needs, default=None))
                 return lane, decision, {"lane": "stream"}
         reason = "lane_declined"
     else:
