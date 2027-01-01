@@ -249,4 +249,8 @@ def explain_pipeline(
     arguments = dict(locals())  # taken first: it is the whole parameter list, nothing else
     needed: list[str] = []  # this call's own recorder; a run never sees it
     with plan_run(**arguments, deferred_probes=needed) as planned:
-        return replace(planned.plan, probe_required=bool(needed))
+        return replace(
+            planned.plan,
+            probe_required=bool(needed),
+            memory_notice_provisional=planned.plan.memory_notice_provisional or bool(needed),
+        )

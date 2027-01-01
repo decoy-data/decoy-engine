@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
 import pytest
 
 from decoy_engine import RunTuning, reasons, run_pipeline
@@ -260,4 +261,29 @@ def test_a_transform_that_shrinks_the_input_leaves_the_decision_to_routing(
         tuning=RunTuning(resident_fallback=True, probe_routing=False),
     )
     assert result.outputs["parent"].num_rows == 1
+    assert len(events.notices()) == 1
+
+
+def test_a_job_near_the_limit_with_empty_cells_runs_as_before_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The price is advice: with or without it, the same job takes the same route and runs.
+    config, sources = _linked(tmp_path, cycle=False)
+    sources = {
+        name: table.set_column(
+            0,
+            table.column_names[0],
+            pa.array([None if i == 7 else v for i, v in enumerate(table.column(0).to_pylist())]),
+        )
+        if name == "c"
+        else table
+        for name, table in sources.items()
+    }
+    _ceiling(monkeypatch, 64 * GIB)
+    unpriced_route = run_pipeline(config, sources, engine_version=__version__)
+    _ceiling(monkeypatch, 40 << 20)
+    events = Events()
+    result = run_pipeline(config, sources, engine_version=__version__, progress=events)
+    mode = result.quality_metrics["execution"]["execution_mode"]
+    assert mode == unpriced_route.quality_metrics["execution"]["execution_mode"]
     assert len(events.notices()) == 1

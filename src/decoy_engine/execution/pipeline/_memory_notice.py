@@ -26,7 +26,7 @@ from decoy_engine.progress import get_active_channel
 from decoy_engine.reasons import Phase, ReasonContext, ReasonRecord
 
 if TYPE_CHECKING:
-    from decoy_engine.execution._mem_estimate import FullFrameFit
+    from decoy_engine.execution._mem_estimate import FullFrameFit, TableSizeSpec
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision
     from decoy_engine.execution._pipeline_routing import BoundedAdmission
     from decoy_engine.profile import Profile
@@ -36,6 +36,9 @@ T = TypeVar("T")
 # Peak to price at 4M rows was 0.70 for a 4-column table and 0.36 for a 30-column one, so no one
 # factor fits both: 0.85 is a compromise, the notice at about 82% and 42% of the limit in real use.
 NOTICE_FACTOR: Final = 0.85
+
+# The width of a column nothing measures (no value in it, or no facts yet): unknown is not silent.
+UNKNOWN_WIDTH_BYTES: Final = 64.0
 
 
 @dataclass(frozen=True)
@@ -61,6 +64,7 @@ class _Run:
     # The refusal reason and budget of a job routing used to refuse, once it is admitted.
     relaxed: tuple[str, int] | None = None
     routed_bytes: int | None = None  # the price routing judged an admitted job by
+    sink_open: bool = False  # no sink given, and with one this route might hold nothing
 
 
 _run: ContextVar[_Run | None] = ContextVar("decoy_memory_notice", default=None)
@@ -244,6 +248,19 @@ def consider_fallback(
     consider(need, always=need is not None and need * banded >= budget)
 
 
+def _with_widths(spec: TableSizeSpec) -> TableSizeSpec:
+    """`spec` with each column nothing could size priced at `UNKNOWN_WIDTH_BYTES`."""
+    from decoy_engine.execution._mem_estimate import ColumnSizeSpec
+
+    columns = tuple(
+        ColumnSizeSpec(name=c.name, dtype="object", string_width_bytes=UNKNOWN_WIDTH_BYTES)
+        if c.unpriceable
+        else c
+        for c in spec.columns
+    )
+    return replace(spec, columns=columns)
+
+
 def price_bytes(
     profile: Profile,
     table_kinds: Mapping[str, str],
@@ -288,7 +305,7 @@ def price_bytes(
         )
     if not specs:
         return None
-    return estimate_peak_bytes(specs, path).estimated_bytes  # type: ignore[arg-type]
+    return estimate_peak_bytes([_with_widths(s) for s in specs], path).estimated_bytes  # type: ignore[arg-type]
 
 
 def memory_limit() -> tuple[int, bool] | None:
@@ -356,11 +373,25 @@ def holding_path(ctx: PipelineRunContext, decision: RouteDecision) -> str | None
     return "full_frame"
 
 
+def sink_open() -> bool:
+    """Whether the answer depends on a sink the call did not name."""
+    held = _run.get()
+    return held is not None and held.sink_open
+
+
+def _depends_on_sink(ctx: PipelineRunContext, decision: RouteDecision) -> bool:
+    split = decision.split is not None and bool(decision.split.dispatched)
+    return ctx.sink is None and (decision.route == "out_of_core" or decision.route_chunked or split)
+
+
 def consider_route(ctx: PipelineRunContext, decision: RouteDecision) -> RouteDecision:
     """`decision`, after the assessment of the route it names."""
     from decoy_engine.execution._transforms_admission import routing_profile
 
     path = holding_path(ctx, decision)
+    held = _run.get()
+    if held is not None:
+        held.sink_open = _depends_on_sink(ctx, decision)
     if relaxed():
         require_floor(ctx.caller_sources)
     if path is not None:
