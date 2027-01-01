@@ -203,13 +203,13 @@ def _compared(config: Mapping[str, Any]) -> set[Slot]:
     return found
 
 
-def _condition_reads(when: object) -> set[str] | None:
+def _condition_reads(when: object) -> frozenset[str] | None:
     """The columns a `when` reads, by its own grammar; `None` for one that cannot be read."""
     try:
         refs = when_column_refs(parse_when(str(when)))
     except ValidationError:
         return None
-    return {read.column for read in refs}
+    return frozenset(read.column for read in refs)
 
 
 def _connected(config: Mapping[str, Any]) -> dict[Slot, set[Slot]]:
