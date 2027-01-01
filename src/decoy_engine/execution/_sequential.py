@@ -383,8 +383,8 @@ def run_sequential(
     # is a sidecar-publish failure, not a run failure to undo.
     _committed = False
     receipt = None  # the reference sink's `CommitReceipt` (F22); None for any other sink
-    if sink is None and (bound := active_gate()) is not None:
-        bound.judges_tables()  # a collected run: each table is judged as it is masked
+    if (bound := active_gate()) is not None:
+        bound.judges_tables()  # each table is judged as it is masked, before it is written
 
     try:
         with use_collector(collector):
@@ -394,8 +394,7 @@ def run_sequential(
                 _pg_started = _pg.phase_start("mask", table=table)
                 src = source_loader(table)
                 if cast_run is not None:
-                    # A run that stages its output reads the source text again in batches.
-                    src = cast_run.load_table(table, src, keep_text=sink is None)
+                    src = cast_run.load_table(table, src)
                 add_judged_schema(ctx.source_schemas, table, src, graph.edges, config)
                 _pg_rows_in = src.num_rows
                 # The same guard list as run(), table-local (FK children exempt via graph).

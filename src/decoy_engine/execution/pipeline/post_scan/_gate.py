@@ -130,9 +130,7 @@ class PostScanGate:
         collected: bool = False,
         registry: Any = None,
         table_kinds: Mapping[str, str] | None = None,
-        loader: bool = False,
     ) -> None:
-        self._loader = loader  # the route reads its tables through a loader, not `sources`
         self._table_kinds = table_kinds or {}
         self._integrity = post_scan_integrity_requested(config)
         self._streamed = streamed  # a narrowed `stream` run checks only its own tables' keys
@@ -298,9 +296,9 @@ class PostScanGate:
         self._scratch.close()
 
     def _lacks_source(self, outputs: Collection[str], masked: Collection[str]) -> bool:
-        """Whether a mask table the run output has no source to be compared with. A run that
-        reads its tables through a loader holds none by design: its route judges them itself."""
-        if self._loader:
+        """Whether a mask table the run output has no source to be compared with. Only a gate that
+        is deferred, and says so on the result, checks nothing by design."""
+        if self.deferred:
             return False
         return any(n not in masked for n in outputs if self._table_kinds.get(n, "mask") == "mask")
 
@@ -359,7 +357,7 @@ class PostScanGate:
 
     def _suite_from_results(
         self,
-        outputs: Mapping[str, pa.Table],
+        outputs: Mapping[str, Any],
         table_kinds: Mapping[str, str],
         keys: tuple[KeyResult, ...],
     ) -> dict[str, Any]:
@@ -392,7 +390,7 @@ class PostScanGate:
     def attach_cast_run(self, cast_run: Any) -> None:
         """The run's declared casting: it types a re-read and keeps the checks' source text."""
         self._source_side.cast_run = cast_run
-        if post_scan_integrity_requested(self._config):
+        if post_scan_integrity_requested(self._config) and not self.deferred:
             keep_source_texts(cast_run, unmasked(self._config), chunks=self._collected)
 
     def _report_only(
@@ -489,15 +487,21 @@ class PostScanGate:
                 # no longer line up with it. Refused before the commit, so nothing is published.
                 refuse_transformed_integrity()
             staged = {name: from_staged(name, opener) for name, opener in openers.items()}
-            suite = (
-                self._staged_suite(staged) if post_scan_integrity_requested(self._config) else None
-            )
+            suite = None
+            if post_scan_integrity_requested(self._config):
+                suite = self._judged_suite(staged) if self._judging else self._staged_suite(staged)
             self._decide(staged, self._sources, suite)
             return
         report = {"schema_version": SCHEMA_VERSION, "pass_failed_with": _NOT_RUN}
         error = blocked_error(report, post_scan_verdict(report))
         if error is not None:
             raise error
+
+    def _judged_suite(
+        self, staged: Mapping[str, TableBatches]
+    ) -> Callable[[tuple[KeyResult, ...]], dict[str, Any]]:
+        """The column suite of a staged run whose route judged each table before it wrote it."""
+        return lambda keys: self._suite_from_results(staged, self._table_kinds, keys)
 
     def _staged_suite(
         self, staged: Mapping[str, TableBatches]
@@ -638,7 +642,6 @@ def bind_gate(ctx: PipelineRunContext, route: str | None = None) -> Iterator[Pos
         collected=ctx.sink is None,
         registry=ctx.registry,
         table_kinds=ctx.table_kinds,
-        loader=ctx.source_loader is not None,
     )
     token = _ACTIVE.set(gate)
     try:

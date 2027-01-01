@@ -9,9 +9,11 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.execution import run_pipeline
 from decoy_engine.execution.pipeline.post_scan import PostScanGate, _judge
 from decoy_engine.verification.postmask import PostScanBlockedError
 from decoy_engine.verification.postmask._table_facts import NOT_JUDGED, TableResult
+from tests.unit.execution._transform_testkit import fk_config, fk_tables
 from tests.unit.execution.post_scan.test_gate_source_spelling import _run
 
 CONFIG = {
@@ -148,3 +150,82 @@ def test_a_table_the_judge_fails_on_blocks_the_sequential_route_beside_a_healthy
 
     assert blocked.value.report["pass_failed_with"] == "RuntimeError"
     assert "a cell" not in repr(blocked.value.report)
+
+
+# One clean linked job for each feature that changes a row count, on each route it can take.
+CHILD_OPS = {
+    "filter": [{"op": "filter", "expression": "qty > 3"}],
+    "limit": [{"op": "limit", "n": 7}],
+    "dedupe": [{"op": "dedupe", "columns": ["parent_id"]}],
+    "sort": [{"op": "sort", "by": ["qty"], "ascending": False}],
+}
+LINKED_ROUTES = {
+    "full_frame": {"execution_mode": "full_frame", "auto_chunk": False},
+    "sequential": {"execution_mode": "sequential"},
+    "collected_chunks": {"auto_chunk_threshold_rows": 5, "chunk_size_rows": 5},
+}
+POLICIES = ("preserve", "remap", "warn", "fail")
+
+
+def _linked(folder: Path, ops: list[dict[str, Any]], policy: str) -> tuple[Any, Any]:
+    parent, child = fk_tables()
+    config = fk_config(folder, parent, child, child_transforms=ops)
+    config["post_scan"] = {"integrity": True}
+    config["relationships"][0]["orphan_policy"] = policy
+    return config, {"parent": parent, "child": child}
+
+
+@pytest.mark.parametrize("route", LINKED_ROUTES)
+@pytest.mark.parametrize("op", CHILD_OPS)
+def test_a_clean_linked_job_with_a_row_changing_op_publishes(
+    op: str, route: str, tmp_path: Path
+) -> None:
+    config, sources = _linked(tmp_path, CHILD_OPS[op], "preserve")
+
+    result = run_pipeline(config, sources, engine_version="clean", **LINKED_ROUTES[route])
+
+    report = result.quality_metrics["post_scan_integrity"]
+    assert report.get("pass_failed_with") is None and not report["verdict"]["blocking"]
+
+
+@pytest.mark.parametrize("route", LINKED_ROUTES)
+@pytest.mark.parametrize("policy", POLICIES)
+def test_a_clean_linked_job_publishes_under_each_orphan_policy(
+    policy: str, route: str, tmp_path: Path
+) -> None:
+    config, sources = _linked(tmp_path, [], policy)
+
+    result = run_pipeline(config, sources, engine_version="clean", **LINKED_ROUTES[route])
+
+    report = result.quality_metrics["post_scan_integrity"]
+    assert report.get("pass_failed_with") is None and not report["verdict"]["blocking"]
+
+
+def _resident_gate() -> PostScanGate:
+    return PostScanGate(CONFIG, table_kinds=KINDS, sources={"t": pa.table({"s": ["a", "b", "c"]})})
+
+
+PIECES = {
+    "no_source": ({}, "post_scan_table_without_a_source"),
+    "source_without_the_column": ({"t": pa.table({"z": ["a", "b", "c"]})}, None),
+    "other_row_count": ({"t": pa.table({"s": ["a", "b", "c", "d"]})}, None),
+}
+
+
+@pytest.mark.parametrize("piece", PIECES)
+def test_a_resident_table_missing_a_piece_is_never_reported_clean(piece: str) -> None:
+    sources, reason = PIECES[piece]
+    gate = PostScanGate(CONFIG, table_kinds=KINDS, sources=sources)
+
+    with pytest.raises(PostScanBlockedError):
+        gate.run_resident({"t": pa.table({"s": ["x", "y", "z"]})}, sources, KINDS)
+
+    assert gate.report is not None and gate.report["verdict"]["blocking"]
+    if reason is not None:
+        assert gate.report["pass_failed_with"] == reason
+
+
+def test_a_deferred_gate_is_not_clean_it_says_so() -> None:
+    gate = PostScanGate(CONFIG, table_kinds=KINDS, sources={}, deferred=True)
+    gate.run_resident({"t": pa.table({"s": ["x", "y", "z"]})}, {}, KINDS)
+    assert gate.deferred and gate.ran
