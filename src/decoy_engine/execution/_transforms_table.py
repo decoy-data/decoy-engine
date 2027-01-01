@@ -236,6 +236,7 @@ def apply_table_transforms(
     return run_table_ops(config, table_name, table, ops)
 
 
+@_transforms.transform_boundary("prepare_table_ops")
 def prepare_table_ops(
     config: Mapping[str, Any],
     table_name: str,
@@ -252,6 +253,7 @@ def prepare_table_ops(
     return ops
 
 
+@_transforms.transform_boundary("run_table_ops")
 def run_table_ops(
     config: Mapping[str, Any],
     table_name: str,
