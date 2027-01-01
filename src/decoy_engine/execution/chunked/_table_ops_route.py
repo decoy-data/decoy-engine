@@ -172,29 +172,27 @@ def decide_with_table_ops(
     assert isinstance(raw, LazySource)  # noqa: S101 - `_blocked` checked it
     identity = file_identity(raw)
     # Every later read goes through this, so a replaced file is reported as changed.
-    pinned = _with_source(ctx, table, PinnedSource.of(raw, identity))
+    source = PinnedSource.of(raw, identity)
+    pinned = _with_source(ctx, table, source)
     # The notice goes out before the memory is used: the prepass holds the columns the ops name.
     prepass_need = None
     if not isinstance(named, str):
-        prepass_need = _price(ctx, table, named, raw.num_rows)
+        prepass_need = _price(pinned, table, named, source.num_rows)
         consider(prepass_need, early=True)
     # The dates the job without transforms judges row by row, before the ops can drop a row.
-    date_read = bind_date_read(raw.schema, plan_date_reads(ctx.plan, table, ctx.registry))
+    date_read = bind_date_read(source.schema, plan_date_reads(ctx.plan, table, ctx.registry))
     made = prepass_table_ops(
         ctx.config,
         table,
-        raw.schema,
-        (
-            pa.Table.from_batches([batch])
-            for batch in pinned.caller_sources[table].iter_batches(ctx.chunk_size_rows)
-        ),
+        source.schema,
+        (pa.Table.from_batches([batch]) for batch in source.iter_batches(ctx.chunk_size_rows)),
         date_read=date_read,
         registry=ctx.registry,
     )
     if made.declined is None and len(made.positions or []):
         executor_config, added = _executor_config(ctx.config, table, made)
-        source = TableOpsSource.over(raw, identity, made, executor_config, added)
-        lane = _with_source(ctx, table, source)
+        spliced = TableOpsSource.over(raw, identity, made, executor_config, added)
+        lane = _with_source(ctx, table, spliced)
         # Routing is the one other reader of the executor's config: it asks what that executor
         # can run. The size threshold was judged on the source rows; the kept may be fewer.
         decision = decide_route(replace(lane, config=executor_config, auto_chunk_threshold_rows=1))

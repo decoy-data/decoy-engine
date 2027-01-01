@@ -11,6 +11,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.errors import DecoyError
 from decoy_engine.execution import explain_pipeline
 from decoy_engine.execution._mem_estimate import (
     ColumnSizeSpec,
@@ -202,3 +203,30 @@ def test_a_plan_offers_no_lane_the_config_alone_rules_out(
     assert plan.probe_required is False
     assert "table_ops" not in plan.rejections
     assert plan.memory_notice_provisional is False
+
+
+def test_a_file_cut_short_at_the_early_notice_is_reported_as_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _small_machine(monkeypatch, 1)
+    cfg = _job(tmp_path, [{"op": "filter", "expression": "age >= 18"}])
+    path = Path(jobs.cfg_path(cfg))
+
+    class Cut(Events):
+        def on_event(self, event: Any) -> None:
+            super().on_event(event)
+            if self.notices() and path.stat().st_size == size:
+                other = path.with_suffix(".cut")
+                other.write_bytes(path.read_bytes()[: size // 2])
+                other.replace(path)
+
+    size = path.stat().st_size
+    events = Cut()
+    sink, target = b6a.real_sink(tmp_path, "out")
+
+    with pytest.raises(DecoyError) as info:
+        jobs._run(cfg, b6b.lazy(str(path)), sink, chunk_size_rows=CHUNK, progress=events)
+
+    assert info.value.code == "lazy_source_changed"
+    assert events.notices() and path.stat().st_size == size // 2
+    assert not list(target.rglob("*.parquet"))
