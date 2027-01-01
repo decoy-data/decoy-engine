@@ -15,9 +15,9 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 import pyarrow.types as pat
 
+from decoy_engine.contracts.output_width import redact_with_is_string
 from decoy_engine.execution._chunked_carry import read_set
 from decoy_engine.execution._chunked_fk_vocab import is_own_cell_zip_rule
-from decoy_engine.execution._strategies._redact import redact_with_is_string
 from decoy_engine.execution.native._faker_deterministic_admission import (
     is_keyed_reuse_faker_entry,
 )

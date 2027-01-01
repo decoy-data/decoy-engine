@@ -30,6 +30,7 @@ from decoy_engine.errors import ConnectorError, DecoyError
 from decoy_engine.fileaccess._errors import guarded
 from decoy_engine.fileaccess._scratch import scratch_native
 from decoy_engine.fileaccess._types import FileHandle
+from decoy_engine.fileaccess.adapters.arrow import PARQUET_IN_BATCHES
 
 _UNTRUSTED_CONFIG: dict[str, Any] = {
     "enable_external_access": False,
@@ -60,7 +61,7 @@ def untrusted_session(handles: Mapping[str, FileHandle]) -> Iterator[duckdb.Duck
         for name, handle in handles.items():
             strict = bool(getattr(handle, "strict", True))
             dataset = guarded(
-                handle.display, strict, ds.dataset, handle.library_path(), format="parquet"
+                handle.display, strict, ds.dataset, handle.library_path(), format=PARQUET_IN_BATCHES
             )
             con.register(name, dataset)
         con.execute("SET lock_configuration = true")

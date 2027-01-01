@@ -25,6 +25,7 @@ from decoy_engine.execution.physical._compiler import compile_physical_plan
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.execution.pipeline import _resident_fit
 from decoy_engine.profile._readers import LazySource
+from decoy_engine.vault import vault_writer_for_config
 from tests._routing_overrides import override_routing
 from tests.unit.execution._transform_testkit import cleared, fk_config
 
@@ -119,11 +120,13 @@ def host_limit(monkeypatch: pytest.MonkeyPatch) -> Callable[[int | None], None]:
     return set_limit
 
 
-def _run_kwargs(allowance: int) -> dict[str, Any]:
+def _run_kwargs(allowance: int, cfg: dict[str, Any]) -> dict[str, Any]:
     # A fidelity report keeps every output resident, so no bounded route applies and the byte
-    # estimate alone decides between full-frame and the refusal. The probe stays off so it
-    # cannot recover the job before the refusal.
+    # estimate decides between full-frame and the refusal. The token vault keeps the refusal:
+    # without it a priced job runs with the memory notice. The probe stays off so it cannot
+    # recover the job before the refusal.
     return {
+        "vault_writer": vault_writer_for_config(cfg),
         "out_of_core_budget_bytes": allowance,
         "fidelity_report": True,
         "tuning": RunTuning(probe_routing=False),
@@ -133,13 +136,13 @@ def _run_kwargs(allowance: int) -> dict[str, Any]:
 def _measure(cfg: dict[str, Any], sources: dict[str, Any], estimates: list[int]) -> int:
     """The estimate `fits` compares for this job, read from a run that fits."""
     estimates.clear()
-    run_pipeline(cfg, sources, engine_version=_VERSION, **_run_kwargs(1 << 33))
-    return estimates[-1]
+    run_pipeline(cfg, sources, engine_version=_VERSION, **_run_kwargs(1 << 33, cfg))
+    return estimates[0]  # routing prices first; the memory notice may price again
 
 
 def _refused(cfg: dict[str, Any], sources: dict[str, Any], allowance: int) -> ExecutionError:
     with pytest.raises(ExecutionError) as exc:
-        run_pipeline(cfg, sources, engine_version=_VERSION, **_run_kwargs(allowance))
+        run_pipeline(cfg, sources, engine_version=_VERSION, **_run_kwargs(allowance, cfg))
     assert exc.value.code == _REJECT
     assert str(exc.value) == exc.value.message == _SUMMARY
     return exc.value
@@ -198,7 +201,7 @@ class TestPricedRefusal:
         cfg, sources = _job(tmp_path)
         estimate = _measure(cfg, sources, estimates)
         result = run_pipeline(
-            cfg, sources, engine_version=_VERSION, **_run_kwargs(_banded(estimate) + 1)
+            cfg, sources, engine_version=_VERSION, **_run_kwargs(_banded(estimate) + 1, cfg)
         )
         assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"
 
@@ -235,6 +238,26 @@ class TestUnpricedRefusal:
             UnpricedCapacity(reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, "byte_estimate")
         ]
 
+    @pytest.mark.parametrize("missing", ["host_limit", "price"])
+    def test_no_price_or_no_known_limit_refuses_without_a_vault(
+        self,
+        tmp_path: Path,
+        estimates: list[int],
+        host_limit: Callable[[int | None], None],
+        missing: str,
+    ) -> None:
+        cfg, sources = _job(tmp_path)
+        allowance = _between(_measure(cfg, sources, estimates))
+        if missing == "host_limit":
+            host_limit(None)
+        else:
+            sources = {n: LazySource(path=Path(cfg["sources"][n]["path"])) for n in sources}
+        kwargs = _run_kwargs(allowance, cfg)
+        del kwargs["vault_writer"]
+        with pytest.raises(ExecutionError) as exc:
+            run_pipeline(cfg, sources, engine_version=_VERSION, **kwargs)
+        assert exc.value.code == _REJECT
+
     def test_an_unpriceable_lazy_table_keeps_the_unpriced_text(
         self, tmp_path: Path, host_limit: Callable[[int | None], None]
     ) -> None:
@@ -246,7 +269,7 @@ class TestUnpricedRefusal:
 class TestOneRefusalOnBothPaths:
     @staticmethod
     def _capture(cfg: dict[str, Any], sources: dict[str, Any], allowance: int) -> Any:
-        kwargs = _run_kwargs(allowance)
+        kwargs = _run_kwargs(allowance, cfg)
         # The captured plan inputs still take the probe switch under its own route-input name.
         probe_routing = kwargs.pop("tuning").probe_routing
         return capture_physical_plan_inputs(
