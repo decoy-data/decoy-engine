@@ -49,12 +49,11 @@ never silently coerced to a default.
 from __future__ import annotations
 
 import errno
-import functools
 import os
 import stat
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Generator, Iterator
 from dataclasses import dataclass
-from typing import Any, BinaryIO, NoReturn, TypeVar, cast
+from typing import Any, BinaryIO, NoReturn, cast
 
 import pandas as pd
 import pyarrow as pa
@@ -67,7 +66,6 @@ from decoy_engine.errors import ConfigError, FixedWidthParseError, FixedWidthRec
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 
 _OVERLONG_PREFIX = "[overlong] "
-_S = TypeVar("_S")
 
 _CASTERS: dict[str, type] = {
     "str": str,
@@ -427,35 +425,15 @@ def _raise_failure(failure: RecordFailure | str, table: str | None = None) -> No
     raise error
 
 
-def names_source_table(source: type[_S]) -> type[_S]:
-    """Class decorator for a fixed-width source: a parse error of any read names the table of
-    the source's `field_key` (`sources.<table>.path`)."""
-
-    def naming(read: Callable[..., Any]) -> Callable[..., Any]:
-        @functools.wraps(read)
-        def call(self: Any, *args: Any) -> Any:
-            try:
-                return read(self, *args)
-            except FixedWidthParseError as error:
-                key = self.field_key
-                if error.table is None and key.startswith("sources."):
-                    error.table = name_text(key.removeprefix("sources.").removesuffix(".path"))
-                raise
-
-        return call
-
-    for name in ("row_count", "schema", "sample_frame", "to_frame"):
-        setattr(source, name, naming(getattr(source, name)))
-    return source
-
-
 def read_fixed_width_handle(
     handle: FileHandle,
     layout: FixedWidthLayout | dict[str, Any],
     *,
     max_records: int | None = None,
+    table: str | None = None,
 ) -> pd.DataFrame:
-    """`read_fixed_width` over a handle the caller's policy already authorized."""
+    """`read_fixed_width` over a handle the caller's policy already authorized.
+    `table` is the config table a parse error names."""
     spec = _resolve_layout(layout, path=handle.display)
 
     parser = iter_fixed_width_records(handle, spec)
@@ -466,7 +444,7 @@ def read_fixed_width_handle(
     if failure is not None:
         # Raised after the collector returned: this frame holds no line, value or
         # parsed record, so nothing reachable from the exception carries file content.
-        _raise_failure(failure)
+        _raise_failure(failure, table)
     if records is None:  # pragma: no cover - the collector returns one or the other
         raise RuntimeError("fixed-width parser returned neither records nor a failure")
 
@@ -516,6 +494,5 @@ __all__ = [
     "count_fixed_width_records",
     "iter_fixed_width_records",
     "layout_arrow_schema",
-    "names_source_table",
     "read_fixed_width",
 ]
