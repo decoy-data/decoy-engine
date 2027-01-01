@@ -154,7 +154,7 @@ def _arrays(cells: list[str | None]) -> dict[str, pa.Array | pa.ChunkedArray]:
     if hasattr(pa, "string_view"):  # pyarrow 16 and later
         view = text.cast(pa.string_view())
         arrays["view"] = view
-        arrays["view-sliced"] = pa.concat_arrays([view[:0], view])[0:]
+        arrays["view-sliced"] = pa.array(["a@b.cc", *cells], type=pa.string_view())[1:]
         arrays["dictionary-of-views"] = pa.DictionaryArray.from_arrays(
             pa.array(range(len(cells)), type=pa.int32()), view
         )

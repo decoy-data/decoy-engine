@@ -14,6 +14,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from decoy_engine._arrow_types import is_text, is_text_or_view
 from decoy_engine.detection._iban_spans import (
     HEAD_RE2,
     IBAN_SPANS,
@@ -61,34 +62,86 @@ def contains_iban(text: str) -> bool:
     return IBAN_SPANS.found_in(text)
 
 
-# Candidates made into Python text at a time, which bounds the memory they take.
-_SLICE = 50_000
+# What one pass reads at a time: rows, and value bytes (a single longer cell is its own pass).
+# Every array a pass builds is at most this size, so the memory of a count does not grow with
+# the chunk.
+_SLICE_ROWS = 50_000
+_SLICE_BYTES = 4 << 20
 
 
 def count_holding_rows(values: pa.Array | pa.ChunkedArray) -> dict[str, int]:
     """The rows of `values` that hold an e-mail address, and those that hold an IBAN.
 
-    `values` is a string, large_string or dictionary-of-text array; any other type holds none.
-    A kind with no row is left out. The counts are those of `contains_email` and `contains_iban`
-    on each cell, found in Arrow where a pattern can answer.
+    `values` is a text array (`string`, `large_string`, `string_view`) or a dictionary of one;
+    any other type holds none. A kind with no row is left out. The counts are those of
+    `contains_email` and `contains_iban` on each cell, found in Arrow where a pattern can answer.
     """
     chunks = values.chunks if isinstance(values, pa.ChunkedArray) else [values]
     rows = {"email": 0, "iban": 0}
     for chunk in chunks:
-        indices = None
         if pa.types.is_dictionary(chunk.type):
-            chunk, indices = chunk.dictionary, chunk.indices
-        if not (pa.types.is_string(chunk.type) or pa.types.is_large_string(chunk.type)):
-            continue
-        # Arrow's engine takes linear time, and the e-mail pattern needs nothing it lacks.
-        email = pc.match_substring_regex(chunk, _EMAIL_AT_RE.pattern)  # type: ignore[attr-defined, unused-ignore]
-        for kind, holds in (("email", email), ("iban", _iban_cells(chunk))):
-            per_row = holds if indices is None else holds.take(indices)
-            rows[kind] += pc.sum(per_row).as_py() or 0  # type: ignore[attr-defined, unused-ignore]
+            if is_text_or_view(chunk.type.value_type):
+                for kind, holding in _holding_dictionary(chunk).items():
+                    rows[kind] += holding
+        elif is_text_or_view(chunk.type):
+            for part in _slices(chunk):
+                for kind, holds in _holding(part).items():
+                    rows[kind] += int(holds.sum())
     return {kind: count for kind, count in rows.items() if count}
 
 
-def _iban_cells(text: pa.Array) -> pa.Array:
+def _slices(text: pa.Array) -> Iterator[pa.Array]:
+    """`text` in parts of bounded rows and bytes, each as `string` or `large_string`."""
+    for first in range(0, len(text), _SLICE_ROWS):
+        block = text.slice(first, _SLICE_ROWS)
+        sizes = np.cumsum(_lengths(block), dtype=np.int64)
+        start = 0
+        while start < len(block):
+            taken = int(sizes[start - 1]) if start else 0
+            end = int(np.searchsorted(sizes, taken + _SLICE_BYTES, side="right"))
+            end = max(end, start + 1)
+            part = block.slice(start, end - start)
+            yield part.cast(pa.large_string()) if not is_text(part.type) else part
+            start = end
+
+
+def _lengths(block: pa.Array) -> np.ndarray:
+    """The byte length of each cell. Arrow has no length kernel for views, so they are read from
+    the view buffer: 16 bytes a cell, the length in the first four."""
+    if is_text(block.type):
+        return pc.fill_null(pc.binary_length(block), 0).to_numpy(zero_copy_only=False)  # type: ignore[no-any-return]
+    views = np.frombuffer(block.buffers()[1], dtype=np.int32)
+    return views[block.offset * 4 : (block.offset + len(block)) * 4 : 4]
+
+
+def _holding(text: pa.Array) -> dict[str, np.ndarray]:
+    """Which cells of the bounded `text` hold each kind, as boolean arrays."""
+    # Arrow's engine takes linear time, and the e-mail pattern needs nothing it lacks.
+    email = pc.match_substring_regex(text, _EMAIL_AT_RE.pattern)  # type: ignore[attr-defined, unused-ignore]
+    return {
+        "email": pc.fill_null(email, False).to_numpy(zero_copy_only=False),
+        "iban": _iban_cells(text),
+    }
+
+
+def _holding_dictionary(chunk: pa.DictionaryArray) -> dict[str, int]:
+    """Rows of a dictionary array by kind: each entry is asked once, then the rows are counted."""
+    asked: dict[str, list[np.ndarray]] = {"email": [], "iban": []}
+    for part in _slices(chunk.dictionary):
+        for kind, holds in _holding(part).items():
+            asked[kind].append(holds)
+    found = {kind: np.concatenate(parts) for kind, parts in asked.items() if parts}
+    rows = dict.fromkeys(("email", "iban"), 0)
+    for first in range(0, len(chunk.indices), _SLICE_ROWS):
+        block = chunk.indices.slice(first, _SLICE_ROWS)
+        valid = block.is_valid().to_numpy(zero_copy_only=False)
+        at = pc.fill_null(block, 0).to_numpy(zero_copy_only=False)
+        for kind, holds in found.items():
+            rows[kind] += int(np.count_nonzero(holds[at] & valid))
+    return rows
+
+
+def _iban_cells(text: pa.Array) -> np.ndarray:
     """Which cells of `text` hold an IBAN. Only the cells with an IBAN start are read in Python."""
     found = np.zeros(len(text), dtype=bool)
     starts = pc.fill_null(pc.match_substring_regex(text, HEAD_RE2), False)  # type: ignore[attr-defined, unused-ignore]
@@ -99,13 +152,9 @@ def _iban_cells(text: pa.Array) -> pa.Array:
         compact = pc.replace_substring_regex(named_at, SPACES_RE2, "")  # type: ignore[attr-defined, unused-ignore]
         named = pc.match_substring_regex(compact, compact_re2())  # type: ignore[attr-defined, unused-ignore]
         candidates = candidates[named.to_numpy(zero_copy_only=False)]
-    for first in range(0, len(candidates), _SLICE):
-        at = candidates[first : first + _SLICE]
-        found[at] = [
-            IBAN_SPANS.found_in(cell)
-            for cell in text.take(pa.array(at, type=pa.int64())).to_pylist()
-        ]
-    return pa.array(found, type=pa.bool_())
+    cells = text.take(pa.array(candidates, type=pa.int64())).to_pylist()
+    found[candidates] = [IBAN_SPANS.found_in(cell) for cell in cells]
+    return found
 
 
 __all__ = [
