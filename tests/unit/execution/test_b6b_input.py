@@ -161,7 +161,8 @@ def test_the_lane_reads_with_the_frozen_reader_options(
     for threads in (1, 4):
         spy = b6b.ParquetFileSpy(monkeypatch)
         b6b.run(cfg, {b6b.TABLE: b6b.lazy(path)}, b6b.CountingSink(), native_threads=threads)
-        reading = [o for _, o in spy.readers()]
+        # the lane is the one reader that sets a read buffer; other batch reads set none
+        reading = [o for _, o in spy.readers() if "buffer_size" in o]
         assert len(reading) == 1, spy.opened
         assert reading[0]["pre_buffer"] is False
         assert reading[0]["buffer_size"] == mod.INPUT_BUFFER_BYTES
