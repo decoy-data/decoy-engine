@@ -13,5 +13,5 @@ On a generated column, `output_type: int` or `decimal(n)` makes an aggregate cal
 `min` and `max` take generated dates (`windowed_date`, or `output_type: date`), `sum` and `mean` refuse them.
 
 A generate aggregate reads a column with an `output_type` as the job writes it.
-A `sum` of whole numbers is exact; one past the 64-bit range is refused (`plan/derived_aggregate_total_out_of_range`).
+A `sum` is exact over the whole numbers it reads; one past the 64-bit range is refused (`plan/derived_aggregate_total_out_of_range`).
 Blank cells are left out of every aggregate, also in a date column or a dictionary column.
