@@ -1,7 +1,7 @@
 {
   "format_version": 2,
-  "registry_version": "1.55.0",
-  "baseline_ceiling": "1.55.0",
+  "registry_version": "1.56.0",
+  "baseline_ceiling": "1.56.0",
   "identities": [
     {
       "namespace": "config",
@@ -18484,6 +18484,23 @@
     },
     {
       "namespace": "route",
+      "code": "memory_may_not_fit",
+      "fields": {
+        "code": "ee4875175a048ee81135933af87dceb7e74c48c3cae6f15852f46f2dd15a763a",
+        "context": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "deprecated_in": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "kind": "0807ce842aee519403b764131eee1dc3a4848c949a635ffabbf343abab61198e",
+        "namespace": "e050efd0a0e23d85c6a1f4dc256aaf88bc6179d0a5a69a50fe274c3e414ddda7",
+        "owner": "5362bfe8e33b8e8f622ae148a47bb0480dd389b0de8b4878e90e11ad9562fd1f",
+        "replaced_by": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "rules": "b44fa9347b73b9fa4606a003f8dea5965ee4c2f2440090a5f077b3ec37d4018e",
+        "since": "487e0b76ef12e628101fae2089533d92eb56523959bd450e9e3269506c9b3a59",
+        "summary": "d4d62df335ab667af82f4243a7dbdb5471683ae53e84e25518825caadedb8c40",
+        "symbol": "2ef4b7f77e2543b2bb2d3eebf3eba6c219240e200e2b3ec577e7a2f7b0dc0d51"
+      }
+    },
+    {
+      "namespace": "route",
       "code": "mixed_generate_mask_chunked",
       "fields": {
         "code": "fe00d1d1723670157267756940371e2961b444a20676078af046c08cf1366573",
@@ -21761,6 +21778,23 @@
         "since": "39fe4a40977d0585fd5704359e3685b0ada5cf5ee061e5d97385601d120cd0ec",
         "summary": "60963dedd9d799f6d5e3205250217d1e5ffe98ae05d2349bca53f821f1ad965c",
         "symbol": "ab489afeb2994c6718982f0ba4289e50cc62dcd6b769a6486cd4e9131d2998ef"
+      }
+    },
+    {
+      "namespace": "runtime",
+      "code": "fk_input_exceeds_memory",
+      "fields": {
+        "code": "dc5b65533914fe95b33b59a86de04f97dd8899e191df3568626e902d277f5a31",
+        "context": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "deprecated_in": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "kind": "3045b5c998d76c75f480b2e91388b6adef07205004129c0b8dffee745b4aa77e",
+        "namespace": "2d52cd9073053426a522ce4fb85745902ca2f9482e61774b7c1fa6c44a68931d",
+        "owner": "015788677a00c5d4e08f8bf6783b5694a2f8f137c636d73f369164f9c920d210",
+        "replaced_by": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "rules": "5b902007752192253b97efe3911fdc19275dcdeeb0d155e1102c6ba629d09c25",
+        "since": "487e0b76ef12e628101fae2089533d92eb56523959bd450e9e3269506c9b3a59",
+        "summary": "463ff7b8aeaee20c1fcb9584b84bb4ee4bde7dca66c20f612f15dbccc125f1fa",
+        "symbol": "a42360f78a0ed627a8801f1bca1a05def79c0b2f8c5508a819ea14bc88895607"
       }
     },
     {
@@ -29181,6 +29215,7 @@
     "1.52.0": 1,
     "1.53.0": 2,
     "1.54.0": 1,
-    "1.55.0": 3
+    "1.55.0": 3,
+    "1.56.0": 2
   }
 }

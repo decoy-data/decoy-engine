@@ -73,6 +73,7 @@ import pyarrow.compute as pc
 from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState
 from decoy_engine._execution_error import name_repr
+from decoy_engine.contracts.output_width import redact_with_is_string
 from decoy_engine.contracts.value_keyed import (
     category_label_kind,
     gated_source_admitted,
@@ -80,7 +81,6 @@ from decoy_engine.contracts.value_keyed import (
 )
 from decoy_engine.execution._chunked_fk_vocab import is_own_cell_zip_rule
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._strategies._redact import redact_with_is_string
 from decoy_engine.plan.column_access import handler_written_columns
 
 _STRING_OUTPUT_STRATEGIES = frozenset({"hash", "truncate", "redact"})

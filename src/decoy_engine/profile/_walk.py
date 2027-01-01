@@ -203,8 +203,10 @@ def _walk_column(
     # values (an all-null or empty column).
     avg_length: float | None = None
     max_length: int | None = None
-    if pd.api.types.is_string_dtype(series):
-        non_null_sample = sample_series.dropna()
+    # An object column holding a missing value is not a "string dtype" to pandas, so ask the
+    # cells that have a value.
+    non_null_sample = sample_series.dropna()
+    if pd.api.types.is_string_dtype(series) or pd.api.types.is_string_dtype(non_null_sample):
         if len(non_null_sample) > 0:
             str_lens = non_null_sample.astype(str).str.len()
             avg_length = float(str_lens.mean())

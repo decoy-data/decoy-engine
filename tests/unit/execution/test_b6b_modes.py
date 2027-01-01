@@ -241,6 +241,10 @@ def test_a_transform_bearing_lazy_table_is_transformed_exactly_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from decoy_engine.execution import _pipeline_sources, _transforms_table
+    from decoy_engine.execution.chunked import _table_ops_route
+
+    # The whole-table route. The streamed one is covered by `test_table_ops_stream.py`.
+    monkeypatch.setattr(_table_ops_route, "_blocked", lambda ctx, table: "execution_mode")
 
     table = pa.table(
         {"s": pa.array([f"s{i}" for i in range(30)]), "x": pa.array(range(30), pa.int64())}

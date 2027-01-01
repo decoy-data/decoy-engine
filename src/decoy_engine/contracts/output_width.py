@@ -8,7 +8,13 @@ from __future__ import annotations
 
 from typing import Any
 
-__all__ = ["hash_truncate", "hash_width", "redact_width", "redact_with_of"]
+__all__ = [
+    "hash_truncate",
+    "hash_width",
+    "redact_width",
+    "redact_with_is_string",
+    "redact_with_of",
+]
 
 # The hex length of the HMAC-SHA256 digest `derive` returns: no token is longer.
 _DIGEST_HEX_LENGTH = 64
@@ -30,6 +36,14 @@ def hash_width(cfg: dict[str, Any]) -> int:
 def redact_with_of(cfg: dict[str, Any]) -> Any:
     """The replacement value `redact` writes: `redact_with`, else the default."""
     return cfg.get("redact_with", _DEFAULT_REDACT_WITH)
+
+
+def redact_with_is_string(cfg: dict[str, Any]) -> bool:
+    """Whether `redact` writes a string: the one rule the native requirements, the chunked schema
+    rule, the chunked source-type gate and the written-keys admission share. The native kernels
+    take strings only. On the pandas routes a literal `redact_keeps_type` admits has a fixed
+    type."""
+    return isinstance(redact_with_of(cfg), str)
 
 
 def redact_width(cfg: dict[str, Any]) -> int | None:

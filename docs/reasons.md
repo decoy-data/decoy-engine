@@ -18,7 +18,7 @@ Namespaces: `config`, `plan`, `runtime`, `provider`, `quality`, `connector`, `su
 
 ### Versioning
 
-`registry_version` (`1.55.0`), `reason_schema_version` (`1`) and `event_schema_version` (`1`) are independent.
+`registry_version` (`1.56.0`), `reason_schema_version` (`1`) and `event_schema_version` (`1`) are independent.
 
 Codes are append-only: a code never disappears or changes meaning. A retired code stays as a tombstone. It names its replacement when one exists; a code with no successor retires without a link, and any link it does name must point at a live code.
 
@@ -54,6 +54,8 @@ The same fixture also pins the two GEN-CLI additions (`warning.generation_fideli
 `reason-manifest-v1.23-gen-types.json` pins the three GEN-TYPES E2 additions (`config.generate_output_type_unsupported`, `runtime.output_type_cast_failed` and `runtime.declared_boolean_invalid`; `since` 1.23.0: a generate column or fixed-width target cannot carry the requested `output_type`, a generated value could not be cast to its `output_type`, and a value is not a boolean under `boolean/text/v1`).
 
 `reason-manifest-v1.24-fpe-fallbacks.json` pins the two FPE handler fallback codes (`runtime.fpe_unencryptable_value` and `runtime.fpe_checksum_unsupported`; `since` 1.24.0). The `fpe` strategy had emitted both since Task 5.2 when a low-level FPE error carried no more specific code, but neither was registered, so they surfaced as `decoy.unregistered_reason`. The checksum one's symbol is `FPE_CHECKSUM_UNSUPPORTED_STRATEGY`, because `FPE_CHECKSUM_UNSUPPORTED` already names the low-level `fpe.checksum_unsupported`.
+
+MEM-NOTICE added two identities, released in 1.56.0. `runtime.fk_input_exceeds_memory` refuses a linked job whose input alone is larger than the memory limit. The warning `route.memory_may_not_fit` says that a job that holds its data may need more memory than there is. It carries the estimated need, the limit and whether the limit is a container's, as counts only.
 
 TEXT-REDACT-OPTIONS adds four pending identities (`since` unreleased): the validate-time refusals `config.mask.text_redact_option_invalid` (a `text_redact` option key the strategy does not read, or a value of a type or id the option does not accept) and `config.mask.text_mask_option_invalid` (a `text_mask` option key the strategy does not read, or an `ner` option outside the shared rule), `plan.nested_key_unknown` (a nested column sets a key its reader does not read: a key other than `target`, `strategy`, `strategy_config`, `namespace` or `pool_size` on the single form, or other than `pool_size` beside `rules`), and the run-time `runtime.text_option_invalid` (a `text_redact` or `text_mask` column reached a handler with such a config, which the plan check refuses first). Each refusal names the table, the column and the option; none carries an option value or a key the config wrote.
 

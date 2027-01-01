@@ -26,6 +26,15 @@ from decoy_engine.execution._planner import (
 )
 from decoy_engine.execution._substrate import require_optional_nonempty_str
 from decoy_engine.execution._transforms_prepare import prepare_transform_sources
+from decoy_engine.execution.chunked._table_ops_route import (
+    decide_with_table_ops,
+    sink_would_open_the_lane,
+)
+from decoy_engine.execution.pipeline._memory_notice import (
+    consider_route,
+    one_record_per_run,
+    probe_can_change_due,
+)
 from decoy_engine.execution.pipeline._native_notice import memory_scope
 from decoy_engine.execution.pipeline._route_plan import RoutePlan, initial_route_plan
 from decoy_engine.execution.pipeline._run_tuning import RunTuning, tuning_keywords
@@ -62,9 +71,11 @@ class PlannedRun:
     refusals: dict[Any, Any]
     stage: SubsetStageScope
     progress: ProgressChannel
+    table_ops: dict[str, str] | None = None  # the lane of a job with table transforms
 
 
 @contextmanager
+@one_record_per_run
 def plan_run(
     config: dict[str, Any],
     sources: Mapping[str, pa.Table | LazySource] | None,
@@ -179,10 +190,10 @@ def plan_run(
         )
         ctx = _dispatch.with_post_scan_detectors(ctx, detectors)
         with collect_refusals() as refusals, memory_scope(key_provider):
-            decision = _ctx.decide_route(ctx)
-            yield PlannedRun(
-                ctx, decision, initial_route_plan(ctx, decision), refusals, stage, channel
-            )
+            ctx, decision, ops = decide_with_table_ops(ctx, _ctx.decide_route)
+            decision = consider_route(ctx, decision, sink_lane=sink_would_open_the_lane(ctx))
+            route = initial_route_plan(ctx, decision)
+            yield PlannedRun(ctx, decision, route, refusals, stage, channel, ops)
 
 
 @entry_point
@@ -242,9 +253,22 @@ def explain_pipeline(
     the reason that explains the bounded routes (for example `fidelity_report_requested` or
     `cross_table_cycle`), not `probe_recovered_full_frame`: that reason needs a real measured fit.
     A plan never authorizes a run. Each run decides for itself, measuring wherever it may. Routes
-    decided without a measurement match the run exactly.
+    decided without a measurement match the run exactly. A job with table transforms that may
+    stream is one more such case: `probe_required` is true and `rejections["table_ops"]` says why.
     """
     arguments = dict(locals())  # taken first: it is the whole parameter list, nothing else
     needed: list[str] = []  # this call's own recorder; a run never sees it
     with plan_run(**arguments, deferred_probes=needed) as planned:
-        return replace(planned.plan, probe_required=bool(needed))
+        found = planned.plan
+        # The lane holds less than the whole table, so a run that streams may owe no notice.
+        lane_open = (planned.table_ops or {}).get("reason") == "plan_only"
+        if lane_open:
+            why = {"table_ops": "decided after the transforms read their columns"}
+            found = replace(found, rejections={**found.rejections, **why})
+        return replace(
+            found,
+            probe_required=bool(needed),
+            memory_notice_provisional=found.memory_notice_provisional
+            or lane_open  # the run prices the lane it takes, which may be more or less
+            or (bool(needed) and probe_can_change_due()),
+        )

@@ -81,6 +81,18 @@ def read_table(handle: FileHandle, **kwargs: Any) -> pa.Table:
 _REPEATED_NAMES_REFUSAL = "the file has duplicate field names and cannot be read as a table"
 
 
+# A dataset scan of Parquet reads in batches too, so it does not pre-buffer either.
+PARQUET_IN_BATCHES = pads.ParquetFileFormat(
+    default_fragment_scan_options=pads.ParquetFragmentScanOptions(pre_buffer=False)
+)
+
+
+# The one way the engine opens a `ParquetFile`, which it may then read in batches. PyArrow 25
+# turned pre-buffering on by default: it reads the asked columns of every row group before the
+# first batch, so the memory follows the file. A caller may still ask for it.
+BATCHED_PARQUET_FILE = functools.partial(pq.ParquetFile, pre_buffer=False)
+
+
 def _footer_repeats_a_name(handle: FileHandle) -> bool:
     """True when the file's footer lists one top-level field name twice. False for any file that
     cannot be read at all, so the caller's own outcome is the one that surfaces.
@@ -89,7 +101,7 @@ def _footer_repeats_a_name(handle: FileHandle) -> bool:
     column paths a ParquetFile would, so a malformed nested name cannot raise here."""
     try:
         (fragment,) = pads.dataset(
-            handle.library_path(), format="parquet", schema=pa.schema([])
+            handle.library_path(), format=PARQUET_IN_BATCHES, schema=pa.schema([])
         ).get_fragments()
         return bool(repeated_names(fragment.physical_schema.names))
     except (OSError, ValueError, pa.ArrowException):
@@ -156,7 +168,9 @@ def read_staged_table(handle: FileHandle) -> pa.Table:
 
 
 def parquet_file(handle: FileHandle, **kwargs: Any) -> pq.ParquetFile:
-    return guarded(handle.display, _strict(handle), pq.ParquetFile, handle.library_path(), **kwargs)
+    return guarded(
+        handle.display, _strict(handle), BATCHED_PARQUET_FILE, handle.library_path(), **kwargs
+    )
 
 
 def iter_batches(
@@ -216,7 +230,7 @@ def staged_parquet(fd: int) -> Iterator[pq.ParquetFile]:
     """A staged output file, opened from a descriptor the stage issued; closes it on exit."""
     fh = os.fdopen(fd, "rb")
     try:
-        yield guarded("output", True, pq.ParquetFile, fh)
+        yield guarded("output", True, BATCHED_PARQUET_FILE, fh)
     finally:
         fh.close()
 
