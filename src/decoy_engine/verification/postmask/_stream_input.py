@@ -69,10 +69,10 @@ class TableBatches:
         contract = self.contracts.get(column)
         return compare if contract is None else contract.comparing(compare)
 
-    def decoded(self, column: str, source: pa.Array, out: pa.Array) -> Any:
-        """The cells of `out` as the values to compare with `source`, cell by cell."""
+    def sides(self, column: str, source: pa.Array, out: pa.Array) -> tuple[Any, Any]:
+        """`source` and `out` as the values to compare cell by cell."""
         contract = self.contracts.get(column)
-        return out if contract is None else contract.decoded(source, out)
+        return (source, out) if contract is None else contract.sides(source, out)
 
     @contextmanager
     def reading(self, column: str) -> Iterator[None]:

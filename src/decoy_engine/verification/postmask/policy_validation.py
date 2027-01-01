@@ -24,6 +24,7 @@ per the rules above.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
 
 import pandas as pd
@@ -34,7 +35,17 @@ from decoy_engine.verification.postmask._column_facts import (
     cells_distinct_or_error,
     compare_or_failure,
 )
-from decoy_engine.verification.postmask._contracts import OutputContract, comparer, output_contracts
+from decoy_engine.verification.postmask._contracts import (
+    OutputContract,
+    comparer,
+    form_error,
+    output_contracts,
+)
+from decoy_engine.verification.postmask._date_sentinels import (
+    DeclaredSentinels,
+    compare_without_sentinels,
+    declared_sentinels,
+)
 from decoy_engine.verification.postmask._kept import Kept, with_left_rows
 from decoy_engine.verification.postmask._stream_input import TableBatches
 from decoy_engine.verification.postmask.types import PolicyValidationFinding
@@ -60,6 +71,7 @@ def check_policy_validation(
     """
     findings: list[PolicyValidationFinding] = []
     contracts = output_contracts(config)
+    declared = declared_sentinels(config)
 
     for table_cfg in config.get("tables") or []:
         table_name = table_cfg.get("name")
@@ -82,6 +94,7 @@ def check_policy_validation(
                     src_df=src_df,
                     out_df=out_df,
                     contracts=contracts,
+                    declared=declared,
                 )
             )
 
@@ -95,7 +108,8 @@ def _check_one_column(
     strategy: str,
     src_df: pd.DataFrame,
     out_df: pd.DataFrame,
-    contracts: Mapping[str, Mapping[str, OutputContract]],
+    contracts: Mapping[str, Mapping[str, OutputContract]] = MappingProxyType({}),
+    declared: Mapping[tuple[str, str], DeclaredSentinels] = MappingProxyType({}),
 ) -> PolicyValidationFinding:
     """Compare source vs output for one column."""
     in_source = column in [str(c) for c in src_df.columns]
@@ -109,6 +123,10 @@ def _check_one_column(
     src_distinct, src_error = cells_distinct_or_error(src_col)
     out_distinct, out_error = cells_distinct_or_error(out_col)
 
+    # The published form is checked whether or not the rows can be paired.
+    if form := form_error(contracts, table, column, out_col):
+        return _compare_failed(table, column, strategy, form, src_distinct, out_distinct)
+
     # M13 fix (2026-06-01): row-count mismatch is its own
     # finding -- the comparison below assumes aligned indexes, and a
     # row that was dropped during masking becomes invisible to the
@@ -120,14 +138,22 @@ def _check_one_column(
 
     # M11 fix (2026-06-01): a comparison or count that fails is an `error` finding, never
     # a clean "output differs as expected". The class name only: its text can carry a cell.
-    identity = comparer(contracts, table, column, compare_or_failure)(src_col, out_col)
+    identity = compare_without_sentinels(
+        comparer(contracts, table, column, compare_or_failure),
+        src_col,
+        out_col,
+        declared.get((table, column)),
+    )
     if isinstance(identity, IdentityFailure):
         error: str | None = identity.error
     else:
         error = src_error or out_error
     if error is not None or isinstance(identity, IdentityFailure):
         return _compare_failed(table, column, strategy, str(error), src_distinct, out_distinct)
-    return _decide(table, column, strategy, src_distinct, out_distinct, identity.all_same)
+    declared_only = identity.excluded is not None and identity.comparable == 0
+    return _decide(
+        table, column, strategy, src_distinct, out_distinct, identity.all_same, declared_only
+    )
 
 
 def _first(frame: pd.DataFrame, column: str) -> pd.Series:

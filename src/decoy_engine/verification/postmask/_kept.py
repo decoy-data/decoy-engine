@@ -225,8 +225,8 @@ def _survivor(
     for before, after in pairs:
         if before is None:
             continue
-        published = output.decoded(column, before.column(0), after.column(0))
-        cells = zip(read_cells(before.column(0)), read_cells(published), strict=True)
+        typed, published = output.sides(column, before.column(0), after.column(0))
+        cells = zip(read_cells(typed), read_cells(published), strict=True)
         same = np.array([cells_same(x, y) for x, y in cells], dtype=bool)
         if not same.any():
             continue

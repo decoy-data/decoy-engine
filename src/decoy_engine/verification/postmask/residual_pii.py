@@ -41,6 +41,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
 import pandas as pd
@@ -63,7 +64,17 @@ from decoy_engine.verification.postmask._column_facts import (
     compare_or_failure,
     standalone_writes,
 )
-from decoy_engine.verification.postmask._contracts import OutputContract, comparer, output_contracts
+from decoy_engine.verification.postmask._contracts import (
+    OutputContract,
+    comparer,
+    form_error,
+    output_contracts,
+)
+from decoy_engine.verification.postmask._date_sentinels import (
+    DeclaredSentinels,
+    compare_without_sentinels,
+    declared_sentinels,
+)
 from decoy_engine.verification.postmask._kept import Kept, left_findings, with_parent_note
 from decoy_engine.verification.postmask.types import ResidualPIIFinding, Severity
 
@@ -117,10 +128,11 @@ def check_residual_pii(
     facts: dict[str, dict[str, ColumnFacts]] = {}
     failed: dict[str, str] = {}
     contracts = output_contracts(config)
+    declared = declared_sentinels(config)
     for table_name, df in output_frames.items():
         try:
             facts[table_name] = {
-                c: _frame_column_facts(table_name, df, c, source_frames, contracts)
+                c: _frame_column_facts(table_name, df, c, source_frames, contracts, declared)
                 for c in dict.fromkeys(str(c) for c in df.columns)
             }
         except Exception as exc:
@@ -135,7 +147,8 @@ def _frame_column_facts(
     df: pd.DataFrame,
     col_name: str,
     source_frames: dict[str, pd.DataFrame] | None,
-    contracts: Mapping[str, Mapping[str, OutputContract]],
+    contracts: Mapping[str, Mapping[str, OutputContract]] = MappingProxyType({}),
+    declared: Mapping[tuple[str, str], DeclaredSentinels] = MappingProxyType({}),
 ) -> ColumnFacts:
     """The facts one column of a resident frame yields, so the frame check and the batch check
     share `residual_pii_findings` as the only place a finding is built. Read by first position;
@@ -143,8 +156,9 @@ def _frame_column_facts(
     series = df.iloc[:, [str(c) for c in df.columns].index(col_name)]
     comparable = identical = distinct = 0
     out_view = cell_view(series)
-    identity_error = out_view.refused
+    identity_error = out_view.refused or form_error(contracts, table_name, col_name, series)
     distinct_error: str | None = None
+    excluded: int | None = None
     pair = _aligned_source(source_frames, table_name, col_name, series)
     if pair is not None:
         src_view = cell_view(pair[0])
@@ -154,12 +168,17 @@ def _frame_column_facts(
         facts = (
             IdentityFailure(refused)
             if refused
-            else comparer(contracts, table_name, col_name, compare_or_failure)(*pair)
+            else compare_without_sentinels(
+                comparer(contracts, table_name, col_name, compare_or_failure),
+                *pair,
+                declared.get((table_name, col_name)),
+            )
         )
         if isinstance(facts, IdentityFailure):
             identity_error = facts.error
         else:
             comparable, identical = facts.comparable, facts.identical
+            excluded = facts.excluded
         if comparable:
             # A failed count leaves the identity counts standing, as on the batch path.
             distinct, distinct_error = src_view.distinct, src_view.distinct_error
@@ -178,6 +197,7 @@ def _frame_column_facts(
         identity_error=identity_error,
         distinct_error=distinct_error,
         source_distinct_failed=distinct_error is not None,
+        declared_sentinel_rows=excluded,
     )
 
 

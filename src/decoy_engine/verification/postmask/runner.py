@@ -47,6 +47,7 @@ from decoy_engine.verification.postmask._column_facts import (
 from decoy_engine.verification.postmask._contracts import (
     OutputContract,
     contracted,
+    form_checked,
     output_contracts,
 )
 from decoy_engine.verification.postmask._date_sentinels import (
@@ -105,6 +106,7 @@ def run_post_mask(
     writes: Mapping[str, TableWrites] | None = None,
     _scratch: Path | None = None,
     _kept: Mapping[Column, KeptRows] | None = None,
+    _source_as_written: bool = False,
 ) -> dict[str, Any]:
     """Run all three post-mask check categories + assemble the report.
 
@@ -166,11 +168,11 @@ def run_post_mask(
             if keys is None:
                 key_scratch = fileaccess.stage_child(stage, "keys")
         counted: list[KeyResult] = []
+        declared = declared_sentinels(config)
+        contracts = output_contracts(config, as_written=_source_as_written)
         report = _assemble(
             config,
-            lambda: _frame_tables(
-                source_frames, output_frames, declared_sentinels(config), output_contracts(config)
-            ),
+            lambda: _frame_tables(source_frames, output_frames, declared, contracts),
             lambda: fk_findings(
                 config, source_frames, output_frames, keys, _scratch=key_scratch, _counted=counted
             ),
@@ -181,9 +183,7 @@ def run_post_mask(
             distribution=distribution,
             writes=writes,
             kept=_kept or {},
-            subset=_frame_subset(
-                source_frames, output_frames, declared_sentinels(config), output_contracts(config)
-            ),
+            subset=_frame_subset(source_frames, output_frames, declared, contracts),
         )
         return with_memory_marker(report, counted if keys is None else keys)
 
@@ -562,7 +562,7 @@ def _suite_facts(
                 raise
             failed[name] = type(exc).__name__
     facts, left = judge_left_rows(
-        facts,
+        form_checked(facts, output_tables),
         kept,
         subset,
         strict=must_change_columns(configured_columns(config)),

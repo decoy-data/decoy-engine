@@ -4,7 +4,9 @@ every path that decides identity. All values are made up."""
 from __future__ import annotations
 
 import datetime as dt
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -15,12 +17,18 @@ import pytest
 from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.declared_casting import compile_inverse, profile_descriptors
-from decoy_engine.execution import run_pipeline
+from decoy_engine.execution import run_pipeline, run_pipeline_isolated
 from decoy_engine.execution._strategies._date_shift import DateShiftStrategyHandler
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
+from decoy_engine.internal.cell_identity import IdentityFacts
 from decoy_engine.profile import build_lazy_source
-from decoy_engine.verification.postmask import PostScanBlockedError, run_post_mask
-from decoy_engine.verification.postmask._stream_input import TableBatches
+from decoy_engine.verification.postmask import (
+    PostScanBlockedError,
+    run_post_mask,
+    run_post_mask_tables,
+)
+from decoy_engine.verification.postmask._kept import KeptRows
+from decoy_engine.verification.postmask._stream_input import TableBatches, from_table
 from decoy_engine.verification.postmask.policy_validation import check_policy_validation
 from decoy_engine.verification.postmask.residual_pii import check_residual_pii
 
@@ -155,7 +163,7 @@ def test_each_path_reads_the_output_back_through_the_contract(
     from decoy_engine.verification.postmask._contracts import OutputContract
 
     _unshifted(monkeypatch)
-    monkeypatch.setattr(OutputContract, "decoded", lambda self, src, out: out)
+    monkeypatch.setattr(OutputContract, "sides", lambda self, src, out: (src, out))
     linked, knobs = WAYS[way]
     config = _config(tmp_path, _date_column(OTHER), linked)
     if way == "sequential-sink":
@@ -273,11 +281,7 @@ def test_the_rows_a_condition_selects_and_the_strict_survivors_read_the_output_b
     from decoy_engine.verification.postmask._contracts import OutputContract, output_contracts
 
     if mutated:
-        monkeypatch.setattr(OutputContract, "decoded", lambda self, src, out: out)
-    seen: list[int] = []
-    monkeypatch.setattr(
-        _kept, "_detected", lambda series, column, rule: seen.append(len(series)) or {"x": 1}
-    )
+        monkeypatch.setattr(OutputContract, "sides", lambda self, src, out: (src, out))
     dates = [dt.date(2020, 1, 1 + i) for i in range(4)]
     typed = pa.table({"d": pa.array(dates)})
     source = TableBatches("t", typed.schema, 4, lambda c, n: iter(typed.to_batches()))
@@ -289,10 +293,10 @@ def test_the_rows_a_condition_selects_and_the_strict_survivors_read_the_output_b
         np.ones(4, dtype=bool),
     )
 
-    found = _kept._survivor(source, output, "d", object())  # type: ignore[arg-type]
+    found = _kept._survivor(source, output, "d", SimpleNamespace(spans=None))  # type: ignore[arg-type]
 
-    assert (found is None) is mutated
-    assert seen == ([] if mutated else [4])
+    # The published cells are what the detector reads: four European dates, all left as they were.
+    assert (found is None) if mutated else (found.detector_id, found.hits) == ("eu_date", 4)
 
 
 def test_a_conditional_column_is_judged_on_its_selected_rows(
@@ -317,3 +321,160 @@ def test_a_conditional_column_is_judged_on_its_selected_rows(
     report = run_post_mask(source, output, config=config)
 
     assert _failed(report) == ["d"]
+
+
+ZEROS = {
+    "id": "integer/zero-pad/v1",
+    "width": 6,
+    "width_unit": "code_points",
+    "signed": True,
+    "bit_width": 64,
+}
+
+
+def _text_source(output: list[str]) -> list[Any]:
+    source = {"t": pd.DataFrame({"d": pd.Series(["3", "4"], dtype=object)})}
+    published = {"t": pd.DataFrame({"d": pd.Series(output, dtype=object)})}
+    config = _frame_config(ZEROS, "integer", parse_format=INTEGER)
+    return check_policy_validation(source, published, config)
+
+
+def test_a_source_held_as_text_is_parsed_before_it_is_compared() -> None:
+    (unchanged,) = _text_source(["000003", "000004"])
+    (malformed,) = _text_source(["7", "8"])
+
+    assert (unchanged.severity, unchanged.bytes_identical) == ("fail", True)
+    assert malformed.severity == "error"
+
+
+def _preserved() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    dates = [dt.date(2020, 1, 1), dt.date(2020, 1, 2)] * 6
+    source, output = _frames(dates, [d.strftime("%d.%m.%Y") for d in dates])
+    source = {"t": source["t"].rename(columns={"d": "date_of_birth"})}
+    output = {"t": output["t"].rename(columns={"d": "date_of_birth"})}
+    config = _frame_config(OTHER, provider_config={"preserve_values": ["2020-01-01", "2020-01-02"]})
+    config["tables"][0]["columns"][0]["name"] = "date_of_birth"
+    return source, output, config
+
+
+def test_preserved_dates_do_not_fail_the_standalone_checks() -> None:
+    source, output, config = _preserved()
+
+    (policy,) = check_policy_validation(source, output, config)
+    residual = check_residual_pii(output, config, source_frames=source)
+
+    assert policy.severity == "info"
+    assert [r.severity for r in residual if r.severity in ("fail", "error")] == []
+
+
+def test_a_detector_still_counts_the_published_cells() -> None:
+    source, output, config = _preserved()
+    config["tables"][0]["columns"][0]["provider_config"] = {}
+
+    (finding,) = check_residual_pii(output, config, source_frames=source)
+
+    assert (finding.detector_id, finding.severity) == ("eu_date", "fail")
+    assert finding.match_rate == 1.0
+
+
+@pytest.mark.parametrize("sources", [False, True], ids=["no-source", "rows-differ"])
+def test_the_published_form_is_checked_without_a_paired_source(sources: bool) -> None:
+    source, output = _frames([dt.date(2020, 1, 1)] * 3, ["7", "8"])
+    config = _frame_config(ZEROS, "integer")
+
+    residual = check_residual_pii(output, config, source_frames=source if sources else None)
+
+    assert [r.severity for r in residual] == ["error"]
+    if sources:
+        (policy,) = check_policy_validation(source, output, config)
+        assert policy.severity == "error"
+
+
+def test_the_report_checks_the_form_of_a_column_without_a_source() -> None:
+    _, output = _frames([1, 2], ["7", "8"])
+    source = {"t": pd.DataFrame({"other": [1, 2]})}
+
+    report = run_post_mask(source, output, config=_frame_config(ZEROS, "integer"))
+
+    assert [r["severity"] for r in report["residual_pii"]] == ["error"]
+
+
+def test_identity_cached_before_the_contract_is_not_used(tmp_path: Path) -> None:
+    dates = [dt.date(2020, 1, 1 + i) for i in range(ROWS)]
+    source = from_table("t", pa.table({"d": pa.array(dates)}))
+    published = from_table("t", pa.table({"d": [d.strftime("%d.%m.%Y") for d in dates]}))
+    stale = replace(published, identity={"d": IdentityFacts(ROWS, 0, False)})
+
+    report = run_post_mask_tables(
+        {"t": source},
+        {"t": stale},
+        config=_frame_config(OTHER),
+        keys=(),
+        scratch=tmp_path,
+        memory_limit="256MB",
+    )
+
+    assert _failed(report) == ["d"]
+
+
+@pytest.mark.parametrize("mutated", [False, True], ids=["contract", "mutation"])
+def test_the_selected_rows_are_judged_apart_from_the_whole_column(
+    mutated: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rows left on purpose differ from their source here, so the whole column does too; only
+    the selected rows, read back through the contract, show that the mask did not fire."""
+    from decoy_engine.verification.postmask._contracts import OutputContract
+
+    if mutated:
+        monkeypatch.setattr(OutputContract, "sides", lambda self, src, out: (src, out))
+    dates = [dt.date(2020, 1, 1 + i) for i in range(ROWS)]
+    selected = np.arange(ROWS) < ROWS // 2
+    published = [
+        (d if keep else d + dt.timedelta(days=40)).strftime("%d.%m.%Y")
+        for d, keep in zip(dates, selected, strict=True)
+    ]
+    source, output = _frames(dates, published)
+    kept = {("t", "d"): KeptRows.of(~selected, ~selected)}
+
+    report = run_post_mask(source, output, config=_frame_config(OTHER), _kept=kept)
+
+    assert (_failed(report) == []) is mutated
+
+
+def test_the_isolated_child_reads_the_output_back(tmp_path: Path) -> None:
+    """A width of one leaves every number as it is, so the child's run must be withheld."""
+    column = {
+        "name": "d",
+        "strategy": "bucketize",
+        "provider_config": {"width": 1},
+        "error_policy": "fail",
+        "logical_type": "integer",
+        "parse_format": INTEGER,
+        "output_format": ZEROS,
+    }
+    (tmp_path / "t.csv").write_text("d\n" + "".join(f"{10 + i}\n" for i in range(ROWS)))
+    raw = {
+        "version": 2,
+        "global_settings": {"seed": 7},
+        "post_scan": {"integrity": True},
+        "sources": {
+            "t": {"type": "file", "format": "csv", "has_header": True, "path": f"{tmp_path}/t.csv"}
+        },
+        "tables": [{"name": "t", "columns": [column]}],
+        "targets": {"t": {"type": "file", "format": "parquet", "path": "/dev/null"}},
+    }
+    config = PipelineConfig.model_validate(raw).model_dump()
+    sources = {"t": pa.table({"d": [str(10 + i) for i in range(ROWS)]})}
+
+    result = run_pipeline_isolated(
+        config,
+        sources,
+        isolate=True,
+        output_dir=tmp_path / "committed",
+        engine_version="contract",
+    )
+
+    assert result.isolated is True
+    assert result.outcome == "blocked", (result.error, result.reason)
+    assert _failed(result.quality_metrics["post_scan_integrity"]) == ["d"]
+    assert not (tmp_path / "committed").exists()

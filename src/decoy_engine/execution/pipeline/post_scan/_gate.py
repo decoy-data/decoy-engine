@@ -294,6 +294,7 @@ class PostScanGate:
                 detectors=self._detectors,
                 writes=self._writes,
                 _kept=self._kept.rows(masked, sources, self._source_side),
+                _source_as_written=self._source_side.input_as_read,
             )
         except Exception as exc:
             if passes_through(exc):
@@ -425,6 +426,7 @@ class PostScanGate:
             writes=self._writes,
             _scratch=self._child("columns"),
             _kept=self._kept.rows(masked, sources, self._source_side),
+            _source_as_written=self._source_side.input_as_read,
         )
 
     def _distribution_input(
