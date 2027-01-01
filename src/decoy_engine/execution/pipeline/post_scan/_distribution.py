@@ -115,12 +115,10 @@ class DistributionState:
         config: Mapping[str, Any],
         tables: Iterable[str],
         source_of: Callable[[str], TableBatches],
-        *,
-        cast_run: Any = None,
     ) -> DistributionInput:
         """The check's input for the mask `tables` the run output. Only a column the config names
         is checked, on the facts its strategy keeps; a generated table has no source and is not
-        in `tables`. A table the run's declared cast reads may drop quarantined rows on read."""
+        in `tables`. A source that says it drops quarantined rows on read is counted by reading."""
         wanted = set(tables)
         columns: dict[str, dict[str, frozenset[Any]]] = {}
         cut: dict[str, frozenset[str]] = {}
@@ -141,12 +139,12 @@ class DistributionState:
                         cutting.add(column["name"])
             columns[str(entry["name"])] = checked
             cut[str(entry["name"])] = frozenset(cutting)
+        sources = {name: source_of(name) for name in columns}
         return DistributionInput(
             tolerance_pct=self.tolerance_pct,
             columns=columns,
-            sources={name: source_of(name) for name in columns},
+            sources=sources,
             quarantined=dict(self._quarantined),
-            cast_tables=frozenset(cast_run.quarantine_tables() if cast_run is not None else ())
-            & columns.keys(),
+            cast_tables=frozenset(name for name, src in sources.items() if src.drops_rows),
             cut=cut,
         )

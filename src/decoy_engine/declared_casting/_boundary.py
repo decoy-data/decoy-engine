@@ -420,23 +420,27 @@ class DeclaredCastRun:
             out = out.set(out.get_field_index(col.name), pa.field(col.name, kind))
         return out
 
+    def reread(self, table: str, src: pa.Table | pa.RecordBatch, *, offset: int = 0) -> pa.Table:
+        """Raw rows of `table` from `offset`, typed as the run typed them: only the rows the run
+        kept, with nothing counted or stored a second time."""
+        batch = self.cast_batch(table, src, offset=offset, record=False)
+        gone = self._ledger.is_quarantined
+        keep = [i for i, p in enumerate(batch.positions) if not gone(table, p)]
+        return batch.table.take(pa.array(keep, pa.int64()))
+
+    def removed_rows(self, table: str) -> int:
+        """How many rows of `table` quarantine removed, at parse or at format."""
+        return sum(name == table for name, _row in self._ledger.quarantined_rows())
+
     def align_sources(
         self, sources: Mapping[str, Any], outputs: Mapping[str, pa.Table]
     ) -> dict[str, Any]:
         """Typed companion rows for tables whose chunks were cast and rendered inside a lane:
-        the same rows, in the same order, as the lane published (no counting, no sink)."""
+        the same rows, in the same order, as the lane published."""
         out = dict(sources)
         for table in self._tables:
-            src = sources.get(table)
-            if not isinstance(src, pa.Table) or table not in outputs:
-                continue
-            batch = self.cast_batch(table, src, record=False)
-            keep = [
-                i
-                for i, p in enumerate(batch.positions)
-                if not self._ledger.is_quarantined(table, p)
-            ]
-            out[table] = batch.table.take(pa.array(keep, pa.int64()))
+            if isinstance(src := sources.get(table), pa.Table) and table in outputs:
+                out[table] = self.reread(table, src)
         return out
 
     def load_table(self, table: str, src: Any) -> Any:

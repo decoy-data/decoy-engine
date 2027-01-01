@@ -485,6 +485,15 @@ class _DroppingCast:
         keep = [i for i in range(table.num_rows) if offset + i not in self._drop]
         return SimpleNamespace(table=table.take(pa.array(keep, pa.int64())))
 
+    def typed_empty(self, name: str, table: Any) -> Any:
+        return table
+
+    def removed_rows(self, name: str) -> int:
+        return len(self._drop)
+
+    def reread(self, name: str, table: Any, *, offset: int = 0) -> Any:
+        return self.cast_batch(name, table, offset=offset, record=False).table
+
 
 def test_declared_cast_quarantine_drops_the_same_rows_on_both_sides() -> None:
     source = pa.table({"x": pa.array([float(i) for i in range(100)])})
@@ -492,7 +501,7 @@ def test_declared_cast_quarantine_drops_the_same_rows_on_both_sides() -> None:
     gate = _gate(columns, source, tolerance=1)
     gate.attach_cast_run(_DroppingCast({10, 20, 30}))
     out = source.take(pa.array([i for i in range(100) if i not in {10, 20, 30}], pa.int64()))
-    gate.run_resident({"t": out}, {"t": source}, {"t": "mask"}, raw_sources=True)
+    gate.run_resident({"t": out}, {"t": source}, {"t": "mask"})
     assert gate.report is not None
     rows = {_key(r): r for r in gate.report["distribution"]}
     # 97 rows read, 97 out: no gap. The footer count (100) would read as a 3.1% shortfall.
@@ -505,7 +514,7 @@ def test_the_d8_count_of_a_gate_is_subtracted_in_the_resident_check() -> None:
     gate = _gate([support.pass_col("x")], source, tolerance=1)
     gate.note_quarantined("t", source, {1, 2, 3})
     out = source.take(pa.array([i for i in range(100) if i not in {1, 2, 3}], pa.int64()))
-    gate.run_resident({"t": out}, {"t": source}, {"t": "mask"}, raw_sources=True)
+    gate.run_resident({"t": out}, {"t": source}, {"t": "mask"})
     assert gate.report is not None
     rows = {_key(r): r for r in gate.report["distribution"]}
     assert rows[("t", None, "row_count")]["delta_pct"] == 0.0
@@ -515,7 +524,7 @@ def test_without_a_note_the_same_missing_rows_are_a_breach() -> None:
     source = pa.table({"x": pa.array([float(i) for i in range(100)])})
     gate = _gate([support.pass_col("x")], source, tolerance=1)
     out = source.take(pa.array([i for i in range(100) if i not in {1, 2, 3}], pa.int64()))
-    gate.run_resident({"t": out}, {"t": source}, {"t": "mask"}, raw_sources=True)
+    gate.run_resident({"t": out}, {"t": source}, {"t": "mask"})
     assert gate.report is not None
     rows = {_key(r): r for r in gate.report["distribution"]}
     assert rows[("t", None, "row_count")]["severity"] == "warning"

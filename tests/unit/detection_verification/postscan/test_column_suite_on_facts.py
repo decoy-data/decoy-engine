@@ -757,11 +757,12 @@ def _stored_index_table(case: str) -> tuple[pa.Table, list[tuple[str, str]]]:
 def test_a_stored_index_gets_the_same_verdict_on_the_resident_and_batch_gates(
     case: str, tmp_path: Path
 ):
+    from decoy_engine.execution.pipeline.post_scan._sources import GateSources
     from decoy_engine.execution.pipeline.post_scan._suite import suite_frames
 
     table, columns = _stored_index_table(case)
     config = _cfg(*columns)
-    src_frames, out_frames = suite_frames({"t": table}, {"t": table}, ["t"])
+    src_frames, out_frames = suite_frames({"t": table}, {"t": table}, ["t"], GateSources.table)
     # Every physical field is a plain column under its own name, so the resident gate sees the
     # column set the batch gate reads.
     assert list(out_frames["t"].columns) == table.schema.names
@@ -786,13 +787,14 @@ def test_a_stored_index_gets_the_same_verdict_on_the_resident_and_batch_gates(
 def test_big_nullable_integers_get_the_same_verdict_on_the_resident_and_batch_gates(
     arrow_type: pa.DataType, tmp_path: Path
 ):
+    from decoy_engine.execution.pipeline.post_scan._sources import GateSources
     from decoy_engine.execution.pipeline.post_scan._suite import suite_frames
 
     big = 2**53
     src = pa.table({"n": pa.array([big, big + 2, None], arrow_type)})
     out = pa.table({"n": pa.array([big + 1, big + 2, None], arrow_type)})
     config = _cfg(("n", "redact"))
-    src_frames, out_frames = suite_frames({"t": src}, {"t": out}, ["t"])
+    src_frames, out_frames = suite_frames({"t": src}, {"t": out}, ["t"], GateSources.table)
     resident = run_post_mask(src_frames, out_frames, config=config)
     batch = run_post_mask_tables(
         {"t": from_table("t", src)},
