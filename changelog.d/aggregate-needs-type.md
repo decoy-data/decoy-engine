@@ -1,4 +1,4 @@
-Breaking: a `derived_aggregate` `sum`, `mean`, `min` or `max` over a column it cannot calculate with, text among them, is refused (`plan/derived_aggregate_needs_type`).
+Breaking: a `derived_aggregate` `sum`, `mean`, `min` or `max` over a column it cannot calculate with, text among them, is refused (`plan/derived_aggregate_needs_type`), as is a whole-number `sum` past the 64-bit range (`plan/derived_aggregate_total_out_of_range`).
 
 ### Fixed (aggregates need a column type, AGGREGATE-TYPES, 2026-12-31)
 
