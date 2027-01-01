@@ -76,7 +76,7 @@ def orphan_fk_violation_error(edge: RelationshipEdge, orphan_count: int) -> Exec
 # What the run did with the orphan keys, for the policies whose name alone does not say it.
 _ORPHAN_NOTES = {
     OrphanPolicy.PRESERVE: "these rows keep their original key values",
-    OrphanPolicy.REMAP: "these rows got new key values from the parent column's rule",
+    OrphanPolicy.REMAP: "the parent column's rule was applied to these orphan keys",
 }
 
 
