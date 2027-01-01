@@ -25,7 +25,7 @@ from decoy_engine import reasons, run_pipeline
 from decoy_engine._execution_error import ExecutionError
 from decoy_engine.config import PipelineConfig, PipelineConfigError
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
-from decoy_engine.execution.pipeline.post_scan import PostScanGate
+from decoy_engine.execution.pipeline.post_scan import PostScanGate, _bind
 from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
 from decoy_engine.verification.postmask import (
     SCHEMA_VERSION,
@@ -87,11 +87,11 @@ def _value_free(*surfaces: Any) -> None:
 
 @contextmanager
 def _bound(gate: PostScanGate) -> Iterator[PostScanGate]:
-    token = _post_scan._ACTIVE.set(gate)
+    token = _bind._ACTIVE.set(gate)
     try:
         yield gate
     finally:
-        _post_scan._ACTIVE.reset(token)
+        _bind._ACTIVE.reset(token)
 
 
 def _contact_fault(monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -204,9 +204,9 @@ def test_at14b_a_residual_comparison_error_holds_a_deferred_publication_under_fa
     ctx = SimpleNamespace(caller_sources={"t": source}, table_kinds=KINDS)
     result = SimpleNamespace(outputs={"t": output}, quality_metrics={}, warnings=())
     with _bound(gate):
-        _post_scan.publish_after_gate(lambda: published.append("t"))
+        _bind.publish_after_gate(lambda: published.append("t"))
         held = len(gate._held)
-        outcome = _outcome(lambda: _post_scan.settle(gate, ctx, result))  # type: ignore[arg-type]
+        outcome = _outcome(lambda: _bind.settle(gate, ctx, result))  # type: ignore[arg-type]
     assert ner_calls and fired == ["contact"]
     report = gate.report
     assert report is not None and report.get("pass_failed_with") is None

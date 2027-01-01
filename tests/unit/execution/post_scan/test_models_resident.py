@@ -20,6 +20,7 @@ from decoy_engine.execution._chunked_output_sink import decide_output_mode
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.execution._transforms_gate import post_scan_resident_for
 from decoy_engine.execution.pipeline import post_scan as _post_scan_pkg
+from decoy_engine.execution.pipeline.post_scan import _bind
 from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
 from decoy_engine.fileaccess import STAGE_MARKER
 from decoy_engine.verification.postmask import PostScanBlockedError
@@ -214,7 +215,7 @@ def test_the_unified_slice_takes_regex_integrity_and_runs_the_gate_on_its_return
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ran_before_settle: list[bool] = []
-    real = _post_scan.settle
+    real = _bind.settle
 
     def settle(gate: Any, ctx: Any, result: Any) -> Any:
         ran_before_settle.append(gate.ran)
@@ -282,7 +283,7 @@ def test_the_unified_slice_return_runs_the_gate_between_render_and_seal(
 
     monkeypatch.setattr(gate, "run_resident", ran, raising=False)
     result = ExecutionResult(outputs=outputs, warnings=())
-    token = _post_scan._ACTIVE.set(gate)
+    token = _bind._ACTIVE.set(gate)
     try:
         _render_and_seal(
             _FakeCastRun(order) if with_cast else None,
@@ -292,7 +293,7 @@ def test_the_unified_slice_return_runs_the_gate_between_render_and_seal(
             config={},
         )
     finally:
-        _post_scan._ACTIVE.reset(token)
+        _bind._ACTIVE.reset(token)
     assert order == (["post_mask", "gate", "finish"] if with_cast else ["gate"])
 
 
@@ -307,7 +308,7 @@ def test_a_blocking_gate_leaves_no_seal(monkeypatch: pytest.MonkeyPatch) -> None
         raise PostScanBlockedError({"schema_version": "post-scan-integrity/v3"})
 
     monkeypatch.setattr(gate, "run_resident", block, raising=False)
-    token = _post_scan._ACTIVE.set(gate)
+    token = _bind._ACTIVE.set(gate)
     try:
         with pytest.raises(PostScanBlockedError):
             _render_and_seal(
@@ -318,5 +319,5 @@ def test_a_blocking_gate_leaves_no_seal(monkeypatch: pytest.MonkeyPatch) -> None
                 config={},
             )
     finally:
-        _post_scan._ACTIVE.reset(token)
+        _bind._ACTIVE.reset(token)
     assert order == ["post_mask"]

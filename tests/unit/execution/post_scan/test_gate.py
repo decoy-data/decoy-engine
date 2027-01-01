@@ -18,6 +18,7 @@ from decoy_engine import reasons
 from decoy_engine.config import post_scan_gate_applies
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.execution.out_of_core import resolve_ooc_memory_limit
+from decoy_engine.execution.pipeline.post_scan import _bind
 from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
 from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
 from decoy_engine.verification.postmask import PostScanBlockedError, TableBatches, from_table
@@ -220,14 +221,14 @@ def _ctx(loader: object | None = None) -> Any:
 
 
 def test_a_loader_supplied_input_defers_on_every_route(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _post_scan._deferred(_ctx(object())) is True
-    assert _post_scan._deferred(_ctx(None)) is False
+    assert _bind._deferred(_ctx(object())) is True
+    assert _bind._deferred(_ctx(None)) is False
 
 
 def test_declared_casting_no_longer_defers_on_any_route() -> None:
     ctx = _ctx()
     ctx.config = {"tables": [{"name": "t", "columns": [{"name": "c", "logical_type": "integer"}]}]}
-    assert _post_scan._deferred(ctx) is False
+    assert _bind._deferred(ctx) is False
 
 
 def test_a_lazy_table_that_declares_transforms_defers(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -239,5 +240,5 @@ def test_a_lazy_table_that_declares_transforms_defers(monkeypatch: pytest.Monkey
     monkeypatch.setattr(_post_scan, "transform_bearing_mask_tables", lambda config: {"t"})
     held = SimpleNamespace(source_loader=None, config={}, caller_sources={"t": lazy})
     resident = SimpleNamespace(source_loader=None, config={}, caller_sources={"t": pa.table({})})
-    assert _post_scan._deferred(held) is True
-    assert _post_scan._deferred(resident) is False
+    assert _bind._deferred(held) is True
+    assert _bind._deferred(resident) is False

@@ -173,11 +173,8 @@ from decoy_engine.execution._transactional_sink import (
 from decoy_engine.execution._transforms_gate import surviving_derived_targets
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.pipeline._validation_point import judge_table, judge_then_seal
-from decoy_engine.execution.pipeline.post_scan import (
-    active_gate,
-    note_quarantined,
-    publish_after_gate,
-)
+from decoy_engine.execution.pipeline.post_scan import active_gate, publish_after_gate
+from decoy_engine.execution.sequential._quarantine_step import drop_covered_rows
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.sequential._whole_table_sink import is_whole_table_sink
 from decoy_engine.execution.work_order import ExactOutputs, WorkOrderRun, compile_work_order
@@ -192,9 +189,7 @@ from decoy_engine.plan.checks._relationship_keys import add_judged_schema
 from decoy_engine.plan.checks.derive_targets import attach_notices, checked_derived_notices
 from decoy_engine.progress import get_active_channel
 from decoy_engine.quarantine import (
-    compute_quarantine,
     finalize_committed_quarantine,
-    quarantine_row_mask,
 )
 from decoy_engine.verification.postmask._route_guard import refuse_unchecked_route
 
@@ -552,27 +547,17 @@ def run_sequential(
                     )
                 )
 
-                removed_rows: list[int] = []
-                if table_records:  # reaching here means every record was covered
-                    removed = quarantine_row_mask(
-                        {table: out}, None, q_cfg, row_errors=table_records
-                    )
-                    removed_rows = sorted(removed.get(table, ()))
-                    note_quarantined({table: out}, removed)
-                    filtered, entries, counts, _total = compute_quarantine(
-                        {table: out},
-                        None,
-                        q_cfg,
-                        row_errors=table_records,
-                        failed_cells=exact.failed_cells,
-                    )
-                    out = filtered[table]
-                    quarantine_entries.extend(entries)
-                    for trig, n in counts.items():
-                        counts_by_trigger[trig] = counts_by_trigger.get(trig, 0) + n
+                out, removed_rows = drop_covered_rows(
+                    table,
+                    out,
+                    table_records,
+                    q_cfg,
+                    exact.failed_cells,
+                    quarantine_entries,
+                    counts_by_trigger,
+                )
 
-                # The post-scan judges this table now, beside the table as it was masked, and
-                # reads no source again.
+                # The post-scan judges this table now, with the table it masked; no source is kept.
                 if (gate := active_gate()) is not None:
                     gate.judge_collected(table, src, out, kept, removed_rows)
                 del src

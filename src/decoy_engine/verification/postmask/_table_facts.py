@@ -100,6 +100,19 @@ class TableFacts(NamedTuple):
     failed: str | None
 
 
+def judged_parts(
+    judged: Mapping[str, TableResult],
+) -> tuple[
+    dict[str, TableBatches], dict[str, TableBatches], dict[Column, KeptRows], dict[str, str]
+]:
+    """What the results hold for the report: the schemas of both sides, the rows each conditional
+    column leaves (output side), and the class name or reason of each table that was not judged."""
+    sources = {n: r.source for n, r in judged.items() if r.source is not None}
+    outputs = {n: r.output for n, r in judged.items() if r.output is not None}
+    masks = {column: rows for r in judged.values() for column, rows in r.masks.items()}
+    return sources, outputs, masks, {n: r.failed for n, r in judged.items() if r.failed}
+
+
 def _gone(columns: Sequence[str], batch_rows: int) -> Iterator[pa.RecordBatch]:
     raise ValueError("post-scan read a source that was already judged")
 

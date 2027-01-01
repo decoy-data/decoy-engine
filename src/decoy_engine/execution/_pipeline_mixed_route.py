@@ -37,6 +37,7 @@ the staged-then-renamed publish is Spark's `FileOutputCommitter` protocol as
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
@@ -306,23 +307,9 @@ def _run_admitted(
         )
         stamp_out_of_core_declined(quality_metrics, decision.ooc_declined)
         outputs = {} if streamed else stitch_generate_mask_outputs(generate_outputs, mask_outputs)
-        removed: dict[str, set[int]] = {}
-        gate = active_gate()
-        judging = bool(outputs) and gate is not None and gate.judges_tables()
-        if outputs and (judging or active_validation_session() is not None):
-            # The rendered outputs against the same typed, row-aligned source masking read
-            # (a streamed run judged each batch as the sink took it), before the seal and the publish.
-            aligned = sources if cast_run is None else cast_run.align_sources(sources, mask_outputs)
-            if active_validation_session() is not None:
-                outputs, removed = _pipeline_finalize.finalize_validators_and_quarantine(
-                    outputs,
-                    config=ctx.config,
-                    caller_sources=aligned,
-                    mask_row_errors=(),
-                    quality_metrics=quality_metrics,
-                )
-            if judging and gate is not None:
-                gate.judge_resident(outputs, aligned, removed)
+        outputs = _validate_and_judge(
+            ctx, cast_run, sources, mask_outputs, outputs, quality_metrics
+        )
         # Seal last: only the publish itself remains.
         quarantine_token = judge_then_seal(
             cast_run, quality_metrics, sink=publish.active_sink, outputs=outputs
@@ -339,6 +326,37 @@ def _run_admitted(
         )
         receipt = publish.commit()
         return dataclasses.replace(result, publication_receipt=receipt)
+
+
+def _validate_and_judge(
+    ctx: PipelineRunContext,
+    cast_run: Any,
+    sources: Mapping[str, Any],
+    mask_outputs: Mapping[str, pa.Table],
+    outputs: dict[str, pa.Table],
+    quality_metrics: dict[str, Any],
+) -> dict[str, pa.Table]:
+    """The rendered outputs against the same typed, row-aligned source masking read (a streamed
+    run judged each batch as the sink took it), before the seal and the publish: the validators,
+    then the post-scan check of each table."""
+    gate = active_gate()
+    judging = bool(outputs) and gate is not None and gate.judges_tables()
+    session = active_validation_session() is not None
+    if not outputs or not (judging or session):
+        return outputs
+    aligned = sources if cast_run is None else cast_run.align_sources(sources, mask_outputs)
+    removed: dict[str, set[int]] = {}
+    if session:
+        outputs, removed = _pipeline_finalize.finalize_validators_and_quarantine(
+            outputs,
+            config=ctx.config,
+            caller_sources=aligned,
+            mask_row_errors=(),
+            quality_metrics=quality_metrics,
+        )
+    if judging and gate is not None:
+        gate.judge_resident(outputs, aligned, removed)
+    return outputs
 
 
 def _edge_block(static: MixedStaticPlan) -> dict[str, Any] | None:

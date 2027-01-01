@@ -74,12 +74,10 @@ from decoy_engine.verification.postmask._stream_input import (
     limit_megabytes,
 )
 from decoy_engine.verification.postmask._table_facts import (
-    NOT_JUDGED,
     TableResult,
     distribution_rows,
+    judged_parts,
     suite_facts,
-    table_facts,
-    without_rows_to_read,
 )
 from decoy_engine.verification.postmask.distribution import (
     DistributionInput,
@@ -200,77 +198,6 @@ def run_post_mask(
         )
         problem = problem or next((r.problem for r in _judged.values() if r.problem), None)
         return with_memory_marker(blocked(report, problem), counted if keys is None else keys)
-
-
-def judge_frames(
-    name: str,
-    source: pd.DataFrame,
-    output: pd.DataFrame,
-    config: Mapping[str, Any],
-    *,
-    scratch: Path,
-    kept: Mapping[Column, KeptRows],
-    typed: TypedRun,
-    distribution: DistributionInput | None = None,
-    models: bool = False,
-) -> TableResult:
-    """One typed table judged while its source is alive, as `run_post_mask` would judge it."""
-    declared = declared_sentinels(config)
-    contracts = output_contracts(config)
-    outputs = {name: output}
-    compared, lined, problem = as_written({name: source}, outputs, typed, declared)
-    sources, published, failed = _frame_tables(dict(lined), outputs, declared, contracts)
-    table = published.get(name)
-    if table is None:
-        return TableResult.failure(failed.get(name) or problem or NOT_JUDGED)
-    result = table_facts(
-        name,
-        sources.get(name),
-        table,
-        config,
-        kept=kept,
-        subset=_frame_subset(compared, outputs, declared, contracts),
-        scratch=scratch,
-        memory_limit=MEMORY_LIMIT,
-        distribution=distribution,
-        column_facts=column_facts,
-    )
-    found = {} if result.facts is None else {name: result.facts}
-    rows = distribution_rows(
-        distribution,
-        published,
-        found,
-        {name: result.failed} if result.failed else {},
-        {},
-        scratch=scratch,
-        memory_limit=MEMORY_LIMIT,
-    )
-    if result.facts is None or result.failed is not None:
-        return TableResult.failure(result.failed or NOT_JUDGED)
-    return TableResult.complete(
-        result.facts,
-        output=without_rows_to_read(table) or table,
-        source=without_rows_to_read(sources.get(name)),
-        left=result.left,
-        distribution=rows or (),
-        masks=_output_masks(kept) if models else {},
-        problem=problem,
-    )
-
-
-def _output_masks(kept: Mapping[Column, KeptRows]) -> dict[Column, KeptRows]:
-    """The rows each column leaves, as masks over the output alone, made while the source is
-    alive. A column whose masks cannot be made is judged in full by the model pass."""
-    made: dict[Column, KeptRows] = {}
-    for column, rows in kept.items():
-        if rows.masks is None:
-            continue
-        try:
-            made[column] = KeptRows.of(*rows.masks())
-        except Exception as exc:
-            if passes_through(exc):
-                raise
-    return made
 
 
 def run_post_mask_tables(
@@ -479,9 +406,10 @@ def _assemble(
     # One facts pass feeds both column checks. A table or column that fails is isolated: its
     # error is recorded by class name and the other tables and columns are still checked.
     source_tables, output_tables, failed = get_tables()
-    source_tables |= {n: r.source for n, r in judged.items() if r.source is not None}
-    output_tables |= {n: r.output for n, r in judged.items() if r.output is not None}
-    kept = {**kept, **{column: rows for r in judged.values() for column, rows in r.masks.items()}}
+    judged_src, judged_out, judged_masks, judged_failed = judged_parts(judged)
+    source_tables |= judged_src
+    output_tables |= judged_out
+    kept = {**kept, **judged_masks}
     facts, suite_failed, left = suite_facts(
         source_tables,
         output_tables,
@@ -494,9 +422,7 @@ def _assemble(
         distribution=distribution,
         column_facts=column_facts,
     )
-    failed = {**failed, **suite_failed}
-    # A table judged earlier that ended as a failure has no output to walk below; it still counts.
-    failed |= {n: r.failed for n, r in judged.items() if r.failed is not None}
+    failed = {**failed, **suite_failed, **judged_failed}
 
     try:
         if writes is None:

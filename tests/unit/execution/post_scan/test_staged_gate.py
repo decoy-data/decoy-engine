@@ -22,6 +22,7 @@ from decoy_engine.config import post_scan_resident_reason
 from decoy_engine.execution import _transactional_sink
 from decoy_engine.execution._chunked_output_sink import OutputPublish
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
+from decoy_engine.execution.pipeline.post_scan import _bind
 from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
 from decoy_engine.execution.pipeline.post_scan import _sources as _post_scan_sources
 from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
@@ -106,11 +107,11 @@ def test_at16_the_gate_speaks_before_the_sink_commit(
 
 @contextmanager
 def _bound(gate: PostScanGate) -> Iterator[PostScanGate]:
-    token = _post_scan._ACTIVE.set(gate)
+    token = _bind._ACTIVE.set(gate)
     try:
         yield gate
     finally:
-        _post_scan._ACTIVE.reset(token)
+        _bind._ACTIVE.reset(token)
 
 
 def test_at16_a_streamed_publish_session_is_gated_at_its_commit(tmp_path: Path) -> None:
