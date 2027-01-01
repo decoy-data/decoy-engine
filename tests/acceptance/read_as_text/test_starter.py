@@ -195,7 +195,7 @@ def test_a_column_that_a_condition_names_gets_no_new_line(named_in: str, tmp_pat
     assert apply_review(reviewed, []).config == reviewed.config
 
 
-@pytest.mark.parametrize("when", ["age == '42'", "source.age == '42'", "age in ('4', '42')"])
+@pytest.mark.parametrize("when", ["age == '42'", "source.age == '42'", "age in ['4', '42']"])
 def test_a_condition_on_a_text_literal_keeps_the_line_for_its_column(
     when: str, tmp_path: Path
 ) -> None:
