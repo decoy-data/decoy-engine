@@ -126,11 +126,13 @@ def test_a_plan_that_holds_its_tables_either_way_is_not_provisional(
 ) -> None:
     config, sources = _job(tmp_path)  # a shuffle holds its table
     _ceiling(monkeypatch, 1 << 20)
-    # The probe is off: a pending measurement would make any plan provisional.
+    # The routing probe is off. The resident-fit measurement still pends, and cannot lift a notice
+    # already over its threshold.
     planned = explain_pipeline(
         config, sources, engine_version=__version__, tuning=RunTuning(probe_routing=False)
     )
     assert (planned.memory_notice_due, planned.memory_notice_provisional) == (True, False)
+    assert len(_run(config, sources)[1].notices()) == 1  # the run agrees
 
 
 # -- the disk estimate is advice: a longer or shorter text changes no route -----------------------
@@ -173,6 +175,8 @@ def test_a_job_whose_check_keeps_the_output_resident_is_not_provisional(
         **_HELD_WITH_ANY_SINK[check],
     )
     assert (planned.memory_notice_due, planned.memory_notice_provisional) == (True, False)
+    _, events = _run(config, sources, auto_chunk_threshold_rows=1_000, **_HELD_WITH_ANY_SINK[check])
+    assert len(events.notices()) == 1
 
 
 def test_a_split_with_a_full_frame_table_is_not_provisional(
