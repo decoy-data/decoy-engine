@@ -198,3 +198,18 @@ show(_read_csv_rows(lambda: MemoryHandle(raw, "k"), plain, table="t", compressio
 def test_a_file_with_only_leading_zeros_in_an_exponent_keeps_its_numbers(tmp_path: Path) -> None:
     frame = _frame(tmp_path, _WHOLE["header"], ["1e0000000005"])
     assert frame["tok"] == ["float64", [None] * 6 + [100000.0]]
+
+
+@pytest.mark.parametrize("cells", [CELLS, CELLS[:1], ["1e5", "2e5"]], ids=["all", "one", "plain"])
+def test_the_cloud_sample_and_the_full_read_give_the_same_types(
+    tmp_path: Path, cells: list[str]
+) -> None:
+    """The same bytes, read as a sample of a cloud object and read whole, type every column alike."""
+    sample = _frame(
+        tmp_path,
+        "data = open(write(), 'rb').read(); "
+        "show(cloud._csv_sample_from_window(data, len(data), 100))",
+        cells,
+    )
+    whole = _frame(tmp_path, "show(read_csv_source(write(), plain, table='t'))", cells)
+    assert sample == whole
