@@ -16,6 +16,42 @@ trim that drops a corrected section needs a new archive tag first.
 
 ## [Unreleased]
 
+## [0.28.36] - 2027-01-01
+
+### Fixed (text lengths with empty cells, MEM-NOTICE, 2026-12-31)
+
+A text column with empty cells now has an average and longest length in the profile, measured over
+the cells that have a value. The free-text advisory can therefore warn on a long text column with
+empty cells, and stops warning on a short code column whose name only suggested free text.
+
+A job that holds its data sends the memory notice even when a text width is unknown. A plan made
+without a `sink` says its answer is provisional when a sink could change it
+(`RoutePlan.memory_notice_provisional`).
+
+### Added (memory notice, MEM-NOTICE, 2026-12-31)
+
+A job that holds its data and may need more memory than there is sends one notice,
+`route/memory_may_not_fit`. The notice carries the estimated need, the limit and whether the limit is
+a container's. `quality_metrics["memory_notice"]` holds the same figures, and `explain_pipeline`
+returns them in `RoutePlan.memory` with `RoutePlan.memory_notice_due`. It replaces the
+`fk_sequential_fit_unverified` warning of the sequential route.
+
+A linked job with a key cycle, or with `fidelity_report` or `post_validation` on, that the byte
+estimate cannot show to fit now runs and sends the notice. It was refused. It is still refused when
+the input alone is over the memory limit (`runtime/fk_input_exceeds_memory`), when a measured peak is far over it, with a token vault, or
+when there is no price or no known limit. Other routing rules are unchanged, so a vault job that fits
+still takes its bounded route.
+
+Known limits: `explain_pipeline` reads what it read before, which with the resident fallback includes the whole table. The notice can come after the pandas copy a resident transform makes. A mixed generate-and-mask job and a sequential job without a sink are not priced for the output they keep. The price counts characters where text takes more than one byte for each, and it may read a Parquet footer a second time.
+
+### Added (linked jobs stream to a sink that asks, LINKED-WRITTEN-KEYS, 2027-01-01)
+
+A sink that sets `gate_checks_written_keys = True` can receive a linked, pure masking job as it is
+written: the engine keeps only the declared key columns and checks them before the commit, with the
+same verdict and report as a resident run. `written_keys_admitted` says whether a job qualifies. In
+Parquet output a column that is empty in every row is now `string` where it was `null`. A full disk
+while the keys are kept fails the run and publishes nothing.
+
 ## [0.28.35] - 2027-01-01
 
 ### Fixed (typed columns in the output check, TYPED-CHECK, 2027-01-01)
@@ -331,118 +367,5 @@ a column of the same name.
 ### Changed (faster determinism check, DETERMINISM-SPEED, 2026-12-29)
 
 - The check that pooled Faker values stay the same takes about half the time. Its worker process bypasses the initializers of four packages (`decoy_engine`, `.config`, `.generation` and `.generators`). Two helpers of `decoy_engine.generation.pool` now import their config functions when they are called. `import decoy_engine` loads what it loaded before, and no output changes.
-
-## [0.28.26] - 2026-12-29
-
-### Breaking for consumers
-
-- an option on a later column of a composite group (`coherent_with`) now counts, so such a config can get new masked values once. Two different values for one option of a group are refused (`plan/composite_wiring_inconsistent`), and so is a foreign key between two groups with different options (`plan/relationship_child_rule_differs`): write one value, the same in both groups. A `keep` list stays on every masked member of an address group
-- a word such as `NA`, `n/a` or `null` in a CSV column with a `logical_type` is text, no longer an empty cell; to keep it empty, list it in `sentinel_to_null`
-- `run_pipeline_isolated` refuses a job that draws from a registered Faker function (`plan/isolated_function_not_carried`): call `run_pipeline`, pass `isolate=False`, or remove the function; the refusal also covers a function for an optional pool of `composite_person` that the job does not ask for, and a generated `faker` column of a type that only its own locale has
-- a `monotone_walk`, masked or generated, gives new values for a group whose value text or group changes: a whole float below 2^53 (such as `101.0`, now written `101`), an integer that was read as a float (a float column, an unsigned column beside a numeric `order_by`, a signed column beside a float or unsigned `order_by`, or a generated integer column with an empty cell), and rows with no group value. A float such as `1.5` keeps its walk. A `group_key` over a float `group_by` writes a whole value below 2^53 as an integer (`101.0` is written `101`), so its key changes: mask tables that share these keys again together
-
-### Fixed (every option of a composite group counts, GROUP-OPTIONS, 2026-12-29)
-
-- An option of a composite group counts on whichever column of the group it stands. Before, only the
-  options of the first column counted, and the others were ignored without a message. For example,
-  `domain_pool: [corp.test]` on the `email` column of a `composite_name_email` group had no effect when
-  `first_name` came first. Now the addresses end in `corp.test`.
-- Such a config gets new masked values once. To keep the old values, remove the option that had no
-  effect. A default value on a later column changes the plan hash and not the masked values.
-- Two columns of one group that write one option with different values are refused, and the error names
-  both columns. Write the option on one column, or the same value on both. A `keep` list is the exception: it stays on every masked member of an address group. A bundle of
-  `composite_custom` is one option.
-- Validation judges an option beside those of the whole group: an `email_format` that takes a character
-  which a domain on another column does not have is refused before the run.
-- A foreign key between two groups accepts equal options on different columns. Different options are
-  refused also when they stand beside the key column.
-- A group whose first column is part of a composite foreign key gets a new plan hash when that column
-  has options that the next one lacks. Before, only the plan seed of `first_name` held its
-  `domain_pool: [corp.test]`. After, the seed of `last_name` holds it too. A run of such a job is refused as before.
-- The `composite_coherence` check of `post_validation` knows the `email_format` of the group. Before, it
-  reported a right address as incoherent when the part before the `@` was not `first.last`, as with
-  `{last}@{domain}`.
-
-### Changed (words for no value in declared columns, DECLARED-WORDS, 2026-12-29)
-
-pandas reads 18 words as empty cells, among them `NA`, `N/A`, `n/a`, `null`, `NULL`, `None` and `nan`. A column with a declared `logical_type` no longer does. An empty field stays an empty cell, and a column without a `logical_type` does not change.
-
-- In a number, date or currency column the word follows `error_policy`: `fail` (the default) stops the run, `null` empties the cell and counts it, `quarantine` stores the row.
-- In a `string` column the word is kept or masked like any other text. The country code `NA` no longer disappears.
-
-To get empty cells as before, list the words of your file:
-
-```yaml
-- name: age
-  strategy: passthrough
-  logical_type: integer
-  parse_format: {id: integer/ascii/v1}
-  sentinel_to_null: {id: sentinel/exact/v1, values: ["NA", "n/a"]}
-```
-
-The summaries of `runtime/declared_integer_invalid`, `runtime/declared_decimal_invalid`, `runtime/declared_date_invalid` and `runtime/declared_currency_invalid` say so, and `DeclaredCastValueError.column` names the column.
-
-An empty field of a declared column is now null for every reader, also `iter_csv_chunks(lexeme_columns=...)` and the profile, which gave the text `""`. With `exact_text=True`, `read_csv_source` gives an empty cell for an empty field of a declared column and the text `""` for one of another column. `CsvDialect` has a new optional field, `lexeme_columns`. `resolve_csv_dialect` and `build_lazy_source` fill it from a descriptor of `declared_casting.profile_descriptors(config)`, and `run_pipeline` fills it for a lazy CSV source.
-
-### Changed (text_mask and a 5-digit ZIP, ZIP-DEFAULT, 2026-12-29)
-
-- A `text_mask` column with no `sub_floor_span` now means `redact`. A run that met a 5-digit ZIP, or
-  another value too short to encrypt or with a wrong check digit, stopped with
-  `fpe_unencryptable_domain`; it now finishes, writes the token for that value and counts it in the
-  `text_mask_sub_floor_span_handled` warning. Output of runs that finished before does not change,
-  except as the next line says.
-  `sub_floor_span: synthetic` and `per_detector_strategy` work as before for spans whose digits are
-  all ASCII.
-- A `text_mask` span that holds a digit which is not ASCII is now redacted and counted in the same
-  warning, when its strategy is `fpe`, `faker` or `date_shift`.
-
-### Fixed (an isolated run does not replace a registered function, ISOLATED-FUNCTIONS, 2026-12-29)
-
-- `run_pipeline_isolated` refuses a job that draws from a function registered with
-  `register_faker_provider_v2` or `register_faker_provider`, or from a word list of
-  `load_custom_providers`. The child process does not have it. The error `plan/isolated_function_not_carried` names the column and the
-  registered name.
-- A job can also be refused although it would not draw from the function: when the function is for an
-  optional pool of `composite_person` that the job does not ask for, or when a generated `faker` column
-  has a type that only its own locale has.
-- The memory probe does not measure such a job, and the notice of the run gives the reason.
-
-### Security (an isolated run hands over the credentials that its job needs, CHILD-ENVIRONMENT, 2026-12-29)
-
-- The child process of `run_pipeline_isolated` and of the memory probe gets a fixed list of environment
-  variables: those of Python, the system libraries, the temporary folder, the locale and the engine.
-- It gets a credential in four cases only: the variable that `mask_secret_ref: env:NAME` names, the
-  variable that `credentials_ref: env:NAME` of a source names, `DECOY_PACK_SIGNING_KEY` when the
-  post-scan uses the `classifier` detector, and the sign-in variables of a cloud source. An S3 source
-  adds `AWS_*` and `BOTO_CONFIG`. A Google Cloud Storage source adds the variables that the Google
-  client reads, `NETRC` among them. Both add the proxy and certificate settings, and a proxy address can hold a password.
-- The type of a target adds nothing. The child still reads the whole job configuration.
-
-### Fixed (no library warning from a snapshot with text, FIT-TEXT-WARNING, 2026-12-29)
-
-`distribution_snapshot_document` with `detection_text` gives no pandas warning for a number column with an
-empty cell. The result is the same.
-
-### Changed (starter configs read whole-number keys as text, READ-AS-TEXT, 2026-12-29)
-
-- `starter_config` adds each integer column of a Parquet file that it hashes to `read_as_text` of the source. The same ID then gets the same masked value in a Parquet file and in a CSV file. In two separate runs this needs the same namespace, the same `hash` settings, the same mask secret and the same spelling of the ID. A starter uses the column name as the namespace, so give name variants such as `cust_id` and `custId` one namespace.
-- A key that is text in one file and an integer in a Parquet file is now one shared key, with one namespace.
-- The keys of a declared relationship are decided together. If one of them must stay a number, such as a decimal, none gets the line, and the note says why.
-- A review decides again from its final strategies. It changes only the lines that the starter wrote. A line that you wrote yourself stays as it is.
-- A review adds no line for a column that a `when`, a transform or a subset names. The note says that the condition needs quotes first.
-- A review keeps a shared key only while its columns have the same `hash` settings.
-- The note on the column says why the line is there and that a condition on it needs quotes. A decimal column gets no line and needs none: `hash` reads its digits, so without decimal places it already has the token of the same ID stored as text.
-- A new starter gives such a column other masked values than an older starter. A config that you already have does not change. If you pass the table to `run_pipeline` yourself, pass the column as text.
-- `decoy_engine.plan.namespace_type_splits` names each number column and text column of two tables that share a namespace. It is the typed form of the plan warning `plan/namespace_key_types_differ`.
-
-### Fixed (whole numbers as group values, GROUP-NUMBERS, 2026-12-29)
-
-- `grouped_series` takes each group value from its own column, so two integer ids above 2^53 are two
-  groups for every `order_by` type, also in a generated table with an empty cell.
-- A `monotone_walk` takes the same text of a group value as `group_key` does, so 101.0 walks like
-  101. Rows with no group value, NaN included, are one group with a walk of its own.
-- Walk values change once: a `monotone_walk`, masked or generated, gives new values for a group whose value text or group changes: a whole float below 2^53 (such as `101.0`, now written `101`), an integer that was read as a float (a float column, an unsigned column beside a numeric `order_by`, a signed column beside a float or unsigned `order_by`, or a generated integer column with an empty cell), and rows with no group value. A float such as `1.5` keeps its walk.
-- `group_key` writes a whole float below 2^53 as an integer: `101.0`, `101` and the text `101` get one
-  key. Other floats keep their key.
 
 [Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.28.35...HEAD

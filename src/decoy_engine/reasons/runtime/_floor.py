@@ -15,5 +15,5 @@ FK_INPUT_EXCEEDS_MEMORY = _d(
     "The input of this linked job alone is larger than the memory this machine can give it.",
     phases=(Phase.RESOLVE,),
     retry=RetryClass.ENVIRONMENT_REPAIR,
-    since=UNRELEASED,
+    since="1.56.0",
 )

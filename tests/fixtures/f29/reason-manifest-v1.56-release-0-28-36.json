@@ -1,0 +1,53 @@
+{
+  "entries": [
+    {
+      "code": "memory_may_not_fit",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution._pipeline_routing",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "warning"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "warning"
+        }
+      ],
+      "since": "1.56.0",
+      "summary": "The job holds its data and may need more memory than there is; it runs.",
+      "symbol": "MEMORY_MAY_NOT_FIT"
+    },
+    {
+      "code": "fk_input_exceeds_memory",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "runtime",
+      "owner": "ExecutionError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "execution",
+          "phase": "resolve",
+          "retry": "environment_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.56.0",
+      "summary": "The input of this linked job alone is larger than the memory this machine can give it.",
+      "symbol": "FK_INPUT_EXCEEDS_MEMORY"
+    }
+  ],
+  "event_schema_version": 1,
+  "reason_schema_version": 1,
+  "registry_version": "1.56.0"
+}
