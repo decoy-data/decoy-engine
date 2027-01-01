@@ -47,7 +47,6 @@ _FIXED: dict[str, str] = {
     "iterable_type": "Input should be iterable",
     "iteration_error": "Error iterating over object.",
     "string_type": "Input should be a valid string",
-    "string_sub_type": "Input should be a string, not an instance of a subclass of str",
     "string_unicode": "Input should be a valid string, unable to parse raw data as unicode",
     "string_not_ascii": "String should contain only ASCII characters",
     "mapping_type": "Input should be a valid mapping",

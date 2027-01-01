@@ -2,20 +2,28 @@
 
 from __future__ import annotations
 
+import tomllib
 from importlib.metadata import requires
+from pathlib import Path
 
 import pytest
 from packaging.requirements import Requirement
 from packaging.version import Version
 
+LOCK = Path(__file__).resolve().parents[2] / "uv.lock"
 
-@pytest.mark.parametrize(
-    ("name", "floor"), [("pandas", "2.3.3"), ("polars", "1.42.0"), ("pyarrow", "24.0.0")]
-)
-def test_the_floor_is_a_tested_version(name: str, floor: str) -> None:
+
+def _locked(name: str) -> Version:
+    packages = tomllib.loads(LOCK.read_text(encoding="utf-8"))["package"]
+    [version] = [p["version"] for p in packages if p["name"] == name]
+    return Version(version)
+
+
+@pytest.mark.parametrize("name", ["pandas", "polars", "pyarrow", "pydantic"])
+def test_the_floor_is_the_locked_version(name: str) -> None:
     found = next(r for r in map(Requirement, requires("decoy-engine") or []) if r.name == name)
     lows = [Version(s.version) for s in found.specifier if s.operator == ">="]
-    assert lows == [Version(floor)]
+    assert lows == [_locked(name)]
 
 
 def test_recovery_is_retired() -> None:
