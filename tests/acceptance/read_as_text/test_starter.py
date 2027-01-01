@@ -163,6 +163,7 @@ def test_a_decimal_key_gets_no_line_and_its_note_is_true(scale: int, tmp_path: P
 
 NAMING_AGE: dict[str, dict[str, Any]] = {
     "when": {"columns": [{"when": "age == 42"}, {}]},
+    "qualified-when": {"columns": [{"when": "source.age == 42"}, {}]},
     "filter": {"transforms": [{"op": "filter", "expression": "age > 3"}]},
     "derive": {"transforms": [{"op": "derive", "column": "next", "expression": "age + 1"}]},
 }
