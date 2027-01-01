@@ -79,6 +79,13 @@ part. With PyArrow 25 or later the key check of linked tables held each key colu
 memory grew with the rows. One very large row group is still read at once, and the DuckDB scan of
 a source still reads some batches ahead.
 
+Measured with linked tables through the command line on a Mac with PyArrow 26.0.1, peak memory in
+MiB, without and with this change: 4 million rows, 1,351 and 1,072 (Parquet), 1,467 and 1,155 (CSV);
+16 million rows, 2,279 and 1,150 (Parquet), 2,211 and 1,248 (CSV). With a 1 GiB memory limit and 16
+million rows, over three runs: about 1,930 to 2,150 and 795 to 946 (Parquet), about 2,030 to 2,060
+and 917 to 988 (CSV); a seventh run reached 1,028. Run time did not change beyond the spread between
+runs.
+
 ## [0.28.35] - 2027-01-01
 
 ### Fixed (typed columns in the output check, TYPED-CHECK, 2027-01-01)
