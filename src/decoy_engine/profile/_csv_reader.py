@@ -4,7 +4,7 @@
 `_read_csv_rows`, so there is one copy of the headerless width scan in the engine.
 
 With a header, `io.csv_widths` counts the fields of each record in the stream pandas reads and
-refuses a record with more fields than the header. A shorter one passes: its last columns are empty.
+refuses a record with more or fewer fields than the header (a blank one is no record).
 pandas cannot fail closed on a headerless file whose rows disagree with `column_names` either: it
 pads a short row, and drops or shifts a long one. So a headerless read first checks the field count
 of each consumed record with the stdlib `csv` parser, then reads by position and assigns the names.
@@ -56,6 +56,7 @@ from decoy_engine.io.csv_widths import (
     RecordWidths,
     closed_records,
     is_blank_record,
+    one_mark,
     takes_c_parser,
 )
 from decoy_engine.io.number_text import LongExponentWatch
@@ -79,6 +80,7 @@ from decoy_engine.profile._csv_decode import (
     open_quote_refusal,
     refusing,
     typed_fault,
+    width_refusal,
 )
 from decoy_engine.profile._csv_guard import GuardedHandle, passes_through
 from decoy_engine.profile._csv_numbers import typed_chunks, typed_frame
@@ -169,6 +171,8 @@ def resolve_column_names_file(path: str, *, delimiter: str, table: str) -> tuple
         text = io.TextIOWrapper(cast("BinaryIO", guard), encoding="utf-8-sig", newline="")
         reader = _record_reader(text, delimiter)
         records = [record for record in reader if not is_blank_record(record)]
+        if records and records[0][0].startswith("\ufeff"):
+            failure = "two byte order marks"
     except UnicodeDecodeError:
         failure = "not UTF-8 text"
     if failure is None and not records:
@@ -231,10 +235,7 @@ def byte_refusals(table: str) -> tuple[Refusal, Refusal]:
 
 def header_widths(table: str, delimiter: str, rows: int | None) -> RecordWidths:
     """A fresh width check for one read (of `rows` records at most) of a CSV with a header."""
-
-    def refuse(detail: str) -> PipelineValidationError:
-        return source_refusal(CODES.SOURCE_FILE_COLUMN_COUNT_MISMATCH, table, detail)
-
+    refuse = partial(width_refusal, source_refusal, table)
     return RecordWidths(delimiter, refuse, _record_reader, rows)
 
 
@@ -279,7 +280,7 @@ def _scan_record_widths(
 
     unclosed = partial(open_quote_refusal, source_refusal, table)
     with _guarded(open_handle, compression, table, note, facts=facts) as guarded:
-        text = guarded.text("utf-8-sig")
+        text = one_mark(guarded.text("utf-8-sig"), partial(width_refusal, source_refusal, table))
         for line, record in closed_records(text, dialect.delimiter, _record_reader, unclosed):
             if is_blank_record(record):
                 blank += 1

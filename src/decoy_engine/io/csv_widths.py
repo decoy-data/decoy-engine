@@ -1,4 +1,4 @@
-"""The width check of every pandas CSV read: no record has more fields than the header.
+"""The width check of every pandas CSV read: each record has as many fields as the header.
 
 pandas gives such a file no error to rely on. When the first record is wider than the header it
 takes the first fields as row labels, so every value stands under the wrong name. It does not look
@@ -11,8 +11,9 @@ A read of the first rows only is checked for those rows: a sample is not refused
 Rule: a value stands under the name at its position. Extra fields at the end of a record that are
 all empty (nothing between the delimiters, or `""`) are cut out of the stream, as a spreadsheet or an
 export with a delimiter at the end writes them, so pandas sees the header's width. A record with an
-extra field that holds anything, a blank included, is refused. A shorter record passes: pandas leaves
-its last columns empty and moves no value.
+extra field that holds anything, a blank included, is refused. So is a record with fewer fields than
+the header: pandas would leave its last columns empty, but a cell missing in the middle looks the
+same and moves every later value under the name before it. A blank record is no record.
 
 The records are those of pandas and of the stdlib `csv` parser: a quote opens a field only at its
 start, and a quoted field can hold delimiters and line ends. Vector parsers (simdcsv, DuckDB) look
@@ -75,6 +76,7 @@ def is_blank_record(record: Sequence[str]) -> bool:
 
 
 _BOM = b"\xef\xbb\xbf"
+TWO_MARKS = "starts with two byte order marks; save it again as UTF-8"
 _BLANKS = " \t"
 
 
@@ -105,6 +107,7 @@ class RecordWidths:
         self._read = read
         self._blanks = _BLANKS.replace(delimiter, "") + "\r"
         self._expected: int | None = None  # the header's width, once it is read
+        self._end_note = ""
         self._started = False
         self._ending = False  # the file is at its end
         self._tail: list[bytes] = []  # the pieces of a line without its end yet
@@ -151,9 +154,8 @@ class RecordWidths:
         """Count the records of whole lines and drop their empty extra fields."""
         if not self._started:
             self._started = True
-            if self._c_parser and block.startswith(_BOM):
-                # The Python parser splits the fields with the mark in the text.
-                return _BOM + self._block(block[len(_BOM) :])
+            if block.startswith(_BOM):
+                return self._block(_unmarked(block, self._refuse))
         before, head = 0, b""  # fields of the open record in earlier blocks; bytes to pass on as is
         if self._open:
             after = _closing_quote(block)
@@ -199,10 +201,17 @@ class RecordWidths:
         """Count when each line is one record. `ends` is one less than the fields of each."""
         ends[0] += before
         limit = self._expected or 0
-        if max(ends) >= limit:
+        least = limit - 1
+        if max(ends) >= limit or min(ends) < least:
             lines = block.split(b"\n")
             for at, count in enumerate(ends):
-                if count < limit:
+                if count == least:
+                    continue
+                if count < least:
+                    if count or not self._is_blank(lines[at].decode("latin-1"), []):
+                        record = self._records + self._filled(block, ends[: at + 1])
+                        self._stop(record, at, count + 1)
+                        break
                     continue
                 kept = self._without_empty(lines[at], count + 1 - limit)
                 if kept is None:
@@ -256,7 +265,7 @@ class RecordWidths:
             widths = list(map(len, self._read(lines, self._delimiter)))
             empty = widths.count(0)
             quick = widths[-1] == 0 and 1 not in widths and (self._c_parser or empty == 1)
-            if quick and max(widths) <= self._expected:
+            if quick and set(widths) <= {0, self._expected}:
                 self._records += len(widths) - empty
                 self._lines += len(lines) - 1
                 return block
@@ -271,7 +280,7 @@ class RecordWidths:
         return b"".join(line + b"\n" for line in kept if line is not None)
 
     def _walk(self, lines: list[str], before: int) -> tuple[dict[int, bytes | None], int]:
-        """`_count_parsed` record by record: the header, an open field, a blank or a wide record.
+        """`_count_parsed` record by record: the header, an open field, a blank, short or wide record.
         Returns the lines that change (None: the line goes), and how many lines are done with."""
         self._wait = 0
         cuts: dict[int, bytes | None] = {}
@@ -304,11 +313,15 @@ class RecordWidths:
                 break
             # A record that began in an earlier block has a quote, so the C parser keeps it.
             blank = not self._open_line and self._is_blank(lines[start], record)
+            if not blank and self._expected is not None and width < self._expected:
+                self._stop(self._records + 1, start, width)
+                break  # past the rows that are asked for
             if blank and not self._c_parser:
                 for at in range(start, reader.line_num):
                     cuts[at] = None
             if self._expected is None:
                 self._expected = None if blank else width
+                self._end_note = "" if blank or record[-1] else ". The header's last name is empty"
             elif not blank:
                 self._records += 1
             before, start, self._open_line = 0, reader.line_num, 0
@@ -323,11 +336,39 @@ class RecordWidths:
         # Records count from 1 after the header, as rows do.
         # An open quoted field ends in a later piece, and more fields can follow it.
         count = found if complete else f"at least {found}"
+        fields = "field" if count == 1 else "fields"
+        if found < (self._expected or 0):
+            repair = (
+                "; a cell may be missing in the middle of the row. A row that leaves out empty "
+                f"cells at its end needs its delimiters{self._end_note}"
+            )
+        else:
+            repair = (
+                ", and the extra fields are not all empty; put quotes around a value that holds "
+                "the delimiter, remove the extra fields, or name every field in the header"
+            )
         raise self._refuse(
-            f"record {record} (line {at}) has {count} fields but the header has {self._expected}, "
-            "and the extra fields are not all empty; put quotes around a value that holds the "
-            "delimiter, remove the extra fields, or name every field in the header"
+            f"record {record} (line {at}) has {count} {fields} but the header has "
+            f"{self._expected}{repair}"
         )
+
+
+def _unmarked(block: bytes, refuse: Callable[[str], Exception]) -> bytes:
+    """`block` without its byte order mark, which neither parser of pandas gets: the Python one
+    takes a quote after it as text. A second mark is refused, because pandas would take that off
+    too and read another header than the one counted here."""
+    rest = block[len(_BOM) :]
+    if rest.startswith(_BOM):
+        raise refuse(TWO_MARKS)
+    return rest
+
+
+def one_mark(lines: Iterable[str], refuse: Callable[[str], Exception]) -> Iterator[str]:
+    """`lines` of a text decoded as `utf-8-sig`, refusing a file that began with a second mark."""
+    for at, line in enumerate(lines):
+        if not at and line.startswith("\ufeff"):
+            raise refuse(TWO_MARKS)
+        yield line
 
 
 def closed_records(

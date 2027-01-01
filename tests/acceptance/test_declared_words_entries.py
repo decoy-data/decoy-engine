@@ -105,9 +105,11 @@ def test_a_projection_leaves_the_other_columns_alone(
 
 
 @pytest.mark.parametrize("sep", [",", "§"], ids=["comma", "two bytes"])
-def test_the_missing_end_of_a_short_row_is_empty(sep: str, tmp_path: Path) -> None:
+def test_the_empty_end_of_a_row_is_empty(sep: str, tmp_path: Path) -> None:
     cfg = _config(tmp_path, ["x"], TEXT, sep)
-    Path(cfg["sources"]["t"]["path"]).write_text(f"id{sep}v{sep}u\n1{sep}NA{sep}a\n2\n", "utf-8")
+    Path(cfg["sources"]["t"]["path"]).write_text(
+        f"id{sep}v{sep}u\n1{sep}NA{sep}a\n2{sep}{sep}\n", "utf-8"
+    )
     counted = {c.name: c.null_count for c in profile_source(cfg, seed=7).tables[0].columns}
     assert counted == {"id": 0, "v": 1, "u": 1}
     descriptor = profile_descriptors(cfg)["t"]

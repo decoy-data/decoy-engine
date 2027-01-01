@@ -189,6 +189,8 @@ def split_record_fields(record: bytes) -> list[str] | None:
         text = record.decode("utf-8-sig")
     except UnicodeDecodeError:
         return None
+    if text.startswith("\ufeff"):
+        return None  # a second mark, which pyarrow and this split would read apart
     text = text.removesuffix("\n").removesuffix("\r")
     fields: list[str] = []
     n = len(text)

@@ -1438,7 +1438,7 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   is a `ValueError`, and a repeated name means its first column (the others are text).
   `read_csv_bytes` takes `dtype`, `exact_text` and `column_types` with the same result; without
   one, every cell is exact text. `dtype=str` with the default dialect
-  equals `pd.read_csv(path, dtype=str)` when no record is wider than the header.
+  equals `pd.read_csv(path, dtype=str)` when every record has as many fields as the header.
   With `dtype=None` a column that holds a number with an exponent of ten or more digits
   is text (2026-12-27); every other column that has no declared type has the type and the
   values of `pd.read_csv(path)`. A column with a declared `logical_type` is read as exact text
@@ -1446,7 +1446,8 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   at its position and no field becomes a row label (2026-12-28, a pre-GA break). Extra fields at the
   end of a record that are all empty (nothing between the delimiters, or `""`; a blank is a value) are
   dropped; a record with an extra field that holds something is refused before its values are
-  returned. A shorter record has empty last columns. The text names the record, its first line and
+  returned. A record with fewer fields than the header is refused too; a blank line is no record
+  (CSV-SHORT, 2027-01-01). The text names the record, its first line and
   both counts: the exact number of fields, or `at least N` when a quoted field of the record is
   still open where the refusal falls. A bounded read (`nrows`), a head sample of a scan and a profile sample
   are checked for the records they return. The cloud CSV readers and `read_csv_bytes` follow the
@@ -2453,7 +2454,8 @@ column, and it is still raised for a decoder failure the read cannot name. An em
 `EmptyDataError`, an unclosed quote a pandas parser error (or `FileAccessReadError` under a strict policy), and a
 headerless file that is empty or ends inside quotes gave `source_file.column_count_mismatch`. A NUL byte, a lone
 carriage return and a row with too many fields keep their codes. A row with too few fields is still accepted, and
-no file that was read before is refused. Pre-GA, this is the dated entry. No config key, plan hash, artifact shape
+no file that was read before is refused (short rows changed by CSV-SHORT, below). Pre-GA, this is the dated
+entry. No config key, plan hash, artifact shape
 or golden baseline changes.
 
 **Truncate reads whole numbers with empty cells (decided 2026-12-27).** A `truncate` column of
@@ -2883,6 +2885,13 @@ its output and its plan hash, except in the foreign-key case above. `keep` keeps
 `run_pipeline_isolated` with `mem_cap_bytes` refuses with `runtime/isolated_memory_cap_unsupported` before a child starts,
 and the sample probe runs without a cap. On macOS the probe now returns a measured number, so it can admit or refuse a
 job. On Linux nothing changes. No plan hash, artifact shape, output value or config key changes.
+
+**Pre-GA correction (short CSV records are refused, CSV-SHORT, 2027-01-01).** Breaking, no shim and no
+setting: a record of a headed CSV that is not blank and has fewer fields than the header is refused
+with `source_file.column_count_mismatch` by every CSV read. Before, it was read with empty last
+columns. A headerless file was already refused. The message names the record, the line and both
+counts. A read of the first rows checks those rows only. No config key, plan hash, artifact shape,
+vault format or golden baseline changes.
 
 **Pre-GA change (one memory notice, and two refusals lifted, MEM-NOTICE, 2026-12-31).** A job that holds its data and
 may need more memory than there is sends `route/memory_may_not_fit`, and records `quality_metrics["memory_notice"]`
