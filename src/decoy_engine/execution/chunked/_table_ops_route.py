@@ -72,6 +72,8 @@ def _blocked(ctx: PipelineRunContext, table: str) -> str | None:
         return "not_one_table"
     if not isinstance(source, LazySource) or ctx.source_loader is not None:
         return "source_not_lazy"
+    if ctx.sink is None:  # asked first: such a job is no candidate, whatever else holds
+        return str(reasons.route.NO_SINK)
     # The suite compares output rows with source rows, which the ops move.
     if post_scan_gate_applies(ctx.config):
         return "resident_consumer"

@@ -410,8 +410,13 @@ def sink_open() -> bool:
 def _depends_on_sink(ctx: PipelineRunContext, decision: RouteDecision) -> bool:
     """Whether a run that names a sink could hold nothing where this one holds its data. A token
     vault takes no sink, so its answer never depends on one."""
+    from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
+
     if ctx.sink is not None or ctx.vault_writer is not None:
         return False
+    # One table with transforms may stream into a sink; only the run can tell from the data.
+    if len(ctx.table_kinds) == 1 and transform_bearing_mask_tables(ctx.config):
+        return holding_path(ctx, decision, None) is not None
     return holding_path(ctx, decision, None) is not None and (
         holding_path(ctx, decision, _AnySink()) is None
     )

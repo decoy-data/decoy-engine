@@ -500,3 +500,27 @@ def test_the_ops_run_once_on_the_streamed_route(
 
     assert got.quality_metrics["table_ops"] == {"lane": "stream"}
     assert calls == [ROWS]
+
+
+def test_invalid_text_only_in_rows_a_limit_drops_is_accepted(tmp_path: Path) -> None:
+    # Decided on purpose: a column no op names is judged only in the rows that are kept.
+    cells = pa.array([b"ok"] * 20_000 + [b"\xff"]).view(pa.string())
+    table = _source(len(cells)).select(["k"]).append_column("x", cells)
+    path = b6b.write(table, tmp_path / "in.parquet")
+    columns = [support.redact_col("k"), support.pass_col("x")]
+    cfg = _config(path, [{"op": "limit", "n": 10}], columns)
+
+    status, got = _accepted(cfg, path, tmp_path, "out")
+
+    assert status == "ran"
+    assert got.column("x").to_pylist() == ["ok"] * 10
+    assert got.num_rows == 10
+
+
+def test_a_checked_job_without_a_sink_carries_no_note(tmp_path: Path) -> None:
+    cfg, table = _job(tmp_path, _TRANSFORMS["filter"])
+    cfg["post_scan"] = {"enabled": True, "integrity": True}
+
+    got = _run(cfg, b6b.lazy(cfg_path(cfg)))
+
+    assert "table_ops" not in got.quality_metrics

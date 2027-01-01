@@ -39,7 +39,7 @@ def _fall_back(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _need(events: Events) -> int:
     (notice,) = events.notices()
-    return int(notice.reason.context.counts["need_bytes"])
+    return int(dict(notice.reason.context.counts)["need_bytes"])
 
 
 def test_a_limit_between_the_lane_and_the_whole_table_notices_only_the_fallback(
@@ -69,3 +69,24 @@ def test_a_limit_between_the_lane_and_the_whole_table_notices_only_the_fallback(
     result, events = _run(tmp_path / "d", monkeypatch, limit, "told")
     assert result.quality_metrics["table_ops"]["lane"] == "full_frame"
     assert len(events.notices()) == 1
+
+
+def test_a_plan_without_a_sink_calls_its_notice_provisional(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from decoy_engine.execution import explain_pipeline
+    from tests.unit.execution import _auto_chunk_support as support
+
+    _small_machine(monkeypatch, 1)
+    cfg, _ = jobs._job(tmp_path, FILTER, rows=ROWS)
+    source = {jobs.TABLE: b6b.lazy(jobs.cfg_path(cfg))}
+    sink, _ = b6a.real_sink(tmp_path, "out")
+    kwargs = {"auto_chunk_threshold_rows": jobs.THRESHOLD, "chunk_size_rows": 5_000}
+
+    for given in (None, sink):
+        plan = explain_pipeline(
+            cfg, source, sink=given, engine_version=support.ENGINE_VERSION, **kwargs
+        )
+
+        assert plan.memory_notice_due is True
+        assert plan.memory_notice_provisional is True
