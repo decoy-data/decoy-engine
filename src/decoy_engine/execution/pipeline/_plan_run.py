@@ -26,6 +26,7 @@ from decoy_engine.execution._planner import (
 )
 from decoy_engine.execution._substrate import require_optional_nonempty_str
 from decoy_engine.execution._transforms_prepare import prepare_transform_sources
+from decoy_engine.execution.chunked._table_ops_route import decide_with_table_ops
 from decoy_engine.execution.pipeline._native_notice import memory_scope
 from decoy_engine.execution.pipeline._route_plan import RoutePlan, initial_route_plan
 from decoy_engine.execution.pipeline._run_tuning import RunTuning, tuning_keywords
@@ -62,6 +63,7 @@ class PlannedRun:
     refusals: dict[Any, Any]
     stage: SubsetStageScope
     progress: ProgressChannel
+    table_ops: dict[str, str] | None = None  # the lane of a job with table transforms
 
 
 @contextmanager
@@ -179,10 +181,9 @@ def plan_run(
         )
         ctx = _dispatch.with_post_scan_detectors(ctx, detectors)
         with collect_refusals() as refusals, memory_scope(key_provider):
-            decision = _ctx.decide_route(ctx)
-            yield PlannedRun(
-                ctx, decision, initial_route_plan(ctx, decision), refusals, stage, channel
-            )
+            ctx, decision, ops = decide_with_table_ops(ctx, _ctx.decide_route)
+            route = initial_route_plan(ctx, decision)
+            yield PlannedRun(ctx, decision, route, refusals, stage, channel, ops)
 
 
 @entry_point

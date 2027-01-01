@@ -284,4 +284,6 @@ def execute_planned_route(planned: PlannedRun, explain_plan: bool) -> ExecutionR
         result = dispatch.execute_route(planned.ctx, planned.decision, planned.refusals)
     done = completed_route_plan(planned.plan, result.quality_metrics)
     stamp_route_plan(result.quality_metrics, done, explain_plan=explain_plan)
+    if planned.table_ops is not None:
+        result.quality_metrics["table_ops"] = planned.table_ops
     return result

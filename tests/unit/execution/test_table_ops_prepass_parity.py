@@ -274,54 +274,19 @@ def test_the_prepass_declines_what_needs_the_whole_table(ops: list[dict[str, Any
     assert _prepass(_config(ops), _people(), 3).declined is not None
 
 
-# ── columns that no op reads ──────────────────────────────────────────────────
+# ── columns that no op names ──────────────────────────────────────────────────
+# The prepass does not convert them: the lane treats them as in the same job without transforms.
 
-_I64 = 2**63 - 1
-
-# Proven to convert for every value, so such a column is left out of the prepass.
-_LEFT_OUT: dict[str, tuple[pa.DataType, list[Any]]] = {
-    "string": (pa.string(), ["a", "", None]),
-    "large_string": (pa.large_string(), ["a", None, "b"]),
-    "bool": (pa.bool_(), [True, False, None]),
-    "int8": (pa.int8(), [-128, 127, None]),
-    "int16": (pa.int16(), [-32768, 32767, None]),
-    "int32": (pa.int32(), [-(2**31), 2**31 - 1, None]),
-    "int64": (pa.int64(), [-_I64 - 1, _I64, None]),
-    "uint8": (pa.uint8(), [0, 255, None]),
-    "uint16": (pa.uint16(), [0, 65535, None]),
-    "uint32": (pa.uint32(), [0, 2**32 - 1, None]),
-    "uint64": (pa.uint64(), [0, 2**64 - 1, None]),
-    "float32": (pa.float32(), [float("inf"), float("nan"), None]),
-    "float64": (pa.float64(), [float("-inf"), 1.7e308, None]),
-    **{
-        f"timestamp_{unit}{'_tz' if zone else ''}": (
-            pa.timestamp(unit, tz=zone),
-            [-_I64, _I64, None],
-        )
-        for unit in ("s", "ms", "us", "ns")
-        for zone in (None, "Europe/Oslo")
-    },
-}
-
-# Converted batch by batch in the prepass and thrown away, so a late bad value still refuses.
-_CHECKED: dict[str, tuple[pa.DataType, Any]] = {
-    "date32": (pa.date32(), 2**31 - 1),
-    "date64": (pa.date64(), 86_400_000 * 3_000_000),
-}
-
-# Not on the list: the job keeps today's path.
-_DECLINED: dict[str, pa.Array] = {
-    "time32": pa.array([1, None], pa.time32("s")),
-    "time64_us": pa.array([1, None], pa.time64("us")),
-    "time64_ns": pa.array([1000, None], pa.time64("ns")),
-    "decimal128": pa.array([None, None], pa.decimal128(38, 0)),
-    "duration": pa.array([1, None], pa.duration("ns")),
-    "binary": pa.array([b"x", None], pa.binary()),
-    "float16": pa.array([None, None], pa.float16()),
-    "null": pa.array([None, None], pa.null()),
-    "dictionary": pa.array(["x", None]).dictionary_encode(),
-    "list": pa.array([[1], None], pa.list_(pa.int64())),
-    "struct": pa.array([{"a": 1}, None], pa.struct([("a", pa.int64())])),
+_UNNAMED: dict[str, pa.Array] = {
+    "string": pa.array(["a", "", None]),
+    "uint64": pa.array([0, 2**64 - 1, None], pa.uint64()),
+    "date32": pa.array([0, None, 1], pa.int32()).cast(pa.date32()),
+    "date32_past_year_9999": pa.array([0, None, 2**31 - 1], pa.int32()).cast(pa.date32()),
+    "time64_ns": pa.array([1, 1000, None], pa.time64("ns")),
+    "unknown_zone": pa.array([0, None, 1], pa.timestamp("us", tz="No/Such_Zone")),
+    "decimal128": pa.array([None, None, None], pa.decimal128(38, 0)),
+    "dictionary": pa.array(["x", None, "y"]).dictionary_encode(),
+    "struct": pa.array([{"a": 1}, None, {"a": 2}], pa.struct([("a", pa.int64())])),
 }
 
 
@@ -329,78 +294,20 @@ def _with_column(values: pa.Array) -> pa.Table:
     return pa.table({"k": pa.array(range(len(values))), "x": values})
 
 
-def _of(kind: pa.DataType, cells: list[Any]) -> pa.Array:
-    if pa.types.is_date(kind):  # from the stored number, so that a value past year 9999 builds
-        width = pa.int32() if pa.types.is_date32(kind) else pa.int64()
-        return pa.array(cells, width).cast(kind)
-    return pa.array(cells, kind)
+@pytest.mark.parametrize("name", _UNNAMED)
+def test_a_column_no_op_names_is_not_read(name: str) -> None:
+    found = _prepass(_config([_filter("k >= 1")]), _with_column(_UNNAMED[name]), 1)
+
+    assert found.declined is None
+    assert found.positions.to_pylist() == [1, 2]
 
 
-@pytest.mark.parametrize("ops", [[_filter("k >= 0")], [_drop("x")]], ids=["unread", "dropped"])
-@pytest.mark.parametrize("name", _LEFT_OUT)
-def test_a_listed_type_is_left_out_and_changes_nothing(name: str, ops: list) -> None:
-    kind, cells = _LEFT_OUT[name]
-    config, whole = _config(ops), _with_column(_of(kind, cells))
-
-    assert _oracle(config, whole)[0] == "rows"
-    assert _outcome(lambda: _rebuilt(config, whole, 1)) == _oracle(config, whole)
+_NAMED = {k: v for k, v in _UNNAMED.items() if k not in {"date32_past_year_9999"}}
 
 
-@pytest.mark.parametrize("ops", [[_filter("k >= 0")], [_drop("x")]], ids=["unread", "dropped"])
-@pytest.mark.parametrize("name", _CHECKED)
-def test_a_late_date_out_of_range_refuses_as_before(name: str, ops: list) -> None:
-    kind, bad = _CHECKED[name]
-    config, whole = _config(ops), _with_column(_of(kind, [0, None, 0, bad]))
-
-    expected = _oracle(config, whole)
-    assert expected[0] == "refused", expected
-    assert _outcome(lambda: _rebuilt(config, whole, 1)) == expected
-
-
-@pytest.mark.parametrize("name", _CHECKED)
-def test_a_date_column_in_range_stays_on_the_lane(name: str) -> None:
-    kind, _ = _CHECKED[name]
-    config, whole = _config([_drop("x")]), _with_column(_of(kind, [0, None, 0]))
-
-    assert _outcome(lambda: _rebuilt(config, whole, 1)) == _oracle(config, whole)
-
-
-# Which of several bad columns is named may differ from the whole table. That the job is refused
-# may not: every value that is refused today is refused.
-
-
-@pytest.mark.parametrize("at", [0, 1, 3], ids=["first_batch", "middle_batch", "last_batch"])
-@pytest.mark.parametrize("read", [False, True], ids=["unread", "read"])
-@pytest.mark.parametrize("name", _CHECKED)
-def test_every_date_value_refused_today_is_refused(name: str, read: bool, at: int) -> None:
-    kind, bad = _CHECKED[name]
-    cells = [0, 0, 0, 0]
-    cells[at] = bad
-    whole = pa.table({"k": pa.array(range(4)), "x": _of(kind, cells)})
-    config = _config([_filter("x == x" if read else "k >= 0")])
-
-    assert _oracle(config, whole)[0] == "refused"
-    assert _outcome(lambda: _rebuilt(config, whole, 1))[0] == "refused"
-
-
-@pytest.mark.parametrize("name", _CHECKED)
-def test_an_unread_date_column_in_range_stays_on_the_lane(name: str) -> None:
-    kind, _ = _CHECKED[name]
-    config, whole = _config([_filter("k >= 1")]), _with_column(_of(kind, [0, None, 0]))
-
-    assert _outcome(lambda: _rebuilt(config, whole, 1)) == _oracle(config, whole)
-
-
-@pytest.mark.parametrize("name", _DECLINED)
-def test_an_unlisted_type_that_no_op_names_keeps_todays_path(name: str) -> None:
-    whole = _with_column(_DECLINED[name])
-
-    assert _prepass(_config([_filter("k >= 0")]), whole, 1).declined == "unread_column_type"
-
-
-@pytest.mark.parametrize("name", _DECLINED)
+@pytest.mark.parametrize("name", _NAMED)
 def test_a_dropped_column_is_read_as_it_is(name: str) -> None:
-    config, whole = _config([_drop("x")]), _with_column(_DECLINED[name])
+    config, whole = _config([_drop("x")]), _with_column(_NAMED[name])
 
     assert _outcome(lambda: _rebuilt(config, whole, 1)) == _oracle(config, whole)
 
@@ -412,6 +319,14 @@ def test_a_dropped_time_column_with_one_late_nanosecond_still_refuses() -> None:
     expected = _oracle(config, whole)
     assert expected[0] == "refused", expected
     assert _outcome(lambda: _rebuilt(config, whole, 1)) == expected
+
+
+def _of(kind: pa.DataType, cells: list[Any]) -> pa.Array:
+    return (
+        pa.array(cells, pa.int64()).cast(kind)
+        if pa.types.is_date64(kind)
+        else pa.array(cells, kind)
+    )
 
 
 def test_a_declined_job_reads_nothing() -> None:
@@ -498,18 +413,6 @@ def _footed(table: pa.Table, columns: list[dict[str, Any]], index: list[Any]) ->
 def _entry(name: str, pandas_type: str, numpy_type: str | None) -> dict[str, Any]:
     entry = {"name": name, "field_name": name, "pandas_type": pandas_type, "metadata": None}
     return entry if numpy_type is None else {**entry, "numpy_type": numpy_type}
-
-
-def test_a_footer_that_narrows_a_column_no_op_names_keeps_todays_path() -> None:
-    whole = _footed(
-        pa.table({"k": pa.array([1]), "x": pa.array([128])}),
-        [_entry("k", "int64", "int64"), _entry("x", "int8", "Int8")],
-        [],
-    )
-    config = _config([_filter("k >= 0")])
-
-    assert _oracle(config, whole)[0] == "refused"
-    assert _prepass(config, whole, 1).declined == "unread_column_footer"
 
 
 def test_an_unusable_footer_over_a_stored_index_keeps_todays_path() -> None:

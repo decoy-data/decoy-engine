@@ -650,6 +650,13 @@ route does not depend on the memory the host has, so each route needs its own gu
    times its Arrow size. Memory grows with the row count: the baseline record measures about 2 GB
    per million rows for the W2 column mix.
 
+**Table transforms.** An `auto` run of one table with `filter`, `derive`, `drop_column`, `limit`
+or `dedupe` on named columns streams when the same job without them would. The ops read only the
+columns they name, once and whole; the rows they keep and the columns they derive are then added
+to a second read of the source. A column no op names is treated as in the job without transforms.
+A file written by pandas with a stored index keeps the whole table in memory when a column could
+be left out.
+
 A job on the full-frame route is priced before it runs. The check is one verdict with three
 outcomes: `FIT`, `INSUFFICIENT` and `UNKNOWN`. It reads the memory ceiling `H` that the host or
 cgroup enforces, and an admission ceiling `A` of 85% of `H`.

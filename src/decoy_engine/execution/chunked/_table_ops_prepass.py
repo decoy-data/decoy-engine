@@ -13,9 +13,9 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from decoy_engine._pandas_meta._columns import stored_index_fields
-from decoy_engine._pandas_meta._descriptors import column_metadata, pairs_for
 from decoy_engine._pandas_meta._effective import effective_meta
 from decoy_engine.config import (
     DERIVED_ORIGIN,
@@ -31,7 +31,6 @@ from decoy_engine.execution import _transforms
 from decoy_engine.execution._transforms_table import (
     prepare_table_ops,
     run_table_ops,
-    to_transform_frame,
 )
 from decoy_engine.expressions import columns_read
 from decoy_engine.io.source_dates import check_source_dates
@@ -44,7 +43,6 @@ Declined = Literal[
     "sort",
     "dedupe_all_columns",
     "expression_columns_unknown",
-    "unread_column_type",
     "unread_column_footer",
     "no_columns_left",
 ]
@@ -53,45 +51,24 @@ Declined = Literal[
 @dataclass(frozen=True)
 class TableOpsPrepass:
     """What the ops leave. `declined` says why the job keeps the whole-table route; then nothing
-    was read and the other two are None."""
+    was read and the rest is None."""
 
     positions: pa.Array | None = None  # source positions of the rows kept, in output order
     derived: pa.Table | None = None  # the derived columns that survive, one row per position
+    schema: pa.Schema | None = None  # every surviving column, in output order, without metadata
+    null_counts: Mapping[str, int] | None = None  # of the kept rows, per column of `schema`
+    source_rows: int | None = None
     declined: Declined | None = None
 
 
-def _converts_for_every_value(kind: pa.DataType) -> bool:
-    """Types whose pandas conversion cannot refuse, so a column no op reads can be left out."""
-    return (
-        pa.types.is_string(kind)
-        or pa.types.is_large_string(kind)
-        or pa.types.is_boolean(kind)
-        or pa.types.is_integer(kind)
-        or pa.types.is_float32(kind)
-        or pa.types.is_float64(kind)
-        or pa.types.is_timestamp(kind)
-    )
-
-
-def _footer_allows_leaving_out(schema: pa.Schema, omitted: list[pa.Field]) -> bool:
-    """Whether converting without `omitted` is the same as converting with them. pandas reads the
-    whole footer: a recorded type can refuse a value, and an entry it cannot use decides whether
-    any is read. So: no footer, or a usable one with no stored index that records each omitted
-    column as what it is."""
-    if not omitted or b"pandas" not in (schema.metadata or {}):
+def _footer_allows_leaving_out(schema: pa.Schema) -> bool:
+    """Whether leaving a column out keeps how the named ones are read. pandas reads the whole
+    footer: an entry it cannot use decides whether any is read, and a stored index takes a column
+    out of the data."""
+    if b"pandas" not in (schema.metadata or {}):
         return True
     meta = effective_meta(schema)
-    if meta.blob is None or meta.index_names:
-        return False
-    recorded = {
-        c.get("field_name"): (c["pandas_type"], c["numpy_type"], c.get("metadata"))
-        for c in meta.columns
-    }
-    return all(
-        pairs_for(f.type)
-        and recorded.get(f.name) == (*pairs_for(f.type)[0], column_metadata(f.type))
-        for f in omitted
-    )
+    return meta.blob is not None and not meta.index_names
 
 
 def _named_columns(ops: Collection[TransformOp]) -> set[str] | Declined:
@@ -142,18 +119,18 @@ def prepass_table_ops(
         return TableOpsPrepass(declined=named)
     index = stored_index_fields(schema)
     # With no column left the whole table has no row left either, which positions cannot say.
-    if not final_bindings([n for n in schema.names if n not in index], ops):
+    bindings = final_bindings([n for n in schema.names if n not in index], ops)
+    if not bindings:
         return TableOpsPrepass(declined="no_columns_left")
 
+    # A column no op names is not converted here: the lane treats it as it does in the same job
+    # without transforms.
     kept = [f.name for f in schema if f.name in named]
-    unread = [f for f in schema if f.name not in named]
-    dates = [f.name for f in unread if pa.types.is_date(f.type)]
-    if any(f.name not in dates and not _converts_for_every_value(f.type) for f in unread):
-        return TableOpsPrepass(declined="unread_column_type")
-
-    if not _footer_allows_leaving_out(schema, unread):
+    if len(kept) < len(schema) and not _footer_allows_leaving_out(schema):
         return TableOpsPrepass(declined="unread_column_footer")
 
+    carried = [name for name, origin in bindings if origin != DERIVED_ORIGIN]
+    valid: dict[str, list[pa.Array]] = {name: [] for name in carried}
     pieces = [schema.empty_table().select(kept)]
     rows = 0
     judged = False
@@ -161,8 +138,8 @@ def prepass_table_ops(
         if date_read is not None:
             check_source_dates(batch, table=table_name, date_read=date_read)
             judged = True
-        for name in dates:  # no op reads it, but a value pandas cannot hold must still refuse
-            to_transform_frame(batch.select([name]))
+        for name, masks in valid.items():
+            masks.extend(batch.column(name).is_valid().chunks)
         if kept:
             pieces.append(batch.select(kept))
         rows += batch.num_rows
@@ -174,6 +151,19 @@ def prepass_table_ops(
 
     positions: list[pa.Array] = []
     result = run_table_ops(config, table_name, narrow, ops, positions=positions)
-    bindings = final_bindings(narrow.column_names, ops)
-    derived = result.select([n for n, origin in bindings if origin == DERIVED_ORIGIN])
-    return TableOpsPrepass(positions=positions[0], derived=derived)
+    made = final_bindings(narrow.column_names, ops)
+    derived = result.select([n for n, origin in made if origin == DERIVED_ORIGIN])
+    fields = [
+        schema.field(name) if name in valid else pa.field(name, derived.column(name).type)
+        for name, _ in bindings
+    ]
+    nulls = {
+        name: len(positions[0]) - _true_at(masks, positions[0]) for name, masks in valid.items()
+    }
+    nulls |= {name: derived.column(name).null_count for name in derived.column_names}
+    return TableOpsPrepass(positions[0], derived, pa.schema(fields), nulls, rows)
+
+
+def _true_at(masks: list[pa.Array], positions: pa.Array) -> int:
+    held = pa.chunked_array(masks, pa.bool_()).take(positions)
+    return int(pc.sum(held).as_py() or 0)
