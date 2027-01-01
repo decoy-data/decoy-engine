@@ -487,8 +487,7 @@ def column_facts(
     for src_batch, out_batch in pairs:
         for c in wanted:
             if src_batch is not None and c in compared and tallies[c].error is None:
-                # Typed arrays straight to the authority; one column that cannot be compared does
-                # not take the other columns down with it.
+                # Typed arrays to the authority; one bad column does not take the others down.
                 _add_identity(
                     tallies[c],
                     output.compare(

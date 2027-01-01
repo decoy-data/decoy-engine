@@ -47,7 +47,6 @@ from decoy_engine.verification.postmask._column_facts import (
 from decoy_engine.verification.postmask._contracts import (
     OutputContract,
     compare_column,
-    contracted,
     form_checked,
     output_contracts,
 )
@@ -67,6 +66,7 @@ from decoy_engine.verification.postmask._kept import (
 )
 from decoy_engine.verification.postmask._keys import KeyResult, with_memory_marker
 from decoy_engine.verification.postmask._stream_input import CellView, TableBatches, from_table
+from decoy_engine.verification.postmask._typed_sources import entry_tables
 from decoy_engine.verification.postmask.distribution import (
     DistributionInput,
     check_distribution,
@@ -199,15 +199,17 @@ def run_post_mask_tables(
     distribution: DistributionInput | None = None,
     writes: Mapping[str, TableWrites] | None = None,
     _kept: Mapping[Column, KeptRows] | None = None,
+    source_is_raw: bool = True,
 ) -> dict[str, Any]:
     """`run_post_mask` over tables the run holds as batches. The caller counted the declared keys
     (`check_keys`) and owns `scratch`; the column suite reads the tables in bounded batches. Regex
     detectors only: a model ask keeps its run resident (`post_scan_resident_reason`)."""
     if _megabytes(memory_limit) > _megabytes(MEMORY_LIMIT):
         raise ValueError("run_post_mask_tables: memory_limit is above the post-scan cap")
+    sources, outputs, refused = entry_tables(source_tables, output_tables, config, source_is_raw)
     report = _assemble(
         dict(config),
-        lambda: (dict(source_tables), contracted(output_tables, config), {}),
+        lambda: (sources, outputs, refused),
         lambda: fk_findings(config, {}, {}, keys),
         scratch=scratch,
         memory_limit=memory_limit,
@@ -215,7 +217,7 @@ def run_post_mask_tables(
         distribution=distribution,
         writes=writes,
         kept=_kept or {},
-        subset=_batch_subset(source_tables, contracted(output_tables, config)),
+        subset=_batch_subset(sources, outputs),
     )
     return with_memory_marker(report, keys)
 

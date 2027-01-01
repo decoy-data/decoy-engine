@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.declared_casting import DeclaredCastRun, compile_inverse
+from decoy_engine.declared_casting import compile_inverse
 from decoy_engine.internal.cell_identity import (
     Column,
     IdentityFacts,
@@ -23,7 +23,7 @@ from decoy_engine.internal.cell_identity import (
 )
 from decoy_engine.internal.cell_text import UnreadableCellError
 from decoy_engine.internal.pandas_missing import is_null_cell
-from decoy_engine.profiling import KEY_BATCH_ROWS, passes_through
+from decoy_engine.profiling import KEY_BATCH_ROWS
 from decoy_engine.verification.postmask._date_sentinels import (
     DeclaredSentinels,
     compare_without_sentinels,
@@ -39,27 +39,19 @@ Compare = Callable[[Column, Column], IdentityFacts | IdentityFailure]
 @dataclass(frozen=True)
 class OutputContract:
     """`decode` gives the value of one non-null published cell, or raises `ValueError` when the
-    cell is not what the formatter writes. `cast` types a source column still held as text by the
-    column's own declared casting. `as_written` is set by the one caller whose source is the
-    input as it stands: the published cells are then compared with it unread."""
+    cell is not what the formatter writes. `as_written` is set by the one caller whose source is
+    the input as it stands: the published cells are then compared with it unread. Sources reach
+    a contract already typed (`_typed_sources`)."""
 
     decode: Callable[[object], object]
-    cast: Callable[[pa.Array], pa.Array] | None = None
     as_written: bool = False
-
-    def typed(self, src: Column) -> Column:
-        """`src` as the run typed it: the whole column cast at once where it is held as text."""
-        if self.cast is None or self.as_written:
-            return src
-        text = _as_text(src)
-        return src if text is None else self.cast(text)
 
     def sides(self, src: Column, out: Column) -> tuple[Column, Column]:
         """`src` and `out` as the values to compare. The published form is checked either way."""
         values = self._published(out)
         if self.as_written:
             return src, out
-        return self.typed(src), _values(values)
+        return src, _values(values)
 
     def form_error(self, cells: Column) -> str | None:
         """The failure code when a published cell is not what the formatter writes."""
@@ -97,31 +89,6 @@ class OutputContract:
 _UNREADABLE = reasons.runtime.POSTMASK_COLUMN_NOT_INSPECTABLE
 
 
-def _as_text(column: Column) -> pa.Array | None:
-    """`column` as an Arrow text or binary array, a dictionary read through; None when it holds
-    anything else."""
-    try:
-        array = (
-            column
-            if isinstance(column, pa.Array | pa.ChunkedArray)
-            else pa.array(column, from_pandas=True)
-        )
-        if isinstance(array, pa.ChunkedArray):
-            array = array.combine_chunks()
-        if pa.types.is_dictionary(array.type):
-            array = array.cast(array.type.value_type)
-    except (pa.ArrowException, TypeError, ValueError, OverflowError):
-        return None
-    kind = array.type
-    held_as_text = (
-        pa.types.is_string(kind)
-        or pa.types.is_large_string(kind)
-        or pa.types.is_binary(kind)
-        or pa.types.is_large_binary(kind)
-    )
-    return array if held_as_text else None
-
-
 def compare_column(
     contract: OutputContract | None,
     compare: Compare,
@@ -129,17 +96,11 @@ def compare_column(
     out: Column,
     declared: DeclaredSentinels | None,
 ) -> IdentityFacts | IdentityFailure:
-    """The identity of one column. The source is typed first, so the rows a column keeps on
-    purpose are picked from typed values, and the output is read back by the contract."""
-    if contract is None:
-        return compare_without_sentinels(compare, src, out, declared)
-    try:
-        typed = contract.typed(src)
-    except Exception as exc:
-        if passes_through(exc):
-            raise
-        return IdentityFailure(type(exc).__name__)
-    return compare_without_sentinels(contract.comparing(compare), typed, out, declared)
+    """The identity of one column: the rows it keeps on purpose left out, and the output read back
+    by the contract."""
+    if contract is not None:
+        compare = contract.comparing(compare)
+    return compare_without_sentinels(compare, src, out, declared)
 
 
 def _values(cells: list[object]) -> pa.Array:
@@ -171,39 +132,9 @@ def output_contracts(
 
 
 def _contract(column: Mapping[str, Any], spec: Any, as_written: bool) -> OutputContract:
+    # A declared string is read back on every route: its source is already the value.
     text = column.get("logical_type") == "string"
-    return OutputContract(
-        decode=compile_inverse(spec),
-        cast=None if text or not column.get("parse_format") else _casting(column),
-        # A declared string is read back on every route: its source is already the value.
-        as_written=as_written and not text,
-    )
-
-
-def _casting(column: Mapping[str, Any]) -> Callable[[pa.Array], pa.Array]:
-    """The column's declared casting over a whole text column, counting and storing nothing. A
-    cell a run would have set aside reads as null, so the rows still line up."""
-    name = column["name"]
-    policy = column.get("error_policy")
-    # Only how the source is read: the mask and the output format play no part in that.
-    only = {
-        **{k: v for k, v in column.items() if k not in ("output_format", "provider_config")},
-        "strategy": "passthrough",
-        "error_policy": "null" if policy == "quarantine" else policy,
-    }
-    config = {"tables": [{"name": _TYPED, "columns": [only]}], "relationships": [], "targets": {}}
-
-    def cast(text: pa.Array) -> pa.Array:
-        # A function-level import, as the cast's other callers have: plan reaches this package.
-        from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
-
-        run = DeclaredCastRun(compile_declared_casting_contract(config))
-        return run.typed_view(_TYPED, name, pa.table({name: text}))
-
-    return cast
-
-
-_TYPED = "typed"
+    return OutputContract(decode=compile_inverse(spec), as_written=as_written and not text)
 
 
 def form_checked(

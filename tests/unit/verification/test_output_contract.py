@@ -189,9 +189,9 @@ def test_the_standalone_checks_use_the_contract() -> None:
     source, output = _frames(dates, [d.strftime("%d.%m.%Y") for d in dates])
     config = _frame_config(OTHER)
 
-    (finding,) = check_policy_validation(source, output, config)
+    (finding,) = check_policy_validation(source, output, config, source_is_raw=False)
     assert (finding.severity, finding.bytes_identical) == ("fail", True)
-    residual = check_residual_pii(output, config, source_frames=source)
+    residual = check_residual_pii(output, config, source_frames=source, source_is_raw=False)
     assert all(r.severity == "fail" for r in residual if r.detector_id)
 
 
@@ -201,7 +201,7 @@ def test_a_changed_date_that_reads_like_its_source_text_is_not_unchanged() -> No
     after = ["02/01/2020", "02/01/2021"]
     source, output = _frames(before, after)
 
-    (finding,) = check_policy_validation(source, output, _frame_config(SAME))
+    (finding,) = check_policy_validation(source, output, _frame_config(SAME), source_is_raw=False)
 
     assert (finding.severity, finding.bytes_identical) == ("info", False)
 
@@ -217,7 +217,9 @@ def test_a_source_the_output_format_cannot_hold_is_not_rendered() -> None:
         "bit_width": 64,
     }
 
-    (finding,) = check_policy_validation(source, output, _frame_config(narrow, "integer"))
+    (finding,) = check_policy_validation(
+        source, output, _frame_config(narrow, "integer"), source_is_raw=False
+    )
 
     assert finding.severity == "info"
 
@@ -233,7 +235,9 @@ def test_a_cell_the_formatter_would_not_write_is_a_failed_check() -> None:
         "bit_width": 64,
     }
 
-    (finding,) = check_policy_validation(source, output, _frame_config(padded, "integer"))
+    (finding,) = check_policy_validation(
+        source, output, _frame_config(padded, "integer"), source_is_raw=False
+    )
 
     assert finding.severity == "error"
 
@@ -242,7 +246,7 @@ def test_a_null_stays_null() -> None:
     source = {"t": pd.DataFrame({"d": pd.Series([dt.date(2020, 1, 1), None], dtype=object)})}
     output = {"t": pd.DataFrame({"d": pd.Series(["01.01.2020", None], dtype=object)})}
 
-    (finding,) = check_policy_validation(source, output, _frame_config(OTHER))
+    (finding,) = check_policy_validation(source, output, _frame_config(OTHER), source_is_raw=False)
 
     assert (finding.severity, finding.bytes_identical) == ("info", True)
 
@@ -360,8 +364,8 @@ def _preserved() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
 def test_preserved_dates_do_not_fail_the_standalone_checks() -> None:
     source, output, config = _preserved()
 
-    (policy,) = check_policy_validation(source, output, config)
-    residual = check_residual_pii(output, config, source_frames=source)
+    (policy,) = check_policy_validation(source, output, config, source_is_raw=False)
+    residual = check_residual_pii(output, config, source_frames=source, source_is_raw=False)
 
     assert policy.severity == "info"
     assert [r.severity for r in residual if r.severity in ("fail", "error")] == []
@@ -371,7 +375,7 @@ def test_a_detector_still_counts_the_published_cells() -> None:
     source, output, config = _preserved()
     config["tables"][0]["columns"][0]["provider_config"] = {}
 
-    (finding,) = check_residual_pii(output, config, source_frames=source)
+    (finding,) = check_residual_pii(output, config, source_frames=source, source_is_raw=False)
 
     assert (finding.detector_id, finding.severity) == ("eu_date", "fail")
     assert finding.match_rate == 1.0
@@ -382,11 +386,13 @@ def test_the_published_form_is_checked_without_a_paired_source(sources: bool) ->
     source, output = _frames([dt.date(2020, 1, 1)] * 3, ["7", "8"])
     config = _frame_config(ZEROS, "integer")
 
-    residual = check_residual_pii(output, config, source_frames=source if sources else None)
+    residual = check_residual_pii(
+        output, config, source_frames=source if sources else None, source_is_raw=False
+    )
 
     assert [r.severity for r in residual] == ["error"]
     if sources:
-        (policy,) = check_policy_validation(source, output, config)
+        (policy,) = check_policy_validation(source, output, config, source_is_raw=False)
         assert policy.severity == "error"
 
 
@@ -410,6 +416,7 @@ def test_identity_cached_before_the_contract_is_not_used(tmp_path: Path) -> None
         {"t": stale},
         config=_frame_config(OTHER),
         keys=(),
+        source_is_raw=False,
         scratch=tmp_path,
         memory_limit="256MB",
     )
@@ -492,7 +499,7 @@ def test_preserved_dates_held_as_text_do_not_fail_the_standalone_checks() -> Non
     assert [r.severity for r in residual if r.severity in ("fail", "error")] == []
 
 
-def test_dictionary_text_is_typed_before_it_is_compared(tmp_path: Path) -> None:
+def test_dictionary_text_is_a_type_the_casting_refuses(tmp_path: Path) -> None:
     dates = [dt.date(2020, 1, 1 + i) for i in range(ROWS)]
     text = pa.array([d.strftime("%m/%d/%Y") for d in dates]).dictionary_encode()
     source = from_table("t", pa.table({"d": text}))
@@ -507,7 +514,7 @@ def test_dictionary_text_is_typed_before_it_is_compared(tmp_path: Path) -> None:
         memory_limit="256MB",
     )
 
-    assert _failed(report) == ["d"]
+    assert [f["severity"] for f in report["policy_validation"]] == ["error"]
 
 
 def test_a_declared_word_of_a_binary_column_is_read_by_the_casting(tmp_path: Path) -> None:
@@ -541,3 +548,72 @@ def test_a_padded_string_left_unchanged_is_found_where_the_source_is_compared_as
     report = run_post_mask(source, output, config=config, _source_as_written=True)
 
     assert _failed(report) == ["d"]
+
+
+def test_fixed_size_binary_is_cast_as_the_run_casts_it(tmp_path: Path) -> None:
+    packed = {"id": "cobol/comp-3/v1", "precision": 5, "scale": 0, "signed": True}
+    cells = [bytes.fromhex("12345c"), bytes.fromhex("00007c")]
+    source = from_table("t", pa.table({"d": pa.array(cells, pa.binary(3))}))
+    output = from_table("t", pa.table({"d": pa.array(["12345", "7"])}))
+    plain = {"id": "decimal/plain/v1", "precision": 5, "scale": 0}
+
+    report = run_post_mask_tables(
+        {"t": source},
+        {"t": output},
+        config=_frame_config(plain, "decimal", parse_format=packed),
+        keys=(),
+        scratch=tmp_path,
+        memory_limit="256MB",
+    )
+
+    assert _failed(report) == ["d"]
+
+
+def test_a_declared_word_of_a_string_column_does_not_hide_the_rows_left_as_they_were() -> None:
+    source, output = _frames(["NA", "AB", "CD"], [None, "AB", "CD"])
+    exact = {"id": "string/exact/v1"}
+    words = {"id": "sentinel/exact/v1", "values": ["NA"]}
+    config = _frame_config(exact, "string", parse_format=exact, sentinel_to_null=words)
+
+    (policy,) = check_policy_validation(source, output, config)
+
+    assert (policy.severity, policy.bytes_identical) == ("fail", True)
+
+
+def test_a_constant_column_is_counted_on_the_typed_values() -> None:
+    source, output = _frames(["10", "NA"], ["10", None])
+    words = {"id": "sentinel/exact/v1", "values": ["NA"]}
+    narrow = {"id": "integer/ascii/v1"}
+    config = _frame_config(narrow, "integer", parse_format=INTEGER, sentinel_to_null=words)
+
+    (policy,) = check_policy_validation(source, output, config)
+
+    assert policy.severity == "info"
+
+
+def test_a_column_the_casting_refuses_is_a_failed_check() -> None:
+    source = {"t": pd.DataFrame({"d": pd.Series(["7", 8], dtype=object)})}
+    output = {"t": pd.DataFrame({"d": pd.Series(["7", "8"], dtype=object)})}
+    config = _frame_config(ZEROS, "integer", parse_format=INTEGER)
+
+    (policy,) = check_policy_validation(source, output, config)
+    residual = check_residual_pii(output, config, source_frames=source)
+
+    assert policy.severity == "error"
+    assert "error" in [r.severity for r in residual]
+
+
+@pytest.mark.parametrize("way", ["resident", "collected-chunks", "sequential-sink"])
+def test_a_run_never_casts_a_source_in_the_checks(
+    way: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run hands the checks typed sources and says so."""
+    from decoy_engine.verification.postmask import _typed_sources
+
+    def cast(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a run's source was cast again by a check")
+
+    monkeypatch.setattr(_typed_sources, "type_source_column", cast)
+    _unshifted(monkeypatch)
+
+    assert _failed(_blocked(tmp_path, way, OTHER)) == ["d"]

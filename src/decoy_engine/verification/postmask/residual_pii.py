@@ -75,6 +75,7 @@ from decoy_engine.verification.postmask._date_sentinels import (
     declared_sentinels,
 )
 from decoy_engine.verification.postmask._kept import Kept, left_findings, with_parent_note
+from decoy_engine.verification.postmask._typed_sources import Refused, typed_frames
 from decoy_engine.verification.postmask.types import ResidualPIIFinding, Severity
 
 # The destroying strategies that replace a whole cell. Not text_redact: it replaces matched spans,
@@ -104,6 +105,7 @@ def check_residual_pii(
     config: dict[str, Any],
     *,
     source_frames: dict[str, pd.DataFrame] | None = None,
+    source_is_raw: bool = True,
 ) -> list[ResidualPIIFinding]:
     """Scan masked output for surviving PII patterns.
 
@@ -128,10 +130,21 @@ def check_residual_pii(
     failed: dict[str, str] = {}
     contracts = output_contracts(config)
     declared = declared_sentinels(config)
+    refused: Refused = {}
+    if source_is_raw and source_frames is not None:
+        source_frames, refused = typed_frames(source_frames, config)
     for table_name, df in output_frames.items():
         try:
             facts[table_name] = {
-                c: _frame_column_facts(table_name, df, c, source_frames, contracts, declared)
+                c: _frame_column_facts(
+                    table_name,
+                    df,
+                    c,
+                    source_frames,
+                    contracts,
+                    declared,
+                    refused.get((table_name, c)),
+                )
                 for c in dict.fromkeys(str(c) for c in df.columns)
             }
         except Exception as exc:
@@ -148,6 +161,7 @@ def _frame_column_facts(
     source_frames: dict[str, pd.DataFrame] | None,
     contracts: Mapping[str, Mapping[str, OutputContract]] = MappingProxyType({}),
     declared: Mapping[tuple[str, str], DeclaredSentinels] = MappingProxyType({}),
+    refused_source: str | None = None,
 ) -> ColumnFacts:
     """The facts one column of a resident frame yields, so the frame check and the batch check
     share `residual_pii_findings` as the only place a finding is built. Read by first position;
@@ -155,11 +169,13 @@ def _frame_column_facts(
     series = df.iloc[:, [str(c) for c in df.columns].index(col_name)]
     comparable = identical = distinct = 0
     out_view = cell_view(series)
-    identity_error = out_view.refused or form_error(contracts, table_name, col_name, series)
+    identity_error = (
+        refused_source or out_view.refused or form_error(contracts, table_name, col_name, series)
+    )
     distinct_error: str | None = None
     excluded: int | None = None
     pair = _aligned_source(source_frames, table_name, col_name, series)
-    if pair is not None:
+    if pair is not None and refused_source is None:
         src_view = cell_view(pair[0])
         refused = src_view.refused or out_view.refused
         # Each failure is the column's own and is recorded by class name only, as the batch

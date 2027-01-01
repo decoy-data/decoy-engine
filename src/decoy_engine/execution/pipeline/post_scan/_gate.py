@@ -375,6 +375,7 @@ class PostScanGate:
             return run_post_mask_tables(
                 {n: self._source_side.batches(n, self._sources[n]) for n in masked},
                 {n: staged[n] for n in masked},
+                source_is_raw=False,  # read through `_source_side`, already typed
                 config=self._config,
                 keys=keys,
                 scratch=self._child("columns"),

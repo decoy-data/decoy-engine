@@ -59,6 +59,7 @@ from decoy_engine.declared_casting._quarantine_protocol import (
     QuarantineRun,
     QuarantineSession,
 )
+from decoy_engine.declared_casting._source_typing import type_source_column
 from decoy_engine.declared_casting._stream import stage_typed_sources
 from decoy_engine.declared_casting._types import CastOutcome
 
@@ -108,6 +109,7 @@ __all__ = [
     "profile_descriptors",
     "round_to_scale",
     "stage_typed_sources",
+    "type_source_column",
     "validate_format_spec",
     "validate_sentinel_spec",
 ]
