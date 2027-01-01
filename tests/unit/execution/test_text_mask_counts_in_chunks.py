@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import run_pipeline
@@ -13,11 +15,14 @@ from decoy_engine.config import PipelineConfig
 _SECRET = "TEXT_MASK_COUNT_SECRET"
 
 
-def _warnings(chunk_rows: int) -> list[dict[str, Any]]:
+def _warnings(folder: Path, chunk_rows: int) -> list[dict[str, Any]]:
+    # Two rows, each with the same short spans: equal warnings when each row is its own chunk.
+    source = pa.table({"s": ["home zip 12345 on file"] * 2})
+    pq.write_table(source, folder / "t.parquet")
     config = {
         "version": 2,
         "global_settings": {"seed": 7, "mask_secret_ref": f"env:{_SECRET}"},
-        "sources": {"t": {"type": "file", "format": "parquet", "path": "t.parquet"}},
+        "sources": {"t": {"type": "file", "format": "parquet", "path": str(folder / "t.parquet")}},
         "tables": [
             {
                 "name": "t",
@@ -36,8 +41,6 @@ def _warnings(chunk_rows: int) -> list[dict[str, Any]]:
         ],
         "targets": {"t": {"type": "file", "format": "parquet", "path": "out.parquet"}},
     }
-    # Two rows, each with the same short spans: equal warnings when each row is its own chunk.
-    source = pa.table({"s": ["home zip 12345 on file"] * 2})
     result = run_pipeline(
         PipelineConfig.model_validate(config).model_dump(),
         {"t": source},
@@ -50,9 +53,9 @@ def _warnings(chunk_rows: int) -> list[dict[str, Any]]:
 
 
 def test_the_sub_floor_count_does_not_depend_on_the_chunk_size(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(_SECRET, "5a" * 32)
-    whole = _warnings(2)
+    whole = _warnings(tmp_path, 2)
     assert [d["total"] for d in whole] == [2]
-    assert _warnings(1) == whole
+    assert _warnings(tmp_path, 1) == whole
