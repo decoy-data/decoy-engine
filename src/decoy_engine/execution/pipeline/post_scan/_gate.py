@@ -331,16 +331,16 @@ class PostScanGate:
         return self._written
 
     def before_commit(self, sink: Any) -> None:
-        """A required gate that has not run when a sink commits reads the sink's staged files
-        back and judges them before anything is published. A sink it cannot read (a foreign
-        class, never trusted) is deferred: the run delivers through it and the result says the
-        output went unchecked. With no sink (the post-condition after the route) a gate that never
-        ran is a wiring fault and refuses."""
+        """A required gate that has not run judges the kept written keys, or reads the sink's
+        staged files back, before anything is published. A sink that asks for the check and has
+        no kept keys is refused. Any other sink it cannot read (a foreign class, never trusted)
+        is deferred. With no sink (the post-condition after the route) it refuses."""
         if self.ran or not self.required:
             return
         if self._written is not None:
             self._decide(self._written.views(), self._sources, True, None)
             return
+        WrittenKeys.refuse_if_asked(sink)
         if sink is not None and not post_scan_output_readable(post_scan_sink_kind(sink)):
             # Flagged even when the route already deferred the gate, so the warning is not lost.
             self.output_unreadable = True

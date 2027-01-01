@@ -14,9 +14,11 @@ from decoy_engine.execution.pipeline.post_scan._gate import (
     settle,
     tee_reader,
 )
+from decoy_engine.execution.pipeline.post_scan._written import WrittenKeys
 
 __all__ = [
     "PostScanGate",
+    "WrittenKeys",
     "active_gate",
     "attach_cast_run",
     "bind_gate",

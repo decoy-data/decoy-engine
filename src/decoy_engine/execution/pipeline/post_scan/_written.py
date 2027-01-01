@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING
 
 import pyarrow as pa
 
-from decoy_engine import fileaccess
+from decoy_engine import fileaccess, reasons
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import (
     MaskedKeyStager,
     check_temp_disk_budget,
@@ -61,6 +62,21 @@ class WrittenKeys:
         self._disk_limit = resolve_temp_disk_budget(fileaccess.scratch_root())
         self._open: dict[str, MaskedKeyStager] = {}
         self._done: dict[str, MaskedKeyStager] = {}
+
+    @staticmethod
+    def refuse_if_asked(sink: object) -> None:
+        """Refuse a run that would write to a sink whose `gate_checks_written_keys` is True
+        when no keys are being kept for it.
+
+        The attribute is a requirement for the run, not a fact about the sink's class: a caller
+        sets it only on a run where it asks for the check, and leaves it off where it means to
+        stream linked tables unchecked."""
+        if getattr(sink, "gate_checks_written_keys", False) is True:
+            raise ExecutionError(
+                code=reasons.runtime.POST_SCAN_INTEGRITY_SINK_UNREADABLE,
+                message="The sink asks for its written keys to be checked, and this run cannot "
+                "check them before publishing, so it is refused.",
+            )
 
     def observe_written(self, table: str, data: pa.Table) -> None:
         if table in self._wanted:

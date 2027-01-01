@@ -28,7 +28,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._transforms_admission import stamp_out_of_core_declined
 from decoy_engine.execution.out_of_core._duckdb import bind_duckdb_run, current_duckdb_run
 from decoy_engine.execution.pipeline._route_plan import planned_lane
-from decoy_engine.execution.pipeline.post_scan import attach_cast_run, tee_reader
+from decoy_engine.execution.pipeline.post_scan import WrittenKeys, attach_cast_run, tee_reader
 from decoy_engine.execution.sequential._whole_table_sink import is_whole_table_sink
 from decoy_engine.validators import (
     ValidationSession,
@@ -118,30 +118,26 @@ def _checks_written_keys(
 ) -> bool:
     """Whether to keep the keys this run writes, for a sink that asks for them to be checked.
 
-    Asking is a requirement. A run that would write to such a sink without being able to check
-    it, or without being able to take the write back, is refused here, before anything is
-    written. A route that hands its outputs back resident is judged as it is."""
+    The sequential and out_of_core routes write to a sink whenever there is one, so a run they
+    cannot check or take back is refused here, before anything is written. The other routes
+    decide their output mode later (`OutputPublish.start_streaming`), and
+    `PostScanGate.before_commit` refuses any commit that got past both."""
     if getattr(ctx.sink, "gate_checks_written_keys", False) is not True or not gate.required:
         return False
     if not gate.deferred:
-        if not ctx.has_mask_table or decision.route == "full_frame":
+        if not ctx.has_mask_table or decision.route not in ("sequential", "out_of_core"):
             return False
-        if (
-            decision.route in ("sequential", "out_of_core")
-            and all(callable(getattr(ctx.sink, n, None)) for n in ("write", "commit", "abort"))
-            and written_keys_admitted(
-                ctx.config,
-                ctx.caller_sources,
-                post_validation=ctx.post_validation,
-                fidelity_report=ctx.fidelity_report,
-            )
+        if all(
+            callable(getattr(ctx.sink, n, None)) for n in ("write", "commit", "abort")
+        ) and written_keys_admitted(
+            ctx.config,
+            ctx.caller_sources,
+            post_validation=ctx.post_validation,
+            fidelity_report=ctx.fidelity_report,
         ):
             return True
-    raise ExecutionError(
-        code=reasons.runtime.POST_SCAN_INTEGRITY_SINK_UNREADABLE,
-        message="The sink asks for its written keys to be checked, and this run cannot check "
-        "them before publishing, so it is refused.",
-    )
+    WrittenKeys.refuse_if_asked(ctx.sink)
+    return False
 
 
 def execute_route(

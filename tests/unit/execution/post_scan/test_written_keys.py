@@ -19,6 +19,7 @@ import pytest
 from decoy_engine import run_pipeline
 from decoy_engine.config import PipelineConfig, written_keys_admitted
 from decoy_engine.declared_casting import profile_descriptors
+from decoy_engine.execution._chunked_output_sink import OutputPublish
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import _route_policy, _runner, _stage
 from decoy_engine.execution.pipeline.post_scan import _written
@@ -27,6 +28,7 @@ from decoy_engine.profile import build_lazy_source
 from decoy_engine.profiling import _scan_integrity
 from decoy_engine.validators import _sink as _observers
 from decoy_engine.verification.postmask import PostScanBlockedError
+from tests.unit.execution.run_stream import _support as rs
 
 ROWS, PARENTS = 400, 40
 SECRET_VAR = "WRITTEN_KEYS_SECRET"
@@ -862,3 +864,73 @@ def test_wide_text_keys_under_hash_match_the_resident_run(tmp_path: Path) -> Non
     link = _link("p", "id", "c", "id", "ns0")
 
     _same_as_resident(_joined(tmp_path, tables, {"p": ["id"], "c": ["id"]}, [link]))
+
+
+# ----- a run that writes to the sink on another route ---------------------------------------------
+
+
+def _linked_stream(tmp_path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    config, sources, _ = rs.fk_job(tmp_path)
+    return config, sources
+
+
+class Unasked(WrittenSink):
+    gate_checks_written_keys = False
+
+
+# A strict stream of linked tables runs each table as its own unit of the per-table split.
+
+
+def _stream_run(tmp_path: Path, sink: Any) -> Any:
+    config, sources = _linked_stream(tmp_path)
+    return run_pipeline(
+        config,
+        sources,
+        engine_version="t",
+        sink=sink,
+        execution_mode="stream",
+    )
+
+
+def test_a_strict_stream_refuses_a_sink_that_asks_before_any_write(tmp_path: Path) -> None:
+    sink = WrittenSink()
+
+    with pytest.raises(ExecutionError) as caught:
+        _stream_run(tmp_path, sink)
+
+    assert caught.value.code == UNREADABLE
+    assert sink.tables == {} and not sink.committed
+
+
+def test_the_commit_itself_refuses_a_sink_that_asks_and_has_no_kept_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # without the early refusal, as for a route that does not go through it
+    monkeypatch.setattr(OutputPublish, "start_streaming", lambda s: setattr(s, "is_open", True))
+    sink = WrittenSink()
+
+    with pytest.raises(ExecutionError) as caught:
+        _stream_run(tmp_path, sink)
+
+    assert caught.value.code == UNREADABLE
+    assert sink.tables and sink.aborted and not sink.committed
+
+
+def test_a_strict_stream_without_the_request_is_as_before(tmp_path: Path) -> None:
+    sink = Unasked()
+
+    result = _stream_run(tmp_path, sink)
+
+    assert sink.committed and "post_scan_gate_deferred" in result.quality_metrics
+
+
+@pytest.mark.parametrize("kind", [WrittenSink, Unasked], ids=["asks", "does-not-ask"])
+def test_a_run_that_keeps_its_output_is_judged_in_memory(kind: Any, tmp_path: Path) -> None:
+    sink = kind()
+
+    result = _run(_config(tmp_path, "hash-keys"), sink=sink, execution_mode="full_frame")
+
+    assert sink.tables == {} and not sink.committed
+    assert sorted(result.outputs) == ["notes", "patients", "visits"]
+    assert result.quality_metrics["post_scan_integrity"]["keys"]
+    assert "post_scan_gate_deferred" not in result.quality_metrics
