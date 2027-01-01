@@ -30,6 +30,8 @@ from typing import TYPE_CHECKING, Any
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.contracts.declared_casting import MAX_PRECISION
 from decoy_engine.contracts.read_as_text import READ_AS_TEXT_KEY
+from decoy_engine.errors import ValidationError
+from decoy_engine.expressions import parse_when, when_column_refs
 from decoy_engine.expressions._expression_types import columns_read
 
 if TYPE_CHECKING:
@@ -185,17 +187,29 @@ def _compared(config: Mapping[str, Any]) -> set[Slot]:
     that cannot be read may name any column of its table."""
     found: set[Slot] = set()
     for table in config["tables"]:
-        texts = [c["when"] for c in table["columns"] if c.get("when")]
-        texts += [op["expression"] for op in table.get("transforms") or () if op.get("expression")]
-        for text in texts:
-            named = columns_read(text)
-            columns = named if named is not None else {c["name"] for c in table["columns"]}
+        named = [_condition_reads(c["when"]) for c in table["columns"] if c.get("when")]
+        named += [
+            columns_read(op["expression"])
+            for op in table.get("transforms") or ()
+            if op.get("expression")
+        ]
+        for reads in named:
+            columns = reads if reads is not None else {c["name"] for c in table["columns"]}
             found |= {(table["name"], column) for column in columns}
     for seed in (config.get("subset") or {}).get("seeds") or ():
         judged = [p["column"] for p in seed.get("predicates") or ()]
         judged += (seed.get("key_columns") or ()) if seed.get("keys") else ()
         found |= {(seed["table"], column) for column in judged}
     return found
+
+
+def _condition_reads(when: object) -> set[str] | None:
+    """The columns a `when` reads, by its own grammar; `None` for one that cannot be read."""
+    try:
+        refs = when_column_refs(parse_when(str(when)))
+    except ValidationError:
+        return None
+    return {read.column for read in refs}
 
 
 def _connected(config: Mapping[str, Any]) -> dict[Slot, set[Slot]]:
