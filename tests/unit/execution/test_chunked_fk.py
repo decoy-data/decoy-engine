@@ -42,6 +42,7 @@ First cut (thin vertical slice):
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Any
 
 import pyarrow as pa
 import pytest

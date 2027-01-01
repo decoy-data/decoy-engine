@@ -464,8 +464,9 @@ class FixedWidthFileSource(_PolicyBound):
 
     def _read(self, records: int | None = None) -> pd.DataFrame:
         with self._handle() as handle:
-            spec, table = self.layout, self.table
-            return read_fixed_width_handle(handle, spec, max_records=records, table=table)
+            return read_fixed_width_handle(
+                handle, self.layout, max_records=records, table=self.table
+            )
 
     def schema(self) -> pa.Schema:
         return pa.Table.from_pandas(self._read(1), preserve_index=False).schema
