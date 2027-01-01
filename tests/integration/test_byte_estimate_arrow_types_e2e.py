@@ -22,8 +22,8 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine.config import PipelineConfig
-from decoy_engine.execution import ExecutionError, run_pipeline
 from decoy_engine.execution import _transforms_admission as _admission
+from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._mem_estimate import (
     ColumnSizeSpec,
@@ -531,7 +531,7 @@ def _late_null_budget() -> int:
 @pytest.mark.parametrize("source_kind", ["lazy", "resident"])
 @override_routing(probe=False)
 def test_late_null_columns_are_not_admitted_to_full_frame_by_a_one_byte_price(
-    tmp_path: Path, source_kind: str
+    tmp_path: Path, source_kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     budget = _late_null_budget()
     parent, child = _parent_table(with_nulls=True), _child_table()
@@ -541,15 +541,33 @@ def test_late_null_columns_are_not_admitted_to_full_frame_by_a_one_byte_price(
         if source_kind == "lazy"
         else {"parent": parent, "child": child}
     )
-    # A fidelity report leaves no bounded route, so the price alone decides: not admitted.
-    with pytest.raises(ExecutionError) as exc:
-        _run(
-            config,
-            sources,
-            out_of_core_budget_bytes=budget,
-            fidelity_report=True,
-        )
-    assert exc.value.code == "fk_full_frame_oom_risk_rejected"
+    # A fidelity report leaves no bounded route, so the price alone decides. The wide price does
+    # not fit, so the job runs with the one memory notice, sent before any table is read whole.
+    order: list[str] = []
+    real = LazySource.to_table
+
+    def whole_read(self: LazySource, *a: Any, **k: Any) -> pa.Table:
+        order.append("read")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(LazySource, "to_table", whole_read)
+
+    class Sink:
+        def on_event(self, event: Any) -> None:
+            if getattr(event, "code", None) == "memory_may_not_fit":
+                order.append("notice")
+
+    result = _run(
+        config,
+        sources,
+        out_of_core_budget_bytes=budget,
+        fidelity_report=True,
+        progress=Sink(),
+    )
+    assert result.quality_metrics["execution"]["route_reason"] == "fidelity_report_requested"
+    assert order.count("notice") == 1
+    assert order[0] == "notice"
+    assert ("read" in order) is (source_kind == "lazy")
 
 
 @pytest.mark.parametrize("source_kind", ["lazy", "resident"])

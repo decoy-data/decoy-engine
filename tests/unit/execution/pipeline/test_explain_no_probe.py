@@ -20,6 +20,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._mem_estimate import FullFrameFit
 from decoy_engine.execution.pipeline import _resident_fit as rf
 from decoy_engine.execution.pipeline import lower_bound_bytes, resident_spec
+from decoy_engine.vault import vault_writer_for_config
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution._transform_testkit import ENGINE_VERSION, fk_config, fk_tables
 from tests.unit.execution.test_probe_routing import _fk_pure_mask_config, _fk_sources
@@ -164,13 +165,17 @@ def test_a_matched_real_run_measures_and_decides_on_its_own(
     budget = _budget(_TIGHT)
     peak = None if peak_factor is None else round(budget * peak_factor)
     calls = _stub_points(monkeypatch, peak)
-    if expected == "fit":
+    if expected == "non_fit":
+        # Only a measured peak far over the limit refuses a checked job.
+        monkeypatch.setattr(ooc, "detect_effective_memory_bytes", lambda: budget // 2)
+    if expected != "non_fit":
         result = run_pipeline(cfg, sources, **_fk_kwargs())
         execution = result.quality_metrics["execution"]
         assert (execution["execution_mode"], execution["route_reason"]) == (
             "full_frame",
-            "probe_recovered_full_frame",
+            "probe_recovered_full_frame" if expected == "fit" else "fidelity_report_requested",
         )
+        assert ("memory_notice" in result.quality_metrics) is (expected == "inconclusive")
     else:
         with pytest.raises(ExecutionError) as refused:
             run_pipeline(cfg, sources, **_fk_kwargs())
@@ -261,7 +266,9 @@ def test_a_definite_refusal_is_raised_by_both_entries_without_a_point(
 ) -> None:
     cfg, sources = _fk_job(tmp_path)
     calls = _stub_points(monkeypatch, round(_budget(_TIGHT) * 0.5))
-    extra: dict[str, Any] = {}
+    # A vault keeps the refusal: its entries cannot be bounded.
+    cfg["tables"][0]["columns"][0]["vault"] = True
+    extra: dict[str, Any] = {"vault_writer": vault_writer_for_config(cfg)}
     if case == "recovery_off":
         extra["tuning"] = RunTuning(probe_routing=False)
     else:

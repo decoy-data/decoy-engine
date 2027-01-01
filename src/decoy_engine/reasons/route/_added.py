@@ -15,6 +15,7 @@ from decoy_engine.reasons._types import (
 )
 
 __all__ = [
+    "MEMORY_MAY_NOT_FIT",
     "MIXED_GENERATE_MASK_CHUNKED",
     "MIXED_RUNTIME_DECLINED",
     "OUT_OF_CORE_INELIGIBLE",
@@ -42,6 +43,13 @@ MIXED_GENERATE_MASK_CHUNKED = _d(
 MIXED_RUNTIME_DECLINED = _d(
     "mixed_runtime_declined",
     "The mixed route declined at run time and continued on the full-frame route.",
+)
+
+MEMORY_MAY_NOT_FIT = _d(
+    "memory_may_not_fit",
+    "The job holds its data and may need more memory than there is; it runs.",
+    severity=Severity.WARNING,
+    since=UNRELEASED,
 )
 
 # The typed identity of an explicit `execution_mode` the job is not eligible for. The governor

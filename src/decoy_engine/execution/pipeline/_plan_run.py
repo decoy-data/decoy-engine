@@ -27,6 +27,7 @@ from decoy_engine.execution._planner import (
 from decoy_engine.execution._substrate import require_optional_nonempty_str
 from decoy_engine.execution._transforms_prepare import prepare_transform_sources
 from decoy_engine.execution.chunked._table_ops_route import decide_with_table_ops
+from decoy_engine.execution.pipeline._memory_notice import consider_route, one_record_per_run
 from decoy_engine.execution.pipeline._native_notice import memory_scope
 from decoy_engine.execution.pipeline._route_plan import RoutePlan, initial_route_plan
 from decoy_engine.execution.pipeline._run_tuning import RunTuning, tuning_keywords
@@ -67,6 +68,7 @@ class PlannedRun:
 
 
 @contextmanager
+@one_record_per_run
 def plan_run(
     config: dict[str, Any],
     sources: Mapping[str, pa.Table | LazySource] | None,
@@ -182,6 +184,7 @@ def plan_run(
         ctx = _dispatch.with_post_scan_detectors(ctx, detectors)
         with collect_refusals() as refusals, memory_scope(key_provider):
             ctx, decision, ops = decide_with_table_ops(ctx, _ctx.decide_route)
+            decision = consider_route(ctx, decision)
             route = initial_route_plan(ctx, decision)
             yield PlannedRun(ctx, decision, route, refusals, stage, channel, ops)
 
