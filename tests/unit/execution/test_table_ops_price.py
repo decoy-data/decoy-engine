@@ -66,6 +66,8 @@ def _job(tmp_path: Path, transforms: list) -> dict:
         support.truncate_col("first"),
         support.redact_col("last"),
     ]
+    # A column made from a masked one needs its own rule.
+    columns += [support.pass_col(op["column"]) for op in transforms if op["op"] == "derive"]
     return jobs._config(path, transforms, columns)
 
 
