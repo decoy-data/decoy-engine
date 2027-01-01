@@ -76,6 +76,7 @@ def is_blank_record(record: Sequence[str]) -> bool:
 
 
 _BOM = b"\xef\xbb\xbf"
+TWO_MARKS = "starts with two byte order marks; save it again as UTF-8"
 _BLANKS = " \t"
 
 
@@ -154,8 +155,7 @@ class RecordWidths:
         if not self._started:
             self._started = True
             if block.startswith(_BOM):
-                # Neither parser gets the mark: the Python one takes a quote after it as text.
-                return self._block(block[len(_BOM) :])
+                return self._block(_unmarked(block, self._refuse))
         before, head = 0, b""  # fields of the open record in earlier blocks; bytes to pass on as is
         if self._open:
             after = _closing_quote(block)
@@ -351,6 +351,24 @@ class RecordWidths:
             f"record {record} (line {at}) has {count} {fields} but the header has "
             f"{self._expected}{repair}"
         )
+
+
+def _unmarked(block: bytes, refuse: Callable[[str], Exception]) -> bytes:
+    """`block` without its byte order mark, which neither parser of pandas gets: the Python one
+    takes a quote after it as text. A second mark is refused, because pandas would take that off
+    too and read another header than the one counted here."""
+    rest = block[len(_BOM) :]
+    if rest.startswith(_BOM):
+        raise refuse(TWO_MARKS)
+    return rest
+
+
+def one_mark(lines: Iterable[str], refuse: Callable[[], Exception]) -> Iterator[str]:
+    """`lines` of a text decoded as `utf-8-sig`, refusing a file that began with a second mark."""
+    for at, line in enumerate(lines):
+        if not at and line.startswith("\ufeff"):
+            raise refuse()
+        yield line
 
 
 def closed_records(
