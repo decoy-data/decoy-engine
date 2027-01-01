@@ -126,12 +126,12 @@ def _entry_writes(entries: Iterable[Any], registry: Any) -> frozenset[str] | Non
         if access.writes_unknown:
             return None
         written |= access.writes
-        if not _leaves_cell(entry, registry):
+        if not leaves_cell(entry, registry):
             written.add(entry["name"])
     return frozenset(written)
 
 
-def _leaves_cell(entry: Mapping[str, Any], registry: Any) -> bool:
+def leaves_cell(entry: Mapping[str, Any], registry: Any) -> bool:
     """A passthrough entry writes nothing, `when:` or not: both branches keep the cell. The
     provider decides a composite first, as `build_work_list` does."""
     if provider_is_composite(entry.get("provider"), registry):

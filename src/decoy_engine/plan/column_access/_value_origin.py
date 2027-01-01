@@ -31,6 +31,7 @@ from decoy_engine.plan.column_access._declarations import (
     provider_is_composite,
 )
 from decoy_engine.plan.column_access._retention import Kind, removes_kind
+from decoy_engine.plan.column_access._writes import leaves_cell
 from decoy_engine.transforms.fpe_options import FpeSettings, resolve_fpe_settings
 
 WHEN_GATE: Final = "when_gate"
@@ -171,10 +172,6 @@ class ValueOrigins:
 
         lookup = normalize_orphan_policy_lookup(dict(config))
         return cls(config, {key: policy.value for key, policy in lookup.items()}, registry)
-
-    def is_child_key(self, table: str, column: str) -> bool:
-        """Whether a relationship makes `column` a foreign key."""
-        return (table, column) in self._parents
 
     def masked_rows(self, table: str, column: str, kind: Kind | None = None) -> MaskedRows:
         """In which rows the run takes the column's values of `kind` out (`None`: of every kind).
@@ -333,7 +330,8 @@ class ValueOrigins:
     def _declared(self, entry: Mapping[str, Any] | None) -> _Makers:
         """What the column's own rule makes, on the rows it runs on."""
         strategy = None if entry is None else entry.get("strategy")
-        if entry is None or strategy in (None, "passthrough"):
+        # The rule `execution` writes by: a composite head is written even when it says passthrough.
+        if entry is None or strategy is None or leaves_cell(entry, self._registry):
             return _Makers(raw=True, source=True, writers={_NO_RULE})
         if self._asks is not None and not removes_kind(entry, self._asks[0], self._registry):
             return _Makers(raw=True, source=True, writers={_NO_RULE})
