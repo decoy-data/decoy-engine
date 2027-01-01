@@ -51,13 +51,14 @@ from decoy_engine.config._csv_dialect import CSV_DIALECT_DEFAULTS, CsvDialect, c
 from decoy_engine.errors import ConfigError, PipelineValidationError
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
-from decoy_engine.io.csv_bytes import GuardedBytes, Refusal, Watch
+from decoy_engine.io.csv_bytes import GuardedBytes, PieceCheck, Refusal, Watch
 from decoy_engine.io.csv_widths import (
+    RawStart,
     RecordWidths,
     closed_records,
     is_blank_record,
-    one_mark,
     takes_c_parser,
+    two_marks,
 )
 from decoy_engine.io.number_text import LongExponentWatch
 from decoy_engine.profile._csv_columns import (
@@ -161,6 +162,8 @@ def resolve_column_names_file(path: str, *, delimiter: str, table: str) -> tuple
         failure = "too large"  # the file grew after the `fstat` check
     if failure is not None:
         raise _names_file_refusal(table, failure)
+    if two_marks(data):
+        raise _names_file_refusal(table, "two byte order marks")
     records: list[list[str]] = []
     try:
         guard = GuardedBytes(
@@ -171,8 +174,6 @@ def resolve_column_names_file(path: str, *, delimiter: str, table: str) -> tuple
         text = io.TextIOWrapper(cast("BinaryIO", guard), encoding="utf-8-sig", newline="")
         reader = _record_reader(text, delimiter)
         records = [record for record in reader if not is_blank_record(record)]
-        if records and records[0][0].startswith("\ufeff"):
-            failure = "two byte order marks"
     except UnicodeDecodeError:
         failure = "not UTF-8 text"
     if failure is None and not records:
@@ -244,7 +245,7 @@ def _guarded(
     compression: str | None,
     table: str,
     watch: Watch | None = None,
-    widths: Callable[[], RecordWidths] | None = None,
+    widths: Callable[[], PieceCheck] | None = None,
     facts: ReadFacts | None = None,
 ) -> GuardedHandle:
     """The one byte guard of this module, with the one mapping of its two refusals to codes. For a
@@ -279,8 +280,9 @@ def _scan_record_widths(
         return watch is not None and watch.note(piece) and False  # the scan reads to its end
 
     unclosed = partial(open_quote_refusal, source_refusal, table)
-    with _guarded(open_handle, compression, table, note, facts=facts) as guarded:
-        text = one_mark(guarded.text("utf-8-sig"), partial(width_refusal, source_refusal, table))
+    start = partial(RawStart, partial(width_refusal, source_refusal, table))
+    with _guarded(open_handle, compression, table, note, start, facts) as guarded:
+        text = guarded.text("utf-8-sig")
         for line, record in closed_records(text, dialect.delimiter, _record_reader, unclosed):
             if is_blank_record(record):
                 blank += 1
