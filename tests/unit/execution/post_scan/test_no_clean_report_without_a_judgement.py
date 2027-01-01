@@ -1,6 +1,7 @@
 """A leaking column never leaves a clean report because nothing judged it. For each route, source
-kind and sink, a run ends blocked, refused, or carries the explicit deferred mark; a run that
-returns no mark and no block has judged the leak. All values are made up."""
+kind and sink, a run ends blocked by the check, or refused with one exact code, or (the three
+known gaps) returns deferred. Each blocked case asserts the route that ran and that the planted
+mask really ran; no case is skipped and no broad exception class passes. All values are made up."""
 
 from __future__ import annotations
 
@@ -11,26 +12,53 @@ import pyarrow as pa
 import pyarrow.csv as pacsv
 import pytest
 
-from decoy_engine._execution_error import ExecutionError
 from decoy_engine.declared_casting import profile_descriptors
-from decoy_engine.errors import PipelineValidationError
 from decoy_engine.execution import run_pipeline
+from decoy_engine.execution._strategies._hash import HashStrategyHandler
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.execution.out_of_core import _mask
 from decoy_engine.profile import build_lazy_source
-from decoy_engine.verification.postmask import PostScanBlockedError
 from tests._declared_schema import file_schemas
 from tests.unit.execution.post_scan.test_gate_sees_declared_casts import _texts, _unchanged
 from tests.unit.execution.post_scan.test_gate_source_spelling import ROUTES, _job
+from tests.unit.execution.post_scan.test_loader_tee import _Routes
 
-KINDS = ("lazy", "resident", "loader")
+BLOCKED = ("blocked", "finding_blocked")
+UNREADABLE = ("refused", "post_scan_integrity_sink_unreadable")
+NO_STREAM = ("refused", "streaming_unavailable")
+# The route returns the leaking table with the deferred stamp: a loader on a route that keeps no
+# key scratch copy is only reported. Known gap, listed in the release notes of the check.
+DEFERRED = ("deferred", None)
+
+EXPECTED: dict[tuple[str, str, bool], tuple[str, str | None]] = {}
+RAN_AS = {
+    "full-frame": "full_frame",
+    "mixed": "mixed",
+    "out-of-core": "out_of_core",
+    "sequential": "sequential",
+    "chunked": None,
+}
+for _route in ROUTES:
+    for _kind in ("lazy", "resident", "loader"):
+        for _sink in (True, False):
+            if _route == "chunked" and not _sink:
+                continue  # a stream run needs a sink
+            if _kind == "loader" and _route != "sequential":
+                outcome = UNREADABLE if _sink else DEFERRED
+                if _route == "chunked":
+                    outcome = NO_STREAM
+            elif _route == "chunked" and _kind == "resident":
+                outcome = NO_STREAM
+            else:
+                outcome = BLOCKED
+            EXPECTED[(_route, _kind, _sink)] = outcome
+
+GAPS = [k for k, v in EXPECTED.items() if v == DEFERRED]
 
 
 def _leak(monkeypatch: pytest.MonkeyPatch, fired: list[str]) -> None:
     """The mask of `s` does not fire, in the handlers and in the out-of-core masker."""
     _unchanged(monkeypatch, "s")
-    from decoy_engine.execution._strategies._hash import HashStrategyHandler
-
     real_run = HashStrategyHandler.run
 
     def run(self: Any, df: Any, name: str, plan: Any, ctx: Any) -> Any:
@@ -64,30 +92,51 @@ def _inputs(config: dict[str, Any], kind: str) -> dict[str, Any]:
     return {}
 
 
-@pytest.mark.parametrize("sink", [True, False], ids=["sink", "collected"])
-@pytest.mark.parametrize("kind", KINDS)
-@pytest.mark.parametrize("route", ROUTES)
-def test_a_leaking_column_is_never_reported_clean_without_a_judgement(
-    route: str, kind: str, sink: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    if route == "chunked" and not sink:
-        pytest.skip("a stream run needs a sink")
+def _go(key: tuple[str, str, bool], folder: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    route, kind, sink = key
     fired: list[str] = []
     _leak(monkeypatch, fired)
-    config = _job(tmp_path, route, _texts())
-    knobs = dict(ROUTES[route])
+    config = _job(folder, route, _texts())
+    routes = _Routes()
+    knobs = {**ROUTES[route], "progress": routes}
     if sink:
-        knobs["sink"] = ParquetTransactionalSink(tmp_path / "out")
+        knobs["sink"] = ParquetTransactionalSink(folder / "out")
     if kind == "loader":
         schemas = file_schemas(config)
         knobs["source_loader"] = lambda name: _table(config, schemas, name)
         knobs["source_loader_schemas"] = schemas
-
     try:
         result = run_pipeline(config, _inputs(config, kind), engine_version="judged", **knobs)
-    except (PostScanBlockedError, ExecutionError, PipelineValidationError):
-        return  # blocked or refused: honest
-    if not fired:
-        pytest.skip("the leak did not fire on this lane")
-    # Nothing blocked: the run must say it was not judged.
-    assert "post_scan_gate_deferred" in result.quality_metrics
+    except Exception as exc:
+        return exc, fired, routes.seen
+    return result, fired, routes.seen
+
+
+@pytest.mark.parametrize("key", [k for k in EXPECTED if k not in GAPS], ids=str)
+def test_a_leaking_column_is_blocked_or_refused_by_name(
+    key: tuple[str, str, bool], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    what, fired, seen = _go(key, tmp_path, monkeypatch)
+    kind, code = EXPECTED[key]
+
+    assert isinstance(what, Exception), "a leaking run returned its output"
+    assert getattr(what, "code", None) is not None or kind == "blocked"
+    if kind == "blocked":
+        assert type(what).__name__ == "PostScanBlockedError"
+        assert what.report["verdict"]["codes"] == [{"namespace": "post_scan", "code": code}]
+        assert fired, "the planted mask did not run"
+        assert RAN_AS[key[0]] is None or RAN_AS[key[0]] in seen
+    else:
+        assert getattr(what.code, "code", what.code) == code
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="a loader on full frame, mixed and out of core is deferred and returns its output",
+)
+@pytest.mark.parametrize("key", GAPS, ids=str)
+def test_a_deferred_loader_run_returns_no_leaking_output(
+    key: tuple[str, str, bool], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    what, _fired, _seen = _go(key, tmp_path, monkeypatch)
+    assert isinstance(what, Exception), "the leaking output crossed the API before the verdict"
