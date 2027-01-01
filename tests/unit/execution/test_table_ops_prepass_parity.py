@@ -11,6 +11,8 @@ fails on its own.
 
 from __future__ import annotations
 
+import inspect
+import json
 from typing import Any
 
 import pyarrow as pa
@@ -20,6 +22,7 @@ from decoy_engine import apply_table_transforms
 from decoy_engine._pandas_meta._columns import stored_index_fields
 from decoy_engine.config import SOURCE_ORIGIN, final_bindings, parse_ops
 from decoy_engine.errors import DecoyError
+from decoy_engine.execution import _transforms_table
 from decoy_engine.execution.chunked._table_ops_prepass import prepass_table_ops
 
 _BIG = 2**60
@@ -178,20 +181,27 @@ _CASES: dict[str, tuple[list, list | None, Any, str | None]] = {
     ),
     "typed_null": ([_filter("a > b")], _declared("a", "b", error_policy="null"), _people, None),
     "typed_after_limit": ([_limit(3), _filter("a > 0")], _declared("a", "b"), _people, None),
-    "stored_pandas_index": ([_filter("age > 20")], None, _indexed, None),
 }
 
 
 def _prepass(config: dict, table: pa.Table, batch_rows: int) -> Any:
     """The one seam of part one: batches in, kept positions and derived columns out."""
     batches = (pa.Table.from_batches([b]) for b in table.to_batches(max_chunksize=batch_rows))
-    return prepass_table_ops(config, "t", table.schema, batches)
+    return prepass_table_ops(config, "t", table.schema, batches, date_read=None)
+
+
+def _whole_table_rows(config: dict, table: pa.Table) -> int:
+    try:
+        return apply_table_transforms(config, "t", table).num_rows
+    except DecoyError as exc:  # never let the oracle's refusal stand for the prepass's
+        raise AssertionError("the prepass accepted what the whole table refuses") from exc
 
 
 def _rebuilt(config: dict, table: pa.Table, batch_rows: int) -> pa.Table:
     """What the stream will splice: source columns by position, derived columns by result row."""
     found = _prepass(config, table, batch_rows)
     assert found.declined is None, found.declined
+    assert len(found.positions) == _whole_table_rows(config, table)
     source = table.drop_columns(sorted(stored_index_fields(table.schema)))
     ops = parse_ops(config["tables"][0]["transforms"])
     names, fields, arrays = [], [], []
@@ -366,13 +376,19 @@ def test_every_date_value_refused_today_is_refused(name: str, read: bool, at: in
     kind, bad = _CHECKED[name]
     cells = [0, 0, 0, 0]
     cells[at] = bad
-    other = [0, 0, 0, 0]
-    other[3 - at] = bad
-    whole = pa.table({"k": pa.array(range(4)), "x": _of(kind, cells), "y": _of(kind, other)})
+    whole = pa.table({"k": pa.array(range(4)), "x": _of(kind, cells)})
     config = _config([_filter("x == x" if read else "k >= 0")])
 
     assert _oracle(config, whole)[0] == "refused"
     assert _outcome(lambda: _rebuilt(config, whole, 1))[0] == "refused"
+
+
+@pytest.mark.parametrize("name", _CHECKED)
+def test_an_unread_date_column_in_range_stays_on_the_lane(name: str) -> None:
+    kind, _ = _CHECKED[name]
+    config, whole = _config([_filter("k >= 1")]), _with_column(_of(kind, [0, None, 0]))
+
+    assert _outcome(lambda: _rebuilt(config, whole, 1)) == _oracle(config, whole)
 
 
 @pytest.mark.parametrize("name", _DECLINED)
@@ -404,7 +420,11 @@ def test_a_declined_job_reads_nothing() -> None:
         yield
 
     found = prepass_table_ops(
-        _config([{"op": "sort", "by": ["age"]}]), "t", _people().schema, batches()
+        _config([{"op": "sort", "by": ["age"]}]),
+        "t",
+        _people().schema,
+        batches(),
+        date_read=None,
     )
 
     assert (found.declined, found.positions, found.derived) == ("sort", None, None)
@@ -433,3 +453,104 @@ def test_repeated_source_names_still_refuse() -> None:
     expected = _oracle(config, whole)
     assert expected[2] == "duplicate_source_field_names", expected
     assert _outcome(lambda: _rebuilt(config, whole, 1)) == expected
+
+
+def test_the_returned_columns_are_the_surviving_derives_in_order() -> None:
+    config = _config(
+        [
+            _derive("z", "age * 2"),
+            _derive("gone", "z + 1"),
+            _filter("z > 36"),
+            _derive("full", "first + ' ' + last"),
+            _drop("gone"),
+        ]
+    )
+
+    found = _prepass(config, _people(), 3)
+
+    assert found.derived.schema.names == ["z", "full"]
+    assert [str(t) for t in found.derived.schema.types] == ["int64", "string"]
+    assert found.derived.column("z").to_pylist() == [60, 198, 80]
+    assert found.derived.column("full").to_pylist() == ["b y", "a x", "b y"]
+    assert found.positions.to_pylist() == [1, 5, 7]
+
+
+def test_only_the_named_columns_reach_the_ops(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[list[str]] = []
+    real = _transforms_table._apply_ops
+
+    def spy(table: pa.Table, *args: Any, **kwargs: Any) -> pa.Table:
+        seen.append(table.column_names)
+        return real(table, *args, **kwargs)
+
+    monkeypatch.setattr(_transforms_table, "_apply_ops", spy)
+
+    _prepass(_config([_filter("age > 1"), _drop("w")]), _people(), 3)
+
+    assert seen == [["age", "w"]]
+
+
+def _footed(table: pa.Table, columns: list[dict[str, Any]], index: list[Any]) -> pa.Table:
+    blob = {"columns": columns, "index_columns": index, "column_indexes": []}
+    return table.replace_schema_metadata({b"pandas": json.dumps(blob).encode()})
+
+
+def _entry(name: str, pandas_type: str, numpy_type: str | None) -> dict[str, Any]:
+    entry = {"name": name, "field_name": name, "pandas_type": pandas_type, "metadata": None}
+    return entry if numpy_type is None else {**entry, "numpy_type": numpy_type}
+
+
+def test_a_footer_that_narrows_a_column_no_op_names_keeps_todays_path() -> None:
+    whole = _footed(
+        pa.table({"k": pa.array([1]), "x": pa.array([128])}),
+        [_entry("k", "int64", "int64"), _entry("x", "int8", "Int8")],
+        [],
+    )
+    config = _config([_filter("k >= 0")])
+
+    assert _oracle(config, whole)[0] == "refused"
+    assert _prepass(config, whole, 1).declined == "unread_column_footer"
+
+
+def test_an_unusable_footer_over_a_stored_index_keeps_todays_path() -> None:
+    whole = _footed(
+        pa.table({"k": pa.array([10, 20]), "junk": pa.array([1, 2])}),
+        [_entry("k", "int64", "int64"), _entry("junk", "int64", None)],
+        ["k"],
+    )
+    config = _config([_filter("k > 15")])
+
+    # Read whole, the footer is dropped and `k` is a data column.
+    assert _oracle(config, whole)[0] == "rows"
+    assert _prepass(config, whole, 1).declined == "unread_column_footer"
+
+
+def test_a_footer_that_says_what_the_columns_are_stays_on_the_lane() -> None:
+    whole = pa.Table.from_pandas(_people().select(["k", "first"]).to_pandas())
+    assert b"pandas" in whole.schema.metadata
+    config = _config([_filter("k > 2")])
+
+    assert _outcome(lambda: _rebuilt(config, whole, 3)) == _oracle(config, whole)
+
+
+@pytest.mark.parametrize("ops", [[_drop("x")], [_limit(1), _drop("x")]], ids=["drop", "limit"])
+def test_dropping_the_last_column_keeps_todays_path(ops: list[dict[str, Any]]) -> None:
+    whole = pa.table({"x": pa.array([1, 2])})
+
+    assert apply_table_transforms(_config(ops), "t", whole).num_rows == 0
+    assert _prepass(_config(ops), whole, 1).declined == "no_columns_left"
+
+
+def test_the_date_judgement_has_to_be_chosen() -> None:
+    parameter = inspect.signature(prepass_table_ops).parameters["date_read"]
+
+    assert (parameter.kind, parameter.default) == (parameter.KEYWORD_ONLY, parameter.empty)
+
+
+def test_a_zone_no_one_knows_refuses_without_a_row() -> None:
+    schema = pa.schema([("k", pa.int64()), ("x", pa.timestamp("us", tz="No/Such_Zone"))])
+
+    with pytest.raises(DecoyError) as info:
+        prepass_table_ops(_config([_limit(1)]), "t", schema, iter(()), date_read=set())
+
+    assert info.value.code == "source_date_unrepresentable"
