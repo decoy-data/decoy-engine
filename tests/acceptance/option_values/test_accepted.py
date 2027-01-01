@@ -119,6 +119,6 @@ def test_a_null_engine_setting_on_a_declared_integer_column_runs(
 ) -> None:
     declared = {"logical_type": "integer", "parse_format": {"id": "integer/ascii/v1"}}
     column = column_of("bucketize", {"width": 10, **flag}, **declared)
-    config = job(tmp_path, column)
+    config = job(tmp_path, column, kind="csv")
     run_config_only_checks(config)
     assert run(config).outputs["b"]["amount"].to_pylist() == [10, 20, 40]
