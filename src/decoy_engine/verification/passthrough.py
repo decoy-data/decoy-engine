@@ -16,8 +16,9 @@ def passthrough_columns(
     """The `columns` of mask table `table`, as written, that go out unmasked: by a `passthrough`
     rule or by no rule, a column that a `derive` makes among them.
 
-    Left out: a foreign key column, a column that another rule writes, and every column of a
-    generated table. `config` is a validated config dict.
+    A foreign key column counts when the key it copies goes out unmasked. Left out: a column that
+    another rule writes, a key that a masked parent key reaches (also an orphan kept beside it),
+    and every column of a generated table. `config` is a validated config dict.
     """
     if classify_table_kinds(dict(config)).get(table) != "mask":
         return frozenset()
@@ -25,6 +26,6 @@ def passthrough_columns(
     return frozenset(
         column
         for column in columns
-        if not origins.is_child_key(table, column)
-        and origins.of(table, column).kept  # no rule changed a cell
+        if (origin := origins.of(table, column)).kept  # no rule changed a cell
+        and not origin.may_hold_parent_value  # nor does a masked parent key reach it
     )
