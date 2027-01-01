@@ -65,8 +65,6 @@ from decoy_engine.config._fixed_width import FixedWidthColumn, FixedWidthLayout
 from decoy_engine.errors import ConfigError, FixedWidthParseError, FixedWidthRecordOverlongError
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 
-_OVERLONG_PREFIX = "[overlong] "
-
 _CASTERS: dict[str, type] = {
     "str": str,
     "int": int,
@@ -273,6 +271,7 @@ class RecordFailure:
     column: str | None = None
     expected_length: int | None = None
     found_length: int | None = None
+    kind: type[FixedWidthParseError] = FixedWidthParseError
 
 
 def _decode_line(raw_bytes: bytes) -> str | None:
@@ -293,12 +292,14 @@ def _frame_failure(
     """The failure for a line that is too long or too short for the layout, else None."""
     required_width = spec.record_width
     if spec.exact_record_width and len(line) > required_width:
+        kind: type[FixedWidthParseError] = FixedWidthRecordOverlongError
         message = (
-            f"{_OVERLONG_PREFIX}{rendered}: line {line_no}: record is {len(line)} chars, "
+            f"{rendered}: line {line_no}: record is {len(line)} chars, "
             f"longer than the layout's exact {required_width} chars (framing error). "
             "Fix the line or the layout."
         )
     elif len(line) < required_width:
+        kind = FixedWidthParseError
         message = (
             f"{rendered}: line {line_no}: record is {len(line)} chars, "
             f"shorter than the layout's required {required_width} chars (row-width mismatch). "
@@ -307,7 +308,7 @@ def _frame_failure(
     else:
         return None
     return RecordFailure(
-        message, line=line_no, expected_length=required_width, found_length=len(line)
+        message, line=line_no, expected_length=required_width, found_length=len(line), kind=kind
     )
 
 
@@ -410,16 +411,11 @@ def _collect_records(
     return records, None
 
 
-def _raise_failure(failure: RecordFailure | str, table: str | None = None) -> NoReturn:
+def _raise_failure(failure: RecordFailure, table: str | None = None) -> NoReturn:
     """Raise the typed parse error for `failure`, from a frame holding no file data."""
-    known = failure if isinstance(failure, RecordFailure) else RecordFailure(failure)
-    kind: type[FixedWidthParseError] = FixedWidthParseError
-    message = known.message
-    if message.startswith(_OVERLONG_PREFIX):
-        kind, message = FixedWidthRecordOverlongError, message[len(_OVERLONG_PREFIX) :]
-    error = kind(message)
-    error.line, error.column = known.line, known.column
-    error.expected_length, error.found_length = known.expected_length, known.found_length
+    error = failure.kind(failure.message)
+    error.line, error.column = failure.line, failure.column
+    error.expected_length, error.found_length = failure.expected_length, failure.found_length
     if table is not None:
         error.table = name_text(table)
     raise error
