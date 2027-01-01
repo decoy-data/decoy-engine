@@ -534,15 +534,10 @@ def resolve_execution_route(
     probe recovery) with `decide_execution_route` (`_pipeline_routing.py`)
     itself.
 
-    Purely a wiring consolidation -- `run_pipeline` needs none of the
-    intermediate signals (`out_of_core_compatible`, `largest_table_rows`,
-    `full_frame_fits_estimate`, ...) for anything other than feeding
-    `decide_execution_route`, so bundling them here keeps `_pipeline.py`
-    under its own LOC cap without changing any decision logic. Lives in
-    THIS module (not `_pipeline_routing.py`, which re-exports it) and
-    imports `decide_execution_route` lazily below to avoid a module-level
-    import cycle: `_pipeline_routing` already imports this module's
-    signals at its own top level.
+    Purely a wiring consolidation: `run_pipeline` needs none of the intermediate signals for
+    anything but `decide_execution_route`. Lives in THIS module (not `_pipeline_routing.py`,
+    which re-exports it) and imports `decide_execution_route` lazily below, because
+    `_pipeline_routing` imports this module's signals at its top level.
 
     OOC-D: also the one call site for `enforce_ooc_disk_preflight` -- run
     AFTER `decide_execution_route` returns, only when it picked

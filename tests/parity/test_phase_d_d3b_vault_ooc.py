@@ -27,7 +27,7 @@ import pytest
 from decoy_engine.errors import ConfigError
 from decoy_engine.execution import ParquetTransactionalSink, run_pipeline
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._pipeline_routing import decide_execution_route
+from decoy_engine.execution._pipeline_routing import SourceReach, decide_execution_route
 from decoy_engine.execution.native._crypto_ext import (
     CryptoExtensionUnavailableError,
     load_compiled_crypto_kernel,
@@ -324,7 +324,7 @@ def decide(**kw: Any) -> tuple[str, str]:
         "graph": _graph(),
         "out_of_core_compatible": True,
         "largest_table_rows": 100,
-        "vault_ooc_safe": True,
+        "reach": SourceReach(vault_ooc_safe=True),
         "full_frame_fits_estimate": True,
     }
     base.update(kw)
@@ -338,24 +338,30 @@ def test_safe_vault_job_routes_out_of_core_when_it_fits() -> None:
     assert decide(full_frame_fits_estimate=True) == _OOC
 
 
+_HELD = ("full_frame", "vault_writer_requested")
+_LOADER = SourceReach(vault_ooc_safe=True, loader=True)
+
+
 @pytest.mark.parametrize("fits", [False, None])
-def test_safe_vault_job_that_does_not_fit_is_rejected(fits: bool | None) -> None:
+def test_safe_vault_job_that_does_not_fit_is_held_whole(fits: bool | None) -> None:
     # The vault accumulates O(distinct triples) in Python memory, OUTSIDE the OOC spill budget,
-    # so a non-fitting or unpriceable vault job cannot be bounded on OOC: it rejects, exactly as a
-    # too-big vault job does today. A spillable-vault follow-on could lift it.
+    # so a job not shown to fit does not take OOC. It is held whole and says so.
+    assert decide(full_frame_fits_estimate=fits) == _HELD
+
+
+@pytest.mark.parametrize("fits", [False, None])
+def test_a_loader_vault_job_that_does_not_fit_is_rejected(fits: bool | None) -> None:
     with pytest.raises(ExecutionError) as exc:
-        decide(full_frame_fits_estimate=fits)
+        decide(full_frame_fits_estimate=fits, reach=_LOADER)
     assert exc.value.code == "fk_full_frame_oom_risk_rejected"
 
 
 def test_unsafe_vault_job_stays_full_frame_when_it_fits() -> None:
-    assert decide(vault_ooc_safe=False) == ("full_frame", "byte_estimate_full_frame_fits")
+    assert decide(reach=SourceReach()) == ("full_frame", "byte_estimate_full_frame_fits")
 
 
-def test_unsafe_vault_job_that_is_too_big_is_still_rejected() -> None:
-    with pytest.raises(ExecutionError) as exc:
-        decide(vault_ooc_safe=False, full_frame_fits_estimate=False)
-    assert exc.value.code == "fk_full_frame_oom_risk_rejected"
+def test_unsafe_vault_job_that_does_not_fit_is_held_whole() -> None:
+    assert decide(reach=SourceReach(), full_frame_fits_estimate=False) == _HELD
 
 
 @pytest.mark.parametrize(
@@ -387,8 +393,9 @@ def test_other_disqualifiers_still_beat_the_vault_admission(
     # Never out-of-core and never sequential (it has no vault collector): fit -> full-frame.
     assert decide(**extra)[0] == "full_frame"
     if rejects_when_too_big:
+        assert decide(full_frame_fits_estimate=False, **extra)[0] == "full_frame"
         with pytest.raises(ExecutionError):
-            decide(full_frame_fits_estimate=False, **extra)
+            decide(full_frame_fits_estimate=False, reach=_LOADER, **extra)
 
 
 def test_rollback_flag_off_restores_the_old_vault_routing() -> None:

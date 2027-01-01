@@ -540,22 +540,12 @@ def decide_execution_route(
     # relationship job disqualified from sequential. A cyclic pure-mask job
     # keeps its historical `cross_table_cycle` reason.
     full_frame_reason = linked_hold_reason(eligible, cyclic, route_reason)
-    # Reject before read (fail-closed): a LARGE relationship job that no bounded
-    # route can take would risk a silent full-frame OOM. Divert to a clean typed
-    # error instead of the OOM-killer (GATE-1 #4 prevention half). Reaching this
-    # branch ALREADY implies no bounded route applies -- and this holds at ANY
-    # threshold ordering (L2), not because of one: out-of-core eligibility is a
-    # strict subset of sequential eligibility, and a sequential-eligible
-    # non-cyclic job took the `sequential` early return above before this test,
-    # so an out-of-core-eligible job can never land here regardless of whether
-    # `out_of_core_threshold_rows` sits below `full_frame_reject_rows`. That is
-    # why the condition does NOT re-test `out_of_core_compatible`: the compat GATE
-    # can admit an FK structure
-    # (edges/strategies) for a job whose SHAPE still bars out-of-core (a
-    # generate+mask FK the route cannot generate), and re-testing the flag would
-    # wrongly let such a job fall through to a full-frame OOM. No-relationship
-    # jobs are never rejected here: a large flat single table is the layer-2
-    # auto-chunk route's concern, not a full-frame FK OOM.
+    # Reject before read (fail-closed): a LARGE relationship job that no bounded route can take
+    # would risk a silent full-frame OOM (GATE-1 #4). Reaching here already means no bounded
+    # route applies, at any threshold ordering (L2): out-of-core eligibility is a strict subset
+    # of sequential eligibility, which returned above. So `out_of_core_compatible` is not tested
+    # again: the compat gate can admit an FK structure for a job whose SHAPE still bars
+    # out-of-core. A job with no relationships is the auto-chunk route's concern.
     if has_relationships and largest_table_rows is not None and rows >= full_frame_reject_rows:
         # An OOC-eligible job never lands here (it is sequential-eligible and so
         # took the out_of_core / sequential early return above), so an ESTIMATED
