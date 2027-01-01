@@ -4,7 +4,6 @@ All values are made up."""
 
 from __future__ import annotations
 
-import importlib.util
 import logging
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,12 +26,9 @@ from decoy_engine.profile import build_lazy_source
 from decoy_engine.verification.postmask import PostScanBlockedError
 from tests.acceptance._f06_support import PROTECTED_QUARANTINE
 from tests.acceptance.test_f06_route_parity import _runtime as quarantine_runtime
+from tests.unit.execution._auto_chunk_support import NEEDS_COMPANION
 
 ROWS = 40
-_NEEDS_COMPANION = pytest.mark.skipif(
-    importlib.util.find_spec("decoy_engine_native") is None,
-    reason="decoy-engine-native companion not installed; the companion-present CI job covers this",
-)
 # `collected` is the chunked run a caller with no sink gets: the automatic chunked lane, its
 # output gathered before it is handed back.
 WAYS = ("chunked", "collected", "resident-file", "resident-table")
@@ -316,7 +312,7 @@ def _unchanged_in_the_kernel(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return taken
 
 
-@_NEEDS_COMPANION
+@NEEDS_COMPANION
 def test_a_typed_value_the_compiled_lane_leaves_unchanged_blocks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
