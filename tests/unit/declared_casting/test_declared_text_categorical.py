@@ -14,15 +14,21 @@ from decoy_engine._arrow_types import holds_text
 from tests.native._declared_casting_support import CASES, both
 
 
-@pytest.mark.parametrize("logical", list(CASES))
-@pytest.mark.parametrize("strategy", ["passthrough", "hash"])
+# A typed date cannot be hashed, so that pair is not a case.
+_PAIRS = [
+    (logical, strategy)
+    for logical in CASES
+    for strategy in ("passthrough", "hash")
+    if (logical, strategy) != ("date", "hash")
+]
+
+
+@pytest.mark.parametrize(("logical", "strategy"), _PAIRS)
 @pytest.mark.parametrize("source", ["resident", "lazy"])
 @pytest.mark.parametrize("lane", ["full_frame", "chunked"])
 def test_a_categorical_column_reads_like_its_plain_text_twin(
     tmp_path: Path, logical: str, strategy: str, source: str, lane: str
 ) -> None:
-    if logical == "date" and strategy == "hash":
-        pytest.skip("a typed date is not hashed")
     plain, categorical = both(tmp_path, logical, strategy, source, lane)
 
     assert categorical == plain
