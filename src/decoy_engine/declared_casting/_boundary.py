@@ -43,7 +43,7 @@ from decoy_engine.declared_casting._cleanup import (
     CleanupOutcome,
     report_cleanup_failure,
 )
-from decoy_engine.declared_casting._eligibility import contract_model
+from decoy_engine.declared_casting._eligibility import contract_model, input_type_fits
 from decoy_engine.declared_casting._texts import SourceTexts
 
 _R = reasons.runtime
@@ -540,15 +540,8 @@ class DeclaredCastRun:
 
     @staticmethod
     def _check_physical(col: _Col, dtype: pa.DataType) -> None:
-        if col.binary:
-            ok = (
-                pa.types.is_binary(dtype)
-                or pa.types.is_large_binary(dtype)
-                or pa.types.is_fixed_size_binary(dtype)
-            )
-        else:
-            ok = pa.types.is_string(dtype) or pa.types.is_large_string(dtype)
-        if not ok and not pa.types.is_null(dtype):  # `null`: every cell is empty, nothing to parse
+        # `null`: every cell is empty, nothing to parse.
+        if not input_type_fits(col.binary, dtype) and not pa.types.is_null(dtype):
             from decoy_engine.execution._errors import DeclaredCastRouteError
 
             raise DeclaredCastRouteError(
