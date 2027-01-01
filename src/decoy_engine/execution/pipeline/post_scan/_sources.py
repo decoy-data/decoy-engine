@@ -19,8 +19,8 @@ from decoy_engine._arrow_types import holds_text_or_view
 from decoy_engine.declared_casting import source_texts, stayed_rows, text_columns
 from decoy_engine.execution._chunked_input import SourceFacts, check_opened
 from decoy_engine.execution._pipeline_sources import materialize_source
-from decoy_engine.execution.pipeline.post_scan._kept import batches_null_free
 from decoy_engine.profile import LazySource
+from decoy_engine.profiling import KEY_BATCH_ROWS
 from decoy_engine.verification.postmask import (
     TableBatches,
     TypedRun,
@@ -37,6 +37,15 @@ def written_batches(name: str, copy: LazySource) -> TableBatches:
     """The engine's own copy of the key columns a run wrote, in batches. It is the output side of
     a check: it holds masked values, so no declared cast applies to it."""
     return from_lazy(name, copy)
+
+
+def batches_null_free(source: TableBatches, columns: Sequence[str]) -> bool:
+    """Whether `columns` of `source` hold no null. The one place the gate asks."""
+    return not any(
+        batch.column(i).null_count
+        for batch in source.read(columns, KEY_BATCH_ROWS)
+        for i in range(batch.num_columns)
+    )
 
 
 class GateSources:

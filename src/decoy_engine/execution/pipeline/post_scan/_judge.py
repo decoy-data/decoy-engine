@@ -8,6 +8,7 @@ rates and schemas, and the report is put together from results later (`run_post_
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -17,6 +18,7 @@ from decoy_engine.config import post_scan_integrity_requested
 from decoy_engine.declared_casting import source_texts, text_columns
 from decoy_engine.execution.pipeline.post_scan._distribution import DistributionState
 from decoy_engine.execution.pipeline.post_scan._kept import KeptState
+from decoy_engine.execution.pipeline.post_scan._sources import batches_null_free
 from decoy_engine.execution.pipeline.post_scan._suite import suite_frames, unmasked
 from decoy_engine.profiling import passes_through
 from decoy_engine.safe_output import safe_error_type
@@ -59,7 +61,7 @@ def judge_one(
             frames[1][name],
             dict(config),
             scratch=scratch,
-            kept=rows.rows_of_table(name, view, removed, known),
+            kept=rows.rows_of_table(name, view, removed, known, partial(batches_null_free, view)),
             typed=TypedRun({name: removed}, texts, {name: spelled.get(name, ())}),
             distribution=distribution(name, view),
             models=models,

@@ -188,7 +188,7 @@ def run_post_mask(
             ),
             scratch=scratch,
             memory_limit=MEMORY_LIMIT,
-            tables_checked=tuple(dict.fromkeys(str(name) for name in (*output_frames, *_judged))),
+            tables_checked=tuple(str(name) for name in output_frames),
             models=(output_frames, detectors) if detectors is not None else None,
             distribution=distribution,
             writes=writes,
@@ -514,7 +514,7 @@ def _assemble(
         pass_failed_with=pass_failed_with,
         generated_at=datetime.now(timezone.utc).isoformat(),
         detectors=models[1].runs() if models is not None else (DetectorRun("regex", None),),
-        tables_checked=tables_checked,
+        tables_checked=tuple(dict.fromkeys((*tables_checked, *judged))),
         distribution=rows,
     )
     return _report_to_dict(report)

@@ -204,7 +204,7 @@ def suite_facts(
             facts[name] = dict(result.facts)
         if result.failed is not None:
             failed[name] = result.failed
-        left.update(result.left)
+        left |= result.left
     # A table judged earlier that ended as a failure has no output to walk above; it still counts.
     failed |= {n: r.failed for n, r in judged.items() if r.failed is not None}
     return facts, failed, left

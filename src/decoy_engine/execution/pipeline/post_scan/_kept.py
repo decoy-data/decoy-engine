@@ -70,15 +70,13 @@ class KeptState:
             name = table.get("name")
             if name not in tables or name not in sources or name in transformed:
                 continue
-            kept.update(
-                self._table_rows(
-                    table,
-                    reads.batches(name, sources[name]),
-                    partial(reads.null_free, name, sources[name]),
-                    set(sources),
-                    transformed,
-                    sorted(self._removed.get(name, ())),
-                )
+            kept |= self._table_rows(
+                table,
+                reads.batches(name, sources[name]),
+                partial(reads.null_free, name, sources[name]),
+                set(sources),
+                transformed,
+                sorted(self._removed.get(name, ())),
             )
         return kept
 
@@ -88,6 +86,7 @@ class KeptState:
         source: TableBatches,
         removed: Sequence[int],
         known: Collection[str],
+        null_free: Callable[[Sequence[str]], bool],
     ) -> dict[Column, KeptRows]:
         """`rows` for one table a route hands over with the source it masked (typed, after its own
         transforms) and the positions of it the run removed. That source is the one row selection,
@@ -101,7 +100,7 @@ class KeptState:
         return self._table_rows(
             table,
             source,
-            partial(batches_null_free, source),
+            null_free,
             set(known),
             transformed - {name},
             list(removed),
@@ -159,15 +158,6 @@ class KeptState:
                 if passes_through(exc):
                     raise
         return kept
-
-
-def batches_null_free(source: TableBatches, columns: Sequence[str]) -> bool:
-    """Whether `columns` of `source` hold no null."""
-    return not any(
-        batch.column(i).null_count
-        for batch in source.read(columns, KEY_BATCH_ROWS)
-        for i in range(batch.num_columns)
-    )
 
 
 def _both_sides(

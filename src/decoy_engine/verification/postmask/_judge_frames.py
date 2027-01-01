@@ -7,8 +7,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
-
 from decoy_engine.profiling import MEMORY_LIMIT, passes_through
 from decoy_engine.verification.postmask import runner
 from decoy_engine.verification.postmask._contracts import output_contracts
@@ -27,8 +25,8 @@ from decoy_engine.verification.postmask.distribution import DistributionInput
 
 def judge_frames(
     name: str,
-    source: pd.DataFrame,
-    output: pd.DataFrame,
+    source: Any,
+    output: Any,
     config: Mapping[str, Any],
     *,
     scratch: Path,
