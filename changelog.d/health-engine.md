@@ -6,3 +6,8 @@
 - A starter reads `source.age` in a `when` as the column `age`, as a run does.
 - `profile_columns` with `sample_strategy="head"` and a row cap reads the first rows. It took random
   rows, so its results can change.
+
+### Added (rows set aside per table, HEALTH-ENGINE, 2027-01-01)
+
+`QuarantineSummary.rows_by_table` gives the distinct rows removed from each table, and
+`quality_metrics["quarantine"]` holds it. A caller no longer has to count them again.

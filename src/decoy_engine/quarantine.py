@@ -43,7 +43,7 @@ import dataclasses
 import errno
 import json
 import os
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -278,6 +278,7 @@ def apply_quarantine(
         output_path=output_path,
         counts_by_trigger=counts_by_trigger,
         total_quarantined=total,
+        rows_by_table=_rows_by_table(quarantine_entries),
     )
     return filtered_outputs, summary
 
@@ -306,6 +307,11 @@ def quarantine_row_mask(
         if outputs.get(item.table) is not None:
             rows_to_remove[item.table].add(item.row_index)
     return dict(rows_to_remove)
+
+
+def _rows_by_table(entries: list[dict[str, Any]]) -> dict[str, int]:
+    """One entry is one removed row, so the entries of a table are its removed rows."""
+    return dict(Counter(entry["_source_table"] for entry in entries))
 
 
 def _quarantine_dir(path: str) -> OutputDir:
@@ -611,6 +617,7 @@ def finalize_committed_quarantine(
             output_path=output_path,
             counts_by_trigger=counts_by_trigger,
             total_quarantined=len(entries),
+            rows_by_table=_rows_by_table(entries),
         )
     )
 
