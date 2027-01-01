@@ -26,6 +26,7 @@ from decoy_engine.progress import get_active_channel
 from decoy_engine.reasons import Phase, ReasonContext, ReasonRecord
 
 if TYPE_CHECKING:
+    from decoy_engine.execution._mem_estimate import FullFrameFit
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision
     from decoy_engine.execution._pipeline_routing import BoundedAdmission
     from decoy_engine.profile import Profile
@@ -59,6 +60,7 @@ class _Run:
     sent: bool = False
     relaxed: bool = False  # routing admitted a job it used to refuse
     probe_bytes: int | None = None  # the routing probe's measured peak
+    routed_bytes: int | None = None  # the price routing judged an admitted job by
 
 
 _run: ContextVar[_Run | None] = ContextVar("decoy_memory_notice", default=None)
@@ -110,26 +112,39 @@ def holds_linked_tables(
     return (admission.cyclic and admission.eligible) or fidelity_report or post_validation
 
 
-def admits_with_notice(fits: bool | None, reason: str, *, vault_writer: object) -> bool:
+def admits_with_notice(
+    fits: bool | None, fit: FullFrameFit | None, reason: str, *, vault_writer: object
+) -> bool:
     """True when the routing may hold a job it cannot show to fit, and owes the notice for it.
 
     Only an automatic, priced, pure-mask linked job that has to hold its tables. A vault keeps
-    its own refusal, and a probe whose measured peak is over the limit by its whole error band
-    still refuses.
+    its own refusal, and so does a job with no price or no known host limit. A probe whose
+    measured peak is over the limit by its whole error band still refuses. The limit is the one
+    the fit was judged against, so a physical plan reads no host state.
     """
     from decoy_engine.execution._mem_estimate import K_CALIBRATION_ERROR_BAND
 
     if fits is None or vault_writer is not None or reason not in _HELD_WHOLE:
         return False
+    if fit is None or fit.host_limit_bytes is None:
+        return False
     held = _run.get()
     if held is None:  # a plan-only call: the same answer as the run, with nothing to record
         return True
-    limit = memory_limit()
-    if held.probe_bytes is not None and limit is not None:
-        if held.probe_bytes > limit[0] * (1 + K_CALIBRATION_ERROR_BAND):
+    if held.probe_bytes is not None:
+        if held.probe_bytes > fit.host_limit_bytes * (1 + K_CALIBRATION_ERROR_BAND):
             return False
     held.relaxed = True
+    held.routed_bytes = fit.estimate_bytes
     return True
+
+
+def never_below_routed(need: int | None) -> int | None:
+    """An admitted job's notice says no less than the price routing judged it by."""
+    held = _run.get()
+    if held is None or held.routed_bytes is None:
+        return need
+    return held.routed_bytes if need is None else max(need, held.routed_bytes)
 
 
 def relaxed() -> bool:
@@ -177,7 +192,12 @@ def require_floor(sources: Mapping[str, object]) -> None:
 
 
 def price_bytes(
-    profile: Profile, table_kinds: Mapping[str, str], sources: Mapping[str, Any], path: str
+    profile: Profile,
+    table_kinds: Mapping[str, str],
+    sources: Mapping[str, Any],
+    path: str,
+    *,
+    prepared: frozenset[str] = frozenset(),
 ) -> int | None:
     """The size model's peak for the mask tables on `path`, or `None` when a width is unknown."""
     from decoy_engine.execution._mem_estimate import estimate_peak_bytes
@@ -185,7 +205,10 @@ def price_bytes(
         column_arrow_types,
         source_nullable_columns,
     )
-    from decoy_engine.execution._mem_estimate_schema import table_size_spec_from_profile
+    from decoy_engine.execution._mem_estimate_schema import (
+        table_size_spec_from_profile,
+        table_size_spec_from_table,
+    )
     from decoy_engine.execution.pipeline._sequential_fit import known_footer
     from decoy_engine.profile._readers import LazySource
 
@@ -194,6 +217,9 @@ def price_bytes(
         if table_kinds.get(table.name) != "mask":
             continue
         source = sources.get(table.name)
+        if table.name in prepared:  # priced from its real columns, as routing prices it
+            specs.append(table_size_spec_from_table(table.name, source))
+            continue
         # A lazy table gives its types only from facts already known: the notice reads nothing.
         if isinstance(source, LazySource) and known_footer(source) is None:
             source = None
@@ -286,7 +312,10 @@ def consider_route(ctx: PipelineRunContext, decision: RouteDecision) -> RouteDec
         require_floor(ctx.caller_sources)
     if path is not None:
         profile = routing_profile(ctx.profile, ctx.caller_sources, ctx.prepared.prepared)
-        consider(price_bytes(profile, ctx.table_kinds, ctx.caller_sources, path), always=relaxed())
+        need = price_bytes(
+            profile, ctx.table_kinds, ctx.caller_sources, path, prepared=ctx.prepared.prepared
+        )
+        consider(never_below_routed(need), always=relaxed())
     return decision
 
 

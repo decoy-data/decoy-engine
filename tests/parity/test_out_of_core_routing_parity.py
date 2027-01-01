@@ -180,6 +180,12 @@ def test_ineligible_byte_over_budget_fk_job_runs_with_the_memory_notice(
     config = _supported_fk_config(tmp_path, orphans=False)
     sources = _sources(config)
 
+    codes: list[str] = []
+
+    class Sink:
+        def on_event(self, event: Any) -> None:
+            codes.append(str(getattr(event, "code", "")))
+
     def run(budget: int) -> Any:
         return run_pipeline(
             config,
@@ -187,9 +193,11 @@ def test_ineligible_byte_over_budget_fk_job_runs_with_the_memory_notice(
             engine_version="0.1.0",
             fidelity_report=True,
             out_of_core_budget_bytes=budget,
+            progress=Sink(),
         )
 
     tight = run(_TIGHT_BUDGET)
+    assert codes.count("memory_may_not_fit") == 1
     assert tight.quality_metrics["execution"]["execution_mode"] == "full_frame"
     assert "memory_notice" in tight.quality_metrics
 

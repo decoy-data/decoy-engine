@@ -175,6 +175,7 @@ def test_a_matched_real_run_measures_and_decides_on_its_own(
             "full_frame",
             "probe_recovered_full_frame" if expected == "fit" else "fidelity_report_requested",
         )
+        assert ("memory_notice" in result.quality_metrics) is (expected == "inconclusive")
     else:
         with pytest.raises(ExecutionError) as refused:
             run_pipeline(cfg, sources, **_fk_kwargs())

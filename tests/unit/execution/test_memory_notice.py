@@ -12,6 +12,7 @@ import pytest
 from decoy_engine import reasons
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import ExecutionError, explain_pipeline, out_of_core, run_pipeline
+from decoy_engine.execution._mem_estimate import FullFrameFit
 from decoy_engine.execution.out_of_core import _budget
 from decoy_engine.execution.pipeline import _lazy_input, _memory_notice
 from decoy_engine.profile import build_lazy_source
@@ -322,14 +323,12 @@ def test_the_plan_says_the_cycle_runs(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(("peak", "admitted"), [(GIB, True), (100 * GIB, False)])
-def test_a_measured_peak_far_over_the_limit_still_refuses(
-    monkeypatch: pytest.MonkeyPatch, peak: int, admitted: bool
-) -> None:
-    _ceiling(monkeypatch, 8 * GIB)
+def test_a_measured_peak_far_over_the_limit_still_refuses(peak: int, admitted: bool) -> None:
+    fit = FullFrameFit(False, GIB, 2 * GIB, GIB, 8 * GIB)
     with _memory_notice.notice_scope():
         _memory_notice.note_probe(peak)
         answer = _memory_notice.admits_with_notice(
-            False, reasons.route.CROSS_TABLE_CYCLE, vault_writer=None
+            False, fit, reasons.route.CROSS_TABLE_CYCLE, vault_writer=None
         )
     assert answer is admitted
 

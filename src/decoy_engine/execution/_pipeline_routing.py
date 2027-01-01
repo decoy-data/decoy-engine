@@ -488,7 +488,7 @@ def decide_execution_route(
         reason = reasons.route.CROSS_TABLE_CYCLE if (eligible and cyclic) else route_reason
         # A plan-only call skipped the probe (`probe_required`); `admits_*` owes the notice.
         if (use_probe_routing and probe_deferred) or admits_with_notice(
-            full_frame_fits_estimate, reason, vault_writer=vault_writer
+            full_frame_fits_estimate, full_frame_fit, reason, vault_writer=vault_writer
         ):
             return "full_frame", reason
         raise fk_capacity_refusal(

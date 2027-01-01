@@ -8,4 +8,4 @@ holds the same figures and `explain_pipeline` returns them in `RoutePlan.memory`
 
 A linked job with a key cycle, or with `fidelity_report` or `post_validation` on, is no longer refused
 because an estimate does not fit. It runs and sends the notice. Proven bytes over the limit, a measured
-probe peak far over it, a token vault and a job that cannot be priced still refuse.
+probe peak far over it, a token vault, and a job with no price or no known memory limit still refuse.

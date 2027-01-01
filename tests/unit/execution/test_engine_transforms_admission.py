@@ -301,6 +301,16 @@ def _wide_job(tmp_path: Path) -> tuple[dict[str, Any], dict[str, pa.Table]]:
     }
 
 
+class _NoticeSink:
+    """Counts the memory notices of one run."""
+
+    def __init__(self) -> None:
+        self.count = 0
+
+    def on_event(self, event) -> None:
+        self.count += getattr(event, "code", None) == "memory_may_not_fit"
+
+
 class TestWideJob:
     def test_raw_fits_but_prepared_is_not_admitted_to_full_frame(self, tmp_path):
         cfg, sources = _wide_job(tmp_path)
@@ -316,15 +326,18 @@ class TestWideJob:
 
     def test_raw_fits_but_prepared_is_priced_when_no_bounded_route_applies(self, tmp_path):
         # A fidelity report needs every output resident, so the byte estimate alone
-        # decides between full-frame and the reject: the raw table fits, the wider
-        # prepared table does not.
+        # decides: the raw table fits, the wider prepared table does not, and the job
+        # runs with the one memory notice.
         cfg, sources = _wide_job(tmp_path)
         kw = {"out_of_core_budget_bytes": _WIDE_BUDGET, "fidelity_report": True}
         baseline = _run(cleared(cfg), sources, **kw)
         assert _execution(baseline)["route_reason"] == "byte_estimate_full_frame_fits"
-        with pytest.raises(ExecutionError) as exc, override_routing(probe=False):
-            _run(cfg, sources, **kw)
-        assert exc.value.code == _REJECT
+        assert "memory_notice" not in baseline.quality_metrics
+        seen = _NoticeSink()
+        with override_routing(probe=False):
+            res = _run(cfg, sources, progress=seen, **kw)
+        assert _execution(res)["route_reason"] == "fidelity_report_requested"
+        assert seen.count == 1
 
     def test_prepared_once_across_routing_probe_and_execution(
         self, tmp_path, monkeypatch, apply_calls

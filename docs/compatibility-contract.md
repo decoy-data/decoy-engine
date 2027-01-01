@@ -2843,7 +2843,8 @@ may need more memory than there is sends `route/memory_may_not_fit` before it re
 `quality_metrics["memory_notice"]` and `RoutePlan.memory` (`need_bytes`, `limit_bytes`, `limit_is_container`). The
 warning `fk_sequential_fit_unverified` is no longer sent. A linked job with a key cycle, or with `fidelity_report` or
 `post_validation`, is no longer refused because an estimate does not fit; it runs and sends the notice. Proven bytes over
-the limit, a measured probe peak far over it, a token vault and a job that cannot be priced still refuse. A caller that
+the limit, a measured probe peak far over it, a token vault, and a job with no price or no known memory limit still
+refuse. A caller that
 runs the engine for a person (the command line) must show the notice before it takes this version: print the event,
 show `RoutePlan.memory` in a plan, and drop any text for `fk_sequential_fit_unverified`. No plan hash, artifact shape,
 output value or config key changes.
