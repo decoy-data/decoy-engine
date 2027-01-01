@@ -21,23 +21,21 @@ trim that drops a corrected section needs a new archive tag first.
 ### Breaking for consumers
 
 - `run_pipeline_isolated` with `mem_cap_bytes` on macOS refuses before a child starts.
+- A run with a sink that writes declared columns in chunks returns those tables empty in `ExecutionResult.outputs`; read them from the sink.
+- A `group_key` whose group column is empty in every row has the Arrow type `string` when written in chunks, and `null` when written as a whole table.
 
-### Changed (declared text, whole-number and date columns stream, STRING-STREAMS, 2026-12-31)
+### Changed (declared text, whole-number and date columns write in chunks, STRING-STREAMS, 2026-12-31)
 
 A job whose declared columns are all `string`, `integer` or `date`, with `error_policy` `fail` or
-`null` and no `output_format`, now streams its output, so it is no longer limited by memory.
-`execution_mode='stream'` accepts it. Several unlinked tables stream one by one when every table of
-the job can stream; if one cannot, the job stays in memory as before. In an `auto` run that splits
-such a job, the memory estimate can leave out an input that is then read whole.
+`null` and no `output_format`, is eligible to write its output in chunks, and does so when the sink
+and the other routing conditions allow it. `execution_mode='stream'` accepts such a job. A job of
+several unlinked tables writes them one by one when every table of the job is eligible; otherwise it
+holds its tables in memory. In an `auto` run that splits such a job, the memory estimate can leave
+out an input that is then read whole.
 
-The output, its types and the counts of a finished run are the same as before, with one exception: a
-`group_key` whose group column is empty in every row is written as `string` when streamed, where the
-whole-table route writes an Arrow `null` column.
-
-Cells that `null` replaces no longer use memory that grows with their number. A bad value on a late
-row still publishes nothing; the partial counts of such a failed run go up to the block that failed,
-and with bad values in several columns or tables either may be named. A run given a sink writes these
-tables through it, and the result no longer holds them.
+The values and counts of a finished run match a whole-table run. A bad value on a late row publishes
+nothing. The partial counts of a run that stops on a bad value go up to that block, and with bad
+values in several columns or tables either may be named.
 
 ### Fixed (memory probe on macOS, MAC-PROBE, 2026-12-31)
 
