@@ -355,16 +355,16 @@ def test_a_valid_file_is_read_as_before(
         assert list(zip(found["id"], found["ssn"], strict=True)) == rows
 
 
-@pytest.mark.parametrize("record_end", [",", ""])
-def test_a_delimiter_at_the_end_of_the_header_too_is_one_unnamed_column(
-    tmp_path: Path, record_end: str
-) -> None:
+def test_a_delimiter_at_the_end_of_the_header_too_is_one_unnamed_column(tmp_path: Path) -> None:
     path = tmp_path / "t.csv"
-    path.write_text(f"id,ssn,\nr0,{SSN}{record_end}\n")
+    path.write_text(f"id,ssn,\nr0,{SSN},\n")
     frame = _text(path)
     assert frame[["id", "ssn"]].iloc[0].tolist() == ["r0", SSN]
     assert frame.columns.tolist() == ["id", "ssn", "Unnamed: 2"]
     assert frame["Unnamed: 2"].isna().all()
+    path.write_text(f"id,ssn,\nr0,{SSN}\n")
+    with pytest.raises(PipelineValidationError, match="has 2 fields but the header has 3"):
+        _text(path)
 
 
 def test_the_arrow_chunk_reader_refuses_too(tmp_path: Path) -> None:
@@ -388,6 +388,18 @@ def _records(text: str, delimiter: str = ",") -> list[list[str]]:
     return list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
 
 
+def _short(text: str, columns: int) -> list[list[str]]:
+    """The records that lack a field. A line of blanks alone is no record."""
+    taken: list[str] = []
+    lines = (taken.append(line) or line for line in io.StringIO(text, newline=""))
+    short = []
+    for record in csv.reader(lines):
+        if len(record) < columns and "".join(taken).strip(" \t\r\n"):
+            short.append(record)
+        taken.clear()
+    return short
+
+
 def test_the_count_and_the_cut_agree_with_the_csv_parser_for_any_split() -> None:
     rng = random.Random(96)
     alphabet = ['"', '"', '""', ",", ",", ",", "\n", "\r\n", "a", " ", "é"]
@@ -396,7 +408,7 @@ def test_the_count_and_the_cut_agree_with_the_csv_parser_for_any_split() -> None
         body = "h,i\n" + "".join(rng.choice(alphabet) for _ in range(rng.randint(1, 40)))
         records = _records(body)
         wide = [r for r in records if any(r[2:])]
-        short = [r for r in records if len(r) == 1 and r[0].strip(" \t\r")]
+        short = _short(body, 2)
         for size in (1, 2, 3, 7, len(body.encode())):
             try:
                 out = _fed(body.encode(), size).decode()
@@ -596,13 +608,14 @@ def test_pandas_never_makes_an_index_for_a_file_that_is_read(tmp_path: Path) -> 
         ]
         path.write_text("id,ssn\n" + "\n".join(lines) + "\n", newline="")
         wide = any(any(_fields(line)[2:]) for line in lines)
+        short = any(line.strip(" \t") and len(_fields(line)) < 2 for line in lines)
         try:
             frame = _text(path)
         except PipelineValidationError:
-            assert wide
+            assert wide or short
         else:
             read += 1
-            assert not wide
+            assert not (wide or short)
             assert isinstance(frame.index, pd.RangeIndex)
     assert read > 50
 
@@ -682,7 +695,7 @@ def test_empty_extra_fields_in_a_large_file(tmp_path: Path, extra: str, quote: s
 
 def test_a_record_keeps_its_own_empty_fields(tmp_path: Path) -> None:
     path = tmp_path / "t.csv"
-    path.write_text('id,ssn,note\nr0,,,\n,s1,,\nr2,s2\n"a,\nb",,,,\n"c\n,",s4,"",""\n')
+    path.write_text('id,ssn,note\nr0,,,\n,s1,,\nr2,s2,\n"a,\nb",,,,\n"c\n,",s4,"",""\n')
     rows = _text(path).astype(object).where(_text(path).notna(), None).values.tolist()
     assert rows == [
         ["r0", None, None],
