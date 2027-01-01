@@ -128,6 +128,11 @@ _FIXED: tuple[tuple[str, str, ReasonCode], ...] = (
     ("decoy_engine.sdk", "TransientError", reasons.decoy.CONNECTOR_TRANSIENT_FAILURE),
     ("decoy_engine.sdk", "PermanentError", reasons.decoy.CONNECTOR_PERMANENT_FAILURE),
     *(("decoy_engine.fileaccess._types", n, r) for n, r in FILE_ACCESS_FIXED.items()),
+    (
+        "decoy_engine.profiling._key_loading",
+        "KeyCheckMemoryError",
+        reasons.post_scan.CHECK_OUT_OF_MEMORY,
+    ),
     ("decoy_engine.profiling.scan_set", "ScanSourceError", reasons.runtime.SCAN_SOURCE_FAILED),
     ("decoy_engine.profiling.scan_set_read", "ScanSetReadError", reasons.config.UNTAGGED),
     ("decoy_engine.internal.cell_text", "UnreadableCellError", reasons.runtime.CELL_UNREADABLE),

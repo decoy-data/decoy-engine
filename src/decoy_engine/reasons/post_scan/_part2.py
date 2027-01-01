@@ -12,6 +12,7 @@ from decoy_engine.reasons._types import (
 )
 
 __all__ = [
+    "CHECK_OUT_OF_MEMORY",
     "DISMISS_REFUSED",
     "FINDING_BLOCKED",
     "FOREIGN_KEY_ORPHANS_INTRODUCED",
@@ -60,6 +61,12 @@ FOREIGN_KEY_ORPHANS_QUARANTINED = _d(
     "is not withheld for them.",
     retry=_repair,
     since="1.26.0",
+)
+CHECK_OUT_OF_MEMORY = _d(
+    "check_out_of_memory",
+    "A check of the keys ran out of memory.",
+    retry=_repair,
+    since=UNRELEASED,
 )
 KEY_COLUMN_MISSING = _d(
     "key_column_missing",
