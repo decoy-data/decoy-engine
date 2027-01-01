@@ -187,7 +187,7 @@ def _measure_fd(fd: int, member: Member) -> Artifact:
     rows = None
     if parquet:
         reader = io.BufferedReader(_PositionalFile(fd, first.st_size))
-        rows = pq.ParquetFile(reader).metadata.num_rows
+        rows = pq.read_metadata(reader).num_rows
     if not _same_file(first, os.fstat(fd)):
         raise _changed()
     return Artifact(
