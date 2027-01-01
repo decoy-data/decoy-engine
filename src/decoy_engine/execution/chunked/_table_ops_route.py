@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
-from decoy_engine.config import ColumnConfig, post_scan_resident_reason
+from decoy_engine.config import ColumnConfig, post_scan_gate_applies
 from decoy_engine.execution._chunked_output_sink import decide_output_mode
 from decoy_engine.execution._transforms_gate import (
     find_table_config,
@@ -57,7 +57,8 @@ def _blocked(ctx: PipelineRunContext, table: str) -> str | None:
         or ctx.post_validation
         or ctx.vault_writer is not None
         or ctx.token_vault_writer is not None
-        or post_scan_resident_reason(ctx.config) is not None
+        # The suite compares output rows with source rows, which the ops move.
+        or post_scan_gate_applies(ctx.config)
     ):
         return "resident_consumer"
     if _output_mode(ctx, ctx.config) != "streamed":
@@ -79,26 +80,21 @@ def _output_mode(ctx: PipelineRunContext, config: Mapping[str, Any]) -> str:
     )[0]
 
 
-def _lane_config(config: Mapping[str, Any], table: str, made: TableOpsPrepass) -> dict[str, Any]:
-    """`config` as the lane sees it: the ops are done, and a derived column without a rule is
-    passed through, as the whole-table route publishes it."""
+def _executor_config(
+    config: Mapping[str, Any], table: str, made: TableOpsPrepass
+) -> tuple[dict[str, Any], frozenset[str]]:
+    """`config` for the chunk executor: the ops are done, and a derived column without a rule is
+    passed through, as the whole-table route publishes it. The second value names those columns."""
     out = copy.deepcopy(dict(config))
-    entry = find_table_config(out, table)
-    assert entry is not None  # noqa: S101 - `transform_bearing_mask_tables` named it
+    found = find_table_config(out, table)
+    assert found is not None  # noqa: S101 - `transform_bearing_mask_tables` named it
     assert made.derived is not None  # noqa: S101 - an accepted prepass
-    entry = dict(entry)
-    ruled = {column["name"] for column in entry.get("columns") or []}
-    entry["columns"] = [
-        *(entry.get("columns") or []),
-        *(
-            ColumnConfig(name=name, strategy="passthrough").model_dump()
-            for name in made.derived.column_names
-            if name not in ruled
-        ),
-    ]
-    entry["transforms"] = []
+    ruled = {column["name"] for column in found.get("columns") or []}
+    added = [name for name in made.derived.column_names if name not in ruled]
+    rules = [ColumnConfig(name=name, strategy="passthrough").model_dump() for name in added]
+    entry = {**found, "columns": [*(found.get("columns") or []), *rules], "transforms": []}
     out["tables"] = [entry if t.get("name") == table else t for t in out["tables"]]
-    return out
+    return out, frozenset(added)
 
 
 def _with_source(ctx: PipelineRunContext, table: str, source: LazySource) -> PipelineRunContext:
@@ -128,13 +124,12 @@ def decide_with_table_ops(
         registry=ctx.registry,
     )
     if made.declined is None and len(made.positions or []):
-        # The size threshold was judged on the source rows; the kept rows may be fewer.
-        lane = replace(
-            _with_source(ctx, table, TableOpsSource.over(raw, identity, made)),
-            config=_lane_config(ctx.config, table, made),
-            auto_chunk_threshold_rows=1,
-        )
-        decision = decide_route(lane)
+        executor_config, added = _executor_config(ctx.config, table, made)
+        source = TableOpsSource.over(raw, identity, made, executor_config, added)
+        lane = _with_source(ctx, table, source)
+        # Routing is the one other reader of the executor's config: it asks what that executor
+        # can run. The size threshold was judged on the source rows; the kept may be fewer.
+        decision = decide_route(replace(lane, config=executor_config, auto_chunk_threshold_rows=1))
         if decision.route == "full_frame" and decision.route_chunked:
             if _output_mode(lane, lane.config) == "streamed":
                 return lane, decision, {"lane": "stream"}

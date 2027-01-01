@@ -35,6 +35,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._row_errors import FailedCells
 from decoy_engine.execution._substrate import run_resident
 from decoy_engine.execution._transforms_gate import transform_output_kwargs
+from decoy_engine.execution.chunked._table_ops_source import run_chunk_executor
 from decoy_engine.generation.stream._route_report import GENERATION_ROUTE_KEY
 from decoy_engine.plan.checks._relationship_keys import (
     edge_schemas,
@@ -281,7 +282,8 @@ def run_generate_and_mask_steps(
                 else _route_exec.run_mask_chunked
             )
             mask_outputs, mask_timings, mask_conversion_ms, mask_warnings, mask_quality_metrics = (
-                lane(
+                run_chunk_executor(
+                    lane,
                     config,
                     merged_sources[mask_table_name],
                     table=mask_table_name,

@@ -7,9 +7,10 @@ own for table transforms.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pyarrow as pa
@@ -19,7 +20,7 @@ from decoy_engine.execution.chunked._table_ops_prepass import TableOpsPrepass
 from decoy_engine.profile._lazy_fixed_width import OpenedFixedWidthBatches
 from decoy_engine.profile._readers import FooterFacts, LazySource
 
-__all__ = ["PinnedSource", "TableOpsSource", "identity_of"]
+__all__ = ["PinnedSource", "TableOpsSource", "identity_of", "run_chunk_executor"]
 
 _Identity = tuple[int, int, int, int]
 
@@ -78,11 +79,28 @@ class TableOpsSource(PinnedSource):
     """What the ops of `prepass` make of `raw`."""
 
     prepass: TableOpsPrepass = field(kw_only=True)
+    # For the chunk executor only; everything that judges, warns or records reads the caller's.
+    executor_config: Mapping[str, Any] = field(kw_only=True, compare=False, repr=False)
+    added_columns: frozenset[str] = field(kw_only=True)  # rules `executor_config` has more
 
     @classmethod
-    def over(cls, raw: LazySource, identity: _Identity, prepass: TableOpsPrepass) -> TableOpsSource:
+    def over(
+        cls,
+        raw: LazySource,
+        identity: _Identity,
+        prepass: TableOpsPrepass,
+        executor_config: Mapping[str, Any],
+        added_columns: frozenset[str],
+    ) -> TableOpsSource:
         return cls(
-            Path(raw.path), raw.access, raw.field_key, raw=raw, identity=identity, prepass=prepass
+            Path(raw.path),
+            raw.access,
+            raw.field_key,
+            raw=raw,
+            identity=identity,
+            prepass=prepass,
+            executor_config=executor_config,
+            added_columns=added_columns,
         )
 
     @property
@@ -162,3 +180,25 @@ class TableOpsSource(PinnedSource):
     def to_table(self, columns: list[str] | None = None) -> pa.Table:
         schema = self._projection(columns)
         return pa.Table.from_batches(list(self._rows(65_536, schema)), schema=schema)
+
+
+def run_chunk_executor(
+    executor: Callable[..., tuple[Any, ...]],
+    config: dict[str, Any],
+    source: pa.Table | LazySource,
+    **kwargs: Any,
+) -> tuple[Any, ...]:
+    """`executor` on `source`. A transformed source brings the config the executor needs, and the
+    columns that config adds are left out of the per-column record, as on the whole-table route."""
+    if not isinstance(source, TableOpsSource):
+        return executor(config, source, **kwargs)
+    outputs, timings, milliseconds, warnings, metrics = executor(
+        dict(source.executor_config), source, **kwargs
+    )
+    added = source.added_columns
+    route = metrics.get("chunked_route")
+    if route is not None:
+        columns = [c for c in route["columns"] if c["column"] not in added]
+        metrics = {**metrics, "chunked_route": {**route, "columns": columns}}
+    timings = tuple(t for t in timings if t.column not in added)
+    return outputs, timings, milliseconds, warnings, metrics

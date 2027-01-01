@@ -17,6 +17,7 @@ from decoy_engine.errors import DecoyError
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution import _b6a_support as b6a
 from tests.unit.execution import _b6b_support as b6b
+from tests.unit.execution import _multi_table_support as mt
 
 TABLE = support.TABLE
 ROWS = 5_000
@@ -295,3 +296,61 @@ def test_an_unread_column_is_treated_as_in_the_job_without_the_filter(
         keep = [a is not None and a >= 0 for a in table.column("age").to_pylist()]
         expected = rows.column("x").filter(pa.array(keep))
         assert kept.column("x").cast(expected.type).equals(expected)
+
+
+def _mails(rows: int = ROWS) -> pa.Table:
+    return _source(rows).append_column(
+        "email", pa.array([f"person{i}@example.com" for i in range(rows)])
+    )
+
+
+@pytest.mark.parametrize(
+    "transforms",
+    [
+        [{"op": "filter", "expression": "age >= 18"}],
+        [{"op": "derive", "column": "contact", "expression": "email"}],
+    ],
+    ids=["filter", "derive_without_a_rule"],
+)
+def test_post_scan_integrity_refuses_a_transformed_table_as_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, transforms: list
+) -> None:
+    from decoy_engine.execution.chunked import _table_ops_route
+
+    path = b6b.write(_mails(), tmp_path / "in.parquet")
+    columns = [support.hash_col("k", "ids"), support.pass_col("age"), support.pass_col("email")]
+    cfg = _config(path, transforms, columns)
+    cfg["post_scan"] = {"enabled": True, "integrity": True}
+
+    got = _accepted(cfg, path, tmp_path, "out")[0]
+    monkeypatch.setattr(_table_ops_route, "_blocked", lambda ctx, table: "off")
+    today = _accepted(cfg, path, tmp_path, "today")[0]
+
+    assert got == today
+    assert got == "ExecutionError post_scan_integrity_sink_unreadable"
+
+
+@pytest.mark.parametrize("acknowledged", [True, False], ids=["notice", "plain_copy"])
+def test_a_derived_column_is_warned_about_and_recorded_as_before(
+    tmp_path: Path, acknowledged: bool
+) -> None:
+    columns = [
+        support.hash_col("k", "ids"),
+        support.pass_col("age"),
+        support.truncate_col("first"),
+        support.redact_col("last"),
+    ]
+    if acknowledged:  # made from a masked column, so the rule asks for an entry and says so
+        columns.append(support.pass_col("copy"))
+    source_column = "first" if acknowledged else "age"
+    cfg, table = _job(
+        tmp_path, [{"op": "derive", "column": "copy", "expression": source_column}], columns
+    )
+
+    got, published, want = _both(tmp_path, cfg, table)
+
+    assert got.quality_metrics["table_ops"] == {"lane": "stream"}
+    assert published.to_pylist() == want.outputs[TABLE].to_pylist()
+    assert got.warnings == want.warnings
+    assert bool(got.warnings) is acknowledged
+    assert mt.timing_keys(got) == mt.timing_keys(want)
