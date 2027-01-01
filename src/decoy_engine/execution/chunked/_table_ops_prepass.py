@@ -14,7 +14,6 @@ from typing import Any, Literal
 
 import pyarrow as pa
 
-from decoy_engine._pandas_meta._columns import stored_index_fields
 from decoy_engine.config import (
     DERIVED_ORIGIN,
     DedupeOp,
@@ -120,8 +119,6 @@ def prepass_table_ops(
     if isinstance(named, str):
         return TableOpsPrepass(declined=named)
 
-    # A stored pandas index is converted by the whole-table route too, so it stays.
-    named |= stored_index_fields(schema)
     kept = [f.name for f in schema if f.name in named]
     unread = [f for f in schema if f.name not in named]
     dates = [f.name for f in unread if pa.types.is_date(f.type)]
@@ -143,8 +140,6 @@ def prepass_table_ops(
     source = _source_columns(config, table_name, narrow, ops)
     positions: list[pa.Array] = []
     result = _apply_ops(narrow, ops, source, positions=positions)
-    bindings = final_bindings(
-        [n for n in narrow.column_names if n not in stored_index_fields(narrow.schema)], ops
-    )
+    bindings = final_bindings(narrow.column_names, ops)
     derived = result.select([n for n, origin in bindings if origin == DERIVED_ORIGIN])
     return TableOpsPrepass(positions=positions[0], derived=derived)

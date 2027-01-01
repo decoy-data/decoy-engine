@@ -126,6 +126,18 @@ _CASES: dict[str, tuple[list, list | None, Any, str | None]] = {
         _people,
         "derived_column_needs_entry",
     ),
+    "derive_under_the_stored_index_name": (
+        [_derive("first", "age")],
+        None,
+        _indexed,
+        None,
+    ),
+    "drop_of_the_stored_index": (
+        [_drop("first")],
+        None,
+        _indexed,
+        "config_references_stored_index",
+    ),
     "drop_missing": ([_drop("nope")], None, _people, "drop_column_missing"),
     "filter_missing": ([_filter("nope > 1")], None, _people, "filter_expression_error"),
     "filter_dropped": (
@@ -412,3 +424,12 @@ def test_a_date_a_strategy_reads_is_judged_on_every_batch() -> None:
         )
 
     assert info.value.code == "source_date_type_unsupported"
+
+
+def test_repeated_source_names_still_refuse() -> None:
+    whole = pa.Table.from_arrays([pa.array([1]), pa.array([2])], names=["k", "k"])
+    config = _config([_limit(1)])
+
+    expected = _oracle(config, whole)
+    assert expected[2] == "duplicate_source_field_names", expected
+    assert _outcome(lambda: _rebuilt(config, whole, 1)) == expected
