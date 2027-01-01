@@ -104,3 +104,17 @@ def test_a_very_long_cell_takes_seconds_not_minutes(text: str) -> None:
     contains_iban(text)
     iter_spans(text, ["email"])
     assert time.perf_counter() - start < 30
+
+
+def test_an_address_does_not_take_characters_of_the_one_before_it() -> None:
+    text = "a@b.cc1@d.ee"
+    assert _detected(text) == _email_matches(text) == [(0, 6), (6, 12)]
+
+
+def test_an_iban_of_the_wrong_length_for_its_country_is_still_found() -> None:
+    # 24 characters with a German head: the registry says 22, the checksum still holds.
+    bban = "0" * 20
+    check = 98 - int(bban + "131400") % 97
+    text = f"DE{check:02d}{bban}"
+    assert list(IBAN_SPANS.finditer(text))
+    assert contains_iban(text)
