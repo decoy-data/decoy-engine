@@ -49,7 +49,13 @@ _CELLS: dict[str, tuple[list[str], dict[str, Any]]] = {
         [""] * ROWS,
         {"strategy": "redact", "provider_config": {"redact_with": 0}},
     ),
+    "redact_fraction_all_empty": (
+        [""] * ROWS,
+        {"strategy": "redact", "provider_config": {"redact_with": 1.5}},
+    ),
 }
+# The type a sink is given for a column empty in every row: the replacement's.
+_EMPTY_TYPES = {"redact_number_all_empty": pa.int64(), "redact_fraction_all_empty": pa.float64()}
 
 
 @pytest.fixture(autouse=True)
@@ -129,8 +135,8 @@ def test_a_sink_run_writes_what_the_resident_run_does(
         for index, field in enumerate(expected):
             # A column empty in every row has no type of its own in a resident table; a sink
             # was given the replacement's type before the first row was read.
-            if pa.types.is_null(field.type) and cells == "redact_number_all_empty":
-                expected = expected.set(index, field.with_type(pa.int64()))
+            if pa.types.is_null(field.type) and cells in _EMPTY_TYPES:
+                expected = expected.set(index, field.with_type(_EMPTY_TYPES[cells]))
         assert got.schema.remove_metadata() == expected, name
         assert got.to_pydict() == table.to_pydict(), name
     for key in ("declared_casting", "post_scan_integrity"):

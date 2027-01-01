@@ -21,6 +21,7 @@ from decoy_engine.contracts import (
     declared_casting as C,  # noqa: N812 -- short alias for the contract namespace
 )
 from decoy_engine.contracts.declared_casting import ONE_TYPE
+from decoy_engine.contracts.relationship_ends import relationship_ends
 from decoy_engine.declared_casting import _catalog
 from decoy_engine.reasons import ReasonCode
 
@@ -137,17 +138,7 @@ def orphan_tolerant_parent_tables(source: Any) -> frozenset[str]:
 def relationship_endpoints(source: Any) -> frozenset[tuple[str, str]]:
     """``(table, column)`` ends of every relationship, from a Plan, a config mapping or the
     config's relationship list itself."""
-    out: set[tuple[str, str]] = set()
-    for edge in _edges(source):
-        get = edge.get if isinstance(edge, Mapping) else lambda k, _e=edge: getattr(_e, k, None)
-        ends = [get("parent"), *(get("children") or ())]
-        for end in ends:
-            if end is None:
-                continue
-            table = end.get("table") if isinstance(end, Mapping) else end.table
-            cols = end.get("columns") if isinstance(end, Mapping) else end.columns
-            out.update((str(table), str(c)) for c in cols or ())
-    return frozenset(out)
+    return frozenset(relationship_ends(_edges(source)))
 
 
 def _requirements(

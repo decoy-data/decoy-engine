@@ -36,6 +36,7 @@ from decoy_engine.config._pre_scan import canonical_detectors, checked_ner_model
 from decoy_engine.config._tables import classify_table_kinds
 from decoy_engine.contracts.declared_casting import declared_needs_resident
 from decoy_engine.contracts.output_width import redact_with_is_string
+from decoy_engine.contracts.relationship_ends import relationship_ends
 from decoy_engine.detection.ner import DEFAULT_NER_MODEL, is_default_ner_model
 from decoy_engine.detection.types import DetectorSource
 from decoy_engine.reasons import ReasonCode
@@ -329,12 +330,7 @@ def written_keys_admitted(
     # not one Arrow type on every chunk) keeps a linked job whole too.
     if declared_needs_resident(config):
         return False
-    keys = {
-        (end["table"], name)
-        for link in links
-        for end in (link["parent"], *link["children"])
-        for name in end["columns"]
-    }
+    keys = set(relationship_ends(links))
     columns: dict[tuple[str, str], Mapping[str, Any]] = {}
     for table in tables:
         if table.get("transforms"):
